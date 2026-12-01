@@ -48,7 +48,7 @@ impl LoopRange {
     )]
     pub fn gain(&self, song_frame: i64) -> f32 {
         if let Some(angle) = self.turn_angle(song_frame) {
-            return angle.cos() as f32;
+            return libm::cos(angle) as f32;
         }
         if song_frame >= self.end {
             return 0.0;
@@ -70,7 +70,7 @@ impl LoopRange {
     #[expect(clippy::cast_possible_truncation, reason = "a gain is an f32")]
     pub fn lead_in(&self, song_frame: i64) -> Option<(i64, f32)> {
         self.turn_angle(song_frame)
-            .map(|angle| (song_frame - (self.to - self.from), angle.sin() as f32))
+            .map(|angle| (song_frame - (self.to - self.from), libm::sin(angle) as f32))
     }
 }
 

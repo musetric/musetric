@@ -1,12 +1,17 @@
 #[cfg(test)]
 mod tests {
-    use std::io::Cursor;
+    use std::{fmt::Write, io::Cursor};
 
     use musetric_dsp::{
         CHANNELS,
+        capture::CaptureRing,
         decode::{DecodeRequest, Layout, decode},
         flac::FlacWriter,
+        page_mix::{LoopRange, PageShape},
+        render::{Piece, QUANTUM, Quantum, Renderer, STEM_COUNT, Target},
     };
+    use rustfft::{FftPlannerScalar, num_complex::Complex32};
+    use sha2::{Digest, Sha256};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
@@ -64,5 +69,275 @@ mod tests {
             assert_eq!(step, step.round());
             assert!((step - value * scale).abs() <= 1.5);
         }
+    }
+
+    const SONG_FRAMES: usize = 96_000;
+    const QUANTA: usize = 600;
+    const VOLUMES: [f32; STEM_COUNT] = [0.8, 0.5, 1.25];
+    const RECORDING_VOLUME: f32 = 0.7;
+
+    fn noise(length: usize, seed: u32) -> Vec<f32> {
+        let mut state = seed;
+        (0..length)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                f32::from(u16::try_from(state >> 16).expect("the noise is 16 bits")) / 65_536.0
+                    - 0.5
+            })
+            .collect()
+    }
+
+    fn digest(samples: &[f32]) -> String {
+        let mut hash = Sha256::new();
+        for sample in samples {
+            hash.update(sample.to_le_bytes());
+        }
+        hash.finalize()[..8]
+            .iter()
+            .fold(String::new(), |mut hex, byte| {
+                write!(hex, "{byte:02x}").expect("a string takes every byte");
+                hex
+            })
+    }
+
+    fn frame_of(value: usize) -> i64 {
+        i64::try_from(value).expect("a frame of the scene fits i64")
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a frame of the scene is far below the f64 mantissa"
+    )]
+    const fn frame_to_f64(frame: i64) -> f64 {
+        frame as f64
+    }
+
+    struct Scene {
+        name: &'static str,
+        target: Target,
+        range: Option<LoopRange>,
+        from: i64,
+        takes: bool,
+    }
+
+    fn scenes() -> [Scene; 5] {
+        let plain = |name, target| Scene {
+            name,
+            target,
+            range: None,
+            from: 0,
+            takes: false,
+        };
+        [
+            plain(
+                "tempo 0.75",
+                Target {
+                    tempo: 0.75,
+                    ..Target::ORIGINAL
+                },
+            ),
+            plain(
+                "+3 semitones",
+                Target {
+                    transpose: 3,
+                    ..Target::ORIGINAL
+                },
+            ),
+            plain(
+                "the lead an octave up",
+                Target {
+                    voice_octave: 1,
+                    voice_shifted: true,
+                    ..Target::ORIGINAL
+                },
+            ),
+            Scene {
+                range: Some(LoopRange {
+                    from: 20_000,
+                    to: 60_000,
+                    end: 60_000,
+                    cycle: true,
+                }),
+                from: 40_000,
+                ..plain("a loop's turn", Target::ORIGINAL)
+            },
+            Scene {
+                takes: true,
+                ..plain("two takes", Target::ORIGINAL)
+            },
+        ]
+    }
+
+    fn take_samples() -> [Vec<f32>; 2] {
+        [noise(40_000, 11), noise(20_000, 12)]
+    }
+
+    fn pieces(takes: &[Vec<f32>; 2]) -> Vec<Piece> {
+        vec![
+            Piece {
+                song_start: 30_000.0,
+                tempo: 0.8,
+                transpose: 2,
+                octave: -1,
+                track: STEM_COUNT,
+                frame_count: takes[0].len(),
+            },
+            Piece {
+                song_start: 50_000.0,
+                tempo: 1.0,
+                transpose: 0,
+                octave: 0,
+                track: STEM_COUNT + 1,
+                frame_count: takes[1].len(),
+            },
+        ]
+    }
+
+    fn load(renderer: &mut Renderer, track: usize, channels: &[Vec<f32>]) {
+        let frames = channels[0].len();
+        let mixer = renderer.mixer();
+        mixer
+            .set_track(track, frame_of(frames), &[0])
+            .expect("the track should be laid out");
+        let input = mixer
+            .page_input(PageShape {
+                track,
+                index: 0,
+                frames,
+                channels: channels.len(),
+            })
+            .expect("the page should fit its slot");
+        for (part, channel) in input.chunks_exact_mut(frames).zip(channels) {
+            part.copy_from_slice(channel);
+        }
+    }
+
+    fn render(scene: &Scene, rate: u32) -> Vec<f32> {
+        let mut renderer = Renderer::new(rate);
+        renderer.set_volumes(&VOLUMES);
+        renderer.set_tempo(scene.target.tempo);
+        renderer.set_voice(scene.target.voice_octave, scene.target.voice_shifted);
+        renderer.set_transpose(scene.target.transpose);
+        renderer.set_recording_volume(RECORDING_VOLUME);
+        for stem in 0..STEM_COUNT {
+            let seed = u32::try_from(stem * CHANNELS).expect("a seed fits u32");
+            let channels = [noise(SONG_FRAMES, seed + 1), noise(SONG_FRAMES, seed + 2)];
+            load(&mut renderer, stem, &channels);
+        }
+        if scene.takes {
+            let takes = take_samples();
+            for (track, samples) in (STEM_COUNT..).zip(&takes) {
+                load(&mut renderer, track, std::slice::from_ref(samples));
+            }
+            renderer
+                .set_takes(pieces(&takes))
+                .expect("the takes lie past the stems");
+        }
+        renderer.set_range(scene.range);
+        renderer.reset();
+        let mut frame = scene.from;
+        let mut output = vec![0.0; CHANNELS * QUANTUM];
+        let mut samples = Vec::with_capacity(QUANTA * output.len());
+        for _ in 0..QUANTA {
+            let song_frame = scene.range.map_or(frame, |range| range.song_frame(frame));
+            let quantum = Quantum {
+                frame,
+                take_frame: Some(frame_to_f64(song_frame)),
+            };
+            let processed = renderer.render(quantum, &mut output);
+            samples.extend_from_slice(&output);
+            frame += frame_of(processed);
+        }
+        assert!(
+            samples.iter().any(|sample| *sample != 0.0),
+            "{}",
+            scene.name
+        );
+        samples
+    }
+
+    fn assert_digests(rate: u32, table: [(&str, &str); 5]) {
+        let rendered: Vec<(&str, String)> = scenes()
+            .iter()
+            .map(|scene| (scene.name, digest(&render(scene, rate))))
+            .collect();
+        let expected: Vec<(&str, String)> = table
+            .iter()
+            .map(|(name, hex)| (*name, (*hex).to_owned()))
+            .collect();
+        assert_eq!(rendered, expected);
+    }
+
+    #[test]
+    fn renders_the_same_samples_on_every_target_at_48_khz() {
+        assert_digests(
+            48_000,
+            [
+                ("tempo 0.75", "3bbbf642ab41a188"),
+                ("+3 semitones", "c023dec3aa7b88a0"),
+                ("the lead an octave up", "c7cec9da4515d37b"),
+                ("a loop's turn", "b5d8d677e062a251"),
+                ("two takes", "d7ee8cf041eef3e2"),
+            ],
+        );
+    }
+
+    #[test]
+    fn renders_the_same_samples_on_every_target_at_44_1_khz() {
+        assert_digests(
+            44_100,
+            [
+                ("tempo 0.75", "feefabae74e3a1f2"),
+                ("+3 semitones", "ea56d5d51a3bab2d"),
+                ("the lead an octave up", "dc57e4426b4ef5f8"),
+                ("a loop's turn", "b5d8d677e062a251"),
+                ("two takes", "b2701346945d8723"),
+            ],
+        );
+    }
+
+    fn planned_sizes() -> Vec<usize> {
+        [1, 3, 5]
+            .into_iter()
+            .flat_map(|multiple| {
+                (4..=14)
+                    .map(move |power| multiple << power)
+                    .filter(|size| *size <= 16_384)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn transforms_to_the_same_bits_on_every_target_at_every_planned_size() {
+        let mut planner = FftPlannerScalar::<f32>::new();
+        let mut transformed = Vec::new();
+        for size in planned_sizes() {
+            let values = noise(size * 2, u32::try_from(size).expect("a size fits u32"));
+            let mut buffer: Vec<Complex32> = values
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|[re, im]| Complex32::new(*re, *im))
+                .collect();
+            planner.plan_fft_forward(size).process(&mut buffer);
+            transformed.extend(buffer.iter().flat_map(|value| [value.re, value.im]));
+            planner.plan_fft_inverse(size).process(&mut buffer);
+            transformed.extend(buffer.iter().flat_map(|value| [value.re, value.im]));
+        }
+        assert_eq!(planned_sizes().len(), 28);
+        assert_eq!(digest(&transformed), "1942114f0988596b");
+    }
+
+    #[test]
+    fn reads_the_capture_to_the_same_samples_on_every_target() {
+        let mut ring = CaptureRing::new();
+        ring.write(0, &noise(48_000, 31));
+        let mut read = vec![0.0; 20_000];
+        ring.render(&mut read, 100.3, 0.9);
+        ring.set_step(1.25);
+        let mut stepped = vec![0.0; 20_000];
+        ring.render(&mut stepped, 200.7, 1.25);
+        read.extend_from_slice(&stepped);
+        assert_eq!(digest(&read), "213c827b53e42289");
     }
 }

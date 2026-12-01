@@ -3006,10 +3006,12 @@ version = "0.1.0"
 dependencies = [
  "ebur128",
  "flacenc",
+ "libm",
  "rubato",
  "rustfft",
  "rusty_aac",
  "rusty_mp3",
+ "sha2 0.11.1",
  "symphonia",
  "symphonia-opus",
  "wasm-bindgen",
@@ -3048,6 +3050,7 @@ name = "musetric-media"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "libm",
  "musetric-dsp",
  "serde_json",
  "tokio",
@@ -3063,6 +3066,7 @@ dependencies = [
  "clap",
  "futures-util",
  "http-body-util",
+ "libm",
  "log",
  "md5",
  "musetric-db",
