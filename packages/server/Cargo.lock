@@ -3010,6 +3010,7 @@ dependencies = [
  "rustfft",
  "rusty_aac",
  "rusty_mp3",
+ "sha2 0.11.1",
  "symphonia",
  "symphonia-opus",
  "wasm-bindgen",
