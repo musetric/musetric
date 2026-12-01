@@ -5,7 +5,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 use crate::{
     page_mix::{LoopRange, PageShape},
     player::Player,
-    render::{Piece, Quantum},
+    render::Piece,
 };
 
 thread_local! {
@@ -195,11 +195,7 @@ pub fn refill_renderer(handle: usize) {
 #[must_use]
 pub fn render_quantum(handle: usize, frame: f64, take_frame: f64, frames: usize) -> usize {
     with_player(handle, |player| {
-        let quantum = Quantum {
-            frame: to_frame(frame),
-            take_frame: (!take_frame.is_nan()).then_some(take_frame),
-        };
-        player.render(quantum, frames)
+        player.process(frame, (!take_frame.is_nan()).then_some(take_frame), frames)
     })
 }
 
@@ -233,7 +229,18 @@ pub fn clear_metronome(handle: usize) {
     with_player(handle, |player| player.metronome().clear());
 }
 
-#[wasm_bindgen(js_name = renderMetronome)]
-pub fn render_metronome(handle: usize, from: f64, to: f64) {
-    with_player(handle, |player| player.click(from, to));
+#[wasm_bindgen(js_name = cutFadeSilent)]
+#[must_use]
+pub fn cut_fade_silent(handle: usize) -> bool {
+    with_player(handle, |player| player.fade().silent())
+}
+
+#[wasm_bindgen(js_name = riseCutFade)]
+pub fn rise_cut_fade(handle: usize, rising: bool) {
+    with_player(handle, |player| player.fade().rise(rising));
+}
+
+#[wasm_bindgen(js_name = muteCutFade)]
+pub fn mute_cut_fade(handle: usize) {
+    with_player(handle, |player| player.fade().mute());
 }

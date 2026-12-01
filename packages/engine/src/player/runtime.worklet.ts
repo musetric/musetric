@@ -72,7 +72,10 @@ export const createPlayerRuntime = (
     dataPort,
     getRange: () => range,
   });
-  const cuts = createCuts(() => playing && !frozen && renderer.mounted());
+  const cuts = createCuts(
+    renderer.fade,
+    () => playing && !frozen && renderer.mounted(),
+  );
 
   const latency = createWorkletLatency(position, () => playing);
 
@@ -350,14 +353,7 @@ export const createPlayerRuntime = (
           recordingRuntime.isActive(),
         ),
       );
-      cuts.fade.apply(renderer.output());
-
-      const nextOutputFrameIndex = position.advance(
-        outputFrame,
-        outputFrameCount,
-        processedFrameCount,
-      );
-      renderer.renderMetronome(currentOutputFrameIndex, nextOutputFrameIndex);
+      position.advance(outputFrame, outputFrameCount, processedFrameCount);
       renderer.play(outputs);
       const frameIndex = position.getFrameIndex();
       if (range?.repeat === 'once' && frameIndex >= range.endFrame) {
