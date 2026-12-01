@@ -1,7 +1,9 @@
 import { alpha, Box, Stack, type Theme, Typography } from '@mui/material';
 import { keyframes } from '@mui/material/styles';
-import { recordingLatencyCalibrationClickCount } from '@musetric/audio/calibration';
-import { type CalibrationClick } from '@musetric/engine';
+import {
+  type CalibrationClick,
+  recordingLatencyCalibrationClickCount,
+} from '@musetric/engine';
 import { type FC, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';

@@ -1,25 +1,19 @@
-import {
-  createRecordingLatencyCalibrationClick,
-  createRecordingLatencyCalibrationSchedule,
-  getRecordingLatencyCalibrationClickVerdicts,
-  getRecordingLatencyCalibrationOutcome,
-  getRecordingLatencyFrameCount,
-  recordingLatencyCalibrationClickFrequencyHz,
-  type RecordingLatencyCalibrationClickVerdict,
-  recordingLatencyCalibrationTimeoutSeconds,
-} from '@musetric/audio/calibration';
+import { compileCapture } from '../audioSession/captureModule.js';
 import {
   type EngineAudioSession,
   type EngineMicrophone,
 } from '../audioSession/engineAudioSession.js';
+import { clampRecordingLatencyFrameCount } from './limits.js';
 import {
   microphoneCalibrationChannel,
   type RecordingLatencyCalibrationClickPeak,
+  type RecordingLatencyCalibrationClickVerdict,
+  type RecordingLatencyCalibrationDone,
   type RecordingLatencyCalibrationLevel,
-  type RecordingLatencyCalibrationPeak,
 } from './protocol.cross.js';
 
 const searchLeadSeconds = 0.05;
+const calibrationTimeoutSeconds = 6.2;
 
 const workletPromises = new WeakMap<AudioContext, Map<string, Promise<void>>>();
 
@@ -44,10 +38,6 @@ const loadWorklet = async (
   return promise;
 };
 
-type WorkletResult = {
-  peaks: RecordingLatencyCalibrationPeak[];
-};
-
 export type CalibrationMeasurementListeners = {
   onLevel?: (message: RecordingLatencyCalibrationLevel) => void;
   onHeard?: (message: RecordingLatencyCalibrationClickPeak) => void;
@@ -59,58 +49,60 @@ const waitForResult = async (
   port: ReturnType<typeof microphoneCalibrationChannel.outbound<MessagePort>>,
   listeners: CalibrationMeasurementListeners,
   timeoutSeconds: number,
-): Promise<WorkletResult | undefined> =>
-  new Promise<WorkletResult | undefined>((resolve, reject) => {
-    let settled = false;
-    const timeout = window.setTimeout(
-      () => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        resolve(undefined);
-      },
-      Math.round(timeoutSeconds * 1000),
-    );
+): Promise<RecordingLatencyCalibrationDone | undefined> =>
+  new Promise<RecordingLatencyCalibrationDone | undefined>(
+    (resolve, reject) => {
+      let settled = false;
+      const timeout = window.setTimeout(
+        () => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          resolve(undefined);
+        },
+        Math.round(timeoutSeconds * 1000),
+      );
 
-    port.bindHandlers({
-      level: (message) => {
-        if (!settled) {
-          listeners.onLevel?.(message);
-        }
-      },
-      heard: (message) => {
-        if (!settled) {
-          listeners.onHeard?.(message);
-        }
-      },
-      closed: (message) => {
-        if (!settled) {
-          listeners.onClosed?.(message);
-        }
-      },
-      done: (message) => {
+      port.bindHandlers({
+        level: (message) => {
+          if (!settled) {
+            listeners.onLevel?.(message);
+          }
+        },
+        heard: (message) => {
+          if (!settled) {
+            listeners.onHeard?.(message);
+          }
+        },
+        closed: (message) => {
+          if (!settled) {
+            listeners.onClosed?.(message);
+          }
+        },
+        done: (message) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          window.clearTimeout(timeout);
+          resolve(message);
+        },
+      });
+      node.onprocessorerror = (event) => {
         if (settled) {
           return;
         }
         settled = true;
         window.clearTimeout(timeout);
-        resolve({ peaks: message.peaks });
-      },
-    });
-    node.onprocessorerror = (event) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      window.clearTimeout(timeout);
-      reject(
-        new Error(
-          `The calibration failed on the audio thread: ${event.message}`,
-        ),
-      );
-    };
-  });
+        reject(
+          new Error(
+            `The calibration failed on the audio thread: ${event.message}`,
+          ),
+        );
+      };
+    },
+  );
 
 export type CalibrationMeasurementOptions = CalibrationMeasurementListeners & {
   context: AudioContext;
@@ -150,16 +142,16 @@ export const measureRecordingLatency = async (
   let microphone: EngineMicrophone | undefined = undefined;
   let source: AudioNode | undefined = undefined;
   let calibrationNode: AudioWorkletNode | undefined = undefined;
-  let silentGain: GainNode | undefined = undefined;
-  const clickSources: AudioBufferSourceNode[] = [];
 
   try {
     await playOutput();
-    await loadWorklet(context, workletUrl);
+    const [captureModule] = await Promise.all([
+      compileCapture(),
+      loadWorklet(context, workletUrl),
+    ]);
     microphone =
       options.microphone ?? (await audioSession.openMicrophone({ deviceId }));
 
-    const schedule = createRecordingLatencyCalibrationSchedule({ context });
     const searchOffsetSeconds =
       microphone.exactRoundTripLatency === undefined
         ? 0
@@ -173,69 +165,39 @@ export const measureRecordingLatency = async (
       numberOfOutputs: 1,
       outputChannelCount: [1],
     });
-    silentGain = context.createGain();
-    silentGain.gain.value = 0;
     source.connect(calibrationNode);
-    calibrationNode.connect(silentGain);
-    silentGain.connect(outputNode);
+    calibrationNode.connect(outputNode);
 
     const port = microphoneCalibrationChannel.outbound(calibrationNode.port);
     const resultPromise = waitForResult(
       calibrationNode,
       port,
       options,
-      recordingLatencyCalibrationTimeoutSeconds + searchOffsetSeconds,
+      calibrationTimeoutSeconds + searchOffsetSeconds,
     );
-    port.methods.start({
-      clickFrames: schedule.clickFrames.map(
-        (clickFrame) => clickFrame + searchOffsetFrameCount,
-      ),
-      endFrame: schedule.endFrame + searchOffsetFrameCount,
-      clickFrequency: recordingLatencyCalibrationClickFrequencyHz,
-      sampleRate: context.sampleRate,
-    });
-    for (const clickFrame of schedule.clickFrames) {
-      const clickSource = context.createBufferSource();
-      clickSource.buffer = createRecordingLatencyCalibrationClick(context);
-      clickSource.connect(outputNode);
-      clickSource.start(clickFrame / context.sampleRate);
-      clickSources.push(clickSource);
-    }
+    port.methods.start({ searchOffsetFrameCount, captureModule });
 
-    const workletResult = await resultPromise;
-    const peaks = (workletResult?.peaks ?? []).map((peak) => ({
-      ...peak,
-      clickFrame: peak.clickFrame - searchOffsetFrameCount,
-    }));
-    const outcome = getRecordingLatencyCalibrationOutcome(
-      peaks,
-      context.sampleRate,
-    );
-    const verdicts = getRecordingLatencyCalibrationClickVerdicts(
-      peaks,
-      context.sampleRate,
-    );
+    const done = await resultPromise;
+    if (!done) {
+      return { kind: 'silent', verdicts: [] };
+    }
+    const { outcome, verdicts } = done;
     if (outcome.kind !== 'measured') {
-      return { ...outcome, verdicts };
+      return { kind: outcome.kind, verdicts };
     }
-
     return {
       kind: 'measured',
       verdicts,
-      latencyFrameCount: getRecordingLatencyFrameCount({
-        measuredLatencyFrameCounts: outcome.measuredLatencyFrameCounts,
-        sampleRate: context.sampleRate,
-      }),
+      latencyFrameCount: clampRecordingLatencyFrameCount(
+        outcome.medianLatencyFrameCount,
+        context.sampleRate,
+      ),
       measuredLatencyFrameCounts: outcome.measuredLatencyFrameCounts,
     };
   } finally {
-    for (const clickSource of clickSources) {
-      clickSource.disconnect();
-    }
     source?.disconnect();
     calibrationNode?.disconnect();
     calibrationNode?.port.close();
-    silentGain?.disconnect();
     if (microphone && !options.microphone) {
       audioSession.closeMicrophone(microphone);
     }

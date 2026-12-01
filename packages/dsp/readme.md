@@ -1,13 +1,13 @@
 # @musetric/dsp
 
-Musetric's audio code in Rust: decoding, resampling, the FLAC, WAV, M4A and MP3 writers, loudness, wave peaks, stretch, the renderer of a song, the core of the player and the microphone's ring. The host links the crate `musetric-dsp` natively, and the same crate builds to WebAssembly as this npm package, so a page computes what the host computes.
+Musetric's audio code in Rust: decoding, resampling, the FLAC, WAV, M4A and MP3 writers, loudness, wave peaks, stretch, the renderer of a song, the core of the player, the microphone's ring and the calibration of the latency. The host links the crate `musetric-dsp` natively, and the same crate builds to WebAssembly as this npm package, so a page computes what the host computes.
 
-| Module                  | Features                      | What it holds                                                                                                                           |
-| ----------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `@musetric/dsp/decode`  | `web-decode`                  | `Decoder`, `FlacFeed` and `FlacPages` for FLAC and WAV, `Resampler` and `WavePeaks`                                                     |
-| `@musetric/dsp/songs`   | `opus`, `songs`, `web-decode` | the bindings of `decode` for every format the host decodes, Opus included                                                               |
-| `@musetric/dsp/stretch` | `web-stretch`                 | the core of the player's worklet: `openPlayer` and the functions that take its handle                                                   |
-| `@musetric/dsp/capture` | `web-capture`                 | the ring of the microphone's worklets, read at any position through a sinc kernel: `openCapture` and the functions that take its handle |
+| Module                  | Features                      | What it holds                                                                                                                                                                                                                                  |
+| ----------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@musetric/dsp/decode`  | `web-decode`                  | `Decoder`, `FlacFeed` and `FlacPages` for FLAC and WAV, `Resampler` and `WavePeaks`                                                                                                                                                            |
+| `@musetric/dsp/songs`   | `opus`, `songs`, `web-decode` | the bindings of `decode` for every format the host decodes, Opus included                                                                                                                                                                      |
+| `@musetric/dsp/stretch` | `web-stretch`                 | the core of the player's worklet: `openPlayer` and the functions that take its handle                                                                                                                                                          |
+| `@musetric/dsp/capture` | `web-capture`                 | the ring of the microphone's worklets, read at any position through a sinc kernel: `openCapture` and the functions that take its handle; the calibration's clicks and their detector: `openCalibration` and the functions that take its handle |
 
 ## API
 
@@ -58,6 +58,14 @@ A ring of the last 131 072 samples of one channel, read at any position between 
 - `setCaptureStep(handle, step)` sets the step of the reads to come: above 1, the kernel's cutoff falls to `1 / step`, against aliasing.
 - `renderCapture(handle, at, ratio, length)` reads `length` samples from the position `at`, `ratio` frames apart, into the buffer at `captureOutput(handle)`, and returns the position after the last.
 - `clearCapture(handle)` empties the ring.
+
+The calibration of the latency, `calibration::Session`, on its own handle: it plays five clicks of 80 ms at 1800 Hz, a second apart and 0.25 s ahead, into its output, finds each in the input through a band-pass at their frequency, and judges them as the page showed them: a click stands clear 10 times above its noise, faint 7 times, stray off the others by more than 10 ms, or missed; three clear clicks that agree give the median latency.
+
+- `openCalibration()` returns a handle, and `closeCalibration(handle)` frees what it holds.
+- `startCalibration(handle, now, sampleRate, searchOffset)` plans the clicks from the time `now`, in seconds, and looks for each `searchOffset` frames after it plays.
+- `calibrationInput(handle, frames)` and `calibrationOutput(handle, frames)` return the pointers of a quantum's input and output; `processCalibration(handle, frame, heard)` plays the clicks into the output from the frame `frame` and reads the input when `heard`.
+- `takeCalibrationEvents(handle)` moves the events of the last calls into the buffer at `calibrationEvents(handle)` and returns its count of numbers: `1` a level every 10 ms `[click, level, quiet]`, the click `-1` before the first; `2` a click heard and `3` its window closed `[click, ...peak, verdict]`, a peak `[clickFrame, onsetFrame, peakValue, noiseValue]` and a verdict `0` clear, `1` faint, `2` stray, `3` missed; `4` the end `[count, ...peaks, ...verdicts, outcome, median, measured, ...latencies]`, the outcome `0` measured, `1` quiet, `2` unsteady, `3` noisy, `4` silent.
+- `calibrationClickCount()` is the count of the clicks.
 
 `@musetric/dsp/stretch.wasm` and `@musetric/dsp/capture.wasm` are their WebAssembly files, which a page compiles for an AudioWorklet, since a worklet can fetch nothing; the worklet passes the module to `initSync`.
 

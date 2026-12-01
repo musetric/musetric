@@ -1,12 +1,12 @@
 import { type api } from '@musetric/api';
 import { type StemType } from '@musetric/audio';
-import { type RecordingLatencyCalibrationClickVerdict } from '@musetric/audio/es';
 import { type AudioDevice } from '@musetric/audio/recording';
 import {
   defaultSpectrogramConfig,
   type SpectrogramExpandedLane,
 } from '@musetric/spectrogram';
 import { type EngineTransport } from '@musetric/transport';
+import { type RecordingLatencyCalibrationClickVerdict } from './calibration/protocol.cross.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
 import { type EngineRange } from './protocol.cross.js';
 

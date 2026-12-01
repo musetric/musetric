@@ -1,0 +1,128 @@
+const CLEAR_CLICK_RATIO: f64 = 10.0;
+const FAINT_CLICK_RATIO: f64 = 7.0;
+const NOISY_ROOM_LEVEL: f64 = 0.01;
+const CLICK_SPREAD_SECONDS: f64 = 0.01;
+const MINIMUM_CLICK_COUNT: usize = 3;
+const SILENCE_LEVEL: f64 = 1e-6;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Peak {
+    pub click_frame: f64,
+    pub onset_frame: f64,
+    pub peak_value: f64,
+    pub noise_value: f64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Verdict {
+    Clear,
+    Faint,
+    Stray,
+    Missed,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    Measured(Vec<f64>),
+    Quiet,
+    Unsteady,
+    Noisy,
+    Silent,
+}
+
+fn stands_above(peak: &Peak, ratio: f64) -> bool {
+    peak.peak_value > SILENCE_LEVEL && peak.peak_value >= peak.noise_value * ratio
+}
+
+fn delay(peak: &Peak) -> f64 {
+    (peak.onset_frame - peak.click_frame).max(0.0)
+}
+
+fn click_frame_counts(peaks: &[Peak], ratio: f64) -> Vec<f64> {
+    peaks
+        .iter()
+        .filter(|peak| stands_above(peak, ratio))
+        .map(delay)
+        .collect()
+}
+
+#[must_use]
+pub fn median(values: &[f64]) -> Option<f64> {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    sorted.get(sorted.len() / 2).copied()
+}
+
+fn agrees(frame_count: f64, median_frame_count: f64, sample_rate: f64) -> bool {
+    (frame_count - median_frame_count).abs() <= CLICK_SPREAD_SECONDS * sample_rate
+}
+
+fn agreeing(frame_counts: &[f64], sample_rate: f64) -> Vec<f64> {
+    if frame_counts.len() < MINIMUM_CLICK_COUNT {
+        return Vec::new();
+    }
+    let Some(middle) = median(frame_counts) else {
+        return Vec::new();
+    };
+    frame_counts
+        .iter()
+        .copied()
+        .filter(|frame_count| agrees(*frame_count, middle, sample_rate))
+        .collect()
+}
+
+#[must_use]
+pub fn verdict(peak: &Peak) -> Verdict {
+    if stands_above(peak, CLEAR_CLICK_RATIO) {
+        return Verdict::Clear;
+    }
+    if stands_above(peak, FAINT_CLICK_RATIO) {
+        Verdict::Faint
+    } else {
+        Verdict::Missed
+    }
+}
+
+#[must_use]
+pub fn verdicts(peaks: &[Peak], sample_rate: f64) -> Vec<Verdict> {
+    let judged: Vec<Verdict> = peaks.iter().map(verdict).collect();
+    let clear = click_frame_counts(peaks, CLEAR_CLICK_RATIO);
+    if clear.len() < MINIMUM_CLICK_COUNT {
+        return judged;
+    }
+    let Some(middle) = median(&clear) else {
+        return judged;
+    };
+    judged
+        .iter()
+        .zip(peaks)
+        .map(|(found, peak)| {
+            if *found == Verdict::Clear && !agrees(delay(peak), middle, sample_rate) {
+                Verdict::Stray
+            } else {
+                *found
+            }
+        })
+        .collect()
+}
+
+#[must_use]
+pub fn outcome(peaks: &[Peak], sample_rate: f64) -> Outcome {
+    let clear = click_frame_counts(peaks, CLEAR_CLICK_RATIO);
+    let measured = agreeing(&clear, sample_rate);
+    if measured.len() >= MINIMUM_CLICK_COUNT {
+        return Outcome::Measured(measured);
+    }
+    let faint = agreeing(&click_frame_counts(peaks, FAINT_CLICK_RATIO), sample_rate);
+    if faint.len() >= MINIMUM_CLICK_COUNT {
+        return Outcome::Quiet;
+    }
+    if clear.len() >= MINIMUM_CLICK_COUNT {
+        return Outcome::Unsteady;
+    }
+    let noise: Vec<f64> = peaks.iter().map(|peak| peak.noise_value).collect();
+    match median(&noise) {
+        Some(level) if level >= NOISY_ROOM_LEVEL => Outcome::Noisy,
+        _ => Outcome::Silent,
+    }
+}

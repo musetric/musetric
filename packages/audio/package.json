@@ -30,12 +30,6 @@
       "import": "./dist/recording/index.js",
       "default": "./dist/recording/index.js"
     },
-    "./calibration": {
-      "monorepo": "./src/calibration/index.ts",
-      "types": "./dist/calibration/index.d.ts",
-      "import": "./dist/calibration/index.js",
-      "default": "./dist/calibration/index.js"
-    },
     "./timeline": {
       "monorepo": "./src/timeline/index.ts",
       "types": "./dist/timeline/index.d.ts",
