@@ -1,17 +1,19 @@
 import { type StemType, stemTypes } from '@musetric/audio/es';
 import {
   clearMetronome,
+  cutFadeSilent,
   dropRendererPage,
   type InitOutput,
+  muteCutFade,
   openRenderer,
   refillRenderer,
   rendererOutput,
   rendererPageInput,
   rendererReady,
-  renderMetronome,
   renderQuantum,
   reserveRendererPages,
   resetRenderer,
+  riseCutFade,
   seekMetronome,
   setMetronome,
   setMetronomeBeats,
@@ -26,6 +28,7 @@ import {
 } from '@musetric/dsp/stretch';
 import { type RangeFrames } from '@musetric/transport';
 import { type EngineCommandMethods } from '../protocol.cross.js';
+import { type CutFade } from './cutFade.worklet.js';
 import {
   type playerDataChannel,
   type PlayerPage,
@@ -82,11 +85,10 @@ export type PlayerRenderer = {
     frameIndex: number,
     takeFrame: number | undefined,
   ) => number;
-  output: () => Float32Array[];
+  fade: CutFade;
   setMetronome: (message: MetronomeMessage, frameIndex: number) => void;
   seekMetronome: (frameIndex: number) => void;
   clearMetronome: () => void;
-  renderMetronome: (fromFrameIndex: number, toFrameIndex: number) => void;
   play: (outputs: Float32Array[]) => void;
 };
 
@@ -270,7 +272,15 @@ export const createPlayerRenderer = (
       viewOutput(frameCount);
       return processed;
     },
-    output: () => outputViews,
+    fade: {
+      silent: () => cutFadeSilent(handle),
+      rise: (rising) => {
+        riseCutFade(handle, rising);
+      },
+      mute: () => {
+        muteCutFade(handle);
+      },
+    },
     setMetronome: (message, frameIndex) => {
       setMetronomeBeats(handle, message.beatsInSamples, message.downbeatMask);
       setMetronome(handle, message.enabled, message.volume);
@@ -281,9 +291,6 @@ export const createPlayerRenderer = (
     },
     clearMetronome: () => {
       clearMetronome(handle);
-    },
-    renderMetronome: (fromFrameIndex, toFrameIndex) => {
-      renderMetronome(handle, fromFrameIndex, toFrameIndex);
     },
     play: (outputs) => {
       for (let channel = 0; channel < outputs.length; channel += 1) {

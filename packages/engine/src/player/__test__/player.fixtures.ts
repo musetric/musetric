@@ -1,6 +1,5 @@
 import { type StemType, stemTypes } from '@musetric/audio/es';
 import { createRecordingStream } from '../../project/recordingStream.worker.js';
-import { fadeFrameCount } from '../cutFade.worklet.js';
 import {
   type LiveTakeChunk,
   playerChannel,
@@ -16,6 +15,7 @@ export const blockSize = 128;
 export const timingTolerance = rate * 0.003;
 export const burstSeconds = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 export const burstLength = 480;
+const fadeFrameCount = 256;
 const songSeconds = 8;
 const burstFrequency = 1000;
 const burstEnergyFloor = 0.01;

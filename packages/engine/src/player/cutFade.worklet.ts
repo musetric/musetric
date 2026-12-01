@@ -1,39 +1,7 @@
-export const fadeFrameCount = 256;
-
-const createCutFade = () => {
-  let level = 0;
-  let rising = false;
-  return {
-    silent: () => level === 0 && !rising,
-    rise: (next: boolean) => {
-      rising = next;
-    },
-    mute: () => {
-      level = 0;
-      rising = false;
-    },
-    apply: (outputs: Float32Array[]) => {
-      if (rising && level === fadeFrameCount) {
-        return;
-      }
-      const frameCount = outputs.at(0)?.length ?? 0;
-      for (let frame = 0; frame < frameCount; frame += 1) {
-        const gain = level / fadeFrameCount;
-        for (let channel = 0; channel < outputs.length; channel += 1) {
-          outputs[channel][frame] *= gain;
-        }
-        level = rising
-          ? Math.min(fadeFrameCount, level + 1)
-          : Math.max(0, level - 1);
-      }
-    },
-  };
-};
-
 export type CutFade = {
   silent: () => boolean;
+  rise: (rising: boolean) => void;
   mute: () => void;
-  apply: (outputs: Float32Array[]) => void;
 };
 
 export type Cuts = {
@@ -45,8 +13,7 @@ export type Cuts = {
   flush: () => void;
 };
 
-export const createCuts = (sounding: () => boolean): Cuts => {
-  const fade = createCutFade();
+export const createCuts = (fade: CutFade, sounding: () => boolean): Cuts => {
   const queue: (() => void)[] = [];
   const flush = () => {
     fade.mute();
