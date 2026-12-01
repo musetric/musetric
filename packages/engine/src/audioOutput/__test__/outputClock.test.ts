@@ -14,8 +14,16 @@ const createFakeContext = (quantum = 0) => {
   let frozenTime = 10;
   let runStartMs = performance.now();
   let reportContextTime: ReportContextTime | undefined = undefined;
-  const readElapsed = () =>
-    state === 'running' ? (performance.now() - runStartMs) / 1000 : 0;
+  let standing: { elapsed: number; timestamp: AudioTimestamp } | undefined =
+    undefined;
+  const readElapsed = () => {
+    if (state !== 'running') {
+      return 0;
+    }
+    return standing
+      ? standing.elapsed
+      : (performance.now() - runStartMs) / 1000;
+  };
   const readRenderedTime = () => frozenTime + readElapsed();
   const readCurrentTime = () =>
     quantum > 0
@@ -26,6 +34,12 @@ const createFakeContext = (quantum = 0) => {
       listener();
     }
   };
+  const readTimestamp = (): AudioTimestamp => ({
+    contextTime: reportContextTime
+      ? reportContextTime(readRenderedTime(), performance.now())
+      : readRenderedTime() - heardDelay,
+    performanceTime: performance.now(),
+  });
   const context = fake<AudioContext>({
     get state() {
       return state;
@@ -35,12 +49,7 @@ const createFakeContext = (quantum = 0) => {
     },
     outputLatency: 0.05,
     baseLatency: 0.02,
-    getOutputTimestamp: () => ({
-      contextTime: reportContextTime
-        ? reportContextTime(readRenderedTime(), performance.now())
-        : readRenderedTime() - heardDelay,
-      performanceTime: performance.now(),
-    }),
+    getOutputTimestamp: () => standing?.timestamp ?? readTimestamp(),
     addEventListener: (type: string, listener: () => void) => {
       listeners.set(type, [...(listeners.get(type) ?? []), listener]);
     },
@@ -63,6 +72,18 @@ const createFakeContext = (quantum = 0) => {
     changeSink: () => {
       emit('sinkchange');
     },
+    lose: (seconds: number) => {
+      frozenTime -= seconds;
+    },
+    stand: () => {
+      standing = { elapsed: readElapsed(), timestamp: readTimestamp() };
+    },
+    move: () => {
+      if (standing) {
+        runStartMs = performance.now() - standing.elapsed * 1000;
+        standing = undefined;
+      }
+    },
     heardClockOffset: (delay: number) =>
       readRenderedTime() -
       delay -
@@ -83,7 +104,15 @@ const expectHeard = (
 };
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'setTimeout', 'performance'] });
+  vi.useFakeTimers({
+    toFake: [
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+      'performance',
+    ],
+  });
   vi.advanceTimersByTime(1000);
 });
 
@@ -202,6 +231,51 @@ describe('engine output clock', () => {
             fakeContext.heardClockOffset(heardDelay),
         ),
       ).toBeLessThan(0.002);
+    }
+  });
+
+  it('starts a Play after a rest within 5 ms of its offset when currentTime moves by render quanta', () => {
+    const quantum = 1024 / 48000;
+    for (let phase = 0; phase < 8; phase += 1) {
+      const fakeContext = createFakeContext(quantum);
+      fakeContext.report((renderedTime) => renderedTime + quantum);
+      const clock = createEngineOutputClock(fakeContext.context);
+      vi.advanceTimersByTime(3000 + Math.round((phase * quantum * 1000) / 8));
+      for (const lost of [0, 0.005, 0.01, 0.015, 0.02, 0.03]) {
+        clock.setActive(false);
+        vi.advanceTimersByTime(25000);
+        fakeContext.lose(lost);
+        vi.advanceTimersByTime(10000);
+        clock.setActive(true);
+        vi.advanceTimersByTime(150);
+        const atPlay = clock.read()?.clockOffset ?? 0;
+        vi.advanceTimersByTime(3000);
+        expect(
+          Math.abs(atPlay - (clock.read()?.clockOffset ?? 0)),
+        ).toBeLessThan(0.005);
+      }
+    }
+  });
+
+  it('reads the output within 20 ms of it moving again after it stood at a Play', () => {
+    for (let stoodMs = 600; stoodMs < 700; stoodMs += 10) {
+      const fakeContext = createFakeContext();
+      const clock = createEngineOutputClock(fakeContext.context);
+      vi.advanceTimersByTime(3000);
+      clock.setActive(false);
+      vi.advanceTimersByTime(25000);
+      fakeContext.lose(1);
+      clock.setActive(true);
+      vi.advanceTimersByTime(5);
+      fakeContext.stand();
+      vi.advanceTimersByTime(stoodMs);
+      fakeContext.move();
+      vi.advanceTimersByTime(20);
+
+      expect(clock.read()?.clockOffset).toBeCloseTo(
+        fakeContext.heardClockOffset(heardDelay),
+        3,
+      );
     }
   });
 });

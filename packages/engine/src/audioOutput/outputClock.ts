@@ -6,7 +6,11 @@ const refillCount = 6;
 const restObserveMs = 500;
 const sampleWindow = 15;
 const contextOffsetWindow = 30;
-const startupSampleDelaysMs = [0, 20, 40, 60, 80];
+const startupSampleSpacingMs = 3;
+const startupSampleDelaysMs = Array.from(
+  { length: sampleWindow },
+  (_, index) => index * startupSampleSpacingMs,
+);
 const timestampMoveSeconds = 0.005;
 const renderAheadStepSeconds = 0.001;
 const clockOffsetStepSeconds = 0.0005;
@@ -40,20 +44,27 @@ const readHeard = (context: AudioContext, nowMs: number) => {
   const { currentTime } = context;
   const timestamp = context.getOutputTimestamp();
   const { contextTime = 0, performanceTime = 0 } = timestamp;
+  const given =
+    contextTime > 0 && contextTime < currentTime && performanceTime > 0;
+  const fresh = nowMs - performanceTime < staleTimestampMs;
   if (
-    contextTime > 0 &&
-    contextTime < currentTime &&
-    contextTime + (nowMs - performanceTime) / 1000 < currentTime &&
-    performanceTime > 0 &&
-    nowMs - performanceTime < staleTimestampMs
+    given &&
+    fresh &&
+    contextTime + (nowMs - performanceTime) / 1000 < currentTime
   ) {
-    return { contextTime, performanceMs: performanceTime, reported: true };
+    return {
+      contextTime,
+      performanceMs: performanceTime,
+      reported: true,
+      standing: false,
+    };
   }
   return {
     contextTime:
       context.currentTime - (context.outputLatency || 0) - context.baseLatency,
     performanceMs: nowMs,
     reported: false,
+    standing: given && !fresh,
   };
 };
 
@@ -90,6 +101,7 @@ export const createEngineOutputClock = (
   const listeners = new Set<(reading: OutputClockReading) => void>();
   let published: OutputClockReading | undefined = undefined;
   let refilling = false;
+  let standing = false;
   let offsetHeardMs = 0;
   let offsetSettled = false;
   let reported: boolean | undefined = undefined;
@@ -164,6 +176,7 @@ export const createEngineOutputClock = (
       contextOffsetWindow,
     );
     const heard = readHeard(context, nowMs);
+    standing = heard.standing;
     if (heard.reported !== reported) {
       refilling = reported !== undefined;
       reported = heard.reported;
@@ -212,12 +225,6 @@ export const createEngineOutputClock = (
 
   const isResting = () => !active && renderAheads.length >= sampleWindow;
 
-  const hasDrifted = () => {
-    const offset = readClockOffset(readHeard(context, performance.now()));
-    const spread = Math.max(...clockOffsets) - Math.min(...clockOffsets);
-    return Math.abs(offset - median(clockOffsets)) > spread;
-  };
-
   const observeStall = () => {
     if (context.state === 'running') {
       stall.observe(context.currentTime, performance.now());
@@ -228,7 +235,9 @@ export const createEngineOutputClock = (
     if (isResting()) {
       return restObserveMs;
     }
-    return refilling && !held ? refillIntervalMs : sampleIntervalMs;
+    return standing || (refilling && !held)
+      ? refillIntervalMs
+      : sampleIntervalMs;
   };
 
   const schedule = () => {
@@ -314,9 +323,10 @@ export const createEngineOutputClock = (
       if (active === next) {
         return;
       }
+      const rested = isResting();
       active = next;
       if (active) {
-        if (hasDrifted()) {
+        if (rested) {
           clockOffsets.length = 0;
           contextOffsets.length = 0;
           for (const delay of startupSampleDelaysMs) {
