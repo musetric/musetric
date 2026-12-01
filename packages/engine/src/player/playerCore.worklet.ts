@@ -1,20 +1,18 @@
 import { type StemType, stemTypes } from '@musetric/audio/es';
 import {
   applyPlayer,
-  beginPlayerQuantum,
   dropPlayerPage,
-  endPlayerQuantum,
   type InitOutput,
   openPlayer,
   playerEvents,
-  playerInputLatency,
+  playerInput,
   playerOutput,
   playerPageInput,
+  processPlayer,
   refillPlayer,
   reservePlayerPages,
   setMetronome,
   setMetronomeBeats,
-  setPlayerRecording,
   setPlayerRecordingVolume,
   setPlayerTakes,
   setPlayerTempo,
@@ -77,10 +75,8 @@ export type PlayerCore = {
   setMetronome: (message: MetronomeMessage) => void;
   refill: () => void;
   apply: (at: number, command: number[]) => void;
-  begin: (at: number, frameCount: number) => boolean;
-  end: () => boolean;
-  setRecording: (active: boolean, draining: boolean) => void;
-  inputLatency: () => number;
+  input: (input: Float32Array[] | undefined, frameCount: number) => number;
+  process: (at: number, frameCount: number, channels: number) => boolean;
   events: () => PlayerEvents;
   play: (outputs: Float32Array[], frameCount: number) => void;
 };
@@ -91,6 +87,7 @@ export const createPlayerCore = (
 ): PlayerCore => {
   const handle = openPlayer(sampleRate);
   let outputViews: Float32Array[] = [];
+  let inputViews: Float32Array[] = [];
   let heap = new Float64Array(stretch.memory.buffer);
   const events: PlayerEvents = { words: heap, start: 0, end: 0 };
   let takeTracks: number[] = [];
@@ -112,6 +109,25 @@ export const createPlayerCore = (
       );
     }
     return outputViews;
+  };
+
+  const viewInput = (frameCount: number): Float32Array[] => {
+    const pointer = playerInput(handle, frameCount);
+    const first = inputViews.at(0);
+    if (
+      !first ||
+      first.buffer !== stretch.memory.buffer ||
+      first.byteOffset !== pointer ||
+      first.length !== frameCount
+    ) {
+      // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the module's memory grows or a quantum changes its length
+      inputViews = createOutputViews(
+        stretch.memory.buffer,
+        pointer,
+        frameCount,
+      );
+    }
+    return inputViews;
   };
 
   const setTrack = (track: number, layout: PlayerStemLayout) => {
@@ -216,12 +232,30 @@ export const createPlayerCore = (
         throw new Error(`The player does not know the command ${command[0]}`);
       }
     },
-    begin: (at, frameCount) => beginPlayerQuantum(handle, at, frameCount),
-    end: () => endPlayerQuantum(handle),
-    setRecording: (active, draining) => {
-      setPlayerRecording(handle, active, draining);
+    input: (input, frameCount) => {
+      const left = input?.at(0);
+      if (!left) {
+        return 0;
+      }
+      if (left.length !== frameCount) {
+        // eslint-disable-next-line musetric/no-audio-thread-allocations -- never, an input of another length stops the player
+        throw new Error(
+          `The input holds ${left.length} frames, the output ${frameCount}`,
+        );
+      }
+      const views = viewInput(frameCount);
+      views[0].set(left);
+      const right = input?.at(1);
+      if (!right) {
+        return 1;
+      }
+      for (let frame = 0; frame < frameCount; frame += 1) {
+        views[1][frame] = frame < right.length ? right[frame] : 0;
+      }
+      return 2;
     },
-    inputLatency: () => playerInputLatency(handle),
+    process: (at, frameCount, channels) =>
+      processPlayer(handle, at, frameCount, channels),
     events: () => {
       const length = takePlayerEvents(handle);
       if (heap.buffer !== stretch.memory.buffer) {

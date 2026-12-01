@@ -7,14 +7,17 @@ mod words;
 use crate::{
     page_mix::PageShape,
     player::{Input, Player},
+    render::CHANNELS,
     render::Piece,
 };
 
-const WORDS_RESERVE: usize = 256;
+const WORDS_RESERVE: usize = 4_096;
+const INPUT_RESERVE: usize = 256;
 
 struct Handle {
     player: Player,
     words: Vec<f64>,
+    input: Vec<f32>,
 }
 
 thread_local! {
@@ -64,6 +67,7 @@ pub fn open_player(sample_rate: u32) -> usize {
         players.push(Handle {
             player: Player::new(sample_rate),
             words: Vec::with_capacity(WORDS_RESERVE),
+            input: Vec::with_capacity(INPUT_RESERVE),
         });
         players.len() - 1
     })
@@ -204,29 +208,40 @@ pub fn apply_player(handle: usize, at: f64, command: &[f64]) -> bool {
     true
 }
 
-#[wasm_bindgen(js_name = beginPlayerQuantum)]
+#[wasm_bindgen(js_name = playerInput)]
 #[must_use]
-pub fn begin_player_quantum(handle: usize, at: f64, frames: usize) -> bool {
-    with_player(handle, |player| {
-        player.begin_quantum(at, frames) == Input::Write
+pub fn player_input(handle: usize, frames: usize) -> usize {
+    with_handle(handle, |found| {
+        found.input.resize(CHANNELS * frames, 0.0);
+        found.input.as_ptr().addr()
     })
 }
 
-#[wasm_bindgen(js_name = endPlayerQuantum)]
+#[wasm_bindgen(js_name = processPlayer)]
 #[must_use]
-pub fn end_player_quantum(handle: usize) -> bool {
-    with_player(handle, Player::end_quantum)
+pub fn process_player(handle: usize, at: f64, frames: usize, channels: usize) -> bool {
+    with_handle(handle, |found| {
+        let (left, right) = found.input.split_at(frames.min(found.input.len()));
+        let input = match channels {
+            1 => Some(Input { left, right: None }),
+            2 => Some(Input {
+                left,
+                right: Some(right),
+            }),
+            _ => None,
+        };
+        found.player.process(at, frames, input)
+    })
 }
 
 #[wasm_bindgen(js_name = takePlayerEvents)]
 #[must_use]
 pub fn take_player_events(handle: usize) -> usize {
     with_handle(handle, |found| {
-        found.words.clear();
-        for event in found.player.events() {
-            words::event(&mut found.words, &event);
-        }
-        found.words.len()
+        let Handle { player, words, .. } = found;
+        words.clear();
+        player.drain_events(|event, samples| words::event(words, event, samples));
+        words.len()
     })
 }
 
@@ -234,17 +249,4 @@ pub fn take_player_events(handle: usize) -> usize {
 #[must_use]
 pub fn player_events(handle: usize) -> usize {
     with_handle(handle, |found| found.words.as_ptr().addr())
-}
-
-#[wasm_bindgen(js_name = setPlayerRecording)]
-pub fn set_player_recording(handle: usize, active: bool, draining: bool) {
-    with_player(handle, |player| {
-        player.set_recording(active, draining);
-    });
-}
-
-#[wasm_bindgen(js_name = playerInputLatency)]
-#[must_use]
-pub fn player_input_latency(handle: usize) -> f64 {
-    with_player(handle, |player| player.input_latency())
 }

@@ -41,6 +41,8 @@ pub enum Transport {
     StartRecording {
         revision: f64,
         latency: Latency,
+        frame: f64,
+        pass: bool,
     },
 }
 
@@ -51,4 +53,5 @@ pub enum Command {
     SetOutputOffset(f64),
     Mount { frame_count: f64 },
     Unmount,
+    FinishRecording,
 }
