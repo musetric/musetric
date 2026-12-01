@@ -8,6 +8,7 @@ mod tests {
         decode::{DecodeRequest, Layout, decode},
         flac::FlacWriter,
         page_mix::{LoopRange, PageShape},
+        player::{Metronome, Span},
         render::{Piece, QUANTUM, Quantum, Renderer, STEM_COUNT, Target},
     };
     use rustfft::{FftPlannerScalar, num_complex::Complex32};
@@ -326,6 +327,49 @@ mod tests {
         }
         assert_eq!(planned_sizes().len(), 28);
         assert_eq!(digest(&transformed), "1942114f0988596b");
+    }
+
+    #[test]
+    fn clicks_the_same_samples_on_every_target() {
+        const STEP: i64 = 141;
+        let beats: Vec<i32> = (0..40).map(|beat| beat * 5_000 + 77).collect();
+        let downbeats = (0..beats.len())
+            .map(|beat| u8::from(beat % 4 == 0))
+            .collect();
+        let range = LoopRange {
+            from: 20_000,
+            to: 60_000,
+            end: 60_000,
+            cycle: true,
+        };
+        let mut metronome = Metronome::new(RATE);
+        metronome.set_beats(beats, downbeats);
+        metronome.set(true, 0.6);
+        metronome.seek(0.0);
+        let mut output = vec![0.0; CHANNELS * QUANTUM];
+        let plain = noise(QUANTA * output.len(), 41);
+        let mut samples = Vec::with_capacity(plain.len());
+        let mut frame = 0;
+        for (quantum, values) in (0..QUANTA).zip(plain.chunks_exact(output.len())) {
+            output.copy_from_slice(values);
+            let next = frame + STEP;
+            let looped = (quantum >= QUANTA / 2).then_some(&range);
+            let span = Span {
+                from: frame_to_f64(frame),
+                to: frame_to_f64(next),
+                range: looped.copied(),
+            };
+            metronome.process(&span, &mut output);
+            samples.extend_from_slice(&output);
+            frame = looped.map_or(next, |turn| turn.song_frame(next));
+        }
+        let clicked = samples
+            .iter()
+            .zip(&plain)
+            .filter(|(sample, value)| sample.to_bits() != value.to_bits())
+            .count();
+        assert!(clicked > 0, "the metronome clicked nothing");
+        assert_eq!(digest(&samples), "e37898ea835a38f4");
     }
 
     #[test]

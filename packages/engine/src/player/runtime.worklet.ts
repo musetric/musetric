@@ -10,7 +10,6 @@ import {
 } from '@musetric/transport';
 import { createCuts } from './cutFade.worklet.js';
 import { createWorkletLatency } from './latency.worklet.js';
-import { createMetronome } from './metronome.worklet.js';
 import {
   createPlayheadPublisher,
   type PlayheadPublisher,
@@ -64,7 +63,6 @@ export const createPlayerRuntime = (
   let frozen = false;
   let tempoRatio = 1;
   const trackVolumes: Partial<Record<StemType, number>> = {};
-  const metronome = createMetronome(sampleRate);
   let range: RangeFrames | undefined = undefined;
   const position = createHeardPosition(() => range);
   let lastOutputFrame = 0;
@@ -133,8 +131,8 @@ export const createPlayerRuntime = (
     cuts.fade.mute();
     recordingRuntime.resetInputOffset();
     renderer.reset();
-    metronome.reset(nextFrameIndex);
-    metronome.clear();
+    renderer.seekMetronome(nextFrameIndex);
+    renderer.clearMetronome();
     publishHeld();
     setPlaying(true);
   };
@@ -157,7 +155,7 @@ export const createPlayerRuntime = (
       position.begin(message.frameIndex);
       publishHeld();
     }
-    metronome.clear();
+    renderer.clearMetronome();
     setPlaying();
     renderer.requestWindow(position.getFrameIndex(), true);
   };
@@ -172,8 +170,8 @@ export const createPlayerRuntime = (
       recordingRuntime.handleSeek(frameIndex);
     }
     renderer.reset();
-    metronome.reset(frameIndex);
-    metronome.clear();
+    renderer.seekMetronome(frameIndex);
+    renderer.clearMetronome();
     if (!glide.active()) {
       publishHeld();
     }
@@ -226,7 +224,7 @@ export const createPlayerRuntime = (
         }
 
         latency.apply(message);
-        metronome.reset(position.getFrameIndex());
+        renderer.seekMetronome(position.getFrameIndex());
         playing = true;
         recordingRuntime.resetInputOffset();
         setPlaying();
@@ -272,7 +270,7 @@ export const createPlayerRuntime = (
       renderer.setRecordingVolume(message.volume);
     },
     setMetronome: (message) => {
-      metronome.setConfig(message, position.getFrameIndex());
+      renderer.setMetronome(message, position.getFrameIndex());
     },
     setRange: (message) => {
       cuts.after(() => {
@@ -344,7 +342,7 @@ export const createPlayerRuntime = (
       recordingRuntime.processInput(inputs);
 
       const processedFrameCount = renderer.render(
-        outputs,
+        outputFrameCount,
         currentOutputFrameIndex,
         getTakeFrame(
           range,
@@ -352,19 +350,15 @@ export const createPlayerRuntime = (
           recordingRuntime.isActive(),
         ),
       );
-      cuts.fade.apply(outputs);
+      cuts.fade.apply(renderer.output());
 
       const nextOutputFrameIndex = position.advance(
         outputFrame,
         outputFrameCount,
         processedFrameCount,
       );
-      metronome.process(
-        currentOutputFrameIndex,
-        nextOutputFrameIndex,
-        outputs,
-        range,
-      );
+      renderer.renderMetronome(currentOutputFrameIndex, nextOutputFrameIndex);
+      renderer.play(outputs);
       const frameIndex = position.getFrameIndex();
       if (range?.repeat === 'once' && frameIndex >= range.endFrame) {
         // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a range played once ends

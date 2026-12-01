@@ -16,7 +16,7 @@
 - `packages/transport`: the pure core of the engine's position and transport, the timeline map, the presenter and the session and motion machines, with no DOM and no AudioWorklet in its TypeScript `lib`.
 - `packages/audio`: browser-side audio: decoding, recording, calibration, timeline and waveform, with workers and worklets.
 - `packages/ai`: AI/WebGPU runtime code for source-separation and model-backed audio processing.
-- `packages/dsp`: audio decoding, resampling, encoding, loudness, peaks, stretch and the renderer that plays and exports a song in Rust: a member of the host's Cargo workspace that the host links natively, built to WebAssembly as the npm package `@musetric/dsp`.
+- `packages/dsp`: audio decoding, resampling, encoding, loudness, peaks, stretch, the renderer that plays and exports a song and the core of the player in Rust: a member of the host's Cargo workspace that the host links natively, built to WebAssembly as the npm package `@musetric/dsp`.
 - `packages/fft`: the WebGPU FFT, its inverse and window functions.
 - `packages/spectrogram`: the frequency spectrogram and the pitch line on WebGPU.
 - `packages/cqt`: recursive WebGPU constant-Q transform driven by a caller-supplied plan.

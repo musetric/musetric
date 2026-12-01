@@ -4,13 +4,9 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::{
     page_mix::{LoopRange, PageShape},
-    render::{CHANNELS, Piece, QUANTUM, Quantum, Renderer},
+    player::Player,
+    render::{Piece, Quantum},
 };
-
-struct Player {
-    renderer: Renderer,
-    output: Vec<f32>,
-}
 
 thread_local! {
     static PLAYERS: RefCell<Vec<Player>> = const { RefCell::new(Vec::new()) };
@@ -60,10 +56,7 @@ fn piece_of([track, song_start, tempo, transpose, octave, frame_count]: &[f64; 6
 #[must_use]
 pub fn open_renderer(sample_rate: u32) -> usize {
     PLAYERS.with_borrow_mut(|players| {
-        players.push(Player {
-            renderer: Renderer::new(sample_rate),
-            output: Vec::with_capacity(CHANNELS * QUANTUM),
-        });
+        players.push(Player::new(sample_rate));
         players.len() - 1
     })
 }
@@ -82,7 +75,7 @@ pub fn set_renderer_track(
     };
     with_player(handle, |player| {
         player
-            .renderer
+            .renderer()
             .mixer()
             .set_track(track, frames, &starts)
             .is_ok()
@@ -94,7 +87,7 @@ pub fn set_renderer_track(
 pub fn set_renderer_takes(handle: usize, fields: &[f64]) -> bool {
     let (rows, rest) = fields.as_chunks::<6>();
     let pieces = rows.iter().map(piece_of).collect();
-    rest.is_empty() && with_player(handle, |player| player.renderer.set_takes(pieces).is_ok())
+    rest.is_empty() && with_player(handle, |player| player.renderer().set_takes(pieces).is_ok())
 }
 
 #[wasm_bindgen(js_name = rendererPageInput)]
@@ -106,7 +99,7 @@ pub fn renderer_page_input(
     sample_count: usize,
 ) -> usize {
     with_player(handle, |player| {
-        let mixer = player.renderer.mixer();
+        let mixer = player.renderer().mixer();
         let Some(frames) = mixer.page_frames(track, index) else {
             return 0;
         };
@@ -128,26 +121,26 @@ pub fn renderer_page_input(
 #[wasm_bindgen(js_name = reserveRendererPages)]
 pub fn reserve_renderer_pages(handle: usize, count: usize) {
     with_player(handle, |player| {
-        player.renderer.mixer().reserve_pages(count);
+        player.renderer().mixer().reserve_pages(count);
     });
 }
 
 #[wasm_bindgen(js_name = dropRendererPage)]
 pub fn drop_renderer_page(handle: usize, track: usize, index: usize) {
     with_player(handle, |player| {
-        player.renderer.mixer().drop_page(track, index).ok();
+        player.renderer().mixer().drop_page(track, index).ok();
     });
 }
 
 #[wasm_bindgen(js_name = rendererReady)]
 #[must_use]
 pub fn renderer_ready(handle: usize, frame: f64) -> bool {
-    with_player(handle, |player| player.renderer.ready(to_frame(frame)))
+    with_player(handle, |player| player.renderer().ready(to_frame(frame)))
 }
 
 #[wasm_bindgen(js_name = setRendererVolumes)]
 pub fn set_renderer_volumes(handle: usize, volumes: &[f32]) {
-    with_player(handle, |player| player.renderer.set_volumes(volumes));
+    with_player(handle, |player| player.renderer().set_volumes(volumes));
 }
 
 #[wasm_bindgen(js_name = setRendererRange)]
@@ -161,56 +154,86 @@ pub fn set_renderer_range(handle: usize, cycle: bool, frames: &[f64]) {
         }),
         _ => None,
     };
-    with_player(handle, |player| player.renderer.set_range(range));
+    with_player(handle, |player| player.renderer().set_range(range));
 }
 
 #[wasm_bindgen(js_name = setRendererTempo)]
 pub fn set_renderer_tempo(handle: usize, tempo: f64) {
-    with_player(handle, |player| player.renderer.set_tempo(tempo));
+    with_player(handle, |player| player.renderer().set_tempo(tempo));
 }
 
 #[wasm_bindgen(js_name = setRendererTranspose)]
 pub fn set_renderer_transpose(handle: usize, semitones: i32) {
-    with_player(handle, |player| player.renderer.set_transpose(semitones));
+    with_player(handle, |player| player.renderer().set_transpose(semitones));
 }
 
 #[wasm_bindgen(js_name = setRendererVoice)]
 pub fn set_renderer_voice(handle: usize, octave: i32, shifted: bool) {
-    with_player(handle, |player| player.renderer.set_voice(octave, shifted));
+    with_player(handle, |player| {
+        player.renderer().set_voice(octave, shifted);
+    });
 }
 
 #[wasm_bindgen(js_name = setRendererRecordingVolume)]
 pub fn set_renderer_recording_volume(handle: usize, volume: f32) {
     with_player(handle, |player| {
-        player.renderer.set_recording_volume(volume);
+        player.renderer().set_recording_volume(volume);
     });
 }
 
 #[wasm_bindgen(js_name = resetRenderer)]
 pub fn reset_renderer(handle: usize) {
-    with_player(handle, |player| player.renderer.reset());
+    with_player(handle, |player| player.renderer().reset());
 }
 
 #[wasm_bindgen(js_name = refillRenderer)]
 pub fn refill_renderer(handle: usize) {
-    with_player(handle, |player| player.renderer.refill());
+    with_player(handle, |player| player.renderer().refill());
 }
 
 #[wasm_bindgen(js_name = renderQuantum)]
 #[must_use]
 pub fn render_quantum(handle: usize, frame: f64, take_frame: f64, frames: usize) -> usize {
     with_player(handle, |player| {
-        player.output.resize(CHANNELS * frames, 0.0);
         let quantum = Quantum {
             frame: to_frame(frame),
             take_frame: (!take_frame.is_nan()).then_some(take_frame),
         };
-        player.renderer.render(quantum, &mut player.output)
+        player.render(quantum, frames)
     })
 }
 
 #[wasm_bindgen(js_name = rendererOutput)]
 #[must_use]
 pub fn renderer_output(handle: usize) -> usize {
-    with_player(handle, |player| player.output.as_ptr().addr())
+    with_player(handle, |player| player.output().as_ptr().addr())
+}
+
+#[wasm_bindgen(js_name = setMetronomeBeats)]
+pub fn set_metronome_beats(handle: usize, beats: &[i32], downbeats: &[u8]) {
+    with_player(handle, |player| {
+        player
+            .metronome()
+            .set_beats(beats.to_vec(), downbeats.to_vec());
+    });
+}
+
+#[wasm_bindgen(js_name = setMetronome)]
+pub fn set_metronome(handle: usize, enabled: bool, volume: f64) {
+    with_player(handle, |player| player.metronome().set(enabled, volume));
+}
+
+#[wasm_bindgen(js_name = seekMetronome)]
+pub fn seek_metronome(handle: usize, frame: f64) {
+    with_player(handle, |player| player.metronome().seek(frame));
+}
+
+#[wasm_bindgen(js_name = clearMetronome)]
+pub fn clear_metronome(handle: usize) {
+    with_player(handle, |player| player.metronome().clear());
+}
+
+#[wasm_bindgen(js_name = renderMetronome)]
+pub fn render_metronome(handle: usize, from: f64, to: f64) {
+    with_player(handle, |player| player.click(from, to));
 }
