@@ -1,5 +1,6 @@
 import { type StemType, stemTypes } from '@musetric/audio/es';
 import {
+  clearMetronome,
   dropRendererPage,
   type InitOutput,
   openRenderer,
@@ -7,9 +8,13 @@ import {
   rendererOutput,
   rendererPageInput,
   rendererReady,
+  renderMetronome,
   renderQuantum,
   reserveRendererPages,
   resetRenderer,
+  seekMetronome,
+  setMetronome,
+  setMetronomeBeats,
   setRendererRange,
   setRendererRecordingVolume,
   setRendererTakes,
@@ -20,6 +25,7 @@ import {
   setRendererVolumes,
 } from '@musetric/dsp/stretch';
 import { type RangeFrames } from '@musetric/transport';
+import { type EngineCommandMethods } from '../protocol.cross.js';
 import {
   type playerDataChannel,
   type PlayerPage,
@@ -50,6 +56,10 @@ const createOutputViews = (
 
 const emptyLayout: PlayerStemLayout = { frameCount: 0, pageStarts: [] };
 
+export type MetronomeMessage = Parameters<
+  EngineCommandMethods['setMetronome']
+>[0];
+
 export type PlayerRenderer = {
   mounted: () => boolean;
   mount: (layouts: PlayerStemLayouts, takes: PlayerTakes) => void;
@@ -68,10 +78,16 @@ export type PlayerRenderer = {
   reset: () => void;
   refill: () => void;
   render: (
-    outputs: Float32Array[],
+    frameCount: number,
     frameIndex: number,
     takeFrame: number | undefined,
   ) => number;
+  output: () => Float32Array[];
+  setMetronome: (message: MetronomeMessage, frameIndex: number) => void;
+  seekMetronome: (frameIndex: number) => void;
+  clearMetronome: () => void;
+  renderMetronome: (fromFrameIndex: number, toFrameIndex: number) => void;
+  play: (outputs: Float32Array[]) => void;
 };
 
 export type CreatePlayerRendererOptions = {
@@ -244,21 +260,37 @@ export const createPlayerRenderer = (
     refill: () => {
       refillRenderer(handle);
     },
-    render: (outputs, frameIndex, takeFrame) => {
-      const frameCount = outputs[0].length;
+    render: (frameCount, frameIndex, takeFrame) => {
       const processed = renderQuantum(
         handle,
         frameIndex,
         takeFrame ?? Number.NaN,
         frameCount,
       );
-      const rendered = viewOutput(frameCount);
+      viewOutput(frameCount);
+      return processed;
+    },
+    output: () => outputViews,
+    setMetronome: (message, frameIndex) => {
+      setMetronomeBeats(handle, message.beatsInSamples, message.downbeatMask);
+      setMetronome(handle, message.enabled, message.volume);
+      seekMetronome(handle, frameIndex);
+    },
+    seekMetronome: (frameIndex) => {
+      seekMetronome(handle, frameIndex);
+    },
+    clearMetronome: () => {
+      clearMetronome(handle);
+    },
+    renderMetronome: (fromFrameIndex, toFrameIndex) => {
+      renderMetronome(handle, fromFrameIndex, toFrameIndex);
+    },
+    play: (outputs) => {
       for (let channel = 0; channel < outputs.length; channel += 1) {
         outputs[channel].set(
-          rendered[Math.min(channel, outputChannelCount - 1)],
+          outputViews[Math.min(channel, outputChannelCount - 1)],
         );
       }
-      return processed;
     },
   };
 };
