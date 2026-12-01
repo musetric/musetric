@@ -68,6 +68,8 @@ const listen = (
 ) => {
   const ready = createWaiting<RecordingLatencyCalibrationReady>();
   const done = createWaiting<RecordingLatencyCalibrationDone | undefined>();
+  void ready.promise.catch(() => undefined);
+  void done.promise.catch(() => undefined);
   let settled = false;
   const fail = (error: Error) => {
     settled = true;

@@ -36,22 +36,22 @@ export class MicrophoneCalibrationProcessor
           sampleRate,
         });
       });
-    });
-    port.bindHandlers({
-      start: (message) => {
-        guard(() => {
-          if (!this.runtime) {
-            throw new Error('The calibration started before it booted');
-          }
-          this.runtime.handleStart(message, currentTime);
-        });
-      },
-      release: () => {
-        guard(() => {
-          this.runtime?.release();
-          this.runtime = undefined;
-        });
-      },
+      port.bindHandlers({
+        start: (started) => {
+          guard(() => {
+            if (!this.runtime) {
+              throw new Error('The calibration started without its boot');
+            }
+            this.runtime.handleStart(started, currentTime);
+          });
+        },
+        release: () => {
+          guard(() => {
+            this.runtime?.release();
+            this.runtime = undefined;
+          });
+        },
+      });
     });
   }
 
