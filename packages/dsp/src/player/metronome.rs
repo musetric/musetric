@@ -1,9 +1,7 @@
 use std::f64::consts::PI;
 
-use crate::{
-    page_mix::LoopRange,
-    render::{CHANNELS, js_round},
-};
+use super::range::PlayRange;
+use crate::render::{CHANNELS, js_round};
 
 const REGULAR_FREQUENCY: f64 = 880.0;
 const ACCENT_FREQUENCY: f64 = 1_320.0;
@@ -15,7 +13,7 @@ const TICK_LIMIT: usize = 16;
 pub struct Span {
     pub from: f64,
     pub to: f64,
-    pub range: Option<LoopRange>,
+    pub range: Option<PlayRange>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -65,28 +63,12 @@ const fn whole_to_f64(whole: usize) -> f64 {
 }
 
 #[expect(
-    clippy::cast_precision_loss,
-    reason = "a frame of a range is a whole number far below the f64 mantissa"
-)]
-const fn frame_to_f64(frame: i64) -> f64 {
-    frame as f64
-}
-
-#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "a whole offset into a quantum lies between 0 and the frames of the quantum"
 )]
 const fn to_offset(whole: f64) -> usize {
     whole as usize
-}
-
-fn song_frame(range: &LoopRange, frame: f64) -> f64 {
-    let (from, to) = (frame_to_f64(range.from), frame_to_f64(range.to));
-    if !range.cycle || frame < to {
-        return frame;
-    }
-    from + (frame - from) % (to - from)
 }
 
 #[expect(
@@ -156,9 +138,9 @@ impl Metronome {
             self.render(output, frames);
             return;
         };
-        let (range_from, range_to) = (frame_to_f64(looped.from), frame_to_f64(looped.to));
-        let old = song_frame(looped, span.from);
-        let new = song_frame(looped, span.to);
+        let (range_from, range_to) = (looped.span.from, looped.span.to);
+        let old = looped.song_frame(span.from);
+        let new = looped.song_frame(span.to);
         let end = new.min(range_to);
         if new >= old {
             self.trigger(&Segment {

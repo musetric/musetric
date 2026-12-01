@@ -1,5 +1,5 @@
 import { type PortDispatch } from '@musetric/utils/cross/messagePort';
-import { type EngineLatency, type EngineRange } from '../protocol.cross.js';
+import { type EngineRange } from '../protocol.cross.js';
 import { type playerChannel } from './protocol.cross.js';
 import { recordingStreamChannel } from './recordingStream.cross.js';
 
@@ -22,7 +22,6 @@ export type CreateRecordingRuntimeOptions = {
   getPendingOutputFrameCount: () => number;
   getTempoRatio: () => number;
   getLoop: () => EngineRange | undefined;
-  applyLatency: (counts: EngineLatency) => void;
   countTakeFrames?: (frameCount: number) => void;
 };
 
@@ -43,6 +42,7 @@ export type RecordingRuntime = {
   handleSeek: (frameIndex: number) => void;
   resetInputOffset: () => void;
   isActive: () => boolean;
+  isDraining: () => boolean;
 };
 
 export type RecordingStreamPort = ReturnType<
@@ -60,7 +60,6 @@ export const createRecordingRuntime = (
     getPendingOutputFrameCount,
     getTempoRatio,
     getLoop,
-    applyLatency,
   } = options;
 
   const chunkPool: Float32Array<ArrayBuffer>[] = [];
@@ -271,7 +270,6 @@ export const createRecordingRuntime = (
           chunkPool.push(returned.samples);
         },
       });
-      applyLatency(message);
       recordingOffset = 0;
       recordingSequence = 0;
       resetInputOffset();
@@ -304,5 +302,6 @@ export const createRecordingRuntime = (
     },
     resetInputOffset,
     isActive: () => recordingNotificationPort !== undefined,
+    isDraining: () => drainFrameCount !== undefined,
   };
 };

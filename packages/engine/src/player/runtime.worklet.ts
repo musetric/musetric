@@ -1,19 +1,9 @@
 import { type StemType } from '@musetric/audio/es';
 import { type InitOutput } from '@musetric/dsp/stretch';
-import {
-  createHeardPosition,
-  createHeldPlayheadValue,
-  createMotion,
-  createRangeFrames,
-  getTakeFrame,
-  type RangeFrames,
-} from '@musetric/transport';
-import { createCuts } from './cutFade.worklet.js';
-import { createWorkletLatency } from './latency.worklet.js';
-import {
-  createPlayheadPublisher,
-  type PlayheadPublisher,
-} from './playhead.worklet.js';
+import { type PlayerMotion, type PlayheadValue } from '@musetric/transport';
+import { type EngineRange } from '../protocol.cross.js';
+import { createPlayerCore } from './playerCore.worklet.js';
+import { playheadChannel } from './playhead.cross.js';
 import {
   type playerChannel,
   type playerDataChannel,
@@ -21,13 +11,77 @@ import {
 } from './protocol.cross.js';
 import {
   createRecordingRuntime,
-  type RecordingRuntime,
+  type StartRecordingMessage,
 } from './recording.worklet.js';
-import { createPlayerRenderer } from './renderer.worklet.js';
-import { createStopGlide } from './stopGlide.worklet.js';
 
-type StopMessage = Parameters<PlayerOutboundMethods['stop']>[0];
-type SeekMessage = Parameters<PlayerOutboundMethods['seek']>[0];
+const play = 1;
+const stop = 2;
+const setFrozen = 3;
+const seek = 4;
+const setLatency = 5;
+const setOutputOffset = 6;
+const setRange = 7;
+const startRecording = 8;
+const mount = 9;
+const unmount = 10;
+
+const ack = 1;
+const mounted = 2;
+const playhead = 3;
+const requestWindow = 4;
+const recordingStart = 5;
+const recordingSeek = 6;
+const recordingInputReset = 7;
+
+const motions: PlayerMotion[] = ['stopped', 'rolling', 'held', 'buffering'];
+
+const readLoop = (words: Float64Array, at: number): EngineRange | undefined =>
+  words[at] === 1
+    ? { fromFrame: words[at + 1], toFrame: words[at + 2] }
+    : undefined;
+
+const recordingViewLength = 8;
+
+type RecordingView = {
+  playing: boolean;
+  frameIndex: number;
+  pendingOutputFrameCount: number;
+  tempoRatio: number;
+  loop: EngineRange | undefined;
+  inputLatencyFrameCount: number;
+};
+
+const readRecordingView = (
+  view: RecordingView,
+  words: Float64Array,
+  at: number,
+) => {
+  view.playing = words[at] === 1;
+  view.frameIndex = words[at + 1];
+  view.pendingOutputFrameCount = words[at + 2];
+  view.tempoRatio = words[at + 3];
+  view.loop = readLoop(words, at + 4);
+  view.inputLatencyFrameCount = words[at + 7];
+};
+
+const readLine = (words: Float64Array, at: number): PlayheadValue => {
+  const line = {
+    frameIndex: words[at + 1],
+    revision: words[at + 2],
+    outputFrame: words[at + 3],
+    startOutputFrame: words[at + 4],
+    rate: words[at + 5],
+    endFrame: words[at + 6],
+  };
+  if (words[at] !== 1) {
+    return line;
+  }
+  return {
+    ...line,
+    outputOffset: words[at + 7] === 1 ? words[at + 8] : undefined,
+    loop: readLoop(words, at + 9),
+  };
+};
 
 export type CreatePlayerRuntimeOptions = {
   port: ReturnType<typeof playerChannel.inbound<MessagePort>>;
@@ -48,254 +102,213 @@ export type PlayerRuntime = {
 export const createPlayerRuntime = (
   options: CreatePlayerRuntimeOptions,
 ): PlayerRuntime => {
-  const { port, dataPort, sampleRate, stretch } = options;
-  const playhead: PlayheadPublisher = createPlayheadPublisher(
-    options.playheadPorts,
-    options.getCurrentFrame,
-    sampleRate,
-  );
-
-  let frameCount = 0;
-  let outputOffset: number | undefined = undefined;
-  let revision = 0;
-  let appliedCommand = 0;
-  let playing = false;
-  let frozen = false;
-  let tempoRatio = 1;
+  const { port, dataPort } = options;
+  const playheads = options.playheadPorts.map(playheadChannel.outbound);
+  const core = createPlayerCore(options.stretch, options.sampleRate);
   const trackVolumes: Partial<Record<StemType, number>> = {};
-  let range: RangeFrames | undefined = undefined;
-  const position = createHeardPosition(() => range);
-  let lastOutputFrame = 0;
-  const renderer = createPlayerRenderer({
-    stretch,
-    sampleRate,
-    dataPort,
-    getRange: () => range,
-  });
-  const cuts = createCuts(
-    renderer.fade,
-    () => playing && !frozen && renderer.mounted(),
-  );
-
-  const latency = createWorkletLatency(position, () => playing);
-
-  const heard = createHeldPlayheadValue(0, 0);
-  const readHeard = () => {
-    position.read(heard, revision, outputOffset, frameCount);
-    return heard;
+  const recordingMessages: StartRecordingMessage[] = [];
+  const recording: RecordingView = {
+    playing: false,
+    frameIndex: 0,
+    pendingOutputFrameCount: 0,
+    tempoRatio: 1,
+    loop: undefined,
+    inputLatencyFrameCount: 0,
   };
 
-  const publishHeld = () => {
-    playhead.publishNow(
-      createHeldPlayheadValue(position.getFrameIndex(), revision),
-    );
-  };
-  const glide = createStopGlide(playhead, publishHeld, () => {
-    playhead.publish(readHeard());
-  });
-
-  const motion = createMotion({
-    isPlaying: () => playing,
-    isHeld: () => frozen,
-    isMounted: () => renderer.mounted(),
-  });
-
-  const setPlaying = (positionJump?: true) => {
-    port.methods.setPlaying({
-      command: appliedCommand,
-      playing,
-      motion: motion.settle(),
-      frameIndex: position.getFrameIndex(),
-      revision,
-      positionJump,
-      glide: glide.active() ? true : undefined,
-    });
-  };
-
-  const recordingRuntime: RecordingRuntime = createRecordingRuntime({
+  const recordingRuntime = createRecordingRuntime({
     port,
-    getPlaying: () => playing,
-    getFrameIndex: () => position.getFrameIndex(),
-    getInputLatencyFrameCount: latency.getInputFrameCount,
-    getPendingOutputFrameCount: () =>
-      playing
-        ? position.getPendingOutputFrameCount()
-        : latency.getOutputFrameCount(),
-    getTempoRatio: () => tempoRatio,
-    getLoop: () => (range?.repeat === 'cycle' ? range.range : undefined),
-    applyLatency: latency.apply,
+    getPlaying: () => recording.playing,
+    getFrameIndex: () => recording.frameIndex,
+    getInputLatencyFrameCount: () => recording.inputLatencyFrameCount,
+    getPendingOutputFrameCount: () => recording.pendingOutputFrameCount,
+    getTempoRatio: () => recording.tempoRatio,
+    getLoop: () => recording.loop,
     countTakeFrames: options.countTakeFrames,
   });
 
-  const finishPlayback = (nextFrameIndex: number) => {
-    glide.clear();
-    position.begin(nextFrameIndex);
-    playing = false;
-    cuts.fade.mute();
-    recordingRuntime.resetInputOffset();
-    renderer.reset();
-    renderer.seekMetronome(nextFrameIndex);
-    renderer.clearMetronome();
-    publishHeld();
-    setPlaying(true);
+  const syncRecording = () => {
+    core.setRecording(
+      recordingRuntime.isActive(),
+      recordingRuntime.isDraining(),
+    );
   };
 
-  const applyStop = (message: StopMessage) => () => {
-    appliedCommand = message.command;
-    revision = message.revision;
-    const soundEnd =
-      playing && !frozen
-        ? glide.start(
-            readHeard(),
-            position.getRenderFrameIndex(),
-            lastOutputFrame,
-          )
-        : undefined;
-    playing = false;
-    if (soundEnd !== undefined) {
-      position.begin(soundEnd);
-    } else if (!glide.active()) {
-      position.begin(message.frameIndex);
-      publishHeld();
+  type ReadEvent = (words: Float64Array, at: number) => number;
+  const readers: ReadEvent[] = [];
+  readers[ack] = (words, at) => {
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- an ack, once per command or change of motion
+    port.methods.setPlaying({
+      command: words[at + 1],
+      playing: words[at + 2] === 1,
+      motion: motions[words[at + 3]],
+      frameIndex: words[at + 4],
+      revision: words[at + 5],
+      positionJump: words[at + 6] === 1 ? true : undefined,
+      glide: words[at + 7] === 1 ? true : undefined,
+    });
+    return at + 8;
+  };
+  readers[mounted] = (_words, at) => {
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a song is mounted
+    port.methods.mounted();
+    return at + 1;
+  };
+  readers[playhead] = (words, at) => {
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- the playhead's 15 Hz pulse, or a change of its line
+    const line = readLine(words, at + 1);
+    for (let index = 0; index < playheads.length; index += 1) {
+      // eslint-disable-next-line musetric/no-audio-thread-allocations -- the playhead's 15 Hz pulse, or a change of its line
+      playheads[index].methods.publish(line);
     }
-    renderer.clearMetronome();
-    setPlaying();
-    renderer.requestWindow(position.getFrameIndex(), true);
+    return at + 13;
   };
-
-  const applySeek = (message: SeekMessage) => () => {
-    appliedCommand = message.command;
-    revision = message.revision;
-    const { frameIndex } = message;
-    glide.seek(frameIndex, revision);
-    position.begin(frameIndex);
+  readers[requestWindow] = (words, at) => {
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- a window request, on a jump or after 12000 frames of the song
+    dataPort.methods.requestWindow({
+      frameIndex: words[at + 1],
+      loop: readLoop(words, at + 2),
+    });
+    return at + 5;
+  };
+  readers[recordingStart] = (words, at) => {
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a take starts
+    readRecordingView(recording, words, at + 1);
+    const message = recordingMessages.shift();
+    if (!message) {
+      // eslint-disable-next-line musetric/no-audio-thread-allocations -- never, a take the worklet was not sent stops the player
+      throw new Error('The player started a take it was not sent');
+    }
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a take starts
+    recordingRuntime.start(message);
+    return at + 1 + recordingViewLength;
+  };
+  readers[recordingSeek] = (words, at) => {
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, at a seek
+    readRecordingView(recording, words, at + 2);
     if (recordingRuntime.isActive()) {
-      recordingRuntime.handleSeek(frameIndex);
+      // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, at a seek during a take
+      recordingRuntime.handleSeek(words[at + 1]);
     }
-    renderer.reset();
-    renderer.seekMetronome(frameIndex);
-    renderer.clearMetronome();
-    if (!glide.active()) {
-      publishHeld();
+    return at + 2 + recordingViewLength;
+  };
+  readers[recordingInputReset] = (words, at) => {
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the song starts or stops
+    readRecordingView(recording, words, at + 1);
+    recordingRuntime.resetInputOffset();
+    return at + 1 + recordingViewLength;
+  };
+
+  const post = () => {
+    const { words, start, end } = core.events();
+    let at = start;
+    while (at < end) {
+      const read = readers.at(words[at]);
+      if (!read) {
+        // eslint-disable-next-line musetric/no-audio-thread-allocations -- never, an event the shell does not know stops the player
+        throw new Error(`The player posted an unknown event ${words[at]}`);
+      }
+      at = read(words, at);
     }
-    renderer.requestWindow(frameIndex, true);
-    setPlaying();
+    syncRecording();
+  };
+
+  const apply = (command: number[]) => {
+    core.apply(options.getCurrentFrame(), command);
+    post();
   };
 
   dataPort.bindHandlers({
     mount: (message) => {
-      cuts.flush();
-      glide.clear();
-      frameCount = message.frameCount;
-      renderer.mount(message.layouts, message);
-      renderer.refill();
-      position.begin(0);
-      playing = false;
-      recordingRuntime.resetInputOffset();
-      publishHeld();
-      setPlaying();
-      renderer.requestWindow(0, true);
-      port.methods.mounted();
+      core.mount(message.layouts, message);
+      apply([mount, message.frameCount]);
     },
-    setTakes: renderer.setTakes,
-    putPage: renderer.put,
+    setTakes: core.setTakes,
+    putPage: core.put,
     dropPages: (message) => {
-      renderer.drop(message.pages);
+      core.drop(message.pages);
     },
     unmount: () => {
-      cuts.flush();
-      glide.clear();
-      frameCount = 0;
-      renderer.release();
-      position.begin(0);
-      playing = false;
-      recordingRuntime.resetInputOffset();
-      renderer.reset();
-      publishHeld();
-      setPlaying();
+      apply([unmount]);
+      core.release();
     },
   });
 
   port.bindHandlers({
     play: (message) => {
-      cuts.after(() => {
-        appliedCommand = message.command;
-        revision = message.revision;
-        if (!renderer.mounted()) {
-          setPlaying();
-          return;
-        }
-
-        latency.apply(message);
-        renderer.seekMetronome(position.getFrameIndex());
-        playing = true;
-        recordingRuntime.resetInputOffset();
-        setPlaying();
-      });
+      apply([
+        play,
+        message.command,
+        message.revision,
+        message.latencyFrameCount,
+        message.inputLatencyFrameCount,
+      ]);
     },
     stop: (message) => {
-      cuts.cut(applyStop(message));
+      apply([stop, message.command, message.revision, message.frameIndex]);
     },
     setFrozen: (message) => {
-      (message.frozen ? cuts.cut : cuts.after)(() => {
-        appliedCommand = message.command;
-        frozen = message.frozen;
-        renderer.reset();
-        setPlaying();
-      });
+      apply([setFrozen, message.command, message.frozen ? 1 : 0]);
     },
     seek: (message) => {
-      cuts.cut(applySeek(message));
+      apply([seek, message.command, message.revision, message.frameIndex]);
     },
     setLatency: (message) => {
-      latency.apply(message);
+      apply([
+        setLatency,
+        message.latencyFrameCount,
+        message.inputLatencyFrameCount,
+      ]);
     },
     setOutputClock: (message) => {
-      outputOffset = message.outputOffset;
+      apply([setOutputOffset, message.outputOffset]);
     },
     setTransposeSemitones: (message) => {
-      renderer.setTransposeSemitones(message.transposeSemitones);
+      core.setTransposeSemitones(message.transposeSemitones);
     },
     setVoiceOctave: (message) => {
-      renderer.setVoice(message.voiceOctave, message.shifted);
-      renderer.refill();
+      core.setVoice(message.voiceOctave, message.shifted);
+      core.refill();
     },
     setTempoRatio: (message) => {
-      tempoRatio = message.tempoRatio;
-      renderer.setTempoRatio(message.tempoRatio);
+      core.setTempoRatio(message.tempoRatio);
     },
     setTrackVolume: (message) => {
       trackVolumes[message.stemType] = message.volume;
-      renderer.setVolumes(trackVolumes);
-      renderer.refill();
+      core.setVolumes(trackVolumes);
+      core.refill();
     },
     setRecordingVolume: (message) => {
-      renderer.setRecordingVolume(message.volume);
+      core.setRecordingVolume(message.volume);
     },
     setMetronome: (message) => {
-      renderer.setMetronome(message, position.getFrameIndex());
+      core.setMetronome(message);
     },
     setRange: (message) => {
-      cuts.after(() => {
-        glide.clear();
-        range = message.range
-          ? createRangeFrames(message.range, message.repeat, message.stopFrame)
-          : undefined;
-        renderer.setRange(range);
-        renderer.refill();
-        renderer.requestWindow(position.getFrameIndex(), true);
-        appliedCommand = message.command;
-        setPlaying();
-      });
+      apply([
+        setRange,
+        message.command,
+        message.range ? 1 : 0,
+        message.range?.fromFrame ?? 0,
+        message.range?.toFrame ?? 0,
+        message.repeat === 'once' ? 1 : 0,
+        message.stopFrame === undefined ? 0 : 1,
+        message.stopFrame ?? 0,
+      ]);
     },
     startRecording: (message) => {
-      cuts.after(() => {
-        revision = message.revision;
-        recordingRuntime.start(message);
-      });
+      recordingMessages.push(message);
+      apply([
+        startRecording,
+        message.revision,
+        message.latencyFrameCount,
+        message.inputLatencyFrameCount,
+      ]);
     },
     flushRecording: () => {
+      recording.inputLatencyFrameCount = core.inputLatency();
       recordingRuntime.drain();
+      syncRecording();
     },
     measure: (message) => {
       options.measure?.(message);
@@ -308,67 +321,20 @@ export const createPlayerRuntime = (
       for (let channel = 0; channel < outputs.length; channel += 1) {
         outputs[channel].fill(0);
       }
-
-      cuts.settle();
-      const outputFrame = options.getCurrentFrame();
-      if (!renderer.mounted() || !playing) {
+      const frameCount = outputs[0].length;
+      const rolling = core.begin(options.getCurrentFrame(), frameCount);
+      post();
+      if (rolling) {
+        recording.playing = true;
+        recordingRuntime.processInput(inputs);
+      } else {
         recordingRuntime.processDrain(inputs);
-        glide.advance(outputFrame);
-        return;
       }
-      lastOutputFrame = outputFrame;
-      const outputFrameCount = outputs[0].length;
-
-      if (frozen) {
-        recordingRuntime.processDrain(inputs);
-        position.hold(outputFrame, outputFrameCount);
-        glide.publishPlaying(outputFrame);
-        return;
+      syncRecording();
+      if (core.end()) {
+        core.play(outputs, frameCount);
       }
-
-      const currentOutputFrameIndex = position.getRenderFrameIndex();
-      renderer.requestWindow(currentOutputFrameIndex);
-      const ready =
-        recordingRuntime.isActive() || renderer.ready(currentOutputFrameIndex);
-      if (!ready && cuts.fade.silent()) {
-        // eslint-disable-next-line musetric/no-audio-thread-allocations -- a change of motion is reported once
-        motion.moveTo('buffering', setPlaying);
-        recordingRuntime.processDrain(inputs);
-        position.hold(outputFrame, outputFrameCount);
-        glide.publishPlaying(outputFrame);
-        return;
-      }
-      // eslint-disable-next-line musetric/no-audio-thread-allocations -- a change of motion is reported once
-      motion.moveTo('rolling', setPlaying);
-      cuts.follow(ready);
-
-      recordingRuntime.processInput(inputs);
-
-      const processedFrameCount = renderer.render(
-        outputFrameCount,
-        currentOutputFrameIndex,
-        getTakeFrame(
-          range,
-          currentOutputFrameIndex,
-          recordingRuntime.isActive(),
-        ),
-      );
-      position.advance(outputFrame, outputFrameCount, processedFrameCount);
-      renderer.play(outputs);
-      const frameIndex = position.getFrameIndex();
-      if (range?.repeat === 'once' && frameIndex >= range.endFrame) {
-        // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a range played once ends
-        finishPlayback(range.range.fromFrame);
-        return;
-      }
-
-      if (frameIndex >= frameCount) {
-        // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the song ends
-        finishPlayback(0);
-        return;
-      }
-
-      glide.publishPlaying(outputFrame);
+      post();
     },
   };
 };

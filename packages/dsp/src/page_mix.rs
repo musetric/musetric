@@ -394,11 +394,6 @@ impl PageMixer {
     }
 
     #[must_use]
-    pub const fn range(&self) -> Option<LoopRange> {
-        self.range
-    }
-
-    #[must_use]
     pub fn track_resident(&self, track: usize, frame: i64) -> bool {
         self.tracks
             .get(track)

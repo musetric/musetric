@@ -1,36 +1,31 @@
 import { type StemType, stemTypes } from '@musetric/audio/es';
 import {
-  clearMetronome,
-  cutFadeSilent,
-  dropRendererPage,
+  applyPlayer,
+  beginPlayerQuantum,
+  dropPlayerPage,
+  endPlayerQuantum,
   type InitOutput,
-  muteCutFade,
-  openRenderer,
-  refillRenderer,
-  rendererOutput,
-  rendererPageInput,
-  rendererReady,
-  renderQuantum,
-  reserveRendererPages,
-  resetRenderer,
-  riseCutFade,
-  seekMetronome,
+  openPlayer,
+  playerEvents,
+  playerInputLatency,
+  playerOutput,
+  playerPageInput,
+  refillPlayer,
+  reservePlayerPages,
   setMetronome,
   setMetronomeBeats,
-  setRendererRange,
-  setRendererRecordingVolume,
-  setRendererTakes,
-  setRendererTempo,
-  setRendererTrack,
-  setRendererTranspose,
-  setRendererVoice,
-  setRendererVolumes,
+  setPlayerRecording,
+  setPlayerRecordingVolume,
+  setPlayerTakes,
+  setPlayerTempo,
+  setPlayerTrack,
+  setPlayerTranspose,
+  setPlayerVoice,
+  setPlayerVolumes,
+  takePlayerEvents,
 } from '@musetric/dsp/stretch';
-import { type RangeFrames } from '@musetric/transport';
 import { type EngineCommandMethods } from '../protocol.cross.js';
-import { type CutFade } from './cutFade.worklet.js';
 import {
-  type playerDataChannel,
   type PlayerPage,
   type PlayerPageKey,
   type PlayerStemLayout,
@@ -39,7 +34,6 @@ import {
   stemTracks,
 } from './protocol.cross.js';
 
-const windowReportFrameCount = 12000;
 const outputChannelCount = 2;
 
 const createOutputViews = (
@@ -63,54 +57,46 @@ export type MetronomeMessage = Parameters<
   EngineCommandMethods['setMetronome']
 >[0];
 
-export type PlayerRenderer = {
-  mounted: () => boolean;
+export type PlayerEvents = {
+  words: Float64Array;
+  start: number;
+  end: number;
+};
+
+export type PlayerCore = {
   mount: (layouts: PlayerStemLayouts, takes: PlayerTakes) => void;
+  release: () => void;
   setTakes: (takes: PlayerTakes) => void;
   put: (page: PlayerPage) => void;
   drop: (pages: PlayerPageKey[]) => void;
-  release: () => void;
-  ready: (frameIndex: number) => boolean;
-  setRange: (range: RangeFrames | undefined) => void;
   setVolumes: (volumes: Partial<Record<StemType, number>>) => void;
-  requestWindow: (frameIndex: number, force?: true) => void;
   setTempoRatio: (tempoRatio: number) => void;
   setTransposeSemitones: (transposeSemitones: number) => void;
   setVoice: (voiceOctave: number, shifted: boolean) => void;
   setRecordingVolume: (volume: number) => void;
-  reset: () => void;
+  setMetronome: (message: MetronomeMessage) => void;
   refill: () => void;
-  render: (
-    frameCount: number,
-    frameIndex: number,
-    takeFrame: number | undefined,
-  ) => number;
-  fade: CutFade;
-  setMetronome: (message: MetronomeMessage, frameIndex: number) => void;
-  seekMetronome: (frameIndex: number) => void;
-  clearMetronome: () => void;
-  play: (outputs: Float32Array[]) => void;
+  apply: (at: number, command: number[]) => void;
+  begin: (at: number, frameCount: number) => boolean;
+  end: () => boolean;
+  setRecording: (active: boolean, draining: boolean) => void;
+  inputLatency: () => number;
+  events: () => PlayerEvents;
+  play: (outputs: Float32Array[], frameCount: number) => void;
 };
 
-export type CreatePlayerRendererOptions = {
-  stretch: InitOutput;
-  sampleRate: number;
-  dataPort: ReturnType<typeof playerDataChannel.inbound<MessagePort>>;
-  getRange: () => RangeFrames | undefined;
-};
-
-export const createPlayerRenderer = (
-  options: CreatePlayerRendererOptions,
-): PlayerRenderer => {
-  const { stretch, dataPort, getRange } = options;
-  const handle = openRenderer(options.sampleRate);
+export const createPlayerCore = (
+  stretch: InitOutput,
+  sampleRate: number,
+): PlayerCore => {
+  const handle = openPlayer(sampleRate);
   let outputViews: Float32Array[] = [];
-  let mounted = false;
-  let reportedFrameIndex: number | undefined = undefined;
+  let heap = new Float64Array(stretch.memory.buffer);
+  const events: PlayerEvents = { words: heap, start: 0, end: 0 };
   let takeTracks: number[] = [];
 
   const viewOutput = (frameCount: number): Float32Array[] => {
-    const pointer = rendererOutput(handle);
+    const pointer = playerOutput(handle);
     const first = outputViews.at(0);
     if (
       !first ||
@@ -129,7 +115,7 @@ export const createPlayerRenderer = (
   };
 
   const setTrack = (track: number, layout: PlayerStemLayout) => {
-    setRendererTrack(
+    setPlayerTrack(
       handle,
       track,
       layout.frameCount,
@@ -156,10 +142,10 @@ export const createPlayerRenderer = (
         take.octave,
         take.frameCount,
       ]);
-    if (!setRendererTakes(handle, Float64Array.from(pieces))) {
+    if (!setPlayerTakes(handle, Float64Array.from(pieces))) {
       throw new Error('The takes of the recording do not fit the renderer');
     }
-    reserveRendererPages(handle, message.residentPageLimit);
+    reservePlayerPages(handle, message.residentPageLimit);
   };
 
   const release = () => {
@@ -167,24 +153,20 @@ export const createPlayerRenderer = (
       setTrack(stemTracks[stem], emptyLayout);
     }
     setTakes({ takes: [], residentPageLimit: 0 });
-    mounted = false;
-    reportedFrameIndex = undefined;
   };
 
   return {
-    mounted: () => mounted,
     mount: (layouts, takes) => {
       release();
       for (const stem of stemTypes) {
         setTrack(stemTracks[stem], layouts[stem]);
       }
       setTakes(takes);
-      mounted = true;
-      reportedFrameIndex = undefined;
     },
+    release,
     setTakes,
     put: (page) => {
-      const pointer = rendererPageInput(
+      const pointer = playerPageInput(
         handle,
         page.track,
         page.index,
@@ -201,101 +183,61 @@ export const createPlayerRenderer = (
     },
     drop: (pages) => {
       for (const page of pages) {
-        dropRendererPage(handle, page.track, page.index);
+        dropPlayerPage(handle, page.track, page.index);
       }
     },
-    release,
-    ready: (frameIndex) => rendererReady(handle, frameIndex),
-    setRange: (range) => {
-      setRendererRange(
-        handle,
-        range?.repeat === 'cycle',
-        range
-          ? Float64Array.of(
-              range.range.fromFrame,
-              range.range.toFrame,
-              range.endFrame,
-            )
-          : new Float64Array(0),
-      );
-    },
     setVolumes: (volumes) => {
-      setRendererVolumes(
+      setPlayerVolumes(
         handle,
         Float32Array.from(stemTypes, (stem) => volumes[stem] ?? 1),
       );
     },
-    requestWindow: (frameIndex, force) => {
-      if (!mounted) {
-        return;
-      }
-      if (
-        !force &&
-        reportedFrameIndex !== undefined &&
-        Math.abs(frameIndex - reportedFrameIndex) < windowReportFrameCount
-      ) {
-        return;
-      }
-      reportedFrameIndex = frameIndex;
-      const range = getRange();
-      // eslint-disable-next-line musetric/no-audio-thread-allocations -- a window request, on a jump or after 12000 frames of the song
-      dataPort.methods.requestWindow({
-        frameIndex,
-        loop: range?.repeat === 'cycle' ? range.range : undefined,
-      });
-    },
     setTempoRatio: (tempoRatio) => {
-      setRendererTempo(handle, tempoRatio);
+      setPlayerTempo(handle, tempoRatio);
     },
     setTransposeSemitones: (transposeSemitones) => {
-      setRendererTranspose(handle, transposeSemitones);
+      setPlayerTranspose(handle, transposeSemitones);
     },
     setVoice: (voiceOctave, shifted) => {
-      setRendererVoice(handle, voiceOctave, shifted);
+      setPlayerVoice(handle, voiceOctave, shifted);
     },
     setRecordingVolume: (volume) => {
-      setRendererRecordingVolume(handle, volume);
+      setPlayerRecordingVolume(handle, volume);
     },
-    reset: () => {
-      resetRenderer(handle);
-    },
-    refill: () => {
-      refillRenderer(handle);
-    },
-    render: (frameCount, frameIndex, takeFrame) => {
-      const processed = renderQuantum(
-        handle,
-        frameIndex,
-        takeFrame ?? Number.NaN,
-        frameCount,
-      );
-      viewOutput(frameCount);
-      return processed;
-    },
-    fade: {
-      silent: () => cutFadeSilent(handle),
-      rise: (rising) => {
-        riseCutFade(handle, rising);
-      },
-      mute: () => {
-        muteCutFade(handle);
-      },
-    },
-    setMetronome: (message, frameIndex) => {
+    setMetronome: (message) => {
       setMetronomeBeats(handle, message.beatsInSamples, message.downbeatMask);
       setMetronome(handle, message.enabled, message.volume);
-      seekMetronome(handle, frameIndex);
     },
-    seekMetronome: (frameIndex) => {
-      seekMetronome(handle, frameIndex);
+    refill: () => {
+      refillPlayer(handle);
     },
-    clearMetronome: () => {
-      clearMetronome(handle);
+    apply: (at, command) => {
+      if (!applyPlayer(handle, at, command)) {
+        throw new Error(`The player does not know the command ${command[0]}`);
+      }
     },
-    play: (outputs) => {
+    begin: (at, frameCount) => beginPlayerQuantum(handle, at, frameCount),
+    end: () => endPlayerQuantum(handle),
+    setRecording: (active, draining) => {
+      setPlayerRecording(handle, active, draining);
+    },
+    inputLatency: () => playerInputLatency(handle),
+    events: () => {
+      const length = takePlayerEvents(handle);
+      if (heap.buffer !== stretch.memory.buffer) {
+        // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the module's memory grows
+        heap = new Float64Array(stretch.memory.buffer);
+        events.words = heap;
+      }
+      events.start = playerEvents(handle) / Float64Array.BYTES_PER_ELEMENT;
+      events.end = events.start + length;
+      return events;
+    },
+    play: (outputs, frameCount) => {
+      const rendered = viewOutput(frameCount);
       for (let channel = 0; channel < outputs.length; channel += 1) {
         outputs[channel].set(
-          outputViews[Math.min(channel, outputChannelCount - 1)],
+          rendered[Math.min(channel, outputChannelCount - 1)],
         );
       }
     },

@@ -91,18 +91,19 @@ reads the engine only through them.
 
 ## Position and transport
 
-Their pure core lies in [`@musetric/transport`](../transport/readme.md), and
-the engine runs it on its threads.
+The audio thread's part lies in the player's core of
+[`@musetric/dsp`](../dsp/readme.md), which the worklet runs through
+`player/playerCore.worklet.ts`, and the page's part in
+[`@musetric/transport`](../transport/readme.md).
 
-- The worklet's timeline map (`heardPosition.ts` of `@musetric/transport`) is
-  the only writer of the position. It publishes the playhead on every change of its
-  line and in a pulse of 15 Hz to the main thread and the spectrogram worker
-  (`player/playhead.worklet.ts`), and each of them shows it through one
-  presenter (`playheadPresenter.ts`)
+- The core's timeline map is the only writer of the position. The core
+  publishes the playhead on every change of its line and in a pulse of 15 Hz,
+  the worklet posts it to the main thread and the spectrogram worker, and each
+  of them shows it through one presenter (`playheadPresenter.ts`)
   ([#1369](https://github.com/musetric/musetric/issues/1369)).
-- The transport has one writer on each thread: the session machine
+- The transport has one writer on each side: the session machine
   (`session.ts` of `@musetric/transport`) holds what the user asked for, and
-  the worklet's motion (`motion.ts`) what really sounds
+  the core's motion what really sounds
   ([#1371](https://github.com/musetric/musetric/issues/1371)). The session
   machine also writes `transport` of `EngineState`, the four readings above,
   with each of its transitions.

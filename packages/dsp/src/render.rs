@@ -155,11 +155,6 @@ impl Renderer {
         self.mixer.set_range(range);
     }
 
-    #[must_use]
-    pub const fn range(&self) -> Option<LoopRange> {
-        self.mixer.range()
-    }
-
     pub const fn set_recording_volume(&mut self, volume: f32) {
         self.recording_volume = volume;
     }
