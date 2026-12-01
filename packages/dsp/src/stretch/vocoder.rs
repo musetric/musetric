@@ -205,7 +205,7 @@ fn preset_frames(sample_rate: u32, seconds: f64) -> usize {
     reason = "the multiplier is stored as f32, like the original, and a few semitones are exact in f32"
 )]
 fn semitones_to_multiplier(semitones: i32) -> f32 {
-    2.0_f64.powf(f64::from(semitones as f32 / 12.0)) as f32
+    libm::pow(2.0, f64::from(semitones as f32 / 12.0)) as f32
 }
 
 #[expect(
@@ -214,6 +214,10 @@ fn semitones_to_multiplier(semitones: i32) -> f32 {
 )]
 fn tonality_limit(sample_rate: u32, multiplier: f32) -> f32 {
     TONALITY_LIMIT_HZ / sample_rate as f32 / multiplier.sqrt()
+}
+
+fn phasor(phase: f32) -> Complex32 {
+    Complex32::new(libm::cosf(phase), libm::sinf(phase))
 }
 
 impl Engine {
@@ -513,8 +517,8 @@ impl Engine {
         let turn = 2.0 * std::f32::consts::PI;
         let first = self.stft.band_to_frequency(0.0);
         let step = self.stft.band_to_frequency(1.0) - first;
-        let start = Complex32::from_polar(1.0, first * interval * turn);
-        let delta = Complex32::from_polar(1.0, step * interval * turn);
+        let start = phasor(first * interval * turn);
+        let delta = phasor(step * interval * turn);
         for bins in self.bins.chunks_exact_mut(self.bands) {
             let mut rotation = start;
             for bin in bins {

@@ -162,7 +162,7 @@ fn kernel_table(cutoff: f64) -> Vec<f64> {
                 }
                 let window = bessel_i0(BETA * shape.sqrt()) / scale;
                 let x = PI * cutoff * distance;
-                let sinc = if x == 0.0 { 1.0 } else { x.sin() / x };
+                let sinc = if x == 0.0 { 1.0 } else { libm::sin(x) / x };
                 cutoff * sinc * window
             })
             .collect();
@@ -189,7 +189,7 @@ mod tests {
     fn tone(frequency: f64, length: usize) -> Vec<f32> {
         (0..length)
             .map(|index| {
-                (0.5 * (TAU * frequency * f64::from(u32::try_from(index).unwrap()) / RATE).sin())
+                (0.5 * libm::sin(TAU * frequency * f64::from(u32::try_from(index).unwrap()) / RATE))
                     as f32
             })
             .collect()
@@ -223,7 +223,7 @@ mod tests {
             let mut error = 0.0_f64;
             let mut position = start;
             for value in &output {
-                let exact = 0.5 * (TAU * frequency * position / RATE).sin();
+                let exact = 0.5 * libm::sin(TAU * frequency * position / RATE);
                 error = error.max((f64::from(*value) - exact).abs());
                 position += ratio;
             }

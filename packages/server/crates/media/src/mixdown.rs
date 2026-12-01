@@ -747,7 +747,7 @@ mod tests {
         let step = std::f32::consts::TAU * 1_000.0 / 48_000.0;
         let tone: Vec<f32> = (0..TONE_FRAMES)
             .scan(0.0_f32, |phase, _| {
-                let value = phase.sin() * TONE_AMPLITUDE;
+                let value = libm::sinf(*phase) * TONE_AMPLITUDE;
                 *phase += step;
                 Some([value, value])
             })
@@ -908,7 +908,9 @@ mod tests {
     async fn stretches_a_short_take_recorded_at_another_tempo() {
         let sung = PathBuf::from("take.wav");
         let tone: Vec<f32> = (0..24_000_u16)
-            .map(|frame| (std::f32::consts::TAU * 440.0 * f32::from(frame) / 48_000.0).sin() * 0.25)
+            .map(|frame| {
+                libm::sinf(std::f32::consts::TAU * 440.0 * f32::from(frame) / 48_000.0) * 0.25
+            })
             .collect();
         let fixture = Fixture(vec![(sung.clone(), mono(&tone))]);
         let scene = Scene {
@@ -970,7 +972,7 @@ mod tests {
         let tone: Vec<f32> = (0..frames)
             .flat_map(|frame| {
                 let value =
-                    (std::f32::consts::TAU * 440.0 * f32::from(frame) / 48_000.0).sin() * 0.25;
+                    libm::sinf(std::f32::consts::TAU * 440.0 * f32::from(frame) / 48_000.0) * 0.25;
                 [value, value]
             })
             .collect();

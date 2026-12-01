@@ -40,7 +40,7 @@ pub(crate) struct HalfBinFft {
 )]
 fn unit(phase: f64) -> Complex32 {
     let rounded = f64::from(phase as f32);
-    Complex32::new(rounded.cos() as f32, rounded.sin() as f32)
+    Complex32::new(libm::cos(rounded) as f32, libm::sin(rounded) as f32)
 }
 
 #[expect(

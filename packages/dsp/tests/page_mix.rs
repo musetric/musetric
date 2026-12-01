@@ -77,7 +77,10 @@ mod tests {
                 (1.0, 0.0)
             } else {
                 let t = (f64::from(u32::try_from(at - tail).expect("fits")) + 0.5) / crossfade;
-                ((t * FRAC_PI_2).cos() as f32, (t * FRAC_PI_2).sin() as f32)
+                (
+                    libm::cos(t * FRAC_PI_2) as f32,
+                    libm::sin(t * FRAC_PI_2) as f32,
+                )
             };
             for (channel, sum) in sums.iter_mut().skip(offset).step_by(count).enumerate() {
                 let samples = &channels[channel.min(channels.len() - 1)];
