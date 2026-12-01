@@ -18,14 +18,39 @@ export class MicrophoneCalibrationProcessor
   constructor() {
     super();
     const port = microphoneCalibrationChannel.inbound(this.port);
-    port.bindHandlers({
-      start: (message) => {
-        this.runtime ??= createMicrophoneCalibrationRuntime({
+    const guard = (act: () => void) => {
+      try {
+        act();
+      } catch (error) {
+        this.runtime = undefined;
+        port.methods.failed({
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    };
+    port.bindBoot((message) => {
+      guard(() => {
+        this.runtime = createMicrophoneCalibrationRuntime({
           port,
           capture: loadCapture(message.captureModule),
           sampleRate,
         });
-        this.runtime.handleStart(message, currentTime);
+      });
+    });
+    port.bindHandlers({
+      start: (message) => {
+        guard(() => {
+          if (!this.runtime) {
+            throw new Error('The calibration started before it booted');
+          }
+          this.runtime.handleStart(message, currentTime);
+        });
+      },
+      release: () => {
+        guard(() => {
+          this.runtime?.release();
+          this.runtime = undefined;
+        });
       },
     });
   }

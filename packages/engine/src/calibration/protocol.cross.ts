@@ -1,25 +1,37 @@
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
 
-export type RecordingLatencyCalibrationPeak = {
-  clickFrame: number;
-  onsetFrame: number;
-  peakValue: number;
-  noiseValue: number;
-};
+export const recordingLatencyCalibrationClickVerdicts = [
+  'clear',
+  'faint',
+  'stray',
+  'missed',
+] as const;
 
-export type RecordingLatencyCalibrationClickVerdict =
-  'clear' | 'faint' | 'stray' | 'missed';
+export const recordingLatencyCalibrationOutcomeKinds = [
+  'measured',
+  'quiet',
+  'unsteady',
+  'noisy',
+  'silent',
+] as const;
 
 export type RecordingLatencyCalibrationOutcome =
   | {
       kind: 'measured';
+      latencyFrameCount: number;
       measuredLatencyFrameCounts: number[];
-      medianLatencyFrameCount: number;
     }
-  | { kind: 'noisy' }
-  | { kind: 'quiet' }
-  | { kind: 'unsteady' }
-  | { kind: 'silent' };
+  | {
+      kind: Exclude<
+        (typeof recordingLatencyCalibrationOutcomeKinds)[number],
+        'measured'
+      >;
+    };
+
+export type RecordingLatencyCalibrationReady = {
+  clickCount: number;
+  seconds: number;
+};
 
 export type RecordingLatencyCalibrationStart = {
   searchOffsetFrameCount: number;
@@ -31,6 +43,16 @@ export type RecordingLatencyCalibrationLevel = {
   quiet: number;
 };
 
+export type RecordingLatencyCalibrationPeak = {
+  clickFrame: number;
+  onsetFrame: number;
+  peakValue: number;
+  noiseValue: number;
+};
+
+export type RecordingLatencyCalibrationClickVerdict =
+  (typeof recordingLatencyCalibrationClickVerdicts)[number];
+
 export type RecordingLatencyCalibrationClickPeak = {
   clickIndex: number;
   peak: RecordingLatencyCalibrationPeak;
@@ -38,24 +60,23 @@ export type RecordingLatencyCalibrationClickPeak = {
 };
 
 export type RecordingLatencyCalibrationDone = {
-  peaks: RecordingLatencyCalibrationPeak[];
   verdicts: RecordingLatencyCalibrationClickVerdict[];
   outcome: RecordingLatencyCalibrationOutcome;
 };
 
 export type RecordingLatencyCalibrationInboundMethods = {
+  ready: (message: RecordingLatencyCalibrationReady) => void;
   level: (message: RecordingLatencyCalibrationLevel) => void;
   heard: (message: RecordingLatencyCalibrationClickPeak) => void;
   closed: (message: RecordingLatencyCalibrationClickPeak) => void;
   done: (message: RecordingLatencyCalibrationDone) => void;
+  failed: (message: { message: string }) => void;
 };
 
 export type RecordingLatencyCalibrationOutboundMethods = {
-  start: (
-    message: RecordingLatencyCalibrationStart & {
-      captureModule: WebAssembly.Module;
-    },
-  ) => void;
+  boot: (message: { captureModule: WebAssembly.Module }) => void;
+  start: (message: RecordingLatencyCalibrationStart) => void;
+  release: () => void;
 };
 
 export const microphoneCalibrationChannel = createMessageChannel<
@@ -63,10 +84,10 @@ export const microphoneCalibrationChannel = createMessageChannel<
   RecordingLatencyCalibrationOutboundMethods
 >({
   inbound: {
-    keys: ['level', 'heard', 'closed', 'done'],
+    keys: ['ready', 'level', 'heard', 'closed', 'done', 'failed'],
   },
   outbound: {
-    keys: ['start'],
+    keys: ['boot', 'start', 'release'],
   },
 });
 

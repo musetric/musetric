@@ -2,7 +2,8 @@ use std::f64::consts::PI;
 
 use super::{
     analysis::{Peak, Verdict, verdict},
-    schedule::CLICK_FREQUENCY,
+    frames::{to_f64, to_index, to_sample},
+    schedule::{CLICK_COUNT, CLICK_FREQUENCY, longest_window},
 };
 use crate::render::js_round;
 
@@ -14,6 +15,7 @@ const QUIET_TIME_SECONDS: f64 = 0.3;
 const QUIET_GATE_RATIO: f64 = 4.0;
 const FADED_RATIO: f64 = 0.25;
 const FADE_LIMIT_SECONDS: f64 = 0.1;
+const EVENTS_RESERVE: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
@@ -31,6 +33,7 @@ pub enum Event {
         peak: Peak,
     },
     Done,
+    Failed,
 }
 
 struct BandPass {
@@ -98,6 +101,15 @@ impl Quiet {
     }
 }
 
+fn mean_level(levels: &[f32]) -> f64 {
+    let sum: f64 = levels.iter().map(|level| f64::from(*level)).sum();
+    if levels.is_empty() {
+        0.0
+    } else {
+        sum / to_f64(levels.len())
+    }
+}
+
 struct Window {
     click_frame: f64,
     levels: Vec<f32>,
@@ -109,41 +121,32 @@ struct Window {
     heard: bool,
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "the levels of a click's window are far below the f64 mantissa"
-)]
-const fn to_f64(value: usize) -> f64 {
-    value as f64
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "an offset into a click's window is a whole number from 0 up to its length"
-)]
-const fn to_offset(value: f64) -> usize {
-    value as usize
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "a level of a click's window is kept as an f32, as the worklet kept it"
-)]
-const fn to_sample(value: f64) -> f32 {
-    value as f32
-}
-
-fn mean_level(levels: &[f32]) -> f64 {
-    let sum: f64 = levels.iter().map(|level| f64::from(*level)).sum();
-    if levels.is_empty() {
-        0.0
-    } else {
-        sum / to_f64(levels.len())
-    }
-}
-
 impl Window {
+    fn new(capacity: usize) -> Self {
+        Self {
+            click_frame: 0.0,
+            levels: Vec::with_capacity(capacity),
+            level_sum: 0.0,
+            peak_offset: 0,
+            peak_value: 0.0,
+            block_peak_value: 0.0,
+            judged_peak_offset: None,
+            heard: false,
+        }
+    }
+
+    fn reset(&mut self, click_frame: f64, length: usize) {
+        self.click_frame = click_frame;
+        self.levels.clear();
+        self.levels.resize(length, 0.0);
+        self.level_sum = 0.0;
+        self.peak_offset = 0;
+        self.peak_value = 0.0;
+        self.block_peak_value = 0.0;
+        self.judged_peak_offset = None;
+        self.heard = false;
+    }
+
     fn onset_offset(&self) -> usize {
         let threshold = self.peak_value * ONSET_RATIO;
         self.levels[..self.peak_offset]
@@ -167,10 +170,9 @@ impl Window {
             return None;
         }
         let lead = mean_level(&self.levels[..onset]);
-        let onset_frame = self.click_frame + to_f64(onset);
         let rising = Peak {
             click_frame: self.click_frame,
-            onset_frame,
+            onset_frame: self.click_frame + to_f64(onset),
             peak_value: self.peak_value,
             noise_value: lead,
         };
@@ -178,22 +180,22 @@ impl Window {
             return None;
         }
         let length = to_f64(self.levels.len());
-        let rest = length - filled;
         Some(Peak {
-            noise_value: (self.level_sum + lead * rest) / length,
+            noise_value: (self.level_sum + lead * (length - filled)) / length,
             ..rising
         })
     }
 }
 
-pub struct Start<'frames> {
-    pub click_frames: &'frames [f64],
-    pub end_frame: f64,
-    pub sample_rate: f64,
+enum Step {
+    Next,
+    Finish,
+    Fail,
 }
 
-struct Run {
-    click_frames: Vec<f64>,
+pub struct Detector {
+    sample_rate: f64,
+    click_frames: [f64; CLICK_COUNT],
     end_frame: f64,
     windows: Vec<Window>,
     band_pass: BandPass,
@@ -204,74 +206,48 @@ struct Run {
     closed_count: usize,
     level_frames: f64,
     level_peak: f64,
-}
-
-impl Run {
-    fn search_end(&self, index: usize) -> f64 {
-        self.click_frames
-            .get(index + 1)
-            .copied()
-            .unwrap_or(self.end_frame)
-    }
-}
-
-pub struct Detector {
-    run: Option<Run>,
     collecting: bool,
     events: Vec<Event>,
     peaks: Vec<Peak>,
 }
 
-impl Default for Detector {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Detector {
     #[must_use]
-    pub const fn new() -> Self {
+    pub fn new(sample_rate: f64) -> Self {
+        let capacity = longest_window(sample_rate);
         Self {
-            run: None,
-            collecting: false,
-            events: Vec::new(),
-            peaks: Vec::new(),
-        }
-    }
-
-    pub fn start(&mut self, start: &Start<'_>) {
-        let click_frames = start.click_frames.to_vec();
-        let end_frame = start.end_frame;
-        let windows = click_frames
-            .iter()
-            .enumerate()
-            .map(|(index, click_frame)| {
-                let search_end = click_frames.get(index + 1).copied().unwrap_or(end_frame);
-                Window {
-                    click_frame: *click_frame,
-                    levels: vec![0.0; to_offset((search_end - click_frame).max(0.0))],
-                    level_sum: 0.0,
-                    peak_offset: 0,
-                    peak_value: 0.0,
-                    block_peak_value: 0.0,
-                    judged_peak_offset: None,
-                    heard: false,
-                }
-            })
-            .collect();
-        self.run = Some(Run {
-            click_frames,
-            end_frame,
-            windows,
-            band_pass: BandPass::new(CLICK_FREQUENCY, start.sample_rate),
-            quiet: Quiet::new(start.sample_rate),
-            level_period: js_round(LEVEL_PERIOD_SECONDS * start.sample_rate),
-            fade_limit: js_round(FADE_LIMIT_SECONDS * start.sample_rate),
+            sample_rate,
+            click_frames: [0.0; CLICK_COUNT],
+            end_frame: 0.0,
+            windows: (0..CLICK_COUNT).map(|_| Window::new(capacity)).collect(),
+            band_pass: BandPass::new(CLICK_FREQUENCY, sample_rate),
+            quiet: Quiet::new(sample_rate),
+            level_period: js_round(LEVEL_PERIOD_SECONDS * sample_rate),
+            fade_limit: js_round(FADE_LIMIT_SECONDS * sample_rate),
             click_index: 0,
             closed_count: 0,
             level_frames: 0.0,
             level_peak: 0.0,
-        });
+            collecting: false,
+            events: Vec::with_capacity(EVENTS_RESERVE),
+            peaks: Vec::with_capacity(CLICK_COUNT),
+        }
+    }
+
+    pub fn start(&mut self, click_frames: [f64; CLICK_COUNT], end_frame: f64) {
+        self.click_frames = click_frames;
+        self.end_frame = end_frame;
+        for (index, window) in self.windows.iter_mut().enumerate() {
+            let click_frame = click_frames[index];
+            let search_end = click_frames.get(index + 1).copied().unwrap_or(end_frame);
+            window.reset(click_frame, to_index((search_end - click_frame).max(0.0)));
+        }
+        self.band_pass = BandPass::new(CLICK_FREQUENCY, self.sample_rate);
+        self.quiet = Quiet::new(self.sample_rate);
+        self.click_index = 0;
+        self.closed_count = 0;
+        self.level_frames = 0.0;
+        self.level_peak = 0.0;
         self.collecting = true;
     }
 
@@ -286,28 +262,150 @@ impl Detector {
         if !self.collecting {
             return;
         }
-        let Some(run) = self.run.as_mut() else {
-            return;
-        };
         let Some(samples) = input else {
-            if frame >= run.end_frame {
+            if frame >= self.end_frame {
                 self.finish();
             }
             return;
         };
-        self.process_input(frame, samples);
+        let mut at = frame;
+        for sample in samples {
+            match self.take(at, *sample) {
+                Step::Next => at += 1.0,
+                Step::Finish => {
+                    self.finish();
+                    return;
+                }
+                Step::Fail => {
+                    self.collecting = false;
+                    self.events.push(Event::Failed);
+                    return;
+                }
+            }
+        }
+        let last_frame = frame + to_f64(samples.len()) - 1.0;
+        if let Some(click_frame) = self
+            .windows
+            .get(self.click_index)
+            .map(|click| click.click_frame)
+            && last_frame >= click_frame
+        {
+            self.listen(last_frame - click_frame + 1.0);
+        }
+        if frame + to_f64(samples.len()) >= self.end_frame {
+            self.finish();
+        }
+    }
+
+    fn search_end(&self, index: usize) -> f64 {
+        self.click_frames
+            .get(index + 1)
+            .copied()
+            .unwrap_or(self.end_frame)
+    }
+
+    fn close_up_to(&mut self, count: usize) {
+        while self.closed_count < count {
+            self.events.push(Event::Closed {
+                click_index: self.closed_count,
+                peak: self.windows[self.closed_count].peak(),
+            });
+            self.closed_count += 1;
+        }
     }
 
     fn finish(&mut self) {
         self.collecting = false;
+        self.close_up_to(self.windows.len());
         self.peaks.clear();
-        if let Some(run) = self.run.as_mut() {
-            let count = run.windows.len();
-            run.close_up_to(count, &mut self.events);
-            self.peaks.extend(run.windows.iter().map(Window::peak));
-        }
+        self.peaks.extend(self.windows.iter().map(Window::peak));
         self.events.push(Event::Done);
     }
-}
 
-mod input;
+    fn advance_click_index(&mut self, frame: f64) {
+        while self.click_index < self.click_frames.len() {
+            if frame < self.search_end(self.click_index) {
+                return;
+            }
+            self.click_index += 1;
+            self.close_up_to(self.click_index);
+        }
+    }
+
+    fn send_level(&mut self, frame: f64, value: f64) {
+        self.level_peak = self.level_peak.max(value);
+        self.level_frames += 1.0;
+        if self.level_frames < self.level_period {
+            return;
+        }
+        let started = self
+            .windows
+            .first()
+            .is_some_and(|window| frame >= window.click_frame);
+        self.events.push(Event::Level {
+            click_index: started.then_some(self.click_index),
+            level: self.level_peak,
+            quiet: self.quiet.value,
+        });
+        self.level_frames = 0.0;
+        self.level_peak = 0.0;
+    }
+
+    fn take(&mut self, frame: f64, sample: f32) -> Step {
+        if !sample.is_finite() {
+            return Step::Fail;
+        }
+        let value = self.band_pass.filter(f64::from(sample)).abs();
+        self.quiet.add(value);
+        self.send_level(frame, value);
+        self.advance_click_index(frame);
+        let end_frame = self.end_frame;
+        let Some(click) = self.windows.get_mut(self.click_index) else {
+            return Step::Finish;
+        };
+        if frame < click.click_frame {
+            return Step::Next;
+        }
+        if frame >= end_frame {
+            return Step::Finish;
+        }
+        let offset = to_index(frame - click.click_frame);
+        if let Some(level) = click.levels.get_mut(offset) {
+            *level = to_sample(value);
+        }
+        click.level_sum += value;
+        click.block_peak_value = click.block_peak_value.max(value);
+        if value > click.peak_value {
+            click.peak_offset = offset;
+            click.peak_value = value;
+        }
+        Step::Next
+    }
+
+    fn listen(&mut self, filled: f64) {
+        let fade_limit = self.fade_limit;
+        let click_index = self.click_index;
+        let Some(click) = self.windows.get_mut(click_index) else {
+            return;
+        };
+        let block_peak_value = click.block_peak_value;
+        click.block_peak_value = 0.0;
+        if click.heard || click.judged_peak_offset == Some(click.peak_offset) {
+            return;
+        }
+        let faded = block_peak_value <= click.peak_value * FADED_RATIO
+            || filled - to_f64(click.peak_offset) >= fade_limit;
+        if !faded {
+            return;
+        }
+        click.judged_peak_offset = Some(click.peak_offset);
+        let Some(peak) = click.heard_peak(filled) else {
+            return;
+        };
+        if verdict(&peak) == Verdict::Missed {
+            return;
+        }
+        click.heard = true;
+        self.events.push(Event::Heard { click_index, peak });
+    }
+}

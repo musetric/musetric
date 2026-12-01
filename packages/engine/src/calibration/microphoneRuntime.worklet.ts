@@ -1,7 +1,10 @@
 import {
+  calibrationClickCount,
   calibrationEvents,
   calibrationInput,
+  calibrationNames,
   calibrationOutput,
+  calibrationSeconds,
   closeCalibration,
   type InitOutput,
   openCalibration,
@@ -12,7 +15,9 @@ import {
 import {
   type microphoneCalibrationChannel,
   type RecordingLatencyCalibrationClickVerdict,
+  recordingLatencyCalibrationClickVerdicts,
   type RecordingLatencyCalibrationOutcome,
+  recordingLatencyCalibrationOutcomeKinds,
   type RecordingLatencyCalibrationPeak,
   type RecordingLatencyCalibrationStart,
 } from './protocol.cross.js';
@@ -21,15 +26,29 @@ const level = 1;
 const heard = 2;
 const closed = 3;
 const done = 4;
+const failed = 5;
 
-const verdicts: RecordingLatencyCalibrationClickVerdict[] = [
-  'clear',
-  'faint',
-  'stray',
-  'missed',
-];
+const readNames = <Name extends string>(
+  text: string,
+  known: readonly Name[],
+): Name[] =>
+  text.split(',').map((name) => {
+    const found = known.find((candidate) => candidate === name);
+    if (!found) {
+      throw new Error(`The calibration names an unknown ${name}`);
+    }
+    return found;
+  });
 
-const outcomes = ['measured', 'quiet', 'unsteady', 'noisy', 'silent'] as const;
+const loadNames = () => {
+  const [verdicts, outcomes] = String.fromCharCode(...calibrationNames()).split(
+    ';',
+  );
+  return {
+    verdicts: readNames(verdicts, recordingLatencyCalibrationClickVerdicts),
+    outcomes: readNames(outcomes, recordingLatencyCalibrationOutcomeKinds),
+  };
+};
 
 const readPeak = (
   words: Float64Array,
@@ -41,34 +60,22 @@ const readPeak = (
   noiseValue: words[at + 3],
 });
 
-const readOutcome = (
-  words: Float64Array,
-  at: number,
-): RecordingLatencyCalibrationOutcome => {
-  const kind = outcomes[words[at]];
-  if (kind !== 'measured') {
-    return { kind };
-  }
-  return {
-    kind,
-    measuredLatencyFrameCounts: Array.from(
-      words.subarray(at + 3, at + 3 + words[at + 2]),
-    ),
-    medianLatencyFrameCount: words[at + 1],
-  };
-};
-
-const createChannelView = (
-  buffer: ArrayBuffer,
+const viewChannel = (
+  capture: InitOutput,
   pointer: number,
   frameCount: number,
   view: Float32Array,
-) =>
-  view.buffer === buffer &&
+): Float32Array =>
+  view.buffer === capture.memory.buffer &&
   view.byteOffset === pointer &&
   view.length === frameCount
     ? view
-    : new Float32Array(buffer, pointer, frameCount);
+    : new Float32Array(capture.memory.buffer, pointer, frameCount);
+
+type ReadOutcome = {
+  outcome: RecordingLatencyCalibrationOutcome;
+  end: number;
+};
 
 export type MicrophoneCalibrationRuntime = {
   handleStart: (message: RecordingLatencyCalibrationStart, now: number) => void;
@@ -77,6 +84,7 @@ export type MicrophoneCalibrationRuntime = {
     outputs: Float32Array[][],
     currentFrame: number,
   ) => void;
+  release: () => void;
 };
 
 export type CreateMicrophoneCalibrationRuntimeOptions = {
@@ -89,12 +97,41 @@ export const createMicrophoneCalibrationRuntime = (
   options: CreateMicrophoneCalibrationRuntimeOptions,
 ): MicrophoneCalibrationRuntime => {
   const { port, capture, sampleRate } = options;
-  const handle = openCalibration();
+  const names = loadNames();
+  const handle = openCalibration(sampleRate);
   let heap = new Float64Array(capture.memory.buffer);
   let input: Float32Array = new Float32Array(0);
   let output: Float32Array = new Float32Array(0);
   let started = false;
-  let finished = false;
+  let released = false;
+
+  const release = () => {
+    if (!released) {
+      released = true;
+      closeCalibration(handle);
+    }
+  };
+
+  const readVerdict = (word: number): RecordingLatencyCalibrationClickVerdict =>
+    names.verdicts[word];
+
+  const readOutcome = (words: Float64Array, at: number): ReadOutcome => {
+    const kind = names.outcomes[words[at]];
+    if (kind !== 'measured') {
+      return { outcome: { kind }, end: at + 1 };
+    }
+    const count = words[at + 2];
+    return {
+      outcome: {
+        kind,
+        latencyFrameCount: words[at + 1],
+        measuredLatencyFrameCounts: Array.from(
+          words.subarray(at + 3, at + 3 + count),
+        ),
+      },
+      end: at + 3 + count,
+    };
+  };
 
   type ReadEvent = (words: Float64Array, at: number) => number;
   const readers: ReadEvent[] = [];
@@ -112,7 +149,7 @@ export const createMicrophoneCalibrationRuntime = (
     port.methods.heard({
       clickIndex: words[at + 1],
       peak: readPeak(words, at + 2),
-      verdict: verdicts[words[at + 6]],
+      verdict: readVerdict(words[at + 6]),
     });
     return at + 7;
   };
@@ -121,27 +158,29 @@ export const createMicrophoneCalibrationRuntime = (
     port.methods.closed({
       clickIndex: words[at + 1],
       peak: readPeak(words, at + 2),
-      verdict: verdicts[words[at + 6]],
+      verdict: readVerdict(words[at + 6]),
     });
     return at + 7;
   };
   readers[done] = (words, at) => {
     const count = words[at + 1];
-    const verdictsAt = at + 2 + count * 4;
-    const outcomeAt = verdictsAt + count;
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the calibration ends
+    const { outcome, end } = readOutcome(words, at + 2 + count);
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the calibration ends
     port.methods.done({
-      peaks: Array.from({ length: count }, (_, index) =>
-        readPeak(words, at + 2 + index * 4),
-      ),
-      verdicts: Array.from(
-        words.subarray(verdictsAt, outcomeAt),
-        (word) => verdicts[word],
-      ),
-      outcome: readOutcome(words, outcomeAt),
+      verdicts: Array.from(words.subarray(at + 2, at + 2 + count), readVerdict),
+      outcome,
     });
-    finished = true;
-    return outcomeAt + 3 + words[outcomeAt + 2];
+    release();
+    return end;
+  };
+  readers[failed] = (_words, at) => {
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the calibration fails
+    port.methods.failed({
+      message: 'The input of the calibration is not finite',
+    });
+    release();
+    return at + 1;
   };
 
   const post = () => {
@@ -160,49 +199,42 @@ export const createMicrophoneCalibrationRuntime = (
       }
       at = read(heap, at);
     }
-    if (finished) {
-      closeCalibration(handle);
-    }
   };
+
+  port.methods.ready({
+    clickCount: calibrationClickCount(),
+    seconds: calibrationSeconds(),
+  });
 
   return {
     handleStart: (message, now) => {
       started = true;
-      finished = false;
-      startCalibration(handle, now, sampleRate, message.searchOffsetFrameCount);
+      startCalibration(handle, now, message.searchOffsetFrameCount);
     },
     process: (inputs, outputs, currentFrame) => {
       for (let channel = 0; channel < outputs[0].length; channel += 1) {
         outputs[0][channel].fill(0);
       }
-      if (!started || finished) {
+      if (!started || released) {
         return;
       }
       const frameCount = outputs[0][0].length;
-      calibrationOutput(handle, frameCount);
       const firstChannel = inputs[0]?.[0];
       if (firstChannel) {
+        const pointer = calibrationInput(handle, firstChannel.length);
         // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the module's memory grows or a quantum changes its length
-        input = createChannelView(
-          capture.memory.buffer,
-          calibrationInput(handle, firstChannel.length),
-          firstChannel.length,
-          input,
-        );
+        input = viewChannel(capture, pointer, firstChannel.length, input);
         input.set(firstChannel);
       }
+      const outputPointer = calibrationOutput(handle, frameCount);
       processCalibration(handle, currentFrame, firstChannel !== undefined);
       // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the module's memory grows or a quantum changes its length
-      output = createChannelView(
-        capture.memory.buffer,
-        calibrationOutput(handle, frameCount),
-        frameCount,
-        output,
-      );
+      output = viewChannel(capture, outputPointer, frameCount, output);
       for (let channel = 0; channel < outputs[0].length; channel += 1) {
         outputs[0][channel].set(output);
       }
       post();
     },
+    release,
   };
 };

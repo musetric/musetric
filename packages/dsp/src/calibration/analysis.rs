@@ -21,13 +21,45 @@ pub enum Verdict {
     Missed,
 }
 
+impl Verdict {
+    pub const NAMES: [&'static str; 4] = ["clear", "faint", "stray", "missed"];
+
+    #[must_use]
+    pub const fn code(self) -> usize {
+        match self {
+            Self::Clear => 0,
+            Self::Faint => 1,
+            Self::Stray => 2,
+            Self::Missed => 3,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
-    Measured(Vec<f64>),
+    Measured {
+        frame_counts: Vec<f64>,
+        latency: f64,
+    },
     Quiet,
     Unsteady,
     Noisy,
     Silent,
+}
+
+impl Outcome {
+    pub const NAMES: [&'static str; 5] = ["measured", "quiet", "unsteady", "noisy", "silent"];
+
+    #[must_use]
+    pub const fn code(&self) -> usize {
+        match self {
+            Self::Measured { .. } => 0,
+            Self::Quiet => 1,
+            Self::Unsteady => 2,
+            Self::Noisy => 3,
+            Self::Silent => 4,
+        }
+    }
 }
 
 fn stands_above(peak: &Peak, ratio: f64) -> bool {
@@ -110,8 +142,13 @@ pub fn verdicts(peaks: &[Peak], sample_rate: f64) -> Vec<Verdict> {
 pub fn outcome(peaks: &[Peak], sample_rate: f64) -> Outcome {
     let clear = click_frame_counts(peaks, CLEAR_CLICK_RATIO);
     let measured = agreeing(&clear, sample_rate);
-    if measured.len() >= MINIMUM_CLICK_COUNT {
-        return Outcome::Measured(measured);
+    if measured.len() >= MINIMUM_CLICK_COUNT
+        && let Some(latency) = median(&measured)
+    {
+        return Outcome::Measured {
+            frame_counts: measured,
+            latency,
+        };
     }
     let faint = agreeing(&click_frame_counts(peaks, FAINT_CLICK_RATIO), sample_rate);
     if faint.len() >= MINIMUM_CLICK_COUNT {

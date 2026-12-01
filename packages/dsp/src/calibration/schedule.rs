@@ -1,5 +1,6 @@
 use std::f64::consts::PI;
 
+use super::frames::{to_f64, to_index, to_sample};
 use crate::render::js_round;
 
 pub const CLICK_COUNT: usize = 5;
@@ -12,34 +13,8 @@ const CLICK_DURATION_SECONDS: f64 = 0.08;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Schedule {
-    pub click_time: f64,
     pub click_frames: [f64; CLICK_COUNT],
     pub end_frame: f64,
-}
-
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a click index and the frames of a click are far below the f64 mantissa"
-)]
-const fn to_f64(value: usize) -> f64 {
-    value as f64
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the frames of a click are a small whole number"
-)]
-const fn to_frames(value: f64) -> usize {
-    value as usize
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "a sample of the click is an f32, as an AudioBuffer holds it"
-)]
-const fn to_sample(value: f64) -> f32 {
-    value as f32
 }
 
 #[must_use]
@@ -50,15 +25,25 @@ pub fn schedule(now: f64, sample_rate: f64) -> Schedule {
     });
     let end_frame = click_frames[CLICK_COUNT - 1] + js_round(CLICK_TAIL_SECONDS * sample_rate);
     Schedule {
-        click_time,
         click_frames,
         end_frame,
     }
 }
 
 #[must_use]
+pub const fn seconds() -> f64 {
+    CLICK_DELAY_SECONDS + to_f64(CLICK_COUNT - 1) * CLICK_INTERVAL_SECONDS + CLICK_TAIL_SECONDS
+}
+
+#[must_use]
+pub fn longest_window(sample_rate: f64) -> usize {
+    let interval = js_round(CLICK_INTERVAL_SECONDS * sample_rate) + 1.0;
+    to_index(interval.max(js_round(CLICK_TAIL_SECONDS * sample_rate)))
+}
+
+#[must_use]
 pub fn click(sample_rate: f64) -> Vec<f32> {
-    let length = to_frames(js_round(sample_rate * CLICK_DURATION_SECONDS));
+    let length = to_index(js_round(sample_rate * CLICK_DURATION_SECONDS));
     let frames = to_f64(length);
     (0..length)
         .map(|index| {

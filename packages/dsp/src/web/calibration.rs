@@ -2,16 +2,19 @@ use std::cell::RefCell;
 
 use wasm_bindgen::prelude::wasm_bindgen;
 
-use crate::calibration::{CLICK_COUNT, Measured, Notice, Outcome, Peak, Session, Verdict};
+use crate::calibration::{
+    CLICK_COUNT, Notice, Outcome, Peak, Session, Verdict, frames::to_f64, seconds,
+};
 
 const LEVEL: f64 = 1.0;
 const HEARD: f64 = 2.0;
 const CLOSED: f64 = 3.0;
 const DONE: f64 = 4.0;
+const FAILED: f64 = 5.0;
 
 #[derive(Default)]
 struct Calibration {
-    session: Session,
+    session: Option<Session>,
     input: Vec<f32>,
     output: Vec<f32>,
     words: Vec<f64>,
@@ -25,23 +28,6 @@ fn with_calibration<Value>(handle: usize, act: impl FnOnce(&mut Calibration) -> 
     CALIBRATIONS.with_borrow_mut(|calibrations| act(&mut calibrations[handle]))
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a click's index and the count of clicks are small"
-)]
-const fn to_f64(value: usize) -> f64 {
-    value as f64
-}
-
-const fn verdict_word(verdict: Verdict) -> f64 {
-    match verdict {
-        Verdict::Clear => 0.0,
-        Verdict::Faint => 1.0,
-        Verdict::Stray => 2.0,
-        Verdict::Missed => 3.0,
-    }
-}
-
 fn push_peak(words: &mut Vec<f64>, peak: &Peak) {
     words.extend_from_slice(&[
         peak.click_frame,
@@ -51,25 +37,25 @@ fn push_peak(words: &mut Vec<f64>, peak: &Peak) {
     ]);
 }
 
-fn push_outcome(words: &mut Vec<f64>, outcome: &Outcome, latency: Option<f64>) {
-    let (kind, frame_counts): (f64, &[f64]) = match outcome {
-        Outcome::Measured(frame_counts) => (0.0, frame_counts),
-        Outcome::Quiet => (1.0, &[]),
-        Outcome::Unsteady => (2.0, &[]),
-        Outcome::Noisy => (3.0, &[]),
-        Outcome::Silent => (4.0, &[]),
-    };
-    words.extend_from_slice(&[kind, latency.unwrap_or(0.0), to_f64(frame_counts.len())]);
-    words.extend_from_slice(frame_counts);
+fn push_click(words: &mut Vec<f64>, kind: f64, click: (usize, &Peak, Verdict)) {
+    let (click_index, peak, verdict) = click;
+    words.extend_from_slice(&[kind, to_f64(click_index)]);
+    push_peak(words, peak);
+    words.push(to_f64(verdict.code()));
 }
 
-fn push_done(words: &mut Vec<f64>, measured: &Measured) {
-    words.extend_from_slice(&[DONE, to_f64(measured.peaks.len())]);
-    for peak in &measured.peaks {
-        push_peak(words, peak);
+fn push_done(words: &mut Vec<f64>, verdicts: &[Verdict], outcome: &Outcome) {
+    words.extend_from_slice(&[DONE, to_f64(verdicts.len())]);
+    words.extend(verdicts.iter().map(|verdict| to_f64(verdict.code())));
+    words.push(to_f64(outcome.code()));
+    if let Outcome::Measured {
+        frame_counts,
+        latency,
+    } = outcome
+    {
+        words.extend_from_slice(&[*latency, to_f64(frame_counts.len())]);
+        words.extend_from_slice(frame_counts);
     }
-    words.extend(measured.verdicts.iter().copied().map(verdict_word));
-    push_outcome(words, &measured.outcome, measured.latency);
 }
 
 fn push_notice(words: &mut Vec<f64>, notice: &Notice) {
@@ -83,22 +69,23 @@ fn push_notice(words: &mut Vec<f64>, notice: &Notice) {
             click_index,
             peak,
             verdict,
-        } => {
-            words.extend_from_slice(&[HEARD, to_f64(*click_index)]);
-            push_peak(words, peak);
-            words.push(verdict_word(*verdict));
-        }
+        } => push_click(words, HEARD, (*click_index, peak, *verdict)),
         Notice::Closed {
             click_index,
             peak,
             verdict,
-        } => {
-            words.extend_from_slice(&[CLOSED, to_f64(*click_index)]);
-            push_peak(words, peak);
-            words.push(verdict_word(*verdict));
-        }
-        Notice::Done(measured) => push_done(words, measured),
+        } => push_click(words, CLOSED, (*click_index, peak, *verdict)),
+        Notice::Done { verdicts, outcome } => push_done(words, verdicts, outcome),
+        Notice::Failed => words.push(FAILED),
     }
+}
+
+#[wasm_bindgen(js_name = calibrationNames)]
+#[must_use]
+pub fn calibration_names() -> Vec<u8> {
+    [Verdict::NAMES.join(","), Outcome::NAMES.join(",")]
+        .join(";")
+        .into_bytes()
 }
 
 #[wasm_bindgen(js_name = calibrationClickCount)]
@@ -107,19 +94,38 @@ pub fn calibration_click_count() -> usize {
     CLICK_COUNT
 }
 
+#[wasm_bindgen(js_name = calibrationSeconds)]
+#[must_use]
+pub fn calibration_seconds() -> f64 {
+    seconds()
+}
+
 #[wasm_bindgen(js_name = openCalibration)]
 #[must_use]
-pub fn open_calibration() -> usize {
+pub fn open_calibration(sample_rate: f64) -> usize {
     CALIBRATIONS.with_borrow_mut(|calibrations| {
-        calibrations.push(Calibration::default());
+        let opened = Calibration {
+            session: Some(Session::new(sample_rate)),
+            ..Calibration::default()
+        };
+        if let Some(index) = calibrations
+            .iter()
+            .position(|calibration| calibration.session.is_none())
+        {
+            calibrations[index] = opened;
+            return index;
+        }
+        calibrations.push(opened);
         calibrations.len() - 1
     })
 }
 
 #[wasm_bindgen(js_name = startCalibration)]
-pub fn start_calibration(handle: usize, now: f64, sample_rate: f64, search_offset: f64) {
+pub fn start_calibration(handle: usize, now: f64, search_offset: f64) {
     with_calibration(handle, |calibration| {
-        calibration.session.start(now, sample_rate, search_offset);
+        if let Some(session) = calibration.session.as_mut() {
+            session.start(now, search_offset);
+        }
     });
 }
 
@@ -142,7 +148,7 @@ pub fn calibration_output(handle: usize, frames: usize) -> usize {
 }
 
 #[wasm_bindgen(js_name = processCalibration)]
-pub fn process_calibration(handle: usize, frame: f64, heard: bool) {
+pub fn process_calibration(handle: usize, frame: f64, has_input: bool) {
     with_calibration(handle, |calibration| {
         let Calibration {
             session,
@@ -150,7 +156,9 @@ pub fn process_calibration(handle: usize, frame: f64, heard: bool) {
             output,
             ..
         } = calibration;
-        session.process(frame, heard.then_some(input.as_slice()), output);
+        if let Some(found) = session.as_mut() {
+            found.process(frame, has_input.then_some(input.as_slice()), output);
+        }
     });
 }
 
@@ -160,7 +168,9 @@ pub fn take_calibration_events(handle: usize) -> usize {
     with_calibration(handle, |calibration| {
         let Calibration { session, words, .. } = calibration;
         words.clear();
-        session.drain(|notice| push_notice(words, notice));
+        if let Some(found) = session.as_mut() {
+            found.drain(|notice| push_notice(words, notice));
+        }
         words.len()
     })
 }

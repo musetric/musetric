@@ -1,4 +1,3 @@
-export const recordingLatencyCalibrationClickCount = 5;
 export const minimumRecordingLatencyMs = 0;
 export const maximumRecordingLatencyMs = 1000;
 
