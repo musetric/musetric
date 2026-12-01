@@ -20,6 +20,7 @@ web-stretch = []
 [dependencies]
 ebur128 = "=0.1.11"
 flacenc = { git = "https://github.com/yotarok/flacenc-rs", rev = "f2ebcf85550ce337ceceed7ba25a1e84c034efc1", default-features = false }
+libm = "=0.2.16"
 rubato = { version = "=5.1.0", default-features = false, features = ["fft_resampler"] }
 rustfft = "=6.4.1"
 rusty_aac = "=2.1.2"

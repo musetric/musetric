@@ -119,7 +119,7 @@ mod tests {
     )]
     fn sine(frequency: f64, length: usize) -> Vec<f32> {
         (0..length)
-            .map(|index| ((TAU * frequency * time(index)).sin() * 0.5) as f32)
+            .map(|index| (libm::sin(TAU * frequency * time(index)) * 0.5) as f32)
             .collect()
     }
 
@@ -152,7 +152,7 @@ mod tests {
         let input = vec![sine(440.0, frames(2000))];
         for semitones in [-6, -1, 1, 6] {
             let output = stretch(&input, frames(2000), semitones);
-            let expected = 440.0 * 2.0_f64.powf(f64::from(semitones) / 12.0);
+            let expected = 440.0 * libm::pow(2.0, f64::from(semitones) / 12.0);
             let measured = frequency(&output[0][frames(500)..frames(1500)]);
             assert!(
                 (measured / expected - 1.0).abs() < 0.004,
@@ -325,7 +325,7 @@ mod tests {
     fn moves_the_semitones_while_it_seeks_every_quantum() {
         let input = sine(440.0, frames(2500));
         let output = seek_every_quantum(&input, 2, frames(2000) / QUANTUM);
-        let expected = 440.0 * 2.0_f64.powf(2.0 / 12.0);
+        let expected = 440.0 * libm::pow(2.0, 2.0 / 12.0);
         let measured = frequency(&output[frames(500)..frames(1500)]);
         assert!((measured / expected - 1.0).abs() < 0.004, "{measured}");
     }

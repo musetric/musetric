@@ -467,7 +467,7 @@ fn plan(
     reason = "a gain of a few dozen decibels is far inside the f32 range"
 )]
 fn db_to_gain(decibels: f64) -> f32 {
-    10_f64.powf(decibels / 20.0) as f32
+    libm::pow(10.0, decibels / 20.0) as f32
 }
 
 const fn describe(format: MixdownFormat) -> (&'static str, &'static str) {

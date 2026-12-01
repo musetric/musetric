@@ -182,7 +182,7 @@ fn measure_window(window: &[f32], write_index: usize) -> Window {
 }
 
 fn amplitude_to_db(value: f64) -> f64 {
-    20.0 * (value + EPSILON).log10()
+    20.0 * libm::log10(value + EPSILON)
 }
 
 #[expect(
