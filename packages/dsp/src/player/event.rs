@@ -23,17 +23,19 @@ pub enum Event {
         frame: f64,
         loop_span: Option<Loop>,
     },
-    RecordingStarted,
+    RecordingStarted {
+        take: f64,
+    },
     RecordingChunk {
         sequence: f64,
         start_frame: f64,
         offset: f64,
-        samples: usize,
+        first_sample: usize,
         length: usize,
     },
     RecordingFlushed {
         sequence: f64,
-        stream: bool,
+        active: bool,
     },
     RecordingPassStarted,
     RecordingPassEnded {
@@ -66,13 +68,13 @@ impl Outbox {
     }
 
     pub(super) fn push_chunk(&mut self, place: ChunkPlace, samples: &[f32]) {
-        let start = self.samples.len();
+        let first_sample = self.samples.len();
         self.samples.extend_from_slice(samples);
         self.events.push(Event::RecordingChunk {
             sequence: place.sequence,
             start_frame: place.start_frame,
             offset: place.offset,
-            samples: start,
+            first_sample,
             length: samples.len(),
         });
     }

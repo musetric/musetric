@@ -6,7 +6,7 @@ use super::{
 use crate::render::js_round;
 
 pub const CHUNK_FRAMES: usize = 256;
-const QUANTUM_FRAMES: f64 = 128.0;
+pub const INPUT_CHANNELS: usize = 2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum PassState {
@@ -27,12 +27,31 @@ pub struct Placement {
 
 #[derive(Clone, Copy)]
 pub struct Input<'input> {
-    pub left: &'input [f32],
-    pub right: Option<&'input [f32]>,
+    left: &'input [f32],
+    right: Option<&'input [f32]>,
+}
+
+impl<'input> Input<'input> {
+    #[must_use]
+    pub const fn mono(left: &'input [f32]) -> Self {
+        Self { left, right: None }
+    }
+
+    #[must_use]
+    pub const fn stereo(left: &'input [f32], right: &'input [f32]) -> Option<Self> {
+        if left.len() != right.len() {
+            return None;
+        }
+        Some(Self {
+            left,
+            right: Some(right),
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Arm {
+    pub take: f64,
     pub frame: f64,
     pub pass: bool,
 }
@@ -58,12 +77,12 @@ pub(super) struct Recording {
     pass_shift: f64,
     pass_state: PassState,
     run_end_offset: f64,
-    drain: Option<f64>,
+    drain_left: Option<f64>,
 }
 
 #[expect(
     clippy::cast_precision_loss,
-    reason = "the frames of an input are far below the f64 mantissa"
+    reason = "the frames of a quantum are far below the f64 mantissa"
 )]
 const fn frames_to_f64(frames: usize) -> f64 {
     frames as f64
@@ -72,7 +91,7 @@ const fn frames_to_f64(frames: usize) -> f64 {
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "the frames to skip are whole and lie between 0 and the frames of the input"
+    reason = "the frames to skip are whole, as the latency of the input is, and lie between 0 and the frames of the input"
 )]
 const fn to_index(whole: f64) -> usize {
     whole as usize
@@ -92,10 +111,14 @@ fn find_pass(loop_span: Option<Loop>, frame: f64) -> Option<Pass> {
     if length <= 0.0 {
         return None;
     }
-    let mut shift = 0.0;
-    while span.from + shift < frame {
-        shift += length;
+    let mut turns = ((frame - span.from) / length).ceil().max(0.0);
+    if span.from + turns * length < frame {
+        turns += 1.0;
     }
+    if turns > 0.0 && span.from + (turns - 1.0) * length >= frame {
+        turns -= 1.0;
+    }
+    let shift = turns * length;
     Some(Pass {
         from: span.from + shift,
         to: span.to + shift,
@@ -120,7 +143,7 @@ impl Recording {
             pass_shift: 0.0,
             pass_state: PassState::Waiting,
             run_end_offset: f64::INFINITY,
-            drain: None,
+            drain_left: None,
         }
     }
 
@@ -209,40 +232,43 @@ impl Recording {
             return;
         };
         let frames = frames_to_f64(left.len());
-        let skipped = frames.min((self.input_skip - self.input_offset).max(0.0));
-        self.input_offset += skipped;
-        for (index, value) in left.iter().enumerate().skip(to_index(skipped)) {
-            let sample = right.map_or(f64::from(*value), |other| {
-                f64::midpoint(
-                    f64::from(*value),
-                    other.get(index).map_or(0.0, |found| f64::from(*found)),
-                )
-            });
-            self.push_sample(sample, outbox);
+        let skipped = to_index(frames.min((self.input_skip - self.input_offset).max(0.0)));
+        self.input_offset += frames_to_f64(skipped);
+        let written = &left[skipped..];
+        match right {
+            None => {
+                for value in written {
+                    self.push_sample(f64::from(*value), outbox);
+                }
+            }
+            Some(other) => {
+                for (value, paired) in written.iter().zip(&other[skipped..]) {
+                    self.push_sample(f64::midpoint(f64::from(*value), f64::from(*paired)), outbox);
+                }
+            }
         }
     }
 
     fn flush(&mut self, outbox: &mut Outbox) {
         let sequence = self.flush_chunk(outbox) + 1.0;
         self.sequence = sequence;
-        let stream = self.active;
+        let active = self.active;
         self.active = false;
         self.offset = 0;
         self.input_offset = 0.0;
         self.pass = false;
         self.pass_shift = 0.0;
         self.run_end_offset = f64::INFINITY;
-        self.drain = None;
-        outbox.push(Event::RecordingFlushed { sequence, stream });
+        self.drain_left = None;
+        outbox.push(Event::RecordingFlushed { sequence, active });
     }
 
-    fn count_drain(&mut self, input: Option<Input<'_>>, outbox: &mut Outbox) {
-        let Some(left) = self.drain else {
+    fn count_drain(&mut self, frames: usize, outbox: &mut Outbox) {
+        let Some(left) = self.drain_left else {
             return;
         };
-        let frames = input.map_or(QUANTUM_FRAMES, |found| frames_to_f64(found.left.len()));
-        let remaining = left - frames;
-        self.drain = Some(remaining);
+        let remaining = left - frames_to_f64(frames);
+        self.drain_left = Some(remaining);
         if remaining <= 0.0 {
             self.flush(outbox);
         }
@@ -250,33 +276,38 @@ impl Recording {
 
     pub(super) fn write_input(
         &mut self,
+        frames: usize,
         input: Option<Input<'_>>,
-        playing: bool,
         outbox: &mut Outbox,
     ) {
-        if !self.active || !playing {
+        if !self.active {
             return;
         }
         self.write(input, outbox);
-        self.count_drain(input, outbox);
+        self.count_drain(frames, outbox);
     }
 
-    pub(super) fn drain_input(&mut self, input: Option<Input<'_>>, outbox: &mut Outbox) {
-        if self.drain.is_none() {
+    pub(super) fn drain_input(
+        &mut self,
+        frames: usize,
+        input: Option<Input<'_>>,
+        outbox: &mut Outbox,
+    ) {
+        if self.drain_left.is_none() {
             return;
         }
         self.write(input, outbox);
-        self.count_drain(input, outbox);
+        self.count_drain(frames, outbox);
     }
 
     pub(super) fn start(&mut self, arm: Arm, placement: &Placement, outbox: &mut Outbox) {
-        let Arm { frame, pass } = arm;
-        if self.drain.is_some() {
+        let Arm { take, frame, pass } = arm;
+        if self.drain_left.is_some() {
             self.flush(outbox);
         }
         self.flush_chunk(outbox);
         self.active = true;
-        outbox.push(Event::RecordingStarted);
+        outbox.push(Event::RecordingStarted { take });
         self.offset = 0;
         self.sequence = 0.0;
         self.reset_input(placement.input_latency);
@@ -290,19 +321,19 @@ impl Recording {
         self.start_run(from, placement);
     }
 
-    pub(super) fn finish(&mut self, input_latency: f64, outbox: &mut Outbox) {
+    pub(super) fn flush_after_drain(&mut self, input_latency: f64, outbox: &mut Outbox) {
         if !self.active {
             self.flush(outbox);
             return;
         }
-        let left = *self.drain.get_or_insert(input_latency);
+        let left = *self.drain_left.get_or_insert(input_latency);
         if left <= 0.0 {
             self.flush(outbox);
         }
     }
 
     pub(super) fn seek(&mut self, frame: f64, placement: &Placement, outbox: &mut Outbox) {
-        if self.drain.is_some() {
+        if self.drain_left.is_some() {
             self.flush(outbox);
             return;
         }

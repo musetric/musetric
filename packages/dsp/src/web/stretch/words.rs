@@ -12,7 +12,7 @@ const SET_RANGE: f64 = 7.0;
 const START_RECORDING: f64 = 8.0;
 const MOUNT: f64 = 9.0;
 const UNMOUNT: f64 = 10.0;
-const FINISH_RECORDING: f64 = 11.0;
+const FLUSH_RECORDING: f64 = 11.0;
 
 const ACK: f64 = 1.0;
 const MOUNTED: f64 = 2.0;
@@ -66,12 +66,16 @@ fn transport(kind: f64, fields: &[f64]) -> Option<Transport> {
                 None
             },
         },
-        (START_RECORDING, &[revision, total, input, frame, pass]) => Transport::StartRecording {
-            revision,
-            latency: Latency::new(total, input)?,
-            frame,
-            pass: flag(pass)?,
-        },
+        (START_RECORDING, &[take, revision, total, input, frame, pass]) => {
+            Transport::StartRecording {
+                take,
+                revision,
+                latency: Latency::new(total, input)?,
+                frame,
+                pass: flag(pass)?,
+            }
+        }
+        (FLUSH_RECORDING, &[]) => Transport::FlushRecording,
         _ => return None,
     };
     Some(order)
@@ -87,7 +91,6 @@ pub(super) fn command(words: &[f64]) -> Option<Command> {
         (SET_OUTPUT_OFFSET, &[offset]) => Command::SetOutputOffset(offset),
         (MOUNT, &[frame_count]) => Command::Mount { frame_count },
         (UNMOUNT, &[]) => Command::Unmount,
-        (FINISH_RECORDING, &[]) => Command::FinishRecording,
         _ => Command::Transport(transport(kind, fields)?),
     };
     Some(decoded)
@@ -159,12 +162,12 @@ pub(super) fn event(words: &mut Vec<f64>, event: &Event, samples: &[f32]) {
             words.extend_from_slice(&[REQUEST_WINDOW, *frame]);
             push_loop(words, *loop_span);
         }
-        Event::RecordingStarted => words.push(RECORDING_STARTED),
+        Event::RecordingStarted { take } => words.extend_from_slice(&[RECORDING_STARTED, *take]),
         Event::RecordingChunk {
             sequence,
             start_frame,
             offset,
-            samples: start,
+            first_sample,
             length,
         } => {
             words.extend_from_slice(&[
@@ -175,13 +178,13 @@ pub(super) fn event(words: &mut Vec<f64>, event: &Event, samples: &[f32]) {
                 frames_to_f64(*length),
             ]);
             words.extend(
-                samples[*start..*start + *length]
+                samples[*first_sample..*first_sample + *length]
                     .iter()
                     .map(|sample| f64::from(*sample)),
             );
         }
-        Event::RecordingFlushed { sequence, stream } => {
-            words.extend_from_slice(&[RECORDING_FLUSHED, *sequence, bit(*stream)]);
+        Event::RecordingFlushed { sequence, active } => {
+            words.extend_from_slice(&[RECORDING_FLUSHED, *sequence, bit(*active)]);
         }
         Event::RecordingPassStarted => words.push(RECORDING_PASS_STARTED),
         Event::RecordingPassEnded { complete } => {

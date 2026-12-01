@@ -61,6 +61,7 @@ impl Player {
             } => self.seek(command, revision, frame),
             Transport::SetRange { command, range } => self.set_range(command, range),
             Transport::StartRecording {
+                take,
                 revision,
                 latency,
                 frame,
@@ -69,8 +70,12 @@ impl Player {
                 self.revision = revision;
                 self.apply_latency(latency);
                 let placement = self.placement();
-                let arm = Arm { frame, pass };
+                let arm = Arm { take, frame, pass };
                 self.recording.start(arm, &placement, &mut self.outbox);
+            }
+            Transport::FlushRecording => {
+                self.recording
+                    .flush_after_drain(self.input_latency, &mut self.outbox);
             }
         }
     }
@@ -160,7 +165,7 @@ impl Player {
         self.ack(false);
     }
 
-    pub(super) fn finish(&mut self, frame: f64) {
+    pub(super) fn end_playback(&mut self, frame: f64) {
         self.glide.clear();
         self.timeline.begin(frame);
         self.playing = false;

@@ -4,21 +4,7 @@ import {
   extrapolatePlayhead,
   type PlayheadValue,
 } from '@musetric/transport';
-import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
-import { type EmptyPortMethods } from '@musetric/utils/cross/messagePort';
-import { type EnginePlayheadMethods } from '../protocol.cross.js';
-
-export const playheadChannel = createMessageChannel<
-  EmptyPortMethods,
-  EnginePlayheadMethods
->({
-  inbound: {
-    keys: [],
-  },
-  outbound: {
-    keys: ['publish'],
-  },
-});
+import { playheadChannel } from './protocol.cross.js';
 
 export const readEpochMs = (): number =>
   performance.timeOrigin + performance.now();

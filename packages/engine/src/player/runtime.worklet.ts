@@ -7,15 +7,13 @@ import {
   type EngineRange,
 } from '../protocol.cross.js';
 import { createPlayerCore } from './playerCore.worklet.js';
-import { playheadChannel } from './playhead.cross.js';
 import {
   type playerChannel,
   type playerDataChannel,
   type PlayerOutboundMethods,
+  playheadChannel,
 } from './protocol.cross.js';
 import { recordingStreamChannel } from './recordingStream.cross.js';
-
-const chunkFrameCount = 256;
 
 const dispatchNow: PortDispatch = (handler, payload) => {
   handler(payload);
@@ -31,7 +29,7 @@ const setRange = 7;
 const startRecording = 8;
 const mount = 9;
 const unmount = 10;
-const finishRecording = 11;
+const flushRecording = 11;
 
 const ack = 1;
 const mounted = 2;
@@ -89,10 +87,6 @@ export type PlayerRuntime = {
   process: (inputs: Float32Array[][], outputs: Float32Array[]) => void;
 };
 
-type StartRecordingMessage = Parameters<
-  PlayerOutboundMethods['startRecording']
->[0];
-
 type RecordingStream = ReturnType<
   typeof recordingStreamChannel.inboundSync<MessagePort>
 >;
@@ -104,7 +98,8 @@ export const createPlayerRuntime = (
   const playheads = options.playheadPorts.map(playheadChannel.outbound);
   const core = createPlayerCore(options.stretch, options.sampleRate);
   const trackVolumes: Partial<Record<StemType, number>> = {};
-  const recordingMessages: StartRecordingMessage[] = [];
+  const takePorts = new Map<number, MessagePort>();
+  let lastTake = 0;
   const chunkPool: Float32Array<ArrayBuffer>[] = [];
   let stream: RecordingStream | undefined = undefined;
 
@@ -145,24 +140,23 @@ export const createPlayerRuntime = (
     });
     return at + 5;
   };
-  readers[recordingStarted] = (_words, at) => {
-    const message = recordingMessages.shift();
-    if (!message) {
+  readers[recordingStarted] = (words, at) => {
+    const take = words[at + 1];
+    const notificationPort = takePorts.get(take);
+    if (!notificationPort) {
       // eslint-disable-next-line musetric/no-audio-thread-allocations -- never, a take the worklet was not sent stops the player
-      throw new Error('The player started a take it was not sent');
+      throw new Error(`The player started the take ${take} it was not sent`);
     }
+    takePorts.delete(take);
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a take starts
-    stream = recordingStreamChannel.inboundSync(
-      message.notificationPort,
-      dispatchNow,
-    );
+    stream = recordingStreamChannel.inboundSync(notificationPort, dispatchNow);
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a take starts
     stream.bindHandlers({
       returnChunk: (returned) => {
         chunkPool.push(returned.samples);
       },
     });
-    return at + 1;
+    return at + 2;
   };
   readers[recordingChunk] = (words, at) => {
     const length = words[at + 4];
@@ -171,7 +165,7 @@ export const createPlayerRuntime = (
       throw new Error('The player wrote a chunk of no take');
     }
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the pool the worker gives back is empty
-    const samples = chunkPool.pop() ?? new Float32Array(chunkFrameCount);
+    const samples = chunkPool.pop() ?? new Float32Array(core.chunkFrames);
     for (let index = 0; index < length; index += 1) {
       samples[index] = words[at + 5 + index];
     }
@@ -181,7 +175,7 @@ export const createPlayerRuntime = (
       startFrame: words[at + 2],
       offset: words[at + 3],
       samples:
-        length === chunkFrameCount ? samples : samples.subarray(0, length),
+        length === core.chunkFrames ? samples : samples.subarray(0, length),
     });
     options.countTakeFrames?.(length);
     return at + 5 + length;
@@ -309,9 +303,11 @@ export const createPlayerRuntime = (
       ]);
     },
     startRecording: (message) => {
-      recordingMessages.push(message);
+      lastTake += 1;
+      takePorts.set(lastTake, message.notificationPort);
       apply([
         startRecording,
+        lastTake,
         message.revision,
         message.latencyFrameCount,
         message.inputLatencyFrameCount,
@@ -320,7 +316,7 @@ export const createPlayerRuntime = (
       ]);
     },
     flushRecording: () => {
-      apply([finishRecording]);
+      apply([flushRecording]);
     },
     measure: (message) => {
       options.measure?.(message);
@@ -335,10 +331,17 @@ export const createPlayerRuntime = (
       }
       const frameCount = outputs[0].length;
       const channels = core.input(inputs[0], frameCount);
-      if (core.process(options.getCurrentFrame(), frameCount, channels)) {
-        core.play(outputs, frameCount);
-      }
+      const rolling = core.begin(
+        options.getCurrentFrame(),
+        frameCount,
+        channels,
+      );
       post();
+      if (rolling) {
+        core.end();
+        core.play(outputs, frameCount);
+        post();
+      }
     },
   };
 };

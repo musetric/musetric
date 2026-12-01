@@ -9,7 +9,8 @@ pub struct Latency {
 impl Latency {
     #[must_use]
     pub fn new(total: f64, input: f64) -> Option<Self> {
-        (total.is_finite() && input.is_finite()).then_some(Self { total, input })
+        (total.is_finite() && input.is_finite() && input.fract() == 0.0)
+            .then_some(Self { total, input })
     }
 }
 
@@ -39,11 +40,13 @@ pub enum Transport {
         range: Option<PlayRange>,
     },
     StartRecording {
+        take: f64,
         revision: f64,
         latency: Latency,
         frame: f64,
         pass: bool,
     },
+    FlushRecording,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,5 +56,4 @@ pub enum Command {
     SetOutputOffset(f64),
     Mount { frame_count: f64 },
     Unmount,
-    FinishRecording,
 }

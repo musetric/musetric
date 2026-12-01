@@ -1,14 +1,18 @@
 import { type StemType, stemTypes } from '@musetric/audio/es';
 import {
   applyPlayer,
+  beginPlayerQuantum,
   dropPlayerPage,
+  endPlayerQuantum,
   type InitOutput,
   openPlayer,
+  playerChannels,
+  playerChunkFrames,
   playerEvents,
   playerInput,
+  playerInputChannels,
   playerOutput,
   playerPageInput,
-  processPlayer,
   refillPlayer,
   reservePlayerPages,
   setMetronome,
@@ -32,15 +36,14 @@ import {
   stemTracks,
 } from './protocol.cross.js';
 
-const outputChannelCount = 2;
-
-const createOutputViews = (
+const createChannelViews = (
   buffer: ArrayBuffer,
   pointer: number,
   frameCount: number,
+  channels: number,
 ): Float32Array[] =>
   Array.from(
-    { length: outputChannelCount },
+    { length: channels },
     (_, channel) =>
       new Float32Array(
         buffer,
@@ -76,8 +79,10 @@ export type PlayerCore = {
   refill: () => void;
   apply: (at: number, command: number[]) => void;
   input: (input: Float32Array[] | undefined, frameCount: number) => number;
-  process: (at: number, frameCount: number, channels: number) => boolean;
+  begin: (at: number, frameCount: number, channels: number) => boolean;
+  end: () => void;
   events: () => PlayerEvents;
+  chunkFrames: number;
   play: (outputs: Float32Array[], frameCount: number) => void;
 };
 
@@ -86,6 +91,8 @@ export const createPlayerCore = (
   sampleRate: number,
 ): PlayerCore => {
   const handle = openPlayer(sampleRate);
+  const outputChannels = playerChannels();
+  const inputChannels = playerInputChannels();
   let outputViews: Float32Array[] = [];
   let inputViews: Float32Array[] = [];
   let heap = new Float64Array(stretch.memory.buffer);
@@ -102,10 +109,11 @@ export const createPlayerCore = (
       first.length !== frameCount
     ) {
       // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the module's memory grows or a quantum changes its length
-      outputViews = createOutputViews(
+      outputViews = createChannelViews(
         stretch.memory.buffer,
         pointer,
         frameCount,
+        outputChannels,
       );
     }
     return outputViews;
@@ -121,10 +129,11 @@ export const createPlayerCore = (
       first.length !== frameCount
     ) {
       // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the module's memory grows or a quantum changes its length
-      inputViews = createOutputViews(
+      inputViews = createChannelViews(
         stretch.memory.buffer,
         pointer,
         frameCount,
+        inputChannels,
       );
     }
     return inputViews;
@@ -233,29 +242,39 @@ export const createPlayerCore = (
       }
     },
     input: (input, frameCount) => {
-      const left = input?.at(0);
-      if (!left) {
+      const channels = Math.min(input?.length ?? 0, inputChannels);
+      if (!input || channels === 0) {
         return 0;
       }
-      if (left.length !== frameCount) {
-        // eslint-disable-next-line musetric/no-audio-thread-allocations -- never, an input of another length stops the player
+      const views = viewInput(frameCount);
+      for (let channel = 0; channel < channels; channel += 1) {
+        const samples = input[channel];
+        if (samples.length !== frameCount) {
+          // eslint-disable-next-line musetric/no-audio-thread-allocations -- never, an input of another length stops the player
+          throw new Error(
+            `The input's channel ${channel} holds ${samples.length} frames, the output ${frameCount}`,
+          );
+        }
+        views[channel].set(samples);
+      }
+      return channels;
+    },
+    begin: (at, frameCount, channels) => {
+      const rolling = beginPlayerQuantum(handle, at, frameCount, channels);
+      if (rolling === undefined) {
+        // eslint-disable-next-line musetric/no-audio-thread-allocations -- never, an input the player refuses stops it
         throw new Error(
-          `The input holds ${left.length} frames, the output ${frameCount}`,
+          `The player refused an input of ${channels} channels and ${frameCount} frames`,
         );
       }
-      const views = viewInput(frameCount);
-      views[0].set(left);
-      const right = input?.at(1);
-      if (!right) {
-        return 1;
-      }
-      for (let frame = 0; frame < frameCount; frame += 1) {
-        views[1][frame] = frame < right.length ? right[frame] : 0;
-      }
-      return 2;
+      return rolling;
     },
-    process: (at, frameCount, channels) =>
-      processPlayer(handle, at, frameCount, channels),
+    end: () => {
+      if (!endPlayerQuantum(handle)) {
+        // eslint-disable-next-line musetric/no-audio-thread-allocations -- never, a quantum the player did not begin stops it
+        throw new Error('The player ended a quantum it did not begin');
+      }
+    },
     events: () => {
       const length = takePlayerEvents(handle);
       if (heap.buffer !== stretch.memory.buffer) {
@@ -267,12 +286,11 @@ export const createPlayerCore = (
       events.end = events.start + length;
       return events;
     },
+    chunkFrames: playerChunkFrames(),
     play: (outputs, frameCount) => {
       const rendered = viewOutput(frameCount);
       for (let channel = 0; channel < outputs.length; channel += 1) {
-        outputs[channel].set(
-          rendered[Math.min(channel, outputChannelCount - 1)],
-        );
+        outputs[channel].set(rendered[Math.min(channel, outputChannels - 1)]);
       }
     },
   };
