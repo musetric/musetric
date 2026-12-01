@@ -1,4 +1,5 @@
 import { assertDefined } from '@musetric/utils';
+import { createAwakeOutput } from './awakeOutput.js';
 
 const measure = import.meta.env.frontendMeasure === 'true';
 
@@ -49,6 +50,7 @@ export const createEngineAudioOutput = (
   let context = initialContext;
   let deviceId: string | undefined = undefined;
   let measureGain = measure ? createMeasureGain(context, 1) : undefined;
+  const awakeOutput = createAwakeOutput(context);
   const readMeasureGain = () =>
     assertDefined(measureGain, 'The output has no gain to measure');
 
@@ -79,6 +81,7 @@ export const createEngineAudioOutput = (
     attach: async (next) => {
       context = next;
       measureGain &&= createMeasureGain(next, measureGain.gain.value);
+      awakeOutput.attach(next);
       if (deviceId !== undefined) {
         await applyDeviceId(deviceId);
       }
