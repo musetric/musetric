@@ -343,7 +343,8 @@ mod tests {
             },
             true,
             None,
-        );
+        )
+        .expect("the loop ends past its start");
         let mut metronome = Metronome::new(RATE);
         metronome.set_beats(beats, downbeats);
         metronome.set(true, 0.6);

@@ -16,12 +16,12 @@ import {
 
 const play = 1;
 const stop = 2;
-const hold = 3;
+const setFrozen = 3;
 const seek = 4;
 const setLatency = 5;
 const setOutputOffset = 6;
 const setRange = 7;
-const startTake = 8;
+const startRecording = 8;
 const mount = 9;
 const unmount = 10;
 
@@ -29,9 +29,9 @@ const ack = 1;
 const mounted = 2;
 const playhead = 3;
 const requestWindow = 4;
-const takeStart = 5;
-const takeSeek = 6;
-const takeReset = 7;
+const recordingStart = 5;
+const recordingSeek = 6;
+const recordingInputReset = 7;
 
 const motions: PlayerMotion[] = ['stopped', 'rolling', 'held', 'buffering'];
 
@@ -40,9 +40,9 @@ const readLoop = (words: Float64Array, at: number): EngineRange | undefined =>
     ? { fromFrame: words[at + 1], toFrame: words[at + 2] }
     : undefined;
 
-const takeViewLength = 8;
+const recordingViewLength = 8;
 
-type TakeView = {
+type RecordingView = {
   playing: boolean;
   frameIndex: number;
   pendingOutputFrameCount: number;
@@ -51,7 +51,11 @@ type TakeView = {
   inputLatencyFrameCount: number;
 };
 
-const readTakeView = (view: TakeView, words: Float64Array, at: number) => {
+const readRecordingView = (
+  view: RecordingView,
+  words: Float64Array,
+  at: number,
+) => {
   view.playing = words[at] === 1;
   view.frameIndex = words[at + 1];
   view.pendingOutputFrameCount = words[at + 2];
@@ -102,8 +106,8 @@ export const createPlayerRuntime = (
   const playheads = options.playheadPorts.map(playheadChannel.outbound);
   const core = createPlayerCore(options.stretch, options.sampleRate);
   const trackVolumes: Partial<Record<StemType, number>> = {};
-  const takeMessages: StartRecordingMessage[] = [];
-  const take: TakeView = {
+  const recordingMessages: StartRecordingMessage[] = [];
+  const recording: RecordingView = {
     playing: false,
     frameIndex: 0,
     pendingOutputFrameCount: 0,
@@ -114,17 +118,20 @@ export const createPlayerRuntime = (
 
   const recordingRuntime = createRecordingRuntime({
     port,
-    getPlaying: () => take.playing,
-    getFrameIndex: () => take.frameIndex,
-    getInputLatencyFrameCount: () => take.inputLatencyFrameCount,
-    getPendingOutputFrameCount: () => take.pendingOutputFrameCount,
-    getTempoRatio: () => take.tempoRatio,
-    getLoop: () => take.loop,
+    getPlaying: () => recording.playing,
+    getFrameIndex: () => recording.frameIndex,
+    getInputLatencyFrameCount: () => recording.inputLatencyFrameCount,
+    getPendingOutputFrameCount: () => recording.pendingOutputFrameCount,
+    getTempoRatio: () => recording.tempoRatio,
+    getLoop: () => recording.loop,
     countTakeFrames: options.countTakeFrames,
   });
 
-  const syncTake = () => {
-    core.setTake(recordingRuntime.isActive(), recordingRuntime.isDraining());
+  const syncRecording = () => {
+    core.setRecording(
+      recordingRuntime.isActive(),
+      recordingRuntime.isDraining(),
+    );
   };
 
   type ReadEvent = (words: Float64Array, at: number) => number;
@@ -164,30 +171,32 @@ export const createPlayerRuntime = (
     });
     return at + 5;
   };
-  readers[takeStart] = (words, at) => {
+  readers[recordingStart] = (words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a take starts
-    readTakeView(take, words, at + 1);
-    const message = takeMessages.shift();
-    if (message) {
-      // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a take starts
-      recordingRuntime.start(message);
+    readRecordingView(recording, words, at + 1);
+    const message = recordingMessages.shift();
+    if (!message) {
+      // eslint-disable-next-line musetric/no-audio-thread-allocations -- never, a take the worklet was not sent stops the player
+      throw new Error('The player started a take it was not sent');
     }
-    return at + 1 + takeViewLength;
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a take starts
+    recordingRuntime.start(message);
+    return at + 1 + recordingViewLength;
   };
-  readers[takeSeek] = (words, at) => {
+  readers[recordingSeek] = (words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, at a seek
-    readTakeView(take, words, at + 2);
+    readRecordingView(recording, words, at + 2);
     if (recordingRuntime.isActive()) {
       // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, at a seek during a take
       recordingRuntime.handleSeek(words[at + 1]);
     }
-    return at + 2 + takeViewLength;
+    return at + 2 + recordingViewLength;
   };
-  readers[takeReset] = (words, at) => {
+  readers[recordingInputReset] = (words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the song starts or stops
-    readTakeView(take, words, at + 1);
+    readRecordingView(recording, words, at + 1);
     recordingRuntime.resetInputOffset();
-    return at + 1 + takeViewLength;
+    return at + 1 + recordingViewLength;
   };
 
   const post = () => {
@@ -201,7 +210,7 @@ export const createPlayerRuntime = (
       }
       at = read(words, at);
     }
-    syncTake();
+    syncRecording();
   };
 
   const apply = (command: number[]) => {
@@ -239,7 +248,7 @@ export const createPlayerRuntime = (
       apply([stop, message.command, message.revision, message.frameIndex]);
     },
     setFrozen: (message) => {
-      apply([hold, message.command, message.frozen ? 1 : 0]);
+      apply([setFrozen, message.command, message.frozen ? 1 : 0]);
     },
     seek: (message) => {
       apply([seek, message.command, message.revision, message.frameIndex]);
@@ -288,18 +297,18 @@ export const createPlayerRuntime = (
       ]);
     },
     startRecording: (message) => {
-      takeMessages.push(message);
+      recordingMessages.push(message);
       apply([
-        startTake,
+        startRecording,
         message.revision,
         message.latencyFrameCount,
         message.inputLatencyFrameCount,
       ]);
     },
     flushRecording: () => {
-      take.inputLatencyFrameCount = core.inputLatency();
+      recording.inputLatencyFrameCount = core.inputLatency();
       recordingRuntime.drain();
-      syncTake();
+      syncRecording();
     },
     measure: (message) => {
       options.measure?.(message);
@@ -316,12 +325,12 @@ export const createPlayerRuntime = (
       const rolling = core.begin(options.getCurrentFrame(), frameCount);
       post();
       if (rolling) {
-        take.playing = true;
+        recording.playing = true;
         recordingRuntime.processInput(inputs);
       } else {
         recordingRuntime.processDrain(inputs);
       }
-      syncTake();
+      syncRecording();
       if (core.end()) {
         core.play(outputs, frameCount);
       }

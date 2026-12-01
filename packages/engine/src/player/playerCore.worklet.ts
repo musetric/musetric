@@ -1,27 +1,27 @@
 import { type StemType, stemTypes } from '@musetric/audio/es';
 import {
   applyPlayer,
-  beginQuantum,
-  dropRendererPage,
-  endQuantum,
+  beginPlayerQuantum,
+  dropPlayerPage,
+  endPlayerQuantum,
   type InitOutput,
-  openRenderer,
+  openPlayer,
   playerEvents,
   playerInputLatency,
-  refillRenderer,
-  rendererOutput,
-  rendererPageInput,
-  reserveRendererPages,
+  playerOutput,
+  playerPageInput,
+  refillPlayer,
+  reservePlayerPages,
   setMetronome,
   setMetronomeBeats,
-  setPlayerTake,
-  setRendererRecordingVolume,
-  setRendererTakes,
-  setRendererTempo,
-  setRendererTrack,
-  setRendererTranspose,
-  setRendererVoice,
-  setRendererVolumes,
+  setPlayerRecording,
+  setPlayerRecordingVolume,
+  setPlayerTakes,
+  setPlayerTempo,
+  setPlayerTrack,
+  setPlayerTranspose,
+  setPlayerVoice,
+  setPlayerVolumes,
   takePlayerEvents,
 } from '@musetric/dsp/stretch';
 import { type EngineCommandMethods } from '../protocol.cross.js';
@@ -79,7 +79,7 @@ export type PlayerCore = {
   apply: (at: number, command: number[]) => void;
   begin: (at: number, frameCount: number) => boolean;
   end: () => boolean;
-  setTake: (active: boolean, draining: boolean) => void;
+  setRecording: (active: boolean, draining: boolean) => void;
   inputLatency: () => number;
   events: () => PlayerEvents;
   play: (outputs: Float32Array[], frameCount: number) => void;
@@ -89,14 +89,14 @@ export const createPlayerCore = (
   stretch: InitOutput,
   sampleRate: number,
 ): PlayerCore => {
-  const handle = openRenderer(sampleRate);
+  const handle = openPlayer(sampleRate);
   let outputViews: Float32Array[] = [];
   let heap = new Float64Array(stretch.memory.buffer);
   const events: PlayerEvents = { words: heap, start: 0, end: 0 };
   let takeTracks: number[] = [];
 
   const viewOutput = (frameCount: number): Float32Array[] => {
-    const pointer = rendererOutput(handle);
+    const pointer = playerOutput(handle);
     const first = outputViews.at(0);
     if (
       !first ||
@@ -115,7 +115,7 @@ export const createPlayerCore = (
   };
 
   const setTrack = (track: number, layout: PlayerStemLayout) => {
-    setRendererTrack(
+    setPlayerTrack(
       handle,
       track,
       layout.frameCount,
@@ -142,10 +142,10 @@ export const createPlayerCore = (
         take.octave,
         take.frameCount,
       ]);
-    if (!setRendererTakes(handle, Float64Array.from(pieces))) {
+    if (!setPlayerTakes(handle, Float64Array.from(pieces))) {
       throw new Error('The takes of the recording do not fit the renderer');
     }
-    reserveRendererPages(handle, message.residentPageLimit);
+    reservePlayerPages(handle, message.residentPageLimit);
   };
 
   const release = () => {
@@ -166,7 +166,7 @@ export const createPlayerCore = (
     release,
     setTakes,
     put: (page) => {
-      const pointer = rendererPageInput(
+      const pointer = playerPageInput(
         handle,
         page.track,
         page.index,
@@ -183,43 +183,43 @@ export const createPlayerCore = (
     },
     drop: (pages) => {
       for (const page of pages) {
-        dropRendererPage(handle, page.track, page.index);
+        dropPlayerPage(handle, page.track, page.index);
       }
     },
     setVolumes: (volumes) => {
-      setRendererVolumes(
+      setPlayerVolumes(
         handle,
         Float32Array.from(stemTypes, (stem) => volumes[stem] ?? 1),
       );
     },
     setTempoRatio: (tempoRatio) => {
-      setRendererTempo(handle, tempoRatio);
+      setPlayerTempo(handle, tempoRatio);
     },
     setTransposeSemitones: (transposeSemitones) => {
-      setRendererTranspose(handle, transposeSemitones);
+      setPlayerTranspose(handle, transposeSemitones);
     },
     setVoice: (voiceOctave, shifted) => {
-      setRendererVoice(handle, voiceOctave, shifted);
+      setPlayerVoice(handle, voiceOctave, shifted);
     },
     setRecordingVolume: (volume) => {
-      setRendererRecordingVolume(handle, volume);
+      setPlayerRecordingVolume(handle, volume);
     },
     setMetronome: (message) => {
       setMetronomeBeats(handle, message.beatsInSamples, message.downbeatMask);
       setMetronome(handle, message.enabled, message.volume);
     },
     refill: () => {
-      refillRenderer(handle);
+      refillPlayer(handle);
     },
     apply: (at, command) => {
       if (!applyPlayer(handle, at, command)) {
         throw new Error(`The player does not know the command ${command[0]}`);
       }
     },
-    begin: (at, frameCount) => beginQuantum(handle, at, frameCount),
-    end: () => endQuantum(handle),
-    setTake: (active, draining) => {
-      setPlayerTake(handle, active, draining);
+    begin: (at, frameCount) => beginPlayerQuantum(handle, at, frameCount),
+    end: () => endPlayerQuantum(handle),
+    setRecording: (active, draining) => {
+      setPlayerRecording(handle, active, draining);
     },
     inputLatency: () => playerInputLatency(handle),
     events: () => {

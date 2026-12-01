@@ -12,7 +12,7 @@ pub struct Ack {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TakeView {
+pub struct RecordingView {
     pub playing: bool,
     pub frame: f64,
     pub pending_output: f64,
@@ -27,7 +27,7 @@ pub enum Event {
     Mounted,
     Playhead(PlayheadLine),
     RequestWindow { frame: f64, loop_span: Option<Loop> },
-    TakeStart(TakeView),
-    TakeSeek { frame: f64, view: TakeView },
-    TakeReset(TakeView),
+    RecordingStart(RecordingView),
+    RecordingSeek { frame: f64, view: RecordingView },
+    RecordingInputReset(RecordingView),
 }

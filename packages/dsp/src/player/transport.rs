@@ -1,26 +1,26 @@
-use super::{Command, Event, Latency, Player, PlayheadLine, TakeState, range::PlayRange};
+use super::{Event, Latency, Player, PlayheadLine, RecordingState, Transport, range::PlayRange};
 
 impl Player {
     const fn sounding(&self) -> bool {
-        self.playing && !self.held && self.mounted
+        self.playing && !self.frozen && self.mounted
     }
 
-    pub(super) fn cut(&mut self, command: Command) {
+    pub(super) fn cut(&mut self, order: Transport) {
         if self.queue.is_empty() && (!self.sounding() || self.fade.silent()) {
             self.fade.mute();
-            self.run(command);
+            self.run(order);
             return;
         }
-        self.queue.push_back(command);
+        self.queue.push_back(order);
         self.fade.rise(false);
     }
 
-    pub(super) fn after(&mut self, command: Command) {
+    pub(super) fn after(&mut self, order: Transport) {
         if self.queue.is_empty() {
-            self.run(command);
+            self.run(order);
             return;
         }
-        self.queue.push_back(command);
+        self.queue.push_back(order);
     }
 
     pub(super) fn settle(&mut self) {
@@ -31,48 +31,44 @@ impl Player {
 
     fn flush(&mut self) {
         self.fade.mute();
-        while let Some(command) = self.queue.pop_front() {
-            self.run(command);
+        while let Some(order) = self.queue.pop_front() {
+            self.run(order);
         }
     }
 
-    fn run(&mut self, command: Command) {
-        match command {
-            Command::Play {
+    fn run(&mut self, order: Transport) {
+        match order {
+            Transport::Play {
                 command,
                 revision,
                 latency,
             } => self.play(command, revision, latency),
-            Command::Stop {
+            Transport::Stop {
                 command,
                 revision,
                 frame,
             } => self.stop(command, revision, frame),
-            Command::Hold { command, held } => {
+            Transport::SetFrozen { command, frozen } => {
                 self.command = command;
-                self.held = held;
+                self.frozen = frozen;
                 self.renderer.reset();
                 self.ack(false);
             }
-            Command::Seek {
+            Transport::Seek {
                 command,
                 revision,
                 frame,
             } => self.seek(command, revision, frame),
-            Command::SetRange { command, range } => self.set_range(command, range),
-            Command::StartTake { revision, latency } => {
+            Transport::SetRange { command, range } => self.set_range(command, range),
+            Transport::StartRecording { revision, latency } => {
                 self.revision = revision;
                 self.apply_latency(latency);
-                self.take = TakeState {
+                self.recording = RecordingState {
                     active: true,
                     draining: false,
                 };
-                self.outbox.push(Event::TakeStart(self.view()));
+                self.outbox.push(Event::RecordingStart(self.view()));
             }
-            Command::SetLatency(_)
-            | Command::SetOutputOffset(_)
-            | Command::Mount { .. }
-            | Command::Unmount => {}
         }
     }
 
@@ -85,8 +81,8 @@ impl Player {
         }
     }
 
-    fn take_reset(&mut self) {
-        self.outbox.push(Event::TakeReset(self.view()));
+    fn reset_recording_input(&mut self) {
+        self.outbox.push(Event::RecordingInputReset(self.view()));
     }
 
     fn play(&mut self, command: f64, revision: f64, latency: Latency) {
@@ -99,14 +95,14 @@ impl Player {
         self.apply_latency(latency);
         self.metronome.seek(self.timeline.frame());
         self.playing = true;
-        self.take_reset();
+        self.reset_recording_input();
         self.ack(false);
     }
 
     fn stop(&mut self, command: f64, revision: f64, frame: f64) {
         self.command = command;
         self.revision = revision;
-        let sound_end = if self.playing && !self.held {
+        let sound_end = if self.playing && !self.frozen {
             let started = self.glide.start(
                 self.heard(),
                 self.timeline.render_frame(),
@@ -136,12 +132,12 @@ impl Player {
         self.revision = revision;
         self.glide.seek(frame, revision);
         self.timeline.begin(frame);
-        self.outbox.push(Event::TakeSeek {
+        self.outbox.push(Event::RecordingSeek {
             frame,
             view: self.view(),
         });
-        if self.take.draining {
-            self.take = TakeState::default();
+        if self.recording.draining {
+            self.recording = RecordingState::default();
         }
         self.renderer.reset();
         self.metronome.seek(frame);
@@ -169,7 +165,7 @@ impl Player {
         self.timeline.begin(frame);
         self.playing = false;
         self.fade.mute();
-        self.take_reset();
+        self.reset_recording_input();
         self.renderer.reset();
         self.metronome.seek(frame);
         self.metronome.clear();
@@ -186,7 +182,7 @@ impl Player {
         self.renderer.refill();
         self.timeline.begin(0.0);
         self.playing = false;
-        self.take_reset();
+        self.reset_recording_input();
         self.publish_held();
         self.ack(false);
         self.request_window(0.0, true);
@@ -201,7 +197,7 @@ impl Player {
         self.window = None;
         self.timeline.begin(0.0);
         self.playing = false;
-        self.take_reset();
+        self.reset_recording_input();
         self.renderer.reset();
         self.publish_held();
         self.ack(false);

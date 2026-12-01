@@ -1,5 +1,3 @@
-export type PlayerRangeRepeat = 'cycle' | 'once';
-
 export type PlayheadLoop = {
   fromFrame: number;
   toFrame: number;

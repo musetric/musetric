@@ -7,8 +7,9 @@ the DOM nor the AudioWorklet, so it knows no port, node, timer or clock of its
 own: the engine passes in every value and the time.
 
 - **The playhead** (`playhead.ts`): the value the audio thread publishes, a
-  line of the song frames heard against the output's frames, and the range's
-  repeat. The timeline map that writes it, the only writer of the position
+  line of the song frames heard against the output's frames, with the names
+  of the motion (`motion.ts`) and of the range's repeat (`range.ts`) that the
+  audio thread reports and takes. The timeline map that writes it, the only writer of the position
   ([#1369](https://github.com/musetric/musetric/issues/1369)), and the motion
   of what really sounds ([#1371](https://github.com/musetric/musetric/issues/1371))
   live in the player's core of [`@musetric/dsp`](../dsp/readme.md).

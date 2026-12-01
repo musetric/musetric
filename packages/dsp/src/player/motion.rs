@@ -8,10 +8,10 @@ pub enum Motion {
 
 impl Motion {
     #[must_use]
-    pub const fn settle(self, playing: bool, held: bool, mounted: bool) -> Self {
+    pub const fn settle(self, playing: bool, frozen: bool, mounted: bool) -> Self {
         if !playing || !mounted {
             Self::Stopped
-        } else if held {
+        } else if frozen {
             Self::Held
         } else if matches!(self, Self::Buffering) {
             Self::Buffering

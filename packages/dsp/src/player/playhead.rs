@@ -45,12 +45,7 @@ impl PlayheadLine {
 
     fn at(&self, output_frame: f64) -> f64 {
         let frame = self.frame + (output_frame - self.output_frame) * self.rate;
-        match self.loop_span {
-            Some(span) if frame >= span.to => {
-                span.from + (frame - span.from) % (span.to - span.from)
-            }
-            _ => frame,
-        }
+        self.loop_span.map_or(frame, |span| span.wrap(frame))
     }
 
     fn continues(&self, next: &Self) -> bool {

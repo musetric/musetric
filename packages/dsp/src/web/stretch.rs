@@ -6,7 +6,7 @@ mod words;
 
 use crate::{
     page_mix::PageShape,
-    player::{Player, Take},
+    player::{Input, Player},
     render::Piece,
 };
 
@@ -57,9 +57,9 @@ fn piece_of([track, song_start, tempo, transpose, octave, frame_count]: &[f64; 6
     }
 }
 
-#[wasm_bindgen(js_name = openRenderer)]
+#[wasm_bindgen(js_name = openPlayer)]
 #[must_use]
-pub fn open_renderer(sample_rate: u32) -> usize {
+pub fn open_player(sample_rate: u32) -> usize {
     PLAYERS.with_borrow_mut(|players| {
         players.push(Handle {
             player: Player::new(sample_rate),
@@ -69,9 +69,9 @@ pub fn open_renderer(sample_rate: u32) -> usize {
     })
 }
 
-#[wasm_bindgen(js_name = setRendererTrack)]
+#[wasm_bindgen(js_name = setPlayerTrack)]
 #[must_use]
-pub fn set_renderer_track(
+pub fn set_player_track(
     handle: usize,
     track: usize,
     frame_count: usize,
@@ -90,22 +90,17 @@ pub fn set_renderer_track(
     })
 }
 
-#[wasm_bindgen(js_name = setRendererTakes)]
+#[wasm_bindgen(js_name = setPlayerTakes)]
 #[must_use]
-pub fn set_renderer_takes(handle: usize, fields: &[f64]) -> bool {
+pub fn set_player_recordings(handle: usize, fields: &[f64]) -> bool {
     let (rows, rest) = fields.as_chunks::<6>();
     let pieces = rows.iter().map(piece_of).collect();
     rest.is_empty() && with_player(handle, |player| player.renderer().set_takes(pieces).is_ok())
 }
 
-#[wasm_bindgen(js_name = rendererPageInput)]
+#[wasm_bindgen(js_name = playerPageInput)]
 #[must_use]
-pub fn renderer_page_input(
-    handle: usize,
-    track: usize,
-    index: usize,
-    sample_count: usize,
-) -> usize {
+pub fn player_page_input(handle: usize, track: usize, index: usize, sample_count: usize) -> usize {
     with_player(handle, |player| {
         let mixer = player.renderer().mixer();
         let Some(frames) = mixer.page_frames(track, index) else {
@@ -126,62 +121,62 @@ pub fn renderer_page_input(
     })
 }
 
-#[wasm_bindgen(js_name = reserveRendererPages)]
-pub fn reserve_renderer_pages(handle: usize, count: usize) {
+#[wasm_bindgen(js_name = reservePlayerPages)]
+pub fn reserve_player_pages(handle: usize, count: usize) {
     with_player(handle, |player| {
         player.renderer().mixer().reserve_pages(count);
     });
 }
 
-#[wasm_bindgen(js_name = dropRendererPage)]
-pub fn drop_renderer_page(handle: usize, track: usize, index: usize) {
+#[wasm_bindgen(js_name = dropPlayerPage)]
+pub fn drop_player_page(handle: usize, track: usize, index: usize) {
     with_player(handle, |player| {
         player.renderer().mixer().drop_page(track, index).ok();
     });
 }
 
-#[wasm_bindgen(js_name = setRendererVolumes)]
-pub fn set_renderer_volumes(handle: usize, volumes: &[f32]) {
+#[wasm_bindgen(js_name = setPlayerVolumes)]
+pub fn set_player_volumes(handle: usize, volumes: &[f32]) {
     with_player(handle, |player| player.renderer().set_volumes(volumes));
 }
 
-#[wasm_bindgen(js_name = setRendererTempo)]
-pub fn set_renderer_tempo(handle: usize, tempo: f64) {
+#[wasm_bindgen(js_name = setPlayerTempo)]
+pub fn set_player_tempo(handle: usize, tempo: f64) {
     with_player(handle, |player| player.renderer().set_tempo(tempo));
 }
 
-#[wasm_bindgen(js_name = setRendererTranspose)]
-pub fn set_renderer_transpose(handle: usize, semitones: i32) {
+#[wasm_bindgen(js_name = setPlayerTranspose)]
+pub fn set_player_transpose(handle: usize, semitones: i32) {
     with_player(handle, |player| player.renderer().set_transpose(semitones));
 }
 
-#[wasm_bindgen(js_name = setRendererVoice)]
-pub fn set_renderer_voice(handle: usize, octave: i32, shifted: bool) {
+#[wasm_bindgen(js_name = setPlayerVoice)]
+pub fn set_player_voice(handle: usize, octave: i32, shifted: bool) {
     with_player(handle, |player| {
         player.renderer().set_voice(octave, shifted);
     });
 }
 
-#[wasm_bindgen(js_name = setRendererRecordingVolume)]
-pub fn set_renderer_recording_volume(handle: usize, volume: f32) {
+#[wasm_bindgen(js_name = setPlayerRecordingVolume)]
+pub fn set_player_recording_volume(handle: usize, volume: f32) {
     with_player(handle, |player| {
         player.renderer().set_recording_volume(volume);
     });
 }
 
-#[wasm_bindgen(js_name = resetRenderer)]
-pub fn reset_renderer(handle: usize) {
+#[wasm_bindgen(js_name = resetPlayer)]
+pub fn reset_player(handle: usize) {
     with_player(handle, |player| player.renderer().reset());
 }
 
-#[wasm_bindgen(js_name = refillRenderer)]
-pub fn refill_renderer(handle: usize) {
+#[wasm_bindgen(js_name = refillPlayer)]
+pub fn refill_player(handle: usize) {
     with_player(handle, |player| player.renderer().refill());
 }
 
-#[wasm_bindgen(js_name = rendererOutput)]
+#[wasm_bindgen(js_name = playerOutput)]
 #[must_use]
-pub fn renderer_output(handle: usize) -> usize {
+pub fn player_output(handle: usize) -> usize {
     with_player(handle, |player| player.output().as_ptr().addr())
 }
 
@@ -209,17 +204,17 @@ pub fn apply_player(handle: usize, at: f64, command: &[f64]) -> bool {
     true
 }
 
-#[wasm_bindgen(js_name = beginQuantum)]
+#[wasm_bindgen(js_name = beginPlayerQuantum)]
 #[must_use]
-pub fn begin_quantum(handle: usize, at: f64, frames: usize) -> bool {
+pub fn begin_player_quantum(handle: usize, at: f64, frames: usize) -> bool {
     with_player(handle, |player| {
-        player.begin_quantum(at, frames) == Take::Input
+        player.begin_quantum(at, frames) == Input::Write
     })
 }
 
-#[wasm_bindgen(js_name = endQuantum)]
+#[wasm_bindgen(js_name = endPlayerQuantum)]
 #[must_use]
-pub fn end_quantum(handle: usize) -> bool {
+pub fn end_player_quantum(handle: usize) -> bool {
     with_player(handle, Player::end_quantum)
 }
 
@@ -241,10 +236,10 @@ pub fn player_events(handle: usize) -> usize {
     with_handle(handle, |found| found.words.as_ptr().addr())
 }
 
-#[wasm_bindgen(js_name = setPlayerTake)]
-pub fn set_player_take(handle: usize, active: bool, draining: bool) {
+#[wasm_bindgen(js_name = setPlayerRecording)]
+pub fn set_player_recording(handle: usize, active: bool, draining: bool) {
     with_player(handle, |player| {
-        player.set_take(active, draining);
+        player.set_recording(active, draining);
     });
 }
 

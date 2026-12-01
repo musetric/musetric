@@ -1,15 +1,16 @@
 use crate::player::{
-    Ack, Command, Event, Latency, Loop, Motion, PlayRange, PlayheadLine, Shape, TakeView,
+    Ack, Command, Event, Latency, Loop, Motion, PlayRange, PlayheadLine, RecordingView, Shape,
+    Transport,
 };
 
 const PLAY: f64 = 1.0;
 const STOP: f64 = 2.0;
-const HOLD: f64 = 3.0;
+const SET_FROZEN: f64 = 3.0;
 const SEEK: f64 = 4.0;
 const SET_LATENCY: f64 = 5.0;
 const SET_OUTPUT_OFFSET: f64 = 6.0;
 const SET_RANGE: f64 = 7.0;
-const START_TAKE: f64 = 8.0;
+const START_RECORDING: f64 = 8.0;
 const MOUNT: f64 = 9.0;
 const UNMOUNT: f64 = 10.0;
 
@@ -17,9 +18,9 @@ const ACK: f64 = 1.0;
 const MOUNTED: f64 = 2.0;
 const PLAYHEAD: f64 = 3.0;
 const REQUEST_WINDOW: f64 = 4.0;
-const TAKE_START: f64 = 5.0;
-const TAKE_SEEK: f64 = 6.0;
-const TAKE_RESET: f64 = 7.0;
+const RECORDING_START: f64 = 5.0;
+const RECORDING_SEEK: f64 = 6.0;
+const RECORDING_INPUT_RESET: f64 = 7.0;
 
 fn flag(value: f64) -> Option<bool> {
     match value {
@@ -29,54 +30,60 @@ fn flag(value: f64) -> Option<bool> {
     }
 }
 
-const fn latency([total, input]: [f64; 2]) -> Latency {
-    Latency { total, input }
-}
-
-pub(super) fn command(words: &[f64]) -> Option<Command> {
-    let (&kind, fields) = words.split_first()?;
-    let decoded = match (kind, fields) {
-        (PLAY, &[command, revision, total, input]) => Command::Play {
+fn transport(kind: f64, fields: &[f64]) -> Option<Transport> {
+    let order = match (kind, fields) {
+        (PLAY, &[command, revision, total, input]) => Transport::Play {
             command,
             revision,
-            latency: latency([total, input]),
+            latency: Latency::new(total, input)?,
         },
-        (STOP, &[command, revision, frame]) => Command::Stop {
+        (STOP, &[command, revision, frame]) => Transport::Stop {
             command,
             revision,
             frame,
         },
-        (HOLD, &[command, held]) => Command::Hold {
+        (SET_FROZEN, &[command, frozen]) => Transport::SetFrozen {
             command,
-            held: flag(held)?,
+            frozen: flag(frozen)?,
         },
-        (SEEK, &[command, revision, frame]) => Command::Seek {
+        (SEEK, &[command, revision, frame]) => Transport::Seek {
             command,
             revision,
             frame,
         },
-        (SET_LATENCY, &[total, input]) => Command::SetLatency(latency([total, input])),
-        (SET_OUTPUT_OFFSET, &[offset]) => Command::SetOutputOffset(offset),
-        (SET_RANGE, &[command, has, from, to, once, has_stop, stop]) => Command::SetRange {
+        (SET_RANGE, &[command, set, from, to, once, stopped, stop]) => Transport::SetRange {
             command,
-            range: if flag(has)? {
+            range: if flag(set)? {
                 let span = Loop { from, to };
                 Some(PlayRange::new(
                     span,
                     !flag(once)?,
-                    flag(has_stop)?.then_some(stop),
-                ))
+                    flag(stopped)?.then_some(stop),
+                )?)
             } else {
                 None
             },
         },
-        (START_TAKE, &[revision, total, input]) => Command::StartTake {
+        (START_RECORDING, &[revision, total, input]) => Transport::StartRecording {
             revision,
-            latency: latency([total, input]),
+            latency: Latency::new(total, input)?,
         },
+        _ => return None,
+    };
+    Some(order)
+}
+
+pub(super) fn command(words: &[f64]) -> Option<Command> {
+    if !words.iter().all(|word| word.is_finite()) {
+        return None;
+    }
+    let (&kind, fields) = words.split_first()?;
+    let decoded = match (kind, fields) {
+        (SET_LATENCY, &[total, input]) => Command::SetLatency(Latency::new(total, input)?),
+        (SET_OUTPUT_OFFSET, &[offset]) => Command::SetOutputOffset(offset),
         (MOUNT, &[frame_count]) => Command::Mount { frame_count },
         (UNMOUNT, &[]) => Command::Unmount,
-        _ => return None,
+        _ => Command::Transport(transport(kind, fields)?),
     };
     Some(decoded)
 }
@@ -130,7 +137,7 @@ fn push_line(words: &mut Vec<f64>, line: &PlayheadLine) {
     push_loop(words, line.loop_span);
 }
 
-fn push_view(words: &mut Vec<f64>, view: &TakeView) {
+fn push_view(words: &mut Vec<f64>, view: &RecordingView) {
     words.extend_from_slice(&[
         bit(view.playing),
         view.frame,
@@ -150,16 +157,16 @@ pub(super) fn event(words: &mut Vec<f64>, event: &Event) {
             words.extend_from_slice(&[REQUEST_WINDOW, *frame]);
             push_loop(words, *loop_span);
         }
-        Event::TakeStart(view) => {
-            words.push(TAKE_START);
+        Event::RecordingStart(view) => {
+            words.push(RECORDING_START);
             push_view(words, view);
         }
-        Event::TakeSeek { frame, view } => {
-            words.extend_from_slice(&[TAKE_SEEK, *frame]);
+        Event::RecordingSeek { frame, view } => {
+            words.extend_from_slice(&[RECORDING_SEEK, *frame]);
             push_view(words, view);
         }
-        Event::TakeReset(view) => {
-            words.push(TAKE_RESET);
+        Event::RecordingInputReset(view) => {
+            words.push(RECORDING_INPUT_RESET);
             push_view(words, view);
         }
     }
