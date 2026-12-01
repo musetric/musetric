@@ -14,7 +14,7 @@ from the frontend. What the player must do for the user is in headquarters'
 | `player`       | Play, Stop, seeks, holds, the range, the loop and its tries, takes, tempo, key and volumes: the commands on the main thread, and the worklet that renders and plays the song     |
 | `project`      | The worker of the open project: the pages of the stems and takes it reads from the host, the stream of a take to the host, the host's realtime socket, the recordings, the tries |
 | `audioSession` | The microphone of each platform: `getUserMedia` in the browser, the native capture of the apps                                                                                   |
-| `audioOutput`  | The output device, and the output clock that reads how far the sound sent runs ahead of the sound heard                                                                          |
+| `audioOutput`  | The output device, the idle node that keeps it on the device while the page is visible, and the output clock that reads how far the sound sent runs ahead of the sound heard     |
 | `calibration`  | The latency calibration by clicks, and the latency kept for each pair of devices                                                                                                 |
 | `spectrogram`  | The worker that draws the spectrogram of the song and the takes on WebGPU with `@musetric/spectrogram`                                                                           |
 | `waveform`     | The worker that draws the waves of the stems and the recording                                                                                                                   |
