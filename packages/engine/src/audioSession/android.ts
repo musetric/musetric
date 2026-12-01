@@ -10,7 +10,7 @@ import {
   type NativeCaptureRequest,
   nativePortSchema,
   nativeStartSchema,
-  toNativeDeviceInfos,
+  toNativeAudioDevices,
 } from './nativeCapture.js';
 import { type CapturedChunkListener } from './timedMicrophone.js';
 
@@ -158,8 +158,8 @@ export const createAndroidAudioSession = (
     enumerateDevices: async () => {
       const reply = devicesSchema.parse(await request({ type: 'devices' }));
       return [
-        ...toNativeDeviceInfos('audioinput', reply.inputs, reply.defaultInput),
-        ...toNativeDeviceInfos(
+        ...toNativeAudioDevices('audioinput', reply.inputs, reply.defaultInput),
+        ...toNativeAudioDevices(
           'audiooutput',
           reply.outputs,
           reply.defaultOutput,

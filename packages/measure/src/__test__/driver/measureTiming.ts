@@ -1,5 +1,5 @@
 import { analyzeTiming } from '../analysis/timing.js';
-import { formatTimingTable } from '../report.js';
+import { formatProtocol, formatTimingTable } from '../report.js';
 import { timingRunSchema } from '../runs.js';
 import {
   createOutput,
@@ -42,6 +42,7 @@ export const runTiming = async (request: MeasureRequest) => {
     formatTimingTable(runs.map(analyzeTiming)),
     '',
     formatSetup(runs[0].latencyDuring ?? runs[0].latency),
+    formatProtocol(runs.map((run) => run.protocol)),
   ].join('\n');
   output.write('report.md', `${report}\n`);
   console.log(report);

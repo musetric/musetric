@@ -1,4 +1,5 @@
 import {
+  type AudioDevice,
   getRealAudioInputDevices,
   getRealAudioOutputDevices,
   getRecordingLatencyDevicePairKey,
@@ -18,7 +19,7 @@ type DeviceAvailability = {
 
 const getDeviceAvailability = (
   state: EngineState,
-  devices: MediaDeviceInfo[],
+  devices: AudioDevice[],
   outputSelectionSupported: boolean,
 ): DeviceAvailability => {
   const realInputDevices = getRealAudioInputDevices(devices);
@@ -44,7 +45,7 @@ const getDeviceAvailability = (
 
 const resolveNextDevices = (
   state: EngineState,
-  devices: MediaDeviceInfo[],
+  devices: AudioDevice[],
   availability: DeviceAvailability,
 ) => {
   const nextMicrophoneDeviceId = availability.inputDeviceAvailable
@@ -101,7 +102,7 @@ export type CalibrationDevicesOptions = {
 };
 
 export type CalibrationDevices = {
-  refresh: () => Promise<MediaDeviceInfo[]>;
+  refresh: () => Promise<AudioDevice[]>;
   start: () => () => void;
 };
 
@@ -120,7 +121,7 @@ export const createCalibrationDevices = (
   let previousInputDeviceId: string | undefined = undefined;
   let previousOutputDeviceId: string | undefined = undefined;
 
-  const apply = async (): Promise<MediaDeviceInfo[]> => {
+  const apply = async (): Promise<AudioDevice[]> => {
     const devices = await audioSession.enumerateDevices();
     const state = store.get();
     const availability = getDeviceAvailability(

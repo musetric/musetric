@@ -23,7 +23,7 @@ export const openLoop = (range: EngineRange) => {
 
 export const enterLoop = (subtitle: readonly api.subtitle.Segment[]) => {
   const state = engine.store.get();
-  const { sampleRate } = engine.context;
+  const { sampleRate } = engine.opened;
   openLoop(
     getLoopAtTime(subtitle, engine.position.read() / sampleRate, {
       ...state,

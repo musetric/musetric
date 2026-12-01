@@ -232,7 +232,14 @@ export const createEngineRecorder = (
       if (isStopRequested(session)) {
         return;
       }
-      applyInputLatencyEstimate(store, { context, microphone, devices });
+      applyInputLatencyEstimate(store, {
+        context,
+        microphone,
+        devices,
+        sendLatency: () => {
+          getEnginePlayback().sendLatency();
+        },
+      });
       if (isStopRequested(session)) {
         return;
       }

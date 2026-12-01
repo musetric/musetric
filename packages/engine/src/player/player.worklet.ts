@@ -21,15 +21,6 @@ export class PlayerProcessor
       getCurrentFrame: () => currentFrame,
       measure,
     });
-    if (this.player.injectFault) {
-      // eslint-disable-next-line musetric/no-global-state -- the measure build gives the external driver one entry point
-      Object.assign(globalThis, {
-        musetricMeasureHooks: {
-          injectPlayerFault: this.player.injectFault,
-          readUnderruns: this.player.readUnderruns,
-        },
-      });
-    }
   }
 
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {

@@ -3,12 +3,12 @@ import { pageEndFrame } from '../player/pageLayout.cross.js';
 import {
   type PlayerPage,
   type PlayerPageKey,
-  type PlayerRange,
   type PlayerStemLayout,
   type PlayerTakes,
   type PlayerWindow,
   stemTracks,
 } from '../player/protocol.cross.js';
+import { type EngineRange } from '../protocol.cross.js';
 import { type SpectrogramPage } from '../spectrogram/protocol.cross.js';
 import { type StemPageReaders } from './stemPageReaders.worker.js';
 import { createTakeTracks, type TakeSource } from './takeTracks.worker.js';
@@ -54,7 +54,7 @@ const residentPageCount = (layout: PlayerStemLayout, sampleRate: number) =>
 const aheadSpans = (
   frameIndex: number,
   frameCount: number,
-  loop: PlayerRange | undefined,
+  loop: EngineRange | undefined,
 ): FrameSpan[] => {
   const to = frameIndex + frameCount;
   if (!loop || frameIndex >= loop.toFrame || to <= loop.toFrame) {

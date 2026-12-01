@@ -191,7 +191,7 @@ export type SubtitleSegmentProps = {
 export const SubtitleSegment: FC<SubtitleSegmentProps> = (props) => {
   const { index, segment, subtitleCursor } = props;
   const loopedKey = useEngineStore((state) =>
-    getSubtitleLoopWordsKey(segment, state, engine.context.sampleRate),
+    getSubtitleLoopWordsKey(segment, state, engine.opened.sampleRate),
   );
   const loopedWords = parseSubtitleLoopWordsKey(loopedKey);
   const ref = useRef<HTMLDivElement>(null);

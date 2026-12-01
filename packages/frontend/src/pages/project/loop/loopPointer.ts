@@ -2,7 +2,7 @@ import { engine } from '../../../engine/engine.js';
 import { getVisualizationView } from '../visualization/visualizationView.js';
 
 const getFramesPerPixel = (width: number): number =>
-  (getVisualizationView().visibleTime * engine.context.sampleRate) /
+  (getVisualizationView().visibleTime * engine.opened.sampleRate) /
   Math.max(1, width);
 
 export const getXAtFrame = (frame: number, width: number): number => {

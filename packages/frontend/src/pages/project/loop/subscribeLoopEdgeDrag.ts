@@ -16,7 +16,7 @@ const moveEdge = (
   edge: LoopEdge,
   frame: number,
 ): EngineRange => {
-  const { sampleRate } = engine.context;
+  const { sampleRate } = engine.opened;
   const { frameCount = 0 } = engine.store.get();
   const minFrames = minLoopSeconds * sampleRate;
   if (edge === 'to') {
@@ -61,7 +61,7 @@ export const subscribeLoopEdgeDrag = (
     if (range) {
       moveLoop(
         range,
-        getLoopEdgePreview(range, edge, engine.context.sampleRate),
+        getLoopEdgePreview(range, edge, engine.opened.sampleRate),
       );
     }
   };

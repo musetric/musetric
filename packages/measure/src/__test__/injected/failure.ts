@@ -1,6 +1,7 @@
 import { type Engine, isPlaying, isRecording } from '@musetric/engine';
 import { type PageHooks } from './hooks.js';
 import { setOutput } from './output.js';
+import { type ProtocolTraffic, watchProtocol } from './protocol.js';
 import { epochNow, wait } from './samples.js';
 import { recordTemporaryTake } from './temporaryTake.js';
 
@@ -29,64 +30,6 @@ const waitForPlayer = async (engine: Engine) => {
   throw new Error(
     `The player is ${engine.store.get().statuses.player} after the reload`,
   );
-};
-
-export type PlayerFault = 'caught' | 'uncaught';
-
-type FaultTap = {
-  inject: (fault: PlayerFault) => void;
-  countSentFrames: () => Promise<number>;
-};
-
-const createFaultTap = async (context: AudioContext): Promise<FaultTap> => {
-  const name = `measure-fault-${Math.round(epochNow())}`;
-  const source = `let sentFrames = 0;
-const post = MessagePort.prototype.postMessage;
-MessagePort.prototype.postMessage = function (message, transfer) {
-  if (message && message.type === 'chunk') {
-    sentFrames += message.payload.samples.length;
-  }
-  return post.call(this, message, transfer);
-};
-registerProcessor(${JSON.stringify(name)}, class extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.port.onmessage = (event) => {
-      if (event.data === 'count') {
-        this.port.postMessage(sentFrames);
-        return;
-      }
-      globalThis.musetricMeasureHooks.injectPlayerFault(event.data);
-    };
-  }
-  process() {
-    return true;
-  }
-});`;
-  const url = URL.createObjectURL(
-    new Blob([source], { type: 'text/javascript' }),
-  );
-  try {
-    await context.audioWorklet.addModule(url);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-  const node = new AudioWorkletNode(context, name, {
-    numberOfInputs: 0,
-    numberOfOutputs: 1,
-  });
-  return {
-    inject: (fault) => {
-      node.port.postMessage(fault);
-    },
-    countSentFrames: async () =>
-      new Promise<number>((resolve) => {
-        node.port.onmessage = (event: MessageEvent<number>) => {
-          resolve(event.data);
-        };
-        node.port.postMessage('count');
-      }),
-  };
 };
 
 const isNoticeShown = () =>
@@ -149,6 +92,8 @@ const watchFailure = (engine: Engine) => {
   };
 };
 
+export type PlayerFault = 'caught' | 'uncaught';
+
 export type FailureOptions = {
   projectId: number;
   fault: PlayerFault;
@@ -162,6 +107,7 @@ export type FailureRun = FailureMoments & {
   sentFrameCount: number;
   hostFrameCount: number;
   cursorDriftFrames: number;
+  protocol: ProtocolTraffic;
 };
 
 export const measureFailure = async (
@@ -170,12 +116,13 @@ export const measureFailure = async (
 ): Promise<FailureRun> => {
   const { engine } = hooks;
   await waitForPlayer(engine);
-  const tap = await createFaultTap(engine.context);
-  const { sampleRate } = engine.context;
+  const { sampleRate } = engine.opened;
+  const sentBefore = (await hooks.measure({})).takeFramesSent;
+  const finishProtocol = watchProtocol(hooks);
   const watch = watchFailure(engine);
   const fault = { injected: false };
   const taking = recordTemporaryTake(
-    engine,
+    hooks,
     {
       projectId: options.projectId,
       startFrame: Math.round(options.startSeconds * sampleRate),
@@ -189,7 +136,7 @@ export const measureFailure = async (
       const timer = setTimeout(() => {
         fault.injected = true;
         watch.start();
-        tap.inject(options.fault);
+        void hooks.measure({ fault: options.fault });
       }, options.faultSeconds * 1000);
       return () => {
         clearTimeout(timer);
@@ -220,7 +167,8 @@ export const measureFailure = async (
     ...moments,
     fault: options.fault,
     sampleRate,
-    sentFrameCount: await tap.countSentFrames(),
+    sentFrameCount: (await hooks.measure({})).takeFramesSent - sentBefore,
+    protocol: finishProtocol(),
     hostFrameCount: take.hostFrameCount,
     cursorDriftFrames: engine.position.read() - held,
   };
@@ -238,14 +186,14 @@ export const measureRecovery = async (
   const { engine } = hooks;
   await waitForPlayer(engine);
   const from = engine.position.read();
-  setOutput(engine, 'silent');
+  await setOutput(hooks, 'silent');
   await engine.player.play();
   await wait(playSeconds * 1000);
   const playedFrames = engine.position.read() - from;
   await engine.player.stop();
   return {
     player: engine.store.get().statuses.player,
-    sampleRate: engine.context.sampleRate,
+    sampleRate: engine.opened.sampleRate,
     playedFrames,
   };
 };

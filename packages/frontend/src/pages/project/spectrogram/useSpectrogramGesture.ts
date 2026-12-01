@@ -19,7 +19,7 @@ export const useSpectrogramGesture = (
     const element = elementRef.current;
     if (!element) return;
 
-    const { sampleRate } = engine.context;
+    const { sampleRate } = engine.opened;
     const freeze = createInteractionFreeze();
     let requestedFrameIndex = Math.round(engine.position.read());
 

@@ -1,4 +1,5 @@
 import { type Engine } from '@musetric/engine';
+import { type PageHooks } from './hooks.js';
 import { type MeasureLatency, readMeasureLatency } from './latency.js';
 import { encodeSamples, epochNow, joinSamples, wait } from './samples.js';
 import { recordTemporaryTake } from './temporaryTake.js';
@@ -46,7 +47,7 @@ export const captureBrowserMicrophone = async (
       noiseSuppression: false,
       autoGainControl: false,
       channelCount: 1,
-      sampleRate: engine.context.sampleRate,
+      sampleRate: engine.opened.sampleRate,
     },
   });
   const [track] = stream.getAudioTracks();
@@ -66,7 +67,7 @@ export const captureBrowserMicrophone = async (
     streamTrack.stop();
   }
   return {
-    sampleRate: track.getSettings().sampleRate ?? engine.context.sampleRate,
+    sampleRate: track.getSettings().sampleRate ?? engine.opened.sampleRate,
     label: track.label,
     settings: track.getSettings(),
     samples: encodeSamples(joinSamples(parts)),
@@ -88,12 +89,13 @@ export type SoundTake = {
 };
 
 export const recordSoundTake = async (
-  engine: Engine,
+  hooks: PageHooks,
   options: SoundTakeOptions,
 ): Promise<SoundTake> => {
-  const { sampleRate } = engine.context;
+  const { engine } = hooks;
+  const { sampleRate } = engine.opened;
   const latency = readMeasureLatency(engine);
-  const take = await recordTemporaryTake(engine, {
+  const take = await recordTemporaryTake(hooks, {
     projectId: options.projectId,
     startFrame: Math.round(options.startSeconds * sampleRate),
     seconds: options.seconds,

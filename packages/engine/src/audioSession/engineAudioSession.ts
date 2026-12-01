@@ -1,4 +1,7 @@
-import { type RecordingInputSettings } from '@musetric/audio/recording';
+import {
+  type AudioDevice,
+  type RecordingInputSettings,
+} from '@musetric/audio/recording';
 import { type EngineOutputVolume, type MicrophoneDenial } from '../state.js';
 
 export type EngineMicrophone = {
@@ -20,7 +23,7 @@ export type EngineAudioSession = {
   ) => Promise<EngineMicrophone>;
   closeMicrophone: (microphone: EngineMicrophone) => void;
   releaseMicrophone?: () => void;
-  enumerateDevices: () => Promise<MediaDeviceInfo[]>;
+  enumerateDevices: () => Promise<AudioDevice[]>;
   routesOutputBySystem?: true;
   subscribeDevices: (listener: () => void) => () => void;
   checkMicrophoneAccess?: () => Promise<boolean>;

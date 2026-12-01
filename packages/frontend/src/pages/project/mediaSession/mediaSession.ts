@@ -48,7 +48,7 @@ export const subscribeMediaSession = (
   title: string,
   coverUrl: string | undefined,
 ): (() => void) => {
-  const { sampleRate } = engine.context;
+  const { sampleRate } = engine.opened;
   const toMilliseconds = (frame: number) =>
     Math.round((frame / sampleRate) * 1000);
   let shown = false;
@@ -104,7 +104,7 @@ export const subscribeMediaSession = (
     if (action === 'play') {
       if (
         canStartPlayback(engine.store.get()) &&
-        engine.context.state === 'running'
+        engine.store.get().outputRunning
       ) {
         void engine.player.play();
       }

@@ -1,87 +1,50 @@
 import { type StemType } from '@musetric/audio/es';
-import { type PlayerMotion, type PlayerRangeRepeat } from '@musetric/transport';
 import { createSyncMessageChannel } from '@musetric/utils/cross/messageChannel';
+import {
+  type EngineCommandMethods,
+  type EngineEventMethods,
+  type EngineFault,
+  type EngineLatency,
+  type EngineMeasured,
+  type EngineRange,
+} from '../protocol.cross.js';
 
 export const playerProcessorName = 'player-processor';
 
-export type PlayerRange = {
-  fromFrame: number;
-  toFrame: number;
-};
-
-export type PlayerOutboundMethods = {
+type BrowserCommandMethods = {
   boot: (message: {
     dataPort: MessagePort;
     playheadPorts: MessagePort[];
     stretchModule: WebAssembly.Module;
   }) => void;
-  play: (message: {
-    command: number;
-    revision: number;
-    latencyFrameCount: number;
-    inputLatencyFrameCount: number;
-  }) => void;
-  stop: (message: {
-    command: number;
-    revision: number;
-    frameIndex: number;
-  }) => void;
-  setFrozen: (message: { command: number; frozen: boolean }) => void;
-  seek: (message: {
-    command: number;
-    frameIndex: number;
-    revision: number;
-  }) => void;
-  setLatency: (message: {
-    latencyFrameCount: number;
-    inputLatencyFrameCount: number;
-  }) => void;
-  setOutputClock: (message: { clockOffset: number }) => void;
-  setTransposeSemitones: (message: { transposeSemitones: number }) => void;
-  setVoiceOctave: (message: { voiceOctave: number; shifted: boolean }) => void;
-  setTempoRatio: (message: { tempoRatio: number }) => void;
-  setTrackVolume: (message: { stemType: StemType; volume: number }) => void;
-  setRecordingVolume: (message: { volume: number }) => void;
-  setMetronome: (message: {
-    beatsInSamples: Int32Array;
-    downbeatMask: Uint8Array;
-    enabled: boolean;
-    volume: number;
-  }) => void;
-  setRange: (message: {
-    command: number;
-    range?: PlayerRange;
-    repeat: PlayerRangeRepeat;
-    stopFrame?: number;
-  }) => void;
-  startRecording: (message: {
-    frameIndex: number;
-    revision: number;
-    latencyFrameCount: number;
-    inputLatencyFrameCount: number;
-    notificationPort: MessagePort;
-    pass?: boolean;
-  }) => void;
-  flushRecording: () => void;
+  play: (
+    message: Parameters<EngineCommandMethods['play']>[0] & EngineLatency,
+  ) => void;
+  setOutputClock: (message: { outputOffset: number }) => void;
+  startRecording: (
+    message: Parameters<EngineCommandMethods['startRecording']>[0] &
+      EngineLatency & { notificationPort: MessagePort },
+  ) => void;
+  measure: (message: { fault?: EngineFault }) => void;
 };
 
-export type PlayerInboundMethods = {
+export type PlayerOutboundMethods = Omit<
+  EngineCommandMethods,
+  keyof BrowserCommandMethods
+> &
+  BrowserCommandMethods;
+
+type BrowserEventMethods = {
   booted: () => void;
-  setPlaying: (message: {
-    command: number;
-    playing: boolean;
-    motion: PlayerMotion;
-    frameIndex: number;
-    revision: number;
-    positionJump?: true;
-    glide?: true;
-  }) => void;
   recordingFlushed: (message: { sequence: number }) => void;
-  recordingPassStarted: () => void;
-  recordingPassEnded: (message: { complete: boolean }) => void;
-  mounted: () => void;
-  failed: (message: { reason: string }) => void;
+  measured: (message: Omit<EngineMeasured, 'outputGainDb'>) => void;
 };
+
+export type PlayerInboundMethods = Omit<
+  EngineEventMethods,
+  keyof BrowserEventMethods
+> &
+  BrowserEventMethods;
 
 export const playerChannel = createSyncMessageChannel<
   PlayerInboundMethods,
@@ -96,6 +59,7 @@ export const playerChannel = createSyncMessageChannel<
       'recordingPassEnded',
       'mounted',
       'failed',
+      'measured',
     ],
   },
   outbound: {
@@ -116,6 +80,7 @@ export const playerChannel = createSyncMessageChannel<
       'setRange',
       'startRecording',
       'flushRecording',
+      'measure',
     ],
     transfers: {
       boot: (message) => [message.dataPort, ...message.playheadPorts],
@@ -164,7 +129,7 @@ export type PlayerPageKey = {
 
 export type PlayerWindow = {
   frameIndex: number;
-  loop?: PlayerRange;
+  loop?: EngineRange;
 };
 
 export type LiveTakeStart = {

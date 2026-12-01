@@ -1,3 +1,7 @@
+import {
+  type AudioDevice,
+  type AudioDeviceKind,
+} from '@musetric/audio/recording';
 import { z } from 'zod';
 import { compileCapture } from './captureModule.js';
 import {
@@ -74,20 +78,17 @@ export const readNativeMicrophoneHandler = ():
 
 type NativePort = z.infer<typeof portSchema>;
 
-const toDeviceInfo = (
-  kind: MediaDeviceKind,
+const toAudioDevice = (
+  kind: AudioDeviceKind,
   port: NativePort,
-): MediaDeviceInfo => {
-  const info = {
-    deviceId: port.id,
-    groupId: port.type,
-    kind,
-    label: bluetoothPortTypes.includes(port.type)
-      ? `${port.name} (Bluetooth)`
-      : port.name,
-  };
-  return { ...info, toJSON: () => info };
-};
+): AudioDevice => ({
+  deviceId: port.id,
+  groupId: port.type,
+  kind,
+  label: bluetoothPortTypes.includes(port.type)
+    ? `${port.name} (Bluetooth)`
+    : port.name,
+});
 
 const decodeSamples = (encoded: string) => {
   const binary = atob(encoded);
@@ -276,8 +277,8 @@ export const createNativeAudioSession = (
         await handler.postMessage({ type: 'devices' }),
       );
       return [
-        ...reply.inputs.map((port) => toDeviceInfo('audioinput', port)),
-        ...reply.outputs.map((port) => toDeviceInfo('audiooutput', port)),
+        ...reply.inputs.map((port) => toAudioDevice('audioinput', port)),
+        ...reply.outputs.map((port) => toAudioDevice('audiooutput', port)),
       ];
     },
     subscribeDevices: (listener) => {

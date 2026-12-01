@@ -8,13 +8,9 @@ import { createAnimationFrameLoop } from '@musetric/utils/cross/animationFrameLo
 import { type EngineAudioOutput } from '../audioOutput/index.js';
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import { type Store } from '../common/store.js';
+import { type ProtocolTap } from '../measure/protocolTap.js';
 import { type EngineStoreState } from '../ownState.js';
-import {
-  getInputShareFrameCount,
-  getOutputLatencyFrameCount,
-  getRecordingLatencyFrameCount,
-  isPlaying,
-} from '../state.js';
+import { getOutputLatencyFrameCount, isPlaying } from '../state.js';
 import {
   createPlaybackSettings,
   type PlaybackSettings,
@@ -25,9 +21,14 @@ import { type EnginePositionWriter } from './position.js';
 import {
   playerChannel,
   type PlayerInboundMethods,
+  type PlayerOutboundMethods,
   playerProcessorName,
 } from './protocol.cross.js';
 import { type EngineSeeksWriter } from './seeks.js';
+import {
+  createWorkletMeasure,
+  type EngineWorkletMeasured,
+} from './workletMeasure.js';
 
 export type EnginePlayback = PlaybackSettings & {
   boot: () => Promise<boolean>;
@@ -46,6 +47,9 @@ export type EnginePlayback = PlaybackSettings & {
     pass?: boolean;
   }) => void;
   flushRecording: () => Promise<number>;
+  measure: (
+    command: Parameters<PlayerOutboundMethods['measure']>[0],
+  ) => Promise<EngineWorkletMeasured>;
 };
 
 export type CreateEnginePlaybackOptions = {
@@ -63,6 +67,7 @@ export type CreateEnginePlaybackOptions = {
   onRecordingPassStarted?: () => void;
   onRecordingPassEnded?: (complete: boolean) => void;
   onFailed: () => void;
+  tap?: ProtocolTap;
 };
 
 type PlayingAck = { frameIndex: number; playing: boolean };
@@ -81,7 +86,10 @@ export const createEnginePlayback = async (
   const { onPlaybackEnded, onRecordingPassStarted, onRecordingPassEnded } =
     options;
   const playheadChannel = new MessageChannel();
-  const playhead = createPlayhead(context.sampleRate);
+  const playhead = createPlayhead(
+    context.sampleRate,
+    options.tap?.recordPlayhead,
+  );
   playhead.connect(playheadChannel.port2);
   const compiling = fetch(stretchWasmUrl)
     .then(async (response) => response.arrayBuffer())
@@ -96,11 +104,14 @@ export const createEnginePlayback = async (
   node.connect(audioOutput.getOutputNode());
   let booted = false;
   let failed = false;
-  const port = playerChannel.outboundSync(node.port, (handler, payload) => {
-    if (!failed) {
-      handler(payload);
-    }
-  });
+  const port = playerChannel.outboundSync(
+    options.tap ? options.tap.tapPort(node.port) : node.port,
+    (handler, payload) => {
+      if (!failed) {
+        handler(payload);
+      }
+    },
+  );
   const bootPromise: ControlledPromise<void> = createControlledPromise<void>();
   const mountPromise = createControlledPromise<void>();
   const playingWaiters: PlayingWaiter[] = [];
@@ -110,6 +121,7 @@ export const createEnginePlayback = async (
     return sentCommand;
   };
   let recordingFlushPromise: ControlledPromise<number> | undefined = undefined;
+  const workletMeasure = createWorkletMeasure();
   const unsubscribes: (() => void)[] = [];
 
   const unlessHalted = async <Value>(promise: Promise<Value>) => {
@@ -176,6 +188,7 @@ export const createEnginePlayback = async (
     }
     recordingFlushPromise?.resolve(0);
     recordingFlushPromise = undefined;
+    workletMeasure.fail();
     bootPromise.resolve();
     mountPromise.resolve();
     store.update((state) => {
@@ -230,6 +243,7 @@ export const createEnginePlayback = async (
     recordingPassEnded: (message) => {
       onRecordingPassEnded?.(message.complete);
     },
+    measured: workletMeasure.receive,
     setPlaying: (message) => {
       const currentRevision = isCurrentRevision(message.revision);
       if (message.command === sentCommand) {
@@ -252,15 +266,8 @@ export const createEnginePlayback = async (
     port,
     store,
     sampleRate: context.sampleRate,
+    nextCommand,
   });
-
-  const getLatencyFrameCounts = () => {
-    const state = store.get();
-    return {
-      latencyFrameCount: getRecordingLatencyFrameCount(state),
-      inputLatencyFrameCount: getInputShareFrameCount(state),
-    };
-  };
 
   const publishOutputClock = () => {
     const reading = outputClock.read();
@@ -271,31 +278,13 @@ export const createEnginePlayback = async (
     const addedFrameCount =
       getOutputLatencyFrameCount(state) - state.outputLatencyFrameCount;
     port.methods.setOutputClock({
-      clockOffset: reading.clockOffset - addedFrameCount / context.sampleRate,
+      outputOffset: reading.clockOffset - addedFrameCount / context.sampleRate,
     });
   };
 
-  const publishRange = () => {
-    const { range, rangeRepeat, rangeStopFrame } = store.get();
-    port.methods.setRange({
-      command: nextCommand(),
-      range: range && { fromFrame: range.fromFrame, toFrame: range.toFrame },
-      repeat: rangeRepeat,
-      stopFrame: rangeStopFrame,
-    });
-  };
   unsubscribes.push(
-    store.subscribe(getRecordingLatencyFrameCount, () => {
-      port.methods.setLatency(getLatencyFrameCounts());
-    }),
-    store.subscribe(getInputShareFrameCount, () => {
-      port.methods.setLatency(getLatencyFrameCounts());
-    }),
     outputClock.subscribe(publishOutputClock),
     store.subscribe(getOutputLatencyFrameCount, publishOutputClock),
-    store.subscribe((state) => state.range, publishRange),
-    store.subscribe((state) => state.rangeRepeat, publishRange),
-    store.subscribe((state) => state.rangeStopFrame, publishRange),
   );
 
   const createPlayingPromise = async (command: number) => {
@@ -321,7 +310,7 @@ export const createEnginePlayback = async (
       settings.sendVoice();
       settings.sendTrackVolumes();
       settings.sendMetronome();
-      publishRange();
+      settings.publishRange();
       return !failed;
     },
     play: async () => {
@@ -333,7 +322,7 @@ export const createEnginePlayback = async (
       const { revision } = seeks.read();
       const command = nextCommand();
       const playingPromise = createPlayingPromise(command);
-      port.methods.play({ command, revision, ...getLatencyFrameCounts() });
+      port.methods.play({ command, revision, ...settings.readLatency() });
       return (await playingPromise).playing;
     },
     stop: async () => {
@@ -393,6 +382,10 @@ export const createEnginePlayback = async (
       port.methods.flushRecording();
       return (await unlessHalted(currentPromise.promise)) ?? 0;
     },
+    measure: async (command) =>
+      workletMeasure.request(failed, () => {
+        port.methods.measure(command);
+      }),
   };
 
   return ref;

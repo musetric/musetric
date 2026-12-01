@@ -16,7 +16,7 @@ import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 
 const toMs = (frameCount: number) =>
-  Math.round((frameCount / engine.context.sampleRate) * 1000);
+  Math.round((frameCount / engine.opened.sampleRate) * 1000);
 
 export type TimingDetailsProps = {
   disabled: boolean;

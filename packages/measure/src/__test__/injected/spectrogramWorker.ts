@@ -24,7 +24,7 @@ type WorkerHooks = {
   ) => void;
 };
 
-declare const musetricMeasureHooks: WorkerHooks | undefined;
+declare const musetricSpectrogram: WorkerHooks | undefined;
 
 type LiveFrame = RenderedFrame & { writtenEnd: number };
 
@@ -59,11 +59,11 @@ const createEdgeProbe = (sampleRate: number) => {
   };
 };
 
-if (typeof musetricMeasureHooks === 'undefined') {
+if (typeof musetricSpectrogram === 'undefined') {
   throw new Error('The spectrogram worker has no measure hooks');
 }
 const probeEdges = createEdgeProbe(defaultSampleRate);
-musetricMeasureHooks.setRenderListener(async (frame) => {
+musetricSpectrogram.setRenderListener(async (frame) => {
   console.info(
     '[measure]',
     'drawn',

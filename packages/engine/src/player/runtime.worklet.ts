@@ -37,6 +37,8 @@ export type CreatePlayerRuntimeOptions = {
   sampleRate: number;
   stretch: InitOutput;
   getCurrentFrame: () => number;
+  measure?: PlayerOutboundMethods['measure'];
+  countTakeFrames?: (frameCount: number) => void;
 };
 
 export type PlayerRuntime = {
@@ -55,7 +57,7 @@ export const createPlayerRuntime = (
   );
 
   let frameCount = 0;
-  let clockOffset: number | undefined = undefined;
+  let outputOffset: number | undefined = undefined;
   let revision = 0;
   let appliedCommand = 0;
   let playing = false;
@@ -65,7 +67,7 @@ export const createPlayerRuntime = (
   const metronome = createMetronome(sampleRate);
   let range: RangeFrames | undefined = undefined;
   const position = createHeardPosition(() => range);
-  let lastContextFrame = 0;
+  let lastOutputFrame = 0;
   const renderer = createPlayerRenderer({
     stretch,
     sampleRate,
@@ -78,7 +80,7 @@ export const createPlayerRuntime = (
 
   const heard = createHeldPlayheadValue(0, 0);
   const readHeard = () => {
-    position.read(heard, revision, clockOffset, frameCount);
+    position.read(heard, revision, outputOffset, frameCount);
     return heard;
   };
 
@@ -120,7 +122,8 @@ export const createPlayerRuntime = (
         : latency.getOutputFrameCount(),
     getTempoRatio: () => tempoRatio,
     getLoop: () => (range?.repeat === 'cycle' ? range.range : undefined),
-    applyLatencyFrameCounts: latency.apply,
+    applyLatency: latency.apply,
+    countTakeFrames: options.countTakeFrames,
   });
 
   const finishPlayback = (nextFrameIndex: number) => {
@@ -144,7 +147,7 @@ export const createPlayerRuntime = (
         ? glide.start(
             readHeard(),
             position.getRenderFrameIndex(),
-            lastContextFrame,
+            lastOutputFrame,
           )
         : undefined;
     playing = false;
@@ -247,7 +250,7 @@ export const createPlayerRuntime = (
       latency.apply(message);
     },
     setOutputClock: (message) => {
-      clockOffset = message.clockOffset;
+      outputOffset = message.outputOffset;
     },
     setTransposeSemitones: (message) => {
       renderer.setTransposeSemitones(message.transposeSemitones);
@@ -293,6 +296,9 @@ export const createPlayerRuntime = (
     flushRecording: () => {
       recordingRuntime.drain();
     },
+    measure: (message) => {
+      options.measure?.(message);
+    },
   });
 
   return {
@@ -303,19 +309,19 @@ export const createPlayerRuntime = (
       }
 
       cuts.settle();
-      const contextFrame = options.getCurrentFrame();
+      const outputFrame = options.getCurrentFrame();
       if (!renderer.mounted() || !playing) {
         recordingRuntime.processDrain(inputs);
-        glide.advance(contextFrame);
+        glide.advance(outputFrame);
         return;
       }
-      lastContextFrame = contextFrame;
+      lastOutputFrame = outputFrame;
       const outputFrameCount = outputs[0].length;
 
       if (frozen) {
         recordingRuntime.processDrain(inputs);
-        position.hold(contextFrame, outputFrameCount);
-        glide.publishPlaying(contextFrame);
+        position.hold(outputFrame, outputFrameCount);
+        glide.publishPlaying(outputFrame);
         return;
       }
 
@@ -327,8 +333,8 @@ export const createPlayerRuntime = (
         // eslint-disable-next-line musetric/no-audio-thread-allocations -- a change of motion is reported once
         motion.moveTo('buffering', setPlaying);
         recordingRuntime.processDrain(inputs);
-        position.hold(contextFrame, outputFrameCount);
-        glide.publishPlaying(contextFrame);
+        position.hold(outputFrame, outputFrameCount);
+        glide.publishPlaying(outputFrame);
         return;
       }
       // eslint-disable-next-line musetric/no-audio-thread-allocations -- a change of motion is reported once
@@ -349,7 +355,7 @@ export const createPlayerRuntime = (
       cuts.fade.apply(outputs);
 
       const nextOutputFrameIndex = position.advance(
-        contextFrame,
+        outputFrame,
         outputFrameCount,
         processedFrameCount,
       );
@@ -372,7 +378,7 @@ export const createPlayerRuntime = (
         return;
       }
 
-      glide.publishPlaying(contextFrame);
+      glide.publishPlaying(outputFrame);
     },
   };
 };

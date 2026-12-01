@@ -10,9 +10,9 @@ export type HeardPosition = {
   getPendingOutputFrameCount: () => number;
   setOutputLatency: (outputLatencyFrameCount: number) => void;
   begin: (frameIndex: number) => void;
-  hold: (contextFrame: number, outputFrameCount: number) => void;
+  hold: (outputFrame: number, outputFrameCount: number) => void;
   advance: (
-    contextFrame: number,
+    outputFrame: number,
     outputFrameCount: number,
     processedFrameCount: number,
   ) => number;
@@ -20,7 +20,7 @@ export type HeardPosition = {
   read: (
     value: PlayheadValue,
     revision: number,
-    clockOffset: number | undefined,
+    outputOffset: number | undefined,
     frameCount: number,
   ) => void;
 };
@@ -32,18 +32,18 @@ export const createHeardPosition = (
   let frameIndex = 0;
   let renderFrameIndex = 0;
   let runStartFrameIndex = 0;
-  let runStartContextFrame: number | undefined = undefined;
-  let nextContextFrame = 0;
-  const heard = { contextFrame: 0, rate: 1 };
+  let runStartOutputFrame: number | undefined = undefined;
+  let nextOutputFrame = 0;
+  const heard = { outputFrame: 0, rate: 1 };
   let outputLatencyFrameCount = 0;
   let holding = false;
 
   const refresh = () => {
-    heard.contextFrame = nextContextFrame - outputLatencyFrameCount;
-    const entry = history.find(heard.contextFrame);
-    if (entry < 0 || runStartContextFrame === undefined) {
+    heard.outputFrame = nextOutputFrame - outputLatencyFrameCount;
+    const entry = history.find(heard.outputFrame);
+    if (entry < 0 || runStartOutputFrame === undefined) {
       frameIndex = runStartFrameIndex;
-      heard.contextFrame = runStartContextFrame ?? heard.contextFrame;
+      heard.outputFrame = runStartOutputFrame ?? heard.outputFrame;
       const first = history.first();
       if (first >= 0) {
         heard.rate = history.rates[first];
@@ -52,7 +52,7 @@ export const createHeardPosition = (
     }
     const songFrame = Math.round(
       history.frameIndices[entry] +
-        (heard.contextFrame - history.contextFrames[entry]) *
+        (heard.outputFrame - history.outputFrames[entry]) *
           history.rates[entry],
     );
     const range = getRange();
@@ -60,9 +60,9 @@ export const createHeardPosition = (
     heard.rate = history.rates[entry];
   };
 
-  const startQuantum = (contextFrame: number, outputFrameCount: number) => {
-    nextContextFrame = contextFrame + outputFrameCount;
-    runStartContextFrame ??= contextFrame;
+  const startQuantum = (outputFrame: number, outputFrameCount: number) => {
+    nextOutputFrame = outputFrame + outputFrameCount;
+    runStartOutputFrame ??= outputFrame;
   };
 
   return {
@@ -72,9 +72,9 @@ export const createHeardPosition = (
       Math.max(
         0,
         outputLatencyFrameCount -
-          (runStartContextFrame === undefined
+          (runStartOutputFrame === undefined
             ? 0
-            : nextContextFrame - runStartContextFrame),
+            : nextOutputFrame - runStartOutputFrame),
       ),
     setOutputLatency: (nextOutputLatencyFrameCount) => {
       outputLatencyFrameCount = nextOutputLatencyFrameCount;
@@ -83,21 +83,21 @@ export const createHeardPosition = (
       frameIndex = nextFrameIndex;
       renderFrameIndex = nextFrameIndex;
       runStartFrameIndex = nextFrameIndex;
-      runStartContextFrame = undefined;
+      runStartOutputFrame = undefined;
       holding = false;
       history.clear();
     },
-    hold: (contextFrame, outputFrameCount) => {
+    hold: (outputFrame, outputFrameCount) => {
       holding = true;
-      startQuantum(contextFrame, outputFrameCount);
-      history.push(contextFrame, renderFrameIndex, 0);
+      startQuantum(outputFrame, outputFrameCount);
+      history.push(outputFrame, renderFrameIndex, 0);
       refresh();
     },
-    advance: (contextFrame, outputFrameCount, processedFrameCount) => {
+    advance: (outputFrame, outputFrameCount, processedFrameCount) => {
       holding = false;
-      startQuantum(contextFrame, outputFrameCount);
+      startQuantum(outputFrame, outputFrameCount);
       history.push(
-        contextFrame,
+        outputFrame,
         renderFrameIndex,
         processedFrameCount / outputFrameCount,
       );
@@ -110,14 +110,14 @@ export const createHeardPosition = (
       return nextFrameIndex;
     },
     refresh,
-    read: (value, revision, clockOffset, frameCount) => {
+    read: (value, revision, outputOffset, frameCount) => {
       const range = getRange();
       value.frameIndex = frameIndex;
       value.revision = revision;
-      value.contextFrame = heard.contextFrame;
-      value.startContextFrame = runStartContextFrame ?? heard.contextFrame;
+      value.outputFrame = heard.outputFrame;
+      value.startOutputFrame = runStartOutputFrame ?? heard.outputFrame;
       value.rate = heard.rate;
-      value.clockOffset = clockOffset;
+      value.outputOffset = outputOffset;
       const endFrame = range?.repeat === 'once' ? range.endFrame : frameCount;
       value.endFrame =
         holding && renderFrameIndex >= frameIndex

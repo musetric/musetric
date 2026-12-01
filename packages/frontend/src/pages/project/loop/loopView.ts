@@ -14,7 +14,7 @@ const setViewWindow = (viewWindow: EngineViewWindow | undefined) => {
 
 const getFollowWindow = (): EngineViewWindow => {
   const { visibleTime, playheadRatio } = useSettingsStore.getState();
-  const frameCount = visibleTime * engine.context.sampleRate;
+  const frameCount = visibleTime * engine.opened.sampleRate;
   return {
     startFrame: Math.round(engine.position.read() - playheadRatio * frameCount),
     frameCount: Math.round(frameCount),

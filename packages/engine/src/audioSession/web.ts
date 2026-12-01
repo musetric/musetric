@@ -1,6 +1,7 @@
 import {
   createMicrophoneAudioConstraints,
   type RecordingInputSettings,
+  toAudioDevices,
 } from '@musetric/audio/recording';
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import {
@@ -151,11 +152,7 @@ export const createWebAudioSession = (
       if (!mediaDevices) {
         return [];
       }
-      const devices = await mediaDevices.enumerateDevices();
-      return devices.filter(
-        (device) =>
-          device.kind === 'audioinput' || device.kind === 'audiooutput',
-      );
+      return toAudioDevices(await mediaDevices.enumerateDevices());
     },
     subscribeDevices: (listener) => {
       const mediaDevices = readMediaDevices();

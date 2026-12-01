@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished } from 'vitest';
+import { type EngineFault } from '../../protocol.cross.js';
 import { isPlaying, isRecording, isTransportBusy } from '../../state.js';
-import { type PlayerFault } from '../guardedPlayer.worklet.js';
 import { rate } from './player.fixtures.js';
 import {
   createSeam,
@@ -19,7 +19,7 @@ const open = async (options?: CreateSeamOptions) => {
 
 const quantaOfSeconds = (seconds: number) => Math.round((seconds * rate) / 128);
 
-const faults: PlayerFault[] = ['caught', 'uncaught'];
+const faults: EngineFault[] = ['caught', 'uncaught'];
 
 const startTake = async (seam: Seam) => {
   const recording = seam.player.record(1);

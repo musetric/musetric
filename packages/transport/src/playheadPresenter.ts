@@ -18,26 +18,26 @@ export const wrapLoop = (
 };
 
 const isRolling = (value: PlayheadValue) =>
-  value.rate !== 0 && value.clockOffset !== undefined;
+  value.rate !== 0 && value.outputOffset !== undefined;
 
 const isWaiting = (value: PlayheadValue) =>
-  value.clockOffset !== undefined && !isStartHeard(value);
+  value.outputOffset !== undefined && !isStartHeard(value);
 
 const readElapsed = (
   value: PlayheadValue,
   epochMs: number,
   sampleRate: number,
 ) => {
-  if (value.clockOffset === undefined || !isStartHeard(value)) {
+  if (value.outputOffset === undefined || !isStartHeard(value)) {
     return 0;
   }
-  const heardContextFrame = (epochMs / 1000 + value.clockOffset) * sampleRate;
+  const heardOutputFrame = (epochMs / 1000 + value.outputOffset) * sampleRate;
   const limit = maxExtrapolationSeconds * sampleRate;
   return Math.max(
     -limit,
     Math.min(
       limit,
-      Math.max(heardContextFrame, value.startContextFrame) - value.contextFrame,
+      Math.max(heardOutputFrame, value.startOutputFrame) - value.outputFrame,
     ),
   );
 };

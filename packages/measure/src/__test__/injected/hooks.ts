@@ -1,17 +1,22 @@
-import { type Engine } from '@musetric/engine';
+import {
+  type Engine,
+  type EngineMeasure,
+  type EngineMeasured,
+  type EngineMeasurePoints,
+} from '@musetric/engine';
 
-export type CapturedChunk = {
-  startMs: number;
-  sampleRate: number;
-  samples: Float32Array;
+export type PageHooks = EngineMeasurePoints & {
+  engine: Engine;
+  measure: (command: EngineMeasure) => Promise<EngineMeasured>;
 };
 
-export type CapturedListener = (chunk: CapturedChunk) => void;
-
-export type PageHooks = {
-  engine: Engine;
-  outputClock: {
-    read: () => { renderAhead: number; clockOffset: number } | undefined;
-  };
-  listenCaptured: (listener: CapturedListener) => () => void;
+export const createPageHooks = (engine: Engine): PageHooks => {
+  const { measurePoints } = engine;
+  const { measure } = engine.player;
+  if (!measurePoints || !measure) {
+    throw new Error(
+      'The engine has no measure points: build Musetric with frontendMeasure=true from the commit of this measure package',
+    );
+  }
+  return { ...measurePoints, engine, measure };
 };

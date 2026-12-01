@@ -2,6 +2,7 @@ import { isBuffering, isPlaying } from '@musetric/engine';
 import { type PageHooks } from './hooks.js';
 import { type InputBridge } from './input.js';
 import { setOutput } from './output.js';
+import { type ProtocolTraffic, watchProtocol } from './protocol.js';
 import { epochNow, wait } from './samples.js';
 
 const playSeconds = 2.5;
@@ -81,6 +82,7 @@ export type CursorRun = {
   buffering: [epochMs: number, buffering: number][];
   writes: [epochMs: number, frameIndex: number][];
   loop: { fromFrame: number; toFrame: number };
+  protocol: ProtocolTraffic;
 };
 
 export const measureCursor = async (
@@ -91,7 +93,8 @@ export const measureCursor = async (
   const { engine } = hooks;
   const { player, store } = engine;
   const readPosition = () => engine.position.read();
-  const { sampleRate } = engine.context;
+  const { sampleRate } = engine.opened;
+  const finishProtocol = watchProtocol(hooks);
   const frameCount = store.get().frameCount ?? 0;
   const startFrame = Math.round(options.startSeconds * sampleRate);
   if (frameCount < startFrame + songSecondsNeeded * sampleRate) {
@@ -139,13 +142,13 @@ export const measureCursor = async (
   };
 
   const play = async () => {
-    setOutput(engine, 'silent');
+    await setOutput(hooks, 'silent');
     mark('play', readPosition());
     await player.play();
   };
 
   const tapPlay = async () => {
-    setOutput(engine, 'silent');
+    await setOutput(hooks, 'silent');
     const button = findPlayButton();
     mark('play', readPosition());
     await input({
@@ -217,7 +220,7 @@ export const measureCursor = async (
         seek(startFrame);
         await wait(400);
         const target = startFrame + seconds(playSeekSeconds);
-        setOutput(engine, 'silent');
+        await setOutput(hooks, 'silent');
         const starting = player.play();
         await wait(delayMs);
         mark('playSeek', target);
@@ -236,7 +239,7 @@ export const measureCursor = async (
       await stop();
 
       player.setRange(loop);
-      setOutput(engine, 'silent');
+      await setOutput(hooks, 'silent');
       mark('loopStart', loop.fromFrame);
       await player.playRange('cycle');
       await wait(loopTurns * loopSeconds * 1000);
@@ -255,6 +258,7 @@ export const measureCursor = async (
     unsubscribeBuffering();
     unsubscribeWrites();
   }
+  const protocol = finishProtocol();
 
   return {
     sampleRate,
@@ -265,5 +269,6 @@ export const measureCursor = async (
     buffering,
     writes,
     loop,
+    protocol,
   };
 };

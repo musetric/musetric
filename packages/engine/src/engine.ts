@@ -1,20 +1,19 @@
 import { defaultSampleRate } from '@musetric/utils';
-import {
-  createEngineAudioOutput,
-  type EngineAudioOutput,
-} from './audioOutput/index.js';
+import { createEngineAudioOutput } from './audioOutput/index.js';
 import { createEngineOutputClock } from './audioOutput/outputClock.js';
 import {
   createEngineMicrophoneAccess,
   type EngineMicrophoneAccess,
 } from './audioSession/access.js';
 import { createEngineAudioSession } from './audioSession/index.js';
+import { type CapturedChunkListener } from './audioSession/timedMicrophone.js';
 import {
   createEngineCalibration,
   type EngineCalibration,
 } from './calibration/index.js';
 import { createStore, type ReadonlyStore } from './common/store.js';
 import { createCapturedTap } from './measure/capturedTap.js';
+import { createProtocolTap } from './measure/protocolTap.js';
 import { type EngineStoreState, initialEngineState } from './ownState.js';
 import { createEnginePlayer, type EnginePlayer } from './player/index.js';
 import {
@@ -23,6 +22,11 @@ import {
 } from './player/position.js';
 import { createEngineSeeks, type EngineSeeks } from './player/seeks.js';
 import { createEngineProject, type EngineProject } from './project/index.js';
+import {
+  type EngineFeature,
+  type EngineOpened,
+  type EngineTapListener,
+} from './protocol.cross.js';
 import {
   createEngineSpectrogram,
   type EngineSpectrogram,
@@ -42,9 +46,15 @@ const createAudioContext = () =>
       : 'interactive',
   });
 
+export type EngineMeasurePoints = {
+  listenProtocol: (listener: EngineTapListener) => () => void;
+  listenCaptured: (listener: CapturedChunkListener) => () => void;
+};
+
 export type Engine = {
-  context: AudioContext;
-  audioOutput: EngineAudioOutput;
+  opened: EngineOpened;
+  supports: (feature: EngineFeature) => boolean;
+  measurePoints?: EngineMeasurePoints;
   store: ReadonlyStore<EngineState>;
   calibration: EngineCalibration;
   microphoneAccess: EngineMicrophoneAccess;
@@ -74,6 +84,7 @@ export const createEngine = (): Engine => {
     seeks,
   });
   const capturedTap = measure ? createCapturedTap() : undefined;
+  const protocolTap = measure ? createProtocolTap() : undefined;
   const audioSession = createEngineAudioSession(
     getContext,
     outputClock,
@@ -86,24 +97,36 @@ export const createEngine = (): Engine => {
     context,
     audioSession.routesOutputBySystem === true,
   );
+  const features: Record<EngineFeature, boolean> = {
+    monitoring: false,
+    outputChoice: audioOutput.supportsDeviceSelection,
+    duplex: false,
+  };
+  const followOutputState = () => {
+    const running = context.state === 'running';
+    if (running !== store.get().outputRunning) {
+      store.update((state) => {
+        state.outputRunning = running;
+      });
+    }
+  };
+  followOutputState();
+  context.addEventListener('statechange', followOutputState);
   const isClockNeeded = (state: EngineStoreState) =>
     state.session !== 'idle' || state.take !== 'none' || state.calibrating;
   outputClock.setActive(isClockNeeded(store.get()));
   store.subscribe(isClockNeeded, outputClock.setActive);
-  outputClock.subscribe((reading) => {
-    const frameCount = Math.round(reading.renderAhead * context.sampleRate);
-    if (frameCount !== store.get().outputLatencyFrameCount) {
-      store.update((state) => {
-        state.outputLatencyFrameCount = frameCount;
-      });
-    }
-  });
 
   const ref: Engine = {
-    get context() {
-      return context;
-    },
-    audioOutput,
+    opened: { engine: 'browser', sampleRate: context.sampleRate },
+    supports: (feature) => features[feature],
+    measurePoints:
+      capturedTap && protocolTap
+        ? {
+            listenProtocol: protocolTap.listen,
+            listenCaptured: capturedTap.listen,
+          }
+        : undefined,
     store,
     microphoneAccess: createEngineMicrophoneAccess({ store, audioSession }),
     calibration: createEngineCalibration({
@@ -145,6 +168,9 @@ export const createEngine = (): Engine => {
       onRealtimeLost: () => {
         void ref.player.stop();
       },
+      onUnmounted: () => {
+        ref.player.setRange(undefined);
+      },
     }),
     player: createEnginePlayer({
       getContext,
@@ -167,11 +193,15 @@ export const createEngine = (): Engine => {
       },
       rebuildOutput: async () => {
         const previous = context;
+        previous.removeEventListener('statechange', followOutputState);
         context = createAudioContext();
+        context.addEventListener('statechange', followOutputState);
+        followOutputState();
         outputClock.attach(context);
         await audioOutput.attach(context);
         await previous.close();
       },
+      tap: protocolTap,
     }),
     position,
     seeks,
@@ -185,15 +215,19 @@ export const createEngine = (): Engine => {
     },
   };
 
-  if (capturedTap) {
+  outputClock.subscribe((reading) => {
+    const frameCount = Math.round(reading.renderAhead * context.sampleRate);
+    if (frameCount !== store.get().outputLatencyFrameCount) {
+      store.update((state) => {
+        state.outputLatencyFrameCount = frameCount;
+      });
+      ref.player.sendLatency();
+    }
+  });
+
+  if (measure) {
     // eslint-disable-next-line musetric/no-global-state -- the measure build gives the external driver one entry point
-    Object.assign(globalThis, {
-      musetricMeasureHooks: {
-        engine: ref,
-        outputClock,
-        listenCaptured: capturedTap.listen,
-      },
-    });
+    Object.assign(globalThis, { musetricEngine: ref });
   }
 
   return ref;

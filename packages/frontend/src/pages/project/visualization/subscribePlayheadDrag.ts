@@ -39,7 +39,7 @@ export const subscribePlayheadDrag = (
   const begin = (): PlayheadDrag | undefined => {
     if (!engine.store.get().frameCount) return undefined;
     const { visibleTime, playheadRatio } = getVisualizationView();
-    const viewFrameCount = visibleTime * engine.context.sampleRate;
+    const viewFrameCount = visibleTime * engine.opened.sampleRate;
     freeze.freeze();
     onActiveChange(true);
     return {

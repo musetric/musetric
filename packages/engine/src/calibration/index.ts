@@ -3,6 +3,7 @@ import {
   recordingLatencyCalibrationClickCount,
 } from '@musetric/audio/calibration';
 import {
+  type AudioDevice,
   getRecordingLatencyDevicePairKey,
   resolveAudioInputDevice,
   resolveAudioOutputDevice,
@@ -75,7 +76,7 @@ const restoreLatencyState = (
   });
 };
 
-const hasHiddenInputs = (devices: MediaDeviceInfo[]) =>
+const hasHiddenInputs = (devices: AudioDevice[]) =>
   devices.some(
     (device) => device.kind === 'audioinput' && device.deviceId === '',
   );
@@ -100,7 +101,6 @@ export type EngineCalibration = {
     volume: number,
   ) => Promise<EngineOutputVolume | undefined>;
   openPreview: () => () => void;
-  isOutputSelectionSupported: () => boolean;
 };
 
 export type CreateEngineCalibrationOptions = {
@@ -117,6 +117,9 @@ export const createEngineCalibration = (
 ): EngineCalibration => {
   const { getContext, audioOutput, outputClock, audioSession, store } = options;
   const { getPlayer } = options;
+  const sendLatency = () => {
+    getPlayer().sendLatency();
+  };
   const { sampleRate } = getContext();
   const latencyStore = createCalibrationLatencyStore(
     Math.round(routeToleranceSeconds * sampleRate),
@@ -131,6 +134,7 @@ export const createEngineCalibration = (
       latencyStore,
       lastDevicePairKey ?? devicePairKey,
     );
+    sendLatency();
   };
 
   const saveCorrection = (
@@ -156,6 +160,7 @@ export const createEngineCalibration = (
       draft.correctedOutputLatencyFrameCount = draft.outputLatencyFrameCount;
       draft.latencySource = source;
     });
+    sendLatency();
     if (state.latencyDevicePairKey !== undefined) {
       latencyStore.set(state.latencyDevicePairKey, {
         outputLatencyFrameCount: state.outputLatencyFrameCount,
@@ -187,6 +192,7 @@ export const createEngineCalibration = (
       }
       if (!isSameRoute(state, corrected, sampleRate)) {
         store.update(clearCorrection);
+        sendLatency();
       }
     },
   );
@@ -223,6 +229,7 @@ export const createEngineCalibration = (
       audioSession,
       store,
       refreshDevices: async () => devices.refresh(),
+      sendLatency,
     });
     return preview;
   };
@@ -283,7 +290,11 @@ export const createEngineCalibration = (
         return false;
       }
 
-      applyInputLatencyEstimate(store, { context: getContext(), microphone });
+      applyInputLatencyEstimate(store, {
+        context: getContext(),
+        microphone,
+        sendLatency,
+      });
       saveCorrection(
         result.latencyFrameCount,
         'calibrated',
@@ -366,6 +377,5 @@ export const createEngineCalibration = (
     writeOutputVolume: async (volume) =>
       audioSession.writeOutputVolume?.(volume) ?? Promise.resolve(undefined),
     openPreview: () => getPreview().open(),
-    isOutputSelectionSupported: () => audioOutput.supportsDeviceSelection,
   };
 };

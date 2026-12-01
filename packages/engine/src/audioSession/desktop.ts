@@ -1,3 +1,4 @@
+import { toAudioDevices } from '@musetric/audio/recording';
 import {
   Channel,
   invoke,
@@ -21,7 +22,7 @@ import {
   createNativeMicrophones,
   nativePortSchema,
   nativeStartSchema,
-  toNativeDeviceInfos,
+  toNativeAudioDevices,
 } from './nativeCapture.js';
 import {
   canOpenWebMicrophoneSettings,
@@ -56,7 +57,7 @@ export const hasDesktopMicrophone = () =>
 const readDevices = async () => {
   const [reply, devices] = await Promise.all([
     request('devices'),
-    navigator.mediaDevices.enumerateDevices(),
+    navigator.mediaDevices.enumerateDevices().then(toAudioDevices),
   ]);
   const { inputs, defaultInput, outputs, defaultOutput } =
     devicesSchema.parse(reply);
@@ -64,7 +65,7 @@ const readDevices = async () => {
     inputs: matchDesktopInputs(inputs, devices),
     defaultInput,
     outputs: outputs
-      ? toNativeDeviceInfos('audiooutput', outputs, defaultOutput)
+      ? toNativeAudioDevices('audiooutput', outputs, defaultOutput)
       : devices.filter((device) => device.kind === 'audiooutput'),
   };
 };
@@ -125,7 +126,7 @@ export const createDesktopAudioSession = (
     enumerateDevices: async () => {
       const { inputs, defaultInput, outputs } = await readDevices();
       return [
-        ...toNativeDeviceInfos(
+        ...toNativeAudioDevices(
           'audioinput',
           inputs.map((input) => input.port),
           defaultInput && toPageInputId(inputs, defaultInput),

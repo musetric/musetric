@@ -13,6 +13,7 @@ import {
   Typography,
 } from '@mui/material';
 import {
+  type AudioDevice,
   type AudioOutputSourceKind,
   classifyAudioOutputDevice,
   getRealAudioOutputDevices,
@@ -46,8 +47,7 @@ export const AudioOutputSelect: FC = () => {
   const chosenOutputDevice = outputDevices.find(
     (device) => device.deviceId === audioOutputDeviceId,
   );
-  const outputSelectionSupported =
-    engine.calibration.isOutputSelectionSupported();
+  const outputSelectionSupported = engine.supports('outputChoice');
   const outputControlUnavailable =
     !outputSelectionSupported || outputDevices.length === 0;
   const outputSelectValue = outputControlUnavailable
@@ -55,12 +55,12 @@ export const AudioOutputSelect: FC = () => {
     : (chosenOutputDevice?.deviceId ?? defaultChoice);
   const outputSelectDisabled =
     outputControlUnavailable || recording || calibrating;
-  const nameOutput = (device: MediaDeviceInfo) =>
+  const nameOutput = (device: AudioDevice) =>
     device.label ||
     t('pages.project.audioSettings.outputFallback', {
       value: outputDevices.indexOf(device) + 1,
     });
-  const nameDefault = (device: MediaDeviceInfo) =>
+  const nameDefault = (device: AudioDevice) =>
     t('pages.project.audioSettings.default', { name: nameOutput(device) });
   const findOutput = (value: string) =>
     value === defaultChoice

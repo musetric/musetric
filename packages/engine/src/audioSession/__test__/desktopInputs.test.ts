@@ -1,15 +1,13 @@
+import { type AudioDevice } from '@musetric/audio/recording';
 import { describe, expect, it } from 'vitest';
 import { matchDesktopInputs } from '../desktopInputs.js';
 
-const pageInput = (deviceId: string, label: string): MediaDeviceInfo => {
-  const info = {
-    deviceId,
-    groupId: `group-${deviceId}`,
-    kind: 'audioinput' as const,
-    label,
-  };
-  return { ...info, toJSON: () => info };
-};
+const pageInput = (deviceId: string, label: string): AudioDevice => ({
+  deviceId,
+  groupId: `group-${deviceId}`,
+  kind: 'audioinput',
+  label,
+});
 
 describe('matchDesktopInputs', () => {
   it('takes the page input of the name Chromium gives', () => {

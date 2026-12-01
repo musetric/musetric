@@ -13,7 +13,7 @@ export const moveLoopToWord = (
   if (state.loopStage === undefined) {
     return false;
   }
-  const { sampleRate } = engine.context;
+  const { sampleRate } = engine.opened;
   if (
     state.range &&
     isSubtitleWordStartInRange(subtitle, wordStart, state.range, sampleRate)

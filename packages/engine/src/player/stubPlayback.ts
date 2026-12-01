@@ -21,4 +21,9 @@ export const createEngineStubPlayback = (
   sendMetronome: noop,
   sendTrackVolume: noop,
   sendTrackVolumes: noop,
+  publishRange: noop,
+  sendRange: noop,
+  sendLatency: noop,
+  measure: async () =>
+    Promise.reject(new Error('The player has not started yet')),
 });

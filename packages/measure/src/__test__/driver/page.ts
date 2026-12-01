@@ -35,12 +35,12 @@ export const openMeasurePage = async (
     { urlPart: 'spectrogram.worker', code: workerScript },
     watchRequests,
   );
-  const ready = await page.evaluate("typeof musetricMeasureHooks === 'object'");
+  const ready = await page.evaluate("typeof musetricEngine === 'object'");
   if (ready !== true) {
     page.close();
     target.close();
     throw new Error(
-      'The page has no measure hooks: build Musetric with frontendMeasure=true',
+      'The page has no engine to measure: build Musetric with frontendMeasure=true',
     );
   }
   await page.evaluate(pageScript);

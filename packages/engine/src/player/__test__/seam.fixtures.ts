@@ -7,10 +7,10 @@ import { type EngineOutputClock } from '../../audioOutput/outputClock.js';
 import { createStore, type Store } from '../../common/store.js';
 import { type EngineStoreState, initialEngineState } from '../../ownState.js';
 import { type EngineProject } from '../../project/index.js';
+import { type EngineFault } from '../../protocol.cross.js';
 import {
   createGuardedPlayer,
   type GuardedPlayer,
-  type PlayerFault,
 } from '../guardedPlayer.worklet.js';
 import { createEnginePlayer, type EnginePlayer } from '../index.js';
 import { createEnginePosition, type EnginePosition } from '../position.js';
@@ -49,7 +49,7 @@ export type Seam = {
   microphone: Microphone;
   onPostToWorklet: (type: string, hook: PostHook) => void;
   onPostFromWorklet: (type: string, hook: PostHook) => void;
-  injectFault: (fault: PlayerFault) => void;
+  injectFault: (fault: EngineFault) => void;
   breakBoots: (count: number) => void;
   postToWorklet: (message: unknown) => void;
   deliverFromWorklet: (message: unknown) => Promise<void>;

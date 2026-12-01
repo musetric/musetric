@@ -62,7 +62,7 @@ export type ShowFrameOptions = {
 export const createFrameRuns = (hooks: PageHooks) => {
   const { engine } = hooks;
   const { player, store, position } = engine;
-  const { sampleRate } = engine.context;
+  const { sampleRate } = engine.opened;
   let held: [epochMs: number, frozen: number][] = [];
   let unsubscribe = (): void => undefined;
   const stop = async () => {
@@ -83,7 +83,7 @@ export const createFrameRuns = (hooks: PageHooks) => {
           held.push([epochNow(), frozen ? 1 : 0]);
         },
       );
-      setOutput(engine, 'silent');
+      await setOutput(hooks, 'silent');
       const playedAt = epochNow();
       await player.play();
       await wait(options.playSeconds * 1000);

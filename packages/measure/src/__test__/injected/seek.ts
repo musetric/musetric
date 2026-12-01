@@ -1,6 +1,7 @@
 import { isBuffering, isPlaying } from '@musetric/engine';
 import { type PageHooks } from './hooks.js';
 import { setOutput } from './output.js';
+import { type ProtocolTraffic, watchProtocol } from './protocol.js';
 import { epochNow, wait } from './samples.js';
 
 const settleMs = 800;
@@ -58,6 +59,7 @@ export type SeekRun = {
   decoys: [epochMs: number, frameIndex: number][];
   buffering: [epochMs: number, buffering: number][];
   endedAt: number;
+  protocol: ProtocolTraffic;
 };
 
 export const measureSeek = async (
@@ -66,7 +68,8 @@ export const measureSeek = async (
 ): Promise<SeekRun> => {
   const { engine } = hooks;
   const { player, store } = engine;
-  const { sampleRate } = engine.context;
+  const { sampleRate } = engine.opened;
+  const finishProtocol = watchProtocol(hooks);
   const frameCount = store.get().frameCount ?? 0;
   const targets = pickTargets(options, sampleRate, frameCount);
   const seeks: SeekRun['seeks'] = [];
@@ -85,7 +88,7 @@ export const measureSeek = async (
     }
     player.seek(Math.round(options.startSeconds * sampleRate), 'player');
     await wait(settleMs);
-    setOutput(engine, 'silent');
+    await setOutput(hooks, 'silent');
     await player.play();
     await wait(warmSeconds * 1000);
     for (let index = 0; index < options.seeks; index += 1) {
@@ -109,6 +112,7 @@ export const measureSeek = async (
     }
     unsubscribe();
   }
+  const protocol = finishProtocol();
 
   return {
     sampleRate,
@@ -117,5 +121,6 @@ export const measureSeek = async (
     decoys,
     buffering,
     endedAt: epochNow(),
+    protocol,
   };
 };

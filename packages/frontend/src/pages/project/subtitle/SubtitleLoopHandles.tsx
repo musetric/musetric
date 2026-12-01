@@ -106,7 +106,7 @@ export const SubtitleLoopHandles: FC<SubtitleLoopHandlesProps> = (props) => {
   const edges = useMemo(
     () =>
       range
-        ? getSubtitleLoopEdges(subtitle, range, engine.context.sampleRate)
+        ? getSubtitleLoopEdges(subtitle, range, engine.opened.sampleRate)
         : undefined,
     [subtitle, range],
   );

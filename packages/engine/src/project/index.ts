@@ -59,6 +59,7 @@ export type CreateEngineProjectOptions = {
   onRecordingContentChanged: (recordingId: number) => void;
   onTakeRefused: (reason: TakeRefusal, streaming: boolean) => void;
   onRealtimeLost: () => void;
+  onUnmounted: () => void;
 };
 
 export const createEngineProject = (
@@ -72,6 +73,7 @@ export const createEngineProject = (
     onRecordingContentChanged,
     onTakeRefused,
     onRealtimeLost,
+    onUnmounted,
   } = options;
   const worker = new Worker(projectWorkerUrl, { type: 'module' });
   const port = engineProjectChannel.outbound(worker);
@@ -164,15 +166,13 @@ export const createEngineProject = (
         state.frameCount = undefined;
         state.duration = 0;
         state.recordings = [];
-        state.range = undefined;
-        state.rangeRepeat = 'cycle';
-        state.rangeStopFrame = undefined;
         state.loopStage = undefined;
         state.viewWindow = undefined;
         state.loopTries = [];
         state.loopSelectedTryId = undefined;
         state.loopTryPhase = undefined;
       });
+      onUnmounted();
     },
     recordingStreamFinished: (message) => {
       takeFinishes.get(message.takeId)?.resolve();

@@ -1,3 +1,7 @@
+import {
+  type AudioDevice,
+  type AudioDeviceKind,
+} from '@musetric/audio/recording';
 import { z } from 'zod';
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import {
@@ -29,29 +33,26 @@ export type NativePort = z.infer<typeof nativePortSchema> & {
   groupId?: string;
 };
 
-const toDeviceInfo = (
-  kind: MediaDeviceKind,
+const toAudioDevice = (
+  kind: AudioDeviceKind,
   port: NativePort,
   deviceId = port.id,
-): MediaDeviceInfo => {
-  const info = {
-    deviceId,
-    groupId: port.groupId ?? `${kind}-${port.id}`,
-    kind,
-    label: port.label,
-  };
-  return { ...info, toJSON: () => info };
-};
+): AudioDevice => ({
+  deviceId,
+  groupId: port.groupId ?? `${kind}-${port.id}`,
+  kind,
+  label: port.label,
+});
 
-export const toNativeDeviceInfos = (
-  kind: MediaDeviceKind,
+export const toNativeAudioDevices = (
+  kind: AudioDeviceKind,
   ports: NativePort[],
   defaultId: string | undefined,
-) => {
+): AudioDevice[] => {
   const defaultPort = ports.find((port) => port.id === defaultId);
   return [
-    ...(defaultPort ? [toDeviceInfo(kind, defaultPort, 'default')] : []),
-    ...ports.map((port) => toDeviceInfo(kind, port)),
+    ...(defaultPort ? [toAudioDevice(kind, defaultPort, 'default')] : []),
+    ...ports.map((port) => toAudioDevice(kind, port)),
   ];
 };
 

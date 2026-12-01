@@ -1,5 +1,6 @@
 import { setTimeout } from 'node:timers/promises';
 import { z } from 'zod';
+import { formatProtocol } from '../report.js';
 import {
   type FailureRun,
   failureRunSchema,
@@ -78,11 +79,12 @@ export const runFailure = async (request: MeasureRequest) => {
     JSON.parse(output.read(recoveryName)),
   );
   const report = [
-    '| Fault | Reported | Stopped | Take ended | Notice | Cursor after | Frames the worklet sent | Frames on the host |',
+    '| Fault | Reported | Stopped | Take ended | Notice | Cursor after | Frames the engine sent | Frames on the host |',
     '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ...runs.map(formatRun),
     '',
     `After a reload the player is ${recovery.player} and plays ${Math.round((recovery.playedFrames / recovery.sampleRate) * 1000)} ms of the song in 1 s.`,
+    formatProtocol(runs.map((run) => run.protocol)),
   ].join('\n');
   output.write('report.md', `${report}\n`);
   console.log(report);

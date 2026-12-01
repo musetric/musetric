@@ -44,9 +44,14 @@ a build with `frontendSpectrogramProfiling=true` as well.
 ## Measure build
 
 A frontend built with `frontendMeasure=true` carries the engine's measure
-points, among them the gain its output passes through, which the commands mute
-and unmute; what uses them lives in `src/__test__` and runs in the page, in its
-spectrogram worker and in its audio worklet. The variable goes before the
+points, which a native engine answers as the browser engine does: the
+`measure` command of the engine's
+[protocol](../engine/readme.md#the-protocol), which sets the gain of the
+output that the commands mute and unmute, injects a fault and tells the frames
+of a take the engine sent, and the streams of what crosses the protocol and of
+the raw capture. What uses them lives in `src/__test__` and runs in the page
+and in its spectrogram worker; it reaches no internals of the audio thread, and
+every report names the engine that answered. The variable goes before the
 [app's commands](../app/readme.md#commands).
 
 - Android: `frontendMeasure=true pnpm build:android`, then

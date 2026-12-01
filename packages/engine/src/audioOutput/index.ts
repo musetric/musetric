@@ -1,3 +1,5 @@
+import { assertDefined } from '@musetric/utils';
+
 const measure = import.meta.env.frontendMeasure === 'true';
 
 const createMeasureGain = (context: AudioContext, value: number) => {
@@ -25,8 +27,14 @@ const getAudioContextSetSinkId = (
   return undefined;
 };
 
+export type EngineMeasureGain = {
+  setDb: (gainDb: number) => void;
+  readDb: () => number;
+};
+
 export type EngineAudioOutput = {
   getOutputNode: () => AudioNode;
+  measureGain?: EngineMeasureGain;
   supportsDeviceSelection: boolean;
   getDeviceId: () => string | undefined;
   setDeviceId: (deviceId: string | undefined) => Promise<void>;
@@ -41,6 +49,8 @@ export const createEngineAudioOutput = (
   let context = initialContext;
   let deviceId: string | undefined = undefined;
   let measureGain = measure ? createMeasureGain(context, 1) : undefined;
+  const readMeasureGain = () =>
+    assertDefined(measureGain, 'The output has no gain to measure');
 
   const applyDeviceId = async (nextDeviceId: string | undefined) => {
     const setSinkId = getAudioContextSetSinkId(context);
@@ -53,6 +63,14 @@ export const createEngineAudioOutput = (
 
   return {
     getOutputNode: () => measureGain ?? context.destination,
+    measureGain: measure
+      ? {
+          setDb: (gainDb) => {
+            readMeasureGain().gain.value = 10 ** (gainDb / 20);
+          },
+          readDb: () => 20 * Math.log10(readMeasureGain().gain.value),
+        }
+      : undefined,
     supportsDeviceSelection:
       !routedBySystem && getAudioContextSetSinkId(context) !== undefined,
     getDeviceId: () => deviceId,
