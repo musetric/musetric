@@ -10,10 +10,10 @@ const pulseSeconds = 1 / 15;
 const lineToleranceFrames = 128;
 const rateTolerance = 0.02;
 
-const lineAt = (published: PlayheadValue, contextFrame: number) =>
+const lineAt = (published: PlayheadValue, outputFrame: number) =>
   wrapLoop(
     published.frameIndex +
-      (contextFrame - published.contextFrame) * published.rate,
+      (outputFrame - published.outputFrame) * published.rate,
     published.loop,
   );
 
@@ -22,15 +22,15 @@ const onLine = (published: PlayheadValue, value: PlayheadValue) => {
     value.revision !== published.revision ||
     Math.abs(value.rate - published.rate) > rateTolerance ||
     (value.rate === 0) !== (published.rate === 0) ||
-    value.clockOffset !== published.clockOffset ||
+    value.outputOffset !== published.outputOffset ||
     value.endFrame !== published.endFrame ||
-    value.startContextFrame !== published.startContextFrame ||
+    value.startOutputFrame !== published.startOutputFrame ||
     !sameLoop(value.loop, published.loop)
   ) {
     return false;
   }
   return (
-    Math.abs(lineAt(published, value.contextFrame) - value.frameIndex) <=
+    Math.abs(lineAt(published, value.outputFrame) - value.frameIndex) <=
     lineToleranceFrames
   );
 };
@@ -66,8 +66,8 @@ export const createPlayheadPublisher = (
           // eslint-disable-next-line musetric/no-audio-thread-allocations -- once a run, when its start is heard
           publishNow({
             ...published,
-            contextFrame: value.contextFrame,
-            frameIndex: lineAt(published, value.contextFrame),
+            outputFrame: value.outputFrame,
+            frameIndex: lineAt(published, value.outputFrame),
           });
           return;
         }

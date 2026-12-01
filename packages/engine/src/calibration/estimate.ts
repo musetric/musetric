@@ -1,4 +1,5 @@
 import {
+  type AudioDevice,
   estimateInputLatency,
   type InputLatencyEstimate,
 } from '@musetric/audio/recording';
@@ -9,7 +10,8 @@ import { type EngineState } from '../state.js';
 export type InputLatencyEstimateOptions = {
   context: AudioContext;
   microphone: EngineMicrophone;
-  devices?: MediaDeviceInfo[];
+  devices?: AudioDevice[];
+  sendLatency: () => void;
 };
 
 export type AppliedInputLatencyEstimate = InputLatencyEstimate & {
@@ -48,6 +50,7 @@ export const applyInputLatencyEstimate = (
     draft.outputLatencyFloorFrameCount = outputLatencyFloorFrameCount;
     draft.latencyDevicePairKey = estimate.devicePairKey;
   });
+  options.sendLatency();
 
   return { ...estimate, inputLatencyFrameCount };
 };

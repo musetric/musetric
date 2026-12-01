@@ -14,7 +14,7 @@ const renderHook =
 if (renderHook) {
   // eslint-disable-next-line musetric/no-global-state -- the measure build gives the external driver one entry point
   Object.assign(globalThis, {
-    musetricMeasureHooks: { setRenderListener: renderHook.setListener },
+    musetricSpectrogram: { setRenderListener: renderHook.setListener },
   });
 }
 const port = spectrogramChannel.inbound(self);

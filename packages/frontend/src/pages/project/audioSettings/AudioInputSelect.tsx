@@ -12,6 +12,7 @@ import {
   Typography,
 } from '@mui/material';
 import {
+  type AudioDevice,
   type AudioInputSourceKind,
   classifyAudioInputDevice,
   getRealAudioInputDevices,
@@ -46,12 +47,12 @@ export const AudioInputSelect: FC = () => {
     (device) => device.deviceId === microphoneDeviceId,
   );
   const inputSelectValue = chosenInputDevice?.deviceId ?? defaultChoice;
-  const nameInput = (device: MediaDeviceInfo) =>
+  const nameInput = (device: AudioDevice) =>
     device.label ||
     t('pages.project.audioSettings.inputFallback', {
       value: inputDevices.indexOf(device) + 1,
     });
-  const nameDefault = (device: MediaDeviceInfo) =>
+  const nameDefault = (device: AudioDevice) =>
     t('pages.project.audioSettings.default', { name: nameInput(device) });
 
   return (

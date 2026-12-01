@@ -1,5 +1,5 @@
 import { analyzeSeek } from '../analysis/seek.js';
-import { formatSeekTable } from '../report.js';
+import { formatProtocol, formatSeekTable } from '../report.js';
 import { seekRunSchema } from '../runs.js';
 import { openMeasurePage } from './page.js';
 import {
@@ -58,7 +58,11 @@ export const runSeek = async (request: MeasureRequest) => {
     await recordRun(request, output);
   }
   const run = seekRunSchema.parse(JSON.parse(output.read(runName)));
-  const report = formatSeekTable(analyzeSeek(run));
+  const report = [
+    formatSeekTable(analyzeSeek(run)),
+    '',
+    formatProtocol([run.protocol]),
+  ].join('\n');
   output.write('report.md', `${report}\n`);
   console.log(report);
 };

@@ -5,10 +5,10 @@ export type StopGlide = {
   start: (
     line: PlayheadValue,
     soundEndFrame: number,
-    stopContextFrame: number,
+    stopOutputFrame: number,
   ) => number | undefined;
-  advance: (contextFrame: number) => void;
-  publishPlaying: (contextFrame: number) => void;
+  advance: (outputFrame: number) => void;
+  publishPlaying: (outputFrame: number) => void;
   seek: (frameIndex: number, revision: number) => void;
   clear: () => void;
   active: () => boolean;
@@ -17,7 +17,7 @@ export type StopGlide = {
 type Glide = {
   line: PlayheadValue;
   moving: PlayheadValue;
-  stopContextFrame: number;
+  stopOutputFrame: number;
 };
 
 export const createStopGlide = (
@@ -27,15 +27,14 @@ export const createStopGlide = (
 ): StopGlide => {
   let glide: Glide | undefined = undefined;
 
-  const advance = (contextFrame: number, publishEnd: () => void) => {
+  const advance = (outputFrame: number, publishEnd: () => void) => {
     if (!glide) {
       return;
     }
-    const { line, moving, stopContextFrame } = glide;
-    const heardContextFrame =
-      line.contextFrame + (contextFrame - stopContextFrame);
+    const { line, moving, stopOutputFrame } = glide;
+    const heardOutputFrame = line.outputFrame + (outputFrame - stopOutputFrame);
     const frameIndex =
-      line.frameIndex + (heardContextFrame - line.contextFrame) * line.rate;
+      line.frameIndex + (heardOutputFrame - line.outputFrame) * line.rate;
     if (frameIndex >= line.endFrame) {
       glide = undefined;
       // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the glide after Stop ends
@@ -43,12 +42,12 @@ export const createStopGlide = (
       return;
     }
     moving.frameIndex = frameIndex;
-    moving.contextFrame = heardContextFrame;
+    moving.outputFrame = heardOutputFrame;
     playhead.publish(moving);
   };
 
   return {
-    start: (line, soundEndFrame, stopContextFrame) => {
+    start: (line, soundEndFrame, stopOutputFrame) => {
       const endFrame = Math.min(line.endFrame, soundEndFrame);
       if (line.rate <= 0 || endFrame <= line.frameIndex) {
         glide = undefined;
@@ -57,17 +56,17 @@ export const createStopGlide = (
       glide = {
         line: { ...line, endFrame },
         moving: { ...line, endFrame },
-        stopContextFrame,
+        stopOutputFrame,
       };
       playhead.publishNow(glide.line);
       return endFrame;
     },
-    advance: (contextFrame) => {
-      advance(contextFrame, publishHeld);
+    advance: (outputFrame) => {
+      advance(outputFrame, publishHeld);
     },
-    publishPlaying: (contextFrame) => {
+    publishPlaying: (outputFrame) => {
       if (glide) {
-        advance(contextFrame, publishHeard);
+        advance(outputFrame, publishHeard);
         return;
       }
       publishHeard();

@@ -1,5 +1,6 @@
 import { initSync, resetRenderer } from '@musetric/dsp/stretch';
 import { type PortDispatch } from '@musetric/utils/cross/messagePort';
+import { type EngineFault } from '../protocol.cross.js';
 import {
   playerChannel,
   playerDataChannel,
@@ -18,12 +19,9 @@ export type CreateGuardedPlayerOptions = {
   measure: boolean;
 };
 
-export type PlayerFault = 'caught' | 'uncaught' | 'trap';
-
 export type GuardedPlayer = {
   process: (inputs: Float32Array[][], output: Float32Array[]) => void;
-  injectFault?: (fault: PlayerFault) => void;
-  readUnderruns?: () => number;
+  injectFault?: (fault: EngineFault) => void;
 };
 
 export const createGuardedPlayer = (
@@ -31,15 +29,23 @@ export const createGuardedPlayer = (
 ): GuardedPlayer => {
   let runtime: PlayerRuntime | undefined = undefined;
   let failed = false;
-  let fault: PlayerFault | undefined = undefined;
+  let fault: EngineFault | undefined = undefined;
+  let takeFramesSent = 0;
   let sendFailed: PlayerInboundMethods['failed'] | undefined = undefined;
+  let sendMeasured: (() => void) | undefined = undefined;
   const underruns = options.measure
     ? createUnderrunCount(options.sampleRate)
+    : undefined;
+  const injectFault = options.measure
+    ? (next: EngineFault) => {
+        fault = next;
+      }
     : undefined;
 
   const fail = (error: unknown) => {
     failed = true;
     runtime = undefined;
+    sendMeasured?.();
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the player fails and goes silent
     sendFailed?.({ reason: describeError(error) });
   };
@@ -57,6 +63,12 @@ export const createGuardedPlayer = (
 
   const port = playerChannel.inboundSync(options.port, dispatch);
   sendFailed = port.methods.failed;
+  if (underruns) {
+    sendMeasured = () => {
+      // eslint-disable-next-line musetric/no-audio-thread-allocations -- the measure build answers a measure command or tells its counts at a failure, once
+      port.methods.measured({ underruns: underruns.read(), takeFramesSent });
+    };
+  }
   port.bindBoot((message) => {
     runtime = createPlayerRuntime({
       port,
@@ -65,6 +77,19 @@ export const createGuardedPlayer = (
       sampleRate: options.sampleRate,
       stretch: initSync({ module: message.stretchModule }),
       getCurrentFrame: options.getCurrentFrame,
+      measure:
+        injectFault &&
+        ((command) => {
+          if (command.fault) {
+            injectFault(command.fault);
+          }
+          sendMeasured?.();
+        }),
+      countTakeFrames: options.measure
+        ? (frameCount) => {
+            takeFramesSent += frameCount;
+          }
+        : undefined,
     });
     port.methods.booted();
   });
@@ -98,11 +123,6 @@ export const createGuardedPlayer = (
         output[channel].fill(0);
       }
     },
-    injectFault: options.measure
-      ? (next) => {
-          fault = next;
-        }
-      : undefined,
-    readUnderruns: underruns?.read,
+    injectFault,
   };
 };

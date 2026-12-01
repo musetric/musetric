@@ -7,7 +7,7 @@ so it knows no port, node, timer or clock of its own: the engine passes in
 every frame and every callback.
 
 - **The timeline map** (`heardPosition.ts`, with `renderHistory.ts` and
-  `rangeFrames.ts`) maps the context frames the worklet renders to the song
+  `rangeFrames.ts`) maps the output frames the worklet renders to the song
   frames heard, and is the only writer of the position
   ([#1369](https://github.com/musetric/musetric/issues/1369)). `playhead.ts`
   holds the value it publishes.

@@ -62,6 +62,7 @@ export const initialEngineState: EngineStoreState = {
   singerVoice: 'original',
   tempoRatio: 1,
   audioDevices: [],
+  outputRunning: false,
   outputLatencyFrameCount: 0,
   outputLatencyFloorFrameCount: 0,
   latencyCorrectionFrameCount: 0,

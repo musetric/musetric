@@ -11,7 +11,7 @@ export const getVisualizationView = (): VisualizationView => {
   const frameIndex = engine.position.read();
   if (viewWindow) {
     return {
-      visibleTime: viewWindow.frameCount / engine.context.sampleRate,
+      visibleTime: viewWindow.frameCount / engine.opened.sampleRate,
       playheadRatio:
         (frameIndex - viewWindow.startFrame) / viewWindow.frameCount,
     };

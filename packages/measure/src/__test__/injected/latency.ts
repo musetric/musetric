@@ -5,10 +5,12 @@ import {
 } from '@musetric/audio/recording';
 import {
   type Engine,
+  type EngineKind,
   getOutputLatencyFrameCount,
   getRecordingLatencyFrameCount,
   isPlaying,
 } from '@musetric/engine';
+import { type PageHooks } from './hooks.js';
 import { setOutput } from './output.js';
 import { wait } from './samples.js';
 
@@ -16,6 +18,7 @@ const previewSettleMs = 3000;
 const calibrationSettleMs = 1500;
 
 export type MeasureLatency = {
+  engine: EngineKind;
   sampleRate: number;
   latencySource: string;
   latencyDevicePairKey?: string;
@@ -37,7 +40,8 @@ export const readMeasureLatency = (engine: Engine): MeasureLatency => {
     explicitDeviceId: state.audioOutputDeviceId,
   });
   return {
-    sampleRate: engine.context.sampleRate,
+    engine: engine.opened.engine,
+    sampleRate: engine.opened.sampleRate,
     latencySource: state.latencySource,
     latencyDevicePairKey: state.latencyDevicePairKey,
     reportedOutputFrameCount: state.outputLatencyFrameCount,
@@ -57,12 +61,13 @@ export type MeasureCalibration = {
 };
 
 export const calibrate = async (
-  engine: Engine,
+  hooks: PageHooks,
 ): Promise<MeasureCalibration> => {
+  const { engine } = hooks;
   if (isPlaying(engine.store.get())) {
     await engine.player.stop();
   }
-  setOutput(engine, 'aloud');
+  await setOutput(hooks, 'aloud');
   const closePreview = engine.calibration.openPreview();
   try {
     await wait(previewSettleMs);

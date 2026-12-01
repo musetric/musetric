@@ -1,9 +1,12 @@
-import { getRealAudioInputDevices } from '@musetric/audio/recording';
+import {
+  type AudioDevice,
+  getRealAudioInputDevices,
+} from '@musetric/audio/recording';
 import { type NativePort } from './nativeCapture.js';
 
 const chromiumSuffix = / \((?:[\da-f]{4}:[\da-f]{4}|Bluetooth)\)$/u;
 
-const isNamed = (label: string, device: MediaDeviceInfo) =>
+const isNamed = (label: string, device: AudioDevice) =>
   device.label === label || device.label.replace(chromiumSuffix, '') === label;
 
 export type DesktopInput = {
@@ -13,7 +16,7 @@ export type DesktopInput = {
 
 export const matchDesktopInputs = (
   ports: NativePort[],
-  devices: MediaDeviceInfo[],
+  devices: AudioDevice[],
 ): DesktopInput[] => {
   const pageInputs = getRealAudioInputDevices(devices);
   return ports.map((port) => {

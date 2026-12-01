@@ -1,8 +1,8 @@
 import { type HeardPosition } from '@musetric/transport';
-import { type LatencyFrameCounts } from './recording.worklet.js';
+import { type EngineLatency } from '../protocol.cross.js';
 
 export type WorkletLatency = {
-  apply: (counts: LatencyFrameCounts) => void;
+  apply: (counts: EngineLatency) => void;
   getInputFrameCount: () => number;
   getOutputFrameCount: () => number;
 };

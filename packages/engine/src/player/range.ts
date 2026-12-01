@@ -1,8 +1,8 @@
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
+import { type EngineRange } from '../protocol.cross.js';
 import {
   clampToRange,
-  type EngineRange,
   type EngineRangePlay,
   type EngineRangeRepeat,
   isPlaying,
@@ -15,6 +15,7 @@ export type CreateEnginePlayerRangeOptions = {
   seek: (frameIndex: number) => void;
   queue: EngineCommandQueue;
   startPlayback: () => Promise<void>;
+  sendRange: () => void;
 };
 
 export type EnginePlayerRange = {
@@ -29,7 +30,7 @@ export type EnginePlayerRange = {
 export const createEnginePlayerRange = (
   options: CreateEnginePlayerRangeOptions,
 ): EnginePlayerRange => {
-  const { store, seek, queue, startPlayback } = options;
+  const { store, seek, queue, startPlayback, sendRange } = options;
 
   const playRange = async (
     repeat: EngineRangeRepeat,
@@ -44,6 +45,7 @@ export const createEnginePlayerRange = (
       draft.rangeRepeat = repeat;
       draft.rangeStopFrame = play?.stopFrame;
     });
+    sendRange();
     seek(play?.startFrame ?? range.fromFrame);
     if (!playing) {
       await startPlayback();
@@ -59,6 +61,7 @@ export const createEnginePlayerRange = (
           draft.rangeStopFrame = undefined;
         }
       });
+      sendRange();
       const frameIndex = options.readPosition();
       if (range && clampToRange(frameIndex, range) !== frameIndex) {
         seek(range.fromFrame);

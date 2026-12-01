@@ -78,7 +78,7 @@ export const CalibrationMessage: FC<CalibrationMessageProps> = (props) => {
   const { t } = useTranslation();
   const listening = useListeningMessage(texts);
   const outputFrameCount = useEngineStore(getOutputLatencyFrameCount);
-  const seconds = (outputFrameCount / engine.context.sampleRate).toFixed(2);
+  const seconds = (outputFrameCount / engine.opened.sampleRate).toFixed(2);
   const result = headphones
     ? t('pages.project.calibration.result.headphones', { seconds })
     : t('pages.project.calibration.result.output', { seconds });

@@ -69,7 +69,7 @@ export const createSubtitleWordDrag = (
   const getRange = (value: Drag) =>
     getLoopForWords(subtitle, value.anchor, value.current, {
       ...engine.store.get(),
-      sampleRate: engine.context.sampleRate,
+      sampleRate: engine.opened.sampleRate,
     });
 
   const select = () => {
@@ -102,7 +102,7 @@ export const createSubtitleWordDrag = (
   const getGrabbedWords = (edge: LoopEdge) => {
     const { range } = engine.store.get();
     const edges =
-      range && getSubtitleLoopEdges(subtitle, range, engine.context.sampleRate);
+      range && getSubtitleLoopEdges(subtitle, range, engine.opened.sampleRate);
     if (!edges) {
       return undefined;
     }
@@ -202,7 +202,7 @@ export const createSubtitleWordDrag = (
         ? getLoopEdgePreview(
             range,
             isWordBefore(current, anchor) ? 'from' : 'to',
-            engine.context.sampleRate,
+            engine.opened.sampleRate,
           )
         : undefined,
     );

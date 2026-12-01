@@ -1,7 +1,25 @@
+export type AudioDeviceKind = 'audioinput' | 'audiooutput';
+
+const isAudioDeviceKind = (kind: string): kind is AudioDeviceKind =>
+  kind === 'audioinput' || kind === 'audiooutput';
+
+export type AudioDevice = {
+  deviceId: string;
+  groupId: string;
+  kind: AudioDeviceKind;
+  label: string;
+};
+
+export const toAudioDevices = (devices: MediaDeviceInfo[]): AudioDevice[] =>
+  devices.flatMap((device) => {
+    const { deviceId, groupId, kind, label } = device;
+    return isAudioDeviceKind(kind) ? [{ deviceId, groupId, kind, label }] : [];
+  });
+
 export const isPseudoDefaultDeviceId = (deviceId: string) =>
   deviceId === 'default' || deviceId === 'communications';
 
-export const isLikelyBluetoothAudioDevice = (device: MediaDeviceInfo) => {
+export const isLikelyBluetoothAudioDevice = (device: AudioDevice) => {
   const label = device.label.toLowerCase();
   return (
     label.includes('bluetooth') ||
@@ -14,7 +32,7 @@ export const isLikelyBluetoothAudioDevice = (device: MediaDeviceInfo) => {
   );
 };
 
-export const isLikelyWiredHeadsetAudioDevice = (device: MediaDeviceInfo) => {
+export const isLikelyWiredHeadsetAudioDevice = (device: AudioDevice) => {
   const label = device.label.toLowerCase();
   if (isLikelyBluetoothAudioDevice(device)) {
     return false;
@@ -26,7 +44,7 @@ export const isLikelyWiredHeadsetAudioDevice = (device: MediaDeviceInfo) => {
   );
 };
 
-export const isLikelyBuiltInMicrophoneDevice = (device: MediaDeviceInfo) => {
+export const isLikelyBuiltInMicrophoneDevice = (device: AudioDevice) => {
   const label = device.label.toLowerCase();
   if (
     isLikelyBluetoothAudioDevice(device) ||
@@ -48,7 +66,7 @@ export const isLikelyBuiltInMicrophoneDevice = (device: MediaDeviceInfo) => {
   );
 };
 
-export const isLikelyBuiltInAudioOutputDevice = (device: MediaDeviceInfo) => {
+export const isLikelyBuiltInAudioOutputDevice = (device: AudioDevice) => {
   const label = device.label.toLowerCase();
   if (
     isLikelyBluetoothAudioDevice(device) ||
@@ -69,7 +87,7 @@ export type AudioInputSourceKind =
   'builtIn' | 'wiredHeadset' | 'bluetooth' | 'unknown';
 
 export const classifyAudioInputDevice = (
-  device: MediaDeviceInfo,
+  device: AudioDevice,
 ): AudioInputSourceKind => {
   if (isLikelyBluetoothAudioDevice(device)) return 'bluetooth';
   if (isLikelyWiredHeadsetAudioDevice(device)) return 'wiredHeadset';
@@ -81,7 +99,7 @@ export type AudioOutputSourceKind =
   'builtIn' | 'wiredHeadset' | 'bluetooth' | 'unknown';
 
 export const classifyAudioOutputDevice = (
-  device: MediaDeviceInfo,
+  device: AudioDevice,
 ): AudioOutputSourceKind => {
   if (isLikelyBluetoothAudioDevice(device)) return 'bluetooth';
   if (isLikelyWiredHeadsetAudioDevice(device)) return 'wiredHeadset';
@@ -89,25 +107,25 @@ export const classifyAudioOutputDevice = (
   return 'unknown';
 };
 
-export const getAudioInputDevices = (devices: MediaDeviceInfo[]) =>
+export const getAudioInputDevices = (devices: AudioDevice[]) =>
   devices.filter((device) => device.kind === 'audioinput');
 
-export const getAudioOutputDevices = (devices: MediaDeviceInfo[]) =>
+export const getAudioOutputDevices = (devices: AudioDevice[]) =>
   devices.filter((device) => device.kind === 'audiooutput');
 
-export const getRealAudioInputDevices = (devices: MediaDeviceInfo[]) =>
+export const getRealAudioInputDevices = (devices: AudioDevice[]) =>
   getAudioInputDevices(devices).filter(
     (device) => !isPseudoDefaultDeviceId(device.deviceId),
   );
 
-export const getRealAudioOutputDevices = (devices: MediaDeviceInfo[]) =>
+export const getRealAudioOutputDevices = (devices: AudioDevice[]) =>
   getAudioOutputDevices(devices).filter(
     (device) => !isPseudoDefaultDeviceId(device.deviceId),
   );
 
 const resolveDefaultDevice = (
-  pseudoDevices: MediaDeviceInfo[],
-  realDevices: MediaDeviceInfo[],
+  pseudoDevices: AudioDevice[],
+  realDevices: AudioDevice[],
 ) => {
   const defaultDevice = pseudoDevices.find(
     (device) => device.deviceId === 'default',
@@ -128,8 +146,8 @@ const resolveDefaultDevice = (
 };
 
 export const resolveDefaultAudioInputDevice = (
-  devices: MediaDeviceInfo[],
-): MediaDeviceInfo | undefined => {
+  devices: AudioDevice[],
+): AudioDevice | undefined => {
   const pseudoDevices = getAudioInputDevices(devices).filter((device) =>
     isPseudoDefaultDeviceId(device.deviceId),
   );
@@ -137,8 +155,8 @@ export const resolveDefaultAudioInputDevice = (
 };
 
 export const resolveDefaultAudioOutputDevice = (
-  devices: MediaDeviceInfo[],
-): MediaDeviceInfo | undefined => {
+  devices: AudioDevice[],
+): AudioDevice | undefined => {
   const pseudoDevices = getAudioOutputDevices(devices).filter((device) =>
     isPseudoDefaultDeviceId(device.deviceId),
   );
@@ -148,7 +166,7 @@ export const resolveDefaultAudioOutputDevice = (
   );
 };
 
-const isLikelyHeadphoneMicrophone = (device: MediaDeviceInfo) =>
+const isLikelyHeadphoneMicrophone = (device: AudioDevice) =>
   isLikelyBluetoothAudioDevice(device) ||
   isLikelyWiredHeadsetAudioDevice(device);
 
@@ -157,9 +175,9 @@ export type ResolveAudioInputDeviceOptions = {
 };
 
 export const resolveAudioInputDevice = (
-  devices: MediaDeviceInfo[],
+  devices: AudioDevice[],
   options: ResolveAudioInputDeviceOptions,
-): MediaDeviceInfo | undefined => {
+): AudioDevice | undefined => {
   const realDevices = getRealAudioInputDevices(devices);
   if (realDevices.length === 0) {
     return undefined;
@@ -189,9 +207,9 @@ export type ResolveAudioOutputDeviceOptions = {
 };
 
 export const resolveAudioOutputDevice = (
-  devices: MediaDeviceInfo[],
+  devices: AudioDevice[],
   options: ResolveAudioOutputDeviceOptions,
-): MediaDeviceInfo | undefined => {
+): AudioDevice | undefined => {
   const realDevices = getRealAudioOutputDevices(devices);
   if (realDevices.length === 0) {
     return undefined;

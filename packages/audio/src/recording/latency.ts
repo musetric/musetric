@@ -1,4 +1,5 @@
 import {
+  type AudioDevice,
   type AudioInputSourceKind,
   type AudioOutputSourceKind,
   classifyAudioInputDevice,
@@ -30,8 +31,8 @@ export type RecordingInputSettings = {
 
 const resolveInputDevice = (
   settings: RecordingInputSettings,
-  devices: MediaDeviceInfo[],
-): MediaDeviceInfo | undefined => {
+  devices: AudioDevice[],
+): AudioDevice | undefined => {
   const real = getRealAudioInputDevices(devices);
   if (settings.deviceId) {
     const direct = real.find((device) => device.deviceId === settings.deviceId);
@@ -48,12 +49,12 @@ const resolveInputDevice = (
   return resolveDefaultAudioInputDevice(devices);
 };
 
-const getDeviceKey = (device: MediaDeviceInfo) =>
+const getDeviceKey = (device: AudioDevice) =>
   `${device.kind}:${device.label || device.deviceId}`;
 
 export const getRecordingLatencyDevicePairKey = (
-  inputDevice: MediaDeviceInfo | undefined,
-  outputDevice: MediaDeviceInfo | undefined,
+  inputDevice: AudioDevice | undefined,
+  outputDevice: AudioDevice | undefined,
 ) => {
   const inputKey = inputDevice
     ? getDeviceKey(inputDevice)
@@ -67,7 +68,7 @@ export const getRecordingLatencyDevicePairKey = (
 export type InputLatencyEstimateInput = {
   microphone: RecordingInputSettings;
   measuredInputLatency?: number;
-  devices: MediaDeviceInfo[];
+  devices: AudioDevice[];
   outputDeviceId?: string;
 };
 

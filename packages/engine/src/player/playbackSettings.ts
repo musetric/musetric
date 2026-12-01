@@ -1,7 +1,12 @@
 import { type StemType, stemTypes } from '@musetric/audio/es';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
-import { type playerChannel } from './protocol.cross.js';
+import { type EngineLatency } from '../protocol.cross.js';
+import {
+  getInputShareFrameCount,
+  getRecordingLatencyFrameCount,
+} from '../state.js';
+import { type PlayerOutboundMethods } from './protocol.cross.js';
 import { type EngineTrackKey } from './settings.js';
 
 const dbToGain = (db: number) => 10 ** (db / 20);
@@ -13,17 +18,21 @@ export type PlaybackSettings = {
   sendMetronome: () => void;
   sendTrackVolume: (track: EngineTrackKey) => void;
   sendTrackVolumes: () => void;
+  publishRange: () => void;
+  sendRange: () => void;
+  sendLatency: () => void;
 };
 
 export type CreatePlaybackSettingsOptions = {
-  port: ReturnType<typeof playerChannel.outbound<MessagePort>>;
+  port: { methods: PlayerOutboundMethods };
   store: Store<EngineStoreState>;
   sampleRate: number;
+  nextCommand: () => number;
 };
 
 export const createPlaybackSettings = (
   options: CreatePlaybackSettingsOptions,
-): PlaybackSettings => {
+): PlaybackSettings & { readLatency: () => EngineLatency } => {
   const { port, store, sampleRate } = options;
 
   const sendStemVolume = (stemType: StemType) => {
@@ -38,6 +47,29 @@ export const createPlaybackSettings = (
       volume: store.get().trackVolumes.recording,
     });
   };
+  const readRange = () => {
+    const { range, rangeRepeat, rangeStopFrame } = store.get();
+    return { range, repeat: rangeRepeat, stopFrame: rangeStopFrame };
+  };
+  let sentRange = readRange();
+  const publishRange = () => {
+    sentRange = readRange();
+    const { range, repeat, stopFrame } = sentRange;
+    port.methods.setRange({
+      command: options.nextCommand(),
+      range: range && { fromFrame: range.fromFrame, toFrame: range.toFrame },
+      repeat,
+      stopFrame,
+    });
+  };
+  const readLatency = (): EngineLatency => {
+    const state = store.get();
+    return {
+      latencyFrameCount: getRecordingLatencyFrameCount(state),
+      inputLatencyFrameCount: getInputShareFrameCount(state),
+    };
+  };
+  let sentLatency = readLatency();
 
   return {
     sendTempoRatio: () => {
@@ -84,6 +116,28 @@ export const createPlaybackSettings = (
         sendStemVolume(stemType);
       }
       sendRecordingVolume();
+    },
+    publishRange,
+    sendRange: () => {
+      const next = readRange();
+      if (
+        next.range !== sentRange.range ||
+        next.repeat !== sentRange.repeat ||
+        next.stopFrame !== sentRange.stopFrame
+      ) {
+        publishRange();
+      }
+    },
+    readLatency,
+    sendLatency: () => {
+      const next = readLatency();
+      if (
+        next.latencyFrameCount !== sentLatency.latencyFrameCount ||
+        next.inputLatencyFrameCount !== sentLatency.inputLatencyFrameCount
+      ) {
+        sentLatency = next;
+        port.methods.setLatency(next);
+      }
     },
   };
 };

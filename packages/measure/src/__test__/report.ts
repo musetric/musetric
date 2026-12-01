@@ -10,7 +10,7 @@ import {
 } from './analysis/sound.js';
 import { type TimingResult } from './analysis/timing.js';
 import { getMedian, getPercentile, type Spread } from './dsp/stats.js';
-import { type PageLatency } from './runs.js';
+import { type PageLatency, type ProtocolTraffic } from './runs.js';
 
 const minus = '−';
 
@@ -40,9 +40,17 @@ const formatSpread = (spread: Spread) =>
 const toMs = (frameCount: number, sampleRate: number) =>
   Math.round((frameCount / sampleRate) * 1000);
 
+export const formatProtocol = (runs: ProtocolTraffic[]) => {
+  const engines = [...new Set(runs.map((run) => run.engine))].join(' and ');
+  const sum = (count: (run: ProtocolTraffic) => number) =>
+    runs.reduce((total, run) => total + count(run), 0);
+  return `Engine: ${engines}; its protocol carried ${sum((run) => run.commands)} commands, ${sum((run) => run.events)} events and ${sum((run) => run.playheadLines)} playhead lines.`;
+};
+
 export const formatLatency = (latency: PageLatency) => {
   const { sampleRate } = latency;
   const parts = [
+    `engine ${latency.engine}`,
     `latency ${latency.latencySource}`,
     `output reported ${toMs(latency.reportedOutputFrameCount, sampleRate)} ms, measured ${toMs(latency.outputFrameCount, sampleRate)} ms`,
     `recording ${toMs(latency.recordingFrameCount, sampleRate)} ms`,

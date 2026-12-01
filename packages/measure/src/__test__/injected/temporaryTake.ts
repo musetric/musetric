@@ -11,6 +11,7 @@ import {
 } from '@musetric/engine';
 import axios from 'axios';
 import { createTakeWindow, layTakePiece, type TakeWindow } from '../take.js';
+import { type PageHooks } from './hooks.js';
 import { type OutputMode, setOutput } from './output.js';
 import { epochNow, wait } from './samples.js';
 
@@ -124,10 +125,11 @@ export type TemporaryTake = {
 };
 
 export const recordTemporaryTake = async (
-  engine: Engine,
+  hooks: PageHooks,
   settings: TemporaryTakeSettings,
   probe?: TakeProbe,
 ): Promise<TemporaryTake> => {
+  const { engine } = hooks;
   const { projectId } = settings;
   if (isPlaying(engine.store.get())) {
     await engine.player.stop();
@@ -161,7 +163,7 @@ export const recordTemporaryTake = async (
     await wait(seekSettleMs);
     let stopProbe: (() => void) | undefined = undefined;
     try {
-      setOutput(engine, settings.output);
+      await setOutput(hooks, settings.output);
       await engine.player.record(projectId);
       console.info('[measure]', 'started', epochNow());
       stopProbe = probe?.();
@@ -171,7 +173,7 @@ export const recordTemporaryTake = async (
       stopProbe?.();
     }
     await wait(streamSettleMs);
-    const { sampleRate } = engine.context;
+    const { sampleRate } = engine.opened;
     const { frameCount } = engine.store.get();
     if (frameCount === undefined) {
       throw new Error('The project has no frame count');

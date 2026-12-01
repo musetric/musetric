@@ -26,7 +26,19 @@ export const decodeSamples = (text: string): Float32Array => {
 
 const samplesSchema = z.string().transform(decodeSamples);
 
+const engineSchema = z.enum(['browser', 'native']);
+
+const protocolSchema = z.object({
+  engine: engineSchema,
+  commands: z.number(),
+  events: z.number(),
+  playheadLines: z.number(),
+});
+
+export type ProtocolTraffic = z.infer<typeof protocolSchema>;
+
 const latencySchema = z.object({
+  engine: engineSchema,
   sampleRate: z.number(),
   latencySource: z.string(),
   latencyDevicePairKey: z.string().optional(),
@@ -61,6 +73,7 @@ export const timingRunSchema = z.object({
   take: z.object({ firstFrame: z.number(), samples: samplesSchema }),
   latency: latencySchema,
   latencyDuring: latencySchema.optional(),
+  protocol: protocolSchema,
 });
 
 export type TimingRun = z.infer<typeof timingRunSchema>;
@@ -102,6 +115,7 @@ export const cursorRunSchema = z.object({
   drawn: z.array(z.tuple([z.number(), z.number(), z.number()])).default([]),
   writes: z.array(z.tuple([z.number(), z.number()])).default([]),
   loop: z.object({ fromFrame: z.number(), toFrame: z.number() }),
+  protocol: protocolSchema,
 });
 
 export type CursorRun = z.infer<typeof cursorRunSchema>;
@@ -116,6 +130,7 @@ export const failureRunSchema = z.object({
   sentFrameCount: z.number(),
   hostFrameCount: z.number(),
   cursorDriftFrames: z.number(),
+  protocol: protocolSchema,
 });
 
 export type FailureRun = z.infer<typeof failureRunSchema>;
@@ -133,6 +148,7 @@ export const seekRunSchema = z.object({
   decoys: z.array(z.tuple([z.number(), z.number()])).default([]),
   buffering: z.array(z.tuple([z.number(), z.number()])),
   endedAt: z.number(),
+  protocol: protocolSchema,
   requests: z.array(
     z.object({
       stem: z.enum(['lead', 'backing', 'instrumental']),

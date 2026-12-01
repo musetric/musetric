@@ -1,6 +1,7 @@
 import { isPlaying } from '@musetric/engine';
 import { type PageHooks } from './hooks.js';
 import { type MeasureLatency, readMeasureLatency } from './latency.js';
+import { type ProtocolTraffic, watchProtocol } from './protocol.js';
 import { encodeSamples, epochNow, joinSamples } from './samples.js';
 import { recordTemporaryTake } from './temporaryTake.js';
 
@@ -36,6 +37,7 @@ export type TimingRun = {
   take: { firstFrame: number; samples: string };
   latency: MeasureLatency;
   latencyDuring?: MeasureLatency;
+  protocol: ProtocolTraffic;
 };
 
 export const measureTimingTake = async (
@@ -43,10 +45,11 @@ export const measureTimingTake = async (
   options: TimingOptions,
 ): Promise<TimingRun> => {
   const { engine } = hooks;
-  const { sampleRate } = engine.context;
+  const { sampleRate } = engine.opened;
   const beats = engine.store.get().metronomeBeats;
   const startFrame = getStartFrame(beats, sampleRate);
   const latency = readMeasureLatency(engine);
+  const finishProtocol = watchProtocol(hooks);
   const playhead: TimingRun['playhead'] = [];
   const parts: Float32Array[] = [];
   const chunks: TimingRun['captured']['chunks'] = [];
@@ -55,7 +58,7 @@ export const measureTimingTake = async (
   let latencyDuring: MeasureLatency | undefined = undefined;
 
   const take = await recordTemporaryTake(
-    engine,
+    hooks,
     {
       projectId: options.projectId,
       startFrame,
@@ -104,5 +107,6 @@ export const measureTimingTake = async (
     take: { firstFrame: take.firstFrame, samples: encodeSamples(take.samples) },
     latency,
     latencyDuring,
+    protocol: finishProtocol(),
   };
 };

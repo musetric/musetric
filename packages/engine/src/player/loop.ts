@@ -2,7 +2,8 @@ import { type EngineSessionMachine } from '@musetric/transport';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
-import { type EngineRange, isPlaying, isRecording } from '../state.js';
+import { type EngineRange } from '../protocol.cross.js';
+import { isPlaying, isRecording } from '../state.js';
 import { type EngineCommandQueue } from './commandQueue.js';
 import { type EngineRecorder } from './recorder.js';
 
@@ -32,6 +33,7 @@ export type CreateEnginePlayerLoopOptions = {
   ) => Promise<boolean>;
   seek: (frameIndex: number) => void;
   setRange: (range: EngineRange | undefined) => void;
+  sendRange: () => void;
 };
 
 export const createEnginePlayerLoop = (
@@ -104,6 +106,7 @@ export const createEnginePlayerLoop = (
           draft.rangeStopFrame = undefined;
           draft.loopTryPhase = 'armed';
         });
+        options.sendRange();
         const takeId = session.beginTake();
         const failTry = () => {
           store.update((draft) => {

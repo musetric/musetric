@@ -4,8 +4,10 @@ import { type EngineAudioOutput } from '../audioOutput/index.js';
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import { type EngineAudioSession } from '../audioSession/engineAudioSession.js';
 import { type Store } from '../common/store.js';
+import { type ProtocolTap } from '../measure/protocolTap.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
+import { type EngineMeasure, type EngineMeasured } from '../protocol.cross.js';
 import { clampToRange, isPlaying, isRecording } from '../state.js';
 import { createEngineCommandQueue } from './commandQueue.js';
 import { createEnginePlayerLoop, type EnginePlayerLoop } from './loop.js';
@@ -32,6 +34,8 @@ export type EnginePlayer = EnginePlayerLoop &
     readHeardFrame: () => number;
     seek: (frameIndex: number, origin: EngineSeekOrigin) => void;
     hold: () => () => void;
+    sendLatency: () => void;
+    measure?: (command: EngineMeasure) => Promise<EngineMeasured>;
     record: (projectId: number) => Promise<void>;
     stopRecording: () => Promise<void>;
   };
@@ -53,6 +57,7 @@ export type CreateEnginePlayerOptions = {
   seeks: EngineSeeksWriter;
   connect: () => Promise<EnginePlayerPorts>;
   rebuildOutput: () => Promise<void>;
+  tap?: ProtocolTap;
 };
 
 export const createEnginePlayer = (
@@ -60,6 +65,7 @@ export const createEnginePlayer = (
 ): EnginePlayer => {
   const { getContext, audioOutput, outputClock, store, getProject } = options;
   const { position, seeks } = options;
+  const { measureGain } = audioOutput;
   let enginePlayback: EnginePlayback = createEngineStubPlayback(position);
   let engineRecorder: EngineRecorder | undefined = undefined;
   let heldSeek: number | undefined = undefined;
@@ -102,6 +108,7 @@ export const createEnginePlayer = (
       store,
       position,
       seeks,
+      tap: options.tap,
       applyMotion: session.applyMotion,
       onRecordingPassStarted: () => {
         engineRecorder?.handlePassStarted();
@@ -208,6 +215,7 @@ export const createEnginePlayer = (
           draft.rangeRepeat = 'cycle';
           draft.rangeStopFrame = undefined;
         });
+        enginePlayback.sendRange();
         await startPlayback();
       }),
     stop,
@@ -251,6 +259,18 @@ export const createEnginePlayer = (
         }
       };
     },
+    sendLatency: () => {
+      enginePlayback.sendLatency();
+    },
+    measure:
+      measureGain &&
+      (async (command) => {
+        if (command.outputGainDb !== undefined) {
+          measureGain.setDb(command.outputGainDb);
+        }
+        const counts = await enginePlayback.measure({ fault: command.fault });
+        return { outputGainDb: measureGain.readDb(), ...counts };
+      }),
     record: async (projectId) =>
       queue.run(async () => {
         const currentState = store.get();
@@ -296,6 +316,9 @@ export const createEnginePlayer = (
       },
       queue,
       startPlayback,
+      sendRange: () => {
+        enginePlayback.sendRange();
+      },
     }),
     ...createEnginePlayerLoop({
       store,
@@ -309,6 +332,9 @@ export const createEnginePlayer = (
       },
       setRange: (range) => {
         ref.setRange(range);
+      },
+      sendRange: () => {
+        enginePlayback.sendRange();
       },
     }),
   };

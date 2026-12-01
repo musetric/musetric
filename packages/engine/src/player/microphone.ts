@@ -1,4 +1,7 @@
-import { resolveAudioInputDevice } from '@musetric/audio/recording';
+import {
+  type AudioDevice,
+  resolveAudioInputDevice,
+} from '@musetric/audio/recording';
 import {
   type EngineAudioSession,
   type EngineMicrophone,
@@ -20,7 +23,7 @@ export const openKnownMicrophone = async (
 export type PreferredMicrophoneOptions = {
   audioSession: EngineAudioSession;
   microphone: EngineMicrophone;
-  devices: MediaDeviceInfo[];
+  devices: AudioDevice[];
 };
 
 export const resolvePreferredMicrophone = async (

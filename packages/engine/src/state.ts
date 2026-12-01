@@ -1,12 +1,14 @@
 import { type api } from '@musetric/api';
 import { type StemType } from '@musetric/audio';
 import { type RecordingLatencyCalibrationClickVerdict } from '@musetric/audio/es';
+import { type AudioDevice } from '@musetric/audio/recording';
 import {
   defaultSpectrogramConfig,
   type SpectrogramExpandedLane,
 } from '@musetric/spectrogram';
 import { type EngineTransport } from '@musetric/transport';
 import { type TakeRefusal } from './project/protocol.cross.js';
+import { type EngineRange } from './protocol.cross.js';
 
 export type PortStatus = 'pending' | 'success' | 'error';
 
@@ -48,11 +50,6 @@ export type SpectrogramViewMode = 'notes' | 'spectrum';
 export type VoiceOctave = -1 | 0 | 1;
 
 export type SingerVoice = 'original' | 'shifted';
-
-export type EngineRange = {
-  fromFrame: number;
-  toFrame: number;
-};
 
 export type EngineRangeRepeat = 'cycle' | 'once';
 
@@ -101,7 +98,8 @@ export type EngineState = {
   tempoRatio: number;
   microphoneDeviceId?: string;
   audioOutputDeviceId?: string;
-  audioDevices: MediaDeviceInfo[];
+  audioDevices: AudioDevice[];
+  outputRunning: boolean;
   outputLatencyFrameCount: number;
   outputLatencyFloorFrameCount: number;
   latencyCorrectionFrameCount: number;

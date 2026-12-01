@@ -1,4 +1,7 @@
-import { resolveAudioInputDevice } from '@musetric/audio/recording';
+import {
+  type AudioDevice,
+  resolveAudioInputDevice,
+} from '@musetric/audio/recording';
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import {
   clearMicrophoneDenial,
@@ -30,7 +33,8 @@ export type CalibrationPreviewOptions = {
   outputClock: EngineOutputClock;
   audioSession: EngineAudioSession;
   store: Store<EngineState>;
-  refreshDevices: () => Promise<MediaDeviceInfo[]>;
+  refreshDevices: () => Promise<AudioDevice[]>;
+  sendLatency: () => void;
 };
 
 export type CalibrationPreview = {
@@ -164,12 +168,14 @@ export const createCalibrationPreview = (
         applyInputLatencyEstimate(store, {
           context,
           microphone: previewMicrophone,
+          sendLatency: options.sendLatency,
         });
         void previewMicrophone.whenInputLatencyMeasured().then(() => {
           if (!isStale()) {
             applyInputLatencyEstimate(store, {
               context,
               microphone: previewMicrophone,
+              sendLatency: options.sendLatency,
             });
           }
         });

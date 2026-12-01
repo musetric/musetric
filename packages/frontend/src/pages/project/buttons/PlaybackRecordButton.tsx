@@ -26,7 +26,7 @@ export const PlaybackRecordButton: FC = () => {
   const phase = useEngineStore((state) => state.loopTryPhase);
   const beats = useEnginePosition((frameIndex, state) =>
     state.loopTryPhase === 'armed'
-      ? getBeatsToFrom(frameIndex, state, engine.context.sampleRate)
+      ? getBeatsToFrom(frameIndex, state, engine.opened.sampleRate)
       : undefined,
   );
   const calibrationNeeded = useEngineStore(getCalibrationNeeded);

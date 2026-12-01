@@ -1,3 +1,4 @@
+import { type Engine } from '@musetric/engine';
 import { type CursorOptions, measureCursor } from './cursor.js';
 import { type DelayOptions, measureDelayTake } from './delay.js';
 import {
@@ -6,7 +7,7 @@ import {
   measureRecovery,
 } from './failure.js';
 import { createFrameRuns } from './frame.js';
-import { type PageHooks } from './hooks.js';
+import { createPageHooks, type PageHooks } from './hooks.js';
 import { createInputBridge } from './input.js';
 import { calibrate, readMeasureLatency } from './latency.js';
 import { epochNow } from './samples.js';
@@ -19,7 +20,7 @@ import {
 } from './sound.js';
 import { measureTimingTake, type TimingOptions } from './timing.js';
 
-declare const musetricMeasureHooks: PageHooks | undefined;
+declare const musetricEngine: Engine | undefined;
 
 const installMeasure = (hooks: PageHooks) => {
   const { engine } = hooks;
@@ -30,7 +31,7 @@ const installMeasure = (hooks: PageHooks) => {
   Object.assign(globalThis, {
     musetricMeasure: {
       latency: () => readMeasureLatency(engine),
-      calibrate: async () => calibrate(engine),
+      calibrate: async () => calibrate(hooks),
       timing: async (options: TimingOptions) =>
         measureTimingTake(hooks, options),
       delay: async (options: DelayOptions) => measureDelayTake(hooks, options),
@@ -48,7 +49,7 @@ const installMeasure = (hooks: PageHooks) => {
       browserCapture: async (options: BrowserCaptureOptions) =>
         captureBrowserMicrophone(engine, options),
       take: async (options: SoundTakeOptions) =>
-        recordSoundTake(engine, options),
+        recordSoundTake(hooks, options),
       keep: async (value: Promise<unknown>) => {
         kept = JSON.stringify(await value);
         return kept.length;
@@ -59,7 +60,7 @@ const installMeasure = (hooks: PageHooks) => {
   });
 };
 
-if (typeof musetricMeasureHooks === 'undefined') {
-  throw new Error('The page has no measure hooks');
+if (typeof musetricEngine === 'undefined') {
+  throw new Error('The page has no engine to measure');
 }
-installMeasure(musetricMeasureHooks);
+installMeasure(createPageHooks(musetricEngine));

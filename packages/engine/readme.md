@@ -19,14 +19,15 @@ from the frontend. What the player must do for the user is in headquarters'
 | `spectrogram`  | The worker that draws the spectrogram of the song and the takes on WebGPU with `@musetric/spectrogram`                                                                           |
 | `waveform`     | The worker that draws the waves of the stems and the recording                                                                                                                   |
 | `audioRequest` | The workers' requests to the host's HTTP API                                                                                                                                     |
-| `measure`      | The tap of the measure build, behind `frontendMeasure`                                                                                                                           |
+| `measure`      | The taps of the measure build, behind `frontendMeasure`: what crosses the protocol, and the raw capture                                                                          |
 
 `engine.ts` builds the parts and connects their ports, and `view.ts` holds the
 commands of the picture. The store keeps two parts of one state: `state.ts`
 holds `EngineState`, the part the frontend reads, with the readings derived
 from it, and `ownState.ts` the part only the engine reads, such as the states
-of the transport. The `protocol.cross.ts` of a folder types the messages between the
-main thread and its worker or worklet.
+of the transport. `protocol.cross.ts` types the engine's protocol, and the
+`protocol.cross.ts` of a folder types the messages between the main thread and
+its worker or worklet.
 
 ## What the frontend uses
 
@@ -40,6 +41,53 @@ main thread and its worker or worklet.
   `engine.seeks`, the transport through `isPlaying`, `isRecording`,
   `isTransportBusy` and `isBuffering`, and the rest of `EngineState` from
   `engine.store`, which the frontend can only read.
+- **The engine itself**: `engine.opened` names the engine that answers and
+  the rate of its frames, and `engine.supports(feature)` answers whether it
+  can monitor, choose the output or open a duplex stream. The frontend asks
+  these, never the platform, and reads no object of the browser.
+
+## The protocol
+
+`protocol.cross.ts` types what passes between the page and an engine, so that
+a native engine can answer the page as the browser engine does
+([#1430](https://github.com/musetric/musetric/issues/1430)). Its channels
+follow those of
+[openDAW](https://github.com/andremichelle/openDAW/blob/2ceaab7/packages/studio/adapters/src/protocols.ts):
+
+- **Commands** (`EngineCommandMethods`) go from the page to the engine in the
+  order the page sends them. Play, Stop, a seek, a hold and the range carry a
+  `command` number and are answered by one ack, `setPlaying`, with the motion
+  and the frame, or by `failed`; whatever moves the position carries the
+  page's seek `revision`, and the page drops what is older. The settings, the
+  latency and the take are applied in order and not acked. The player sends
+  every command itself, never through a subscription.
+- **Events** (`EngineEventMethods`): the acks, the song mounted, the start and
+  end of a loop's try, a take drained, a failure.
+- **The playhead** (`EnginePlayheadMethods`): `PlayheadValue` of
+  [`@musetric/transport`](../transport/readme.md), sent at each change of its
+  line and in a pulse of 15 Hz. `outputFrame` counts the frames of the output,
+  the context's in the browser and a stream's natively, and `outputOffset`
+  maps the page's clock onto the output's heard one.
+- **The state** the engine writes into `EngineState` and the page reads once
+  per screen frame: the motion through the session machine, `statuses.player`,
+  the latencies, `outputRunning`, `audioDevices` and `inputLevel`.
+
+The browser engine answers it with the messages of its worklet
+(`player/protocol.cross.ts`), which add only what a worklet needs: the ports
+and the module at boot, the output clock, the latencies sent with Play and
+Record, and the port of the take. Two parts of the protocol wait for the logic
+of the audio thread in `packages/dsp`
+([#1493](https://github.com/musetric/musetric/issues/1493)): a loop's turn as
+an event of its own, which the page reads today from the playhead's `loop`,
+and one stream of the take in progress in place of the spectrogram's two
+previews.
+
+In the measure build `engine.player.measure` sets the output's gain, -120 dB
+to play below hearing, injects a fault into the audio thread and answers with
+`measured`: the gain, the underruns and the frames of the take the engine
+sent; `engine.measurePoints` streams what crosses the protocol, with the
+page's time, and the raw capture. [`@musetric/measure`](../measure/readme.md)
+reads the engine only through them.
 
 ## Position and transport
 

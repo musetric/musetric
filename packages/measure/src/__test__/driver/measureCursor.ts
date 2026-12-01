@@ -1,7 +1,7 @@
 import { setTimeout } from 'node:timers/promises';
 import { z } from 'zod';
 import { analyzeCursor } from '../analysis/cursor.js';
-import { formatCursorTable } from '../report.js';
+import { formatCursorTable, formatProtocol } from '../report.js';
 import { calibrationSchema, cursorRunSchema } from '../runs.js';
 import { type MeasureLog } from './cdp.js';
 import { measureInputSchema } from './input.js';
@@ -95,6 +95,7 @@ export const runCursor = async (request: MeasureRequest) => {
     formatCursorTable(analyzeCursor(run)),
     '',
     formatSetup(latency),
+    formatProtocol([run.protocol]),
   ].join('\n');
   output.write('report.md', `${report}\n`);
   console.log(report);

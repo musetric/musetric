@@ -1,6 +1,6 @@
 import { type PlayerRangeRepeat } from '@musetric/transport';
 import { describe, expect, it } from 'vitest';
-import { type PlayerRange } from '../protocol.cross.js';
+import { type EngineRange } from '../../protocol.cross.js';
 import {
   blockSize,
   burstCenters,
@@ -21,7 +21,7 @@ const inputLatency = 384;
 const outputLatency = 512;
 const roundTrip = inputLatency + outputLatency;
 
-const loop: PlayerRange = {
+const loop: EngineRange = {
   fromFrame: 1.25 * rate,
   toFrame: 3.25 * rate,
 };
@@ -54,6 +54,7 @@ const listenToPasses = (
     },
     recordingFlushed: () => undefined,
     mounted: () => undefined,
+    measured: () => undefined,
     recordingPassStarted: () => {
       events.push('started');
     },

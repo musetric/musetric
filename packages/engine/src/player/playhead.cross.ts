@@ -6,14 +6,11 @@ import {
 } from '@musetric/transport';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
 import { type EmptyPortMethods } from '@musetric/utils/cross/messagePort';
-
-export type PlayheadMethods = {
-  publish: (message: PlayheadValue) => void;
-};
+import { type EnginePlayheadMethods } from '../protocol.cross.js';
 
 export const playheadChannel = createMessageChannel<
   EmptyPortMethods,
-  PlayheadMethods
+  EnginePlayheadMethods
 >({
   inbound: {
     keys: [],
@@ -34,7 +31,10 @@ export type Playhead = {
   writeFrameIndex: (frameIndex: number, revision: number) => void;
 };
 
-export const createPlayhead = (sampleRate: number): Playhead => {
+export const createPlayhead = (
+  sampleRate: number,
+  observe?: (value: PlayheadValue) => void,
+): Playhead => {
   let value: PlayheadValue = createHeldPlayheadValue(0, 0);
   let connected: MessagePort | undefined = undefined;
   const presenter = createPlayheadPresenter(sampleRate);
@@ -45,6 +45,7 @@ export const createPlayhead = (sampleRate: number): Playhead => {
       connected = port;
       playheadChannel.inbound(port).bindHandlers({
         publish: (message) => {
+          observe?.(message);
           if (message.revision >= value.revision) {
             value = message;
           }

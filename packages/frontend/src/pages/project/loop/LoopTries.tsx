@@ -51,7 +51,7 @@ export const LoopTries: FC = () => {
   const phase = useEngineStore((state) => state.loopTryPhase);
   const beats = useEnginePosition((frameIndex, state) =>
     state.loopTryPhase === 'armed'
-      ? getBeatsToFrom(frameIndex, state, engine.context.sampleRate)
+      ? getBeatsToFrom(frameIndex, state, engine.opened.sampleRate)
       : undefined,
   );
   const pending = useProjectStore((state) => state.insertingTry);
@@ -62,7 +62,7 @@ export const LoopTries: FC = () => {
     return undefined;
   }
 
-  const { sampleRate } = engine.context;
+  const { sampleRate } = engine.opened;
   const from = formatLoopTime(range.fromFrame / sampleRate);
   const to = formatLoopTime(range.toFrame / sampleRate);
   const busy = pending || phase !== undefined;

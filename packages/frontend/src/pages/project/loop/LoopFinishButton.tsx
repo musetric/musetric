@@ -46,7 +46,7 @@ export const LoopFinishButton: FC<LoopFinishButtonProps> = (props) => {
     );
   }
 
-  const { sampleRate } = engine.context;
+  const { sampleRate } = engine.opened;
   const name =
     tryNumber === undefined
       ? undefined

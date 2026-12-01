@@ -33,7 +33,7 @@ export const measureDelayTake = async (
   options: DelayOptions,
 ): Promise<DelayRun> => {
   const { engine } = hooks;
-  const { sampleRate } = engine.context;
+  const { sampleRate } = engine.opened;
   const latency = readMeasureLatency(engine);
   const arrivals: DelayRun['arrivals'] = [];
   let startedAt = 0;
@@ -41,7 +41,7 @@ export const measureDelayTake = async (
   let latencyDuring: MeasureLatency | undefined = undefined;
 
   await recordTemporaryTake(
-    engine,
+    hooks,
     {
       projectId: options.projectId,
       startFrame: Math.round(options.startSeconds * sampleRate),

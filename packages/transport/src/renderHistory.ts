@@ -1,15 +1,15 @@
 export type RenderHistory = {
-  contextFrames: Float64Array;
+  outputFrames: Float64Array;
   frameIndices: Float64Array;
   rates: Float64Array;
-  push: (contextFrame: number, frameIndex: number, rate: number) => void;
-  find: (contextFrame: number) => number;
+  push: (outputFrame: number, frameIndex: number, rate: number) => void;
+  find: (outputFrame: number) => number;
   first: () => number;
   clear: () => void;
 };
 
 export const createRenderHistory = (capacity: number): RenderHistory => {
-  const contextFrames = new Float64Array(capacity);
+  const outputFrames = new Float64Array(capacity);
   const frameIndices = new Float64Array(capacity);
   const rates = new Float64Array(capacity);
   let start = 0;
@@ -18,12 +18,12 @@ export const createRenderHistory = (capacity: number): RenderHistory => {
   const slot = (index: number) => (start + index) % capacity;
 
   return {
-    contextFrames,
+    outputFrames,
     frameIndices,
     rates,
-    push: (contextFrame, frameIndex, rate) => {
+    push: (outputFrame, frameIndex, rate) => {
       const next = slot(size);
-      contextFrames[next] = contextFrame;
+      outputFrames[next] = outputFrame;
       frameIndices[next] = frameIndex;
       rates[next] = rate;
       if (size < capacity) {
@@ -32,15 +32,15 @@ export const createRenderHistory = (capacity: number): RenderHistory => {
       }
       start = (start + 1) % capacity;
     },
-    find: (contextFrame) => {
-      if (size === 0 || contextFrame < contextFrames[slot(0)]) {
+    find: (outputFrame) => {
+      if (size === 0 || outputFrame < outputFrames[slot(0)]) {
         return -1;
       }
       let low = 0;
       let high = size - 1;
       while (low < high) {
         const middle = Math.ceil((low + high) / 2);
-        if (contextFrames[slot(middle)] <= contextFrame) {
+        if (outputFrames[slot(middle)] <= outputFrame) {
           low = middle;
         } else {
           high = middle - 1;

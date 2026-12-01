@@ -17,7 +17,7 @@ export const useTimingStatus = (): TimingStatus => {
   const source = useEngineStore((state) => state.latencySource);
   const outputFrameCount = useEngineStore(getOutputLatencyFrameCount);
   const latencyFrameCount = useEngineStore(getRecordingLatencyFrameCount);
-  const { sampleRate } = engine.context;
+  const { sampleRate } = engine.opened;
   const texts: Record<RecordingLatencySource, string> = {
     calibrated: t('pages.project.audioSettings.timing.calibrated', {
       seconds: (outputFrameCount / sampleRate).toFixed(2),

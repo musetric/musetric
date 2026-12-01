@@ -43,7 +43,7 @@ const seekBy = (state: EngineState, seconds: number) => {
   if (!state.frameCount || state.statuses.realtime === 'error') {
     return;
   }
-  const frames = Math.round(seconds * engine.context.sampleRate);
+  const frames = Math.round(seconds * engine.opened.sampleRate);
   engine.player.seek(engine.position.read() + frames, 'player');
 };
 
