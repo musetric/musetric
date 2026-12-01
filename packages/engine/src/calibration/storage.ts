@@ -6,9 +6,9 @@ const lastDevicePairStorageKey = 'musetric.calibration.lastDevicePair';
 const maxRouteCount = 4;
 
 const storedLatencySchema = z.object({
-  outputLatencyFrameCount: z.number(),
-  latencyCorrectionFrameCount: z.number(),
-  outputCorrectionFrameCount: z.number().optional(),
+  outputLatencyFrameCount: z.number().int(),
+  latencyCorrectionFrameCount: z.number().int(),
+  outputCorrectionFrameCount: z.number().int().optional(),
   source: z.union([z.literal('manual'), z.literal('calibrated')]),
 });
 

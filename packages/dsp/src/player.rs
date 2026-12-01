@@ -6,6 +6,7 @@ mod metronome;
 mod motion;
 mod playhead;
 mod range;
+mod recording;
 mod timeline;
 mod transport;
 
@@ -13,38 +14,27 @@ use std::collections::VecDeque;
 
 pub use command::{Command, Latency, Transport};
 pub use cut_fade::CutFade;
-pub use event::{Ack, Event, RecordingView};
+pub use event::{Ack, Event};
 pub use metronome::{Metronome, Span};
 pub use motion::Motion;
 pub use playhead::{PlayheadLine, Shape};
 pub use range::{Loop, PlayRange};
+pub use recording::{Arm, CHUNK_FRAMES, INPUT_CHANNELS, Input, Placement};
 
 use crate::render::{CHANNELS, QUANTUM, Quantum, Renderer};
+use event::Outbox;
 use glide::{Glide, Step};
 use playhead::Publisher;
+use recording::Recording;
 use timeline::{Played, Reading, Timeline};
 
 const QUEUE_RESERVE: usize = 64;
-const OUTBOX_RESERVE: usize = 64;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Input {
-    Drain,
-    Write,
-}
-
-#[derive(Clone, Copy, Default)]
-struct RecordingState {
-    active: bool,
-    draining: bool,
-}
-
-#[derive(Clone, Copy)]
-enum Stage {
-    Idle,
-    Gliding { at: f64 },
-    Holding { at: f64, frames: usize },
-    Rolling { frame: f64, at: f64, frames: usize },
+#[derive(Clone, Copy, Debug)]
+pub struct Roll {
+    frame: f64,
+    at: f64,
+    frames: usize,
 }
 
 pub struct Player {
@@ -57,7 +47,7 @@ pub struct Player {
     publisher: Publisher,
     motion: Motion,
     queue: VecDeque<Transport>,
-    outbox: Vec<Event>,
+    outbox: Outbox,
     range: Option<PlayRange>,
     frame_count: f64,
     output_offset: Option<f64>,
@@ -66,13 +56,12 @@ pub struct Player {
     playing: bool,
     frozen: bool,
     mounted: bool,
-    recording: RecordingState,
+    recording: Recording,
     input_latency: f64,
     output_latency: f64,
     last_output_frame: f64,
     window: Option<f64>,
     now: f64,
-    stage: Stage,
 }
 
 #[expect(
@@ -110,7 +99,7 @@ impl Player {
             publisher: Publisher::new(sample_rate),
             motion: Motion::Stopped,
             queue: VecDeque::with_capacity(QUEUE_RESERVE),
-            outbox: Vec::with_capacity(OUTBOX_RESERVE),
+            outbox: Outbox::new(),
             range: None,
             frame_count: 0.0,
             output_offset: None,
@@ -119,13 +108,12 @@ impl Player {
             playing: false,
             frozen: false,
             mounted: false,
-            recording: RecordingState::default(),
+            recording: Recording::new(),
             input_latency: 0.0,
             output_latency: 0.0,
             last_output_frame: 0.0,
             window: None,
             now: 0.0,
-            stage: Stage::Idle,
         }
     }
 
@@ -142,22 +130,13 @@ impl Player {
         self.metronome.seek(self.timeline.frame());
     }
 
-    pub const fn set_recording(&mut self, active: bool, draining: bool) {
-        self.recording = RecordingState { active, draining };
-    }
-
-    #[must_use]
-    pub const fn input_latency(&self) -> f64 {
-        self.input_latency
-    }
-
     #[must_use]
     pub fn output(&self) -> &[f32] {
         &self.output
     }
 
-    pub fn events(&mut self) -> std::vec::Drain<'_, Event> {
-        self.outbox.drain(..)
+    pub fn drain_events(&mut self, post: impl FnMut(&Event, &[f32])) {
+        self.outbox.drain(post);
     }
 
     pub fn apply(&mut self, at: f64, command: Command) {
@@ -167,6 +146,7 @@ impl Player {
                 order @ (Transport::Play { .. }
                 | Transport::SetRange { .. }
                 | Transport::StartRecording { .. }
+                | Transport::FlushRecording
                 | Transport::SetFrozen { frozen: false, .. }),
             ) => self.after(order),
             Command::Transport(
@@ -181,58 +161,54 @@ impl Player {
         }
     }
 
-    pub fn begin_quantum(&mut self, at: f64, frames: usize) -> Input {
+    #[must_use]
+    pub fn begin_quantum(
+        &mut self,
+        at: f64,
+        frames: usize,
+        input: Option<Input<'_>>,
+    ) -> Option<Roll> {
         self.now = at;
         self.settle();
         if !self.mounted || !self.playing {
-            self.stage = Stage::Gliding { at };
-            return Input::Drain;
+            self.recording.drain_input(frames, input, &mut self.outbox);
+            if let Some(step) = self.glide.advance(at) {
+                self.publish_glide(step, false);
+            }
+            return None;
         }
         self.last_output_frame = at;
         if self.frozen {
-            self.stage = Stage::Holding { at, frames };
-            return Input::Drain;
+            self.hold(at, frames, input);
+            return None;
         }
         let frame = self.timeline.render_frame();
         self.request_window(frame, false);
-        let ready = self.recording.active || self.renderer.ready(whole_frame(frame));
+        let ready = self.recording.active() || self.renderer.ready(whole_frame(frame));
         if !ready && self.fade.silent() {
             self.move_to(Motion::Buffering);
-            self.stage = Stage::Holding { at, frames };
-            return Input::Drain;
+            self.hold(at, frames, input);
+            return None;
         }
         self.move_to(Motion::Rolling);
         self.fade.rise(ready && self.queue.is_empty());
-        self.stage = Stage::Rolling { frame, at, frames };
-        Input::Write
+        self.recording.write_input(frames, input, &mut self.outbox);
+        Some(Roll { frame, at, frames })
     }
 
-    pub fn end_quantum(&mut self) -> bool {
-        match std::mem::replace(&mut self.stage, Stage::Idle) {
-            Stage::Idle => false,
-            Stage::Gliding { at } => {
-                self.now = at;
-                if let Some(step) = self.glide.advance(at) {
-                    self.publish_glide(step, false);
-                }
-                false
-            }
-            Stage::Holding { at, frames } => {
-                self.now = at;
-                self.timeline.hold(at, frames, self.range.as_ref());
-                self.publish_playing(at);
-                false
-            }
-            Stage::Rolling { frame, at, frames } => {
-                self.now = at;
-                self.roll(frame, at, frames);
-                true
-            }
-        }
+    pub fn end_quantum(&mut self, roll: Roll) {
+        let Roll { frame, at, frames } = roll;
+        self.roll(frame, at, frames);
+    }
+
+    fn hold(&mut self, at: f64, frames: usize, input: Option<Input<'_>>) {
+        self.recording.drain_input(frames, input, &mut self.outbox);
+        self.timeline.hold(at, frames, self.range.as_ref());
+        self.publish_playing(at);
     }
 
     fn roll(&mut self, frame: f64, at: f64, frames: usize) {
-        let take = take_frame(self.range.as_ref(), frame, self.recording.active);
+        let take = take_frame(self.range.as_ref(), frame, self.recording.active());
         let processed = self.render(frame, take, frames);
         let played = Played {
             output_frame: at,
@@ -245,11 +221,11 @@ impl Player {
             .range
             .filter(|bounds| !bounds.cycle && heard >= bounds.end)
         {
-            self.finish(bounds.span.from);
+            self.end_playback(bounds.span.from);
             return;
         }
         if heard >= self.frame_count {
-            self.finish(0.0);
+            self.end_playback(0.0);
             return;
         }
         self.publish_playing(at);
@@ -335,8 +311,8 @@ impl Player {
         }));
     }
 
-    fn view(&self) -> RecordingView {
-        RecordingView {
+    fn placement(&self) -> Placement {
+        Placement {
             playing: self.playing,
             frame: self.timeline.frame(),
             pending_output: if self.playing {

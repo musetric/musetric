@@ -6,15 +6,17 @@ mod words;
 
 use crate::{
     page_mix::PageShape,
-    player::{Input, Player},
-    render::Piece,
+    player::{CHUNK_FRAMES, INPUT_CHANNELS, Input, Player, Roll},
+    render::{CHANNELS, Piece, QUANTUM},
 };
 
-const WORDS_RESERVE: usize = 256;
+const WORDS_RESERVE: usize = 4_096;
 
 struct Handle {
     player: Player,
     words: Vec<f64>,
+    input: Vec<f32>,
+    roll: Option<Roll>,
 }
 
 thread_local! {
@@ -64,6 +66,8 @@ pub fn open_player(sample_rate: u32) -> usize {
         players.push(Handle {
             player: Player::new(sample_rate),
             words: Vec::with_capacity(WORDS_RESERVE),
+            input: Vec::with_capacity(INPUT_CHANNELS * QUANTUM),
+            roll: None,
         });
         players.len() - 1
     })
@@ -204,29 +208,89 @@ pub fn apply_player(handle: usize, at: f64, command: &[f64]) -> bool {
     true
 }
 
+#[wasm_bindgen(js_name = playerInput)]
+#[must_use]
+pub fn player_input(handle: usize, frames: usize) -> usize {
+    with_handle(handle, |found| {
+        found.input.resize(INPUT_CHANNELS * frames, 0.0);
+        found.input.as_ptr().addr()
+    })
+}
+
+fn read_input(input: &[f32], frames: usize, channels: usize) -> Result<Option<Input<'_>>, ()> {
+    if channels == 0 {
+        return Ok(None);
+    }
+    if input.len() != INPUT_CHANNELS * frames {
+        return Err(());
+    }
+    let (left, right) = input.split_at(frames);
+    match channels {
+        1 => Ok(Some(Input::mono(left))),
+        2 => Input::stereo(left, right).map(Some).ok_or(()),
+        _ => Err(()),
+    }
+}
+
 #[wasm_bindgen(js_name = beginPlayerQuantum)]
 #[must_use]
-pub fn begin_player_quantum(handle: usize, at: f64, frames: usize) -> bool {
-    with_player(handle, |player| {
-        player.begin_quantum(at, frames) == Input::Write
+pub fn begin_player_quantum(
+    handle: usize,
+    at: f64,
+    frames: usize,
+    channels: usize,
+) -> Option<bool> {
+    with_handle(handle, |found| {
+        let Handle {
+            player,
+            input,
+            roll,
+            ..
+        } = found;
+        let read = read_input(input, frames, channels).ok()?;
+        *roll = player.begin_quantum(at, frames, read);
+        Some(roll.is_some())
     })
 }
 
 #[wasm_bindgen(js_name = endPlayerQuantum)]
 #[must_use]
 pub fn end_player_quantum(handle: usize) -> bool {
-    with_player(handle, Player::end_quantum)
+    with_handle(handle, |found| {
+        let Some(roll) = found.roll.take() else {
+            return false;
+        };
+        found.player.end_quantum(roll);
+        true
+    })
+}
+
+#[wasm_bindgen(js_name = playerChannels)]
+#[must_use]
+pub fn player_channels() -> usize {
+    CHANNELS
+}
+
+#[wasm_bindgen(js_name = playerInputChannels)]
+#[must_use]
+pub fn player_input_channels() -> usize {
+    INPUT_CHANNELS
+}
+
+#[wasm_bindgen(js_name = playerChunkFrames)]
+#[must_use]
+pub fn player_chunk_frames() -> usize {
+    CHUNK_FRAMES
 }
 
 #[wasm_bindgen(js_name = takePlayerEvents)]
 #[must_use]
 pub fn take_player_events(handle: usize) -> usize {
     with_handle(handle, |found| {
-        found.words.clear();
-        for event in found.player.events() {
-            words::event(&mut found.words, &event);
-        }
-        found.words.len()
+        let Handle { player, words, .. } = found;
+        words.clear();
+        player.drain_events(|event, samples| words::event(words, event, samples));
+        words.len()
     })
 }
 
@@ -234,17 +298,4 @@ pub fn take_player_events(handle: usize) -> usize {
 #[must_use]
 pub fn player_events(handle: usize) -> usize {
     with_handle(handle, |found| found.words.as_ptr().addr())
-}
-
-#[wasm_bindgen(js_name = setPlayerRecording)]
-pub fn set_player_recording(handle: usize, active: bool, draining: bool) {
-    with_player(handle, |player| {
-        player.set_recording(active, draining);
-    });
-}
-
-#[wasm_bindgen(js_name = playerInputLatency)]
-#[must_use]
-pub fn player_input_latency(handle: usize) -> f64 {
-    with_player(handle, |player| player.input_latency())
 }

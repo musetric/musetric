@@ -1,6 +1,5 @@
 use crate::player::{
-    Ack, Command, Event, Latency, Loop, Motion, PlayRange, PlayheadLine, RecordingView, Shape,
-    Transport,
+    Ack, Command, Event, Latency, Loop, Motion, PlayRange, PlayheadLine, Shape, Transport,
 };
 
 const PLAY: f64 = 1.0;
@@ -13,14 +12,17 @@ const SET_RANGE: f64 = 7.0;
 const START_RECORDING: f64 = 8.0;
 const MOUNT: f64 = 9.0;
 const UNMOUNT: f64 = 10.0;
+const FLUSH_RECORDING: f64 = 11.0;
 
 const ACK: f64 = 1.0;
 const MOUNTED: f64 = 2.0;
 const PLAYHEAD: f64 = 3.0;
 const REQUEST_WINDOW: f64 = 4.0;
-const RECORDING_START: f64 = 5.0;
-const RECORDING_SEEK: f64 = 6.0;
-const RECORDING_INPUT_RESET: f64 = 7.0;
+const RECORDING_STARTED: f64 = 5.0;
+const RECORDING_CHUNK: f64 = 6.0;
+const RECORDING_FLUSHED: f64 = 7.0;
+const RECORDING_PASS_STARTED: f64 = 8.0;
+const RECORDING_PASS_ENDED: f64 = 9.0;
 
 fn flag(value: f64) -> Option<bool> {
     match value {
@@ -64,10 +66,16 @@ fn transport(kind: f64, fields: &[f64]) -> Option<Transport> {
                 None
             },
         },
-        (START_RECORDING, &[revision, total, input]) => Transport::StartRecording {
-            revision,
-            latency: Latency::new(total, input)?,
-        },
+        (START_RECORDING, &[take, revision, total, input, frame, pass]) => {
+            Transport::StartRecording {
+                take,
+                revision,
+                latency: Latency::new(total, input)?,
+                frame,
+                pass: flag(pass)?,
+            }
+        }
+        (FLUSH_RECORDING, &[]) => Transport::FlushRecording,
         _ => return None,
     };
     Some(order)
@@ -86,6 +94,14 @@ pub(super) fn command(words: &[f64]) -> Option<Command> {
         _ => Command::Transport(transport(kind, fields)?),
     };
     Some(decoded)
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a chunk holds at most 256 samples, far below the f64 mantissa"
+)]
+const fn frames_to_f64(frames: usize) -> f64 {
+    frames as f64
 }
 
 const fn bit(value: bool) -> f64 {
@@ -137,18 +153,7 @@ fn push_line(words: &mut Vec<f64>, line: &PlayheadLine) {
     push_loop(words, line.loop_span);
 }
 
-fn push_view(words: &mut Vec<f64>, view: &RecordingView) {
-    words.extend_from_slice(&[
-        bit(view.playing),
-        view.frame,
-        view.pending_output,
-        view.tempo,
-    ]);
-    push_loop(words, view.loop_span);
-    words.push(view.input_latency);
-}
-
-pub(super) fn event(words: &mut Vec<f64>, event: &Event) {
+pub(super) fn event(words: &mut Vec<f64>, event: &Event, samples: &[f32]) {
     match event {
         Event::Ack(ack) => push_ack(words, ack),
         Event::Mounted => words.push(MOUNTED),
@@ -157,17 +162,33 @@ pub(super) fn event(words: &mut Vec<f64>, event: &Event) {
             words.extend_from_slice(&[REQUEST_WINDOW, *frame]);
             push_loop(words, *loop_span);
         }
-        Event::RecordingStart(view) => {
-            words.push(RECORDING_START);
-            push_view(words, view);
+        Event::RecordingStarted { take } => words.extend_from_slice(&[RECORDING_STARTED, *take]),
+        Event::RecordingChunk {
+            sequence,
+            start_frame,
+            offset,
+            first_sample,
+            length,
+        } => {
+            words.extend_from_slice(&[
+                RECORDING_CHUNK,
+                *sequence,
+                *start_frame,
+                *offset,
+                frames_to_f64(*length),
+            ]);
+            words.extend(
+                samples[*first_sample..*first_sample + *length]
+                    .iter()
+                    .map(|sample| f64::from(*sample)),
+            );
         }
-        Event::RecordingSeek { frame, view } => {
-            words.extend_from_slice(&[RECORDING_SEEK, *frame]);
-            push_view(words, view);
+        Event::RecordingFlushed { sequence, active } => {
+            words.extend_from_slice(&[RECORDING_FLUSHED, *sequence, bit(*active)]);
         }
-        Event::RecordingInputReset(view) => {
-            words.push(RECORDING_INPUT_RESET);
-            push_view(words, view);
+        Event::RecordingPassStarted => words.push(RECORDING_PASS_STARTED),
+        Event::RecordingPassEnded { complete } => {
+            words.extend_from_slice(&[RECORDING_PASS_ENDED, bit(*complete)]);
         }
     }
 }

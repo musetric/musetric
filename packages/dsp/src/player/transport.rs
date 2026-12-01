@@ -1,4 +1,4 @@
-use super::{Event, Latency, Player, PlayheadLine, RecordingState, Transport, range::PlayRange};
+use super::{Arm, Event, Latency, Player, PlayheadLine, Transport, range::PlayRange};
 
 impl Player {
     const fn sounding(&self) -> bool {
@@ -60,14 +60,22 @@ impl Player {
                 frame,
             } => self.seek(command, revision, frame),
             Transport::SetRange { command, range } => self.set_range(command, range),
-            Transport::StartRecording { revision, latency } => {
+            Transport::StartRecording {
+                take,
+                revision,
+                latency,
+                frame,
+                pass,
+            } => {
                 self.revision = revision;
                 self.apply_latency(latency);
-                self.recording = RecordingState {
-                    active: true,
-                    draining: false,
-                };
-                self.outbox.push(Event::RecordingStart(self.view()));
+                let placement = self.placement();
+                let arm = Arm { take, frame, pass };
+                self.recording.start(arm, &placement, &mut self.outbox);
+            }
+            Transport::FlushRecording => {
+                self.recording
+                    .flush_after_drain(self.input_latency, &mut self.outbox);
             }
         }
     }
@@ -81,8 +89,8 @@ impl Player {
         }
     }
 
-    fn reset_recording_input(&mut self) {
-        self.outbox.push(Event::RecordingInputReset(self.view()));
+    const fn reset_recording_input(&mut self) {
+        self.recording.reset_input(self.input_latency);
     }
 
     fn play(&mut self, command: f64, revision: f64, latency: Latency) {
@@ -132,12 +140,9 @@ impl Player {
         self.revision = revision;
         self.glide.seek(frame, revision);
         self.timeline.begin(frame);
-        self.outbox.push(Event::RecordingSeek {
-            frame,
-            view: self.view(),
-        });
-        if self.recording.draining {
-            self.recording = RecordingState::default();
+        if self.recording.active() {
+            let placement = self.placement();
+            self.recording.seek(frame, &placement, &mut self.outbox);
         }
         self.renderer.reset();
         self.metronome.seek(frame);
@@ -160,7 +165,7 @@ impl Player {
         self.ack(false);
     }
 
-    pub(super) fn finish(&mut self, frame: f64) {
+    pub(super) fn end_playback(&mut self, frame: f64) {
         self.glide.clear();
         self.timeline.begin(frame);
         self.playing = false;

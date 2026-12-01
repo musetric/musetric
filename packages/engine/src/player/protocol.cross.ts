@@ -1,11 +1,16 @@
 import { type StemType } from '@musetric/audio/es';
-import { createSyncMessageChannel } from '@musetric/utils/cross/messageChannel';
+import {
+  createMessageChannel,
+  createSyncMessageChannel,
+} from '@musetric/utils/cross/messageChannel';
+import { type EmptyPortMethods } from '@musetric/utils/cross/messagePort';
 import {
   type EngineCommandMethods,
   type EngineEventMethods,
   type EngineFault,
   type EngineLatency,
   type EngineMeasured,
+  type EnginePlayheadMethods,
   type EngineRange,
 } from '../protocol.cross.js';
 
@@ -176,5 +181,17 @@ export const playerDataChannel = createSyncMessageChannel<
     transfers: {
       putPage: (message) => [message.samples.buffer],
     },
+  },
+});
+
+export const playheadChannel = createMessageChannel<
+  EmptyPortMethods,
+  EnginePlayheadMethods
+>({
+  inbound: {
+    keys: [],
+  },
+  outbound: {
+    keys: ['publish'],
   },
 });
