@@ -8,7 +8,7 @@ mod tests {
         decode::{DecodeRequest, Layout, decode},
         flac::FlacWriter,
         page_mix::{LoopRange, PageShape},
-        player::{Metronome, Span},
+        player::{Loop, Metronome, PlayRange, Span},
         render::{Piece, QUANTUM, Quantum, Renderer, STEM_COUNT, Target},
     };
     use rustfft::{FftPlannerScalar, num_complex::Complex32};
@@ -331,17 +331,19 @@ mod tests {
 
     #[test]
     fn clicks_the_same_samples_on_every_target() {
-        const STEP: i64 = 141;
+        const STEP: f64 = 141.0;
         let beats: Vec<i32> = (0..40).map(|beat| beat * 5_000 + 77).collect();
         let downbeats = (0..beats.len())
             .map(|beat| u8::from(beat % 4 == 0))
             .collect();
-        let range = LoopRange {
-            from: 20_000,
-            to: 60_000,
-            end: 60_000,
-            cycle: true,
-        };
+        let range = PlayRange::new(
+            Loop {
+                from: 20_000.0,
+                to: 60_000.0,
+            },
+            true,
+            None,
+        );
         let mut metronome = Metronome::new(RATE);
         metronome.set_beats(beats, downbeats);
         metronome.set(true, 0.6);
@@ -349,14 +351,14 @@ mod tests {
         let mut output = vec![0.0; CHANNELS * QUANTUM];
         let plain = noise(QUANTA * output.len(), 41);
         let mut samples = Vec::with_capacity(plain.len());
-        let mut frame = 0;
+        let mut frame = 0.0;
         for (quantum, values) in (0..QUANTA).zip(plain.chunks_exact(output.len())) {
             output.copy_from_slice(values);
             let next = frame + STEP;
             let looped = (quantum >= QUANTA / 2).then_some(&range);
             let span = Span {
-                from: frame_to_f64(frame),
-                to: frame_to_f64(next),
+                from: frame,
+                to: next,
                 range: looped.copied(),
             };
             metronome.process(&span, &mut output);

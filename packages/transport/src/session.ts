@@ -1,4 +1,4 @@
-import { type PlayerMotion } from './motion.js';
+export type PlayerMotion = 'stopped' | 'rolling' | 'held' | 'buffering';
 
 export type EngineSession =
   'idle' | 'starting' | 'playing' | 'taking' | 'stopping';
