@@ -15,6 +15,7 @@ import { createStore, type ReadonlyStore } from './common/store.js';
 import { createCapturedTap } from './measure/capturedTap.js';
 import { createProtocolTap } from './measure/protocolTap.js';
 import { type EngineStoreState, initialEngineState } from './ownState.js';
+import { createWorkletAudioThread } from './player/audioThread.js';
 import { createEnginePlayer, type EnginePlayer } from './player/index.js';
 import {
   createEnginePosition,
@@ -22,7 +23,6 @@ import {
 } from './player/position.js';
 import { createEngineSeeks, type EngineSeeks } from './player/seeks.js';
 import { createStretchCompiler } from './player/stretchModule.js';
-import { createWorkletTransport } from './player/transport.js';
 import { createEngineProject, type EngineProject } from './project/index.js';
 import {
   type EngineFeature,
@@ -177,7 +177,7 @@ export const createEngine = (): Engine => {
       },
     }),
     player: createEnginePlayer({
-      openTransport: createWorkletTransport({
+      openAudioThread: createWorkletAudioThread({
         getContext,
         audioOutput,
         compileStretch,

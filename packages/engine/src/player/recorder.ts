@@ -17,6 +17,7 @@ import {
   getRecordingLatencyFrameCount,
   isPlaying,
 } from '../state.js';
+import { type AudioThreadInput } from './audioThread.js';
 import { settleLoopTry } from './loopTry.js';
 import {
   openKnownMicrophone,
@@ -60,7 +61,7 @@ export type EngineRecorder = {
 };
 
 export type CreateEngineRecorderOptions = {
-  context: AudioContext;
+  input: AudioThreadInput;
   outputClock: EngineOutputClock;
   audioSession: EngineAudioSession;
   store: Store<EngineState>;
@@ -74,7 +75,8 @@ export type CreateEngineRecorderOptions = {
 export const createEngineRecorder = (
   options: CreateEngineRecorderOptions,
 ): EngineRecorder => {
-  const { context, outputClock, audioSession, store, getProject } = options;
+  const { input, outputClock, audioSession, store, getProject } = options;
+  const { context } = input;
   const { getEnginePlayback, seeks } = options;
   let currentSession: RecordingSession | undefined = undefined;
 
@@ -250,8 +252,7 @@ export const createEngineRecorder = (
       const gain = context.createGain();
       gain.gain.value = store.get().recordingGain;
       source.connect(gain);
-      const disconnectPlayerInput =
-        getEnginePlayback().connectRecordingSource(gain);
+      const disconnectPlayerInput = input.connect(gain);
       session.disconnectPlayerInput = () => {
         disconnectPlayerInput();
         source.disconnect(gain);

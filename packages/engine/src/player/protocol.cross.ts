@@ -20,7 +20,7 @@ type BrowserCommandMethods = {
   boot: (message: {
     dataPort: MessagePort;
     playheadPorts: MessagePort[];
-    stretchModule: WebAssembly.Module;
+    stretchModule?: WebAssembly.Module;
   }) => void;
   play: (
     message: Parameters<EngineCommandMethods['play']>[0] & EngineLatency,

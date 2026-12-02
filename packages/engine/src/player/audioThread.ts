@@ -3,28 +3,32 @@ import playerWorkletUrl from './player.worklet.ts?worker&url';
 import { playerProcessorName } from './protocol.cross.js';
 import { type CompileStretch } from './stretchModule.js';
 
-export type PlayerTransport = {
+export type AudioThreadInput = {
+  context: AudioContext;
+  connect: (source: AudioNode) => () => void;
+};
+
+export type PlayerAudioThread = {
   sampleRate: number;
   port: MessagePort;
-  stretchModule: WebAssembly.Module;
-  context: AudioContext;
+  stretchModule?: WebAssembly.Module;
   running: () => boolean;
   watchRunning: (listener: () => void) => () => void;
   onError: (listener: (message: string) => void) => void;
   close: () => void;
-  connectInput: (source: AudioNode) => () => void;
+  input?: AudioThreadInput;
 };
 
-export type OpenPlayerTransport = () => Promise<PlayerTransport>;
+export type OpenAudioThread = () => Promise<PlayerAudioThread>;
 
-export type WorkletTransportOptions = {
+export type WorkletAudioThreadOptions = {
   getContext: () => AudioContext;
   audioOutput: EngineAudioOutput;
   compileStretch: CompileStretch;
 };
 
-export const createWorkletTransport =
-  (options: WorkletTransportOptions): OpenPlayerTransport =>
+export const createWorkletAudioThread =
+  (options: WorkletAudioThreadOptions): OpenAudioThread =>
   async () => {
     const context = options.getContext();
     const compiling = options.compileStretch();
@@ -40,7 +44,6 @@ export const createWorkletTransport =
       sampleRate: context.sampleRate,
       port: node.port,
       stretchModule,
-      context,
       running: () => context.state === 'running',
       watchRunning: (listener) => {
         context.addEventListener('statechange', listener);
@@ -57,11 +60,14 @@ export const createWorkletTransport =
         node.port.close();
         node.disconnect();
       },
-      connectInput: (source) => {
-        source.connect(node);
-        return () => {
-          source.disconnect(node);
-        };
+      input: {
+        context,
+        connect: (source) => {
+          source.connect(node);
+          return () => {
+            source.disconnect(node);
+          };
+        },
       },
     };
   };

@@ -70,12 +70,16 @@ export const createGuardedPlayer = (
     };
   }
   port.bindBoot((message) => {
+    const { stretchModule } = message;
+    if (!stretchModule) {
+      throw new Error('The worklet boots with the module of the stretch');
+    }
     runtime = createPlayerRuntime({
       port,
       dataPort: playerDataChannel.inboundSync(message.dataPort, dispatch),
       playheadPorts: message.playheadPorts,
       sampleRate: options.sampleRate,
-      stretch: initSync({ module: message.stretchModule }),
+      stretch: initSync({ module: stretchModule }),
       getCurrentFrame: options.getCurrentFrame,
       measure:
         injectFault &&

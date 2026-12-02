@@ -68,14 +68,17 @@ export const createRecorderHarness = (
     ...playback,
   };
   const recorder = createEngineRecorder({
-    context: fake<AudioContext>({
-      sampleRate: 48000,
-      currentTime: 0,
-      createGain: () => ({
-        ...createNode(),
-        gain: { value: 1, setValueAtTime: noop },
+    input: {
+      context: fake<AudioContext>({
+        sampleRate: 48000,
+        currentTime: 0,
+        createGain: () => ({
+          ...createNode(),
+          gain: { value: 1, setValueAtTime: noop },
+        }),
       }),
-    }),
+      connect: () => noop,
+    },
     outputClock,
     audioSession,
     store: createStore(initialEngineState),

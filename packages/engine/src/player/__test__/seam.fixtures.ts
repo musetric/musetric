@@ -8,6 +8,7 @@ import { createStore, type Store } from '../../common/store.js';
 import { type EngineStoreState, initialEngineState } from '../../ownState.js';
 import { type EngineProject } from '../../project/index.js';
 import { type EngineFault } from '../../protocol.cross.js';
+import { createWorkletAudioThread } from '../audioThread.js';
 import {
   createGuardedPlayer,
   type GuardedPlayer,
@@ -18,7 +19,6 @@ import { playerDataChannel } from '../protocol.cross.js';
 import { recordingStreamChannel } from '../recordingStream.cross.js';
 import { createEngineSeeks, type EngineSeeks } from '../seeks.js';
 import { createStretchCompiler } from '../stretchModule.js';
-import { createWorkletTransport } from '../transport.js';
 import { createMicrophone, type Microphone } from './microphone.fixtures.js';
 import { blockSize, mountTracks, rate } from './player.fixtures.js';
 import { isPortMessage, type PostHook, watchPosts } from './posts.fixtures.js';
@@ -215,7 +215,7 @@ export const createSeam = async (
   const position = createEnginePosition();
   const seeks = createEngineSeeks();
   const player = createEnginePlayer({
-    openTransport: createWorkletTransport({
+    openAudioThread: createWorkletAudioThread({
       getContext: () => context,
       audioOutput,
       compileStretch: createStretchCompiler(),

@@ -12,7 +12,6 @@ export const createEngineStubPlayback = (
   readHeardFrame: () => position.read(),
   setFrozen: noop,
   seek: noop,
-  connectRecordingSource: () => noop,
   startRecording: noop,
   flushRecording: async () => Promise.resolve(0),
   sendTempoRatio: noop,

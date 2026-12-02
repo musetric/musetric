@@ -9,6 +9,7 @@ import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineMeasure, type EngineMeasured } from '../protocol.cross.js';
 import { clampToRange, isPlaying, isRecording } from '../state.js';
+import { type OpenAudioThread } from './audioThread.js';
 import { createEngineCommandQueue } from './commandQueue.js';
 import { createEnginePlayerLoop, type EnginePlayerLoop } from './loop.js';
 import { createEnginePlayback, type EnginePlayback } from './playback.js';
@@ -22,7 +23,6 @@ import {
 } from './settings.js';
 import { createStartPlayback } from './startPlayback.js';
 import { createEngineStubPlayback } from './stubPlayback.js';
-import { type OpenPlayerTransport } from './transport.js';
 
 const heldRequestMs = 100;
 
@@ -48,7 +48,7 @@ export type EnginePlayerPorts = {
 };
 
 export type CreateEnginePlayerOptions = {
-  openTransport: OpenPlayerTransport;
+  openAudioThread: OpenAudioThread;
   audioOutput: EngineAudioOutput;
   outputClock: EngineOutputClock;
   audioSession: EngineAudioSession;
@@ -76,8 +76,13 @@ export const createEnginePlayer = (
   const session = createEngineSessionMachine(store, () => crypto.randomUUID());
   const queue = createEngineCommandQueue(store);
 
-  const getEngineRecorder = () =>
-    assertDefined(engineRecorder, 'Player is not booted');
+  let takesInput = true;
+  const getEngineRecorder = () => {
+    if (!takesInput) {
+      throw new Error('The audio thread takes no input');
+    }
+    return assertDefined(engineRecorder, 'Player is not booted');
+  };
 
   const stop = async () => {
     if (store.get().take === 'arming') {
@@ -101,10 +106,10 @@ export const createEnginePlayer = (
 
   const bootPlayback = async (): Promise<boolean> => {
     const ports = await options.connect();
-    const transport = await options.openTransport();
+    const audioThread = await options.openAudioThread();
     enginePlayback = createEnginePlayback({
       ...ports,
-      transport,
+      audioThread,
       audioOutput,
       outputClock,
       store,
@@ -123,17 +128,21 @@ export const createEnginePlayer = (
         void stop();
       },
     });
-    engineRecorder = createEngineRecorder({
-      context: transport.context,
-      outputClock,
-      audioSession: options.audioSession,
-      store,
-      position,
-      seeks,
-      endTake: session.endTake,
-      getProject,
-      getEnginePlayback: () => enginePlayback,
-    });
+    const { input } = audioThread;
+    takesInput = input !== undefined;
+    engineRecorder =
+      input &&
+      createEngineRecorder({
+        input,
+        outputClock,
+        audioSession: options.audioSession,
+        store,
+        position,
+        seeks,
+        endTake: session.endTake,
+        getProject,
+        getEnginePlayback: () => enginePlayback,
+      });
     return enginePlayback.boot();
   };
 
