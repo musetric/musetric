@@ -16,6 +16,14 @@ mod tests {
     const TAKE_PAGE_STARTS: [i64; 2] = [0, 19_200];
     const TRACKS: usize = STEM_COUNT + 2;
     const SLOTS: usize = STEM_COUNT * PAGE_STARTS.len() + 2 * TAKE_PAGE_STARTS.len();
+    const RING_WORDS: usize = 1 << 17;
+    const HELD_WORDS: usize = 1 << 15;
+    const EVENT_LENGTHS: [(PlayerEventKind, usize); 4] = [
+        (PlayerEventKind::Ack, 8),
+        (PlayerEventKind::Mounted, 1),
+        (PlayerEventKind::Playhead, 13),
+        (PlayerEventKind::RequestWindow, 5),
+    ];
 
     fn noise(length: usize, seed: u32) -> Vec<f32> {
         let mut state = seed.wrapping_mul(2_654_435_761) | 1;
@@ -317,11 +325,57 @@ mod tests {
         f64::from(kind as u8)
     }
 
+    fn split_events(posted: &[f64]) -> Vec<&[f64]> {
+        let mut rest = posted;
+        let mut events = Vec::new();
+        while let Some(first) = rest.first() {
+            let (_, length) = EVENT_LENGTHS
+                .iter()
+                .find(|(kind, _)| event_kind(*kind).total_cmp(first).is_eq())
+                .expect("the engine posts no other event");
+            let (event, after) = rest.split_at(*length);
+            events.push(event);
+            rest = after;
+        }
+        events
+    }
+
+    fn of_kind(posted: &[f64], kind: PlayerEventKind) -> Vec<&[f64]> {
+        let wanted = event_kind(kind);
+        split_events(posted)
+            .into_iter()
+            .filter(|event| event[0].total_cmp(&wanted).is_eq())
+            .collect()
+    }
+
     fn acked(posted: &[f64], command: f64) -> bool {
-        let ack = event_kind(PlayerEventKind::Ack);
-        posted
-            .windows(2)
-            .any(|words| words[0].total_cmp(&ack).is_eq() && words[1].total_cmp(&command).is_eq())
+        of_kind(posted, PlayerEventKind::Ack)
+            .iter()
+            .any(|ack| ack[1].total_cmp(&command).is_eq())
+    }
+
+    fn quanta_to_ack(engine: &mut Engine, command: f64) -> usize {
+        let mut output = vec![0.0; QUANTUM * CHANNELS];
+        let mut posted = Vec::new();
+        for quantum in 1..=64 {
+            engine.callback.fill(&mut output);
+            assert!(!engine.events.read(&mut posted), "the engine failed");
+            if acked(&posted, command) {
+                return quantum;
+            }
+        }
+        panic!("the command {command} was never acked");
+    }
+
+    fn seek(engine: &mut Engine, id: u32) {
+        let command = f64::from(id);
+        let words = [
+            kind(PlayerCommandKind::Seek),
+            command,
+            command,
+            1_000.0 + command,
+        ];
+        engine.control.send_words(&words).expect("the seek is sent");
     }
 
     fn fill_for(engine: &mut Engine, callbacks: usize) -> Vec<f32> {
@@ -361,11 +415,17 @@ mod tests {
             );
         }
         play(&mut engine, 2.0, 2.0);
+        mount(&mut engine, &song);
         assert!(
             !loud(&fill_for(&mut engine, 4)),
             "a command reached the failed player"
         );
         assert!(!engine.events.read(&mut posted));
+        assert_eq!(
+            engine.control.take_refusals(),
+            Vec::new(),
+            "what the failed engine drops is not refused"
+        );
         engine.control.restart().expect("the restart is sent");
         mount(&mut engine, &song);
         play(&mut engine, 3.0, 3.0);
@@ -431,16 +491,142 @@ mod tests {
             engine.events.dropped_lines() > 0,
             "no line of the playhead was dropped"
         );
-        let mut posted = Vec::new();
-        assert!(!engine.events.read(&mut posted), "the engine failed");
         let stop = [kind(PlayerCommandKind::Stop), 3.0, 1.0, 0.0];
         engine.control.send_words(&stop).expect("the stop is sent");
-        fill_for(&mut engine, 8);
+        for _ in 0..usize::try_from(RATE).expect("a rate fits") / 1_024 {
+            engine.callback.fill(&mut output);
+        }
+        let mut posted = Vec::new();
+        assert!(!engine.events.read(&mut posted), "the engine failed");
+        assert!(acked(&posted, 3.0), "the stop was not acked");
+        let lines = of_kind(&posted, PlayerEventKind::Playhead);
+        let last = lines.last().expect("the engine posted lines");
+        assert!(
+            last[6].abs() < f64::EPSILON,
+            "the line at rest after a full queue was dropped"
+        );
+    }
+
+    #[test]
+    fn applies_a_stop_behind_a_hundred_pages_as_soon_as_one_sent_alone() {
+        let song = song();
+        let stop = [kind(PlayerCommandKind::Stop), 2.0, 2.0, 0.0];
+        let laid = tracks(&song);
+        let replaced: Vec<_> = laid.iter().flat_map(pages).collect();
+        let mut quanta = Vec::new();
+        for pages_before in [0, 100] {
+            let mut engine = open(RATE);
+            mount(&mut engine, &song);
+            play(&mut engine, 1.0, 1.0);
+            assert!(loud(&fill_for(&mut engine, 100)));
+            let mut posted = Vec::new();
+            assert!(!engine.events.read(&mut posted));
+            for (shape, samples) in replaced.iter().cycle().take(pages_before) {
+                engine
+                    .control
+                    .put_page(*shape, samples.clone())
+                    .expect("the page is sent");
+            }
+            engine.control.send_words(&stop).expect("the stop is sent");
+            quanta.push(quanta_to_ack(&mut engine, 2.0));
+            assert_eq!(engine.control.take_refusals(), Vec::new());
+        }
+        assert_eq!(quanta[0], quanta[1], "the stop waited behind the pages");
+    }
+
+    #[test]
+    fn posts_what_the_player_acked_before_a_restart_in_the_same_quantum() {
+        let song = song();
+        let mut engine = open(RATE);
+        mount(&mut engine, &song);
+        fill_for(&mut engine, 4);
+        let mut posted = Vec::new();
+        assert!(!engine.events.read(&mut posted));
+        seek(&mut engine, 2);
+        engine.control.restart().expect("the restart is sent");
+        fill_for(&mut engine, 4);
         posted.clear();
         assert!(!engine.events.read(&mut posted));
         assert!(
-            acked(&posted, 3.0),
-            "the stop was not acked after the events were read again"
+            acked(&posted, 2.0),
+            "the restart dropped the ack of the seek before it"
+        );
+    }
+
+    const FIRST_SEEK: u32 = 10_000;
+
+    fn seek_batch(engine: &mut Engine, batch: u32) {
+        for index in 0..8 {
+            seek(engine, FIRST_SEEK + batch * 8 + index);
+        }
+        let mut output = vec![0.0; QUANTUM * CHANNELS];
+        engine.callback.fill(&mut output);
+    }
+
+    fn batches_past_the_queue(song: &Song) -> u32 {
+        let mut engine = open(RATE);
+        mount(&mut engine, song);
+        fill_for(&mut engine, 4);
+        let mut posted = Vec::new();
+        assert!(!engine.events.read(&mut posted));
+        posted.clear();
+        let mut batch = 0;
+        while posted.len() < RING_WORDS + HELD_WORDS / 2 {
+            seek_batch(&mut engine, batch);
+            assert!(!engine.events.read(&mut posted), "the engine failed");
+            batch += 1;
+        }
+        batch
+    }
+
+    #[test]
+    fn posts_no_word_of_the_failed_player_after_its_restart() {
+        let song = song();
+        let batches = batches_past_the_queue(&song);
+        let mut engine = open(RATE);
+        mount(&mut engine, &song);
+        fill_for(&mut engine, 4);
+        let mut posted = Vec::new();
+        assert!(!engine.events.read(&mut posted));
+        for batch in 0..batches {
+            seek_batch(&mut engine, batch);
+        }
+        engine.control.inject_fault().expect("the fault is sent");
+        fill_for(&mut engine, 4);
+        posted.clear();
+        assert!(
+            engine.events.read(&mut posted),
+            "the fault was not reported"
+        );
+        let longest = EVENT_LENGTHS
+            .iter()
+            .map(|(_, length)| *length)
+            .max()
+            .expect("the engine posts events");
+        assert!(
+            posted.len() + longest > RING_WORDS,
+            "the queue of events was not full at the fault"
+        );
+        assert!(
+            engine.events.lost_words() > 0,
+            "the words held at the fault were not counted"
+        );
+        engine.control.restart().expect("the restart is sent");
+        mount(&mut engine, &song);
+        play(&mut engine, 1.0, 1.0);
+        assert!(loud(&fill_for(&mut engine, 100)));
+        posted.clear();
+        assert!(
+            !engine.events.read(&mut posted),
+            "the restarted engine failed"
+        );
+        assert!(acked(&posted, 1.0));
+        let old = f64::from(FIRST_SEEK);
+        assert!(
+            of_kind(&posted, PlayerEventKind::Ack)
+                .iter()
+                .all(|ack| ack[1] < old),
+            "the failed player's events came after its restart"
         );
     }
 
@@ -467,6 +653,17 @@ mod tests {
             !engine.events.read(&mut posted),
             "a refused track failed the engine"
         );
+        let sent = 300;
+        for track in 0..sent {
+            engine
+                .control
+                .set_track(TRACKS + 3 + track, 1_000, vec![0])
+                .expect("the layout is sent");
+        }
+        assert!(loud(&fill_for(&mut engine, 4)));
+        let kept = engine.control.take_refusals().len();
+        assert!(kept < sent, "the refusals grew without bound");
+        assert_eq!(kept + engine.control.lost_refusals(), sent);
     }
 
     #[test]

@@ -12,10 +12,11 @@ use rtrb::{Consumer, Producer};
 
 use crate::{
     callback::Shared,
-    change::{Change, Returned},
+    change::{Change, Fate, Returned},
 };
 
 const SPARE_BUFFERS: usize = 64;
+const KEPT_REFUSALS: usize = 256;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Refused {
@@ -50,6 +51,7 @@ pub struct Control {
     sample_rate: u32,
     spare: Vec<Vec<f32>>,
     refusals: Vec<Refusal>,
+    lost_refusals: usize,
 }
 
 impl Control {
@@ -64,6 +66,7 @@ impl Control {
             sample_rate,
             spare: Vec::new(),
             refusals: Vec::new(),
+            lost_refusals: 0,
         }
     }
 
@@ -78,12 +81,19 @@ impl Control {
                 Returned::Page {
                     shape,
                     samples,
-                    refused,
-                } => self.keep(shape, samples, refused),
-                Returned::Track { track, refused, .. } if refused => {
-                    self.refusals.push(Refusal::Track(track));
+                    fate,
+                } => {
+                    self.refuse(fate, Refusal::Page(shape));
+                    self.keep(samples);
                 }
-                Returned::Track { layout, .. } => drop(layout),
+                Returned::Track {
+                    track,
+                    layout,
+                    fate,
+                } => {
+                    self.refuse(fate, Refusal::Track(track));
+                    drop(layout);
+                }
                 Returned::Takes(spent) => drop(spent),
                 Returned::Room(spent) => drop(spent),
                 Returned::Beats(spent) => drop(spent),
@@ -92,10 +102,23 @@ impl Control {
         }
     }
 
-    fn keep(&mut self, shape: PageShape, mut samples: Vec<f32>, refused: bool) {
-        if refused {
-            self.refusals.push(Refusal::Page(shape));
+    fn refuse(&mut self, fate: Fate, refusal: Refusal) {
+        if fate != Fate::Refused {
+            return;
         }
+        if self.refusals.len() < KEPT_REFUSALS {
+            self.refusals.push(refusal);
+        } else {
+            self.lost_refusals += 1;
+        }
+    }
+
+    #[must_use]
+    pub const fn lost_refusals(&self) -> usize {
+        self.lost_refusals
+    }
+
+    fn keep(&mut self, mut samples: Vec<f32>) {
         if self.spare.len() < SPARE_BUFFERS {
             samples.clear();
             self.spare.push(samples);
@@ -208,5 +231,10 @@ impl Events {
     #[must_use]
     pub fn dropped_lines(&self) -> u64 {
         self.shared.dropped_lines.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn lost_words(&self) -> u64 {
+        self.shared.lost_words.load(Ordering::Relaxed)
     }
 }

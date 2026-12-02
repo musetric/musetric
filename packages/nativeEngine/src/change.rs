@@ -32,18 +32,25 @@ pub(crate) enum Change {
     Restart(Box<Player>),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Fate {
+    Taken,
+    Refused,
+    Failed,
+}
+
 pub(crate) enum Returned {
     Track {
         track: usize,
         layout: Track,
-        refused: bool,
+        fate: Fate,
     },
     Takes(LaidPieces),
     Room(Room),
     Page {
         shape: PageShape,
         samples: Vec<f32>,
-        refused: bool,
+        fate: Fate,
     },
     Beats(Beats),
     Player(Box<Player>),

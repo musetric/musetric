@@ -13,11 +13,12 @@ use musetric_dsp::{
 };
 use rtrb::{Consumer, Producer};
 
-use crate::change::{Change, Returned};
+use crate::change::{Change, Fate, Returned};
 
 const QUANTUM_SAMPLES: usize = CHANNELS * QUANTUM;
 const EVENT_WORDS: usize = 2 * CHUNK_FRAMES;
-pub(crate) const CHANGES_PER_QUANTUM: usize = 8;
+pub(crate) const COMMANDS_PER_QUANTUM: usize = 8;
+pub(crate) const CHANGES_PER_QUANTUM: usize = 1_024;
 pub(crate) const KEPT_WORDS: usize = 1 << 15;
 const HELD_WORDS: usize = 1 << 15;
 
@@ -31,6 +32,7 @@ const QUANTUM_FRAMES: f64 = QUANTUM as f64;
 pub(crate) struct Shared {
     pub(crate) failures: AtomicU32,
     pub(crate) dropped_lines: AtomicU64,
+    pub(crate) lost_words: AtomicU64,
 }
 
 pub(crate) struct Queues {
@@ -48,6 +50,7 @@ pub struct Callback {
     quantum: [f32; QUANTUM_SAMPLES],
     played: usize,
     frame: f64,
+    #[cfg(feature = "measure")]
     gain: f32,
     #[cfg(feature = "measure")]
     fault: bool,
@@ -102,6 +105,7 @@ impl Callback {
             quantum: [0.0; QUANTUM_SAMPLES],
             played: QUANTUM,
             frame: 0.0,
+            #[cfg(feature = "measure")]
             gain: 1.0,
             #[cfg(feature = "measure")]
             fault: false,
@@ -119,18 +123,24 @@ impl Callback {
             if self.played == QUANTUM {
                 self.next_quantum();
             }
-            let gain = self.gain;
             let from = self.played * CHANNELS;
             let count = (QUANTUM_SAMPLES - from).min(frames.len() - at);
-            for (sample, value) in frames[at..at + count]
-                .iter_mut()
-                .zip(&self.quantum[from..from + count])
-            {
-                *sample = value * gain;
-            }
+            self.deliver(&mut frames[at..at + count], from);
             at += count;
             self.played += count / CHANNELS;
         }
+    }
+
+    #[cfg(feature = "measure")]
+    fn deliver(&self, target: &mut [f32], from: usize) {
+        for (sample, value) in target.iter_mut().zip(&self.quantum[from..]) {
+            *sample = value * self.gain;
+        }
+    }
+
+    #[cfg(not(feature = "measure"))]
+    fn deliver(&self, target: &mut [f32], from: usize) {
+        target.copy_from_slice(&self.quantum[from..from + target.len()]);
     }
 
     fn next_quantum(&mut self) {
@@ -167,7 +177,16 @@ impl Callback {
     }
 
     fn apply_changes(&mut self, at: f64) {
+        let mut commands = 0;
         for _ in 0..CHANGES_PER_QUANTUM {
+            let Ok(next) = self.queues.changes.peek() else {
+                return;
+            };
+            let command = matches!(next, Change::Command(_));
+            if command && commands == COMMANDS_PER_QUANTUM {
+                return;
+            }
+            commands += usize::from(command);
             let Ok(change) = self.queues.changes.pop() else {
                 return;
             };
@@ -189,12 +208,12 @@ impl Callback {
                     Ok(replaced) => Returned::Track {
                         track,
                         layout: replaced,
-                        refused: false,
+                        fate: Fate::Taken,
                     },
                     Err(refused) => Returned::Track {
                         track,
                         layout: refused,
-                        refused: true,
+                        fate: Fate::Refused,
                     },
                 }
             }
@@ -204,12 +223,12 @@ impl Callback {
                 Ok(replaced) => Returned::Page {
                     shape,
                     samples: replaced,
-                    refused: false,
+                    fate: Fate::Taken,
                 },
                 Err(refused) => Returned::Page {
                     shape,
                     samples: refused,
-                    refused: true,
+                    fate: Fate::Refused,
                 },
             },
             Change::DropPage { track, index } => {
@@ -234,7 +253,10 @@ impl Callback {
                 self.fault = true;
                 return None;
             }
-            Change::Restart(player) => Returned::Player(mem::replace(&mut self.player, player)),
+            Change::Restart(player) => {
+                self.post();
+                Returned::Player(mem::replace(&mut self.player, player))
+            }
         };
         Some(back)
     }
@@ -252,14 +274,14 @@ impl Callback {
                 Change::Track { track, layout } => Some(Returned::Track {
                     track,
                     layout,
-                    refused: true,
+                    fate: Fate::Failed,
                 }),
                 Change::Takes(laid) => Some(Returned::Takes(laid)),
                 Change::Room(room) => Some(Returned::Room(room)),
                 Change::Page { shape, samples } => Some(Returned::Page {
                     shape,
                     samples,
-                    refused: true,
+                    fate: Fate::Failed,
                 }),
                 Change::Beats(beats) => Some(Returned::Beats(beats)),
                 #[cfg(feature = "measure")]
@@ -280,6 +302,7 @@ impl Callback {
     fn revive(&mut self, player: Box<Player>) {
         self.failed = false;
         self.broken = false;
+        self.held.clear();
         #[cfg(feature = "measure")]
         {
             self.fault = false;
@@ -315,10 +338,9 @@ impl Callback {
         player.drain_events(|posted, samples| {
             event.clear();
             words::event(event, posted, samples);
-            if matches!(posted, Event::Playhead(_)) {
-                posting.line(event);
-            } else {
-                posting.kept(event);
+            match posted {
+                Event::Playhead(line) if line.rate.abs() > 0.0 => posting.line(event),
+                _ => posting.kept(event),
             }
         });
     }
@@ -326,7 +348,13 @@ impl Callback {
     fn fail(&mut self) {
         self.failed = true;
         self.quantum.fill(0.0);
-        self.queues.shared.failures.fetch_add(1, Ordering::Release);
+        let shared = &self.queues.shared;
+        if !self.held.is_empty() && self.queues.words.push_entire_slice(&self.held).is_err() {
+            let lost = u64::try_from(self.held.len()).unwrap_or(u64::MAX);
+            shared.lost_words.fetch_add(lost, Ordering::Relaxed);
+        }
+        self.held.clear();
+        shared.failures.fetch_add(1, Ordering::Release);
     }
 }
 
