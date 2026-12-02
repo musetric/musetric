@@ -51,7 +51,7 @@ const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|soun
 options
   --device <android|chrome|desktop|mac|iphone>  the page to drive (default: android)
   --serial <serial>                  the phone, when adb sees several
-  --port <n>                         the debugging port, on the mac the one the build's console connects to (default: 9333, 9334, 9335, 9336, 9333 by device)
+  --port <n>                         the debugging port, not for the mac, whose build's console connects to 9336 (default: 9333, 9334, 9335, 9333 by device)
   --out <dir>                        where runs and report.md go (default: tmp/measure/<command>)
   --reanalyze                        analyze the runs already in --out, without a device
   --calibrate                        timing, delay and sound: calibrate first, which plays aloud, instead of using the stored calibration
@@ -135,6 +135,11 @@ const readRequest = (argv: string[]): MeasureRequest => {
   if (values.calibrate && !aloud.includes(command)) {
     throw new Error(
       `measure:${command} plays nothing aloud and uses no calibration: --calibrate is for timing, delay and sound`,
+    );
+  }
+  if (kind === 'mac' && values.port !== undefined) {
+    throw new Error(
+      '--device mac takes no --port: the console of its measure build connects to 9336',
     );
   }
   return {

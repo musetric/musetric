@@ -1,18 +1,7 @@
 const channelName = 'musetric-measure-console';
 const socketUrl = 'ws://127.0.0.1:9336/page';
 const retryMs = 250;
-const pollMs = 1000;
-const goneMs = 5000;
 const measureTag = '[measure]';
-
-const evaluate = async (expression: unknown) => {
-  try {
-    const value: unknown = await (0, eval)(String(expression));
-    return { result: { value } };
-  } catch (error) {
-    return { result: {}, exceptionDetails: { text: String(error) } };
-  }
-};
 
 type Emit = (message: object) => void;
 
@@ -67,6 +56,11 @@ const watchRequests = (sessionId: string, enabled: Set<string>, emit: Emit) => {
   Object.assign(globalThis, { fetch: watchedFetch });
 };
 
+const thrown = (error: unknown) => ({
+  result: {},
+  exceptionDetails: { text: String(error) },
+});
+
 type ConsoleRequest = {
   id: number;
   method: string;
@@ -86,43 +80,34 @@ const createTarget = (sessionId: string, enabled: Set<string>, emit: Emit) => {
     }
   };
   watchRequests(sessionId, enabled, emit);
-  return async (request: ConsoleRequest) => {
+  return (request: ConsoleRequest) => {
     const { id, method, params } = request;
-    if (method === 'Runtime.evaluate') {
-      return { id, result: await evaluate(params?.expression) };
+    const reply = (result: object) => {
+      emit({ id, result });
+    };
+    if (method !== 'Runtime.evaluate') {
+      enabled.add(method);
+      reply({});
+      return;
     }
-    enabled.add(method);
-    return { id, result: {} };
-  };
-};
-
-type DriverLink = {
-  reset: () => void;
-  send: (text: string) => Promise<void>;
-  take: () => Promise<string[]>;
-};
-
-const connectSocket = (link: DriverLink) => {
-  const socket = new WebSocket(
-    `${socketUrl}?url=${encodeURIComponent(location.href)}`,
-  );
-  socket.addEventListener('open', async () => {
-    link.reset();
-    while (socket.readyState === WebSocket.OPEN) {
-      for (const text of await link.take()) {
-        socket.send(text);
+    try {
+      const value: unknown = (0, eval)(String(params?.expression));
+      if (value instanceof Promise) {
+        void value.then(
+          (settled: unknown) => {
+            reply({ result: { value: settled } });
+          },
+          (error: unknown) => {
+            reply(thrown(error));
+          },
+        );
+        return;
       }
+      reply({ result: { value } });
+    } catch (error) {
+      reply(thrown(error));
     }
-  });
-  socket.addEventListener('message', (event) => {
-    void link.send(String(event.data));
-  });
-  socket.addEventListener('close', () => {
-    link.reset();
-    setTimeout(() => {
-      connectSocket(link);
-    }, retryMs);
-  });
+  };
 };
 
 type ChannelMessage =
@@ -132,24 +117,20 @@ type ChannelMessage =
   | { kind: 'reset' };
 
 const startPage = (channel: BroadcastChannel) => {
+  const pageId = crypto.getRandomValues(new Uint32Array(2)).join('.');
   const enabled = new Set<string>();
   const workers = new Map<string, string>();
   const outbox: string[] = [];
-  let seenAt = -goneMs;
-  let wake: () => void = () => undefined;
-  const leave = () => {
+  let flush: () => void = () => undefined;
+  const emit = (message: object) => {
+    outbox.push(JSON.stringify(message));
+    flush();
+  };
+  const take = () => ({ pageId, texts: outbox.splice(0) });
+  const reset = () => {
     outbox.length = 0;
     enabled.clear();
     channel.postMessage({ kind: 'reset' });
-    wake();
-  };
-  const emit = (message: object) => {
-    if (performance.now() - seenAt > goneMs) {
-      leave();
-      return;
-    }
-    outbox.push(JSON.stringify(message));
-    wake();
   };
   const attach = (url: string, sessionId: string) => {
     emit({
@@ -170,41 +151,60 @@ const startPage = (channel: BroadcastChannel) => {
       emit({ ...data.message, sessionId: data.sessionId });
     }
   });
-  const link: DriverLink = {
-    reset: () => {
-      seenAt = performance.now();
-      leave();
-    },
-    send: async (text) => {
-      seenAt = performance.now();
-      const { sessionId, ...request }: ConsoleRequest = JSON.parse(text);
-      if (sessionId !== undefined) {
-        channel.postMessage({ kind: 'toWorker', sessionId, request });
-        return;
-      }
-      const reply = await answer(request);
-      if (request.method === 'Target.setAutoAttach') {
-        workers.forEach(attach);
-      }
-      emit(reply);
-    },
-    take: async () => {
-      seenAt = performance.now();
-      if (outbox.length === 0) {
-        await new Promise<void>((resolve) => {
-          wake = resolve;
-          setTimeout(resolve, pollMs);
-        });
-      }
-      return outbox.splice(0);
-    },
+  const receive = (text: string) => {
+    const { sessionId, ...request }: ConsoleRequest = JSON.parse(text);
+    if (sessionId !== undefined) {
+      channel.postMessage({ kind: 'toWorker', sessionId, request });
+      return;
+    }
+    answer(request);
+    if (request.method === 'Target.setAutoAttach') {
+      workers.forEach(attach);
+    }
   };
   if (import.meta.env.TAURI_ENV_PLATFORM === 'ios') {
     // eslint-disable-next-line musetric/no-global-state -- the driver reaches the console of an iPhone's page only through Runtime.evaluate
-    Object.assign(globalThis, { musetricConsole: link });
-  } else {
-    connectSocket(link);
+    Object.assign(globalThis, {
+      musetricConsole: {
+        reset: () => {
+          reset();
+          return take();
+        },
+        send: (text: string) => {
+          receive(text);
+          return take();
+        },
+        take,
+      },
+    });
+    return;
   }
+  const connect = () => {
+    const socket = new WebSocket(
+      `${socketUrl}?url=${encodeURIComponent(location.href)}`,
+    );
+    let opened = false;
+    socket.addEventListener('open', () => {
+      opened = true;
+      reset();
+      flush = () => {
+        for (const text of outbox.splice(0)) {
+          socket.send(text);
+        }
+      };
+    });
+    socket.addEventListener('message', (event) => {
+      receive(String(event.data));
+    });
+    socket.addEventListener('close', () => {
+      if (opened) {
+        flush = () => undefined;
+        reset();
+      }
+      setTimeout(connect, retryMs);
+    });
+  };
+  connect();
 };
 
 const startWorker = (channel: BroadcastChannel) => {
@@ -220,7 +220,7 @@ const startWorker = (channel: BroadcastChannel) => {
       enabled.clear();
     }
     if (data.kind === 'toWorker' && data.sessionId === sessionId) {
-      void answer(data.request).then(post);
+      answer(data.request);
     }
   });
   channel.postMessage({ kind: 'hello', sessionId, url: location.href });

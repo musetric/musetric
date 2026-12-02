@@ -2,14 +2,21 @@ import { fileURLToPath } from 'node:url';
 import { favicons } from '@musetric/script/faviconsPlugin';
 import { notices } from '@musetric/script/noticesPlugin';
 import react from '@vitejs/plugin-react';
-import { defaultClientConditions, defineConfig, type Plugin } from 'vite';
+import {
+  defaultClientConditions,
+  defineConfig,
+  normalizePath,
+  type Plugin,
+} from 'vite';
 
 const frontendRoot = fileURLToPath(new URL('../frontend', import.meta.url));
-const frontendEntry = fileURLToPath(
-  new URL('../frontend/src/index.tsx', import.meta.url),
+const frontendEntry = normalizePath(
+  fileURLToPath(new URL('../frontend/src/index.tsx', import.meta.url)),
 );
-const measureConsole = fileURLToPath(
-  new URL('../measure/src/__test__/injected/console.ts', import.meta.url),
+const measureConsole = normalizePath(
+  fileURLToPath(
+    new URL('../measure/src/__test__/injected/console.ts', import.meta.url),
+  ),
 );
 const outDir = fileURLToPath(new URL('./dist', import.meta.url));
 const devPort = 1420;

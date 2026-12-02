@@ -69,7 +69,7 @@ export const formatPageInput = (kind: DeviceKind) => {
   return pagePointer === undefined
     ? []
     : [
-        `Input: page ${pagePointer} events (isTrusted=false), not WebKit's input pipeline.`,
+        `Input: page ${pagePointer} events (isTrusted=false), not WebKit's input pipeline; a gesture through the system was not checked.`,
       ];
 };
 
