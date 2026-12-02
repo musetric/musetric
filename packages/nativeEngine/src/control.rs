@@ -1,11 +1,11 @@
 use std::{
-    fmt,
+    fmt, mem,
     sync::{Arc, atomic::Ordering},
 };
 
 use musetric_dsp::{
     page_mix::{PageShape, Room, Track},
-    player::{Beats, Command, Player, words},
+    player::{Beats, Command, Player, Transport, words},
     render::{Piece, Renderer},
 };
 use rtrb::{Consumer, Producer};
@@ -20,6 +20,7 @@ const SPARE_BUFFERS: usize = 64;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Refused {
     Unknown,
+    Recording,
     Full,
     Takes,
 }
@@ -28,6 +29,7 @@ impl fmt::Display for Refused {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Unknown => "the engine does not know the command",
+            Self::Recording => "the engine records nothing until its input comes",
             Self::Full => "the engine's queue is full",
             Self::Takes => "a take lies on the track of a stem",
         })
@@ -36,30 +38,21 @@ impl fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
-pub struct Commands {
-    ring: Producer<Command>,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Refusal {
+    Track(usize),
+    Page(PageShape),
 }
 
-impl Commands {
-    pub(crate) const fn new(ring: Producer<Command>) -> Self {
-        Self { ring }
-    }
-
-    pub fn send(&mut self, command: &[f64]) -> Result<(), Refused> {
-        let decoded = words::command(command).ok_or(Refused::Unknown)?;
-        self.ring.push(decoded).map_err(|_| Refused::Full)
-    }
-}
-
-pub struct Data {
+pub struct Control {
     changes: Producer<Change>,
     returned: Consumer<Returned>,
     sample_rate: u32,
     spare: Vec<Vec<f32>>,
-    refused_pages: usize,
+    refusals: Vec<Refusal>,
 }
 
-impl Data {
+impl Control {
     pub(crate) const fn new(
         changes: Producer<Change>,
         returned: Consumer<Returned>,
@@ -70,7 +63,7 @@ impl Data {
             returned,
             sample_rate,
             spare: Vec::new(),
-            refused_pages: 0,
+            refusals: Vec::new(),
         }
     }
 
@@ -82,8 +75,15 @@ impl Data {
     pub fn collect(&mut self) {
         while let Ok(returned) = self.returned.pop() {
             match returned {
-                Returned::Page { samples, refused } => self.keep(samples, refused),
-                Returned::Track(spent) => drop(spent),
+                Returned::Page {
+                    shape,
+                    samples,
+                    refused,
+                } => self.keep(shape, samples, refused),
+                Returned::Track { track, refused, .. } if refused => {
+                    self.refusals.push(Refusal::Track(track));
+                }
+                Returned::Track { layout, .. } => drop(layout),
                 Returned::Takes(spent) => drop(spent),
                 Returned::Room(spent) => drop(spent),
                 Returned::Beats(spent) => drop(spent),
@@ -92,8 +92,10 @@ impl Data {
         }
     }
 
-    fn keep(&mut self, mut samples: Vec<f32>, refused: bool) {
-        self.refused_pages += usize::from(refused);
+    fn keep(&mut self, shape: PageShape, mut samples: Vec<f32>, refused: bool) {
+        if refused {
+            self.refusals.push(Refusal::Page(shape));
+        }
         if self.spare.len() < SPARE_BUFFERS {
             samples.clear();
             self.spare.push(samples);
@@ -105,12 +107,22 @@ impl Data {
         self.spare.pop().unwrap_or_default()
     }
 
-    #[must_use]
-    pub const fn refused_pages(&self) -> usize {
-        self.refused_pages
+    pub fn take_refusals(&mut self) -> Vec<Refusal> {
+        self.collect();
+        mem::take(&mut self.refusals)
+    }
+
+    pub fn send_words(&mut self, command: &[f64]) -> Result<(), Refused> {
+        self.apply(words::command(command).ok_or(Refused::Unknown)?)
     }
 
     pub fn apply(&mut self, command: Command) -> Result<(), Refused> {
+        if matches!(
+            command,
+            Command::Transport(Transport::StartRecording { .. } | Transport::FlushRecording)
+        ) {
+            return Err(Refused::Recording);
+        }
         self.send(Change::Command(command))
     }
 
@@ -149,10 +161,12 @@ impl Data {
         self.send(Change::Metronome { enabled, volume })
     }
 
+    #[cfg(feature = "measure")]
     pub fn set_gain(&mut self, gain: f32) -> Result<(), Refused> {
         self.send(Change::Gain(gain))
     }
 
+    #[cfg(feature = "measure")]
     pub fn inject_fault(&mut self) -> Result<(), Refused> {
         self.send(Change::Fault)
     }
@@ -189,5 +203,10 @@ impl Events {
         let failed = failures != self.failures;
         self.failures = failures;
         failed
+    }
+
+    #[must_use]
+    pub fn dropped_lines(&self) -> u64 {
+        self.shared.dropped_lines.load(Ordering::Relaxed)
     }
 }

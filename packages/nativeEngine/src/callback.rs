@@ -3,12 +3,12 @@ use std::{
     panic::{self, AssertUnwindSafe},
     sync::{
         Arc,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicU32, AtomicU64, Ordering},
     },
 };
 
 use musetric_dsp::{
-    player::{CHUNK_FRAMES, Command, Player, words},
+    player::{CHUNK_FRAMES, Event, Player, words},
     render::{CHANNELS, QUANTUM},
 };
 use rtrb::{Consumer, Producer};
@@ -17,6 +17,9 @@ use crate::change::{Change, Returned};
 
 const QUANTUM_SAMPLES: usize = CHANNELS * QUANTUM;
 const EVENT_WORDS: usize = 2 * CHUNK_FRAMES;
+pub(crate) const CHANGES_PER_QUANTUM: usize = 8;
+pub(crate) const KEPT_WORDS: usize = 1 << 15;
+const HELD_WORDS: usize = 1 << 15;
 
 #[expect(
     clippy::cast_precision_loss,
@@ -27,10 +30,10 @@ const QUANTUM_FRAMES: f64 = QUANTUM as f64;
 #[derive(Default)]
 pub(crate) struct Shared {
     pub(crate) failures: AtomicU32,
+    pub(crate) dropped_lines: AtomicU64,
 }
 
 pub(crate) struct Queues {
-    pub(crate) commands: Consumer<Command>,
     pub(crate) changes: Consumer<Change>,
     pub(crate) returned: Producer<Returned>,
     pub(crate) words: Producer<f64>,
@@ -41,10 +44,12 @@ pub struct Callback {
     player: Box<Player>,
     queues: Queues,
     event: Vec<f64>,
+    held: Vec<f64>,
     quantum: [f32; QUANTUM_SAMPLES],
     played: usize,
     frame: f64,
     gain: f32,
+    #[cfg(feature = "measure")]
     fault: bool,
     broken: bool,
     failed: bool,
@@ -59,16 +64,46 @@ fn interleave(planar: &[f32], interleaved: &mut [f32]) {
     }
 }
 
+struct Posting<'posted> {
+    words: &'posted mut Producer<f64>,
+    held: &'posted mut Vec<f64>,
+    shared: &'posted Shared,
+    broken: &'posted mut bool,
+}
+
+impl Posting<'_> {
+    fn line(&mut self, words: &[f64]) {
+        if self.held.is_empty() && self.words.slots() >= KEPT_WORDS + words.len() {
+            *self.broken |= self.words.push_entire_slice(words).is_err();
+        } else {
+            self.shared.dropped_lines.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    fn kept(&mut self, words: &[f64]) {
+        if self.held.is_empty() && self.words.push_entire_slice(words).is_ok() {
+            return;
+        }
+        if self.held.len() + words.len() <= self.held.capacity() {
+            self.held.extend_from_slice(words);
+        } else {
+            *self.broken = true;
+        }
+    }
+}
+
 impl Callback {
     pub(crate) fn new(player: Box<Player>, queues: Queues) -> Self {
         Self {
             player,
             queues,
             event: Vec::with_capacity(EVENT_WORDS),
+            held: Vec::with_capacity(HELD_WORDS),
             quantum: [0.0; QUANTUM_SAMPLES],
             played: QUANTUM,
             frame: 0.0,
             gain: 1.0,
+            #[cfg(feature = "measure")]
             fault: false,
             broken: false,
             failed: false,
@@ -84,13 +119,14 @@ impl Callback {
             if self.played == QUANTUM {
                 self.next_quantum();
             }
+            let gain = self.gain;
             let from = self.played * CHANNELS;
             let count = (QUANTUM_SAMPLES - from).min(frames.len() - at);
             for (sample, value) in frames[at..at + count]
                 .iter_mut()
                 .zip(&self.quantum[from..from + count])
             {
-                *sample = value * self.gain;
+                *sample = value * gain;
             }
             at += count;
             self.played += count / CHANNELS;
@@ -114,9 +150,7 @@ impl Callback {
 
     fn render(&mut self, at: f64) {
         self.apply_changes(at);
-        while let Ok(command) = self.queues.commands.pop() {
-            self.player.apply(at, command);
-        }
+        #[cfg(feature = "measure")]
         if mem::take(&mut self.fault) {
             inject_fault();
         }
@@ -133,9 +167,11 @@ impl Callback {
     }
 
     fn apply_changes(&mut self, at: f64) {
-        while let Ok(change) = self.queues.changes.pop() {
-            let back = self.apply_change(at, change);
-            if let Some(item) = back {
+        for _ in 0..CHANGES_PER_QUANTUM {
+            let Ok(change) = self.queues.changes.pop() else {
+                return;
+            };
+            if let Some(item) = self.apply_change(at, change) {
                 self.give_back(item);
             }
         }
@@ -143,82 +179,113 @@ impl Callback {
 
     fn apply_change(&mut self, at: f64, change: Change) -> Option<Returned> {
         let renderer = self.player.renderer();
-        match change {
-            Change::Command(command) => self.player.apply(at, command),
-            Change::Track { track, layout } => {
-                let installed = renderer.mixer().install_track(track, layout);
-                self.broken |= installed.is_err();
-                return Some(Returned::Track(installed.unwrap_or_else(|refused| refused)));
+        let back = match change {
+            Change::Command(command) => {
+                self.player.apply(at, command);
+                return None;
             }
-            Change::Takes(laid) => return Some(Returned::Takes(renderer.install_takes(laid))),
-            Change::Room(room) => return Some(Returned::Room(renderer.mixer().grow(room))),
-            Change::Page { shape, samples } => {
-                let returned = match renderer.mixer().put_page(shape, samples) {
-                    Ok(replaced) => Returned::Page {
-                        samples: replaced,
+            Change::Track { track, layout } => {
+                match renderer.mixer().install_track(track, layout) {
+                    Ok(replaced) => Returned::Track {
+                        track,
+                        layout: replaced,
                         refused: false,
                     },
-                    Err(refused) => Returned::Page {
-                        samples: refused,
+                    Err(refused) => Returned::Track {
+                        track,
+                        layout: refused,
                         refused: true,
                     },
-                };
-                return Some(returned);
+                }
             }
+            Change::Takes(laid) => Returned::Takes(renderer.install_takes(laid)),
+            Change::Room(room) => Returned::Room(renderer.mixer().grow(room)),
+            Change::Page { shape, samples } => match renderer.mixer().put_page(shape, samples) {
+                Ok(replaced) => Returned::Page {
+                    shape,
+                    samples: replaced,
+                    refused: false,
+                },
+                Err(refused) => Returned::Page {
+                    shape,
+                    samples: refused,
+                    refused: true,
+                },
+            },
             Change::DropPage { track, index } => {
                 let mixer = renderer.mixer();
                 if mixer.page_frames(track, index).is_some() {
                     self.broken |= mixer.drop_page(track, index).is_err();
                 }
+                return None;
             }
-            Change::Beats(beats) => {
-                return Some(Returned::Beats(
-                    self.player.metronome().install_beats(beats),
-                ));
+            Change::Beats(beats) => Returned::Beats(self.player.metronome().install_beats(beats)),
+            Change::Metronome { enabled, volume } => {
+                self.player.set_metronome(enabled, volume);
+                return None;
             }
-            Change::Metronome { enabled, volume } => self.player.set_metronome(enabled, volume),
-            Change::Gain(gain) => self.gain = gain,
-            Change::Fault => self.fault = true,
-            Change::Restart(player) => {
-                return Some(Returned::Player(mem::replace(&mut self.player, player)));
+            #[cfg(feature = "measure")]
+            Change::Gain(gain) => {
+                self.gain = gain;
+                return None;
             }
-        }
-        None
+            #[cfg(feature = "measure")]
+            Change::Fault => {
+                self.fault = true;
+                return None;
+            }
+            Change::Restart(player) => Returned::Player(mem::replace(&mut self.player, player)),
+        };
+        Some(back)
     }
 
     fn recover(&mut self) {
-        while self.queues.commands.pop().is_ok() {}
-        while let Ok(change) = self.queues.changes.pop() {
+        for _ in 0..CHANGES_PER_QUANTUM {
+            let Ok(change) = self.queues.changes.pop() else {
+                return;
+            };
             let back = match change {
                 Change::Restart(player) => {
-                    self.failed = false;
-                    self.broken = false;
-                    self.fault = false;
-                    let replaced = mem::replace(&mut self.player, player);
-                    self.give_back(Returned::Player(replaced));
+                    self.revive(player);
                     return;
                 }
-                Change::Track { layout, .. } => Some(Returned::Track(layout)),
+                Change::Track { track, layout } => Some(Returned::Track {
+                    track,
+                    layout,
+                    refused: true,
+                }),
                 Change::Takes(laid) => Some(Returned::Takes(laid)),
                 Change::Room(room) => Some(Returned::Room(room)),
-                Change::Page { samples, .. } => Some(Returned::Page {
+                Change::Page { shape, samples } => Some(Returned::Page {
+                    shape,
                     samples,
                     refused: true,
                 }),
                 Change::Beats(beats) => Some(Returned::Beats(beats)),
+                #[cfg(feature = "measure")]
                 Change::Gain(gain) => {
                     self.gain = gain;
                     None
                 }
-                Change::Command(_)
-                | Change::DropPage { .. }
-                | Change::Metronome { .. }
-                | Change::Fault => None,
+                #[cfg(feature = "measure")]
+                Change::Fault => None,
+                Change::Command(_) | Change::DropPage { .. } | Change::Metronome { .. } => None,
             };
             if let Some(item) = back {
                 self.give_back(item);
             }
         }
+    }
+
+    fn revive(&mut self, player: Box<Player>) {
+        self.failed = false;
+        self.broken = false;
+        #[cfg(feature = "measure")]
+        {
+            self.fault = false;
+        }
+        let replaced = mem::replace(&mut self.player, player);
+        self.give_back(Returned::Player(replaced));
     }
 
     fn give_back(&mut self, item: Returned) {
@@ -232,13 +299,27 @@ impl Callback {
             player,
             queues,
             event,
+            held,
             broken,
             ..
         } = self;
+        if !held.is_empty() && queues.words.push_entire_slice(held).is_ok() {
+            held.clear();
+        }
+        let mut posting = Posting {
+            words: &mut queues.words,
+            held,
+            shared: &queues.shared,
+            broken,
+        };
         player.drain_events(|posted, samples| {
             event.clear();
             words::event(event, posted, samples);
-            *broken |= queues.words.push_entire_slice(event).is_err();
+            if matches!(posted, Event::Playhead(_)) {
+                posting.line(event);
+            } else {
+                posting.kept(event);
+            }
         });
     }
 
@@ -249,6 +330,7 @@ impl Callback {
     }
 }
 
+#[cfg(feature = "measure")]
 #[expect(
     clippy::panic,
     reason = "the measure build injects a fault into the audio thread, as the browser engine's worklet throws one"

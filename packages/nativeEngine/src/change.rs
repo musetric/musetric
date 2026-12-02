@@ -6,23 +6,45 @@ use musetric_dsp::{
 
 pub(crate) enum Change {
     Command(Command),
-    Track { track: usize, layout: Track },
+    Track {
+        track: usize,
+        layout: Track,
+    },
     Takes(LaidPieces),
     Room(Room),
-    Page { shape: PageShape, samples: Vec<f32> },
-    DropPage { track: usize, index: usize },
+    Page {
+        shape: PageShape,
+        samples: Vec<f32>,
+    },
+    DropPage {
+        track: usize,
+        index: usize,
+    },
     Beats(Beats),
-    Metronome { enabled: bool, volume: f64 },
+    Metronome {
+        enabled: bool,
+        volume: f64,
+    },
+    #[cfg(feature = "measure")]
     Gain(f32),
+    #[cfg(feature = "measure")]
     Fault,
     Restart(Box<Player>),
 }
 
 pub(crate) enum Returned {
-    Track(Track),
+    Track {
+        track: usize,
+        layout: Track,
+        refused: bool,
+    },
     Takes(LaidPieces),
     Room(Room),
-    Page { samples: Vec<f32>, refused: bool },
+    Page {
+        shape: PageShape,
+        samples: Vec<f32>,
+        refused: bool,
+    },
     Beats(Beats),
     Player(Box<Player>),
 }

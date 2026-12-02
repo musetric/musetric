@@ -1,6 +1,6 @@
 use super::{motion::Motion, playhead::PlayheadLine, range::Loop, recording::CHUNK_FRAMES};
 
-const EVENTS_RESERVE: usize = 64;
+const EVENTS_RESERVE: usize = 256;
 const CHUNKS_RESERVE: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -2,10 +2,10 @@
 mod tests {
     use musetric_dsp::{
         page_mix::PageShape,
-        player::{Beats, Command, Player, PlayerCommandKind, words},
+        player::{Beats, Command, Player, PlayerCommandKind, PlayerEventKind, words},
         render::{CHANNELS, Piece, QUANTUM, STEM_COUNT},
     };
-    use musetric_native_engine::{Engine, Refused, open};
+    use musetric_native_engine::{Engine, Refusal, Refused, open};
 
     const RATE: u32 = 48_000;
     const SONG_FRAMES: usize = 96_000;
@@ -160,7 +160,7 @@ mod tests {
     }
 
     fn mount(engine: &mut Engine, song: &Song) {
-        let data = &mut engine.data;
+        let data = &mut engine.control;
         data.reserve(SLOTS, TRACKS).expect("the room is sent");
         for laid in tracks(song) {
             data.set_track(laid.track, frame_count(&laid), laid.starts.to_vec())
@@ -269,13 +269,15 @@ mod tests {
         for (call, output) in samples.chunks_mut(size * CHANNELS).enumerate() {
             let frame = call * size;
             while let Some((_, command)) = script.next_if(|(due, _)| *due <= frame) {
-                engine.commands.send(&command).expect("the command is sent");
+                engine
+                    .control
+                    .send_words(&command)
+                    .expect("the command is sent");
             }
             engine.callback.fill(output);
             assert!(!engine.events.read(&mut posted), "the engine failed");
         }
-        engine.data.collect();
-        assert_eq!(engine.data.refused_pages(), 0);
+        assert_eq!(engine.control.take_refusals(), Vec::new());
         (samples, posted)
     }
 
@@ -304,58 +306,174 @@ mod tests {
             2_400.0,
             0.0,
         ];
-        engine.commands.send(&words).expect("the play is sent");
+        engine.control.send_words(&words).expect("the play is sent");
     }
 
     fn loud(samples: &[f32]) -> bool {
         samples.iter().any(|sample| *sample != 0.0)
     }
 
+    fn event_kind(kind: PlayerEventKind) -> f64 {
+        f64::from(kind as u8)
+    }
+
+    fn acked(posted: &[f64], command: f64) -> bool {
+        let ack = event_kind(PlayerEventKind::Ack);
+        posted
+            .windows(2)
+            .any(|words| words[0].total_cmp(&ack).is_eq() && words[1].total_cmp(&command).is_eq())
+    }
+
+    fn fill_for(engine: &mut Engine, callbacks: usize) -> Vec<f32> {
+        let mut output = vec![0.0; 96 * CHANNELS];
+        for _ in 0..callbacks {
+            engine.callback.fill(&mut output);
+        }
+        output
+    }
+
+    fn failed_engine(song: &Song) -> Engine {
+        let mut engine = open(RATE);
+        mount(&mut engine, song);
+        play(&mut engine, 1.0, 1.0);
+        assert!(loud(&fill_for(&mut engine, 100)));
+        let mut posted = Vec::new();
+        assert!(!engine.events.read(&mut posted));
+        engine.control.inject_fault().expect("the fault is sent");
+        let mut failed = false;
+        for _ in 0..3 {
+            fill_for(&mut engine, 1);
+            failed |= engine.events.read(&mut posted);
+        }
+        assert!(failed, "the fault was not reported");
+        engine
+    }
+
     #[test]
     fn goes_silent_after_a_fault_until_it_is_restarted() {
+        let song = song();
+        let mut engine = failed_engine(&song);
+        let mut posted = Vec::new();
+        for _ in 0..100 {
+            assert!(
+                !loud(&fill_for(&mut engine, 1)),
+                "the engine played after its fault"
+            );
+        }
+        play(&mut engine, 2.0, 2.0);
+        assert!(
+            !loud(&fill_for(&mut engine, 4)),
+            "a command reached the failed player"
+        );
+        assert!(!engine.events.read(&mut posted));
+        engine.control.restart().expect("the restart is sent");
+        mount(&mut engine, &song);
+        play(&mut engine, 3.0, 3.0);
+        assert!(
+            loud(&fill_for(&mut engine, 100)),
+            "the restarted engine stayed silent"
+        );
+        assert!(!engine.events.read(&mut posted));
+        assert!(acked(&posted, 3.0), "the restarted engine did not ack Play");
+    }
+
+    #[test]
+    fn applies_an_unmount_and_a_mount_in_the_order_sent() {
+        let song = song();
+        let mut engine = open(RATE);
+        mount(&mut engine, &song);
+        assert!(!loud(&fill_for(&mut engine, 4)));
+        engine
+            .control
+            .send_words(&[kind(PlayerCommandKind::Unmount)])
+            .expect("the unmount is sent");
+        mount(&mut engine, &song);
+        play(&mut engine, 1.0, 1.0);
+        assert!(
+            loud(&fill_for(&mut engine, 100)),
+            "the song was unmounted after its mount"
+        );
+        let mut posted = Vec::new();
+        assert!(!engine.events.read(&mut posted));
+        assert!(acked(&posted, 1.0));
+    }
+
+    #[test]
+    fn keeps_playing_while_nobody_reads_its_events() {
+        let song = song();
+        let mut engine = open(RATE);
+        mount(&mut engine, &song);
+        let range = [
+            kind(PlayerCommandKind::SetRange),
+            1.0,
+            1.0,
+            20_000.0,
+            60_000.0,
+            0.0,
+            0.0,
+            0.0,
+        ];
+        engine
+            .control
+            .send_words(&range)
+            .expect("the range is sent");
+        play(&mut engine, 2.0, 1.0);
+        let mut output = vec![0.0; 1_024 * CHANNELS];
+        let callbacks = 12 * 60 * usize::try_from(RATE).expect("a rate fits") / 1_024;
+        for _ in 0..callbacks {
+            engine.callback.fill(&mut output);
+        }
+        assert!(
+            loud(&output),
+            "the engine stopped while its events went unread"
+        );
+        assert!(
+            engine.events.dropped_lines() > 0,
+            "no line of the playhead was dropped"
+        );
+        let mut posted = Vec::new();
+        assert!(!engine.events.read(&mut posted), "the engine failed");
+        let stop = [kind(PlayerCommandKind::Stop), 3.0, 1.0, 0.0];
+        engine.control.send_words(&stop).expect("the stop is sent");
+        fill_for(&mut engine, 8);
+        posted.clear();
+        assert!(!engine.events.read(&mut posted));
+        assert!(
+            acked(&posted, 3.0),
+            "the stop was not acked after the events were read again"
+        );
+    }
+
+    #[test]
+    fn refuses_a_track_beyond_its_room_and_plays_on() {
         let song = song();
         let mut engine = open(RATE);
         mount(&mut engine, &song);
         play(&mut engine, 1.0, 1.0);
-        let mut output = vec![0.0; 96 * CHANNELS];
+        engine
+            .control
+            .set_track(TRACKS + 3, 1_000, vec![0])
+            .expect("the layout is sent");
+        assert!(
+            loud(&fill_for(&mut engine, 100)),
+            "the engine stopped at a refused track"
+        );
+        assert_eq!(
+            engine.control.take_refusals(),
+            vec![Refusal::Track(TRACKS + 3)]
+        );
         let mut posted = Vec::new();
-        for _ in 0..100 {
-            engine.callback.fill(&mut output);
-        }
-        assert!(loud(&output));
-        assert!(!engine.events.read(&mut posted));
-        let before = posted.len();
-        assert!(before > 0);
-        engine.data.inject_fault().expect("the fault is sent");
-        let mut failed = false;
-        for _ in 0..3 {
-            engine.callback.fill(&mut output);
-            failed |= engine.events.read(&mut posted);
-        }
-        assert!(failed, "the fault was not reported");
-        for _ in 0..100 {
-            engine.callback.fill(&mut output);
-            assert!(!loud(&output), "the engine played after its fault");
-        }
-        assert!(!engine.events.read(&mut posted));
-        play(&mut engine, 2.0, 2.0);
-        engine.callback.fill(&mut output);
-        assert!(!loud(&output), "a command reached the failed player");
-        engine.data.restart().expect("the restart is sent");
-        mount(&mut engine, &song);
-        engine.callback.fill(&mut output);
-        play(&mut engine, 3.0, 3.0);
-        for _ in 0..100 {
-            engine.callback.fill(&mut output);
-        }
-        assert!(loud(&output), "the restarted engine stayed silent");
-        assert!(!engine.events.read(&mut posted));
+        assert!(
+            !engine.events.read(&mut posted),
+            "a refused track failed the engine"
+        );
     }
 
     #[test]
     fn refuses_words_that_are_not_a_command() {
         let mut engine = open(RATE);
         let play = kind(PlayerCommandKind::Play);
+        let range = kind(PlayerCommandKind::SetRange);
         let refused = [
             vec![],
             vec![99.0],
@@ -363,26 +481,34 @@ mod tests {
             vec![play, 1.0, 1.0, 2_400.0, 0.5],
             vec![play, f64::NAN, 1.0, 2_400.0, 0.0],
             vec![kind(PlayerCommandKind::SetTranspose), 1.5],
-            vec![
-                kind(PlayerCommandKind::SetRange),
-                1.0,
-                1.0,
-                60_000.0,
-                20_000.0,
-                0.0,
-                0.0,
-                0.0,
-            ],
+            vec![kind(PlayerCommandKind::SetTranspose), 7.0],
+            vec![kind(PlayerCommandKind::SetVoice), 2.0, 1.0],
+            vec![kind(PlayerCommandKind::SetTempo), 64.0],
+            vec![kind(PlayerCommandKind::SetTempo), 1e12],
+            vec![kind(PlayerCommandKind::SetTempo), 0.1],
+            vec![kind(PlayerCommandKind::SetVolumes), 0.5, 1.5, 0.5],
+            vec![kind(PlayerCommandKind::SetRecordingVolume), -0.1],
+            vec![range, 1.0, 1.0, 60_000.0, 20_000.0, 0.0, 0.0, 0.0],
         ];
         for words in refused {
             assert_eq!(
-                engine.commands.send(&words),
+                engine.control.send_words(&words),
                 Err(Refused::Unknown),
                 "{words:?}"
             );
         }
+        let record = [
+            kind(PlayerCommandKind::StartRecording),
+            1.0,
+            1.0,
+            2_400.0,
+            0.0,
+            0.0,
+            0.0,
+        ];
+        assert_eq!(engine.control.send_words(&record), Err(Refused::Recording));
         assert_eq!(
-            engine.commands.send(&[play, 1.0, 1.0, 2_400.0, 0.0]),
+            engine.control.send_words(&[play, 1.0, 1.0, 2_400.0, 0.0]),
             Ok(())
         );
     }

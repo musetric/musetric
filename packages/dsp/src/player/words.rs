@@ -1,7 +1,14 @@
+use std::ops::RangeInclusive;
+
 use super::{
     Ack, Command, Event, Latency, Loop, Motion, PlayRange, PlayheadLine, Setting, Shape, Transport,
     kinds::{PlayerCommandKind, PlayerEventKind, PlayerMotionKind},
 };
+
+const TEMPO: RangeInclusive<f64> = 0.2..=2.0;
+const TRANSPOSE: RangeInclusive<i32> = -6..=6;
+const OCTAVE: RangeInclusive<i32> = -1..=1;
+const VOLUME: RangeInclusive<f64> = 0.0..=1.0;
 
 const COMMAND_KINDS: [PlayerCommandKind; 16] = [
     PlayerCommandKind::Play,
@@ -49,27 +56,35 @@ fn whole(value: f64) -> Option<i32> {
     fits.then_some(value as i32)
 }
 
+fn within(value: i32, range: &RangeInclusive<i32>) -> Option<i32> {
+    range.contains(&value).then_some(value)
+}
+
 #[expect(
     clippy::cast_possible_truncation,
     reason = "a gain is a float of JavaScript rounded to f32, as a Float32Array rounds it"
 )]
-const fn gain(value: f64) -> f32 {
-    value as f32
+fn gain(value: f64) -> Option<f32> {
+    VOLUME.contains(&value).then_some(value as f32)
 }
 
 fn setting(kind: PlayerCommandKind, fields: &[f64]) -> Option<Setting> {
     let set = match (kind, fields) {
-        (PlayerCommandKind::SetTempo, &[tempo]) => Setting::Tempo(tempo),
-        (PlayerCommandKind::SetTranspose, &[semitones]) => Setting::Transpose(whole(semitones)?),
+        (PlayerCommandKind::SetTempo, &[tempo]) => {
+            Setting::Tempo(TEMPO.contains(&tempo).then_some(tempo)?)
+        }
+        (PlayerCommandKind::SetTranspose, &[semitones]) => {
+            Setting::Transpose(within(whole(semitones)?, &TRANSPOSE)?)
+        }
         (PlayerCommandKind::SetVoice, &[octave, shifted]) => Setting::Voice {
-            octave: whole(octave)?,
+            octave: within(whole(octave)?, &OCTAVE)?,
             shifted: flag(shifted)?,
         },
         (PlayerCommandKind::SetVolumes, &[lead, backing, instrumental]) => {
-            Setting::Volumes([gain(lead), gain(backing), gain(instrumental)])
+            Setting::Volumes([gain(lead)?, gain(backing)?, gain(instrumental)?])
         }
         (PlayerCommandKind::SetRecordingVolume, &[volume]) => {
-            Setting::RecordingVolume(gain(volume))
+            Setting::RecordingVolume(gain(volume)?)
         }
         _ => return None,
     };

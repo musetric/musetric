@@ -9,9 +9,15 @@ authors = ["Musetric <musetric@gmail.com>"]
 repository = "https://github.com/musetric/musetric"
 workspace = "../server"
 
+[features]
+measure = []
+
 [dependencies]
 musetric-dsp = { path = "../dsp", default-features = false }
 rtrb = "=0.4.1"
+
+[dev-dependencies]
+musetric-native-engine = { path = ".", features = ["measure"] }
 
 [lints]
 workspace = true
