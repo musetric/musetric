@@ -77,7 +77,7 @@ export const openMeasurePage = async (
         await setTimeout(logPollMs);
       }
     },
-    input: createPageInput(page.send, device.kind),
+    input: createPageInput(page, device.kind),
     finishInput: async (id) => {
       await page.evaluate(`musetricMeasure.inputDone(${id})`);
     },

@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { type ProvidedContext } from 'vitest';
 import { startVitest } from 'vitest/node';
 
-type DeviceKind = 'android' | 'chrome' | 'desktop';
+type DeviceKind = 'android' | 'chrome' | 'desktop' | 'mac' | 'iphone';
 
 type MeasureCommand =
   'timing' | 'delay' | 'sound' | 'cursor' | 'failure' | 'seek' | 'frame';
@@ -49,9 +49,9 @@ const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|soun
   timing, delay and sound play aloud; the others turn the page's output down to -120 dB, never 0, before every Play and take, and stop if it is not there
 
 options
-  --device <android|chrome|desktop>  the page to drive (default: android)
+  --device <android|chrome|desktop|mac|iphone>  the page to drive (default: android)
   --serial <serial>                  the phone, when adb sees several
-  --port <n>                         the debugging port (default: 9333, 9334, 9335 by device)
+  --port <n>                         the debugging port, on the mac the one the build's console connects to (default: 9333, 9334, 9335, 9336, 9333 by device)
   --out <dir>                        where runs and report.md go (default: tmp/measure/<command>)
   --reanalyze                        analyze the runs already in --out, without a device
   --calibrate                        timing, delay and sound: calibrate first, which plays aloud, instead of using the stored calibration
@@ -77,11 +77,19 @@ const commands: readonly MeasureCommand[] = [
   'frame',
 ];
 const aloud: readonly MeasureCommand[] = ['timing', 'delay', 'sound'];
-const devices: readonly DeviceKind[] = ['android', 'chrome', 'desktop'];
+const devices: readonly DeviceKind[] = [
+  'android',
+  'chrome',
+  'desktop',
+  'mac',
+  'iphone',
+];
 const defaultPorts: Record<DeviceKind, number> = {
   android: 9333,
   chrome: 9334,
   desktop: 9335,
+  mac: 9336,
+  iphone: 9333,
 };
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');

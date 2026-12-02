@@ -18,6 +18,7 @@ import {
 import { formatFrameReport } from '../report.js';
 import { type FrameRun, frameRunSchema } from '../runs.js';
 import { type MeasureDevice } from './device.js';
+import { formatPageInput } from './input.js';
 import { type MeasurePage, openMeasurePage } from './page.js';
 import {
   createOutput,
@@ -305,19 +306,22 @@ export const runFrame = async (request: MeasureRequest) => {
       frameRunSchema.parse(JSON.parse(output.read(getRunName(view, cycle)))),
     ),
   );
-  const report = formatFrameReport(
-    views.flatMap((view) =>
-      phases.map((phase) => analyzeFrameParts(runs, view, phase)),
+  const report = [
+    formatFrameReport(
+      views.flatMap((view) =>
+        phases.map((phase) => analyzeFrameParts(runs, view, phase)),
+      ),
+      runs.map((run) => ({
+        view: run.view,
+        cycle: run.cycle,
+        result: analyzeScreens({
+          run,
+          read: (name) => readScreen(output, name),
+        }),
+      })),
     ),
-    runs.map((run) => ({
-      view: run.view,
-      cycle: run.cycle,
-      result: analyzeScreens({
-        run,
-        read: (name) => readScreen(output, name),
-      }),
-    })),
-  );
+    ...formatPageInput(request.device.kind),
+  ].join('\n');
   output.write('report.md', `${report}\n`);
   console.log(report);
 };

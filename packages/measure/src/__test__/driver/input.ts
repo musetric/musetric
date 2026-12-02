@@ -1,10 +1,11 @@
-import { setTimeout } from 'node:timers/promises';
 import { z } from 'zod';
-import { type MeasureInput } from '../measureInput.js';
+import {
+  type InputPointer,
+  type MeasureInput,
+  playInput,
+} from '../measureInput.js';
+import { type CdpPage } from './cdp.js';
 import { type DeviceKind } from './device.js';
-
-const moveMs = 16;
-const tapMs = 60;
 
 export const measureInputSchema: z.ZodType<MeasureInput> = z.union([
   z.object({
@@ -17,20 +18,7 @@ export const measureInputSchema: z.ZodType<MeasureInput> = z.union([
   z.object({ kind: z.literal('tap'), x: z.number(), y: z.number() }),
 ]);
 
-export type CdpSend = (
-  method: string,
-  params: Record<string, unknown>,
-) => Promise<unknown>;
-
-type Point = { x: number; y: number };
-
-type Pointer = {
-  down: (point: Point) => Promise<unknown>;
-  move: (point: Point) => Promise<unknown>;
-  up: (point: Point) => Promise<unknown>;
-};
-
-const createTouch = (send: CdpSend): Pointer => ({
+const createTouch = (send: CdpPage['send']): InputPointer => ({
   down: async (point) =>
     send('Input.dispatchTouchEvent', {
       type: 'touchStart',
@@ -45,7 +33,7 @@ const createTouch = (send: CdpSend): Pointer => ({
     send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
 });
 
-const createMouse = (send: CdpSend): Pointer => ({
+const createMouse = (send: CdpPage['send']): InputPointer => ({
   down: async (point) =>
     send('Input.dispatchMouseEvent', {
       type: 'mousePressed',
@@ -71,27 +59,30 @@ const createMouse = (send: CdpSend): Pointer => ({
     }),
 });
 
-export const createPageInput = (send: CdpSend, kind: DeviceKind) => {
-  const pointer = kind === 'android' ? createTouch(send) : createMouse(send);
-  return async (input: MeasureInput) => {
-    if (input.kind === 'tap') {
-      const point = { x: input.x, y: input.y };
-      await pointer.down(point);
-      await setTimeout(tapMs);
-      await pointer.up(point);
-      return;
-    }
-    const steps = Math.max(1, Math.round(input.durationMs / moveMs));
-    await pointer.down({ x: input.fromX, y: input.y });
-    let point = { x: input.fromX, y: input.y };
-    for (let step = 1; step <= steps; step += 1) {
-      await setTimeout(input.durationMs / steps);
-      point = {
-        x: input.fromX + ((input.toX - input.fromX) * step) / steps,
-        y: input.y,
-      };
-      await pointer.move(point);
-    }
-    await pointer.up(point);
-  };
+const pagePointers: Partial<Record<DeviceKind, string>> = {
+  mac: 'mouse',
+  iphone: 'touch',
+};
+
+export const formatPageInput = (kind: DeviceKind) => {
+  const pagePointer = pagePointers[kind];
+  return pagePointer === undefined
+    ? []
+    : [
+        `Input: page ${pagePointer} events (isTrusted=false), not WebKit's input pipeline.`,
+      ];
+};
+
+export const createPageInput = (page: CdpPage, kind: DeviceKind) => {
+  const pagePointer = pagePointers[kind];
+  if (pagePointer !== undefined) {
+    return async (input: MeasureInput) => {
+      await page.evaluate(
+        `musetricMeasure.dispatch(${JSON.stringify(input)}, '${pagePointer}')`,
+      );
+    };
+  }
+  const pointer =
+    kind === 'android' ? createTouch(page.send) : createMouse(page.send);
+  return async (input: MeasureInput) => playInput(input, pointer);
 };

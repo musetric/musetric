@@ -54,6 +54,7 @@ const config: KnipConfig = {
       entry: [
         'scripts/**/*.ts',
         'src/**/*.measure.ts',
+        'src/__test__/injected/console.ts',
         'src/__test__/injected/page.ts',
         'src/__test__/injected/spectrogramWorker.ts',
       ],

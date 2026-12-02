@@ -4,7 +4,7 @@ import { analyzeCursor } from '../analysis/cursor.js';
 import { formatCursorTable, formatProtocol } from '../report.js';
 import { calibrationSchema, cursorRunSchema } from '../runs.js';
 import { type MeasureLog } from './cdp.js';
-import { measureInputSchema } from './input.js';
+import { formatPageInput, measureInputSchema } from './input.js';
 import { type MeasurePage, openMeasurePage } from './page.js';
 import {
   createOutput,
@@ -96,6 +96,7 @@ export const runCursor = async (request: MeasureRequest) => {
     '',
     formatSetup(latency),
     formatProtocol([run.protocol]),
+    ...formatPageInput(request.device.kind),
   ].join('\n');
   output.write('report.md', `${report}\n`);
   console.log(report);

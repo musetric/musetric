@@ -82,3 +82,20 @@ every report names the engine that answered. The variable goes before the
   `--device desktop`. `measure:delay` does not run there: WebView2 answers
   `Target.setAutoAttach`, through which the command reaches the spectrogram's
   worker, with `wasn't found`. The take comes from the app's native capture.
+- Mac app: `frontendMeasure=true pnpm exec tauri build --debug --bundles app`
+  in `packages/app`, with `--config` setting `identifier` to
+  `com.musetric.client.dev` and `productName` to `Musetric Dev`, started with
+  its window in front, then `--device mac`.
+- iPhone: `frontendMeasure=true pnpm build:ios --debug --export-method debugging`
+  installed over Musetric Dev, and `pymobiledevice3 webinspector cdp --port 9333`
+  serving the phone's Web Inspector, then `--device iphone`.
+
+WebKit offers these commands no protocol of its own, so a measure build for
+macOS or iOS carries the console of `src/__test__/injected/console.ts` in its
+page and in every worker, and the command reaches it through a relay of
+`src/__test__/driver/relay.ts`: over a socket to port 9336 on the Mac, through
+the bridge's `Runtime.evaluate` on the iPhone, since the bridge drops workers.
+The workers answer through the page, and their `fetch` gives the stems' range
+requests. A tap or a swipe there is played in the page as pointer events,
+`isTrusted` false, a mouse on the Mac and a touch on the iPhone, not through
+WebKit's input pipeline as CDP's input goes through Chromium's.

@@ -1,6 +1,7 @@
 import { type Engine } from '@musetric/engine';
 import { type CursorOptions, measureCursor } from './cursor.js';
 import { type DelayOptions, measureDelayTake } from './delay.js';
+import { dispatchInput } from './dispatch.js';
 import {
   type FailureOptions,
   measureFailure,
@@ -38,6 +39,7 @@ const installMeasure = (hooks: PageHooks) => {
       cursor: async (options: CursorOptions) =>
         measureCursor(hooks, options, input.send),
       inputDone: input.finish,
+      dispatch: dispatchInput,
       failure: async (options: FailureOptions) =>
         measureFailure(hooks, options),
       recovery: async () => measureRecovery(hooks),
