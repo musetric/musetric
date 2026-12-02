@@ -41,9 +41,21 @@ const windowWords = (window: PlayerWindow) => [
   window.loop?.toFrame ?? 0,
 ];
 
-const pagesOrRefused = (pages: Uint32Array | undefined): number[] => {
+const describe = (words: Float64Array) => {
+  const shown = Array.from(words.subarray(0, 9)).join(', ');
+  const more = words.length > 9 ? ', ...' : '';
+  return `[${shown}${more}] of ${words.length} words`;
+};
+
+const pagesOrRefused = (
+  pages: Uint32Array | undefined,
+  aim: Float64Array,
+  track: Float64Array,
+): number[] => {
   if (!pages) {
-    throw new Error('The page window refused its words');
+    throw new Error(
+      `The page window refused the aim ${describe(aim)} or the track ${describe(track)}`,
+    );
   }
   return Array.from(pages);
 };
@@ -71,10 +83,16 @@ export const createPageWindow = (sampleRate: number): PageWindow => ({
       ...windowWords(played),
     ]);
     return {
-      wanted: (track) => pagesOrRefused(pageWindowWanted(words, track)),
-      kept: (track) => pagesOrRefused(pageWindowKept(words, track)),
+      wanted: (track) =>
+        pagesOrRefused(pageWindowWanted(words, track), words, track),
+      kept: (track) =>
+        pagesOrRefused(pageWindowKept(words, track), words, track),
       order: (track, pages) =>
-        pagesOrRefused(pageWindowOrder(words, track, Uint32Array.from(pages))),
+        pagesOrRefused(
+          pageWindowOrder(words, track, Uint32Array.from(pages)),
+          words,
+          track,
+        ),
     };
   },
   stemPages: (layout) => {
@@ -83,7 +101,9 @@ export const createPageWindow = (sampleRate: number): PageWindow => ({
       Float64Array.from([layout.frameCount, ...layout.pageStarts]),
     );
     if (pages === undefined) {
-      throw new Error('The page window refused a layout');
+      throw new Error(
+        `The page window refused the layout of ${layout.pageStarts.length} pages over ${layout.frameCount} frames`,
+      );
     }
     return pages;
   },
@@ -94,7 +114,9 @@ export const createPageWindow = (sampleRate: number): PageWindow => ({
       Float64Array.from(takes.flatMap((take) => [take.pageCount, take.tempo])),
     );
     if (pages === undefined) {
-      throw new Error('The page window refused the takes');
+      throw new Error(
+        `The page window refused the takes ${JSON.stringify(takes)} with pages of ${pageFrameCount} frames`,
+      );
     }
     return pages;
   },

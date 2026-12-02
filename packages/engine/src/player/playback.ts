@@ -24,7 +24,7 @@ import {
   playerProcessorName,
 } from './protocol.cross.js';
 import { type EngineSeeksWriter } from './seeks.js';
-import { compileStretch } from './stretchModule.js';
+import { type CompileStretch } from './stretchModule.js';
 import {
   createWorkletMeasure,
   type EngineWorkletMeasured,
@@ -53,6 +53,7 @@ export type EnginePlayback = PlaybackSettings & {
 };
 
 export type CreateEnginePlaybackOptions = {
+  compileStretch: CompileStretch;
   context: AudioContext;
   audioOutput: EngineAudioOutput;
   outputClock: EngineOutputClock;
@@ -91,7 +92,7 @@ export const createEnginePlayback = async (
     options.tap?.recordPlayhead,
   );
   playhead.connect(playheadChannel.port2);
-  const compiling = compileStretch();
+  const compiling = options.compileStretch();
   await context.audioWorklet.addModule(playerWorkletUrl);
   const stretchModule = await compiling;
   const node = new AudioWorkletNode(context, playerProcessorName, {

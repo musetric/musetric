@@ -1,7 +1,9 @@
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::{
-    page_window::{Aim, Placement, TakePages, Window, resident_stem_pages, resident_take_pages},
+    page_window::{
+        Aim, Placement, TakePages, Window, resident_stem_pages, resident_take_pages, to_count,
+    },
     player::Loop,
     render::StemLayout,
 };
@@ -12,15 +14,6 @@ use crate::{
 )]
 const fn to_frame(value: f64) -> i64 {
     value as i64
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "a count of pages from JavaScript is a small whole number"
-)]
-const fn to_count(value: f64) -> usize {
-    value as usize
 }
 
 #[expect(
@@ -66,7 +59,7 @@ fn plan(aim: &[f64], track: &[f64]) -> Option<Planned> {
     let (&[take, song_start, tempo], layout_words) = track.split_first_chunk::<3>()?;
     let place = match take {
         0.0 => Placement::STEM,
-        1.0 => Placement::take(song_start, tempo, *layout_words.first()?, sample_rate),
+        1.0 => Placement::take(song_start, tempo, *layout_words.first()?),
         _ => return None,
     };
     Some(Planned {
@@ -91,12 +84,6 @@ pub fn page_window_wanted(aim: &[f64], track: &[f64]) -> Option<Vec<u32>> {
 pub fn page_window_order(aim: &[f64], track: &[f64], pages: &[u32]) -> Option<Vec<u32>> {
     let planned = plan(aim, track)?;
     let found: Vec<usize> = pages.iter().map(|page| *page as usize).collect();
-    if found
-        .iter()
-        .any(|page| *page >= planned.layout.page_starts.len())
-    {
-        return None;
-    }
     Some(indexes(planned.aim.order(
         &planned.layout,
         &planned.place,
@@ -113,6 +100,9 @@ pub fn page_window_kept(aim: &[f64], track: &[f64]) -> Option<Vec<u32>> {
 #[wasm_bindgen(js_name = residentStemPages)]
 #[must_use]
 pub fn resident_stem_pages_of(sample_rate: f64, layout_words: &[f64]) -> Option<usize> {
+    if !sample_rate.is_finite() || !layout_words.iter().all(|word| word.is_finite()) {
+        return None;
+    }
     layout(layout_words).map(|laid| resident_stem_pages(&laid, sample_rate))
 }
 
@@ -120,7 +110,11 @@ pub fn resident_stem_pages_of(sample_rate: f64, layout_words: &[f64]) -> Option<
 #[must_use]
 pub fn resident_take_pages_of(sample_rate: f64, page_frames: f64, takes: &[f64]) -> Option<usize> {
     let (pairs, rest) = takes.as_chunks::<2>();
-    if !rest.is_empty() {
+    let finite = [sample_rate, page_frames]
+        .iter()
+        .chain(takes)
+        .all(|word| word.is_finite());
+    if !rest.is_empty() || !finite {
         return None;
     }
     let found: Vec<TakePages> = pairs

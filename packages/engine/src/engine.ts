@@ -21,6 +21,7 @@ import {
   type EnginePosition,
 } from './player/position.js';
 import { createEngineSeeks, type EngineSeeks } from './player/seeks.js';
+import { createStretchCompiler } from './player/stretchModule.js';
 import { createEngineProject, type EngineProject } from './project/index.js';
 import {
   type EngineFeature,
@@ -71,6 +72,7 @@ export type Engine = {
 export const createEngine = (): Engine => {
   let context = createAudioContext();
   const getContext = () => context;
+  const compileStretch = createStretchCompiler();
   const outputClock = createEngineOutputClock(context);
   const store = createStore(initialEngineState);
   const position = createEnginePosition();
@@ -141,6 +143,7 @@ export const createEngine = (): Engine => {
     waveform: createEngineWaveform(store),
     view: createEngineView(store),
     project: createEngineProject({
+      compileStretch,
       store,
       sampleRate: context.sampleRate,
       spectrogramPort: spectrogramChannel.port1,
@@ -173,6 +176,7 @@ export const createEngine = (): Engine => {
       },
     }),
     player: createEnginePlayer({
+      compileStretch,
       getContext,
       audioOutput,
       outputClock,

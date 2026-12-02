@@ -137,10 +137,15 @@ export const createPageReads = (options: PageReadsOptions): PageReads => {
         state.reading.delete(index);
       }
     }
-    const queue = [
-      ...missing,
-      ...pageWindow.aim(window, window).order(state.words, [...state.asked]),
-    ];
+    const queue =
+      state.asked.size > 0
+        ? [
+            ...missing,
+            ...pageWindow
+              .aim(window, window)
+              .order(state.words, [...state.asked]),
+          ]
+        : missing;
     for (const index of queue) {
       if (
         state.reading.has(index) ||
@@ -224,8 +229,14 @@ export const createPageReads = (options: PageReadsOptions): PageReads => {
         if (mean) {
           lead.means.delete(index);
           options.putLeadPage({ index, samples: mean });
-        } else {
+        } else if (index >= 0 && index < lead.layout.pageStarts.length) {
           lead.asked.add(index);
+        } else {
+          options.failed(
+            new Error(
+              `The lead has no page ${index} of its ${lead.layout.pageStarts.length}`,
+            ),
+          );
         }
       }
       pump(lead);

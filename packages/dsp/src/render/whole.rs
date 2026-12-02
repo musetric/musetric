@@ -6,7 +6,7 @@ use super::{
 use crate::{
     BoxedError,
     page_mix::{PageMixer, PageShape},
-    page_window::{Aim, Placement, Window},
+    page_window::{Placement, playing_pages},
 };
 
 pub const QUANTUM: usize = 128;
@@ -19,7 +19,7 @@ pub struct StemLayout {
 }
 
 impl StemLayout {
-    fn page_end(&self, index: usize) -> i64 {
+    pub(crate) fn page_end(&self, index: usize) -> i64 {
         self.page_starts
             .get(index + 1)
             .copied()
@@ -50,12 +50,9 @@ struct Paged {
 }
 
 impl Paged {
-    fn wanted(&self, aim: &Aim) -> Range<usize> {
-        let pages = aim.wanted(&self.layout, &self.place);
-        match (pages.iter().min(), pages.iter().max()) {
-            (Some(first), Some(last)) => *first..*last + 1,
-            _ => self.resident.end..self.resident.end,
-        }
+    fn wanted(&self, frame: f64, sample_rate: f64) -> Range<usize> {
+        playing_pages(frame, sample_rate, &self.layout, &self.place)
+            .unwrap_or(self.resident.end..self.resident.end)
     }
 }
 
@@ -88,12 +85,7 @@ impl Pager {
                 .mixer()
                 .set_track(track, layout.frame_count, &layout.page_starts)?;
             let place = taken.map_or(Placement::STEM, |(song_start, tempo)| {
-                Placement::take(
-                    song_start,
-                    tempo,
-                    frame_to_f64(layout.frame_count),
-                    sample_rate,
-                )
+                Placement::take(song_start, tempo, frame_to_f64(layout.frame_count))
             });
             tracks.push(Paged {
                 track,
@@ -115,13 +107,9 @@ impl Pager {
         mixer: &mut PageMixer,
         frame: i64,
     ) -> Result<(), BoxedError> {
-        let at = Window {
-            frame: frame_to_f64(frame),
-            loop_span: None,
-        };
-        let aim = Aim::new(at, at, self.sample_rate);
+        let at = frame_to_f64(frame);
         for paged in &mut self.tracks {
-            let wanted = paged.wanted(&aim);
+            let wanted = paged.wanted(at, self.sample_rate);
             let held = paged.resident.clone();
             for index in held.start..wanted.start.min(held.end) {
                 mixer.drop_page(paged.track, index)?;

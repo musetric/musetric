@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use crate::{page_mix::CROSSFADE_FRAMES, player::Loop, render::StemLayout};
 
 const BEHIND_SECONDS: f64 = 4.0;
@@ -22,28 +24,22 @@ pub struct Window {
 pub struct Placement {
     pub song_start: f64,
     pub tempo: f64,
-    pub heard: Span,
+    pub end: f64,
 }
 
 impl Placement {
     pub const STEM: Self = Self {
         song_start: 0.0,
         tempo: 1.0,
-        heard: Span {
-            from: f64::NEG_INFINITY,
-            to: f64::INFINITY,
-        },
+        end: f64::INFINITY,
     };
 
     #[must_use]
-    pub fn take(song_start: f64, tempo: f64, frame_count: f64, sample_rate: f64) -> Self {
+    pub fn take(song_start: f64, tempo: f64, frame_count: f64) -> Self {
         Self {
             song_start,
             tempo,
-            heard: Span {
-                from: song_start - TAKE_LEAD_SECONDS * sample_rate,
-                to: song_start + frame_count * tempo,
-            },
+            end: song_start + frame_count * tempo,
         }
     }
 
@@ -54,7 +50,7 @@ impl Placement {
 
 #[expect(
     clippy::cast_precision_loss,
-    reason = "a frame of a track and a count of pages are far below the f64 mantissa"
+    reason = "a frame of a track is far below the f64 mantissa"
 )]
 const fn to_f64(value: i64) -> f64 {
     value as f64
@@ -73,69 +69,80 @@ const fn count_to_f64(value: usize) -> f64 {
     clippy::cast_sign_loss,
     reason = "a count of pages is whole and positive"
 )]
-const fn to_count(value: f64) -> usize {
+pub(crate) const fn to_count(value: f64) -> usize {
     value as usize
 }
 
-fn page_start(layout: &StemLayout, index: usize) -> f64 {
-    to_f64(layout.page_starts[index])
+fn behind(frame: f64, sample_rate: f64) -> Span {
+    Span {
+        from: frame - BEHIND_SECONDS * sample_rate,
+        to: frame,
+    }
 }
 
-fn page_end(layout: &StemLayout, index: usize) -> f64 {
-    to_f64(
-        layout
-            .page_starts
-            .get(index + 1)
-            .copied()
-            .unwrap_or(layout.frame_count),
-    )
-}
-
-fn ahead(frame: f64, frame_count: f64, loop_span: Option<Loop>, spans: &mut Vec<Span>) {
+fn ahead(frame: f64, frame_count: f64, loop_span: Option<Loop>) -> (Span, Option<Span>) {
     let to = frame + frame_count;
     match loop_span {
-        Some(span) if frame < span.to && to > span.to => {
-            spans.push(Span {
+        Some(span) if frame < span.to && to > span.to => (
+            Span {
                 from: frame,
                 to: span.to,
-            });
-            spans.push(Span {
+            },
+            Some(Span {
                 from: span.from,
                 to: span.from + (to - span.to),
-            });
-        }
-        _ => spans.push(Span { from: frame, to }),
+            }),
+        ),
+        _ => (Span { from: frame, to }, None),
     }
+}
+
+fn push_ahead(spans: &mut Vec<Span>, (first, wrapped): (Span, Option<Span>)) {
+    spans.push(first);
+    spans.extend(wrapped);
+}
+
+fn span_pages(layout: &StemLayout, place: &Placement, span: Span) -> Range<usize> {
+    let from = place.track_frame(span.from).floor().max(0.0);
+    let to = place
+        .track_frame(span.to.min(place.end))
+        .ceil()
+        .min(to_f64(layout.frame_count));
+    let starts = &layout.page_starts;
+    let first = starts
+        .partition_point(|start| to_f64(*start) <= from)
+        .saturating_sub(1);
+    let below = starts.partition_point(|start| to_f64(*start) < to);
+    let last = if to_f64(layout.frame_count) > from {
+        below
+    } else {
+        below.min(starts.len().saturating_sub(1))
+    };
+    first..last.max(first)
 }
 
 fn pages_of(layout: &StemLayout, place: &Placement, spans: &[Span]) -> Vec<usize> {
-    let mut found = vec![false; layout.page_starts.len()];
-    for span in spans {
-        let from = place
-            .track_frame(span.from.max(place.heard.from))
-            .floor()
-            .max(0.0);
-        let to = place
-            .track_frame(span.to.min(place.heard.to))
-            .ceil()
-            .min(to_f64(layout.frame_count));
-        for (index, slot) in found.iter_mut().enumerate() {
-            if page_start(layout, index) < to && page_end(layout, index) > from {
-                *slot = true;
-            }
+    let mut ranges: Vec<Range<usize>> = spans
+        .iter()
+        .map(|span| span_pages(layout, place, *span))
+        .filter(|range| !range.is_empty())
+        .collect();
+    ranges.sort_by_key(|range| range.start);
+    let mut pages: Vec<usize> = Vec::new();
+    for page in ranges.into_iter().flatten() {
+        if pages.last().is_none_or(|last| *last < page) {
+            pages.push(page);
         }
     }
-    found
-        .iter()
-        .enumerate()
-        .filter_map(|(index, slot)| slot.then_some(index))
-        .collect()
+    pages
 }
 
 fn play_distance(layout: &StemLayout, place: &Placement, index: usize, target: &Window) -> f64 {
+    let Some(start) = layout.page_starts.get(index).copied().map(to_f64) else {
+        return f64::INFINITY;
+    };
     let frame = place.track_frame(target.frame);
-    let start = page_start(layout, index);
-    let end = page_end(layout, index);
+    let end = to_f64(layout.page_end(index));
     let near = (start - frame).max(frame + 1.0 - end).max(0.0);
     let Some(span) = target.loop_span else {
         return near;
@@ -158,15 +165,10 @@ impl Aim {
     #[must_use]
     pub fn new(target: Window, played: Window, sample_rate: f64) -> Self {
         let frame = target.frame;
-        let mut want = vec![Span {
-            from: frame - BEHIND_SECONDS * sample_rate,
-            to: frame,
-        }];
-        ahead(
-            frame,
-            AHEAD_SECONDS * sample_rate,
-            target.loop_span,
+        let mut want = vec![behind(frame, sample_rate)];
+        push_ahead(
             &mut want,
+            ahead(frame, AHEAD_SECONDS * sample_rate, target.loop_span),
         );
         if let Some(span) = target.loop_span {
             want.push(Span {
@@ -179,11 +181,9 @@ impl Aim {
             from: frame - (BEHIND_SECONDS + KEEP_SECONDS) * sample_rate,
             to: frame + (AHEAD_SECONDS + KEEP_SECONDS) * sample_rate,
         });
-        ahead(
-            played.frame,
-            AHEAD_SECONDS * sample_rate,
-            played.loop_span,
+        push_ahead(
             &mut keep,
+            ahead(played.frame, AHEAD_SECONDS * sample_rate, played.loop_span),
         );
         Self { target, want, keep }
     }
@@ -214,9 +214,24 @@ impl Aim {
     }
 }
 
-fn span_pages(layout: &StemLayout, frame_count: f64) -> f64 {
+#[must_use]
+pub fn playing_pages(
+    frame: f64,
+    sample_rate: f64,
+    layout: &StemLayout,
+    place: &Placement,
+) -> Option<Range<usize>> {
+    let (ahead_span, _) = ahead(frame, AHEAD_SECONDS * sample_rate, None);
+    [behind(frame, sample_rate), ahead_span]
+        .into_iter()
+        .map(|span| span_pages(layout, place, span))
+        .filter(|range| !range.is_empty())
+        .reduce(|left, right| left.start.min(right.start)..left.end.max(right.end))
+}
+
+fn span_page_count(layout: &StemLayout, frame_count: f64) -> f64 {
     let shortest = (0..layout.page_starts.len().saturating_sub(1))
-        .map(|index| page_end(layout, index) - page_start(layout, index))
+        .map(|index| to_f64(layout.page_end(index) - layout.page_starts[index]))
         .reduce(f64::min);
     shortest.map_or(count_to_f64(layout.page_starts.len()), |found| {
         (frame_count / found).ceil() + 1.0
@@ -226,7 +241,8 @@ fn span_pages(layout: &StemLayout, frame_count: f64) -> f64 {
 #[must_use]
 pub fn resident_stem_pages(layout: &StemLayout, sample_rate: f64) -> usize {
     let window = (BEHIND_SECONDS + AHEAD_SECONDS + 2.0 * KEEP_SECONDS) * sample_rate;
-    let pages = span_pages(layout, window) + span_pages(layout, AHEAD_SECONDS * sample_rate);
+    let pages =
+        span_page_count(layout, window) + span_page_count(layout, AHEAD_SECONDS * sample_rate);
     to_count(count_to_f64(layout.page_starts.len()).min(pages))
 }
 

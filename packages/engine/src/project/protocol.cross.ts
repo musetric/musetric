@@ -52,6 +52,7 @@ export type EngineProjectOutboundMethods = {
 
 export type EngineProjectInboundMethods = {
   booted: () => void;
+  bootFailed: (message: { message: string }) => void;
   playerConnected: (message: { mounted: boolean }) => void;
   setState: (message: { status: 'error' }) => void;
   setRealtimeState: (message: { status: 'success' | 'error' }) => void;
@@ -77,6 +78,7 @@ export const engineProjectChannel = createMessageChannel<
   inbound: {
     keys: [
       'booted',
+      'bootFailed',
       'playerConnected',
       'setState',
       'setRealtimeState',
