@@ -3057,6 +3057,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "musetric-native-engine"
+version = "0.1.0"
+dependencies = [
+ "musetric-dsp",
+ "rtrb",
+]
+
+[[package]]
 name = "musetric-server"
 version = "0.1.0"
 dependencies = [
@@ -4220,6 +4228,12 @@ checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
 dependencies = [
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "rtrb"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5974e397833d890f2f74963408e0d4a6cd8eda2f6a445ae06750291b5d7a997e"
 
 [[package]]
 name = "rubato"

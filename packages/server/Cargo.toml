@@ -98,7 +98,7 @@ opt-level = 3
 workspace = true
 
 [workspace]
-members = ["crates/*", "../app/src-tauri", "../dsp"]
+members = ["crates/*", "../app/src-tauri", "../dsp", "../nativeEngine"]
 resolver = "3"
 
 [patch.crates-io]

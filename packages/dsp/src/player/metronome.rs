@@ -1,4 +1,4 @@
-use std::f64::consts::PI;
+use std::{f64::consts::PI, mem};
 
 use super::range::PlayRange;
 use crate::render::{CHANNELS, js_round};
@@ -30,6 +30,18 @@ struct Segment {
     to: f64,
     start: usize,
     frames: usize,
+}
+
+pub struct Beats {
+    beats: Vec<i32>,
+    downbeats: Vec<u8>,
+}
+
+impl Beats {
+    #[must_use]
+    pub const fn new(beats: Vec<i32>, downbeats: Vec<u8>) -> Self {
+        Self { beats, downbeats }
+    }
 }
 
 pub struct Metronome {
@@ -108,9 +120,10 @@ impl Metronome {
         }
     }
 
-    pub fn set_beats(&mut self, beats: Vec<i32>, downbeats: Vec<u8>) {
-        self.beats = beats;
-        self.downbeats = downbeats;
+    pub fn install_beats(&mut self, mut beats: Beats) -> Beats {
+        mem::swap(&mut self.beats, &mut beats.beats);
+        mem::swap(&mut self.downbeats, &mut beats.downbeats);
+        beats
     }
 
     pub const fn set(&mut self, enabled: bool, volume: f64) {

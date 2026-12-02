@@ -2,6 +2,7 @@ mod command;
 mod cut_fade;
 mod event;
 mod glide;
+mod kinds;
 mod metronome;
 mod motion;
 mod playhead;
@@ -9,13 +10,15 @@ mod range;
 mod recording;
 mod timeline;
 mod transport;
+pub mod words;
 
 use std::collections::VecDeque;
 
 pub use command::{Command, Latency, Setting, Transport};
 pub use cut_fade::CutFade;
 pub use event::{Ack, Event};
-pub use metronome::{Metronome, Span};
+pub use kinds::{PlayerCommandKind, PlayerEventKind, PlayerMotionKind};
+pub use metronome::{Beats, Metronome, Span};
 pub use motion::Motion;
 pub use playhead::{PlayheadLine, Shape};
 pub use range::{Loop, PlayRange};

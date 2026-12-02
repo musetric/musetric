@@ -1,6 +1,6 @@
-use super::kinds::{PlayerCommandKind, PlayerEventKind, PlayerMotionKind};
-use crate::player::{
+use super::{
     Ack, Command, Event, Latency, Loop, Motion, PlayRange, PlayheadLine, Setting, Shape, Transport,
+    kinds::{PlayerCommandKind, PlayerEventKind, PlayerMotionKind},
 };
 
 const COMMAND_KINDS: [PlayerCommandKind; 16] = [
@@ -127,7 +127,8 @@ fn transport(kind: PlayerCommandKind, fields: &[f64]) -> Option<Transport> {
     Some(order)
 }
 
-pub(super) fn command(words: &[f64]) -> Option<Command> {
+#[must_use]
+pub fn command(words: &[f64]) -> Option<Command> {
     if !words.iter().all(|word| word.is_finite()) {
         return None;
     }
@@ -203,7 +204,7 @@ fn push_line(words: &mut Vec<f64>, line: &PlayheadLine) {
     push_loop(words, line.loop_span);
 }
 
-pub(super) fn event(words: &mut Vec<f64>, event: &Event, samples: &[f32]) {
+pub fn event(words: &mut Vec<f64>, event: &Event, samples: &[f32]) {
     match event {
         Event::Ack(ack) => push_ack(words, ack),
         Event::Mounted => words.push(event_kind(PlayerEventKind::Mounted)),
