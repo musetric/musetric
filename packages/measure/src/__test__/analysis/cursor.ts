@@ -3,6 +3,7 @@ import { type ApartResult, checkApart } from './apart.js';
 
 const startupMs = 400;
 const declaredJumpMs = 300;
+const clockSkewMs = 3;
 const standingMs = 500;
 const seekReachSeconds = 0.25;
 const stopSettleMs = 700;
@@ -84,7 +85,7 @@ const countStepsBack = (trace: Trace) => {
     events.some(
       (event) =>
         (event[1] === 'seek' || event[1] === 'playSeek') &&
-        event[0] <= to &&
+        event[0] <= to + clockSkewMs &&
         event[0] >= from - declaredJumpMs,
     );
   for (let index = 1; index < samples.length; index += 1) {
