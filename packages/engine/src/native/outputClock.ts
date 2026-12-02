@@ -8,6 +8,12 @@ import { type NativeClock } from './bridge.js';
 const nanosPerMs = 1_000_000;
 const nanosPerSecond = 1_000_000_000;
 const moveSeconds = 0.0005;
+const aheadReadings = 9;
+
+const readMedian = (values: readonly number[]) => {
+  const sorted = values.toSorted((left, right) => left - right);
+  return sorted[Math.floor(sorted.length / 2)];
+};
 
 const readMonotonicOffsetMs = (): number => {
   const offset = readAndroidClockOffset();
@@ -27,6 +33,7 @@ export const createNativeOutputClock = (
   const offsetMs = readMonotonicOffsetMs();
   const listeners = new Set<(reading: OutputClockReading) => void>();
   let published: OutputClockReading | undefined = undefined;
+  const aheads: number[] = [];
   let settled: (() => void) | undefined = undefined;
   const settledPromise = new Promise<void>((resolve) => {
     settled = resolve;
@@ -50,17 +57,24 @@ export const createNativeOutputClock = (
     setActive: () => undefined,
     attach: () => {
       published = undefined;
+      aheads.length = 0;
     },
     update: (clock) => {
       const heardMs = clock.nanos / nanosPerMs - offsetMs;
-      const reading = {
-        clockOffset:
-          clock.frame / sampleRate - (performance.timeOrigin + heardMs) / 1000,
-        renderAhead: Math.max(
+      aheads.push(
+        Math.max(
           0,
           (clock.written - clock.frame) / sampleRate -
             (clock.readNanos - clock.nanos) / nanosPerSecond,
         ),
+      );
+      if (aheads.length > aheadReadings) {
+        aheads.shift();
+      }
+      const reading = {
+        clockOffset:
+          clock.frame / sampleRate - (performance.timeOrigin + heardMs) / 1000,
+        renderAhead: readMedian(aheads),
       };
       if (!moved(reading)) {
         return;
