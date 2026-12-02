@@ -10,11 +10,6 @@ const nanosPerSecond = 1_000_000_000;
 const moveSeconds = 0.0005;
 const aheadReadings = 9;
 
-const readMedian = (values: readonly number[]) => {
-  const sorted = values.toSorted((left, right) => left - right);
-  return sorted[Math.floor(sorted.length / 2)];
-};
-
 const readMonotonicOffsetMs = (): number => {
   const offset = readAndroidClockOffset();
   if (offset === undefined) {
@@ -39,10 +34,11 @@ export const createNativeOutputClock = (
     settled = resolve;
   });
 
-  const moved = (reading: OutputClockReading) =>
+  const moved = (reading: OutputClockReading, burstFrames: number) =>
     !published ||
     Math.abs(reading.clockOffset - published.clockOffset) >= moveSeconds ||
-    Math.abs(reading.renderAhead - published.renderAhead) >= moveSeconds;
+    Math.abs(reading.renderAhead - published.renderAhead) >=
+      Math.max(moveSeconds, burstFrames / sampleRate / 2);
 
   return {
     read: () => published,
@@ -74,9 +70,9 @@ export const createNativeOutputClock = (
       const reading = {
         clockOffset:
           clock.frame / sampleRate - (performance.timeOrigin + heardMs) / 1000,
-        renderAhead: readMedian(aheads),
+        renderAhead: Math.max(0, ...aheads),
       };
-      if (!moved(reading)) {
+      if (!moved(reading, clock.burstFrames)) {
         return;
       }
       published = reading;
