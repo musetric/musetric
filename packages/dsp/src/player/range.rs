@@ -1,4 +1,4 @@
-use crate::page_mix::LoopRange;
+use crate::page_mix::{LoopRange, wrap_loop};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Loop {
@@ -9,10 +9,7 @@ pub struct Loop {
 impl Loop {
     #[must_use]
     pub fn wrap(&self, frame: f64) -> f64 {
-        if frame < self.to {
-            return frame;
-        }
-        self.from + (frame - self.from) % (self.to - self.from)
+        wrap_loop(frame, self.from, self.to)
     }
 }
 
