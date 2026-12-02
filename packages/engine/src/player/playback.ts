@@ -1,4 +1,3 @@
-import stretchWasmUrl from '@musetric/dsp/stretch.wasm?url';
 import { type PlayerMotion } from '@musetric/transport';
 import {
   type ControlledPromise,
@@ -25,6 +24,7 @@ import {
   playerProcessorName,
 } from './protocol.cross.js';
 import { type EngineSeeksWriter } from './seeks.js';
+import { compileStretch } from './stretchModule.js';
 import {
   createWorkletMeasure,
   type EngineWorkletMeasured,
@@ -91,9 +91,7 @@ export const createEnginePlayback = async (
     options.tap?.recordPlayhead,
   );
   playhead.connect(playheadChannel.port2);
-  const compiling = fetch(stretchWasmUrl)
-    .then(async (response) => response.arrayBuffer())
-    .then(WebAssembly.compile);
+  const compiling = compileStretch();
   await context.audioWorklet.addModule(playerWorkletUrl);
   const stretchModule = await compiling;
   const node = new AudioWorkletNode(context, playerProcessorName, {

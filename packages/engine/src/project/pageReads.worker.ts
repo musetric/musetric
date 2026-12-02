@@ -1,5 +1,4 @@
 import { type StemType, stemTypes } from '@musetric/audio/es';
-import { pageEndFrame } from '../player/pageLayout.cross.js';
 import {
   type PlayerPage,
   type PlayerPageKey,
@@ -8,63 +7,18 @@ import {
   type PlayerWindow,
   stemTracks,
 } from '../player/protocol.cross.js';
-import { type EngineRange } from '../protocol.cross.js';
 import { type SpectrogramPage } from '../spectrogram/protocol.cross.js';
+import { createPageWindow } from './pageWindow.worker.js';
 import { type StemPageReaders } from './stemPageReaders.worker.js';
 import { createTakeTracks, type TakeSource } from './takeTracks.worker.js';
 import {
   abortReads,
-  byPlayDistance,
   createTrackReads,
-  type FrameSpan,
-  pagesOf,
   type TrackPage,
   type TrackReads,
 } from './trackReads.worker.js';
 
-const behindSeconds = 4;
-const aheadSeconds = 8;
-const keepSeconds = 4;
-const loopPinSeconds = 4;
-const crossfadeFrameCount = 1488;
 const readsPerStem = 2;
-
-const spanPageCount = (layout: PlayerStemLayout, frameCount: number) => {
-  let shortest = Infinity;
-  for (let index = 0; index + 1 < layout.pageStarts.length; index += 1) {
-    shortest = Math.min(
-      shortest,
-      pageEndFrame(layout, index) - layout.pageStarts[index],
-    );
-  }
-  return shortest === Infinity
-    ? layout.pageStarts.length
-    : Math.ceil(frameCount / shortest) + 1;
-};
-
-const residentPageCount = (layout: PlayerStemLayout, sampleRate: number) =>
-  Math.min(
-    layout.pageStarts.length,
-    spanPageCount(
-      layout,
-      (behindSeconds + aheadSeconds + 2 * keepSeconds) * sampleRate,
-    ) + spanPageCount(layout, aheadSeconds * sampleRate),
-  );
-
-const aheadSpans = (
-  frameIndex: number,
-  frameCount: number,
-  loop: EngineRange | undefined,
-): FrameSpan[] => {
-  const to = frameIndex + frameCount;
-  if (!loop || frameIndex >= loop.toFrame || to <= loop.toFrame) {
-    return [{ from: frameIndex, to }];
-  }
-  return [
-    { from: frameIndex, to: loop.toFrame },
-    { from: loop.fromFrame, to: loop.fromFrame + (to - loop.toFrame) },
-  ];
-};
 
 export type PageReadsOptions = {
   readers: StemPageReaders;
@@ -90,6 +44,7 @@ export type PageReads = {
 
 export const createPageReads = (options: PageReadsOptions): PageReads => {
   const { readers, layouts, sampleRate } = options;
+  const pageWindow = createPageWindow(sampleRate);
   const stems = stemTypes.map((stem) => ({
     ...createTrackReads(
       stemTracks[stem],
@@ -109,15 +64,13 @@ export const createPageReads = (options: PageReadsOptions): PageReads => {
   }));
   const [lead] = stems;
   const stemLimit = stemTypes.reduce(
-    (sum, stem) => sum + residentPageCount(layouts[stem], sampleRate),
+    (sum, stem) => sum + pageWindow.stemPages(layouts[stem]),
     0,
   );
   const takes = createTakeTracks({
     sources: options.takes,
     sampleRate,
-    windowFrameCount:
-      (behindSeconds + 2 * aheadSeconds + 2 * keepSeconds + loopPinSeconds) *
-      sampleRate,
+    pageWindow,
   });
   let window: PlayerWindow = { frameIndex: 0 };
   let played = window;
@@ -186,7 +139,7 @@ export const createPageReads = (options: PageReadsOptions): PageReads => {
     }
     const queue = [
       ...missing,
-      ...[...state.asked].sort(byPlayDistance(state, window)),
+      ...pageWindow.aim(window, window).order(state.words, [...state.asked]),
     ];
     for (const index of queue) {
       if (
@@ -236,37 +189,10 @@ export const createPageReads = (options: PageReadsOptions): PageReads => {
     },
     requestTarget: (next) => {
       window = next;
-      const { frameIndex, loop } = next;
-      const wantSpans = [
-        { from: frameIndex - behindSeconds * sampleRate, to: frameIndex },
-        ...aheadSpans(frameIndex, aheadSeconds * sampleRate, loop),
-        ...(loop
-          ? [
-              {
-                from: loop.fromFrame - crossfadeFrameCount,
-                to: Math.min(
-                  loop.toFrame,
-                  loop.fromFrame + loopPinSeconds * sampleRate,
-                ),
-              },
-            ]
-          : []),
-      ];
-      const keepSpans = [
-        ...wantSpans,
-        {
-          from: frameIndex - (behindSeconds + keepSeconds) * sampleRate,
-          to: frameIndex + (aheadSeconds + keepSeconds) * sampleRate,
-        },
-        ...aheadSpans(
-          played.frameIndex,
-          aheadSeconds * sampleRate,
-          played.loop,
-        ),
-      ];
+      const aim = pageWindow.aim(next, played);
       const dropped: PlayerPageKey[] = [];
       for (const state of tracks()) {
-        const keep = new Set(pagesOf(state, keepSpans));
+        const keep = new Set(aim.kept(state.words));
         for (const index of state.resident) {
           if (!keep.has(index)) {
             state.resident.delete(index);
@@ -274,9 +200,7 @@ export const createPageReads = (options: PageReadsOptions): PageReads => {
             dropped.push({ track: state.track, index });
           }
         }
-        state.wanted = pagesOf(state, wantSpans).sort(
-          byPlayDistance(state, next),
-        );
+        state.wanted = aim.wanted(state.words);
         for (const [index, controller] of state.reading) {
           if (!state.wanted.includes(index) && !state.asked.has(index)) {
             controller.abort();

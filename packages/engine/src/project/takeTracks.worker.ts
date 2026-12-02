@@ -1,13 +1,12 @@
 import { stemTypes } from '@musetric/audio/es';
 import { type PlayerTakeTrack } from '../player/protocol.cross.js';
+import { type PageWindow, trackWords } from './pageWindow.worker.js';
 import { takePageFrameCount } from './takePages.worker.js';
 import {
   createTrackReads,
   type TrackPage,
   type TrackReads,
 } from './trackReads.worker.js';
-
-const leadSeconds = 0.5;
 
 export type TakeSource = Omit<PlayerTakeTrack, 'track' | 'sounding'> & {
   key: string;
@@ -19,27 +18,22 @@ type Take = {
   state: TrackReads;
 };
 
-const openTake = (
-  source: TakeSource,
-  track: number,
-  sampleRate: number,
-): Take => ({
+const openTake = (source: TakeSource, track: number): Take => ({
   source,
   state: {
     ...createTrackReads(track, source, source.read),
-    heard: {
-      from: source.songStartFrame - leadSeconds * sampleRate,
-      to: source.songStartFrame + source.frameCount * source.tempo,
-    },
-    songStartFrame: source.songStartFrame,
-    tempo: source.tempo,
+    words: trackWords(source, {
+      take: true,
+      songStartFrame: source.songStartFrame,
+      tempo: source.tempo,
+    }),
   },
 });
 
 export type TakeTracksOptions = {
   sources: TakeSource[];
   sampleRate: number;
-  windowFrameCount: number;
+  pageWindow: PageWindow;
 };
 
 export type TakeTracks = {
@@ -52,7 +46,7 @@ export type TakeTracks = {
 };
 
 export const createTakeTracks = (options: TakeTracksOptions): TakeTracks => {
-  const { sampleRate } = options;
+  const { sampleRate, pageWindow } = options;
   let sounding: Take[] = [];
   let incoming: Take[] | undefined = undefined;
 
@@ -74,7 +68,7 @@ export const createTakeTracks = (options: TakeTracksOptions): TakeTracks => {
         track += 1;
       }
       used.add(track);
-      return openTake(source, track, sampleRate);
+      return openTake(source, track);
     });
   };
 
@@ -102,20 +96,14 @@ export const createTakeTracks = (options: TakeTracksOptions): TakeTracks => {
         octave: take.source.octave,
         sounding: sounding.includes(take),
       })),
-    pageLimit: () => {
-      const states = held().map((take) => take.state);
-      const slowest = Math.min(...states.map((state) => state.tempo));
-      const pages = states.reduce(
-        (sum, state) => sum + state.layout.pageStarts.length,
-        0,
-      );
-      const window = options.windowFrameCount + leadSeconds * sampleRate;
-      return Math.min(
-        pages,
-        Math.ceil(window / (slowest * takePageFrameCount(sampleRate))) +
-          2 * states.length,
-      );
-    },
+    pageLimit: () =>
+      pageWindow.takePages(
+        held().map((take) => ({
+          pageCount: take.state.layout.pageStarts.length,
+          tempo: take.source.tempo,
+        })),
+        takePageFrameCount(sampleRate),
+      ),
     set: (sources) =>
       change(() => {
         incoming = place(sources);

@@ -7,6 +7,7 @@ import { createLazyMount } from '@musetric/utils/cross/lazyMount';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type PlayerWindow } from '../player/protocol.cross.js';
+import { compileStretch } from '../player/stretchModule.js';
 import projectWorkerUrl from './project.worker.ts?worker&url';
 import {
   engineProjectChannel,
@@ -202,7 +203,10 @@ export const createEngineProject = (
   return {
     port,
     boot: async () => {
-      port.methods.boot({ spectrogramPort });
+      port.methods.boot({
+        spectrogramPort,
+        stretchModule: await compileStretch(),
+      });
 
       return bootPromise.promise;
     },

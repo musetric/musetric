@@ -11,7 +11,10 @@ export type SettledLoopTry = {
 };
 
 export type EngineProjectOutboundMethods = {
-  boot: (message: { spectrogramPort: MessagePort }) => void;
+  boot: (message: {
+    spectrogramPort: MessagePort;
+    stretchModule: WebAssembly.Module;
+  }) => void;
   connectPlayer: (message: { playerPort: MessagePort }) => void;
   mount: (message: { projectId: number; sampleRate: number }) => void;
   unmount: () => void;

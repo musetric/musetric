@@ -1,16 +1,15 @@
 use std::ops::Range;
 
 use super::{
-    CHANNELS, Parts, Piece, Quantum, Renderer, STEM_COUNT, Target,
-    time_pitch::{frame_to_f64, whole_to_i64},
+    CHANNELS, Parts, Piece, Quantum, Renderer, STEM_COUNT, Target, time_pitch::frame_to_f64,
 };
 use crate::{
     BoxedError,
     page_mix::{PageMixer, PageShape},
+    page_window::{Aim, Placement, Window},
 };
 
 pub const QUANTUM: usize = 128;
-const KEPT_SECONDS: i64 = 4;
 const WRONG_PAGE: &str = "A page of a track holds another number of samples than its layout gives";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -25,15 +24,6 @@ impl StemLayout {
             .get(index + 1)
             .copied()
             .unwrap_or(self.frame_count)
-    }
-
-    fn pages_over(&self, from: i64, to: i64) -> Range<usize> {
-        let first = self
-            .page_starts
-            .partition_point(|start| *start <= from)
-            .saturating_sub(1);
-        let last = self.page_starts.partition_point(|start| *start < to);
-        first..last.max(first)
     }
 }
 
@@ -55,24 +45,23 @@ pub struct Song {
 struct Paged {
     track: usize,
     layout: StemLayout,
-    song_start: f64,
-    tempo: f64,
+    place: Placement,
     resident: Range<usize>,
 }
 
 impl Paged {
-    fn wanted(&self, frame: i64, kept: i64) -> Range<usize> {
-        let into = |song_frame: i64| (frame_to_f64(song_frame) - self.song_start) / self.tempo;
-        self.layout.pages_over(
-            whole_to_i64(into(frame - kept).floor()),
-            whole_to_i64(into(frame + kept).ceil()),
-        )
+    fn wanted(&self, aim: &Aim) -> Range<usize> {
+        let pages = aim.wanted(&self.layout, &self.place);
+        match (pages.iter().min(), pages.iter().max()) {
+            (Some(first), Some(last)) => *first..*last + 1,
+            _ => self.resident.end..self.resident.end,
+        }
     }
 }
 
 struct Pager {
     tracks: Vec<Paged>,
-    kept: i64,
+    sample_rate: f64,
 }
 
 impl Pager {
@@ -87,28 +76,36 @@ impl Pager {
         } else {
             &[]
         };
-        let stems = (0..STEM_COUNT).map(|stem| (stem, 0.0, 1.0));
+        let sample_rate = f64::from(song.sample_rate);
+        let stems = (0..STEM_COUNT).map(|stem| (stem, None));
         let takes = pieces
             .iter()
-            .map(|piece| (piece.track, piece.song_start, piece.tempo));
+            .map(|piece| (piece.track, Some((piece.song_start, piece.tempo))));
         let mut tracks = Vec::with_capacity(STEM_COUNT + pieces.len());
-        for (track, song_start, tempo) in stems.chain(takes) {
+        for (track, taken) in stems.chain(takes) {
             let layout = source.layout(track);
             renderer
                 .mixer()
                 .set_track(track, layout.frame_count, &layout.page_starts)?;
+            let place = taken.map_or(Placement::STEM, |(song_start, tempo)| {
+                Placement::take(
+                    song_start,
+                    tempo,
+                    frame_to_f64(layout.frame_count),
+                    sample_rate,
+                )
+            });
             tracks.push(Paged {
                 track,
                 layout,
-                song_start,
-                tempo,
+                place,
                 resident: 0..0,
             });
         }
         renderer.set_takes(pieces.to_vec())?;
         Ok(Self {
             tracks,
-            kept: i64::from(song.sample_rate) * KEPT_SECONDS,
+            sample_rate,
         })
     }
 
@@ -118,8 +115,13 @@ impl Pager {
         mixer: &mut PageMixer,
         frame: i64,
     ) -> Result<(), BoxedError> {
+        let at = Window {
+            frame: frame_to_f64(frame),
+            loop_span: None,
+        };
+        let aim = Aim::new(at, at, self.sample_rate);
         for paged in &mut self.tracks {
-            let wanted = paged.wanted(frame, self.kept);
+            let wanted = paged.wanted(&aim);
             let held = paged.resident.clone();
             for index in held.start..wanted.start.min(held.end) {
                 mixer.drop_page(paged.track, index)?;

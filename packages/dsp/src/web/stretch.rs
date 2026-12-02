@@ -2,6 +2,7 @@ use std::cell::RefCell;
 
 use wasm_bindgen::prelude::wasm_bindgen;
 
+pub mod window;
 mod words;
 
 use crate::{
