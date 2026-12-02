@@ -1,4 +1,5 @@
 /* eslint-disable musetric/no-classes, musetric/no-this-expression */
+import { loadCapture } from '../audioSession/sampleRing.cross.js';
 import {
   createMicrophoneCalibrationRuntime,
   type MicrophoneCalibrationRuntime,
@@ -12,23 +13,56 @@ export class MicrophoneCalibrationProcessor
   extends AudioWorkletProcessor
   implements AudioWorkletProcessorImpl
 {
-  runtime: MicrophoneCalibrationRuntime;
+  runtime: MicrophoneCalibrationRuntime | undefined = undefined;
 
   constructor() {
     super();
     const port = microphoneCalibrationChannel.inbound(this.port);
-    this.runtime = createMicrophoneCalibrationRuntime({
-      port,
-    });
-    port.bindHandlers({
-      start: (message) => {
-        this.runtime.handleStart(message);
-      },
+    const guard = (act: () => void) => {
+      try {
+        act();
+      } catch (error) {
+        this.runtime = undefined;
+        port.methods.failed({
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    };
+    port.bindBoot((message) => {
+      guard(() => {
+        this.runtime = createMicrophoneCalibrationRuntime({
+          port,
+          capture: loadCapture(message.captureModule),
+          sampleRate,
+        });
+      });
+      port.bindHandlers({
+        start: (started) => {
+          guard(() => {
+            if (!this.runtime) {
+              throw new Error('The calibration started without its boot');
+            }
+            this.runtime.handleStart(started, currentTime);
+          });
+        },
+        release: () => {
+          guard(() => {
+            this.runtime?.release();
+            this.runtime = undefined;
+          });
+        },
+      });
     });
   }
 
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-    this.runtime.process(inputs, outputs, currentFrame);
+    if (this.runtime) {
+      this.runtime.process(inputs, outputs, currentFrame);
+    } else {
+      for (let channel = 0; channel < outputs[0].length; channel += 1) {
+        outputs[0][channel].fill(0);
+      }
+    }
     return true;
   }
 }

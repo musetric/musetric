@@ -1,8 +1,4 @@
 import {
-  clampRecordingLatencyFrameCount,
-  recordingLatencyCalibrationClickCount,
-} from '@musetric/audio/calibration';
-import {
   type AudioDevice,
   getRecordingLatencyDevicePairKey,
   resolveAudioInputDevice,
@@ -24,6 +20,7 @@ import {
 } from '../state.js';
 import { createCalibrationDevices } from './devices.js';
 import { applyInputLatencyEstimate } from './estimate.js';
+import { clampRecordingLatencyFrameCount } from './limits.js';
 import { measureRecordingLatency } from './measurement.js';
 import { createCalibrationMeter } from './meter.js';
 import microphoneCalibrationWorkletUrl from './microphone.worklet.ts?worker&url';
@@ -32,6 +29,7 @@ import {
   createCalibrationPreview,
 } from './preview.js';
 import { microphoneCalibrationProcessorName } from './protocol.cross.js';
+import { recordingLatencyCalibrationClickCount } from './schedule.js';
 import {
   type CalibrationLatencyStore,
   createCalibrationLatencyStore,

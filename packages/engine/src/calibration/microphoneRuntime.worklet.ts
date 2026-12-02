@@ -1,319 +1,240 @@
-import { getRecordingLatencyCalibrationClickVerdict } from '@musetric/audio/es';
+import {
+  calibrationClickCount,
+  calibrationEvents,
+  calibrationInput,
+  calibrationNames,
+  calibrationOutput,
+  calibrationSeconds,
+  closeCalibration,
+  type InitOutput,
+  openCalibration,
+  processCalibration,
+  startCalibration,
+  takeCalibrationEvents,
+} from '@musetric/dsp/capture';
 import {
   type microphoneCalibrationChannel,
+  type RecordingLatencyCalibrationClickVerdict,
+  recordingLatencyCalibrationClickVerdicts,
+  type RecordingLatencyCalibrationOutcome,
+  recordingLatencyCalibrationOutcomeKinds,
   type RecordingLatencyCalibrationPeak,
   type RecordingLatencyCalibrationStart,
 } from './protocol.cross.js';
 
-const onsetRatio = 0.5;
-const bandQuality = 3;
-const levelPeriodSeconds = 0.01;
-const quietWarmUpSeconds = 0.02;
-const quietTimeSeconds = 0.3;
-const quietGateRatio = 4;
-const fadedRatio = 0.25;
-const fadeLimitSeconds = 0.1;
+const level = 1;
+const heard = 2;
+const closed = 3;
+const done = 4;
+const failed = 5;
 
-const createBandPass = (frequency: number, sampleRate: number) => {
-  const w0 = (2 * Math.PI * frequency) / sampleRate;
-  const alpha = Math.sin(w0) / (2 * bandQuality);
-  const a0 = 1 + alpha;
-  const b0 = alpha / a0;
-  const a1 = (-2 * Math.cos(w0)) / a0;
-  const a2 = (1 - alpha) / a0;
-  let x1 = 0;
-  let x2 = 0;
-  let y1 = 0;
-  let y2 = 0;
-  return (x: number) => {
-    const y = b0 * (x - x2) - a1 * y1 - a2 * y2;
-    x2 = x1;
-    x1 = x;
-    y2 = y1;
-    y1 = y;
-    return y;
-  };
-};
-
-const createQuietLevel = (sampleRate: number) => {
-  const warmUpFrameCount = Math.round(quietWarmUpSeconds * sampleRate);
-  const step = 1 / (quietTimeSeconds * sampleRate);
-  let frameCount = 0;
-  let value = 0;
-  return {
-    add: (level: number) => {
-      if (frameCount < warmUpFrameCount) {
-        frameCount += 1;
-        value += (level - value) / frameCount;
-        return;
-      }
-      if (level < value * quietGateRatio) {
-        value += (level - value) * step;
-      }
-    },
-    get: () => value,
-  };
-};
-
-const getMeanLevel = (levels: Float32Array, length = levels.length) => {
-  let sum = 0;
-  for (let index = 0; index < length; index += 1) {
-    sum += levels[index];
-  }
-  return length > 0 ? sum / length : 0;
-};
-
-type ClickWindow = {
-  clickFrame: number;
-  levels: Float32Array;
-  levelSum: number;
-  peakOffset: number;
-  peakValue: number;
-  blockPeakValue: number;
-  judgedPeakOffset: number;
-  heard: boolean;
-};
-
-const getOnsetOffset = (click: ClickWindow) => {
-  const threshold = click.peakValue * onsetRatio;
-  for (let offset = 0; offset < click.peakOffset; offset += 1) {
-    if (click.levels[offset] >= threshold) {
-      return offset;
+const readNames = <Name extends string>(
+  text: string,
+  known: readonly Name[],
+): Name[] =>
+  text.split(',').map((name) => {
+    const found = known.find((candidate) => candidate === name);
+    if (!found) {
+      throw new Error(`The calibration names an unknown ${name}`);
     }
-  }
-  return click.peakOffset;
+    return found;
+  });
+
+const loadNames = () => {
+  const [verdicts, outcomes] = String.fromCharCode(...calibrationNames()).split(
+    ';',
+  );
+  return {
+    verdicts: readNames(verdicts, recordingLatencyCalibrationClickVerdicts),
+    outcomes: readNames(outcomes, recordingLatencyCalibrationOutcomeKinds),
+  };
 };
 
-const toPeak = (click: ClickWindow): RecordingLatencyCalibrationPeak => ({
-  clickFrame: click.clickFrame,
-  onsetFrame: click.clickFrame + getOnsetOffset(click),
-  peakValue: click.peakValue,
-  noiseValue: getMeanLevel(click.levels),
+const readPeak = (
+  words: Float64Array,
+  at: number,
+): RecordingLatencyCalibrationPeak => ({
+  clickFrame: words[at],
+  onsetFrame: words[at + 1],
+  peakValue: words[at + 2],
+  noiseValue: words[at + 3],
 });
 
-const toHeardPeak = (
-  click: ClickWindow,
-  filledFrameCount: number,
-): RecordingLatencyCalibrationPeak | undefined => {
-  const onsetOffset = getOnsetOffset(click);
-  if (onsetOffset === 0) {
-    return undefined;
-  }
-  const leadLevel = getMeanLevel(click.levels, onsetOffset);
-  const risesFromQuiet =
-    getRecordingLatencyCalibrationClickVerdict({
-      clickFrame: click.clickFrame,
-      onsetFrame: click.clickFrame + onsetOffset,
-      peakValue: click.peakValue,
-      noiseValue: leadLevel,
-    }) !== 'missed';
-  if (!risesFromQuiet) {
-    return undefined;
-  }
-  const restFrameCount = click.levels.length - filledFrameCount;
-  return {
-    clickFrame: click.clickFrame,
-    onsetFrame: click.clickFrame + onsetOffset,
-    peakValue: click.peakValue,
-    noiseValue:
-      (click.levelSum + leadLevel * restFrameCount) / click.levels.length,
-  };
+const viewChannel = (
+  capture: InitOutput,
+  pointer: number,
+  frameCount: number,
+  view: Float32Array,
+): Float32Array =>
+  view.buffer === capture.memory.buffer &&
+  view.byteOffset === pointer &&
+  view.length === frameCount
+    ? view
+    : new Float32Array(capture.memory.buffer, pointer, frameCount);
+
+type ReadOutcome = {
+  outcome: RecordingLatencyCalibrationOutcome;
+  end: number;
 };
 
 export type MicrophoneCalibrationRuntime = {
-  handleStart: (message: RecordingLatencyCalibrationStart) => void;
+  handleStart: (message: RecordingLatencyCalibrationStart, now: number) => void;
   process: (
     inputs: (Float32Array[] | undefined)[],
     outputs: Float32Array[][],
     currentFrame: number,
   ) => void;
+  release: () => void;
 };
 
 export type CreateMicrophoneCalibrationRuntimeOptions = {
   port: ReturnType<typeof microphoneCalibrationChannel.inbound<MessagePort>>;
+  capture: InitOutput;
+  sampleRate: number;
 };
 
 export const createMicrophoneCalibrationRuntime = (
   options: CreateMicrophoneCalibrationRuntimeOptions,
 ): MicrophoneCalibrationRuntime => {
-  const { port } = options;
-  let clickFrames: number[] = [];
-  let clickIndex = 0;
-  let closedCount = 0;
-  let collecting = false;
-  let endFrame = 0;
-  let windows: ClickWindow[] = [];
-  let bandPass = (value: number) => value;
-  let quiet = createQuietLevel(1);
-  let levelPeriodFrameCount = 1;
-  let fadeLimitFrameCount = 1;
-  let levelFrameCount = 0;
-  let levelPeak = 0;
+  const { port, capture, sampleRate } = options;
+  const names = loadNames();
+  const handle = openCalibration(sampleRate);
+  let heap = new Float64Array(capture.memory.buffer);
+  let input: Float32Array = new Float32Array(0);
+  let output: Float32Array = new Float32Array(0);
+  let started = false;
+  let released = false;
 
-  const getSearchEndFrame = (index: number) =>
-    index + 1 >= clickFrames.length ? endFrame : clickFrames[index + 1];
-
-  const closeUpTo = (count: number) => {
-    while (closedCount < count) {
-      port.methods.closed({
-        clickIndex: closedCount,
-        peak: toPeak(windows[closedCount]),
-      });
-      closedCount += 1;
+  const release = () => {
+    if (!released) {
+      released = true;
+      closeCalibration(handle);
     }
   };
 
-  const finish = () => {
-    collecting = false;
-    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the calibration ends
-    closeUpTo(windows.length);
-    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the calibration ends
-    port.methods.done({ peaks: windows.map(toPeak) });
+  const readVerdict = (word: number): RecordingLatencyCalibrationClickVerdict =>
+    names.verdicts[word];
+
+  const readOutcome = (words: Float64Array, at: number): ReadOutcome => {
+    const kind = names.outcomes[words[at]];
+    if (kind !== 'measured') {
+      return { outcome: { kind }, end: at + 1 };
+    }
+    const count = words[at + 2];
+    return {
+      outcome: {
+        kind,
+        latencyFrameCount: words[at + 1],
+        measuredLatencyFrameCounts: Array.from(
+          words.subarray(at + 3, at + 3 + count),
+        ),
+      },
+      end: at + 3 + count,
+    };
   };
 
-  const advanceClickIndex = (frame: number) => {
-    while (clickIndex < clickFrames.length) {
-      if (frame < getSearchEndFrame(clickIndex)) {
-        return;
-      }
-      clickIndex += 1;
-      // eslint-disable-next-line musetric/no-audio-thread-allocations -- once per click, when its window closes
-      closeUpTo(clickIndex);
-    }
-  };
-
-  const sendLevel = (frame: number, value: number) => {
-    levelPeak = Math.max(levelPeak, value);
-    levelFrameCount += 1;
-    if (levelFrameCount < levelPeriodFrameCount) {
-      return;
-    }
-    const started = windows.length > 0 && frame >= windows[0].clickFrame;
+  type ReadEvent = (words: Float64Array, at: number) => number;
+  const readers: ReadEvent[] = [];
+  readers[level] = (words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- the level meter, every 10 ms while calibrating
     port.methods.level({
-      clickIndex: started ? clickIndex : -1,
-      level: levelPeak,
-      quiet: quiet.get(),
+      clickIndex: words[at + 1],
+      level: words[at + 2],
+      quiet: words[at + 3],
     });
-    levelFrameCount = 0;
-    levelPeak = 0;
+    return at + 4;
   };
-
-  const listen = (click: ClickWindow, filledFrameCount: number) => {
-    const { blockPeakValue } = click;
-    click.blockPeakValue = 0;
-    if (click.heard || click.peakOffset === click.judgedPeakOffset) {
-      return;
-    }
-    const faded =
-      blockPeakValue <= click.peakValue * fadedRatio ||
-      filledFrameCount - click.peakOffset >= fadeLimitFrameCount;
-    if (!faded) {
-      return;
-    }
-    click.judgedPeakOffset = click.peakOffset;
-    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once per new peak of a click, after it fades
-    const peak = toHeardPeak(click, filledFrameCount);
-    if (
-      !peak ||
-      getRecordingLatencyCalibrationClickVerdict(peak) === 'missed'
-    ) {
-      return;
-    }
-    click.heard = true;
+  readers[heard] = (words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once per click, when it is heard
-    port.methods.heard({ clickIndex, peak });
+    port.methods.heard({
+      clickIndex: words[at + 1],
+      peak: readPeak(words, at + 2),
+      verdict: readVerdict(words[at + 6]),
+    });
+    return at + 7;
+  };
+  readers[closed] = (words, at) => {
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once per click, when its window closes
+    port.methods.closed({
+      clickIndex: words[at + 1],
+      peak: readPeak(words, at + 2),
+      verdict: readVerdict(words[at + 6]),
+    });
+    return at + 7;
+  };
+  readers[done] = (words, at) => {
+    const count = words[at + 1];
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the calibration ends
+    const { outcome, end } = readOutcome(words, at + 2 + count);
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the calibration ends
+    port.methods.done({
+      verdicts: Array.from(words.subarray(at + 2, at + 2 + count), readVerdict),
+      outcome,
+    });
+    release();
+    return end;
+  };
+  readers[failed] = (_words, at) => {
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the calibration fails
+    port.methods.failed({
+      message: 'The input of the calibration is not finite',
+    });
+    release();
+    return at + 1;
   };
 
-  const processInput = (input: Float32Array, currentFrame: number) => {
-    for (let index = 0; index < input.length; index += 1) {
-      const frame = currentFrame + index;
-      const value = Math.abs(bandPass(input[index]));
-      quiet.add(value);
-      sendLevel(frame, value);
-      advanceClickIndex(frame);
-      if (clickIndex >= windows.length) {
-        finish();
-        return;
-      }
-
-      const click = windows[clickIndex];
-      if (frame < click.clickFrame) {
-        continue;
-      }
-
-      if (frame >= endFrame) {
-        finish();
-        return;
-      }
-
-      const offset = frame - click.clickFrame;
-      click.levels[offset] = value;
-      click.levelSum += value;
-      click.blockPeakValue = Math.max(click.blockPeakValue, value);
-      if (value > click.peakValue) {
-        click.peakOffset = offset;
-        click.peakValue = value;
-      }
+  const post = () => {
+    const length = takeCalibrationEvents(handle);
+    if (heap.buffer !== capture.memory.buffer) {
+      // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the module's memory grows
+      heap = new Float64Array(capture.memory.buffer);
     }
-
-    const click = windows[clickIndex];
-    const lastFrame = currentFrame + input.length - 1;
-    if (lastFrame >= click.clickFrame) {
-      listen(click, lastFrame - click.clickFrame + 1);
-    }
-
-    if (currentFrame + input.length >= endFrame) {
-      finish();
+    let at = calibrationEvents(handle) / Float64Array.BYTES_PER_ELEMENT;
+    const end = at + length;
+    while (at < end) {
+      const read = readers.at(heap[at]);
+      if (!read) {
+        // eslint-disable-next-line musetric/no-audio-thread-allocations -- never, an event the shell does not know stops the calibration
+        throw new Error(`The calibration posted an unknown event ${heap[at]}`);
+      }
+      at = read(heap, at);
     }
   };
+
+  port.methods.ready({
+    clickCount: calibrationClickCount(),
+    seconds: calibrationSeconds(),
+  });
 
   return {
-    handleStart: (message) => {
-      clickFrames = message.clickFrames;
-      clickIndex = 0;
-      closedCount = 0;
-      endFrame = message.endFrame;
-      bandPass = createBandPass(message.clickFrequency, message.sampleRate);
-      quiet = createQuietLevel(message.sampleRate);
-      levelPeriodFrameCount = Math.round(
-        levelPeriodSeconds * message.sampleRate,
-      );
-      fadeLimitFrameCount = Math.round(fadeLimitSeconds * message.sampleRate);
-      levelFrameCount = 0;
-      levelPeak = 0;
-      windows = message.clickFrames.map((clickFrame, index) => ({
-        clickFrame,
-        levels: new Float32Array(
-          Math.max(0, getSearchEndFrame(index) - clickFrame),
-        ),
-        levelSum: 0,
-        peakOffset: 0,
-        peakValue: 0,
-        blockPeakValue: 0,
-        judgedPeakOffset: -1,
-        heard: false,
-      }));
-      collecting = true;
+    handleStart: (message, now) => {
+      started = true;
+      startCalibration(handle, now, message.searchOffsetFrameCount);
     },
     process: (inputs, outputs, currentFrame) => {
       for (let channel = 0; channel < outputs[0].length; channel += 1) {
         outputs[0][channel].fill(0);
       }
-
-      if (!collecting) {
+      if (!started || released) {
         return;
       }
-
+      const frameCount = outputs[0][0].length;
       const firstChannel = inputs[0]?.[0];
-      if (!firstChannel) {
-        if (currentFrame >= endFrame) {
-          finish();
-        }
-        return;
+      if (firstChannel) {
+        const pointer = calibrationInput(handle, firstChannel.length);
+        // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the module's memory grows or a quantum changes its length
+        input = viewChannel(capture, pointer, firstChannel.length, input);
+        input.set(firstChannel);
       }
-
-      processInput(firstChannel, currentFrame);
+      const outputPointer = calibrationOutput(handle, frameCount);
+      processCalibration(handle, currentFrame, firstChannel !== undefined);
+      // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the module's memory grows or a quantum changes its length
+      output = viewChannel(capture, outputPointer, frameCount, output);
+      for (let channel = 0; channel < outputs[0].length; channel += 1) {
+        outputs[0][channel].set(output);
+      }
+      post();
     },
+    release,
   };
 };

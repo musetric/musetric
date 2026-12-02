@@ -1,4 +1,3 @@
-import { getRecordingLatencyCalibrationClickVerdict } from '@musetric/audio/es';
 import { type Store } from '../common/store.js';
 import { type EngineState } from '../state.js';
 import { type CalibrationMeasurementListeners } from './measurement.js';
@@ -51,8 +50,7 @@ export const createCalibrationMeter = (
 
   const judge = (message: RecordingLatencyCalibrationClickPeak) => {
     store.update((draft) => {
-      draft.calibrationClicks[message.clickIndex] =
-        getRecordingLatencyCalibrationClickVerdict(message.peak);
+      draft.calibrationClicks[message.clickIndex] = message.verdict;
     });
   };
 

@@ -1,13 +1,11 @@
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import { Button, Popover, Slider, Stack, Typography } from '@mui/material';
 import {
-  maximumRecordingLatencyMs,
-  minimumRecordingLatencyMs,
-} from '@musetric/audio/calibration';
-import {
   getInputShareFrameCount,
   getOutputLatencyFrameCount,
   getRecordingLatencyFrameCount,
+  maximumRecordingLatencyMs,
+  minimumRecordingLatencyMs,
   type RecordingLatencySource,
 } from '@musetric/engine';
 import { type FC, useState } from 'react';
