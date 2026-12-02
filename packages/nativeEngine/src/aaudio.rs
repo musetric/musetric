@@ -4,8 +4,8 @@
 )]
 
 use std::{
-    ffi::{CStr, c_void},
-    fmt,
+    ffi::{CStr, c_char, c_void},
+    fmt, mem,
     panic::{self, AssertUnwindSafe},
     ptr,
     sync::{
@@ -20,6 +20,19 @@ use ndk_sys as sys;
 use crate::Callback;
 
 const CHANNELS: i32 = 2;
+const SET_CHANNEL_MASK: &CStr = c"AAudioStreamBuilder_setChannelMask";
+
+type SetChannelMask =
+    unsafe extern "C" fn(*mut sys::AAudioStreamBuilder, sys::aaudio_channel_mask_t);
+
+unsafe extern "C" {
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+}
+
+fn find_set_channel_mask() -> Option<SetChannelMask> {
+    let found = unsafe { dlsym(ptr::null_mut(), SET_CHANNEL_MASK.as_ptr()) };
+    (!found.is_null()).then(|| unsafe { mem::transmute::<*mut c_void, SetChannelMask>(found) })
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct AudioError {
@@ -276,7 +289,12 @@ unsafe fn open_stream(
             sys::AAudioStreamBuilder_setDeviceId(builder.0, device);
         }
         sys::AAudioStreamBuilder_setSampleRate(builder.0, request.sample_rate);
-        sys::AAudioStreamBuilder_setChannelCount(builder.0, CHANNELS);
+        match find_set_channel_mask() {
+            Some(set_channel_mask) => {
+                set_channel_mask(builder.0, sys::AAUDIO_CHANNEL_STEREO.cast_unsigned());
+            }
+            None => sys::AAudioStreamBuilder_setChannelCount(builder.0, CHANNELS),
+        }
         sys::AAudioStreamBuilder_setFormat(builder.0, sys::AAUDIO_FORMAT_PCM_FLOAT);
         sys::AAudioStreamBuilder_setSharingMode(builder.0, request.sharing.mode());
         sys::AAudioStreamBuilder_setPerformanceMode(
