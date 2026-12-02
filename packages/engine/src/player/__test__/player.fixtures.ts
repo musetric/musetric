@@ -176,6 +176,7 @@ export const mountTracks = (
   const layout = { frameCount, pageStarts: [0] };
   const takes = recording.map((piece, index) => ({
     track: stemTypes.length + index,
+    key: `blob:${String(index)}`,
     songStartFrame: piece.songStartFrame,
     tempo: piece.tempo,
     transpose: piece.transpose,
@@ -185,6 +186,7 @@ export const mountTracks = (
     sounding: true,
   }));
   data.methods.mount({
+    projectId: 1,
     frameCount,
     layouts: { lead: layout, backing: layout, instrumental: layout },
     takes,

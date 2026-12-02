@@ -73,6 +73,12 @@ const measureClockOffset = (clock: AndroidClock) => {
   return offset;
 };
 
+export const readAndroidClockOffset = (): number | undefined => {
+  const target: AndroidMicrophoneWindow = window;
+  const clock = target.MusetricClock;
+  return clock ? measureClockOffset(clock) : undefined;
+};
+
 const accessSchema = z.object({
   granted: z.boolean(),
 });

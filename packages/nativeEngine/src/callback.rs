@@ -28,6 +28,14 @@ const HELD_WORDS: usize = 1 << 15;
 )]
 const QUANTUM_FRAMES: f64 = QUANTUM as f64;
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "the frames played of a quantum are at most 128"
+)]
+const fn frames_of(played: usize) -> f64 {
+    played as f64
+}
+
 #[derive(Default)]
 pub(crate) struct Shared {
     pub(crate) failures: AtomicU32,
@@ -112,6 +120,11 @@ impl Callback {
             broken: false,
             failed: false,
         }
+    }
+
+    #[must_use]
+    pub fn delivered(&self) -> f64 {
+        self.frame - QUANTUM_FRAMES + frames_of(self.played)
     }
 
     pub fn fill(&mut self, output: &mut [f32]) {
@@ -363,6 +376,16 @@ impl Callback {
     clippy::panic,
     reason = "the measure build injects a fault into the audio thread, as the browser engine's worklet throws one"
 )]
-fn inject_fault() {
+fn raise_fault() {
     panic!("a fault injected into the native engine's audio thread");
+}
+
+#[cfg(all(feature = "measure", target_os = "android"))]
+fn inject_fault() {
+    assert_no_alloc::permit_alloc(raise_fault);
+}
+
+#[cfg(all(feature = "measure", not(target_os = "android")))]
+fn inject_fault() {
+    raise_fault();
 }

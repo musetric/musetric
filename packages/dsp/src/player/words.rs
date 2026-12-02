@@ -268,3 +268,46 @@ pub fn event(words: &mut Vec<f64>, event: &Event, samples: &[f32]) {
         }
     }
 }
+
+const EVENT_KINDS: [PlayerEventKind; 9] = [
+    PlayerEventKind::Ack,
+    PlayerEventKind::Mounted,
+    PlayerEventKind::Playhead,
+    PlayerEventKind::RequestWindow,
+    PlayerEventKind::RecordingStarted,
+    PlayerEventKind::RecordingChunk,
+    PlayerEventKind::RecordingFlushed,
+    PlayerEventKind::RecordingPassStarted,
+    PlayerEventKind::RecordingPassEnded,
+];
+
+fn kind_of_event(word: f64) -> Option<PlayerEventKind> {
+    EVENT_KINDS
+        .into_iter()
+        .find(|kind| event_kind(*kind).total_cmp(&word).is_eq())
+}
+
+#[must_use]
+pub fn event_length(words: &[f64]) -> Option<usize> {
+    let (&word, fields) = words.split_first()?;
+    let length = match kind_of_event(word)? {
+        PlayerEventKind::Ack => 8,
+        PlayerEventKind::Mounted | PlayerEventKind::RecordingPassStarted => 1,
+        PlayerEventKind::Playhead => 13,
+        PlayerEventKind::RequestWindow => 5,
+        PlayerEventKind::RecordingStarted | PlayerEventKind::RecordingPassEnded => 2,
+        PlayerEventKind::RecordingFlushed => 3,
+        PlayerEventKind::RecordingChunk => 5 + usize::try_from(whole(*fields.get(3)?)?).ok()?,
+    };
+    (length <= words.len()).then_some(length)
+}
+
+#[must_use]
+pub fn window_request(words: &[f64]) -> Option<(f64, Option<Loop>)> {
+    match words {
+        &[kind, frame, set, from, to] if kind_of_event(kind)? == PlayerEventKind::RequestWindow => {
+            Some((frame, flag(set)?.then_some(Loop { from, to })))
+        }
+        _ => None,
+    }
+}

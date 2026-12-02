@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "engine",
+  "description": "The native audio engine, for the page the embedded host serves",
+  "windows": ["main"],
+  "platforms": ["android"],
+  "remote": {
+    "urls": ["http://127.0.0.1:*"]
+  },
+  "permissions": ["engine:default"]
+}

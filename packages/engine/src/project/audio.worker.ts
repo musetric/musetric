@@ -63,6 +63,7 @@ export const createProjectAudio = (
 ): ProjectAudio => {
   const { spectrogramPort } = options;
   let playerPort: PlayerPort | undefined = undefined;
+  let playerOwnsPages = false;
   let readers: StemPageReaders | undefined = undefined;
   let pageReads: PageReads | undefined = undefined;
   let mounted: MountedAudio | undefined = undefined;
@@ -138,6 +139,7 @@ export const createProjectAudio = (
 
   const mountPlayer = (audio: MountedAudio, reads: PageReads) => {
     playerPort?.methods.mount({
+      projectId: audio.projectId,
       frameCount: audio.frameCount,
       layouts: audio.layouts,
       ...reads.takes(),
@@ -216,6 +218,10 @@ export const createProjectAudio = (
         requestWindow: (message) => {
           pageReads?.requestWindow(message);
         },
+        ownPages: () => {
+          playerOwnsPages = true;
+          pageReads?.leavePlayer();
+        },
       });
       if (!mounted || !pageReads) {
         return false;
@@ -264,6 +270,9 @@ export const createProjectAudio = (
       live = undefined;
       mounted = audio;
       pageReads = createReads(audio, current);
+      if (playerOwnsPages) {
+        pageReads.leavePlayer();
+      }
       spectrogramPort.methods.mount({
         lead: audio.layouts.lead,
         ...spectrogramTakes(audio),

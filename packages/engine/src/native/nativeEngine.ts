@@ -1,0 +1,24 @@
+import { type EngineKindParts } from '../engineKind.js';
+import { createNativeAudioOutput } from './audioOutput.js';
+import { createNativeBridge } from './bridge.js';
+import { createNativeOutputClock } from './outputClock.js';
+import { createNativeAudioThread } from './audioThread.js';
+
+export const createNativeEngineParts = (
+  sampleRate: number,
+): EngineKindParts => {
+  const bridge = createNativeBridge();
+  const outputClock = createNativeOutputClock(sampleRate);
+  return {
+    kind: 'native',
+    outputClock,
+    createAudioOutput: () => createNativeAudioOutput(bridge),
+    createAudioThread: () =>
+      createNativeAudioThread({ bridge, outputClock, sampleRate }),
+    requestTarget: (target) => {
+      bridge.target(target.frameIndex, target.loop).catch((error: unknown) => {
+        console.error('The native engine did not take the target', error);
+      });
+    },
+  };
+};

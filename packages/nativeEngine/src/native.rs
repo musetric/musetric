@@ -1,0 +1,322 @@
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::Ordering,
+        mpsc::{self, Sender},
+    },
+    thread::{self, JoinHandle},
+};
+
+use musetric_dsp::{page_window::Placement, player::Command, render::STEM_COUNT};
+
+pub use musetric_dsp::{
+    page_window::Window,
+    player::Loop,
+    render::{Piece, StemLayout},
+};
+
+pub use crate::aaudio::{Granted, Sharing};
+use crate::{
+    Control, Refused,
+    messenger::{Messenger, Page, Shared},
+    open,
+    pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Track},
+    stream::{Opened, OutputThread},
+};
+
+const SAMPLE_RATE: u32 = 48_000;
+const POISONED: &str = "the native engine's state is poisoned";
+
+pub struct Take {
+    pub track: usize,
+    pub blob: String,
+    pub layout: StemLayout,
+    pub piece: Piece,
+    pub sounding: bool,
+}
+
+pub struct Mount {
+    pub project: i64,
+    pub frame_count: f64,
+    pub stems: Vec<StemLayout>,
+    pub takes: Vec<Take>,
+    pub resident_pages: usize,
+}
+
+pub struct Measured {
+    pub underruns: i32,
+    pub allocations: u32,
+}
+
+struct PageFailures(Arc<dyn Page>);
+
+impl Failures for PageFailures {
+    fn failed(&self, reason: String) {
+        self.0.failed(&reason);
+    }
+}
+
+pub struct Native {
+    data: Arc<Mutex<Data>>,
+    orders: Mutex<Sender<Order>>,
+    shared: Arc<Shared>,
+    threads: Vec<JoinHandle<()>>,
+    take_tracks: Mutex<Vec<usize>>,
+    pub granted: Granted,
+}
+
+fn empty() -> StemLayout {
+    StemLayout {
+        frame_count: 0,
+        page_starts: Vec::new(),
+    }
+}
+
+fn take_track(take: &Take) -> Track {
+    Track {
+        track: take.track,
+        blob: Blob::Piece {
+            blob: take.blob.clone(),
+        },
+        layout: take.layout.clone(),
+        placement: Placement::take(
+            take.piece.song_start,
+            take.piece.tempo,
+            frame_count_of(&take.layout),
+        ),
+    }
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "the frames of a take are far below the f64 mantissa"
+)]
+const fn frame_count_of(layout: &StemLayout) -> f64 {
+    layout.frame_count as f64
+}
+
+impl Native {
+    pub fn start(masters: Arc<dyn Masters>, page: Arc<dyn Page>) -> Result<Self, String> {
+        let engine = open(SAMPLE_RATE);
+        let data = Arc::new(Mutex::new(Data {
+            control: engine.control,
+            layout_revision: 0,
+        }));
+        let shared = Arc::new(Shared::default());
+        let (orders, received) = mpsc::channel();
+        let (report, accepted) = mpsc::channel();
+        let control = OutputThread {
+            shared: Arc::clone(&shared),
+            page: Arc::clone(&page),
+        };
+        let callback = Box::new(engine.callback);
+        let output = thread::Builder::new()
+            .name("musetric-output".to_owned())
+            .spawn(move || {
+                control.run(callback, |opened| {
+                    report.send(opened).ok();
+                });
+            })
+            .map_err(|error| error.to_string())?;
+        let opened = accepted.recv().map_err(|error| error.to_string())?;
+        let granted = match opened {
+            Opened::Running(granted) => granted,
+            Opened::Refused(reason) => {
+                output.join().ok();
+                return Err(reason);
+            }
+        };
+        let feed = Feed {
+            masters,
+            data: Arc::clone(&data),
+            failures: Arc::new(PageFailures(Arc::clone(&page))),
+        };
+        let loader = Loader::new(feed, received, SAMPLE_RATE);
+        let messenger = Messenger {
+            events: engine.events,
+            data: Arc::clone(&data),
+            page,
+            orders: orders.clone(),
+            shared: Arc::clone(&shared),
+        };
+        let threads = vec![
+            output,
+            spawn("musetric-pages", move || loader.run())?,
+            spawn("musetric-messenger", move || messenger.run())?,
+        ];
+        Ok(Self {
+            data,
+            orders: Mutex::new(orders),
+            shared,
+            threads,
+            take_tracks: Mutex::new(Vec::new()),
+            granted,
+        })
+    }
+
+    pub fn command(&self, words: &[f64]) -> Result<(), String> {
+        self.data(|control| control.send_words(words))
+    }
+
+    fn order(&self, order: Order) -> Result<(), String> {
+        let orders = self.orders.lock().map_err(|_| POISONED)?;
+        orders.send(order).map_err(|error| error.to_string())
+    }
+
+    fn data<T>(
+        &self,
+        change: impl FnOnce(&mut Control) -> Result<T, Refused>,
+    ) -> Result<T, String> {
+        let mut data = self.data.lock().map_err(|_| POISONED)?;
+        change(&mut data.control).map_err(|refused| refused.to_string())
+    }
+
+    fn lay(&self, change: impl FnOnce(&mut Control) -> Result<(), Refused>) -> Result<u64, String> {
+        let mut data = self.data.lock().map_err(|_| POISONED)?;
+        data.layout_revision += 1;
+        change(&mut data.control).map_err(|refused| refused.to_string())?;
+        Ok(data.layout_revision)
+    }
+
+    pub fn mount(&self, mount: Mount) -> Result<(), String> {
+        let tracks = STEM_COUNT + mount.takes.len();
+        self.lay(|data| {
+            data.reserve(mount.resident_pages, tracks)?;
+            for (track, layout) in mount.stems.iter().enumerate() {
+                data.set_track(track, layout.frame_count, layout.page_starts.clone())?;
+            }
+            Ok(())
+        })?;
+        let mut loaded: Vec<Track> = mount
+            .stems
+            .into_iter()
+            .enumerate()
+            .map(|(stem, layout)| Track {
+                track: stem,
+                blob: Blob::Master {
+                    project: mount.project,
+                    stem,
+                },
+                layout,
+                placement: Placement::STEM,
+            })
+            .collect();
+        let takes = self.lay_takes(&mount.takes, mount.resident_pages)?;
+        loaded.extend(takes.tracks);
+        self.data(|data| {
+            data.apply(Command::Mount {
+                frame_count: mount.frame_count,
+            })
+        })?;
+        self.order(Order::Mount(Laid {
+            tracks: loaded,
+            layout_revision: takes.layout_revision,
+        }))
+    }
+
+    fn lay_takes(&self, takes: &[Take], resident_pages: usize) -> Result<Laid, String> {
+        let tracks: Vec<usize> = takes.iter().map(|take| take.track).collect();
+        let mut held = self.take_tracks.lock().map_err(|_| POISONED)?;
+        let layout_revision = self.lay(|data| {
+            data.reserve(resident_pages, STEM_COUNT + takes.len())?;
+            for gone in held.iter().filter(|track| !tracks.contains(track)) {
+                data.set_track(*gone, 0, Vec::new())?;
+            }
+            for take in takes {
+                data.set_track(
+                    take.track,
+                    take.layout.frame_count,
+                    take.layout.page_starts.clone(),
+                )?;
+            }
+            let pieces = takes
+                .iter()
+                .filter(|take| take.sounding)
+                .map(|take| take.piece)
+                .collect();
+            data.set_takes(pieces)
+        })?;
+        *held = tracks;
+        Ok(Laid {
+            tracks: takes.iter().map(take_track).collect(),
+            layout_revision,
+        })
+    }
+
+    pub fn set_takes(&self, takes: &[Take], resident_pages: usize) -> Result<(), String> {
+        let laid = self.lay_takes(takes, resident_pages)?;
+        self.order(Order::Takes(laid))
+    }
+
+    pub fn unmount(&self) -> Result<(), String> {
+        self.data(|data| data.apply(Command::Unmount))?;
+        self.lay_takes(&[], 0)?;
+        self.lay(|data| {
+            for stem in 0..STEM_COUNT {
+                let layout = empty();
+                data.set_track(stem, layout.frame_count, layout.page_starts)?;
+            }
+            Ok(())
+        })?;
+        self.order(Order::Unmount)
+    }
+
+    pub fn set_metronome(
+        &self,
+        beats: (Vec<i32>, Vec<u8>),
+        enabled: bool,
+        volume: f64,
+    ) -> Result<(), String> {
+        self.data(|data| {
+            data.set_beats(beats.0, beats.1)?;
+            data.set_metronome(enabled, volume)
+        })
+    }
+
+    pub fn target(&self, window: Window) -> Result<(), String> {
+        self.order(Order::Target(window))
+    }
+
+    #[cfg(feature = "measure")]
+    pub fn measure(&self, gain: Option<f32>, fault: bool) -> Result<(), String> {
+        self.data(|data| {
+            if let Some(found) = gain {
+                data.set_gain(found)?;
+            }
+            if fault {
+                data.inject_fault()?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn measured(&self) -> Result<Measured, String> {
+        let clock = *self.shared.clock.lock().map_err(|_| POISONED)?;
+        Ok(Measured {
+            underruns: clock.map_or(0, |found| found.xruns),
+            allocations: clock.map_or(0, |found| found.allocations),
+        })
+    }
+}
+
+fn spawn(name: &str, run: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>, String> {
+    thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(run)
+        .map_err(|error| error.to_string())
+}
+
+impl Drop for Native {
+    fn drop(&mut self) {
+        self.shared.quit.store(true, Ordering::Release);
+        if let Ok(orders) = self.orders.lock() {
+            drop(orders.send(Order::Quit));
+        }
+        for handle in &self.threads {
+            handle.thread().unpark();
+        }
+        for handle in self.threads.drain(..) {
+            handle.join().ok();
+        }
+    }
+}

@@ -20,6 +20,7 @@ from the frontend. What the player must do for the user is in headquarters'
 | `waveform`     | The worker that draws the waves of the stems and the recording                                                                                                                   |
 | `audioRequest` | The workers' requests to the host's HTTP API                                                                                                                                     |
 | `measure`      | The taps of the measure build, behind `frontendMeasure`: what crosses the protocol, and the raw capture                                                                          |
+| `native`       | The native engine of the Android app, behind `frontendNativeEngine`: the bridge to it over Tauri, the runtime that answers the player as the worklet does, its output clock      |
 
 `engine.ts` builds the parts and connects their ports, and `view.ts` holds the
 commands of the picture. The store keeps two parts of one state: `state.ts`

@@ -3,6 +3,18 @@ use std::{env, error::Error};
 const PUBLISH_VARIABLE: &str = "MUSETRIC_PUBLISH";
 const MICROPHONE_PLUGIN: &str = "microphone";
 const MICROPHONE_COMMANDS: &[&str] = &["clock", "devices", "start", "stop", "watch"];
+const ENGINE_PLUGIN: &str = "engine";
+const ENGINE_COMMANDS: &[&str] = &[
+    "open",
+    "close",
+    "command",
+    "mount",
+    "set_takes",
+    "unmount",
+    "metronome",
+    "target",
+    "measure",
+];
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rustc-check-cfg=cfg(development)");
@@ -14,12 +26,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         ios::link_ios_plugins()?;
     }
     tauri_build::try_build(
-        tauri_build::Attributes::new().plugin(
-            MICROPHONE_PLUGIN,
-            tauri_build::InlinedPlugin::new()
-                .commands(MICROPHONE_COMMANDS)
-                .default_permission(tauri_build::DefaultPermissionRule::AllowAllCommands),
-        ),
+        tauri_build::Attributes::new()
+            .plugin(
+                MICROPHONE_PLUGIN,
+                tauri_build::InlinedPlugin::new()
+                    .commands(MICROPHONE_COMMANDS)
+                    .default_permission(tauri_build::DefaultPermissionRule::AllowAllCommands),
+            )
+            .plugin(
+                ENGINE_PLUGIN,
+                tauri_build::InlinedPlugin::new()
+                    .commands(ENGINE_COMMANDS)
+                    .default_permission(tauri_build::DefaultPermissionRule::AllowAllCommands),
+            ),
     )?;
     Ok(())
 }

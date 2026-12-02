@@ -1,8 +1,15 @@
 import { z } from 'zod';
+import { type EngineKind } from '../protocol.cross.js';
 import { findLatencyRoute, putLatencyRoute } from './latencyRoutes.cross.js';
 
-const storageKey = 'musetric.calibration.latencyByDevicePair';
-const lastDevicePairStorageKey = 'musetric.calibration.lastDevicePair';
+const storageKeys: Record<EngineKind, string> = {
+  browser: 'musetric.calibration.latencyByDevicePair',
+  native: 'musetric.calibration.native.latencyByDevicePair',
+};
+const lastDevicePairStorageKeys: Record<EngineKind, string> = {
+  browser: 'musetric.calibration.lastDevicePair',
+  native: 'musetric.calibration.native.lastDevicePair',
+};
 const maxRouteCount = 4;
 
 const storedLatencySchema = z.object({
@@ -21,7 +28,7 @@ const storedLatencyMapSchema = z.record(z.string(), storedRoutesSchema);
 
 export type StoredLatency = z.infer<typeof storedLatencySchema>;
 
-const load = (): Partial<Record<string, StoredLatency[]>> => {
+const load = (storageKey: string): Partial<Record<string, StoredLatency[]>> => {
   try {
     const raw = localStorage.getItem(storageKey);
     if (!raw) {
@@ -35,9 +42,9 @@ const load = (): Partial<Record<string, StoredLatency[]>> => {
   }
 };
 
-const loadLastDevicePairKey = (): string | undefined => {
+const loadLastDevicePairKey = (key: string): string | undefined => {
   try {
-    return localStorage.getItem(lastDevicePairStorageKey) ?? undefined;
+    return localStorage.getItem(key) ?? undefined;
   } catch (error) {
     console.error('Failed to load the last calibrated device pair', error);
     return undefined;
@@ -55,9 +62,12 @@ export type CalibrationLatencyStore = {
 
 export const createCalibrationLatencyStore = (
   routeToleranceFrameCount: number,
+  engine: EngineKind,
 ): CalibrationLatencyStore => {
-  const entries = load();
-  let lastDevicePairKey = loadLastDevicePairKey();
+  const storageKey = storageKeys[engine];
+  const lastDevicePairStorageKey = lastDevicePairStorageKeys[engine];
+  const entries = load(storageKey);
+  let lastDevicePairKey = loadLastDevicePairKey(lastDevicePairStorageKey);
   const routeOptions = {
     toleranceFrameCount: routeToleranceFrameCount,
     maxCount: maxRouteCount,

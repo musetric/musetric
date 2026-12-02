@@ -57,6 +57,13 @@ every report names the engine that answered. The variable goes before the
 - Android: `frontendMeasure=true pnpm build:android`, then
   `pnpm start:android <serial> --install`. The APK is Musetric Dev, whose
   WebView can be inspected; the command forwards its socket with `adb`.
+- Android with the native engine:
+  `frontendMeasure=true frontendNativeEngine=true pnpm build:android --features measure`,
+  whose Rust feature gives the engine its gain and its fault. It has no
+  microphone until its input comes
+  ([#1495](https://github.com/musetric/musetric/issues/1495)), so only the
+  silent commands run there, and `measure:failure`, which records a take,
+  does not.
 - Chrome: the frontend run with `frontendMeasure=true` and Chrome with
   `--remote-debugging-port=9334`, then `--device chrome`.
 - Desktop app: `frontendMeasure=true pnpm build:app`, started with
