@@ -51,6 +51,7 @@ const createAudioContext = () =>
 export type EngineMeasurePoints = {
   listenProtocol: (listener: EngineTapListener) => () => void;
   listenCaptured: (listener: CapturedChunkListener) => () => void;
+  openCapture?: (sampleRate: number) => Promise<() => void>;
 };
 
 export type Engine = {
@@ -133,6 +134,7 @@ export const createEngine = (): Engine => {
         ? {
             listenProtocol: protocolTap.listen,
             listenCaptured: capturedTap.listen,
+            openCapture: audioSession.openMeasureCapture,
           }
         : undefined,
     store,

@@ -9,19 +9,29 @@ needs nothing built beforehand: each command first builds the WebAssembly of
 
 ## Commands
 
-| Command                                           | Output | What it measures                                                                                                                                                            |
-| ------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm --filter @musetric/measure measure:timing`  | aloud  | The playhead against the click the microphone hears, the take against the beats ([#1072](https://github.com/musetric/musetric/issues/1072))                                 |
-| `pnpm --filter @musetric/measure measure:delay`   | aloud  | How far the voice line, the spectrogram and the newest audio trail the playhead ([#1072](https://github.com/musetric/musetric/issues/1072))                                 |
-| `pnpm --filter @musetric/measure measure:sound`   | aloud  | A synthetic file through the browser path and through a take, gaps in a long take ([#1072](https://github.com/musetric/musetric/issues/1072))                               |
-| `pnpm --filter @musetric/measure measure:cursor`  | silent | The shown cursor through Play, Stop, seeks, a drag and a loop: steps back, stalls and jumps ([#1368](https://github.com/musetric/musetric/issues/1368))                     |
-| `pnpm --filter @musetric/measure measure:failure` | silent | A fault thrown in the player during a take: the notice, the stop, the take on the host, and play after a reload ([#1365](https://github.com/musetric/musetric/issues/1365)) |
-| `pnpm --filter @musetric/measure measure:seek`    | silent | Seeks to far frames while playing: the time to the first sound and the range requests of the stems ([#1364](https://github.com/musetric/musetric/issues/1364))              |
-| `pnpm --filter @musetric/measure measure:frame`   | silent | The spectrogram's frames while playing and in a swipe of the progress bar, its screens against the ruler ([#1426](https://github.com/musetric/musetric/issues/1426))        |
+| Command                                           | Output | What it measures                                                                                                                                                                                                                                                |
+| ------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm --filter @musetric/measure measure:timing`  | aloud  | The playhead against the click the microphone hears, the render to the sound, the take against the beats, and on Android Stop to silence ([#1072](https://github.com/musetric/musetric/issues/1072), [#1494](https://github.com/musetric/musetric/issues/1494)) |
+| `pnpm --filter @musetric/measure measure:delay`   | aloud  | How far the voice line, the spectrogram and the newest audio trail the playhead ([#1072](https://github.com/musetric/musetric/issues/1072))                                                                                                                     |
+| `pnpm --filter @musetric/measure measure:sound`   | aloud  | A synthetic file through the browser path and through a take, gaps in a long take ([#1072](https://github.com/musetric/musetric/issues/1072))                                                                                                                   |
+| `pnpm --filter @musetric/measure measure:cursor`  | silent | The shown cursor through Play, Stop, seeks, a drag and a loop: steps back, stalls and jumps ([#1368](https://github.com/musetric/musetric/issues/1368))                                                                                                         |
+| `pnpm --filter @musetric/measure measure:failure` | silent | A fault thrown in the player during a take: the notice, the stop, the take on the host, and play after a reload ([#1365](https://github.com/musetric/musetric/issues/1365))                                                                                     |
+| `pnpm --filter @musetric/measure measure:seek`    | silent | Seeks to far frames while playing: the time to the first sound and the range requests of the stems ([#1364](https://github.com/musetric/musetric/issues/1364))                                                                                                  |
+| `pnpm --filter @musetric/measure measure:frame`   | silent | The spectrogram's frames while playing and in a swipe of the progress bar, its screens against the ruler ([#1426](https://github.com/musetric/musetric/issues/1426))                                                                                            |
+
+On Android a measure build also hears through the app's own capture of the
+microphone, its chunks timed by the app's monotonic clock, straight into the
+stream of the raw capture, with no `AudioContext`: `measure:timing` plays the
+song 3 s aloud there, stops it and takes Stop to silence as the time from the
+call of Stop to the first 50 ms whose 10 ms windows all stay 40 dB below the
+last second of playing. The render to the sound is the output delay the
+playhead assumed, as reported plus the calibration, and the playhead's error
+against the heard click.
 
 A command that plays aloud measures with the calibration stored for the setup
-and stops before it plays when there is none; `--calibrate` runs the app's
-calibration first, which plays its clicks aloud. A silent command needs no
+and stops before it plays when there is none, unless the engine is native;
+`--calibrate` runs the app's calibration first, which plays its clicks aloud.
+A silent command needs no
 calibration and refuses `--calibrate`: before every Play and take it turns the
 output gain of the measure build down to -120 dB, checks in the page that the
 gain holds that value and stops if it does not, and the page stays that quiet
@@ -59,11 +69,12 @@ every report names the engine that answered. The variable goes before the
   WebView can be inspected; the command forwards its socket with `adb`.
 - Android with the native engine:
   `frontendMeasure=true frontendNativeEngine=true pnpm build:android --features measure`,
-  whose Rust feature gives the engine its gain and its fault. It has no
-  microphone until its input comes
-  ([#1495](https://github.com/musetric/musetric/issues/1495)), so only the
-  silent commands run there, and `measure:failure`, which records a take,
-  does not.
+  whose Rust feature gives the engine its gain and its fault. It records
+  nothing until its input comes
+  ([#1495](https://github.com/musetric/musetric/issues/1495)), so
+  `measure:failure`, which records a take, does not run there, and
+  `measure:timing` plays the metronome without a take and runs with no
+  calibration, which the native engine refuses until then.
 - Chrome: the frontend run with `frontendMeasure=true` and Chrome with
   `--remote-debugging-port=9334`, then `--device chrome`.
 - Desktop app: `frontendMeasure=true pnpm build:app`, started with

@@ -51,7 +51,9 @@ export const formatLatency = (latency: PageLatency) => {
   const { sampleRate } = latency;
   const parts = [
     `engine ${latency.engine}`,
-    `latency ${latency.latencySource}`,
+    latency.engine === 'native' && latency.latencySource !== 'calibrated'
+      ? 'no calibration, native engine'
+      : `latency ${latency.latencySource}`,
     `output reported ${toMs(latency.reportedOutputFrameCount, sampleRate)} ms, measured ${toMs(latency.outputFrameCount, sampleRate)} ms`,
     `recording ${toMs(latency.recordingFrameCount, sampleRate)} ms`,
   ];
@@ -68,12 +70,18 @@ export const formatLatency = (latency: PageLatency) => {
 
 export const formatTimingTable = (results: readonly TimingResult[]) =>
   [
-    '| Tempo | Heard clicks | Playhead against the heard click | Take against the beats |',
-    '| --- | ---: | ---: | ---: |',
-    ...results.map(
-      (result) =>
-        `| ${result.tempo} | ${result.heardClickCount} | ${formatSignedSpread(result.playhead)}, ${result.playhead.count} matched | ${formatSignedSpread(result.take)}, ${result.take.count} matched |`,
-    ),
+    '| Tempo | Heard clicks | Playhead against the heard click | Render to sound | Take against the beats | Stop to silence |',
+    '| --- | ---: | ---: | ---: | ---: | ---: |',
+    ...results.map((result) => {
+      const take = result.take
+        ? `${formatSignedSpread(result.take)}, ${result.take.count} matched`
+        : 'no take: the native engine records nothing';
+      const stop =
+        result.stopToSilenceMs === undefined
+          ? 'not measured'
+          : `${formatNumber(result.stopToSilenceMs, 0)} ms`;
+      return `| ${result.tempo} | ${result.heardClickCount} | ${formatSignedSpread(result.playhead)}, ${result.playhead.count} matched | ${formatNumber(result.renderToSoundMs, 1)} ms | ${take} | ${stop} |`;
+    }),
   ].join('\n');
 
 export const formatDelayTable = (result: DelayResult) => {

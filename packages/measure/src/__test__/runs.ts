@@ -59,18 +59,23 @@ export const calibrationSchema = z.object({
   latency: latencySchema,
 });
 
+const capturedSchema = z.object({
+  sampleRate: z.number(),
+  samples: samplesSchema,
+  chunks: z.array(z.tuple([z.number(), z.number()])),
+});
+
 export const timingRunSchema = z.object({
   sampleRate: z.number(),
   tempo: z.number(),
   startFrame: z.number(),
   beatFrames: z.array(z.number()),
   playhead: z.array(z.tuple([z.number(), z.number(), z.number()])),
-  captured: z.object({
-    sampleRate: z.number(),
-    samples: samplesSchema,
-    chunks: z.array(z.tuple([z.number(), z.number()])),
-  }),
-  take: z.object({ firstFrame: z.number(), samples: samplesSchema }),
+  captured: capturedSchema,
+  take: z.object({ firstFrame: z.number(), samples: samplesSchema }).optional(),
+  stop: z
+    .object({ stopEpochMs: z.number(), captured: capturedSchema })
+    .optional(),
   latency: latencySchema,
   latencyDuring: latencySchema.optional(),
   protocol: protocolSchema,

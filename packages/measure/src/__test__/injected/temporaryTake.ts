@@ -65,7 +65,7 @@ type SavedSettings = Pick<
   | 'spectrogramView'
 >;
 
-const saveSettings = (engine: Engine): SavedSettings => {
+export const saveSettings = (engine: Engine): SavedSettings => {
   const state = engine.store.get();
   return {
     trackVolumes: { ...state.trackVolumes },
@@ -76,7 +76,7 @@ const saveSettings = (engine: Engine): SavedSettings => {
   };
 };
 
-const applySettings = (engine: Engine, settings: SavedSettings) => {
+export const applySettings = (engine: Engine, settings: SavedSettings) => {
   for (const stem of stemTypes) {
     engine.player.setTrackVolume(stem, settings.trackVolumes[stem]);
   }
