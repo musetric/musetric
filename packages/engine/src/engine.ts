@@ -22,6 +22,7 @@ import {
 } from './player/position.js';
 import { createEngineSeeks, type EngineSeeks } from './player/seeks.js';
 import { createStretchCompiler } from './player/stretchModule.js';
+import { createWorkletTransport } from './player/transport.js';
 import { createEngineProject, type EngineProject } from './project/index.js';
 import {
   type EngineFeature,
@@ -176,8 +177,11 @@ export const createEngine = (): Engine => {
       },
     }),
     player: createEnginePlayer({
-      compileStretch,
-      getContext,
+      openTransport: createWorkletTransport({
+        getContext,
+        audioOutput,
+        compileStretch,
+      }),
       audioOutput,
       outputClock,
       audioSession,

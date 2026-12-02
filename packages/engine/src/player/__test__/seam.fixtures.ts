@@ -17,6 +17,8 @@ import { createEnginePosition, type EnginePosition } from '../position.js';
 import { playerDataChannel } from '../protocol.cross.js';
 import { recordingStreamChannel } from '../recordingStream.cross.js';
 import { createEngineSeeks, type EngineSeeks } from '../seeks.js';
+import { createStretchCompiler } from '../stretchModule.js';
+import { createWorkletTransport } from '../transport.js';
 import { createMicrophone, type Microphone } from './microphone.fixtures.js';
 import { blockSize, mountTracks, rate } from './player.fixtures.js';
 import { isPortMessage, type PostHook, watchPosts } from './posts.fixtures.js';
@@ -213,7 +215,11 @@ export const createSeam = async (
   const position = createEnginePosition();
   const seeks = createEngineSeeks();
   const player = createEnginePlayer({
-    getContext: () => context,
+    openTransport: createWorkletTransport({
+      getContext: () => context,
+      audioOutput,
+      compileStretch: createStretchCompiler(),
+    }),
     audioOutput,
     outputClock,
     audioSession: microphone.session,

@@ -21,8 +21,8 @@ import {
   type EnginePlayerSettings,
 } from './settings.js';
 import { createStartPlayback } from './startPlayback.js';
-import { type CompileStretch, createStretchCompiler } from './stretchModule.js';
 import { createEngineStubPlayback } from './stubPlayback.js';
+import { type OpenPlayerTransport } from './transport.js';
 
 const heldRequestMs = 100;
 
@@ -48,8 +48,7 @@ export type EnginePlayerPorts = {
 };
 
 export type CreateEnginePlayerOptions = {
-  compileStretch?: CompileStretch;
-  getContext: () => AudioContext;
+  openTransport: OpenPlayerTransport;
   audioOutput: EngineAudioOutput;
   outputClock: EngineOutputClock;
   audioSession: EngineAudioSession;
@@ -65,7 +64,7 @@ export type CreateEnginePlayerOptions = {
 export const createEnginePlayer = (
   options: CreateEnginePlayerOptions,
 ): EnginePlayer => {
-  const { getContext, audioOutput, outputClock, store, getProject } = options;
+  const { audioOutput, outputClock, store, getProject } = options;
   const { position, seeks } = options;
   const { measureGain } = audioOutput;
   let enginePlayback: EnginePlayback = createEngineStubPlayback(position);
@@ -101,11 +100,11 @@ export const createEnginePlayer = (
   };
 
   const bootPlayback = async (): Promise<boolean> => {
-    const context = getContext();
-    enginePlayback = await createEnginePlayback({
-      ...(await options.connect()),
-      compileStretch: options.compileStretch ?? createStretchCompiler(),
-      context,
+    const ports = await options.connect();
+    const transport = await options.openTransport();
+    enginePlayback = createEnginePlayback({
+      ...ports,
+      transport,
       audioOutput,
       outputClock,
       store,
@@ -125,7 +124,7 @@ export const createEnginePlayer = (
       },
     });
     engineRecorder = createEngineRecorder({
-      context,
+      context: transport.context,
       outputClock,
       audioSession: options.audioSession,
       store,

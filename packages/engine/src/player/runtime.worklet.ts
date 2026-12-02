@@ -1,17 +1,16 @@
-import { type StemType, stemTypes } from '@musetric/audio/es';
-import {
-  type InitOutput,
-  PlayerCommandKind,
-  PlayerEventKind,
-  PlayerMotionKind,
-} from '@musetric/dsp/stretch';
+import { type InitOutput, PlayerEventKind } from '@musetric/dsp/stretch';
 import { type PortDispatch } from '@musetric/utils/cross/messagePort';
-import {
-  type EngineEventMethods,
-  type EnginePlayheadMethods,
-  type EngineRange,
-} from '../protocol.cross.js';
 import { createPlayerCore } from './playerCore.worklet.js';
+import {
+  ackWordCount,
+  commandWords,
+  playheadWordCount,
+  readAck,
+  readLine,
+  readLoop,
+  type TrackVolumes,
+  windowWordCount,
+} from './playerWords.cross.js';
 import {
   type playerChannel,
   type playerDataChannel,
@@ -22,40 +21,6 @@ import { recordingStreamChannel } from './recordingStream.cross.js';
 
 const dispatchNow: PortDispatch = (handler, payload) => {
   handler(payload);
-};
-
-type PlayerMotion = Parameters<EngineEventMethods['setPlaying']>[0]['motion'];
-
-const motions: PlayerMotion[] = [];
-motions[PlayerMotionKind.Stopped] = 'stopped';
-motions[PlayerMotionKind.Rolling] = 'rolling';
-motions[PlayerMotionKind.Held] = 'held';
-motions[PlayerMotionKind.Buffering] = 'buffering';
-
-const readLoop = (words: Float64Array, at: number): EngineRange | undefined =>
-  words[at] === 1
-    ? { fromFrame: words[at + 1], toFrame: words[at + 2] }
-    : undefined;
-
-type PlayheadValue = Parameters<EnginePlayheadMethods['publish']>[0];
-
-const readLine = (words: Float64Array, at: number): PlayheadValue => {
-  const line = {
-    frameIndex: words[at + 1],
-    revision: words[at + 2],
-    outputFrame: words[at + 3],
-    startOutputFrame: words[at + 4],
-    rate: words[at + 5],
-    endFrame: words[at + 6],
-  };
-  if (words[at] !== 1) {
-    return line;
-  }
-  return {
-    ...line,
-    outputOffset: words[at + 7] === 1 ? words[at + 8] : undefined,
-    loop: readLoop(words, at + 9),
-  };
 };
 
 export type CreatePlayerRuntimeOptions = {
@@ -84,7 +49,7 @@ export const createPlayerRuntime = (
   const { port, dataPort } = options;
   const playheads = options.playheadPorts.map(playheadChannel.outbound);
   const core = createPlayerCore(options.stretch, options.sampleRate);
-  const trackVolumes: Partial<Record<StemType, number>> = {};
+  const trackVolumes: TrackVolumes = {};
   const takePorts = new Map<number, MessagePort>();
   let lastTake = 0;
   const chunkPool: Float32Array<ArrayBuffer>[] = [];
@@ -94,16 +59,8 @@ export const createPlayerRuntime = (
   const readers: ReadEvent[] = [];
   readers[PlayerEventKind.Ack] = (words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- an ack, once per command or change of motion
-    port.methods.setPlaying({
-      command: words[at + 1],
-      playing: words[at + 2] === 1,
-      motion: motions[words[at + 3]],
-      frameIndex: words[at + 4],
-      revision: words[at + 5],
-      positionJump: words[at + 6] === 1 ? true : undefined,
-      glide: words[at + 7] === 1 ? true : undefined,
-    });
-    return at + 8;
+    port.methods.setPlaying(readAck(words, at));
+    return at + ackWordCount;
   };
   readers[PlayerEventKind.Mounted] = (_words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a song is mounted
@@ -117,7 +74,7 @@ export const createPlayerRuntime = (
       // eslint-disable-next-line musetric/no-audio-thread-allocations -- the playhead's 15 Hz pulse, or a change of its line
       playheads[index].methods.publish(line);
     }
-    return at + 13;
+    return at + playheadWordCount;
   };
   readers[PlayerEventKind.RequestWindow] = (words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- a window request, on a jump or after 12000 frames of the song
@@ -125,7 +82,7 @@ export const createPlayerRuntime = (
       frameIndex: words[at + 1],
       loop: readLoop(words, at + 2),
     });
-    return at + 5;
+    return at + windowWordCount;
   };
   readers[PlayerEventKind.RecordingStarted] = (words, at) => {
     const take = words[at + 1];
@@ -214,7 +171,7 @@ export const createPlayerRuntime = (
   dataPort.bindHandlers({
     mount: (message) => {
       core.mount(message.layouts, message);
-      apply([PlayerCommandKind.Mount, message.frameCount]);
+      apply(commandWords.mount(message.frameCount));
     },
     setTakes: core.setTakes,
     putPage: core.put,
@@ -222,107 +179,59 @@ export const createPlayerRuntime = (
       core.drop(message.pages);
     },
     unmount: () => {
-      apply([PlayerCommandKind.Unmount]);
+      apply(commandWords.unmount());
       core.release();
     },
   });
 
   port.bindHandlers({
     play: (message) => {
-      apply([
-        PlayerCommandKind.Play,
-        message.command,
-        message.revision,
-        message.latencyFrameCount,
-        message.inputLatencyFrameCount,
-      ]);
+      apply(commandWords.play(message));
     },
     stop: (message) => {
-      apply([
-        PlayerCommandKind.Stop,
-        message.command,
-        message.revision,
-        message.frameIndex,
-      ]);
+      apply(commandWords.stop(message));
     },
     setFrozen: (message) => {
-      apply([
-        PlayerCommandKind.SetFrozen,
-        message.command,
-        message.frozen ? 1 : 0,
-      ]);
+      apply(commandWords.setFrozen(message));
     },
     seek: (message) => {
-      apply([
-        PlayerCommandKind.Seek,
-        message.command,
-        message.revision,
-        message.frameIndex,
-      ]);
+      apply(commandWords.seek(message));
     },
     setLatency: (message) => {
-      apply([
-        PlayerCommandKind.SetLatency,
-        message.latencyFrameCount,
-        message.inputLatencyFrameCount,
-      ]);
+      apply(commandWords.setLatency(message));
     },
     setOutputClock: (message) => {
-      apply([PlayerCommandKind.SetOutputOffset, message.outputOffset]);
+      apply(commandWords.setOutputClock(message));
     },
     setTransposeSemitones: (message) => {
-      apply([PlayerCommandKind.SetTranspose, message.transposeSemitones]);
+      apply(commandWords.setTransposeSemitones(message));
     },
     setVoiceOctave: (message) => {
-      apply([
-        PlayerCommandKind.SetVoice,
-        message.voiceOctave,
-        message.shifted ? 1 : 0,
-      ]);
+      apply(commandWords.setVoiceOctave(message));
     },
     setTempoRatio: (message) => {
-      apply([PlayerCommandKind.SetTempo, message.tempoRatio]);
+      apply(commandWords.setTempoRatio(message));
     },
     setTrackVolume: (message) => {
       trackVolumes[message.stemType] = message.volume;
-      apply([
-        PlayerCommandKind.SetVolumes,
-        ...stemTypes.map((stem) => trackVolumes[stem] ?? 1),
-      ]);
+      apply(commandWords.setVolumes(trackVolumes));
     },
     setRecordingVolume: (message) => {
-      apply([PlayerCommandKind.SetRecordingVolume, message.volume]);
+      apply(commandWords.setRecordingVolume(message));
     },
     setMetronome: (message) => {
       core.setMetronome(message);
     },
     setRange: (message) => {
-      apply([
-        PlayerCommandKind.SetRange,
-        message.command,
-        message.range ? 1 : 0,
-        message.range?.fromFrame ?? 0,
-        message.range?.toFrame ?? 0,
-        message.repeat === 'once' ? 1 : 0,
-        message.stopFrame === undefined ? 0 : 1,
-        message.stopFrame ?? 0,
-      ]);
+      apply(commandWords.setRange(message));
     },
     startRecording: (message) => {
       lastTake += 1;
       takePorts.set(lastTake, message.notificationPort);
-      apply([
-        PlayerCommandKind.StartRecording,
-        lastTake,
-        message.revision,
-        message.latencyFrameCount,
-        message.inputLatencyFrameCount,
-        message.frameIndex,
-        message.pass === true ? 1 : 0,
-      ]);
+      apply(commandWords.startRecording(lastTake, message));
     },
     flushRecording: () => {
-      apply([PlayerCommandKind.FlushRecording]);
+      apply(commandWords.flushRecording());
     },
     measure: (message) => {
       options.measure?.(message);

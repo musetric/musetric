@@ -14,17 +14,15 @@ import {
   createPlaybackSettings,
   type PlaybackSettings,
 } from './playbackSettings.js';
-import playerWorkletUrl from './player.worklet.ts?worker&url';
 import { createPlayhead, readEpochMs } from './playhead.cross.js';
 import { type EnginePositionWriter } from './position.js';
 import {
   playerChannel,
   type PlayerInboundMethods,
   type PlayerOutboundMethods,
-  playerProcessorName,
 } from './protocol.cross.js';
 import { type EngineSeeksWriter } from './seeks.js';
-import { type CompileStretch } from './stretchModule.js';
+import { type PlayerTransport } from './transport.js';
 import {
   createWorkletMeasure,
   type EngineWorkletMeasured,
@@ -53,8 +51,7 @@ export type EnginePlayback = PlaybackSettings & {
 };
 
 export type CreateEnginePlaybackOptions = {
-  compileStretch: CompileStretch;
-  context: AudioContext;
+  transport: PlayerTransport;
   audioOutput: EngineAudioOutput;
   outputClock: EngineOutputClock;
   store: Store<EngineStoreState>;
@@ -80,31 +77,21 @@ type PlayingWaiter = {
   resolve: (ack: PlayingAck) => void;
 };
 
-export const createEnginePlayback = async (
+export const createEnginePlayback = (
   options: CreateEnginePlaybackOptions,
-): Promise<EnginePlayback> => {
-  const { context, audioOutput, outputClock, store, position, seeks } = options;
+): EnginePlayback => {
+  const { transport, audioOutput, outputClock, store, position, seeks } =
+    options;
+  const { sampleRate } = transport;
   const { onPlaybackEnded, onRecordingPassStarted, onRecordingPassEnded } =
     options;
   const playheadChannel = new MessageChannel();
-  const playhead = createPlayhead(
-    context.sampleRate,
-    options.tap?.recordPlayhead,
-  );
+  const playhead = createPlayhead(sampleRate, options.tap?.recordPlayhead);
   playhead.connect(playheadChannel.port2);
-  const compiling = options.compileStretch();
-  await context.audioWorklet.addModule(playerWorkletUrl);
-  const stretchModule = await compiling;
-  const node = new AudioWorkletNode(context, playerProcessorName, {
-    numberOfInputs: 1,
-    numberOfOutputs: 1,
-    outputChannelCount: [2],
-  });
-  node.connect(audioOutput.getOutputNode());
   let booted = false;
   let failed = false;
   const port = playerChannel.outboundSync(
-    options.tap ? options.tap.tapPort(node.port) : node.port,
+    options.tap ? options.tap.tapPort(transport.port) : transport.port,
     (handler, payload) => {
       if (!failed) {
         handler(payload);
@@ -126,16 +113,16 @@ export const createEnginePlayback = async (
   const unlessHalted = async <Value>(promise: Promise<Value>) => {
     const halted = createControlledPromise<undefined>();
     const check = () => {
-      if (context.state !== 'running') {
+      if (!transport.running()) {
         halted.resolve(undefined);
       }
     };
-    context.addEventListener('statechange', check);
+    const unwatch = transport.watchRunning(check);
     check();
     try {
       return await Promise.race([promise, halted.promise]);
     } finally {
-      context.removeEventListener('statechange', check);
+      unwatch();
     }
   };
 
@@ -172,8 +159,7 @@ export const createEnginePlayback = async (
     }
     failed = true;
     console.error('The player failed on the audio thread:', reason);
-    node.port.close();
-    node.disconnect();
+    transport.close();
     for (const unsubscribe of unsubscribes.splice(0)) {
       unsubscribe();
     }
@@ -214,9 +200,7 @@ export const createEnginePlayback = async (
     }
   };
 
-  node.onprocessorerror = (event) => {
-    fail(event.message);
-  };
+  transport.onError(fail);
 
   port.bindHandlers({
     booted: () => {
@@ -264,7 +248,7 @@ export const createEnginePlayback = async (
   const settings = createPlaybackSettings({
     port,
     store,
-    sampleRate: context.sampleRate,
+    sampleRate,
     nextCommand,
   });
 
@@ -277,7 +261,7 @@ export const createEnginePlayback = async (
     const addedFrameCount =
       getOutputLatencyFrameCount(state) - state.outputLatencyFrameCount;
     port.methods.setOutputClock({
-      outputOffset: reading.clockOffset - addedFrameCount / context.sampleRate,
+      outputOffset: reading.clockOffset - addedFrameCount / sampleRate,
     });
   };
 
@@ -297,7 +281,7 @@ export const createEnginePlayback = async (
       port.methods.boot({
         dataPort: options.dataPort,
         playheadPorts: [playheadChannel.port1, options.playheadPort],
-        stretchModule,
+        stretchModule: transport.stretchModule,
       });
       await bootPromise.promise;
       if (options.mounted) {
@@ -362,12 +346,7 @@ export const createEnginePlayback = async (
         revision,
       });
     },
-    connectRecordingSource: (source) => {
-      source.connect(node);
-      return () => {
-        source.disconnect(node);
-      };
-    },
+    connectRecordingSource: transport.connectInput,
     startRecording: (recording) => {
       port.methods.startRecording(recording);
     },
