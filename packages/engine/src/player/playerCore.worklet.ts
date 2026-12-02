@@ -1,4 +1,4 @@
-import { type StemType, stemTypes } from '@musetric/audio/es';
+import { stemTypes } from '@musetric/audio/es';
 import {
   applyPlayer,
   beginPlayerQuantum,
@@ -13,17 +13,11 @@ import {
   playerInputChannels,
   playerOutput,
   playerPageInput,
-  refillPlayer,
   reservePlayerPages,
   setMetronome,
   setMetronomeBeats,
-  setPlayerRecordingVolume,
   setPlayerTakes,
-  setPlayerTempo,
   setPlayerTrack,
-  setPlayerTranspose,
-  setPlayerVoice,
-  setPlayerVolumes,
   takePlayerEvents,
 } from '@musetric/dsp/stretch';
 import { type EngineCommandMethods } from '../protocol.cross.js';
@@ -70,13 +64,7 @@ export type PlayerCore = {
   setTakes: (takes: PlayerTakes) => void;
   put: (page: PlayerPage) => void;
   drop: (pages: PlayerPageKey[]) => void;
-  setVolumes: (volumes: Partial<Record<StemType, number>>) => void;
-  setTempoRatio: (tempoRatio: number) => void;
-  setTransposeSemitones: (transposeSemitones: number) => void;
-  setVoice: (voiceOctave: number, shifted: boolean) => void;
-  setRecordingVolume: (volume: number) => void;
   setMetronome: (message: MetronomeMessage) => void;
-  refill: () => void;
   apply: (at: number, command: number[]) => void;
   input: (input: Float32Array[] | undefined, frameCount: number) => number;
   begin: (at: number, frameCount: number, channels: number) => boolean;
@@ -211,30 +199,9 @@ export const createPlayerCore = (
         dropPlayerPage(handle, page.track, page.index);
       }
     },
-    setVolumes: (volumes) => {
-      setPlayerVolumes(
-        handle,
-        Float32Array.from(stemTypes, (stem) => volumes[stem] ?? 1),
-      );
-    },
-    setTempoRatio: (tempoRatio) => {
-      setPlayerTempo(handle, tempoRatio);
-    },
-    setTransposeSemitones: (transposeSemitones) => {
-      setPlayerTranspose(handle, transposeSemitones);
-    },
-    setVoice: (voiceOctave, shifted) => {
-      setPlayerVoice(handle, voiceOctave, shifted);
-    },
-    setRecordingVolume: (volume) => {
-      setPlayerRecordingVolume(handle, volume);
-    },
     setMetronome: (message) => {
       setMetronomeBeats(handle, message.beatsInSamples, message.downbeatMask);
       setMetronome(handle, message.enabled, message.volume);
-    },
-    refill: () => {
-      refillPlayer(handle);
     },
     apply: (at, command) => {
       if (!applyPlayer(handle, at, command)) {

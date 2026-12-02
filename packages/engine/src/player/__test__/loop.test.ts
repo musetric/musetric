@@ -247,6 +247,59 @@ describe('player loop', () => {
     expect(runs[0].centers).toHaveLength(loopCenters.length);
   });
 
+  it('places a try sent in the fade of a seek at the tempo sent before it', async () => {
+    const harness = await createHarness([]);
+    const events = listenToPasses(harness);
+    const take = createTakeStream();
+    harness.player.methods.setRange({
+      command: 0,
+      range: loop,
+      repeat: 'cycle',
+    });
+    harness.player.methods.seek({ command: 0, frameIndex: 0, revision: 1 });
+    harness.player.methods.play({
+      command: 0,
+      revision: 1,
+      latencyFrameCount: roundTrip,
+      inputLatencyFrameCount: inputLatency,
+    });
+    await settle();
+    for (let block = 0; block < 8; block += 1) {
+      harness.process(new Float32Array(blockSize));
+    }
+    const seekFrame = loop.fromFrame - rate / 2;
+    harness.player.methods.seek({
+      command: 0,
+      frameIndex: seekFrame,
+      revision: 2,
+    });
+    harness.player.methods.startRecording({
+      frameIndex: seekFrame,
+      revision: 2,
+      latencyFrameCount: roundTrip,
+      inputLatencyFrameCount: inputLatency,
+      notificationPort: take.notification,
+      pass: true,
+    });
+    harness.player.methods.setTempoRatio({ tempoRatio: 0.5 });
+    await settle();
+    const blocks = Math.ceil((rate / 2 + loopLength + rate / 2) / blockSize);
+    for (let block = 0; block < blocks; block += 1) {
+      harness.process(new Float32Array(blockSize));
+    }
+    harness.player.methods.flushRecording();
+    await settle();
+    const runs = toRuns(take.chunks);
+    expect(events).toEqual(['started', 'complete']);
+    expect(runs).toHaveLength(1);
+    expect(Math.abs(runs[0].startFrame - loop.fromFrame)).toBeLessThanOrEqual(
+      2,
+    );
+    expect(
+      Math.abs(runSamples(runs[0]).length - loopLength),
+    ).toBeLessThanOrEqual(3);
+  });
+
   it('drops a try that a seek cuts short', async () => {
     const { events } = await recordPass({
       tempo: 1,

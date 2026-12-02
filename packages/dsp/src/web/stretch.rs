@@ -140,45 +140,6 @@ pub fn drop_player_page(handle: usize, track: usize, index: usize) {
     });
 }
 
-#[wasm_bindgen(js_name = setPlayerVolumes)]
-pub fn set_player_volumes(handle: usize, volumes: &[f32]) {
-    with_player(handle, |player| player.renderer().set_volumes(volumes));
-}
-
-#[wasm_bindgen(js_name = setPlayerTempo)]
-pub fn set_player_tempo(handle: usize, tempo: f64) {
-    with_player(handle, |player| player.renderer().set_tempo(tempo));
-}
-
-#[wasm_bindgen(js_name = setPlayerTranspose)]
-pub fn set_player_transpose(handle: usize, semitones: i32) {
-    with_player(handle, |player| player.renderer().set_transpose(semitones));
-}
-
-#[wasm_bindgen(js_name = setPlayerVoice)]
-pub fn set_player_voice(handle: usize, octave: i32, shifted: bool) {
-    with_player(handle, |player| {
-        player.renderer().set_voice(octave, shifted);
-    });
-}
-
-#[wasm_bindgen(js_name = setPlayerRecordingVolume)]
-pub fn set_player_recording_volume(handle: usize, volume: f32) {
-    with_player(handle, |player| {
-        player.renderer().set_recording_volume(volume);
-    });
-}
-
-#[wasm_bindgen(js_name = resetPlayer)]
-pub fn reset_player(handle: usize) {
-    with_player(handle, |player| player.renderer().reset());
-}
-
-#[wasm_bindgen(js_name = refillPlayer)]
-pub fn refill_player(handle: usize) {
-    with_player(handle, |player| player.renderer().refill());
-}
-
 #[wasm_bindgen(js_name = playerOutput)]
 #[must_use]
 pub fn player_output(handle: usize) -> usize {

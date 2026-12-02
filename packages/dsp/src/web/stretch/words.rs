@@ -1,5 +1,5 @@
 use crate::player::{
-    Ack, Command, Event, Latency, Loop, Motion, PlayRange, PlayheadLine, Shape, Transport,
+    Ack, Command, Event, Latency, Loop, Motion, PlayRange, PlayheadLine, Setting, Shape, Transport,
 };
 
 const PLAY: f64 = 1.0;
@@ -13,6 +13,11 @@ const START_RECORDING: f64 = 8.0;
 const MOUNT: f64 = 9.0;
 const UNMOUNT: f64 = 10.0;
 const FLUSH_RECORDING: f64 = 11.0;
+const SET_TEMPO: f64 = 12.0;
+const SET_TRANSPOSE: f64 = 13.0;
+const SET_VOICE: f64 = 14.0;
+const SET_VOLUMES: f64 = 15.0;
+const SET_RECORDING_VOLUME: f64 = 16.0;
 
 const ACK: f64 = 1.0;
 const MOUNTED: f64 = 2.0;
@@ -30,6 +35,40 @@ fn flag(value: f64) -> Option<bool> {
         1.0 => Some(true),
         _ => None,
     }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a whole number of semitones or octaves within i32 is exact"
+)]
+fn whole(value: f64) -> Option<i32> {
+    let fits = value.fract() == 0.0 && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&value);
+    fits.then_some(value as i32)
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a gain is a float of JavaScript rounded to f32, as a Float32Array rounds it"
+)]
+const fn gain(value: f64) -> f32 {
+    value as f32
+}
+
+fn setting(kind: f64, fields: &[f64]) -> Option<Setting> {
+    let set = match (kind, fields) {
+        (SET_TEMPO, &[tempo]) => Setting::Tempo(tempo),
+        (SET_TRANSPOSE, &[semitones]) => Setting::Transpose(whole(semitones)?),
+        (SET_VOICE, &[octave, shifted]) => Setting::Voice {
+            octave: whole(octave)?,
+            shifted: flag(shifted)?,
+        },
+        (SET_VOLUMES, &[lead, backing, instrumental]) => {
+            Setting::Volumes([gain(lead), gain(backing), gain(instrumental)])
+        }
+        (SET_RECORDING_VOLUME, &[volume]) => Setting::RecordingVolume(gain(volume)),
+        _ => return None,
+    };
+    Some(set)
 }
 
 fn transport(kind: f64, fields: &[f64]) -> Option<Transport> {
@@ -76,7 +115,7 @@ fn transport(kind: f64, fields: &[f64]) -> Option<Transport> {
             }
         }
         (FLUSH_RECORDING, &[]) => Transport::FlushRecording,
-        _ => return None,
+        _ => Transport::Set(setting(kind, fields)?),
     };
     Some(order)
 }

@@ -1,4 +1,4 @@
-import { type StemType } from '@musetric/audio/es';
+import { type StemType, stemTypes } from '@musetric/audio/es';
 import { type InitOutput } from '@musetric/dsp/stretch';
 import { type PortDispatch } from '@musetric/utils/cross/messagePort';
 import {
@@ -30,6 +30,11 @@ const startRecording = 8;
 const mount = 9;
 const unmount = 10;
 const flushRecording = 11;
+const setTempo = 12;
+const setTranspose = 13;
+const setVoice = 14;
+const setVolumes = 15;
+const setRecordingVolume = 16;
 
 const ack = 1;
 const mounted = 2;
@@ -270,22 +275,20 @@ export const createPlayerRuntime = (
       apply([setOutputOffset, message.outputOffset]);
     },
     setTransposeSemitones: (message) => {
-      core.setTransposeSemitones(message.transposeSemitones);
+      apply([setTranspose, message.transposeSemitones]);
     },
     setVoiceOctave: (message) => {
-      core.setVoice(message.voiceOctave, message.shifted);
-      core.refill();
+      apply([setVoice, message.voiceOctave, message.shifted ? 1 : 0]);
     },
     setTempoRatio: (message) => {
-      core.setTempoRatio(message.tempoRatio);
+      apply([setTempo, message.tempoRatio]);
     },
     setTrackVolume: (message) => {
       trackVolumes[message.stemType] = message.volume;
-      core.setVolumes(trackVolumes);
-      core.refill();
+      apply([setVolumes, ...stemTypes.map((stem) => trackVolumes[stem] ?? 1)]);
     },
     setRecordingVolume: (message) => {
-      core.setRecordingVolume(message.volume);
+      apply([setRecordingVolume, message.volume]);
     },
     setMetronome: (message) => {
       core.setMetronome(message);

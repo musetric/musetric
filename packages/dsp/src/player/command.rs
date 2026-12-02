@@ -1,4 +1,14 @@
 use super::range::PlayRange;
+use crate::render::STEM_COUNT;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Setting {
+    Tempo(f64),
+    Transpose(i32),
+    Voice { octave: i32, shifted: bool },
+    Volumes([f32; STEM_COUNT]),
+    RecordingVolume(f32),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Latency {
@@ -47,6 +57,7 @@ pub enum Transport {
         pass: bool,
     },
     FlushRecording,
+    Set(Setting),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
