@@ -221,12 +221,11 @@ pub fn playing_pages(
     layout: &StemLayout,
     place: &Placement,
 ) -> Option<Range<usize>> {
-    let (ahead_span, _) = ahead(frame, AHEAD_SECONDS * sample_rate, None);
-    [behind(frame, sample_rate), ahead_span]
-        .into_iter()
-        .map(|span| span_pages(layout, place, span))
-        .filter(|range| !range.is_empty())
-        .reduce(|left, right| left.start.min(right.start)..left.end.max(right.end))
+    let span = Span {
+        from: behind(frame, sample_rate).from,
+        to: frame + AHEAD_SECONDS * sample_rate,
+    };
+    Some(span_pages(layout, place, span)).filter(|pages| !pages.is_empty())
 }
 
 fn span_page_count(layout: &StemLayout, frame_count: f64) -> f64 {
