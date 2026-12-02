@@ -1,8 +1,8 @@
 import { type EngineKindParts } from '../engineKind.js';
 import { createNativeAudioOutput } from './audioOutput.js';
+import { createNativeAudioThread } from './audioThread.js';
 import { createNativeBridge } from './bridge.js';
 import { createNativeOutputClock } from './outputClock.js';
-import { createNativeAudioThread } from './audioThread.js';
 
 export const createNativeEngineParts = (
   sampleRate: number,

@@ -21,9 +21,11 @@ use crate::Callback;
 
 const CHANNELS: i32 = 2;
 const SET_CHANNEL_MASK: &CStr = c"AAudioStreamBuilder_setChannelMask";
+const IS_MMAP_USED: &CStr = c"AAudioStream_isMMapUsed";
 
 type SetChannelMask =
     unsafe extern "C" fn(*mut sys::AAudioStreamBuilder, sys::aaudio_channel_mask_t);
+type IsMmapUsed = unsafe extern "C" fn(*mut sys::AAudioStream) -> bool;
 
 unsafe extern "C" {
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
@@ -32,6 +34,11 @@ unsafe extern "C" {
 fn find_set_channel_mask() -> Option<SetChannelMask> {
     let found = unsafe { dlsym(ptr::null_mut(), SET_CHANNEL_MASK.as_ptr()) };
     (!found.is_null()).then(|| unsafe { mem::transmute::<*mut c_void, SetChannelMask>(found) })
+}
+
+fn find_is_mmap_used() -> Option<IsMmapUsed> {
+    let found = unsafe { dlsym(ptr::null_mut(), IS_MMAP_USED.as_ptr()) };
+    (!found.is_null()).then(|| unsafe { mem::transmute::<*mut c_void, IsMmapUsed>(found) })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -79,6 +86,12 @@ impl Sharing {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Layout {
+    StereoMask,
+    ChannelCount,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Granted {
     pub sample_rate: i32,
@@ -90,6 +103,7 @@ pub struct Granted {
     pub buffer_frames: i32,
     pub capacity_frames: i32,
     pub device_id: i32,
+    pub mmap: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,6 +192,8 @@ impl Drop for Builder {
 pub(crate) struct Request {
     pub(crate) sample_rate: i32,
     pub(crate) sharing: Sharing,
+    pub(crate) layout: Layout,
+    pub(crate) low_latency: bool,
     pub(crate) device_id: Option<i32>,
 }
 
@@ -289,17 +305,21 @@ unsafe fn open_stream(
             sys::AAudioStreamBuilder_setDeviceId(builder.0, device);
         }
         sys::AAudioStreamBuilder_setSampleRate(builder.0, request.sample_rate);
-        match find_set_channel_mask() {
-            Some(set_channel_mask) => {
+        match (request.layout, find_set_channel_mask()) {
+            (Layout::StereoMask, Some(set_channel_mask)) => {
                 set_channel_mask(builder.0, sys::AAUDIO_CHANNEL_STEREO.cast_unsigned());
             }
-            None => sys::AAudioStreamBuilder_setChannelCount(builder.0, CHANNELS),
+            _ => sys::AAudioStreamBuilder_setChannelCount(builder.0, CHANNELS),
         }
         sys::AAudioStreamBuilder_setFormat(builder.0, sys::AAUDIO_FORMAT_PCM_FLOAT);
         sys::AAudioStreamBuilder_setSharingMode(builder.0, request.sharing.mode());
         sys::AAudioStreamBuilder_setPerformanceMode(
             builder.0,
-            sys::AAUDIO_PERFORMANCE_MODE_LOW_LATENCY.cast_signed(),
+            if request.low_latency {
+                sys::AAUDIO_PERFORMANCE_MODE_LOW_LATENCY.cast_signed()
+            } else {
+                sys::AAUDIO_PERFORMANCE_MODE_NONE.cast_signed()
+            },
         );
         sys::AAudioStreamBuilder_setUsage(builder.0, sys::AAUDIO_USAGE_MEDIA.cast_signed());
         sys::AAudioStreamBuilder_setContentType(
@@ -335,6 +355,7 @@ unsafe fn granted(stream: *mut sys::AAudioStream) -> Granted {
             buffer_frames: sys::AAudioStream_getBufferSizeInFrames(stream),
             capacity_frames: sys::AAudioStream_getBufferCapacityInFrames(stream),
             device_id: sys::AAudioStream_getDeviceId(stream),
+            mmap: find_is_mmap_used().map(|is_mmap_used| is_mmap_used(stream)),
         }
     }
 }

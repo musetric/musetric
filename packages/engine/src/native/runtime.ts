@@ -213,7 +213,8 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
     playheads = message.playheadPorts.map(playheadChannel.outbound);
     bridge
       .open()
-      .then(() => {
+      .then((opened) => {
+        console.info('The native engine plays through', opened.output);
         bindData(message.dataPort);
         bindCommands();
         port.methods.booted();

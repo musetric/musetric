@@ -44,6 +44,7 @@ pub struct Mount {
 }
 
 pub struct Measured {
+    pub output: String,
     pub underruns: i32,
     pub allocations: u32,
 }
@@ -63,6 +64,7 @@ pub struct Native {
     threads: Vec<JoinHandle<()>>,
     take_tracks: Mutex<Vec<usize>>,
     pub granted: Granted,
+    pub passed: Vec<String>,
 }
 
 fn empty() -> StemLayout {
@@ -119,8 +121,8 @@ impl Native {
             })
             .map_err(|error| error.to_string())?;
         let opened = accepted.recv().map_err(|error| error.to_string())?;
-        let granted = match opened {
-            Opened::Running(granted) => granted,
+        let started = match opened {
+            Opened::Running(started) => started,
             Opened::Refused(reason) => {
                 output.join().ok();
                 return Err(reason);
@@ -150,7 +152,8 @@ impl Native {
             shared,
             threads,
             take_tracks: Mutex::new(Vec::new()),
-            granted,
+            granted: started.granted,
+            passed: started.passed,
         })
     }
 
@@ -290,9 +293,37 @@ impl Native {
         })
     }
 
+    #[must_use]
+    pub fn describe_output(&self) -> String {
+        let granted = &self.granted;
+        let path = match granted.mmap {
+            Some(true) => "MMAP",
+            Some(false) => "Legacy",
+            None => "unknown path",
+        };
+        let passed = if self.passed.is_empty() {
+            String::new()
+        } else {
+            format!(", after {}", self.passed.join("; "))
+        };
+        format!(
+            "{path} {:?}, {}, burst {}, buffer {} of {}{passed}",
+            granted.sharing,
+            if granted.low_latency {
+                "low latency"
+            } else {
+                "no low latency"
+            },
+            granted.burst_frames,
+            granted.buffer_frames,
+            granted.capacity_frames
+        )
+    }
+
     pub fn measured(&self) -> Result<Measured, String> {
         let clock = *self.shared.clock.lock().map_err(|_| POISONED)?;
         Ok(Measured {
+            output: self.describe_output(),
             underruns: clock.map_or(0, |found| found.xruns),
             allocations: clock.map_or(0, |found| found.allocations),
         })

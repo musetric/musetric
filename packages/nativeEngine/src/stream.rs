@@ -1,12 +1,12 @@
 use std::{
     sync::{Arc, atomic::Ordering},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use crate::{
     Callback,
-    aaudio::{AudioError, Faults, Granted, Output, Request, Sharing, monotonic_nanos},
+    aaudio::{AudioError, Faults, Granted, Layout, Output, Request, Sharing, monotonic_nanos},
     messenger::{Clock, Page, Shared},
 };
 
@@ -14,9 +14,45 @@ const SAMPLE_RATE: i32 = 48_000;
 const CHANNELS: i32 = 2;
 const START_BURSTS: i32 = 2;
 const PERIOD: Duration = Duration::from_millis(20);
+const STAMP_WAIT: Duration = Duration::from_millis(500);
+const STAMP_POLL: Duration = Duration::from_millis(10);
+
+#[derive(Clone, Copy)]
+struct Attempt {
+    sharing: Sharing,
+    layout: Layout,
+    low_latency: bool,
+    needs_stamp: bool,
+}
+
+const ATTEMPTS: [Attempt; 3] = [
+    Attempt {
+        sharing: Sharing::Exclusive,
+        layout: Layout::StereoMask,
+        low_latency: true,
+        needs_stamp: true,
+    },
+    Attempt {
+        sharing: Sharing::Shared,
+        layout: Layout::ChannelCount,
+        low_latency: true,
+        needs_stamp: true,
+    },
+    Attempt {
+        sharing: Sharing::Shared,
+        layout: Layout::ChannelCount,
+        low_latency: false,
+        needs_stamp: false,
+    },
+];
+
+pub(crate) struct Started {
+    pub(crate) granted: Granted,
+    pub(crate) passed: Vec<String>,
+}
 
 pub(crate) enum Opened {
-    Running(Granted),
+    Running(Started),
     Refused(String),
 }
 
@@ -26,26 +62,6 @@ pub(crate) enum Opened {
 )]
 const fn frames_to_f64(frames: i64) -> f64 {
     frames as f64
-}
-
-fn open(callback: Box<Callback>, faults: &Arc<Faults>) -> Result<Output, String> {
-    let mut held = callback;
-    let mut reasons = Vec::new();
-    for sharing in [Sharing::Exclusive, Sharing::Shared] {
-        let request = Request {
-            sample_rate: SAMPLE_RATE,
-            sharing,
-            device_id: None,
-        };
-        match Output::open(&request, held, Arc::clone(faults), thread::current()) {
-            Ok(output) => return Ok(output),
-            Err((error, back)) => {
-                reasons.push(error.to_string());
-                held = back;
-            }
-        }
-    }
-    Err(reasons.join("; "))
 }
 
 fn refusal(granted: &Granted) -> Option<String> {
@@ -65,6 +81,79 @@ fn refusal(granted: &Granted) -> Option<String> {
     None
 }
 
+fn stamped_within(output: &Output, wait: Duration) -> bool {
+    let started = Instant::now();
+    while started.elapsed() < wait {
+        if output.timestamp().is_some() {
+            return true;
+        }
+        thread::sleep(STAMP_POLL);
+    }
+    false
+}
+
+enum Tried {
+    Started(Output),
+    Passed(Box<Callback>, String),
+}
+
+fn try_attempt(attempt: Attempt, callback: Box<Callback>, faults: &Arc<Faults>) -> Tried {
+    let request = Request {
+        sample_rate: SAMPLE_RATE,
+        sharing: attempt.sharing,
+        layout: attempt.layout,
+        low_latency: attempt.low_latency,
+        device_id: None,
+    };
+    let mut output = match Output::open(&request, callback, Arc::clone(faults), thread::current()) {
+        Ok(output) => output,
+        Err((error, back)) => return Tried::Passed(back, error.to_string()),
+    };
+    if let Some(reason) = refusal(&output.granted) {
+        return Tried::Passed(output.close(), reason);
+    }
+    let burst = output.granted.burst_frames;
+    if let Err(error) = output.set_buffer_frames(START_BURSTS * burst) {
+        return Tried::Passed(output.close(), error.to_string());
+    }
+    if let Err(error) = output.start() {
+        return Tried::Passed(output.close(), error.to_string());
+    }
+    if attempt.needs_stamp && !stamped_within(&output, STAMP_WAIT) {
+        let reason = format!(
+            "{:?} {} gave no timestamp within {} ms",
+            output.granted.sharing,
+            if output.granted.mmap == Some(true) {
+                "MMAP"
+            } else {
+                "Legacy"
+            },
+            STAMP_WAIT.as_millis()
+        );
+        return Tried::Passed(output.close(), reason);
+    }
+    Tried::Started(output)
+}
+
+fn open(
+    callback: Box<Callback>,
+    faults: &Arc<Faults>,
+) -> Result<(Output, f64, Vec<String>), String> {
+    let mut held = callback;
+    let mut passed = Vec::new();
+    for attempt in ATTEMPTS {
+        let base = held.delivered();
+        match try_attempt(attempt, held, faults) {
+            Tried::Started(output) => return Ok((output, base, passed)),
+            Tried::Passed(back, reason) => {
+                passed.push(reason);
+                held = back;
+            }
+        }
+    }
+    Err(passed.join("; "))
+}
+
 #[derive(Clone, Copy)]
 struct Counts {
     xruns: i32,
@@ -80,28 +169,18 @@ pub(crate) struct OutputThread {
 impl OutputThread {
     pub(crate) fn run(self, callback: Box<Callback>, opened: impl FnOnce(Opened)) {
         let faults = Arc::new(Faults::default());
-        let mut output = match open(callback, &faults) {
-            Ok(output) => output,
+        let (mut output, base, passed) = match open(callback, &faults) {
+            Ok(found) => found,
             Err(reason) => {
                 opened(Opened::Refused(reason));
                 return;
             }
         };
-        if let Some(reason) = refusal(&output.granted) {
-            output.close();
-            opened(Opened::Refused(reason));
-            return;
-        }
         let burst = output.granted.burst_frames;
-        if let Err(error) = output.set_buffer_frames(START_BURSTS * burst) {
-            self.page.failed(&error.to_string());
-        }
-        if let Err(error) = output.start() {
-            output.close();
-            opened(Opened::Refused(error.to_string()));
-            return;
-        }
-        opened(Opened::Running(output.granted));
+        opened(Opened::Running(Started {
+            granted: output.granted,
+            passed,
+        }));
         let mut xruns = 0;
         while !self.shared.quit.load(Ordering::Acquire) {
             thread::park_timeout(PERIOD);
@@ -125,7 +204,7 @@ impl OutputThread {
                 burst,
                 allocations: faults.allocations(),
             };
-            self.publish(&output, counts);
+            self.publish(&output, base, counts);
         }
         output.close();
     }
@@ -139,14 +218,14 @@ impl OutputThread {
         }
     }
 
-    fn publish(&self, output: &Output, counts: Counts) {
+    fn publish(&self, output: &Output, base: f64, counts: Counts) {
         let Some(stamp) = output.timestamp() else {
             return;
         };
         let clock = Clock {
-            frame: frames_to_f64(stamp.frame),
+            frame: base + frames_to_f64(stamp.frame),
             nanos: stamp.nanos,
-            written: frames_to_f64(output.frames_written()),
+            written: base + frames_to_f64(output.frames_written()),
             read_nanos: monotonic_nanos(),
             xruns: counts.xruns,
             allocations: counts.allocations,

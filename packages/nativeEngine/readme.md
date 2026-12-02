@@ -38,11 +38,16 @@ injected into the audio thread.
 build flag `frontendNativeEngine` until the owner chooses the native engine
 ([#1501](https://github.com/musetric/musetric/issues/1501)), on four threads:
 
-- the output's: an AAudio stream of two channels of floats at 48 kHz, low
-  latency, exclusive and else shared, whose data callback is `callback`. The
-  thread that opened it reads AAudio's timestamp 50 times a second, counts the
-  stream's underruns and widens its buffer by a burst after each, and never
-  stops the stream while the page plays or rests. `aaudio.rs` holds every call
+- the output's: an AAudio stream of two channels of floats at 48 kHz whose
+  data callback is `callback`. It asks first for an exclusive stream of low
+  latency with the stereo channel mask, which MMAP takes where the system has
+  the mask (API 32), then for a shared one with a count of two channels, and
+  last for one without low latency; it keeps the first that gives a timestamp
+  within 500 ms, since the page's clock of the output comes from them, closes
+  each one before it opens the next, and says which path it took and why. The
+  thread reads AAudio's timestamp 50 times a second, counts the stream's
+  underruns and widens its buffer by a burst after each, and never stops the
+  stream while the page plays or rests. `aaudio.rs` holds every call
   into AAudio's C interface and the crate's only unsafe code;
 - the pages': `pages::Loader` reads the pages that the player's window asks
   for from the host (`pages::Masters`, the stems' FLAC masters and the takes'

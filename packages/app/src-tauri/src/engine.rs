@@ -103,6 +103,7 @@ struct Opened {
     capacity_frames: i32,
     exclusive: bool,
     device_id: i32,
+    output: String,
 }
 
 #[derive(Deserialize)]
@@ -187,7 +188,8 @@ fn open<R: Runtime>(app: AppHandle<R>, on_event: Channel<Value>) -> Result<Opene
     *held = None;
     let native = Native::start(Arc::new(Host(app.clone())), Arc::new(PageChannel(on_event)))?;
     let granted = native.granted;
-    log::info!("the native engine opened: {granted:?}");
+    let output = native.describe_output();
+    log::info!("the native engine opened: {output}");
     *held = Some(native);
     Ok(Opened {
         sample_rate: granted.sample_rate,
@@ -196,6 +198,7 @@ fn open<R: Runtime>(app: AppHandle<R>, on_event: Channel<Value>) -> Result<Opene
         capacity_frames: granted.capacity_frames,
         exclusive: granted.sharing == Sharing::Exclusive,
         device_id: granted.device_id,
+        output,
     })
 }
 
@@ -287,6 +290,7 @@ fn measure<R: Runtime>(app: AppHandle<R>, gain: Option<f32>, fault: bool) -> Res
     }
     let measured = engine.with(Native::measured)?;
     Ok(json!({
+        "output": measured.output,
         "underruns": measured.underruns,
         "allocations": measured.allocations,
         "takeFramesSent": 0,

@@ -14,6 +14,7 @@ const openedSchema = z.object({
   capacityFrames: z.number(),
   exclusive: z.boolean(),
   deviceId: z.number(),
+  output: z.string(),
 });
 
 const clockSchema = z.object({
@@ -34,6 +35,7 @@ const eventSchema = z.union([
 ]);
 
 const measuredSchema = z.object({
+  output: z.string(),
   underruns: z.number(),
   allocations: z.number(),
   takeFramesSent: z.number(),
