@@ -28,8 +28,12 @@ const clockSchema = z.object({
   burstFrames: z.number(),
 });
 
+const wordSchema = z
+  .union([z.number(), z.enum(['Infinity', '-Infinity', 'NaN'])])
+  .transform(Number);
+
 const eventSchema = z.union([
-  z.object({ type: z.literal('events'), words: z.array(z.number()) }),
+  z.object({ type: z.literal('events'), words: z.array(wordSchema) }),
   z.object({ type: z.literal('failed'), reason: z.string() }),
   clockSchema,
 ]);
@@ -110,7 +114,13 @@ export const createNativeBridge = (): NativeBridge => {
     open: async () => {
       const channel = new Channel<unknown>();
       channel.onmessage = (message) => {
-        const event = eventSchema.parse(message);
+        const parsed = eventSchema.safeParse(message);
+        const event: NativeEvent = parsed.success
+          ? parsed.data
+          : {
+              type: 'failed',
+              reason: `The page could not read what the native engine posted: ${parsed.error.message}`,
+            };
         for (const listener of listeners) {
           listener(event);
         }

@@ -49,6 +49,18 @@ impl<R: Runtime> Masters for Host<R> {
 
 struct PageChannel(Channel<Value>);
 
+fn word_value(word: f64) -> Value {
+    if word.is_finite() {
+        json!(word)
+    } else if word.is_nan() {
+        json!("NaN")
+    } else if word > 0.0 {
+        json!("Infinity")
+    } else {
+        json!("-Infinity")
+    }
+}
+
 impl PageChannel {
     fn post(&self, message: &Value) {
         if let Err(error) = self.0.send(message.clone()) {
@@ -59,7 +71,8 @@ impl PageChannel {
 
 impl Page for PageChannel {
     fn events(&self, words: &[f64]) {
-        self.post(&json!({ "type": "events", "words": words }));
+        let values: Vec<Value> = words.iter().copied().map(word_value).collect();
+        self.post(&json!({ "type": "events", "words": values }));
     }
 
     fn failed(&self, reason: &str) {
