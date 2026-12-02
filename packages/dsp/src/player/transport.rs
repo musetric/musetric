@@ -1,4 +1,4 @@
-use super::{Arm, Event, Latency, Player, PlayheadLine, Transport, range::PlayRange};
+use super::{Arm, Event, Latency, Player, PlayheadLine, Setting, Transport, range::PlayRange};
 
 impl Player {
     const fn sounding(&self) -> bool {
@@ -77,6 +77,24 @@ impl Player {
                 self.recording
                     .flush_after_drain(self.input_latency, &mut self.outbox);
             }
+            Transport::Set(setting) => self.set(setting),
+        }
+    }
+
+    fn set(&mut self, setting: Setting) {
+        let renderer = &mut self.renderer;
+        match setting {
+            Setting::Tempo(tempo) => renderer.set_tempo(tempo),
+            Setting::Transpose(semitones) => renderer.set_transpose(semitones),
+            Setting::Voice { octave, shifted } => {
+                renderer.set_voice(octave, shifted);
+                renderer.refill();
+            }
+            Setting::Volumes(volumes) => {
+                renderer.set_volumes(&volumes);
+                renderer.refill();
+            }
+            Setting::RecordingVolume(volume) => renderer.set_recording_volume(volume),
         }
     }
 

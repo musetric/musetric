@@ -12,7 +12,7 @@ mod transport;
 
 use std::collections::VecDeque;
 
-pub use command::{Command, Latency, Transport};
+pub use command::{Command, Latency, Setting, Transport};
 pub use cut_fade::CutFade;
 pub use event::{Ack, Event};
 pub use metronome::{Metronome, Span};
@@ -147,6 +147,7 @@ impl Player {
                 | Transport::SetRange { .. }
                 | Transport::StartRecording { .. }
                 | Transport::FlushRecording
+                | Transport::Set(_)
                 | Transport::SetFrozen { frozen: false, .. }),
             ) => self.after(order),
             Command::Transport(

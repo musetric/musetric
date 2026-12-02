@@ -1,4 +1,4 @@
-import { initSync, resetPlayer } from '@musetric/dsp/stretch';
+import { initSync, playerOutput } from '@musetric/dsp/stretch';
 import { type PortDispatch } from '@musetric/utils/cross/messagePort';
 import { type EngineFault } from '../protocol.cross.js';
 import {
@@ -111,7 +111,7 @@ export const createGuardedPlayer = (
           }
           if (fault === 'trap') {
             fault = undefined;
-            resetPlayer(-1);
+            playerOutput(-1);
           }
           runtime.process(inputs, output);
           return;
