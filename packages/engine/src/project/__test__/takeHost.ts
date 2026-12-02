@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { vi } from 'vitest';
 import { recordingStreamChannel } from '../../player/recordingStream.cross.js';
 import { spectrogramDataChannel } from '../../spectrogram/protocol.cross.js';
@@ -108,6 +110,11 @@ export const createTakeHost = async (): Promise<TakeHost> => {
   const player = new MessageChannel();
   const spectrogram = new MessageChannel();
   createProjectWorkerRuntime({
+    stretchModule: new WebAssembly.Module(
+      readFileSync(
+        createRequire(import.meta.url).resolve('@musetric/dsp/stretch.wasm'),
+      ),
+    ),
     port: engineProjectChannel.inbound(control.port1),
     spectrogramPort: spectrogramDataChannel.outbound(spectrogram.port1),
   });

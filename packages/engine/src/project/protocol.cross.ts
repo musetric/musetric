@@ -11,7 +11,10 @@ export type SettledLoopTry = {
 };
 
 export type EngineProjectOutboundMethods = {
-  boot: (message: { spectrogramPort: MessagePort }) => void;
+  boot: (message: {
+    spectrogramPort: MessagePort;
+    stretchModule: WebAssembly.Module;
+  }) => void;
   connectPlayer: (message: { playerPort: MessagePort }) => void;
   mount: (message: { projectId: number; sampleRate: number }) => void;
   unmount: () => void;
@@ -49,6 +52,7 @@ export type EngineProjectOutboundMethods = {
 
 export type EngineProjectInboundMethods = {
   booted: () => void;
+  bootFailed: (message: { message: string }) => void;
   playerConnected: (message: { mounted: boolean }) => void;
   setState: (message: { status: 'error' }) => void;
   setRealtimeState: (message: { status: 'success' | 'error' }) => void;
@@ -74,6 +78,7 @@ export const engineProjectChannel = createMessageChannel<
   inbound: {
     keys: [
       'booted',
+      'bootFailed',
       'playerConnected',
       'setState',
       'setRealtimeState',

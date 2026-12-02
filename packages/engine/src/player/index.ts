@@ -21,6 +21,7 @@ import {
   type EnginePlayerSettings,
 } from './settings.js';
 import { createStartPlayback } from './startPlayback.js';
+import { type CompileStretch, createStretchCompiler } from './stretchModule.js';
 import { createEngineStubPlayback } from './stubPlayback.js';
 
 const heldRequestMs = 100;
@@ -47,6 +48,7 @@ export type EnginePlayerPorts = {
 };
 
 export type CreateEnginePlayerOptions = {
+  compileStretch?: CompileStretch;
   getContext: () => AudioContext;
   audioOutput: EngineAudioOutput;
   outputClock: EngineOutputClock;
@@ -102,6 +104,7 @@ export const createEnginePlayer = (
     const context = getContext();
     enginePlayback = await createEnginePlayback({
       ...(await options.connect()),
+      compileStretch: options.compileStretch ?? createStretchCompiler(),
       context,
       audioOutput,
       outputClock,

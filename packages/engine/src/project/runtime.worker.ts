@@ -1,3 +1,4 @@
+import { initSync } from '@musetric/dsp/stretch';
 import { type MessagePortLike } from '@musetric/utils/cross/messagePort';
 import { getRecordingList } from '../audioRequest/audioRequest.worker.js';
 import { playerDataChannel } from '../player/protocol.cross.js';
@@ -19,6 +20,7 @@ import {
 const measure = import.meta.env.frontendMeasure === 'true';
 
 export type CreateProjectWorkerRuntimeOptions = {
+  stretchModule: WebAssembly.Module;
   port: ReturnType<typeof engineProjectChannel.inbound<MessagePortLike>>;
   spectrogramPort: ReturnType<
     typeof spectrogramDataChannel.outbound<MessagePort>
@@ -29,6 +31,7 @@ export const createProjectWorkerRuntime = (
   options: CreateProjectWorkerRuntimeOptions,
 ): void => {
   const { port, spectrogramPort } = options;
+  initSync({ module: options.stretchModule });
 
   const audio = createProjectAudio({ spectrogramPort });
 

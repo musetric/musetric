@@ -7,6 +7,7 @@ import { createLazyMount } from '@musetric/utils/cross/lazyMount';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type PlayerWindow } from '../player/protocol.cross.js';
+import { type CompileStretch } from '../player/stretchModule.js';
 import projectWorkerUrl from './project.worker.ts?worker&url';
 import {
   engineProjectChannel,
@@ -47,6 +48,7 @@ export type EngineProject = {
 };
 
 export type CreateEngineProjectOptions = {
+  compileStretch: CompileStretch;
   store: Store<EngineStoreState>;
   sampleRate: number;
   spectrogramPort: MessagePort;
@@ -77,7 +79,7 @@ export const createEngineProject = (
   } = options;
   const worker = new Worker(projectWorkerUrl, { type: 'module' });
   const port = engineProjectChannel.outbound(worker);
-  const bootPromise: ControlledPromise<void> = createControlledPromise<void>();
+  const bootPromise = Promise.withResolvers<void>();
   let playerPromise: ControlledPromise<boolean> | undefined = undefined;
   let mountPromise: ControlledPromise<void> | undefined = undefined;
   const takeFinishes = new Map<string, ControlledPromise<void>>();
@@ -122,6 +124,11 @@ export const createEngineProject = (
   };
 
   port.bindHandlers({
+    bootFailed: (message) => {
+      bootPromise.reject(
+        new Error(`The project's worker did not boot: ${message.message}`),
+      );
+    },
     booted: () => {
       bootPromise.resolve();
     },
@@ -202,7 +209,10 @@ export const createEngineProject = (
   return {
     port,
     boot: async () => {
-      port.methods.boot({ spectrogramPort });
+      port.methods.boot({
+        spectrogramPort,
+        stretchModule: await options.compileStretch(),
+      });
 
       return bootPromise.promise;
     },

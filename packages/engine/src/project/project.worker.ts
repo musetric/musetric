@@ -12,9 +12,17 @@ self.addEventListener('unhandledrejection', reportError);
 self.addEventListener('messageerror', reportError);
 
 port.bindBoot((message) => {
-  createProjectWorkerRuntime({
-    port,
-    spectrogramPort: spectrogramDataChannel.outbound(message.spectrogramPort),
-  });
+  try {
+    createProjectWorkerRuntime({
+      stretchModule: message.stretchModule,
+      port,
+      spectrogramPort: spectrogramDataChannel.outbound(message.spectrogramPort),
+    });
+  } catch (error) {
+    port.methods.bootFailed({
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return;
+  }
   port.methods.booted();
 });
