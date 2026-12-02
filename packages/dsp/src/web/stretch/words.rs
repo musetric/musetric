@@ -1,33 +1,36 @@
+use super::kinds::{PlayerCommandKind, PlayerEventKind, PlayerMotionKind};
 use crate::player::{
     Ack, Command, Event, Latency, Loop, Motion, PlayRange, PlayheadLine, Setting, Shape, Transport,
 };
 
-const PLAY: f64 = 1.0;
-const STOP: f64 = 2.0;
-const SET_FROZEN: f64 = 3.0;
-const SEEK: f64 = 4.0;
-const SET_LATENCY: f64 = 5.0;
-const SET_OUTPUT_OFFSET: f64 = 6.0;
-const SET_RANGE: f64 = 7.0;
-const START_RECORDING: f64 = 8.0;
-const MOUNT: f64 = 9.0;
-const UNMOUNT: f64 = 10.0;
-const FLUSH_RECORDING: f64 = 11.0;
-const SET_TEMPO: f64 = 12.0;
-const SET_TRANSPOSE: f64 = 13.0;
-const SET_VOICE: f64 = 14.0;
-const SET_VOLUMES: f64 = 15.0;
-const SET_RECORDING_VOLUME: f64 = 16.0;
+const COMMAND_KINDS: [PlayerCommandKind; 16] = [
+    PlayerCommandKind::Play,
+    PlayerCommandKind::Stop,
+    PlayerCommandKind::SetFrozen,
+    PlayerCommandKind::Seek,
+    PlayerCommandKind::SetLatency,
+    PlayerCommandKind::SetOutputOffset,
+    PlayerCommandKind::SetRange,
+    PlayerCommandKind::StartRecording,
+    PlayerCommandKind::Mount,
+    PlayerCommandKind::Unmount,
+    PlayerCommandKind::FlushRecording,
+    PlayerCommandKind::SetTempo,
+    PlayerCommandKind::SetTranspose,
+    PlayerCommandKind::SetVoice,
+    PlayerCommandKind::SetVolumes,
+    PlayerCommandKind::SetRecordingVolume,
+];
 
-const ACK: f64 = 1.0;
-const MOUNTED: f64 = 2.0;
-const PLAYHEAD: f64 = 3.0;
-const REQUEST_WINDOW: f64 = 4.0;
-const RECORDING_STARTED: f64 = 5.0;
-const RECORDING_CHUNK: f64 = 6.0;
-const RECORDING_FLUSHED: f64 = 7.0;
-const RECORDING_PASS_STARTED: f64 = 8.0;
-const RECORDING_PASS_ENDED: f64 = 9.0;
+fn command_kind(word: f64) -> Option<PlayerCommandKind> {
+    COMMAND_KINDS
+        .into_iter()
+        .find(|kind| f64::from(*kind as u8).total_cmp(&word).is_eq())
+}
+
+fn event_kind(kind: PlayerEventKind) -> f64 {
+    f64::from(kind as u8)
+}
 
 fn flag(value: f64) -> Option<bool> {
     match value {
@@ -54,58 +57,62 @@ const fn gain(value: f64) -> f32 {
     value as f32
 }
 
-fn setting(kind: f64, fields: &[f64]) -> Option<Setting> {
+fn setting(kind: PlayerCommandKind, fields: &[f64]) -> Option<Setting> {
     let set = match (kind, fields) {
-        (SET_TEMPO, &[tempo]) => Setting::Tempo(tempo),
-        (SET_TRANSPOSE, &[semitones]) => Setting::Transpose(whole(semitones)?),
-        (SET_VOICE, &[octave, shifted]) => Setting::Voice {
+        (PlayerCommandKind::SetTempo, &[tempo]) => Setting::Tempo(tempo),
+        (PlayerCommandKind::SetTranspose, &[semitones]) => Setting::Transpose(whole(semitones)?),
+        (PlayerCommandKind::SetVoice, &[octave, shifted]) => Setting::Voice {
             octave: whole(octave)?,
             shifted: flag(shifted)?,
         },
-        (SET_VOLUMES, &[lead, backing, instrumental]) => {
+        (PlayerCommandKind::SetVolumes, &[lead, backing, instrumental]) => {
             Setting::Volumes([gain(lead), gain(backing), gain(instrumental)])
         }
-        (SET_RECORDING_VOLUME, &[volume]) => Setting::RecordingVolume(gain(volume)),
+        (PlayerCommandKind::SetRecordingVolume, &[volume]) => {
+            Setting::RecordingVolume(gain(volume))
+        }
         _ => return None,
     };
     Some(set)
 }
 
-fn transport(kind: f64, fields: &[f64]) -> Option<Transport> {
+fn transport(kind: PlayerCommandKind, fields: &[f64]) -> Option<Transport> {
     let order = match (kind, fields) {
-        (PLAY, &[command, revision, total, input]) => Transport::Play {
+        (PlayerCommandKind::Play, &[command, revision, total, input]) => Transport::Play {
             command,
             revision,
             latency: Latency::new(total, input)?,
         },
-        (STOP, &[command, revision, frame]) => Transport::Stop {
+        (PlayerCommandKind::Stop, &[command, revision, frame]) => Transport::Stop {
             command,
             revision,
             frame,
         },
-        (SET_FROZEN, &[command, frozen]) => Transport::SetFrozen {
+        (PlayerCommandKind::SetFrozen, &[command, frozen]) => Transport::SetFrozen {
             command,
             frozen: flag(frozen)?,
         },
-        (SEEK, &[command, revision, frame]) => Transport::Seek {
+        (PlayerCommandKind::Seek, &[command, revision, frame]) => Transport::Seek {
             command,
             revision,
             frame,
         },
-        (SET_RANGE, &[command, set, from, to, once, stopped, stop]) => Transport::SetRange {
-            command,
-            range: if flag(set)? {
-                let span = Loop { from, to };
-                Some(PlayRange::new(
-                    span,
-                    !flag(once)?,
-                    flag(stopped)?.then_some(stop),
-                )?)
-            } else {
-                None
-            },
-        },
-        (START_RECORDING, &[take, revision, total, input, frame, pass]) => {
+        (PlayerCommandKind::SetRange, &[command, set, from, to, once, stopped, stop]) => {
+            Transport::SetRange {
+                command,
+                range: if flag(set)? {
+                    let span = Loop { from, to };
+                    Some(PlayRange::new(
+                        span,
+                        !flag(once)?,
+                        flag(stopped)?.then_some(stop),
+                    )?)
+                } else {
+                    None
+                },
+            }
+        }
+        (PlayerCommandKind::StartRecording, &[take, revision, total, input, frame, pass]) => {
             Transport::StartRecording {
                 take,
                 revision,
@@ -114,7 +121,7 @@ fn transport(kind: f64, fields: &[f64]) -> Option<Transport> {
                 pass: flag(pass)?,
             }
         }
-        (FLUSH_RECORDING, &[]) => Transport::FlushRecording,
+        (PlayerCommandKind::FlushRecording, &[]) => Transport::FlushRecording,
         _ => Transport::Set(setting(kind, fields)?),
     };
     Some(order)
@@ -124,12 +131,15 @@ pub(super) fn command(words: &[f64]) -> Option<Command> {
     if !words.iter().all(|word| word.is_finite()) {
         return None;
     }
-    let (&kind, fields) = words.split_first()?;
+    let (&word, fields) = words.split_first()?;
+    let kind = command_kind(word)?;
     let decoded = match (kind, fields) {
-        (SET_LATENCY, &[total, input]) => Command::SetLatency(Latency::new(total, input)?),
-        (SET_OUTPUT_OFFSET, &[offset]) => Command::SetOutputOffset(offset),
-        (MOUNT, &[frame_count]) => Command::Mount { frame_count },
-        (UNMOUNT, &[]) => Command::Unmount,
+        (PlayerCommandKind::SetLatency, &[total, input]) => {
+            Command::SetLatency(Latency::new(total, input)?)
+        }
+        (PlayerCommandKind::SetOutputOffset, &[offset]) => Command::SetOutputOffset(offset),
+        (PlayerCommandKind::Mount, &[frame_count]) => Command::Mount { frame_count },
+        (PlayerCommandKind::Unmount, &[]) => Command::Unmount,
         _ => Command::Transport(transport(kind, fields)?),
     };
     Some(decoded)
@@ -154,18 +164,19 @@ fn push_loop(words: &mut Vec<f64>, span: Option<Loop>) {
     }
 }
 
-const fn motion(motion: Motion) -> f64 {
-    match motion {
-        Motion::Stopped => 0.0,
-        Motion::Rolling => 1.0,
-        Motion::Held => 2.0,
-        Motion::Buffering => 3.0,
-    }
+fn motion(motion: Motion) -> f64 {
+    let kind = match motion {
+        Motion::Stopped => PlayerMotionKind::Stopped,
+        Motion::Rolling => PlayerMotionKind::Rolling,
+        Motion::Held => PlayerMotionKind::Held,
+        Motion::Buffering => PlayerMotionKind::Buffering,
+    };
+    f64::from(kind as u8)
 }
 
 fn push_ack(words: &mut Vec<f64>, ack: &Ack) {
     words.extend_from_slice(&[
-        ACK,
+        event_kind(PlayerEventKind::Ack),
         ack.command,
         bit(ack.playing),
         motion(ack.motion),
@@ -178,7 +189,7 @@ fn push_ack(words: &mut Vec<f64>, ack: &Ack) {
 
 fn push_line(words: &mut Vec<f64>, line: &PlayheadLine) {
     words.extend_from_slice(&[
-        PLAYHEAD,
+        event_kind(PlayerEventKind::Playhead),
         bit(line.shape == Shape::Heard),
         line.frame,
         line.revision,
@@ -195,13 +206,15 @@ fn push_line(words: &mut Vec<f64>, line: &PlayheadLine) {
 pub(super) fn event(words: &mut Vec<f64>, event: &Event, samples: &[f32]) {
     match event {
         Event::Ack(ack) => push_ack(words, ack),
-        Event::Mounted => words.push(MOUNTED),
+        Event::Mounted => words.push(event_kind(PlayerEventKind::Mounted)),
         Event::Playhead(line) => push_line(words, line),
         Event::RequestWindow { frame, loop_span } => {
-            words.extend_from_slice(&[REQUEST_WINDOW, *frame]);
+            words.extend_from_slice(&[event_kind(PlayerEventKind::RequestWindow), *frame]);
             push_loop(words, *loop_span);
         }
-        Event::RecordingStarted { take } => words.extend_from_slice(&[RECORDING_STARTED, *take]),
+        Event::RecordingStarted { take } => {
+            words.extend_from_slice(&[event_kind(PlayerEventKind::RecordingStarted), *take]);
+        }
         Event::RecordingChunk {
             sequence,
             start_frame,
@@ -210,7 +223,7 @@ pub(super) fn event(words: &mut Vec<f64>, event: &Event, samples: &[f32]) {
             length,
         } => {
             words.extend_from_slice(&[
-                RECORDING_CHUNK,
+                event_kind(PlayerEventKind::RecordingChunk),
                 *sequence,
                 *start_frame,
                 *offset,
@@ -223,11 +236,20 @@ pub(super) fn event(words: &mut Vec<f64>, event: &Event, samples: &[f32]) {
             );
         }
         Event::RecordingFlushed { sequence, active } => {
-            words.extend_from_slice(&[RECORDING_FLUSHED, *sequence, bit(*active)]);
+            words.extend_from_slice(&[
+                event_kind(PlayerEventKind::RecordingFlushed),
+                *sequence,
+                bit(*active),
+            ]);
         }
-        Event::RecordingPassStarted => words.push(RECORDING_PASS_STARTED),
+        Event::RecordingPassStarted => {
+            words.push(event_kind(PlayerEventKind::RecordingPassStarted));
+        }
         Event::RecordingPassEnded { complete } => {
-            words.extend_from_slice(&[RECORDING_PASS_ENDED, bit(*complete)]);
+            words.extend_from_slice(&[
+                event_kind(PlayerEventKind::RecordingPassEnded),
+                bit(*complete),
+            ]);
         }
     }
 }

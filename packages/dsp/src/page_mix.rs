@@ -1,4 +1,7 @@
-use std::{f64::consts::FRAC_PI_2, ops::Range};
+use std::{
+    f64::consts::FRAC_PI_2,
+    ops::{Add, Range, Rem, Sub},
+};
 
 use crate::{BoxedError, mix::add_gained};
 
@@ -13,6 +16,17 @@ const NO_PAGE: &str = "The track has no such page";
 const TOO_LONG: &str = "The page is longer than a slot of the mixer";
 const TOO_WIDE: &str = "The page has more channels than the mixer";
 
+#[must_use]
+pub fn wrap_loop<Frame>(frame: Frame, from: Frame, to: Frame) -> Frame
+where
+    Frame: Copy + PartialOrd + Add<Output = Frame> + Sub<Output = Frame> + Rem<Output = Frame>,
+{
+    if frame < to {
+        return frame;
+    }
+    from + (frame - from) % (to - from)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LoopRange {
     pub from: i64,
@@ -24,10 +38,10 @@ pub struct LoopRange {
 impl LoopRange {
     #[must_use]
     pub fn song_frame(&self, frame: i64) -> i64 {
-        if !self.cycle || frame < self.to {
+        if !self.cycle {
             return frame;
         }
-        self.from + (frame - self.from).rem_euclid(self.to - self.from)
+        wrap_loop(frame, self.from, self.to)
     }
 
     #[expect(
