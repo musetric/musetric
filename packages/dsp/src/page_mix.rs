@@ -1,6 +1,7 @@
 use std::{
     f64::consts::FRAC_PI_2,
-    ops::{Add, Range, Rem, Sub},
+    mem,
+    ops::{Add, Rem, Sub},
 };
 
 use crate::{BoxedError, mix::add_gained};
@@ -13,7 +14,6 @@ pub const OUTPUT_RESERVE_FRAMES: usize = 65_536;
 
 const NO_TRACK: &str = "The mixer has no such track";
 const NO_PAGE: &str = "The track has no such page";
-const TOO_LONG: &str = "The page is longer than a slot of the mixer";
 const TOO_WIDE: &str = "The page has more channels than the mixer";
 
 #[must_use]
@@ -111,13 +111,27 @@ struct Resident {
 }
 
 #[derive(Default)]
-struct Track {
+pub struct Track {
     frame_count: i64,
     page_starts: Vec<i64>,
     pages: Vec<Option<Resident>>,
 }
 
 impl Track {
+    #[must_use]
+    pub fn new(frame_count: i64, page_starts: Vec<i64>) -> Self {
+        let pages = vec![None; page_starts.len()];
+        Self {
+            frame_count,
+            page_starts,
+            pages,
+        }
+    }
+
+    fn same_layout(&self, other: &Self) -> bool {
+        self.frame_count == other.frame_count && self.page_starts == other.page_starts
+    }
+
     fn page_of(&self, frame: i64) -> Option<usize> {
         if frame < 0 || frame >= self.frame_count || self.page_starts.is_empty() {
             return None;
@@ -145,13 +159,6 @@ impl Track {
             .unwrap_or(self.frame_count)
     }
 
-    fn longest_page(&self) -> i64 {
-        (0..self.page_starts.len())
-            .map(|index| self.page_end(index) - self.page_starts[index])
-            .max()
-            .unwrap_or(0)
-    }
-
     fn resident(&self, frame: i64) -> bool {
         self.page_of(frame)
             .is_none_or(|index| self.pages[index].is_some())
@@ -176,69 +183,12 @@ impl Track {
     }
 }
 
-#[derive(Clone, Copy)]
-struct SlotPlace {
-    block: usize,
-    start: usize,
-}
-
-#[derive(Default)]
-struct Slots {
-    samples: usize,
-    blocks: Vec<Vec<f32>>,
-    places: Vec<SlotPlace>,
-}
-
-impl Slots {
-    fn widen(&mut self, samples: usize) {
-        let mut block = vec![0.0; self.places.len() * samples];
-        for (slot, target) in block.chunks_exact_mut(samples).enumerate() {
-            target[..self.samples].copy_from_slice(self.slot(slot));
-        }
-        self.places = (0..self.places.len())
-            .map(|slot| SlotPlace {
-                block: 0,
-                start: slot * samples,
-            })
-            .collect();
-        self.blocks = vec![block];
-        self.samples = samples;
-    }
-
-    fn count(&self) -> usize {
-        self.places.len()
-    }
-
-    fn add(&mut self, count: usize) -> Range<usize> {
-        let first = self.places.len();
-        if count > 0 {
-            let block = self.blocks.len();
-            self.blocks.push(vec![0.0; count * self.samples]);
-            self.places.extend((0..count).map(|index| SlotPlace {
-                block,
-                start: index * self.samples,
-            }));
-        }
-        first..self.places.len()
-    }
-
-    fn slot(&self, slot: usize) -> &[f32] {
-        let place = self.places[slot];
-        &self.blocks[place.block][place.start..place.start + self.samples]
-    }
-
-    fn slot_mut(&mut self, slot: usize) -> &mut [f32] {
-        let place = self.places[slot];
-        &mut self.blocks[place.block][place.start..place.start + self.samples]
-    }
-}
-
-fn page_channel(slots: &Slots, page: Resident, channel: usize) -> &[f32] {
+fn page_channel(slots: &[Vec<f32>], page: Resident, channel: usize) -> &[f32] {
     let source = channel.min(page.channels - 1);
-    &slots.slot(page.slot)[source * page.frames..(source + 1) * page.frames]
+    &slots[page.slot][source * page.frames..(source + 1) * page.frames]
 }
 
-fn page_sample(slots: &Slots, place: Option<(Resident, usize)>, channel: usize) -> f32 {
+fn page_sample(slots: &[Vec<f32>], place: Option<(Resident, usize)>, channel: usize) -> f32 {
     place.map_or(0.0, |(page, at)| page_channel(slots, page, channel)[at])
 }
 
@@ -258,7 +208,7 @@ struct Span {
 struct Output<'mixed> {
     samples: &'mixed mut [f32],
     channels: usize,
-    slots: &'mixed Slots,
+    slots: &'mixed [Vec<f32>],
 }
 
 impl Output<'_> {
@@ -301,10 +251,31 @@ impl Output<'_> {
     }
 }
 
+pub struct Room {
+    slots: Vec<Vec<f32>>,
+    free: Vec<usize>,
+    tracks: Vec<Track>,
+    slot_count: usize,
+    track_count: usize,
+}
+
+impl Room {
+    #[must_use]
+    pub fn new(slot_count: usize, track_count: usize) -> Self {
+        Self {
+            slots: Vec::with_capacity(slot_count),
+            free: Vec::with_capacity(slot_count),
+            tracks: Vec::with_capacity(track_count),
+            slot_count,
+            track_count,
+        }
+    }
+}
+
 pub struct PageMixer {
     channels: usize,
-    slot_frames: usize,
-    slots: Slots,
+    slot_samples: usize,
+    slots: Vec<Vec<f32>>,
     free: Vec<usize>,
     stem_count: usize,
     tracks: Vec<Track>,
@@ -317,8 +288,8 @@ impl PageMixer {
     pub fn new(channels: usize, stem_count: usize) -> Self {
         Self {
             channels,
-            slot_frames: 0,
-            slots: Slots::default(),
+            slot_samples: 0,
+            slots: Vec::new(),
             free: Vec::new(),
             stem_count,
             tracks: (0..stem_count).map(|_| Track::default()).collect(),
@@ -340,36 +311,63 @@ impl PageMixer {
         if current.frame_count == frame_count && current.page_starts == page_starts {
             return Ok(());
         }
-        self.release_track(track)?;
-        let target = &mut self.tracks[track];
-        target.frame_count = frame_count;
-        target.page_starts = page_starts.to_vec();
-        target.pages = vec![None; page_starts.len()];
-        let longest = usize::try_from(target.longest_page())?;
-        if longest > self.slot_frames {
-            self.slot_frames = longest;
-            self.slots.widen(longest * self.channels);
+        let layout = Track::new(frame_count, page_starts.to_vec());
+        let longest = (0..layout.page_starts.len())
+            .map(|index| layout.page_end(index) - layout.page_starts[index])
+            .max()
+            .unwrap_or(0);
+        let samples = usize::try_from(longest)? * self.channels;
+        if samples > self.slot_samples {
+            self.slot_samples = samples;
+            for slot in &mut self.slots {
+                slot.reserve_exact(samples.saturating_sub(slot.len()));
+            }
         }
+        self.install_track(track, layout).map_err(|_| NO_TRACK)?;
         Ok(())
+    }
+
+    pub fn install_track(&mut self, track: usize, layout: Track) -> Result<Track, Track> {
+        let Some(current) = self.tracks.get_mut(track) else {
+            return Err(layout);
+        };
+        if current.same_layout(&layout) {
+            return Ok(layout);
+        }
+        let mut replaced = mem::replace(current, layout);
+        for page in replaced.pages.iter_mut().filter_map(Option::take) {
+            self.free.push(page.slot);
+        }
+        Ok(replaced)
     }
 
     pub fn reserve_pages(&mut self, count: usize) {
-        let missing = count.saturating_sub(self.slots.count());
-        self.free.extend(self.slots.add(missing));
+        while self.slots.len() < count {
+            self.free.push(self.slots.len());
+            self.slots.push(Vec::with_capacity(self.slot_samples));
+        }
     }
 
-    fn release_track(&mut self, track: usize) -> Result<(), BoxedError> {
-        let target = self.tracks.get_mut(track).ok_or(NO_TRACK)?;
-        for page in target.pages.iter_mut().filter_map(Option::take) {
-            self.free.push(page.slot);
+    pub fn grow(&mut self, mut room: Room) -> Room {
+        if room.track_count > self.tracks.len() {
+            room.tracks.append(&mut self.tracks);
+            room.tracks.resize_with(room.track_count, Track::default);
+            mem::swap(&mut self.tracks, &mut room.tracks);
         }
-        Ok(())
+        if room.slot_count > self.slots.len() {
+            room.slots.append(&mut self.slots);
+            room.free.append(&mut self.free);
+            while room.slots.len() < room.slot_count {
+                room.free.push(room.slots.len());
+                room.slots.push(Vec::new());
+            }
+            mem::swap(&mut self.slots, &mut room.slots);
+            mem::swap(&mut self.free, &mut room.free);
+        }
+        room
     }
 
     pub fn page_input(&mut self, shape: PageShape) -> Result<&mut [f32], BoxedError> {
-        if shape.frames > self.slot_frames {
-            return Err(TOO_LONG.into());
-        }
         if shape.channels == 0 || shape.channels > self.channels {
             return Err(TOO_WIDE.into());
         }
@@ -377,7 +375,8 @@ impl PageMixer {
         let slot = if let Some(slot) = self.free.pop() {
             slot
         } else {
-            self.slots.add(1).start
+            self.slots.push(Vec::with_capacity(self.slot_samples));
+            self.slots.len() - 1
         };
         let target = self.tracks.get_mut(shape.track).ok_or(NO_TRACK)?;
         *target.pages.get_mut(shape.index).ok_or(NO_PAGE)? = Some(Resident {
@@ -385,7 +384,32 @@ impl PageMixer {
             frames: shape.frames,
             channels: shape.channels,
         });
-        Ok(&mut self.slots.slot_mut(slot)[..shape.frames * shape.channels])
+        let input = &mut self.slots[slot];
+        input.resize(shape.frames * shape.channels, 0.0);
+        Ok(input)
+    }
+
+    pub fn put_page(&mut self, shape: PageShape, samples: Vec<f32>) -> Result<Vec<f32>, Vec<f32>> {
+        let fits = shape.channels > 0
+            && shape.channels <= self.channels
+            && self.page_frames(shape.track, shape.index) == Some(shape.frames)
+            && samples.len() == shape.frames * shape.channels;
+        if !fits {
+            return Err(samples);
+        }
+        let target = &mut self.tracks[shape.track];
+        if let Some(page) = target.pages[shape.index].take() {
+            self.free.push(page.slot);
+        }
+        let Some(slot) = self.free.pop() else {
+            return Err(samples);
+        };
+        target.pages[shape.index] = Some(Resident {
+            slot,
+            frames: shape.frames,
+            channels: shape.channels,
+        });
+        Ok(mem::replace(&mut self.slots[slot], samples))
     }
 
     #[must_use]

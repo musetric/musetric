@@ -1,11 +1,15 @@
-#![expect(
-    clippy::float_cmp,
-    reason = "wasm_bindgen reads a kind from a number of JavaScript by comparing it with each one"
+#![cfg_attr(
+    all(target_arch = "wasm32", feature = "web-stretch"),
+    expect(
+        clippy::float_cmp,
+        reason = "wasm_bindgen reads a kind from a number of JavaScript by comparing it with each one"
+    )
 )]
 
+#[cfg(all(target_arch = "wasm32", feature = "web-stretch"))]
 use wasm_bindgen::prelude::wasm_bindgen;
 
-#[wasm_bindgen]
+#[cfg_attr(all(target_arch = "wasm32", feature = "web-stretch"), wasm_bindgen)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PlayerCommandKind {
     Play = 1,
@@ -26,7 +30,7 @@ pub enum PlayerCommandKind {
     SetRecordingVolume = 16,
 }
 
-#[wasm_bindgen]
+#[cfg_attr(all(target_arch = "wasm32", feature = "web-stretch"), wasm_bindgen)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PlayerEventKind {
     Ack = 1,
@@ -40,7 +44,7 @@ pub enum PlayerEventKind {
     RecordingPassEnded = 9,
 }
 
-#[wasm_bindgen]
+#[cfg_attr(all(target_arch = "wasm32", feature = "web-stretch"), wasm_bindgen)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PlayerMotionKind {
     Stopped = 0,

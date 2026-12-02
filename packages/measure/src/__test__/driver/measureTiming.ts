@@ -1,3 +1,4 @@
+import { maxTempoRatio, minTempoRatio } from '@musetric/audio/es';
 import { analyzeTiming } from '../analysis/timing.js';
 import { formatProtocol, formatTimingTable } from '../report.js';
 import { timingRunSchema } from '../runs.js';
@@ -31,6 +32,14 @@ const recordRuns = async (request: MeasureRequest, output: MeasureOutput) => {
 };
 
 export const runTiming = async (request: MeasureRequest) => {
+  const outside = request.tempos.find(
+    (tempo) => !(tempo >= minTempoRatio && tempo <= maxTempoRatio),
+  );
+  if (outside !== undefined) {
+    throw new Error(
+      `--tempos takes tempos from ${minTempoRatio} to ${maxTempoRatio}, as the player does, not ${outside}`,
+    );
+  }
   const output = createOutput(request.outDir);
   if (!request.reanalyze) {
     await recordRuns(request, output);

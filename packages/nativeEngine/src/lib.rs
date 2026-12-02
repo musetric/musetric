@@ -1,0 +1,41 @@
+mod callback;
+mod change;
+mod control;
+
+use std::sync::Arc;
+
+use musetric_dsp::player::Player;
+use rtrb::RingBuffer;
+
+pub use callback::Callback;
+pub use control::{Control, Events, Refusal, Refused};
+
+use callback::{Queues, Shared};
+
+const CHANGES: usize = 1_024;
+const WORDS: usize = 1 << 17;
+
+pub struct Engine {
+    pub control: Control,
+    pub events: Events,
+    pub callback: Callback,
+}
+
+#[must_use]
+pub fn open(sample_rate: u32) -> Engine {
+    let (change_sender, changes) = RingBuffer::new(CHANGES);
+    let (returned, returned_reader) = RingBuffer::new(2 * CHANGES);
+    let (words, word_reader) = RingBuffer::new(WORDS);
+    let shared = Arc::new(Shared::default());
+    let queues = Queues {
+        changes,
+        returned,
+        words,
+        shared: Arc::clone(&shared),
+    };
+    Engine {
+        control: Control::new(change_sender, returned_reader, sample_rate),
+        events: Events::new(word_reader, shared),
+        callback: Callback::new(Box::new(Player::new(sample_rate)), queues),
+    }
+}

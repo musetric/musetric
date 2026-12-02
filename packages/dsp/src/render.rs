@@ -2,7 +2,7 @@ mod takes;
 mod time_pitch;
 mod whole;
 
-pub use takes::{Piece, Segment, TakeMix, Takes, Target, lay_out, stretches};
+pub use takes::{LaidPieces, Piece, Segment, TakeMix, Takes, Target, lay_out, stretches};
 pub use time_pitch::{Block, Fill, TimePitch, js_round};
 pub use whole::{QUANTUM, Song, StemLayout, TrackPages, render_song};
 
@@ -139,11 +139,19 @@ impl Renderer {
                 .all(|(song_frame, until)| self.takes.resident_near(&self.mixer, song_frame, until))
     }
 
-    pub fn set_takes(&mut self, pieces: Vec<Piece>) -> Result<(), BoxedError> {
+    pub fn lay_out_takes(pieces: Vec<Piece>) -> Result<LaidPieces, BoxedError> {
         if pieces.iter().any(|piece| piece.track < STEM_COUNT) {
             return Err(STEM_TRACK.into());
         }
-        self.takes.set_pieces(pieces);
+        Ok(LaidPieces::new(pieces))
+    }
+
+    pub fn install_takes(&mut self, laid: LaidPieces) -> LaidPieces {
+        self.takes.install(laid)
+    }
+
+    pub fn set_takes(&mut self, pieces: Vec<Piece>) -> Result<(), BoxedError> {
+        self.install_takes(Self::lay_out_takes(pieces)?);
         Ok(())
     }
 

@@ -8,7 +8,7 @@ mod tests {
         decode::{DecodeRequest, Layout, decode},
         flac::FlacWriter,
         page_mix::{LoopRange, PageShape},
-        player::{Loop, Metronome, PlayRange, Span},
+        player::{Beats, Loop, Metronome, PlayRange, Player, PlayerCommandKind, Span, words},
         render::{Piece, QUANTUM, Quantum, Renderer, STEM_COUNT, Target},
     };
     use rustfft::{FftPlannerScalar, num_complex::Complex32};
@@ -329,6 +329,98 @@ mod tests {
         assert_eq!(digest(&transformed), "1942114f0988596b");
     }
 
+    fn script() -> Vec<(usize, Vec<f64>)> {
+        use PlayerCommandKind as Kind;
+        let kind = |kind: Kind| f64::from(kind as u8);
+        vec![
+            (0, vec![kind(Kind::SetLatency), 2_400.0, 0.0]),
+            (0, vec![kind(Kind::SetOutputOffset), 0.05]),
+            (0, vec![kind(Kind::Mount), 96_000.0]),
+            (2, vec![kind(Kind::Play), 1.0, 1.0, 2_400.0, 0.0]),
+            (90, vec![kind(Kind::Seek), 2.0, 2.0, 50_000.0]),
+            (150, vec![kind(Kind::SetTempo), 0.75]),
+            (150, vec![kind(Kind::SetTranspose), 3.0]),
+            (
+                200,
+                vec![
+                    kind(Kind::SetRange),
+                    3.0,
+                    1.0,
+                    20_000.0,
+                    60_000.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                ],
+            ),
+            (300, vec![kind(Kind::SetFrozen), 4.0, 1.0]),
+            (320, vec![kind(Kind::SetFrozen), 5.0, 0.0]),
+            (400, vec![kind(Kind::Stop), 6.0, 3.0, 40_000.0]),
+            (450, vec![kind(Kind::Play), 7.0, 4.0, 2_400.0, 0.0]),
+            (520, vec![kind(Kind::SetVoice), 1.0, 1.0]),
+            (520, vec![kind(Kind::SetVolumes), 0.8, 0.5, 1.25]),
+        ]
+    }
+
+    fn played_scene() -> (Vec<f32>, Vec<f64>) {
+        let mut player = Player::new(RATE);
+        for stem in 0..STEM_COUNT {
+            let seed = u32::try_from(stem * CHANNELS).expect("a seed fits u32");
+            let channels = [noise(SONG_FRAMES, seed + 51), noise(SONG_FRAMES, seed + 52)];
+            load(player.renderer(), stem, &channels);
+        }
+        let beats = (0..19).map(|beat| beat * 5_000 + 77).collect();
+        let downbeats = (0..19).map(|beat| u8::from(beat % 4 == 0)).collect();
+        player
+            .metronome()
+            .install_beats(Beats::new(beats, downbeats));
+        player.set_metronome(true, 0.6);
+        let mut posted = Vec::new();
+        let mut samples = Vec::with_capacity(QUANTA * CHANNELS * QUANTUM);
+        let mut script = script().into_iter().peekable();
+        for quantum in 0..QUANTA {
+            let at = frame_to_f64(frame_of(quantum * QUANTUM));
+            while let Some((_, command)) = script.next_if(|(due, _)| *due == quantum) {
+                let decoded = words::command(&command).expect("the scene sends commands");
+                player.apply(at, decoded);
+            }
+            let roll = player.begin_quantum(at, QUANTUM, None);
+            player.drain_events(|event, chunk| words::event(&mut posted, event, chunk));
+            match roll {
+                Some(rolled) => {
+                    player.end_quantum(rolled);
+                    samples.extend_from_slice(player.output());
+                }
+                None => samples.resize(samples.len() + CHANNELS * QUANTUM, 0.0),
+            }
+            player.drain_events(|event, chunk| words::event(&mut posted, event, chunk));
+        }
+        (samples, posted)
+    }
+
+    fn digest_words(words: &[f64]) -> String {
+        let mut hash = Sha256::new();
+        for word in words {
+            hash.update(word.to_le_bytes());
+        }
+        hash.finalize()[..8]
+            .iter()
+            .fold(String::new(), |mut hex, byte| {
+                write!(hex, "{byte:02x}").expect("a string takes every byte");
+                hex
+            })
+    }
+
+    #[test]
+    fn plays_the_same_samples_and_events_on_every_target() {
+        let (samples, posted) = played_scene();
+        assert!(samples.iter().any(|sample| *sample != 0.0));
+        assert_eq!(
+            (digest(&samples), digest_words(&posted)),
+            ("036c4cff2b3e84d3".to_owned(), "35c1419959e8f2bc".to_owned())
+        );
+    }
+
     #[test]
     fn clicks_the_same_samples_on_every_target() {
         const STEP: f64 = 141.0;
@@ -346,7 +438,7 @@ mod tests {
         )
         .expect("the loop ends past its start");
         let mut metronome = Metronome::new(RATE);
-        metronome.set_beats(beats, downbeats);
+        metronome.install_beats(Beats::new(beats, downbeats));
         metronome.set(true, 0.6);
         metronome.seek(0.0);
         let mut output = vec![0.0; CHANNELS * QUANTUM];

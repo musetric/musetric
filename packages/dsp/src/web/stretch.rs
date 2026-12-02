@@ -2,13 +2,11 @@ use std::cell::RefCell;
 
 use wasm_bindgen::prelude::wasm_bindgen;
 
-mod kinds;
 pub mod window;
-mod words;
 
 use crate::{
     page_mix::PageShape,
-    player::{CHUNK_FRAMES, INPUT_CHANNELS, Input, Player, Roll},
+    player::{Beats, CHUNK_FRAMES, INPUT_CHANNELS, Input, Player, Roll, words},
     render::{CHANNELS, Piece, QUANTUM},
 };
 
@@ -152,7 +150,7 @@ pub fn set_metronome_beats(handle: usize, beats: &[i32], downbeats: &[u8]) {
     with_player(handle, |player| {
         player
             .metronome()
-            .set_beats(beats.to_vec(), downbeats.to_vec());
+            .install_beats(Beats::new(beats.to_vec(), downbeats.to_vec()));
     });
 }
 

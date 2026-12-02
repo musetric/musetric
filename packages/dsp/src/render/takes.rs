@@ -1,3 +1,5 @@
+use std::mem;
+
 use super::{
     CHANNELS, QUANTUM,
     time_pitch::{Block, TimePitch, frame_to_f64, frames_to_f64, js_round, whole_to_i64},
@@ -164,6 +166,19 @@ struct Lane {
     current: Option<Played>,
 }
 
+pub struct LaidPieces {
+    pieces: Vec<Piece>,
+    segments: Vec<Segment>,
+}
+
+impl LaidPieces {
+    #[must_use]
+    pub fn new(pieces: Vec<Piece>) -> Self {
+        let segments = lay_out(&pieces.iter().collect::<Vec<_>>());
+        Self { pieces, segments }
+    }
+}
+
 pub struct Takes {
     pieces: Vec<Piece>,
     segments: Vec<Segment>,
@@ -260,9 +275,10 @@ impl Takes {
         }
     }
 
-    pub fn set_pieces(&mut self, pieces: Vec<Piece>) {
-        self.segments = lay_out(&pieces.iter().collect::<Vec<_>>());
-        self.pieces = pieces;
+    pub fn install(&mut self, mut laid: LaidPieces) -> LaidPieces {
+        mem::swap(&mut self.pieces, &mut laid.pieces);
+        mem::swap(&mut self.segments, &mut laid.segments);
+        laid
     }
 
     #[must_use]

@@ -1,0 +1,240 @@
+use std::{
+    fmt, mem,
+    sync::{Arc, atomic::Ordering},
+};
+
+use musetric_dsp::{
+    page_mix::{PageShape, Room, Track},
+    player::{Beats, Command, Player, Transport, words},
+    render::{Piece, Renderer},
+};
+use rtrb::{Consumer, Producer};
+
+use crate::{
+    callback::Shared,
+    change::{Change, Fate, Returned},
+};
+
+const SPARE_BUFFERS: usize = 64;
+const KEPT_REFUSALS: usize = 256;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Refused {
+    Unknown,
+    Recording,
+    Full,
+    Takes,
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Unknown => "the engine does not know the command",
+            Self::Recording => "the engine records nothing until its input comes",
+            Self::Full => "the engine's queue is full",
+            Self::Takes => "a take lies on the track of a stem",
+        })
+    }
+}
+
+impl std::error::Error for Refused {}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Refusal {
+    Track(usize),
+    Page(PageShape),
+}
+
+pub struct Control {
+    changes: Producer<Change>,
+    returned: Consumer<Returned>,
+    sample_rate: u32,
+    spare: Vec<Vec<f32>>,
+    refusals: Vec<Refusal>,
+    lost_refusals: usize,
+}
+
+impl Control {
+    pub(crate) const fn new(
+        changes: Producer<Change>,
+        returned: Consumer<Returned>,
+        sample_rate: u32,
+    ) -> Self {
+        Self {
+            changes,
+            returned,
+            sample_rate,
+            spare: Vec::new(),
+            refusals: Vec::new(),
+            lost_refusals: 0,
+        }
+    }
+
+    fn send(&mut self, change: Change) -> Result<(), Refused> {
+        self.collect();
+        self.changes.push(change).map_err(|_| Refused::Full)
+    }
+
+    pub fn collect(&mut self) {
+        while let Ok(returned) = self.returned.pop() {
+            match returned {
+                Returned::Page {
+                    shape,
+                    samples,
+                    fate,
+                } => {
+                    self.refuse(fate, Refusal::Page(shape));
+                    self.keep(samples);
+                }
+                Returned::Track {
+                    track,
+                    layout,
+                    fate,
+                } => {
+                    self.refuse(fate, Refusal::Track(track));
+                    drop(layout);
+                }
+                Returned::Takes(spent) => drop(spent),
+                Returned::Room(spent) => drop(spent),
+                Returned::Beats(spent) => drop(spent),
+                Returned::Player(spent) => drop(spent),
+            }
+        }
+    }
+
+    fn refuse(&mut self, fate: Fate, refusal: Refusal) {
+        if fate != Fate::Refused {
+            return;
+        }
+        if self.refusals.len() < KEPT_REFUSALS {
+            self.refusals.push(refusal);
+        } else {
+            self.lost_refusals += 1;
+        }
+    }
+
+    #[must_use]
+    pub const fn lost_refusals(&self) -> usize {
+        self.lost_refusals
+    }
+
+    fn keep(&mut self, mut samples: Vec<f32>) {
+        if self.spare.len() < SPARE_BUFFERS {
+            samples.clear();
+            self.spare.push(samples);
+        }
+    }
+
+    pub fn buffer(&mut self) -> Vec<f32> {
+        self.collect();
+        self.spare.pop().unwrap_or_default()
+    }
+
+    pub fn take_refusals(&mut self) -> Vec<Refusal> {
+        self.collect();
+        mem::take(&mut self.refusals)
+    }
+
+    pub fn send_words(&mut self, command: &[f64]) -> Result<(), Refused> {
+        self.apply(words::command(command).ok_or(Refused::Unknown)?)
+    }
+
+    pub fn apply(&mut self, command: Command) -> Result<(), Refused> {
+        if matches!(
+            command,
+            Command::Transport(Transport::StartRecording { .. } | Transport::FlushRecording)
+        ) {
+            return Err(Refused::Recording);
+        }
+        self.send(Change::Command(command))
+    }
+
+    pub fn reserve(&mut self, slot_count: usize, track_count: usize) -> Result<(), Refused> {
+        self.send(Change::Room(Room::new(slot_count, track_count)))
+    }
+
+    pub fn set_track(
+        &mut self,
+        track: usize,
+        frame_count: i64,
+        page_starts: Vec<i64>,
+    ) -> Result<(), Refused> {
+        let layout = Track::new(frame_count, page_starts);
+        self.send(Change::Track { track, layout })
+    }
+
+    pub fn set_takes(&mut self, pieces: Vec<Piece>) -> Result<(), Refused> {
+        let laid = Renderer::lay_out_takes(pieces).map_err(|_| Refused::Takes)?;
+        self.send(Change::Takes(laid))
+    }
+
+    pub fn put_page(&mut self, shape: PageShape, samples: Vec<f32>) -> Result<(), Refused> {
+        self.send(Change::Page { shape, samples })
+    }
+
+    pub fn drop_page(&mut self, track: usize, index: usize) -> Result<(), Refused> {
+        self.send(Change::DropPage { track, index })
+    }
+
+    pub fn set_beats(&mut self, beats: Vec<i32>, downbeats: Vec<u8>) -> Result<(), Refused> {
+        self.send(Change::Beats(Beats::new(beats, downbeats)))
+    }
+
+    pub fn set_metronome(&mut self, enabled: bool, volume: f64) -> Result<(), Refused> {
+        self.send(Change::Metronome { enabled, volume })
+    }
+
+    #[cfg(feature = "measure")]
+    pub fn set_gain(&mut self, gain: f32) -> Result<(), Refused> {
+        self.send(Change::Gain(gain))
+    }
+
+    #[cfg(feature = "measure")]
+    pub fn inject_fault(&mut self) -> Result<(), Refused> {
+        self.send(Change::Fault)
+    }
+
+    pub fn restart(&mut self) -> Result<(), Refused> {
+        self.send(Change::Restart(Box::new(Player::new(self.sample_rate))))
+    }
+}
+
+pub struct Events {
+    words: Consumer<f64>,
+    shared: Arc<Shared>,
+    failures: u32,
+}
+
+impl Events {
+    pub(crate) const fn new(words: Consumer<f64>, shared: Arc<Shared>) -> Self {
+        Self {
+            words,
+            shared,
+            failures: 0,
+        }
+    }
+
+    pub fn read(&mut self, into: &mut Vec<f64>) -> bool {
+        let failures = self.shared.failures.load(Ordering::Acquire);
+        let available = self.words.slots();
+        if let Ok(chunk) = self.words.read_chunk(available) {
+            let (first, second) = chunk.as_slices();
+            into.extend_from_slice(first);
+            into.extend_from_slice(second);
+            chunk.commit_all();
+        }
+        let failed = failures != self.failures;
+        self.failures = failures;
+        failed
+    }
+
+    #[must_use]
+    pub fn dropped_lines(&self) -> u64 {
+        self.shared.dropped_lines.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn lost_words(&self) -> u64 {
+        self.shared.lost_words.load(Ordering::Relaxed)
+    }
+}
