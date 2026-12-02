@@ -358,7 +358,7 @@ mod tests {
             (400, vec![kind(Kind::Stop), 6.0, 3.0, 40_000.0]),
             (450, vec![kind(Kind::Play), 7.0, 4.0, 2_400.0, 0.0]),
             (520, vec![kind(Kind::SetVoice), 1.0, 1.0]),
-            (520, vec![kind(Kind::SetVolumes), 0.8, 0.5, 1.0]),
+            (520, vec![kind(Kind::SetVolumes), 0.8, 0.5, 1.25]),
         ]
     }
 
@@ -417,7 +417,7 @@ mod tests {
         assert!(samples.iter().any(|sample| *sample != 0.0));
         assert_eq!(
             (digest(&samples), digest_words(&posted)),
-            ("d6f91e97aa0ce178".to_owned(), "35c1419959e8f2bc".to_owned())
+            ("036c4cff2b3e84d3".to_owned(), "35c1419959e8f2bc".to_owned())
         );
     }
 

@@ -8,7 +8,6 @@ use super::{
 const TEMPO: RangeInclusive<f64> = 0.2..=2.0;
 const TRANSPOSE: RangeInclusive<i32> = -6..=6;
 const OCTAVE: RangeInclusive<i32> = -1..=1;
-const VOLUME: RangeInclusive<f64> = 0.0..=1.0;
 
 const COMMAND_KINDS: [PlayerCommandKind; 16] = [
     PlayerCommandKind::Play,
@@ -65,7 +64,7 @@ fn within(value: i32, range: &RangeInclusive<i32>) -> Option<i32> {
     reason = "a gain is a float of JavaScript rounded to f32, as a Float32Array rounds it"
 )]
 fn gain(value: f64) -> Option<f32> {
-    VOLUME.contains(&value).then_some(value as f32)
+    (value >= 0.0).then_some(value as f32)
 }
 
 fn setting(kind: PlayerCommandKind, fields: &[f64]) -> Option<Setting> {

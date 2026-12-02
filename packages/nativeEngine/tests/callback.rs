@@ -486,7 +486,7 @@ mod tests {
             vec![kind(PlayerCommandKind::SetTempo), 64.0],
             vec![kind(PlayerCommandKind::SetTempo), 1e12],
             vec![kind(PlayerCommandKind::SetTempo), 0.1],
-            vec![kind(PlayerCommandKind::SetVolumes), 0.5, 1.5, 0.5],
+            vec![kind(PlayerCommandKind::SetVolumes), 0.5, -0.5, 0.5],
             vec![kind(PlayerCommandKind::SetRecordingVolume), -0.1],
             vec![range, 1.0, 1.0, 60_000.0, 20_000.0, 0.0, 0.0, 0.0],
         ];
@@ -507,6 +507,9 @@ mod tests {
             0.0,
         ];
         assert_eq!(engine.control.send_words(&record), Err(Refused::Recording));
+        let loudest = 7.943_282_347_242_815;
+        let volumes = [kind(PlayerCommandKind::SetVolumes), loudest, 0.0, 1.0];
+        assert_eq!(engine.control.send_words(&volumes), Ok(()));
         assert_eq!(
             engine.control.send_words(&[play, 1.0, 1.0, 2_400.0, 0.0]),
             Ok(())
