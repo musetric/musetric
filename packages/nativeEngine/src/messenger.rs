@@ -31,6 +31,19 @@ pub struct Clock {
     pub burst_frames: i32,
 }
 
+#[must_use]
+pub fn non_finite_name(word: f64) -> Option<&'static str> {
+    if word.is_finite() {
+        None
+    } else if word.is_nan() {
+        Some("NaN")
+    } else if word > 0.0 {
+        Some("Infinity")
+    } else {
+        Some("-Infinity")
+    }
+}
+
 pub trait Page: Send + Sync {
     fn events(&self, words: &[f64]);
     fn failed(&self, reason: &str);

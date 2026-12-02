@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use musetric_native_engine::{
-    messenger::{Clock, Page},
+    messenger::{Clock, Page, non_finite_name},
     native::{Loop, Mount, Native, Piece, Sharing, StemLayout, Take, Window},
     pages::{Blob, Masters},
 };
@@ -50,15 +50,7 @@ impl<R: Runtime> Masters for Host<R> {
 struct PageChannel(Channel<Value>);
 
 fn word_value(word: f64) -> Value {
-    if word.is_finite() {
-        json!(word)
-    } else if word.is_nan() {
-        json!("NaN")
-    } else if word > 0.0 {
-        json!("Infinity")
-    } else {
-        json!("-Infinity")
-    }
+    non_finite_name(word).map_or_else(|| json!(word), |name| json!(name))
 }
 
 impl PageChannel {

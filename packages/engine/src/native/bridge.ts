@@ -56,9 +56,17 @@ const request = async (command: string, args?: InvokeArgs) =>
     throw typeof error === 'string' ? new Error(error) : error;
   });
 
-export type NativeOpened = z.infer<typeof openedSchema>;
-
 export type NativeEvent = z.infer<typeof eventSchema>;
+
+export const readNativeEvent = (message: unknown): NativeEvent => {
+  const parsed = eventSchema.safeParse(message);
+  return parsed.success
+    ? parsed.data
+    : {
+        type: 'failed',
+        reason: `The page could not read what the native engine posted: ${parsed.error.message}`,
+      };
+};
 
 export type NativeMeasured = z.infer<typeof measuredSchema>;
 
@@ -92,6 +100,8 @@ export type NativeMetronome = {
   volume: number;
 };
 
+export type NativeOpened = z.infer<typeof openedSchema>;
+
 export type NativeBridge = {
   open: () => Promise<NativeOpened>;
   close: () => Promise<void>;
@@ -114,13 +124,7 @@ export const createNativeBridge = (): NativeBridge => {
     open: async () => {
       const channel = new Channel<unknown>();
       channel.onmessage = (message) => {
-        const parsed = eventSchema.safeParse(message);
-        const event: NativeEvent = parsed.success
-          ? parsed.data
-          : {
-              type: 'failed',
-              reason: `The page could not read what the native engine posted: ${parsed.error.message}`,
-            };
+        const event = readNativeEvent(message);
         for (const listener of listeners) {
           listener(event);
         }
