@@ -69,8 +69,11 @@ export const jsConfig: Linter.Config = {
     'max-params': ['error', 4],
     'no-duplicate-imports': ['error'],
     'no-else-return': ['error', { allowElseIf: false }],
+    'no-eval': 'error',
+    'no-implied-eval': 'error',
     'no-lonely-if': 'error',
     'no-nested-ternary': 'error',
+    'no-new-func': 'error',
     'no-restricted-exports': [
       'error',
       {
