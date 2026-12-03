@@ -1,6 +1,14 @@
+#[cfg(target_os = "android")]
+mod aaudio;
 mod callback;
 mod change;
 mod control;
+pub mod messenger;
+#[cfg(target_os = "android")]
+pub mod native;
+pub mod pages;
+#[cfg(target_os = "android")]
+mod stream;
 
 use std::sync::Arc;
 

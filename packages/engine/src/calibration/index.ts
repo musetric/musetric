@@ -10,6 +10,7 @@ import { type EngineAudioSession } from '../audioSession/engineAudioSession.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EnginePlayer } from '../player/index.js';
+import { type EngineKind } from '../protocol.cross.js';
 import {
   type EngineOutputVolume,
   type EngineState,
@@ -102,6 +103,8 @@ export type EngineCalibration = {
 };
 
 export type CreateEngineCalibrationOptions = {
+  engine: EngineKind;
+  sampleRate: number;
   getContext: () => AudioContext;
   audioOutput: EngineAudioOutput;
   outputClock: EngineOutputClock;
@@ -118,9 +121,10 @@ export const createEngineCalibration = (
   const sendLatency = () => {
     getPlayer().sendLatency();
   };
-  const { sampleRate } = getContext();
+  const { engine, sampleRate } = options;
   const latencyStore = createCalibrationLatencyStore(
     Math.round(routeToleranceSeconds * sampleRate),
+    engine,
   );
 
   const restore = (devicePairKey: string) => {
@@ -360,7 +364,15 @@ export const createEngineCalibration = (
       }
       saveCorrection(frameCount, 'manual', false);
     },
-    calibrate: runCalibration,
+    calibrate:
+      engine === 'native'
+        ? async () => {
+            console.error(
+              'The native engine calibrates once it records through its own input',
+            );
+            return Promise.resolve(false);
+          }
+        : runCalibration,
     skip: () => {
       const { latencyDevicePairKey } = store.get();
       if (latencyDevicePairKey === undefined) {
@@ -374,6 +386,7 @@ export const createEngineCalibration = (
       audioSession.readOutputVolume?.() ?? Promise.resolve(undefined),
     writeOutputVolume: async (volume) =>
       audioSession.writeOutputVolume?.(volume) ?? Promise.resolve(undefined),
-    openPreview: () => getPreview().open(),
+    openPreview: () =>
+      engine === 'native' ? () => undefined : getPreview().open(),
   };
 };

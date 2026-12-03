@@ -1,6 +1,4 @@
-import { defaultSampleRate } from '@musetric/utils';
-import { createEngineAudioOutput } from './audioOutput/index.js';
-import { createEngineOutputClock } from './audioOutput/outputClock.js';
+import { assertDefined, defaultSampleRate } from '@musetric/utils';
 import {
   createEngineMicrophoneAccess,
   type EngineMicrophoneAccess,
@@ -12,10 +10,12 @@ import {
   type EngineCalibration,
 } from './calibration/index.js';
 import { createStore, type ReadonlyStore } from './common/store.js';
+import { createBrowserEngineParts } from './engineKind.js';
 import { createCapturedTap } from './measure/capturedTap.js';
 import { createProtocolTap } from './measure/protocolTap.js';
+import { nativeEngineChosen } from './native/bridge.js';
+import { createNativeEngineParts } from './native/nativeEngine.js';
 import { type EngineStoreState, initialEngineState } from './ownState.js';
-import { createWorkletAudioThread } from './player/audioThread.js';
 import { createEnginePlayer, type EnginePlayer } from './player/index.js';
 import {
   createEnginePosition,
@@ -51,6 +51,7 @@ const createAudioContext = () =>
 export type EngineMeasurePoints = {
   listenProtocol: (listener: EngineTapListener) => () => void;
   listenCaptured: (listener: CapturedChunkListener) => () => void;
+  openCapture?: (sampleRate: number) => Promise<() => void>;
 };
 
 export type Engine = {
@@ -71,17 +72,23 @@ export type Engine = {
 };
 
 export const createEngine = (): Engine => {
-  let context = createAudioContext();
-  const getContext = () => context;
+  const native = nativeEngineChosen();
+  let context = native ? undefined : createAudioContext();
+  const getContext = () =>
+    assertDefined(context, 'The native engine plays without an AudioContext');
+  const sampleRate = context?.sampleRate ?? defaultSampleRate;
+  const parts = native
+    ? createNativeEngineParts(sampleRate)
+    : createBrowserEngineParts(getContext);
   const compileStretch = createStretchCompiler();
-  const outputClock = createEngineOutputClock(context);
+  const { outputClock } = parts;
   const store = createStore(initialEngineState);
   const position = createEnginePosition();
   const seeks = createEngineSeeks();
   const spectrogramChannel = new MessageChannel();
   const spectrogram = createEngineSpectrogram({
     store,
-    sampleRate: context.sampleRate,
+    sampleRate,
     projectPort: spectrogramChannel.port2,
     position,
     seeks,
@@ -96,8 +103,7 @@ export const createEngine = (): Engine => {
       capturedTap?.push(chunk);
     },
   );
-  const audioOutput = createEngineAudioOutput(
-    context,
+  const audioOutput = parts.createAudioOutput(
     audioSession.routesOutputBySystem === true,
   );
   const features: Record<EngineFeature, boolean> = {
@@ -106,7 +112,7 @@ export const createEngine = (): Engine => {
     duplex: false,
   };
   const followOutputState = () => {
-    const running = context.state === 'running';
+    const running = !context || context.state === 'running';
     if (running !== store.get().outputRunning) {
       store.update((state) => {
         state.outputRunning = running;
@@ -114,25 +120,28 @@ export const createEngine = (): Engine => {
     }
   };
   followOutputState();
-  context.addEventListener('statechange', followOutputState);
+  context?.addEventListener('statechange', followOutputState);
   const isClockNeeded = (state: EngineStoreState) =>
     state.session !== 'idle' || state.take !== 'none' || state.calibrating;
   outputClock.setActive(isClockNeeded(store.get()));
   store.subscribe(isClockNeeded, outputClock.setActive);
 
   const ref: Engine = {
-    opened: { engine: 'browser', sampleRate: context.sampleRate },
+    opened: { engine: parts.kind, sampleRate },
     supports: (feature) => features[feature],
     measurePoints:
       capturedTap && protocolTap
         ? {
             listenProtocol: protocolTap.listen,
             listenCaptured: capturedTap.listen,
+            openCapture: audioSession.openMeasureCapture,
           }
         : undefined,
     store,
     microphoneAccess: createEngineMicrophoneAccess({ store, audioSession }),
     calibration: createEngineCalibration({
+      engine: parts.kind,
+      sampleRate,
       getContext,
       audioOutput,
       outputClock,
@@ -146,7 +155,7 @@ export const createEngine = (): Engine => {
     project: createEngineProject({
       compileStretch,
       store,
-      sampleRate: context.sampleRate,
+      sampleRate,
       spectrogramPort: spectrogramChannel.port1,
       onRecordingPeaksChanged: (message) => {
         ref.waveform.applyRecordingPeakPatch(message);
@@ -177,11 +186,7 @@ export const createEngine = (): Engine => {
       },
     }),
     player: createEnginePlayer({
-      openAudioThread: createWorkletAudioThread({
-        getContext,
-        audioOutput,
-        compileStretch,
-      }),
+      openAudioThread: parts.createAudioThread(audioOutput, compileStretch),
       audioOutput,
       outputClock,
       audioSession,
@@ -199,8 +204,12 @@ export const createEngine = (): Engine => {
           mounted: await ref.project.connectPlayer(data.port1),
         };
       },
+      requestTarget: parts.requestTarget,
       rebuildOutput: async () => {
         const previous = context;
+        if (!previous) {
+          return;
+        }
         previous.removeEventListener('statechange', followOutputState);
         context = createAudioContext();
         context.addEventListener('statechange', followOutputState);
@@ -224,7 +233,7 @@ export const createEngine = (): Engine => {
   };
 
   outputClock.subscribe((reading) => {
-    const frameCount = Math.round(reading.renderAhead * context.sampleRate);
+    const frameCount = Math.round(reading.renderAhead * sampleRate);
     if (frameCount !== store.get().outputLatencyFrameCount) {
       store.update((state) => {
         state.outputLatencyFrameCount = frameCount;

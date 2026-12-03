@@ -14,6 +14,7 @@ import { createEngineCommandQueue } from './commandQueue.js';
 import { createEnginePlayerLoop, type EnginePlayerLoop } from './loop.js';
 import { createEnginePlayback, type EnginePlayback } from './playback.js';
 import { type EnginePositionWriter } from './position.js';
+import { type PlayerWindow } from './protocol.cross.js';
 import { createEnginePlayerRange, type EnginePlayerRange } from './range.js';
 import { createEngineRecorder, type EngineRecorder } from './recorder.js';
 import { type EngineSeekOrigin, type EngineSeeksWriter } from './seeks.js';
@@ -57,6 +58,7 @@ export type CreateEnginePlayerOptions = {
   position: EnginePositionWriter;
   seeks: EngineSeeksWriter;
   connect: () => Promise<EnginePlayerPorts>;
+  requestTarget?: (window: PlayerWindow) => void;
   rebuildOutput: () => Promise<void>;
   tap?: ProtocolTap;
 };
@@ -197,10 +199,12 @@ export const createEnginePlayer = (
 
   const requestTarget = (frameIndex: number) => {
     const { range, rangeRepeat } = store.get();
-    getProject().requestTarget({
+    const target = {
       frameIndex,
       loop: rangeRepeat === 'cycle' ? range : undefined,
-    });
+    };
+    getProject().requestTarget(target);
+    options.requestTarget?.(target);
   };
 
   const setFrozen = (frozen: boolean) => {

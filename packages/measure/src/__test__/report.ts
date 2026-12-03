@@ -51,7 +51,9 @@ export const formatLatency = (latency: PageLatency) => {
   const { sampleRate } = latency;
   const parts = [
     `engine ${latency.engine}`,
-    `latency ${latency.latencySource}`,
+    latency.engine === 'native' && latency.latencySource !== 'calibrated'
+      ? 'no calibration, native engine'
+      : `latency ${latency.latencySource}`,
     `output reported ${toMs(latency.reportedOutputFrameCount, sampleRate)} ms, measured ${toMs(latency.outputFrameCount, sampleRate)} ms`,
     `recording ${toMs(latency.recordingFrameCount, sampleRate)} ms`,
   ];
@@ -66,14 +68,26 @@ export const formatLatency = (latency: PageLatency) => {
   return parts.join('; ');
 };
 
+const formatStopToSilence = (silence: TimingResult['stopToSilence']) => {
+  if (silence === undefined) {
+    return 'not measured';
+  }
+  if ('ms' in silence) {
+    return `${formatNumber(silence.ms, 0)} ms, the floor ${formatNumber(silence.floorBelowDb, 1)} dB below playing`;
+  }
+  return `not measured: ${silence.unmeasured}`;
+};
+
 export const formatTimingTable = (results: readonly TimingResult[]) =>
   [
-    '| Tempo | Heard clicks | Playhead against the heard click | Take against the beats |',
-    '| --- | ---: | ---: | ---: |',
-    ...results.map(
-      (result) =>
-        `| ${result.tempo} | ${result.heardClickCount} | ${formatSignedSpread(result.playhead)}, ${result.playhead.count} matched | ${formatSignedSpread(result.take)}, ${result.take.count} matched |`,
-    ),
+    '| Tempo | Heard clicks | Playhead against the heard click | Render to sound | Take against the beats | Stop to silence |',
+    '| --- | ---: | ---: | ---: | ---: | ---: |',
+    ...results.map((result) => {
+      const take = result.take
+        ? `${formatSignedSpread(result.take)}, ${result.take.count} matched`
+        : 'no take: the native engine records nothing';
+      return `| ${result.tempo} | ${result.heardClickCount} | ${formatSignedSpread(result.playhead)}, ${result.playhead.count} matched | ${formatNumber(result.renderToSoundMs, 1)} ms | ${take} | ${formatStopToSilence(result.stopToSilence)} |`;
+    }),
   ].join('\n');
 
 export const formatDelayTable = (result: DelayResult) => {

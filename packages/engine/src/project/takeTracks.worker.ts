@@ -9,7 +9,6 @@ import {
 } from './trackReads.worker.js';
 
 export type TakeSource = Omit<PlayerTakeTrack, 'track' | 'sounding'> & {
-  key: string;
   read: (index: number, signal: AbortSignal) => Promise<TrackPage>;
 };
 
@@ -88,6 +87,7 @@ export const createTakeTracks = (options: TakeTracksOptions): TakeTracks => {
     layouts: () =>
       held().map((take) => ({
         track: take.state.track,
+        key: take.source.key,
         frameCount: take.source.frameCount,
         pageStarts: take.source.pageStarts,
         songStartFrame: take.source.songStartFrame,

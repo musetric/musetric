@@ -1,0 +1,174 @@
+#[cfg(test)]
+mod tests {
+    use std::{
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicUsize, Ordering},
+            mpsc,
+        },
+        thread,
+        time::{Duration, Instant},
+    };
+
+    use musetric_dsp::{
+        BoxedError,
+        page_window::Placement,
+        player::{Command, PlayerCommandKind},
+        render::{CHANNELS, QUANTUM, STEM_COUNT, StemLayout},
+    };
+    use musetric_native_engine::{
+        Callback, open,
+        pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Track},
+    };
+
+    const RATE: u32 = 48_000;
+    const FRAMES: usize = 96_000;
+    const WAV_HEADER_BYTES: usize = 44;
+    const LEVEL: i16 = 8_192;
+    const QUANTA: usize = 40;
+    const PATIENCE: Duration = Duration::from_secs(10);
+    const SETTLED: Duration = Duration::from_millis(200);
+
+    struct Piece {
+        reads: AtomicUsize,
+    }
+
+    impl Masters for Piece {
+        fn read(&self, _blob: &Blob, from: u64, to: Option<u64>) -> Result<Vec<u8>, BoxedError> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            let mut wav = vec![0; WAV_HEADER_BYTES];
+            for _ in 0..FRAMES {
+                wav.extend_from_slice(&LEVEL.to_le_bytes());
+            }
+            let start = usize::try_from(from)?;
+            let end = to.map_or(Ok(wav.len()), usize::try_from)?;
+            Ok(wav[start..end.min(wav.len())].to_vec())
+        }
+    }
+
+    #[derive(Default)]
+    struct Kept(Mutex<Vec<String>>);
+
+    impl Failures for Kept {
+        fn failed(&self, reason: String) {
+            self.0.lock().expect("the failures are kept").push(reason);
+        }
+    }
+
+    fn kind(kind: PlayerCommandKind) -> f64 {
+        f64::from(kind as u8)
+    }
+
+    fn frame_count() -> i64 {
+        i64::try_from(FRAMES).expect("the frames fit i64")
+    }
+
+    fn laid(layout_revision: u64) -> Order {
+        Order::Mount(Laid {
+            tracks: vec![Track {
+                track: 0,
+                blob: Blob::Piece {
+                    blob: "lead".to_owned(),
+                },
+                layout: StemLayout {
+                    frame_count: frame_count(),
+                    page_starts: vec![0],
+                },
+                placement: Placement::STEM,
+            }],
+            layout_revision,
+        })
+    }
+
+    fn wait_reads(piece: &Piece, reads: usize) {
+        let started = Instant::now();
+        while piece.reads.load(Ordering::SeqCst) < reads {
+            assert!(started.elapsed() < PATIENCE, "the loader read no page");
+            thread::yield_now();
+        }
+    }
+
+    fn loudest(callback: &mut Callback, quanta: usize) -> f32 {
+        let mut output = vec![0.0; QUANTUM * CHANNELS];
+        let mut loudest = 0.0_f32;
+        for _ in 0..quanta {
+            callback.fill(&mut output);
+            loudest = output
+                .iter()
+                .fold(loudest, |top, sample| top.max(sample.abs()));
+        }
+        loudest
+    }
+
+    #[test]
+    fn a_page_read_under_an_older_layout_never_plays() {
+        let engine = open(RATE);
+        let mut callback = engine.callback;
+        let data = Arc::new(Mutex::new(Data {
+            control: engine.control,
+            layout_revision: 2,
+        }));
+        {
+            let mut held = data.lock().expect("the data are held");
+            let control = &mut held.control;
+            control.reserve(1, STEM_COUNT).expect("the room fits");
+            control
+                .set_track(0, frame_count(), vec![0])
+                .expect("the track fits");
+            control
+                .apply(Command::Mount {
+                    frame_count: f64::from(u32::try_from(FRAMES).expect("the frames fit u32")),
+                })
+                .expect("the mount fits");
+        }
+        let piece = Arc::new(Piece {
+            reads: AtomicUsize::new(0),
+        });
+        let failures = Arc::new(Kept::default());
+        let (orders, received) = mpsc::channel();
+        let loader = Loader::new(
+            Feed {
+                masters: Arc::clone(&piece) as Arc<dyn Masters>,
+                data: Arc::clone(&data),
+                failures: Arc::clone(&failures) as Arc<dyn Failures>,
+            },
+            received,
+            RATE,
+        );
+        let loading = thread::spawn(move || loader.run());
+
+        orders.send(laid(1)).expect("the loader takes orders");
+        wait_reads(&piece, 1);
+        thread::sleep(SETTLED);
+        data.lock()
+            .expect("the data are held")
+            .control
+            .send_words(&[kind(PlayerCommandKind::Play), 1.0, 1.0, 0.0, 0.0])
+            .expect("the play fits");
+        let stale = loudest(&mut callback, QUANTA);
+
+        orders.send(laid(2)).expect("the loader takes orders");
+        wait_reads(&piece, 2);
+        let started = Instant::now();
+        let mut current = loudest(&mut callback, 1);
+        while current == 0.0 && started.elapsed() < SETTLED {
+            thread::yield_now();
+            current = loudest(&mut callback, 1);
+        }
+
+        orders.send(Order::Quit).expect("the loader takes orders");
+        loading.join().expect("the loader ends");
+        let refusals = data
+            .lock()
+            .expect("the data are held")
+            .control
+            .take_refusals();
+        assert!(stale == 0.0, "a page of the older layout played at {stale}");
+        assert!(current > 0.0, "the page of the current layout never played");
+        assert!(refusals.is_empty(), "the engine refused {refusals:?}");
+        assert!(
+            failures.0.lock().expect("the failures are kept").is_empty(),
+            "the loader failed"
+        );
+    }
+}

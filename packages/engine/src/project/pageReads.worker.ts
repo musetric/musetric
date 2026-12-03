@@ -39,6 +39,7 @@ export type PageReads = {
   requestTarget: (window: PlayerWindow) => void;
   requestLeadPages: (indices: number[]) => void;
   forgetPlayer: () => void;
+  leavePlayer: () => void;
   close: () => void;
 };
 
@@ -74,6 +75,7 @@ export const createPageReads = (options: PageReadsOptions): PageReads => {
   });
   let window: PlayerWindow = { frameIndex: 0 };
   let played = window;
+  let playerPages = true;
 
   const tracks = () => [...stems, ...takes.held()];
 
@@ -205,7 +207,7 @@ export const createPageReads = (options: PageReadsOptions): PageReads => {
             dropped.push({ track: state.track, index });
           }
         }
-        state.wanted = aim.wanted(state.words);
+        state.wanted = playerPages ? aim.wanted(state.words) : [];
         for (const [index, controller] of state.reading) {
           if (!state.wanted.includes(index) && !state.asked.has(index)) {
             controller.abort();
@@ -247,6 +249,11 @@ export const createPageReads = (options: PageReadsOptions): PageReads => {
         state.resident.clear();
         state.means.clear();
       }
+    },
+    leavePlayer: () => {
+      playerPages = false;
+      reads.forgetPlayer();
+      reads.requestTarget(window);
     },
     close: () => {
       tracks().forEach(abortReads);

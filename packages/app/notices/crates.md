@@ -7822,6 +7822,7 @@ DEALINGS IN THE SOFTWARE.
 - `proc-macro-crate` 3.5.0
 - `proc-macro2` 1.0.107
 - `quote` 1.0.47
+- `rtrb` 0.4.1
 - `rustix` 1.1.6
 - `rustversion` 1.0.23
 - `semver` 1.0.28

@@ -107,6 +107,7 @@ export type PlayerStemLayout = {
 
 export type PlayerTakeTrack = PlayerStemLayout & {
   track: number;
+  key: string;
   songStartFrame: number;
   tempo: number;
   transpose: number;
@@ -155,6 +156,7 @@ export type PlayerStemLayouts = Record<StemType, PlayerStemLayout>;
 export type PlayerDataMethods = {
   mount: (
     message: PlayerTakes & {
+      projectId: number;
       frameCount: number;
       layouts: PlayerStemLayouts;
     },
@@ -167,6 +169,7 @@ export type PlayerDataMethods = {
 
 export type PlayerDataInboundMethods = {
   requestWindow: (message: PlayerWindow) => void;
+  ownPages: () => void;
 };
 
 export const playerDataChannel = createSyncMessageChannel<
@@ -174,7 +177,7 @@ export const playerDataChannel = createSyncMessageChannel<
   PlayerDataMethods
 >({
   inbound: {
-    keys: ['requestWindow'],
+    keys: ['requestWindow', 'ownPages'],
   },
   outbound: {
     keys: ['mount', 'setTakes', 'putPage', 'dropPages', 'unmount'],

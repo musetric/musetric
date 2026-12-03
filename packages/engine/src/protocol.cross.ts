@@ -35,6 +35,8 @@ export type EngineMeasured = {
   outputGainDb: number;
   underruns: number;
   takeFramesSent: number;
+  allocations?: number;
+  output?: string;
 };
 
 export type EngineCommandMethods = {

@@ -1,4 +1,5 @@
 mod analysis;
+mod blob_bytes;
 mod blob_response;
 mod blobs;
 mod cached_file;
@@ -21,8 +22,9 @@ mod wav;
 #[cfg(test)]
 mod test_workspace;
 
+pub use blob_bytes::ByteSpan;
 pub use frontend::Frontend;
-pub use musetric_db::{BoxedError, MigrationFailure, StorageLock, lock_storage};
+pub use musetric_db::{BoxedError, MasterType, MigrationFailure, StorageLock, lock_storage};
 pub use musetric_gpu::{Asset, Assets, Bundle};
 pub use serve::{
     EmbeddedServer, EmbeddedServerOptions, ServerOptions, TlsOptions, serve, start_embedded,

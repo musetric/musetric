@@ -1,0 +1,37 @@
+import {
+  createEngineAudioOutput,
+  type EngineAudioOutput,
+} from './audioOutput/index.js';
+import {
+  createEngineOutputClock,
+  type EngineOutputClock,
+} from './audioOutput/outputClock.js';
+import {
+  createWorkletAudioThread,
+  type OpenAudioThread,
+} from './player/audioThread.js';
+import { type PlayerWindow } from './player/protocol.cross.js';
+import { type CompileStretch } from './player/stretchModule.js';
+import { type EngineKind } from './protocol.cross.js';
+
+export type EngineKindParts = {
+  kind: EngineKind;
+  outputClock: EngineOutputClock;
+  createAudioOutput: (routesOutputBySystem: boolean) => EngineAudioOutput;
+  createAudioThread: (
+    audioOutput: EngineAudioOutput,
+    compileStretch: CompileStretch,
+  ) => OpenAudioThread;
+  requestTarget?: (target: PlayerWindow) => void;
+};
+
+export const createBrowserEngineParts = (
+  getContext: () => AudioContext,
+): EngineKindParts => ({
+  kind: 'browser',
+  outputClock: createEngineOutputClock(getContext()),
+  createAudioOutput: (routesOutputBySystem) =>
+    createEngineAudioOutput(getContext(), routesOutputBySystem),
+  createAudioThread: (audioOutput, compileStretch) =>
+    createWorkletAudioThread({ getContext, audioOutput, compileStretch }),
+});

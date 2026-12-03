@@ -72,6 +72,7 @@ pub struct EmbeddedServerOptions {
 }
 
 pub struct EmbeddedServer {
+    pub(crate) storage: Arc<Storage>,
     url: String,
     executor_url: String,
     reviver: ListenerReviver,
@@ -189,7 +190,7 @@ pub async fn start_embedded(options: EmbeddedServerOptions) -> Result<EmbeddedSe
     init_database(&options.database)?;
     let storage = create_storage(&options.database, options.blobs, options.work)?;
     let app = create_app(AppOptions {
-        storage,
+        storage: Arc::clone(&storage),
         models: options.models,
         browser_bundle: options.browser_bundle,
         frontend: options.frontend,
@@ -215,6 +216,7 @@ pub async fn start_embedded(options: EmbeddedServerOptions) -> Result<EmbeddedSe
             .await;
     });
     Ok(EmbeddedServer {
+        storage,
         url: format!("http://{address}"),
         executor_url,
         reviver,

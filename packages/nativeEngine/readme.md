@@ -32,6 +32,37 @@ worklet plays. The crate is a member of the Cargo workspace of
 The feature `measure` adds the measure build's gain of the output and a fault
 injected into the audio thread.
 
+## On Android
+
+`native::Native` plays the parts above through AAudio, behind the frontend's
+build flag `frontendNativeEngine` until the owner chooses the native engine
+([#1501](https://github.com/musetric/musetric/issues/1501)), on four threads:
+
+- the output's: an AAudio stream of two channels of floats at 48 kHz whose
+  data callback is `callback`. It asks first for an exclusive stream of low
+  latency with the stereo channel mask, which MMAP takes where the system has
+  the mask (API 32), then for a shared one with a count of two channels, and
+  last for one without low latency; it keeps the first that gives a timestamp
+  within 500 ms, since the page's clock of the output comes from them, closes
+  each one before it opens the next, and says which path it took and why. The
+  thread reads AAudio's timestamp 50 times a second, counts the stream's
+  underruns and widens its buffer by a burst after each, and never stops the
+  stream while the page plays or rests. `aaudio.rs` holds every call
+  into AAudio's C interface and the crate's only unsafe code;
+- the pages': `pages::Loader` reads the pages that the player's window asks
+  for from the host (`pages::Masters`, the stems' FLAC masters and the takes'
+  WAV pieces) and puts them through `control`. A page read under an older
+  layout of the tracks than the one `control` holds, after a project or the
+  takes changed during the read, is never put;
+- the messenger's: `messenger::Messenger` posts the events to the page, every
+  100 ms the clock of the output, and a failure for a fault, for words lost
+  with it and for a track or page the engine refused;
+- the page's: the Tauri commands of `packages/app` send the commands, the
+  mount and the takes.
+
+The measure build counts the allocations of the callback with
+`assert_no_alloc`.
+
 ## Rules
 
 - The callback allocates, locks and posts nothing: whatever changes the
@@ -54,4 +85,5 @@ injected into the audio thread.
   commands and changes, a command behind a hundred pages, a fault silences it
   until a restart and no word of the failed player follows it, unread events
   stop nothing and lose no line at rest, and a refused track or word fails
-  nothing.
+  nothing. `tests/pages.rs` holds the loader's: a page read under an older
+  layout never plays, and the page of the current one does.
