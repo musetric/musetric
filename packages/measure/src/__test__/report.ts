@@ -68,6 +68,16 @@ export const formatLatency = (latency: PageLatency) => {
   return parts.join('; ');
 };
 
+const formatStopToSilence = (silence: TimingResult['stopToSilence']) => {
+  if (silence === undefined) {
+    return 'not measured';
+  }
+  if ('ms' in silence) {
+    return `${formatNumber(silence.ms, 0)} ms, the floor ${formatNumber(silence.floorBelowDb, 1)} dB below playing`;
+  }
+  return `not measured: ${silence.unmeasured}`;
+};
+
 export const formatTimingTable = (results: readonly TimingResult[]) =>
   [
     '| Tempo | Heard clicks | Playhead against the heard click | Render to sound | Take against the beats | Stop to silence |',
@@ -76,11 +86,7 @@ export const formatTimingTable = (results: readonly TimingResult[]) =>
       const take = result.take
         ? `${formatSignedSpread(result.take)}, ${result.take.count} matched`
         : 'no take: the native engine records nothing';
-      const stop =
-        result.stopToSilenceMs === undefined
-          ? 'not measured'
-          : `${formatNumber(result.stopToSilenceMs, 0)} ms`;
-      return `| ${result.tempo} | ${result.heardClickCount} | ${formatSignedSpread(result.playhead)}, ${result.playhead.count} matched | ${formatNumber(result.renderToSoundMs, 1)} ms | ${take} | ${stop} |`;
+      return `| ${result.tempo} | ${result.heardClickCount} | ${formatSignedSpread(result.playhead)}, ${result.playhead.count} matched | ${formatNumber(result.renderToSoundMs, 1)} ms | ${take} | ${formatStopToSilence(result.stopToSilence)} |`;
     }),
   ].join('\n');
 

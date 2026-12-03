@@ -5,9 +5,12 @@ import { takeFrameOnSong } from '../take.js';
 
 const matchShare = 0.25;
 const stopWindowMs = 10;
-const silenceDb = -40;
+const silenceAboveFloorDb = 3;
 const silenceHoldMs = 50;
 const playingBeforeStopMs = 1000;
+const floorMs = 300;
+const floorBelowPlayingDb = 10;
+const tailMs = 700;
 
 export type ClickErrors = Spread & {
   errors: number[];
@@ -78,7 +81,12 @@ const matchBeats = (
     .filter((error) => Math.abs(error) < tolerance);
 };
 
-const findStopToSilence = (stop: NonNullable<TimingRun['stop']>) => {
+type StopToSilence =
+  { ms: number; floorBelowDb: number } | { unmeasured: string };
+
+const findStopToSilence = (
+  stop: NonNullable<TimingRun['stop']>,
+): StopToSilence => {
   const { captured, stopEpochMs } = stop;
   const { samples } = captured;
   const length = Math.round((captured.sampleRate * stopWindowMs) / 1000);
@@ -100,18 +108,34 @@ const findStopToSilence = (stop: NonNullable<TimingRun['stop']>) => {
         window.epochMs < stopEpochMs,
     )
     .map((window) => window.rms);
+  const tail = windows.filter((window) => window.epochMs >= stopEpochMs);
   if (playing.length === 0) {
-    return undefined;
+    return { unmeasured: 'nothing captured before Stop' };
   }
-  const silence = getMedian(playing) * 10 ** (silenceDb / 20);
-  const hold = Math.ceil(silenceHoldMs / stopWindowMs);
-  const first = windows.findIndex(
-    (window, index) =>
-      window.epochMs >= stopEpochMs &&
-      index + hold <= windows.length &&
-      windows.slice(index, index + hold).every((held) => held.rms < silence),
+  if (tail.length * stopWindowMs < tailMs) {
+    return {
+      unmeasured: `a tail of ${tail.length * stopWindowMs} ms after Stop, under ${tailMs} ms`,
+    };
+  }
+  const floor = getMedian(
+    tail.slice(-Math.round(floorMs / stopWindowMs)).map((window) => window.rms),
   );
-  return first < 0 ? undefined : windows[first].epochMs - stopEpochMs;
+  const floorBelowDb = 20 * Math.log10(getMedian(playing) / floor);
+  if (Number.isNaN(floorBelowDb) || floorBelowDb < floorBelowPlayingDb) {
+    return {
+      unmeasured: `the floor ${floorBelowDb.toFixed(1)} dB below playing, under ${floorBelowPlayingDb} dB`,
+    };
+  }
+  const silence = floor * 10 ** (silenceAboveFloorDb / 20);
+  const hold = Math.ceil(silenceHoldMs / stopWindowMs);
+  const first = tail.findIndex(
+    (_window, index) =>
+      index + hold <= tail.length &&
+      tail.slice(index, index + hold).every((held) => held.rms <= silence),
+  );
+  return first < 0
+    ? { unmeasured: `never within ${silenceAboveFloorDb} dB of the floor` }
+    : { ms: tail[first].epochMs - stopEpochMs, floorBelowDb };
 };
 
 export type TimingResult = {
@@ -120,7 +144,7 @@ export type TimingResult = {
   playhead: ClickErrors;
   renderToSoundMs: number;
   take?: ClickErrors;
-  stopToSilenceMs?: number;
+  stopToSilence?: StopToSilence;
 };
 
 export const analyzeTiming = (run: TimingRun): TimingResult => {
@@ -158,6 +182,6 @@ export const analyzeTiming = (run: TimingRun): TimingResult => {
           heardFramesPerMs,
         ),
       ),
-    stopToSilenceMs: run.stop && findStopToSilence(run.stop),
+    stopToSilence: run.stop && findStopToSilence(run.stop),
   };
 };
