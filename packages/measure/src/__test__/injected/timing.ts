@@ -1,4 +1,5 @@
 import { isPlaying } from '@musetric/engine';
+import { type MeasureCalls } from '../calls.js';
 import { type PageHooks } from './hooks.js';
 import { type MeasureLatency, readMeasureLatency } from './latency.js';
 import { setOutput } from './output.js';
@@ -132,12 +133,6 @@ const measureStop = async (hooks: PageHooks, startFrame: number) => {
   }
 };
 
-export type TimingOptions = {
-  projectId: number;
-  seconds: number;
-  tempo: number;
-};
-
 export type TimingRun = {
   sampleRate: number;
   tempo: number;
@@ -154,7 +149,7 @@ export type TimingRun = {
 
 export const measureTimingTake = async (
   hooks: PageHooks,
-  options: TimingOptions,
+  options: MeasureCalls['timing'],
 ): Promise<TimingRun> => {
   const { engine } = hooks;
   const { sampleRate } = engine.opened;

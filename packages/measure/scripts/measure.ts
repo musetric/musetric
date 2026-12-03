@@ -12,7 +12,12 @@ type MeasureCommand =
 
 type MeasureRequest = {
   command: MeasureCommand;
-  device: { kind: DeviceKind; serial?: string; port: number };
+  device: {
+    kind: DeviceKind;
+    serial?: string;
+    port: number;
+    projectId?: number;
+  };
   outDir: string;
   reanalyze: boolean;
   calibrate: boolean;
@@ -51,7 +56,8 @@ const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|soun
 options
   --device <android|chrome|desktop|mac|iphone>  the page to drive (default: android)
   --serial <serial>                  the phone, when adb sees several
-  --port <n>                         the debugging port, not for the mac, whose build's console connects to 9336 (default: 9333, 9334, 9335, 9333 by device)
+  --port <n>                         the debugging port, not for the mac, whose build connects to 9336 (default: 9333, 9334, 9335, 9333 by device)
+  --project <id>                     the project to open first (default: the one open in the page)
   --out <dir>                        where runs and report.md go (default: tmp/measure/<command>)
   --reanalyze                        analyze the runs already in --out, without a device
   --calibrate                        timing, delay and sound: calibrate first, which plays aloud, instead of using the stored calibration
@@ -103,6 +109,7 @@ const parseOptions = (argv: string[]) => {
         device: { type: 'string', default: 'android' },
         serial: { type: 'string' },
         port: { type: 'string' },
+        project: { type: 'string' },
         out: { type: 'string' },
         reanalyze: { type: 'boolean', default: false },
         calibrate: { type: 'boolean', default: false },
@@ -139,7 +146,7 @@ const readRequest = (argv: string[]): MeasureRequest => {
   }
   if (kind === 'mac' && values.port !== undefined) {
     throw new Error(
-      '--device mac takes no --port: the console of its measure build connects to 9336',
+      '--device mac takes no --port: the page of its measure build connects to 9336',
     );
   }
   return {
@@ -148,6 +155,8 @@ const readRequest = (argv: string[]): MeasureRequest => {
       kind,
       serial: values.serial,
       port: Number(values.port ?? defaultPorts[kind]),
+      projectId:
+        values.project === undefined ? undefined : Number(values.project),
     },
     outDir: resolve(values.out ?? resolve(packageRoot, 'tmp/measure', command)),
     reanalyze: values.reanalyze,

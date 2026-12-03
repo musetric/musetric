@@ -1,20 +1,17 @@
 import { getPercentile, getSpread, type Spread } from '../dsp/stats.js';
-import { type DelayRun, type EdgeLog } from '../runs.js';
+import { type DelayRun } from '../runs.js';
 
 const settleMs = 2000;
 const tailMs = 500;
 
-export type DelayTake = {
-  run: DelayRun;
-  edges: EdgeLog[];
-};
-
-const getSteadyEdges = (take: DelayTake) =>
-  take.edges.filter(
+const getSteadyEdges = (run: DelayRun) =>
+  run.edges.filter(
     (edge) =>
-      edge.startedAt > take.run.startedAt + settleMs &&
-      edge.startedAt < take.run.stoppedAt - tailMs,
+      edge.startedAt > run.startedAt + settleMs &&
+      edge.startedAt < run.stoppedAt - tailMs,
   );
+
+type EdgeLog = DelayRun['edges'][number];
 
 const getBehindMs = (
   edges: readonly EdgeLog[],
@@ -70,14 +67,13 @@ export type DelayResult = {
 };
 
 export const analyzeDelay = (
-  notes: DelayTake,
-  spectrum: DelayTake,
+  notes: DelayRun,
+  spectrum: DelayRun,
 ): DelayResult => {
-  const { sampleRate } = notes.run;
+  const { sampleRate, latency } = notes;
   const noteEdges = getSteadyEdges(notes);
   const spectrumEdges = getSteadyEdges(spectrum);
-  const { latency } = notes.run;
-  const roundTrip = notes.run.latencyDuring?.timedRoundTripFrameCount;
+  const roundTrip = notes.latencyDuring?.timedRoundTripFrameCount;
   return {
     renderCount: noteEdges.length,
     line: getSpread(
@@ -92,7 +88,7 @@ export const analyzeDelay = (
     renderMs: getSpread(
       noteEdges.map((edge) => edge.renderedAt - edge.startedAt),
     ),
-    arrivals: getArrivals(notes.run),
+    arrivals: getArrivals(notes),
     roundTripMs:
       roundTrip === undefined ? undefined : toMs(roundTrip, sampleRate),
     reportedOutputMs: toMs(latency.reportedOutputFrameCount, sampleRate),

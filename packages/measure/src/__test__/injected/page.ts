@@ -1,68 +1,107 @@
 import { type Engine } from '@musetric/engine';
-import { type CursorOptions, measureCursor } from './cursor.js';
-import { type DelayOptions, measureDelayTake } from './delay.js';
-import { dispatchInput } from './dispatch.js';
 import {
-  type FailureOptions,
-  measureFailure,
-  measureRecovery,
-} from './failure.js';
-import { createFrameRuns } from './frame.js';
-import { createPageHooks, type PageHooks } from './hooks.js';
+  type MeasureCall,
+  measureCallSchema,
+  measureRequestSchema,
+  type PageMessage,
+} from '../calls.js';
+import { createDriverPort } from './driverPort.js';
+import { createPageHooks } from './hooks.js';
 import { createInputBridge } from './input.js';
-import { calibrate, readMeasureLatency } from './latency.js';
-import { epochNow } from './samples.js';
-import { measureSeek, type SeekOptions } from './seek.js';
 import {
-  type BrowserCaptureOptions,
-  captureBrowserMicrophone,
-  recordSoundTake,
-  type SoundTakeOptions,
-} from './sound.js';
-import { measureTimingTake, type TimingOptions } from './timing.js';
+  createProcedures,
+  type MeasureProcedures,
+  runProcedure,
+} from './procedures.js';
+import { readProjectId } from './project.js';
+import { openWorkerChannel } from './workerChannel.js';
+import { createWorkerWatch } from './workerWatch.js';
+
+const answerLength = 1_000_000;
 
 declare const musetricEngine: Engine | undefined;
 
-const installMeasure = (hooks: PageHooks) => {
-  const { engine } = hooks;
-  const input = createInputBridge();
-  const frameRuns = createFrameRuns(hooks);
-  let kept = '';
-  // eslint-disable-next-line musetric/no-global-state -- the driver calls the injected procedures through one entry point
-  Object.assign(globalThis, {
-    musetricMeasure: {
-      latency: () => readMeasureLatency(engine),
-      calibrate: async () => calibrate(hooks),
-      timing: async (options: TimingOptions) =>
-        measureTimingTake(hooks, options),
-      delay: async (options: DelayOptions) => measureDelayTake(hooks, options),
-      cursor: async (options: CursorOptions) =>
-        measureCursor(hooks, options, input.send),
-      inputDone: input.finish,
-      dispatch: dispatchInput,
-      failure: async (options: FailureOptions) =>
-        measureFailure(hooks, options),
-      recovery: async () => measureRecovery(hooks),
-      seek: async (options: SeekOptions) => measureSeek(hooks, options),
-      frameStart: frameRuns.start,
-      frameStop: frameRuns.stop,
-      frameShow: frameRuns.show,
-      now: () => epochNow(),
-      browserCapture: async (options: BrowserCaptureOptions) =>
-        captureBrowserMicrophone(engine, options),
-      take: async (options: SoundTakeOptions) =>
-        recordSoundTake(hooks, options),
-      keep: async (value: Promise<unknown>) => {
-        kept = JSON.stringify(await value);
-        return kept.length;
-      },
-      read: (start: number, length: number) =>
-        kept.slice(start, start + length),
-    },
+const servePage = () => {
+  const port = createDriverPort();
+  const post = (message: PageMessage) => {
+    port.post(JSON.stringify(message));
+  };
+  const input = createInputBridge((id, played) => {
+    post({ kind: 'input', id, input: played });
+  });
+  const workers = createWorkerWatch(openWorkerChannel());
+  const running = new Map<number, string>();
+  let procedures: MeasureProcedures | undefined = undefined;
+
+  const open = () => {
+    input.abandon();
+    if (running.size > 0) {
+      throw new Error(
+        `The page still runs ${[...running.values()].join(', ')} of an earlier command: wait until it ends or load the page anew`,
+      );
+    }
+    if (typeof musetricEngine === 'undefined') {
+      throw new Error('The page has no engine to measure');
+    }
+    procedures ??= createProcedures(
+      createPageHooks(musetricEngine, {
+        workers,
+        notifyStarted: () => {
+          post({ kind: 'started' });
+        },
+      }),
+      input,
+    );
+    const sources: string = import.meta.env.frontendMeasureSources;
+    return { sources, projectId: readProjectId() };
+  };
+
+  const run = (call: MeasureCall): unknown => {
+    if (call.name === 'open') {
+      return open();
+    }
+    if (!procedures) {
+      throw new Error(`The command called ${call.name} before open`);
+    }
+    return runProcedure(procedures, call.name, call);
+  };
+
+  port.listen((text) => {
+    const request = measureRequestSchema.parse(JSON.parse(text));
+    const { id } = request;
+    const answer = (value: unknown) => {
+      const answerText = value === undefined ? 'null' : JSON.stringify(value);
+      for (let start = 0; start < answerText.length; start += answerLength) {
+        const end = start + answerLength;
+        post({
+          kind: 'answer',
+          id,
+          text: answerText.slice(start, end),
+          last: end >= answerText.length,
+        });
+      }
+    };
+    const fail = (error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      post({ kind: 'failed', id, reason });
+    };
+    try {
+      const call = measureCallSchema.parse(request.call);
+      const value = run(call);
+      if (!(value instanceof Promise)) {
+        answer(value);
+        return;
+      }
+      running.set(id, call.name);
+      void value
+        .finally(() => {
+          running.delete(id);
+        })
+        .then(answer, fail);
+    } catch (error) {
+      fail(error);
+    }
   });
 };
 
-if (typeof musetricEngine === 'undefined') {
-  throw new Error('The page has no engine to measure');
-}
-installMeasure(createPageHooks(musetricEngine));
+servePage();

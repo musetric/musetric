@@ -19,7 +19,8 @@ const recordRuns = async (request: MeasureRequest, output: MeasureOutput) => {
       console.log(`Recording a ${request.seconds} s take at tempo ${tempo}`);
       output.write(
         getRunName(tempo),
-        await page.callText('timing', {
+        await page.callText({
+          name: 'timing',
           projectId: page.projectId,
           seconds: request.seconds,
           tempo,

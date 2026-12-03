@@ -1,24 +1,15 @@
-import { z } from 'zod';
+import { type MeasureCall, type PagePointerType } from '../calls.js';
 import {
   type InputPointer,
   type MeasureInput,
   playInput,
 } from '../measureInput.js';
-import { type CdpPage } from './cdp.js';
 import { type DeviceKind } from './device.js';
+import { type PageLink } from './link.js';
 
-export const measureInputSchema: z.ZodType<MeasureInput> = z.union([
-  z.object({
-    kind: z.literal('swipe'),
-    fromX: z.number(),
-    toX: z.number(),
-    y: z.number(),
-    durationMs: z.number(),
-  }),
-  z.object({ kind: z.literal('tap'), x: z.number(), y: z.number() }),
-]);
+type SendInput = NonNullable<PageLink['sendInput']>;
 
-const createTouch = (send: CdpPage['send']): InputPointer => ({
+const createTouch = (send: SendInput): InputPointer => ({
   down: async (point) =>
     send('Input.dispatchTouchEvent', {
       type: 'touchStart',
@@ -33,7 +24,7 @@ const createTouch = (send: CdpPage['send']): InputPointer => ({
     send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
 });
 
-const createMouse = (send: CdpPage['send']): InputPointer => ({
+const createMouse = (send: SendInput): InputPointer => ({
   down: async (point) =>
     send('Input.dispatchMouseEvent', {
       type: 'mousePressed',
@@ -59,7 +50,7 @@ const createMouse = (send: CdpPage['send']): InputPointer => ({
     }),
 });
 
-const pagePointers: Partial<Record<DeviceKind, string>> = {
+const pagePointers: Partial<Record<DeviceKind, PagePointerType>> = {
   mac: 'mouse',
   iphone: 'touch',
 };
@@ -73,16 +64,23 @@ export const formatPageInput = (kind: DeviceKind) => {
       ];
 };
 
-export const createPageInput = (page: CdpPage, kind: DeviceKind) => {
-  const pagePointer = pagePointers[kind];
-  if (pagePointer !== undefined) {
+export type InputPage = {
+  link: PageLink;
+  callText: (call: MeasureCall) => Promise<string>;
+};
+
+export const createPageInput = (page: InputPage, kind: DeviceKind) => {
+  const pointerType = pagePointers[kind];
+  if (pointerType !== undefined) {
     return async (input: MeasureInput) => {
-      await page.evaluate(
-        `musetricMeasure.dispatch(${JSON.stringify(input)}, '${pagePointer}')`,
-      );
+      await page.callText({ name: 'dispatch', input, pointerType });
     };
   }
+  const { sendInput } = page.link;
+  if (!sendInput) {
+    throw new Error(`The link to the ${kind} plays no input`);
+  }
   const pointer =
-    kind === 'android' ? createTouch(page.send) : createMouse(page.send);
+    kind === 'android' ? createTouch(sendInput) : createMouse(sendInput);
   return async (input: MeasureInput) => playInput(input, pointer);
 };

@@ -1,4 +1,5 @@
-import { isPlaying, type SpectrogramViewMode } from '@musetric/engine';
+import { isPlaying } from '@musetric/engine';
+import { type MeasureCalls } from '../calls.js';
 import { type PageHooks } from './hooks.js';
 import { setOutput } from './output.js';
 import { epochNow, wait } from './samples.js';
@@ -49,16 +50,6 @@ const findLayout = () => {
   };
 };
 
-export type FrameStartOptions = {
-  view: SpectrogramViewMode;
-  startSeconds: number;
-  playSeconds: number;
-};
-
-export type ShowFrameOptions = {
-  frameIndex: number;
-};
-
 export const createFrameRuns = (hooks: PageHooks) => {
   const { engine } = hooks;
   const { player, store, position } = engine;
@@ -71,7 +62,9 @@ export const createFrameRuns = (hooks: PageHooks) => {
     }
   };
   return {
-    start: async (options: FrameStartOptions) => {
+    start: async (options: MeasureCalls['frameStart']) => {
+      unsubscribe();
+      await hooks.workers.watchFrames();
       engine.view.setSpectrogramView(options.view);
       await stop();
       player.seek(Math.round(options.startSeconds * sampleRate), 'player');
@@ -97,9 +90,10 @@ export const createFrameRuns = (hooks: PageHooks) => {
     stop: async () => {
       unsubscribe();
       await stop();
-      return held;
+      const { frames } = await hooks.workers.takeFrames();
+      return { held, frames };
     },
-    show: async (options: ShowFrameOptions) => {
+    show: async (options: MeasureCalls['frameShow']) => {
       player.seek(options.frameIndex, 'player');
       await wait(settleMs);
       return position.read();

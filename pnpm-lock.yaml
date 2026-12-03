@@ -440,6 +440,9 @@ importers:
       '@musetric/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config
+      '@musetric/measure':
+        specifier: workspace:*
+        version: link:../measure
       '@musetric/script':
         specifier: workspace:*
         version: link:../script
@@ -784,6 +787,9 @@ importers:
       '@musetric/interaction':
         specifier: workspace:*
         version: link:../interaction
+      '@musetric/measure':
+        specifier: workspace:*
+        version: link:../measure
       '@musetric/script':
         specifier: workspace:*
         version: link:../script

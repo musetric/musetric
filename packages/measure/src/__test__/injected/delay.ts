@@ -1,17 +1,12 @@
 import { type SpectrogramViewMode } from '@musetric/engine';
+import { type MeasureCalls } from '../calls.js';
 import { type PageHooks } from './hooks.js';
 import { type MeasureLatency, readMeasureLatency } from './latency.js';
 import { epochNow } from './samples.js';
 import { recordTemporaryTake } from './temporaryTake.js';
+import { type EdgeLog } from './workerChannel.js';
 
 const latencyReadDelayMs = 2000;
-
-export type DelayOptions = {
-  projectId: number;
-  seconds: number;
-  startSeconds: number;
-  view: SpectrogramViewMode;
-};
 
 export type DelayRun = {
   sampleRate: number;
@@ -24,13 +19,14 @@ export type DelayRun = {
     frameCount: number,
     sampleRate: number,
   ][];
+  edges: EdgeLog[];
   latency: MeasureLatency;
   latencyDuring?: MeasureLatency;
 };
 
 export const measureDelayTake = async (
   hooks: PageHooks,
-  options: DelayOptions,
+  options: MeasureCalls['delay'],
 ): Promise<DelayRun> => {
   const { engine } = hooks;
   const { sampleRate } = engine.opened;
@@ -40,6 +36,7 @@ export const measureDelayTake = async (
   let stoppedAt = 0;
   let latencyDuring: MeasureLatency | undefined = undefined;
 
+  await hooks.workers.watchFrames();
   await recordTemporaryTake(
     hooks,
     {
@@ -73,12 +70,15 @@ export const measureDelayTake = async (
     },
   );
 
+  const { edges } = await hooks.workers.takeFrames();
+
   return {
     sampleRate,
     view: options.view,
     startedAt,
     stoppedAt,
     arrivals,
+    edges,
     latency,
     latencyDuring,
   };

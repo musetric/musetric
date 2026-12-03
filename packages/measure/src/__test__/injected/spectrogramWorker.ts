@@ -4,6 +4,7 @@ import {
 } from '@musetric/spectrogram/gpu';
 import { defaultSampleRate } from '@musetric/utils';
 import { findDrawnEdges } from '../analysis/edges.js';
+import { openWorkerChannel, type SpectrogramLog } from './workerChannel.js';
 
 const probeEvery = 3;
 const energyFrequency = 1000;
@@ -24,11 +25,14 @@ type WorkerHooks = {
   ) => void;
 };
 
-declare const musetricSpectrogram: WorkerHooks | undefined;
+declare const musetricSpectrogram: WorkerHooks;
 
 type LiveFrame = RenderedFrame & { writtenEnd: number };
 
-const createEdgeProbe = (sampleRate: number) => {
+const createEdgeProbe = (
+  edges: SpectrogramLog['edges'],
+  sampleRate: number,
+) => {
   let renderCount = 0;
   return async (frame: LiveFrame) => {
     renderCount += 1;
@@ -44,48 +48,58 @@ const createEdgeProbe = (sampleRate: number) => {
       'recording',
       energyFrequency,
     );
-    const edges = findDrawnEdges(line, energy, frame.playheadFrame, sampleRate);
-    console.info(
-      '[measure]',
-      'edge',
-      frame.startedAt,
-      frame.playheadFrame,
+    edges.push({
+      ...findDrawnEdges(line, energy, frame.playheadFrame, sampleRate),
+      startedAt: frame.startedAt,
+      playheadFrame: frame.playheadFrame,
       renderedAt,
-      edges.pitchEdge,
-      edges.energyEdge,
-      frame.writtenEnd,
-      edges.level,
-    );
+      writtenEnd: frame.writtenEnd,
+    });
   };
 };
 
-if (typeof musetricSpectrogram === 'undefined') {
-  throw new Error('The spectrogram worker has no measure hooks');
-}
-const probeEdges = createEdgeProbe(defaultSampleRate);
-musetricSpectrogram.setRenderListener(async (frame) => {
-  console.info(
-    '[measure]',
-    'drawn',
-    frame.startedAt,
-    frame.playheadFrame,
-    frame.playing ? 1 : 0,
-  );
-  const submittedAt = performance.timeOrigin + performance.now();
-  void frame.device.queue.onSubmittedWorkDone().then(() => {
-    console.info(
-      '[measure]',
-      'frame',
-      frame.startedAt,
-      submittedAt,
-      performance.timeOrigin + performance.now(),
-      frame.playing ? 1 : 0,
-      frame.playheadFrame,
-      JSON.stringify(frame.metrics ?? {}),
-    );
-  });
-  const { writtenEnd } = frame;
-  if (frame.playing && writtenEnd !== undefined) {
-    await probeEdges({ ...frame, writtenEnd });
-  }
+const createLog = (): SpectrogramLog => ({
+  drawn: [],
+  frames: [],
+  edges: [],
 });
+
+const createFrameListener = (log: SpectrogramLog) => {
+  const probeEdges = createEdgeProbe(log.edges, defaultSampleRate);
+  return async (frame: RenderedFrame) => {
+    const { startedAt, playing, playheadFrame, writtenEnd } = frame;
+    log.drawn.push([startedAt, playheadFrame, playing ? 1 : 0]);
+    const submittedAt = performance.timeOrigin + performance.now();
+    void frame.device.queue.onSubmittedWorkDone().then(() => {
+      log.frames.push({
+        startedAt,
+        submittedAt,
+        doneAt: performance.timeOrigin + performance.now(),
+        playing,
+        playheadFrame,
+        metrics: { ...frame.metrics },
+      });
+    });
+    if (playing && writtenEnd !== undefined) {
+      await probeEdges({ ...frame, writtenEnd });
+    }
+  };
+};
+
+const serveFrames = () => {
+  const channel = openWorkerChannel();
+  let log = createLog();
+  channel.listen((message) => {
+    if (message.kind === 'watchFrames') {
+      log = createLog();
+      musetricSpectrogram.setRenderListener(createFrameListener(log));
+      channel.post({ kind: 'framesWatched' });
+    }
+    if (message.kind === 'takeFrames') {
+      musetricSpectrogram.setRenderListener(undefined);
+      channel.post({ kind: 'framesTaken', log });
+    }
+  });
+};
+
+serveFrames();

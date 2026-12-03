@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 const moveMs = 16;
 const tapMs = 60;
 
@@ -6,15 +8,18 @@ const wait = async (ms: number) =>
     setTimeout(resolve, ms);
   });
 
-export type MeasureInput =
-  | {
-      kind: 'swipe';
-      fromX: number;
-      toX: number;
-      y: number;
-      durationMs: number;
-    }
-  | { kind: 'tap'; x: number; y: number };
+export const measureInputSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('swipe'),
+    fromX: z.number(),
+    toX: z.number(),
+    y: z.number(),
+    durationMs: z.number(),
+  }),
+  z.strictObject({ kind: z.literal('tap'), x: z.number(), y: z.number() }),
+]);
+
+export type MeasureInput = z.infer<typeof measureInputSchema>;
 
 export type InputPoint = { x: number; y: number };
 

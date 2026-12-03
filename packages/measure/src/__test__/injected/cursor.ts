@@ -1,9 +1,11 @@
 import { isBuffering, isPlaying } from '@musetric/engine';
+import { type MeasureCalls } from '../calls.js';
 import { type PageHooks } from './hooks.js';
 import { type InputBridge } from './input.js';
 import { setOutput } from './output.js';
 import { type ProtocolTraffic, watchProtocol } from './protocol.js';
 import { epochNow, wait } from './samples.js';
+import { type DrawnFrame } from './workerChannel.js';
 
 const playSeconds = 2.5;
 const settleMs = 800;
@@ -68,11 +70,6 @@ export type CursorEventKind =
   | 'loopStart'
   | 'loopEnd';
 
-export type CursorOptions = {
-  cycles: number;
-  startSeconds: number;
-};
-
 export type CursorRun = {
   sampleRate: number;
   frameCount: number;
@@ -80,6 +77,7 @@ export type CursorRun = {
   events: [epochMs: number, kind: CursorEventKind, frameIndex: number][];
   storeChanges: number[];
   buffering: [epochMs: number, buffering: number][];
+  drawn: DrawnFrame[];
   writes: [epochMs: number, frameIndex: number][];
   loop: { fromFrame: number; toFrame: number };
   protocol: ProtocolTraffic;
@@ -87,7 +85,7 @@ export type CursorRun = {
 
 export const measureCursor = async (
   hooks: PageHooks,
-  options: CursorOptions,
+  options: MeasureCalls['cursor'],
   input: InputBridge['send'],
 ): Promise<CursorRun> => {
   const { engine } = hooks;
@@ -114,6 +112,7 @@ export const measureCursor = async (
     events.push([epochNow(), kind, frameIndex]);
   };
 
+  await hooks.workers.watchFrames();
   let sampling = true;
   const sample = () => {
     if (!sampling) {
@@ -259,6 +258,12 @@ export const measureCursor = async (
     unsubscribeWrites();
   }
   const protocol = finishProtocol();
+  const log = await hooks.workers.takeFrames();
+  const first = frames.at(0);
+  const last = frames.at(-1);
+  if (!first || !last) {
+    throw new Error('The page drew no frame during the run: show it');
+  }
 
   return {
     sampleRate,
@@ -267,6 +272,9 @@ export const measureCursor = async (
     events,
     storeChanges,
     buffering,
+    drawn: log.drawn.filter(
+      (frame) => frame[0] >= first[0] && frame[0] <= last[0],
+    ),
     writes,
     loop,
     protocol,

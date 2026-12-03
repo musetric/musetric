@@ -1,10 +1,9 @@
+import { type PagePointerType } from '../calls.js';
 import {
   type InputPoint,
   type MeasureInput,
   playInput,
 } from '../measureInput.js';
-
-export type PagePointerType = 'mouse' | 'touch';
 
 export const dispatchInput = async (
   input: MeasureInput,
