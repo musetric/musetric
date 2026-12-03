@@ -6,12 +6,12 @@ import {
   createEngineOutputClock,
   type EngineOutputClock,
 } from './audioOutput/outputClock.js';
-import { type PlayerWindow } from './player/protocol.cross.js';
-import { type CompileStretch } from './player/stretchModule.js';
 import {
   createWorkletAudioThread,
   type OpenAudioThread,
 } from './player/audioThread.js';
+import { type PlayerWindow } from './player/protocol.cross.js';
+import { type CompileStretch } from './player/stretchModule.js';
 import { type EngineKind } from './protocol.cross.js';
 
 export type EngineKindParts = {
