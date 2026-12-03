@@ -1,0 +1,111 @@
+import { z } from 'zod';
+import { measureInputSchema } from './measureInput.js';
+
+const idSchema = z.int();
+const viewSchema = z.enum(['notes', 'spectrum']);
+
+export const pagePointerSchema = z.enum(['mouse', 'touch']);
+
+export type PagePointerType = z.infer<typeof pagePointerSchema>;
+
+export const measureCallSchema = z.discriminatedUnion('name', [
+  z.strictObject({ name: z.literal('open') }),
+  z.strictObject({ name: z.literal('openProject'), projectId: idSchema }),
+  z.strictObject({ name: z.literal('latency') }),
+  z.strictObject({ name: z.literal('calibrate') }),
+  z.strictObject({
+    name: z.literal('timing'),
+    projectId: idSchema,
+    seconds: z.number(),
+    tempo: z.number(),
+  }),
+  z.strictObject({
+    name: z.literal('delay'),
+    projectId: idSchema,
+    seconds: z.number(),
+    startSeconds: z.number(),
+    view: viewSchema,
+  }),
+  z.strictObject({
+    name: z.literal('cursor'),
+    cycles: z.int(),
+    startSeconds: z.number(),
+  }),
+  z.strictObject({
+    name: z.literal('seek'),
+    seeks: z.int(),
+    seed: z.int(),
+    startSeconds: z.number(),
+    doubleMs: z.number(),
+  }),
+  z.strictObject({
+    name: z.literal('failure'),
+    projectId: idSchema,
+    fault: z.enum(['caught', 'uncaught']),
+    startSeconds: z.number(),
+    faultSeconds: z.number(),
+  }),
+  z.strictObject({ name: z.literal('recovery') }),
+  z.strictObject({
+    name: z.literal('frameStart'),
+    view: viewSchema,
+    startSeconds: z.number(),
+    playSeconds: z.number(),
+  }),
+  z.strictObject({ name: z.literal('frameStop') }),
+  z.strictObject({ name: z.literal('frameShow'), frameIndex: z.int() }),
+  z.strictObject({ name: z.literal('now') }),
+  z.strictObject({ name: z.literal('browserCapture'), seconds: z.number() }),
+  z.strictObject({
+    name: z.literal('take'),
+    projectId: idSchema,
+    seconds: z.number(),
+    startSeconds: z.number(),
+    songVolume: z.number(),
+  }),
+  z.strictObject({ name: z.literal('inputDone'), id: idSchema }),
+  z.strictObject({
+    name: z.literal('dispatch'),
+    input: measureInputSchema,
+    pointerType: pagePointerSchema,
+  }),
+  z.strictObject({ name: z.literal('reload') }),
+]);
+
+export type MeasureCall = z.infer<typeof measureCallSchema>;
+
+export type MeasureCalls = {
+  [Call in MeasureCall as Call['name']]: Call;
+};
+
+export const measureRequestSchema = z.strictObject({
+  id: idSchema,
+  call: z.unknown(),
+});
+
+export const openedSchema = z.strictObject({
+  sources: z.string(),
+  projectId: idSchema.optional(),
+});
+
+export const pageMessageSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('answer'),
+    id: idSchema,
+    text: z.string(),
+    last: z.boolean(),
+  }),
+  z.strictObject({
+    kind: z.literal('failed'),
+    id: idSchema,
+    reason: z.string(),
+  }),
+  z.strictObject({ kind: z.literal('started') }),
+  z.strictObject({
+    kind: z.literal('input'),
+    id: idSchema,
+    input: measureInputSchema,
+  }),
+]);
+
+export type PageMessage = z.infer<typeof pageMessageSchema>;

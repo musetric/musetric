@@ -1,8 +1,11 @@
+import { type StemType, stemTypes } from '@musetric/audio/es';
 import { isBuffering, isPlaying } from '@musetric/engine';
+import { type MeasureCalls } from '../calls.js';
 import { type PageHooks } from './hooks.js';
 import { setOutput } from './output.js';
 import { type ProtocolTraffic, watchProtocol } from './protocol.js';
 import { epochNow, wait } from './samples.js';
+import { type WatchedRequest } from './workerWatch.js';
 
 const settleMs = 800;
 const warmSeconds = 3;
@@ -20,15 +23,8 @@ const createRandom = (seed: number) => {
   };
 };
 
-export type SeekOptions = {
-  seeks: number;
-  seed: number;
-  startSeconds: number;
-  doubleMs: number;
-};
-
 const pickTargets = (
-  options: SeekOptions,
+  options: MeasureCalls['seek'],
   sampleRate: number,
   frameCount: number,
 ): number[] => {
@@ -52,6 +48,17 @@ const pickTargets = (
   return targets;
 };
 
+type StemRequest = Omit<WatchedRequest, 'url'> & { stem: StemType };
+
+const readStemRequests = (requests: readonly WatchedRequest[]): StemRequest[] =>
+  requests.flatMap((watched) => {
+    const { url, ...request } = watched;
+    const stem = stemTypes.find((candidate) =>
+      url.includes(`/master/${candidate}/content`),
+    );
+    return stem === undefined ? [] : [{ ...request, stem }];
+  });
+
 export type SeekRun = {
   sampleRate: number;
   frameCount: number;
@@ -60,11 +67,12 @@ export type SeekRun = {
   buffering: [epochMs: number, buffering: number][];
   endedAt: number;
   protocol: ProtocolTraffic;
+  requests: StemRequest[];
 };
 
 export const measureSeek = async (
   hooks: PageHooks,
-  options: SeekOptions,
+  options: MeasureCalls['seek'],
 ): Promise<SeekRun> => {
   const { engine } = hooks;
   const { player, store } = engine;
@@ -80,6 +88,8 @@ export const measureSeek = async (
   const unsubscribe = store.subscribe(isBuffering, (value) => {
     buffering.push([epochNow(), value ? 1 : 0]);
   });
+
+  const requestWatch = hooks.workers.watchRequests();
 
   try {
     if (isPlaying(store.get())) {
@@ -111,6 +121,7 @@ export const measureSeek = async (
       await player.stop();
     }
     unsubscribe();
+    requestWatch.stop();
   }
   const protocol = finishProtocol();
 
@@ -122,5 +133,6 @@ export const measureSeek = async (
     buffering,
     endedAt: epochNow(),
     protocol,
+    requests: readStemRequests(requestWatch.read()),
   };
 };

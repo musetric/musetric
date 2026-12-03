@@ -39,7 +39,8 @@ const recordRuns = async (request: MeasureRequest, output: MeasureOutput) => {
     runs.push(
       await runPage(request, async (page) => {
         const run: unknown = JSON.parse(
-          await page.callText('failure', {
+          await page.callText({
+            name: 'failure',
             projectId: page.projectId,
             fault,
             startSeconds: request.startSeconds,
@@ -55,7 +56,7 @@ const recordRuns = async (request: MeasureRequest, output: MeasureOutput) => {
   output.write(runName, JSON.stringify(runs));
   output.write(
     recoveryName,
-    await runPage(request, async (page) => page.callText('recovery', {})),
+    await runPage(request, async (page) => page.callText({ name: 'recovery' })),
   );
 };
 

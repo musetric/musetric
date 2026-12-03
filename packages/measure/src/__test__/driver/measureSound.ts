@@ -3,6 +3,7 @@ import {
   analyzeSound,
   type SoundSignal,
 } from '../analysis/sound.js';
+import { type MeasureCall } from '../calls.js';
 import { formatHoles, formatSoundReport } from '../report.js';
 import {
   browserCaptureSchema,
@@ -33,16 +34,15 @@ const readReference = (request: MeasureRequest) =>
 
 type PlayedCapture = {
   page: MeasurePage;
-  procedure: string;
-  options: object;
+  call: MeasureCall;
   file: string;
   volumeDb: number;
 };
 
 const captureWhilePlaying = async (capture: PlayedCapture) => {
-  const first = capture.page.logs.length;
-  const pending = capture.page.callText(capture.procedure, capture.options);
-  await Promise.race([capture.page.waitForLog('started', first), pending]);
+  const started = capture.page.started();
+  const pending = capture.page.callText(capture.call);
+  await Promise.race([started, pending]);
   const playback = playFile(capture.file, {
     loop: false,
     volumeDb: capture.volumeDb,
@@ -62,7 +62,7 @@ const prepareFileRun = async (
   page: MeasurePage,
 ): Promise<FileRun> => {
   const latency = calibrationSchema.shape.latency.parse(
-    JSON.parse(await page.callText('latency', {})),
+    JSON.parse(await page.callText({ name: 'latency' })),
   );
   if (request.device.kind === 'android' && latency.outputKind === 'bluetooth') {
     throw new Error(
@@ -91,8 +91,8 @@ const recordRuns = async (request: MeasureRequest, output: MeasureOutput) => {
         'app.json',
         await captureWhilePlaying({
           page,
-          procedure: 'take',
-          options: {
+          call: {
+            name: 'take',
             projectId: page.projectId,
             seconds: fileRun.seconds,
             startSeconds: request.startSeconds,
@@ -106,7 +106,8 @@ const recordRuns = async (request: MeasureRequest, output: MeasureOutput) => {
     console.log(`Recording a ${request.takeSeconds} s take with the song`);
     output.write(
       'holes.json',
-      await page.callText('take', {
+      await page.callText({
+        name: 'take',
         projectId: page.projectId,
         seconds: request.takeSeconds,
         startSeconds: request.startSeconds,
@@ -119,8 +120,7 @@ const recordRuns = async (request: MeasureRequest, output: MeasureOutput) => {
         'browser.json',
         await captureWhilePlaying({
           page,
-          procedure: 'browserCapture',
-          options: { seconds: fileRun.seconds },
+          call: { name: 'browserCapture', seconds: fileRun.seconds },
           file: fileRun.file,
           volumeDb: request.volumeDb,
         }),

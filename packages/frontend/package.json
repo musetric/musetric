@@ -25,6 +25,7 @@
     "@musetric/eslint-config": "workspace:*",
     "@musetric/fft": "workspace:*",
     "@musetric/interaction": "workspace:*",
+    "@musetric/measure": "workspace:*",
     "@musetric/script": "workspace:*",
     "@musetric/spa-router": "workspace:*",
     "@musetric/spectrogram": "workspace:*",

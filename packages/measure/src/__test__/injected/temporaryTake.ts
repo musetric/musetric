@@ -13,7 +13,7 @@ import axios from 'axios';
 import { createTakeWindow, layTakePiece, type TakeWindow } from '../take.js';
 import { type PageHooks } from './hooks.js';
 import { type OutputMode, setOutput } from './output.js';
-import { epochNow, wait } from './samples.js';
+import { wait } from './samples.js';
 
 const activePollMs = 100;
 const activeTimeoutMs = 5000;
@@ -165,7 +165,7 @@ export const recordTemporaryTake = async (
     try {
       await setOutput(hooks, settings.output);
       await engine.player.record(projectId);
-      console.info('[measure]', 'started', epochNow());
+      hooks.notifyStarted();
       stopProbe = probe?.();
       await wait(settings.seconds * 1000);
     } finally {

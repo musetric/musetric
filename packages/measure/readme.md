@@ -1,11 +1,9 @@
 # @musetric/measure
 
 Measures recording on a real device. Each command drives a page of a measure
-build over the Chrome DevTools protocol, records into a temporary recording of
+build, which carries the measurements, records into a temporary recording of
 the open project, deletes it afterwards and writes the runs and `report.md` to
-`packages/measure/tmp/measure/<command>`. It is run by hand, never in CI, and
-needs nothing built beforehand: each command first builds the WebAssembly of
-`@musetric/dsp` that it puts into the page.
+`packages/measure/tmp/measure/<command>`. It is run by hand, never in CI.
 
 ## Commands
 
@@ -39,7 +37,8 @@ until a command that plays aloud or a reload. The gain is never 0, since 0
 changes the timing: WebKit then marks the output silent and no longer counts
 the page as playing audio, and Chromium moves an output of only zeros to a fake
 sink after 30 s. At -120 dB the page plays as it does aloud, far below hearing.
-A call it cannot parse prints its options. Open a project before running one.
+A call it cannot parse prints its options. Open a project before running one,
+or name it with `--project`.
 A take is kept as it was recorded, never stretched: frame k of a piece sung at
 tempo t lies on the song at the piece's start plus k × t, so at every tempo the
 take's distance from the beats is in milliseconds as heard, like the playhead's.
@@ -59,10 +58,21 @@ points, which a native engine answers as the browser engine does: the
 [protocol](../engine/readme.md#the-protocol), which sets the gain of the
 output that the commands mute and unmute, injects a fault and tells the frames
 of a take the engine sent, and the streams of what crosses the protocol and of
-the raw capture. What uses them lives in `src/__test__` and runs in the page
-and in its spectrogram worker; it reaches no internals of the audio thread, and
-every report names the engine that answered. The variable goes before the
+the raw capture. What uses them lives in `src/__test__/injected`, which
+`measureBuild.vite.ts` puts into the page and its workers of such a build and of
+no other; it reaches no internals of the audio thread, and every report names
+the engine that answered. The variable goes before the
 [app's commands](../app/readme.md#commands).
+
+- **A command sends the page data, never code.** The calls are a closed list,
+  `src/__test__/calls.ts`, and the page refuses any other. Where an inspector
+  protocol carries a call, the text it takes as code is a constant of
+  `src/__test__/driver`, and the call is an argument of it.
+- **A build and the command come from the same sources.** The build carries
+  their hash and a command stops at another one, so a change to the code of the
+  page needs a new build, and a dev server a restart.
+- **One open page carries the measurements.** The pages of one origin share the
+  channel of their workers, so a command stops when it finds two.
 
 - Android: `frontendMeasure=true pnpm build:android`, then
   `pnpm start:android <serial> --install`. The APK is Musetric Dev, whose
@@ -79,6 +89,19 @@ every report names the engine that answered. The variable goes before the
   `--remote-debugging-port=9334`, then `--device chrome`.
 - Desktop app: `frontendMeasure=true pnpm build:app`, started with
   `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9335`, then
-  `--device desktop`. `measure:delay` does not run there: WebView2 answers
-  `Target.setAutoAttach`, through which the command reaches the spectrogram's
-  worker, with `wasn't found`. The take comes from the app's native capture.
+  `--device desktop`. The take comes from the app's native capture.
+- Mac app: `frontendMeasure=true pnpm exec tauri build --debug --bundles app`
+  in `packages/app`, with `--config` setting `identifier` to
+  `com.musetric.client.dev` and `productName` to `Musetric Dev`, started with
+  its window in front, then `--device mac`.
+- iPhone: `frontendMeasure=true pnpm build:ios --debug --export-method debugging`
+  installed over Musetric Dev, and `pymobiledevice3 webinspector cdp --port 9333`
+  serving the phone's Web Inspector, then `--device iphone`.
+
+The page answers over the binding of `Runtime.addBinding` on Android, in Chrome
+and in the desktop app, and over a socket to port 9336 on the Mac, whose WebView
+no command can inspect. On the iPhone the command asks for the answers every
+50 ms, since WebKit has no such binding. A tap or a swipe on the Mac and the
+iPhone is played in the page as pointer events, `isTrusted` false, a mouse on the
+Mac and a touch on the iPhone, not through WebKit's input pipeline as CDP's input
+goes through Chromium's.

@@ -31,6 +31,7 @@
     "@huggingface/transformers": "catalog:",
     "@musetric/ai": "workspace:*",
     "@musetric/eslint-config": "workspace:*",
+    "@musetric/measure": "workspace:*",
     "@musetric/script": "workspace:*",
     "@resvg/resvg-js": "catalog:",
     "@tauri-apps/cli": "catalog:",

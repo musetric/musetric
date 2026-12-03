@@ -54,7 +54,7 @@ export const openCalibratedPage = async (request: MeasureRequest) => {
         'Calibrating the setup with the app check, which plays its clicks aloud',
       );
       const calibration = calibrationSchema.parse(
-        JSON.parse(await page.callText('calibrate', {})),
+        JSON.parse(await page.callText({ name: 'calibrate' })),
       );
       if (!calibration.calibrated) {
         throw new Error(
@@ -65,7 +65,7 @@ export const openCalibratedPage = async (request: MeasureRequest) => {
       return page;
     }
     const latency = calibrationSchema.shape.latency.parse(
-      JSON.parse(await page.callText('latency', {})),
+      JSON.parse(await page.callText({ name: 'latency' })),
     );
     if (latency.latencySource !== 'calibrated' && latency.engine !== 'native') {
       throw new Error(

@@ -1,12 +1,13 @@
 import { type Engine, isPlaying, isRecording } from '@musetric/engine';
+import { type MeasureCalls } from '../calls.js';
 import { type PageHooks } from './hooks.js';
 import { setOutput } from './output.js';
+import { waitForProject } from './project.js';
 import { type ProtocolTraffic, watchProtocol } from './protocol.js';
 import { epochNow, wait } from './samples.js';
 import { recordTemporaryTake } from './temporaryTake.js';
 
 const pollMs = 5;
-const bootTimeoutMs = 30_000;
 const watchTimeoutMs = 5000;
 const driftSeconds = 1;
 const tailSeconds = 1;
@@ -14,23 +15,6 @@ const takeTimeoutSeconds = 20;
 const playSeconds = 1;
 const songVolume = 0;
 const noticeText = 'The sound stopped';
-
-const waitForPlayer = async (engine: Engine) => {
-  for (let waited = 0; waited < bootTimeoutMs; waited += pollMs) {
-    const { statuses, frameCount } = engine.store.get();
-    if (
-      statuses.player === 'success' &&
-      statuses.realtime === 'success' &&
-      frameCount !== undefined
-    ) {
-      return;
-    }
-    await wait(pollMs);
-  }
-  throw new Error(
-    `The player is ${engine.store.get().statuses.player} after the reload`,
-  );
-};
 
 const isNoticeShown = () =>
   Array.from(document.querySelectorAll('[role="alert"]')).some((alert) =>
@@ -92,17 +76,8 @@ const watchFailure = (engine: Engine) => {
   };
 };
 
-export type PlayerFault = 'caught' | 'uncaught';
-
-export type FailureOptions = {
-  projectId: number;
-  fault: PlayerFault;
-  startSeconds: number;
-  faultSeconds: number;
-};
-
 export type FailureRun = FailureMoments & {
-  fault: PlayerFault;
+  fault: MeasureCalls['failure']['fault'];
   sampleRate: number;
   sentFrameCount: number;
   hostFrameCount: number;
@@ -112,10 +87,10 @@ export type FailureRun = FailureMoments & {
 
 export const measureFailure = async (
   hooks: PageHooks,
-  options: FailureOptions,
+  options: MeasureCalls['failure'],
 ): Promise<FailureRun> => {
   const { engine } = hooks;
-  await waitForPlayer(engine);
+  await waitForProject(engine);
   const { sampleRate } = engine.opened;
   const sentBefore = (await hooks.measure({})).takeFramesSent;
   const finishProtocol = watchProtocol(hooks);
@@ -184,7 +159,7 @@ export const measureRecovery = async (
   hooks: PageHooks,
 ): Promise<RecoveryRun> => {
   const { engine } = hooks;
-  await waitForPlayer(engine);
+  await waitForProject(engine);
   const from = engine.position.read();
   await setOutput(hooks, 'silent');
   await engine.player.play();

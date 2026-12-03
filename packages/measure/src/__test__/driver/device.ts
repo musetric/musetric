@@ -1,23 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { z } from 'zod';
+import { linkChromiumPage } from './chromium.js';
+import { type LinkEnds, type PageLink } from './link.js';
+import { linkIphonePage, linkMacPage } from './webkit.js';
 
 const androidPackage = 'com.musetric.client.dev';
-const projectPath = /\/project\/(\d+)/;
 
-const targetListSchema = z.array(
-  z.object({
-    type: z.string(),
-    url: z.string(),
-    webSocketDebuggerUrl: z.string().optional(),
-  }),
-);
-
-export type DeviceKind = 'android' | 'chrome' | 'desktop';
+export type DeviceKind = 'android' | 'chrome' | 'desktop' | 'mac' | 'iphone';
 
 export type MeasureDevice = {
   kind: DeviceKind;
   serial?: string;
   port: number;
+  projectId?: number;
 };
 
 const runAdb = (device: MeasureDevice, args: string[]) =>
@@ -42,32 +36,33 @@ const forwardAndroid = (device: MeasureDevice) => {
   };
 };
 
-export type DevicePage = {
-  webSocketUrl: string;
-  projectId: number;
-  close: () => void;
+const linkAndroidPage = async (
+  device: MeasureDevice,
+  ends: LinkEnds,
+): Promise<PageLink> => {
+  const stopForwarding = forwardAndroid(device);
+  const link = await linkChromiumPage(device.port, ends).catch(
+    (error: unknown) => {
+      stopForwarding();
+      throw error;
+    },
+  );
+  return {
+    ...link,
+    close: () => {
+      link.close();
+      stopForwarding();
+    },
+  };
 };
 
-export const openDevicePage = async (
-  device: MeasureDevice,
-): Promise<DevicePage> => {
-  const close =
-    device.kind === 'android' ? forwardAndroid(device) : () => undefined;
-  const response = await fetch(`http://127.0.0.1:${device.port}/json`);
-  const targets = targetListSchema.parse(await response.json());
-  const page = targets.find(
-    (target) =>
-      target.type === 'page' &&
-      projectPath.test(target.url) &&
-      target.webSocketDebuggerUrl !== undefined,
-  );
-  if (!page?.webSocketDebuggerUrl) {
-    close();
-    throw new Error(`Open a project in Musetric on the ${device.kind} first`);
-  }
-  return {
-    webSocketUrl: page.webSocketDebuggerUrl,
-    projectId: Number(projectPath.exec(page.url)?.[1]),
-    close,
-  };
+export const deviceLinks: Record<
+  DeviceKind,
+  (device: MeasureDevice, ends: LinkEnds) => Promise<PageLink>
+> = {
+  android: linkAndroidPage,
+  chrome: async (device, ends) => linkChromiumPage(device.port, ends),
+  desktop: async (device, ends) => linkChromiumPage(device.port, ends),
+  mac: async (device, ends) => linkMacPage(device.port, ends),
+  iphone: async (device, ends) => linkIphonePage(device.port, ends),
 };

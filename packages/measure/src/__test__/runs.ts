@@ -83,12 +83,23 @@ export const timingRunSchema = z.object({
 
 export type TimingRun = z.infer<typeof timingRunSchema>;
 
+const edgeSchema = z.object({
+  startedAt: z.number(),
+  playheadFrame: z.number(),
+  renderedAt: z.number(),
+  pitchEdge: z.number(),
+  energyEdge: z.number(),
+  writtenEnd: z.number(),
+  level: z.number(),
+});
+
 export const delayRunSchema = z.object({
   sampleRate: z.number(),
   view: z.enum(['notes', 'spectrum']),
   startedAt: z.number(),
   stoppedAt: z.number(),
   arrivals: z.array(z.tuple([z.number(), z.number(), z.number(), z.number()])),
+  edges: z.array(edgeSchema),
   latency: latencySchema,
   latencyDuring: latencySchema.optional(),
 });
@@ -179,47 +190,6 @@ export const soundTakeSchema = z.object({
   samples: samplesSchema,
   latency: latencySchema,
 });
-
-const edgeValuesSchema = z.tuple([
-  z.number(),
-  z.number(),
-  z.number(),
-  z.number(),
-  z.number(),
-  z.number(),
-  z.number(),
-]);
-
-export type EdgeLog = {
-  startedAt: number;
-  playheadFrame: number;
-  renderedAt: number;
-  pitchEdge: number;
-  energyEdge: number;
-  writtenEnd: number;
-  level: number;
-};
-
-export const parseEdgeLog = (rawValues: readonly unknown[]): EdgeLog => {
-  const [
-    startedAt,
-    playheadFrame,
-    renderedAt,
-    pitchEdge,
-    energyEdge,
-    writtenEnd,
-    level,
-  ] = edgeValuesSchema.parse(rawValues);
-  return {
-    startedAt,
-    playheadFrame,
-    renderedAt,
-    pitchEdge,
-    energyEdge,
-    writtenEnd,
-    level,
-  };
-};
 
 const screenBoxSchema = z.object({
   left: z.number(),

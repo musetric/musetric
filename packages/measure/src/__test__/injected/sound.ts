@@ -1,7 +1,7 @@
-import { type Engine } from '@musetric/engine';
+import { type MeasureCalls } from '../calls.js';
 import { type PageHooks } from './hooks.js';
 import { type MeasureLatency, readMeasureLatency } from './latency.js';
-import { encodeSamples, epochNow, joinSamples, wait } from './samples.js';
+import { encodeSamples, joinSamples, wait } from './samples.js';
 import { recordTemporaryTake } from './temporaryTake.js';
 
 const readChunks = async (
@@ -20,10 +20,6 @@ const readChunks = async (
   }
 };
 
-export type BrowserCaptureOptions = {
-  seconds: number;
-};
-
 export type BrowserCapture = {
   sampleRate: number;
   label: string;
@@ -38,9 +34,10 @@ type TrackProcessorWindow = Window & {
 };
 
 export const captureBrowserMicrophone = async (
-  engine: Engine,
-  options: BrowserCaptureOptions,
+  hooks: PageHooks,
+  options: MeasureCalls['browserCapture'],
 ): Promise<BrowserCapture> => {
+  const { engine } = hooks;
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       echoCancellation: false,
@@ -59,7 +56,7 @@ export const captureBrowserMicrophone = async (
   const reader = new TrackProcessor({ track }).readable.getReader();
   const parts: Float32Array[] = [];
   const reading = readChunks(reader, parts);
-  console.info('[measure]', 'started', epochNow());
+  hooks.notifyStarted();
   await wait(options.seconds * 1000);
   await reader.cancel();
   await reading;
@@ -74,13 +71,6 @@ export const captureBrowserMicrophone = async (
   };
 };
 
-export type SoundTakeOptions = {
-  projectId: number;
-  seconds: number;
-  startSeconds: number;
-  songVolume: number;
-};
-
 export type SoundTake = {
   sampleRate: number;
   firstFrame: number;
@@ -90,7 +80,7 @@ export type SoundTake = {
 
 export const recordSoundTake = async (
   hooks: PageHooks,
-  options: SoundTakeOptions,
+  options: MeasureCalls['take'],
 ): Promise<SoundTake> => {
   const { engine } = hooks;
   const { sampleRate } = engine.opened;

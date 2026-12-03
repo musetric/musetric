@@ -5,14 +5,19 @@ import { parseArgs } from 'node:util';
 import { type ProvidedContext } from 'vitest';
 import { startVitest } from 'vitest/node';
 
-type DeviceKind = 'android' | 'chrome' | 'desktop';
+type DeviceKind = 'android' | 'chrome' | 'desktop' | 'mac' | 'iphone';
 
 type MeasureCommand =
   'timing' | 'delay' | 'sound' | 'cursor' | 'failure' | 'seek' | 'frame';
 
 type MeasureRequest = {
   command: MeasureCommand;
-  device: { kind: DeviceKind; serial?: string; port: number };
+  device: {
+    kind: DeviceKind;
+    serial?: string;
+    port: number;
+    projectId?: number;
+  };
   outDir: string;
   reanalyze: boolean;
   calibrate: boolean;
@@ -49,9 +54,10 @@ const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|soun
   timing, delay and sound play aloud; the others turn the page's output down to -120 dB, never 0, before every Play and take, and stop if it is not there
 
 options
-  --device <android|chrome|desktop>  the page to drive (default: android)
+  --device <android|chrome|desktop|mac|iphone>  the page to drive (default: android)
   --serial <serial>                  the phone, when adb sees several
-  --port <n>                         the debugging port (default: 9333, 9334, 9335 by device)
+  --port <n>                         the debugging port, not for the mac, whose build connects to 9336 (default: 9333, 9334, 9335, 9333 by device)
+  --project <id>                     the project to open first (default: the one open in the page)
   --out <dir>                        where runs and report.md go (default: tmp/measure/<command>)
   --reanalyze                        analyze the runs already in --out, without a device
   --calibrate                        timing, delay and sound: calibrate first, which plays aloud, instead of using the stored calibration
@@ -77,11 +83,19 @@ const commands: readonly MeasureCommand[] = [
   'frame',
 ];
 const aloud: readonly MeasureCommand[] = ['timing', 'delay', 'sound'];
-const devices: readonly DeviceKind[] = ['android', 'chrome', 'desktop'];
+const devices: readonly DeviceKind[] = [
+  'android',
+  'chrome',
+  'desktop',
+  'mac',
+  'iphone',
+];
 const defaultPorts: Record<DeviceKind, number> = {
   android: 9333,
   chrome: 9334,
   desktop: 9335,
+  mac: 9336,
+  iphone: 9333,
 };
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -95,6 +109,7 @@ const parseOptions = (argv: string[]) => {
         device: { type: 'string', default: 'android' },
         serial: { type: 'string' },
         port: { type: 'string' },
+        project: { type: 'string' },
         out: { type: 'string' },
         reanalyze: { type: 'boolean', default: false },
         calibrate: { type: 'boolean', default: false },
@@ -129,12 +144,19 @@ const readRequest = (argv: string[]): MeasureRequest => {
       `measure:${command} plays nothing aloud and uses no calibration: --calibrate is for timing, delay and sound`,
     );
   }
+  if (kind === 'mac' && values.port !== undefined) {
+    throw new Error(
+      '--device mac takes no --port: the page of its measure build connects to 9336',
+    );
+  }
   return {
     command,
     device: {
       kind,
       serial: values.serial,
       port: Number(values.port ?? defaultPorts[kind]),
+      projectId:
+        values.project === undefined ? undefined : Number(values.project),
     },
     outDir: resolve(values.out ?? resolve(packageRoot, 'tmp/measure', command)),
     reanalyze: values.reanalyze,

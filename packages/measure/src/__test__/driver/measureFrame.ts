@@ -18,6 +18,7 @@ import {
 import { formatFrameReport } from '../report.js';
 import { type FrameRun, frameRunSchema } from '../runs.js';
 import { type MeasureDevice } from './device.js';
+import { formatPageInput } from './input.js';
 import { type MeasurePage, openMeasurePage } from './page.js';
 import {
   createOutput,
@@ -56,16 +57,7 @@ const startSchema = z.object({
   }),
 });
 
-const frameLogSchema = z.tuple([
-  z.number(),
-  z.number(),
-  z.number(),
-  z.number(),
-  z.number(),
-  z.string(),
-]);
-
-const metricsSchema = z.record(z.string(), z.number());
+const stopSchema = frameRunSchema.pick({ held: true, frames: true });
 
 const runFile = promisify(execFile);
 
@@ -153,10 +145,10 @@ const recordRun = async (
   const { page, request, output } = session;
   const { device } = request;
   const android = device.kind === 'android';
-  const first = page.logs.length;
   const start = startSchema.parse(
     JSON.parse(
-      await page.callText('frameStart', {
+      await page.callText({
+        name: 'frameStart',
         view,
         startSeconds: request.startSeconds,
         playSeconds,
@@ -184,7 +176,7 @@ const recordRun = async (
   const y = rail.top + rail.height / 2;
   const swipeStartedAt = z
     .number()
-    .parse(JSON.parse(await page.callText('now', {})));
+    .parse(JSON.parse(await page.callText({ name: 'now' })));
   const captured = android
     ? await swipeWithCaptures(
         device,
@@ -196,23 +188,9 @@ const recordRun = async (
         .input({ kind: 'swipe', fromX: from, toX: to, y, durationMs: swipeMs })
         .then(() => []);
   await setTimeout(afterSwipeMs);
-  const held = z
-    .array(z.tuple([z.number(), z.number()]))
-    .parse(JSON.parse(await page.callText('frameStop', {})));
-  const frames = page.logs
-    .slice(first)
-    .filter((log) => log.channel === 'frame')
-    .map((log) => {
-      const values = frameLogSchema.parse(log.values);
-      return {
-        startedAt: values[0],
-        submittedAt: values[1],
-        doneAt: values[2],
-        playing: values[3] === 1,
-        playheadFrame: values[4],
-        metrics: metricsSchema.parse(JSON.parse(values[5])),
-      };
-    });
+  const { held, frames } = stopSchema.parse(
+    JSON.parse(await page.callText({ name: 'frameStop' })),
+  );
 
   const capture = async (name: string) => {
     const screen = toGrayScreen(
@@ -225,7 +203,8 @@ const recordRun = async (
   const show = async (frameIndex: number) =>
     z.number().parse(
       JSON.parse(
-        await page.callText('frameShow', {
+        await page.callText({
+          name: 'frameShow',
           frameIndex: Math.round(
             Math.min(start.frameCount - 1, Math.max(0, frameIndex)),
           ),
@@ -305,19 +284,22 @@ export const runFrame = async (request: MeasureRequest) => {
       frameRunSchema.parse(JSON.parse(output.read(getRunName(view, cycle)))),
     ),
   );
-  const report = formatFrameReport(
-    views.flatMap((view) =>
-      phases.map((phase) => analyzeFrameParts(runs, view, phase)),
+  const report = [
+    formatFrameReport(
+      views.flatMap((view) =>
+        phases.map((phase) => analyzeFrameParts(runs, view, phase)),
+      ),
+      runs.map((run) => ({
+        view: run.view,
+        cycle: run.cycle,
+        result: analyzeScreens({
+          run,
+          read: (name) => readScreen(output, name),
+        }),
+      })),
     ),
-    runs.map((run) => ({
-      view: run.view,
-      cycle: run.cycle,
-      result: analyzeScreens({
-        run,
-        read: (name) => readScreen(output, name),
-      }),
-    })),
-  );
+    ...formatPageInput(request.device.kind),
+  ].join('\n');
   output.write('report.md', `${report}\n`);
   console.log(report);
 };

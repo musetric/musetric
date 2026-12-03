@@ -4,17 +4,24 @@
   "license": "MIT",
   "type": "module",
   "private": true,
+  "exports": {
+    "./package.json": "./package.json",
+    "./vite": {
+      "monorepo": "./src/__test__/measureBuild.vite.ts",
+      "default": "./src/__test__/measureBuild.vite.ts"
+    }
+  },
   "scripts": {
     "check:ts": "tsc --build",
     "check:lint": "eslint . --cache --cache-strategy content",
     "fix:lint": "eslint . --fix --cache --cache-strategy content",
-    "measure:timing": "pnpm --filter @musetric/dsp build:app && node ./scripts/measure.ts timing",
-    "measure:delay": "pnpm --filter @musetric/dsp build:app && node ./scripts/measure.ts delay",
-    "measure:sound": "pnpm --filter @musetric/dsp build:app && node ./scripts/measure.ts sound",
-    "measure:cursor": "pnpm --filter @musetric/dsp build:app && node ./scripts/measure.ts cursor",
-    "measure:failure": "pnpm --filter @musetric/dsp build:app && node ./scripts/measure.ts failure",
-    "measure:seek": "pnpm --filter @musetric/dsp build:app && node ./scripts/measure.ts seek",
-    "measure:frame": "pnpm --filter @musetric/dsp build:app && node ./scripts/measure.ts frame"
+    "measure:timing": "node ./scripts/measure.ts timing",
+    "measure:delay": "node ./scripts/measure.ts delay",
+    "measure:sound": "node ./scripts/measure.ts sound",
+    "measure:cursor": "node ./scripts/measure.ts cursor",
+    "measure:failure": "node ./scripts/measure.ts failure",
+    "measure:seek": "node ./scripts/measure.ts seek",
+    "measure:frame": "node ./scripts/measure.ts frame"
   },
   "devDependencies": {
     "@musetric/api": "workspace:*",
@@ -28,6 +35,7 @@
     "@musetric/utils": "workspace:*",
     "@tauri-apps/api": "catalog:",
     "@types/node": "catalog:",
+    "@types/ws": "catalog:",
     "@typescript/native": "catalog:",
     "@webgpu/types": "catalog:",
     "axios": "catalog:",
@@ -36,6 +44,7 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
+    "ws": "catalog:",
     "zod": "catalog:",
     "zustand": "catalog:"
   }

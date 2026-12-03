@@ -28,7 +28,7 @@
 - `packages/eslint-config`: the repository ESLint rules.
 - `packages/checks`: repository checks published to npm for the other repositories of the organization: English letters only, the paths of the notices, markdown links, comments, and the dependencies of `package.json`.
 - `packages/performance`: performance-focused playground and measurement app for audio work.
-- `packages/measure`: measurements of recording on a real device (timing, delay, sound) over the Chrome DevTools protocol.
+- `packages/measure`: measurements of recording and playback on a real device: the code a measure build of the app carries, and the commands that call it.
 - `packages/script`: build tooling shared by the packages, such as the favicons plugin and the notices plugin.
 - `packages/server`: the Rust host: http api, storage, processing queue and gpu executor, a self-contained Cargo workspace with its own toolchain pin and lockfile.
 
