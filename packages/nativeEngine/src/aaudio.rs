@@ -148,7 +148,7 @@ struct Driven {
 }
 
 unsafe extern "C" fn render(
-    _stream: *mut sys::AAudioStream,
+    _: *mut sys::AAudioStream,
     user: *mut c_void,
     audio: *mut c_void,
     frames: i32,
@@ -164,7 +164,7 @@ unsafe extern "C" fn render(
 }
 
 unsafe extern "C" fn fault(
-    _stream: *mut sys::AAudioStream,
+    _: *mut sys::AAudioStream,
     user: *mut c_void,
     error: sys::aaudio_result_t,
 ) {
