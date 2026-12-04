@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
@@ -66,17 +66,11 @@ impl Room {
         }
     }
 
-    fn broadcast(&self, message: &Message, exclude: Option<MemberId>) {
-        for (member, sender) in &self.members {
-            if exclude == Some(*member) {
-                continue;
-            }
+    fn broadcast_event(&self, event: &Value) {
+        let message = events::text(event);
+        for sender in self.members.values() {
             let _ = sender.send(message.clone());
         }
-    }
-
-    fn broadcast_event(&self, event: &Value, exclude: Option<MemberId>) {
-        self.broadcast(&events::text(event), exclude);
     }
 }
 
@@ -89,11 +83,11 @@ pub(crate) struct Rooms {
     parking_window: Duration,
 }
 
-pub(crate) struct Live<'rooms>(&'rooms watch::Sender<usize>);
+pub(crate) struct Live(Arc<Rooms>);
 
-impl Drop for Live<'_> {
+impl Drop for Live {
     fn drop(&mut self) {
-        self.0.send_modify(|count| *count -= 1);
+        self.0.live.send_modify(|count| *count -= 1);
     }
 }
 
@@ -121,9 +115,9 @@ impl Rooms {
         self.parking_window
     }
 
-    pub(crate) fn enter(&self) -> Live<'_> {
+    pub(crate) fn enter(self: &Arc<Self>) -> Live {
         self.live.send_modify(|count| *count += 1);
-        Live(&self.live)
+        Live(Arc::clone(self))
     }
 
     pub(crate) fn closing(&self) -> watch::Receiver<bool> {
@@ -164,13 +158,8 @@ impl Rooms {
         self.in_room(project_id, |room| room.send_to(member, event));
     }
 
-    pub(crate) fn broadcast_event(
-        &self,
-        project_id: i64,
-        event: &Value,
-        exclude: Option<MemberId>,
-    ) {
-        self.in_room(project_id, |room| room.broadcast_event(event, exclude));
+    pub(crate) fn broadcast_event(&self, project_id: i64, event: &Value) {
+        self.in_room(project_id, |room| room.broadcast_event(event));
     }
 
     pub(crate) fn begin_session(&self, project_id: i64, member: MemberId) -> Begin {

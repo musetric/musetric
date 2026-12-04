@@ -11,7 +11,7 @@ use std::{
 
 use crate::{
     analysis::models::ModelPins, mixdown::Mixdowns, publish::Publication, realtime::Rooms,
-    routes::RouteState, storage::Storage,
+    recording::TakeAreas, routes::RouteState, storage::Storage,
 };
 use axum::http::StatusCode;
 use musetric_db::{
@@ -153,6 +153,7 @@ impl Workspace {
             work_path: self.work_path(),
             pcm: Arc::new(SymphoniaPcm),
             publication: Publication::default(),
+            takes: TakeAreas::default(),
         })
     }
 }

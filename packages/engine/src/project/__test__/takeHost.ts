@@ -25,6 +25,7 @@ export const activeRecording = {
   canRedo: false,
   empty: true,
   lost: false,
+  unsaved: [],
 };
 
 export const flushPorts = async (): Promise<void> => {
@@ -100,6 +101,8 @@ export type TakeHost = {
   connected: () => boolean;
   close: () => Promise<void>;
   refuseNextStart: () => void;
+  leaveNextTake: () => void;
+  saveLeftTakes: () => void;
   sent: () => string[];
   sung: (takeId: string) => TakeRun[];
 };
@@ -237,6 +240,8 @@ export const createTakeHost = async (): Promise<TakeHost> => {
       await flushPorts();
     },
     refuseNextStart: host.refuseNextStart,
+    leaveNextTake: host.leaveNextTake,
+    saveLeftTakes: host.saveLeftTakes,
     sent: () =>
       sockets
         .flatMap((socket) => socket.sent)

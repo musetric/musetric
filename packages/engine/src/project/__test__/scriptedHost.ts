@@ -30,6 +30,8 @@ export type ScriptedHost = {
   idle: () => boolean;
   drop: (expire: boolean) => void;
   refuseNextStart: () => void;
+  leaveNextTake: () => void;
+  saveLeftTakes: () => void;
 };
 
 export const createScriptedHost = (first: FakeSocket): ScriptedHost => {
@@ -42,13 +44,24 @@ export const createScriptedHost = (first: FakeSocket): ScriptedHost => {
   let parked: HostTake | undefined = undefined;
   let refused: string | undefined = undefined;
   let refusals = 0;
+  let failures = 0;
+  let left: HostTake[] = [];
 
-  const finished = (sessionId: string) => ({
+  const finished = (sessionId: string, unsaved = false) => ({
     type: 'recording.finished',
     sessionId,
+    unsaved,
   });
 
+  const changed = { type: 'recording.changed', recordingId: 1 };
+
   const commit = (take: HostTake) => {
+    if (failures > 0) {
+      failures -= 1;
+      left.push(take);
+      outbox.push(finished(take.id, true), changed);
+      return;
+    }
     if (stored.has(take.id)) {
       faults.push(`the take ${take.id} was stored twice`);
     }
@@ -198,6 +211,17 @@ export const createScriptedHost = (first: FakeSocket): ScriptedHost => {
     },
     refuseNextStart: () => {
       refusals += 1;
+    },
+    leaveNextTake: () => {
+      failures += 1;
+    },
+    saveLeftTakes: () => {
+      const takes = left;
+      left = [];
+      for (const take of takes) {
+        commit(take);
+        outbox.push(changed);
+      }
     },
   };
 };

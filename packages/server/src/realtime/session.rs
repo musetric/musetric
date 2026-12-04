@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use musetric_db::{BoxedError, RecordingLayer, RecordingPiece, blob_path};
+use musetric_db::{BoxedError, RecordingAudio, RecordingLayer, RecordingPiece, blob_path};
 use musetric_dsp::peaks::WAVE_PEAK_COUNT;
 use tokio::{
     fs::{File, OpenOptions},
@@ -13,10 +13,11 @@ use tokio::{
 };
 
 use crate::{
-    blobs::{StagedBlob, close_area, open_area, recording_area, stage_blob},
+    blobs::{StagedBlob, stage_blob},
     recording::{
-        FinishedTake, History, ManifestRun, TakeFormat, TakeManifest, TakeRun, commit_take,
-        ensure_recording, frames_per_peak, peak_index, sample_value, write_manifest,
+        FinishedTake, History, ManifestRun, TakeArea, TakeFormat, TakeManifest, TakeRun,
+        commit_take, ensure_recording, frames_per_peak, peak_index, require_earlier_takes,
+        sample_value, write_manifest,
     },
     storage::{Storage, read_database},
     wav::{BYTES_PER_SAMPLE, HEADER_BYTE_LENGTH, create_header},
@@ -65,13 +66,14 @@ pub(crate) struct HeldRun {
 
 pub(crate) struct Session {
     take_id: Option<String>,
+    project_id: i64,
     recording_id: i64,
     song_frame_count: i64,
     sample_rate: i64,
     tempo: f64,
     transpose: i64,
     octave: i64,
-    area: PathBuf,
+    area: TakeArea,
     blobs_path: PathBuf,
     runs: Vec<Run>,
     wave: File,
@@ -90,13 +92,18 @@ impl Session {
         if found.is_none() {
             return Err(format!("Project with id {project_id} not found").into());
         }
-        let area = recording_area(&storage.work_path, project_id);
-        open_area(&area).await?;
-        let recording = ensure_recording(storage, &area, recording_id, format).await?;
-        let wave =
-            open_for_update(&blob_path(&storage.blobs_path, &recording.wave_blob_id)).await?;
+        let area = TakeArea::open(storage, (project_id, recording_id)).await?;
+        let opened = open_recording(storage, area.path(), recording_id, format).await;
+        let (recording, wave) = match opened {
+            Ok(recording) => recording,
+            Err(error) => {
+                area.close().await;
+                return Err(error);
+            }
+        };
         Ok(Self {
             take_id,
+            project_id,
             recording_id,
             song_frame_count: recording.frame_count,
             sample_rate: recording.sample_rate,
@@ -121,7 +128,7 @@ impl Session {
     }
 
     async fn open_run(&self, start_frame: i64) -> Result<Run, BoxedError> {
-        let blob = stage_blob(&self.area, &self.blobs_path);
+        let blob = stage_blob(self.area.path(), &self.blobs_path);
         let mut audio = blob.create().await?;
         audio
             .write_all(&create_header(0, u32::try_from(self.sample_rate)?))
@@ -173,7 +180,7 @@ impl Session {
             .frame_count
             .max(run_offset + i64::try_from(frame_length)?);
         if let Some(manifest) = self.manifest() {
-            write_manifest(&self.area, &manifest).await?;
+            write_manifest(self.area.path(), &manifest).await?;
         }
         Ok(frame_length)
     }
@@ -282,8 +289,35 @@ impl Session {
         storage: &Arc<Storage>,
     ) -> Result<Option<History>, BoxedError> {
         let manifest = self.manifest();
+        let is_kept = manifest.is_some();
+        let owner = (self.project_id, self.recording_id);
+        let in_turn = if self.runs.is_empty() {
+            Ok(())
+        } else {
+            require_earlier_takes(storage, owner).await
+        };
+        let saved = match in_turn {
+            Ok(()) => self.save(storage, manifest).await,
+            Err(earlier) => Err(earlier.into()),
+        };
+        self.runs.clear();
+        match &saved {
+            Err(error) if is_kept => self.area.leave(error),
+            _ => self.area.close().await,
+        }
+        saved
+    }
+
+    async fn save(
+        &mut self,
+        storage: &Arc<Storage>,
+        manifest: Option<TakeManifest>,
+    ) -> Result<Option<History>, BoxedError> {
         let mut runs = Vec::with_capacity(self.runs.len());
-        for mut run in self.runs {
+        for mut run in std::mem::take(&mut self.runs) {
+            if run.frame_count == 0 {
+                continue;
+            }
             let header = create_header(
                 u32::try_from(run.frame_count)?,
                 u32::try_from(self.sample_rate)?,
@@ -306,22 +340,31 @@ impl Session {
             });
         }
         self.wave.flush().await?;
-        drop(self.wave);
-        let committed = if runs.is_empty() {
-            Ok(None)
-        } else {
-            let take = FinishedTake {
-                area: &self.area,
-                runs,
-                manifest,
-            };
-            commit_take(storage, self.recording_id, take)
-                .await
-                .map(Some)
+        if runs.is_empty() {
+            return Ok(None);
+        }
+        let area = self.area.path();
+        if let Some(recorded) = &manifest {
+            write_manifest(area, recorded).await?;
+        }
+        let take = FinishedTake {
+            area,
+            runs,
+            manifest,
         };
-        close_area(&self.area).await;
-        committed
+        commit_take(storage, self.recording_id, take).await
     }
+}
+
+async fn open_recording(
+    storage: &Arc<Storage>,
+    area: &Path,
+    recording_id: i64,
+    format: TakeFormat,
+) -> Result<(RecordingAudio, File), BoxedError> {
+    let recording = ensure_recording(storage, area, recording_id, format).await?;
+    let wave = open_for_update(&blob_path(&storage.blobs_path, &recording.wave_blob_id)).await?;
+    Ok((recording, wave))
 }
 
 async fn open_for_update(path: &Path) -> Result<File, BoxedError> {

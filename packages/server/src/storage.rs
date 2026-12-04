@@ -4,7 +4,7 @@ use musetric_db::{BoxedError, Reader, Writer};
 use musetric_media::PcmSource;
 use tokio::task::spawn_blocking;
 
-use crate::{failure::Failure, publish::Publication};
+use crate::{failure::Failure, publish::Publication, recording::TakeAreas};
 
 pub(crate) struct Storage {
     pub(crate) database: Arc<Reader>,
@@ -13,6 +13,7 @@ pub(crate) struct Storage {
     pub(crate) work_path: PathBuf,
     pub(crate) pcm: Arc<dyn PcmSource>,
     pub(crate) publication: Publication,
+    pub(crate) takes: TakeAreas,
 }
 
 pub(crate) async fn read_database<Value>(

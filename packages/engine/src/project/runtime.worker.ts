@@ -71,7 +71,7 @@ export const createProjectWorkerRuntime = (
       if (event.type === 'error') {
         console.error('The host reported an error', event.error);
       }
-      if (event.type === 'recording.finished') {
+      if (event.type === 'recording.finished' && !event.unsaved) {
         finishedTakeId = event.sessionId;
         audio.reloadRecording(event.sessionId).catch((error: unknown) => {
           console.error('Failed to reload the recording', error);
