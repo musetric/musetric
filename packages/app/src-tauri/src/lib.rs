@@ -17,17 +17,32 @@ use tauri_plugin_window_state::StateFlags;
 use crate::assets::TauriAssets;
 
 mod assets;
-#[cfg(any(target_os = "android", target_os = "windows", target_os = "macos"))]
+#[cfg(any(
+    target_os = "android",
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "ios"
+))]
 mod blocking;
 #[cfg(any(target_os = "windows", target_os = "macos", test))]
 mod capture;
 #[cfg(desktop)]
 mod download;
-#[cfg(any(target_os = "android", target_os = "windows", target_os = "macos"))]
+#[cfg(any(
+    target_os = "android",
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "ios"
+))]
 mod engine;
 
 #[cfg(all(
-    any(target_os = "android", target_os = "windows", target_os = "macos"),
+    any(
+        target_os = "android",
+        target_os = "windows",
+        target_os = "macos",
+        target_os = "ios"
+    ),
     feature = "measure"
 ))]
 #[global_allocator]
@@ -134,7 +149,11 @@ fn run_app() -> tauri::Result<()> {
     let builder = tauri::Builder::default()
         .plugin(executor_view::init())
         .plugin(haptics::init())
-        .plugin(microphone::init())
+        .plugin(if cfg!(feature = "native-engine") {
+            engine::init()
+        } else {
+            microphone::init()
+        })
         .plugin(screen_awake::init())
         .plugin(share::init())
         .plugin(text_interaction::init())

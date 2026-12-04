@@ -27,7 +27,7 @@ serde_json = "=1.0.154"
 tauri = { version = "=2.12.7", features = [] }
 tokio = { version = "=1.54.1", features = ["sync", "time"] }
 
-[target.'cfg(any(target_os = "android", target_os = "windows", target_os = "macos"))'.dependencies]
+[target.'cfg(any(target_os = "android", target_os = "windows", target_os = "macos", target_os = "ios"))'.dependencies]
 assert_no_alloc = { version = "=1.1.2", default-features = false, features = ["warn_debug", "warn_release"], optional = true }
 musetric-native-engine = { path = "../../nativeEngine" }
 serde = { version = "=1.0.229", features = ["derive"] }
