@@ -7,6 +7,7 @@ import {
 } from '@musetric/spectrogram/gpu';
 import { createAnimationFrameLoop } from '@musetric/utils/cross/animationFrameLoop';
 import { createThrottleTime } from '@musetric/utils/cross/throttleTime';
+import { createAwakeWorker } from '../common/awakeWorker.worker.js';
 import { type Playhead } from '../player/playhead.cross.js';
 import {
   type CapturedPreview,
@@ -53,6 +54,7 @@ export const createSpectrogramRuntime = async (
   };
 
   const device = await getGpuDevice(profiling);
+  const awakeWorker = createAwakeWorker();
 
   const metricsBuffer: SpectrogramProcessorMetrics[] = [];
   let lastMetrics: SpectrogramProcessorMetrics | undefined = undefined;
@@ -230,6 +232,7 @@ export const createSpectrogramRuntime = async (
       playhead.connect(message.playheadPort);
     },
     mount: async (message) => {
+      awakeWorker.setActive(true);
       try {
         trackProgress = message.trackProgress;
         viewWindow.remember(message.config);
@@ -248,6 +251,7 @@ export const createSpectrogramRuntime = async (
       }
     },
     unmount: () => {
+      awakeWorker.setActive(false);
       renderLoop.stop();
       fillLoop.stop();
       processor.dispose();

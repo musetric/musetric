@@ -12,6 +12,7 @@ export type StemPageReader = {
     sampleRate: number,
     signal: AbortSignal,
   ) => Promise<StemPagesInfo>;
+  close: () => void;
   read: (
     index: number,
     parts: MasterPageParts,
@@ -80,6 +81,9 @@ const createStemPageReader = (stem: StemType): StemPageReader => {
       request(openings, signal, (id) => {
         port.methods.open({ id, projectId, stem, sampleRate });
       }),
+    close: () => {
+      port.methods.close();
+    },
     read: async (index, parts, signal) =>
       request(reads, signal, (id) => {
         port.methods.read({ id, index, parts });
