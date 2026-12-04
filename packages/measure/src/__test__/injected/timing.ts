@@ -53,7 +53,7 @@ const listenCaptured = (hooks: PageHooks) => {
 const openCapture = async (hooks: PageHooks) => {
   if (!hooks.openCapture) {
     throw new Error(
-      'The page has no measure capture: the native engine is heard only in the Android app',
+      'The page has no measure capture: only the Android, Windows and Mac apps have one',
     );
   }
   return hooks.openCapture(hooks.engine.opened.sampleRate);

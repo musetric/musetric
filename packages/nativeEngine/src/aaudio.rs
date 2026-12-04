@@ -192,6 +192,15 @@ impl Output for AAudio {
         },
     ];
 
+    fn clock_nanos() -> i64 {
+        let mut now = sys::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        unsafe { sys::clock_gettime(sys::CLOCK_MONOTONIC.cast_signed(), &raw mut now) };
+        now.tv_sec * 1_000_000_000 + now.tv_nsec
+    }
+
     fn open(attempt: Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String> {
         let driven = Box::into_raw(Box::new(Driven { audio, failure }));
         let stream = match unsafe { open_stream(attempt, driven) } {
@@ -238,7 +247,7 @@ impl Output for AAudio {
             frame,
             nanos,
             written: unsafe { sys::AAudioStream_getFramesWritten(self.stream) },
-            written_nanos: monotonic_nanos(),
+            written_nanos: Self::clock_nanos(),
         })
     }
 
@@ -359,13 +368,4 @@ unsafe fn granted(stream: *mut sys::AAudioStream) -> Granted {
             capacity_frames: sys::AAudioStream_getBufferCapacityInFrames(stream),
         }
     }
-}
-
-fn monotonic_nanos() -> i64 {
-    let mut now = sys::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    unsafe { sys::clock_gettime(sys::CLOCK_MONOTONIC.cast_signed(), &raw mut now) };
-    now.tv_sec * 1_000_000_000 + now.tv_nsec
 }

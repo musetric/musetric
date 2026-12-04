@@ -91,6 +91,9 @@ before the [app's commands](../app/readme.md#commands).
 - Desktop app: `frontendMeasure=true pnpm build:app`, started with
   `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9335`, then
   `--device desktop`. The take comes from the app's native capture.
+- Desktop app on Windows with the native engine:
+  `frontendMeasure=true frontendNativeEngine=true pnpm build:app --features measure`,
+  started in the same way and with the same limits as on Android.
 - Mac app: `frontendMeasure=true pnpm exec tauri build --debug --bundles app`
   in `packages/app`, with `--config` setting `identifier` to
   `com.musetric.client.dev` and `productName` to `Musetric Dev`, started with

@@ -7,6 +7,7 @@ import {
 } from '@tauri-apps/api/core';
 import { z } from 'zod';
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
+import { probeClockOffset } from './clockOffset.js';
 import {
   matchDesktopInputs,
   toNativeInputId,
@@ -17,9 +18,11 @@ import {
   type EngineAudioSession,
   microphoneAccessDenied,
 } from './engineAudioSession.js';
+import { createMeasureCapture } from './measureCapture.js';
 import {
   createNativeDeviceChanges,
   createNativeMicrophones,
+  type NativeCapture,
   nativePortSchema,
   nativeStartSchema,
   toNativeAudioDevices,
@@ -30,7 +33,7 @@ import {
 } from './settings.js';
 import { type CapturedChunkListener } from './timedMicrophone.js';
 
-const clockProbeCount = 9;
+const measure = import.meta.env.frontendMeasure === 'true';
 
 const devicesSchema = z.object({
   inputs: z.array(nativePortSchema),
@@ -70,19 +73,22 @@ const readDevices = async () => {
   };
 };
 
-const measureClockOffset = async () => {
-  let bestSpan = Infinity;
-  let offset = 0;
-  for (let index = 0; index < clockProbeCount; index += 1) {
-    const before = performance.now();
-    const native = clockSchema.parse(await request('clock'));
-    const after = performance.now();
-    if (after - before < bestSpan) {
-      bestSpan = after - before;
-      offset = native - (before + after) / 2;
-    }
-  }
-  return offset;
+const capture: NativeCapture = {
+  readClockOffset: async () =>
+    probeClockOffset(async () => clockSchema.parse(await request('clock'))),
+  start: async (captureRequest, receive) => {
+    const { deviceId, sampleRate } = captureRequest;
+    const { inputs } = await readDevices();
+    const reply = nativeStartSchema.parse(
+      await request('start', {
+        deviceId: toNativeInputId(inputs, deviceId),
+        sampleRate,
+        onChunk: new Channel<ArrayBuffer>(receive),
+      }),
+    );
+    return { ...reply, deviceId: toPageInputId(inputs, reply.deviceId) };
+  },
+  stop: async () => request('stop'),
 };
 
 export const createDesktopAudioSession = (
@@ -95,23 +101,11 @@ export const createDesktopAudioSession = (
     getContext,
     outputClock,
     onCaptured,
-    capture: {
-      readClockOffset: measureClockOffset,
-      start: async (captureRequest, receive) => {
-        const { deviceId, sampleRate } = captureRequest;
-        const { inputs } = await readDevices();
-        const reply = nativeStartSchema.parse(
-          await request('start', {
-            deviceId: toNativeInputId(inputs, deviceId),
-            sampleRate,
-            onChunk: new Channel<ArrayBuffer>(receive),
-          }),
-        );
-        return { ...reply, deviceId: toPageInputId(inputs, reply.deviceId) };
-      },
-      stop: async () => request('stop'),
-    },
+    capture,
   });
+  const measureCapture = measure
+    ? createMeasureCapture(capture, onCaptured)
+    : undefined;
 
   void request('watch', {
     onChange: new Channel<null>(deviceChanges.notify),
@@ -123,6 +117,7 @@ export const createDesktopAudioSession = (
   return {
     openMicrophone: microphones.open,
     closeMicrophone: microphones.close,
+    ...(measureCapture && { openMeasureCapture: measureCapture.open }),
     enumerateDevices: async () => {
       const { inputs, defaultInput, outputs } = await readDevices();
       return [

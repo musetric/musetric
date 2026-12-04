@@ -146,6 +146,10 @@ mod tests {
 
         const ATTEMPTS: &'static [Attempt] = S::ATTEMPTS;
 
+        fn clock_nanos() -> i64 {
+            0
+        }
+
         fn open(attempt: Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String> {
             let stage = S::stage();
             stage.note("open");

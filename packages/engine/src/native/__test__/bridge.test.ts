@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { readNativeEvent } from '../bridge.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createNativeBridge, readNativeEvent } from '../bridge.js';
 
 const asJson = (words: (number | string)[]): unknown =>
   JSON.parse(JSON.stringify({ type: 'events', words }));
@@ -31,5 +31,43 @@ describe('the events of the native engine on the page', () => {
     if (event.type === 'failed') {
       expect(event.reason).toMatch(/could not read/u);
     }
+  });
+});
+
+describe('what the page sends the native engine', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('arrives in the order sent, however long each takes on the way', async () => {
+    const arrived: string[] = [];
+    const waysMs = new Map([
+      ['plugin:engine|mount', 20],
+      ['plugin:engine|command', 1],
+    ]);
+    const invoke = async (command: string) => {
+      await new Promise((done) => {
+        setTimeout(done, waysMs.get(command));
+      });
+      arrived.push(command);
+      if (command === 'plugin:engine|mount') {
+        throw new Error('refused');
+      }
+    };
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: { invoke } });
+    const bridge = createNativeBridge();
+
+    const mounted = bridge.mount({
+      projectId: 1,
+      frameCount: 0,
+      stems: [],
+      takes: [],
+      residentPageLimit: 0,
+    });
+    const played = bridge.command([0]);
+
+    await expect(mounted).rejects.toThrow('refused');
+    await played;
+    expect(arrived).toEqual(['plugin:engine|mount', 'plugin:engine|command']);
   });
 });

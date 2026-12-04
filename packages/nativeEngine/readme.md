@@ -53,9 +53,11 @@ on three threads of its own beside the platform's audio thread:
   them through `control`. A page read under an older
   layout of the tracks than the one `control` holds, after a project or the
   takes changed during the read, is never put;
-- the messenger's: `messenger::Messenger` posts the events to the page, every
-  100 ms the clock of the output, and a failure for a fault, for words lost
-  with it and for a track or page the engine refused.
+- the messenger's: `messenger::Messenger` posts the events to the page every
+  5 ms, every 100 ms the clock of the output, and a failure for a fault, for
+  words lost with it and for a track or page the engine refused. It sleeps and is
+  never parked: on Windows a park with a timeout ends on a tick of the system's
+  timer, after 16 ms, and a seek waits for two of them.
 
 The commands, the mount and the takes come from the page through the Tauri
 commands of `packages/app`, on the threads those run on.
@@ -84,6 +86,17 @@ call into the platform's interface, and `lib.rs` names it `System`:
 On Android it is `aaudio.rs`: an exclusive stream of low latency with the stereo
 channel mask, which MMAP takes where the system has the mask (API 32), then a
 shared one with a count of two channels, and last the same without low latency.
+
+On Windows it is `wasapi.rs`: a shared stream on the output that is the system's
+default when it opens, at the smallest period `IAudioClient3` gives, then, where
+the device mixes at another rate or another count of channels, with the system's
+own conversion. Its audio thread runs as "Pro Audio" of the multimedia scheduler,
+wakes once a period and keeps written the fewest whole periods that hold 256
+frames. WASAPI counts no underruns, so the thread takes one when the stream's
+clock falls behind the performance counter by more than half a period between
+two groups of 8 readings. The arithmetic of its periods, `periods.rs`, builds and is
+tested on every system. The output's thread, which a lost stream has to wake, is
+parked, so there it reads the position 32 times a second.
 
 ## Rules
 

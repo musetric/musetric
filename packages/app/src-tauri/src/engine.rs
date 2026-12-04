@@ -9,18 +9,22 @@ use musetric_native_engine::{
     System,
     messenger::{Clock, Page, non_finite_name},
     native::{Loop, Mount, Native, Piece, StemLayout, Take, Window},
+    output::Output,
     pages::{Blob, Masters},
 };
 use musetric_server::{BoxedError, ByteSpan, EmbeddedServer, MasterType};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{
-    AppHandle, Manager, Runtime,
+    AppHandle, Manager, RunEvent, Runtime, WindowEvent,
     ipc::Channel,
     plugin::{Builder, TauriPlugin},
 };
 
+use crate::{MAIN_WINDOW, blocking::blocking};
+
 const PLUGIN_NAME: &str = "engine";
+const NANOS_PER_MS: f64 = 1_000_000.0;
 const POISONED: &str = "the native engine's state is poisoned";
 const NOT_OPEN: &str = "the native engine is not open";
 const STEM_MASTERS: [MasterType; 3] = [
@@ -87,11 +91,20 @@ impl Page for PageChannel {
 }
 
 #[derive(Default)]
-struct Engine(Mutex<Option<Native>>);
+struct Engine {
+    native: Mutex<Option<Native>>,
+    opening: Mutex<()>,
+}
 
 impl Engine {
     fn native(&self) -> Result<MutexGuard<'_, Option<Native>>, String> {
-        self.0.lock().map_err(|_| POISONED.to_owned())
+        self.native.lock().map_err(|_| POISONED.to_owned())
+    }
+
+    fn close(&self) -> Result<(), String> {
+        let open = self.native()?.take();
+        drop(open);
+        Ok(())
     }
 
     fn with<T>(&self, act: impl FnOnce(&Native) -> Result<T, String>) -> Result<T, String> {
@@ -180,24 +193,45 @@ struct WindowMessage {
     loop_to: Option<f64>,
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "the clock's nanoseconds since the start of the system stay below 2^53 for a hundred days, and lose less than a microsecond for centuries"
+)]
+fn clock_ms(nanos: i64) -> f64 {
+    nanos as f64 / NANOS_PER_MS
+}
+
 #[tauri::command]
-fn open<R: Runtime>(app: AppHandle<R>, on_event: Channel<Value>) -> Result<Opened, String> {
+fn clock() -> f64 {
+    clock_ms(System::clock_nanos())
+}
+
+fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Result<Opened, String> {
     let engine = app.state::<Engine>();
-    let mut held = engine.native()?;
-    *held = None;
+    let _turn = engine.opening.lock().map_err(|_| POISONED)?;
+    engine.close()?;
     let native =
         Native::start::<System>(Arc::new(Host(app.clone())), Arc::new(PageChannel(on_event)))?;
     let output = native.describe_output();
     let device = &native.granted.device_id;
     log::info!("the native engine opened on the device {device}: {output}");
-    *held = Some(native);
+    *engine.native()? = Some(native);
     Ok(Opened { output })
 }
 
 #[tauri::command]
-fn close<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    *app.state::<Engine>().native()? = None;
-    Ok(())
+async fn open<R: Runtime>(app: AppHandle<R>, on_event: Channel<Value>) -> Result<Opened, String> {
+    blocking(move || open_engine(&app, on_event)).await
+}
+
+#[tauri::command]
+async fn close<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    blocking(move || {
+        let engine = app.state::<Engine>();
+        let _turn = engine.opening.lock().map_err(|_| POISONED)?;
+        engine.close()
+    })
+    .await
 }
 
 #[tauri::command]
@@ -289,14 +323,32 @@ fn measure<R: Runtime>(app: AppHandle<R>, gain: Option<f32>, fault: bool) -> Res
     }))
 }
 
+fn close_with_the_page<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
+    if let RunEvent::WindowEvent {
+        label,
+        event: WindowEvent::Destroyed,
+        ..
+    } = event
+        && label == MAIN_WINDOW
+    {
+        let closing = close(app.clone());
+        tauri::async_runtime::spawn(async {
+            if let Err(error) = closing.await {
+                log::error!("could not close the native engine: {error}");
+            }
+        });
+    }
+}
+
 pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new(PLUGIN_NAME)
         .invoke_handler(tauri::generate_handler![
-            open, close, command, mount, set_takes, unmount, metronome, target, measure
+            clock, open, close, command, mount, set_takes, unmount, metronome, target, measure
         ])
         .setup(|app, _| {
             app.manage(Engine::default());
             Ok(())
         })
+        .on_event(close_with_the_page)
         .build()
 }
