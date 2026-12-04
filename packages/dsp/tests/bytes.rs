@@ -7,7 +7,7 @@ mod tests {
         capture::CaptureRing,
         decode::{DecodeRequest, Layout, decode},
         flac::FlacWriter,
-        microphone::PhoneMicrophone,
+        microphone::AndroidBuiltInMicrophone,
         page_mix::{LoopRange, PageShape},
         player::{Beats, Loop, Metronome, PlayRange, Player, PlayerCommandKind, Span, words},
         render::{Piece, QUANTUM, Quantum, Renderer, STEM_COUNT, Target},
@@ -484,19 +484,19 @@ mod tests {
     const MICROPHONE_LIMIT: f32 = 0.891_1;
     const MICROPHONE_LEVELS: [f32; 4] = [0.002, 0.02, 0.2, 1.0];
 
-    fn sung() -> Vec<f32> {
-        let voice = signal();
+    fn from_quiet_to_full() -> Vec<f32> {
+        let sound = signal();
         MICROPHONE_LEVELS
             .iter()
-            .flat_map(|level| voice.iter().map(move |sample| sample * level))
+            .flat_map(|level| sound.iter().map(move |sample| sample * level))
             .collect()
     }
 
     #[test]
-    fn hears_the_same_voice_on_every_target() {
+    fn processes_a_built_in_microphone_to_the_same_samples_on_every_target() {
         let digests = ["SM-S928B", "MT2111", "Pixel 9"].map(|model| {
-            let mut microphone = PhoneMicrophone::new(model, RATE);
-            let mut samples = sung();
+            let mut microphone = AndroidBuiltInMicrophone::new(model);
+            let mut samples = from_quiet_to_full();
             microphone.process(&mut samples);
             assert!(
                 samples

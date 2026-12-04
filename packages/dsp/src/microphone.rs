@@ -1,5 +1,6 @@
 use std::f64::consts::PI;
 
+const SAMPLE_RATE: f64 = 48_000.0;
 const GAIN: f32 = 17.8;
 const DETECTOR_CUTOFF_HZ: f64 = 100.0;
 const LIMIT: f32 = 0.891;
@@ -83,8 +84,8 @@ const fn to_f32(value: f64) -> f32 {
     value as f32
 }
 
-fn smoothing(seconds: f64, sample_rate: f64) -> f32 {
-    to_f32(libm::exp(-1.0 / (seconds * sample_rate)))
+fn smoothing(seconds: f64) -> f32 {
+    to_f32(libm::exp(-1.0 / (seconds * SAMPLE_RATE)))
 }
 
 struct Biquad {
@@ -110,9 +111,9 @@ impl Biquad {
         }
     }
 
-    fn of(band: &Band, sample_rate: f64) -> Self {
+    fn of(band: &Band) -> Self {
         let amplitude = libm::pow(10.0, band.gain_db / 40.0);
-        let omega = 2.0 * PI * band.frequency / sample_rate;
+        let omega = 2.0 * PI * band.frequency / SAMPLE_RATE;
         let sine = libm::sin(omega);
         let cosine = libm::cos(omega);
         match band.shape {
@@ -178,14 +179,14 @@ struct Compressor {
 }
 
 impl Compressor {
-    fn new(dynamics: &Dynamics, sample_rate: f64) -> Self {
+    fn new(dynamics: &Dynamics) -> Self {
         let exponent = to_f32((1.0 - 1.0 / dynamics.ratio) / 2.0);
         Self {
             threshold: to_f32(libm::pow(10.0, dynamics.threshold_db / 10.0)),
             exponent: f64::from(exponent),
-            attack: smoothing(dynamics.attack_seconds, sample_rate),
-            release: smoothing(dynamics.release_seconds, sample_rate),
-            high_pass: to_f32(1.0 / (1.0 + 2.0 * PI * DETECTOR_CUTOFF_HZ / sample_rate)),
+            attack: smoothing(dynamics.attack_seconds),
+            release: smoothing(dynamics.release_seconds),
+            high_pass: to_f32(1.0 / (1.0 + 2.0 * PI * DETECTOR_CUTOFF_HZ / SAMPLE_RATE)),
             input: 0.0,
             detector: 0.0,
             power: 0.0,
@@ -217,9 +218,9 @@ struct Limiter {
 }
 
 impl Limiter {
-    fn new(sample_rate: f64) -> Self {
+    fn new() -> Self {
         Self {
-            release: smoothing(LIMIT_RELEASE_SECONDS, sample_rate),
+            release: smoothing(LIMIT_RELEASE_SECONDS),
             gain: 1.0,
         }
     }
@@ -236,25 +237,21 @@ impl Limiter {
     }
 }
 
-pub struct PhoneMicrophone {
+pub struct AndroidBuiltInMicrophone {
     curve: Vec<Biquad>,
     compressor: Compressor,
     leveler: Compressor,
     limiter: Limiter,
 }
 
-impl PhoneMicrophone {
+impl AndroidBuiltInMicrophone {
     #[must_use]
-    pub fn new(model: &str, sample_rate: u32) -> Self {
-        let rate = f64::from(sample_rate);
+    pub fn new(model: &str) -> Self {
         Self {
-            curve: curve_of(model)
-                .iter()
-                .map(|band| Biquad::of(band, rate))
-                .collect(),
-            compressor: Compressor::new(&COMPRESSOR, rate),
-            leveler: Compressor::new(&LEVELER, rate),
-            limiter: Limiter::new(rate),
+            curve: curve_of(model).iter().map(Biquad::of).collect(),
+            compressor: Compressor::new(&COMPRESSOR),
+            leveler: Compressor::new(&LEVELER),
+            limiter: Limiter::new(),
         }
     }
 
