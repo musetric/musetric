@@ -223,7 +223,15 @@ export const createEngineOutputClock = (
     }
   };
 
-  const isResting = () => !active && renderAheads.length >= sampleWindow;
+  const readSettlingMs = () =>
+    runningSinceMs === undefined
+      ? settleMs
+      : Math.max(0, settleMs - (performance.now() - runningSinceMs));
+
+  const isResting = () =>
+    !active &&
+    renderAheads.length >= sampleWindow &&
+    (context.state !== 'running' || readSettlingMs() === 0);
 
   const observeStall = () => {
     if (context.state === 'running') {
@@ -297,11 +305,10 @@ export const createEngineOutputClock = (
   return {
     read: () => published,
     whenSettled: async () => {
-      const elapsedMs =
-        runningSinceMs === undefined ? 0 : performance.now() - runningSinceMs;
-      if (elapsedMs < settleMs) {
+      const settlingMs = readSettlingMs();
+      if (settlingMs > 0) {
         await new Promise((resolve) => {
-          setTimeout(resolve, settleMs - elapsedMs);
+          setTimeout(resolve, settlingMs);
         });
       }
       sample();
