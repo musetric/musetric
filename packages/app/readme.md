@@ -96,8 +96,12 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   IPC only for what a capability with `remote` grants it: the commands of the
   `microphone` plugin on Windows and macOS
   (`src-tauri/capabilities/microphone.json`) and those of the `engine` plugin on
-  Windows and Android (`src-tauri/capabilities/engine.json`), which only an app
-  built with `frontendNativeEngine=true` registers.
+  Windows and Android (`src-tauri/capabilities/engine.json`).
+- An app built with `--features native-engine`, such as
+  `pnpm build:app --features native-engine`, registers the `engine` plugin,
+  which marks the page before its first script, and the page plays through the
+  native engine by that mark alone. An app without the feature has neither, and
+  its page, like the website's, plays through the browser.
 - On Windows and macOS the app captures the microphone natively
   (`src-tauri/src/capture`); on Linux, which has no capture system, the page
   captures through `getUserMedia`, as in a browser. Windows captures through

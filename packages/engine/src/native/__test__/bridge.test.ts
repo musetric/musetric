@@ -1,8 +1,26 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createNativeBridge, readNativeEvent } from '../bridge.js';
+import {
+  createNativeBridge,
+  nativeEngineChosen,
+  readNativeEvent,
+} from '../bridge.js';
 
 const asJson = (words: (number | string)[]): unknown =>
   JSON.parse(JSON.stringify({ type: 'events', words }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('the engine of the page', () => {
+  it('is the native one only where the app marks the page', () => {
+    const tauri = { isTauri: true, __TAURI_INTERNALS__: { plugins: {} } };
+    vi.stubGlobal('window', tauri);
+    expect(nativeEngineChosen()).toBe(false);
+    vi.stubGlobal('window', { ...tauri, musetricNativeEngine: true });
+    expect(nativeEngineChosen()).toBe(true);
+  });
+});
 
 describe('the events of the native engine on the page', () => {
   it('gives back the words that travel by name', () => {
@@ -35,10 +53,6 @@ describe('the events of the native engine on the page', () => {
 });
 
 describe('what the page sends the native engine', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it('arrives in the order sent, however long each takes on the way', async () => {
     const arrived: string[] = [];
     const waysMs = new Map([

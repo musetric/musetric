@@ -88,7 +88,7 @@ pub fn run() {
 
 #[cfg(any(target_os = "android", target_os = "windows"))]
 fn with_native_engine(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
-    if option_env!("frontendNativeEngine") == Some("true") {
+    if cfg!(feature = "native-engine") {
         builder.plugin(engine::init())
     } else {
         builder
