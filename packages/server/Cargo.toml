@@ -47,6 +47,7 @@ uuid = { version = "=1.29.3", features = ["v4"] }
 win32job = "=2.1.0"
 
 [dev-dependencies]
+tokio = { version = "=1.54.1", features = ["test-util"] }
 tokio-tungstenite = "=0.30.0"
 tower = { version = "=0.5.3", features = ["util"] }
 
