@@ -1,3 +1,5 @@
+#[cfg(feature = "measure")]
+use std::time::Instant;
 use std::{
     mem,
     panic::{self, AssertUnwindSafe},
@@ -15,6 +17,8 @@ use musetric_dsp::{
 use rtrb::{Consumer, Producer};
 
 use crate::change::{Change, Fate, Returned};
+#[cfg(feature = "measure")]
+use crate::times::CallbackTimes;
 
 const QUANTUM_SAMPLES: usize = CHANNELS * QUANTUM;
 const EVENT_WORDS: usize = 2 * CHUNK_FRAMES;
@@ -49,6 +53,8 @@ pub(crate) struct Queues {
     pub(crate) returned: Producer<Returned>,
     pub(crate) words: Producer<f64>,
     pub(crate) shared: Arc<Shared>,
+    #[cfg(feature = "measure")]
+    pub(crate) times: Arc<CallbackTimes>,
 }
 
 pub struct Callback {
@@ -129,6 +135,8 @@ impl Callback {
     }
 
     pub fn fill(&mut self, output: &mut [f32]) {
+        #[cfg(feature = "measure")]
+        let started = Instant::now();
         let whole = output.len() - output.len() % CHANNELS;
         let (frames, rest) = output.split_at_mut(whole);
         rest.fill(0.0);
@@ -144,6 +152,8 @@ impl Callback {
             self.played += count / CHANNELS;
         }
         self.work();
+        #[cfg(feature = "measure")]
+        self.queues.times.record(started.elapsed());
     }
 
     fn work(&mut self) {

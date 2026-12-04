@@ -320,6 +320,7 @@ fn measure<R: Runtime>(app: AppHandle<R>, gain: Option<f32>, fault: bool) -> Res
         "output": measured.output,
         "underruns": measured.underruns,
         "allocations": measured.allocations,
+        "callbackTimes": measured.callback_times,
         "takeFramesSent": 0,
     }))
 }

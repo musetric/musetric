@@ -15,6 +15,8 @@ pub use musetric_dsp::{
     render::{Piece, StemLayout},
 };
 
+#[cfg(feature = "measure")]
+use crate::CallbackTimes;
 use crate::{
     Control, Refused,
     messenger::{Messenger, Page, Shared},
@@ -46,6 +48,7 @@ pub struct Measured {
     pub output: String,
     pub underruns: i32,
     pub allocations: u32,
+    pub callback_times: Vec<(u32, u32)>,
 }
 
 struct PageFailures(Arc<dyn Page>);
@@ -62,6 +65,8 @@ pub struct Native {
     shared: Arc<Shared>,
     threads: Vec<JoinHandle<()>>,
     take_tracks: Mutex<Vec<usize>>,
+    #[cfg(feature = "measure")]
+    times: Arc<CallbackTimes>,
     pub granted: Granted,
     pub passed: Vec<String>,
 }
@@ -153,6 +158,8 @@ impl Native {
             shared,
             threads,
             take_tracks: Mutex::new(Vec::new()),
+            #[cfg(feature = "measure")]
+            times: engine.times,
             granted: started.granted,
             passed: started.passed,
         })
@@ -314,6 +321,10 @@ impl Native {
             output: self.describe_output(),
             underruns: clock.map_or(0, |found| found.xruns),
             allocations: clock.map_or(0, |found| found.allocations),
+            #[cfg(feature = "measure")]
+            callback_times: self.times.read(),
+            #[cfg(not(feature = "measure"))]
+            callback_times: Vec::new(),
         })
     }
 }

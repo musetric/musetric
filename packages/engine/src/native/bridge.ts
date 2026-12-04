@@ -33,6 +33,7 @@ const measuredSchema = z.object({
   output: z.string(),
   underruns: z.number(),
   allocations: z.number(),
+  callbackTimes: z.array(z.tuple([z.number(), z.number()])),
   takeFramesSent: z.number(),
 });
 

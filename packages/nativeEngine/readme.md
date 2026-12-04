@@ -29,8 +29,11 @@ worklet plays. The crate is a member of the Cargo workspace of
 - `events`, the words of the player's events, those the worklet posts, and
   whether the engine failed since the last read.
 
-The feature `measure` adds the measure build's gain of the output and a fault
-injected into the audio thread.
+The feature `measure` adds the measure build's gain of the output, a fault
+injected into the audio thread and `times`, how many calls of `fill` took how
+long since the engine opened, in steps of a hundredth of a millisecond. A step
+is named by its lower edge, and the last one, 49.99 ms, holds all that took
+longer.
 
 ## The engine of an app
 
