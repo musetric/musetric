@@ -79,8 +79,8 @@ before the [app's commands](../app/readme.md#commands).
   `pnpm start:android <serial> --install`. The APK is Musetric Dev, whose
   WebView can be inspected; the command forwards its socket with `adb`.
 - Android with the native engine:
-  `frontendMeasure=true frontendNativeEngine=true pnpm build:android --features measure`,
-  whose Rust feature gives the engine its gain and its fault. It records
+  `frontendMeasure=true pnpm build:android --features native-engine,measure`,
+  whose feature `measure` gives the engine its gain and its fault. It records
   nothing until its input comes
   ([#1495](https://github.com/musetric/musetric/issues/1495)), so
   `measure:failure`, which records a take, does not run there, and
@@ -92,7 +92,7 @@ before the [app's commands](../app/readme.md#commands).
   `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9335`, then
   `--device desktop`. The take comes from the app's native capture.
 - Desktop app on Windows with the native engine:
-  `frontendMeasure=true frontendNativeEngine=true pnpm build:app --features measure`,
+  `frontendMeasure=true pnpm build:app --features native-engine,measure`,
   started in the same way and with the same limits as on Android.
 - Mac app: `frontendMeasure=true pnpm exec tauri build --debug --bundles app`
   in `packages/app`, with `--config` setting `identifier` to

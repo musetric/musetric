@@ -24,6 +24,7 @@ use tauri::{
 use crate::{MAIN_WINDOW, blocking::blocking};
 
 const PLUGIN_NAME: &str = "engine";
+const PAGE_MARK: &str = "window.musetricNativeEngine = true;";
 const NANOS_PER_MS: f64 = 1_000_000.0;
 const POISONED: &str = "the native engine's state is poisoned";
 const NOT_OPEN: &str = "the native engine is not open";
@@ -342,6 +343,7 @@ fn close_with_the_page<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
 
 pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new(PLUGIN_NAME)
+        .js_init_script(PAGE_MARK)
         .invoke_handler(tauri::generate_handler![
             clock, open, close, command, mount, set_takes, unmount, metronome, target, measure
         ])

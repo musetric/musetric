@@ -1,13 +1,7 @@
-import {
-  Channel,
-  invoke,
-  type InvokeArgs,
-  isTauri,
-} from '@tauri-apps/api/core';
+import { Channel, invoke, type InvokeArgs } from '@tauri-apps/api/core';
 import { z } from 'zod';
 import { readAndroidClockOffset } from '../audioSession/android.js';
 import { probeClockOffset } from '../audioSession/clockOffset.js';
-import { readDesktopSystem } from '../audioSession/desktopSystem.js';
 import { type EngineRange } from '../protocol.cross.js';
 
 const openedSchema = z.object({
@@ -43,11 +37,13 @@ const measuredSchema = z.object({
 });
 
 export type NativeClock = z.infer<typeof clockSchema>;
-export const nativeEngineChosen = (): boolean =>
-  import.meta.env.frontendNativeEngine === 'true' &&
-  isTauri() &&
-  (navigator.userAgent.includes('Android') ||
-    readDesktopSystem() === 'windows');
+
+type NativeEngineWindow = Window & { musetricNativeEngine?: true };
+
+export const nativeEngineChosen = (): boolean => {
+  const target: NativeEngineWindow = window;
+  return target.musetricNativeEngine === true;
+};
 
 const call = async (command: string, args?: InvokeArgs) =>
   invoke<unknown>(`plugin:engine|${command}`, args).catch((error: unknown) => {
