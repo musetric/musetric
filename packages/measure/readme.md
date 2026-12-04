@@ -97,7 +97,9 @@ before the [app's commands](../app/readme.md#commands).
 - Mac app: `frontendMeasure=true pnpm exec tauri build --debug --bundles app`
   in `packages/app`, with `--config` setting `identifier` to
   `com.musetric.client.dev` and `productName` to `Musetric Dev`, started with
-  its window in front, then `--device mac`.
+  its window in front, then `--device mac`. With the native engine the command
+  takes `--features native-engine,measure` too, with the same limits as on
+  Android.
 - iPhone: `frontendMeasure=true pnpm build:ios --debug --export-method debugging`
   installed over Musetric Dev, and `pymobiledevice3 webinspector cdp --port 9333`
   serving the phone's Web Inspector, then `--device iphone`.

@@ -96,7 +96,7 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   IPC only for what a capability with `remote` grants it: the commands of the
   `microphone` plugin on Windows and macOS
   (`src-tauri/capabilities/microphone.json`) and those of the `engine` plugin on
-  Windows and Android (`src-tauri/capabilities/engine.json`).
+  Windows, macOS and Android (`src-tauri/capabilities/engine.json`).
 - An app built with `--features native-engine`, such as
   `pnpm build:app --features native-engine`, registers the `engine` plugin,
   which marks the page before its first script, and the page plays through the

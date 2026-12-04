@@ -23,10 +23,13 @@ mod blocking;
 mod capture;
 #[cfg(desktop)]
 mod download;
-#[cfg(any(target_os = "android", target_os = "windows"))]
+#[cfg(any(target_os = "android", target_os = "windows", target_os = "macos"))]
 mod engine;
 
-#[cfg(all(any(target_os = "android", target_os = "windows"), feature = "measure"))]
+#[cfg(all(
+    any(target_os = "android", target_os = "windows", target_os = "macos"),
+    feature = "measure"
+))]
 #[global_allocator]
 static MEASURED_ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 #[cfg(mobile)]
@@ -107,7 +110,7 @@ mod mobile {
     }
 }
 
-#[cfg(any(target_os = "android", target_os = "windows"))]
+#[cfg(any(target_os = "android", target_os = "windows", target_os = "macos"))]
 fn with_native_engine(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     if cfg!(feature = "native-engine") {
         builder.plugin(engine::init())
@@ -117,10 +120,8 @@ fn with_native_engine(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tau
 }
 
 fn run_app() -> tauri::Result<()> {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     let builder = with_native_engine(tauri::Builder::default().plugin(capture::init()));
-    #[cfg(target_os = "macos")]
-    let builder = tauri::Builder::default().plugin(capture::init());
     #[cfg(all(desktop, not(any(target_os = "windows", target_os = "macos"))))]
     let builder = tauri::Builder::default();
     #[cfg(target_os = "android")]
