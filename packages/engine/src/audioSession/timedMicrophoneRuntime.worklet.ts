@@ -6,15 +6,30 @@ const anchorCount = 15;
 const steerSeconds = 4;
 const maxCorrection = 0.002;
 const resyncSeconds = 0.005;
+const waitingSeconds = 2;
 
 const median = (values: readonly number[]) => {
   const sorted = values.toSorted((left, right) => left - right);
   return sorted[Math.floor(sorted.length / 2)];
 };
 
+type Stretch = {
+  step: number;
+  shift: number;
+};
+
+const timeOf = (stretch: Stretch, frame: number) =>
+  stretch.shift + frame / stretch.step;
+
 export type TimedMicrophoneRuntime = {
   push: (chunk: TimedMicrophoneChunk) => void;
   process: (output: Float32Array, currentFrame: number) => void;
+};
+
+type WaitingChunk = {
+  stretch: Stretch;
+  time: number;
+  chunk: TimedMicrophoneChunk;
 };
 
 export const createTimedMicrophoneRuntime = (
@@ -25,14 +40,19 @@ export const createTimedMicrophoneRuntime = (
   const ring = createSampleRing(capture);
   const resyncFrames = resyncSeconds * sampleRate;
   const steerFrames = steerSeconds * sampleRate;
+  const waitingFrames = waitingSeconds * sampleRate;
   const starts: number[] = [];
+  const waiting: WaitingChunk[] = [];
   let start: number | undefined = undefined;
-  let step = 1;
+  let captured: Stretch = { step: 1, shift: 0 };
+  let capturedEnd = 0;
+  let played = captured;
   let position: number | undefined = undefined;
   let firstFrame: number | undefined = undefined;
   let ready = false;
 
   const steer = (target: number) => {
+    const { step } = played;
     const error = target - (position ?? target);
     if (
       position === undefined ||
@@ -48,26 +68,71 @@ export const createTimedMicrophoneRuntime = (
     );
   };
 
+  const play = (stretch: Stretch) => {
+    played = stretch;
+    ring.setStep(stretch.step);
+  };
+
+  const playNext = () => {
+    const [{ stretch }] = waiting;
+    const count = waiting.findIndex((next) => next.stretch !== stretch);
+    ring.clear();
+    position = undefined;
+    play(stretch);
+    for (const { chunk } of waiting.splice(
+      0,
+      count < 0 ? waiting.length : count,
+    )) {
+      ring.write(chunk.frame, chunk.samples);
+    }
+  };
+
+  const followRate = (step: number) => {
+    if (start === undefined) {
+      captured = { step, shift: 0 };
+      play(captured);
+    } else if (step !== captured.step) {
+      const shift = timeOf(captured, capturedEnd) - capturedEnd / step;
+      captured = { step, shift };
+    }
+  };
+
+  const wait = (chunk: TimedMicrophoneChunk) => {
+    const time = timeOf(captured, chunk.frame);
+    waiting.push({ stretch: captured, time, chunk });
+    while (waiting[0].time < time - waitingFrames) {
+      waiting.shift();
+    }
+  };
+
   return {
     push: (chunk) => {
-      if (chunk.sampleRate / sampleRate !== step) {
-        step = chunk.sampleRate / sampleRate;
-        ring.setStep(step);
-      }
-      ring.write(chunk.frame, chunk.samples);
-      firstFrame ??= chunk.frame;
-      starts.push(chunk.at - chunk.frame / step);
+      const { frame, at, samples } = chunk;
+      followRate(chunk.sampleRate / sampleRate);
+      capturedEnd = Math.max(capturedEnd, frame + samples.length);
+      starts.push(at - timeOf(captured, frame));
       if (starts.length > anchorCount) {
         starts.shift();
       }
       start = median(starts);
+      firstFrame ??= frame;
+      if (captured === played) {
+        ring.write(frame, samples);
+      } else {
+        wait(chunk);
+      }
     },
     process: (output, currentFrame) => {
       if (start === undefined) {
         output.fill(0);
         return;
       }
-      const ratio = steer((currentFrame - start) * step);
+      const end = currentFrame - start + output.length;
+      while (waiting.length > 0 && waiting[0].time < end) {
+        // eslint-disable-next-line musetric/no-audio-thread-allocations -- once per change of the microphone's rate, when playback reaches it
+        playNext();
+      }
+      const ratio = steer((currentFrame - start - played.shift) * played.step);
       // eslint-disable-next-line musetric/no-audio-thread-allocations -- the ring makes its output view again only when the capture's memory grows or a quantum changes its length
       position = ring.render(output, position ?? 0, ratio);
       if (!ready && firstFrame !== undefined && position >= firstFrame) {

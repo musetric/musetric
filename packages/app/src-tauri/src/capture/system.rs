@@ -41,8 +41,6 @@ pub(crate) struct Opened<S> {
 
 pub(crate) type PacketSink = Box<dyn FnMut(&Packet<'_>) + Send>;
 
-pub(crate) type SinkForRate = Box<dyn FnOnce(u32) -> PacketSink + Send>;
-
 pub(crate) type ChangeSink = Box<dyn Fn() + Send + Sync>;
 
 pub(crate) trait CaptureSystem {
@@ -51,7 +49,7 @@ pub(crate) trait CaptureSystem {
 
     fn devices() -> Result<Devices, String>;
 
-    fn open(request: OpenRequest, sink: SinkForRate) -> Result<Opened<Self::Stream>, String>;
+    fn open(request: OpenRequest, sink: PacketSink) -> Result<Opened<Self::Stream>, String>;
 
     fn watch(on_change: ChangeSink) -> Result<Self::Watch, String>;
 }
