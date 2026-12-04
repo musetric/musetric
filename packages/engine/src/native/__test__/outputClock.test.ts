@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createNativeOutputClock } from '../outputClock.js';
 
 const rate = 48_000;
@@ -7,20 +7,14 @@ const nanosPerFrame = 1_000_000_000 / rate;
 const delayFrames = 1_440;
 
 describe('the native output clock', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it('keeps its delay when the written frames step by bursts', () => {
     let seed = 7;
     const jitter = () => {
       seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
       return Math.floor((seed / 2_147_483_648) * burst);
     };
-    vi.stubGlobal('window', {
-      MusetricClock: { now: () => performance.now() },
-    });
     const clock = createNativeOutputClock(rate);
+    clock.open(0);
     const delays: number[] = [];
     clock.subscribe((reading) => {
       delays.push(reading.renderAhead);
@@ -44,5 +38,30 @@ describe('the native output clock', () => {
     const last = delays.at(-1) ?? Number.NaN;
     expect(last * rate).toBeGreaterThanOrEqual(delayFrames);
     expect(last * rate).toBeLessThanOrEqual(delayFrames + burst);
+  });
+
+  it('tells the delay of a wider buffer, however long a burst is', () => {
+    const clock = createNativeOutputClock(rate);
+    clock.open(0);
+    const play = (from: number, bufferFrames: number, written: number) => {
+      for (let reading = from; reading < from + 20; reading += 1) {
+        const frame = reading * 4_800;
+        const nanos = frame * nanosPerFrame;
+        clock.update({
+          type: 'clock',
+          frame,
+          nanos,
+          written: frame + written,
+          readNanos: nanos,
+          xruns: 0,
+          bufferFrames,
+          burstFrames: bufferFrames,
+        });
+      }
+      return Math.round((clock.read()?.renderAhead ?? Number.NaN) * rate);
+    };
+    expect(play(0, 256, 1_088)).toBe(1_088);
+    expect(play(20, 512, 1_343)).toBe(1_343);
+    expect(play(40, 256, 1_088)).toBe(1_088);
   });
 });

@@ -5,6 +5,7 @@ const MICROPHONE_PLUGIN: &str = "microphone";
 const MICROPHONE_COMMANDS: &[&str] = &["clock", "devices", "start", "stop", "watch"];
 const ENGINE_PLUGIN: &str = "engine";
 const ENGINE_COMMANDS: &[&str] = &[
+    "clock",
     "open",
     "close",
     "command",

@@ -18,6 +18,7 @@ use super::{
     chunk::ChunkFramer,
     system::{CaptureSystem, Devices, OpenRequest, PacketSink, SinkForRate, clock_ms},
 };
+use crate::blocking::blocking;
 
 const PLUGIN_NAME: &str = "microphone";
 const CHUNKS_PER_SECOND: u32 = 50;
@@ -104,14 +105,6 @@ impl Microphone {
         }))?);
         Ok(())
     }
-}
-
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
-        .await
-        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

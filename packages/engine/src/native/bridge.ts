@@ -5,6 +5,9 @@ import {
   isTauri,
 } from '@tauri-apps/api/core';
 import { z } from 'zod';
+import { readAndroidClockOffset } from '../audioSession/android.js';
+import { probeClockOffset } from '../audioSession/clockOffset.js';
+import { readDesktopSystem } from '../audioSession/desktopSystem.js';
 import { type EngineRange } from '../protocol.cross.js';
 
 const openedSchema = z.object({
@@ -43,12 +46,23 @@ export type NativeClock = z.infer<typeof clockSchema>;
 export const nativeEngineChosen = (): boolean =>
   import.meta.env.frontendNativeEngine === 'true' &&
   isTauri() &&
-  navigator.userAgent.includes('Android');
+  (navigator.userAgent.includes('Android') ||
+    readDesktopSystem() === 'windows');
 
-const request = async (command: string, args?: InvokeArgs) =>
+const call = async (command: string, args?: InvokeArgs) =>
   invoke<unknown>(`plugin:engine|${command}`, args).catch((error: unknown) => {
     throw typeof error === 'string' ? new Error(error) : error;
   });
+
+const createRequest = (): typeof call => {
+  let turn: Promise<unknown> = Promise.resolve();
+  return async (command, args) => {
+    const send = async () => call(command, args);
+    const answer = turn.then(send, send);
+    turn = answer;
+    return answer;
+  };
+};
 
 export type NativeEvent = z.infer<typeof eventSchema>;
 
@@ -94,7 +108,9 @@ export type NativeMetronome = {
   volume: number;
 };
 
-export type NativeOpened = z.infer<typeof openedSchema>;
+export type NativeOpened = z.infer<typeof openedSchema> & {
+  clockOffsetMs: number;
+};
 
 export type NativeBridge = {
   open: () => Promise<NativeOpened>;
@@ -113,6 +129,7 @@ export type NativeBridge = {
 };
 
 export const createNativeBridge = (): NativeBridge => {
+  const request = createRequest();
   const listeners = new Set<(event: NativeEvent) => void>();
   return {
     open: async () => {
@@ -123,7 +140,15 @@ export const createNativeBridge = (): NativeBridge => {
           listener(event);
         }
       };
-      return openedSchema.parse(await request('open', { onEvent: channel }));
+      const opened = openedSchema.parse(
+        await request('open', { onEvent: channel }),
+      );
+      const clockOffsetMs =
+        readAndroidClockOffset() ??
+        (await probeClockOffset(async () =>
+          z.number().parse(await request('clock')),
+        ));
+      return { ...opened, clockOffsetMs };
     },
     close: async () => {
       await request('close');

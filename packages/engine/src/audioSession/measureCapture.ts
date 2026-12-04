@@ -13,23 +13,24 @@ export const createMeasureCapture = (
 ): MeasureCapture => {
   let session: number | undefined = undefined;
   let clockOffsetMs = 0;
+  const receive = (buffer: ArrayBuffer) => {
+    const decoded = decodeNativeChunk(buffer, clockOffsetMs);
+    if (session === undefined || decoded.session !== session) {
+      return;
+    }
+    onCaptured({
+      ...decoded.chunk,
+      samples: decoded.chunk.samples.slice(),
+    });
+  };
   return {
-    receive: (buffer) => {
-      const decoded = decodeNativeChunk(buffer, clockOffsetMs);
-      if (session === undefined || decoded.session !== session) {
-        return;
-      }
-      onCaptured({
-        ...decoded.chunk,
-        samples: decoded.chunk.samples.slice(),
-      });
-    },
+    receive,
     open: async (sampleRate) => {
       if (session !== undefined) {
         throw new Error('The measure capture is open already');
       }
       clockOffsetMs = await capture.readClockOffset();
-      const started = await capture.start({ sampleRate }, () => undefined);
+      const started = await capture.start({ sampleRate }, receive);
       session = started.session;
       return () => {
         session = undefined;
