@@ -189,6 +189,11 @@ impl Aim {
     }
 
     #[must_use]
+    pub fn distance(&self, layout: &StemLayout, place: &Placement, index: usize) -> f64 {
+        play_distance(layout, place, index, &self.target) * place.tempo
+    }
+
+    #[must_use]
     pub fn order(
         &self,
         layout: &StemLayout,
@@ -196,8 +201,8 @@ impl Aim {
         mut pages: Vec<usize>,
     ) -> Vec<usize> {
         pages.sort_by(|left, right| {
-            play_distance(layout, place, *left, &self.target)
-                .total_cmp(&play_distance(layout, place, *right, &self.target))
+            self.distance(layout, place, *left)
+                .total_cmp(&self.distance(layout, place, *right))
                 .then(left.cmp(right))
         });
         pages

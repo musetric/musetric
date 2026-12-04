@@ -197,15 +197,14 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_nearest_page_of_every_track_is_read_before_the_next_one() {
+    fn read_order(placements: [Placement; 2]) -> String {
         let shelf = Arc::new(Shelf::default());
         let engine = open(RATE);
         let (orders, received) = mpsc::channel();
-        let tracks = ["lead", "backing"].into_iter().enumerate();
+        let tracks = ["lead", "other"].into_iter().zip(placements).enumerate();
         let mount = Laid {
             tracks: tracks
-                .map(|(track, name)| Track {
+                .map(|(track, (name, placement))| Track {
                     track,
                     blob: Blob::Piece {
                         blob: name.to_owned(),
@@ -214,7 +213,7 @@ mod tests {
                         frame_count: frame_count(),
                         page_starts: vec![0, 48_000],
                     },
-                    placement: Placement::STEM,
+                    placement,
                 })
                 .collect(),
             layout_revision: 0,
@@ -251,18 +250,32 @@ mod tests {
         orders.send(Order::Quit).expect("the loader takes orders");
         loading.join().expect("the loader ends");
 
-        assert_eq!(
-            shelf.read(),
-            [
-                ("lead".to_owned(), 0),
-                ("backing".to_owned(), 0),
-                ("lead".to_owned(), 1),
-                ("backing".to_owned(), 1),
-            ]
-        );
         assert!(
             failures.0.lock().expect("the failures are kept").is_empty(),
             "the loader failed"
+        );
+        let reads = shelf.read();
+        let pages = reads.iter().map(|(name, page)| format!("{name} {page}"));
+        pages.collect::<Vec<_>>().join(", ")
+    }
+
+    #[test]
+    fn pages_are_read_by_their_distance_in_the_song_across_the_tracks() {
+        let take = |song_start, tempo| Placement::take(song_start, tempo, 96_000.0);
+        assert_eq!(
+            read_order([Placement::STEM, Placement::STEM]),
+            "lead 0, other 0, lead 1, other 1",
+            "two stems"
+        );
+        assert_eq!(
+            read_order([Placement::STEM, take(60_000.0, 1.0)]),
+            "lead 0, lead 1, other 0, other 1",
+            "a take that starts after the second page"
+        );
+        assert_eq!(
+            read_order([Placement::STEM, take(40_000.0, 0.5)]),
+            "lead 0, other 0, lead 1, other 1",
+            "a slow take that starts before the second page"
         );
     }
 }
