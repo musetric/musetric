@@ -183,15 +183,21 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
 
 - `open` answers once the callback hears sound that has its place, about 0.5 s on
   a phone, with the device the system gave and `latency_frames`, the round trip of
-  the take: the latency of the output at that moment and 70 ms, the margin
+  the take: the latency of the output at that moment and 150 ms, the margin
   measured on both phones
   ([#1495](https://github.com/musetric/musetric/issues/1495)). It refuses an output
   without a position, beside which a take would have no place, and gives up on a
   microphone that is silent for 3 s.
+- An output that rests, as one with a `REST` of zero does between a Stop and the
+  next Play, gives no position either: a microphone opened then is refused, and
+  one that is open closes 3 s later and says why. A take plays, so it never meets
+  this; on such a platform the level and the calibration need an open microphone
+  to keep the output from resting.
 - The thread ties the two streams 50 times a second by their positions. When the
-  stream fails, it lets the callback read what was captured to the end, closes the
-  microphone, and only then says why through the request's `lost`. When the
-  position stands for 3 s it closes the microphone at once. `lost` runs on this
+  stream fails, it lets the callback read what was captured to the end; when the
+  position stands for 3 s it does not wait for that. Then it cuts the take, gives
+  the capture back once the take has ended or after 2 s, closes the microphone,
+  and only then says why through the request's `lost`. `lost` runs on this
   thread and only passes the word on: a `close` or an `open` inside it would wait
   for the thread it runs on, forever.
 - `close` and the next `open` return when the device is released, and interrupt an
@@ -203,6 +209,31 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
   sound, though it is the output that stands.
 - `counts` has the frames lost, late and jumped over, and the overruns the
   platform tells.
+
+A take goes to the store of the host in the same process and never through the
+page. `Native::start_take` takes the words of `StartRecording` and gives the
+engine a `take::TakeStore`; `command` refuses those words. The messenger hands the
+store every chunk as it comes, and `finish` with a `TakeReport`: what cut the take,
+if the singer did not end it, and where it is silent though the singer sang: frames
+that were lost and quanta that are missing within a second of each other are one
+gap. The take is whole to its last frame whatever ends it:
+
+- a flush, or the start of the next take;
+- a microphone that is lost (`Cut::Microphone`);
+- a page that does not answer for 10 s (`Cut::Page`). While a take runs or a
+  microphone is open, `Page::ask` asks the page once a second, and `Native::answer`
+  is its answer. An absent page's microphone without a take is closed;
+- a store that shut (`Cut::Host`) or has more than 10 s waiting (`Cut::Store`);
+- an output that became slower than the round trip of the take for half a second
+  (`Cut::Output`), since the take would miss its end;
+- a fault of the engine (`Cut::Engine`), and an engine that closes
+  (`Cut::Closing`), which waits up to 2 s for its take.
+
+A cut stops the song too, and the store has what was sung until then. An output
+that is lost and does not come back cuts nothing: its take ends at the next Play
+or when the engine closes. The gain of
+the recording, `Native::set_input_gain`, stands after the phone's processing and
+moves to its new value within a quantum.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`.
@@ -344,8 +375,7 @@ pair.
   `latency_frames` is chosen so that it stays zero. Both count frames at 48 kHz,
   and no frame twice.
 - `control` refuses to start a take while no capture is set or before it is ready,
-  and a take whose capture is taken back ends with what it holds. No app opens a
-  microphone yet ([#1495](https://github.com/musetric/musetric/issues/1495)).
+  and a take whose capture is taken back ends with what it holds.
 - A panic in the callback is caught at its edge: the engine goes silent,
   `events` reports the failure after the words posted before it, counting
   those that found no room, and only a restart, which brings a new player,
@@ -369,4 +399,6 @@ pair.
   and the callback never allocates. `tests/studio` holds the input thread's against
   a fake microphone and output: a take lies by the positions of both, a lost
   microphone keeps its sound to the last frames and is told once it is closed, and
-  one that is refused, silent or closed while it opens leaves nothing open.
+  one that is refused, silent or closed while it opens leaves nothing open. There too:
+  each end of a take above, the places of lost and late frames, and nothing of a take
+  on the page.

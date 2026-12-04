@@ -4,25 +4,28 @@ use std::{
     time::{Duration, Instant},
 };
 
-use musetric_dsp::player::{PlayerCommandKind, PlayerEventKind};
+use musetric_dsp::player::PlayerEventKind;
 use musetric_native_engine::{
     capture::Losses,
     input::{InputRequest, Phone},
+    take::Cut,
 };
 
-use crate::fake::{CODE, MARGIN, OUTPUT_LAG, Plug, STAGE, Studio, UNPLUGGED, held, wait_for};
+use crate::fake::{
+    CODE, MARGIN, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, UNPLUGGED, held, wait_for,
+};
 
-fn expect_in_place<const N: usize>(studio: &Studio<N>) {
+fn expect_in_place<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {
     let lines = studio.events(PlayerEventKind::Playhead);
     let line = lines
         .iter()
         .rev()
         .find(|line| line[6] > 0.0)
         .expect("the song rolls");
-    for chunk in studio.chunks() {
-        let played = line[4] + chunk[2] + chunk[3] - line[2];
-        let heard = played + OUTPUT_LAG as f64;
-        let captured = chunk[5] / f64::from(CODE);
+    for chunk in held(&shelf.chunks).iter() {
+        let laid = f64::from(chunk.start_frame) + f64::from(chunk.offset);
+        let heard = line[4] + laid - line[2] + OUTPUT_LAG as f64;
+        let captured = f64::from(chunk.samples[0]) / f64::from(CODE);
         assert!(
             (captured - heard).abs() < 10.0,
             "sung at {heard}, laid from {captured}"
@@ -41,11 +44,9 @@ fn lays_a_take_by_the_positions_of_both_streams() {
         "the round trip is {} frames",
         opened.latency_frames
     );
-    studio.record(opened.latency_frames).expect("a take starts");
-    wait_for("a second of the take", || {
-        (studio.chunks().len() > 24).then_some(())
-    });
-    expect_in_place(&studio);
+    let shelf = studio.record(opened.latency_frames).expect("a take starts");
+    shelf.wait_for_frames(6_000);
+    expect_in_place(&studio, &shelf);
     let counts = studio.native.microphone().counts().expect("it counts");
     assert_eq!(counts.losses, Losses::default());
     assert!(held(&studio.page.failures).is_empty());
@@ -53,22 +54,22 @@ fn lays_a_take_by_the_positions_of_both_streams() {
 
 #[test]
 fn goes_on_with_a_microphone_that_numbers_its_frames_anew() {
-    let studio = Studio::<12>::open();
+    let studio = Studio::<31>::open();
     let opened = studio.listen().expect("the microphone opens");
-    studio.record(opened.latency_frames).expect("a take starts");
-    wait_for("the take", || (studio.chunks().len() > 4).then_some(()));
-    STAGE[12].turn();
+    let shelf = studio.record(opened.latency_frames).expect("a take starts");
+    shelf.wait_for_frames(2_000);
+    STAGE[31].turn();
     let lost = studio.lost.recv_timeout(Duration::from_millis(3_500));
     assert!(lost.is_err(), "{lost:?}");
-    expect_in_place(&studio);
+    expect_in_place(&studio, &shelf);
 }
 
 #[test]
 fn keeps_the_sound_of_a_lost_microphone_to_its_last_frames() {
     let studio = Studio::<1>::open();
     let opened = studio.listen().expect("the microphone opens");
-    studio.record(opened.latency_frames).expect("a take starts");
-    wait_for("the take", || (studio.chunks().len() > 4).then_some(()));
+    let shelf = studio.record(opened.latency_frames).expect("a take starts");
+    shelf.wait_for_frames(1_000);
     STAGE[1].standing.store(true, SeqCst);
     let last = STAGE[1].unplug();
     held(&STAGE[1].failure)
@@ -88,24 +89,14 @@ fn keeps_the_sound_of_a_lost_microphone_to_its_last_frames() {
             "told"
         ]
     );
-    studio
-        .send(PlayerCommandKind::FlushRecording, &[])
-        .expect("the take ends");
-    wait_for("the end of the take", || {
-        studio
-            .events(PlayerEventKind::RecordingFlushed)
-            .pop()
-            .map(|_| ())
-    });
-    let kept = studio.last_captured();
+    assert_eq!(shelf.report().cut, Some(Cut::Microphone(reason)));
+    let kept = shelf.last_captured();
     assert!(
         (last as f64 - kept).abs() < 10.0,
         "sung to {last}, kept to {kept}"
     );
-    assert_eq!(
-        studio.record(opened.latency_frames),
-        Err("no microphone is open".to_owned())
-    );
+    let again = studio.record(opened.latency_frames).map(|_| ());
+    assert_eq!(again, Err("no microphone is open".to_owned()));
 }
 
 #[test]
@@ -119,9 +110,9 @@ fn tells_of_a_microphone_that_stands_still() {
 
 #[test]
 fn tells_at_once_of_a_position_that_stands_under_a_sound() {
-    let studio = Studio::<13>::open();
+    let studio = Studio::<26>::open();
     studio.listen().expect("the microphone opens");
-    STAGE[13].unplaced.store(true, SeqCst);
+    STAGE[26].unplaced.store(true, SeqCst);
     let lost = studio.lost.recv_timeout(Duration::from_millis(4_500));
     assert_eq!(lost.as_deref(), Ok("ear gave no sound for 3 s"));
 }
@@ -132,7 +123,7 @@ fn refuses_a_microphone_that_does_not_open() {
     STAGE[3].refused.store(true, SeqCst);
     assert_eq!(studio.listen(), Err("the microphone is taken".to_owned()));
     assert_eq!(
-        studio.record(0.0),
+        studio.record(0.0).map(|_| ()),
         Err("no microphone is open".to_owned()),
         "nothing records without a microphone"
     );
@@ -243,9 +234,9 @@ fn raised_by_a_phone<const N: usize>(built_in: &str) -> f64 {
         .microphone()
         .open::<Plug<N>>(request)
         .expect("the microphone opens");
-    studio.record(opened.latency_frames).expect("a take starts");
-    wait_for("the take", || (studio.chunks().len() > 4).then_some(()));
-    studio.last_captured() / STAGE[N].captured() as f64
+    let shelf = studio.record(opened.latency_frames).expect("a take starts");
+    shelf.wait_for_frames(1_000);
+    shelf.last_captured() / STAGE[N].captured() as f64
 }
 
 #[test]

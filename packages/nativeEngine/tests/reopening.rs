@@ -363,6 +363,7 @@ mod tests {
             locked(&self.reports).push(now_ms());
         }
 
+        fn ask(&self, _number: u64) {}
         fn closed(&self, reason: &str) {
             locked(&self.closures).push(reason.to_owned());
         }

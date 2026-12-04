@@ -3,7 +3,7 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Sender},
+        mpsc::{self, RecvTimeoutError, Sender},
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -16,16 +16,20 @@ use crate::{
     messenger::{Clock, Shared},
     output::{Failure, SAMPLE_RATE},
     pages::Data,
+    take::{Cut, END_LIMIT, TakeOrder},
 };
 
 const PERIOD: Duration = Duration::from_millis(20);
 const PATIENCE: Duration = Duration::from_secs(3);
 const RETURN_WAIT: Duration = Duration::from_millis(500);
 const RETURN_POLL: Duration = Duration::from_millis(5);
-const ROUND_TRIP_MARGIN_FRAMES: f64 = 3_360.0;
+const ROUND_TRIP_MARGIN_FRAMES: f64 = 7_200.0;
+const INPUT_LATENCY_FRAMES: f64 = 960.0;
+const OUTRUN_READINGS: u32 = 25;
 const FRAMES_PER_NANO: f64 = SAMPLE_RATE as f64 / 1e9;
 const POISONED: &str = "the native engine's state is poisoned";
 const CLOSED: &str = "the microphone was closed while it opened";
+const OUTRUN: &str = "the output became slower than the round trip of the take";
 const UNPLACED: &str = "the output gives no position, and a take would have no place in the song";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,15 +103,21 @@ impl Held {
 pub struct Microphone {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
+    takes: Sender<TakeOrder>,
     counts: Arc<Mutex<InputCounts>>,
     held: Mutex<Option<Held>>,
 }
 
 impl Microphone {
-    pub(crate) fn new(data: Arc<Mutex<Data>>, shared: Arc<Shared>) -> Self {
+    pub(crate) fn new(
+        data: Arc<Mutex<Data>>,
+        shared: Arc<Shared>,
+        takes: Sender<TakeOrder>,
+    ) -> Self {
         Self {
             data,
             shared,
+            takes,
             counts: Arc::default(),
             held: Mutex::new(None),
         }
@@ -123,6 +133,7 @@ impl Microphone {
         let thread = InputThread {
             data: Arc::clone(&self.data),
             shared: Arc::clone(&self.shared),
+            takes: self.takes.clone(),
             counts: Arc::clone(&self.counts),
             closing: Arc::clone(&closing),
             report,
@@ -147,6 +158,13 @@ impl Microphone {
         Ok(())
     }
 
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.held.try_lock().map_or(true, |held| {
+            held.as_ref().is_some_and(|open| !open.thread.is_finished())
+        })
+    }
+
     pub fn counts(&self) -> Result<InputCounts, String> {
         self.counts
             .lock()
@@ -167,6 +185,7 @@ struct Listening<I> {
     clock: CaptureClock,
     latency_frames: f64,
     stood: Stood,
+    outrun: u32,
 }
 
 impl<I: Input> Listening<I> {
@@ -197,6 +216,8 @@ impl<I: Input> Listening<I> {
             };
         }
         if let Some(clock) = heard {
+            let in_time = output_frames(&clock) + INPUT_LATENCY_FRAMES <= self.latency_frames;
+            self.outrun = if in_time { 0 } else { self.outrun + 1 };
             self.clock.follow(
                 Moment {
                     frame: clock.frame,
@@ -207,11 +228,14 @@ impl<I: Input> Listening<I> {
         }
     }
 
-    fn loss(&self) -> Option<String> {
+    fn loss(&self) -> Option<Cut> {
         if let Some(code) = self.failure.code() {
-            return Some(I::describe_failure(code));
+            return Some(Cut::Microphone(I::describe_failure(code)));
         }
-        (self.stood.since.elapsed() >= PATIENCE).then(|| self.describe_silence())
+        if self.stood.since.elapsed() >= PATIENCE {
+            return Some(Cut::Microphone(self.describe_silence()));
+        }
+        (self.outrun >= OUTRUN_READINGS).then_some(Cut::Output)
     }
 
     fn is_ending(&self) -> bool {
@@ -229,12 +253,20 @@ impl<I: Input> Listening<I> {
 
 enum End {
     Closed,
-    Lost(String),
+    Lost(Cut),
+}
+
+const fn reason_of(loss: &Cut) -> &str {
+    match loss {
+        Cut::Microphone(reason) => reason.as_str(),
+        _ => OUTRUN,
+    }
 }
 
 struct InputThread {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
+    takes: Sender<TakeOrder>,
     counts: Arc<Mutex<InputCounts>>,
     closing: Arc<AtomicBool>,
     report: Sender<Result<OpenedInput, String>>,
@@ -257,9 +289,23 @@ impl InputThread {
         }
         self.report.send(Ok(listening.opened())).ok();
         let lost = self.follow(&mut listening);
+        if let Some(loss) = &lost {
+            self.cut(loss.clone());
+        }
         self.take_back(listening);
-        if let Some(reason) = lost {
-            (request.lost)(&reason);
+        if let Some(loss) = lost {
+            (request.lost)(reason_of(&loss));
+        }
+    }
+
+    fn cut(&self, loss: Cut) {
+        let (ended, told) = mpsc::channel();
+        self.takes.send(TakeOrder::Cut(loss, ended)).ok();
+        let began = Instant::now();
+        while !self.is_closing() && began.elapsed() < END_LIMIT {
+            if told.recv_timeout(PERIOD) == Err(RecvTimeoutError::Disconnected) {
+                return;
+            }
         }
     }
 
@@ -302,6 +348,7 @@ impl InputThread {
                 frame: f64::NEG_INFINITY,
                 since: Instant::now(),
             },
+            outrun: 0,
         })
     }
 
@@ -342,20 +389,20 @@ impl InputThread {
             }
             self.step(listening).map_err(|end| match end {
                 End::Closed => CLOSED.to_owned(),
-                End::Lost(reason) => reason,
+                End::Lost(loss) => reason_of(&loss).to_owned(),
             })?;
         }
         Ok(())
     }
 
-    fn follow<I: Input>(&self, listening: &mut Listening<I>) -> Option<String> {
+    fn follow<I: Input>(&self, listening: &mut Listening<I>) -> Option<Cut> {
         loop {
             match self.step(listening) {
                 Ok(()) => {}
                 Err(End::Closed) => return None,
-                Err(End::Lost(reason)) => {
+                Err(End::Lost(loss)) => {
                     self.hear_out(listening);
-                    return Some(reason);
+                    return Some(loss);
                 }
             }
         }
