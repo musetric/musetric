@@ -71,7 +71,7 @@ impl Messenger {
         let mut clocked = Instant::now();
         let mut lost_refusals = 0;
         while !self.shared.quit.load(Ordering::Acquire) {
-            thread::park_timeout(PERIOD);
+            thread::sleep(PERIOD);
             read.clear();
             let failed = self.events.read(&mut read);
             posted.clear();
