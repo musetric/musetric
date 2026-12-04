@@ -7,6 +7,7 @@ mod tests {
         capture::CaptureRing,
         decode::{DecodeRequest, Layout, decode},
         flac::FlacWriter,
+        microphone::PhoneMicrophone,
         page_mix::{LoopRange, PageShape},
         player::{Beats, Loop, Metronome, PlayRange, Player, PlayerCommandKind, Span, words},
         render::{Piece, QUANTUM, Quantum, Renderer, STEM_COUNT, Target},
@@ -478,5 +479,35 @@ mod tests {
         ring.render(&mut stepped, 200.7, 1.25);
         read.extend_from_slice(&stepped);
         assert_eq!(digest(&read), "213c827b53e42289");
+    }
+
+    const MICROPHONE_LIMIT: f32 = 0.891_1;
+    const MICROPHONE_LEVELS: [f32; 4] = [0.002, 0.02, 0.2, 1.0];
+
+    fn sung() -> Vec<f32> {
+        let voice = signal();
+        MICROPHONE_LEVELS
+            .iter()
+            .flat_map(|level| voice.iter().map(move |sample| sample * level))
+            .collect()
+    }
+
+    #[test]
+    fn hears_the_same_voice_on_every_target() {
+        let digests = ["SM-S928B", "MT2111", "Pixel 9"].map(|model| {
+            let mut microphone = PhoneMicrophone::new(model, RATE);
+            let mut samples = sung();
+            microphone.process(&mut samples);
+            assert!(
+                samples
+                    .iter()
+                    .all(|sample| sample.abs() <= MICROPHONE_LIMIT)
+            );
+            digest(&samples)
+        });
+        assert_eq!(
+            digests,
+            ["22e3bcd6ae71a48e", "286120cb7205badf", "f634e394e1282ef4"]
+        );
     }
 }
