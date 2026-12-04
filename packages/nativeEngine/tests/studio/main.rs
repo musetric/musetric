@@ -1,0 +1,10 @@
+#![cfg(test)]
+#![expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    reason = "a test lasts seconds, so its frames are exact in every number type"
+)]
+
+mod fake;
+mod microphone;

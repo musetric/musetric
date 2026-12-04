@@ -87,6 +87,16 @@ impl CaptureClock {
     }
 
     #[must_use]
+    pub fn is_sounding(&self) -> bool {
+        self.shared.sounding.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn is_freed(&self) -> bool {
+        Arc::strong_count(&self.shared) == 1
+    }
+
+    #[must_use]
     pub fn losses(&self) -> Losses {
         Losses {
             lost_frames: self.shared.lost_frames.load(Ordering::Relaxed),

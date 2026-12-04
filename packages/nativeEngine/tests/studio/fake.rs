@@ -1,0 +1,422 @@
+use std::{
+    iter,
+    num::NonZeroI32,
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, AtomicI64, Ordering::SeqCst},
+        mpsc,
+    },
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+use musetric_dsp::{
+    BoxedError,
+    player::{PlayerCommandKind, PlayerEventKind, words},
+    render::STEM_COUNT,
+};
+use musetric_native_engine::{
+    capture::{Captured, Moment, Read, Reader, Run},
+    input::{GrantedInput, Input, InputRequest, OpenedInput},
+    messenger::{Clock, Page},
+    native::{Mount, Native, StemLayout},
+    output::{AudioThread, Failure, Granted, Output, Position},
+    pages::{Blob, Masters},
+};
+
+const STAGES: usize = 14;
+const BURST: i64 = 96;
+pub(crate) const OUTPUT_LAG: i64 = 1_440;
+const INPUT_LAG: i64 = 576;
+pub(crate) const MARGIN: i64 = 3_360;
+const FIRST_FRAME: i64 = 1_000_000_000;
+const FIRST_RUN: Run = Run::first(48_000);
+const NEXT_RUN: Run = Run {
+    number: 1,
+    ..FIRST_RUN
+};
+const SONG_FRAMES: f64 = 4_800_000.0;
+pub(crate) const CODE: f32 = 1.0 / 8_388_608.0;
+pub(crate) const UNPLUGGED: NonZeroI32 = NonZeroI32::new(-899).unwrap();
+
+pub(crate) struct Stage {
+    log: Mutex<Vec<&'static str>>,
+    pub(crate) failure: Mutex<Option<Failure>>,
+    written: AtomicI64,
+    ends_at: AtomicI64,
+    turns_at: AtomicI64,
+    pub(crate) refused: AtomicBool,
+    pub(crate) unplaced: AtomicBool,
+    pub(crate) deaf: AtomicBool,
+    pub(crate) silent_output: AtomicBool,
+    pub(crate) standing: AtomicBool,
+}
+
+pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
+
+impl Stage {
+    const fn new() -> Self {
+        Self {
+            log: Mutex::new(Vec::new()),
+            failure: Mutex::new(None),
+            written: AtomicI64::new(0),
+            ends_at: AtomicI64::new(i64::MAX),
+            turns_at: AtomicI64::new(i64::MAX),
+            refused: AtomicBool::new(false),
+            unplaced: AtomicBool::new(false),
+            deaf: AtomicBool::new(false),
+            silent_output: AtomicBool::new(false),
+            standing: AtomicBool::new(false),
+        }
+    }
+
+    fn note(&self, what: &'static str) {
+        held(&self.log).push(what);
+    }
+
+    pub(crate) fn log(&self) -> Vec<&'static str> {
+        held(&self.log).clone()
+    }
+
+    pub(crate) fn captured(&self) -> i64 {
+        (self.written.load(SeqCst) - INPUT_LAG).min(self.ends_at.load(SeqCst))
+    }
+
+    pub(crate) fn turn(&self) {
+        self.turns_at.store(self.captured() + BURST, SeqCst);
+    }
+
+    fn number(&self, frame: i64, origin: i64) -> (Run, i64) {
+        let turned = self.turns_at.load(SeqCst);
+        if frame < turned {
+            (FIRST_RUN, FIRST_FRAME + frame - origin)
+        } else {
+            (NEXT_RUN, frame - turned)
+        }
+    }
+
+    pub(crate) fn unplug(&self) -> i64 {
+        let last = self.captured();
+        self.ends_at.store(last, SeqCst);
+        last
+    }
+}
+
+pub(crate) fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock()
+        .expect("nothing panicked while it held the lock")
+}
+
+fn nanos_at(frame: i64) -> i64 {
+    1_000_000_000 + frame * 1_000_000 / 48
+}
+
+pub(crate) fn wait_for<T>(what: &str, find: impl Fn() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    iter::repeat_with(|| {
+        thread::sleep(Duration::from_millis(1));
+        find()
+    })
+    .take_while(|_| Instant::now() < deadline)
+    .flatten()
+    .next()
+    .unwrap_or_else(|| panic!("{what} never came"))
+}
+
+fn play(stage: &Stage, audio: &AudioThread, stopped: &AtomicBool) {
+    let mut samples = [0.0; 2 * BURST as usize];
+    while !stopped.load(SeqCst) {
+        if !stage.standing.load(SeqCst) {
+            audio.render(&mut samples);
+            stage.written.fetch_add(BURST, SeqCst);
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+struct Speaker<const N: usize> {
+    granted: Granted,
+    stopped: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl<const N: usize> Output for Speaker<N> {
+    type Attempt = ();
+
+    const ATTEMPTS: &'static [()] = &[()];
+
+    fn clock_nanos() -> i64 {
+        nanos_at(STAGE[N].written.load(SeqCst))
+    }
+
+    fn open((): (), audio: AudioThread, _: Failure) -> Result<Self, String> {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let stops = Arc::clone(&stopped);
+        let thread = thread::spawn(move || play(&STAGE[N], &audio, &stops));
+        Ok(Self {
+            granted: Granted {
+                path: "speaker".to_owned(),
+                burst_frames: BURST as i32,
+                buffer_frames: BURST as i32,
+                capacity_frames: BURST as i32,
+            },
+            stopped,
+            thread: Some(thread),
+        })
+    }
+
+    fn describe_failure(code: NonZeroI32) -> String {
+        format!("the speaker failed with {code}")
+    }
+
+    fn granted(&self) -> &Granted {
+        &self.granted
+    }
+
+    fn position(&self) -> Option<Position> {
+        let written = STAGE[N].written.load(SeqCst);
+        (!STAGE[N].silent_output.load(SeqCst)).then(|| Position {
+            frame: written - BURST,
+            nanos: nanos_at(written - BURST + OUTPUT_LAG),
+            written,
+            written_nanos: nanos_at(written),
+        })
+    }
+
+    fn underruns(&self) -> i32 {
+        0
+    }
+
+    fn widen(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+impl<const N: usize> Drop for Speaker<N> {
+    fn drop(&mut self) {
+        self.stopped.store(true, SeqCst);
+        if let Some(thread) = self.thread.take() {
+            thread.join().ok();
+        }
+        STAGE[N].note("speaker closed");
+    }
+}
+
+pub(crate) struct Ear<const N: usize> {
+    origin: i64,
+    next: i64,
+}
+
+impl<const N: usize> Reader for Ear<N> {
+    fn read(&mut self, samples: &mut [f32]) -> Read {
+        let from = self.next;
+        let deaf = STAGE[N].deaf.load(SeqCst);
+        let turned = STAGE[N].turns_at.load(SeqCst);
+        let given = STAGE[N].captured();
+        let until = if from < turned {
+            given.min(turned)
+        } else {
+            given
+        };
+        let frames = if deaf { 0 } else { until - from };
+        let count = samples
+            .iter_mut()
+            .zip(0..frames)
+            .map(|(sample, offset)| *sample = (from + offset) as f32 * CODE)
+            .count();
+        self.next += count as i64;
+        let (run, frame) = STAGE[N].number(from, self.origin);
+        Read { run, frame, count }
+    }
+}
+
+impl<const N: usize> Drop for Ear<N> {
+    fn drop(&mut self) {
+        STAGE[N].note("reader freed");
+    }
+}
+
+pub(crate) struct Plug<const N: usize> {
+    granted: GrantedInput,
+    origin: i64,
+}
+
+impl<const N: usize> Input for Plug<N> {
+    type Reader = Ear<N>;
+
+    fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, Ear<N>), String> {
+        if STAGE[N].refused.load(SeqCst) {
+            return Err("the microphone is taken".to_owned());
+        }
+        STAGE[N].note("microphone opened");
+        *held(&STAGE[N].failure) = Some(failure);
+        let origin = STAGE[N].captured();
+        let plug = Self {
+            granted: GrantedInput {
+                path: "ear".to_owned(),
+                device_id: device_id.unwrap_or("default").to_owned(),
+                sample_rate: FIRST_RUN.rate,
+                burst_frames: 960,
+                capacity_frames: 24_000,
+            },
+            origin,
+        };
+        let ear = Ear {
+            origin,
+            next: origin,
+        };
+        Ok((plug, ear))
+    }
+
+    fn describe_failure(code: NonZeroI32) -> String {
+        format!("the microphone is gone with {code}")
+    }
+
+    fn granted(&self) -> &GrantedInput {
+        &self.granted
+    }
+
+    fn position(&self) -> Option<Captured> {
+        let captured = STAGE[N].captured();
+        let (run, frame) = STAGE[N].number(captured, self.origin);
+        (!STAGE[N].unplaced.load(SeqCst)).then(|| Captured {
+            run,
+            moment: Moment {
+                frame: frame as f64,
+                nanos: nanos_at(captured),
+            },
+        })
+    }
+
+    fn overruns(&self) -> i32 {
+        0
+    }
+}
+
+impl<const N: usize> Drop for Plug<N> {
+    fn drop(&mut self) {
+        STAGE[N].note("microphone closed");
+    }
+}
+
+struct Silence;
+
+impl Masters for Silence {
+    fn read(&self, _: &Blob, _: u64, _: Option<u64>) -> Result<Vec<u8>, BoxedError> {
+        Err("the song has no sound".into())
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Listener {
+    words: Mutex<Vec<f64>>,
+    pub(crate) failures: Mutex<Vec<String>>,
+}
+
+impl Page for Listener {
+    fn events(&self, posted: &[f64]) {
+        held(&self.words).extend_from_slice(posted);
+    }
+
+    fn failed(&self, reason: &str) {
+        held(&self.failures).push(reason.to_owned());
+    }
+
+    fn clock(&self, _: &Clock) {}
+
+    fn reopened(&self, _: &str) {}
+
+    fn closed(&self, _: &str) {}
+}
+
+pub(crate) struct Studio<const N: usize> {
+    pub(crate) native: Native,
+    pub(crate) page: Arc<Listener>,
+    pub(crate) lost: mpsc::Receiver<String>,
+    losing: mpsc::Sender<String>,
+}
+
+impl<const N: usize> Studio<N> {
+    pub(crate) fn open() -> Self {
+        let page = Arc::new(Listener::default());
+        let posted = Arc::clone(&page) as Arc<dyn Page>;
+        let native = Native::start::<Speaker<N>>(Arc::new(Silence), posted, None)
+            .expect("the speaker opens");
+        let (losing, lost) = mpsc::channel();
+        Self {
+            native,
+            page,
+            lost,
+            losing,
+        }
+    }
+
+    pub(crate) fn request(&self) -> InputRequest {
+        let losing = self.losing.clone();
+        InputRequest {
+            device_id: Some("7".to_owned()),
+            phone: None,
+            lost: Box::new(move |reason| {
+                STAGE[N].note("told");
+                losing.send(reason.to_owned()).ok();
+            }),
+        }
+    }
+
+    pub(crate) fn listen(&self) -> Result<OpenedInput, String> {
+        self.native.microphone().open::<Plug<N>>(self.request())
+    }
+
+    pub(crate) fn send(&self, kind: PlayerCommandKind, fields: &[f64]) -> Result<(), String> {
+        let mut command = vec![f64::from(kind as u8)];
+        command.extend_from_slice(fields);
+        self.native.command(&command)
+    }
+
+    pub(crate) fn record(&self, latency_frames: f64) -> Result<(), String> {
+        let empty = StemLayout {
+            frame_count: 0,
+            page_starts: Vec::new(),
+        };
+        self.native.mount(Mount {
+            project: 1,
+            frame_count: SONG_FRAMES,
+            stems: vec![empty; STEM_COUNT],
+            takes: Vec::new(),
+            resident_pages: 0,
+        })?;
+        let latency = [latency_frames, latency_frames - OUTPUT_LAG as f64];
+        let play = [1.0, 1.0, latency[0], latency[1], 0.0];
+        self.send(PlayerCommandKind::Play, &play)?;
+        let start = [1.0, 1.0, latency[0], latency[1], 0.0, 0.0];
+        self.send(PlayerCommandKind::StartRecording, &start)
+    }
+
+    pub(crate) fn events(&self, kind: PlayerEventKind) -> Vec<Vec<f64>> {
+        let posted = held(&self.page.words).clone();
+        let mut rest = &posted[..];
+        let mut found: Vec<Vec<f64>> = Vec::new();
+        while let Some(length) = words::event_length(rest) {
+            let (event, after) = rest.split_at(length);
+            found.push(event.to_vec());
+            rest = after;
+        }
+        found.retain(|event| event[0].total_cmp(&f64::from(kind as u8)).is_eq());
+        found
+    }
+
+    pub(crate) fn loss(&self) -> String {
+        let patience = Duration::from_secs(5);
+        self.lost.recv_timeout(patience).expect("the loss is told")
+    }
+
+    pub(crate) fn chunks(&self) -> Vec<Vec<f64>> {
+        self.events(PlayerEventKind::RecordingChunk)
+    }
+
+    pub(crate) fn last_captured(&self) -> f64 {
+        let chunks = self.chunks();
+        let samples = chunks.iter().flat_map(|chunk| &chunk[5..]).copied();
+        samples.fold(0.0, f64::max) / f64::from(CODE)
+    }
+}
