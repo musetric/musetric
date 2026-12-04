@@ -17,12 +17,7 @@ use tauri_plugin_window_state::StateFlags;
 use crate::assets::TauriAssets;
 
 mod assets;
-#[cfg(any(
-    target_os = "android",
-    target_os = "windows",
-    target_os = "macos",
-    test
-))]
+#[cfg(any(target_os = "android", target_os = "windows", target_os = "macos"))]
 mod blocking;
 #[cfg(any(target_os = "windows", target_os = "macos", test))]
 mod capture;
