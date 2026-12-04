@@ -68,11 +68,16 @@ enum Put {
     Stale,
 }
 
+struct Wanted {
+    index: usize,
+    distance: f64,
+}
+
 struct Loaded {
     track: Track,
     flac: Option<FlacPages>,
     resident: BTreeSet<usize>,
-    wanted: Vec<usize>,
+    wanted: Vec<Wanted>,
 }
 
 pub struct Feed {
@@ -192,7 +197,14 @@ impl Loader {
                     .map(|index| (track, *index)),
             );
             state.resident.retain(|index| kept.contains(index));
-            state.wanted = aim.wanted(&state.track.layout, place);
+            state.wanted = aim
+                .wanted(&state.track.layout, place)
+                .into_iter()
+                .map(|index| Wanted {
+                    index,
+                    distance: aim.distance(&state.track.layout, place, index),
+                })
+                .collect();
         }
         let Ok(mut data) = self.data.lock() else {
             self.failures.failed(POISONED.to_owned());
@@ -211,13 +223,13 @@ impl Loader {
             .iter()
             .enumerate()
             .filter_map(|(at, state)| {
-                let mut wanted = state.wanted.iter().enumerate();
+                let mut wanted = state.wanted.iter();
                 wanted
-                    .find(|(_, index)| !state.resident.contains(index))
-                    .map(|(rank, index)| (rank, at, *index))
+                    .find(|page| !state.resident.contains(&page.index))
+                    .map(|page| (at, page))
             })
-            .min();
-        let Some((_, at, index)) = nearest else {
+            .min_by(|(_, left), (_, right)| left.distance.total_cmp(&right.distance));
+        let Some((at, &Wanted { index, .. })) = nearest else {
             return false;
         };
         self.tracks[at].resident.insert(index);
