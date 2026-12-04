@@ -442,12 +442,12 @@ impl OutputThread {
     }
 
     fn follow_underruns<O: Output>(&self, stream: &mut Stream<O>) {
-        let now = stream.output.underruns();
-        if now <= stream.underruns {
+        if stream.output.underruns() <= stream.underruns {
             return;
         }
-        stream.underruns = now;
-        if let Err(reason) = stream.output.widen() {
+        let widened = stream.output.widen();
+        stream.underruns = stream.output.underruns();
+        if let Err(reason) = widened {
             thread::park_timeout(PERIOD);
             if stream.failure.code().is_none() {
                 self.page.failed(&reason);

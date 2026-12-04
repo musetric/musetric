@@ -198,7 +198,9 @@ call into the platform's interface, and `lib.rs` names it `System`:
   written by when. It goes on while only silence is rendered, and every frame it
   counts went through `AudioThread::render`.
 - `underruns` counts the gaps since the stream opened, and after `widen`, which
-  does nothing at the capacity, the `granted` buffer is the one in force.
+  does nothing at the capacity, the `granted` buffer is the one in force. A
+  `widen` answers every gap until it returns, and only a later one asks for
+  another.
 - `REST` is how long after the last frame was heard the stream is closed until the
   next Play, and `None`, which every platform has now, keeps it open. `Duration::ZERO`
   is for a system where an open stream takes the sound from the other apps: there the
