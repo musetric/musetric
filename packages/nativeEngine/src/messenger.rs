@@ -12,6 +12,7 @@ use musetric_dsp::{page_window::Window, player::words};
 
 use crate::{
     Events, Refusal,
+    output::Started,
     pages::{Data, Order},
 };
 
@@ -48,11 +49,13 @@ pub trait Page: Send + Sync {
     fn events(&self, words: &[f64]);
     fn failed(&self, reason: &str);
     fn clock(&self, clock: &Clock);
+    fn reopened(&self, report: &str);
 }
 
 #[derive(Default)]
 pub struct Shared {
     pub clock: Mutex<Option<Clock>>,
+    pub started: Mutex<Option<Started>>,
     pub quit: AtomicBool,
 }
 

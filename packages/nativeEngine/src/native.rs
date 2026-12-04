@@ -1,13 +1,17 @@
 use std::{
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         atomic::Ordering,
         mpsc::{self, Sender},
     },
     thread::{self, JoinHandle},
 };
 
-use musetric_dsp::{page_window::Placement, player::Command, render::STEM_COUNT};
+use musetric_dsp::{
+    page_window::Placement,
+    player::{Command, Transport},
+    render::STEM_COUNT,
+};
 
 pub use musetric_dsp::{
     page_window::Window,
@@ -21,9 +25,9 @@ use crate::{
     Control, Refused,
     messenger::{Messenger, Page, Shared},
     open,
-    output::{Granted, Output, SAMPLE_RATE},
+    output::{AudioThread, Output, SAMPLE_RATE, Started},
     pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Track},
-    stream::{Opened, OutputThread},
+    stream::OutputThread,
 };
 
 const POISONED: &str = "the native engine's state is poisoned";
@@ -59,6 +63,20 @@ impl Failures for PageFailures {
     }
 }
 
+pub struct Interrupter(Weak<Mutex<Data>>);
+
+impl Interrupter {
+    pub fn interrupt(&self) -> Result<(), String> {
+        let Some(held) = self.0.upgrade() else {
+            return Ok(());
+        };
+        let mut data = held.lock().map_err(|_| POISONED)?;
+        data.control
+            .apply(Command::Transport(Transport::Interrupt))
+            .map_err(|refused| refused.to_string())
+    }
+}
+
 pub struct Native {
     data: Arc<Mutex<Data>>,
     orders: Mutex<Sender<Order>>,
@@ -67,8 +85,6 @@ pub struct Native {
     take_tracks: Mutex<Vec<usize>>,
     #[cfg(feature = "measure")]
     times: Arc<CallbackTimes>,
-    pub granted: Granted,
-    pub passed: Vec<String>,
 }
 
 fn empty() -> StemLayout {
@@ -115,25 +131,23 @@ impl Native {
         let (orders, received) = mpsc::channel();
         let (report, accepted) = mpsc::channel();
         let control = OutputThread {
+            audio: AudioThread::new(engine.callback),
             shared: Arc::clone(&shared),
             page: Arc::clone(&page),
         };
         let output = thread::Builder::new()
             .name("musetric-output".to_owned())
             .spawn(move || {
-                control.run::<O>(engine.callback, |opened| {
+                control.run::<O>(|opened| {
                     report.send(opened).ok();
                 });
             })
             .map_err(|error| error.to_string())?;
         let opened = accepted.recv().map_err(|error| error.to_string())?;
-        let started = match opened {
-            Opened::Running(started) => started,
-            Opened::Refused(reason) => {
-                output.join().ok();
-                return Err(reason);
-            }
-        };
+        if let Err(reason) = opened {
+            output.join().ok();
+            return Err(reason);
+        }
         let feed = Feed {
             masters,
             data: Arc::clone(&data),
@@ -160,9 +174,18 @@ impl Native {
             take_tracks: Mutex::new(Vec::new()),
             #[cfg(feature = "measure")]
             times: engine.times,
-            granted: started.granted,
-            passed: started.passed,
         })
+    }
+
+    #[must_use]
+    pub fn interrupter(&self) -> Interrupter {
+        Interrupter(Arc::downgrade(&self.data))
+    }
+
+    pub fn started(&self) -> Result<Started, String> {
+        let held = self.shared.started.lock().map_err(|_| POISONED)?;
+        held.clone()
+            .ok_or_else(|| "the output has not started".to_owned())
     }
 
     pub fn command(&self, words: &[f64]) -> Result<(), String> {
@@ -301,24 +324,10 @@ impl Native {
         })
     }
 
-    #[must_use]
-    pub fn describe_output(&self) -> String {
-        let granted = &self.granted;
-        let passed = if self.passed.is_empty() {
-            String::new()
-        } else {
-            format!(", after {}", self.passed.join("; "))
-        };
-        format!(
-            "{}, burst {}, buffer {} of {}{passed}",
-            granted.path, granted.burst_frames, granted.buffer_frames, granted.capacity_frames
-        )
-    }
-
     pub fn measured(&self) -> Result<Measured, String> {
         let clock = *self.shared.clock.lock().map_err(|_| POISONED)?;
         Ok(Measured {
-            output: self.describe_output(),
+            output: self.started()?.describe(),
             underruns: clock.map_or(0, |found| found.xruns),
             allocations: clock.map_or(0, |found| found.allocations),
             #[cfg(feature = "measure")]

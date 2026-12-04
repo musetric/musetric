@@ -1,6 +1,10 @@
 import { type EngineAudioOutput } from '../audioOutput/index.js';
 import playerWorkletUrl from './player.worklet.ts?worker&url';
-import { playerProcessorName } from './protocol.cross.js';
+import {
+  type PlayerPort,
+  type PlayerPortChannel,
+  playerProcessorName,
+} from './protocol.cross.js';
 import { type CompileStretch } from './stretchModule.js';
 
 export type AudioThreadInput = {
@@ -10,7 +14,8 @@ export type AudioThreadInput = {
 
 export type PlayerAudioThread = {
   sampleRate: number;
-  port: MessagePort;
+  port: PlayerPort;
+  createChannel: () => PlayerPortChannel;
   stretchModule?: WebAssembly.Module;
   running: () => boolean;
   watchRunning: (listener: () => void) => () => void;
@@ -43,6 +48,7 @@ export const createWorkletAudioThread =
     return {
       sampleRate: context.sampleRate,
       port: node.port,
+      createChannel: () => new MessageChannel(),
       stretchModule,
       running: () => context.state === 'running',
       watchRunning: (listener) => {

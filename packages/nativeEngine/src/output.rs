@@ -3,15 +3,19 @@ use std::{
     panic::{self, AssertUnwindSafe},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, TryLockError,
-        atomic::{AtomicI32, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering},
     },
     thread::{self, Thread},
 };
+
+use musetric_dsp::render::QUANTUM;
 
 use crate::Callback;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const CHANNELS: u32 = 2;
+
+const MOST_LOST_FRAMES: f64 = 60.0 * 48_000.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Granted {
@@ -30,6 +34,28 @@ impl Granted {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Started {
+    pub granted: Granted,
+    pub passed: Vec<String>,
+}
+
+impl Started {
+    #[must_use]
+    pub fn describe(&self) -> String {
+        let granted = &self.granted;
+        let passed = if self.passed.is_empty() {
+            String::new()
+        } else {
+            format!(", after {}", self.passed.join("; "))
+        };
+        format!(
+            "{}, burst {}, buffer {} of {}{passed}",
+            granted.path, granted.burst_frames, granted.buffer_frames, granted.capacity_frames
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Position {
     pub frame: i64,
@@ -42,6 +68,13 @@ pub struct Position {
 pub struct AudioThread {
     callback: Arc<Mutex<Callback>>,
     allocations: Arc<AtomicU32>,
+    turn: Arc<Turn>,
+}
+
+#[derive(Default)]
+struct Turn {
+    taken: AtomicBool,
+    silent: AtomicU32,
 }
 
 impl AudioThread {
@@ -49,18 +82,46 @@ impl AudioThread {
         Self {
             callback: Arc::new(Mutex::new(callback)),
             allocations: Arc::default(),
+            turn: Arc::default(),
         }
+    }
+
+    pub(crate) fn next_turn(&self) -> Self {
+        Self {
+            turn: Arc::default(),
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn take_turn(&self, until: f64, later: f64) -> f64 {
+        let mut callback = self.held_callback();
+        pass_until(&mut callback, until);
+        callback.take_output(later);
+        self.turn.taken.store(true, Ordering::Release);
+        callback.delivered()
+    }
+
+    pub(crate) fn leave_turn(&self) {
+        self.turn.taken.store(false, Ordering::Release);
+        let mut callback = self.held_callback();
+        callback.lose_output();
+        callback.pass(QUANTUM);
+    }
+
+    pub(crate) fn pass_until(&self, until: f64) {
+        pass_until(&mut self.held_callback(), until);
+    }
+
+    pub(crate) fn silent(&self) -> f64 {
+        f64::from(self.turn.silent.load(Ordering::Relaxed))
     }
 
     pub(crate) fn allocations(&self) -> u32 {
         self.allocations.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn delivered(&self) -> f64 {
-        self.callback
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .delivered()
+    fn held_callback(&self) -> MutexGuard<'_, Callback> {
+        self.callback.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn try_callback(&self) -> Option<MutexGuard<'_, Callback>> {
@@ -72,6 +133,14 @@ impl AudioThread {
     }
 
     pub fn render(&self, output: &mut [f32]) {
+        if !self.turn.taken.load(Ordering::Acquire) || !self.fill(output) {
+            output.fill(0.0);
+            let frames = u32::try_from(output.len()).unwrap_or(0) / CHANNELS;
+            self.turn.silent.fetch_add(frames, Ordering::Relaxed);
+        }
+    }
+
+    fn fill(&self, output: &mut [f32]) -> bool {
         let filled = panic::catch_unwind(AssertUnwindSafe(|| {
             self.try_callback().map(|mut callback| {
                 #[cfg(feature = "measure")]
@@ -80,9 +149,7 @@ impl AudioThread {
                 callback.fill(output);
             })
         }));
-        if !matches!(filled, Ok(Some(()))) {
-            output.fill(0.0);
-        }
+        matches!(filled, Ok(Some(())))
     }
 
     #[cfg(feature = "measure")]
@@ -92,6 +159,16 @@ impl AudioThread {
         let counted = assert_no_alloc::violation_count() - before;
         self.allocations.fetch_add(counted, Ordering::Relaxed);
     }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a stream is lost for seconds, and their frames fit u32"
+)]
+fn pass_until(callback: &mut Callback, until: f64) {
+    let left = (until - callback.delivered()).clamp(0.0, MOST_LOST_FRAMES);
+    callback.pass(left as usize);
 }
 
 #[derive(Clone)]

@@ -84,7 +84,7 @@ export const createEnginePlayback = (
   const { sampleRate } = audioThread;
   const { onPlaybackEnded, onRecordingPassStarted, onRecordingPassEnded } =
     options;
-  const playheadChannel = new MessageChannel();
+  const playheadChannel = audioThread.createChannel();
   const playhead = createPlayhead(sampleRate, options.tap?.recordPlayhead);
   playhead.connect(playheadChannel.port2);
   let booted = false;

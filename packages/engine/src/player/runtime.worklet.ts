@@ -15,6 +15,7 @@ import {
   type playerChannel,
   type playerDataChannel,
   type PlayerOutboundMethods,
+  type PlayerPort,
   playheadChannel,
 } from './protocol.cross.js';
 import { recordingStreamChannel } from './recordingStream.cross.js';
@@ -26,7 +27,7 @@ const dispatchNow: PortDispatch = (handler, payload) => {
 export type CreatePlayerRuntimeOptions = {
   port: ReturnType<typeof playerChannel.inbound<MessagePort>>;
   dataPort: ReturnType<typeof playerDataChannel.inbound<MessagePort>>;
-  playheadPorts: MessagePort[];
+  playheadPorts: PlayerPort[];
   sampleRate: number;
   stretch: InitOutput;
   getCurrentFrame: () => number;

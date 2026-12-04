@@ -3,7 +3,10 @@ import {
   createMessageChannel,
   createSyncMessageChannel,
 } from '@musetric/utils/cross/messageChannel';
-import { type EmptyPortMethods } from '@musetric/utils/cross/messagePort';
+import {
+  type EmptyPortMethods,
+  type MessagePortLike,
+} from '@musetric/utils/cross/messagePort';
 import {
   type EngineCommandMethods,
   type EngineEventMethods,
@@ -16,10 +19,17 @@ import {
 
 export const playerProcessorName = 'player-processor';
 
+export type PlayerPort = MessagePortLike & { close: () => void };
+
+export type PlayerPortChannel = { port1: PlayerPort; port2: PlayerPort };
+
+const isTransferred = (port: PlayerPort): port is MessagePort =>
+  port instanceof MessagePort;
+
 type BrowserCommandMethods = {
   boot: (message: {
     dataPort: MessagePort;
-    playheadPorts: MessagePort[];
+    playheadPorts: PlayerPort[];
     stretchModule?: WebAssembly.Module;
   }) => void;
   play: (
@@ -88,7 +98,10 @@ export const playerChannel = createSyncMessageChannel<
       'measure',
     ],
     transfers: {
-      boot: (message) => [message.dataPort, ...message.playheadPorts],
+      boot: (message) => [
+        message.dataPort,
+        ...message.playheadPorts.filter(isTransferred),
+      ],
       startRecording: (message) => [message.notificationPort],
     },
   },

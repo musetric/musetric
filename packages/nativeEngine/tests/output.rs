@@ -11,10 +11,10 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use musetric_dsp::BoxedError;
+    use musetric_dsp::{BoxedError, player::PlayerCommandKind};
     use musetric_native_engine::{
         messenger::{Clock, Page},
-        native::Native,
+        native::{Mount, Native, StemLayout},
         output::{AudioThread, Failure, Granted, Output, Position},
         pages::{Blob, Masters},
     };
@@ -26,6 +26,8 @@ mod tests {
     const PATIENCE: Duration = Duration::from_secs(5);
     const ONCE: Duration = Duration::from_millis(250);
     const LOST: NonZeroI32 = NonZeroI32::MIN;
+    const SONG_FRAMES: i32 = 48_000 * 60;
+    const BEAT_FRAMES: usize = 2_400;
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Attempt {
@@ -40,10 +42,11 @@ mod tests {
         audio: Mutex<Option<AudioThread>>,
         failure: Mutex<Option<Failure>>,
         underruns: AtomicI32,
-        rendered: AtomicI64,
         paused: AtomicBool,
         stuck: AtomicBool,
         loud: AtomicBool,
+        refusing: AtomicBool,
+        placeless: AtomicBool,
     }
 
     impl Stage {
@@ -53,10 +56,11 @@ mod tests {
                 audio: Mutex::new(None),
                 failure: Mutex::new(None),
                 underruns: AtomicI32::new(0),
-                rendered: AtomicI64::new(0),
                 paused: AtomicBool::new(false),
                 stuck: AtomicBool::new(false),
                 loud: AtomicBool::new(false),
+                refusing: AtomicBool::new(false),
+                placeless: AtomicBool::new(false),
             }
         }
 
@@ -68,13 +72,20 @@ mod tests {
             locked(&self.log).clone()
         }
 
-        fn rendered(&self) -> i64 {
-            self.rendered.load(Ordering::SeqCst)
-        }
-
         fn lose(&self) {
             let failure = locked(&self.failure);
             failure.as_ref().expect("an output is open").report(LOST);
+        }
+
+        fn sounds_for(&self, time: Duration) -> bool {
+            self.loud.store(false, Ordering::SeqCst);
+            thread::sleep(time);
+            self.loud.load(Ordering::SeqCst)
+        }
+
+        fn wait_sound(&self) {
+            self.loud.store(false, Ordering::SeqCst);
+            wait_until("the song sounds", || self.loud.load(Ordering::SeqCst));
         }
     }
 
@@ -128,7 +139,6 @@ mod tests {
             self.stage.loud.fetch_or(loud, Ordering::SeqCst);
             let count = i64::try_from(frames).expect("a short callback");
             self.written.fetch_add(count, Ordering::SeqCst);
-            self.stage.rendered.fetch_add(count, Ordering::SeqCst);
         }
     }
 
@@ -153,7 +163,7 @@ mod tests {
         fn open(attempt: Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String> {
             let stage = S::stage();
             stage.note("open");
-            if attempt == Attempt::Refused {
+            if attempt == Attempt::Refused || stage.refusing.load(Ordering::SeqCst) {
                 return Err("refused".to_owned());
             }
             if attempt == Attempt::Lost {
@@ -195,7 +205,9 @@ mod tests {
 
         fn position(&self) -> Option<Position> {
             let written = self.written.load(Ordering::SeqCst);
-            (self.attempt == Attempt::Played).then_some(Position {
+            let placed =
+                self.attempt == Attempt::Played && !S::stage().placeless.load(Ordering::SeqCst);
+            placed.then_some(Position {
                 frame: written - i64::from(BURST),
                 nanos: 1,
                 written,
@@ -241,6 +253,7 @@ mod tests {
     struct Seen {
         failures: Mutex<Vec<String>>,
         clock: Mutex<Option<Clock>>,
+        reports: Mutex<Vec<String>>,
     }
 
     impl Page for Seen {
@@ -252,6 +265,10 @@ mod tests {
 
         fn clock(&self, clock: &Clock) {
             *locked(&self.clock) = Some(*clock);
+        }
+
+        fn reopened(&self, report: &str) {
+            locked(&self.reports).push(report.to_owned());
         }
     }
 
@@ -269,6 +286,14 @@ mod tests {
         fn failures(&self) -> Vec<String> {
             locked(&self.failures).clone()
         }
+
+        fn reopened(&self) -> Vec<String> {
+            locked(&self.reports).clone()
+        }
+
+        fn wait_reopened(&self, times: usize) {
+            wait_until("the sound is back", || self.reopened().len() == times);
+        }
     }
 
     fn start<S: Scene>() -> (Native, Arc<Seen>) {
@@ -276,6 +301,34 @@ mod tests {
         let page = Arc::clone(&seen) as Arc<dyn Page>;
         let native = Native::start::<Fake<S>>(Arc::new(NoMasters), page).expect("an attempt plays");
         (native, seen)
+    }
+
+    fn mount_clicks(native: &Native) {
+        let empty = || StemLayout {
+            frame_count: 0,
+            page_starts: Vec::new(),
+        };
+        let beats: Vec<i32> = (0..SONG_FRAMES).step_by(BEAT_FRAMES).collect();
+        let downbeats = vec![0; beats.len()];
+        native
+            .set_metronome((beats, downbeats), true, 1.0)
+            .expect("the beats are sent");
+        native
+            .mount(Mount {
+                project: 1,
+                frame_count: f64::from(SONG_FRAMES),
+                stems: vec![empty(), empty(), empty()],
+                takes: Vec::new(),
+                resident_pages: 0,
+            })
+            .expect("the song is mounted");
+    }
+
+    fn play(native: &Native, command: f64) {
+        let kind = f64::from(PlayerCommandKind::Play as u8);
+        native
+            .command(&[kind, command, 0.0, 0.0, 0.0])
+            .expect("the play is sent");
     }
 
     #[expect(
@@ -312,7 +365,7 @@ mod tests {
     );
 
     #[test]
-    fn opens_the_attempts_in_order_one_at_a_time_and_counts_the_frames_of_all() {
+    fn opens_the_attempts_in_order_one_at_a_time() {
         let stage = Passing::stage();
         let (native, seen) = start::<Passing>();
         assert_eq!(
@@ -320,7 +373,7 @@ mod tests {
             ["open", "open", "close", "open", "close", "open"]
         );
         assert_eq!(
-            native.passed,
+            native.started().expect("an output started").passed,
             [
                 "refused".to_owned(),
                 "fake gave no position within 500 ms".to_owned(),
@@ -328,14 +381,9 @@ mod tests {
             ]
         );
 
-        stage.paused.store(true, Ordering::SeqCst);
-        wait_until("a clock of every frame rendered", || {
-            let rendered = stage.rendered();
-            seen.clock_is(|clock| {
-                at(clock.written, rendered) && at(clock.frame, rendered - i64::from(BURST))
-            })
+        wait_until("a clock of the output that plays", || {
+            seen.clock_is(|clock| at(clock.written - clock.frame, i64::from(BURST)))
         });
-        assert!(stage.rendered() > i64::from(BURST), "the attempts played");
         assert_eq!(
             seen.failures(),
             Vec::<String>::new(),
@@ -382,15 +430,122 @@ mod tests {
     scene!(Torn, &[Attempt::Played]);
 
     #[test]
-    fn tells_the_page_of_a_lost_stream_once_and_closes_it() {
+    fn opens_a_lost_stream_again_where_the_song_stopped() {
         let stage = Torn::stage();
         let (native, seen) = start::<Torn>();
+        mount_clicks(&native);
+        play(&native, 1.0);
+        stage.wait_sound();
+        stage.underruns.store(1, Ordering::SeqCst);
+        wait_until("a clock of the wider buffer", || {
+            seen.buffer_after(1) == Some(3 * BURST)
+        });
+
+        stage.underruns.store(0, Ordering::SeqCst);
         stage.lose();
-        wait_until("the stream is closed", || stage.log() == ["open", "close"]);
-        thread::sleep(ONCE);
-        assert_eq!(seen.failures(), [format!("lost with {LOST}")]);
+        seen.wait_reopened(1);
+        stage.wait_sound();
+        assert_eq!(stage.log(), ["open", "widen", "close", "open"]);
+        let report = seen.reopened().concat();
+        assert!(
+            report.starts_with(&format!("lost with {LOST}, and the sound came back in ")),
+            "{report}"
+        );
+        assert_eq!(
+            native
+                .started()
+                .expect("an output started")
+                .granted
+                .buffer_frames,
+            2 * BURST,
+            "the output of now is described"
+        );
+        stage.underruns.store(2, Ordering::SeqCst);
+        wait_until("the underruns of both streams", || {
+            seen.buffer_after(3) == Some(3 * BURST)
+        });
+        assert_eq!(
+            native
+                .started()
+                .expect("an output started")
+                .granted
+                .buffer_frames,
+            3 * BURST
+        );
+
+        assert_eq!(seen.failures(), Vec::<String>::new());
         drop(native);
-        assert_eq!(stage.log(), ["open", "close"]);
+    }
+
+    scene!(Away, &[Attempt::Played, Attempt::Played]);
+
+    #[test]
+    fn waits_for_an_output_before_it_fails() {
+        let stage = Away::stage();
+        let (native, seen) = start::<Away>();
+        stage.refusing.store(true, Ordering::SeqCst);
+        stage.lose();
+        thread::sleep(ONCE);
+        assert_eq!(seen.failures(), Vec::<String>::new());
+        stage.refusing.store(false, Ordering::SeqCst);
+        seen.wait_reopened(1);
+
+        stage.refusing.store(true, Ordering::SeqCst);
+        stage.lose();
+        wait_until("the page is told", || !seen.failures().is_empty());
+        thread::sleep(ONCE);
+        assert_eq!(
+            seen.failures(),
+            [format!("lost with {LOST}, and then refused; refused")]
+        );
+        drop(native);
+    }
+
+    scene!(
+        Leaving,
+        &[Attempt::Played, Attempt::Played, Attempt::Played]
+    );
+
+    #[test]
+    fn closes_at_once_while_a_stream_waits_for_its_position() {
+        let stage = Leaving::stage();
+        let (native, seen) = start::<Leaving>();
+        stage.placeless.store(true, Ordering::SeqCst);
+        stage.lose();
+        wait_until("the stream opens again", || {
+            stage.log() == ["open", "close", "open"]
+        });
+        let took_to_close = took(|| drop(native));
+        assert!(took_to_close < ONCE, "{took_to_close:?}");
+        assert_eq!(stage.log(), ["open", "close", "open", "close"]);
+        assert_eq!(seen.failures(), Vec::<String>::new());
+    }
+
+    scene!(Called, &[Attempt::Played]);
+
+    #[test]
+    fn stays_silent_after_the_system_stopped_it_whatever_the_stream_does() {
+        let stage = Called::stage();
+        let (native, seen) = start::<Called>();
+        let interrupter = native.interrupter();
+        mount_clicks(&native);
+        let interrupt = || interrupter.interrupt().expect("the stop is sent");
+        for (command, lost_first) in [(1.0, false), (2.0, true)] {
+            play(&native, command);
+            stage.wait_sound();
+            if lost_first {
+                stage.lose();
+                interrupt();
+            } else {
+                interrupt();
+                stage.lose();
+            }
+            wait_until("the song stops", || !stage.sounds_for(ONCE));
+            assert_eq!(seen.reopened().len(), if lost_first { 2 } else { 1 });
+            assert!(!stage.sounds_for(ONCE), "nothing plays by itself");
+        }
+        drop(native);
+        interrupt();
     }
 
     scene!(Held, &[Attempt::Played]);

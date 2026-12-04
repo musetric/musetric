@@ -11,6 +11,7 @@ import {
 import {
   playerChannel,
   playerDataChannel,
+  type PlayerPort,
   type PlayerTakes,
   playheadChannel,
 } from '../player/protocol.cross.js';
@@ -44,17 +45,17 @@ eventLengths[PlayerEventKind.RequestWindow] = windowWordCount;
 
 export type NativeRuntimeOptions = {
   bridge: NativeBridge;
-  port: MessagePort;
+  port: PlayerPort;
   onOpened: (opened: NativeOpened) => void;
   onClock: (clock: NativeClock) => void;
+  onReopened: () => void;
 };
 
 export const createNativeRuntime = (options: NativeRuntimeOptions) => {
   const { bridge } = options;
   const port = playerChannel.inbound(options.port);
   const trackVolumes: TrackVolumes = {};
-  let playheads: ReturnType<typeof playheadChannel.outbound<MessagePort>>[] =
-    [];
+  let playheads: ReturnType<typeof playheadChannel.outbound<PlayerPort>>[] = [];
   let failed = false;
 
   const fail = (reason: string) => {
@@ -104,6 +105,9 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
       readEvents(Float64Array.from(event.words));
     } else if (event.type === 'clock') {
       options.onClock(event);
+    } else if (event.type === 'reopened') {
+      console.info('The native engine lost its output:', event.report);
+      options.onReopened();
     } else {
       fail(event.reason);
     }

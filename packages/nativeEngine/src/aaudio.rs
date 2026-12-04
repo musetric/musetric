@@ -8,6 +8,7 @@ use std::{
     fmt, mem,
     num::NonZeroI32,
     ptr,
+    sync::{Mutex, PoisonError},
 };
 
 use ndk_sys as sys;
@@ -95,8 +96,32 @@ pub struct Attempt {
 }
 
 struct Driven {
-    audio: AudioThread,
+    audio: Mutex<Option<AudioThread>>,
     failure: Failure,
+}
+
+impl Driven {
+    fn kept_for_good(audio: AudioThread, failure: Failure) -> &'static Self {
+        Box::leak(Box::new(Self {
+            audio: Mutex::new(Some(audio)),
+            failure,
+        }))
+    }
+
+    fn render(&self, output: &mut [f32]) {
+        if let Ok(held) = self.audio.try_lock()
+            && let Some(audio) = held.as_ref()
+        {
+            audio.render(output);
+        } else {
+            output.fill(0.0);
+        }
+    }
+
+    fn silence(&self) {
+        let mut held = self.audio.lock().unwrap_or_else(PoisonError::into_inner);
+        *held = None;
+    }
 }
 
 unsafe extern "C" fn render(
@@ -105,9 +130,9 @@ unsafe extern "C" fn render(
     frames_data: *mut c_void,
     frames: i32,
 ) -> sys::aaudio_data_callback_result_t {
-    let audio = unsafe { &(*user.cast::<Driven>()).audio };
+    let driven = unsafe { &*user.cast::<Driven>() };
     let samples = usize::try_from(frames).unwrap_or(0) * CHANNELS as usize;
-    audio.render(unsafe { std::slice::from_raw_parts_mut(frames_data.cast::<f32>(), samples) });
+    driven.render(unsafe { std::slice::from_raw_parts_mut(frames_data.cast::<f32>(), samples) });
     sys::AAUDIO_CALLBACK_RESULT_CONTINUE.cast_signed()
 }
 
@@ -124,7 +149,7 @@ unsafe extern "C" fn fault(
 
 pub struct AAudio {
     stream: *mut sys::AAudioStream,
-    driven: *mut Driven,
+    driven: &'static Driven,
     granted: Granted,
 }
 
@@ -141,8 +166,8 @@ impl Drop for AAudio {
         unsafe {
             sys::AAudioStream_requestStop(self.stream);
             sys::AAudioStream_close(self.stream);
-            drop(Box::from_raw(self.driven));
         }
+        self.driven.silence();
     }
 }
 
@@ -202,14 +227,11 @@ impl Output for AAudio {
     }
 
     fn open(attempt: Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String> {
-        let driven = Box::into_raw(Box::new(Driven { audio, failure }));
-        let stream = match unsafe { open_stream(attempt, driven) } {
-            Ok(stream) => stream,
-            Err(error) => {
-                drop(unsafe { Box::from_raw(driven) });
-                return Err(error.to_string());
-            }
-        };
+        let driven = Driven::kept_for_good(audio, failure);
+        let stream = unsafe { open_stream(attempt, driven) }.map_err(|error| {
+            driven.silence();
+            error.to_string()
+        })?;
         let mut output = Self {
             stream,
             driven,
@@ -266,7 +288,7 @@ impl Output for AAudio {
 
 unsafe fn open_stream(
     attempt: Attempt,
-    driven: *mut Driven,
+    driven: &'static Driven,
 ) -> Result<*mut sys::AAudioStream, AudioError> {
     let mut raw = ptr::null_mut();
     check("AAudio_createStreamBuilder", unsafe {
@@ -300,8 +322,9 @@ unsafe fn open_stream(
             builder.0,
             sys::AAUDIO_CONTENT_TYPE_MUSIC.cast_signed(),
         );
-        sys::AAudioStreamBuilder_setDataCallback(builder.0, Some(render), driven.cast());
-        sys::AAudioStreamBuilder_setErrorCallback(builder.0, Some(fault), driven.cast());
+        let user = ptr::from_ref(driven).cast_mut().cast();
+        sys::AAudioStreamBuilder_setDataCallback(builder.0, Some(render), user);
+        sys::AAudioStreamBuilder_setErrorCallback(builder.0, Some(fault), user);
     }
     let mut stream = ptr::null_mut();
     check("AAudioStreamBuilder_openStream", unsafe {

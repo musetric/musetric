@@ -156,6 +156,26 @@ impl Callback {
         self.queues.times.record(started.elapsed());
     }
 
+    pub(crate) fn lose_output(&mut self) {
+        self.player.lose_output();
+    }
+
+    pub(crate) fn take_output(&mut self, later: f64) {
+        self.player.take_output(later);
+    }
+
+    pub(crate) fn pass(&mut self, frames: usize) {
+        let mut left = frames;
+        while left > 0 {
+            if self.played == QUANTUM {
+                self.next_quantum();
+            }
+            let count = (QUANTUM - self.played).min(left);
+            self.played += count;
+            left -= count;
+        }
+    }
+
     fn work(&mut self) {
         if self.failed {
             return;
@@ -294,7 +314,7 @@ impl Callback {
             }
             Change::Restart(player) => {
                 self.post();
-                Returned::Player(mem::replace(&mut self.player, player))
+                Returned::Player(self.replace_player(player))
             }
         };
         Some(back)
@@ -346,8 +366,17 @@ impl Callback {
         {
             self.fault = false;
         }
-        let replaced = mem::replace(&mut self.player, player);
+        let replaced = self.replace_player(player);
         self.give_back(Returned::Player(replaced));
+    }
+
+    fn replace_player(&mut self, player: Box<Player>) -> Box<Player> {
+        let lost = self.player.lost();
+        let replaced = mem::replace(&mut self.player, player);
+        if lost {
+            self.player.lose_output();
+        }
+        replaced
     }
 
     fn give_back(&mut self, item: Returned) {

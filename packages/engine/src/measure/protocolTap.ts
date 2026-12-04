@@ -17,7 +17,7 @@ const isPortMessage = (value: unknown): value is PortMessage =>
   'payload' in value;
 
 export type ProtocolTap = {
-  tapPort: (port: MessagePort) => MessagePortLike;
+  tapPort: (port: MessagePortLike) => MessagePortLike;
   recordPlayhead: (value: PlayheadValue) => void;
   listen: (listener: EngineTapListener) => () => void;
 };

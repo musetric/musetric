@@ -23,6 +23,9 @@ use tauri::{
 
 use crate::{MAIN_WINDOW, blocking::blocking};
 
+#[cfg(target_os = "android")]
+use crate::interruptions;
+
 const PLUGIN_NAME: &str = "engine";
 const PAGE_MARK: &str = "window.musetricNativeEngine = true;";
 const NANOS_PER_MS: f64 = 1_000_000.0;
@@ -89,6 +92,10 @@ impl Page for PageChannel {
             "burstFrames": clock.burst_frames,
         }));
     }
+
+    fn reopened(&self, report: &str) {
+        self.post(&json!({ "type": "reopened", "report": report }));
+    }
 }
 
 #[derive(Default)]
@@ -100,12 +107,6 @@ struct Engine {
 impl Engine {
     fn native(&self) -> Result<MutexGuard<'_, Option<Native>>, String> {
         self.native.lock().map_err(|_| POISONED.to_owned())
-    }
-
-    fn close(&self) -> Result<(), String> {
-        let open = self.native()?.take();
-        drop(open);
-        Ok(())
     }
 
     fn with<T>(&self, act: impl FnOnce(&Native) -> Result<T, String>) -> Result<T, String> {
@@ -207,15 +208,28 @@ fn clock() -> f64 {
     clock_ms(System::clock_nanos())
 }
 
+fn close_engine<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    if let Err(error) = interruptions::release(app) {
+        log::warn!("could not give up the audio focus: {error}");
+    }
+    let open = app.state::<Engine>().native()?.take();
+    drop(open);
+    Ok(())
+}
+
 fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Result<Opened, String> {
     let engine = app.state::<Engine>();
     let _turn = engine.opening.lock().map_err(|_| POISONED)?;
-    engine.close()?;
+    close_engine(app)?;
     let native =
         Native::start::<System>(Arc::new(Host(app.clone())), Arc::new(PageChannel(on_event)))?;
-    let output = native.describe_output();
-    let device = &native.granted.device_id;
+    let started = native.started()?;
+    let output = started.describe();
+    let device = &started.granted.device_id;
     log::info!("the native engine opened on the device {device}: {output}");
+    #[cfg(target_os = "android")]
+    interruptions::follow(app, native.interrupter())?;
     *engine.native()? = Some(native);
     Ok(Opened { output })
 }
@@ -230,7 +244,7 @@ async fn close<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     blocking(move || {
         let engine = app.state::<Engine>();
         let _turn = engine.opening.lock().map_err(|_| POISONED)?;
-        engine.close()
+        close_engine(&app)
     })
     .await
 }

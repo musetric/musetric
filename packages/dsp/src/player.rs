@@ -43,6 +43,18 @@ pub struct Roll {
     frames: usize,
 }
 
+#[derive(Clone, Copy, Default)]
+struct Held {
+    frozen: bool,
+    lost: bool,
+}
+
+impl Held {
+    const fn any(self) -> bool {
+        self.frozen || self.lost
+    }
+}
+
 pub struct Player {
     renderer: Renderer,
     fade: CutFade,
@@ -60,7 +72,8 @@ pub struct Player {
     revision: f64,
     command: f64,
     playing: bool,
-    frozen: bool,
+    held: Held,
+    interrupted: bool,
     mounted: bool,
     recording: Recording,
     input_latency: f64,
@@ -112,7 +125,8 @@ impl Player {
             revision: 0.0,
             command: 0.0,
             playing: false,
-            frozen: false,
+            held: Held::default(),
+            interrupted: false,
             mounted: false,
             recording: Recording::new(),
             input_latency: 0.0,
@@ -158,6 +172,7 @@ impl Player {
             ) => self.after(order),
             Command::Transport(
                 order @ (Transport::Stop { .. }
+                | Transport::Interrupt
                 | Transport::Seek { .. }
                 | Transport::SetFrozen { frozen: true, .. }),
             ) => self.cut(order),
@@ -193,7 +208,7 @@ impl Player {
             return None;
         }
         self.last_output_frame = at;
-        if self.frozen {
+        if self.held.any() {
             self.hold(at, frames, input);
             return None;
         }
@@ -214,6 +229,26 @@ impl Player {
     pub fn end_quantum(&mut self, roll: Roll) {
         let Roll { frame, at, frames } = roll;
         self.roll(frame, at, frames);
+    }
+
+    #[must_use]
+    pub const fn lost(&self) -> bool {
+        self.held.lost
+    }
+
+    pub const fn lose_output(&mut self) {
+        self.held.lost = true;
+        self.fade.mute();
+    }
+
+    pub fn take_output(&mut self, later: f64) {
+        self.held.lost = false;
+        self.fade.mute();
+        self.output_latency = (self.output_latency + later).max(0.0);
+        self.timeline.set_output_latency(self.output_latency);
+        if self.playing {
+            self.timeline.begin(self.timeline.render_frame());
+        }
     }
 
     pub fn work(&mut self, queued: Queued) {
@@ -320,7 +355,9 @@ impl Player {
     }
 
     fn ack(&mut self, ended: bool) {
-        self.motion = self.motion.settle(self.playing, self.frozen, self.mounted);
+        self.motion = self
+            .motion
+            .settle(self.playing, self.held.frozen, self.mounted);
         self.outbox.push(Event::Ack(Ack {
             command: self.command,
             playing: self.playing,

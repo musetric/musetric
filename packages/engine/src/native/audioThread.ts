@@ -1,5 +1,6 @@
 import { type PlayerAudioThread } from '../player/audioThread.js';
 import { type NativeBridge } from './bridge.js';
+import { createDirectChannel } from './directChannel.js';
 import { type NativeOutputClock } from './outputClock.js';
 import { createNativeRuntime } from './runtime.js';
 
@@ -12,7 +13,7 @@ export type NativeAudioThreadOptions = {
 export const createNativeAudioThread =
   (options: NativeAudioThreadOptions) =>
   async (): Promise<PlayerAudioThread> => {
-    const channel = new MessageChannel();
+    const channel = createDirectChannel();
     const runtime = createNativeRuntime({
       bridge: options.bridge,
       port: channel.port2,
@@ -20,10 +21,12 @@ export const createNativeAudioThread =
         options.outputClock.open(opened.clockOffsetMs);
       },
       onClock: options.outputClock.update,
+      onReopened: options.outputClock.reopen,
     });
     return Promise.resolve({
       sampleRate: options.sampleRate,
       port: channel.port1,
+      createChannel: createDirectChannel,
       running: () => true,
       watchRunning: () => () => undefined,
       onError: () => undefined,

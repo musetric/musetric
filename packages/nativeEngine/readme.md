@@ -47,9 +47,18 @@ on three threads of its own beside the platform's audio thread:
   next, and keeps the first that gives a position within 500 ms, since the
   page's clock of the output comes from it; the last one it keeps without it. It
   says which attempt it took and why it passed over the others, reads the
-  position 50 times a second, asks for a wider buffer after an underrun, tells
-  the page when the stream is lost, and never stops the stream while the page
-  plays or rests;
+  position 50 times a second, asks for a wider buffer after an underrun, and never
+  stops the stream while the page plays or rests. A stream the platform lost, as
+  when headphones come or go, it closes and opens again by the same attempts,
+  until one sounds; after 2 s without sound it begins no other, and a stream that
+  sounds for less than 2 s does not start them anew. Meanwhile it plays the
+  player to nobody: the song waits where it was rendered to, so what the old stream
+  still held is not heard, the output's time goes on, and the commands are taken
+  except while the platform opens a stream. An attempt plays silence until it
+  is kept. Then the song starts a new line of the playhead from where it waited, by
+  the new output's delay, and the page gets the output's clock at once. It hears
+  which path the sound came back through and after how long, and of a failure only
+  if none did;
 - the pages': `pages::Loader` reads the pages that the player's window asks
   for, the nearest in the song first, whatever track it is of, from the host
   (`pages::Masters`, the stems' FLAC masters and the takes' WAV pieces) and puts
@@ -64,6 +73,15 @@ on three threads of its own beside the platform's audio thread:
 
 The commands, the mount and the takes come from the page through the Tauri
 commands of `packages/app`, on the threads those run on.
+
+The system stops the player past the page, which the system freezes in the
+background: `native::Interrupter` puts a stop among the page's commands. On
+Android the app calls it at a loss of the audio focus and at a Pause or Stop of
+the media session. The page hears of it by the player's events, and nothing plays
+until its Play or Record, whatever becomes of the stream meanwhile. The app sends
+the same Pause to the page too: a Play that the page had already sent would
+otherwise come after the stop. The page's own Stop leaves the song where the
+system's put it.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`.
@@ -81,14 +99,19 @@ call into the platform's interface, and `lib.rs` names it `System`:
   streams. `Failure::report` says from any thread that the stream is lost, by
   the platform's code or one of the module's own, never 0.
 - A `Position` says which frame of the stream is heard at which moment of the
-  platform's monotonic clock, and how many frames were written by when.
+  platform's monotonic clock, the one `clock_nanos` reads, and how many frames were
+  written by when. It goes on while only silence is rendered, and every frame it
+  counts went through `AudioThread::render`.
 - `underruns` counts the gaps since the stream opened, and after `widen`, which
   does nothing at the capacity, the `granted` buffer is the one in force.
-- Dropping it closes the stream and returns when its audio thread is gone.
+- Dropping it closes the stream. What a platform still calls after that plays
+  silence and reaches no player, and the memory it reads outlives it.
 
 On Android it is `aaudio.rs`: an exclusive stream of low latency with the stereo
 channel mask, which MMAP takes where the system has the mask (API 32), then a
 shared one with a count of two channels, and last the same without low latency.
+Since a data callback can come after `AAudioStream_close` returned, what it reads
+is never freed and gives silence from then on.
 
 On Windows it is `wasapi.rs`: a shared stream on the output that is the system's
 default when it opens, at the smallest period `IAudioClient3` gives, then, where
