@@ -229,8 +229,8 @@ call into the platform's interface, and `lib.rs` names it `System`:
   another. One that the platform refuses is the last of its stream: the old
   buffer plays on, and only the log is told.
 - `REST` is how long after the last frame was heard the stream is closed until the
-  next Play, and `None`, which every platform has now, keeps it open. `Duration::ZERO`
-  is for a system where an open stream takes the sound from the other apps: there the
+  next Play, and `None`, which every platform but iOS has, keeps it open. iOS has
+  `Duration::ZERO`, since an open stream takes the sound from the other apps there: the
   engine starts without one, a stream that is lost while nothing plays is not opened
   again before a Play, and a pause ends the attempts to open one. The player goes on
   meanwhile as over a loss, and over a sleep of any length its time is moved in one
@@ -273,27 +273,42 @@ two groups of 8 readings. The arithmetic of its periods, `periods.rs`, builds an
 tested on every system. The output's thread, which a lost stream has to wake, is
 parked, so there it reads the position 32 times a second.
 
-On macOS it is `apple/output.rs`, over the system's output unit on the device that is
-the default one when the stream opens. The unit takes 48 kHz and converts to the rate
-of the device, whose buffer, this process's own, is all that the engine sets. The
-device, its latency, its buffer and its listeners are in `apple/device.rs`; the unit,
-the positions, the clock and the output know nothing of the HAL.
+On macOS and iOS it is `apple/output.rs`, over the system's output unit, which takes
+48 kHz and converts to the rate of the device. What only one of them has is in a
+module of the same shape, the `Route`; the unit, the positions, the clock and the
+output know neither:
 
-- The buffer is a time, 256, 512 or 1024 frames of the stream, asked of the device in
-  whole frames of its own rate. A driver may give a longer one, so `widen` asks for the
-  first of these times that is at least half as long again as the buffer in force. A
-  request that leaves the buffer as it was counts as refused.
-- `widen` asks right after a callback, from a thread that is awake: at another moment
-  the change tears the sound. A tear of its own is not counted as a gap.
-- A gap is a jump of the stamp. It asks for a wider buffer only where the widest one
-  would cover it. A longer one is a pause by the system or a stuck callback.
-- The unit maps channels and mixes none, so a device with one channel gets the mix of
+- `apple/device.rs` on a Mac: the HAL's device that is the default one when the stream
+  opens, its latency, its buffer and its listeners. The buffer, this process's own, is
+  all that the engine sets of it.
+- `apple/session.rs` on an iPhone: the app's audio session, which the engine alone
+  configures and which is active while the stream is open. `category` is the one place
+  that names what the session is for. The rate and the buffer are only preferred there,
+  and the buffer in force is read back. The session goes at every pause, and the other
+  apps are not told that they may play again: a player that the song interrupted would
+  play in that pause.
+
+What both keep:
+
+- The buffer is a time, 128, 256, 512 or 1024 frames of the stream, asked of the system
+  in its own measure: seconds of the session, or whole frames of the device's rate. A
+  driver may give a longer one, so `widen` asks for the first of these times that is at
+  least half as long again as the buffer in force. A request that leaves the buffer as
+  it was counts as refused.
+- `widen` asks right after a callback, from a thread that is awake: on a Mac the change
+  tears the sound at another moment. A tear of its own is not counted as a gap.
+- A gap is a jump of the stamp. iOS calls missed cycles back to back, mostly without a
+  jump, so there a callback that ends after the time of its own stamp is a gap too, and
+  a row of them one.
+- A gap asks for a wider buffer only where the widest one would cover it. A longer one
+  is a pause by the system, such as when the app leaves the screen, or a stuck callback.
+- The unit maps channels and mixes none, so a route with one channel gets the mix of
   the two in both.
-- A position is the callback's stamp plus the latency of the device and of its stream.
-  The stamp holds the unit's own already. The clock of the output is the one the stamps
-  are in.
-- A handler that the system calls gets its data through the gate of `apple/gate.rs`,
-  which frees it only once no call is inside and lets no later one in.
+- A position is the callback's stamp plus the latency of the route. The stamp holds the
+  unit's own already. The clock of the output is the one the stamps are in.
+- A handler that the system calls, the observer of a notice included, gets its data
+  through the gate of `apple/gate.rs`, which frees it only once no call is inside and
+  lets no later one in.
 
 `apple/coreaudio.rs` holds the safe wrappers of the HAL and of AVFAudio's permission
 to record, and the microphone capture of `packages/app` is built on them.

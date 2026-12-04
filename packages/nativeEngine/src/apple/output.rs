@@ -8,14 +8,18 @@ use std::{
 
 use objc2_core_audio_types::{AudioTimeStamp, AudioTimeStampFlags};
 
+#[cfg(target_os = "macos")]
+use super::device as route;
+#[cfg(target_os = "ios")]
+use super::session as route;
 use super::{
     clock::{host_time_nanos, now_nanos},
-    device::{OutputDevice, PATH, describe_loss},
     error::AudioError,
     timeline::{Call, Stamp, Timeline, WIDEST_BUFFER, same_size},
     unit::PlayingUnit,
 };
 use crate::output::{AudioThread, CHANNELS, Failure, Granted, Output, Position};
+use route::{BUFFERS, MAKES_UP_CYCLES, PATH, REST, Route, describe_loss};
 
 const WARM_UP: Duration = Duration::from_millis(30);
 const CALL_WAIT: Duration = Duration::from_millis(50);
@@ -23,11 +27,6 @@ const CALL_LEFT: Duration = Duration::from_micros(100);
 const RESIZE_WAIT: Duration = Duration::from_millis(100);
 const RESIZE_POLL: Duration = Duration::from_millis(1);
 const NOT_WIDER: &str = "the system gave no wider one";
-
-#[derive(Clone, Copy)]
-pub struct Attempt {
-    buffer_frames: u32,
-}
 
 type Handler = Box<dyn Fn(&AudioTimeStamp, &mut [f32]) + Send + Sync>;
 
@@ -65,7 +64,7 @@ fn wider_buffer(granted: &Granted) -> Option<u32> {
 
 pub struct CoreAudio {
     _unit: PlayingUnit<Handler>,
-    device: OutputDevice,
+    route: Route,
     timeline: Arc<Timeline>,
     granted: Granted,
     resize_gaps: i32,
@@ -73,12 +72,11 @@ pub struct CoreAudio {
 }
 
 impl CoreAudio {
-    fn start(attempt: Attempt, audio: AudioThread, failure: Failure) -> Result<Self, AudioError> {
-        let device = OutputDevice::open(failure)?;
-        device.set_buffer_frames(attempt.buffer_frames)?;
-        let buffer_frames = device.buffer_frames()?.cast_signed();
-        let is_mono = device.is_mono;
-        let timeline = Arc::new(Timeline::new(device.latency_nanos));
+    fn start(attempt: u32, audio: AudioThread, failure: Failure) -> Result<Self, AudioError> {
+        let (route, unit) = Route::open(attempt, failure)?;
+        let buffer_frames = route.buffer_frames()?.cast_signed();
+        let is_mono = route.is_mono;
+        let timeline = Arc::new(Timeline::new(route.latency_nanos, MAKES_UP_CYCLES));
         let rendered = Arc::clone(&timeline);
         let handler: Handler = Box::new(move |time, output| {
             let entered_nanos = now_nanos();
@@ -97,11 +95,11 @@ impl CoreAudio {
             path: PATH.to_owned(),
             burst_frames: buffer_frames,
             buffer_frames,
-            capacity_frames: device.widest_buffer().min(WIDEST_BUFFER).cast_signed(),
+            capacity_frames: route.widest_buffer.min(WIDEST_BUFFER).cast_signed(),
         };
         Ok(Self {
-            _unit: device.unit()?.play(handler)?,
-            device,
+            _unit: unit.play(handler)?,
+            route,
             timeline,
             granted,
             resize_gaps: 0,
@@ -117,14 +115,14 @@ impl CoreAudio {
         spin(CALL_WAIT, || timeline.written() != written);
         spin(CALL_LEFT, || false);
         let gaps = timeline.gaps();
-        self.device.set_buffer_frames(buffer_frames)?;
+        self.route.set_buffer_frames(buffer_frames)?;
         let asked = Instant::now();
         while same_size(timeline.call_frames(), call_frames) && asked.elapsed() < RESIZE_WAIT {
             thread::sleep(RESIZE_POLL);
         }
         self.resize_gaps += timeline.gaps() - gaps;
         let granted = self
-            .device
+            .route
             .buffer_frames()
             .unwrap_or_else(|_| timeline.call_frames());
         let before = self.granted.buffer_frames;
@@ -139,18 +137,17 @@ impl CoreAudio {
 }
 
 impl Output for CoreAudio {
-    type Attempt = Attempt;
+    type Attempt = u32;
 
-    const ATTEMPTS: &'static [Attempt] = &[
-        Attempt { buffer_frames: 256 },
-        Attempt { buffer_frames: 512 },
-    ];
+    const ATTEMPTS: &'static [u32] = BUFFERS;
+
+    const REST: Option<Duration> = REST;
 
     fn clock_nanos() -> i64 {
         now_nanos()
     }
 
-    fn open(attempt: Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String> {
+    fn open(attempt: u32, audio: AudioThread, failure: Failure) -> Result<Self, String> {
         Self::start(attempt, audio, failure).map_err(|error| error.to_string())
     }
 

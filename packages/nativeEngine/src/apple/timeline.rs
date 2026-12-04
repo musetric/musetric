@@ -1,6 +1,6 @@
 use std::{
     hint,
-    sync::atomic::{AtomicI32, AtomicI64, AtomicU32, AtomicU64, Ordering, fence},
+    sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Ordering, fence},
 };
 
 use crate::output::{Position, SAMPLE_RATE};
@@ -10,7 +10,6 @@ const WIDEST_BUFFERS_OF_A_CALL: i64 = 2;
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
 const LONGEST_OVERLOAD_NANOS: i64 =
     WIDEST_BUFFERS_OF_A_CALL * WIDEST_BUFFER as i64 * NANOS_PER_SECOND / SAMPLE_RATE as i64;
-
 const SAME_SIZE_FRAMES: u32 = 1;
 const JUMP_FRAMES: f64 = 0.5;
 const WORDS: usize = 4;
@@ -26,6 +25,12 @@ pub(super) struct Call {
     pub(super) frames: u32,
     pub(super) entered_nanos: i64,
     pub(super) left_nanos: i64,
+}
+
+impl Call {
+    fn is_late_at(&self, nanos: i64) -> bool {
+        self.stamp.is_some_and(|stamp| nanos > stamp.host_nanos)
+    }
 }
 
 pub(super) const fn same_size(call_frames: u32, other_frames: u32) -> bool {
@@ -81,9 +86,11 @@ impl Latest {
 
 pub(super) struct Timeline {
     latency_nanos: i64,
+    makes_up_cycles: bool,
     written: AtomicI64,
     call_frames: AtomicU32,
     expected: AtomicU64,
+    was_late: AtomicBool,
     entered_nanos: AtomicI64,
     gaps: AtomicI32,
     overloads: AtomicI32,
@@ -91,12 +98,14 @@ pub(super) struct Timeline {
 }
 
 impl Timeline {
-    pub(super) fn new(latency_nanos: i64) -> Self {
+    pub(super) fn new(latency_nanos: i64, makes_up_cycles: bool) -> Self {
         Self {
             latency_nanos,
+            makes_up_cycles,
             written: AtomicI64::new(0),
             call_frames: AtomicU32::new(0),
             expected: AtomicU64::new(0),
+            was_late: AtomicBool::new(false),
             entered_nanos: AtomicI64::new(0),
             gaps: AtomicI32::new(0),
             overloads: AtomicI32::new(0),
@@ -115,7 +124,12 @@ impl Timeline {
         let sample_time = call.stamp.map_or(expected, |stamp| stamp.sample_time);
         let next = sample_time + f64::from(call.frames);
         self.expected.store(next.to_bits(), Ordering::Relaxed);
-        if same_size(call.frames, before) && (sample_time - expected).abs() > JUMP_FRAMES {
+        let is_late = self.makes_up_cycles && call.is_late_at(call.left_nanos);
+        let was_late = self.was_late.swap(is_late, Ordering::Relaxed);
+        let has_jumped = (sample_time - expected).abs() > JUMP_FRAMES;
+        let has_broken = is_late && !call.is_late_at(call.entered_nanos);
+        let is_gap = has_broken || (!was_late && (is_late || has_jumped));
+        if is_gap && same_size(call.frames, before) {
             if call.left_nanos - entered <= LONGEST_OVERLOAD_NANOS {
                 self.overloads.fetch_add(1, Ordering::Relaxed);
             }
@@ -180,7 +194,7 @@ mod tests {
 
     #[test]
     fn hands_out_whole_positions_while_the_audio_thread_records() {
-        let timeline = Arc::new(Timeline::new(LATENCY_NANOS));
+        let timeline = Arc::new(Timeline::new(LATENCY_NANOS, true));
         let recorded = Arc::clone(&timeline);
         let audio_thread = thread::spawn(move || {
             for index in 0..CALLS {
@@ -233,7 +247,7 @@ mod tests {
             ),
         ];
         for (name, calls, gaps) in cases {
-            let timeline = Timeline::new(0);
+            let timeline = Timeline::new(0, false);
             for heard in calls {
                 timeline.record(&call(*heard, 0));
             }
@@ -243,10 +257,88 @@ mod tests {
         }
     }
 
+    fn record_all(calls: &[Timed], makes_up_cycles: bool) -> Timeline {
+        let timeline = Timeline::new(0, makes_up_cycles);
+        for &(sample_time, [entered_nanos, left_nanos, host_nanos]) in calls {
+            timeline.record(&Call {
+                stamp: Some(Stamp {
+                    sample_time,
+                    host_nanos,
+                }),
+                frames: 256,
+                entered_nanos,
+                left_nanos,
+            });
+        }
+        timeline
+    }
+
+    #[test]
+    fn counts_the_calls_that_miss_their_stamp_once() {
+        let cases: [(&str, &[Timed], [i32; 2]); 6] = [
+            (
+                "calls in time",
+                &[
+                    (0.0, [0, 1, 7]),
+                    (256.0, [5, 10, 12]),
+                    (512.0, [10, 11, 17]),
+                ],
+                [0, 0],
+            ),
+            (
+                "a long call, the next ones catch up",
+                &[
+                    (0.0, [0, 1, 7]),
+                    (256.0, [5, 21, 12]),
+                    (512.0, [21, 21, 17]),
+                    (768.0, [21, 21, 23]),
+                ],
+                [1, 0],
+            ),
+            (
+                "a long call, the stamps jump after it",
+                &[
+                    (0.0, [0, 1, 7]),
+                    (256.0, [5, 13, 12]),
+                    (640.0, [14, 14, 20]),
+                ],
+                [1, 1],
+            ),
+            (
+                "a long call right after another",
+                &[
+                    (0.0, [0, 1, 7]),
+                    (256.0, [5, 13, 12]),
+                    (512.0, [13, 18, 17]),
+                ],
+                [2, 0],
+            ),
+            (
+                "a call that comes too late",
+                &[
+                    (0.0, [0, 1, 7]),
+                    (256.0, [13, 13, 12]),
+                    (512.0, [13, 13, 17]),
+                ],
+                [1, 0],
+            ),
+            (
+                "the first call of an output",
+                &[(0.0, [0, 8, 7]), (256.0, [8, 8, 12])],
+                [0, 0],
+            ),
+        ];
+        for (name, calls, gaps) in cases {
+            let counted =
+                [true, false].map(|makes_up_cycles| record_all(calls, makes_up_cycles).gaps());
+            assert_eq!(counted, gaps, "{name}");
+        }
+    }
+
     #[test]
     fn takes_no_gap_for_an_overload_that_the_widest_buffer_does_not_cover() {
         let longest = LONGEST_OVERLOAD_NANOS;
-        let cases: [(&str, [Timed; 2], [i32; 2]); 3] = [
+        let cases: [(&str, [Timed; 2], [i32; 2]); 4] = [
             (
                 "the longest overload",
                 [(0.0, [0, 1, 7]), (2_304.0, [longest - 1, longest, longest])],
@@ -255,6 +347,11 @@ mod tests {
             (
                 "a longer one",
                 [(0.0, [0, 1, 7]), (2_304.0, [longest, longest + 1, longest])],
+                [1, 0],
+            ),
+            (
+                "a pause, the stamps go on",
+                [(0.0, [0, 1, 7]), (256.0, [longest * 9, longest * 9, 12])],
                 [1, 0],
             ),
             (
@@ -267,18 +364,7 @@ mod tests {
             ),
         ];
         for (name, calls, gaps) in cases {
-            let timeline = Timeline::new(0);
-            for (sample_time, [entered_nanos, left_nanos, host_nanos]) in calls {
-                timeline.record(&Call {
-                    stamp: Some(Stamp {
-                        sample_time,
-                        host_nanos,
-                    }),
-                    frames: 256,
-                    entered_nanos,
-                    left_nanos,
-                });
-            }
+            let timeline = record_all(&calls, true);
             assert_eq!([timeline.gaps(), timeline.overloads()], gaps, "{name}");
         }
     }

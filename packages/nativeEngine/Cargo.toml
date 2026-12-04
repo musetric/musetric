@@ -25,13 +25,19 @@ ndk-sys = { version = "=0.6.0", features = ["audio"] }
 wasapi = "=0.27.0"
 windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Performance", "Win32_System_Threading"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 block2 = "=0.6.2"
 objc2 = "=0.6.5"
+objc2-core-audio-types = { version = "=0.3.2", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
 objc2-avf-audio = { version = "=0.3.2", default-features = false, features = ["std", "AVAudioApplication", "block2"] }
 objc2-core-audio = { version = "=0.3.2", default-features = false, features = ["std", "AudioHardware", "objc2-core-audio-types"] }
-objc2-core-audio-types = { version = "=0.3.2", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFString"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-avf-audio = { version = "=0.3.2", default-features = false, features = ["std", "AVAudioSession", "AVAudioSessionRoute", "AVAudioSessionTypes"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSError", "NSNotification", "NSOperation", "NSString", "block2"] }
 
 [dev-dependencies]
 assert_no_alloc = { version = "=1.1.2", default-features = false, features = ["warn_debug", "warn_release"] }
