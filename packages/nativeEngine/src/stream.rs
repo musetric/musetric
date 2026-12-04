@@ -167,6 +167,7 @@ struct Stream<O> {
     heard: Option<Heard>,
     earlier_underruns: i32,
     underruns: i32,
+    keeps_buffer: bool,
     passed: Vec<String>,
     lost: Option<Loss>,
     silence: Option<Silence>,
@@ -333,6 +334,7 @@ impl OutputThread {
             heard,
             earlier_underruns: 0,
             underruns: 0,
+            keeps_buffer: false,
             passed: Vec::new(),
             lost: None,
             silence: None,
@@ -445,16 +447,14 @@ impl OutputThread {
         if stream.output.underruns() <= stream.underruns {
             return;
         }
-        let widened = stream.output.widen();
-        stream.underruns = stream.output.underruns();
-        if let Err(reason) = widened {
-            thread::park_timeout(PERIOD);
-            if stream.failure.code().is_none() {
-                self.page.failed(&reason);
+        if !stream.keeps_buffer {
+            if let Err(reason) = stream.output.widen() {
+                log::warn!("the output plays on with the buffer it has: {reason}");
+                stream.keeps_buffer = true;
             }
-            return;
+            self.keep_started(stream);
         }
-        self.keep_started(stream);
+        stream.underruns = stream.output.underruns();
     }
 
     fn tell_reopened<O: Output>(&self, stream: &mut Stream<O>) -> bool {

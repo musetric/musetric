@@ -22,6 +22,7 @@ const CALL_WAIT: Duration = Duration::from_millis(50);
 const CALL_LEFT: Duration = Duration::from_micros(100);
 const RESIZE_WAIT: Duration = Duration::from_millis(100);
 const RESIZE_POLL: Duration = Duration::from_millis(1);
+const NOT_WIDER: &str = "the system gave no wider one";
 
 #[derive(Clone, Copy)]
 pub struct Attempt {
@@ -126,9 +127,13 @@ impl CoreAudio {
             .device
             .buffer_frames()
             .unwrap_or_else(|_| timeline.call_frames());
-        log::info!("the output has a buffer of {granted} frames from now on");
+        let before = self.granted.buffer_frames;
         self.granted.burst_frames = granted.cast_signed();
         self.granted.buffer_frames = granted.cast_signed();
+        if self.granted.buffer_frames <= before {
+            return Err(AudioError::Unexpected(NOT_WIDER));
+        }
+        log::info!("the output has a buffer of {granted} frames from now on");
         Ok(())
     }
 }
