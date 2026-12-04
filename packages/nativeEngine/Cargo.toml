@@ -14,6 +14,7 @@ measure = ["dep:assert_no_alloc"]
 
 [dependencies]
 assert_no_alloc = { version = "=1.1.2", default-features = false, features = ["warn_debug", "warn_release"], optional = true }
+log = "=0.4.35"
 musetric-dsp = { path = "../dsp", default-features = false }
 rtrb = "=0.4.1"
 
@@ -26,7 +27,6 @@ windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_P
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "=0.6.2"
-log = "=0.4.35"
 objc2 = "=0.6.5"
 objc2-avf-audio = { version = "=0.3.2", default-features = false, features = ["std", "AVAudioApplication", "block2"] }
 objc2-core-audio = { version = "=0.3.2", default-features = false, features = ["std", "AudioHardware", "HostTime", "objc2-core-audio-types"] }

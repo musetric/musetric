@@ -242,8 +242,10 @@ tested on every system. The output's thread, which a lost stream has to wake, is
 parked, so there it reads the position 32 times a second.
 
 On macOS there is no output yet. `apple/coreaudio.rs` holds the safe wrappers of
-CoreAudio's HAL and of AVFAudio's permission to record, the crate's only unsafe
-code there, and the microphone capture of `packages/app` is built on them.
+CoreAudio's HAL and of AVFAudio's permission to record, and the microphone capture
+of `packages/app` is built on them. A handler that the system calls gets its data
+through the gate of `apple/gate.rs`, which frees it only once no call is inside and
+lets no later one in.
 
 ## Rules
 

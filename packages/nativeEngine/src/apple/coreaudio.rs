@@ -34,6 +34,8 @@ use objc2_core_audio_types::{
 };
 use objc2_core_foundation::{CFRetained, CFString};
 
+use super::gate::Gated;
+
 const NO_ERROR: i32 = 0;
 const FLOAT_BITS: u32 = 32;
 const NANOS_PER_MS: f64 = 1_000_000.0;
@@ -317,7 +319,7 @@ pub struct Input<'data> {
     pub channels: usize,
 }
 
-unsafe extern "C-unwind" fn receive<H: Fn(&Input<'_>) + Sync>(
+unsafe extern "C-unwind" fn receive<H: Fn(&Input<'_>) + 'static>(
     _: AudioObjectID,
     _: NonNull<AudioTimeStamp>,
     input: NonNull<AudioBufferList>,
@@ -326,7 +328,6 @@ unsafe extern "C-unwind" fn receive<H: Fn(&Input<'_>) + Sync>(
     _: NonNull<AudioTimeStamp>,
     data: *mut c_void,
 ) -> i32 {
-    let handler = unsafe { &*data.cast_const().cast::<H>() };
     let list = unsafe { input.as_ref() };
     let [buffer] = &list.mBuffers;
     if list.mNumberBuffers == 0 || buffer.mData.is_null() || buffer.mNumberChannels == 0 {
@@ -338,36 +339,37 @@ unsafe extern "C-unwind" fn receive<H: Fn(&Input<'_>) + Sync>(
             buffer.mDataByteSize as usize / size_of::<f32>(),
         )
     };
-    handler(&Input {
+    let received = Input {
         time: unsafe { time.as_ref() },
         samples,
         channels: buffer.mNumberChannels as usize,
-    });
+    };
+    unsafe { Gated::<H>::enter(data, |handler| handler(&received)) };
     NO_ERROR
 }
 
-pub struct InputProc<H> {
+pub struct InputProc<H: 'static> {
     device: Device,
     id: AudioDeviceIOProcID,
-    _handler: Box<H>,
+    _handler: Gated<H>,
 }
 
 impl<H: Fn(&Input<'_>) + Send + Sync> InputProc<H> {
     pub fn start(device: Device, handler: H) -> Result<Self, AudioError> {
-        let boxed = Box::new(handler);
+        let gated = Gated::new(handler);
         let mut id: AudioDeviceIOProcID = None;
         check(unsafe {
             AudioDeviceCreateIOProcID(
                 device,
                 Some(receive::<H>),
-                ptr::from_ref::<H>(&boxed).cast_mut().cast(),
+                gated.context(),
                 NonNull::from(&mut id),
             )
         })?;
         let input = Self {
             device,
             id,
-            _handler: boxed,
+            _handler: gated,
         };
         check(unsafe { AudioDeviceStart(input.device, input.id) })?;
         Ok(input)
@@ -385,21 +387,20 @@ impl<H> Drop for InputProc<H> {
     }
 }
 
-unsafe extern "C-unwind" fn changed<H: Fn() + Sync>(
+unsafe extern "C-unwind" fn changed<H: Fn() + 'static>(
     _: AudioObjectID,
     _: u32,
     _: NonNull<AudioObjectPropertyAddress>,
     data: *mut c_void,
 ) -> i32 {
-    let handler = unsafe { &*data.cast_const().cast::<H>() };
-    handler();
+    unsafe { Gated::<H>::enter(data, |handler| handler()) };
     NO_ERROR
 }
 
-pub struct SystemListener<H> {
+pub struct SystemListener<H: 'static> {
     addresses: Vec<AudioObjectPropertyAddress>,
     listener: AudioObjectPropertyListenerProc,
-    handler: Box<H>,
+    handler: Gated<H>,
 }
 
 impl<H: Fn() + Send + Sync> SystemListener<H> {
@@ -410,7 +411,7 @@ impl<H: Fn() + Send + Sync> SystemListener<H> {
         let mut listener = Self {
             addresses: Vec::with_capacity(selectors.len()),
             listener: Some(changed::<H>),
-            handler: Box::new(handler),
+            handler: Gated::new(handler),
         };
         for selector in selectors {
             let property = address(*selector, Scope::Global);
@@ -419,18 +420,12 @@ impl<H: Fn() + Send + Sync> SystemListener<H> {
                     SYSTEM,
                     NonNull::from(&property),
                     listener.listener,
-                    listener.data(),
+                    listener.handler.context(),
                 )
             })?;
             listener.addresses.push(property);
         }
         Ok(listener)
-    }
-}
-
-impl<H> SystemListener<H> {
-    fn data(&self) -> *mut c_void {
-        ptr::from_ref::<H>(&self.handler).cast_mut().cast()
     }
 }
 
@@ -442,7 +437,7 @@ impl<H> Drop for SystemListener<H> {
                     SYSTEM,
                     NonNull::from(property),
                     self.listener,
-                    self.data(),
+                    self.handler.context(),
                 )
             });
             if let Err(error) = removed {

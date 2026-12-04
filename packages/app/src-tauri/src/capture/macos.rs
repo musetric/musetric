@@ -232,26 +232,42 @@ fn default_uid(selector: AudioObjectPropertySelector) -> Option<String> {
         .and_then(|device| uid(device).ok())
 }
 
+struct Ports {
+    input: Option<Port>,
+    output: Option<Port>,
+}
+
+fn read_ports(device: Device) -> Result<Ports, AudioError> {
+    let has_input = channels(device, Scope::Input)? > 0;
+    let has_output = channels(device, Scope::Output)? > 0;
+    if !has_input && !has_output {
+        return Ok(Ports {
+            input: None,
+            output: None,
+        });
+    }
+    let port = Port {
+        id: uid(device)?,
+        label: label(device)?,
+    };
+    Ok(Ports {
+        input: has_input.then(|| port.clone()),
+        output: has_output.then_some(port),
+    })
+}
+
 fn read_devices() -> Result<Devices, AudioError> {
     let mut inputs = Vec::new();
     let mut outputs = Vec::new();
     for device in system_devices()? {
-        let has_input = channels(device, Scope::Input)? > 0;
-        let has_output = channels(device, Scope::Output)? > 0;
-        if !has_input && !has_output {
-            continue;
-        }
-        let port = Port {
-            id: uid(device)?,
-            label: label(device)?,
-        };
-        match (has_input, has_output) {
-            (true, true) => {
-                outputs.push(port.clone());
-                inputs.push(port);
+        match read_ports(device) {
+            Ok(ports) => {
+                inputs.extend(ports.input);
+                outputs.extend(ports.output);
             }
-            (true, false) => inputs.push(port),
-            (false, _) => outputs.push(port),
+            Err(error) => {
+                log::warn!("could not read an audio device, so the list goes without it: {error}");
+            }
         }
     }
     Ok(Devices {
