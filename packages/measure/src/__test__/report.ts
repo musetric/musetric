@@ -40,11 +40,23 @@ const formatSpread = (spread: Spread) =>
 const toMs = (frameCount: number, sampleRate: number) =>
   Math.round((frameCount / sampleRate) * 1000);
 
+const formatOutputs = (runs: ProtocolTraffic[]) => {
+  const allocations = runs.flatMap((run) => run.allocations ?? []);
+  return [
+    `underruns ${runs.map((run) => run.underruns).join(', ')}`,
+    ...(allocations.length > 0
+      ? [`allocations ${allocations.join(', ')}`]
+      : []),
+    ...new Set(runs.flatMap((run) => run.output ?? [])),
+  ].join('; ');
+};
+
 export const formatProtocol = (runs: ProtocolTraffic[]) => {
   const engines = [...new Set(runs.map((run) => run.engine))].join(' and ');
   const sum = (count: (run: ProtocolTraffic) => number) =>
     runs.reduce((total, run) => total + count(run), 0);
-  return `Engine: ${engines}; its protocol carried ${sum((run) => run.commands)} commands, ${sum((run) => run.events)} events and ${sum((run) => run.playheadLines)} playhead lines.`;
+  return `Engine: ${engines}; its protocol carried ${sum((run) => run.commands)} commands, ${sum((run) => run.events)} events and ${sum((run) => run.playheadLines)} playhead lines.
+Output, counted since it opened, after each run: ${formatOutputs(runs)}.`;
 };
 
 export const formatLatency = (latency: PageLatency) => {

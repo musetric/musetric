@@ -257,7 +257,7 @@ export const measureCursor = async (
     unsubscribeBuffering();
     unsubscribeWrites();
   }
-  const protocol = finishProtocol();
+  const protocol = await finishProtocol();
   const log = await hooks.workers.takeFrames();
   const first = frames.at(0);
   const last = frames.at(-1);

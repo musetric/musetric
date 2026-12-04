@@ -6,6 +6,9 @@ export type ProtocolTraffic = {
   commands: number;
   events: number;
   playheadLines: number;
+  underruns: number;
+  allocations?: number;
+  output?: string;
 };
 
 export const watchProtocol = (hooks: PageHooks) => {
@@ -17,13 +20,17 @@ export const watchProtocol = (hooks: PageHooks) => {
   const unsubscribe = hooks.listenProtocol((entry) => {
     counts[entry.channel] += 1;
   });
-  return (): ProtocolTraffic => {
+  return async (): Promise<ProtocolTraffic> => {
     unsubscribe();
+    const { underruns, allocations, output } = await hooks.measure({});
     return {
       engine: hooks.engine.opened.engine,
       commands: counts.command,
       events: counts.event,
       playheadLines: counts.playhead,
+      underruns,
+      allocations,
+      output,
     };
   };
 };
