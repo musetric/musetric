@@ -3073,6 +3073,8 @@ dependencies = [
  "musetric-native-engine",
  "ndk-sys",
  "rtrb",
+ "wasapi",
+ "windows",
 ]
 
 [[package]]

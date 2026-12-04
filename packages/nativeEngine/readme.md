@@ -84,6 +84,15 @@ On Android it is `aaudio.rs`: an exclusive stream of low latency with the stereo
 channel mask, which MMAP takes where the system has the mask (API 32), then a
 shared one with a count of two channels, and last the same without low latency.
 
+On Windows it is `wasapi.rs`: a shared stream on the output that is the system's
+default when it opens, at the smallest period `IAudioClient3` gives, then, where
+the device mixes at another rate or another count of channels, with the system's
+own conversion. Its audio thread runs as "Pro Audio" of the multimedia scheduler,
+wakes once a period and keeps written the fewest whole periods that hold 256
+frames. WASAPI counts no underruns, so the thread takes one when the stream's
+clock falls behind the performance counter by more than half a period between
+two groups of 8 readings.
+
 ## Rules
 
 - The callback allocates, locks and posts nothing: whatever changes the

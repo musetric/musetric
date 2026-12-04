@@ -17,14 +17,21 @@ use tauri_plugin_window_state::StateFlags;
 use crate::assets::TauriAssets;
 
 mod assets;
+#[cfg(any(
+    target_os = "android",
+    target_os = "windows",
+    target_os = "macos",
+    test
+))]
+mod blocking;
 #[cfg(any(target_os = "windows", target_os = "macos", test))]
 mod capture;
 #[cfg(desktop)]
 mod download;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "windows"))]
 mod engine;
 
-#[cfg(all(target_os = "android", feature = "measure"))]
+#[cfg(all(any(target_os = "android", target_os = "windows"), feature = "measure"))]
 #[global_allocator]
 static MEASURED_ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 #[cfg(mobile)]
@@ -85,7 +92,11 @@ pub fn run() {
 }
 
 fn run_app() -> tauri::Result<()> {
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    let builder = tauri::Builder::default()
+        .plugin(capture::init())
+        .plugin(engine::init());
+    #[cfg(target_os = "macos")]
     let builder = tauri::Builder::default().plugin(capture::init());
     #[cfg(all(desktop, not(any(target_os = "windows", target_os = "macos"))))]
     let builder = tauri::Builder::default();

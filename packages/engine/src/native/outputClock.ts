@@ -2,7 +2,6 @@ import {
   type EngineOutputClock,
   type OutputClockReading,
 } from '../audioOutput/outputClock.js';
-import { readAndroidClockOffset } from '../audioSession/android.js';
 import { type NativeClock } from './bridge.js';
 
 const nanosPerMs = 1_000_000;
@@ -10,22 +9,15 @@ const nanosPerSecond = 1_000_000_000;
 const moveSeconds = 0.0005;
 const aheadReadings = 9;
 
-const readMonotonicOffsetMs = (): number => {
-  const offset = readAndroidClockOffset();
-  if (offset === undefined) {
-    throw new Error("The native engine needs the app's monotonic clock");
-  }
-  return offset;
-};
-
 export type NativeOutputClock = EngineOutputClock & {
+  open: (clockOffsetMs: number) => void;
   update: (clock: NativeClock) => void;
 };
 
 export const createNativeOutputClock = (
   sampleRate: number,
 ): NativeOutputClock => {
-  const offsetMs = readMonotonicOffsetMs();
+  let offsetMs: number | undefined = undefined;
   const listeners = new Set<(reading: OutputClockReading) => void>();
   let published: OutputClockReading | undefined = undefined;
   const aheads: number[] = [];
@@ -55,7 +47,13 @@ export const createNativeOutputClock = (
       published = undefined;
       aheads.length = 0;
     },
+    open: (clockOffsetMs) => {
+      offsetMs = clockOffsetMs;
+    },
     update: (clock) => {
+      if (offsetMs === undefined) {
+        return;
+      }
       const heardMs = clock.nanos / nanosPerMs - offsetMs;
       aheads.push(
         Math.max(

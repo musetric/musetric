@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createNativeOutputClock } from '../outputClock.js';
 
 const rate = 48_000;
@@ -7,20 +7,14 @@ const nanosPerFrame = 1_000_000_000 / rate;
 const delayFrames = 1_440;
 
 describe('the native output clock', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it('keeps its delay when the written frames step by bursts', () => {
     let seed = 7;
     const jitter = () => {
       seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
       return Math.floor((seed / 2_147_483_648) * burst);
     };
-    vi.stubGlobal('window', {
-      MusetricClock: { now: () => performance.now() },
-    });
     const clock = createNativeOutputClock(rate);
+    clock.open(0);
     const delays: number[] = [];
     clock.subscribe((reading) => {
       delays.push(reading.renderAhead);

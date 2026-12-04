@@ -17,6 +17,7 @@ import {
 import {
   type NativeBridge,
   type NativeClock,
+  type NativeOpened,
   type NativeTake,
 } from './bridge.js';
 
@@ -44,6 +45,7 @@ eventLengths[PlayerEventKind.RequestWindow] = windowWordCount;
 export type NativeRuntimeOptions = {
   bridge: NativeBridge;
   port: MessagePort;
+  onOpened: (opened: NativeOpened) => void;
   onClock: (clock: NativeClock) => void;
 };
 
@@ -215,6 +217,7 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
       .open()
       .then((opened) => {
         console.info('The native engine plays through', opened.output);
+        options.onOpened(opened);
         bindData(message.dataPort);
         bindCommands();
         port.methods.booted();

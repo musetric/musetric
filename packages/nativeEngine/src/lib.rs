@@ -8,6 +8,10 @@ pub mod native;
 pub mod output;
 pub mod pages;
 mod stream;
+#[cfg(target_os = "windows")]
+mod wasapi;
+#[cfg(target_os = "windows")]
+mod win32;
 
 use std::sync::Arc;
 
@@ -18,6 +22,8 @@ use rtrb::RingBuffer;
 pub use aaudio::AAudio as System;
 pub use callback::Callback;
 pub use control::{Control, Events, Refusal, Refused};
+#[cfg(target_os = "windows")]
+pub use wasapi::Wasapi as System;
 
 use callback::{Queues, Shared};
 

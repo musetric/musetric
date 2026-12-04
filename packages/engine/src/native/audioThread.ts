@@ -16,6 +16,9 @@ export const createNativeAudioThread =
     const runtime = createNativeRuntime({
       bridge: options.bridge,
       port: channel.port2,
+      onOpened: (opened) => {
+        options.outputClock.open(opened.clockOffsetMs);
+      },
       onClock: options.outputClock.update,
     });
     return Promise.resolve({
