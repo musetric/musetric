@@ -130,7 +130,7 @@ export const createEngine = (): Engine => {
   store.subscribe(isClockNeeded, outputClock.setActive);
 
   const ref: Engine = {
-    opened: { engine: parts.kind, sampleRate },
+    opened: { engine: parts.kind, card: parts.card, sampleRate },
     supports: (feature) => features[feature],
     measurePoints:
       capturedTap && protocolTap

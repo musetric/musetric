@@ -10,8 +10,11 @@ export type EngineKind = 'browser' | 'native';
 export type EngineFeature =
   'monitoring' | 'outputChoice' | 'duplex' | 'recording';
 
+export type EngineCard = 'page' | 'none';
+
 export type EngineOpened = {
   engine: EngineKind;
+  card: EngineCard;
   sampleRate: number;
 };
 

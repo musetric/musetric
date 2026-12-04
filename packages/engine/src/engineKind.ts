@@ -13,10 +13,11 @@ import {
 } from './player/audioThread.js';
 import { type PlayerWindow } from './player/protocol.cross.js';
 import { type CompileStretch } from './player/stretchModule.js';
-import { type EngineKind } from './protocol.cross.js';
+import { type EngineCard, type EngineKind } from './protocol.cross.js';
 
 export type EngineKindParts = {
   kind: EngineKind;
+  card: EngineCard;
   outputClock: EngineOutputClock;
   createAudioOutput: (routesOutputBySystem: boolean) => EngineAudioOutput;
   createAudioThread: (
@@ -31,6 +32,7 @@ export const createBrowserEngineParts = (
   getContext: () => AudioContext,
 ): EngineKindParts => ({
   kind: 'browser',
+  card: 'page',
   outputClock: createEngineOutputClock(getContext()),
   createAudioOutput: (routesOutputBySystem) =>
     createEngineAudioOutput(getContext(), routesOutputBySystem),
