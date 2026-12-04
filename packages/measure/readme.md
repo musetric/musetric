@@ -60,9 +60,10 @@ output that the commands mute and unmute, injects a fault and tells the frames
 of a take the engine sent, and the streams of what crosses the protocol and of
 the raw capture. What uses them lives in `src/__test__/injected`, which
 `measureBuild.vite.ts` puts into the page and its workers of such a build and of
-no other; it reaches no internals of the audio thread, and every report names
-the engine that answered. The variable goes before the
-[app's commands](../app/readme.md#commands).
+no other; it reaches no internals of the audio thread. Every report names the
+engine that answered and its output's underruns, and of a native engine the path
+of its output and the allocations of its audio thread too. The variable goes
+before the [app's commands](../app/readme.md#commands).
 
 - **A command sends the page data, never code.** The calls are a closed list,
   `src/__test__/calls.ts`, and the page refuses any other. Where an inspector

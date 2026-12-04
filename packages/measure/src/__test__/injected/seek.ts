@@ -123,7 +123,7 @@ export const measureSeek = async (
     unsubscribe();
     requestWatch.stop();
   }
-  const protocol = finishProtocol();
+  const protocol = await finishProtocol();
 
   return {
     sampleRate,
