@@ -243,11 +243,29 @@ two groups of 8 readings. The arithmetic of its periods, `periods.rs`, builds an
 tested on every system. The output's thread, which a lost stream has to wake, is
 parked, so there it reads the position 32 times a second.
 
-On macOS there is no output yet. `apple/coreaudio.rs` holds the safe wrappers of
-CoreAudio's HAL and of AVFAudio's permission to record, and the microphone capture
-of `packages/app` is built on them. A handler that the system calls gets its data
-through the gate of `apple/gate.rs`, which frees it only once no call is inside and
-lets no later one in.
+On macOS it is `apple/output.rs`, over the system's output unit on the device that is
+the default one when the stream opens. The unit takes 48 kHz and converts to the rate
+of the device, whose buffer, this process's own, is all that the engine sets. The
+device, its latency, its buffer and its listeners are in `apple/device.rs`; the unit,
+the positions, the clock and the output know nothing of the HAL.
+
+- The buffer is a time, 256, 512 or 1024 frames of the stream, asked of the device in
+  whole frames of its own rate. A driver may give a longer one, so `widen` asks for the
+  first of these times that is at least half as long again as the buffer in force.
+- `widen` asks right after a callback, from a thread that is awake: at another moment
+  the change tears the sound. A tear of its own is not counted as a gap.
+- A gap is a jump of the stamp. It asks for a wider buffer only where the widest one
+  would cover it. A longer one is a pause by the system or a stuck callback.
+- The unit maps channels and mixes none, so a device with one channel gets the mix of
+  the two in both.
+- A position is the callback's stamp plus the latency of the device and of its stream.
+  The stamp holds the unit's own already. The clock of the output is the one the stamps
+  are in.
+- A handler that the system calls gets its data through the gate of `apple/gate.rs`,
+  which frees it only once no call is inside and lets no later one in.
+
+`apple/coreaudio.rs` holds the safe wrappers of the HAL and of AVFAudio's permission
+to record, and the microphone capture of `packages/app` is built on them.
 
 ## Rules
 

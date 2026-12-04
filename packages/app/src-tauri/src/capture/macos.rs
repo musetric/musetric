@@ -9,10 +9,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use musetric_native_engine::apple::coreaudio::{
-    AudioError, Device, Input, InputProc, Permission, Scope, SystemListener, channels,
-    current_host_time, device_of_uid, host_time_ms, input_format, name, record_permission,
-    request_record_permission, system_device, system_devices, transport, uid,
+use musetric_native_engine::apple::{
+    clock::{current_host_time, host_time_ms},
+    coreaudio::{
+        Device, Input, InputProc, Permission, PropertyListener, SYSTEM, Scope, channels,
+        device_of_uid, input_format, name, record_permission, request_record_permission,
+        system_device, system_devices, transport, uid,
+    },
+    error::AudioError,
 };
 use objc2_core_audio::{
     AudioObjectPropertySelector, kAudioDeviceTransportTypeBluetooth,
@@ -69,7 +73,7 @@ impl Drop for CoreAudioStream {
 }
 
 pub(crate) struct CoreAudioWatch {
-    _listener: SystemListener<ChangeSink>,
+    _listener: PropertyListener<ChangeSink>,
 }
 
 struct HostClock {
@@ -372,7 +376,7 @@ impl CaptureSystem for CoreAudio {
 
     fn watch(on_change: ChangeSink) -> Result<CoreAudioWatch, String> {
         Ok(CoreAudioWatch {
-            _listener: SystemListener::listen(&WATCHED, on_change)
+            _listener: PropertyListener::listen(SYSTEM, &WATCHED, on_change)
                 .map_err(|error| error.to_string())?,
         })
     }
