@@ -29,7 +29,9 @@ private const val EVENT_NAME = "musetric:media"
 private const val CHANNEL_ID = "playback"
 private const val COMMAND_ACTION = "com.musetric.client.MEDIA_COMMAND"
 private const val COMMAND_EXTRA = "command"
+private const val PLAY_COMMAND = "play"
 private const val PAUSE_COMMAND = "pause"
+private const val SEEK_COMMAND = "seek"
 private const val SESSION_ACTIONS =
   PlaybackState.ACTION_PLAY or
     PlaybackState.ACTION_PAUSE or
@@ -37,13 +39,25 @@ private const val SESSION_ACTIONS =
     PlaybackState.ACTION_STOP or
     PlaybackState.ACTION_SEEK_TO
 
-private class MediaState(
+private data class MediaState(
   val title: String,
   val durationMs: Long,
   val positionMs: Long,
   val playing: Boolean,
   val speed: Float,
-)
+) {
+  fun following(now: NowPlaying?) =
+    if (now == null) {
+      copy(playing = false)
+    } else {
+      copy(
+        durationMs = now.durationMs,
+        positionMs = now.positionMs,
+        playing = now.playing,
+        speed = now.speed,
+      )
+    }
+}
 
 internal class MediaSessionBridge(
   private val activity: Activity,
@@ -75,12 +89,16 @@ internal class MediaSessionBridge(
   private val commands =
     object : BroadcastReceiver() {
       override fun onReceive(context: Context, intent: Intent) {
-        when (val command = intent.getStringExtra(COMMAND_EXTRA) ?: return) {
+        when (intent.getStringExtra(COMMAND_EXTRA)) {
+          PLAY_COMMAND -> play()
           PAUSE_COMMAND -> pause()
-          else -> emit(command, null)
         }
       }
     }
+
+  init {
+    NativeEngine.onShow = { now -> shown?.let { apply(it.following(now)) } }
+  }
 
   @JavascriptInterface
   fun update(json: String) {
@@ -93,7 +111,7 @@ internal class MediaSessionBridge(
         playing = value.getBoolean("playing"),
         speed = value.getDouble("speed").toFloat(),
       )
-    activity.runOnUiThread { apply(state) }
+    activity.runOnUiThread { apply(NativeEngine.now?.let(state::following) ?: state) }
   }
 
   @JavascriptInterface
@@ -119,16 +137,21 @@ internal class MediaSessionBridge(
       audioManager.abandonAudioFocusRequest(audioFocus)
       return
     }
-    if (audioManager.requestAudioFocus(audioFocus) == AudioManager.AUDIOFOCUS_REQUEST_FAILED) {
-      emit(PAUSE_COMMAND, null)
+    if (!takeAudioFocus()) {
+      pause()
     }
   }
+
+  private fun takeAudioFocus(): Boolean =
+    audioManager.requestAudioFocus(audioFocus) != AudioManager.AUDIOFOCUS_REQUEST_FAILED
 
   private fun apply(state: MediaState) {
     val previous = shown
     shown = state
-    if (previous == null || state.playing != previous.playing) {
+    if (!state.playing || previous?.playing != true) {
       followAudioFocus(state.playing)
+    }
+    if (state.playing != previous?.playing) {
       followPlaying(state.playing)
     }
     val current = session ?: createSession()
@@ -181,13 +204,13 @@ internal class MediaSessionBridge(
     val created = MediaSession(activity, BRIDGE_NAME)
     created.setCallback(
       object : MediaSession.Callback() {
-        override fun onPlay() = emit("play", null)
+        override fun onPlay() = play()
 
         override fun onPause() = pause()
 
         override fun onStop() = pause()
 
-        override fun onSeekTo(pos: Long) = emit("seek", pos)
+        override fun onSeekTo(pos: Long) = send(SEEK_COMMAND, pos)
       },
     )
     created.setSessionActivity(openActivity())
@@ -195,9 +218,20 @@ internal class MediaSessionBridge(
     return created
   }
 
-  private fun pause() {
-    NativeEngine.interrupt()
-    emit(PAUSE_COMMAND, null)
+  private fun play() {
+    if (!NativeEngine.open || takeAudioFocus()) {
+      send(PLAY_COMMAND)
+    }
+  }
+
+  private fun pause() = send(PAUSE_COMMAND)
+
+  private fun send(command: String, positionMs: Long? = null) {
+    if (NativeEngine.open) {
+      NativeEngine.order(command, positionMs)
+    } else {
+      emit(command, positionMs)
+    }
   }
 
   private fun emit(action: String, positionMs: Long?) {
@@ -210,7 +244,7 @@ internal class MediaSessionBridge(
   }
 
   private fun buildNotification(current: MediaSession, state: MediaState): Notification {
-    val command = if (state.playing) PAUSE_COMMAND else "play"
+    val command = if (state.playing) PAUSE_COMMAND else PLAY_COMMAND
     val action =
       Notification.Action.Builder(
           if (state.playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,

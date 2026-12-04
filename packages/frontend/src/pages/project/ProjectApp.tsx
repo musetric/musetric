@@ -33,7 +33,7 @@ export type ProjectAppProps = {
 export const ProjectApp: FC<ProjectAppProps> = (props) => {
   const { project } = props;
   const playerFailed = useEngineStore(
-    (state) => state.statuses.player === 'error',
+    (state) => state.statuses.player === 'error' || state.outputClosed,
   );
   const takeRefused = useEngineStore(
     (state) => state.takeRefusal !== undefined,

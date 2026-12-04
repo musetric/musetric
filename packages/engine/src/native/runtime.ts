@@ -108,6 +108,9 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
     } else if (event.type === 'reopened') {
       console.info('The native engine lost its output:', event.report);
       options.onReopened();
+    } else if (event.type === 'closed') {
+      console.info('The native engine found no output:', event.reason);
+      port.methods.outputClosed();
     } else {
       fail(event.reason);
     }

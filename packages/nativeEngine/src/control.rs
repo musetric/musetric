@@ -24,6 +24,8 @@ pub enum Refused {
     Recording,
     Full,
     Takes,
+    Unmounted,
+    Closed,
 }
 
 impl fmt::Display for Refused {
@@ -33,6 +35,8 @@ impl fmt::Display for Refused {
             Self::Recording => "the engine records nothing until its input comes",
             Self::Full => "the engine's queue is full",
             Self::Takes => "a take lies on the track of a stem",
+            Self::Unmounted => "no song is loaded",
+            Self::Closed => "the engine is closed",
         })
     }
 }
@@ -52,6 +56,7 @@ pub struct Control {
     spare: Vec<Vec<f32>>,
     refusals: Vec<Refusal>,
     lost_refusals: usize,
+    song: Option<f64>,
 }
 
 impl Control {
@@ -67,6 +72,7 @@ impl Control {
             spare: Vec::new(),
             refusals: Vec::new(),
             lost_refusals: 0,
+            song: None,
         }
     }
 
@@ -146,7 +152,19 @@ impl Control {
         ) {
             return Err(Refused::Recording);
         }
+        match command {
+            Command::Transport(Transport::Remote(_)) if self.song.is_none() => {
+                return Err(Refused::Unmounted);
+            }
+            Command::Mount { frame_count } => self.song = Some(frame_count),
+            Command::Unmount => self.song = None,
+            _ => (),
+        }
         self.send(Change::Command(command))
+    }
+
+    pub(crate) const fn song(&self) -> Option<f64> {
+        self.song
     }
 
     pub fn reserve(&mut self, slot_count: usize, track_count: usize) -> Result<(), Refused> {
@@ -195,6 +213,7 @@ impl Control {
     }
 
     pub fn restart(&mut self) -> Result<(), Refused> {
+        self.song = None;
         self.send(Change::Restart(Box::new(Player::new(self.sample_rate))))
     }
 }

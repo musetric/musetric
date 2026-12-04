@@ -9,6 +9,7 @@ pub mod output;
 pub mod pages;
 #[cfg(any(target_os = "windows", test))]
 mod periods;
+pub mod remote;
 mod stream;
 #[cfg(feature = "measure")]
 mod times;

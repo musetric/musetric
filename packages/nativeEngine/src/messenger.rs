@@ -12,8 +12,9 @@ use musetric_dsp::{page_window::Window, player::words};
 
 use crate::{
     Events, Refusal,
-    output::Started,
+    output::{Started, nanos_to_frames},
     pages::{Data, Order},
+    remote::{Follower, Heard},
 };
 
 const PERIOD: Duration = Duration::from_millis(5);
@@ -30,6 +31,12 @@ pub struct Clock {
     pub allocations: u32,
     pub buffer_frames: i32,
     pub burst_frames: i32,
+}
+
+impl Clock {
+    fn heard_at(&self, nanos: i64) -> f64 {
+        self.frame + nanos_to_frames(nanos - self.nanos)
+    }
 }
 
 #[must_use]
@@ -50,6 +57,7 @@ pub trait Page: Send + Sync {
     fn failed(&self, reason: &str);
     fn clock(&self, clock: &Clock);
     fn reopened(&self, report: &str);
+    fn closed(&self, reason: &str);
 }
 
 #[derive(Default)]
@@ -65,6 +73,8 @@ pub struct Messenger {
     pub page: Arc<dyn Page>,
     pub orders: Sender<Order>,
     pub shared: Arc<Shared>,
+    pub(crate) follower: Option<Follower>,
+    pub(crate) clock_nanos: fn() -> i64,
 }
 
 impl Messenger {
@@ -77,6 +87,10 @@ impl Messenger {
             thread::sleep(PERIOD);
             read.clear();
             let failed = self.events.read(&mut read);
+            let due = clocked.elapsed() >= CLOCK_PERIOD;
+            if due || !read.is_empty() {
+                self.tell_card(&read);
+            }
             posted.clear();
             if !self.split(&read, &mut posted) {
                 self.page.failed("the engine posted words it does not know");
@@ -87,7 +101,7 @@ impl Messenger {
             if failed {
                 self.post_failure();
             }
-            if clocked.elapsed() >= CLOCK_PERIOD {
+            if due {
                 clocked = Instant::now();
                 self.post_clock();
                 self.post_refusals(&mut lost_refusals);
@@ -95,7 +109,27 @@ impl Messenger {
         }
     }
 
-    fn post_failure(&self) {
+    fn tell_card(&mut self, events: &[f64]) {
+        let heard = Heard {
+            events,
+            song: self.song(),
+            output_frame: self
+                .heard()
+                .map(|clock| clock.heard_at((self.clock_nanos)())),
+        };
+        if let Some(follower) = &mut self.follower {
+            follower.follow(&heard);
+        }
+    }
+
+    fn song(&self) -> Option<f64> {
+        self.data.lock().ok().and_then(|data| data.control.song())
+    }
+
+    fn post_failure(&mut self) {
+        if let Some(follower) = &mut self.follower {
+            follower.stop();
+        }
         let lost = self.events.lost_words();
         if lost == 0 {
             self.page.failed("the native engine's audio thread failed");
@@ -128,10 +162,13 @@ impl Messenger {
     }
 
     fn post_clock(&self) {
-        let clock = self.shared.clock.lock().ok().and_then(|found| *found);
-        if let Some(found) = clock {
+        if let Some(found) = self.heard() {
             self.page.clock(&found);
         }
+    }
+
+    fn heard(&self) -> Option<Clock> {
+        self.shared.clock.lock().ok().and_then(|found| *found)
     }
 
     fn split(&self, read: &[f64], posted: &mut Vec<f64>) -> bool {

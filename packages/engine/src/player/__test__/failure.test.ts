@@ -301,6 +301,7 @@ describe('a failure of the player while a command waits for the worklet', () => 
         motion: 'rolling',
         frameIndex: 0,
         revision: seam.seeks.read().revision,
+        pauses: 0,
       },
     });
     expectFailed(seam);

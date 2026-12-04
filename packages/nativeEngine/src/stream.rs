@@ -6,7 +6,7 @@ use std::{
 
 use crate::{
     messenger::{Clock, Page, Shared},
-    output::{AudioThread, Failure, Output, SAMPLE_RATE, Started},
+    output::{AudioThread, Failure, Output, SAMPLE_RATE, Started, frames_to_f64, nanos_to_frames},
 };
 
 const PERIOD: Duration = Duration::from_millis(20);
@@ -15,19 +15,6 @@ const POSITION_POLL: Duration = Duration::from_millis(2);
 const LONGEST_CHECK: Duration = Duration::from_millis(100);
 const REOPEN_WAIT: Duration = Duration::from_secs(2);
 const REOPEN_PAUSE: Duration = Duration::from_millis(20);
-const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
-
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a frame of the stream is far below the f64 mantissa"
-)]
-const fn frames_to_f64(frames: i64) -> f64 {
-    frames as f64
-}
-
-fn nanos_to_frames(nanos: i64) -> f64 {
-    frames_to_f64(nanos) * f64::from(SAMPLE_RATE) / NANOS_PER_SECOND
-}
 
 #[derive(Clone, Copy)]
 struct Heard {
@@ -50,9 +37,9 @@ struct Loss {
 }
 
 impl Loss {
-    fn now(reason: String) -> Self {
+    fn now(reason: impl Into<String>) -> Self {
         Self {
-            reason,
+            reason: reason.into(),
             at: Instant::now(),
             told: None,
             brief_streams: 0,
@@ -228,10 +215,11 @@ impl OutputThread {
         let audio = self.audio.next_turn();
         let failure = Failure::of_this_thread();
         let output = O::open(attempt, audio.clone(), failure.clone())?;
-        if !last {
-            self.wait_position(&output, &failure, heard)?;
-        } else if heard.is_some() {
-            self.wait_position(&output, &failure, heard).ok();
+        if (!last || heard.is_some())
+            && let Err(reason) = self.wait_position(&output, &failure, heard)
+            && (!last || failure.code().is_some())
+        {
+            return Err(reason);
         }
         let Taken { base, delay } = take_over(&output, &audio, heard);
         Ok(Stream {
@@ -284,20 +272,17 @@ impl OutputThread {
         let earlier_underruns = stream.all_underruns();
         let heard = stream.heard;
         let again = stream.lost.and_then(Loss::again);
-        let lost = again.unwrap_or_else(|| Loss::now(reason.clone()));
+        let mut lost = again.unwrap_or_else(|| Loss::now(reason.as_str()));
         let mut waits = lost.brief_streams > 0;
         let mut tried = lost.brief_streams > 1;
         stream.audio.leave_turn();
         drop(stream.output);
         while !self.quits() {
             if tried && lost.at.elapsed() >= REOPEN_WAIT {
-                self.page
-                    .failed(&format!("{}, and then {reason}", lost.reason));
-                return None;
-            }
-            if waits {
-                thread::sleep(REOPEN_PAUSE);
-                self.pass_time::<O>(heard);
+                self.close_until_play::<O>(heard, &format!("{}, and then {reason}", lost.reason));
+                lost = Loss::now("the output was closed");
+            } else if waits {
+                self.pass_pause::<O>(heard);
             }
             match self.open(heard) {
                 Ok(found) => {
@@ -315,6 +300,22 @@ impl OutputThread {
             tried = true;
         }
         None
+    }
+
+    fn close_until_play<O: Output>(&self, heard: Option<Heard>, reason: &str) {
+        if self.audio.plays() {
+            self.audio.pause();
+            self.page.closed(reason);
+        }
+        while !self.quits() && !self.audio.plays() {
+            self.pass_pause::<O>(heard);
+            self.audio.pass_quantum();
+        }
+    }
+
+    fn pass_pause<O: Output>(&self, heard: Option<Heard>) {
+        thread::sleep(REOPEN_PAUSE);
+        self.pass_time::<O>(heard);
     }
 
     fn pass_time<O: Output>(&self, heard: Option<Heard>) {

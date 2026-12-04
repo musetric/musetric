@@ -48,6 +48,12 @@ impl PlayheadLine {
         self.loop_span.map_or(frame, |span| span.wrap(frame))
     }
 
+    #[must_use]
+    pub fn heard_at(&self, output_frame: f64) -> f64 {
+        self.at(output_frame.max(self.start_output_frame))
+            .min(self.end_frame)
+    }
+
     fn continues(&self, next: &Self) -> bool {
         next.revision.to_bits() == self.revision.to_bits()
             && (next.rate - self.rate).abs() <= RATE_TOLERANCE
