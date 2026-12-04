@@ -3,7 +3,8 @@ mod tests {
     use musetric_dsp::{
         page_mix::PageShape,
         player::{
-            Beats, Command, Player, PlayerCommandKind, PlayerEventKind, Remote, Transport, words,
+            Beats, Command, Load, Player, PlayerCommandKind, PlayerEventKind, Remote, Transport,
+            words,
         },
         render::{CHANNELS, Piece, QUANTUM, STEM_COUNT},
     };
@@ -835,6 +836,31 @@ mod tests {
                 .all(|ack| ack[1] < old),
             "the failed player's events came after its restart"
         );
+    }
+
+    #[test]
+    fn tells_how_much_the_player_does() {
+        use PlayerCommandKind as Kind;
+        let mut engine = open(RATE);
+        mount(&mut engine, &song());
+        let takes = engine.control.set_takes(Vec::new());
+        takes.expect("the takes are sent");
+        let steps = [
+            (vec![kind(Kind::SetTempo), 0.75], Load::Idle),
+            (
+                vec![kind(Kind::Play), 1.0, 1.0, 2_400.0, 0.0, 0.0],
+                Load::Stretched,
+            ),
+            (vec![kind(Kind::SetTempo), 1.0], Load::Plain),
+            (vec![kind(Kind::SetTranspose), 3.0], Load::Stretched),
+            (vec![kind(Kind::Stop), 2.0, 2.0, 10_000.0], Load::Idle),
+        ];
+        for (words, expected) in steps {
+            let sent = engine.control.send_words(&words);
+            sent.expect("the command is sent");
+            fill_for(&mut engine, 20);
+            assert_eq!(engine.callback.load(), expected, "after {words:?}");
+        }
     }
 
     #[test]

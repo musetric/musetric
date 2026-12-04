@@ -175,6 +175,7 @@ impl OutputThread {
                 return;
             };
             stream = running;
+            stream.output.keep_fast(self.audio.load());
             self.follow_underruns(&mut stream);
             self.publish(&mut stream);
             thread::park_timeout(PERIOD);

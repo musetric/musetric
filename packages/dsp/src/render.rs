@@ -132,7 +132,7 @@ impl Renderer {
     #[must_use]
     pub fn ready(&self, frame: i64) -> bool {
         let behind = !(self.song.bypassed() && self.lead.bypassed());
-        let takes_behind = behind || stretches(self.target, self.takes.pieces());
+        let takes_behind = behind || self.stretches();
         self.mixer.ready(frame, behind)
             && self
                 .mixer
@@ -247,6 +247,11 @@ impl Renderer {
             stems.mask = LEAD;
             lead.rest(frame, &mut |mut block: Block<'_>| stems.fill(&mut block));
         }
+    }
+
+    #[must_use]
+    pub fn stretches(&self) -> bool {
+        stretches(self.target, self.takes.pieces())
     }
 
     pub fn work(&mut self, queued: Queued) {

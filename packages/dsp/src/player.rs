@@ -43,6 +43,14 @@ pub struct Roll {
     frames: usize,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Load {
+    #[default]
+    Idle,
+    Plain,
+    Stretched,
+}
+
 #[derive(Clone, Copy, Default)]
 struct Held {
     frozen: bool,
@@ -263,6 +271,17 @@ impl Player {
         self.timeline.set_output_latency(self.output_latency);
         if self.playing {
             self.timeline.begin(self.timeline.render_frame());
+        }
+    }
+
+    #[must_use]
+    pub fn load(&self) -> Load {
+        if !self.playing {
+            Load::Idle
+        } else if self.renderer.stretches() {
+            Load::Stretched
+        } else {
+            Load::Plain
         }
     }
 
