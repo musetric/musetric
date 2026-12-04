@@ -48,8 +48,9 @@ on three threads of its own beside the platform's audio thread:
   the page when the stream is lost, and never stops the stream while the page
   plays or rests;
 - the pages': `pages::Loader` reads the pages that the player's window asks
-  for from the host (`pages::Masters`, the stems' FLAC masters and the takes'
-  WAV pieces) and puts them through `control`. A page read under an older
+  for, the nearest one of every track before the next of any, from the host
+  (`pages::Masters`, the stems' FLAC masters and the takes' WAV pieces) and puts
+  them through `control`. A page read under an older
   layout of the tracks than the one `control` holds, after a project or the
   takes changed during the read, is never put;
 - the messenger's: `messenger::Messenger` posts the events to the page every
@@ -123,4 +124,5 @@ parked, so there it reads the position 32 times a second.
   a fault silences it until a restart and no word of the failed player follows
   it, unread events stop nothing and lose no line at rest, and a refused track or
   word fails nothing. `tests/pages.rs` holds the loader's: a page read under an older
-  layout never plays, and the page of the current one does.
+  layout never plays, and the page of the current one does, and the nearest page of
+  every track is read first.

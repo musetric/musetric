@@ -225,6 +225,6 @@ export const measureTimingTake = async (
     stop,
     latency,
     latencyDuring,
-    protocol: finishProtocol(),
+    protocol: await finishProtocol(),
   };
 };

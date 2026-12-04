@@ -143,7 +143,7 @@ export const measureFailure = async (
     fault: options.fault,
     sampleRate,
     sentFrameCount: (await hooks.measure({})).takeFramesSent - sentBefore,
-    protocol: finishProtocol(),
+    protocol: await finishProtocol(),
     hostFrameCount: take.hostFrameCount,
     cursorDriftFrames: engine.position.read() - held,
   };

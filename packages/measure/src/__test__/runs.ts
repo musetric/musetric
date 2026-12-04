@@ -33,6 +33,9 @@ const protocolSchema = z.object({
   commands: z.number(),
   events: z.number(),
   playheadLines: z.number(),
+  underruns: z.number(),
+  allocations: z.number().optional(),
+  output: z.string().optional(),
 });
 
 export type ProtocolTraffic = z.infer<typeof protocolSchema>;
