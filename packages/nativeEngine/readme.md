@@ -45,14 +45,15 @@ on three threads of its own beside the platform's audio thread:
 - the output's, which opens, reads and closes the stream. It tries the
   platform's attempts to open one in order, closes each before it opens the
   next, and keeps the first that gives a position within 500 ms, since the
-  page's clock of the output comes from it; the last one it keeps without it. It
+  page's clock of the output comes from it; the last one has 2 s for it. It
   says which attempt it took and why it passed over the others, reads the
   position 50 times a second, asks for a wider buffer after an underrun, and never
   stops the stream while the page plays or rests. A stream the platform lost, as
-  when headphones come or go, it closes and opens again by the same attempts,
-  until one sounds; after 2 s without sound it begins no other. A stream that
-  sounds for less than 2 s does not start them anew, but after the first such one
-  in a row it tries once in any case. Meanwhile it plays the player to nobody: the
+  when headphones come or go, or whose position stood still for 500 ms, since a
+  platform can stop one without a word, it closes and opens again by the same
+  attempts, until one sounds; after 2 s without sound it begins no other. A stream
+  that sounds for less than 2 s does not start them anew, but after the first such
+  one in a row it tries once in any case. Meanwhile it plays the player to nobody: the
   song waits where it was rendered to, so what the old stream still held is not
   heard, the output's time goes on, and the commands are taken except while the
   platform opens a stream. An attempt plays silence until it is kept. Then the song
@@ -144,9 +145,9 @@ parked, so there it reads the position 32 times a second.
   its old player posted.
 - `tests/output.rs` holds the output thread's checks against a fake platform:
   the attempts in order, the frames counted over all of them, a wider buffer
-  after an underrun, a lost stream told once and closed, and silence at once from
-  a callback that is held. `tests/callback.rs` holds the native checks of the
-  engine: every size of a callback plays what the player renders quantum by
+  after an underrun, a lost stream and one that stands still opened again, and
+  silence at once from a callback that is held. `tests/callback.rs` holds the
+  native checks of the engine: every size of a callback plays what the player renders quantum by
   quantum, one order for commands and changes, a command behind a hundred pages,
   a fault silences it until a restart and no word of the failed player follows
   it, unread events stop nothing and lose no line at rest, and a refused track or
