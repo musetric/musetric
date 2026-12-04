@@ -10,6 +10,7 @@ use std::{
 use musetric_dsp::{
     player::{CHUNK_FRAMES, Event, Player, words},
     render::{CHANNELS, QUANTUM},
+    stretch::Queued,
 };
 use rtrb::{Consumer, Producer};
 
@@ -141,6 +142,21 @@ impl Callback {
             self.deliver(&mut frames[at..at + count], from);
             at += count;
             self.played += count / CHANNELS;
+        }
+        self.work();
+    }
+
+    fn work(&mut self) {
+        if self.failed {
+            return;
+        }
+        let queued = Queued {
+            frames: QUANTUM - self.played,
+            most: QUANTUM,
+        };
+        let worked = panic::catch_unwind(AssertUnwindSafe(|| self.player.work(queued)));
+        if worked.is_err() {
+            self.fail();
         }
     }
 

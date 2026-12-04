@@ -2,7 +2,11 @@ use std::ops::{Add, Mul, Range, Sub};
 
 use rustfft::num_complex::Complex32;
 
-use crate::stretch::{Refusal, frames::Stft};
+use crate::stretch::{
+    Queued, Refusal,
+    frames::Stft,
+    schedule::{Block, Pitch, Schedule, Spectrum, Stage},
+};
 
 const NOISE_FLOOR: f32 = 1e-15;
 const TINY: f32 = 1e-30;
@@ -13,6 +17,13 @@ const INTERVAL_SECONDS: f64 = 0.03;
 const TONALITY_LIMIT_HZ: f32 = 8000.0;
 const RANDOM_MULTIPLIER: u64 = 48_271;
 const RANDOM_MODULUS: u64 = 2_147_483_647;
+const RANDOM_SEED: u64 = 1;
+const STAGES_AHEAD: usize = 2;
+const SILENCE: Planar<'static> = Planar {
+    samples: &[],
+    stride: 0,
+    frames: 0,
+};
 
 #[expect(
     clippy::cast_precision_loss,
@@ -28,6 +39,15 @@ fn to_float(value: usize) -> f32 {
 )]
 fn to_index(value: f32) -> i64 {
     value as i64
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the long step is a small positive band count"
+)]
+fn to_band(value: f32) -> usize {
+    value as usize
 }
 
 fn to_signed(value: usize) -> i64 {
@@ -98,16 +118,48 @@ impl Random {
     }
 }
 
-struct BlockPlan {
-    new_spectrum: bool,
-    reanalyse: bool,
-    time_factor: f32,
-}
-
+#[derive(Clone, Copy)]
 struct Steps {
     time_factor: f32,
     random_low: Option<f32>,
     long_step: usize,
+}
+
+impl Steps {
+    const IDLE: Self = Self {
+        time_factor: 1.0,
+        random_low: None,
+        long_step: 1,
+    };
+}
+
+#[derive(Clone, Copy)]
+struct Tuning {
+    multiplier: f32,
+    tonality_limit: f32,
+    pitch: Pitch,
+}
+
+impl Tuning {
+    fn new(sample_rate: u32, semitones: i32, keep_formants: bool) -> Self {
+        let multiplier = semitones_to_multiplier(semitones);
+        Self {
+            multiplier,
+            tonality_limit: tonality_limit(sample_rate, multiplier),
+            pitch: match (semitones, keep_formants) {
+                (0, _) => Pitch::Kept,
+                (_, false) => Pitch::Moved,
+                (_, true) => Pitch::MovedUnderFormants,
+            },
+        }
+    }
+
+    fn map_frequency(&self, frequency: f32) -> f32 {
+        if frequency > self.tonality_limit {
+            return frequency + (self.multiplier - 1.0) * self.tonality_limit;
+        }
+        frequency * self.multiplier
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -178,16 +230,21 @@ pub(crate) struct Engine {
     energy: Vec<f32>,
     smoothed: Vec<f32>,
     formants: Vec<f32>,
-    multiplier: f32,
-    tonality_limit: f32,
-    mapped: bool,
+    formant_slew: f32,
+    level: f32,
+    rotations: Vec<Complex32>,
+    semitones: i32,
     keep_formants: bool,
+    tuning: Tuning,
+    steps: Steps,
+    schedule: Schedule,
     estimate_weighted: f32,
     estimate_weight: f32,
     random: Random,
     sample_rate: u32,
     stream: Cursor,
     since_block: usize,
+    fresh: bool,
 }
 
 #[expect(
@@ -220,6 +277,35 @@ fn phasor(phase: f32) -> Complex32 {
     Complex32::new(libm::cosf(phase), libm::sinf(phase))
 }
 
+fn rotations(stft: &Stft) -> Vec<Complex32> {
+    let interval = to_float(stft.interval());
+    let turn = 2.0 * std::f32::consts::PI;
+    let first = stft.band_to_frequency(0.0);
+    let step = stft.band_to_frequency(1.0) - first;
+    let delta = phasor(step * interval * turn);
+    let mut rotation = phasor(first * interval * turn);
+    (0..stft.bands())
+        .map(|_| {
+            let found = rotation;
+            rotation *= delta;
+            found
+        })
+        .collect()
+}
+
+fn smooth(values: &mut [f32], level: f32, slew: f32) -> f32 {
+    let mut smoothed = level;
+    for value in values.iter_mut().rev() {
+        smoothed += (*value - smoothed) * slew;
+        *value = smoothed;
+    }
+    for value in values {
+        smoothed += (*value - smoothed) * slew;
+        *value = smoothed;
+    }
+    smoothed
+}
+
 impl Engine {
     pub(crate) fn new(settings: &Settings) -> Self {
         let mut stft = Stft::new(
@@ -229,7 +315,7 @@ impl Engine {
         );
         stft.reset(PRODUCT_WEIGHT);
         let bands = stft.bands();
-        let multiplier = semitones_to_multiplier(settings.semitones);
+        let rotations = rotations(&stft);
         Self {
             stft,
             channels: settings.channels,
@@ -247,16 +333,25 @@ impl Engine {
             energy: vec![0.0; bands],
             smoothed: vec![0.0; bands],
             formants: vec![0.0; bands + 2],
-            multiplier,
-            tonality_limit: tonality_limit(settings.sample_rate, multiplier),
-            mapped: settings.semitones != 0,
+            formant_slew: 1.0,
+            level: 0.0,
+            rotations,
+            semitones: settings.semitones,
             keep_formants: settings.keep_formants,
+            tuning: Tuning::new(
+                settings.sample_rate,
+                settings.semitones,
+                settings.keep_formants,
+            ),
+            steps: Steps::IDLE,
+            schedule: Schedule::new(settings.channels, bands),
             estimate_weighted: 0.0,
             estimate_weight: 0.0,
-            random: Random(1),
+            random: Random(RANDOM_SEED),
             sample_rate: settings.sample_rate,
             stream: Cursor::IDLE,
             since_block: usize::MAX,
+            fresh: true,
         }
     }
 
@@ -265,7 +360,11 @@ impl Engine {
     }
 
     pub(crate) const fn output_latency(&self) -> usize {
-        self.stft.synthesis_latency()
+        self.stft.synthesis_latency() + self.stft.interval()
+    }
+
+    pub(crate) const fn interval(&self) -> usize {
+        self.stft.interval()
     }
 
     pub(crate) const fn seek_length(&self) -> usize {
@@ -275,16 +374,17 @@ impl Engine {
     pub(crate) fn reset(&mut self) {
         self.stft.reset(PRODUCT_WEIGHT);
         self.bins.fill(Band::default());
+        self.schedule.clear();
         self.stream = Cursor::IDLE;
         self.since_block = usize::MAX;
+        self.fresh = true;
         self.estimate_weighted = 0.0;
         self.estimate_weight = 0.0;
+        self.random = Random(RANDOM_SEED);
     }
 
-    pub(crate) fn set_semitones(&mut self, semitones: i32) {
-        self.multiplier = semitones_to_multiplier(semitones);
-        self.tonality_limit = tonality_limit(self.sample_rate, self.multiplier);
-        self.mapped = semitones != 0;
+    pub(crate) const fn set_semitones(&mut self, semitones: i32) {
+        self.semitones = semitones;
     }
 
     pub(crate) const fn set_keep_formants(&mut self, keep_formants: bool) {
@@ -303,6 +403,27 @@ impl Engine {
         self.stream.seek_time_factor = self.seek_time_factor(rate);
     }
 
+    pub(crate) fn sound_at_once(&mut self) {
+        let mut cursor = self.stream;
+        cursor.copied = 0;
+        self.start_block(&SILENCE, &mut cursor, (0, 0));
+        self.stream = cursor;
+        self.since_block = self.stft.interval();
+    }
+
+    pub(crate) fn work_ahead(&mut self) {
+        for _ in 0..STAGES_AHEAD {
+            if let Some(stage) = self.schedule.due(1, 1) {
+                self.run(stage);
+            }
+        }
+    }
+
+    pub(crate) fn feed(&mut self, input: &Planar<'_>) {
+        self.copy_input(input, &mut 0, input.frames);
+        self.stream.previous_offset -= to_signed(input.frames);
+    }
+
     pub(crate) fn process_stream(&mut self, input: &Planar<'_>, output: &mut PlanarMut<'_>) {
         let interval = self.stft.interval();
         let mut cursor = self.stream;
@@ -311,7 +432,7 @@ impl Engine {
             if self.since_block >= interval {
                 self.since_block = 0;
                 let offset = input_position(output_index, input.frames, output.frames);
-                self.start_block(input, &mut cursor, offset);
+                self.start_block(input, &mut cursor, (offset, interval));
             }
             self.since_block += 1;
             for channel in 0..self.channels {
@@ -323,6 +444,14 @@ impl Engine {
         self.copy_input(input, &mut cursor.copied, input.frames);
         cursor.previous_offset -= to_signed(input.frames);
         self.stream = cursor;
+    }
+
+    pub(crate) fn work(&mut self, queued: Queued) {
+        let played = self.since_block.saturating_sub(queued.frames);
+        let interval = self.stft.interval().saturating_sub(queued.most);
+        while let Some(stage) = self.schedule.due(played, interval) {
+            self.run(stage);
+        }
     }
 
     pub(crate) fn exact(
@@ -397,7 +526,8 @@ impl Engine {
             }
             if starts_block {
                 let offset = input_position(output_index, input_length, output_length);
-                self.start_block(&ahead, &mut cursor, offset);
+                self.start_block(&ahead, &mut cursor, (offset, 0));
+                self.finish_block();
             }
             for (channel, samples) in output.iter_mut().enumerate() {
                 samples[output_index] = self.stft.read_output_sample(channel);
@@ -407,7 +537,13 @@ impl Engine {
         Ok(())
     }
 
-    fn start_block(&mut self, input: &impl Frames, cursor: &mut Cursor, offset: usize) {
+    fn start_block(
+        &mut self,
+        input: &impl Frames,
+        cursor: &mut Cursor,
+        (offset, lead): (usize, usize),
+    ) {
+        self.finish_block();
         let interval = self.stft.interval();
         let input_interval = to_signed(offset) - cursor.previous_offset;
         cursor.previous_offset = to_signed(offset);
@@ -417,13 +553,31 @@ impl Engine {
         } else {
             to_float(interval) / to_float(to_unsigned(input_interval.max(1)))
         };
-        let plan = BlockPlan {
-            new_spectrum: cursor.seeking || input_interval > 0,
-            reanalyse: cursor.seeking || (input_interval - to_signed(interval)).abs() > 1,
-            time_factor,
+        let far = cursor.seeking || (input_interval - to_signed(interval)).abs() > 1;
+        let spectrum = if !cursor.seeking && input_interval <= 0 {
+            Spectrum::Kept
+        } else if far && !self.fresh {
+            Spectrum::WithPrevious
+        } else {
+            Spectrum::Next
         };
         cursor.seeking = false;
-        self.process_block(&plan);
+        self.fresh = false;
+        self.stft.capture(lead);
+        self.tuning = Tuning::new(self.sample_rate, self.semitones, self.keep_formants);
+        self.steps = self.plan_steps(time_factor);
+        self.schedule.plan(Block {
+            channels: self.channels,
+            bands: self.bands,
+            spectrum,
+            pitch: self.tuning.pitch,
+        });
+    }
+
+    fn finish_block(&mut self) {
+        while let Some(stage) = self.schedule.due(1, 1) {
+            self.run(stage);
+        }
     }
 
     fn write_channel(&mut self, channel: usize, source: &[f32], span: Range<usize>) {
@@ -446,91 +600,81 @@ impl Engine {
         *copied = to_index;
     }
 
-    fn process_block(&mut self, plan: &BlockPlan) {
-        if plan.new_spectrum {
-            if plan.reanalyse {
-                self.stft.analyse(self.stft.interval());
-                self.load_spectrum(|bin, value| bin.previous = value);
-            }
-            self.stft.analyse(0);
-            self.load_spectrum(|bin, value| bin.input = value);
-        }
-        self.process_spectrum(plan);
-        for (channel, bins) in self.bins.chunks_exact(self.bands).enumerate() {
-            for (value, bin) in self.stft.spectrum_mut(channel).iter_mut().zip(bins) {
-                *value = bin.output;
-            }
-        }
-        self.stft.synthesise();
-    }
-
-    fn load_spectrum(&mut self, write: fn(&mut Band, Complex32)) {
-        for (channel, bins) in self.bins.chunks_exact_mut(self.bands).enumerate() {
-            for (bin, value) in bins.iter_mut().zip(self.stft.spectrum(channel)) {
-                write(bin, *value);
-            }
+    fn plan_steps(&self, time_factor: f32) -> Steps {
+        let clean = time_factor.max(1.0 / MAX_CLEAN_STRETCH);
+        Steps {
+            time_factor: clean,
+            random_low: (clean > MAX_CLEAN_STRETCH).then_some(MAX_CLEAN_STRETCH * 2.0 - clean),
+            long_step: to_band(self.smoothing().round()),
         }
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the long step is a small positive band count"
-    )]
-    fn process_spectrum(&mut self, plan: &BlockPlan) {
-        let smoothing = to_float(self.stft.fft_size()) / to_float(self.stft.interval());
-        let time_factor = plan.time_factor.max(1.0 / MAX_CLEAN_STRETCH);
-        let steps = Steps {
-            time_factor,
-            random_low: (time_factor > MAX_CLEAN_STRETCH)
-                .then_some(MAX_CLEAN_STRETCH * 2.0 - time_factor),
-            long_step: smoothing.round() as usize,
-        };
-        if plan.new_spectrum {
-            self.rotate();
-        }
-        if self.mapped {
-            self.smooth_energy(smoothing);
-            self.find_peaks();
-            self.update_map();
-        } else {
-            self.keep_map();
-        }
-        if self.mapped && self.keep_formants {
-            self.update_formants();
-        }
-        for channel in 0..self.channels {
-            self.predict_channel(channel);
-        }
-        for band in 0..self.bands {
-            self.predict_band(band, &steps);
-        }
-        if plan.new_spectrum {
-            for bin in &mut self.bins {
-                bin.previous = bin.input;
+    fn smoothing(&self) -> f32 {
+        to_float(self.stft.fft_size()) / to_float(self.stft.interval())
+    }
+
+    fn run(&mut self, stage: Stage) {
+        match stage {
+            Stage::AnalysePrevious { channel } => {
+                self.stft.analyse(channel, self.stft.interval());
+                self.load_spectrum(channel, |bin, value| bin.previous = value);
             }
+            Stage::Analyse { channel } => {
+                self.stft.analyse(channel, 0);
+                self.load_spectrum(channel, |bin, value| bin.input = value);
+            }
+            Stage::Rotate { channel } => self.rotate(channel),
+            Stage::KeepMap => self.keep_map(),
+            Stage::SumEnergy => self.sum_energy(),
+            Stage::SmoothEnergy => self.smooth_energy(),
+            Stage::FindPeaks => self.find_peaks(),
+            Stage::Map => self.update_map(),
+            Stage::FindFormants => self.find_formants(),
+            Stage::SmoothFormants => self.smooth_formants(),
+            Stage::MoveFormants => self.move_formants(),
+            Stage::Predict { channel } => self.predict_channel(channel),
+            Stage::Phases { from, to } => {
+                let steps = self.steps;
+                for band in from..to {
+                    self.predict_band(band, &steps);
+                }
+            }
+            Stage::Remember { channel } => {
+                for bin in self.channel_bins(channel) {
+                    bin.previous = bin.input;
+                }
+            }
+            Stage::Synthesise { channel } => {
+                let bins = &self.bins[channel * self.bands..][..self.bands];
+                for (value, bin) in self.stft.spectrum_mut(channel).iter_mut().zip(bins) {
+                    *value = bin.output;
+                }
+                self.stft.synthesise(channel);
+            }
+            Stage::WindowProduct => self.stft.add_window_product(),
         }
     }
 
-    fn rotate(&mut self) {
-        let interval = to_float(self.stft.interval());
-        let turn = 2.0 * std::f32::consts::PI;
-        let first = self.stft.band_to_frequency(0.0);
-        let step = self.stft.band_to_frequency(1.0) - first;
-        let start = phasor(first * interval * turn);
-        let delta = phasor(step * interval * turn);
-        for bins in self.bins.chunks_exact_mut(self.bands) {
-            let mut rotation = start;
-            for bin in bins {
-                bin.output *= rotation;
-                bin.previous *= rotation;
-                rotation *= delta;
-            }
+    fn channel_bins(&mut self, channel: usize) -> &mut [Band] {
+        &mut self.bins[channel * self.bands..][..self.bands]
+    }
+
+    fn load_spectrum(&mut self, channel: usize, write: fn(&mut Band, Complex32)) {
+        let bins = &mut self.bins[channel * self.bands..][..self.bands];
+        for (bin, value) in bins.iter_mut().zip(self.stft.spectrum(channel)) {
+            write(bin, *value);
         }
     }
 
-    fn smooth_energy(&mut self, smoothing: f32) {
-        let slew = 1.0 / (1.0 + smoothing * 0.5);
+    fn rotate(&mut self, channel: usize) {
+        let bins = &mut self.bins[channel * self.bands..][..self.bands];
+        for (bin, rotation) in bins.iter_mut().zip(&self.rotations) {
+            bin.output *= rotation;
+            bin.previous *= rotation;
+        }
+    }
+
+    fn sum_energy(&mut self) {
         self.energy.fill(0.0);
         for bins in self.bins.chunks_exact_mut(self.bands) {
             for (bin, total) in bins.iter_mut().zip(&mut self.energy) {
@@ -540,24 +684,12 @@ impl Engine {
             }
         }
         self.smoothed.copy_from_slice(&self.energy);
-        let mut level = 0.0;
-        for _ in 0..2 {
-            for value in self.smoothed.iter_mut().rev() {
-                level += (*value - level) * slew;
-                *value = level;
-            }
-            for value in &mut self.smoothed {
-                level += (*value - level) * slew;
-                *value = level;
-            }
-        }
+        self.level = 0.0;
     }
 
-    fn map_frequency(&self, frequency: f32) -> f32 {
-        if frequency > self.tonality_limit {
-            return frequency + (self.multiplier - 1.0) * self.tonality_limit;
-        }
-        frequency * self.multiplier
+    fn smooth_energy(&mut self) {
+        let slew = 1.0 / (1.0 + self.smoothing() * 0.5);
+        self.level = smooth(&mut self.smoothed, self.level, slew);
     }
 
     fn find_peaks(&mut self) {
@@ -581,7 +713,9 @@ impl Engine {
             end += 1;
         }
         let average = band_sum / energy_sum;
-        let frequency = self.map_frequency(self.stft.band_to_frequency(average));
+        let frequency = self
+            .tuning
+            .map_frequency(self.stft.band_to_frequency(average));
         self.peaks.push(Peak {
             input: average,
             output: self.stft.frequency_to_band(frequency),
@@ -655,43 +789,38 @@ impl Engine {
         }
     }
 
-    fn update_formants(&mut self) {
+    fn find_formants(&mut self) {
         self.formants.fill(0.0);
         for bins in self.bins.chunks_exact(self.bands) {
             for (bin, value) in bins.iter().zip(&mut self.formants) {
                 *value += bin.input_energy;
             }
         }
-        let estimate = self.estimate_frequency();
+        self.formant_slew = 1.0 / (self.estimate_frequency() * 0.5 + 1.0);
         for value in &mut self.formants[..self.bands] {
             *value = value.sqrt();
         }
-        self.smooth_formants(estimate);
+        self.level = 0.0;
+    }
+
+    fn smooth_formants(&mut self) {
+        self.level = smooth(
+            &mut self.formants[..self.bands],
+            self.level,
+            self.formant_slew,
+        );
+    }
+
+    fn move_formants(&mut self) {
         for band in 0..self.bands {
             let input_frequency = self.stft.band_to_frequency(to_float(band));
             let target_band = self
                 .stft
-                .frequency_to_band(self.map_frequency(input_frequency));
+                .frequency_to_band(self.tuning.map_frequency(input_frequency));
             let ratio = self.formant_at(target_band) / (self.formants[band] + TINY);
             let energy_ratio = ratio * ratio;
             for channel in 0..self.channels {
                 self.bins[channel * self.bands + band].input_energy *= energy_ratio;
-            }
-        }
-    }
-
-    fn smooth_formants(&mut self, estimate: f32) {
-        let slew = 1.0 / (estimate * 0.5 + 1.0);
-        let mut level = 0.0;
-        let formants = &mut self.formants[..self.bands];
-        for _ in 0..2 {
-            for value in formants.iter_mut().rev() {
-                level += (*value - level) * slew;
-                *value = level;
-            }
-            for value in formants.iter_mut() {
-                level += (*value - level) * slew;
-                *value = level;
             }
         }
     }

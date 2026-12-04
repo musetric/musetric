@@ -3,12 +3,13 @@ mod time_pitch;
 mod whole;
 
 pub use takes::{LaidPieces, Piece, Segment, TakeMix, Takes, Target, lay_out, stretches};
-pub use time_pitch::{Block, Fill, TimePitch, js_round};
+pub use time_pitch::{Block, Fill, Start, TimePitch, js_round};
 pub use whole::{QUANTUM, Song, StemLayout, TrackPages, render_song};
 
 use crate::{
     BoxedError,
     page_mix::{LoopRange, MixRequest, PageMixer},
+    stretch::Queued,
 };
 
 const STEM_TRACK: &str = "A take cannot lie on the track of a stem";
@@ -187,11 +188,14 @@ impl Renderer {
         self.lead.set_semitones(semitones + self.voice_shift());
     }
 
-    pub const fn set_voice(&mut self, octave: i32, shifted: bool) {
+    pub fn set_voice(&mut self, octave: i32, shifted: bool) {
         self.target.voice_octave = octave;
         self.target.voice_shifted = shifted;
         self.lead
             .set_semitones(self.target.transpose + self.voice_shift());
+        if !self.lead_apart() {
+            self.lead.leave();
+        }
     }
 
     #[must_use]
@@ -200,8 +204,8 @@ impl Renderer {
     }
 
     pub fn reset(&mut self) {
-        self.song.reset();
-        self.lead.reset();
+        self.song.reset(Start::AtOnce);
+        self.lead.reset(Start::AtOnce);
     }
 
     pub const fn refill(&mut self) {
@@ -214,6 +218,43 @@ impl Renderer {
         self.voice_shift() != 0
     }
 
+    const fn song_stems(&self) -> u32 {
+        if self.lead_apart() {
+            ACCOMPANIMENT
+        } else {
+            ALL_STEMS
+        }
+    }
+
+    pub fn rest(&mut self, frame: i64) {
+        let lead_apart = self.lead_apart();
+        let mask = self.song_stems();
+        let Self {
+            mixer,
+            volumes,
+            song,
+            lead,
+            ..
+        } = self;
+        let mut stems = StemFill {
+            mixer,
+            volumes,
+            frame,
+            mask,
+        };
+        song.rest(frame, &mut |mut block: Block<'_>| stems.fill(&mut block));
+        if lead_apart {
+            stems.mask = LEAD;
+            lead.rest(frame, &mut |mut block: Block<'_>| stems.fill(&mut block));
+        }
+    }
+
+    pub fn work(&mut self, queued: Queued) {
+        self.song.work(queued);
+        self.lead.work(queued);
+        self.takes.work(queued);
+    }
+
     pub fn render(&mut self, quantum: Quantum, output: &mut [f32]) -> usize {
         self.render_parts(Parts::ALL, quantum, output)
     }
@@ -222,6 +263,7 @@ impl Renderer {
         let Quantum { frame, take_frame } = quantum;
         let frames = output.len() / CHANNELS;
         let lead_apart = self.lead_apart();
+        let mask = self.song_stems();
         let Self {
             mixer,
             volumes,
@@ -234,7 +276,6 @@ impl Renderer {
         } = self;
         output.fill(0.0);
         let processed = if parts.song {
-            let mask = if lead_apart { ACCOMPANIMENT } else { ALL_STEMS };
             let mut stems = StemFill {
                 mixer,
                 volumes,

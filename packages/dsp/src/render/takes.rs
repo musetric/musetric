@@ -2,9 +2,12 @@ use std::mem;
 
 use super::{
     CHANNELS, QUANTUM,
-    time_pitch::{Block, TimePitch, frame_to_f64, frames_to_f64, js_round, whole_to_i64},
+    time_pitch::{Block, Start, TimePitch, frame_to_f64, frames_to_f64, js_round, whole_to_i64},
 };
-use crate::{page_mix::PageMixer, stretch::StretchStream};
+use crate::{
+    page_mix::PageMixer,
+    stretch::{Queued, StretchStream},
+};
 
 const UNIT_RATIO_TOLERANCE: f64 = 1e-6;
 const LANES: usize = 2;
@@ -131,6 +134,7 @@ struct Part {
     song_frame: f64,
     stretched: bool,
     sounding: bool,
+    goes_on: bool,
 }
 
 impl Part {
@@ -160,6 +164,37 @@ struct Routed {
     continued: bool,
 }
 
+#[derive(Clone, Copy)]
+enum Step {
+    Raw,
+    Stretched(Routed),
+    Waits,
+}
+
+#[derive(Clone, Copy)]
+struct Taken {
+    last: [Option<Played>; LANES],
+    busy: [bool; LANES],
+}
+
+impl Taken {
+    fn lane_for(&self, part: &Part, later: &[Part]) -> Option<usize> {
+        let reserved = |lane: usize| {
+            later
+                .iter()
+                .any(|other| other.stretched && other.continues(self.last[lane]))
+        };
+        let free = (0..LANES)
+            .filter(|lane| !reserved(*lane) && (part.sounding || !self.busy[*lane]))
+            .min_by_key(|lane| self.last[*lane].is_some());
+        if part.sounding {
+            free.or(Some(0))
+        } else {
+            free
+        }
+    }
+}
+
 struct Lane {
     stretcher: TimePitch,
     previous: Option<Played>,
@@ -186,10 +221,11 @@ pub struct Takes {
     raw_previous: Option<Played>,
     raw_current: Option<Played>,
     lead: usize,
+    interval: usize,
     scratch: Vec<f32>,
     lead_scratch: Vec<f32>,
     parts: Vec<Part>,
-    plan: Vec<Option<Routed>>,
+    plan: Vec<Step>,
 }
 
 #[must_use]
@@ -223,18 +259,6 @@ const fn to_index(offset: f64) -> usize {
     offset as usize
 }
 
-fn free_lane(last: &[Option<Played>; LANES], later: &[Part]) -> usize {
-    let reserved = |lane: usize| {
-        later
-            .iter()
-            .any(|part| part.stretched && part.continues(last[lane]))
-    };
-    (0..LANES)
-        .filter(|lane| !reserved(*lane))
-        .min_by_key(|lane| last[*lane].is_some())
-        .unwrap_or(0)
-}
-
 type Put = fn(&mut [f32], &[f32], f32);
 
 fn add_gained_into(channel: &mut [f32], take: &[f32], volume: f32) {
@@ -261,13 +285,15 @@ impl Takes {
                 current: None,
             }
         };
+        let stream = StretchStream::new(1, sample_rate);
         Self {
             pieces: Vec::new(),
             segments: Vec::new(),
             lanes: [lane(), lane()],
             raw_previous: None,
             raw_current: None,
-            lead: StretchStream::new(1, sample_rate).output_latency(),
+            lead: stream.output_latency(),
+            interval: stream.interval(),
             scratch: Vec::with_capacity(QUANTUM),
             lead_scratch: Vec::with_capacity(QUANTUM),
             parts: Vec::with_capacity(RESERVED_PARTS),
@@ -339,6 +365,7 @@ impl Takes {
                     song_frame: song_frame + start * tempo,
                     stretched: self.stretched(segment.piece, target),
                     sounding: true,
+                    goes_on: end >= length,
                 }))
             })
             .flatten()
@@ -373,31 +400,33 @@ impl Takes {
                     song_frame: song_frame + start * tempo,
                     stretched: true,
                     sounding: false,
+                    goes_on: end >= length,
                 })
             })
     }
 
-    fn route(&self, parts: &[Part], target: Target, planned: &mut Vec<Option<Routed>>) {
-        let mut last = self.lanes.each_ref().map(|lane| lane.previous);
+    fn route(&self, parts: &[Part], target: Target, planned: &mut Vec<Step>) {
+        let mut taken = Taken {
+            last: self.lanes.each_ref().map(|lane| lane.previous),
+            busy: [false; LANES],
+        };
         for (index, part) in parts.iter().enumerate() {
             if !part.stretched {
-                planned.push(None);
+                planned.push(Step::Raw);
                 continue;
             }
-            let routed = match (0..LANES).find(|lane| part.continues(last[*lane])) {
-                Some(lane) => Routed {
-                    part: *part,
-                    lane,
-                    continued: true,
-                },
-                None => Routed {
-                    part: *part,
-                    lane: free_lane(&last, &parts[index + 1..]),
-                    continued: false,
-                },
+            let going = (0..LANES).find(|lane| part.continues(taken.last[*lane]));
+            let Some(lane) = going.or_else(|| taken.lane_for(part, &parts[index + 1..])) else {
+                planned.push(Step::Waits);
+                continue;
             };
-            last[routed.lane] = Some(part.played(0, target.tempo));
-            planned.push(Some(routed));
+            taken.last[lane] = Some(part.played(0, target.tempo));
+            taken.busy[lane] = part.goes_on;
+            planned.push(Step::Stretched(Routed {
+                part: *part,
+                lane,
+                continued: going.is_some(),
+            }));
         }
     }
 
@@ -417,10 +446,16 @@ impl Takes {
         };
         let (ratio, semitones) = target.shift(piece);
         let position = whole_to_i64(js_round((part.song_frame - piece.song_start) / piece.tempo));
+        let silent = (part.segment.start - part.song_frame) / target.tempo;
         let lane = &mut self.lanes[chosen];
         lane.current = Some(part.played(position, target.tempo));
         if !continued {
-            lane.stretcher.reset();
+            lane.stretcher
+                .reset(if silent >= frames_to_f64(self.interval) {
+                    Start::NextInterval
+                } else {
+                    Start::AtOnce
+                });
         }
         lane.stretcher.set_tempo(ratio);
         lane.stretcher.set_semitones(semitones);
@@ -476,14 +511,21 @@ impl Takes {
                 &mut lead[part.from..part.to]
             };
             match step {
-                Some(routed) => self.render_stretched(mixer, block, (routed, target)),
-                None => self.render_raw(mixer, block, (*part, target)),
+                Step::Raw => self.render_raw(mixer, block, (*part, target)),
+                Step::Stretched(routed) => self.render_stretched(mixer, block, (routed, target)),
+                Step::Waits => {}
             }
         }
         self.lead_scratch = lead;
         self.parts = parts;
         self.plan = plan;
         written
+    }
+
+    pub fn work(&mut self, queued: Queued) {
+        for lane in &mut self.lanes {
+            lane.stretcher.work(queued);
+        }
     }
 
     #[must_use]

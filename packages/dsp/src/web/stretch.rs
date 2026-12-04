@@ -8,6 +8,7 @@ use crate::{
     page_mix::PageShape,
     player::{Beats, CHUNK_FRAMES, INPUT_CHANNELS, Input, Player, Roll, words},
     render::{CHANNELS, Piece, QUANTUM},
+    stretch::Queued,
 };
 
 const WORDS_RESERVE: usize = 4_096;
@@ -222,6 +223,7 @@ pub fn end_player_quantum(handle: usize) -> bool {
             return false;
         };
         found.player.end_quantum(roll);
+        found.player.work(Queued::default());
         true
     })
 }
