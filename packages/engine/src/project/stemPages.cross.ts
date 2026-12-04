@@ -2,6 +2,7 @@ import { type MasterPageParts, type StemType } from '@musetric/audio/es';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
 
 export type StemPagesOpen = {
+  id: number;
   projectId: number;
   stem: StemType;
   sampleRate: number;
@@ -36,9 +37,9 @@ export type StemPagesOutboundMethods = {
 };
 
 export type StemPagesInboundMethods = {
-  opened: (message: StemPagesInfo) => void;
+  opened: (message: StemPagesInfo & { id: number }) => void;
   page: (message: StemPageSamples) => void;
-  failed: (message: { id?: number; reason: string }) => void;
+  failed: (message: { id: number; reason: string }) => void;
 };
 
 export const stemPagesChannel = createMessageChannel<

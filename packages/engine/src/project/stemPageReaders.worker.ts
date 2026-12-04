@@ -21,18 +21,22 @@ type Pending<Value> = {
   reject: (error: Error) => void;
 };
 
+type Opening = Pending<StemPagesInfo> & { id: number };
+
 const createStemPageReader = (stem: StemType): StemPageReader => {
   const port = stemPagesChannel.outbound(
     new Worker(stemPagesWorkerUrl, { type: 'module' }),
   );
-  let opening: Pending<StemPagesInfo> | undefined = undefined;
+  let opening: Opening | undefined = undefined;
   const reads = new Map<number, Pending<StemPageSamples>>();
   let nextId = 0;
 
   port.bindHandlers({
     opened: (message) => {
-      opening?.resolve(message);
-      opening = undefined;
+      if (opening?.id === message.id) {
+        opening.resolve(message);
+        opening = undefined;
+      }
     },
     page: (message) => {
       reads.get(message.id)?.resolve(message);
@@ -40,8 +44,8 @@ const createStemPageReader = (stem: StemType): StemPageReader => {
     },
     failed: (message) => {
       const error = new Error(message.reason);
-      if (message.id === undefined) {
-        opening?.reject(error);
+      if (opening?.id === message.id) {
+        opening.reject(error);
         opening = undefined;
         return;
       }
@@ -54,8 +58,10 @@ const createStemPageReader = (stem: StemType): StemPageReader => {
     open: async (projectId, sampleRate) =>
       new Promise<StemPagesInfo>((resolve, reject) => {
         opening?.reject(new Error(`The ${stem} master was opened again`));
-        opening = { resolve, reject };
-        port.methods.open({ projectId, stem, sampleRate });
+        const id = nextId;
+        nextId += 1;
+        opening = { id, resolve, reject };
+        port.methods.open({ id, projectId, stem, sampleRate });
       }),
     read: async (index, parts, signal) => {
       signal.throwIfAborted();

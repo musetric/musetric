@@ -35,7 +35,7 @@ const serveStemPages = (): void => {
 
   port.bindHandlers({
     open: async (message) => {
-      const { projectId, stem, sampleRate } = message;
+      const { id, projectId, stem, sampleRate } = message;
       try {
         opened?.free();
         opened = undefined;
@@ -50,12 +50,13 @@ const serveStemPages = (): void => {
         }
         opened = pages;
         port.methods.opened({
+          id,
           frameCount: pages.frameCount,
           channelCount: pages.channelCount,
           pageStarts: pages.pageStarts,
         });
       } catch (error) {
-        port.methods.failed({ reason: describe(error) });
+        port.methods.failed({ id, reason: describe(error) });
       }
     },
     read: (message) => {
