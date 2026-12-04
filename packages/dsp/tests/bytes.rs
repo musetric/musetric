@@ -279,7 +279,7 @@ mod tests {
                 ("+3 semitones", "c023dec3aa7b88a0"),
                 ("the lead an octave up", "c7cec9da4515d37b"),
                 ("a loop's turn", "b5d8d677e062a251"),
-                ("two takes", "d7ee8cf041eef3e2"),
+                ("two takes", "2ebeb32b4afec739"),
             ],
         );
     }
@@ -289,11 +289,11 @@ mod tests {
         assert_digests(
             44_100,
             [
-                ("tempo 0.75", "feefabae74e3a1f2"),
+                ("tempo 0.75", "951ca7ebaa2e51cf"),
                 ("+3 semitones", "ea56d5d51a3bab2d"),
                 ("the lead an octave up", "dc57e4426b4ef5f8"),
                 ("a loop's turn", "b5d8d677e062a251"),
-                ("two takes", "b2701346945d8723"),
+                ("two takes", "42bc0da9284845a1"),
             ],
         );
     }
@@ -418,7 +418,7 @@ mod tests {
         assert!(samples.iter().any(|sample| *sample != 0.0));
         assert_eq!(
             (digest(&samples), digest_words(&posted)),
-            ("036c4cff2b3e84d3".to_owned(), "35c1419959e8f2bc".to_owned())
+            ("79c690903054bb8c".to_owned(), "35c1419959e8f2bc".to_owned())
         );
     }
 

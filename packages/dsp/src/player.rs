@@ -24,7 +24,10 @@ pub use playhead::{PlayheadLine, Shape};
 pub use range::{Loop, PlayRange};
 pub use recording::{Arm, CHUNK_FRAMES, INPUT_CHANNELS, Input, Placement};
 
-use crate::render::{CHANNELS, QUANTUM, Quantum, Renderer};
+use crate::{
+    render::{CHANNELS, QUANTUM, Quantum, Renderer},
+    stretch::Queued,
+};
 use event::Outbox;
 use glide::{Glide, Step};
 use playhead::Publisher;
@@ -165,6 +168,13 @@ impl Player {
         }
     }
 
+    fn rest(&mut self) {
+        let frame = whole_frame(self.timeline.frame());
+        if self.mounted && self.renderer.ready(frame) {
+            self.renderer.rest(frame);
+        }
+    }
+
     #[must_use]
     pub fn begin_quantum(
         &mut self,
@@ -179,6 +189,7 @@ impl Player {
             if let Some(step) = self.glide.advance(at) {
                 self.publish_glide(step, false);
             }
+            self.rest();
             return None;
         }
         self.last_output_frame = at;
@@ -203,6 +214,12 @@ impl Player {
     pub fn end_quantum(&mut self, roll: Roll) {
         let Roll { frame, at, frames } = roll;
         self.roll(frame, at, frames);
+    }
+
+    pub fn work(&mut self, queued: Queued) {
+        if self.playing {
+            self.renderer.work(queued);
+        }
     }
 
     fn hold(&mut self, at: f64, frames: usize, input: Option<Input<'_>>) {
@@ -346,5 +363,97 @@ impl Player {
             frame,
             loop_span: self.range.as_ref().and_then(PlayRange::looped),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use super::{CHANNELS, Command, Latency, Player, QUANTUM, Setting, Transport};
+    use crate::{
+        page_mix::PageShape,
+        render::{Piece, STEM_COUNT},
+        stretch::{Queued, schedule::spent},
+    };
+
+    const SONG_FRAMES: usize = 96_000;
+    const QUANTA: usize = 400;
+
+    fn lay_silence(player: &mut Player, track: usize, channels: usize) {
+        let mixer = player.renderer().mixer();
+        mixer
+            .set_track(track, 96_000, &[0])
+            .expect("the track should be laid out");
+        mixer
+            .page_input(PageShape {
+                track,
+                index: 0,
+                frames: SONG_FRAMES,
+                channels,
+            })
+            .expect("the page should fit its slot")
+            .fill(0.0);
+    }
+
+    fn open() -> Player {
+        let mut player = Player::new(48_000);
+        for stem in 0..STEM_COUNT {
+            lay_silence(&mut player, stem, CHANNELS);
+        }
+        lay_silence(&mut player, STEM_COUNT, 1);
+        let sung = Piece {
+            song_start: 0.0,
+            tempo: 1.0,
+            transpose: 0,
+            octave: 0,
+            track: STEM_COUNT,
+            frame_count: SONG_FRAMES,
+        };
+        player
+            .renderer()
+            .set_takes(vec![sung])
+            .expect("the take should lie on a track of its own");
+        player
+    }
+
+    #[test]
+    fn spreads_the_work_of_the_stretch_over_the_quanta() {
+        let mut player = open();
+        let commands = [
+            Command::Mount {
+                frame_count: 96_000.0,
+            },
+            Command::Transport(Transport::Set(Setting::Tempo(0.75))),
+            Command::Transport(Transport::Set(Setting::Transpose(3))),
+            Command::Transport(Transport::Set(Setting::Voice {
+                octave: 1,
+                shifted: true,
+            })),
+            Command::Transport(Transport::Play {
+                command: 1.0,
+                revision: 1.0,
+                latency: Latency::new(0.0, 0.0).expect("no latency is a latency"),
+            }),
+        ];
+        for command in commands {
+            player.apply(0.0, command);
+        }
+        let mut spent = Vec::with_capacity(QUANTA);
+        let mut at = 0.0;
+        for _ in 0..QUANTA {
+            let roll = player
+                .begin_quantum(at, QUANTUM, None)
+                .expect("the song should play");
+            player.end_quantum(roll);
+            player.work(Queued::default());
+            spent.push(spent::take());
+            at += 128.0;
+        }
+        let steady = &spent[QUANTA / 4..];
+        let mean = steady.iter().sum::<usize>() / steady.len();
+        let most = steady.iter().copied().max().unwrap_or_default();
+        assert!(mean > 0 && most < 3 * mean, "{most} against {mean}");
     }
 }

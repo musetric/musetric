@@ -16,12 +16,16 @@ pub(crate) struct Stft {
     input_length: usize,
     input: Vec<f32>,
     input_position: usize,
+    captured: Vec<f32>,
+    output_length: usize,
     output: Vec<f32>,
     window_products: Vec<f32>,
     output_position: usize,
+    synthesis_position: usize,
     spectrum: Vec<Complex32>,
     time: Vec<f32>,
     window: Vec<f32>,
+    window_square: Vec<f32>,
     fft: HalfBinFft,
 }
 
@@ -33,11 +37,48 @@ fn to_float(value: usize) -> f32 {
     value as f32
 }
 
-const fn time_slot(index: usize, offset: usize, fft_size: usize) -> (usize, f32) {
-    if index < offset {
-        (index + fft_size - offset, -1.0)
-    } else {
-        (index - offset, 1.0)
+fn add(target: &mut [f32], source: &[f32]) {
+    for (sum, value) in target.iter_mut().zip(source) {
+        *sum += value;
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Weighted<'part> {
+    samples: &'part [f32],
+    weights: &'part [f32],
+    sign: f32,
+}
+
+impl Weighted<'_> {
+    fn write_to(self, target: &mut [f32]) {
+        for ((sample, value), weight) in target.iter_mut().zip(self.samples).zip(self.weights) {
+            *sample = value * (weight * self.sign);
+        }
+    }
+
+    fn add_to(self, target: &mut [f32]) {
+        for ((sample, value), weight) in target.iter_mut().zip(self.samples).zip(self.weights) {
+            *sample += value * (weight * self.sign);
+        }
+    }
+
+    fn add_to_ring(self, ring: &mut [f32], position: usize) {
+        let before_turn = self.samples.len().min(ring.len() - position);
+        let (first_samples, rest_samples) = self.samples.split_at(before_turn);
+        let (first_weights, rest_weights) = self.weights.split_at(before_turn);
+        Self {
+            samples: first_samples,
+            weights: first_weights,
+            sign: self.sign,
+        }
+        .add_to(&mut ring[position..]);
+        Self {
+            samples: rest_samples,
+            weights: rest_weights,
+            sign: self.sign,
+        }
+        .add_to(ring);
     }
 }
 
@@ -45,6 +86,9 @@ impl Stft {
     pub(crate) fn new(channels: usize, block: usize, interval: usize) -> Self {
         let fft_size = fast_real_size_above(block.div_ceil(2)) * 2;
         let input_length = block + interval + 1;
+        let output_length = block + interval;
+        let window = kaiser(block, interval);
+        let scale = to_float(fft_size);
         Self {
             channels,
             block,
@@ -54,12 +98,19 @@ impl Stft {
             input_length,
             input: vec![0.0; input_length * channels],
             input_position: block,
-            output: vec![0.0; block * channels],
-            window_products: vec![0.0; block],
+            captured: vec![0.0; (block + interval) * channels],
+            output_length,
+            output: vec![0.0; output_length * channels],
+            window_products: vec![0.0; output_length],
             output_position: 0,
+            synthesis_position: 0,
             spectrum: vec![Complex32::default(); fft_size / 2 * channels],
             time: vec![0.0; fft_size],
-            window: kaiser(block, interval),
+            window_square: window
+                .iter()
+                .map(|weight| weight * weight * scale)
+                .collect(),
+            window,
             fft: HalfBinFft::new(fft_size),
         }
     }
@@ -99,6 +150,7 @@ impl Stft {
     pub(crate) fn reset(&mut self, product_weight: f32) {
         self.input_position = self.block;
         self.output_position = 0;
+        self.synthesis_position = 0;
         self.input.fill(0.0);
         self.output.fill(0.0);
         self.spectrum.fill(Complex32::default());
@@ -142,33 +194,34 @@ impl Stft {
     }
 
     pub(crate) fn read_output(&self, channel: usize, offset: usize, target: &mut [f32]) {
-        let start = channel * self.block;
+        let start = channel * self.output_length;
         for (index, value) in target.iter_mut().enumerate() {
-            let position = (self.output_position + offset + index) % self.block;
+            let position = (self.output_position + offset + index) % self.output_length;
             *value = self.output[start + position] / self.window_products[position];
         }
     }
 
     pub(crate) fn read_output_sample(&self, channel: usize) -> f32 {
-        self.output[channel * self.block + self.output_position]
+        self.output[channel * self.output_length + self.output_position]
             / self.window_products[self.output_position]
     }
 
     pub(crate) fn move_output(&mut self, samples: usize) {
         for index in 0..samples {
-            let position = (self.output_position + index) % self.block;
+            let position = (self.output_position + index) % self.output_length;
             for channel in 0..self.channels {
-                self.output[channel * self.block + position] = 0.0;
+                self.output[channel * self.output_length + position] = 0.0;
             }
             self.window_products[position] = ALMOST_ZERO;
         }
-        self.output_position = (self.output_position + samples) % self.block;
+        self.output_position = (self.output_position + samples) % self.output_length;
     }
 
     pub(crate) fn finish_output(&mut self) {
         let mut largest = 0.0_f32;
         for index in 0..self.block {
-            let product = &mut self.window_products[(self.output_position + index) % self.block];
+            let product =
+                &mut self.window_products[(self.output_position + index) % self.output_length];
             largest = largest.max(*product);
             *product += largest - *product;
         }
@@ -184,47 +237,81 @@ impl Stft {
         &mut self.spectrum[channel * bands..(channel + 1) * bands]
     }
 
-    pub(crate) fn analyse(&mut self, samples_in_past: usize) {
-        let bands = self.bands();
-        let start = (self.input_length * 2 + self.input_position - self.block - samples_in_past)
-            % self.input_length;
-        for channel in 0..self.channels {
-            let buffer =
-                &self.input[channel * self.input_length..(channel + 1) * self.input_length];
-            for (index, weight) in self.window.iter().enumerate() {
-                let (slot, sign) = time_slot(index, self.offset, self.fft_size);
-                self.time[slot] = buffer[(start + index) % self.input_length] * (weight * sign);
-            }
-            self.time[self.block - self.offset..self.fft_size - self.offset].fill(0.0);
-            self.fft.forward(
-                &self.time,
-                &mut self.spectrum[channel * bands..(channel + 1) * bands],
-            );
+    pub(crate) fn capture(&mut self, lead: usize) {
+        let length = self.block + self.interval;
+        let begin = (self.input_position + self.input_length - length) % self.input_length;
+        let before_turn = length.min(self.input_length - begin);
+        for (target, ring) in self
+            .captured
+            .chunks_exact_mut(length)
+            .zip(self.input.chunks_exact(self.input_length))
+        {
+            let (first, rest) = target.split_at_mut(before_turn);
+            first.copy_from_slice(&ring[begin..begin + before_turn]);
+            rest.copy_from_slice(&ring[..length - before_turn]);
         }
+        self.synthesis_position = (self.output_position + lead) % self.output_length;
     }
 
-    pub(crate) fn synthesise(&mut self) {
+    pub(crate) fn analyse(&mut self, channel: usize, samples_in_past: usize) {
         let bands = self.bands();
-        self.add_window_product();
-        for channel in 0..self.channels {
-            self.fft.inverse(
-                &self.spectrum[channel * bands..(channel + 1) * bands],
-                &mut self.time,
-            );
-            let buffer = &mut self.output[channel * self.block..(channel + 1) * self.block];
-            for (index, weight) in self.window.iter().enumerate() {
-                let (slot, sign) = time_slot(index, self.offset, self.fft_size);
-                buffer[(self.output_position + index) % self.block] +=
-                    self.time[slot] * (weight * sign);
-            }
+        let captured = &self.captured[channel * (self.block + self.interval)..]
+            [self.interval - samples_in_past..][..self.block];
+        let (early, late) = captured.split_at(self.offset);
+        let (early_weights, late_weights) = self.window.split_at(self.offset);
+        let early_start = self.fft_size - self.offset;
+        Weighted {
+            samples: late,
+            weights: late_weights,
+            sign: 1.0,
         }
+        .write_to(&mut self.time);
+        self.time[self.block - self.offset..early_start].fill(0.0);
+        Weighted {
+            samples: early,
+            weights: early_weights,
+            sign: -1.0,
+        }
+        .write_to(&mut self.time[early_start..]);
+        self.fft.forward(
+            &self.time,
+            &mut self.spectrum[channel * bands..(channel + 1) * bands],
+        );
     }
 
-    fn add_window_product(&mut self) {
-        let scale = to_float(self.fft_size);
-        for (index, weight) in self.window.iter().enumerate() {
-            let position = (self.output_position + index) % self.block;
-            self.window_products[position] += weight * weight * scale;
+    pub(crate) fn synthesise(&mut self, channel: usize) {
+        let bands = self.bands();
+        self.fft.inverse(
+            &self.spectrum[channel * bands..(channel + 1) * bands],
+            &mut self.time,
+        );
+        let (early_weights, late_weights) = self.window.split_at(self.offset);
+        let ring = &mut self.output[channel * self.output_length..][..self.output_length];
+        Weighted {
+            samples: &self.time[self.fft_size - self.offset..],
+            weights: early_weights,
+            sign: -1.0,
         }
+        .add_to_ring(ring, self.synthesis_position);
+        Weighted {
+            samples: &self.time[..self.block - self.offset],
+            weights: late_weights,
+            sign: 1.0,
+        }
+        .add_to_ring(
+            ring,
+            (self.synthesis_position + self.offset) % self.output_length,
+        );
+    }
+
+    pub(crate) fn add_window_product(&mut self) {
+        let (before_turn, after_turn) = self
+            .window_square
+            .split_at(self.block.min(self.output_length - self.synthesis_position));
+        add(
+            &mut self.window_products[self.synthesis_position..],
+            before_turn,
+        );
+        add(&mut self.window_products, after_turn);
     }
 }

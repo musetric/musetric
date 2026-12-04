@@ -1,4 +1,6 @@
-use crate::stretch::{Planar, PlanarMut, StretchStream};
+use std::ops::Range;
+
+use crate::stretch::{Planar, PlanarMut, Queued, StretchStream};
 
 const CONTINUITY_FRAMES: i64 = 4;
 
@@ -52,8 +54,16 @@ struct Cursor {
     next_input: i64,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum Start {
+    AtOnce,
+    NextInterval,
+}
+
 struct Stretcher {
     stream: StretchStream,
+    start: Option<Start>,
+    prepared: bool,
     channels: usize,
     length: usize,
     semitones: i32,
@@ -68,6 +78,8 @@ impl Stretcher {
         let length = frames.max(stream.seek_length());
         Self {
             stream,
+            start: Some(Start::AtOnce),
+            prepared: false,
             channels,
             length,
             semitones: 0,
@@ -84,16 +96,29 @@ impl Stretcher {
         }
     }
 
+    fn reset(&mut self, start: Start) {
+        self.stream.reset();
+        self.start = Some(start);
+        self.prepared = false;
+    }
+
     fn prime(&mut self, input_frame: i64, tempo: f64, fill: Fill<'_>) -> Cursor {
         let latency = js_round(frames_to_f64(self.stream.output_latency()) * tempo);
         let head_offset =
             whole_to_i64(latency) + i64::try_from(self.stream.input_latency()).unwrap_or(0);
+        let at_once = self.start.take() == Some(Start::AtOnce);
+        let ahead = if at_once {
+            js_round(frames_to_f64(self.stream.interval()) * tempo)
+        } else {
+            0.0
+        };
+        let sounding_head = head_offset - whole_to_i64(ahead);
         self.input.fill(0.0);
         let length = i64::try_from(self.length).unwrap_or(i64::MAX);
         fill(Block {
             samples: &mut self.input,
             stride: self.length,
-            offset: head_offset - length,
+            offset: sounding_head - length,
             count: self.length,
         });
         self.stream.seek(
@@ -104,10 +129,34 @@ impl Stretcher {
             },
             tempo,
         );
+        if at_once {
+            self.stream.sound_at_once();
+            self.feed(sounding_head..head_offset, fill);
+        }
         Cursor {
             tempo,
             head: input_frame + head_offset,
             next_input: input_frame,
+        }
+    }
+
+    fn feed(&mut self, span: Range<i64>, fill: Fill<'_>) {
+        for offset in span.clone().step_by(self.length) {
+            let count = usize::try_from(span.end - offset)
+                .unwrap_or(0)
+                .min(self.length);
+            self.clear_input(count);
+            fill(Block {
+                samples: &mut self.input,
+                stride: self.length,
+                offset,
+                count,
+            });
+            self.stream.feed(&Planar {
+                samples: &self.input,
+                stride: self.length,
+                frames: count,
+            });
         }
     }
 }
@@ -138,9 +187,9 @@ impl TimePitch {
         }
     }
 
-    pub fn reset(&mut self) {
+    pub fn reset(&mut self, start: Start) {
         if let Some(stretcher) = &mut self.stretcher {
-            stretcher.stream.reset();
+            stretcher.reset(start);
         }
         self.cursor = None;
         self.fraction = 0.0;
@@ -193,6 +242,11 @@ impl TimePitch {
         }
         let (semitones, formants) = (self.semitones, self.formants);
         if let Some(stretcher) = self.stretcher.as_mut() {
+            if stretcher.prepared
+                && (stretcher.semitones != semitones || stretcher.formants != formants)
+            {
+                self.cursor = None;
+            }
             if stretcher.semitones != semitones {
                 stretcher.stream.set_semitones(semitones);
                 stretcher.semitones = semitones;
@@ -215,9 +269,49 @@ impl TimePitch {
         })
     }
 
+    pub fn leave(&mut self) {
+        self.cursor = None;
+        if self
+            .stretcher
+            .as_ref()
+            .is_some_and(|stretcher| stretcher.start.is_none())
+        {
+            self.reset(Start::AtOnce);
+        }
+    }
+
+    pub fn rest(&mut self, input_frame: i64, fill: Fill<'_>) {
+        if self.bypassed() {
+            self.leave();
+            return;
+        }
+        let going = self.goes_on(input_frame).is_some();
+        let (semitones, formants) = (self.semitones, self.formants);
+        if let Some(stretcher) = self.stretcher.as_mut().filter(|stretcher| {
+            going && stretcher.semitones == semitones && stretcher.formants == formants
+        }) {
+            stretcher.stream.work_ahead();
+            return;
+        }
+        self.reset(Start::AtOnce);
+        self.prepare(0);
+        let tempo = self.tempo;
+        self.cursor = self.stretcher.as_mut().map(|stretcher| {
+            let cursor = stretcher.prime(input_frame, tempo, fill);
+            stretcher.prepared = true;
+            cursor
+        });
+    }
+
+    pub fn work(&mut self, queued: Queued) {
+        if let Some(stretcher) = &mut self.stretcher {
+            stretcher.stream.work(queued);
+        }
+    }
+
     pub fn advance(&mut self, frames: usize) -> usize {
         if self.bypassed() {
-            self.cursor = None;
+            self.leave();
             return frames;
         }
         self.input_count(frames)
@@ -226,7 +320,7 @@ impl TimePitch {
     pub fn process(&mut self, output: &mut [f32], input_frame: i64, fill: Fill<'_>) -> usize {
         let frames = output.len() / self.channels;
         if self.bypassed() {
-            self.cursor = None;
+            self.leave();
             fill(Block {
                 samples: output,
                 stride: frames,
@@ -242,6 +336,10 @@ impl TimePitch {
         let Some(stretcher) = self.stretcher.as_mut() else {
             return count;
         };
+        if going.is_none() && stretcher.prepared {
+            stretcher.reset(Start::AtOnce);
+        }
+        stretcher.prepared = false;
         let cursor = going.unwrap_or_else(|| stretcher.prime(input_frame, tempo, fill));
         stretcher.clear_input(count);
         fill(Block {

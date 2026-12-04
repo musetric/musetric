@@ -1,5 +1,6 @@
 mod fourier;
 mod frames;
+pub(crate) mod schedule;
 #[cfg(test)]
 mod test_signal;
 mod vocoder;
@@ -12,6 +13,12 @@ pub use vocoder::{Planar, PlanarMut};
 pub enum Refusal {
     TooShort,
     Stopped,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Queued {
+    pub frames: usize,
+    pub most: usize,
 }
 
 pub struct Stretch {
@@ -65,6 +72,11 @@ impl StretchStream {
     }
 
     #[must_use]
+    pub const fn interval(&self) -> usize {
+        self.engine.interval()
+    }
+
+    #[must_use]
     pub const fn seek_length(&self) -> usize {
         self.engine.seek_length()
     }
@@ -73,7 +85,7 @@ impl StretchStream {
         self.engine.reset();
     }
 
-    pub fn set_semitones(&mut self, semitones: i32) {
+    pub const fn set_semitones(&mut self, semitones: i32) {
         self.engine.set_semitones(semitones);
     }
 
@@ -85,8 +97,24 @@ impl StretchStream {
         self.engine.seek_window(window, rate);
     }
 
+    pub fn sound_at_once(&mut self) {
+        self.engine.sound_at_once();
+    }
+
+    pub fn work_ahead(&mut self) {
+        self.engine.work_ahead();
+    }
+
+    pub fn feed(&mut self, input: &Planar<'_>) {
+        self.engine.feed(input);
+    }
+
     pub fn process(&mut self, input: &Planar<'_>, output: &mut PlanarMut<'_>) {
         self.engine.process_stream(input, output);
+    }
+
+    pub fn work(&mut self, queued: Queued) {
+        self.engine.work(queued);
     }
 }
 

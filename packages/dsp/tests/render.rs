@@ -189,10 +189,14 @@ mod tests {
         samples
     }
 
-    fn click_peak(left: &[f32], center: usize) -> f32 {
-        left[center - 2_400..center + 2_400]
+    fn peak(samples: &[f32]) -> f32 {
+        samples
             .iter()
             .fold(0.0, |peak: f32, value| peak.max(value.abs()))
+    }
+
+    fn click_peak(left: &[f32], center: usize) -> f32 {
+        peak(&left[center - 2_400..center + 2_400])
     }
 
     #[test]
@@ -225,6 +229,37 @@ mod tests {
             .fold(f32::MAX, f32::min);
         assert!(peaks[0] > quietest / 2.0, "{peaks:?}");
         assert!(peaks[3] > quietest / 2.0, "{peaks:?}");
+    }
+
+    #[test]
+    fn starts_a_stretched_take_in_full_after_a_short_one() {
+        for milliseconds in [20_u16, 40, 62, 80] {
+            let between = 48 * usize::from(milliseconds);
+            let takes = vec![noise(48_000, 31), noise(between, 32), noise(48_000, 33)];
+            let last = 72_000 + between;
+            let song = Song {
+                sample_rate: RATE,
+                frame_count: 240_000,
+                volumes: [0.0; 3],
+                target: Target {
+                    tempo: 0.75,
+                    ..Target::ORIGINAL
+                },
+                recording_volume: 1.0,
+                pieces: vec![
+                    sung(24_000.0, &takes[0], 1.0, 0),
+                    sung(72_000.0, &takes[1], 1.0, 1),
+                    sung(72_000.0 + 48.0 * f64::from(milliseconds), &takes[2], 1.0, 2),
+                ],
+            };
+            let played = render(&mut Tracks::silent(180_000, takes), &song, Parts::TAKES);
+            let until = last / 3 * 4 + 9_600;
+            let quietest = played[36_000..until]
+                .chunks(240)
+                .map(peak)
+                .fold(f32::MAX, f32::min);
+            assert!(quietest > 0.1, "{milliseconds} ms: {quietest}");
+        }
     }
 
     fn scene_takes() -> Vec<Vec<f32>> {
