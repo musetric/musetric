@@ -8,12 +8,6 @@ import { z } from 'zod';
 import { type EngineRange } from '../protocol.cross.js';
 
 const openedSchema = z.object({
-  sampleRate: z.number(),
-  path: z.string(),
-  deviceId: z.string(),
-  burstFrames: z.number(),
-  bufferFrames: z.number(),
-  capacityFrames: z.number(),
   output: z.string(),
 });
 

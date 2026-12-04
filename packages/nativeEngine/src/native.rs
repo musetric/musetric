@@ -19,12 +19,11 @@ use crate::{
     Control, Refused,
     messenger::{Messenger, Page, Shared},
     open,
-    output::{Granted, Output},
+    output::{Granted, Output, SAMPLE_RATE},
     pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Track},
     stream::{Opened, OutputThread},
 };
 
-pub const SAMPLE_RATE: u32 = 48_000;
 const POISONED: &str = "the native engine's state is poisoned";
 
 pub struct Take {

@@ -1,4 +1,5 @@
 use std::{
+    num::NonZeroI32,
     panic::{self, AssertUnwindSafe},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, TryLockError,
@@ -9,6 +10,9 @@ use std::{
 
 use crate::Callback;
 
+pub const SAMPLE_RATE: u32 = 48_000;
+pub const CHANNELS: u32 = 2;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Granted {
     pub path: String,
@@ -16,6 +20,14 @@ pub struct Granted {
     pub burst_frames: i32,
     pub buffer_frames: i32,
     pub capacity_frames: i32,
+}
+
+impl Granted {
+    #[must_use]
+    pub fn wider_buffer(&self) -> Option<i32> {
+        let wider = self.buffer_frames + self.burst_frames;
+        (wider <= self.capacity_frames).then_some(wider)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,7 +63,7 @@ impl AudioThread {
             .delivered()
     }
 
-    fn free(&self) -> Option<MutexGuard<'_, Callback>> {
+    fn try_callback(&self) -> Option<MutexGuard<'_, Callback>> {
         match self.callback.try_lock() {
             Ok(callback) => Some(callback),
             Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
@@ -61,7 +73,7 @@ impl AudioThread {
 
     pub fn render(&self, output: &mut [f32]) {
         let filled = panic::catch_unwind(AssertUnwindSafe(|| {
-            self.free().map(|mut callback| {
+            self.try_callback().map(|mut callback| {
                 #[cfg(feature = "measure")]
                 self.fill_counted(&mut callback, output);
                 #[cfg(not(feature = "measure"))]
@@ -96,13 +108,12 @@ impl Failure {
         }
     }
 
-    pub(crate) fn code(&self) -> Option<i32> {
-        let code = self.code.load(Ordering::Acquire);
-        (code != 0).then_some(code)
+    pub(crate) fn code(&self) -> Option<NonZeroI32> {
+        NonZeroI32::new(self.code.load(Ordering::Acquire))
     }
 
-    pub fn report(&self, code: i32) {
-        self.code.store(code, Ordering::Release);
+    pub fn report(&self, code: NonZeroI32) {
+        self.code.store(code.get(), Ordering::Release);
         self.control.unpark();
     }
 }
@@ -114,7 +125,7 @@ pub trait Output: Sized {
 
     fn open(attempt: Self::Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String>;
 
-    fn describe_failure(code: i32) -> String;
+    fn describe_failure(code: NonZeroI32) -> String;
 
     fn granted(&self) -> &Granted;
 

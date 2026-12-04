@@ -51,15 +51,24 @@ impl<O: Output> Stream<O> {
     }
 }
 
-fn positioned_within(output: &impl Output, wait: Duration) -> bool {
+fn wait_position<O: Output>(output: &O, failure: &Failure) -> Result<(), String> {
+    let path = &output.granted().path;
     let started = Instant::now();
-    while started.elapsed() < wait {
+    loop {
+        if let Some(code) = failure.code() {
+            return Err(format!("{path}: {}", O::describe_failure(code)));
+        }
         if output.position().is_some() {
-            return true;
+            return Ok(());
+        }
+        if started.elapsed() >= POSITION_WAIT {
+            return Err(format!(
+                "{path} gave no position within {} ms",
+                POSITION_WAIT.as_millis()
+            ));
         }
         thread::sleep(POSITION_POLL);
     }
-    false
 }
 
 fn open_attempt<O: Output>(
@@ -69,14 +78,10 @@ fn open_attempt<O: Output>(
     last: bool,
 ) -> Result<O, String> {
     let output = O::open(attempt, audio.clone(), failure.clone())?;
-    if last || positioned_within(&output, POSITION_WAIT) {
-        return Ok(output);
+    if !last {
+        wait_position(&output, failure)?;
     }
-    Err(format!(
-        "{} gave no position within {} ms",
-        output.granted().path,
-        POSITION_WAIT.as_millis()
-    ))
+    Ok(output)
 }
 
 fn open<O: Output>(audio: &AudioThread) -> Result<Stream<O>, String> {

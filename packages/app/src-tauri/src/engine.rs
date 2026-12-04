@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use musetric_native_engine::{
     System,
     messenger::{Clock, Page, non_finite_name},
-    native::{Loop, Mount, Native, Piece, SAMPLE_RATE, StemLayout, Take, Window},
+    native::{Loop, Mount, Native, Piece, StemLayout, Take, Window},
     pages::{Blob, Masters},
 };
 use musetric_server::{BoxedError, ByteSpan, EmbeddedServer, MasterType};
@@ -101,14 +101,7 @@ impl Engine {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 struct Opened {
-    sample_rate: u32,
-    path: String,
-    device_id: String,
-    burst_frames: i32,
-    buffer_frames: i32,
-    capacity_frames: i32,
     output: String,
 }
 
@@ -194,19 +187,11 @@ fn open<R: Runtime>(app: AppHandle<R>, on_event: Channel<Value>) -> Result<Opene
     *held = None;
     let native =
         Native::start::<System>(Arc::new(Host(app.clone())), Arc::new(PageChannel(on_event)))?;
-    let granted = native.granted.clone();
     let output = native.describe_output();
-    log::info!("the native engine opened: {output}");
+    let device = &native.granted.device_id;
+    log::info!("the native engine opened on the device {device}: {output}");
     *held = Some(native);
-    Ok(Opened {
-        sample_rate: SAMPLE_RATE,
-        path: granted.path,
-        device_id: granted.device_id,
-        burst_frames: granted.burst_frames,
-        buffer_frames: granted.buffer_frames,
-        capacity_frames: granted.capacity_frames,
-        output,
-    })
+    Ok(Opened { output })
 }
 
 #[tauri::command]

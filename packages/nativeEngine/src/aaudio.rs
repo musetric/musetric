@@ -5,15 +5,15 @@
 
 use std::{
     ffi::{CStr, c_char, c_void},
-    fmt, mem, ptr,
+    fmt, mem,
+    num::NonZeroI32,
+    ptr,
 };
 
 use ndk_sys as sys;
 
-use crate::output::{AudioThread, Failure, Granted, Output, Position};
+use crate::output::{AudioThread, CHANNELS, Failure, Granted, Output, Position, SAMPLE_RATE};
 
-const SAMPLE_RATE: i32 = 48_000;
-const CHANNELS: i32 = 2;
 const START_BURSTS: i32 = 2;
 const SET_CHANNEL_MASK: &CStr = c"AAudioStreamBuilder_setChannelMask";
 const IS_MMAP_USED: &CStr = c"AAudioStream_isMMapUsed";
@@ -106,7 +106,7 @@ unsafe extern "C" fn render(
     frames: i32,
 ) -> sys::aaudio_data_callback_result_t {
     let audio = unsafe { &(*user.cast::<Driven>()).audio };
-    let samples = usize::try_from(frames).unwrap_or(0) * CHANNELS.unsigned_abs() as usize;
+    let samples = usize::try_from(frames).unwrap_or(0) * CHANNELS as usize;
     audio.render(unsafe { std::slice::from_raw_parts_mut(frames_data.cast::<f32>(), samples) });
     sys::AAUDIO_CALLBACK_RESULT_CONTINUE.cast_signed()
 }
@@ -117,7 +117,9 @@ unsafe extern "C" fn fault(
     error: sys::aaudio_result_t,
 ) {
     let failure = unsafe { &(*user.cast::<Driven>()).failure };
-    failure.report(error);
+    if let Some(code) = NonZeroI32::new(error) {
+        failure.report(code);
+    }
 }
 
 pub struct AAudio {
@@ -208,10 +210,10 @@ impl Output for AAudio {
         Ok(output)
     }
 
-    fn describe_failure(code: i32) -> String {
+    fn describe_failure(code: NonZeroI32) -> String {
         AudioError {
             call: "the output's stream",
-            code,
+            code: code.get(),
         }
         .to_string()
     }
@@ -245,10 +247,9 @@ impl Output for AAudio {
     }
 
     fn widen(&mut self) -> Result<(), String> {
-        let wider = self.granted.buffer_frames + self.granted.burst_frames;
-        if wider > self.granted.capacity_frames {
+        let Some(wider) = self.granted.wider_buffer() else {
             return Ok(());
-        }
+        };
         self.set_buffer_frames(wider)
             .map_err(|error| error.to_string())
     }
@@ -268,12 +269,12 @@ unsafe fn open_stream(
             builder.0,
             sys::AAUDIO_DIRECTION_OUTPUT.cast_signed(),
         );
-        sys::AAudioStreamBuilder_setSampleRate(builder.0, SAMPLE_RATE);
+        sys::AAudioStreamBuilder_setSampleRate(builder.0, SAMPLE_RATE.cast_signed());
         match (attempt.layout, find_set_channel_mask()) {
             (Layout::StereoMask, Some(set_channel_mask)) => {
                 set_channel_mask(builder.0, sys::AAUDIO_CHANNEL_STEREO.cast_unsigned());
             }
-            _ => sys::AAudioStreamBuilder_setChannelCount(builder.0, CHANNELS),
+            _ => sys::AAudioStreamBuilder_setChannelCount(builder.0, CHANNELS.cast_signed()),
         }
         sys::AAudioStreamBuilder_setFormat(builder.0, sys::AAUDIO_FORMAT_PCM_FLOAT);
         sys::AAudioStreamBuilder_setSharingMode(builder.0, attempt.sharing.mode());
@@ -303,8 +304,8 @@ unsafe fn open_stream(
 unsafe fn refuse_format(stream: *mut sys::AAudioStream) -> Result<(), String> {
     let (sample_rate, channels, format) = unsafe {
         (
-            sys::AAudioStream_getSampleRate(stream),
-            sys::AAudioStream_getChannelCount(stream),
+            sys::AAudioStream_getSampleRate(stream).unsigned_abs(),
+            sys::AAudioStream_getChannelCount(stream).unsigned_abs(),
             sys::AAudioStream_getFormat(stream),
         )
     };
