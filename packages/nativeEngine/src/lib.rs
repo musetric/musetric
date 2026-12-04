@@ -7,6 +7,8 @@ pub mod messenger;
 pub mod native;
 pub mod output;
 pub mod pages;
+#[cfg(any(target_os = "windows", test))]
+mod periods;
 mod stream;
 #[cfg(target_os = "windows")]
 mod wasapi;

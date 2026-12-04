@@ -93,9 +93,11 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   generator run, a Tauri CLI update or a branch with extra overlay files.
 - Both windows load from the embedded host over the loopback address
   (`WebviewUrl::External` in `src-tauri/src/lib.rs`): the page reaches Tauri
-  IPC only for what a capability with `remote` grants it, now the commands of
-  the `microphone` plugin on Windows and macOS
-  (`src-tauri/capabilities/microphone.json`).
+  IPC only for what a capability with `remote` grants it: the commands of the
+  `microphone` plugin on Windows and macOS
+  (`src-tauri/capabilities/microphone.json`) and those of the `engine` plugin on
+  Windows and Android (`src-tauri/capabilities/engine.json`), which only an app
+  built with `frontendNativeEngine=true` registers.
 - On Windows and macOS the app captures the microphone natively
   (`src-tauri/src/capture`); on Linux, which has no capture system, the page
   captures through `getUserMedia`, as in a browser. Windows captures through

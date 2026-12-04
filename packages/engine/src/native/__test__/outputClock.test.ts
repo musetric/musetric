@@ -39,4 +39,29 @@ describe('the native output clock', () => {
     expect(last * rate).toBeGreaterThanOrEqual(delayFrames);
     expect(last * rate).toBeLessThanOrEqual(delayFrames + burst);
   });
+
+  it('tells the delay of a wider buffer, however long a burst is', () => {
+    const clock = createNativeOutputClock(rate);
+    clock.open(0);
+    const play = (from: number, bufferFrames: number, written: number) => {
+      for (let reading = from; reading < from + 20; reading += 1) {
+        const frame = reading * 4_800;
+        const nanos = frame * nanosPerFrame;
+        clock.update({
+          type: 'clock',
+          frame,
+          nanos,
+          written: frame + written,
+          readNanos: nanos,
+          xruns: 0,
+          bufferFrames,
+          burstFrames: bufferFrames,
+        });
+      }
+      return Math.round((clock.read()?.renderAhead ?? Number.NaN) * rate);
+    };
+    expect(play(0, 256, 1_088)).toBe(1_088);
+    expect(play(20, 512, 1_343)).toBe(1_343);
+    expect(play(40, 256, 1_088)).toBe(1_088);
+  });
 });

@@ -86,19 +86,24 @@ pub fn run() {
     }
 }
 
+#[cfg(any(target_os = "android", target_os = "windows"))]
+fn with_native_engine(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    if option_env!("frontendNativeEngine") == Some("true") {
+        builder.plugin(engine::init())
+    } else {
+        builder
+    }
+}
+
 fn run_app() -> tauri::Result<()> {
     #[cfg(target_os = "windows")]
-    let builder = tauri::Builder::default()
-        .plugin(capture::init())
-        .plugin(engine::init());
+    let builder = with_native_engine(tauri::Builder::default().plugin(capture::init()));
     #[cfg(target_os = "macos")]
     let builder = tauri::Builder::default().plugin(capture::init());
     #[cfg(all(desktop, not(any(target_os = "windows", target_os = "macos"))))]
     let builder = tauri::Builder::default();
     #[cfg(target_os = "android")]
-    let builder = tauri::Builder::default()
-        .plugin(executor_view::init())
-        .plugin(engine::init());
+    let builder = with_native_engine(tauri::Builder::default().plugin(executor_view::init()));
     #[cfg(target_os = "ios")]
     let builder = tauri::Builder::default()
         .plugin(executor_view::init())

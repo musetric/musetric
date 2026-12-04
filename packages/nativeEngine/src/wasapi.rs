@@ -3,11 +3,12 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering},
-        mpsc,
+        mpsc::{self, Sender},
     },
     thread::{self, JoinHandle},
 };
 
+use musetric_dsp::BoxedError;
 use wasapi::{
     AudioClient, AudioClientProperties, AudioClock, AudioRenderClient, DeviceEnumerator, Direction,
     Handle, SampleType, StreamCategory, StreamMode, TimingMode, WasapiError, WaveFormat,
@@ -17,17 +18,15 @@ use windows::{Win32::Foundation::E_FAIL, core::HRESULT};
 
 use crate::{
     output::{AudioThread, CHANNELS, Failure, Granted, Output, Position, SAMPLE_RATE},
+    periods::{Gaps, frames_of, kept_frames, nanos_of, period_of},
     win32::{ProAudio, counter_nanos},
 };
 
 const STEREO: usize = CHANNELS as usize;
 const SAMPLE_BITS: usize = 32;
 const SAMPLE_BYTES: usize = size_of::<f32>();
-const START_FRAMES: u32 = 256;
 const NANOS_PER_TICK: u64 = 100;
-const NANOS_PER_SECOND: u64 = 1_000_000_000;
 const WAIT_MS: u32 = 100;
-const GAP_READINGS: u32 = 8;
 const AUDIO_THREAD: &str = "musetric-wasapi";
 const THREAD_LOST: &str = "the audio thread stopped before it opened the device";
 
@@ -76,19 +75,9 @@ impl Output for Wasapi {
         let thread = thread::Builder::new()
             .name(AUDIO_THREAD.to_owned())
             .spawn(move || {
-                let mut stream = match Stream::open(attempt, held, audio) {
-                    Ok((stream, granted)) => {
-                        report.send(Ok(granted)).ok();
-                        stream
-                    }
-                    Err(error) => {
-                        report.send(Err(error.to_string())).ok();
-                        return;
-                    }
-                };
-                if let Err(error) = stream.play() {
-                    failure.report(code_of(&error));
-                }
+                let _apartment = Apartment::enter();
+                let stream = Stream::open(attempt, held, audio);
+                play(stream, &report, &failure);
             })
             .map_err(|error| error.to_string())?;
         let reply = opened.recv().map_err(|_| THREAD_LOST.to_owned()).flatten();
@@ -148,9 +137,8 @@ fn code_of(error: &WasapiError) -> NonZeroI32 {
 struct Apartment;
 
 impl Apartment {
-    fn enter() -> Result<Self, WasapiError> {
-        initialize_mta().ok()?;
-        Ok(Self)
+    fn enter() -> Option<Self> {
+        initialize_mta().is_ok().then_some(Self)
     }
 }
 
@@ -160,38 +148,24 @@ impl Drop for Apartment {
     }
 }
 
-#[derive(Default)]
-struct Gaps {
-    readings: u32,
-    least_nanos: i64,
-    before_nanos: Option<i64>,
-}
-
-impl Gaps {
-    fn follow(&mut self, position: &Position, period_nanos: i64) -> bool {
-        let lag = position.nanos - nanos_of(position.frame.unsigned_abs());
-        self.least_nanos = if self.readings == 0 {
-            lag
-        } else {
-            self.least_nanos.min(lag)
-        };
-        self.readings += 1;
-        if self.readings < GAP_READINGS {
-            return false;
+fn play(
+    opened: Result<(Stream, Granted), BoxedError>,
+    report: &Sender<Result<Granted, String>>,
+    failure: &Failure,
+) {
+    let mut stream = match opened {
+        Ok((stream, granted)) => {
+            report.send(Ok(granted)).ok();
+            stream
         }
-        self.readings = 0;
-        self.before_nanos
-            .replace(self.least_nanos)
-            .is_some_and(|before| self.least_nanos - before > period_nanos / 2)
+        Err(error) => {
+            report.send(Err(error.to_string())).ok();
+            return;
+        }
+    };
+    if let Err(error) = stream.play() {
+        failure.report(code_of(&error));
     }
-}
-
-fn signed(value: u64) -> i64 {
-    i64::try_from(value).unwrap_or(i64::MAX)
-}
-
-fn nanos_of(frames: u64) -> i64 {
-    signed(frames * NANOS_PER_SECOND / u64::from(SAMPLE_RATE))
 }
 
 struct Stream {
@@ -208,10 +182,9 @@ struct Stream {
     written: i64,
     gaps: Gaps,
     _pro_audio: Option<ProAudio>,
-    _apartment: Apartment,
 }
 
-fn initialize(attempt: Attempt, client: &mut AudioClient) -> Result<(), WasapiError> {
+fn initialize(attempt: Attempt, client: &mut AudioClient) -> Result<Option<u32>, WasapiError> {
     let format = WaveFormat::new(
         SAMPLE_BITS,
         SAMPLE_BITS,
@@ -223,17 +196,22 @@ fn initialize(attempt: Attempt, client: &mut AudioClient) -> Result<(), WasapiEr
     match attempt {
         Attempt::SmallestPeriod => {
             let periods = client.get_shared_mode_engine_period(&format)?;
-            client.initialize_shared_audio_stream(&format, TimingMode::Events, periods.min)
+            client.initialize_shared_audio_stream(&format, TimingMode::Events, periods.min)?;
+            Ok(Some(periods.min))
         }
-        Attempt::Converted => client.initialize_client(
-            &format,
-            Direction::Render,
-            StreamMode::EventsShared {
-                autoconvert: true,
-                buffer_duration_hns: 0,
-            },
-            None,
-        ),
+        Attempt::Converted => {
+            client.initialize_client(
+                &format,
+                Direction::Render,
+                StreamMode::EventsShared {
+                    autoconvert: true,
+                    buffer_duration_hns: 0,
+                },
+                None,
+            )?;
+            let (duration, _) = client.get_device_period()?;
+            Ok(period_of(duration))
+        }
     }
 }
 
@@ -242,18 +220,17 @@ impl Stream {
         attempt: Attempt,
         shared: Arc<Shared>,
         audio: AudioThread,
-    ) -> Result<(Self, Granted), WasapiError> {
-        let apartment = Apartment::enter()?;
+    ) -> Result<(Self, Granted), BoxedError> {
         let device = DeviceEnumerator::new()?.get_default_device(Direction::Render)?;
         let device_id = device.get_id()?;
         let mut client = device.get_iaudioclient()?;
         client.set_properties(AudioClientProperties::new().set_category(StreamCategory::Other))?;
-        initialize(attempt, &mut client)?;
-        let (mix, engine_period) = client.get_current_shared_mode_engine_period()?;
-        let mix_rate = mix.get_samplespersec();
-        let period = (engine_period * SAMPLE_RATE).div_ceil(mix_rate);
+        let period = initialize(attempt, &mut client)?.ok_or("the device gave no period")?;
         let buffer = client.get_buffer_size()?;
-        let kept = START_FRAMES.div_ceil(period).min(buffer / period).max(1) * period;
+        let kept = kept_frames(period, buffer).ok_or_else(|| {
+            format!("the device's buffer of {buffer} frames holds no period of {period}")
+        })?;
+        let mix = client.get_mixformat()?;
         let room = usize::try_from(buffer).unwrap_or(0) * STEREO;
         let pro_audio = ProAudio::of_this_thread().ok();
         let priority = if pro_audio.is_some() {
@@ -270,13 +247,12 @@ impl Stream {
             clock: client.get_audioclock()?,
             client,
             ticks_per_second: 0,
-            period_nanos: nanos_of(u64::from(period)),
+            period_nanos: nanos_of(period.into()),
             samples: vec![0.0; room],
             bytes: vec![0; room * SAMPLE_BYTES],
             written: 0,
             gaps: Gaps::default(),
             _pro_audio: pro_audio,
-            _apartment: apartment,
         };
         stream.ticks_per_second = stream.clock.get_frequency()?;
         stream.write(kept)?;
@@ -284,7 +260,8 @@ impl Stream {
         let way = match attempt {
             Attempt::SmallestPeriod => "the smallest period".to_owned(),
             Attempt::Converted => format!(
-                "converted to {mix_rate} Hz of {} channels",
+                "converted to {} Hz of {} channels",
+                mix.get_samplespersec(),
                 mix.get_nchannels()
             ),
         };
@@ -340,12 +317,10 @@ impl Stream {
 
     fn position(&self) -> Result<Option<Position>, WasapiError> {
         let (ticks, counter) = self.clock.get_position()?;
-        if ticks == 0 {
-            return Ok(None);
-        }
-        Ok(Some(Position {
-            frame: signed(ticks * u64::from(SAMPLE_RATE) / self.ticks_per_second),
-            nanos: signed(counter * NANOS_PER_TICK),
+        let heard = frames_of(ticks, self.ticks_per_second).filter(|found| *found > 0);
+        Ok(heard.map(|frame| Position {
+            frame,
+            nanos: i64::try_from(counter * NANOS_PER_TICK).unwrap_or(i64::MAX),
             written: self.written,
             written_nanos: counter_nanos(),
         }))

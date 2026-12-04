@@ -16,12 +16,12 @@ use musetric_server::{BoxedError, ByteSpan, EmbeddedServer, MasterType};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{
-    AppHandle, Manager, Runtime,
+    AppHandle, Manager, RunEvent, Runtime, WindowEvent,
     ipc::Channel,
     plugin::{Builder, TauriPlugin},
 };
 
-use crate::blocking::blocking;
+use crate::{MAIN_WINDOW, blocking::blocking};
 
 const PLUGIN_NAME: &str = "engine";
 const NANOS_PER_MS: f64 = 1_000_000.0;
@@ -323,6 +323,23 @@ fn measure<R: Runtime>(app: AppHandle<R>, gain: Option<f32>, fault: bool) -> Res
     }))
 }
 
+fn close_with_the_page<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
+    if let RunEvent::WindowEvent {
+        label,
+        event: WindowEvent::Destroyed,
+        ..
+    } = event
+        && label == MAIN_WINDOW
+    {
+        let closing = close(app.clone());
+        tauri::async_runtime::spawn(async {
+            if let Err(error) = closing.await {
+                log::error!("could not close the native engine: {error}");
+            }
+        });
+    }
+}
+
 pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new(PLUGIN_NAME)
         .invoke_handler(tauri::generate_handler![
@@ -332,5 +349,6 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             app.manage(Engine::default());
             Ok(())
         })
+        .on_event(close_with_the_page)
         .build()
 }

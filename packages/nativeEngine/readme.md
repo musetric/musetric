@@ -93,7 +93,8 @@ own conversion. Its audio thread runs as "Pro Audio" of the multimedia scheduler
 wakes once a period and keeps written the fewest whole periods that hold 256
 frames. WASAPI counts no underruns, so the thread takes one when the stream's
 clock falls behind the performance counter by more than half a period between
-two groups of 8 readings. The output's thread, which a lost stream has to wake, is
+two groups of 8 readings. The arithmetic of its periods, `periods.rs`, builds and is
+tested on every system. The output's thread, which a lost stream has to wake, is
 parked, so there it reads the position 32 times a second.
 
 ## Rules

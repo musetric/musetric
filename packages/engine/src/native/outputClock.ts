@@ -21,16 +21,24 @@ export const createNativeOutputClock = (
   const listeners = new Set<(reading: OutputClockReading) => void>();
   let published: OutputClockReading | undefined = undefined;
   const aheads: number[] = [];
+  let bufferFrames: number | undefined = undefined;
+  let readingsToRefill = 0;
   let settled: (() => void) | undefined = undefined;
   const settledPromise = new Promise<void>((resolve) => {
     settled = resolve;
   });
 
-  const moved = (reading: OutputClockReading, burstFrames: number) =>
-    !published ||
-    Math.abs(reading.clockOffset - published.clockOffset) >= moveSeconds ||
-    Math.abs(reading.renderAhead - published.renderAhead) >=
-      Math.max(moveSeconds, burstFrames / sampleRate / 2);
+  const moved = (reading: OutputClockReading, burstFrames: number) => {
+    const aheadSeconds =
+      readingsToRefill > 0
+        ? moveSeconds
+        : Math.max(moveSeconds, burstFrames / sampleRate / 2);
+    return (
+      !published ||
+      Math.abs(reading.clockOffset - published.clockOffset) >= moveSeconds ||
+      Math.abs(reading.renderAhead - published.renderAhead) >= aheadSeconds
+    );
+  };
 
   return {
     read: () => published,
@@ -54,6 +62,10 @@ export const createNativeOutputClock = (
       if (offsetMs === undefined) {
         return;
       }
+      if (bufferFrames !== undefined && bufferFrames !== clock.bufferFrames) {
+        readingsToRefill = aheadReadings;
+      }
+      bufferFrames = clock.bufferFrames;
       const heardMs = clock.nanos / nanosPerMs - offsetMs;
       aheads.push(
         Math.max(
@@ -70,7 +82,9 @@ export const createNativeOutputClock = (
           clock.frame / sampleRate - (performance.timeOrigin + heardMs) / 1000,
         renderAhead: Math.max(0, ...aheads),
       };
-      if (!moved(reading, clock.burstFrames)) {
+      const told = moved(reading, clock.burstFrames);
+      readingsToRefill = Math.max(0, readingsToRefill - 1);
+      if (!told) {
         return;
       }
       published = reading;
