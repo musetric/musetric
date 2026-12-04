@@ -4,10 +4,9 @@ mod callback;
 mod change;
 mod control;
 pub mod messenger;
-#[cfg(target_os = "android")]
 pub mod native;
+pub mod output;
 pub mod pages;
-#[cfg(target_os = "android")]
 mod stream;
 
 use std::sync::Arc;
@@ -15,6 +14,8 @@ use std::sync::Arc;
 use musetric_dsp::player::Player;
 use rtrb::RingBuffer;
 
+#[cfg(target_os = "android")]
+pub use aaudio::AAudio as System;
 pub use callback::Callback;
 pub use control::{Control, Events, Refusal, Refused};
 

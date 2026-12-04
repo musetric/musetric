@@ -15,16 +15,15 @@ pub use musetric_dsp::{
     render::{Piece, StemLayout},
 };
 
-pub use crate::aaudio::{Granted, Sharing};
 use crate::{
     Control, Refused,
     messenger::{Messenger, Page, Shared},
     open,
+    output::{Granted, Output, SAMPLE_RATE},
     pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Track},
     stream::{Opened, OutputThread},
 };
 
-const SAMPLE_RATE: u32 = 48_000;
 const POISONED: &str = "the native engine's state is poisoned";
 
 pub struct Take {
@@ -98,7 +97,10 @@ const fn frame_count_of(layout: &StemLayout) -> f64 {
 }
 
 impl Native {
-    pub fn start(masters: Arc<dyn Masters>, page: Arc<dyn Page>) -> Result<Self, String> {
+    pub fn start<O: Output>(
+        masters: Arc<dyn Masters>,
+        page: Arc<dyn Page>,
+    ) -> Result<Self, String> {
         let engine = open(SAMPLE_RATE);
         let data = Arc::new(Mutex::new(Data {
             control: engine.control,
@@ -111,11 +113,10 @@ impl Native {
             shared: Arc::clone(&shared),
             page: Arc::clone(&page),
         };
-        let callback = Box::new(engine.callback);
         let output = thread::Builder::new()
             .name("musetric-output".to_owned())
             .spawn(move || {
-                control.run(callback, |opened| {
+                control.run::<O>(engine.callback, |opened| {
                     report.send(opened).ok();
                 });
             })
@@ -296,27 +297,14 @@ impl Native {
     #[must_use]
     pub fn describe_output(&self) -> String {
         let granted = &self.granted;
-        let path = match granted.mmap {
-            Some(true) => "MMAP",
-            Some(false) => "Legacy",
-            None => "unknown path",
-        };
         let passed = if self.passed.is_empty() {
             String::new()
         } else {
             format!(", after {}", self.passed.join("; "))
         };
         format!(
-            "{path} {:?}, {}, burst {}, buffer {} of {}{passed}",
-            granted.sharing,
-            if granted.low_latency {
-                "low latency"
-            } else {
-                "no low latency"
-            },
-            granted.burst_frames,
-            granted.buffer_frames,
-            granted.capacity_frames
+            "{}, burst {}, buffer {} of {}{passed}",
+            granted.path, granted.burst_frames, granted.buffer_frames, granted.capacity_frames
         )
     }
 

@@ -32,23 +32,21 @@ worklet plays. The crate is a member of the Cargo workspace of
 The feature `measure` adds the measure build's gain of the output and a fault
 injected into the audio thread.
 
-## On Android
+## The engine of an app
 
-`native::Native` plays the parts above through AAudio, behind the frontend's
-build flag `frontendNativeEngine` until the owner chooses the native engine
-([#1501](https://github.com/musetric/musetric/issues/1501)), on four threads:
+`native::Native` plays the parts above through the output of a platform,
+behind the frontend's build flag `frontendNativeEngine` until the owner chooses
+the native engine ([#1501](https://github.com/musetric/musetric/issues/1501)),
+on three threads of its own beside the platform's audio thread:
 
-- the output's: an AAudio stream of two channels of floats at 48 kHz whose
-  data callback is `callback`. It asks first for an exclusive stream of low
-  latency with the stereo channel mask, which MMAP takes where the system has
-  the mask (API 32), then for a shared one with a count of two channels, and
-  last for one without low latency; it keeps the first that gives a timestamp
-  within 500 ms, since the page's clock of the output comes from them, closes
-  each one before it opens the next, and says which path it took and why. The
-  thread reads AAudio's timestamp 50 times a second, counts the stream's
-  underruns and widens its buffer by a burst after each, and never stops the
-  stream while the page plays or rests. `aaudio.rs` holds every call
-  into AAudio's C interface and the crate's only unsafe code;
+- the output's, which opens, reads and closes the stream. It tries the
+  platform's attempts to open one in order, closes each before it opens the
+  next, and keeps the first that gives a position within 500 ms, since the
+  page's clock of the output comes from it; the last one it keeps without it. It
+  says which attempt it took and why it passed over the others, reads the
+  position 50 times a second, asks for a wider buffer after an underrun, tells
+  the page when the stream is lost, and never stops the stream while the page
+  plays or rests;
 - the pages': `pages::Loader` reads the pages that the player's window asks
   for from the host (`pages::Masters`, the stems' FLAC masters and the takes'
   WAV pieces) and puts them through `control`. A page read under an older
@@ -56,12 +54,35 @@ build flag `frontendNativeEngine` until the owner chooses the native engine
   takes changed during the read, is never put;
 - the messenger's: `messenger::Messenger` posts the events to the page, every
   100 ms the clock of the output, and a failure for a fault, for words lost
-  with it and for a track or page the engine refused;
-- the page's: the Tauri commands of `packages/app` send the commands, the
-  mount and the takes.
+  with it and for a track or page the engine refused.
+
+The commands, the mount and the takes come from the page through the Tauri
+commands of `packages/app`, on the threads those run on.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`.
+
+## The output of a platform
+
+A platform implements `output::Output` in a module of its own, which holds every
+call into the platform's interface, and `lib.rs` names it `System`:
+
+- It gives the audio thread two channels of floats at 48 kHz, the rate of every
+  master, or refuses the attempt: the engine has no resampler at its output.
+- Its audio thread calls `AudioThread::render` and nothing else of the engine,
+  with any number of frames. The callback is behind a lock that the audio thread
+  tries and never waits for: the output's thread takes it only between two
+  streams. `Failure::report` says from any thread that the stream is lost, by
+  the platform's code or one of the module's own, never 0.
+- A `Position` says which frame of the stream is heard at which moment of the
+  platform's monotonic clock, and how many frames were written by when.
+- `underruns` counts the gaps since the stream opened, and after `widen`, which
+  does nothing at the capacity, the `granted` buffer is the one in force.
+- Dropping it closes the stream and returns when its audio thread is gone.
+
+On Android it is `aaudio.rs`: an exclusive stream of low latency with the stereo
+channel mask, which MMAP takes where the system has the mask (API 32), then a
+shared one with a count of two channels, and last the same without low latency.
 
 ## Rules
 
@@ -80,10 +101,13 @@ The measure build counts the allocations of the callback with
   those that found no room, and only a restart, which brings a new player,
   plays again. A restart of an engine that has not failed first posts what
   its old player posted.
-- `tests/callback.rs` holds the native checks of the engine: every size of a
-  callback plays what the player renders quantum by quantum, one order for
-  commands and changes, a command behind a hundred pages, a fault silences it
-  until a restart and no word of the failed player follows it, unread events
-  stop nothing and lose no line at rest, and a refused track or word fails
-  nothing. `tests/pages.rs` holds the loader's: a page read under an older
+- `tests/output.rs` holds the output thread's checks against a fake platform:
+  the attempts in order, the frames counted over all of them, a wider buffer
+  after an underrun, a lost stream told once and closed, and silence at once from
+  a callback that is held. `tests/callback.rs` holds the native checks of the
+  engine: every size of a callback plays what the player renders quantum by
+  quantum, one order for commands and changes, a command behind a hundred pages,
+  a fault silences it until a restart and no word of the failed player follows
+  it, unread events stop nothing and lose no line at rest, and a refused track or
+  word fails nothing. `tests/pages.rs` holds the loader's: a page read under an older
   layout never plays, and the page of the current one does.
