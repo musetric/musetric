@@ -101,7 +101,7 @@ mod tests {
             (0, vec![kind(Kind::Mount), 192_000.0]),
             (0, vec![kind(Kind::SetTempo), 0.3]),
             (0, vec![kind(Kind::SetVoice), 1.0, 1.0]),
-            (9, vec![kind(Kind::Play), 1.0, 1.0, 0.0, 0.0]),
+            (9, vec![kind(Kind::Play), 1.0, 1.0, 0.0, 0.0, 0.0]),
             (100, vec![kind(Kind::Seek), 2.0, 2.0, 90_000.0]),
             (150, vec![kind(Kind::SetTempo), 0.75]),
             (170, vec![kind(Kind::SetTranspose), 3.0]),
@@ -135,7 +135,7 @@ mod tests {
                 (0, vec![kind(Kind::Seek), 1.0, 1.0, 30_000.0]),
                 (PLAY, vec![kind(Kind::SetVoice), 0.0, 1.0]),
                 (PLAY, vec![kind(Kind::SetTempo), 1.0]),
-                (PLAY, vec![kind(Kind::Play), 2.0, 2.0, 0.0, 0.0]),
+                (PLAY, vec![kind(Kind::Play), 2.0, 2.0, 0.0, 0.0, 0.0]),
                 (PLAY + 300, vec![kind(Kind::SetTempo), 0.75]),
                 (PLAY + 400, vec![kind(Kind::SetVoice), 1.0, 1.0]),
             ];
@@ -164,7 +164,7 @@ mod tests {
         let up_again = |settings: Vec<(usize, Vec<f64>)>, up: Vec<f64>| {
             let common = vec![
                 (0, vec![kind(Kind::Mount), 192_000.0]),
-                (0, vec![kind(Kind::Play), 1.0, 1.0, 0.0, 0.0]),
+                (0, vec![kind(Kind::Play), 1.0, 1.0, 0.0, 0.0, 0.0]),
                 (LEFT + 150, up),
             ];
             let script = settings.into_iter().chain(common).collect();
@@ -201,7 +201,7 @@ mod tests {
                 (0, vec![kind(Kind::Mount), 192_000.0]),
                 (0, vec![kind(Kind::Seek), 1.0, 1.0, 30_000.0]),
                 (PLAY, at_play.to_vec()),
-                (PLAY, vec![kind(Kind::Play), 2.0, 2.0, 0.0, 0.0]),
+                (PLAY, vec![kind(Kind::Play), 2.0, 2.0, 0.0, 0.0, 0.0]),
             ];
             script.extend(at_rest.map(|setting| (1, setting)));
             play(&script, PLAY + 200, &mut |player| {

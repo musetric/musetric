@@ -20,6 +20,7 @@ const playAcrossTempoChange = async (before: number, after: number) => {
   harness.player.methods.play({
     command: 0,
     revision: 1,
+    pauses: 0,
     latencyFrameCount: 0,
     inputLatencyFrameCount: 0,
   });

@@ -327,6 +327,7 @@ mod tests {
     struct Seen {
         failures: Mutex<Vec<String>>,
         reports: Mutex<Vec<String>>,
+        closures: Mutex<Vec<String>>,
         lines: Mutex<Vec<(f64, Line)>>,
         clocks: Mutex<Vec<(f64, Clock)>>,
     }
@@ -352,6 +353,10 @@ mod tests {
 
         fn reopened(&self, report: &str) {
             locked(&self.reports).push(report.to_owned());
+        }
+
+        fn closed(&self, reason: &str) {
+            locked(&self.closures).push(reason.to_owned());
         }
     }
 
@@ -384,7 +389,7 @@ mod tests {
         *locked(&S::stage().delay) = delay;
         let seen = Arc::new(Seen::default());
         let page = Arc::clone(&seen) as Arc<dyn Page>;
-        let native = Native::start::<Fake<S>>(Arc::new(Saw), page).expect("an attempt plays");
+        let native = Native::start::<Fake<S>>(Arc::new(Saw), page, None).expect("an attempt plays");
         let empty = || StemLayout {
             frame_count: 0,
             page_starts: Vec::new(),
@@ -418,7 +423,7 @@ mod tests {
         thread::sleep(Duration::from_millis(100));
         let play = f64::from(PlayerCommandKind::Play as u8);
         native
-            .command(&[play, 1.0, 1.0, delay + AHEAD, 0.0])
+            .command(&[play, 1.0, 1.0, delay + AHEAD, 0.0, 0.0])
             .expect("the play is sent");
         S::stage().wait_sound();
         thread::sleep(Duration::from_millis(300));
@@ -523,11 +528,11 @@ mod tests {
     fn sounds_nothing_on_the_new_stream_after_a_stop_while_the_old_one_was_lost() {
         let stage = Stopped::stage();
         let (native, seen) = start::<Stopped>(DELAY);
-        let interrupter = native.interrupter();
+        let remote = native.remote();
         stage.lose();
         thread::sleep(Duration::from_millis(20));
         let opened = stage.opened();
-        interrupter.interrupt().expect("the stop is sent");
+        remote.pause().expect("the pause is sent");
         seen.wait_reopened();
         thread::sleep(Duration::from_millis(100));
         drop(native);
@@ -536,37 +541,51 @@ mod tests {
         }
     }
 
-    fn lose_every_stream<S: Scene>(kind: Kind) -> f64 {
+    fn lose_every_stream<S: Scene>(kind: Kind) -> [f64; 2] {
         let stage = S::stage();
         let (native, seen) = start::<S>(DELAY);
         let opened = stage.opened();
         *locked(&stage.rest) = kind;
         let lost = now_ms();
         stage.lose();
-        wait_until("the page is told", || !locked(&seen.failures).is_empty());
+        wait_until("the page is told", || !locked(&seen.closures).is_empty());
         let took = now_ms() - lost;
         assert!(stage.opened() - opened < 60, "a pause between the attempts");
         assert_eq!(
-            *locked(&seen.failures),
+            *locked(&seen.closures),
             [format!("lost with {LOST}, and then lost with {LOST}")]
         );
+        assert!(locked(&seen.failures).is_empty());
+
+        *locked(&stage.rest) = Kind::Placed;
+        let remote = native.remote();
+        remote.play().expect("the play is sent");
+        stage.wait_sound();
+        let back = now_ms();
+        thread::sleep(Duration::from_millis(100));
         drop(native);
-        took
+        let places = [lost - 1.0, back + 8.0].map(|time| f64::from(stage.at(time)) * 32_768.0);
+        let passed = (places[1] - places[0]).rem_euclid(frames(TURN)) / FRAMES_PER_MS;
+        [took, passed]
     }
 
     scene!(Dying);
 
     #[test]
-    fn tells_the_page_when_every_stream_opens_and_dies_at_once() {
-        let took = lose_every_stream::<Dying>(Kind::Dies);
+    fn goes_on_from_its_place_by_a_play_after_every_stream_opened_and_died_at_once() {
+        let [took, passed] = lose_every_stream::<Dying>(Kind::Dies);
         assert!((2_000.0..4_000.0).contains(&took), "{took} ms");
+        assert!(
+            (0.0..40.0).contains(&passed),
+            "{passed} ms of the song passed"
+        );
     }
 
     scene!(Brief);
 
     #[test]
-    fn tells_the_page_when_every_stream_sounds_for_a_moment_and_dies() {
-        let took = lose_every_stream::<Brief>(Kind::Brief);
+    fn closes_after_every_stream_sounded_for_a_moment_and_died() {
+        let [took, _] = lose_every_stream::<Brief>(Kind::Brief);
         assert!((2_000.0..7_000.0).contains(&took), "{took} ms");
     }
 }

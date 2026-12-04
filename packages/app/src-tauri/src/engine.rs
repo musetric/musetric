@@ -24,7 +24,7 @@ use tauri::{
 use crate::{MAIN_WINDOW, blocking::blocking};
 
 #[cfg(target_os = "android")]
-use crate::interruptions;
+use crate::remote;
 
 const PLUGIN_NAME: &str = "engine";
 const PAGE_MARK: &str = "window.musetricNativeEngine = true;";
@@ -95,6 +95,10 @@ impl Page for PageChannel {
 
     fn reopened(&self, report: &str) {
         self.post(&json!({ "type": "reopened", "report": report }));
+    }
+
+    fn closed(&self, reason: &str) {
+        self.post(&json!({ "type": "closed", "reason": reason }));
     }
 }
 
@@ -210,8 +214,8 @@ fn clock() -> f64 {
 
 fn close_engine<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     #[cfg(target_os = "android")]
-    if let Err(error) = interruptions::release(app) {
-        log::warn!("could not give up the audio focus: {error}");
+    if let Err(error) = remote::release(app) {
+        log::warn!("could not release the media session: {error}");
     }
     let open = app.state::<Engine>().native()?.take();
     drop(open);
@@ -222,14 +226,18 @@ fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Resu
     let engine = app.state::<Engine>();
     let _turn = engine.opening.lock().map_err(|_| POISONED)?;
     close_engine(app)?;
-    let native =
-        Native::start::<System>(Arc::new(Host(app.clone())), Arc::new(PageChannel(on_event)))?;
+    #[cfg(target_os = "android")]
+    let card = Some(remote::card(app));
+    #[cfg(not(target_os = "android"))]
+    let card = None;
+    let page = Arc::new(PageChannel(on_event));
+    let native = Native::start::<System>(Arc::new(Host(app.clone())), page, card)?;
     let started = native.started()?;
     let output = started.describe();
     let device = &started.granted.device_id;
     log::info!("the native engine opened on the device {device}: {output}");
     #[cfg(target_os = "android")]
-    interruptions::follow(app, native.interrupter())?;
+    remote::follow(app, native.remote())?;
     *engine.native()? = Some(native);
     Ok(Opened { output })
 }

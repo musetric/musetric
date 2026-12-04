@@ -8,6 +8,7 @@ export type EngineSeekOrigin =
   | 'playhead'
   | 'spectrogramVisualization'
   | 'subtitle'
+  | 'system'
   | 'tracksVisualization';
 
 export type EngineSeekEvent = {
@@ -25,6 +26,7 @@ export type EngineSeeks = {
 
 export type EngineSeeksWriter = EngineSeeks & {
   push: (frameIndex: number, origin: EngineSeekOrigin) => void;
+  follow: (seekEvent: EngineSeekEvent) => void;
 };
 
 export const createEngineSeeks = (): EngineSeeksWriter => {
@@ -34,18 +36,22 @@ export const createEngineSeeks = (): EngineSeeksWriter => {
     origin: 'player',
   };
   const listeners = new Set<EngineSeekListener>();
+  const follow = (next: EngineSeekEvent) => {
+    seekEvent = next;
+    for (const listener of listeners) {
+      listener(seekEvent);
+    }
+  };
   return {
     read: () => seekEvent,
     push: (frameIndex, origin) => {
-      seekEvent = {
+      follow({
         revision: nextNumber(seekEvent.revision),
         frameIndex,
         origin,
-      };
-      for (const listener of listeners) {
-        listener(seekEvent);
-      }
+      });
     },
+    follow,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {

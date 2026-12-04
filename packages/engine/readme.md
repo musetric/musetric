@@ -59,11 +59,16 @@ follow those of
   order the page sends them. Play, Stop, a seek, a hold and the range carry a
   `command` number and are answered by one ack, `setPlaying`, with the motion
   and the frame, or by `failed`; whatever moves the position carries the
-  page's seek `revision`, and the page drops what is older. The settings, the
+  page's seek `revision`, and the page drops what is older. An ack of a later
+  revision than the page's tells of a seek by the system, which the native engine
+  takes past the page, and one that plays a song nobody on the page started tells
+  of its Play; `pauses` counts its pauses, and Play carries the count the page
+  had heard of when it was pressed ([why](../nativeEngine/readme.md)). The settings, the
   latency and the take are applied in order and not acked. The player sends
   every command itself, never through a subscription.
 - **Events** (`EngineEventMethods`): the acks, the song mounted, the start and
-  end of a loop's try, a take drained, a failure.
+  end of a loop's try, a take drained, a failure, and a song paused because the
+  system gave no output.
 - **The playhead** (`EnginePlayheadMethods`): `PlayheadValue` of
   [`@musetric/transport`](../transport/readme.md), sent at each change of its
   line and in a pulse of 15 Hz. `outputFrame` counts the frames of the output,
@@ -71,7 +76,8 @@ follow those of
   maps the page's clock onto the output's heard one.
 - **The state** the engine writes into `EngineState` and the page reads once
   per screen frame: the motion through the session machine, `statuses.player`,
-  the latencies, `outputRunning`, `audioDevices` and `inputLevel`.
+  the latencies, `outputRunning`, `outputClosed`, `audioDevices` and
+  `inputLevel`.
 
 The browser engine answers it with the messages of its worklet
 (`player/protocol.cross.ts`), which add only what a worklet needs: the ports

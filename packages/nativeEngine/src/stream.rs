@@ -7,7 +7,7 @@ use std::{
 
 use crate::{
     messenger::{Clock, Page, Shared},
-    output::{AudioThread, Failure, Output, SAMPLE_RATE, Started},
+    output::{AudioThread, Failure, Output, SAMPLE_RATE, Started, frames_to_f64, nanos_to_frames},
 };
 
 const PERIOD: Duration = Duration::from_millis(20);
@@ -15,19 +15,6 @@ const POSITION_WAIT: Duration = Duration::from_millis(500);
 const POSITION_POLL: Duration = Duration::from_millis(2);
 const REOPEN_WAIT: Duration = Duration::from_secs(2);
 const REOPEN_PAUSE: Duration = Duration::from_millis(20);
-const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
-
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a frame of the stream is far below the f64 mantissa"
-)]
-const fn frames_to_f64(frames: i64) -> f64 {
-    frames as f64
-}
-
-fn nanos_to_frames(nanos: i64) -> f64 {
-    frames_to_f64(nanos) * f64::from(SAMPLE_RATE) / NANOS_PER_SECOND
-}
 
 #[derive(Clone, Copy)]
 struct Heard {
@@ -49,9 +36,9 @@ struct Loss {
 }
 
 impl Loss {
-    fn now(reason: String) -> Self {
+    fn now(reason: impl Into<String>) -> Self {
         Self {
-            reason,
+            reason: reason.into(),
             at: Instant::now(),
             told: None,
         }
@@ -238,18 +225,15 @@ impl OutputThread {
         let mut reason = O::describe_failure(code);
         let again = stream.lost.and_then(Loss::again);
         let mut tried = again.is_some();
-        let lost = again.unwrap_or_else(|| Loss::now(reason.clone()));
+        let mut lost = again.unwrap_or_else(|| Loss::now(reason.as_str()));
         stream.audio.leave_turn();
         drop(stream.output);
         while !self.quits() {
             if tried && lost.at.elapsed() >= REOPEN_WAIT {
-                self.page
-                    .failed(&format!("{}, and then {reason}", lost.reason));
-                return None;
-            }
-            if tried {
-                thread::sleep(REOPEN_PAUSE);
-                self.pass_time::<O>(heard);
+                self.close_until_play::<O>(heard, &format!("{}, and then {reason}", lost.reason));
+                lost = Loss::now("the output was closed");
+            } else if tried {
+                self.pass_pause::<O>(heard);
             }
             match self.open(heard) {
                 Ok(found) => {
@@ -266,6 +250,22 @@ impl OutputThread {
             tried = true;
         }
         None
+    }
+
+    fn close_until_play<O: Output>(&self, heard: Option<Heard>, reason: &str) {
+        if self.audio.plays() {
+            self.audio.pause();
+            self.page.closed(reason);
+        }
+        while !self.quits() && !self.audio.plays() {
+            self.pass_pause::<O>(heard);
+            self.audio.pass_quantum();
+        }
+    }
+
+    fn pass_pause<O: Output>(&self, heard: Option<Heard>) {
+        thread::sleep(REOPEN_PAUSE);
+        self.pass_time::<O>(heard);
     }
 
     fn pass_time<O: Output>(&self, heard: Option<Heard>) {

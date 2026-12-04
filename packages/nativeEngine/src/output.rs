@@ -15,7 +15,20 @@ use crate::Callback;
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const CHANNELS: u32 = 2;
 
+const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
 const MOST_LOST_FRAMES: f64 = 60.0 * 48_000.0;
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a frame of the stream is far below the f64 mantissa"
+)]
+pub(crate) const fn frames_to_f64(frames: i64) -> f64 {
+    frames as f64
+}
+
+pub(crate) fn nanos_to_frames(nanos: i64) -> f64 {
+    frames_to_f64(nanos) * f64::from(SAMPLE_RATE) / NANOS_PER_SECOND
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Granted {
@@ -110,6 +123,18 @@ impl AudioThread {
 
     pub(crate) fn pass_until(&self, until: f64) {
         pass_until(&mut self.held_callback(), until);
+    }
+
+    pub(crate) fn plays(&self) -> bool {
+        self.held_callback().plays()
+    }
+
+    pub(crate) fn pause(&self) {
+        self.held_callback().pause();
+    }
+
+    pub(crate) fn pass_quantum(&self) {
+        self.held_callback().pass(QUANTUM);
     }
 
     pub(crate) fn silent(&self) -> f64 {

@@ -168,7 +168,7 @@ mod tests {
         data.lock()
             .expect("the data are held")
             .control
-            .send_words(&[kind(PlayerCommandKind::Play), 1.0, 1.0, 0.0, 0.0])
+            .send_words(&[kind(PlayerCommandKind::Play), 1.0, 1.0, 0.0, 0.0, 0.0])
             .expect("the play fits");
         let stale = loudest(&mut callback, QUANTA);
 

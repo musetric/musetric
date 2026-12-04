@@ -57,8 +57,9 @@ on three threads of its own beside the platform's audio thread:
   except while the platform opens a stream. An attempt plays silence until it
   is kept. Then the song starts a new line of the playhead from where it waited, by
   the new output's delay, and the page gets the output's clock at once. It hears
-  which path the sound came back through and after how long, and of a failure only
-  if none did;
+  which path the sound came back through and after how long. If none sounded, a song
+  that was playing is paused at its place and the page is told; nothing is opened
+  then until the next Play, the page's or the system's, which has 2 s of its own;
 - the pages': `pages::Loader` reads the pages that the player's window asks
   for, the nearest in the song first, whatever track it is of, from the host
   (`pages::Masters`, the stems' FLAC masters and the takes' WAV pieces) and puts
@@ -74,14 +75,42 @@ on three threads of its own beside the platform's audio thread:
 The commands, the mount and the takes come from the page through the Tauri
 commands of `packages/app`, on the threads those run on.
 
-The system stops the player past the page, which the system freezes in the
-background: `native::Interrupter` puts a stop among the page's commands. On
-Android the app calls it at a loss of the audio focus and at a Pause or Stop of
-the media session. The page hears of it by the player's events, and nothing plays
-until its Play or Record, whatever becomes of the stream meanwhile. The app sends
-the same Pause to the page too: a Play that the page had already sent would
-otherwise come after the stop. The page's own Stop leaves the song where the
-system's put it.
+The system's card and buttons command the player past the page, which the system
+freezes in the background. `remote::Remote` puts Play, Pause, the one order of a
+button that is both, and a seek among the page's commands. Its calls only queue
+them, so the system's main thread may make them, and they work like the page's: a
+Play waits for a page of the song that is not read yet and opens an output that was
+closed. They answer with what refuses them: no loaded song, a closed engine or a
+full queue.
+
+`remote::Card` is told what to show:
+
+- `show` gives whether the song plays, how fast, how long it is, and the place of it
+  that is heard at that moment, by the output's own clock, with the delay of the
+  headphones in it. It is called from the first Play on, whenever that differs from
+  what was shown last and the time passed since: at Play, Pause, a seek, another
+  tempo, the end of the song, a lost output and its return. While the song simply
+  plays on, it is not called.
+- `clear` is called when the song is closed or another one is, and when the engine
+  closes, as it does with its window, or is opened anew.
+
+On Android the app gives the media session's orders and the losses of the audio
+focus to the first, and the second to the media session and its notification. It
+shows a title and a picture from the page.
+
+The page is told no orders but where the player is, so after a sleep of any length
+it takes the last state and sends nothing back:
+
+- A seek of the system counts a revision, as a seek of the page does, and the page
+  takes a revision above its own for its place. The end of the song counts one too,
+  as the page counts it.
+- `pauses` in an ack counts the system's pauses. The page sends back with its Play
+  the count it had heard of when Play was pressed, and a Play with a smaller one
+  plays nothing: it was pressed before the pause was heard of.
+- After an order of the system, a Stop of the page leaves the song where the player
+  has it, not where the page last saw it.
+- A range that was played once plays in a circle at the system's Play, as at the
+  page's, and the page takes a song that it did not start for that.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`.

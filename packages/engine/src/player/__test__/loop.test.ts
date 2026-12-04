@@ -52,6 +52,7 @@ const listenToPasses = (
         stops.push(message.frameIndex);
       }
     },
+    outputClosed: () => undefined,
     recordingFlushed: () => undefined,
     mounted: () => undefined,
     measured: () => undefined,
@@ -101,6 +102,7 @@ const playLoop = async (
   harness.player.methods.play({
     command: 0,
     revision: 1,
+    pauses: 0,
     latencyFrameCount: 0,
     inputLatencyFrameCount: 0,
   });
@@ -140,6 +142,7 @@ const recordPass = async (loopback: PassLoopback) => {
   harness.player.methods.play({
     command: 0,
     revision: 1,
+    pauses: 0,
     latencyFrameCount: roundTrip,
     inputLatencyFrameCount: inputLatency,
   });
@@ -260,6 +263,7 @@ describe('player loop', () => {
     harness.player.methods.play({
       command: 0,
       revision: 1,
+      pauses: 0,
       latencyFrameCount: roundTrip,
       inputLatencyFrameCount: inputLatency,
     });
