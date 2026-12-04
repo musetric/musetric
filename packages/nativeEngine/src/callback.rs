@@ -380,12 +380,7 @@ fn raise_fault() {
     panic!("a fault injected into the native engine's audio thread");
 }
 
-#[cfg(all(feature = "measure", target_os = "android"))]
+#[cfg(feature = "measure")]
 fn inject_fault() {
     assert_no_alloc::permit_alloc(raise_fault);
-}
-
-#[cfg(all(feature = "measure", not(target_os = "android")))]
-fn inject_fault() {
-    raise_fault();
 }

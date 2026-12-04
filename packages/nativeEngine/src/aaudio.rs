@@ -5,21 +5,16 @@
 
 use std::{
     ffi::{CStr, c_char, c_void},
-    fmt, mem,
-    panic::{self, AssertUnwindSafe},
-    ptr,
-    sync::{
-        Arc,
-        atomic::{AtomicI32, AtomicU32, Ordering},
-    },
-    thread::Thread,
+    fmt, mem, ptr,
 };
 
 use ndk_sys as sys;
 
-use crate::Callback;
+use crate::output::{AudioThread, Failure, Granted, Output, Position};
 
+const SAMPLE_RATE: i32 = 48_000;
 const CHANNELS: i32 = 2;
+const START_BURSTS: i32 = 2;
 const SET_CHANNEL_MASK: &CStr = c"AAudioStreamBuilder_setChannelMask";
 const IS_MMAP_USED: &CStr = c"AAudioStream_isMMapUsed";
 
@@ -42,9 +37,9 @@ fn find_is_mmap_used() -> Option<IsMmapUsed> {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct AudioError {
-    pub(crate) call: &'static str,
-    pub(crate) code: i32,
+struct AudioError {
+    call: &'static str,
+    code: i32,
 }
 
 impl fmt::Display for AudioError {
@@ -72,7 +67,7 @@ const fn check(call: &'static str, code: sys::aaudio_result_t) -> Result<(), Aud
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Sharing {
+enum Sharing {
     Exclusive,
     Shared,
 }
@@ -87,79 +82,32 @@ impl Sharing {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Layout {
+enum Layout {
     StereoMask,
     ChannelCount,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Granted {
-    pub sample_rate: i32,
-    pub channels: i32,
-    pub float: bool,
-    pub sharing: Sharing,
-    pub low_latency: bool,
-    pub burst_frames: i32,
-    pub buffer_frames: i32,
-    pub capacity_frames: i32,
-    pub device_id: i32,
-    pub mmap: Option<bool>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Timestamp {
-    pub(crate) frame: i64,
-    pub(crate) nanos: i64,
-}
-
-#[derive(Default)]
-pub(crate) struct Faults {
-    error: AtomicI32,
-    allocations: AtomicU32,
-}
-
-impl Faults {
-    pub(crate) fn error(&self) -> Option<i32> {
-        let code = self.error.load(Ordering::Acquire);
-        (code != 0).then_some(code)
-    }
-
-    pub(crate) fn allocations(&self) -> u32 {
-        self.allocations.load(Ordering::Relaxed)
-    }
-}
-
-#[cfg(feature = "measure")]
-fn fill(driven: &mut Driven, output: &mut [f32]) {
-    assert_no_alloc::assert_no_alloc(|| driven.callback.fill(output));
-    let counted = assert_no_alloc::violation_count();
-    driven.faults.allocations.store(counted, Ordering::Relaxed);
-}
-
-#[cfg(not(feature = "measure"))]
-fn fill(driven: &mut Driven, output: &mut [f32]) {
-    driven.callback.fill(output);
+#[derive(Clone, Copy)]
+pub struct Attempt {
+    sharing: Sharing,
+    layout: Layout,
+    low_latency: bool,
 }
 
 struct Driven {
-    callback: Box<Callback>,
-    faults: Arc<Faults>,
-    control: Thread,
+    audio: AudioThread,
+    failure: Failure,
 }
 
 unsafe extern "C" fn render(
     _: *mut sys::AAudioStream,
     user: *mut c_void,
-    audio: *mut c_void,
+    frames_data: *mut c_void,
     frames: i32,
 ) -> sys::aaudio_data_callback_result_t {
-    let driven = unsafe { &mut *user.cast::<Driven>() };
+    let audio = unsafe { &(*user.cast::<Driven>()).audio };
     let samples = usize::try_from(frames).unwrap_or(0) * CHANNELS.unsigned_abs() as usize;
-    let output = unsafe { std::slice::from_raw_parts_mut(audio.cast::<f32>(), samples) };
-    let filled = panic::catch_unwind(AssertUnwindSafe(|| fill(driven, output)));
-    if filled.is_err() {
-        output.fill(0.0);
-    }
+    audio.render(unsafe { std::slice::from_raw_parts_mut(frames_data.cast::<f32>(), samples) });
     sys::AAUDIO_CALLBACK_RESULT_CONTINUE.cast_signed()
 }
 
@@ -168,18 +116,15 @@ unsafe extern "C" fn fault(
     user: *mut c_void,
     error: sys::aaudio_result_t,
 ) {
-    let driven = unsafe { &*user.cast::<Driven>() };
-    driven.faults.error.store(error, Ordering::Release);
-    driven.control.unpark();
+    let failure = unsafe { &(*user.cast::<Driven>()).failure };
+    failure.report(error);
 }
 
-pub(crate) struct Output {
+pub struct AAudio {
     stream: *mut sys::AAudioStream,
     driven: *mut Driven,
-    pub(crate) granted: Granted,
+    granted: Granted,
 }
-
-unsafe impl Send for Output {}
 
 struct Builder(*mut sys::AAudioStreamBuilder);
 
@@ -189,49 +134,93 @@ impl Drop for Builder {
     }
 }
 
-pub(crate) struct Request {
-    pub(crate) sample_rate: i32,
-    pub(crate) sharing: Sharing,
-    pub(crate) layout: Layout,
-    pub(crate) low_latency: bool,
-    pub(crate) device_id: Option<i32>,
-}
-
-impl Output {
-    pub(crate) fn open(
-        request: &Request,
-        callback: Box<Callback>,
-        faults: Arc<Faults>,
-        control: Thread,
-    ) -> Result<Self, (AudioError, Box<Callback>)> {
-        let driven = Box::into_raw(Box::new(Driven {
-            callback,
-            faults,
-            control,
-        }));
-        match unsafe { open_stream(request, driven) } {
-            Ok(stream) => Ok(Self {
-                stream,
-                driven,
-                granted: unsafe { granted(stream) },
-            }),
-            Err(error) => {
-                let Driven {
-                    callback: returned, ..
-                } = *unsafe { Box::from_raw(driven) };
-                Err((error, returned))
-            }
+impl Drop for AAudio {
+    fn drop(&mut self) {
+        unsafe {
+            sys::AAudioStream_requestStop(self.stream);
+            sys::AAudioStream_close(self.stream);
+            drop(Box::from_raw(self.driven));
         }
     }
+}
 
-    pub(crate) fn start(&self) -> Result<(), AudioError> {
-        check("AAudioStream_requestStart", unsafe {
-            sys::AAudioStream_requestStart(self.stream)
-        })
+impl AAudio {
+    fn set_buffer_frames(&mut self, frames: i32) -> Result<(), AudioError> {
+        let granted = unsafe { sys::AAudioStream_setBufferSizeInFrames(self.stream, frames) };
+        if granted < 0 {
+            return Err(AudioError {
+                call: "AAudioStream_setBufferSizeInFrames",
+                code: granted,
+            });
+        }
+        self.granted.buffer_frames = granted;
+        Ok(())
     }
 
-    #[must_use]
-    pub(crate) fn timestamp(&self) -> Option<Timestamp> {
+    fn start(&mut self) -> Result<(), String> {
+        unsafe { refuse_format(self.stream) }?;
+        self.set_buffer_frames(START_BURSTS * self.granted.burst_frames)
+            .and_then(|()| {
+                check("AAudioStream_requestStart", unsafe {
+                    sys::AAudioStream_requestStart(self.stream)
+                })
+            })
+            .map_err(|error| error.to_string())
+    }
+}
+
+impl Output for AAudio {
+    type Attempt = Attempt;
+
+    const ATTEMPTS: &'static [Attempt] = &[
+        Attempt {
+            sharing: Sharing::Exclusive,
+            layout: Layout::StereoMask,
+            low_latency: true,
+        },
+        Attempt {
+            sharing: Sharing::Shared,
+            layout: Layout::ChannelCount,
+            low_latency: true,
+        },
+        Attempt {
+            sharing: Sharing::Shared,
+            layout: Layout::ChannelCount,
+            low_latency: false,
+        },
+    ];
+
+    fn open(attempt: Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String> {
+        let driven = Box::into_raw(Box::new(Driven { audio, failure }));
+        let stream = match unsafe { open_stream(attempt, driven) } {
+            Ok(stream) => stream,
+            Err(error) => {
+                drop(unsafe { Box::from_raw(driven) });
+                return Err(error.to_string());
+            }
+        };
+        let mut output = Self {
+            stream,
+            driven,
+            granted: unsafe { granted(stream) },
+        };
+        output.start()?;
+        Ok(output)
+    }
+
+    fn describe_failure(code: i32) -> String {
+        AudioError {
+            call: "the output's stream",
+            code,
+        }
+        .to_string()
+    }
+
+    fn granted(&self) -> &Granted {
+        &self.granted
+    }
+
+    fn position(&self) -> Option<Position> {
         let mut frame = 0;
         let mut nanos = 0;
         let code = unsafe {
@@ -242,53 +231,31 @@ impl Output {
                 &raw mut nanos,
             )
         };
-        check("AAudioStream_getTimestamp", code)
-            .ok()
-            .map(|()| Timestamp { frame, nanos })
+        check("AAudioStream_getTimestamp", code).ok()?;
+        Some(Position {
+            frame,
+            nanos,
+            written: unsafe { sys::AAudioStream_getFramesWritten(self.stream) },
+            written_nanos: monotonic_nanos(),
+        })
     }
 
-    #[must_use]
-    pub(crate) fn frames_written(&self) -> i64 {
-        unsafe { sys::AAudioStream_getFramesWritten(self.stream) }
-    }
-
-    #[must_use]
-    pub(crate) fn xruns(&self) -> i32 {
+    fn underruns(&self) -> i32 {
         unsafe { sys::AAudioStream_getXRunCount(self.stream) }
     }
 
-    #[must_use]
-    pub(crate) fn buffer_frames(&self) -> i32 {
-        unsafe { sys::AAudioStream_getBufferSizeInFrames(self.stream) }
-    }
-
-    pub(crate) fn set_buffer_frames(&mut self, frames: i32) -> Result<i32, AudioError> {
-        let granted = unsafe { sys::AAudioStream_setBufferSizeInFrames(self.stream, frames) };
-        if granted < 0 {
-            return Err(AudioError {
-                call: "AAudioStream_setBufferSizeInFrames",
-                code: granted,
-            });
+    fn widen(&mut self) -> Result<(), String> {
+        let wider = self.granted.buffer_frames + self.granted.burst_frames;
+        if wider > self.granted.capacity_frames {
+            return Ok(());
         }
-        self.granted.buffer_frames = granted;
-        Ok(granted)
-    }
-
-    pub(crate) fn close(self) -> Box<Callback> {
-        let Self { stream, driven, .. } = self;
-        unsafe {
-            sys::AAudioStream_requestStop(stream);
-            sys::AAudioStream_close(stream);
-        }
-        let Driven {
-            callback: returned, ..
-        } = *unsafe { Box::from_raw(driven) };
-        returned
+        self.set_buffer_frames(wider)
+            .map_err(|error| error.to_string())
     }
 }
 
 unsafe fn open_stream(
-    request: &Request,
+    attempt: Attempt,
     driven: *mut Driven,
 ) -> Result<*mut sys::AAudioStream, AudioError> {
     let mut raw = ptr::null_mut();
@@ -301,21 +268,18 @@ unsafe fn open_stream(
             builder.0,
             sys::AAUDIO_DIRECTION_OUTPUT.cast_signed(),
         );
-        if let Some(device) = request.device_id {
-            sys::AAudioStreamBuilder_setDeviceId(builder.0, device);
-        }
-        sys::AAudioStreamBuilder_setSampleRate(builder.0, request.sample_rate);
-        match (request.layout, find_set_channel_mask()) {
+        sys::AAudioStreamBuilder_setSampleRate(builder.0, SAMPLE_RATE);
+        match (attempt.layout, find_set_channel_mask()) {
             (Layout::StereoMask, Some(set_channel_mask)) => {
                 set_channel_mask(builder.0, sys::AAUDIO_CHANNEL_STEREO.cast_unsigned());
             }
             _ => sys::AAudioStreamBuilder_setChannelCount(builder.0, CHANNELS),
         }
         sys::AAudioStreamBuilder_setFormat(builder.0, sys::AAUDIO_FORMAT_PCM_FLOAT);
-        sys::AAudioStreamBuilder_setSharingMode(builder.0, request.sharing.mode());
+        sys::AAudioStreamBuilder_setSharingMode(builder.0, attempt.sharing.mode());
         sys::AAudioStreamBuilder_setPerformanceMode(
             builder.0,
-            if request.low_latency {
+            if attempt.low_latency {
                 sys::AAUDIO_PERFORMANCE_MODE_LOW_LATENCY.cast_signed()
             } else {
                 sys::AAUDIO_PERFORMANCE_MODE_NONE.cast_signed()
@@ -336,31 +300,67 @@ unsafe fn open_stream(
     Ok(stream)
 }
 
+unsafe fn refuse_format(stream: *mut sys::AAudioStream) -> Result<(), String> {
+    let (sample_rate, channels, format) = unsafe {
+        (
+            sys::AAudioStream_getSampleRate(stream),
+            sys::AAudioStream_getChannelCount(stream),
+            sys::AAudioStream_getFormat(stream),
+        )
+    };
+    if sample_rate != SAMPLE_RATE {
+        return Err(format!(
+            "the output plays at {sample_rate} Hz, not the {SAMPLE_RATE} Hz of every master, and the engine has no resampler at its output"
+        ));
+    }
+    let float = format == sys::AAUDIO_FORMAT_PCM_FLOAT;
+    if channels != CHANNELS || !float {
+        return Err(format!(
+            "the output gave {channels} channels of {}, not two channels of floats",
+            if float { "floats" } else { "integers" }
+        ));
+    }
+    Ok(())
+}
+
+unsafe fn describe_path(stream: *mut sys::AAudioStream) -> String {
+    let path = match find_is_mmap_used().map(|is_mmap_used| unsafe { is_mmap_used(stream) }) {
+        Some(true) => "MMAP",
+        Some(false) => "Legacy",
+        None => "unknown path",
+    };
+    let exclusive = unsafe { sys::AAudioStream_getSharingMode(stream) }
+        == sys::AAUDIO_SHARING_MODE_EXCLUSIVE.cast_signed();
+    let low_latency = unsafe { sys::AAudioStream_getPerformanceMode(stream) }
+        == sys::AAUDIO_PERFORMANCE_MODE_LOW_LATENCY.cast_signed();
+    format!(
+        "{path} {:?}, {}",
+        if exclusive {
+            Sharing::Exclusive
+        } else {
+            Sharing::Shared
+        },
+        if low_latency {
+            "low latency"
+        } else {
+            "no low latency"
+        }
+    )
+}
+
 unsafe fn granted(stream: *mut sys::AAudioStream) -> Granted {
     unsafe {
         Granted {
-            sample_rate: sys::AAudioStream_getSampleRate(stream),
-            channels: sys::AAudioStream_getChannelCount(stream),
-            float: sys::AAudioStream_getFormat(stream) == sys::AAUDIO_FORMAT_PCM_FLOAT,
-            sharing: if sys::AAudioStream_getSharingMode(stream)
-                == sys::AAUDIO_SHARING_MODE_EXCLUSIVE.cast_signed()
-            {
-                Sharing::Exclusive
-            } else {
-                Sharing::Shared
-            },
-            low_latency: sys::AAudioStream_getPerformanceMode(stream)
-                == sys::AAUDIO_PERFORMANCE_MODE_LOW_LATENCY.cast_signed(),
+            path: describe_path(stream),
+            device_id: sys::AAudioStream_getDeviceId(stream).to_string(),
             burst_frames: sys::AAudioStream_getFramesPerBurst(stream),
             buffer_frames: sys::AAudioStream_getBufferSizeInFrames(stream),
             capacity_frames: sys::AAudioStream_getBufferCapacityInFrames(stream),
-            device_id: sys::AAudioStream_getDeviceId(stream),
-            mmap: find_is_mmap_used().map(|is_mmap_used| is_mmap_used(stream)),
         }
     }
 }
 
-pub(crate) fn monotonic_nanos() -> i64 {
+fn monotonic_nanos() -> i64 {
     let mut now = sys::timespec {
         tv_sec: 0,
         tv_nsec: 0,
