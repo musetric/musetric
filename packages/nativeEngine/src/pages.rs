@@ -206,14 +206,18 @@ impl Loader {
     }
 
     fn pump_one(&mut self) -> bool {
-        let next = self.tracks.iter().enumerate().find_map(|(at, state)| {
-            state
-                .wanted
-                .iter()
-                .find(|index| !state.resident.contains(index))
-                .map(|index| (at, *index))
-        });
-        let Some((at, index)) = next else {
+        let nearest = self
+            .tracks
+            .iter()
+            .enumerate()
+            .filter_map(|(at, state)| {
+                let mut wanted = state.wanted.iter().enumerate();
+                wanted
+                    .find(|(_, index)| !state.resident.contains(index))
+                    .map(|(rank, index)| (rank, at, *index))
+            })
+            .min();
+        let Some((_, at, index)) = nearest else {
             return false;
         };
         self.tracks[at].resident.insert(index);
