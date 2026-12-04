@@ -40,7 +40,9 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
   take of the process and then its sound as it is sung, in packets of `live` in `src/realtime/packet.rs`. What was
   sung before the take was accepted comes joined into a few large ones, so a page
   that reads misses nothing. One that does not read loses the packets past
-  `LIVE_PACKETS`, and its socket after the silence of the heartbeat.
+  `LIVE_PACKETS`, and its socket after the silence of the heartbeat. A try of a loop,
+  which the process holds itself, is shown in the same packets through
+  `EmbeddedServer::show_take` and never stored.
 - A chunk whose offset is past the end of its run leaves a gap that the host
   fills with a fade to silence and back (`Run::bridge`), so a gap neither clicks
   nor lets an older take through.

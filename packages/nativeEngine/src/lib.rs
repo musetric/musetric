@@ -10,6 +10,7 @@ mod control;
 #[cfg(any(target_os = "android", test))]
 mod cores;
 pub mod input;
+pub mod loop_tries;
 pub mod messenger;
 pub mod native;
 pub mod output;

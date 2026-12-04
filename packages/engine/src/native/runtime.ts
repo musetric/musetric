@@ -15,27 +15,31 @@ import {
   type PlayerTakes,
   playheadChannel,
 } from '../player/protocol.cross.js';
+import { readTakeKey } from '../player/takeKey.cross.js';
 import {
   type NativeBridge,
   type NativeClock,
   type NativeOpened,
   type NativeTake,
+  type NativeTakeSound,
 } from './bridge.js';
-
-const blobKeyPrefix = 'blob:';
 
 const describe = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+const toNativeSound = (key: string): NativeTakeSound => {
+  const read = readTakeKey(key);
+  if ('blobId' in read) {
+    return { blob: read.blobId };
+  }
+  if (read.run !== 0) {
+    throw new Error(`A try of a loop is one run, and not ${key}`);
+  }
+  return { loopTry: read.takeId };
+};
+
 const toNativeTakes = (takes: PlayerTakes): NativeTake[] =>
-  takes.takes.map((take) => {
-    if (!take.key.startsWith(blobKeyPrefix)) {
-      throw new Error(
-        `The native engine plays only stored takes, not ${take.key}`,
-      );
-    }
-    return { ...take, blob: take.key.slice(blobKeyPrefix.length) };
-  });
+  takes.takes.map((take) => ({ ...take, sound: toNativeSound(take.key) }));
 
 const eventLengths: number[] = [];
 eventLengths[PlayerEventKind.Ack] = ackWordCount;
@@ -43,6 +47,8 @@ eventLengths[PlayerEventKind.Mounted] = 1;
 eventLengths[PlayerEventKind.Playhead] = playheadWordCount;
 eventLengths[PlayerEventKind.RequestWindow] = windowWordCount;
 eventLengths[PlayerEventKind.RecordingFlushed] = 3;
+eventLengths[PlayerEventKind.RecordingPassStarted] = 1;
+eventLengths[PlayerEventKind.RecordingPassEnded] = 2;
 
 export type NativeRuntimeOptions = {
   bridge: NativeBridge;
@@ -98,6 +104,10 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
         }
       } else if (kind === PlayerEventKind.RecordingFlushed) {
         port.methods.recordingFlushed({ sequence: words[at + 1] });
+      } else if (kind === PlayerEventKind.RecordingPassStarted) {
+        port.methods.recordingPassStarted();
+      } else if (kind === PlayerEventKind.RecordingPassEnded) {
+        port.methods.recordingPassEnded({ complete: words[at + 1] === 1 });
       }
       at += length;
     }

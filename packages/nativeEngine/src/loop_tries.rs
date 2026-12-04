@@ -1,0 +1,159 @@
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
+
+use musetric_dsp::gap::Gap;
+
+use crate::take::{TakeReport, TakeStore};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LoopTry {
+    pub start_frame: u32,
+    pub samples: Arc<[f32]>,
+}
+
+pub trait LoopTryPage: Send {
+    fn show(&self, start_frame: u32, offset: u32, samples: &[f32]);
+
+    fn ended(self: Box<Self>, held: Option<&LoopTry>, report: TakeReport);
+}
+
+#[derive(Default)]
+pub struct LoopTries(Mutex<HashMap<String, LoopTry>>);
+
+impl LoopTries {
+    #[must_use]
+    pub fn record(self: &Arc<Self>, id: String, page: Box<dyn LoopTryPage>) -> Box<dyn TakeStore> {
+        Box::new(Singing {
+            tries: Arc::clone(self),
+            id,
+            page,
+            sung: Mutex::default(),
+        })
+    }
+
+    #[must_use]
+    pub fn find(&self, id: &str) -> Option<LoopTry> {
+        lock(&self.0).get(id).cloned()
+    }
+
+    pub fn keep(&self, ids: &[String]) {
+        lock(&self.0).retain(|id, _| ids.contains(id));
+    }
+}
+
+#[derive(Default)]
+struct Sung {
+    start_frame: u32,
+    samples: Vec<f32>,
+}
+
+impl Sung {
+    fn write(&mut self, (start_frame, offset): (u32, u32), samples: &[f32]) {
+        let Some(&after) = samples.first() else {
+            return;
+        };
+        if self.samples.is_empty() {
+            self.start_frame = start_frame;
+        }
+        let reached = u32::try_from(self.samples.len()).unwrap_or(u32::MAX);
+        let gap = Gap {
+            frames: i64::from(offset.saturating_sub(reached)),
+            before: self.samples.last().copied().unwrap_or(0.0),
+            after,
+        };
+        self.samples
+            .extend((0..gap.frames).map(|frame| gap.sample(frame)));
+        self.samples.extend_from_slice(samples);
+    }
+}
+
+struct Singing {
+    tries: Arc<LoopTries>,
+    id: String,
+    page: Box<dyn LoopTryPage>,
+    sung: Mutex<Sung>,
+}
+
+impl TakeStore for Singing {
+    fn write(&self, start_frame: u32, offset: u32, samples: Vec<f32>) {
+        self.page.show(start_frame, offset, &samples);
+        lock(&self.sung).write((start_frame, offset), &samples);
+    }
+
+    fn unstored_frames(&self) -> u64 {
+        0
+    }
+
+    fn is_open(&self) -> bool {
+        true
+    }
+
+    fn finish(self: Box<Self>, report: TakeReport) {
+        let Self {
+            tries,
+            id,
+            page,
+            sung,
+        } = *self;
+        let Sung {
+            start_frame,
+            samples,
+        } = sung.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let held = (!samples.is_empty()).then(|| LoopTry {
+            start_frame,
+            samples: samples.into(),
+        });
+        if let Some(sound) = held.clone() {
+            lock(&tries.0).insert(id, sound);
+        }
+        page.ended(held.as_ref(), report);
+    }
+}
+
+fn lock<Value>(shared: &Mutex<Value>) -> MutexGuard<'_, Value> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Sung, lock};
+    use crate::loop_tries::{LoopTries, LoopTry};
+
+    fn held(samples: &[f32]) -> LoopTry {
+        LoopTry {
+            start_frame: 7,
+            samples: samples.into(),
+        }
+    }
+
+    #[test]
+    fn bridges_the_frames_that_never_came() {
+        let mut sung = Sung::default();
+        sung.write((7, 0), &[0.5; 100]);
+        sung.write((7, 1_100), &[-0.5; 100]);
+        assert_eq!((sung.start_frame, sung.samples.len()), (7, 1_200));
+        let is_sung = |sample: &f32| (sample.abs() - 0.5).abs() < f32::EPSILON;
+        assert!(sung.samples[..100].iter().all(is_sung));
+        assert!(sung.samples[1_100..].iter().all(is_sung));
+        let steps = sung
+            .samples
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]).abs());
+        let steepest = steps.fold(0.0, f32::max);
+        assert!(steepest < 0.01, "a step of {steepest} clicks");
+    }
+
+    #[test]
+    fn holds_the_tries_it_is_told_to_keep() {
+        let tries = LoopTries::default();
+        for id in ["first", "second"] {
+            lock(&tries.0).insert(id.to_owned(), held(&[0.5]));
+        }
+        tries.keep(&["second".to_owned(), "another".to_owned()]);
+        assert_eq!(tries.find("first"), None);
+        assert_eq!(tries.find("second"), Some(held(&[0.5])));
+        assert_eq!(tries.find("another"), None);
+    }
+}

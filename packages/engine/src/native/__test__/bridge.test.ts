@@ -141,6 +141,30 @@ describe('what the page sends the native engine', () => {
     ]);
   });
 
+  it('reads the sound of a try and names the tries to keep', async () => {
+    const arrived: unknown[] = [];
+    const sung = new Float32Array([0.25, -0.5]);
+    const invoke = async (command: string, args?: unknown) => {
+      arrived.push([command, args]);
+      return Promise.resolve(
+        command === 'plugin:engine|read_loop_try' ? sung.buffer : undefined,
+      );
+    };
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: { invoke } });
+    const bridge = createNativeBridge();
+    await bridge.startLoopTry([1, 2], 5, 'first');
+    expect(await bridge.readLoopTry('first')).toEqual(sung);
+    await bridge.keepLoopTries(['first']);
+    expect(arrived).toEqual([
+      [
+        'plugin:engine|start_loop_try',
+        { words: [1, 2], projectId: 5, takeId: 'first' },
+      ],
+      ['plugin:engine|read_loop_try', { takeId: 'first' }],
+      ['plugin:engine|keep_loop_tries', { takeIds: ['first'] }],
+    ]);
+  });
+
   it('answers the engine and opens the microphone beside a command on its way', async () => {
     const arrived: string[] = [];
     const listeners: ((message: unknown) => void)[] = [];

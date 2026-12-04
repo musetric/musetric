@@ -7,7 +7,7 @@ import {
 } from '../player/protocol.cross.js';
 import { recordingStreamChannel } from '../player/recordingStream.cross.js';
 import { type ProjectAudio } from './audio.worker.js';
-import { type SettledLoopTry } from './protocol.cross.js';
+import { type SettledLoopTry, type SungLoopTry } from './protocol.cross.js';
 import {
   createRecordingStream,
   type RecordingStream,
@@ -18,6 +18,7 @@ type LoopTryDraft = LiveTakeStart & {
   startFrame: number;
   samples: Float32Array<ArrayBuffer>;
   frameCount: number;
+  cut: boolean;
 };
 
 const heldTry = (draft: LoopTryDraft): HeldTake => ({
@@ -29,8 +30,10 @@ const heldTry = (draft: LoopTryDraft): HeldTake => ({
   read: (_run, from, to) => draft.samples.slice(from, to),
 });
 
-export type LoopTryDraftStart = Omit<LiveTakeStart, 'takeId'> & {
-  port: MessagePort;
+export type LoopTryDraftEnd = {
+  takeId: string;
+  cut: boolean;
+  sung?: SungLoopTry;
 };
 
 export type LoopTryTarget = {
@@ -42,7 +45,10 @@ export type LoopTryTarget = {
 };
 
 export type LoopTries = {
-  openDraft: (start: LoopTryDraftStart) => RecordingStream;
+  openDraft: (start: LiveTakeStart) => void;
+  receiveStream: (port: MessagePort) => RecordingStream;
+  receive: (takeId: string, chunk: LiveTakeChunk) => void;
+  endDraft: (end: LoopTryDraftEnd) => void;
   settle: (keep: boolean) => SettledLoopTry | undefined;
   select: (tryId: string | undefined) => void;
   remove: (tryId: string) => void;
@@ -52,7 +58,10 @@ export type LoopTries = {
 };
 
 export type CreateLoopTriesOptions = {
-  audio: ProjectAudio;
+  audio: Pick<
+    ProjectAudio,
+    'patchLiveTake' | 'holdTake' | 'hideTake' | 'reloadRecording'
+  >;
 };
 
 export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
@@ -95,28 +104,44 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
   return {
     openDraft: (start) => {
       hide();
-      const take: LiveTakeStart = {
-        takeId: `try-${crypto.randomUUID()}`,
+      pending = {
+        takeId: start.takeId,
         tempo: start.tempo,
         transpose: start.transpose,
         octave: start.octave,
-      };
-      pending = {
-        ...take,
         startFrame: 0,
         samples: new Float32Array(0),
         frameCount: 0,
+        cut: false,
       };
-      liveTryId = take.takeId;
-      return createRecordingStream({
-        port: recordingStreamChannel.outbound(start.port),
+      liveTryId = start.takeId;
+    },
+    receiveStream: (port) =>
+      createRecordingStream({
+        port: recordingStreamChannel.outbound(port),
         onChunk: append,
-      });
+      }),
+    receive: (takeId, chunk) => {
+      if (pending?.takeId === takeId) {
+        append(chunk);
+      }
+    },
+    endDraft: (end) => {
+      const { takeId, cut, sung } = end;
+      if (pending?.takeId !== takeId) {
+        return;
+      }
+      pending.cut = cut;
+      if (sung) {
+        pending.startFrame = sung.startFrame;
+        pending.samples = sung.samples;
+        pending.frameCount = sung.samples.length;
+      }
     },
     settle: (keep) => {
       const draft = pending;
       pending = undefined;
-      if (!draft || !keep || draft.frameCount === 0) {
+      if (!draft || !(keep || draft.cut) || draft.frameCount === 0) {
         return undefined;
       }
       kept.set(draft.takeId, draft);

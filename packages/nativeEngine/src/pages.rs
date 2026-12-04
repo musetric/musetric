@@ -29,13 +29,19 @@ pub enum Blob {
     Piece { blob: String },
 }
 
+#[derive(Clone)]
+pub enum Sound {
+    Stored(Blob),
+    Held(Arc<[f32]>),
+}
+
 pub trait Masters: Send + Sync {
     fn read(&self, blob: &Blob, from: u64, to: Option<u64>) -> Result<Vec<u8>, BoxedError>;
 }
 
 pub struct Track {
     pub track: usize,
-    pub blob: Blob,
+    pub sound: Sound,
     pub layout: StemLayout,
     pub placement: Placement,
 }
@@ -164,7 +170,7 @@ impl Loader {
                 let stems = self
                     .tracks
                     .drain(..)
-                    .filter(|kept| matches!(kept.track.blob, Blob::Master { .. }));
+                    .filter(|kept| matches!(kept.track.sound, Sound::Stored(Blob::Master { .. })));
                 self.tracks = stems.chain(laid.tracks.into_iter().map(loaded)).collect();
                 self.aim();
             }
@@ -252,16 +258,27 @@ impl Loader {
     fn load(&mut self, at: usize, index: usize) -> Result<Put, BoxedError> {
         let buffer = self.data.lock().map_err(|_| POISONED)?.control.buffer();
         let masters = Arc::clone(&self.masters);
-        let state = &mut self.tracks[at];
-        let (shape, samples) = match &state.track.blob {
-            Blob::Master { .. } => read_master(masters.as_ref(), state, index, buffer)?,
-            Blob::Piece { .. } => read_piece(masters.as_ref(), state, index, buffer)?,
+        let Loaded { track, flac, .. } = &mut self.tracks[at];
+        let read = match &track.sound {
+            Sound::Stored(blob @ Blob::Master { .. }) => {
+                read_master((masters.as_ref(), blob), flac, index, buffer)?
+            }
+            Sound::Stored(blob @ Blob::Piece { .. }) => {
+                read_piece((masters.as_ref(), blob), &track.layout, index, buffer)?
+            }
+            Sound::Held(held) => read_held(held, &track.layout, index, buffer)?,
+        };
+        let shape = PageShape {
+            track: track.track,
+            index,
+            frames: read.frames,
+            channels: read.channels,
         };
         let mut data = self.data.lock().map_err(|_| POISONED)?;
         if data.layout_revision != self.layout_revision {
             return Ok(Put::Stale);
         }
-        data.control.put_page(shape, samples)?;
+        data.control.put_page(shape, read.samples)?;
         Ok(Put::Taken)
     }
 }
@@ -289,16 +306,21 @@ fn open_master(masters: &dyn Masters, blob: &Blob) -> Result<FlacPages, BoxedErr
     }
 }
 
+struct PageSound {
+    frames: usize,
+    channels: usize,
+    samples: Vec<f32>,
+}
+
 fn read_master(
-    masters: &dyn Masters,
-    state: &mut Loaded,
+    (masters, blob): (&dyn Masters, &Blob),
+    flac: &mut Option<FlacPages>,
     index: usize,
     mut samples: Vec<f32>,
-) -> Result<(PageShape, Vec<f32>), BoxedError> {
-    let blob = &state.track.blob;
-    let pages = match &mut state.flac {
+) -> Result<PageSound, BoxedError> {
+    let pages = match flac {
         Some(opened) => opened,
-        None => state.flac.insert(open_master(masters, blob)?),
+        None => flac.insert(open_master(masters, blob)?),
     };
     let page = *pages
         .pages()
@@ -306,38 +328,52 @@ fn read_master(
         .ok_or("the master has no such page")?;
     let bytes = masters.read(blob, page.byte_start, page.byte_end)?;
     pages.decode(index, &bytes)?;
-    let channels = pages.channels();
     samples.clear();
     samples.extend_from_slice(pages.samples());
-    let shape = PageShape {
-        track: state.track.track,
-        index,
+    Ok(PageSound {
         frames: whole(page.frames)?,
-        channels,
-    };
-    Ok((shape, samples))
+        channels: pages.channels(),
+        samples,
+    })
+}
+
+fn page_span(layout: &StemLayout, index: usize) -> Result<(i64, i64), BoxedError> {
+    let starts = &layout.page_starts;
+    let start = starts.get(index).ok_or("the take has no such page")?;
+    let end = starts.get(index + 1).unwrap_or(&layout.frame_count);
+    Ok((*start, *end))
+}
+
+fn read_held(
+    held: &[f32],
+    layout: &StemLayout,
+    index: usize,
+    mut samples: Vec<f32>,
+) -> Result<PageSound, BoxedError> {
+    let (start, end) = page_span(layout, index)?;
+    let page = held
+        .get(usize::try_from(start)?..usize::try_from(end)?)
+        .ok_or("the held take is shorter than its layout")?;
+    samples.clear();
+    samples.extend_from_slice(page);
+    Ok(PageSound {
+        frames: page.len(),
+        channels: 1,
+        samples,
+    })
 }
 
 fn read_piece(
-    masters: &dyn Masters,
-    state: &Loaded,
+    (masters, blob): (&dyn Masters, &Blob),
+    layout: &StemLayout,
     index: usize,
     mut samples: Vec<f32>,
-) -> Result<(PageShape, Vec<f32>), BoxedError> {
-    let layout = &state.track.layout;
-    let start = *layout
-        .page_starts
-        .get(index)
-        .ok_or("the piece has no such page")?;
-    let end = layout
-        .page_starts
-        .get(index + 1)
-        .copied()
-        .unwrap_or(layout.frame_count);
+) -> Result<PageSound, BoxedError> {
+    let (start, end) = page_span(layout, index)?;
     let from = u64::try_from(start)?;
     let to = u64::try_from(end)?;
     let bytes = masters.read(
-        &state.track.blob,
+        blob,
         WAV_HEADER_BYTES + from * WAV_SAMPLE_BYTES,
         Some(WAV_HEADER_BYTES + to * WAV_SAMPLE_BYTES),
     )?;
@@ -354,11 +390,9 @@ fn read_piece(
             .take(frames)
             .map(|pair| f32::from(i16::from_le_bytes(*pair)) / WAV_FULL_SCALE),
     );
-    let shape = PageShape {
-        track: state.track.track,
-        index,
+    Ok(PageSound {
         frames,
         channels: 1,
-    };
-    Ok((shape, samples))
+        samples,
+    })
 }

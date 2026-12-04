@@ -3,6 +3,7 @@ import {
   getRecordingPieceRange,
   getRecordingPieces,
 } from '../audioRequest/audioRequest.worker.js';
+import { blobTakeKey, heldTakeKey } from '../player/takeKey.cross.js';
 import { type HeldTake, takePageFrameCount } from './takePages.worker.js';
 import { type TakeSource } from './takeTracks.worker.js';
 
@@ -110,7 +111,7 @@ export const storedSources = (place: StoredPlace): TakeSource[] =>
   place.pieces.map((piece) =>
     pagedSource(
       {
-        key: `blob:${piece.blobId}`,
+        key: blobTakeKey(piece.blobId),
         songStartFrame: piece.songStartFrame,
         tempo: piece.tempo,
         transpose: piece.transpose,
@@ -132,7 +133,7 @@ export const heldSources = (take: HeldTake, sampleRate: number): TakeSource[] =>
   take.runs.map((run, runIndex) =>
     pagedSource(
       {
-        key: `take:${take.takeId}:${String(runIndex)}`,
+        key: heldTakeKey(take.takeId, runIndex),
         songStartFrame: run.startFrame,
         tempo: take.tempo,
         transpose: take.transpose,

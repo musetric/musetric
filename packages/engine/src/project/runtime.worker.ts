@@ -11,7 +11,10 @@ import {
   createRecordingList,
   isRecordingListEvent,
 } from './recordingList.worker.js';
-import { type RecordingStream } from './recordingStream.worker.js';
+import {
+  readLivePacket,
+  type RecordingStream,
+} from './recordingStream.worker.js';
 import { createProjectRooms, type ProjectRoom } from './rooms.worker.js';
 import { type RecordingPlace } from './takeSources.worker.js';
 
@@ -72,7 +75,11 @@ export const createProjectWorkerRuntime = (
         showSavedTake(event.sessionId);
       }
     },
-    onPacket: hostedTakes.receive,
+    onPacket: (packet) => {
+      const { takeId, chunk } = readLivePacket(packet);
+      hostedTakes.receive(takeId, chunk);
+      loopTries.receive(takeId, chunk);
+    },
     onClose: () => {
       port.methods.setRealtimeState({ status: 'error' });
     },
@@ -80,6 +87,12 @@ export const createProjectWorkerRuntime = (
       port.methods.takeRefused({ takeId, reason });
     },
   });
+
+  const enterRoom = (projectId: number) => {
+    if (rooms.shown()?.projectId !== projectId) {
+      rooms.enter(projectId);
+    }
+  };
 
   const holdLatestTake = (room: ProjectRoom) => {
     const recordingId = recordingList.getActiveId();
@@ -154,7 +167,8 @@ export const createProjectWorkerRuntime = (
     startRecordingStream: (message) => {
       closeDraft();
       if (message.draft) {
-        draft = loopTries.openDraft(message);
+        loopTries.openDraft(message);
+        draft = loopTries.receiveStream(message.port);
         return;
       }
       const room = rooms.shown();
@@ -197,9 +211,7 @@ export const createProjectWorkerRuntime = (
       port.methods.recordingStreamFinished({ takeId });
     },
     followHostedTake: (message) => {
-      if (rooms.shown()?.projectId !== message.projectId) {
-        rooms.enter(message.projectId);
-      }
+      enterRoom(message.projectId);
       hostedTakes.follow(message);
     },
     endHostedTake: (message) => {
@@ -210,6 +222,11 @@ export const createProjectWorkerRuntime = (
         showSavedTake(takeId);
       }
     },
+    followHostedLoopTry: (message) => {
+      enterRoom(message.projectId);
+      loopTries.openDraft(message);
+    },
+    endHostedLoopTry: loopTries.endDraft,
     settleLoopTry: (message) => {
       port.methods.loopTrySettled({ loopTry: loopTries.settle(message.keep) });
     },

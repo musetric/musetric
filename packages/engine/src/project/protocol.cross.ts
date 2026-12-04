@@ -21,6 +21,20 @@ export type HostedTakeEnd = {
   lostSeconds: number;
 };
 
+export type HostedLoopTryStart = LiveTakeStart & { projectId: number };
+
+export type SungLoopTry = {
+  startFrame: number;
+  samples: Float32Array<ArrayBuffer>;
+};
+
+export type HostedLoopTryEnd = {
+  takeId: string;
+  sung?: SungLoopTry;
+  refusal?: TakeRefusal;
+  lostSeconds: number;
+};
+
 export type SettledLoopTry = {
   id: string;
   startFrame: number;
@@ -55,6 +69,12 @@ export type EngineProjectOutboundMethods = {
   }) => void;
   followHostedTake: (message: HostedTakeStart) => void;
   endHostedTake: (message: { takeId: string; kept: HostedTakeKept }) => void;
+  followHostedLoopTry: (message: HostedLoopTryStart) => void;
+  endHostedLoopTry: (message: {
+    takeId: string;
+    cut: boolean;
+    sung?: SungLoopTry;
+  }) => void;
   settleLoopTry: (message: { keep: boolean }) => void;
   selectLoopTry: (message: { tryId?: string }) => void;
   deleteLoopTry: (message: { tryId: string }) => void;
@@ -124,6 +144,8 @@ export const engineProjectChannel = createMessageChannel<
       'finishRecordingStream',
       'followHostedTake',
       'endHostedTake',
+      'followHostedLoopTry',
+      'endHostedLoopTry',
       'settleLoopTry',
       'selectLoopTry',
       'deleteLoopTry',
@@ -136,6 +158,8 @@ export const engineProjectChannel = createMessageChannel<
       boot: (message) => [message.spectrogramPort],
       connectPlayer: (message) => [message.playerPort],
       startRecordingStream: (message) => [message.port],
+      endHostedLoopTry: (message) =>
+        message.sung ? [message.sung.samples.buffer] : [],
     },
   },
 });

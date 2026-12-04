@@ -37,6 +37,14 @@ const takeEndedSchema = z.object({
   lostSeconds: z.number(),
 });
 
+const loopTryEndedSchema = z.object({
+  type: z.literal('loopTryEnded'),
+  takeId: z.string(),
+  startFrame: z.number().optional(),
+  refusal: z.enum(['ended', 'microphone']).optional(),
+  lostSeconds: z.number(),
+});
+
 const verdictSchema = z.enum(recordingLatencyCalibrationClickVerdicts);
 
 const clickSchema = z.object({
@@ -90,6 +98,7 @@ const eventSchema = z.union([
   z.object({ type: z.literal('inputLevel'), level: z.number() }),
   calibrationSchema,
   takeEndedSchema,
+  loopTryEndedSchema,
   clockSchema,
 ]);
 
@@ -160,9 +169,11 @@ export type NativeLayout = {
   pageStarts: number[];
 };
 
+export type NativeTakeSound = { blob: string } | { loopTry: string };
+
 export type NativeTake = NativeLayout & {
   track: number;
-  blob: string;
+  sound: NativeTakeSound;
   songStartFrame: number;
   tempo: number;
   transpose: number;
@@ -217,6 +228,13 @@ export type NativeBridge = {
   closeMicrophone: () => Promise<void>;
   setInputGain: (gain: number) => Promise<void>;
   startTake: (words: number[], take: NativeTakeStart) => Promise<void>;
+  startLoopTry: (
+    words: number[],
+    projectId: number,
+    takeId: string,
+  ) => Promise<void>;
+  readLoopTry: (takeId: string) => Promise<Float32Array<ArrayBuffer>>;
+  keepLoopTries: (takeIds: string[]) => Promise<void>;
   watchInputLevel: (watched: boolean) => Promise<void>;
   calibrate: (
     searchOffsetFrames: number,
@@ -294,6 +312,18 @@ export const createNativeBridge = (): NativeBridge => {
     },
     startTake: async (words, take) => {
       await request('start_take', { words, take });
+    },
+    startLoopTry: async (words, projectId, takeId) => {
+      await request('start_loop_try', { words, projectId, takeId });
+    },
+    readLoopTry: async (takeId) =>
+      new Float32Array(
+        z
+          .instanceof(ArrayBuffer)
+          .parse(await call('read_loop_try', { takeId })),
+      ),
+    keepLoopTries: async (takeIds) => {
+      await request('keep_loop_tries', { takeIds });
     },
     watchInputLevel: async (watched) => {
       await requestInput('watch_input_level', { watched });
