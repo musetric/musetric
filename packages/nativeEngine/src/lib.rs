@@ -10,6 +10,8 @@ pub mod pages;
 #[cfg(any(target_os = "windows", test))]
 mod periods;
 mod stream;
+#[cfg(feature = "measure")]
+mod times;
 #[cfg(target_os = "windows")]
 mod wasapi;
 #[cfg(target_os = "windows")]
@@ -24,6 +26,8 @@ use rtrb::RingBuffer;
 pub use aaudio::AAudio as System;
 pub use callback::Callback;
 pub use control::{Control, Events, Refusal, Refused};
+#[cfg(feature = "measure")]
+pub use times::CallbackTimes;
 #[cfg(target_os = "windows")]
 pub use wasapi::Wasapi as System;
 
@@ -36,6 +40,8 @@ pub struct Engine {
     pub control: Control,
     pub events: Events,
     pub callback: Callback,
+    #[cfg(feature = "measure")]
+    pub times: Arc<CallbackTimes>,
 }
 
 #[must_use]
@@ -44,15 +50,21 @@ pub fn open(sample_rate: u32) -> Engine {
     let (returned, returned_reader) = RingBuffer::new(2 * CHANGES);
     let (words, word_reader) = RingBuffer::new(WORDS);
     let shared = Arc::new(Shared::default());
+    #[cfg(feature = "measure")]
+    let times = Arc::new(CallbackTimes::default());
     let queues = Queues {
         changes,
         returned,
         words,
         shared: Arc::clone(&shared),
+        #[cfg(feature = "measure")]
+        times: Arc::clone(&times),
     };
     Engine {
         control: Control::new(change_sender, returned_reader, sample_rate),
         events: Events::new(word_reader, shared),
         callback: Callback::new(Box::new(Player::new(sample_rate)), queues),
+        #[cfg(feature = "measure")]
+        times,
     }
 }

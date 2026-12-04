@@ -36,6 +36,7 @@ export type EngineMeasured = {
   underruns: number;
   takeFramesSent: number;
   allocations?: number;
+  callbackTimes?: [fromMicroseconds: number, callbacks: number][];
   output?: string;
 };
 
