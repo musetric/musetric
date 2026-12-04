@@ -14,6 +14,7 @@ const createFakeContext = (quantum = 0) => {
   let frozenTime = 10;
   let runStartMs = performance.now();
   let reportContextTime: ReportContextTime | undefined = undefined;
+  let reporting = true;
   let standing: { elapsed: number; timestamp: AudioTimestamp } | undefined =
     undefined;
   const readElapsed = () => {
@@ -34,12 +35,15 @@ const createFakeContext = (quantum = 0) => {
       listener();
     }
   };
-  const readTimestamp = (): AudioTimestamp => ({
-    contextTime: reportContextTime
-      ? reportContextTime(readRenderedTime(), performance.now())
-      : readRenderedTime() - heardDelay,
-    performanceTime: performance.now(),
-  });
+  const readTimestamp = (): AudioTimestamp =>
+    reporting
+      ? {
+          contextTime: reportContextTime
+            ? reportContextTime(readRenderedTime(), performance.now())
+            : readRenderedTime() - heardDelay,
+          performanceTime: performance.now(),
+        }
+      : { contextTime: 0, performanceTime: 0 };
   const context = fake<AudioContext>({
     get state() {
       return state;
@@ -47,7 +51,9 @@ const createFakeContext = (quantum = 0) => {
     get currentTime() {
       return readCurrentTime();
     },
-    outputLatency: 0.05,
+    get outputLatency() {
+      return reporting ? 0.05 : 0;
+    },
     baseLatency: 0.02,
     getOutputTimestamp: () => standing?.timestamp ?? readTimestamp(),
     addEventListener: (type: string, listener: () => void) => {
@@ -68,6 +74,9 @@ const createFakeContext = (quantum = 0) => {
     },
     report: (next: ReportContextTime) => {
       reportContextTime = next;
+    },
+    setReporting: (next: boolean) => {
+      reporting = next;
     },
     changeSink: () => {
       emit('sinkchange');
@@ -121,6 +130,20 @@ afterEach(() => {
 });
 
 describe('engine output clock', () => {
+  it('rests with the delay the output tells after its start, not with the first one', () => {
+    const fakeContext = createFakeContext();
+    fakeContext.suspend();
+    const clock = createEngineOutputClock(fakeContext.context);
+    clock.setActive(false);
+    fakeContext.setReporting(false);
+    fakeContext.resume();
+    vi.advanceTimersByTime(300);
+    fakeContext.setReporting(true);
+    vi.advanceTimersByTime(5000);
+
+    expectHeard(fakeContext, clock.read(), heardDelay);
+  });
+
   it('keeps the delay from before a suspend while the timestamp after the resume is short', () => {
     const fakeContext = createFakeContext();
     const clock = createEngineOutputClock(fakeContext.context);
