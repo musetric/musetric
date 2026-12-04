@@ -24,7 +24,7 @@ mod tests {
     const CAPACITY: i32 = 4 * BURST;
     const CALLBACK_FRAMES: [usize; 2] = [117, 118];
     const HELD_SAMPLES: usize = 8_000_000;
-    const PATIENCE: Duration = Duration::from_secs(5);
+    const PATIENCE: Duration = Duration::from_secs(8);
     const ONCE: Duration = Duration::from_millis(250);
     const LOST: NonZeroI32 = NonZeroI32::MIN;
     const SONG_FRAMES: i32 = 48_000 * 60;
@@ -171,6 +171,7 @@ mod tests {
             if attempt == Attempt::Lost {
                 failure.report(LOST);
             }
+            stage.paused.store(false, Ordering::SeqCst);
             *locked(&stage.failure) = Some(failure);
             *locked(&stage.audio) = Some(audio.clone());
             let written = Arc::new(AtomicI64::new(0));
@@ -360,6 +361,13 @@ mod tests {
             .expect("the play is sent");
     }
 
+    fn stop(native: &Native, command: f64) {
+        let kind = f64::from(PlayerCommandKind::Stop as u8);
+        native
+            .command(&[kind, command, 0.0, 0.0])
+            .expect("the stop is sent");
+    }
+
     #[expect(
         clippy::cast_precision_loss,
         reason = "the frames of a test are far below the f64 mantissa"
@@ -426,12 +434,22 @@ mod tests {
     scene!(Unstamped, &[Attempt::Unplaced]);
 
     #[test]
-    fn keeps_the_last_attempt_without_a_position() {
+    fn gives_the_last_attempt_longer_for_its_position_and_then_closes_it() {
+        let stage = Unstamped::stage();
         let (native, seen) = start::<Unstamped>();
-        thread::sleep(ONCE);
-        assert_eq!(Unstamped::stage().log(), ["open"]);
+        mount_clicks(&native);
+        play(&native, 1.0);
+        thread::sleep(Duration::from_secs(1));
+        assert_eq!(stage.log(), ["open"]);
         assert!(!seen.clock_is(|_| true), "no clock without a position");
+        assert_eq!(seen.closures(), Vec::<String>::new());
+
+        wait_until("the page is told", || !seen.closures().is_empty());
+        let reason = "fake gave no position within 2000 ms";
+        assert_eq!(seen.closures(), [format!("{reason}, and then {reason}")]);
         assert_eq!(seen.failures(), Vec::<String>::new());
+        assert_eq!(stage.log(), ["open", "close", "open", "close"]);
+        assert_eq!(seen.reopened(), Vec::<String>::new());
         drop(native);
     }
 
@@ -502,6 +520,36 @@ mod tests {
             3 * BURST
         );
 
+        assert_eq!(seen.failures(), Vec::<String>::new());
+        drop(native);
+    }
+
+    scene!(Still, &[Attempt::Played]);
+
+    #[test]
+    fn opens_a_stream_again_that_stood_still_and_takes_what_came_meanwhile() {
+        let stage = Still::stage();
+        let (native, seen) = start::<Still>();
+        mount_clicks(&native);
+        play(&native, 1.0);
+        stage.wait_sound();
+
+        stage.paused.store(true, Ordering::SeqCst);
+        stop(&native, 2.0);
+        play(&native, 3.0);
+        seen.wait_reopened(1);
+        stage.wait_sound();
+        assert_eq!(stage.log(), ["open", "close", "open"]);
+        let report = seen.reopened().concat();
+        assert!(
+            report.starts_with("fake stood still for 500 ms, and the sound came back in "),
+            "{report}"
+        );
+
+        stage.paused.store(true, Ordering::SeqCst);
+        stop(&native, 4.0);
+        seen.wait_reopened(2);
+        assert!(!stage.sounds_for(ONCE), "the stop was taken");
         assert_eq!(seen.failures(), Vec::<String>::new());
         drop(native);
     }

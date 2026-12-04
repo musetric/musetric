@@ -1,5 +1,4 @@
 use std::{
-    num::NonZeroI32,
     sync::{Arc, atomic::Ordering},
     thread,
     time::{Duration, Instant},
@@ -13,6 +12,7 @@ use crate::{
 const PERIOD: Duration = Duration::from_millis(20);
 const POSITION_WAIT: Duration = Duration::from_millis(500);
 const POSITION_POLL: Duration = Duration::from_millis(2);
+const LONGEST_CHECK: Duration = Duration::from_millis(100);
 const REOPEN_WAIT: Duration = Duration::from_secs(2);
 const REOPEN_PAUSE: Duration = Duration::from_millis(20);
 
@@ -54,10 +54,46 @@ impl Loss {
     }
 }
 
+struct Progress {
+    frame: Option<i64>,
+    checked: Instant,
+    still: Duration,
+}
+
+impl Progress {
+    fn new() -> Self {
+        Self {
+            frame: None,
+            checked: Instant::now(),
+            still: Duration::ZERO,
+        }
+    }
+
+    fn follow(&mut self, frame: Option<i64>) {
+        let passed = self.checked.elapsed().min(LONGEST_CHECK);
+        self.checked = Instant::now();
+        if frame.is_some() && frame != self.frame {
+            self.frame = frame;
+            self.still = Duration::ZERO;
+        } else {
+            self.still += passed;
+        }
+    }
+
+    fn stopped(&self) -> Option<String> {
+        let (wait, what) = match self.frame {
+            Some(_) => (POSITION_WAIT, "stood still for"),
+            None => (REOPEN_WAIT, "gave no position within"),
+        };
+        (self.still >= wait).then(|| format!("{what} {} ms", wait.as_millis()))
+    }
+}
+
 struct Stream<O> {
     output: O,
     audio: AudioThread,
     failure: Failure,
+    progress: Progress,
     sounds: Instant,
     base: f64,
     heard: Option<Heard>,
@@ -77,6 +113,14 @@ impl<O: Output> Stream<O> {
 
     const fn all_underruns(&self) -> i32 {
         self.earlier_underruns + self.underruns
+    }
+
+    fn loss(&self) -> Option<String> {
+        if let Some(code) = self.failure.code() {
+            return Some(O::describe_failure(code));
+        }
+        let stopped = self.progress.stopped()?;
+        Some(format!("{} {stopped}", self.output.granted().path))
     }
 }
 
@@ -178,6 +222,7 @@ impl OutputThread {
             output,
             audio,
             failure,
+            progress: Progress::new(),
             sounds: Instant::now() + Duration::from_secs_f64(delay / f64::from(SAMPLE_RATE)),
             base,
             heard,
@@ -213,16 +258,15 @@ impl OutputThread {
     }
 
     fn keep_open<O: Output>(&self, stream: Stream<O>) -> Option<Stream<O>> {
-        match stream.failure.code() {
-            Some(code) => self.reopen(stream, code),
+        match stream.loss() {
+            Some(reason) => self.reopen(stream, reason),
             None => Some(stream),
         }
     }
 
-    fn reopen<O: Output>(&self, stream: Stream<O>, code: NonZeroI32) -> Option<Stream<O>> {
+    fn reopen<O: Output>(&self, stream: Stream<O>, mut reason: String) -> Option<Stream<O>> {
         let earlier_underruns = stream.all_underruns();
         let heard = stream.heard;
-        let mut reason = O::describe_failure(code);
         let again = stream.lost.and_then(Loss::again);
         let mut tried = again.is_some();
         let mut lost = again.unwrap_or_else(|| Loss::now(reason.as_str()));
@@ -290,13 +334,11 @@ impl OutputThread {
         self.keep_started(stream);
     }
 
-    fn tell_reopened<O: Output>(&self, stream: &mut Stream<O>, clock: Option<&Clock>) {
+    fn tell_reopened<O: Output>(&self, stream: &mut Stream<O>, clock: &Clock) {
         let Some(mut lost) = stream.lost.take_if(|lost| lost.told.is_none()) else {
             return;
         };
-        if let Some(found) = clock {
-            self.page.clock(found);
-        }
+        self.page.clock(clock);
         self.page.reopened(&format!(
             "{}, and the sound came back in {} ms through {}",
             lost.reason,
@@ -308,10 +350,9 @@ impl OutputThread {
     }
 
     fn publish<O: Output>(&self, stream: &mut Stream<O>) {
-        let Some(position) = stream.output.position() else {
-            if stream.sounds.elapsed() >= REOPEN_WAIT {
-                self.tell_reopened(stream, None);
-            }
+        let found = stream.output.position();
+        stream.progress.follow(found.map(|position| position.frame));
+        let Some(position) = found else {
             return;
         };
         let base = stream.base - stream.audio.silent();
@@ -337,6 +378,6 @@ impl OutputThread {
         if let Ok(mut slot) = self.shared.clock.lock() {
             *slot = Some(clock);
         }
-        self.tell_reopened(stream, Some(&clock));
+        self.tell_reopened(stream, &clock);
     }
 }
