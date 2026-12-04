@@ -191,7 +191,8 @@ impl Messenger {
             return true;
         };
         let window = Window { frame, loop_span };
-        self.orders.send(Order::Window(window)).is_ok()
+        let told = self.orders.send(Order::Window(window)).is_ok();
+        told || self.shared.quit.load(Ordering::Acquire)
     }
 }
 

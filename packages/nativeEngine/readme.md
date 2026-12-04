@@ -152,13 +152,15 @@ Since a data callback can come after `AAudioStream_close` returned, what it read
 is never freed and gives silence from then on.
 
 On Windows it is `wasapi.rs`: a shared stream on the output that is the system's
-default when it opens, at the smallest period `IAudioClient3` gives, then, where
-the device mixes at another rate or another count of channels, with the system's
-own conversion. Its audio thread runs as "Pro Audio" of the multimedia scheduler,
-wakes once a period and keeps written the fewest whole periods that hold 256
-frames. WASAPI counts no underruns, so the thread takes one when the stream's
-clock falls behind the performance counter by more than half a period between
-two groups of 8 readings. The arithmetic of its periods, `periods.rs`, builds and is
+default, at the smallest period `IAudioClient3` gives, or, where the device mixes
+at another rate or another count of channels, with the system's own conversion.
+Its audio thread runs as "Pro Audio" of the multimedia scheduler, wakes once a
+period and keeps written the fewest whole periods that hold 256 frames. WASAPI
+counts no underruns, so the thread takes one when the stream's clock falls behind
+the performance counter by more than half a period between two groups of 8
+readings. The stream is lost when the system names another default output, so
+that the next one opens there. An opening of more than 5 s is left to end by
+itself, unheard. The arithmetic of its periods, `periods.rs`, builds and is
 tested on every system. The output's thread, which a lost stream has to wake, is
 parked, so there it reads the position 32 times a second.
 

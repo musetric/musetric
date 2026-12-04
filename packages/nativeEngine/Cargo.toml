@@ -22,7 +22,7 @@ ndk-sys = { version = "=0.6.0", features = ["audio"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 wasapi = "=0.27.0"
-windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Performance", "Win32_System_Threading"] }
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_System_Performance", "Win32_System_Threading"] }
 
 [dev-dependencies]
 musetric-native-engine = { path = ".", features = ["measure"] }

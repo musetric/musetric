@@ -77,6 +77,7 @@ impl Page for PageChannel {
     }
 
     fn failed(&self, reason: &str) {
+        log::error!("the native engine failed: {reason}");
         self.post(&json!({ "type": "failed", "reason": reason }));
     }
 
@@ -94,6 +95,7 @@ impl Page for PageChannel {
     }
 
     fn reopened(&self, report: &str) {
+        log::info!("the native engine lost its output: {report}");
         self.post(&json!({ "type": "reopened", "report": report }));
     }
 
