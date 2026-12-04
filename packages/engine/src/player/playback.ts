@@ -11,6 +11,7 @@ import { type ProtocolTap } from '../measure/protocolTap.js';
 import { type EngineStoreState } from '../ownState.js';
 import { getOutputLatencyFrameCount, isPlaying } from '../state.js';
 import { type PlayerAudioThread } from './audioThread.js';
+import { type TakePlayback } from './input.js';
 import {
   createPlaybackSettings,
   type PlaybackSettings,
@@ -25,27 +26,19 @@ import {
   type EngineWorkletMeasured,
 } from './workletMeasure.js';
 
-export type EnginePlayback = PlaybackSettings & {
-  boot: () => Promise<boolean>;
-  readPauses: () => number;
-  play: (pauses?: number) => Promise<boolean>;
-  stop: () => Promise<number>;
-  readHeardFrame: () => number;
-  setFrozen: (frozen: boolean) => void;
-  seek: (frameIndex: number) => void;
-  startRecording: (options: {
-    frameIndex: number;
-    revision: number;
-    latencyFrameCount: number;
-    inputLatencyFrameCount: number;
-    notificationPort: MessagePort;
-    pass?: boolean;
-  }) => void;
-  flushRecording: () => Promise<number>;
-  measure: (
-    command: Parameters<PlayerOutboundMethods['measure']>[0],
-  ) => Promise<EngineWorkletMeasured>;
-};
+export type EnginePlayback = PlaybackSettings &
+  TakePlayback & {
+    boot: () => Promise<boolean>;
+    readPauses: () => number;
+    play: (pauses?: number) => Promise<boolean>;
+    stop: () => Promise<number>;
+    readHeardFrame: () => number;
+    setFrozen: (frozen: boolean) => void;
+    seek: (frameIndex: number) => void;
+    measure: (
+      command: Parameters<PlayerOutboundMethods['measure']>[0],
+    ) => Promise<EngineWorkletMeasured>;
+  };
 
 export type CreateEnginePlaybackOptions = {
   audioThread: PlayerAudioThread;

@@ -1,4 +1,3 @@
-import { waitWithTimeout } from '@musetric/utils/cross/waitWithTimeout';
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import {
   clearMicrophoneDenial,
@@ -13,11 +12,12 @@ import { type Store } from '../common/store.js';
 import { type EngineProject } from '../project/index.js';
 import {
   type EngineState,
+  getActiveRecording,
   getInputShareFrameCount,
   getRecordingLatencyFrameCount,
   isPlaying,
 } from '../state.js';
-import { type AudioThreadInput } from './audioThread.js';
+import { type AudioThreadInput, type ConnectedMicrophone } from './input.js';
 import { settleLoopTry } from './loopTry.js';
 import {
   openKnownMicrophone,
@@ -25,14 +25,13 @@ import {
 } from './microphone.js';
 import { type EnginePlayback } from './playback.js';
 import { type EnginePosition } from './position.js';
+import { playPressed, type Press } from './pressPlay.js';
 import { type EngineSeeks } from './seeks.js';
-
-const recordingFlushTimeoutMs = 2000;
 
 type TakeRequest = {
   projectId: number;
   takeId: string;
-  startPlayback: boolean;
+  startPlayback: Press | false;
   pass?: boolean;
 };
 
@@ -42,11 +41,10 @@ type RecordingSession = Required<TakeRequest> & {
   initializePromise: Promise<void>;
   stopPromise?: Promise<void>;
   stopRequested: boolean;
-  projectStreamStarted: boolean;
-  projectStreamClosed: boolean;
-  playerStreamStarted: boolean;
+  started: boolean;
+  finishTake?: () => Promise<void>;
   microphone?: EngineMicrophone;
-  disconnectPlayerInput?: () => void;
+  connected?: ConnectedMicrophone;
   unsubscribeRecordingGain?: () => void;
   unsubscribePlayback?: () => void;
 };
@@ -62,6 +60,7 @@ export type EngineRecorder = {
 
 export type CreateEngineRecorderOptions = {
   input: AudioThreadInput;
+  sampleRate: number;
   outputClock: EngineOutputClock;
   audioSession: EngineAudioSession;
   store: Store<EngineState>;
@@ -76,7 +75,6 @@ export const createEngineRecorder = (
   options: CreateEngineRecorderOptions,
 ): EngineRecorder => {
   const { input, outputClock, audioSession, store, getProject } = options;
-  const { context } = input;
   const { getEnginePlayback, seeks } = options;
   let currentSession: RecordingSession | undefined = undefined;
 
@@ -89,15 +87,15 @@ export const createEngineRecorder = (
     await settleLoopTry({
       store,
       project: getProject(),
-      settled: session.projectStreamStarted,
+      settled: session.started,
       keep: session.passComplete,
       tempoRatio: session.tempoRatio,
     });
   };
 
   const cleanupSession = (session: RecordingSession) => {
-    session.disconnectPlayerInput?.();
-    session.disconnectPlayerInput = undefined;
+    session.connected?.disconnect();
+    session.connected = undefined;
     session.unsubscribeRecordingGain?.();
     session.unsubscribeRecordingGain = undefined;
     session.unsubscribePlayback?.();
@@ -108,25 +106,14 @@ export const createEngineRecorder = (
     }
   };
 
-  const closeProjectStream = async (session: RecordingSession) => {
-    if (!session.projectStreamStarted) {
-      return;
-    }
-    if (session.projectStreamClosed) {
-      return;
-    }
-    session.projectStreamClosed = true;
-    const sequence = session.playerStreamStarted
-      ? ((await waitWithTimeout(
-          getEnginePlayback().flushRecording(),
-          recordingFlushTimeoutMs,
-        )) ?? 0)
-      : 0;
-    await getProject().finishRecordingStream(session.takeId, sequence);
+  const finishTake = async (session: RecordingSession) => {
+    const finish = session.finishTake;
+    session.finishTake = undefined;
+    await finish?.();
   };
 
   const failSession = (session: RecordingSession) => {
-    void closeProjectStream(session).then(async () => settleTry(session));
+    void finishTake(session).then(async () => settleTry(session));
     cleanupSession(session);
     if (currentSession === session) {
       currentSession = undefined;
@@ -139,26 +126,21 @@ export const createEngineRecorder = (
     keepPlaying: boolean,
   ) => {
     if (keepPlaying) {
-      await closeProjectStream(session);
+      await finishTake(session);
       return;
     }
 
     const frameIndex = await getEnginePlayback().stop();
     const { revision } = seeks.read();
 
-    if (!session.projectStreamStarted) {
+    if (!session.started) {
       return;
     }
 
-    if (session.playerStreamStarted) {
-      await closeProjectStream(session);
-      if (seeks.read().revision === revision) {
-        getEnginePlayback().seek(frameIndex);
-      }
-      return;
+    await finishTake(session);
+    if (seeks.read().revision === revision) {
+      getEnginePlayback().seek(frameIndex);
     }
-
-    await closeProjectStream(session);
   };
 
   const stopSession = async (
@@ -235,7 +217,7 @@ export const createEngineRecorder = (
         return;
       }
       applyInputLatencyEstimate(store, {
-        context,
+        sampleRate: options.sampleRate,
         microphone,
         devices,
         sendLatency: () => {
@@ -246,44 +228,28 @@ export const createEngineRecorder = (
         return;
       }
 
-      const startFrameIndex = options.position.read();
-      const frameCount = store.get().frameCount ?? 0;
-      const source = microphone.createSource();
-      const gain = context.createGain();
-      gain.gain.value = store.get().recordingGain;
-      source.connect(gain);
-      const disconnectPlayerInput = input.connect(gain);
-      session.disconnectPlayerInput = () => {
-        disconnectPlayerInput();
-        source.disconnect(gain);
-        gain.disconnect();
-      };
-      const recordingStreamChannel = new MessageChannel();
-      const { tempoRatio, transposeSemitones, voiceOctave } = store.get();
-      const latencyFrameCount = getRecordingLatencyFrameCount(store.get());
-      const inputLatencyFrameCount = getInputShareFrameCount(store.get());
-      getProject().startRecordingStream({
-        takeId: session.takeId,
-        projectId: session.projectId,
-        sampleRate: context.sampleRate,
-        frameCount,
-        latencyFrameCount,
-        tempo: tempoRatio,
-        transpose: transposeSemitones,
-        octave: voiceOctave,
-        draft: session.pass,
-        port: recordingStreamChannel.port1,
-      });
-      session.projectStreamStarted = true;
-      getEnginePlayback().startRecording({
-        frameIndex: startFrameIndex,
-        revision: seeks.read().revision,
-        latencyFrameCount,
-        inputLatencyFrameCount,
-        notificationPort: recordingStreamChannel.port2,
-        pass: session.pass,
-      });
-      session.playerStreamStarted = true;
+      const state = store.get();
+      const connected = input.connect(microphone, state.recordingGain);
+      session.connected = connected;
+      session.finishTake = await input.startTake(
+        {
+          takeId: session.takeId,
+          projectId: session.projectId,
+          recordingId: getActiveRecording(state)?.id,
+          sampleRate: options.sampleRate,
+          frameCount: state.frameCount ?? 0,
+          frameIndex: options.position.read(),
+          revision: seeks.read().revision,
+          latencyFrameCount: getRecordingLatencyFrameCount(state),
+          inputLatencyFrameCount: getInputShareFrameCount(state),
+          tempo: state.tempoRatio,
+          transpose: state.transposeSemitones,
+          octave: state.voiceOctave,
+          pass: session.pass,
+        },
+        { project: getProject(), playback: getEnginePlayback() },
+      );
+      session.started = true;
 
       session.unsubscribePlayback = store.subscribe(isPlaying, (playing) => {
         if (!playing && currentSession === session) {
@@ -291,17 +257,15 @@ export const createEngineRecorder = (
         }
       });
       session.unsubscribeRecordingGain = store.subscribe(
-        (state) => state.recordingGain,
-        (recordingGain) => {
-          gain.gain.setValueAtTime(recordingGain, context.currentTime);
-        },
+        (current) => current.recordingGain,
+        connected.setGain,
       );
 
       if (isStopRequested(session) || !session.startPlayback) {
         return;
       }
 
-      await getEnginePlayback().play();
+      await playPressed(session.startPlayback, getEnginePlayback());
     } catch (error) {
       reportMicrophoneFailure(store, audioSession, error);
       failSession(session);
@@ -316,9 +280,7 @@ export const createEngineRecorder = (
     tempoRatio: store.get().tempoRatio,
     initializePromise: Promise.resolve(),
     stopRequested: false,
-    projectStreamStarted: false,
-    projectStreamClosed: false,
-    playerStreamStarted: false,
+    started: false,
   });
 
   const ref: EngineRecorder = {
@@ -326,7 +288,7 @@ export const createEngineRecorder = (
       if (currentSession) {
         const running = currentSession;
         await running.initializePromise;
-        return running.playerStreamStarted;
+        return running.started;
       }
       const session = createSession(request);
       currentSession = session;
@@ -340,14 +302,14 @@ export const createEngineRecorder = (
         }
         throw error;
       }
-      if (!session.playerStreamStarted) {
+      if (!session.started) {
         cleanupSession(session);
         currentSession = undefined;
       }
-      return session.playerStreamStarted;
+      return session.started;
     },
     cancel: () => {
-      if (currentSession && !currentSession.playerStreamStarted) {
+      if (currentSession && !currentSession.started) {
         currentSession.stopRequested = true;
       }
     },

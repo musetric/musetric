@@ -21,6 +21,7 @@ export type ProjectRoom = {
 export type ProjectRoomsOptions = {
   onOpen: (projectId: number, reopened: boolean) => void;
   onEvent: (event: api.project.realtime.Event) => void;
+  onPacket: (packet: ArrayBuffer) => void;
   onClose: () => void;
   onTakeRefused: (takeId: string, reason: TakeRefusal) => void;
 };
@@ -35,7 +36,7 @@ export type ProjectRooms = {
 export const createProjectRooms = (
   options: ProjectRoomsOptions,
 ): ProjectRooms => {
-  const { onOpen, onEvent, onClose, onTakeRefused } = options;
+  const { onOpen, onEvent, onPacket, onClose, onTakeRefused } = options;
   const rooms = new Map<number, ProjectRoom>();
   const untold = new Map<number, () => void>();
   let shown: ProjectRoom | undefined = undefined;
@@ -66,6 +67,11 @@ export const createProjectRooms = (
         }
         if (!isRecordingListEvent(event)) {
           rooms.get(projectId)?.takes.apply(event);
+        }
+      },
+      onPacket: (packet) => {
+        if (isShown()) {
+          onPacket(packet);
         }
       },
       onClose: (code) => {

@@ -4,6 +4,7 @@ import { createAwakeWorker } from '../common/awakeWorker.worker.js';
 import { playerDataChannel } from '../player/protocol.cross.js';
 import { type spectrogramDataChannel } from '../spectrogram/protocol.cross.js';
 import { createProjectAudio } from './audio.worker.js';
+import { createHostedTakes } from './hostedTakes.worker.js';
 import { createLoopTries } from './loopTries.worker.js';
 import { type engineProjectChannel } from './protocol.cross.js';
 import {
@@ -41,6 +42,13 @@ export const createProjectWorkerRuntime = (
   let draft: RecordingStream | undefined = undefined;
   let finishedTakeId: string | undefined = undefined;
 
+  const hostedTakes = createHostedTakes(audio);
+
+  const showSavedTake = (takeId: string) => {
+    finishedTakeId = takeId;
+    audio.reloadRecording(takeId);
+  };
+
   let lifetime = new AbortController();
 
   const rooms = createProjectRooms({
@@ -61,10 +69,10 @@ export const createProjectWorkerRuntime = (
         return;
       }
       if (event.type === 'recording.finished' && !event.unsaved) {
-        finishedTakeId = event.sessionId;
-        audio.reloadRecording(event.sessionId);
+        showSavedTake(event.sessionId);
       }
     },
+    onPacket: hostedTakes.receive,
     onClose: () => {
       port.methods.setRealtimeState({ status: 'error' });
     },
@@ -133,6 +141,7 @@ export const createProjectWorkerRuntime = (
       recordingList.clear();
       closeDraft();
       rooms.leave();
+      hostedTakes.clear();
       audio.unmount();
       port.methods.unmounted();
     },
@@ -186,6 +195,20 @@ export const createProjectWorkerRuntime = (
         closeDraft();
       }
       port.methods.recordingStreamFinished({ takeId });
+    },
+    followHostedTake: (message) => {
+      if (rooms.shown()?.projectId !== message.projectId) {
+        rooms.enter(message.projectId);
+      }
+      hostedTakes.follow(message);
+    },
+    endHostedTake: (message) => {
+      const { takeId, kept } = message;
+      if (kept === 'nothing') {
+        audio.hideTake(takeId);
+      } else if (kept === 'recording' && finishedTakeId !== takeId) {
+        showSavedTake(takeId);
+      }
     },
     settleLoopTry: (message) => {
       port.methods.loopTrySettled({ loopTry: loopTries.settle(message.keep) });

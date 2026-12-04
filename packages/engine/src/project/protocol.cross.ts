@@ -1,8 +1,25 @@
 import { type api } from '@musetric/api';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
-import { type PlayerWindow } from '../player/protocol.cross.js';
+import {
+  type LiveTakeStart,
+  type PlayerWindow,
+} from '../player/protocol.cross.js';
 
-export type TakeRefusal = 'busy' | 'failed' | 'ended';
+export type TakeRefusal = 'busy' | 'failed' | 'ended' | 'microphone';
+
+export type HostedTakeStart = LiveTakeStart & {
+  projectId: number;
+  sampleRate: number;
+};
+
+export type HostedTakeKept = 'recording' | 'unsaved' | 'nothing';
+
+export type HostedTakeEnd = {
+  takeId: string;
+  kept: HostedTakeKept;
+  refusal?: TakeRefusal;
+  lostSeconds: number;
+};
 
 export type SettledLoopTry = {
   id: string;
@@ -36,6 +53,8 @@ export type EngineProjectOutboundMethods = {
     takeId: string;
     sequence: number;
   }) => void;
+  followHostedTake: (message: HostedTakeStart) => void;
+  endHostedTake: (message: { takeId: string; kept: HostedTakeKept }) => void;
   settleLoopTry: (message: { keep: boolean }) => void;
   selectLoopTry: (message: { tryId?: string }) => void;
   deleteLoopTry: (message: { tryId: string }) => void;
@@ -103,6 +122,8 @@ export const engineProjectChannel = createMessageChannel<
       'requestTarget',
       'startRecordingStream',
       'finishRecordingStream',
+      'followHostedTake',
+      'endHostedTake',
       'settleLoopTry',
       'selectLoopTry',
       'deleteLoopTry',

@@ -292,7 +292,7 @@ private class Capture(
   }
 }
 
-private class PendingStart(
+private class PendingRequest(
   val id: Int,
   val command: JSONObject,
   val proxy: JavaScriptReplyProxy,
@@ -362,7 +362,7 @@ private class MicrophoneBridge(private val activity: AppCompatActivity) :
   WebViewCompat.WebMessageListener {
   private val audioManager = activity.getSystemService(AudioManager::class.java)
   private val mainHandler = Handler(Looper.getMainLooper())
-  private val pendingStarts = mutableListOf<PendingStart>()
+  private val pendingRequests = mutableListOf<PendingRequest>()
   private var capture: Capture? = null
   private var session = 0
   private var deviceProxy: JavaScriptReplyProxy? = null
@@ -420,7 +420,8 @@ private class MicrophoneBridge(private val activity: AppCompatActivity) :
         setMusicVolume(command.getDouble("volume"))
         reply(replyProxy, id, musicVolume())
       }
-      "start" -> requestStart(PendingStart(id, command, replyProxy))
+      "start",
+      "prepareNativeInput" -> requestAccess(PendingRequest(id, command, replyProxy))
       "stop" -> {
         stopCapture()
         reply(replyProxy, id, JSONObject())
@@ -437,30 +438,45 @@ private class MicrophoneBridge(private val activity: AppCompatActivity) :
     ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) ==
       PackageManager.PERMISSION_GRANTED
 
-  private fun requestStart(pending: PendingStart) {
+  private fun requestAccess(pending: PendingRequest) {
     if (hasAccess()) {
-      open(pending)
+      answer(pending)
       return
     }
-    pendingStarts.add(pending)
-    if (pendingStarts.size == 1) {
+    pendingRequests.add(pending)
+    if (pendingRequests.size == 1) {
       permission.launch(Manifest.permission.RECORD_AUDIO)
     }
   }
 
   private fun onPermission(granted: Boolean) {
-    val starts = pendingStarts.toList()
-    pendingStarts.clear()
-    for (pending in starts) {
+    val requests = pendingRequests.toList()
+    pendingRequests.clear()
+    for (pending in requests) {
       if (granted) {
-        open(pending)
+        answer(pending)
       } else {
         fail(pending.proxy, pending.id, ACCESS_DENIED)
       }
     }
   }
 
-  private fun open(pending: PendingStart) {
+  private fun answer(pending: PendingRequest) {
+    if (pending.command.getString("type") == "start") {
+      open(pending)
+    } else {
+      reply(pending.proxy, pending.id, nativeInput())
+    }
+  }
+
+  private fun nativeInput(): JSONObject {
+    val builtIn = inputs().filter { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+    return JSONObject()
+      .put("model", Build.MODEL)
+      .put("builtInIds", JSONArray(builtIn.map { it.id.toString() }))
+  }
+
+  private fun open(pending: PendingRequest) {
     val sampleRate = pending.command.getInt("sampleRate")
     val device = findInput(pending.command.optString("deviceId"))
     val current = capture
