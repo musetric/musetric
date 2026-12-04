@@ -47,6 +47,8 @@ mod screen_awake;
 mod settings;
 #[cfg(target_os = "ios")]
 mod share;
+#[cfg(mobile)]
+mod system_log;
 #[cfg(target_os = "ios")]
 mod text_interaction;
 #[cfg(target_os = "windows")]
@@ -82,6 +84,8 @@ const WEBVIEW2_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSm
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(mobile)]
+    system_log::init();
     if let Err(error) = run_app() {
         let _ = writeln!(io::stderr().lock(), "{STARTUP_FAILURE}{error}");
         exit(1);

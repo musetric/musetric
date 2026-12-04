@@ -14,8 +14,13 @@ export const executorLockName = 'musetric-executor';
 const describeError = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-export const describeLogged = (value: unknown): string =>
-  value instanceof Error ? (value.stack ?? value.message) : String(value);
+export const describeLogged = (value: unknown): string => {
+  const text = String(value);
+  if (!(value instanceof Error) || value.stack === undefined) {
+    return text;
+  }
+  return value.stack.startsWith(text) ? value.stack : `${text}\n${value.stack}`;
+};
 
 const loopbackHosts = ['127.0.0.1', 'localhost', '[::1]', '::1'];
 
