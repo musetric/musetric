@@ -2,6 +2,7 @@
 mod aaudio;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
 pub mod apple;
+pub mod calibration;
 mod callback;
 pub mod capture;
 mod change;

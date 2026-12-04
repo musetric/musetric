@@ -2,6 +2,7 @@ import { type EngineKindParts } from '../engineKind.js';
 import { createNativeAudioOutput } from './audioOutput.js';
 import { createNativeAudioThread } from './audioThread.js';
 import { createNativeBridge } from './bridge.js';
+import { createNativeCalibration } from './calibration.js';
 import { createNativeEngineAudioSession } from './microphone.js';
 import { createNativeOutputClock } from './outputClock.js';
 
@@ -18,6 +19,7 @@ export const createNativeEngineParts = (
       createNativeAudioThread({ bridge, outputClock, sampleRate }),
     hearThroughEngine: (system) =>
       createNativeEngineAudioSession(system, bridge, sampleRate),
+    createCalibration: () => createNativeCalibration(bridge),
     requestTarget: (target) => {
       bridge.target(target.frameIndex, target.loop).catch((error: unknown) => {
         console.error('The native engine did not take the target', error);

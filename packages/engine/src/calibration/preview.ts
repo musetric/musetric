@@ -13,23 +13,14 @@ import {
 } from '../audioSession/engineAudioSession.js';
 import { type Store } from '../common/store.js';
 import { type EngineState } from '../state.js';
+import { type CalibrationAudio } from './audio.js';
 import { applyInputLatencyEstimate } from './estimate.js';
 
 const meterScale = 8;
 
-const computeRmsLevel = (analyser: AnalyserNode) => {
-  const samples = new Float32Array(analyser.fftSize);
-  analyser.getFloatTimeDomainData(samples);
-  let sum = 0;
-  for (const sample of samples) {
-    sum += sample * sample;
-  }
-  const rms = Math.sqrt(sum / samples.length);
-  return Math.min(1, rms * meterScale);
-};
-
 export type CalibrationPreviewOptions = {
-  getContext: () => AudioContext;
+  audio: CalibrationAudio;
+  sampleRate: number;
   outputClock: EngineOutputClock;
   audioSession: EngineAudioSession;
   store: Store<EngineState>;
@@ -45,25 +36,17 @@ export type CalibrationPreview = {
 export const createCalibrationPreview = (
   options: CalibrationPreviewOptions,
 ): CalibrationPreview => {
-  const { getContext, outputClock, audioSession, store, refreshDevices } =
-    options;
+  const { audio, sampleRate, outputClock, audioSession, store } = options;
+  const { refreshDevices } = options;
   let activeMicrophone: EngineMicrophone | undefined = undefined;
 
   const open = () => {
     const lifecycle = { cancelled: false, generation: 0 };
-    let source: AudioNode | undefined = undefined;
-    let analyser: AnalyserNode | undefined = undefined;
-    let animationFrame: number | undefined = undefined;
+    let unwatchLevel: (() => void) | undefined = undefined;
 
     const stopMeter = () => {
-      if (animationFrame !== undefined) {
-        cancelAnimationFrame(animationFrame);
-        animationFrame = undefined;
-      }
-      source?.disconnect();
-      source = undefined;
-      analyser?.disconnect();
-      analyser = undefined;
+      unwatchLevel?.();
+      unwatchLevel = undefined;
     };
 
     const teardown = () => {
@@ -77,15 +60,10 @@ export const createCalibrationPreview = (
       });
     };
 
-    const updateLevel = () => {
-      if (lifecycle.cancelled || !analyser) {
-        return;
-      }
-      const level = computeRmsLevel(analyser);
+    const showLevel = (level: number) => {
       store.update((draft) => {
-        draft.inputLevel = level;
+        draft.inputLevel = Math.min(1, level * meterScale);
       });
-      animationFrame = requestAnimationFrame(updateLevel);
     };
 
     const failInput = (error: unknown) => {
@@ -164,27 +142,22 @@ export const createCalibrationPreview = (
           activeMicrophone = previewMicrophone;
         }
 
-        const context = getContext();
         applyInputLatencyEstimate(store, {
-          sampleRate: context.sampleRate,
+          sampleRate,
           microphone: previewMicrophone,
           sendLatency: options.sendLatency,
         });
         void previewMicrophone.whenInputLatencyMeasured().then(() => {
           if (!isStale()) {
             applyInputLatencyEstimate(store, {
-              sampleRate: context.sampleRate,
+              sampleRate,
               microphone: previewMicrophone,
               sendLatency: options.sendLatency,
             });
           }
         });
 
-        analyser = context.createAnalyser();
-        analyser.fftSize = 1024;
-        source = previewMicrophone.createSource();
-        source.connect(analyser);
-        updateLevel();
+        unwatchLevel = audio.watchLevel(previewMicrophone, showLevel);
       } catch (error) {
         failInput(error);
       }

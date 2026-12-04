@@ -16,6 +16,7 @@ use musetric_dsp::{
     render::STEM_COUNT,
 };
 use musetric_native_engine::{
+    calibration::Notice,
     capture::{Captured, Moment, Read, Reader, Run},
     input::{GrantedInput, Input, InputRequest, OpenedInput},
     messenger::{Clock, Page},
@@ -25,7 +26,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 32;
+const STAGES: usize = 37;
 const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
 const INPUT_LAG: i64 = 576;
@@ -53,6 +54,8 @@ pub(crate) struct Stage {
     pub(crate) standing: AtomicBool,
     pub(crate) slower: AtomicI64,
     pub(crate) skipped: AtomicI64,
+    pub(crate) echo: AtomicI64,
+    played: Mutex<Vec<f32>>,
 }
 
 pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
@@ -72,6 +75,8 @@ impl Stage {
             standing: AtomicBool::new(false),
             slower: AtomicI64::new(0),
             skipped: AtomicI64::new(0),
+            echo: AtomicI64::new(-1),
+            played: Mutex::new(Vec::new()),
         }
     }
 
@@ -98,6 +103,25 @@ impl Stage {
         } else {
             (NEXT_RUN, frame - turned)
         }
+    }
+
+    fn sound(&self, frame: i64) -> f32 {
+        let echo = self.echo.load(SeqCst);
+        if echo < 0 {
+            return frame as f32 * CODE;
+        }
+        let played = usize::try_from(frame - OUTPUT_LAG - echo).ok();
+        let heard = played.and_then(|at| held(&self.played).get(at).copied());
+        heard.unwrap_or(0.0) / 4.0
+    }
+
+    pub(crate) fn loudest_since(&self, frame: usize) -> f32 {
+        let played = held(&self.played);
+        played[frame..].iter().copied().fold(0.0, f32::max)
+    }
+
+    pub(crate) fn played_frames(&self) -> usize {
+        held(&self.played).len()
     }
 
     pub(crate) fn unplug(&self) -> i64 {
@@ -133,6 +157,7 @@ fn play(stage: &Stage, audio: &AudioThread, stopped: &AtomicBool) {
     while !stopped.load(SeqCst) {
         if !stage.standing.load(SeqCst) {
             audio.render(&mut samples);
+            held(&stage.played).extend(samples.iter().step_by(2));
             stage.written.fetch_add(BURST, SeqCst);
         }
         thread::sleep(Duration::from_millis(1));
@@ -229,7 +254,7 @@ impl<const N: usize> Reader for Ear<N> {
         let count = samples
             .iter_mut()
             .zip(0..frames)
-            .map(|(sample, offset)| *sample = (from + offset) as f32 * CODE)
+            .map(|(sample, offset)| *sample = STAGE[N].sound(from + offset))
             .count();
         self.next += count as i64;
         let (run, frame) = STAGE[N].number(from, self.origin);
@@ -319,6 +344,8 @@ pub(crate) struct Listener {
     words: Mutex<Vec<f64>>,
     pub(crate) asked: AtomicU64,
     pub(crate) failures: Mutex<Vec<String>>,
+    pub(crate) levels: Mutex<Vec<f64>>,
+    pub(crate) notices: Mutex<Vec<Notice>>,
 }
 
 impl Page for Listener {
@@ -338,6 +365,14 @@ impl Page for Listener {
 
     fn ask(&self, number: u64) {
         self.asked.store(number, SeqCst);
+    }
+
+    fn input_level(&self, level: f64) {
+        held(&self.levels).push(level);
+    }
+
+    fn calibrated(&self, notice: &Notice) {
+        held(&self.notices).push(notice.clone());
     }
 }
 

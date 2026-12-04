@@ -3,6 +3,7 @@
     reason = "Tauri hands a command its arguments by value"
 )]
 
+mod calibration;
 mod microphone;
 mod take;
 
@@ -10,6 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use musetric_native_engine::{
     System,
+    calibration::Notice,
     messenger::{Clock, Page, non_finite_name},
     native::{Loop, Mount, Native, Piece, StemLayout, Take, Window},
     output::Output,
@@ -90,6 +92,14 @@ impl Page for PageChannel {
 
     fn ask(&self, number: u64) {
         self.post(&json!({ "type": "ask", "number": number }));
+    }
+
+    fn input_level(&self, level: f64) {
+        self.post(&json!({ "type": "inputLevel", "level": level }));
+    }
+
+    fn calibrated(&self, notice: &Notice) {
+        self.post(&calibration::notice_message(notice));
     }
 
     fn clock(&self, clock: &Clock) {
@@ -406,6 +416,9 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             microphone::open_microphone,
             microphone::close_microphone,
             microphone::set_input_gain,
+            calibration::watch_input_level,
+            calibration::calibrate,
+            calibration::stop_calibration,
             take::start_take,
             take::answer
         ])

@@ -19,17 +19,16 @@ import {
   getRecordingLatencyFrameCount,
   isPlaying,
 } from '../state.js';
+import { type CalibrationAudio } from './audio.js';
 import { createCalibrationDevices } from './devices.js';
 import { applyInputLatencyEstimate } from './estimate.js';
 import { clampRecordingLatencyFrameCount } from './limits.js';
 import { measureRecordingLatency } from './measurement.js';
 import { createCalibrationMeter } from './meter.js';
-import microphoneCalibrationWorkletUrl from './microphone.worklet.ts?worker&url';
 import {
   type CalibrationPreview,
   createCalibrationPreview,
 } from './preview.js';
-import { microphoneCalibrationProcessorName } from './protocol.cross.js';
 import { recordingLatencyCalibrationClickCount } from './schedule.js';
 import {
   type CalibrationLatencyStore,
@@ -105,7 +104,7 @@ export type EngineCalibration = {
 export type CreateEngineCalibrationOptions = {
   engine: EngineKind;
   sampleRate: number;
-  getContext: () => AudioContext;
+  audio?: CalibrationAudio;
   audioOutput: EngineAudioOutput;
   outputClock: EngineOutputClock;
   audioSession: EngineAudioSession;
@@ -116,7 +115,7 @@ export type CreateEngineCalibrationOptions = {
 export const createEngineCalibration = (
   options: CreateEngineCalibrationOptions,
 ): EngineCalibration => {
-  const { getContext, audioOutput, outputClock, audioSession, store } = options;
+  const { audio, audioOutput, outputClock, audioSession, store } = options;
   const { getPlayer } = options;
   const sendLatency = () => {
     getPlayer().sendLatency();
@@ -224,9 +223,10 @@ export const createEngineCalibration = (
   devices.start();
 
   let preview: CalibrationPreview | undefined = undefined;
-  const getPreview = (): CalibrationPreview => {
+  const getPreview = (hearing: CalibrationAudio): CalibrationPreview => {
     preview ??= createCalibrationPreview({
-      getContext,
+      audio: hearing,
+      sampleRate,
       outputClock,
       audioSession,
       store,
@@ -238,7 +238,7 @@ export const createEngineCalibration = (
 
   const runCalibration = async (): Promise<boolean> => {
     const microphone = preview?.getMicrophone();
-    if (!microphone) {
+    if (!audio || !microphone) {
       store.update((draft) => {
         if (draft.microphoneDenial) {
           draft.microphoneDenialOpen = true;
@@ -265,17 +265,9 @@ export const createEngineCalibration = (
       await outputClock.wake();
       await outputClock.whenSettled();
 
-      const inputDevice = resolveAudioInputDevice(store.get().audioDevices, {
-        explicitDeviceId: store.get().microphoneDeviceId,
-      });
       const result = await measureRecordingLatency({
-        context: getContext(),
-        audioSession,
-        outputNode: audioOutput.getOutputNode(),
-        playOutput: audioOutput.play,
-        workletUrl: microphoneCalibrationWorkletUrl,
-        processorName: microphoneCalibrationProcessorName,
-        deviceId: inputDevice?.deviceId,
+        audio,
+        sampleRate,
         microphone,
         onLevel: meter.onLevel,
         onHeard: meter.onHeard,
@@ -293,7 +285,7 @@ export const createEngineCalibration = (
       }
 
       applyInputLatencyEstimate(store, {
-        sampleRate: getContext().sampleRate,
+        sampleRate,
         microphone,
         sendLatency,
       });
@@ -364,15 +356,7 @@ export const createEngineCalibration = (
       }
       saveCorrection(frameCount, 'manual', false);
     },
-    calibrate:
-      engine === 'native'
-        ? async () => {
-            console.error(
-              'The native engine calibrates once it records through its own input',
-            );
-            return Promise.resolve(false);
-          }
-        : runCalibration,
+    calibrate: runCalibration,
     skip: () => {
       const { latencyDevicePairKey } = store.get();
       if (latencyDevicePairKey === undefined) {
@@ -386,7 +370,6 @@ export const createEngineCalibration = (
       audioSession.readOutputVolume?.() ?? Promise.resolve(undefined),
     writeOutputVolume: async (volume) =>
       audioSession.writeOutputVolume?.(volume) ?? Promise.resolve(undefined),
-    openPreview: () =>
-      engine === 'native' ? () => undefined : getPreview().open(),
+    openPreview: () => (audio ? getPreview(audio).open() : () => undefined),
   };
 };

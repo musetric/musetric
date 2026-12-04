@@ -145,7 +145,9 @@ export const createEngine = (): Engine => {
     calibration: createEngineCalibration({
       engine: parts.kind,
       sampleRate,
-      getContext,
+      audio: features.recording
+        ? parts.createCalibration(audioOutput)
+        : undefined,
       audioOutput,
       outputClock,
       audioSession,

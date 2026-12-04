@@ -13,6 +13,7 @@ mod tests {
 
     use musetric_dsp::{BoxedError, player::PlayerCommandKind};
     use musetric_native_engine::{
+        calibration::Notice,
         messenger::{Clock, Page},
         native::{Mount, Native, StemLayout},
         output::{AudioThread, Failure, Granted, Output, Position},
@@ -282,6 +283,11 @@ mod tests {
         }
 
         fn ask(&self, _number: u64) {}
+
+        fn input_level(&self, _level: f64) {}
+
+        fn calibrated(&self, _notice: &Notice) {}
+
         fn closed(&self, reason: &str) {
             locked(&self.closures).push(reason.to_owned());
         }

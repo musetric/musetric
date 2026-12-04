@@ -7,6 +7,8 @@ import {
   type EngineOutputClock,
 } from './audioOutput/outputClock.js';
 import { type EngineAudioSession } from './audioSession/engineAudioSession.js';
+import { type CalibrationAudio } from './calibration/audio.js';
+import { createWorkletCalibration } from './calibration/worklet.js';
 import {
   createWorkletAudioThread,
   type OpenAudioThread,
@@ -23,6 +25,7 @@ export type EngineKindParts = {
     audioOutput: EngineAudioOutput,
     compileStretch: CompileStretch,
   ) => OpenAudioThread;
+  createCalibration: (audioOutput: EngineAudioOutput) => CalibrationAudio;
   requestTarget?: (target: PlayerWindow) => void;
   hearThroughEngine?: (system: EngineAudioSession) => EngineAudioSession;
 };
@@ -36,4 +39,6 @@ export const createBrowserEngineParts = (
     createEngineAudioOutput(getContext(), routesOutputBySystem),
   createAudioThread: (audioOutput, compileStretch) =>
     createWorkletAudioThread({ getContext, audioOutput, compileStretch }),
+  createCalibration: (audioOutput) =>
+    createWorkletCalibration({ getContext, audioOutput }),
 });

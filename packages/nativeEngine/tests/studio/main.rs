@@ -6,6 +6,7 @@
     reason = "a test lasts seconds, so its frames are exact in every number type"
 )]
 
+mod calibration;
 mod fake;
 mod microphone;
 mod take;

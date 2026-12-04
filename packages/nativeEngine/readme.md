@@ -236,6 +236,21 @@ or when the engine closes. The gain of
 the recording, `Native::set_input_gain`, stands after the phone's processing and
 moves to its new value within a quantum.
 
+The level of the microphone and the calibration of the latency hear what a take
+hears, after the phone's processing and before the gain. The callback only copies
+each quantum for them and adds the clicks of a calibration to the output; the
+messenger does the rest:
+
+- `Native::watch_input_level` tells the page the level of every 1024 frames, and one
+  zero when the microphone is gone.
+- `Native::calibrate` runs the `calibration::Session` of
+  [`musetric-dsp`](../dsp/readme.md), which the browser's worklet runs, and tells the
+  page each `Notice`. It needs an open microphone and begins with the first quantum
+  that is heard. The latency it measures is the whole way of the take, the round trip
+  of the microphone and what the positions of the streams do not know, so it takes
+  the place of both. A quantum that did not reach the messenger fails it, since a
+  click could have been in it.
+
 The measure build counts the allocations of the callback with
 `assert_no_alloc`.
 
@@ -416,5 +431,6 @@ pair.
   a fake microphone and output: a take lies by the positions of both, a lost
   microphone keeps its sound to the last frames and is told once it is closed, and
   one that is refused, silent or closed while it opens leaves nothing open. There too:
-  each end of a take above, the places of lost and late frames, and nothing of a take
-  on the page.
+  each end of a take above, the places of lost and late frames, nothing of a take
+  on the page, and a calibration that finds how far behind the song the microphone
+  hears it.
