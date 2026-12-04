@@ -26,6 +26,7 @@ mod tests {
     const WAV_HEADER_BYTES: usize = 44;
     const LEVEL: i16 = 8_192;
     const QUANTA: usize = 40;
+    const PAGE_BYTES: u64 = 96_000;
     const PATIENCE: Duration = Duration::from_secs(10);
     const SETTLED: Duration = Duration::from_millis(200);
 
@@ -52,6 +53,30 @@ mod tests {
     impl Failures for Kept {
         fn failed(&self, reason: String) {
             self.0.lock().expect("the failures are kept").push(reason);
+        }
+    }
+
+    #[derive(Default)]
+    struct Shelf(Mutex<Vec<(String, u64)>>);
+
+    impl Shelf {
+        fn read(&self) -> Vec<(String, u64)> {
+            self.0.lock().expect("the reads are kept").clone()
+        }
+    }
+
+    impl Masters for Shelf {
+        fn read(&self, blob: &Blob, from: u64, to: Option<u64>) -> Result<Vec<u8>, BoxedError> {
+            let Blob::Piece { blob: name } = blob else {
+                return Err("the shelf holds no masters".into());
+            };
+            let page = from / PAGE_BYTES;
+            self.0
+                .lock()
+                .map_err(|_| "the reads are poisoned")?
+                .push((name.clone(), page));
+            let end = to.ok_or("a page has an end")?;
+            Ok(vec![0; usize::try_from(end - from)?])
         }
     }
 
@@ -166,6 +191,75 @@ mod tests {
         assert!(stale == 0.0, "a page of the older layout played at {stale}");
         assert!(current > 0.0, "the page of the current layout never played");
         assert!(refusals.is_empty(), "the engine refused {refusals:?}");
+        assert!(
+            failures.0.lock().expect("the failures are kept").is_empty(),
+            "the loader failed"
+        );
+    }
+
+    #[test]
+    fn the_nearest_page_of_every_track_is_read_before_the_next_one() {
+        let shelf = Arc::new(Shelf::default());
+        let engine = open(RATE);
+        let (orders, received) = mpsc::channel();
+        let tracks = ["lead", "backing"].into_iter().enumerate();
+        let mount = Laid {
+            tracks: tracks
+                .map(|(track, name)| Track {
+                    track,
+                    blob: Blob::Piece {
+                        blob: name.to_owned(),
+                    },
+                    layout: StemLayout {
+                        frame_count: frame_count(),
+                        page_starts: vec![0, 48_000],
+                    },
+                    placement: Placement::STEM,
+                })
+                .collect(),
+            layout_revision: 0,
+        };
+        let mut control = engine.control;
+        control.reserve(4, STEM_COUNT).expect("the room fits");
+        for track in 0..2 {
+            control
+                .set_track(track, frame_count(), vec![0, 48_000])
+                .expect("the track fits");
+        }
+        let failures = Arc::new(Kept::default());
+        let loader = Loader::new(
+            Feed {
+                masters: Arc::clone(&shelf) as Arc<dyn Masters>,
+                data: Arc::new(Mutex::new(Data {
+                    control,
+                    layout_revision: 0,
+                })),
+                failures: Arc::clone(&failures) as Arc<dyn Failures>,
+            },
+            received,
+            RATE,
+        );
+        let loading = thread::spawn(move || loader.run());
+
+        orders
+            .send(Order::Mount(mount))
+            .expect("the loader takes orders");
+        let started = Instant::now();
+        while shelf.read().len() < 4 && started.elapsed() < PATIENCE {
+            thread::yield_now();
+        }
+        orders.send(Order::Quit).expect("the loader takes orders");
+        loading.join().expect("the loader ends");
+
+        assert_eq!(
+            shelf.read(),
+            [
+                ("lead".to_owned(), 0),
+                ("backing".to_owned(), 0),
+                ("lead".to_owned(), 1),
+                ("backing".to_owned(), 1),
+            ]
+        );
         assert!(
             failures.0.lock().expect("the failures are kept").is_empty(),
             "the loader failed"
