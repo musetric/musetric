@@ -159,9 +159,10 @@ full queue.
 - `clear` is called when the song is closed or another one is, and when the engine
   closes, as it does with its window, or is opened anew.
 
-On Android the app gives the media session's orders and the losses of the audio
-focus to the first, and the second to the media session and its notification. The
-title comes from the page.
+On Android the app gives the first the media session's orders, the losses of the
+audio focus and a Pause when headphones go, before the sound turns to the speaker.
+The second goes to the media session and its notification, whose title comes from
+the page.
 
 The page is told no orders but where the player is, so after a sleep of any length
 it takes the last state and sends nothing back:
