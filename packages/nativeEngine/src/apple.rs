@@ -10,6 +10,8 @@ mod device;
 pub mod error;
 mod gate;
 #[cfg(target_os = "ios")]
+pub mod inputs;
+#[cfg(target_os = "ios")]
 pub mod interruptions;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod lock;

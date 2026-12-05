@@ -8,7 +8,7 @@ use crate::blocking::blocking;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(
-    not(any(target_os = "android", target_os = "windows")),
+    not(any(target_os = "android", target_os = "ios", target_os = "windows")),
     expect(dead_code, reason = "no microphone of the native engine here yet")
 )]
 pub(super) struct PhoneMessage {
@@ -23,7 +23,7 @@ pub(super) struct OpenedMicrophone {
     latency_frames: f64,
 }
 
-#[cfg(any(target_os = "android", target_os = "windows"))]
+#[cfg(any(target_os = "android", target_os = "ios", target_os = "windows"))]
 fn open(
     microphone: &Microphone,
     device_id: Option<String>,
@@ -34,6 +34,8 @@ fn open(
         input::{InputRequest, Phone},
     };
 
+    #[cfg(target_os = "ios")]
+    crate::ask_microphone_permission()?;
     microphone.open::<SystemInput>(InputRequest {
         device_id,
         phone: cfg!(target_os = "android").then(|| Phone {
@@ -44,7 +46,7 @@ fn open(
     })
 }
 
-#[cfg(not(any(target_os = "android", target_os = "windows")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", target_os = "windows")))]
 fn open(_: &Microphone, _: Option<String>, _: PhoneMessage) -> Result<OpenedInput, String> {
     Err("the native engine hears no microphone on this system yet".to_owned())
 }

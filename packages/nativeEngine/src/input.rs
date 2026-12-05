@@ -274,6 +274,12 @@ struct InputThread {
 
 impl InputThread {
     fn run<I: Input>(self, request: InputRequest) {
+        self.shared.listening.store(true, Ordering::Release);
+        self.hear::<I>(request);
+        self.shared.listening.store(false, Ordering::Release);
+    }
+
+    fn hear<I: Input>(&self, request: InputRequest) {
         let mut listening =
             match self.listen::<I>(request.device_id.as_deref(), request.phone.as_ref()) {
                 Ok(found) => found,
@@ -317,6 +323,10 @@ impl InputThread {
         self.shared.clock.lock().ok().and_then(|held| *held)
     }
 
+    fn output_started(&self) -> bool {
+        self.shared.started.lock().is_ok_and(|held| held.is_some())
+    }
+
     fn listen<I: Input>(
         &self,
         device_id: Option<&str>,
@@ -355,7 +365,9 @@ impl InputThread {
     fn wait_output(&self) -> Result<Clock, String> {
         let began = Instant::now();
         while !self.is_closing() {
-            if let Some(clock) = self.heard() {
+            if self.output_started()
+                && let Some(clock) = self.heard()
+            {
                 return Ok(clock);
             }
             if began.elapsed() >= PATIENCE {
