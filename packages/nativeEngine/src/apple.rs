@@ -13,6 +13,8 @@ pub mod interruptions;
 mod observer;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) mod output;
+#[cfg(any(target_os = "ios", test))]
+mod port;
 #[cfg(target_os = "ios")]
 mod session;
 mod timeline;

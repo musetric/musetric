@@ -10,7 +10,7 @@ use objc2_avf_audio::{
     AVAudioSession, AVAudioSessionCategory, AVAudioSessionCategoryOptions,
     AVAudioSessionCategoryPlayback, AVAudioSessionInterruptionNotification,
     AVAudioSessionInterruptionType, AVAudioSessionMediaServicesWereResetNotification,
-    AVAudioSessionModeDefault, AVAudioSessionPortDescription,
+    AVAudioSessionModeDefault, AVAudioSessionRouteChangeNotification,
 };
 use objc2_foundation::NSError;
 
@@ -18,6 +18,7 @@ use super::{
     error::AudioError,
     interruptions::interruption_of,
     observer::Observer,
+    port::Port,
     unit::{Unit, WIDEST_SLICE},
 };
 use crate::output::{Failure, SAMPLE_RATE};
@@ -28,6 +29,7 @@ pub(super) const MAKES_UP_CYCLES: bool = true;
 pub(super) const REST: Option<Duration> = Some(Duration::ZERO);
 const RESET: NonZeroI32 = NonZeroI32::new(1).unwrap();
 const TAKEN: NonZeroI32 = NonZeroI32::new(2).unwrap();
+const REROUTED: NonZeroI32 = NonZeroI32::new(3).unwrap();
 const SUBTYPE: u32 = u32::from_be_bytes(*b"rioc");
 const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
 const NO_CATEGORY: &str = "the system has no such category of the audio session";
@@ -50,6 +52,7 @@ fn category() -> Category {
 pub(super) const fn describe_loss(code: NonZeroI32) -> &'static str {
     match code {
         TAKEN => "the system took the sound",
+        REROUTED => "the audio session has another output",
         _ => "the system's media services were reset",
     }
 }
@@ -97,6 +100,34 @@ fn watch_sound(failure: Failure) -> Observer {
     })
 }
 
+fn port_of(session: &AVAudioSession) -> Option<Port> {
+    let output = unsafe { session.currentRoute().outputs() }.firstObject()?;
+    Some(Port {
+        kind: unsafe { output.portType() }.to_string(),
+        id: unsafe { output.UID() }.to_string(),
+        rate: unsafe { session.sampleRate() },
+        latency: unsafe { session.outputLatency() },
+        channels: unsafe { session.outputNumberOfChannels() },
+    })
+}
+
+fn watch_port(opened: Port, failure: Failure) -> Observer {
+    let report_loss = move || {
+        let session = unsafe { AVAudioSession::sharedInstance() };
+        let now = port_of(&session);
+        if !opened.stays(now.as_ref()) {
+            let next = now.map_or_else(|| NO_OUTPUT.to_owned(), |port| port.to_string());
+            log::info!("the output was {opened}, and now: {next}");
+            failure.report(REROUTED);
+        }
+    };
+    let name = unsafe { AVAudioSessionRouteChangeNotification };
+    let listener = report_loss.clone();
+    let observer = Observer::listen(name, move |_| listener());
+    report_loss();
+    observer
+}
+
 struct ActiveSession(Retained<AVAudioSession>);
 
 impl ActiveSession {
@@ -123,12 +154,6 @@ impl ActiveSession {
         check("setActive", unsafe { session.setActive_error(true) })?;
         Ok(Self(session))
     }
-
-    fn output(&self) -> Result<Retained<AVAudioSessionPortDescription>, AudioError> {
-        unsafe { self.0.currentRoute().outputs() }
-            .firstObject()
-            .ok_or(AudioError::Unexpected(NO_OUTPUT))
-    }
 }
 
 impl Drop for ActiveSession {
@@ -146,29 +171,26 @@ pub(super) struct Route {
     pub(super) widest_buffer: u32,
     _reset: Observer,
     _taken: Observer,
+    _rerouted: Observer,
     session: ActiveSession,
 }
 
 impl Route {
     pub(super) fn open(buffer_frames: u32, failure: Failure) -> Result<(Self, Unit), AudioError> {
         let session = ActiveSession::activate(buffer_frames)?;
-        let rate = unsafe { session.0.sampleRate() };
-        let latency = unsafe { session.0.outputLatency() };
-        let output = session.output()?;
-        log::info!(
-            "the output of the kind {} runs at {rate} Hz and is heard {latency} s after the stamp",
-            unsafe { output.portType() }
-        );
+        let port = port_of(&session.0).ok_or(AudioError::Unexpected(NO_OUTPUT))?;
+        log::info!("the output is {port}");
         let reset = failure.clone();
         let route = Self {
-            latency_nanos: nanos(latency),
-            is_mono: unsafe { session.0.outputNumberOfChannels() } == 1,
+            latency_nanos: nanos(port.latency),
+            is_mono: port.channels == 1,
             widest_buffer: WIDEST_SLICE,
             _reset: Observer::listen(
                 unsafe { AVAudioSessionMediaServicesWereResetNotification },
                 move |_| reset.report(RESET),
             ),
-            _taken: watch_sound(failure),
+            _taken: watch_sound(failure.clone()),
+            _rerouted: watch_port(port, failure),
             session,
         };
         Ok((route, Unit::new(SUBTYPE)?))

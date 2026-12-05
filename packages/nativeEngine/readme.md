@@ -361,6 +361,10 @@ output know neither:
   play in that pause.
   Headphones that are gone are no interruption: iOS makes one of them for the app whose
   card it shows unless the session says no, and the song would stop or not by the card.
+  The unit moves to another output by itself, as to headphones that connect, but the
+  stream keeps the latency and the channels of the one it opened on. So after each
+  notice of the route `apple/port.rs` compares the two: another output, rate, latency
+  or count of channels is a loss, and another category on the same output is none.
 
 What both keep:
 
