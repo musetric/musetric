@@ -206,6 +206,11 @@ impl Player {
         if let Some(once) = self.range.filter(|bounds| !bounds.cycle) {
             self.lay_range(Some(once.cycled()));
         }
+        if self.recording.active() {
+            let placement = self.placement();
+            let frame = self.timeline.frame();
+            self.recording.go_on(frame, &placement, &mut self.outbox);
+        }
         self.roll_from_rest();
     }
 
