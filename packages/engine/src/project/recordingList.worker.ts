@@ -62,9 +62,7 @@ export const createRecordingList = (
         return;
       }
       port.methods.recordingContentChanged({ recordingId: event.recordingId });
-      audio.reloadRecording(finishedTakeId).catch((error: unknown) => {
-        console.error('Failed to reload the recording', error);
-      });
+      audio.reloadRecording(finishedTakeId);
     },
     clear: () => {
       activeId = undefined;

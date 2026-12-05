@@ -16,7 +16,7 @@ use musetric_gpu::{Bundle, ExecutorHost, ListenerReviver, RevivingListener, crea
 use musetric_jobs::{Queue, QueueOptions};
 use musetric_media::SymphoniaPcm;
 use rcgen::generate_simple_self_signed;
-use tokio::{net::TcpListener, sync::oneshot, time::timeout};
+use tokio::{net::TcpListener, runtime::Handle as RuntimeHandle, sync::oneshot, time::timeout};
 
 use crate::{
     analysis::{
@@ -28,8 +28,8 @@ use crate::{
     frontend::Frontend,
     garbage::spawn_collector,
     publish::Publication,
-    realtime::Rooms,
-    recording::recover_takes,
+    realtime::{HostedTake, Rooms, TakeStart},
+    recording::{TakeAreas, recover_takes},
     router::{RouterOptions, create_router},
     storage::Storage,
 };
@@ -79,6 +79,7 @@ pub struct EmbeddedServer {
     executor: Arc<ExecutorHost>,
     queue: Arc<Queue>,
     rooms: Arc<Rooms>,
+    runtime: RuntimeHandle,
     shutdown: Mutex<Option<oneshot::Sender<()>>>,
 }
 
@@ -101,6 +102,16 @@ impl EmbeddedServer {
 
     pub async fn processing_runs(&self) -> bool {
         self.queue.has_work().await
+    }
+
+    #[must_use]
+    pub fn start_take(&self, project_id: i64, start: TakeStart) -> HostedTake {
+        HostedTake::start(
+            &self.runtime,
+            (Arc::clone(&self.rooms), Arc::clone(&self.storage)),
+            project_id,
+            start,
+        )
     }
 
     pub async fn close(&self) {
@@ -223,6 +234,7 @@ pub async fn start_embedded(options: EmbeddedServerOptions) -> Result<EmbeddedSe
         executor,
         queue,
         rooms,
+        runtime: RuntimeHandle::current(),
         shutdown: Mutex::new(Some(shutdown)),
     })
 }
@@ -336,6 +348,7 @@ fn create_storage(
         work_path: work,
         pcm: Arc::new(SymphoniaPcm),
         publication: Publication::default(),
+        takes: TakeAreas::default(),
     });
     spawn_collector(Arc::clone(&storage));
     Ok(storage)
@@ -422,7 +435,7 @@ async fn close_sessions(rooms: &Rooms) {
 mod tests {
     use std::{
         fs::remove_dir_all,
-        path::PathBuf,
+        path::{Path, PathBuf},
         process::id,
         sync::{
             Arc,
@@ -435,8 +448,10 @@ mod tests {
     use musetric_db::{OpenOptions, init_database, lock_storage, open_database};
     use tokio_tungstenite::{connect_async, tungstenite::Message as ClientMessage};
 
-    use super::{EmbeddedServerOptions, ServerOptions, serve, start_embedded};
-    use crate::{Asset, Assets, Bundle, Frontend};
+    use super::{EmbeddedServer, EmbeddedServerOptions, ServerOptions, serve, start_embedded};
+    use crate::{
+        Asset, Assets, Bundle, Frontend, TakeEnd, TakeFormat, TakeKept, TakeStart, TakeState,
+    };
 
     type ClientSocket = tokio_tungstenite::WebSocketStream<
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
@@ -573,9 +588,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn saves_a_take_left_open_when_the_server_closes() {
-        let workspace = Workspace::new();
+    async fn start_with_a_song(workspace: &Workspace) -> (EmbeddedServer, PathBuf) {
         let options = workspace.options();
         let database = options.database.clone();
         let server = start_embedded(options)
@@ -589,6 +602,60 @@ mod tests {
                  INSERT INTO Recording (id, projectId, name, active) VALUES (1, 1, 'Recording 1', 1);",
             )
             .expect("the project should be stored");
+        (server, database)
+    }
+
+    fn count_pieces(database: &Path) -> i64 {
+        open_database(database, &OpenOptions { foreign_keys: true })
+            .expect("the database should open")
+            .query_row(
+                "SELECT COUNT(*) FROM RecordingPiece WHERE recordingId = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("the pieces should be counted")
+    }
+
+    #[tokio::test]
+    async fn saves_a_take_of_a_thread_of_its_own_process_when_it_closes() {
+        let workspace = Workspace::new();
+        let (server, database) = start_with_a_song(&workspace).await;
+        let start = TakeStart {
+            take_id: "hosted-take".to_owned(),
+            recording_id: 1,
+            format: TakeFormat {
+                sample_rate: 48_000,
+                frame_count: 480_000,
+                tempo: 1.0,
+                transpose: 0,
+                octave: 0,
+            },
+        };
+
+        let sing = || {
+            let take = server.start_take(1, start);
+            take.write(0, 0, vec![0.5; 480]);
+            take
+        };
+        let take = std::thread::scope(|scope| scope.spawn(sing).join())
+            .expect("the engine's thread should end");
+        server.close().await;
+
+        assert_eq!(
+            take.state(),
+            TakeState::Ended(TakeEnd {
+                kept: TakeKept::Recording,
+                missing_frames: 0,
+                fault: None,
+            })
+        );
+        assert_eq!(count_pieces(&database), 1);
+    }
+
+    #[tokio::test]
+    async fn saves_a_take_left_open_when_the_server_closes() {
+        let workspace = Workspace::new();
+        let (server, database) = start_with_a_song(&workspace).await;
         let url = format!(
             "{}/api/project/1/realtime",
             server.url().replacen("http", "ws", 1)
@@ -627,14 +694,6 @@ mod tests {
             code = code.or_else(|| read_close_code(received));
         }
         assert_eq!(code, Some(1001));
-        let pieces: i64 = open_database(&database, &OpenOptions { foreign_keys: true })
-            .expect("the database should open")
-            .query_row(
-                "SELECT COUNT(*) FROM RecordingPiece WHERE recordingId = 1",
-                [],
-                |row| row.get(0),
-            )
-            .expect("the pieces should be counted");
-        assert_eq!(pieces, 1);
+        assert_eq!(count_pieces(&database), 1);
     }
 }

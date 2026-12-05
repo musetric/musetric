@@ -1,6 +1,7 @@
 import { type MasterPages, openMasterPages } from '@musetric/audio/decoder';
 import { getMasterAudioRange } from '../audioRequest/audioRequest.worker.js';
-import { stemPagesChannel } from './stemPages.cross.js';
+import { createAwakeWorker } from '../common/awakeWorker.worker.js';
+import { stemPagesChannel, type StemPagesOpen } from './stemPages.cross.js';
 
 const describe = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -12,8 +13,9 @@ type QueuedRead = {
 
 const serveStemPages = (): void => {
   const port = stemPagesChannel.inbound(self);
+  const awakeWorker = createAwakeWorker();
   let opened: MasterPages | undefined = undefined;
-  const reads = new Map<number, AbortController>();
+  const requests = new Map<number, AbortController>();
   const queue: QueuedRead[] = [];
   let wanted: number[] = [];
   let reading: Promise<void> = Promise.resolve();
@@ -33,30 +35,49 @@ const serveStemPages = (): void => {
     return queue.splice(next, 1).at(0);
   };
 
-  port.bindHandlers({
-    open: async (message) => {
-      const { projectId, stem, sampleRate } = message;
-      try {
-        opened?.free();
-        opened = undefined;
-        const pages = await openMasterPages(async (from, to) =>
-          getMasterAudioRange(projectId, stem, from, to),
+  const openMaster = async (message: StemPagesOpen) => {
+    const { id, projectId, stem, sampleRate } = message;
+    const controller = new AbortController();
+    requests.set(id, controller);
+    try {
+      opened?.free();
+      opened = undefined;
+      const pages = await openMasterPages(
+        async (from, to, signal) =>
+          getMasterAudioRange({ projectId, type: stem, from, to, signal }),
+        controller.signal,
+      );
+      if (pages.sampleRate !== sampleRate) {
+        pages.free();
+        throw new Error(
+          `The ${stem} master is at ${String(pages.sampleRate)} Hz, the player at ${String(sampleRate)} Hz`,
         );
-        if (pages.sampleRate !== sampleRate) {
-          pages.free();
-          throw new Error(
-            `The ${stem} master is at ${String(pages.sampleRate)} Hz, the player at ${String(sampleRate)} Hz`,
-          );
-        }
-        opened = pages;
-        port.methods.opened({
-          frameCount: pages.frameCount,
-          channelCount: pages.channelCount,
-          pageStarts: pages.pageStarts,
-        });
-      } catch (error) {
-        port.methods.failed({ reason: describe(error) });
       }
+      opened = pages;
+      port.methods.opened({
+        id,
+        frameCount: pages.frameCount,
+        channelCount: pages.channelCount,
+        pageStarts: pages.pageStarts,
+      });
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        port.methods.failed({ id, reason: describe(error) });
+      }
+    } finally {
+      requests.delete(id);
+    }
+  };
+
+  port.bindHandlers({
+    open: (message) => {
+      awakeWorker.setActive(true);
+      void openMaster(message);
+    },
+    close: () => {
+      awakeWorker.setActive(false);
+      opened?.free();
+      opened = undefined;
     },
     read: (message) => {
       const { id, index, parts } = message;
@@ -66,7 +87,7 @@ const serveStemPages = (): void => {
         return;
       }
       const controller = new AbortController();
-      reads.set(id, controller);
+      requests.set(id, controller);
       const run = async () => {
         try {
           if (controller.signal.aborted) {
@@ -86,7 +107,7 @@ const serveStemPages = (): void => {
             port.methods.failed({ id, reason: describe(error) });
           }
         } finally {
-          reads.delete(id);
+          requests.delete(id);
         }
       };
       queue.push({ index, run });
@@ -96,7 +117,7 @@ const serveStemPages = (): void => {
       wanted = message.indices;
     },
     cancel: (message) => {
-      reads.get(message.id)?.abort();
+      requests.get(message.id)?.abort();
     },
   });
 };

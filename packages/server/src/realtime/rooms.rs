@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     sync::{
-        Mutex,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
@@ -10,8 +10,10 @@ use std::{
 use axum::extract::ws::Message;
 use serde_json::Value;
 use tokio::sync::{
+    OwnedSemaphorePermit, Semaphore,
     mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
-    oneshot, watch,
+    oneshot::{self, error::TryRecvError},
+    watch,
 };
 
 use crate::realtime::{
@@ -23,6 +25,56 @@ use crate::realtime::{
 pub(crate) type MemberId = u64;
 
 const PARKING_WINDOW: Duration = Duration::from_secs(10);
+pub(crate) const LIVE_PACKETS: usize = 1024;
+
+pub(crate) struct Outgoing {
+    pub(crate) message: Message,
+    pub(crate) place: Option<OwnedSemaphorePermit>,
+}
+
+struct Member {
+    outgoing: UnboundedSender<Outgoing>,
+    live: Arc<Semaphore>,
+}
+
+impl Member {
+    fn send(&self, message: Message) {
+        let _ = self.outgoing.send(Outgoing {
+            message,
+            place: None,
+        });
+    }
+
+    fn show(&self, message: Message) {
+        if let Ok(place) = Arc::clone(&self.live).try_acquire_owned() {
+            let _ = self.outgoing.send(Outgoing {
+                message,
+                place: Some(place),
+            });
+        }
+    }
+}
+
+pub(crate) struct Turn {
+    previous: Option<oneshot::Receiver<()>>,
+    next: oneshot::Sender<()>,
+}
+
+impl Turn {
+    pub(crate) async fn come(&mut self) -> bool {
+        match self.previous.take() {
+            Some(previous) => {
+                let _ = previous.await;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub(crate) fn pass(self) {
+        let _ = self.next.send(());
+    }
+}
 
 struct Parked {
     take: Take,
@@ -38,7 +90,7 @@ pub(crate) enum Begin {
 }
 
 struct Room {
-    members: HashMap<MemberId, UnboundedSender<Message>>,
+    members: HashMap<MemberId, Member>,
     session_owner: Option<MemberId>,
     saving: bool,
     parked: Option<Parked>,
@@ -61,27 +113,28 @@ impl Room {
     }
 
     fn send_to(&self, member: MemberId, event: &Value) {
-        if let Some(sender) = self.members.get(&member) {
-            let _ = sender.send(events::text(event));
+        if let Some(receiver) = self.members.get(&member) {
+            receiver.send(events::text(event));
         }
     }
 
-    fn broadcast(&self, message: &Message, exclude: Option<MemberId>) {
-        for (member, sender) in &self.members {
-            if exclude == Some(*member) {
-                continue;
-            }
-            let _ = sender.send(message.clone());
+    fn broadcast_event(&self, event: &Value) {
+        let message = events::text(event);
+        for member in self.members.values() {
+            member.send(message.clone());
         }
     }
 
-    fn broadcast_event(&self, event: &Value, exclude: Option<MemberId>) {
-        self.broadcast(&events::text(event), exclude);
+    fn show_live(&self, message: &Message) {
+        for member in self.members.values() {
+            member.show(message.clone());
+        }
     }
 }
 
 pub(crate) struct Rooms {
     projects: Mutex<HashMap<i64, Room>>,
+    turns: Mutex<HashMap<i64, oneshot::Receiver<()>>>,
     next_member: AtomicU64,
     closing: watch::Sender<bool>,
     live: watch::Sender<usize>,
@@ -89,11 +142,11 @@ pub(crate) struct Rooms {
     parking_window: Duration,
 }
 
-pub(crate) struct Live<'rooms>(&'rooms watch::Sender<usize>);
+pub(crate) struct Live(Arc<Rooms>);
 
-impl Drop for Live<'_> {
+impl Drop for Live {
     fn drop(&mut self) {
-        self.0.send_modify(|count| *count -= 1);
+        self.0.live.send_modify(|count| *count -= 1);
     }
 }
 
@@ -105,6 +158,7 @@ impl Rooms {
     pub(crate) fn with_timing(heartbeat: Heartbeat, parking_window: Duration) -> Self {
         Self {
             projects: Mutex::new(HashMap::new()),
+            turns: Mutex::new(HashMap::new()),
             next_member: AtomicU64::new(0),
             closing: watch::Sender::new(false),
             live: watch::Sender::new(0),
@@ -121,9 +175,9 @@ impl Rooms {
         self.parking_window
     }
 
-    pub(crate) fn enter(&self) -> Live<'_> {
+    pub(crate) fn enter(self: &Arc<Self>) -> Live {
         self.live.send_modify(|count| *count += 1);
-        Live(&self.live)
+        Live(Arc::clone(self))
     }
 
     pub(crate) fn closing(&self) -> watch::Receiver<bool> {
@@ -140,15 +194,28 @@ impl Rooms {
         let _ = live.wait_for(|count| *count == 0).await;
     }
 
-    pub(crate) fn join(&self, project_id: i64) -> (MemberId, UnboundedReceiver<Message>) {
-        let member = self.next_member.fetch_add(1, Ordering::Relaxed);
-        let (sender, receiver) = unbounded_channel();
+    pub(crate) fn name_member(&self) -> MemberId {
+        self.next_member.fetch_add(1, Ordering::Relaxed)
+    }
+
+    pub(crate) fn join(&self, project_id: i64) -> (MemberId, UnboundedReceiver<Outgoing>) {
+        let member = self.name_member();
+        let (outgoing, receiver) = unbounded_channel();
+        let live = Arc::new(Semaphore::new(LIVE_PACKETS));
         self.lock()
             .entry(project_id)
             .or_insert_with(Room::create)
             .members
-            .insert(member, sender);
+            .insert(member, Member { outgoing, live });
         (member, receiver)
+    }
+
+    pub(crate) fn queue_take(&self, project_id: i64) -> Turn {
+        let (next, passed) = oneshot::channel();
+        let mut turns = lock(&self.turns);
+        turns.retain(|_, last| last.try_recv() == Err(TryRecvError::Empty));
+        let previous = turns.insert(project_id, passed);
+        Turn { previous, next }
     }
 
     pub(crate) fn leave(&self, project_id: i64, member: MemberId) {
@@ -164,37 +231,40 @@ impl Rooms {
         self.in_room(project_id, |room| room.send_to(member, event));
     }
 
-    pub(crate) fn broadcast_event(
-        &self,
-        project_id: i64,
-        event: &Value,
-        exclude: Option<MemberId>,
-    ) {
-        self.in_room(project_id, |room| room.broadcast_event(event, exclude));
+    pub(crate) fn broadcast_event(&self, project_id: i64, event: &Value) {
+        self.in_room(project_id, |room| room.broadcast_event(event));
+    }
+
+    pub(crate) fn show_live(&self, project_id: i64, packet: Vec<u8>) {
+        let message = Message::Binary(packet.into());
+        self.in_room(project_id, |room| room.show_live(&message));
     }
 
     pub(crate) fn begin_session(&self, project_id: i64, member: MemberId) -> Begin {
-        let started = self.with_room(project_id, |room| match room.session_owner {
+        self.begin(project_id, member, false)
+    }
+
+    pub(crate) fn begin_saving(&self, project_id: i64, member: MemberId) -> Begin {
+        self.begin(project_id, member, true)
+    }
+
+    pub(crate) fn begin_edit(&self, project_id: i64) -> Option<MemberId> {
+        let editor = self.name_member();
+        (self.begin_saving(project_id, editor) == Begin::Started).then_some(editor)
+    }
+
+    fn begin(&self, project_id: i64, member: MemberId, saving: bool) -> Begin {
+        let mut projects = self.lock();
+        let room = projects.entry(project_id).or_insert_with(Room::create);
+        match room.session_owner {
             Some(_) if room.saving => Begin::Saving,
             Some(_) => Begin::Busy,
             None => {
                 room.session_owner = Some(member);
+                room.saving = saving;
                 Begin::Started
             }
-        });
-        started.unwrap_or(Begin::Busy)
-    }
-
-    pub(crate) fn begin_edit(&self, project_id: i64) -> Option<MemberId> {
-        let editor = self.next_member.fetch_add(1, Ordering::Relaxed);
-        let mut projects = self.lock();
-        let room = projects.entry(project_id).or_insert_with(Room::create);
-        if room.session_owner.is_some() {
-            return None;
         }
-        room.session_owner = Some(editor);
-        room.saving = true;
-        Some(editor)
     }
 
     pub(crate) fn save_session(&self, project_id: i64, member: MemberId) {
@@ -263,6 +333,12 @@ impl Rooms {
     }
 
     #[cfg(test)]
+    pub(crate) fn has_members(&self, project_id: i64) -> bool {
+        self.with_room(project_id, |room| !room.members.is_empty())
+            .unwrap_or(false)
+    }
+
+    #[cfg(test)]
     pub(crate) fn holds_parked_take(&self, project_id: i64) -> bool {
         self.with_room(project_id, |room| room.parked.is_some())
             .unwrap_or(false)
@@ -282,11 +358,13 @@ impl Rooms {
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<i64, Room>> {
-        self.projects
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn lock(&self) -> MutexGuard<'_, HashMap<i64, Room>> {
+        lock(&self.projects)
     }
+}
+
+fn lock<Value>(shared: &Mutex<Value>) -> MutexGuard<'_, Value> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn forget_idle_room(projects: &mut HashMap<i64, Room>, project_id: i64) {

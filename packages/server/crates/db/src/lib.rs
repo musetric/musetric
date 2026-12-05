@@ -22,7 +22,7 @@ pub use audio::{MASTER_TYPES, MasterType};
 pub use backup::create_backup_name;
 pub use blob::blob_path;
 pub use database::{OpenOptions, open_database, open_readonly, read_schema_version};
-pub use failure::{BoxedError, MigrationFailure};
+pub use failure::{BoxedError, MigrationFailure, is_disk_full};
 pub use lock::{StorageLock, lock_storage};
 pub use preview::Preview;
 pub use processing::{
