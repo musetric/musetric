@@ -6,6 +6,7 @@ import {
 import { createStore } from '../../common/store.js';
 import { initialEngineState } from '../../ownState.js';
 import { type EngineProject } from '../../project/index.js';
+import { createWorkletInput } from '../input.js';
 import { type EnginePlayback } from '../playback.js';
 import { createEnginePosition } from '../position.js';
 import { createEngineRecorder, type EngineRecorder } from '../recorder.js';
@@ -68,17 +69,17 @@ export const createRecorderHarness = (
     ...playback,
   };
   const recorder = createEngineRecorder({
-    input: {
-      context: fake<AudioContext>({
-        sampleRate: 48000,
+    input: createWorkletInput(
+      fake<AudioContext>({
         currentTime: 0,
         createGain: () => ({
           ...createNode(),
           gain: { value: 1, setValueAtTime: noop },
         }),
       }),
-      connect: () => noop,
-    },
+      fake<AudioNode>(createNode()),
+    ),
+    sampleRate: 48000,
     outputClock,
     audioSession,
     store: createStore(initialEngineState),

@@ -91,6 +91,7 @@ export type EngineState = {
   transport: EngineTransport;
   frozen: boolean;
   takeRefusal?: TakeRefusal;
+  takeLostSeconds: number;
   recordings: api.recording.Item[];
   transposeSemitones: number;
   voiceOctave: VoiceOctave;

@@ -293,7 +293,7 @@ export const createEngineCalibration = (
       }
 
       applyInputLatencyEstimate(store, {
-        context: getContext(),
+        sampleRate: getContext().sampleRate,
         microphone,
         sendLatency,
       });

@@ -11,6 +11,8 @@ import { type CompileStretch } from '../player/stretchModule.js';
 import projectWorkerUrl from './project.worker.ts?worker&url';
 import {
   engineProjectChannel,
+  type HostedTakeEnd,
+  type HostedTakeStart,
   type SettledLoopTry,
   type TakeRefusal,
 } from './protocol.cross.js';
@@ -38,6 +40,8 @@ export type EngineProject = {
     port: MessagePort;
   }) => void;
   finishRecordingStream: (takeId: string, sequence: number) => Promise<void>;
+  followHostedTake: (start: HostedTakeStart) => void;
+  endHostedTake: (end: HostedTakeEnd) => void;
   settleLoopTry: (keep: boolean) => Promise<SettledLoopTry | undefined>;
   selectLoopTry: (tryId: string | undefined) => void;
   deleteLoopTry: (tryId: string) => void;
@@ -170,6 +174,7 @@ export const createEngineProject = (
         state.statuses.project = 'pending';
         state.statuses.realtime = 'pending';
         state.takeRefusal = undefined;
+        state.takeLostSeconds = 0;
         state.frameCount = undefined;
         state.duration = 0;
         state.recordings = [];
@@ -249,6 +254,27 @@ export const createEngineProject = (
       takeFinishes.set(takeId, finish);
       port.methods.finishRecordingStream({ takeId, sequence });
       await finish.promise;
+    },
+    followHostedTake: (start) => {
+      streamingTakeId = start.takeId;
+      store.update((state) => {
+        state.takeLostSeconds = 0;
+      });
+      port.methods.followHostedTake(start);
+    },
+    endHostedTake: (end) => {
+      const { takeId, kept, refusal, lostSeconds } = end;
+      const streaming = streamingTakeId === takeId;
+      if (streaming) {
+        streamingTakeId = undefined;
+      }
+      port.methods.endHostedTake({ takeId, kept });
+      store.update((state) => {
+        state.takeLostSeconds = lostSeconds;
+      });
+      if (refusal) {
+        onTakeRefused(refusal, streaming);
+      }
     },
     settleLoopTry: async (keep) => {
       loopTrySettlePromise = createControlledPromise<

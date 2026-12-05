@@ -1,20 +1,24 @@
 use std::{
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::Sender,
     },
     thread,
     time::{Duration, Instant},
 };
 
-use musetric_dsp::{page_window::Window, player::words};
+use musetric_dsp::{
+    page_window::Window,
+    player::words::{self, Recorded},
+};
 
 use crate::{
     Events, Refusal,
     output::{Started, nanos_to_frames},
     pages::{Data, Order},
     remote::{Follower, Heard},
+    take::Recorder,
 };
 
 const PERIOD: Duration = Duration::from_millis(5);
@@ -58,6 +62,7 @@ pub trait Page: Send + Sync {
     fn clock(&self, clock: &Clock);
     fn reopened(&self, report: &str);
     fn closed(&self, reason: &str);
+    fn ask(&self, number: u64);
 }
 
 #[derive(Default)]
@@ -65,6 +70,8 @@ pub struct Shared {
     pub clock: Mutex<Option<Clock>>,
     pub started: Mutex<Option<Started>>,
     pub quit: AtomicBool,
+    pub answered: AtomicU64,
+    pub take_frames: AtomicU64,
 }
 
 pub struct Messenger {
@@ -75,6 +82,7 @@ pub struct Messenger {
     pub shared: Arc<Shared>,
     pub(crate) follower: Option<Follower>,
     pub(crate) clock_nanos: fn() -> i64,
+    pub(crate) recorder: Recorder,
 }
 
 impl Messenger {
@@ -100,7 +108,9 @@ impl Messenger {
             }
             if failed {
                 self.post_failure();
+                self.recorder.fail();
             }
+            self.recorder.step();
             if due {
                 clocked = Instant::now();
                 self.post_clock();
@@ -171,7 +181,7 @@ impl Messenger {
         self.shared.clock.lock().ok().and_then(|found| *found)
     }
 
-    fn split(&self, read: &[f64], posted: &mut Vec<f64>) -> bool {
+    fn split(&mut self, read: &[f64], posted: &mut Vec<f64>) -> bool {
         let mut at = 0;
         while at < read.len() {
             let Some(length) = words::event_length(&read[at..]) else {
@@ -185,7 +195,13 @@ impl Messenger {
         true
     }
 
-    fn route(&self, event: &[f64], posted: &mut Vec<f64>) -> bool {
+    fn route(&mut self, event: &[f64], posted: &mut Vec<f64>) -> bool {
+        if let Some(recorded) = words::recorded(event) {
+            if matches!(recorded, Recorded::Flushed) {
+                posted.extend_from_slice(event);
+            }
+            return self.recorder.hear(recorded);
+        }
         let Some((frame, loop_span)) = words::window_request(event) else {
             posted.extend_from_slice(event);
             return true;

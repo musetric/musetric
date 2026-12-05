@@ -1,0 +1,467 @@
+use std::{
+    mem,
+    sync::{
+        Arc, Mutex,
+        atomic::Ordering,
+        mpsc::{Receiver, Sender},
+    },
+    time::{Duration, Instant},
+};
+
+use musetric_dsp::player::{Command, Remote, Transport, words::Recorded};
+
+use crate::{
+    input::Microphone,
+    messenger::{Page, Shared},
+    output::SAMPLE_RATE,
+    pages::Data,
+};
+
+const WATCH_PERIOD: Duration = Duration::from_millis(100);
+const ASK_PERIOD: Duration = Duration::from_secs(1);
+const PAGE_LIMIT: Duration = Duration::from_secs(10);
+const FLUSH_LIMIT: Duration = Duration::from_secs(1);
+pub(crate) const END_LIMIT: Duration = Duration::from_secs(2);
+const STORE_LIMIT_FRAMES: u64 = 10 * SAMPLE_RATE as u64;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Cut {
+    Microphone(String),
+    Output,
+    Engine,
+    Page,
+    Store,
+    Host,
+    Closing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gap {
+    pub start_frame: u32,
+    pub offset: u32,
+    pub frames: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TakeReport {
+    pub cut: Option<Cut>,
+    pub gaps: Vec<Gap>,
+}
+
+pub trait TakeStore: Send {
+    fn write(&self, start_frame: u32, offset: u32, samples: Vec<f32>);
+
+    fn unstored_frames(&self) -> u64;
+
+    fn is_open(&self) -> bool;
+
+    fn finish(self: Box<Self>, report: TakeReport);
+}
+
+pub(crate) enum TakeOrder {
+    Start {
+        take: f64,
+        store: Box<dyn TakeStore>,
+    },
+    Refused {
+        take: f64,
+    },
+    Cut(Cut, Sender<()>),
+}
+
+struct Chunk {
+    start_frame: u32,
+    offset: u32,
+    samples: Vec<f32>,
+}
+
+impl Chunk {
+    fn read(start_frame: f64, offset: f64, samples: &[f64]) -> Option<Self> {
+        Some(Self {
+            start_frame: whole(start_frame)?,
+            offset: whole(offset)?,
+            samples: samples.iter().copied().map(to_sample).collect(),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Silence {
+    absent: u64,
+    lost: u64,
+}
+
+struct Running {
+    take: f64,
+    store: Box<dyn TakeStore>,
+    started: bool,
+    run: (u32, u32),
+    lost_frames: u64,
+    silence: Silence,
+    report: TakeReport,
+    cut_at: Option<Instant>,
+}
+
+impl Running {
+    fn write(&mut self, chunk: Chunk, lost_frames: u64) {
+        let Chunk {
+            start_frame,
+            offset,
+            samples,
+        } = chunk;
+        let (run, written) = self.run;
+        let reached = if run == start_frame { written } else { 0 };
+        let silence = Silence {
+            absent: u64::from(offset.saturating_sub(reached)),
+            lost: lost_frames.saturating_sub(mem::replace(&mut self.lost_frames, lost_frames)),
+        };
+        if silence.absent > 0 || silence.lost > 0 {
+            self.note((start_frame, offset.min(reached)), silence);
+        }
+        let count = u32::try_from(samples.len()).unwrap_or(u32::MAX);
+        self.run = (start_frame, offset.saturating_add(count));
+        self.store.write(start_frame, offset, samples);
+    }
+
+    fn note(&mut self, (start_frame, offset): (u32, u32), silence: Silence) {
+        let gaps = &mut self.report.gaps;
+        let near = gaps.last().is_some_and(|last| {
+            last.start_frame == start_frame && offset < last.offset + SAMPLE_RATE
+        });
+        if !near {
+            self.silence = Silence::default();
+            gaps.push(Gap {
+                start_frame,
+                offset,
+                frames: 0,
+            });
+        }
+        self.silence.absent += silence.absent;
+        self.silence.lost += silence.lost;
+        if let Some(last) = gaps.last_mut() {
+            last.frames = self.silence.absent.max(self.silence.lost);
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    Ask(u64),
+    Wait,
+    Silent,
+}
+
+#[derive(Default)]
+struct Asking {
+    asked: u64,
+    asked_at: Option<Instant>,
+}
+
+impl Asking {
+    const fn rest(&mut self) {
+        self.asked_at = None;
+    }
+
+    fn step(&mut self, answered: u64) -> Turn {
+        let waited = self.asked_at.map(|at| at.elapsed());
+        match waited {
+            Some(silence) if answered < self.asked => {
+                if silence >= PAGE_LIMIT {
+                    Turn::Silent
+                } else {
+                    Turn::Wait
+                }
+            }
+            Some(pause) if pause < ASK_PERIOD => Turn::Wait,
+            _ => {
+                self.asked += 1;
+                self.asked_at = Some(Instant::now());
+                Turn::Ask(self.asked)
+            }
+        }
+    }
+}
+
+pub(crate) struct Links {
+    pub data: Arc<Mutex<Data>>,
+    pub shared: Arc<Shared>,
+    pub microphone: Arc<Microphone>,
+    pub page: Arc<dyn Page>,
+}
+
+pub(crate) struct Recorder {
+    orders: Receiver<TakeOrder>,
+    links: Links,
+    takes: Vec<Running>,
+    ending: Vec<Sender<()>>,
+    asking: Asking,
+    watched: Instant,
+}
+
+impl Recorder {
+    pub(crate) fn new(orders: Receiver<TakeOrder>, links: Links) -> Self {
+        Self {
+            orders,
+            links,
+            takes: Vec::new(),
+            ending: Vec::new(),
+            asking: Asking::default(),
+            watched: Instant::now(),
+        }
+    }
+
+    pub(crate) fn hear(&mut self, recorded: Recorded<'_>) -> bool {
+        match recorded {
+            Recorded::Started { take } => self.start(take),
+            Recorded::Chunk {
+                start_frame,
+                offset,
+                samples,
+            } => {
+                let Some(chunk) = Chunk::read(start_frame, offset, samples) else {
+                    return false;
+                };
+                self.write(chunk);
+                true
+            }
+            Recorded::Flushed => {
+                self.finish(|running| running.started);
+                true
+            }
+        }
+    }
+
+    fn start(&mut self, take: f64) -> bool {
+        self.follow_orders();
+        self.finish(|running| running.started);
+        let armed = self
+            .takes
+            .iter_mut()
+            .find(|running| running.take.total_cmp(&take).is_eq());
+        armed.map(|running| running.started = true).is_some()
+    }
+
+    fn write(&mut self, chunk: Chunk) {
+        let lost_frames = self.lost_frames();
+        if let Some(running) = self.takes.iter_mut().find(|running| running.started) {
+            let count = chunk.samples.len() as u64;
+            self.links
+                .shared
+                .take_frames
+                .fetch_add(count, Ordering::Relaxed);
+            running.write(chunk, lost_frames);
+        }
+    }
+
+    fn lost_frames(&self) -> u64 {
+        self.links
+            .microphone
+            .counts()
+            .map_or(0, |counts| counts.losses.lost_frames)
+    }
+
+    fn finish(&mut self, over: impl Fn(&Running) -> bool) {
+        for running in self.takes.extract_if(.., |running| over(running)) {
+            running.store.finish(running.report);
+        }
+        if self.takes.is_empty() {
+            self.ending.clear();
+        }
+    }
+
+    pub(crate) fn fail(&mut self) {
+        self.break_off(|_| true);
+    }
+
+    fn break_off(&mut self, over: impl Fn(&Running) -> bool) {
+        for running in self.takes.iter_mut().filter(|running| over(running)) {
+            running.report.cut.get_or_insert(Cut::Engine);
+        }
+        self.finish(over);
+    }
+
+    pub(crate) fn cut(&mut self, reason: Cut) {
+        let Some(running) = self.takes.last_mut() else {
+            return;
+        };
+        if running.cut_at.is_some() {
+            return;
+        }
+        running.report.cut = Some(reason);
+        running.cut_at = Some(Instant::now());
+        if let Err(refused) = self.links.stop() {
+            self.links.page.failed(&refused);
+        }
+    }
+
+    pub(crate) fn step(&mut self) {
+        self.follow_orders();
+        if self.watched.elapsed() < WATCH_PERIOD {
+            return;
+        }
+        self.watched = Instant::now();
+        self.watch_take();
+        self.watch_page();
+    }
+
+    fn follow_orders(&mut self) {
+        while let Ok(order) = self.orders.try_recv() {
+            match order {
+                TakeOrder::Start { take, store } => self.arm(take, store),
+                TakeOrder::Refused { take } => {
+                    self.break_off(|running| running.take.total_cmp(&take).is_eq());
+                }
+                TakeOrder::Cut(reason, ended) => self.end(reason, ended),
+            }
+        }
+    }
+
+    fn arm(&mut self, take: f64, store: Box<dyn TakeStore>) {
+        self.takes.push(Running {
+            take,
+            store,
+            started: false,
+            run: (0, 0),
+            lost_frames: self.lost_frames(),
+            silence: Silence::default(),
+            report: TakeReport::default(),
+            cut_at: None,
+        });
+    }
+
+    fn end(&mut self, reason: Cut, ended: Sender<()>) {
+        self.cut(reason);
+        if !self.takes.is_empty() {
+            self.ending.push(ended);
+        }
+    }
+
+    fn watch_take(&mut self) {
+        let Some(running) = self.takes.last() else {
+            return;
+        };
+        if let Some(at) = running.cut_at {
+            if at.elapsed() >= FLUSH_LIMIT {
+                self.finish(|_| true);
+            }
+            return;
+        }
+        if !running.store.is_open() {
+            self.cut(Cut::Host);
+        } else if running.store.unstored_frames() > STORE_LIMIT_FRAMES {
+            self.cut(Cut::Store);
+        }
+    }
+
+    fn watch_page(&mut self) {
+        if self.takes.is_empty() && !self.links.microphone.is_open() {
+            self.asking.rest();
+            return;
+        }
+        let answered = self.links.shared.answered.load(Ordering::Acquire);
+        match self.asking.step(answered) {
+            Turn::Ask(number) => self.links.page.ask(number),
+            Turn::Wait => {}
+            Turn::Silent if self.takes.is_empty() => self.links.close_microphone(),
+            Turn::Silent => self.cut(Cut::Page),
+        }
+    }
+}
+
+impl Links {
+    fn stop(&self) -> Result<(), String> {
+        let mut data = self
+            .data
+            .lock()
+            .map_err(|_| "the native engine's state is poisoned")?;
+        data.control
+            .apply(Command::Transport(Transport::Remote(Remote::Pause)))
+            .and_then(|()| {
+                data.control
+                    .apply(Command::Transport(Transport::FlushRecording))
+            })
+            .map_err(|refused| refused.to_string())
+    }
+
+    fn close_microphone(&self) {
+        if let Err(reason) = self.microphone.close() {
+            self.page.failed(&reason);
+        }
+    }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a whole number within u32 is exact"
+)]
+fn whole(value: f64) -> Option<u32> {
+    let fits = value.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&value);
+    fits.then_some(value as u32)
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a word of a chunk is an f32 that was widened"
+)]
+const fn to_sample(word: f64) -> f32 {
+    word as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Chunk, Gap, Running, Silence, TakeReport, TakeStore};
+
+    struct Nowhere;
+
+    impl TakeStore for Nowhere {
+        fn write(&self, _: u32, _: u32, _: Vec<f32>) {}
+
+        fn unstored_frames(&self) -> u64 {
+            0
+        }
+
+        fn is_open(&self) -> bool {
+            true
+        }
+
+        fn finish(self: Box<Self>, _: TakeReport) {}
+    }
+
+    #[test]
+    fn tells_a_silence_once_whether_it_is_lost_or_absent_or_both() {
+        let mut running = Running {
+            take: 1.0,
+            store: Box::new(Nowhere),
+            started: true,
+            run: (0, 0),
+            lost_frames: 0,
+            silence: Silence::default(),
+            report: TakeReport::default(),
+            cut_at: None,
+        };
+        for (start_frame, offset, lost_frames) in
+            [(7, 0, 0), (7, 150, 0), (7, 250, 480), (8, 40, 490)]
+        {
+            let chunk = Chunk {
+                start_frame,
+                offset,
+                samples: vec![0.0; 100],
+            };
+            running.write(chunk, lost_frames);
+        }
+        let told = [
+            Gap {
+                start_frame: 7,
+                offset: 100,
+                frames: 480,
+            },
+            Gap {
+                start_frame: 8,
+                offset: 0,
+                frames: 40,
+            },
+        ];
+        assert_eq!(running.report.gaps, told);
+    }
+}

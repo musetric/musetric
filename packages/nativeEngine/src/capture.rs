@@ -25,6 +25,8 @@ const READ_FRAMES: usize = 1_024;
 const READS_PER_QUANTUM: usize = 64;
 const SECTIONS: usize = 4;
 const LOUDEST: f32 = 4.0;
+const GAIN_STEP: f32 = 1.0 / 128.0;
+const _: () = assert!(QUANTUM == 128);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Run {
@@ -97,6 +99,7 @@ pub fn capture(options: CaptureOptions) -> (Box<Capture>, CaptureClock) {
         late: 0.0,
         jumps: 0,
         seam: Seam::default(),
+        gain: None,
         read: vec![0.0; READ_FRAMES],
         quantum: [0.0; QUANTUM],
     };
@@ -133,6 +136,7 @@ pub struct Capture {
     late: f64,
     jumps: u64,
     seam: Seam,
+    gain: Option<f32>,
     read: Vec<f32>,
     quantum: [f32; QUANTUM],
 }
@@ -142,7 +146,7 @@ impl Capture {
         Readiness(Arc::downgrade(&self.shared))
     }
 
-    pub(crate) fn hear(&mut self, at: f64) -> Input<'_> {
+    pub(crate) fn hear(&mut self, at: f64, gain: f32) -> Input<'_> {
         self.listen();
         let heard = at - self.latency_frames;
         self.take_places(heard);
@@ -164,6 +168,7 @@ impl Capture {
         if let Some(phone) = &mut self.phone {
             phone.process(&mut self.quantum);
         }
+        self.raise_to(gain);
         Input::mono(&self.quantum)
     }
 
@@ -303,6 +308,16 @@ impl Capture {
             if let Some(section) = self.sections.pop_front() {
                 self.link.spent.push(section).ok();
             }
+        }
+    }
+
+    fn raise_to(&mut self, gain: f32) {
+        let from = self.gain.replace(gain).unwrap_or(gain);
+        let step = (gain - from) * GAIN_STEP;
+        let mut level = from;
+        for sample in &mut self.quantum {
+            level += step;
+            *sample *= level;
         }
     }
 

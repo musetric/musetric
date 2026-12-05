@@ -7,7 +7,8 @@ import {
 
 export type EngineKind = 'browser' | 'native';
 
-export type EngineFeature = 'monitoring' | 'outputChoice' | 'duplex';
+export type EngineFeature =
+  'monitoring' | 'outputChoice' | 'duplex' | 'recording';
 
 export type EngineOpened = {
   engine: EngineKind;
