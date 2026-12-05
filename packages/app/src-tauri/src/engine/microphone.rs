@@ -44,9 +44,9 @@ fn open(
     })
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(not(target_os = "android"))]
 fn open(_: &Microphone, _: Option<String>, _: PhoneMessage) -> Result<OpenedInput, String> {
-    Err("the native engine hears no microphone on Windows yet".to_owned())
+    Err("the native engine hears no microphone on this system yet".to_owned())
 }
 
 #[tauri::command]
