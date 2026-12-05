@@ -367,6 +367,12 @@ impl Engine {
         self.stft.interval()
     }
 
+    pub(crate) const fn next_block(&self) -> Range<usize> {
+        let interval = self.stft.interval();
+        let waits = interval.saturating_sub(self.since_block);
+        waits + interval..waits + self.stft.block()
+    }
+
     pub(crate) const fn seek_length(&self) -> usize {
         self.stft.block() + self.stft.interval()
     }

@@ -1,4 +1,6 @@
-use std::f64::consts::PI;
+use std::{f64::consts::PI, ops::Range};
+
+use crate::gap::Gap;
 
 const CAPACITY: usize = 1 << 17;
 const TAPS: usize = 64;
@@ -7,6 +9,7 @@ const BETA: f64 = 9.0;
 
 pub struct CaptureRing {
     samples: Vec<f32>,
+    begin: i64,
     end: Option<i64>,
     cutoff: f64,
     table: Vec<f64>,
@@ -23,6 +26,7 @@ impl CaptureRing {
     pub fn new() -> Self {
         Self {
             samples: vec![0.0; CAPACITY],
+            begin: 0,
             end: None,
             cutoff: 1.0,
             table: kernel_table(1.0),
@@ -37,30 +41,48 @@ impl CaptureRing {
         }
     }
 
-    pub fn clear(&mut self) {
-        self.samples.fill(0.0);
+    pub const fn clear(&mut self) {
         self.end = None;
     }
 
-    pub fn write(&mut self, frame: i64, samples: &[f32]) {
+    #[must_use]
+    pub fn held(&self) -> Range<i64> {
+        let end = self.end.unwrap_or(self.begin);
+        self.begin.max(end - to_signed(CAPACITY))..end
+    }
+
+    pub fn write(&mut self, frame: i64, samples: &[f32]) -> i64 {
+        if samples.is_empty() {
+            return 0;
+        }
+        if self.end.is_none() {
+            self.begin = frame;
+        }
         let length = to_signed(samples.len());
         let previous_end = self.end.unwrap_or(frame);
         let next_end = previous_end.max(frame + length);
         let oldest = next_end - to_signed(CAPACITY);
-        for gap in previous_end.max(oldest)..frame {
-            self.samples[slot(gap)] = 0.0;
+        let gap = Gap {
+            frames: (frame - previous_end).max(0),
+            before: self.samples[slot(previous_end - 1)],
+            after: samples.first().copied().unwrap_or(0.0),
+        };
+        for missing in previous_end.max(oldest)..frame {
+            self.samples[slot(missing)] = gap.sample(missing - previous_end);
         }
-        let first = (oldest - frame).max(0);
+        let first = (oldest - frame).clamp(0, length);
         for (target, sample) in (frame + first..).zip(&samples[to_index(first)..]) {
             self.samples[slot(target)] = *sample;
         }
         self.end = Some(next_end);
+        gap.frames
     }
 
     pub fn render(&self, output: &mut [f32], at: f64, ratio: f64) -> f64 {
+        let held = self.held();
         let mut position = at;
         for sample in output {
-            *sample = self.sample_at(position);
+            *sample = self.sample_at(position, &held);
             position += ratio;
         }
         position
@@ -71,12 +93,15 @@ impl CaptureRing {
         clippy::cast_sign_loss,
         reason = "a position is a frame of a recording and its phase is below the phase count"
     )]
-    fn sample_at(&self, at: f64) -> f32 {
+    fn sample_at(&self, at: f64, held: &Range<i64>) -> f32 {
         let index = at.floor();
         let fraction = at - index;
         let base = index as i64;
+        if !held.contains(&base) {
+            return 0.0;
+        }
         if fraction == 0.0 && self.cutoff >= 1.0 {
-            return self.read(base);
+            return self.samples[slot(base)];
         }
         let place = fraction * to_float(PHASES);
         let phase = (place.floor() as usize).min(PHASES - 1);
@@ -85,32 +110,32 @@ impl CaptureRing {
         let after = &self.table[(phase + 1) * TAPS..][..TAPS];
         let first = base - to_signed(TAPS / 2 - 1);
         let mut sum = 0.0;
-        if let Some(window) = self.window(first) {
+        if let Some(window) = self.window(first, held) {
             for ((sample, low), high) in window.iter().zip(before).zip(after) {
                 sum += f64::from(*sample) * (low + (high - low) * blend);
             }
         } else {
             for ((frame, low), high) in (first..).zip(before).zip(after) {
-                sum += f64::from(self.read(frame)) * (low + (high - low) * blend);
+                sum += self.read(frame, held) * (low + (high - low) * blend);
             }
         }
         sum as f32
     }
 
-    fn window(&self, first: i64) -> Option<&[f32]> {
-        let end = self.end?;
-        let start = slot(first);
-        let inside = first >= end - to_signed(CAPACITY) && first + to_signed(TAPS) <= end;
-        (inside && start + TAPS <= CAPACITY).then(|| &self.samples[start..start + TAPS])
+    fn read(&self, frame: i64, held: &Range<i64>) -> f64 {
+        let sample = |at: i64| f64::from(self.samples[slot(at)]);
+        let edge = frame.clamp(held.start, held.end - 1);
+        if frame == edge {
+            return sample(edge);
+        }
+        let mirrored = (2 * edge - frame).clamp(held.start, held.end - 1);
+        2.0 * sample(edge) - sample(mirrored)
     }
 
-    fn read(&self, frame: i64) -> f32 {
-        match self.end {
-            Some(end) if frame < end && frame >= end - to_signed(CAPACITY) => {
-                self.samples[slot(frame)]
-            }
-            _ => 0.0,
-        }
+    fn window(&self, first: i64, held: &Range<i64>) -> Option<&[f32]> {
+        let start = slot(first);
+        let inside = first >= held.start && first + to_signed(TAPS) <= held.end;
+        (inside && start + TAPS <= CAPACITY).then(|| &self.samples[start..start + TAPS])
     }
 }
 
@@ -118,8 +143,12 @@ fn slot(frame: i64) -> usize {
     to_index(frame.rem_euclid(to_signed(CAPACITY)))
 }
 
-fn to_signed(value: usize) -> i64 {
-    i64::try_from(value).unwrap_or(i64::MAX)
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "a count of samples in memory is far below i64::MAX"
+)]
+const fn to_signed(value: usize) -> i64 {
+    value as i64
 }
 
 fn to_index(value: i64) -> usize {
@@ -178,7 +207,7 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
-    use super::CaptureRing;
+    use super::{CAPACITY, CaptureRing};
 
     const RATE: f64 = 48_000.0;
 
@@ -256,6 +285,117 @@ mod tests {
         let empty = CaptureRing::new();
         empty.render(&mut output, 10.5, 1.0);
         assert!(output.iter().all(|value| *value == 0.0));
+    }
+
+    #[test]
+    fn crosses_frames_the_device_never_gave_without_a_step() {
+        let samples = tone(300.0, 8192);
+        let steepest = samples
+            .windows(2)
+            .fold(0.0_f32, |most, pair| most.max((pair[1] - pair[0]).abs()));
+        for missing in [1, 480, 3000] {
+            let mut ring = CaptureRing::new();
+            assert_eq!(ring.write(0, &samples[..2000]), 0);
+            let resumed = 2000 + missing;
+            let frame = i64::try_from(resumed).unwrap();
+            assert_eq!(
+                ring.write(frame, &samples[resumed..]),
+                i64::try_from(missing).unwrap()
+            );
+            let mut output = vec![0.0; 8192];
+            ring.render(&mut output, 0.0, 1.0);
+            assert_eq!(output[..2000], samples[..2000]);
+            assert_eq!(output[resumed..], samples[resumed..]);
+            let step = output[1999..=resumed]
+                .windows(2)
+                .fold(0.0_f32, |most, pair| most.max((pair[1] - pair[0]).abs()));
+            assert!(step <= steepest, "{missing}: {step} of {steepest}");
+        }
+    }
+
+    #[test]
+    fn puts_samples_that_come_late_in_their_place() {
+        let samples = tone(440.0, 8192);
+        let mut ring = filled(&samples[..2000]);
+        assert_eq!(ring.write(4000, &samples[4000..]), 2000);
+        assert_eq!(ring.write(2000, &samples[2000..4000]), 0);
+        assert_eq!(ring.held(), 0..8192);
+        let mut output = vec![0.0; 8192];
+        ring.render(&mut output, 0.0, 1.0);
+        assert_eq!(output, samples);
+    }
+
+    #[test]
+    fn leaves_out_samples_before_those_it_holds() {
+        let samples = tone(440.0, 4096);
+        let wrong = vec![1.0; 2000];
+        let mut ring = CaptureRing::new();
+        ring.write(1000, &samples);
+        assert_eq!(ring.write(-5000, &wrong), 0);
+        assert_eq!(ring.write(-1000, &[&wrong, &samples[..50]].concat()), 0);
+        assert_eq!(ring.held(), 1000..5096);
+        let mut output = vec![0.0; 4096];
+        ring.render(&mut output, 1000.0, 1.0);
+        assert_eq!(output, samples);
+        let far = i64::try_from(2 * CAPACITY).unwrap();
+        ring.write(far, &samples);
+        ring.write(1000, &wrong);
+        ring.render(&mut output, f64::from(u32::try_from(far).unwrap()), 1.0);
+        assert_eq!(output, samples);
+    }
+
+    #[test]
+    fn holds_nothing_of_the_old_samples_once_it_is_cleared() {
+        let mut ring = filled(&tone(440.0, 8192));
+        let again = tone(1234.0, 4096);
+        ring.clear();
+        assert_eq!(ring.write(1000, &again), 0);
+        let mut output = vec![1.0; 6096];
+        ring.render(&mut output, 0.0, 1.0);
+        assert!(output[..1000].iter().all(|sample| *sample == 0.0));
+        assert_eq!(output[1000..5096], again);
+        assert!(output[5096..].iter().all(|sample| *sample == 0.0));
+    }
+
+    #[test]
+    fn goes_on_with_samples_that_lie_over_the_last_ones() {
+        let samples = tone(440.0, 4096);
+        let mut ring = filled(&samples[..2100]);
+        assert_eq!(ring.write(2000, &samples[2000..]), 0);
+        assert_eq!(ring.write(5000, &[]), 0);
+        let mut output = vec![0.0; 4096];
+        ring.render(&mut output, 0.0, 1.0);
+        assert_eq!(output, samples);
+    }
+
+    #[test]
+    fn says_which_frames_it_holds() {
+        let mut ring = CaptureRing::new();
+        assert!(ring.held().is_empty());
+        ring.write(1000, &tone(440.0, 1000));
+        assert_eq!(ring.held(), 1000..2000);
+        let far = i64::try_from(CAPACITY).unwrap() + 500;
+        ring.write(far, &tone(440.0, 1000));
+        assert_eq!(ring.held(), 1500..far + 1000);
+        ring.clear();
+        assert!(ring.held().is_empty());
+    }
+
+    #[test]
+    fn reads_up_to_its_edges_as_if_the_sound_went_on() {
+        let mut ring = CaptureRing::new();
+        let ramp: Vec<f32> = (0..200_u8).map(|frame| f32::from(frame) / 256.0).collect();
+        ring.write(1000, &ramp);
+        let mut output = vec![0.0; 400];
+        ring.render(&mut output, 900.5, 1.0);
+        for (frame, sample) in (900..).zip(&output) {
+            let expected = if (1000..1200).contains(&frame) {
+                (f64::from(frame - 1000) + 0.5) / 256.0
+            } else {
+                0.0
+            };
+            assert!((f64::from(*sample) - expected).abs() < 1e-6, "{frame}");
+        }
     }
 
     fn peak_through(step: f64) -> f32 {

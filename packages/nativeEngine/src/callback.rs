@@ -10,15 +10,18 @@ use std::{
 };
 
 use musetric_dsp::{
-    player::{CHUNK_FRAMES, Command, Event, Load, Player, Remote, Transport, words},
+    player::{CHUNK_FRAMES, Command, Event, Input, Load, Player, Remote, Transport, words},
     render::{CHANNELS, QUANTUM},
     stretch::Queued,
 };
 use rtrb::{Consumer, Producer};
 
-use crate::change::{Change, Fate, Returned};
 #[cfg(feature = "measure")]
 use crate::times::CallbackTimes;
+use crate::{
+    capture::Capture,
+    change::{Change, Fate, Returned},
+};
 
 const QUANTUM_SAMPLES: usize = CHANNELS * QUANTUM;
 const EVENT_WORDS: usize = 2 * CHUNK_FRAMES;
@@ -59,6 +62,7 @@ pub(crate) struct Queues {
 
 pub struct Callback {
     player: Box<Player>,
+    capture: Option<Box<Capture>>,
     queues: Queues,
     event: Vec<f64>,
     held: Vec<f64>,
@@ -114,6 +118,7 @@ impl Callback {
     pub(crate) fn new(player: Box<Player>, queues: Queues) -> Self {
         Self {
             player,
+            capture: None,
             queues,
             event: Vec::with_capacity(EVENT_WORDS),
             held: Vec::with_capacity(HELD_WORDS),
@@ -257,7 +262,11 @@ impl Callback {
         if mem::take(&mut self.fault) {
             inject_fault();
         }
-        let roll = self.player.begin_quantum(at, QUANTUM, None);
+        let heard = match &mut self.capture {
+            Some(capture) => capture.hear(at),
+            None => Input::missing(QUANTUM),
+        };
+        let roll = self.player.begin_quantum(at, QUANTUM, Some(heard));
         self.post();
         match roll {
             Some(rolled) => {
@@ -336,6 +345,7 @@ impl Callback {
                 self.player.set_metronome(enabled, volume);
                 return None;
             }
+            Change::Capture(capture) => Returned::Capture(mem::replace(&mut self.capture, capture)),
             #[cfg(feature = "measure")]
             Change::Gain(gain) => {
                 self.gain = gain;
@@ -377,6 +387,9 @@ impl Callback {
                     fate: Fate::Failed,
                 }),
                 Change::Beats(beats) => Some(Returned::Beats(beats)),
+                Change::Capture(capture) => {
+                    Some(Returned::Capture(mem::replace(&mut self.capture, capture)))
+                }
                 #[cfg(feature = "measure")]
                 Change::Gain(gain) => {
                     self.gain = gain;

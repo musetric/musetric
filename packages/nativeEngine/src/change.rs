@@ -1,3 +1,4 @@
+use crate::capture::Capture;
 use musetric_dsp::{
     page_mix::{PageShape, Room, Track},
     player::{Beats, Command, Player},
@@ -25,6 +26,7 @@ pub(crate) enum Change {
         enabled: bool,
         volume: f64,
     },
+    Capture(Option<Box<Capture>>),
     #[cfg(feature = "measure")]
     Gain(f32),
     #[cfg(feature = "measure")]
@@ -53,5 +55,6 @@ pub(crate) enum Returned {
         fate: Fate,
     },
     Beats(Beats),
+    Capture(Option<Box<Capture>>),
     Player(Box<Player>),
 }
