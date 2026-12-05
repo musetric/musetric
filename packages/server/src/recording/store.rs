@@ -31,12 +31,18 @@ pub(crate) struct History {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct TakeFormat {
-    pub(crate) sample_rate: i64,
-    pub(crate) frame_count: i64,
-    pub(crate) tempo: f64,
-    pub(crate) transpose: i64,
-    pub(crate) octave: i64,
+pub struct TakeFormat {
+    pub sample_rate: i64,
+    pub frame_count: i64,
+    pub tempo: f64,
+    pub transpose: i64,
+    pub octave: i64,
+}
+
+impl TakeFormat {
+    pub(crate) fn is_valid(&self) -> bool {
+        self.sample_rate > 0 && self.frame_count >= 0 && self.tempo.is_finite() && self.tempo > 0.0
+    }
 }
 
 pub(crate) struct TakeRun {
