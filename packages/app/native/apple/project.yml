@@ -81,6 +81,8 @@ targets:
     dependencies:
       - framework: libapp.a
         embed: false
+      - sdk: AVFAudio.framework
+      - sdk: AudioToolbox.framework
       - sdk: CoreGraphics.framework
       - sdk: Metal.framework
       - sdk: MetalKit.framework

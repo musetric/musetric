@@ -1,4 +1,4 @@
-use std::{num::NonZeroI32, ops::RangeInclusive};
+use std::{num::NonZeroI32, ops::RangeInclusive, time::Duration};
 
 use objc2_core_audio::{
     kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyNominalSampleRate,
@@ -16,6 +16,9 @@ use super::{
 use crate::output::{Failure, SAMPLE_RATE};
 
 pub(super) const PATH: &str = "AUHAL";
+pub(super) const BUFFERS: &[u32] = &[256, 512];
+pub(super) const MAKES_UP_CYCLES: bool = false;
+pub(super) const REST: Option<Duration> = None;
 const SUBTYPE: u32 = u32::from_be_bytes(*b"ahal");
 const CURRENT_DEVICE: u32 = 2_000;
 const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
@@ -76,6 +79,10 @@ fn convert_frames(frames: u32, from_rate: f64, to_rate: f64) -> f64 {
     f64::from(frames) * to_rate / from_rate
 }
 
+fn stream_frames(device_frames: u32, rate: f64) -> u32 {
+    whole_frames(convert_frames(device_frames, rate, f64::from(SAMPLE_RATE)).round())
+}
+
 type Handler = Box<dyn Fn() + Send + Sync>;
 
 fn watch_loss(
@@ -110,17 +117,18 @@ fn watch_default() -> Result<PropertyListener<Handler>, AudioError> {
     )
 }
 
-pub(super) struct OutputDevice {
+pub(super) struct Route {
     device: Device,
     rate: f64,
     buffers: RangeInclusive<u32>,
     pub(super) latency_nanos: i64,
     pub(super) is_mono: bool,
+    pub(super) widest_buffer: u32,
     _listeners: [PropertyListener<Handler>; 2],
 }
 
-impl OutputDevice {
-    pub(super) fn open(failure: Failure) -> Result<Self, AudioError> {
+impl Route {
+    pub(super) fn open(buffer_frames: u32, failure: Failure) -> Result<(Self, Unit), AudioError> {
         let device = default_device()?;
         let rate = sample_rate(device)?;
         if rate <= 0.0 {
@@ -131,28 +139,25 @@ impl OutputDevice {
             "the output device of the kind {} runs at {rate} Hz and is heard {latency_frames} frames after the stamp",
             kind_of(device)
         );
-        Ok(Self {
+        let buffers = buffer_range(device)?;
+        let widest_buffer = stream_frames(*buffers.end(), rate);
+        let route = Self {
             device,
             rate,
-            buffers: buffer_range(device)?,
+            buffers,
             latency_nanos: frames_to_nanos(latency_frames, rate),
             is_mono: channels(device, Scope::Output)? == 1,
+            widest_buffer,
             _listeners: [watch_loss(device, rate, failure)?, watch_default()?],
-        })
-    }
-
-    pub(super) fn unit(&self) -> Result<Unit, AudioError> {
+        };
+        route.set_buffer_frames(buffer_frames)?;
         let unit = Unit::new(SUBTYPE)?;
-        unit.set_number(CURRENT_DEVICE, self.device)?;
-        Ok(unit)
-    }
-
-    fn stream_frames(&self, device_frames: u32) -> u32 {
-        whole_frames(convert_frames(device_frames, self.rate, f64::from(SAMPLE_RATE)).round())
+        unit.set_number(CURRENT_DEVICE, device)?;
+        Ok((route, unit))
     }
 
     pub(super) fn buffer_frames(&self) -> Result<u32, AudioError> {
-        Ok(self.stream_frames(buffer_frames(self.device)?))
+        Ok(stream_frames(buffer_frames(self.device)?, self.rate))
     }
 
     pub(super) fn set_buffer_frames(&self, stream_frames: u32) -> Result<(), AudioError> {
@@ -161,9 +166,5 @@ impl OutputDevice {
             self.device,
             whole_frames(frames).clamp(*self.buffers.start(), *self.buffers.end()),
         )
-    }
-
-    pub(super) fn widest_buffer(&self) -> u32 {
-        self.stream_frames(*self.buffers.end())
     }
 }

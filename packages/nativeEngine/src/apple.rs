@@ -1,14 +1,16 @@
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod clock;
 #[cfg(target_os = "macos")]
 pub mod coreaudio;
 #[cfg(target_os = "macos")]
 mod device;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod error;
 mod gate;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) mod output;
+#[cfg(target_os = "ios")]
+mod session;
 mod timeline;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod unit;
