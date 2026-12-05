@@ -170,6 +170,12 @@ development build is an app of its own: on Android its folder is
 `/data/user/0/com.musetric.client.dev`, on iOS
 `Library/Application Support/com.musetric.client.dev` in its own container.
 
+A phone has no log files of the app. `src-tauri/src/system_log.rs` writes the lines of
+our own crates, the GPU executor's page among them, to stderr, which reaches `logcat` on
+Android, and on iOS the unified log of a debug build only: Tauri keeps a release build's
+lines back. In `logcat` each of them has the tag `RustStdoutStderr` and the priority Info,
+so a filter by priority finds no error: the level is the first word of the text.
+
 ## Toolchain
 
 - Android: `ANDROID_HOME`, `NDK_HOME` and `ANDROID_NDK_HOME` at the same NDK,
