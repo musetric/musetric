@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 type Listener = (event: unknown) => void;
 
 export type FakeSocket = {
+  projectId: number;
   readyState: number;
   binaryType: string;
   sent: (string | ArrayBuffer)[];
@@ -10,11 +11,11 @@ export type FakeSocket = {
   send: (message: string | ArrayBuffer) => void;
   close: () => void;
   open: () => void;
-  hangUp: () => void;
+  hangUp: (code?: number) => void;
   receive: (event: object) => void;
 };
 
-const createFakeSocket = (): FakeSocket => {
+const createFakeSocket = (url: string): FakeSocket => {
   const listeners = new Map<string, Listener[]>();
   const emit = (type: string, event: object) => {
     for (const listener of listeners.get(type) ?? []) {
@@ -22,6 +23,7 @@ const createFakeSocket = (): FakeSocket => {
     }
   };
   const socket: FakeSocket = {
+    projectId: Number(/project\/(\d+)/.exec(url)?.[1]),
     readyState: WebSocket.CONNECTING,
     binaryType: 'blob',
     sent: [],
@@ -33,16 +35,18 @@ const createFakeSocket = (): FakeSocket => {
     },
     close: () => {
       socket.readyState = WebSocket.CLOSING;
-      queueMicrotask(socket.hangUp);
+      queueMicrotask(() => {
+        socket.hangUp(1000);
+      });
     },
     open: () => {
       socket.readyState = WebSocket.OPEN;
       emit('open', {});
     },
-    hangUp: () => {
+    hangUp: (code = 1006) => {
       if (socket.readyState !== WebSocket.CLOSED) {
         socket.readyState = WebSocket.CLOSED;
-        emit('close', {});
+        emit('close', { code });
       }
     },
     receive: (event) => {
@@ -54,8 +58,8 @@ const createFakeSocket = (): FakeSocket => {
 
 export const stubSockets = (): FakeSocket[] => {
   const created: FakeSocket[] = [];
-  const constructor = function createSocket() {
-    const socket = createFakeSocket();
+  const constructor = function createSocket(url: string) {
+    const socket = createFakeSocket(url);
     created.push(socket);
     return socket;
   };

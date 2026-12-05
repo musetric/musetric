@@ -5,10 +5,12 @@ import { recordingStreamChannel } from '../../player/recordingStream.cross.js';
 import { spectrogramDataChannel } from '../../spectrogram/protocol.cross.js';
 import { engineProjectChannel } from '../protocol.cross.js';
 import { createProjectWorkerRuntime } from '../runtime.worker.js';
-import { stubSockets } from './fakeSocket.js';
+import { type FakeSocket, stubSockets } from './fakeSocket.js';
 import {
   createScriptedHost,
+  type HostStorage,
   readMessageType,
+  type ScriptedHost,
   type TakeRun,
 } from './scriptedHost.js';
 
@@ -100,6 +102,11 @@ export type TakeHost = {
   reconnect: () => Promise<void>;
   connected: () => boolean;
   close: () => Promise<void>;
+  open: (projectId: number) => Promise<void>;
+  remove: () => Promise<void>;
+  sockets: FakeSocket[];
+  openSockets: () => number[];
+  refusals: () => EngineMessage['payload'][];
   refuseNextStart: () => void;
   leaveNextTake: () => void;
   saveLeftTakes: () => void;
@@ -127,18 +134,52 @@ export const createTakeHost = async (): Promise<TakeHost> => {
   };
   const engine = engineProjectChannel.outbound(control.port2);
   engine.methods.connectPlayer({ playerPort: player.port1 });
-  engine.methods.mount({ projectId: 1, sampleRate: takeRate });
-  await flushPorts();
-  const [first] = sockets;
-  const host = createScriptedHost(first);
-  first.open();
+  const storage: HostStorage = { stored: new Map(), faults: [] };
+  const rooms = new Map<number, ScriptedHost>();
+  let up = true;
+  let projectId = 0;
+
+  const accept = () => {
+    for (const socket of sockets) {
+      if (up && socket.readyState === WebSocket.CONNECTING) {
+        const room = rooms.get(socket.projectId);
+        room?.attach(socket);
+        if (!room) {
+          const recording = { ...activeRecording, id: socket.projectId };
+          rooms.set(
+            socket.projectId,
+            createScriptedHost(socket, storage, recording),
+          );
+        }
+        socket.open();
+      }
+    }
+  };
+
+  const open = async (nextId: number) => {
+    projectId = nextId;
+    engine.methods.mount({ projectId, sampleRate: takeRate });
+    await flushPorts();
+    accept();
+    await flushPorts();
+  };
+
+  await open(1);
 
   const sung = new Map<string, TakeRun[]>();
   let singer: Singer | undefined = undefined;
 
   const answer = async (count?: number) => {
-    host.answer(count);
+    for (const room of rooms.values()) {
+      room.answer(count);
+    }
     await flushPorts();
+  };
+
+  const serve = (count?: number) => {
+    for (const room of rooms.values()) {
+      room.serve(count);
+    }
   };
 
   const endSinging = () => {
@@ -149,8 +190,16 @@ export const createTakeHost = async (): Promise<TakeHost> => {
 
   return {
     received,
-    stored: host.stored,
-    faults: host.faults,
+    ...storage,
+    sockets,
+    openSockets: () =>
+      sockets
+        .filter((socket) => socket.readyState !== WebSocket.CLOSED)
+        .map((socket) => socket.projectId),
+    refusals: () =>
+      received
+        .filter((message) => message.type === 'takeRefused')
+        .map((message) => message.payload),
     record: async (takeId) => {
       const stream = new MessageChannel();
       const runs: TakeRun[] = [];
@@ -165,7 +214,7 @@ export const createTakeHost = async (): Promise<TakeHost> => {
       };
       engine.methods.startRecordingStream({
         takeId,
-        projectId: 1,
+        projectId,
         sampleRate: takeRate,
         frameCount: takeRate * 600,
         latencyFrameCount: 0,
@@ -211,37 +260,52 @@ export const createTakeHost = async (): Promise<TakeHost> => {
       });
       await flushPorts();
     },
-    serve: host.serve,
+    serve,
     answer,
     settle: async () => {
       for (let round = 0; round < settleRounds; round += 1) {
-        host.serve();
-        if (host.idle()) {
+        serve();
+        if ([...rooms.values()].every((room) => room.idle())) {
           return;
         }
         await answer();
       }
-      host.faults.push('the host and the page never settled');
+      storage.faults.push('the host and the page never settled');
     },
     drop: async (expire = false) => {
-      host.drop(expire);
+      up = false;
+      for (const room of rooms.values()) {
+        room.drop(expire);
+      }
       await flushPorts();
     },
     reconnect: async () => {
       await vi.advanceTimersByTimeAsync(reconnectWaitMs);
-      const socket = sockets[sockets.length - 1];
-      host.attach(socket);
-      socket.open();
+      up = true;
+      accept();
       await flushPorts();
     },
-    connected: () => sockets[sockets.length - 1].readyState === WebSocket.OPEN,
+    connected: () => up,
     close: async () => {
       engine.methods.unmount();
       await flushPorts();
     },
-    refuseNextStart: host.refuseNextStart,
-    leaveNextTake: host.leaveNextTake,
-    saveLeftTakes: host.saveLeftTakes,
+    open,
+    remove: async () => {
+      for (const socket of sockets) {
+        socket.hangUp(1008);
+      }
+      await flushPorts();
+    },
+    refuseNextStart: () => {
+      rooms.get(projectId)?.refuseNextStart();
+    },
+    leaveNextTake: () => {
+      rooms.get(projectId)?.leaveNextTake();
+    },
+    saveLeftTakes: () => {
+      rooms.get(projectId)?.saveLeftTakes();
+    },
     sent: () =>
       sockets
         .flatMap((socket) => socket.sent)

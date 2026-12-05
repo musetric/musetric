@@ -1,5 +1,6 @@
 import { type api } from '@musetric/api';
 import { type MessagePortLike } from '@musetric/utils/cross/messagePort';
+import { getRecordingList } from '../audioRequest/audioRequest.worker.js';
 import { type ProjectAudio } from './audio.worker.js';
 import { type engineProjectChannel } from './protocol.cross.js';
 
@@ -17,7 +18,7 @@ export const isRecordingListEvent = (
 
 export type RecordingList = {
   getActiveId: () => number | undefined;
-  apply: (recordings: api.recording.Item[]) => void;
+  read: (projectId: number, signal: AbortSignal) => Promise<void>;
   applyEvent: (
     event: RecordingListEvent,
     finishedTakeId: string | undefined,
@@ -35,6 +36,7 @@ export const createRecordingList = (
 ): RecordingList => {
   const { port, audio } = options;
   let activeId: number | undefined = undefined;
+  let told = 0;
 
   const apply = (recordings: api.recording.Item[]) => {
     port.methods.recordingsChanged({ recordings });
@@ -44,9 +46,17 @@ export const createRecordingList = (
 
   return {
     getActiveId: () => activeId,
-    apply,
+    read: async (projectId, signal) => {
+      const toldBefore = told;
+      const { recordings } = await getRecordingList(projectId, signal);
+      signal.throwIfAborted();
+      if (told === toldBefore) {
+        apply(recordings);
+      }
+    },
     applyEvent: (event, finishedTakeId) => {
       if (event.type === 'recording.list') {
+        told += 1;
         apply(event.recordings);
         return;
       }

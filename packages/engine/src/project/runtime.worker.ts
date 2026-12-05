@@ -1,22 +1,17 @@
 import { initSync } from '@musetric/dsp/stretch';
 import { type MessagePortLike } from '@musetric/utils/cross/messagePort';
-import { getRecordingList } from '../audioRequest/audioRequest.worker.js';
 import { createAwakeWorker } from '../common/awakeWorker.worker.js';
 import { playerDataChannel } from '../player/protocol.cross.js';
 import { type spectrogramDataChannel } from '../spectrogram/protocol.cross.js';
 import { createProjectAudio } from './audio.worker.js';
 import { createLoopTries } from './loopTries.worker.js';
 import { type engineProjectChannel } from './protocol.cross.js';
-import { createProjectRealtime } from './realtime.worker.js';
 import {
   createRecordingList,
   isRecordingListEvent,
 } from './recordingList.worker.js';
 import { type RecordingStream } from './recordingStream.worker.js';
-import {
-  createTakeDelivery,
-  type TakeDelivery,
-} from './takeDelivery.worker.js';
+import { createProjectRooms, type ProjectRoom } from './rooms.worker.js';
 import { type RecordingPlace } from './takeSources.worker.js';
 
 const measure = import.meta.env.frontendMeasure === 'true';
@@ -46,57 +41,53 @@ export const createProjectWorkerRuntime = (
   let draft: RecordingStream | undefined = undefined;
   let finishedTakeId: string | undefined = undefined;
 
-  let takes: TakeDelivery | undefined = undefined;
-
   let lifetime = new AbortController();
 
-  const readRecordingList = async (projectId: number, signal: AbortSignal) => {
-    const { recordings } = await getRecordingList(projectId, signal);
-    signal.throwIfAborted();
-    recordingList.apply(recordings);
-  };
-
-  const realtime = createProjectRealtime({
+  const rooms = createProjectRooms({
     onOpen: (projectId, reopened) => {
       port.methods.setRealtimeState({ status: 'success' });
       if (reopened) {
         const { signal } = lifetime;
-        readRecordingList(projectId, signal).catch((error: unknown) => {
+        recordingList.read(projectId, signal).catch((error: unknown) => {
           if (!signal.aborted) {
             console.error('Failed to read the recordings again', error);
           }
         });
       }
-      takes?.connect();
     },
     onEvent: (event) => {
       if (isRecordingListEvent(event)) {
         recordingList.applyEvent(event, finishedTakeId);
         return;
       }
-      if (event.type === 'error') {
-        console.error('The host reported an error', event.error);
-      }
       if (event.type === 'recording.finished' && !event.unsaved) {
         finishedTakeId = event.sessionId;
         audio.reloadRecording(event.sessionId);
       }
-      takes?.apply(event);
     },
-    onClose: (error) => {
+    onClose: () => {
       port.methods.setRealtimeState({ status: 'error' });
-      console.error('Project realtime socket failed', error);
-      takes?.disconnect();
+    },
+    onTakeRefused: (takeId, reason) => {
+      port.methods.takeRefused({ takeId, reason });
     },
   });
 
-  takes = createTakeDelivery({ realtime, port });
+  const holdLatestTake = (room: ProjectRoom) => {
+    const recordingId = recordingList.getActiveId();
+    const take =
+      recordingId === undefined ? undefined : room.takes.latest(recordingId);
+    if (take) {
+      audio.holdTake(take);
+    }
+  };
 
   const openProject = async (message: RecordingPlace, signal: AbortSignal) => {
     try {
-      realtime.open(message.projectId);
-      await readRecordingList(message.projectId, signal);
+      const room = rooms.enter(message.projectId);
+      await recordingList.read(message.projectId, signal);
       const mounted = await audio.mount(message, signal);
+      holdLatestTake(room);
       port.methods.mounted({ frameCount: mounted.frameCount });
     } catch (error) {
       if (!signal.aborted) {
@@ -114,7 +105,11 @@ export const createProjectWorkerRuntime = (
   if (measure) {
     // eslint-disable-next-line musetric/no-global-state -- the measure build gives the external driver one entry point
     Object.assign(globalThis, {
-      musetricProject: { dropRealtime: realtime.drop },
+      musetricProject: {
+        dropRealtime: () => {
+          rooms.shown()?.realtime.drop();
+        },
+      },
     });
   }
 
@@ -137,13 +132,12 @@ export const createProjectWorkerRuntime = (
       loopTries.clear();
       recordingList.clear();
       closeDraft();
-      takes.clear();
-      realtime.close();
+      rooms.leave();
       audio.unmount();
       port.methods.unmounted();
     },
     reconnectRealtime: () => {
-      realtime.reconnect();
+      rooms.shown()?.realtime.reconnect();
     },
     requestTarget: (message) => {
       audio.requestTarget(message);
@@ -154,13 +148,13 @@ export const createProjectWorkerRuntime = (
         draft = loopTries.openDraft(message);
         return;
       }
-      realtime.open(message.projectId);
+      const room = rooms.shown();
       const recordingId = recordingList.getActiveId();
-      if (recordingId === undefined) {
+      if (room?.projectId !== message.projectId || recordingId === undefined) {
         port.methods.takeRefused({ takeId: message.takeId, reason: 'failed' });
         return;
       }
-      takes.begin(
+      room.takes.begin(
         {
           takeId: message.takeId,
           recordingId,
@@ -173,15 +167,18 @@ export const createProjectWorkerRuntime = (
           port: message.port,
         },
         (chunk, take) => {
-          audio.patchLiveTake(chunk, take);
+          if (room === rooms.shown()) {
+            audio.patchLiveTake(chunk, take);
+          }
         },
       );
     },
     finishRecordingStream: async (message) => {
       const { takeId, sequence } = message;
-      if (takes.holds(takeId)) {
-        const held = await takes.finish(takeId, sequence);
-        if (held) {
+      const room = rooms.delivering(takeId);
+      if (room) {
+        const held = await room.takes.finish(takeId, sequence);
+        if (held && room === rooms.shown()) {
           audio.holdTake(held);
         }
       } else {
@@ -218,13 +215,17 @@ export const createProjectWorkerRuntime = (
     sendRecordingUndo: () => {
       const recordingId = recordingList.getActiveId();
       if (recordingId !== undefined) {
-        realtime.sendJson({ type: 'recording.undo', recordingId });
+        rooms
+          .shown()
+          ?.realtime.sendJson({ type: 'recording.undo', recordingId });
       }
     },
     sendRecordingRedo: () => {
       const recordingId = recordingList.getActiveId();
       if (recordingId !== undefined) {
-        realtime.sendJson({ type: 'recording.redo', recordingId });
+        rooms
+          .shown()
+          ?.realtime.sendJson({ type: 'recording.redo', recordingId });
       }
     },
   });
