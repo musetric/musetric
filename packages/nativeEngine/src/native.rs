@@ -168,10 +168,17 @@ impl Native {
         Remote::new(&self.data)
     }
 
-    pub fn started(&self) -> Result<Started, String> {
-        let held = self.shared.started.lock().map_err(|_| POISONED)?;
-        held.clone()
-            .ok_or_else(|| "the output has not started".to_owned())
+    #[must_use]
+    pub fn started(&self) -> Option<Started> {
+        self.shared.started.lock().ok()?.clone()
+    }
+
+    #[must_use]
+    pub fn describe_output(&self) -> String {
+        self.started().map_or_else(
+            || "no output until the first Play".to_owned(),
+            |started| started.describe(),
+        )
     }
 
     pub fn command(&self, words: &[f64]) -> Result<(), String> {
@@ -313,7 +320,7 @@ impl Native {
     pub fn measured(&self) -> Result<Measured, String> {
         let clock = *self.shared.clock.lock().map_err(|_| POISONED)?;
         Ok(Measured {
-            output: self.started()?.describe(),
+            output: self.describe_output(),
             underruns: clock.map_or(0, |found| found.xruns),
             allocations: clock.map_or(0, |found| found.allocations),
             #[cfg(feature = "measure")]

@@ -45,24 +45,30 @@ on three threads of its own beside the platform's audio thread:
 - the output's, which opens, reads and closes the stream. It tries the
   platform's attempts to open one in order, closes each before it opens the
   next, and keeps the first that gives a position within 500 ms, since the
-  page's clock of the output comes from it; the last one has 2 s for it. It
-  says which attempt it took and why it passed over the others, reads the
-  position 50 times a second, asks for a wider buffer after an underrun, and never
-  stops the stream while the page plays or rests. A stream the platform lost, as
-  when headphones come or go, or whose position stood still for 500 ms, since a
-  platform can stop one without a word, it closes and opens again by the same
-  attempts, until one sounds; after 2 s without sound it begins no other. A stream
-  that sounds for less than 2 s does not start them anew, but after the first such
-  one in a row it tries once in any case. Meanwhile it plays the player to nobody: the
-  song waits where it was rendered to, so what the old stream still held is not
-  heard, the output's time goes on, and the commands are taken except while the
-  platform opens a stream. An attempt plays silence until it is kept. Then the song
-  starts a new line of the playhead from where it waited, by the new output's delay.
-  The page hears which path the sound came back through and after how long, and then
-  the output's clock at once, since the report makes it forget what it read of the
-  old one. If none sounded, a song that was playing is paused at its place and the
-  page is told; nothing is opened then until the next Play, the page's or the
-  system's, which has 2 s of its own;
+  page's clock of the output comes from it; the last one has 2 s for it. It says
+  which attempt it took and why it passed over the others, reads the position 50
+  times a second, and asks for a wider buffer after an underrun. A stream the
+  platform lost, as when headphones come or go, or whose position stood still
+  for 500 ms, since a platform can stop one without a word, it closes and opens
+  again by the same attempts, until one sounds; after 2 s without sound it
+  begins no other. A stream that sounds for less than 2 s does not start them
+  anew, but after the first such one in a row it tries once in any case.
+  Meanwhile it plays the player to nobody: the song waits where it was rendered
+  to, so what the old stream still held is not heard, the output's time goes on,
+  and the commands are taken except while the platform opens a stream. An
+  attempt plays silence until it is kept. Then the song starts a new line of the
+  playhead from where it waited, by the new output's delay. The page hears which
+  path the sound came back through and after how long, and then the output's
+  clock at once, since the report makes it forget what it read of the old one.
+  If none sounded, a song that was playing is paused at its place and the page
+  is told; nothing is opened then until the next Play, the page's or the
+  system's, which has 2 s of its own. A platform that has a `REST` gets there
+  without a loss too, once nothing has sounded for that long and, with the
+  callback held, the player neither plays nor has a command waiting. A stream
+  lost there waits for the Play too, and a widened buffer is asked for again
+  after it, as after a loss. With a `REST` of zero the engine starts as if its
+  output had rested since the start: the first Play waits for a position and
+  adds the new stream's delay, since the page has no clock yet;
 - the pages': `pages::Loader` reads the pages that the player's window asks
   for, the nearest in the song first, whatever track it is of, from the host
   (`pages::Masters`, the stems' FLAC masters and the takes' WAV pieces) and puts
@@ -137,6 +143,13 @@ call into the platform's interface, and `lib.rs` names it `System`:
   counts went through `AudioThread::render`.
 - `underruns` counts the gaps since the stream opened, and after `widen`, which
   does nothing at the capacity, the `granted` buffer is the one in force.
+- `REST` is how long after the last frame was heard the stream is closed until the
+  next Play, and `None`, which every platform has now, keeps it open. `Duration::ZERO`
+  is for a system where an open stream takes the sound from the other apps: there the
+  engine starts without one, a stream that is lost while nothing plays is not opened
+  again before a Play, and a pause ends the attempts to open one. The player goes on
+  meanwhile as over a loss, and over a sleep of any length its time is moved in one
+  step.
 - Dropping it closes the stream. What a platform still calls after that plays
   silence and reaches no player, and the memory it reads outlives it.
 - `keep_fast`, which the output's thread calls 50 times a second, keeps the audio

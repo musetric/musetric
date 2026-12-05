@@ -232,9 +232,10 @@ fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Resu
     let card = None;
     let page = Arc::new(PageChannel(on_event));
     let native = Native::start::<System>(Arc::new(Host(app.clone())), page, card)?;
-    let started = native.started()?;
-    let output = started.describe();
-    let device = &started.granted.device_id;
+    let output = native.describe_output();
+    let device = native
+        .started()
+        .map_or_else(|| "none".to_owned(), |started| started.granted.device_id);
     log::info!("the native engine opened on the device {device}: {output}");
     #[cfg(target_os = "android")]
     remote::follow(app, native.remote())?;
