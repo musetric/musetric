@@ -1,0 +1,64 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { createStemPageReaders } from '../stemPageReaders.worker.js';
+import { stemPagesChannel } from '../stemPages.cross.js';
+
+const rate = 48000;
+const missingProjectId = 3;
+
+const ports: MessagePort[] = [];
+
+const createReaders = () => {
+  vi.stubGlobal('Worker', function createWorker() {
+    const { port1, port2 } = new MessageChannel();
+    ports.push(port2);
+    const { methods, bindHandlers } = stemPagesChannel.inbound(port2);
+    bindHandlers({
+      open: (message) => {
+        const { id, projectId } = message;
+        if (projectId === missingProjectId) {
+          methods.failed({ id, reason: 'The master is not found' });
+          return;
+        }
+        methods.opened({
+          id,
+          frameCount: projectId * rate,
+          channelCount: 2,
+          pageStarts: [0],
+        });
+      },
+      read: () => undefined,
+      setWanted: () => undefined,
+      cancel: () => undefined,
+    });
+    return port1;
+  });
+  return createStemPageReaders();
+};
+
+afterEach(() => {
+  for (const port of ports.splice(0)) {
+    port.close();
+  }
+  vi.unstubAllGlobals();
+});
+
+it('gives an opening its own layout when the one before it opens late', async () => {
+  const { lead } = createReaders();
+  const left = lead.open(1, rate);
+  const next = lead.open(2, rate);
+
+  await expect(left).rejects.toThrow('The lead master was opened again');
+  expect((await next).frameCount).toBe(2 * rate);
+});
+
+it('opens a master when the one before it fails late', async () => {
+  const { lead } = createReaders();
+  const left = lead.open(missingProjectId, rate);
+  const next = lead.open(2, rate);
+
+  await expect(left).rejects.toThrow('The lead master was opened again');
+  expect((await next).frameCount).toBe(2 * rate);
+  await expect(lead.open(missingProjectId, rate)).rejects.toThrow(
+    'The master is not found',
+  );
+});
