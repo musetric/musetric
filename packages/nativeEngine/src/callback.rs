@@ -173,6 +173,18 @@ impl Callback {
         self.player.apply(self.frame, Command::Transport(order));
     }
 
+    pub(crate) fn skip_until(&mut self, until: f64) {
+        let quanta = ((until - self.delivered()) / QUANTUM_FRAMES).floor();
+        self.frame += (quanta - 1.0).max(0.0) * QUANTUM_FRAMES;
+    }
+
+    pub(crate) fn take_changes(&mut self) {
+        self.pass(QUANTUM);
+        while !self.queues.changes.is_empty() {
+            self.pass(QUANTUM);
+        }
+    }
+
     pub(crate) fn pass(&mut self, frames: usize) {
         let mut left = frames;
         while left > 0 {

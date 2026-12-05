@@ -6,9 +6,8 @@ use std::{
         atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering},
     },
     thread::{self, Thread},
+    time::Duration,
 };
-
-use musetric_dsp::render::QUANTUM;
 
 use crate::Callback;
 
@@ -81,6 +80,7 @@ pub struct Position {
 pub struct AudioThread {
     callback: Arc<Mutex<Callback>>,
     allocations: Arc<AtomicU32>,
+    played: Arc<AtomicBool>,
     turn: Arc<Turn>,
 }
 
@@ -95,6 +95,7 @@ impl AudioThread {
         Self {
             callback: Arc::new(Mutex::new(callback)),
             allocations: Arc::default(),
+            played: Arc::default(),
             turn: Arc::default(),
         }
     }
@@ -110,6 +111,7 @@ impl AudioThread {
         let mut callback = self.held_callback();
         pass_until(&mut callback, until);
         callback.take_output(later);
+        self.played.store(callback.plays(), Ordering::Relaxed);
         self.turn.taken.store(true, Ordering::Release);
         callback.delivered()
     }
@@ -118,7 +120,7 @@ impl AudioThread {
         self.turn.taken.store(false, Ordering::Release);
         let mut callback = self.held_callback();
         callback.lose_output();
-        callback.pass(QUANTUM);
+        callback.take_changes();
     }
 
     pub(crate) fn pass_until(&self, until: f64) {
@@ -129,12 +131,16 @@ impl AudioThread {
         self.held_callback().plays()
     }
 
+    pub(crate) fn played(&self) -> bool {
+        self.played.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn pause(&self) {
         self.held_callback().pause();
     }
 
-    pub(crate) fn pass_quantum(&self) {
-        self.held_callback().pass(QUANTUM);
+    pub(crate) fn take_changes(&self) {
+        self.held_callback().take_changes();
     }
 
     pub(crate) fn silent(&self) -> f64 {
@@ -172,6 +178,7 @@ impl AudioThread {
                 self.fill_counted(&mut callback, output);
                 #[cfg(not(feature = "measure"))]
                 callback.fill(output);
+                self.played.store(callback.plays(), Ordering::Relaxed);
             })
         }));
         matches!(filled, Ok(Some(())))
@@ -192,6 +199,9 @@ impl AudioThread {
     reason = "a stream is lost for seconds, and their frames fit u32"
 )]
 fn pass_until(callback: &mut Callback, until: f64) {
+    if !callback.plays() {
+        callback.skip_until(until);
+    }
     let left = (until - callback.delivered()).clamp(0.0, MOST_LOST_FRAMES);
     callback.pass(left as usize);
 }
@@ -224,6 +234,8 @@ pub trait Output: Sized {
     type Attempt: Copy + 'static;
 
     const ATTEMPTS: &'static [Self::Attempt];
+
+    const REST: Option<Duration> = None;
 
     fn clock_nanos() -> i64;
 

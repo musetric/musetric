@@ -144,6 +144,8 @@ mod tests {
     }
 
     trait Scene: 'static {
+        const REST: Option<Duration>;
+
         fn stage() -> &'static Stage;
     }
 
@@ -180,6 +182,8 @@ mod tests {
         type Attempt = usize;
 
         const ATTEMPTS: &'static [usize] = &[0, 1];
+
+        const REST: Option<Duration> = S::REST;
 
         fn clock_nanos() -> i64 {
             now_nanos()
@@ -421,6 +425,8 @@ mod tests {
             })
             .expect("the song is mounted");
         thread::sleep(Duration::from_millis(100));
+        let opened = usize::from(S::REST.is_none());
+        assert_eq!(S::stage().opened(), opened, "a rest opens nothing");
         let play = f64::from(PlayerCommandKind::Play as u8);
         native
             .command(&[play, 1.0, 1.0, delay + AHEAD, 0.0, 0.0])
@@ -438,9 +444,14 @@ mod tests {
 
     macro_rules! scene {
         ($name:ident) => {
+            scene!($name, None);
+        };
+        ($name:ident, $rest:expr) => {
             struct $name;
 
             impl Scene for $name {
+                const REST: Option<Duration> = $rest;
+
                 fn stage() -> &'static Stage {
                     static STAGE: Stage = Stage::new();
                     &STAGE
@@ -520,6 +531,53 @@ mod tests {
     #[test]
     fn keeps_the_cursor_with_the_sound_on_an_output_of_a_smaller_delay() {
         follow_the_cursor::<Sooner>(9.0 * DELAY, DELAY);
+    }
+
+    scene!(Resting, Some(Duration::ZERO));
+
+    #[test]
+    fn closes_the_output_after_its_last_sound_and_keeps_the_cursor_with_the_next() {
+        let stage = Resting::stage();
+        let (native, seen) = start::<Resting>(DELAY);
+        let remote = native.remote();
+        let from = now_ms();
+        remote.pause().expect("the pause is sent");
+        let first = Arc::clone(&locked(&stage.streams)[0]);
+        wait_until("the output is closed", || locked(&first).lost.is_finite());
+        let closed = now_ms();
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(stage.opened(), 1);
+        remote.play().expect("the play is sent");
+        wait_until("the output opens", || stage.opened() == 2);
+        stage.wait_sound();
+        let back = now_ms();
+        thread::sleep(Duration::from_millis(400));
+        let until = now_ms() - 50.0;
+        drop(native);
+
+        let held = locked(&first);
+        let last = held.samples.iter().rposition(|sample| *sample != 0.0);
+        let sounded = frames(last.expect("the song sounded")) + DELAY;
+        assert!(held.opened + sounded / FRAMES_PER_MS < held.lost, "cut off");
+        drop(held);
+        let mut before = 0.0;
+        for time in (0..).map(|passed| from + f64::from(passed)) {
+            if time >= until {
+                break;
+            }
+            let cursor = seen.cursor(time).expect("the page knows the place");
+            assert!(
+                cursor >= before - BACK,
+                "back at {}: {before} to {cursor}",
+                time - closed
+            );
+            before = cursor.max(before);
+            let sample = stage.at(time);
+            if sample != 0.0 && time > back + 20.0 {
+                let error = (cursor - nearest_turn(sample, cursor)) / FRAMES_PER_MS;
+                assert!(error.abs() < 15.0, "{} ms: {error}", time - back);
+            }
+        }
     }
 
     scene!(Stopped);
