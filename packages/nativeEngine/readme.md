@@ -165,6 +165,19 @@ audio focus and a Pause when headphones go, before the sound turns to the speake
 The second goes to the media session and its notification, whose title comes from
 the page.
 
+On iOS `apple/interruptions.rs` gives the first a Pause for what the system tells an
+app, from the start of the engine to its end, whether a stream is open or not:
+
+- A call, Siri, an alarm or the sound of another app interrupts the audio session. The
+  stream takes the same notice for a loss, so it closes at once, and the Pause is taken
+  before any attempt to open another, whichever of the two was told first. The end of
+  the interruption starts nothing, whatever it recommends.
+- An app without `audio` among its `UIBackgroundModes` may not play off the screen. iOS
+  fades it out, tells it of no interruption and plays on from there when the app is
+  back, so the song stops at the notice that the app left the screen. With the mode it
+  plays on.
+- Headphones that are gone stop the song, which would go on aloud otherwise.
+
 The page is told no orders but where the player is, so after a sleep of any length
 it takes the last state and sends nothing back:
 
@@ -346,6 +359,12 @@ output know neither:
   and the buffer in force is read back. The session goes at every pause, and the other
   apps are not told that they may play again: a player that the song interrupted would
   play in that pause.
+  Headphones that are gone are no interruption: iOS makes one of them for the app whose
+  card it shows unless the session says no, and the song would stop or not by the card.
+  The unit moves to another output by itself, as to headphones that connect, but the
+  stream keeps the latency and the channels of the one it opened on. So after each
+  notice of the route `apple/port.rs` compares the two: another output, rate, latency
+  or count of channels is a loss, and another category on the same output is none.
 
 What both keep:
 
@@ -439,7 +458,8 @@ thread: both threads are in the multithreaded apartment.
 - `tests/output.rs` holds the output thread's checks against a fake platform:
   the attempts in order, the frames counted over all of them, a wider buffer
   after an underrun, the old one after a refusal, a lost stream and one that stands
-  still opened again, and silence at once from a callback that is held.
+  still opened again, none opened for a song that was paused after its stream stood, and
+  silence at once from a callback that is held.
   `tests/callback.rs` holds the native checks of the engine: every size of a callback
   plays what the player renders quantum by
   quantum, one order for commands and changes, a command behind a hundred pages,

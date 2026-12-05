@@ -705,6 +705,29 @@ mod tests {
         drop(native);
     }
 
+    scene!(Interrupted, &[Attempt::Played], Some(Duration::ZERO));
+
+    #[test]
+    fn opens_nothing_for_a_song_that_was_paused_after_its_output_stood() {
+        let stage = Interrupted::stage();
+        let (native, seen) = start::<Interrupted>();
+        mount_clicks(&native);
+        for (command, late) in [(1.0, Duration::ZERO), (2.0, ONCE)] {
+            let before = stage.log();
+            play(&native, command);
+            stage.wait_sound();
+            stage.paused.store(true, Ordering::SeqCst);
+            thread::sleep(late);
+            native.remote().pause().expect("the pause is sent");
+            let after = [before, vec!["open", "close"]].concat();
+            wait_until("the output is closed", || stage.log() == after);
+            thread::sleep(ONCE);
+            assert_eq!(stage.log(), after);
+        }
+        assert_eq!(seen.closures(), Vec::<String>::new());
+        drop(native);
+    }
+
     scene!(Shown, &[Attempt::Played]);
 
     #[test]
