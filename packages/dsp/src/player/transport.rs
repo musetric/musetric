@@ -79,9 +79,12 @@ impl Player {
                 frame,
                 pass,
             } => {
-                self.revision = revision;
+                self.revision = self.revision.max(revision);
                 self.apply_latency(latency);
                 self.renderer.settle_tempo();
+                if self.held.any() {
+                    self.follow_recording(false);
+                }
                 let placement = self.placement();
                 let arm = Arm { take, frame, pass };
                 self.recording.start(arm, &placement, &mut self.outbox);
@@ -120,10 +123,6 @@ impl Player {
         }
     }
 
-    const fn reset_recording_input(&mut self) {
-        self.recording.reset_input(self.input_latency);
-    }
-
     const fn meet(&mut self, command: f64, revision: f64) {
         self.command = command;
         self.revision = self.revision.max(revision);
@@ -138,7 +137,6 @@ impl Player {
     fn roll_from_rest(&mut self) {
         self.metronome.seek(self.timeline.frame());
         self.playing = true;
-        self.reset_recording_input();
     }
 
     fn stop(&mut self, command: f64, revision: f64, asked: f64) {
@@ -254,7 +252,6 @@ impl Player {
         self.timeline.begin(frame);
         self.playing = false;
         self.fade.mute();
-        self.reset_recording_input();
         self.renderer.reset();
         self.metronome.seek(frame);
         self.metronome.clear();
@@ -273,7 +270,6 @@ impl Player {
         self.timeline.begin(0.0);
         self.playing = false;
         self.own_place = false;
-        self.reset_recording_input();
         self.publish_held();
         self.ack(false);
         self.request_window(0.0, true);
@@ -288,7 +284,6 @@ impl Player {
         self.window = None;
         self.timeline.begin(0.0);
         self.playing = false;
-        self.reset_recording_input();
         self.renderer.reset();
         self.publish_held();
         self.ack(false);

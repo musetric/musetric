@@ -10,6 +10,7 @@ mod range;
 mod recording;
 mod timeline;
 mod transport;
+mod turns;
 pub mod words;
 
 use std::collections::VecDeque;
@@ -31,7 +32,7 @@ use crate::{
 use event::Outbox;
 use glide::{Glide, Step};
 use playhead::Publisher;
-use recording::Recording;
+use recording::{Recording, round_trip};
 use timeline::{Played, Reading, Timeline};
 
 const QUEUE_RESERVE: usize = 64;
@@ -218,7 +219,8 @@ impl Player {
         self.now = at;
         self.settle();
         if !self.mounted || !self.playing {
-            self.recording.drain_input(frames, input, &mut self.outbox);
+            self.recording.follow(false, self.input_latency.floor());
+            self.recording.hear(frames, input, &mut self.outbox);
             if let Some(step) = self.glide.advance(at) {
                 self.publish_glide(step, false);
             }
@@ -240,7 +242,8 @@ impl Player {
         }
         self.move_to(Motion::Rolling);
         self.fade.rise(ready && self.queue.is_empty());
-        self.recording.write_input(frames, input, &mut self.outbox);
+        self.follow_recording(true);
+        self.recording.hear(frames, input, &mut self.outbox);
         Some(Roll { frame, at, frames })
     }
 
@@ -267,7 +270,9 @@ impl Player {
     pub fn take_output(&mut self, later: f64) {
         self.held.lost = false;
         self.fade.mute();
+        let total = self.input_latency + self.output_latency;
         self.output_latency = (self.output_latency + later).max(0.0);
+        self.input_latency = (total - self.output_latency).max(0.0);
         self.timeline.set_output_latency(self.output_latency);
         if self.playing {
             self.timeline.begin(self.timeline.render_frame());
@@ -291,8 +296,14 @@ impl Player {
         }
     }
 
+    fn follow_recording(&mut self, rolls: bool) {
+        let latency = round_trip(self.input_latency, self.output_latency);
+        self.recording.follow(rolls, latency);
+    }
+
     fn hold(&mut self, at: f64, frames: usize, input: Option<Input<'_>>) {
-        self.recording.drain_input(frames, input, &mut self.outbox);
+        self.follow_recording(false);
+        self.recording.hear(frames, input, &mut self.outbox);
         self.timeline.hold(at, frames, self.range.as_ref());
         self.publish_playing(at);
     }
@@ -405,14 +416,15 @@ impl Player {
     }
 
     fn placement(&self) -> Placement {
+        let (frame, pending_output) = if self.playing && self.recording.rolls() {
+            (self.timeline.frame(), self.timeline.pending_output_frames())
+        } else {
+            (self.timeline.render_frame(), self.output_latency)
+        };
         Placement {
             playing: self.playing,
-            frame: self.timeline.frame(),
-            pending_output: if self.playing {
-                self.timeline.pending_output_frames()
-            } else {
-                self.output_latency
-            },
+            frame,
+            pending_output,
             tempo: self.renderer.target().tempo,
             loop_span: self.range.as_ref().and_then(PlayRange::looped),
             input_latency: self.input_latency,
@@ -443,7 +455,7 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
-    use super::{CHANNELS, Command, Latency, Player, QUANTUM, Setting, Transport};
+    use super::{CHANNELS, Command, Latency, Player, QUANTUM, Remote, Setting, Transport};
     use crate::{
         page_mix::PageShape,
         render::{Piece, STEM_COUNT},
@@ -488,6 +500,30 @@ mod tests {
             .set_takes(vec![sung])
             .expect("the take should lie on a track of its own");
         player
+    }
+
+    #[test]
+    fn keeps_the_revision_of_a_seek_by_the_system_when_a_take_starts() {
+        let mut player = Player::new(48_000);
+        let seek = Transport::Remote(Remote::Seek { frame: 4_800.0 });
+        let take = Transport::StartRecording {
+            take: 1.0,
+            revision: 0.0,
+            latency: Latency::new(0.0, 0.0).expect("no latency is a latency"),
+            frame: 0.0,
+            pass: false,
+        };
+        player.apply(
+            0.0,
+            Command::Mount {
+                frame_count: 96_000.0,
+            },
+        );
+        player.apply(0.0, Command::Transport(seek));
+        let sought = player.revision.to_bits();
+        player.apply(0.0, Command::Transport(take));
+        assert_ne!(sought, 0.0_f64.to_bits());
+        assert_eq!(player.revision.to_bits(), sought);
     }
 
     #[test]

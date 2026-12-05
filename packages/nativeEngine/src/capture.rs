@@ -1,5 +1,4 @@
 mod clock;
-mod seam;
 mod section;
 
 use std::{
@@ -11,12 +10,13 @@ use std::{
     },
 };
 
-use musetric_dsp::{microphone::AndroidBuiltInMicrophone, player::Input, render::QUANTUM};
+use musetric_dsp::{
+    microphone::AndroidBuiltInMicrophone, player::Input, render::QUANTUM, seam::Seam,
+};
 
 pub use self::clock::{CaptureClock, Captured, Moment};
 use self::{
     clock::{Link, Posted},
-    seam::Seam,
     section::{Section, count_to_f64},
 };
 use crate::{calibration::Listening, output::SAMPLE_RATE, place::DOUBT_FRAMES};
