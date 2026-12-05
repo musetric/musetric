@@ -81,6 +81,7 @@ impl Player {
             } => {
                 self.revision = revision;
                 self.apply_latency(latency);
+                self.renderer.settle_tempo();
                 let placement = self.placement();
                 let arm = Arm { take, frame, pass };
                 self.recording.start(arm, &placement, &mut self.outbox);

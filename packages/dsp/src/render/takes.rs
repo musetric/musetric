@@ -2,6 +2,7 @@ use std::mem;
 
 use super::{
     CHANNELS, QUANTUM,
+    pace::Pace,
     time_pitch::{Block, Start, TimePitch, frame_to_f64, frames_to_f64, js_round, whole_to_i64},
 };
 use crate::{
@@ -35,6 +36,7 @@ impl Piece {
 pub struct TakeMix {
     pub song_frame: f64,
     pub target: Target,
+    pub pace: Pace,
     pub volume: f32,
 }
 
@@ -434,8 +436,9 @@ impl Takes {
         &mut self,
         mixer: &PageMixer,
         block: &mut [f32],
-        (routed, target): (Routed, Target),
+        (routed, mix): (Routed, TakeMix),
     ) {
+        let target = mix.target;
         let Routed {
             part,
             lane: chosen,
@@ -444,7 +447,7 @@ impl Takes {
         let Some(piece) = self.pieces.get(part.segment.piece) else {
             return;
         };
-        let (ratio, semitones) = target.shift(piece);
+        let (_, semitones) = target.shift(piece);
         let position = whole_to_i64(js_round((part.song_frame - piece.song_start) / piece.tempo));
         let silent = (part.segment.start - part.song_frame) / target.tempo;
         let lane = &mut self.lanes[chosen];
@@ -457,7 +460,8 @@ impl Takes {
                     Start::AtOnce
                 });
         }
-        lane.stretcher.set_tempo(ratio);
+        lane.stretcher
+            .set_pace(mix.pace.after(part.from).over(piece.tempo));
         lane.stretcher.set_semitones(semitones);
         let track = piece.track;
         lane.stretcher
@@ -512,7 +516,7 @@ impl Takes {
             };
             match step {
                 Step::Raw => self.render_raw(mixer, block, (*part, target)),
-                Step::Stretched(routed) => self.render_stretched(mixer, block, (routed, target)),
+                Step::Stretched(routed) => self.render_stretched(mixer, block, (routed, mix)),
                 Step::Waits => {}
             }
         }
