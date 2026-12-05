@@ -130,6 +130,19 @@ export const createDesktopAudioSession = (
       ];
     },
     subscribeDevices: deviceChanges.subscribe,
+    ...(readDesktopSystem() === 'windows' && {
+      prepareNativeInput: async () => {
+        const { inputs } = await readDevices();
+        return {
+          model: '',
+          builtInIds: [],
+          ids: {
+            toNative: (pageId) => toNativeInputId(inputs, pageId),
+            toPage: (nativeId) => toPageInputId(inputs, nativeId),
+          },
+        };
+      },
+    }),
     readMicrophoneDenial: (error) =>
       error instanceof Error && error.message === microphoneAccessDenied
         ? 'system'
