@@ -178,6 +178,28 @@ app, from the start of the engine to its end, whether a stream is open or not:
   plays on.
 - Headphones that are gone stop the song, which would go on aloud otherwise.
 
+On macOS and iOS `apple/card.rs` is both, for the card that the system shows in its
+Control Center and on the lock screen, and the page has no part in it:
+
+- The app names the song once the engine took its mount, with the project's name and
+  picture read from the host. Each mount makes the name before it stale, so one that is
+  read late never reaches the card of another song. The card does not wait for it, and
+  it forgets the name when the engine closes.
+- The picture is cut down to 1024 pixels on its longer side as it is read, off the main
+  thread, so the card holds 4 MiB of it at most. A project without a picture, or with
+  one the system cannot read, gets the app's own.
+- The card is on the system from the first Play until `clear`, and only then does the
+  system send the app its orders: Play, Pause, the one of a button that is both, and a
+  seek. The other commands are turned off. An order goes to the engine at once, on the
+  main thread, and its refusal is the answer to the system.
+- Everything else about the card happens on the main queue in the order it was told.
+  The place is counted on to the moment the system is given it, and kept within the
+  song.
+- macOS is told whether the song plays. iOS judges that by the output alone, which is
+  open there only while a song plays.
+
+`apple/media_player.rs` declares the few classes of MediaPlayer that this takes.
+
 The page is told no orders but where the player is, so after a sleep of any length
 it takes the last state and sends nothing back:
 
