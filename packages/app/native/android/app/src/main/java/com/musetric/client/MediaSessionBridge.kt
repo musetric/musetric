@@ -89,6 +89,10 @@ internal class MediaSessionBridge(
   private val commands =
     object : BroadcastReceiver() {
       override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+          pauseBeforeSpeaker()
+          return
+        }
         when (intent.getStringExtra(COMMAND_EXTRA)) {
           PLAY_COMMAND -> play()
           PAUSE_COMMAND -> pause()
@@ -198,7 +202,7 @@ internal class MediaSessionBridge(
     ContextCompat.registerReceiver(
       activity,
       commands,
-      IntentFilter(COMMAND_ACTION),
+      IntentFilter(COMMAND_ACTION).apply { addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY) },
       ContextCompat.RECEIVER_NOT_EXPORTED,
     )
     val created = MediaSession(activity, BRIDGE_NAME)
@@ -225,6 +229,12 @@ internal class MediaSessionBridge(
   }
 
   private fun pause() = send(PAUSE_COMMAND)
+
+  private fun pauseBeforeSpeaker() {
+    if (shown?.playing == true) {
+      pause()
+    }
+  }
 
   private fun send(command: String, positionMs: Long? = null) {
     if (NativeEngine.open) {

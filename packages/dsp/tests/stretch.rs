@@ -172,21 +172,23 @@ mod tests {
                 player.work(Queued::default());
             })
         };
-        for (what, up, back) in [
+        for (what, passage, up, back) in [
             (
                 "the key",
+                2,
                 vec![kind(Kind::SetTranspose), 4.0],
                 vec![kind(Kind::SetTranspose), 0.0],
             ),
             (
                 "the voice",
+                36,
                 vec![kind(Kind::SetVoice), 1.0, 1.0],
                 vec![kind(Kind::SetVoice), 0.0, 1.0],
             ),
         ] {
             let plain = up_again(vec![], up.clone());
             let left = up_again(vec![(50, up.clone()), (LEFT, back)], up);
-            let from = CHANNELS * QUANTUM * (LEFT + 2);
+            let from = CHANNELS * QUANTUM * (LEFT + passage);
             assert!(plain[from..].iter().any(|sample| *sample != 0.0), "{what}");
             assert!(same_bits(&plain[from..], &left[from..]), "{what}");
         }

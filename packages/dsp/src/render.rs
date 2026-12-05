@@ -1,6 +1,7 @@
 mod pace;
 mod takes;
 mod time_pitch;
+mod voice;
 mod whole;
 
 pub use pace::Pace;
@@ -14,6 +15,7 @@ use crate::{
     stretch::Queued,
 };
 use pace::Tempo;
+use voice::Voice;
 
 const STEM_TRACK: &str = "A take cannot lie on the track of a stem";
 
@@ -69,6 +71,8 @@ pub struct Renderer {
     tempo: Tempo,
     recording_volume: f32,
     lead_output: Vec<f32>,
+    lead_shift: i32,
+    voice: Option<Voice>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -127,6 +131,8 @@ impl Renderer {
             tempo: Tempo::new(Target::ORIGINAL.tempo),
             recording_volume: 1.0,
             lead_output: Vec::with_capacity(CHANNELS * QUANTUM),
+            lead_shift: 0,
+            voice: None,
         }
     }
 
@@ -136,7 +142,7 @@ impl Renderer {
 
     #[must_use]
     pub fn ready(&self, frame: i64) -> bool {
-        let behind = !(self.song.bypassed() && self.lead.bypassed());
+        let behind = self.lead_apart() || !(self.song.bypassed() && self.lead.bypassed());
         let takes_behind = behind || self.stretches();
         self.mixer.ready(frame, behind)
             && self
@@ -203,17 +209,12 @@ impl Renderer {
     pub const fn set_transpose(&mut self, semitones: i32) {
         self.target.transpose = semitones;
         self.song.set_semitones(semitones);
-        self.lead.set_semitones(semitones + self.voice_shift());
+        self.lead.set_semitones(semitones + self.lead_shift);
     }
 
-    pub fn set_voice(&mut self, octave: i32, shifted: bool) {
+    pub const fn set_voice(&mut self, octave: i32, shifted: bool) {
         self.target.voice_octave = octave;
         self.target.voice_shifted = shifted;
-        self.lead
-            .set_semitones(self.target.transpose + self.voice_shift());
-        if !self.lead_apart() {
-            self.lead.leave();
-        }
     }
 
     #[must_use]
@@ -223,6 +224,7 @@ impl Renderer {
 
     pub fn reset(&mut self) {
         self.settle_tempo();
+        self.voice = None;
         self.song.reset(Start::AtOnce);
         self.lead.reset(Start::AtOnce);
     }
@@ -237,18 +239,9 @@ impl Renderer {
         self.voice_shift() != 0
     }
 
-    const fn song_stems(&self) -> u32 {
-        if self.lead_apart() {
-            ACCOMPANIMENT
-        } else {
-            ALL_STEMS
-        }
-    }
-
     pub fn rest(&mut self, frame: i64) {
         self.settle_tempo();
-        let lead_apart = self.lead_apart();
-        let mask = self.song_stems();
+        let voice = self.rest_voice();
         let Self {
             mixer,
             volumes,
@@ -260,10 +253,10 @@ impl Renderer {
             mixer,
             volumes,
             frame,
-            mask,
+            mask: voice.song_stems(),
         };
         song.rest(frame, &mut |mut block: Block<'_>| stems.fill(&mut block));
-        if lead_apart {
+        if voice.apart {
             stems.mask = LEAD;
             lead.rest(frame, &mut |mut block: Block<'_>| stems.fill(&mut block));
         }
@@ -289,8 +282,7 @@ impl Renderer {
         let frames = output.len() / CHANNELS;
         let pace = self.tempo.pass(frames);
         self.keep_pace(pace);
-        let lead_apart = self.lead_apart();
-        let mask = self.song_stems();
+        let voice = self.place_voice();
         let Self {
             mixer,
             volumes,
@@ -308,7 +300,7 @@ impl Renderer {
                 mixer,
                 volumes,
                 frame,
-                mask,
+                mask: voice.song_stems(),
             };
             song.process(output, frame, &mut |mut block: Block<'_>| {
                 stems.fill(&mut block);
@@ -316,6 +308,17 @@ impl Renderer {
         } else {
             song.advance(frames)
         };
+        if let Some(passage) = voice.own_fade().filter(|_| parts.song) {
+            let own = MixRequest {
+                first: frame,
+                count: frames,
+                mask: LEAD,
+            };
+            lead_output.clear();
+            lead_output.extend_from_slice(mixer.mix(own, volumes));
+            passage.fade(lead_output, !voice.apart);
+            add_into(output, lead_output);
+        }
         let mut sung = false;
         if parts.takes
             && takes.sounding()
@@ -337,7 +340,7 @@ impl Renderer {
             }
             sung = true;
         }
-        if parts.lead && lead_apart {
+        if parts.lead && voice.shifted_sounds() {
             lead_output.clear();
             lead_output.resize(output.len(), 0.0);
             let mut stems = StemFill {
@@ -349,12 +352,16 @@ impl Renderer {
             lead.process(lead_output, frame, &mut |mut block: Block<'_>| {
                 stems.fill(&mut block);
             });
+            if let Some(passage) = voice.passage {
+                passage.fade(lead_output, voice.apart);
+            }
             if parts.song || sung {
                 add_into(output, lead_output);
             } else {
                 output.copy_from_slice(lead_output);
             }
         }
+        self.advance_voice(frames);
         processed
     }
 }

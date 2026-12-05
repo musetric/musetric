@@ -19,7 +19,8 @@ impl Gap {
     clippy::cast_precision_loss,
     reason = "a fade lasts a few hundred frames"
 )]
-fn fade(frame: i64, reach: i64) -> f32 {
+#[must_use]
+pub fn fade(frame: i64, reach: i64) -> f32 {
     if frame >= reach {
         return 0.0;
     }
