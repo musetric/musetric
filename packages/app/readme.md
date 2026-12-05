@@ -119,10 +119,11 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   ` (Bluetooth)` to a Bluetooth device's name as Chromium does. The Mac App
   Store build reaches the microphone from the app's own process through
   `audio-input` of `src-tauri/macAppStore.entitlements`.
-- The workspace denies unsafe code everywhere but two modules: `grant` of
-  `permission.rs`, since WebView2 sets a permission ahead of a request only
-  through its COM interface, and `capture/coreaudio.rs`, the safe wrappers of
-  CoreAudio and AVFAudio, which have only C and Objective-C interfaces.
+- The workspace denies unsafe code, and the app has one module with it: `grant`
+  of `permission.rs`, since WebView2 sets a permission ahead of a request only
+  through its COM interface. The safe wrappers of CoreAudio and AVFAudio, which
+  have only C and Objective-C interfaces, are `apple/coreaudio.rs` of
+  [`musetric-native-engine`](../nativeEngine/readme.md).
 - Each identity has its own port of the embedded host, so that its page keeps
   one origin and with it its local storage: Musetric listens on 47206, Musetric
   Dev, a desktop debug build included, on 47205. `src-tauri/build.rs` sets the

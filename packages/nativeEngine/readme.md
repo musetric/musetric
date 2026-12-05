@@ -244,6 +244,10 @@ two groups of 8 readings. The arithmetic of its periods, `periods.rs`, builds an
 tested on every system. The output's thread, which a lost stream has to wake, is
 parked, so there it reads the position 32 times a second.
 
+On macOS there is no output yet. `apple/coreaudio.rs` holds the safe wrappers of
+CoreAudio's HAL and of AVFAudio's permission to record, the crate's only unsafe
+code there, and the microphone capture of `packages/app` is built on them.
+
 ## Rules
 
 - The callback allocates, locks and posts nothing: whatever changes the

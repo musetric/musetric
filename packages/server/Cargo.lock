@@ -2974,15 +2974,11 @@ name = "musetric-app"
 version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
- "block2",
  "log",
  "musetric-native-engine",
  "musetric-server",
- "objc2",
- "objc2-avf-audio",
  "objc2-core-audio",
  "objc2-core-audio-types",
- "objc2-core-foundation",
  "serde",
  "serde_json",
  "tauri",
@@ -3069,10 +3065,17 @@ name = "musetric-native-engine"
 version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
+ "block2",
  "libm",
+ "log",
  "musetric-dsp",
  "musetric-native-engine",
  "ndk-sys",
+ "objc2",
+ "objc2-avf-audio",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
  "rtrb",
  "wasapi",
  "windows",

@@ -9,6 +9,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+use musetric_native_engine::apple::coreaudio::{
+    AudioError, Device, Input, InputProc, Permission, Scope, SystemListener, channels,
+    current_host_time, device_of_uid, host_time_ms, input_format, name, record_permission,
+    request_record_permission, system_device, system_devices, transport, uid,
+};
 use objc2_core_audio::{
     AudioObjectPropertySelector, kAudioDeviceTransportTypeBluetooth,
     kAudioDeviceTransportTypeBluetoothLE, kAudioHardwarePropertyDefaultInputDevice,
@@ -18,11 +23,6 @@ use objc2_core_audio_types::AudioTimeStampFlags;
 
 use super::{
     chunk::Packet,
-    coreaudio::{
-        AudioError, Device, Input, InputProc, Permission, Scope, SystemListener, channels,
-        current_host_time, device_of_uid, host_time_ms, input_format, name, record_permission,
-        request_record_permission, system_device, system_devices, transport, uid,
-    },
     system::{
         CaptureSystem, ChangeSink, Devices, MICROPHONE_ACCESS_DENIED, OpenRequest, Opened,
         PacketSink, Port, SinkForRate, clock_ms,
