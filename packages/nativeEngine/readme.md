@@ -297,8 +297,8 @@ messenger does the rest:
   click could have been in it.
 
 The measure build counts the allocations of the callback with
-`assert_no_alloc`, and on iOS those of the microphone's input callback in the same
-count.
+`assert_no_alloc`, and on macOS and iOS those of the microphone's callback in the
+same count.
 
 ## The output of a platform
 
