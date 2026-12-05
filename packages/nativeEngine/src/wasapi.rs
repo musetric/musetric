@@ -222,7 +222,6 @@ impl Stream {
         audio: AudioThread,
     ) -> Result<(Self, Granted), BoxedError> {
         let device = DeviceEnumerator::new()?.get_default_device(Direction::Render)?;
-        let device_id = device.get_id()?;
         let mut client = device.get_iaudioclient()?;
         client.set_properties(AudioClientProperties::new().set_category(StreamCategory::Other))?;
         let period = initialize(attempt, &mut client)?.ok_or("the device gave no period")?;
@@ -267,7 +266,6 @@ impl Stream {
         };
         let granted = Granted {
             path: format!("WASAPI shared, {way}{priority}"),
-            device_id,
             burst_frames: period.cast_signed(),
             buffer_frames: kept.cast_signed(),
             capacity_frames: (buffer / period * period).cast_signed(),
