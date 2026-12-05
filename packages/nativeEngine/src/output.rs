@@ -256,6 +256,11 @@ pub trait Output: Sized {
 
     fn describe_failure(code: NonZeroI32) -> String;
 
+    #[must_use]
+    fn reopens(_code: NonZeroI32) -> bool {
+        false
+    }
+
     fn granted(&self) -> &Granted;
 
     fn position(&self) -> Option<Position>;

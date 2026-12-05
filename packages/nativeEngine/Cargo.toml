@@ -37,7 +37,7 @@ objc2-core-audio = { version = "=0.3.2", default-features = false, features = ["
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFString"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
-objc2-avf-audio = { version = "=0.3.2", default-features = false, features = ["std", "AVAudioSession", "AVAudioSessionRoute", "AVAudioSessionTypes"] }
+objc2-avf-audio = { version = "=0.3.2", default-features = false, features = ["std", "AVAudioApplication", "AVAudioSession", "AVAudioSessionRoute", "AVAudioSessionTypes", "block2"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSError", "NSNotification"] }
 objc2-ui-kit = { version = "=0.3.2", default-features = false, features = ["std", "UIApplication"] }
 

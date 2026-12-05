@@ -12,11 +12,11 @@ use std::{
 use musetric_native_engine::apple::{
     clock::{current_host_time, host_time_ms},
     coreaudio::{
-        Device, Input, InputProc, Permission, PropertyListener, SYSTEM, Scope, channels,
-        input_device, input_format, name, record_permission, request_record_permission,
-        system_device, system_devices, transport, uid,
+        Device, Input, InputProc, PropertyListener, SYSTEM, Scope, channels, input_device,
+        input_format, name, system_device, system_devices, transport, uid,
     },
     error::AudioError,
+    permission::{Permission, record_permission, request_record_permission},
 };
 use objc2_core_audio::{
     AudioObjectPropertySelector, kAudioDeviceTransportTypeBluetooth,

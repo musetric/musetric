@@ -43,6 +43,8 @@ pub use aaudio::{AAudio as System, AAudioInput as SystemInput};
 pub use apple::microphone::CoreAudioInput as SystemInput;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use apple::output::CoreAudio as System;
+#[cfg(target_os = "ios")]
+pub use apple::remote_input::RemoteIoInput as SystemInput;
 pub use callback::Callback;
 pub use control::{Control, Events, Refusal, Refused};
 #[cfg(feature = "measure")]
