@@ -1,10 +1,96 @@
 import { createControlledPromise } from '@musetric/utils';
 import { waitWithTimeout } from '@musetric/utils/cross/waitWithTimeout';
-import { type AudioThreadInput, takeEndTimeoutMs } from '../player/input.js';
+import {
+  type AudioThreadInput,
+  takeEndTimeoutMs,
+  type TakeStart,
+} from '../player/input.js';
 import { commandWords } from '../player/playerWords.cross.js';
+import { type EngineProject } from '../project/index.js';
 import { type NativeBridge } from './bridge.js';
 
 const startWords = 0;
+
+type HostedTake = {
+  ended: Promise<void>;
+  start: (words: number[]) => Promise<void>;
+  cancel: () => void;
+};
+
+const hostTake = (
+  bridge: NativeBridge,
+  take: TakeStart,
+  project: EngineProject,
+): HostedTake => {
+  const { takeId, projectId, recordingId, sampleRate } = take;
+  const { tempo, transpose, octave } = take;
+  if (recordingId === undefined) {
+    throw new Error('The project has no active recording');
+  }
+  const ended = createControlledPromise<void>();
+  const unlisten = bridge.listen((event) => {
+    if (event.type === 'takeEnded' && event.takeId === takeId) {
+      unlisten();
+      project.endHostedTake(event);
+      ended.resolve();
+    }
+  });
+  const start = { takeId, projectId, sampleRate, tempo, transpose, octave };
+  project.followHostedTake(start);
+  return {
+    ended: ended.promise,
+    start: async (words) =>
+      bridge.startTake(words, {
+        ...start,
+        recordingId,
+        frameCount: take.frameCount,
+      }),
+    cancel: () => {
+      unlisten();
+      project.endHostedTake({ takeId, kept: 'nothing', lostSeconds: 0 });
+    },
+  };
+};
+
+const hostLoopTry = (
+  bridge: NativeBridge,
+  take: TakeStart,
+  project: EngineProject,
+): HostedTake => {
+  const { takeId, projectId, tempo, transpose, octave } = take;
+  const ended = createControlledPromise<void>();
+
+  const readSung = async (startFrame: number) => {
+    try {
+      return { startFrame, samples: await bridge.readLoopTry(takeId) };
+    } catch (error) {
+      console.error('The native engine did not give the try', error);
+      return undefined;
+    }
+  };
+
+  const unlisten = bridge.listen((event) => {
+    if (event.type !== 'loopTryEnded' || event.takeId !== takeId) {
+      return;
+    }
+    unlisten();
+    const { startFrame, refusal, lostSeconds } = event;
+    const reading =
+      startFrame === undefined
+        ? Promise.resolve(undefined)
+        : readSung(startFrame);
+    void reading.then((sung) => {
+      project.endHostedLoopTry({ takeId, sung, refusal, lostSeconds });
+      ended.resolve();
+    });
+  });
+  project.followHostedLoopTry({ takeId, projectId, tempo, transpose, octave });
+  return {
+    ended: ended.promise,
+    start: async (words) => bridge.startLoopTry(words, projectId, takeId),
+    cancel: unlisten,
+  };
+};
 
 export const createNativeInput = (bridge: NativeBridge): AudioThreadInput => ({
   connect: (_microphone, gain) => {
@@ -18,40 +104,22 @@ export const createNativeInput = (bridge: NativeBridge): AudioThreadInput => ({
   },
   startTake: async (take, targets) => {
     const { project, playback } = targets;
-    const { takeId, projectId, recordingId, sampleRate } = take;
-    const { tempo, transpose, octave } = take;
-    if (take.pass) {
-      throw new Error('The native engine records no try of a loop yet');
-    }
-    if (recordingId === undefined) {
-      throw new Error('The project has no active recording');
-    }
-    const ended = createControlledPromise<void>();
-    const unlisten = bridge.listen((event) => {
-      if (event.type === 'takeEnded' && event.takeId === takeId) {
-        unlisten();
-        project.endHostedTake(event);
-        ended.resolve();
-      }
-    });
-    const format = { sampleRate, tempo, transpose, octave };
-    project.followHostedTake({ takeId, projectId, ...format });
+    const host = take.pass ? hostLoopTry : hostTake;
+    const hosted = host(bridge, take, project);
     try {
-      await bridge.startTake(commandWords.startRecording(startWords, take), {
-        takeId,
-        projectId,
-        recordingId,
-        frameCount: take.frameCount,
-        ...format,
-      });
+      await hosted.start(commandWords.startRecording(startWords, take));
     } catch (error) {
-      unlisten();
-      project.endHostedTake({ takeId, kept: 'nothing', lostSeconds: 0 });
+      hosted.cancel();
       throw error;
     }
     return async () => {
       await waitWithTimeout(playback.flushRecording(), takeEndTimeoutMs);
-      await waitWithTimeout(ended.promise, takeEndTimeoutMs);
+      await waitWithTimeout(hosted.ended, takeEndTimeoutMs);
     };
+  },
+  keepLoopTries: (tryIds) => {
+    bridge.keepLoopTries(tryIds).catch((error: unknown) => {
+      console.error('The native engine did not let the tries go', error);
+    });
   },
 });

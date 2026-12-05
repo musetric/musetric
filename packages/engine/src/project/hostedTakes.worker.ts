@@ -1,11 +1,11 @@
+import { type LiveTakeChunk } from '../player/protocol.cross.js';
 import { type ProjectAudio } from './audio.worker.js';
 import { type HostedTakeStart } from './protocol.cross.js';
-import { readLivePacket } from './recordingStream.worker.js';
 import { createTakePages, type TakePages } from './takePages.worker.js';
 
 export type HostedTakes = {
   follow: (start: HostedTakeStart) => void;
-  receive: (packet: ArrayBuffer) => void;
+  receive: (takeId: string, chunk: LiveTakeChunk) => void;
   clear: () => void;
 };
 
@@ -19,8 +19,7 @@ export const createHostedTakes = (
     follow: (start) => {
       followed = { start, pages: createTakePages(start.sampleRate) };
     },
-    receive: (packet) => {
-      const { takeId, chunk } = readLivePacket(packet);
+    receive: (takeId, chunk) => {
       if (followed?.start.takeId !== takeId) {
         return;
       }

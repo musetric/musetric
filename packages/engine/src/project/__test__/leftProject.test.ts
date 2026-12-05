@@ -2,6 +2,7 @@ import { type FetchRange, type MasterPages } from '@musetric/audio/decoder';
 import axios from 'axios';
 import { afterEach, expect, it, vi } from 'vitest';
 import { recordingStreamChannel } from '../../player/recordingStream.cross.js';
+import { heldTakeKey } from '../../player/takeKey.cross.js';
 import { createStemPageReaders } from '../stemPageReaders.worker.js';
 import {
   createProject,
@@ -245,7 +246,7 @@ it('shows a take on its way only in its own project', async () => {
   await told('unmounted');
   await project.open(1);
   await flushPorts();
-  expect(project.shownTakes()).toEqual(['take:take:0']);
+  expect(project.shownTakes()).toEqual([heldTakeKey('take', 0)]);
 });
 
 it('refuses a take that begins when its project was left', async () => {

@@ -47,7 +47,7 @@ impl TakeStartMessage {
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
-enum Refusal {
+pub(super) enum Refusal {
     Busy,
     Failed,
     Ended,
@@ -62,6 +62,10 @@ struct TakeEnded {
     #[serde(skip_serializing_if = "Option::is_none")]
     refusal: Option<Refusal>,
     lost_seconds: f64,
+}
+
+pub(super) fn lost_seconds(report: &TakeReport) -> f64 {
+    seconds_of(report.gaps.iter().map(|gap| gap.frames).sum())
 }
 
 const fn name_kept(kept: TakeKept) -> &'static str {
@@ -79,10 +83,14 @@ fn refusal_of(ended: Result<TakeEnd, TakeRefusal>, cut: Option<&Cut>) -> Option<
         Ok(end) if matches!(end.kept, TakeKept::Nothing) && end.fault.is_some() => {
             Some(Refusal::Failed)
         }
-        Ok(_) => cut.map(|reason| match reason {
-            Cut::Microphone(_) => Refusal::Microphone,
-            _ => Refusal::Ended,
-        }),
+        Ok(_) => cut.map(name_cut),
+    }
+}
+
+pub(super) const fn name_cut(cut: &Cut) -> Refusal {
+    match cut {
+        Cut::Microphone(_) => Refusal::Microphone,
+        _ => Refusal::Ended,
     }
 }
 
@@ -115,14 +123,13 @@ impl HostStore {
 
     fn tell_end(self, report: &TakeReport) {
         let ended = self.wait_end();
-        let lost_frames = report.gaps.iter().map(|gap| gap.frames).sum();
         let cut = report.cut.as_ref();
         log::info!("the take {} ended as {ended:?}, {report:?}", self.take_id);
         self.page.tell(&TakeEnded {
             take_id: self.take_id,
             kept: ended.map_or("nothing", |end| name_kept(end.kept)),
             refusal: refusal_of(ended, cut),
-            lost_seconds: seconds_of(lost_frames),
+            lost_seconds: lost_seconds(report),
         });
     }
 }

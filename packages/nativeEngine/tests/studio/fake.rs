@@ -26,7 +26,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 37;
+const STAGES: usize = 40;
 const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
 const INPUT_LAG: i64 = 576;
@@ -491,14 +491,22 @@ impl<const N: usize> Studio<N> {
     }
 
     pub(crate) fn start(&self, latency_frames: f64, store: &Arc<Shelf>) -> Result<(), String> {
-        let input = latency_frames - OUTPUT_LAG as f64;
-        let kind = f64::from(PlayerCommandKind::StartRecording as u8);
-        let words = [kind, 0.0, 1.0, latency_frames, input, 0.0, 0.0];
-        let kept = Kept(Arc::clone(store));
-        self.native.start_take(&words, || Ok(Box::new(kept)))
+        self.sing(latency_frames, 0.0, Box::new(Kept(Arc::clone(store))))
     }
 
-    pub(crate) fn record(&self, latency_frames: f64) -> Result<Arc<Shelf>, String> {
+    pub(crate) fn sing(
+        &self,
+        latency_frames: f64,
+        pass: f64,
+        store: Box<dyn TakeStore>,
+    ) -> Result<(), String> {
+        let input = latency_frames - OUTPUT_LAG as f64;
+        let kind = f64::from(PlayerCommandKind::StartRecording as u8);
+        let words = [kind, 0.0, 1.0, latency_frames, input, 0.0, pass];
+        self.native.start_take(&words, || Ok(store))
+    }
+
+    pub(crate) fn play(&self, latency_frames: f64) -> Result<(), String> {
         let empty = StemLayout {
             frame_count: 0,
             page_starts: Vec::new(),
@@ -517,7 +525,11 @@ impl<const N: usize> Studio<N> {
             latency_frames - OUTPUT_LAG as f64,
             0.0,
         ];
-        self.send(PlayerCommandKind::Play, &play)?;
+        self.send(PlayerCommandKind::Play, &play)
+    }
+
+    pub(crate) fn record(&self, latency_frames: f64) -> Result<Arc<Shelf>, String> {
+        self.play(latency_frames)?;
         let store = Arc::new(Shelf::default());
         self.start(latency_frames, &store)?;
         Ok(store)

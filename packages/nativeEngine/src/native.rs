@@ -28,7 +28,7 @@ use crate::{
     messenger::{Messenger, Page, Shared},
     open,
     output::{AudioThread, Output, SAMPLE_RATE, Started},
-    pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Track},
+    pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Sound, Track},
     remote::{Card, Follower, Remote},
     stream::OutputThread,
     take::{Cut, END_LIMIT, Links, Recorder, TakeOrder, TakeStore},
@@ -40,7 +40,7 @@ const NO_TAKE: &str = "the words do not start a take";
 
 pub struct Take {
     pub track: usize,
-    pub blob: String,
+    pub sound: Sound,
     pub layout: StemLayout,
     pub piece: Piece,
     pub sounding: bool,
@@ -94,9 +94,7 @@ fn empty() -> StemLayout {
 fn take_track(take: &Take) -> Track {
     Track {
         track: take.track,
-        blob: Blob::Piece {
-            blob: take.blob.clone(),
-        },
+        sound: take.sound.clone(),
         layout: take.layout.clone(),
         placement: Placement::take(
             take.piece.song_start,
@@ -332,10 +330,10 @@ impl Native {
             .enumerate()
             .map(|(stem, layout)| Track {
                 track: stem,
-                blob: Blob::Master {
+                sound: Sound::Stored(Blob::Master {
                     project: mount.project,
                     stem,
-                },
+                }),
                 layout,
                 placement: Placement::STEM,
             })

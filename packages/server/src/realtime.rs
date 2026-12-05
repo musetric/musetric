@@ -32,7 +32,7 @@ use crate::{
 };
 
 pub(crate) use events::recording_item;
-pub use hosted::{HostedTake, TakeEnd, TakeKept, TakeState};
+pub use hosted::{HostedTake, ShownTake, TakeEnd, TakeKept, TakeState};
 pub(crate) use rooms::Rooms;
 use rooms::{Begin, Live, MemberId, Resumption};
 

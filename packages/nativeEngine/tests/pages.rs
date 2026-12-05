@@ -18,7 +18,7 @@ mod tests {
     };
     use musetric_native_engine::{
         Callback, open,
-        pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Track},
+        pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Sound, Track},
     };
 
     const RATE: u32 = 48_000;
@@ -92,9 +92,9 @@ mod tests {
         Order::Mount(Laid {
             tracks: vec![Track {
                 track: 0,
-                blob: Blob::Piece {
+                sound: Sound::Stored(Blob::Piece {
                     blob: "lead".to_owned(),
-                },
+                }),
                 layout: StemLayout {
                     frame_count: frame_count(),
                     page_starts: vec![0],
@@ -206,9 +206,9 @@ mod tests {
             tracks: tracks
                 .map(|(track, (name, placement))| Track {
                     track,
-                    blob: Blob::Piece {
+                    sound: Sound::Stored(Blob::Piece {
                         blob: name.to_owned(),
-                    },
+                    }),
                     layout: StemLayout {
                         frame_count: frame_count(),
                         page_starts: vec![0, 48_000],

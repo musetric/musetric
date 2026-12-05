@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type LiveTakeChunk } from '../../player/protocol.cross.js';
-import { createHostedTakes } from '../hostedTakes.worker.js';
+import { createHostedTakes, type HostedTakes } from '../hostedTakes.worker.js';
+import { readLivePacket } from '../recordingStream.worker.js';
 import { type HeldTake } from '../takePages.worker.js';
 
 const start = {
@@ -32,6 +33,14 @@ const packet = (
   return bytes;
 };
 
+const receive = (
+  takes: HostedTakes,
+  ...sung: Parameters<typeof packet>
+): void => {
+  const { takeId, chunk } = readLivePacket(packet(...sung));
+  takes.receive(takeId, chunk);
+};
+
 const createStage = () => {
   const shown: { chunk: LiveTakeChunk; take: HeldTake }[] = [];
   const takes = createHostedTakes({
@@ -46,8 +55,8 @@ describe('a take the host shows while it is sung', () => {
   it('lies where it was sung, with every sample', () => {
     const { shown, takes } = createStage();
     takes.follow(start);
-    takes.receive(packet('a take', 200, 0, [0.25, -0.5]));
-    takes.receive(packet('a take', 200, 2, [0.75]));
+    receive(takes, 'a take', 200, 0, [0.25, -0.5]);
+    receive(takes, 'a take', 200, 2, [0.75]);
     expect(shown.map((sent) => sent.chunk.offset)).toEqual([0, 2]);
     const [, { take, chunk }] = shown;
     expect([...chunk.samples]).toEqual([0.75]);
@@ -63,20 +72,18 @@ describe('a take the host shows while it is sung', () => {
 
   it('is shown only to the page that sings it', () => {
     const { shown, takes } = createStage();
-    takes.receive(packet('a take', 0, 0, [0.5]));
+    receive(takes, 'a take', 0, 0, [0.5]);
     takes.follow(start);
-    takes.receive(packet('another', 0, 0, [0.5]));
+    receive(takes, 'another', 0, 0, [0.5]);
     takes.clear();
-    takes.receive(packet('a take', 0, 0, [0.5]));
+    receive(takes, 'a take', 0, 0, [0.5]);
     expect(shown).toEqual([]);
   });
 
   it('refuses a packet shorter than it says', () => {
-    const { takes } = createStage();
-    takes.follow(start);
     const whole = packet('a take', 0, 0, [0.5, 0.5]);
     expect(() => {
-      takes.receive(whole.slice(0, 20));
+      readLivePacket(whole.slice(0, 20));
     }).toThrow('invalid byte length');
   });
 });
