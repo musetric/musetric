@@ -4,6 +4,7 @@ import { type FakeSocket } from './fakeSocket.js';
 type HostMessage = {
   type: string;
   sessionId?: string;
+  recordingId?: number;
 };
 
 export const readMessageType = (message: string): string => {
@@ -21,9 +22,16 @@ type HostTake = {
   runs: TakeRun[];
 };
 
-export type ScriptedHost = {
-  stored: ReadonlyMap<string, TakeRun[]>;
+export type HostStorage = {
+  stored: Map<string, TakeRun[]>;
   faults: string[];
+};
+
+type HostRecording = {
+  id: number;
+};
+
+export type ScriptedHost = {
   attach: (socket: FakeSocket) => void;
   serve: (count?: number) => void;
   answer: (count?: number) => void;
@@ -34,9 +42,12 @@ export type ScriptedHost = {
   saveLeftTakes: () => void;
 };
 
-export const createScriptedHost = (first: FakeSocket): ScriptedHost => {
-  const stored = new Map<string, TakeRun[]>();
-  const faults: string[] = [];
+export const createScriptedHost = (
+  first: FakeSocket,
+  storage: HostStorage,
+  recording: HostRecording,
+): ScriptedHost => {
+  const { stored, faults } = storage;
   let socket = first;
   let processed = 0;
   let outbox: object[] = [];
@@ -53,7 +64,7 @@ export const createScriptedHost = (first: FakeSocket): ScriptedHost => {
     unsaved,
   });
 
-  const changed = { type: 'recording.changed', recordingId: 1 };
+  const changed = { type: 'recording.changed', recordingId: recording.id };
 
   const commit = (take: HostTake) => {
     if (failures > 0) {
@@ -66,7 +77,10 @@ export const createScriptedHost = (first: FakeSocket): ScriptedHost => {
       faults.push(`the take ${take.id} was stored twice`);
     }
     stored.set(take.id, take.runs);
-    outbox.push(finished(take.id));
+    outbox.push(finished(take.id), changed, {
+      type: 'recording.list',
+      recordings: [recording],
+    });
   };
 
   const commitOpen = () => {
@@ -118,7 +132,7 @@ export const createScriptedHost = (first: FakeSocket): ScriptedHost => {
     outbox.push({
       type: 'recording.started',
       sessionId,
-      recordingId: 1,
+      recordingId: recording.id,
       tempo: 1,
       transpose: 0,
       octave: 0,
@@ -136,7 +150,7 @@ export const createScriptedHost = (first: FakeSocket): ScriptedHost => {
     outbox.push({
       type: 'recording.resumed',
       sessionId,
-      recordingId: 1,
+      recordingId: recording.id,
       runs: open.runs.map((run) => ({
         startFrame: run.startFrame,
         frameCount: run.samples.length,
@@ -161,6 +175,9 @@ export const createScriptedHost = (first: FakeSocket): ScriptedHost => {
     const event: HostMessage = JSON.parse(message);
     const sessionId = event.sessionId ?? '';
     if (event.type === 'recording.start') {
+      if (event.recordingId !== socket.projectId) {
+        faults.push(`the take ${sessionId} came to another project`);
+      }
       start(sessionId);
     }
     if (event.type === 'recording.resume') {
@@ -172,8 +189,6 @@ export const createScriptedHost = (first: FakeSocket): ScriptedHost => {
   };
 
   return {
-    stored,
-    faults,
     attach: (next) => {
       socket = next;
       processed = 0;
@@ -220,7 +235,6 @@ export const createScriptedHost = (first: FakeSocket): ScriptedHost => {
       left = [];
       for (const take of takes) {
         commit(take);
-        outbox.push(changed);
       }
     },
   };

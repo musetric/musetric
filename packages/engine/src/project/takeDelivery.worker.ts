@@ -1,11 +1,7 @@
 import { type api } from '@musetric/api';
-import { type MessagePortLike } from '@musetric/utils/cross/messagePort';
 import { type LiveTakeChunk } from '../player/protocol.cross.js';
 import { recordingStreamChannel } from '../player/recordingStream.cross.js';
-import {
-  type engineProjectChannel,
-  type TakeRefusal,
-} from './protocol.cross.js';
+import { type TakeRefusal } from './protocol.cross.js';
 import { type ProjectRealtime } from './realtime.worker.js';
 import {
   createRecordingStream,
@@ -68,6 +64,8 @@ export type TakeDelivery = {
     onChunk: (chunk: LiveTakeChunk, take: HeldTake) => void,
   ) => void;
   holds: (takeId: string) => boolean;
+  delivered: () => boolean;
+  latest: (recordingId: number) => HeldTake | undefined;
   finish: (takeId: string, sequence: number) => Promise<HeldTake | undefined>;
   connect: () => void;
   disconnect: () => void;
@@ -77,13 +75,14 @@ export type TakeDelivery = {
 
 export type TakeDeliveryOptions = {
   realtime: Pick<ProjectRealtime, 'isOpen' | 'sendJson' | 'sendBinary'>;
-  port: ReturnType<typeof engineProjectChannel.inbound<MessagePortLike>>;
+  onRefused: (takeId: string, reason: TakeRefusal) => void;
+  onDelivered: () => void;
 };
 
 export const createTakeDelivery = (
   options: TakeDeliveryOptions,
 ): TakeDelivery => {
-  const { realtime, port } = options;
+  const { realtime, onRefused, onDelivered } = options;
   let takes: Take[] = [];
 
   const sendStart = (take: Take) => {
@@ -133,11 +132,14 @@ export const createTakeDelivery = (
     takes = takes.filter((item) => item !== take);
     take.stream.close();
     link();
+    if (takes.length === 0) {
+      onDelivered();
+    }
   };
 
   const refuse = (take: Take, reason: TakeRefusal) => {
     drop(take);
-    port.methods.takeRefused({ takeId: take.start.takeId, reason });
+    onRefused(take.start.takeId, reason);
   };
 
   const accept = (take: Take) => {
@@ -182,6 +184,13 @@ export const createTakeDelivery = (
       link();
     },
     holds: (takeId) => takes.some((take) => take.start.takeId === takeId),
+    delivered: () => takes.length === 0,
+    latest: (recordingId) => {
+      const take = takes.findLast(
+        (item) => item.finishing && item.start.recordingId === recordingId,
+      );
+      return take && toHeldTake(take);
+    },
     finish: async (takeId, sequence) => {
       const take = takes.find((item) => item.start.takeId === takeId);
       if (!take) {
