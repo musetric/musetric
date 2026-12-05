@@ -3,7 +3,7 @@ mod microphone;
 use std::{
     num::NonZeroI32,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering},
         mpsc::{self, Sender},
     },
@@ -12,11 +12,15 @@ use std::{
 
 use musetric_dsp::BoxedError;
 use wasapi::{
-    AudioClient, AudioClientProperties, AudioClock, AudioRenderClient, DeviceEnumerator, Direction,
-    Handle, SampleType, StreamCategory, StreamMode, StreamOption, TimingMode, WasapiError,
-    WaveFormat, deinitialize, initialize_mta,
+    AudioClient, AudioClientProperties, AudioClock, AudioRenderClient, DeviceEnumerator,
+    DeviceEventCallbacks, DeviceEventRegistration, Direction, Handle, Role, SampleType,
+    StreamCategory, StreamMode, StreamOption, TimingMode, WasapiError, WaveFormat, deinitialize,
+    initialize_mta,
 };
-use windows::{Win32::Foundation::E_FAIL, core::HRESULT};
+use windows::{
+    Win32::Foundation::{E_FAIL, S_FALSE},
+    core::HRESULT,
+};
 
 pub use microphone::WasapiInput;
 
@@ -33,6 +37,7 @@ const NANOS_PER_TICK: u64 = 100;
 const WAIT_MS: u32 = 100;
 const AUDIO_THREAD: &str = "musetric-wasapi";
 const THREAD_LOST: &str = "the audio thread stopped before it opened the device";
+const DEFAULT_CHANGED: NonZeroI32 = NonZeroI32::new(S_FALSE.0).unwrap();
 
 #[derive(Clone, Copy)]
 pub enum Attempt {
@@ -80,7 +85,7 @@ impl Output for Wasapi {
             .name(AUDIO_THREAD.to_owned())
             .spawn(move || {
                 let _apartment = Apartment::enter();
-                let stream = Stream::open(attempt, held, audio);
+                let stream = Stream::open(attempt, held, audio, &failure);
                 play(stream, &report, &failure);
             })
             .map_err(|error| error.to_string())?;
@@ -99,6 +104,9 @@ impl Output for Wasapi {
     }
 
     fn describe_failure(code: NonZeroI32) -> String {
+        if code == DEFAULT_CHANGED {
+            return "the system's default output changed".to_owned();
+        }
         describe("output", code)
     }
 
@@ -169,6 +177,22 @@ fn code_of(error: &WasapiError) -> NonZeroI32 {
     NonZeroI32::new(code.0).unwrap_or(NonZeroI32::MIN)
 }
 
+fn watch_default(
+    devices: &DeviceEnumerator,
+    opened: Arc<OnceLock<String>>,
+    failure: &Failure,
+) -> Result<DeviceEventRegistration, WasapiError> {
+    let held = failure.clone();
+    let mut callbacks = DeviceEventCallbacks::new();
+    callbacks.set_default_device_callback(move |direction, role, device| {
+        let output = direction == Direction::Render && role == Role::Console;
+        if output && device.is_some() && device.as_ref() != opened.get() {
+            held.report(DEFAULT_CHANGED);
+        }
+    });
+    devices.register_notification_callback(callbacks)
+}
+
 struct Apartment;
 
 impl Apartment {
@@ -217,6 +241,7 @@ struct Stream {
     written: i64,
     gaps: Gaps,
     _pro_audio: Option<ProAudio>,
+    _watch: Option<DeviceEventRegistration>,
 }
 
 fn initialize(attempt: Attempt, client: &mut AudioClient) -> Result<Option<u32>, WasapiError> {
@@ -255,8 +280,15 @@ impl Stream {
         attempt: Attempt,
         shared: Arc<Shared>,
         audio: AudioThread,
+        failure: &Failure,
     ) -> Result<(Self, Granted), BoxedError> {
-        let device = DeviceEnumerator::new()?.get_default_device(Direction::Render)?;
+        let devices = DeviceEnumerator::new()?;
+        let opened = Arc::new(OnceLock::new());
+        let watch = watch_default(&devices, Arc::clone(&opened), failure)
+            .inspect_err(|error| log::warn!("the output does not follow the default: {error}"))
+            .ok();
+        let device = devices.get_default_device(Direction::Render)?;
+        opened.set(device.get_id()?).ok();
         let ((client, given), raw) = raw_or_usual("output", |raw| {
             let mut client = device.get_iaudioclient()?;
             client.set_properties(properties(raw))?;
@@ -291,6 +323,7 @@ impl Stream {
             written: 0,
             gaps: Gaps::default(),
             _pro_audio: pro_audio,
+            _watch: watch,
         };
         stream.ticks_per_second = stream.clock.get_frequency()?;
         stream.write(kept)?;
