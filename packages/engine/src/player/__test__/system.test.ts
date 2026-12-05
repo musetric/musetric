@@ -97,6 +97,20 @@ it('tells that the output closed until the song plays again', async () => {
   expect(seam.store.get().outputClosed).toBe(false);
 });
 
+it('plays nothing by a Record pressed before the page heard of a pause', async () => {
+  const seam = await open();
+  await seam.tell({ playing: false, seconds: 1, pauses: 1 });
+  const played: unknown[] = [];
+  seam.onPostToWorklet('play', (payload) => {
+    played.push(payload);
+  });
+  const recording = seam.player.record(1);
+  await seam.tell({ playing: false, seconds: 1, pauses: 2 });
+  seam.microphone.open();
+  await recording;
+  expect(played).toMatchObject([{ pauses: 1 }]);
+});
+
 it('plays nothing by a Play pressed before the page heard of a pause', async () => {
   const seam = await open();
   await seam.tell({ playing: false, seconds: 1, pauses: 1 });

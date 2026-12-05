@@ -3,7 +3,7 @@
   "identifier": "engine",
   "description": "The native audio engine, for the page the embedded host serves",
   "windows": ["main"],
-  "platforms": ["android", "windows"],
+  "platforms": ["android", "windows", "macOS"],
   "remote": {
     "urls": ["http://127.0.0.1:*"]
   },

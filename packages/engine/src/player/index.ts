@@ -14,7 +14,7 @@ import { createEngineCommandQueue } from './commandQueue.js';
 import { createEnginePlayerLoop, type EnginePlayerLoop } from './loop.js';
 import { createEnginePlayback, type EnginePlayback } from './playback.js';
 import { type EnginePositionWriter } from './position.js';
-import { createPressPlay } from './pressPlay.js';
+import { createPressPlay, createPressRecord, type Press } from './pressPlay.js';
 import { type PlayerWindow } from './protocol.cross.js';
 import { createEnginePlayerRange, type EnginePlayerRange } from './range.js';
 import { createEngineRecorder, type EngineRecorder } from './recorder.js';
@@ -147,6 +147,7 @@ export const createEnginePlayer = (
       input &&
       createEngineRecorder({
         input,
+        sampleRate: audioThread.sampleRate,
         outputClock,
         audioSession: options.audioSession,
         store,
@@ -185,7 +186,7 @@ export const createEnginePlayer = (
   const recordTake = async (
     projectId: number,
     takeId: string,
-    startPlayback: boolean,
+    startPlayback: Press | false,
     pass: boolean,
   ) => {
     const stops = armingStops;
@@ -200,6 +201,8 @@ export const createEnginePlayer = (
       }))
     );
   };
+
+  const pressRecord = createPressRecord(queue, () => enginePlayback);
 
   const pressPlay = createPressPlay({
     store,
@@ -289,7 +292,7 @@ export const createEnginePlayer = (
         return { outputGainDb: measureGain.readDb(), ...counts };
       }),
     record: async (projectId) =>
-      queue.run(async () => {
+      pressRecord(async (press) => {
         const currentState = store.get();
         if (isRecording(currentState)) {
           return;
@@ -298,7 +301,7 @@ export const createEnginePlayer = (
         const playing = isPlaying(currentState);
         const takeId = session.beginTake();
         try {
-          if (await recordTake(projectId, takeId, !playing, false)) {
+          if (await recordTake(projectId, takeId, !playing && press, false)) {
             session.settleTake();
           } else {
             session.failTake(playing);
@@ -343,6 +346,7 @@ export const createEnginePlayer = (
       getProject,
       getEngineRecorder,
       recordTake,
+      pressRecord,
       seek: (frameIndex) => {
         ref.seek(frameIndex, 'player');
       },

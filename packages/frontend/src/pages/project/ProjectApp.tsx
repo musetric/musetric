@@ -20,6 +20,7 @@ import { RealtimeNotice } from './RealtimeNotice.js';
 import { RecordingDeleteDialog } from './recording/RecordingDeleteDialog.js';
 import { RecordingListPicker } from './recording/RecordingListPicker.js';
 import { subscribeTakeInterruptions } from './recording/subscribeTakeInterruptions.js';
+import { TakeLostNotice } from './recording/TakeLostNotice.js';
 import { TakeRefusedNotice } from './recording/TakeRefusedNotice.js';
 import { UnsavedTakes } from './recording/UnsavedTakes.js';
 import { RhythmMetronomeSync } from './rhythm/RhythmMetronomeSync.js';
@@ -39,6 +40,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
   const takeRefused = useEngineStore(
     (state) => state.takeRefusal !== undefined,
   );
+  const takeLost = useEngineStore((state) => state.takeLostSeconds > 0);
 
   useEffect(() => subscribeSettingsStore(), []);
   useEffect(() => subscribeTakeInterruptions(), []);
@@ -60,6 +62,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
       <Stack sx={{ width: '100%', flexGrow: 1, minHeight: 0, gap: 2 }}>
         <RealtimeNotice />
         {takeRefused && <TakeRefusedNotice />}
+        {takeLost && <TakeLostNotice />}
         <UnsavedTakes />
         <ProjectContent />
         <PlaybackPanel />

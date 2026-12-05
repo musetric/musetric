@@ -325,6 +325,36 @@ pub fn place(words: &[f64]) -> Option<Place> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Recorded<'words> {
+    Started {
+        take: f64,
+    },
+    Chunk {
+        start_frame: f64,
+        offset: f64,
+        samples: &'words [f64],
+    },
+    Flushed,
+}
+
+#[must_use]
+pub fn recorded(event: &[f64]) -> Option<Recorded<'_>> {
+    let (&word, fields) = event.split_first()?;
+    match (kind_of_event(word)?, fields) {
+        (PlayerEventKind::RecordingStarted, &[take]) => Some(Recorded::Started { take }),
+        (PlayerEventKind::RecordingChunk, [_, start_frame, offset, _, samples @ ..]) => {
+            Some(Recorded::Chunk {
+                start_frame: *start_frame,
+                offset: *offset,
+                samples,
+            })
+        }
+        (PlayerEventKind::RecordingFlushed, _) => Some(Recorded::Flushed),
+        _ => None,
+    }
+}
+
 fn line(fields: &[f64]) -> Option<PlayheadLine> {
     let &[
         heard,

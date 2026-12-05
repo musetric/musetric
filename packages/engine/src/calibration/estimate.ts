@@ -8,7 +8,7 @@ import { type Store } from '../common/store.js';
 import { type EngineState } from '../state.js';
 
 export type InputLatencyEstimateOptions = {
-  context: AudioContext;
+  sampleRate: number;
   microphone: EngineMicrophone;
   devices?: AudioDevice[];
   sendLatency: () => void;
@@ -22,7 +22,7 @@ export const applyInputLatencyEstimate = (
   store: Store<EngineState>,
   options: InputLatencyEstimateOptions,
 ): AppliedInputLatencyEstimate => {
-  const { context, microphone } = options;
+  const { sampleRate, microphone } = options;
   const state = store.get();
   const estimate = estimateInputLatency({
     microphone: microphone.getSettings(),
@@ -31,17 +31,17 @@ export const applyInputLatencyEstimate = (
     outputDeviceId: state.audioOutputDeviceId,
   });
   const inputLatencyFrameCount = Math.round(
-    estimate.inputLatencySeconds * context.sampleRate,
+    estimate.inputLatencySeconds * sampleRate,
   );
   const timedRoundTripFrameCount =
     microphone.exactRoundTripLatency === undefined
       ? undefined
-      : Math.round(microphone.exactRoundTripLatency * context.sampleRate);
+      : Math.round(microphone.exactRoundTripLatency * sampleRate);
   const outputLatencyFloorFrameCount = Math.round(
     Math.max(
       estimate.outputLatencyFloorSeconds,
       microphone.outputLatency ?? 0,
-    ) * context.sampleRate,
+    ) * sampleRate,
   );
 
   store.update((draft) => {

@@ -180,10 +180,9 @@ export const measureTimingTake = async (
     };
   };
 
-  const native = engine.opened.engine === 'native';
-  const take = native
-    ? undefined
-    : await recordTemporaryTake(
+  const records = engine.supports('recording');
+  const take = records
+    ? await recordTemporaryTake(
         hooks,
         {
           projectId: options.projectId,
@@ -195,8 +194,9 @@ export const measureTimingTake = async (
           output: 'aloud',
         },
         probe,
-      );
-  if (native) {
+      )
+    : undefined;
+  if (!records) {
     await playHeard(
       hooks,
       { startFrame, seconds: options.seconds, tempo: options.tempo },

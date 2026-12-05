@@ -3,7 +3,7 @@ use std::{
     num::NonZeroI32,
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicI64, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering::SeqCst},
         mpsc,
     },
     thread::{self, JoinHandle},
@@ -22,13 +22,14 @@ use musetric_native_engine::{
     native::{Mount, Native, StemLayout},
     output::{AudioThread, Failure, Granted, Output, Position},
     pages::{Blob, Masters},
+    take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 14;
+const STAGES: usize = 32;
 const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
 const INPUT_LAG: i64 = 576;
-pub(crate) const MARGIN: i64 = 3_360;
+pub(crate) const MARGIN: i64 = 7_200;
 const FIRST_FRAME: i64 = 1_000_000_000;
 const FIRST_RUN: Run = Run::first(48_000);
 const NEXT_RUN: Run = Run {
@@ -50,6 +51,8 @@ pub(crate) struct Stage {
     pub(crate) deaf: AtomicBool,
     pub(crate) silent_output: AtomicBool,
     pub(crate) standing: AtomicBool,
+    pub(crate) slower: AtomicI64,
+    pub(crate) skipped: AtomicI64,
 }
 
 pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
@@ -67,6 +70,8 @@ impl Stage {
             deaf: AtomicBool::new(false),
             silent_output: AtomicBool::new(false),
             standing: AtomicBool::new(false),
+            slower: AtomicI64::new(0),
+            skipped: AtomicI64::new(0),
         }
     }
 
@@ -175,9 +180,10 @@ impl<const N: usize> Output for Speaker<N> {
 
     fn position(&self) -> Option<Position> {
         let written = STAGE[N].written.load(SeqCst);
+        let lag = OUTPUT_LAG + STAGE[N].slower.load(SeqCst);
         (!STAGE[N].silent_output.load(SeqCst)).then(|| Position {
             frame: written - BURST,
-            nanos: nanos_at(written - BURST + OUTPUT_LAG),
+            nanos: nanos_at(written - BURST + lag),
             written,
             written_nanos: nanos_at(written),
         })
@@ -209,6 +215,7 @@ pub(crate) struct Ear<const N: usize> {
 
 impl<const N: usize> Reader for Ear<N> {
     fn read(&mut self, samples: &mut [f32]) -> Read {
+        self.next += STAGE[N].skipped.swap(0, SeqCst);
         let from = self.next;
         let deaf = STAGE[N].deaf.load(SeqCst);
         let turned = STAGE[N].turns_at.load(SeqCst);
@@ -310,6 +317,7 @@ impl Masters for Silence {
 #[derive(Default)]
 pub(crate) struct Listener {
     words: Mutex<Vec<f64>>,
+    pub(crate) asked: AtomicU64,
     pub(crate) failures: Mutex<Vec<String>>,
 }
 
@@ -327,6 +335,80 @@ impl Page for Listener {
     fn reopened(&self, _: &str) {}
 
     fn closed(&self, _: &str) {}
+
+    fn ask(&self, number: u64) {
+        self.asked.store(number, SeqCst);
+    }
+}
+
+pub(crate) struct Chunk {
+    pub(crate) start_frame: u32,
+    pub(crate) offset: u32,
+    pub(crate) samples: Vec<f32>,
+}
+
+#[derive(Default)]
+pub(crate) struct Shelf {
+    pub(crate) chunks: Mutex<Vec<Chunk>>,
+    pub(crate) unstored: AtomicU64,
+    pub(crate) shut: AtomicBool,
+    report: Mutex<Option<TakeReport>>,
+}
+
+impl Shelf {
+    pub(crate) fn report(&self) -> TakeReport {
+        wait_for("the end of the take", || held(&self.report).clone())
+    }
+
+    pub(crate) fn is_finished(&self) -> bool {
+        held(&self.report).is_some()
+    }
+
+    pub(crate) fn frames(&self) -> usize {
+        held(&self.chunks)
+            .iter()
+            .map(|chunk| chunk.samples.len())
+            .sum()
+    }
+
+    pub(crate) fn wait_for_frames(&self, frames: usize) {
+        let wanted = self.frames() + frames;
+        wait_for("the sound of the take", || {
+            (self.frames() >= wanted).then_some(())
+        });
+    }
+
+    pub(crate) fn last_captured(&self) -> f64 {
+        let chunks = held(&self.chunks);
+        let samples = chunks.iter().flat_map(|chunk| &chunk.samples).copied();
+        f64::from(samples.fold(0.0, f32::max)) / f64::from(CODE)
+    }
+}
+
+struct Kept(Arc<Shelf>);
+
+impl TakeStore for Kept {
+    fn write(&self, start_frame: u32, offset: u32, samples: Vec<f32>) {
+        assert!(!self.0.is_finished(), "a finished take takes no sound");
+        held(&self.0.chunks).push(Chunk {
+            start_frame,
+            offset,
+            samples,
+        });
+    }
+
+    fn unstored_frames(&self) -> u64 {
+        self.0.unstored.load(SeqCst)
+    }
+
+    fn is_open(&self) -> bool {
+        !self.0.shut.load(SeqCst)
+    }
+
+    fn finish(self: Box<Self>, report: TakeReport) {
+        let before = held(&self.0.report).replace(report);
+        assert!(before.is_none(), "a take ends once");
+    }
 }
 
 pub(crate) struct Studio<const N: usize> {
@@ -373,7 +455,15 @@ impl<const N: usize> Studio<N> {
         self.native.command(&command)
     }
 
-    pub(crate) fn record(&self, latency_frames: f64) -> Result<(), String> {
+    pub(crate) fn start(&self, latency_frames: f64, store: &Arc<Shelf>) -> Result<(), String> {
+        let input = latency_frames - OUTPUT_LAG as f64;
+        let kind = f64::from(PlayerCommandKind::StartRecording as u8);
+        let words = [kind, 0.0, 1.0, latency_frames, input, 0.0, 0.0];
+        let kept = Kept(Arc::clone(store));
+        self.native.start_take(&words, || Ok(Box::new(kept)))
+    }
+
+    pub(crate) fn record(&self, latency_frames: f64) -> Result<Arc<Shelf>, String> {
         let empty = StemLayout {
             frame_count: 0,
             page_starts: Vec::new(),
@@ -385,11 +475,17 @@ impl<const N: usize> Studio<N> {
             takes: Vec::new(),
             resident_pages: 0,
         })?;
-        let latency = [latency_frames, latency_frames - OUTPUT_LAG as f64];
-        let play = [1.0, 1.0, latency[0], latency[1], 0.0];
+        let play = [
+            1.0,
+            1.0,
+            latency_frames,
+            latency_frames - OUTPUT_LAG as f64,
+            0.0,
+        ];
         self.send(PlayerCommandKind::Play, &play)?;
-        let start = [1.0, 1.0, latency[0], latency[1], 0.0, 0.0];
-        self.send(PlayerCommandKind::StartRecording, &start)
+        let store = Arc::new(Shelf::default());
+        self.start(latency_frames, &store)?;
+        Ok(store)
     }
 
     pub(crate) fn events(&self, kind: PlayerEventKind) -> Vec<Vec<f64>> {
@@ -408,15 +504,5 @@ impl<const N: usize> Studio<N> {
     pub(crate) fn loss(&self) -> String {
         let patience = Duration::from_secs(5);
         self.lost.recv_timeout(patience).expect("the loss is told")
-    }
-
-    pub(crate) fn chunks(&self) -> Vec<Vec<f64>> {
-        self.events(PlayerEventKind::RecordingChunk)
-    }
-
-    pub(crate) fn last_captured(&self) -> f64 {
-        let chunks = self.chunks();
-        let samples = chunks.iter().flat_map(|chunk| &chunk[5..]).copied();
-        samples.fold(0.0, f64::max) / f64::from(CODE)
     }
 }

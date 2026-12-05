@@ -58,6 +58,8 @@ struct Progress {
     state: Mutex<TakeState>,
     unstored: AtomicU64,
     finished: AtomicBool,
+    #[cfg(test)]
+    save_gate: Arc<tokio::sync::RwLock<()>>,
 }
 
 impl Progress {
@@ -66,6 +68,8 @@ impl Progress {
             state: Mutex::new(TakeState::Opening),
             unstored: AtomicU64::new(0),
             finished: AtomicBool::new(false),
+            #[cfg(test)]
+            save_gate: Arc::default(),
         }
     }
 
@@ -273,6 +277,8 @@ impl Recorder {
         let stored = self.store(&mut take).await;
         self.intake.incoming.close();
         self.progress.enter(TakeState::Saving);
+        #[cfg(test)]
+        drop(self.progress.save_gate.read().await);
         let saved = save_take(&self.rooms, &self.storage, self.owner, take).await;
         settle_take(&self.rooms, &self.storage, self.owner, &saved).await;
         let cut = stored.err().map(|error| StorageFault::of(&error));
@@ -396,7 +402,8 @@ fn lock<Value>(shared: &Mutex<Value>) -> MutexGuard<'_, Value> {
 #[cfg(test)]
 mod tests {
     use std::{
-        fs::{create_dir, read_dir, remove_dir, remove_file, write},
+        fs::{create_dir, read_dir, remove_dir, remove_file, symlink_metadata, write},
+        io::ErrorKind,
         ops::Range,
         path::PathBuf,
         sync::Arc,
@@ -408,12 +415,11 @@ mod tests {
     use serde_json::Value;
     use tokio::{
         runtime::Handle,
-        spawn,
         sync::mpsc::UnboundedReceiver,
         time::{Instant, advance, sleep, timeout},
     };
 
-    use super::{HostedTake, STORE_LIMIT, STORED_FRAMES, TakeEnd, TakeKept, TakeState, lock};
+    use super::{HostedTake, STORE_LIMIT, STORED_FRAMES, TakeEnd, TakeKept, TakeState};
     use crate::{
         blobs::recording_area,
         garbage::collect,
@@ -986,15 +992,15 @@ mod tests {
         take: &HostedTake,
         obstacle: PathBuf,
     ) -> Instant {
-        let samples = take.samples.clone().expect("the take should take samples");
-        let progress = Arc::clone(&take.progress);
-        let given_back = spawn(async move {
-            samples.closed().await;
-            assert_eq!(*lock(&progress.state), TakeState::Saving);
-            remove_dir(obstacle).expect("the obstacle should go");
-            Instant::now()
-        });
-        given_back.await.expect("the disk should be given back")
+        let save = Arc::clone(&take.progress.save_gate).write_owned().await;
+        wait_for(take, TakeState::Saving).await;
+        remove_dir(&obstacle).expect("the obstacle should go");
+        wait_until("the obstacle should be gone", || {
+            symlink_metadata(&obstacle).is_err_and(|error| error.kind() == ErrorKind::NotFound)
+        })
+        .await;
+        drop(save);
+        Instant::now()
     }
 
     #[tokio::test(start_paused = true)]

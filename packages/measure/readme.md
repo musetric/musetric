@@ -80,12 +80,11 @@ before the [app's commands](../app/readme.md#commands).
   WebView can be inspected; the command forwards its socket with `adb`.
 - Android with the native engine:
   `frontendMeasure=true pnpm build:android --features native-engine,measure`,
-  whose feature `measure` gives the engine its gain and its fault. It records
-  nothing until its input comes
-  ([#1495](https://github.com/musetric/musetric/issues/1495)), so
-  `measure:failure`, which records a take, does not run there, and
-  `measure:timing` plays the metronome without a take and runs with no
-  calibration, which the native engine refuses until then.
+  whose feature `measure` gives the engine its gain and its fault. It has no
+  calibration yet
+  ([#1495](https://github.com/musetric/musetric/issues/1495)), so a command that
+  plays aloud runs without one there and lays its take by the engine's own round
+  trip.
 - Chrome: the frontend run with `frontendMeasure=true` and Chrome with
   `--remote-debugging-port=9334`, then `--device chrome`.
 - Desktop app: `frontendMeasure=true pnpm build:app`, started with
@@ -93,11 +92,16 @@ before the [app's commands](../app/readme.md#commands).
   `--device desktop`. The take comes from the app's native capture.
 - Desktop app on Windows with the native engine:
   `frontendMeasure=true pnpm build:app --features native-engine,measure`,
-  started in the same way and with the same limits as on Android.
+  started in the same way and with no calibration either. It has no microphone
+  yet ([#1495](https://github.com/musetric/musetric/issues/1495)), so
+  `measure:failure`, which records a take, does not run there, and
+  `measure:timing` plays the metronome without a take.
 - Mac app: `frontendMeasure=true pnpm exec tauri build --debug --bundles app`
   in `packages/app`, with `--config` setting `identifier` to
   `com.musetric.client.dev` and `productName` to `Musetric Dev`, started with
-  its window in front, then `--device mac`.
+  its window in front, then `--device mac`. With the native engine the command
+  takes `--features native-engine,measure` too, with the same limits as on
+  Android.
 - iPhone: `frontendMeasure=true pnpm build:ios --debug --export-method debugging`
   installed over Musetric Dev, and `pymobiledevice3 webinspector cdp --port 9333`
   serving the phone's Web Inspector, then `--device iphone`.

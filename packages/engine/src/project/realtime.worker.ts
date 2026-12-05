@@ -21,6 +21,7 @@ export type ProjectRealtimeOptions = {
   projectId: number;
   onOpen: (reopened: boolean) => void;
   onEvent: (event: api.project.realtime.Event) => void;
+  onPacket: (packet: ArrayBuffer) => void;
   onClose: (code: number) => void;
 };
 
@@ -36,7 +37,7 @@ export type ProjectRealtime = {
 export const createProjectRealtime = (
   options: ProjectRealtimeOptions,
 ): ProjectRealtime => {
-  const { projectId, onOpen, onEvent, onClose } = options;
+  const { projectId, onOpen, onEvent, onPacket, onClose } = options;
   let connection: Connection | undefined = undefined;
   let closed = false;
   let attempt = 0;
@@ -72,11 +73,12 @@ export const createProjectRealtime = (
     socket.addEventListener(
       'message',
       (event: MessageEvent<string | ArrayBuffer>) => {
-        if (typeof event.data !== 'string') {
-          return;
-        }
         try {
-          onEvent(JSON.parse(event.data));
+          if (typeof event.data === 'string') {
+            onEvent(JSON.parse(event.data));
+          } else {
+            onPacket(event.data);
+          }
         } catch (error) {
           console.error('Failed to process project realtime event', error);
         }

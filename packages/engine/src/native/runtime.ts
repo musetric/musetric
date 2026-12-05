@@ -42,6 +42,7 @@ eventLengths[PlayerEventKind.Ack] = ackWordCount;
 eventLengths[PlayerEventKind.Mounted] = 1;
 eventLengths[PlayerEventKind.Playhead] = playheadWordCount;
 eventLengths[PlayerEventKind.RequestWindow] = windowWordCount;
+eventLengths[PlayerEventKind.RecordingFlushed] = 3;
 
 export type NativeRuntimeOptions = {
   bridge: NativeBridge;
@@ -95,6 +96,8 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
         for (const playhead of playheads) {
           playhead.methods.publish(line);
         }
+      } else if (kind === PlayerEventKind.RecordingFlushed) {
+        port.methods.recordingFlushed({ sequence: words[at + 1] });
       }
       at += length;
     }
@@ -111,7 +114,7 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
     } else if (event.type === 'closed') {
       console.info('The native engine found no output:', event.reason);
       port.methods.outputClosed();
-    } else {
+    } else if (event.type === 'failed') {
       fail(event.reason);
     }
   });
@@ -200,7 +203,7 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
         send(commandWords.setRange(message));
       },
       startRecording: () => {
-        fail('The native engine records nothing until its input comes');
+        fail('The native engine starts a take through its input');
       },
       flushRecording: () => {
         send(commandWords.flushRecording());

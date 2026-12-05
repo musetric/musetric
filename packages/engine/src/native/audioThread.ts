@@ -1,6 +1,7 @@
 import { type PlayerAudioThread } from '../player/audioThread.js';
 import { type NativeBridge } from './bridge.js';
 import { createDirectChannel } from './directChannel.js';
+import { createNativeInput } from './input.js';
 import { type NativeOutputClock } from './outputClock.js';
 import { createNativeRuntime } from './runtime.js';
 
@@ -30,6 +31,7 @@ export const createNativeAudioThread =
       running: () => true,
       watchRunning: () => () => undefined,
       onError: () => undefined,
+      input: createNativeInput(options.bridge),
       close: () => {
         channel.port1.close();
         runtime.close();
