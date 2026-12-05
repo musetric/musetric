@@ -245,6 +245,18 @@ impl TimePitch {
             .map(|stretcher| stretcher.stream.output_latency())
     }
 
+    #[must_use]
+    pub fn comes_in(&self) -> Range<usize> {
+        let block = self
+            .stretcher
+            .as_ref()
+            .map_or(0..0, |stretcher| stretcher.stream.next_block());
+        if self.bypassed() {
+            return 0..block.len();
+        }
+        block
+    }
+
     pub fn reserve(&mut self, frames: usize) {
         self.prepare(frames);
     }
