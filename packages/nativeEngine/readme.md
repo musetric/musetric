@@ -198,7 +198,10 @@ call into the platform's interface, and `lib.rs` names it `System`:
   written by when. It goes on while only silence is rendered, and every frame it
   counts went through `AudioThread::render`.
 - `underruns` counts the gaps since the stream opened, and after `widen`, which
-  does nothing at the capacity, the `granted` buffer is the one in force.
+  does nothing at the capacity, the `granted` buffer is the one in force. A
+  `widen` answers every gap until it returns, and only a later one asks for
+  another. One that the platform refuses is the last of its stream: the old
+  buffer plays on, and only the log is told.
 - `REST` is how long after the last frame was heard the stream is closed until the
   next Play, and `None`, which every platform has now, keeps it open. `Duration::ZERO`
   is for a system where an open stream takes the sound from the other apps: there the
@@ -244,9 +247,30 @@ two groups of 8 readings. The arithmetic of its periods, `periods.rs`, builds an
 tested on every system. The output's thread, which a lost stream has to wake, is
 parked, so there it reads the position 32 times a second.
 
-On macOS there is no output yet. `apple/coreaudio.rs` holds the safe wrappers of
-CoreAudio's HAL and of AVFAudio's permission to record, the crate's only unsafe
-code there, and the microphone capture of `packages/app` is built on them.
+On macOS it is `apple/output.rs`, over the system's output unit on the device that is
+the default one when the stream opens. The unit takes 48 kHz and converts to the rate
+of the device, whose buffer, this process's own, is all that the engine sets. The
+device, its latency, its buffer and its listeners are in `apple/device.rs`; the unit,
+the positions, the clock and the output know nothing of the HAL.
+
+- The buffer is a time, 256, 512 or 1024 frames of the stream, asked of the device in
+  whole frames of its own rate. A driver may give a longer one, so `widen` asks for the
+  first of these times that is at least half as long again as the buffer in force. A
+  request that leaves the buffer as it was counts as refused.
+- `widen` asks right after a callback, from a thread that is awake: at another moment
+  the change tears the sound. A tear of its own is not counted as a gap.
+- A gap is a jump of the stamp. It asks for a wider buffer only where the widest one
+  would cover it. A longer one is a pause by the system or a stuck callback.
+- The unit maps channels and mixes none, so a device with one channel gets the mix of
+  the two in both.
+- A position is the callback's stamp plus the latency of the device and of its stream.
+  The stamp holds the unit's own already. The clock of the output is the one the stamps
+  are in.
+- A handler that the system calls gets its data through the gate of `apple/gate.rs`,
+  which frees it only once no call is inside and lets no later one in.
+
+`apple/coreaudio.rs` holds the safe wrappers of the HAL and of AVFAudio's permission
+to record, and the microphone capture of `packages/app` is built on them.
 
 ## Rules
 
@@ -275,9 +299,10 @@ code there, and the microphone capture of `packages/app` is built on them.
   its old player posted.
 - `tests/output.rs` holds the output thread's checks against a fake platform:
   the attempts in order, the frames counted over all of them, a wider buffer
-  after an underrun, a lost stream and one that stands still opened again, and
-  silence at once from a callback that is held. `tests/callback.rs` holds the
-  native checks of the engine: every size of a callback plays what the player renders quantum by
+  after an underrun, the old one after a refusal, a lost stream and one that stands
+  still opened again, and silence at once from a callback that is held.
+  `tests/callback.rs` holds the native checks of the engine: every size of a callback
+  plays what the player renders quantum by
   quantum, one order for commands and changes, a command behind a hundred pages,
   a fault silences it until a restart and no word of the failed player follows
   it, unread events stop nothing and lose no line at rest, and a refused track or

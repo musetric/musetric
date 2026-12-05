@@ -9,10 +9,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use musetric_native_engine::apple::coreaudio::{
-    AudioError, Device, Input, InputProc, Permission, Scope, SystemListener, channels,
-    current_host_time, device_of_uid, host_time_ms, input_format, name, record_permission,
-    request_record_permission, system_device, system_devices, transport, uid,
+use musetric_native_engine::apple::{
+    clock::{current_host_time, host_time_ms},
+    coreaudio::{
+        Device, Input, InputProc, Permission, PropertyListener, SYSTEM, Scope, channels,
+        device_of_uid, input_format, name, record_permission, request_record_permission,
+        system_device, system_devices, transport, uid,
+    },
+    error::AudioError,
 };
 use objc2_core_audio::{
     AudioObjectPropertySelector, kAudioDeviceTransportTypeBluetooth,
@@ -69,7 +73,7 @@ impl Drop for CoreAudioStream {
 }
 
 pub(crate) struct CoreAudioWatch {
-    _listener: SystemListener<ChangeSink>,
+    _listener: PropertyListener<ChangeSink>,
 }
 
 struct HostClock {
@@ -232,26 +236,42 @@ fn default_uid(selector: AudioObjectPropertySelector) -> Option<String> {
         .and_then(|device| uid(device).ok())
 }
 
+struct Ports {
+    input: Option<Port>,
+    output: Option<Port>,
+}
+
+fn read_ports(device: Device) -> Result<Ports, AudioError> {
+    let has_input = channels(device, Scope::Input)? > 0;
+    let has_output = channels(device, Scope::Output)? > 0;
+    if !has_input && !has_output {
+        return Ok(Ports {
+            input: None,
+            output: None,
+        });
+    }
+    let port = Port {
+        id: uid(device)?,
+        label: label(device)?,
+    };
+    Ok(Ports {
+        input: has_input.then(|| port.clone()),
+        output: has_output.then_some(port),
+    })
+}
+
 fn read_devices() -> Result<Devices, AudioError> {
     let mut inputs = Vec::new();
     let mut outputs = Vec::new();
     for device in system_devices()? {
-        let has_input = channels(device, Scope::Input)? > 0;
-        let has_output = channels(device, Scope::Output)? > 0;
-        if !has_input && !has_output {
-            continue;
-        }
-        let port = Port {
-            id: uid(device)?,
-            label: label(device)?,
-        };
-        match (has_input, has_output) {
-            (true, true) => {
-                outputs.push(port.clone());
-                inputs.push(port);
+        match read_ports(device) {
+            Ok(ports) => {
+                inputs.extend(ports.input);
+                outputs.extend(ports.output);
             }
-            (true, false) => inputs.push(port),
-            (false, _) => outputs.push(port),
+            Err(error) => {
+                log::warn!("could not read an audio device, so the list goes without it: {error}");
+            }
         }
     }
     Ok(Devices {
@@ -356,7 +376,7 @@ impl CaptureSystem for CoreAudio {
 
     fn watch(on_change: ChangeSink) -> Result<CoreAudioWatch, String> {
         Ok(CoreAudioWatch {
-            _listener: SystemListener::listen(&WATCHED, on_change)
+            _listener: PropertyListener::listen(SYSTEM, &WATCHED, on_change)
                 .map_err(|error| error.to_string())?,
         })
     }

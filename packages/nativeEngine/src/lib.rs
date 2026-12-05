@@ -1,6 +1,6 @@
 #[cfg(target_os = "android")]
 mod aaudio;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 pub mod apple;
 mod callback;
 pub mod capture;
@@ -33,6 +33,8 @@ use rtrb::RingBuffer;
 
 #[cfg(target_os = "android")]
 pub use aaudio::AAudio as System;
+#[cfg(target_os = "macos")]
+pub use apple::output::CoreAudio as System;
 pub use callback::Callback;
 pub use control::{Control, Events, Refusal, Refused};
 #[cfg(feature = "measure")]

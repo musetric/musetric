@@ -192,7 +192,6 @@ mod tests {
                 attempt,
                 granted: Granted {
                     path: "fake".to_owned(),
-                    device_id: "0".to_owned(),
                     burst_frames: BURST,
                     buffer_frames: 2 * BURST,
                     capacity_frames: CAPACITY,
@@ -478,9 +477,24 @@ mod tests {
         }
         assert_eq!(stage.log(), ["open", "widen", "widen", "widen"]);
 
+        drop(native);
+    }
+
+    scene!(Refused, &[Attempt::Played]);
+
+    #[test]
+    fn plays_on_with_its_buffer_after_a_wider_one_is_refused() {
+        let stage = Refused::stage();
+        let (native, seen) = start::<Refused>();
         stage.stuck.store(true, Ordering::SeqCst);
-        stage.underruns.store(7, Ordering::SeqCst);
-        wait_until("the page is told", || seen.failures() == ["stuck"]);
+        for underruns in [1, 2] {
+            stage.underruns.store(underruns, Ordering::SeqCst);
+            wait_until("a clock of the same buffer", || {
+                seen.buffer_after(underruns) == Some(2 * BURST)
+            });
+        }
+        assert_eq!(stage.log(), ["open", "widen"]);
+        assert_eq!(seen.failures(), Vec::<String>::new());
         drop(native);
     }
 

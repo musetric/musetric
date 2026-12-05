@@ -409,7 +409,6 @@ unsafe fn granted(stream: *mut sys::AAudioStream) -> Granted {
     unsafe {
         Granted {
             path: describe_path(stream),
-            device_id: sys::AAudioStream_getDeviceId(stream).to_string(),
             burst_frames: sys::AAudioStream_getFramesPerBurst(stream),
             buffer_frames: sys::AAudioStream_getBufferSizeInFrames(stream),
             capacity_frames: sys::AAudioStream_getBufferCapacityInFrames(stream),

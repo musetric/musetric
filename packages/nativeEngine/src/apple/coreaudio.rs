@@ -5,8 +5,8 @@
 
 use std::{
     ffi::c_void,
-    fmt,
     mem::{MaybeUninit, offset_of, size_of},
+    ops::RangeInclusive,
     ptr::{self, NonNull},
     slice,
 };
@@ -15,60 +15,38 @@ use block2::RcBlock;
 use objc2::runtime::Bool;
 use objc2_avf_audio::{AVAudioApplication, AVAudioApplicationRecordPermission};
 use objc2_core_audio::{
-    AudioConvertHostTimeToNanos, AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID,
-    AudioDeviceIOProcID, AudioDeviceStart, AudioDeviceStop, AudioGetCurrentHostTime,
-    AudioObjectAddPropertyListener, AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize,
-    AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerProc,
-    AudioObjectPropertyScope, AudioObjectPropertySelector, AudioObjectRemovePropertyListener,
-    kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency,
-    kAudioDevicePropertyStreamConfiguration, kAudioDevicePropertyStreams,
-    kAudioDevicePropertyTransportType, kAudioHardwarePropertyDevices,
+    AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID, AudioDeviceIOProcID, AudioDeviceStart,
+    AudioDeviceStop, AudioObjectAddPropertyListener, AudioObjectGetPropertyData,
+    AudioObjectGetPropertyDataSize, AudioObjectID, AudioObjectPropertyAddress,
+    AudioObjectPropertyListenerProc, AudioObjectPropertyScope, AudioObjectPropertySelector,
+    AudioObjectRemovePropertyListener, AudioObjectSetPropertyData,
+    kAudioDevicePropertyBufferFrameSize, kAudioDevicePropertyBufferFrameSizeRange,
+    kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency,
+    kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyStreamConfiguration,
+    kAudioDevicePropertyStreams, kAudioDevicePropertyTransportType, kAudioHardwarePropertyDevices,
     kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain,
     kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
     kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject, kAudioObjectUnknown,
     kAudioStreamPropertyLatency, kAudioStreamPropertyVirtualFormat,
 };
 use objc2_core_audio_types::{
-    AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp,
+    AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp, AudioValueRange,
     kAudioFormatFlagIsFloat, kAudioFormatLinearPCM,
 };
 use objc2_core_foundation::{CFRetained, CFString};
 
+use super::{error::AudioError, gate::Gated};
+
 const NO_ERROR: i32 = 0;
 const FLOAT_BITS: u32 = 32;
-const NANOS_PER_MS: f64 = 1_000_000.0;
-const SYSTEM: AudioObjectID = kAudioObjectSystemObject.cast_unsigned();
+pub const SYSTEM: AudioObjectID = kAudioObjectSystemObject.cast_unsigned();
 const WRONG_SIZE: &str = "CoreAudio answered with a value of another size";
 const NO_STRING: &str = "CoreAudio answered with no string";
 const NO_INPUT: &str = "the device has no input";
+const NO_OUTPUT: &str = "the device has no output";
 const NOT_FLOAT: &str = "the microphone does not deliver 32-bit float samples";
 
 pub type Device = AudioObjectID;
-
-pub enum AudioError {
-    Status(i32),
-    Unexpected(&'static str),
-}
-
-impl fmt::Display for AudioError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Status(status) => {
-                let code = status.to_be_bytes();
-                if code.iter().all(u8::is_ascii_graphic) {
-                    write!(
-                        formatter,
-                        "CoreAudio error '{}'",
-                        String::from_utf8_lossy(&code)
-                    )
-                } else {
-                    write!(formatter, "CoreAudio error {status}")
-                }
-            }
-            Self::Unexpected(text) => formatter.write_str(text),
-        }
-    }
-}
 
 fn check(status: i32) -> Result<(), AudioError> {
     if status == NO_ERROR {
@@ -113,7 +91,11 @@ impl Plain for u32 {}
 
 impl Plain for u64 {}
 
+impl Plain for f64 {}
+
 impl Plain for AudioStreamBasicDescription {}
+
+impl Plain for AudioValueRange {}
 
 impl Plain for *const CFString {}
 
@@ -162,6 +144,23 @@ fn read_size(
         )
     })?;
     Ok(size as usize)
+}
+
+fn write<T: Plain>(
+    object: AudioObjectID,
+    address: AudioObjectPropertyAddress,
+    value: &T,
+) -> Result<(), AudioError> {
+    check(unsafe {
+        AudioObjectSetPropertyData(
+            object,
+            NonNull::from(&address),
+            0,
+            ptr::null(),
+            byte_size::<T>(1),
+            NonNull::from(value).cast(),
+        )
+    })
 }
 
 fn read_into<T: Plain>(
@@ -262,14 +261,80 @@ pub fn channels(device: Device, scope: Scope) -> Result<u32, AudioError> {
     Ok(buffers.iter().map(|buffer| buffer.mNumberChannels).sum())
 }
 
+pub(super) fn is_alive(device: Device) -> Result<bool, AudioError> {
+    let alive: u32 = read(
+        device,
+        address(kAudioDevicePropertyDeviceIsAlive, Scope::Global),
+        None,
+    )?;
+    Ok(alive != 0)
+}
+
+pub(super) fn sample_rate(device: Device) -> Result<f64, AudioError> {
+    read(
+        device,
+        address(kAudioDevicePropertyNominalSampleRate, Scope::Global),
+        None,
+    )
+}
+
+pub(super) fn buffer_frames(device: Device) -> Result<u32, AudioError> {
+    read(
+        device,
+        address(kAudioDevicePropertyBufferFrameSize, Scope::Global),
+        None,
+    )
+}
+
+pub(super) fn set_buffer_frames(device: Device, frames: u32) -> Result<(), AudioError> {
+    write(
+        device,
+        address(kAudioDevicePropertyBufferFrameSize, Scope::Global),
+        &frames,
+    )
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a buffer of a device is thousands of frames at most"
+)]
+pub(super) fn buffer_range(device: Device) -> Result<RangeInclusive<u32>, AudioError> {
+    let range: AudioValueRange = read(
+        device,
+        address(kAudioDevicePropertyBufferFrameSizeRange, Scope::Global),
+        None,
+    )?;
+    Ok(range.mMinimum as u32..=range.mMaximum as u32)
+}
+
+fn first_stream(device: Device, scope: Scope) -> Result<Option<AudioObjectID>, AudioError> {
+    let streams = read_objects(device, kAudioDevicePropertyStreams, scope)?;
+    Ok(streams.first().copied())
+}
+
+fn latency_frames(device: Device, stream: AudioObjectID, scope: Scope) -> Result<u32, AudioError> {
+    let of_device: u32 = read(device, address(kAudioDevicePropertyLatency, scope), None)?;
+    let of_stream: u32 = read(
+        stream,
+        address(kAudioStreamPropertyLatency, Scope::Global),
+        None,
+    )?;
+    Ok(of_device + of_stream)
+}
+
+pub(super) fn output_latency_frames(device: Device) -> Result<u32, AudioError> {
+    let stream = first_stream(device, Scope::Output)?.ok_or(AudioError::Unexpected(NO_OUTPUT))?;
+    latency_frames(device, stream, Scope::Output)
+}
+
 pub struct InputFormat {
     pub sample_rate: f64,
     pub latency_frames: u32,
 }
 
 pub fn input_format(device: Device) -> Result<InputFormat, AudioError> {
-    let streams = read_objects(device, kAudioDevicePropertyStreams, Scope::Input)?;
-    let stream = *streams.first().ok_or(AudioError::Unexpected(NO_INPUT))?;
+    let stream = first_stream(device, Scope::Input)?.ok_or(AudioError::Unexpected(NO_INPUT))?;
     let format: AudioStreamBasicDescription = read(
         stream,
         address(kAudioStreamPropertyVirtualFormat, Scope::Global),
@@ -281,34 +346,10 @@ pub fn input_format(device: Device) -> Result<InputFormat, AudioError> {
     {
         return Err(AudioError::Unexpected(NOT_FLOAT));
     }
-    let device_latency: u32 = read(
-        device,
-        address(kAudioDevicePropertyLatency, Scope::Input),
-        None,
-    )?;
-    let stream_latency: u32 = read(
-        stream,
-        address(kAudioStreamPropertyLatency, Scope::Global),
-        None,
-    )?;
     Ok(InputFormat {
         sample_rate: format.mSampleRate,
-        latency_frames: device_latency + stream_latency,
+        latency_frames: latency_frames(device, stream, Scope::Input)?,
     })
-}
-
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "host time in nanoseconds stays below 2^53 for over a hundred days of uptime"
-)]
-#[must_use]
-pub fn host_time_ms(host_time: u64) -> f64 {
-    (unsafe { AudioConvertHostTimeToNanos(host_time) }) as f64 / NANOS_PER_MS
-}
-
-#[must_use]
-pub fn current_host_time() -> u64 {
-    unsafe { AudioGetCurrentHostTime() }
 }
 
 pub struct Input<'data> {
@@ -317,7 +358,7 @@ pub struct Input<'data> {
     pub channels: usize,
 }
 
-unsafe extern "C-unwind" fn receive<H: Fn(&Input<'_>) + Sync>(
+unsafe extern "C-unwind" fn receive<H: Fn(&Input<'_>) + 'static>(
     _: AudioObjectID,
     _: NonNull<AudioTimeStamp>,
     input: NonNull<AudioBufferList>,
@@ -326,7 +367,6 @@ unsafe extern "C-unwind" fn receive<H: Fn(&Input<'_>) + Sync>(
     _: NonNull<AudioTimeStamp>,
     data: *mut c_void,
 ) -> i32 {
-    let handler = unsafe { &*data.cast_const().cast::<H>() };
     let list = unsafe { input.as_ref() };
     let [buffer] = &list.mBuffers;
     if list.mNumberBuffers == 0 || buffer.mData.is_null() || buffer.mNumberChannels == 0 {
@@ -338,36 +378,37 @@ unsafe extern "C-unwind" fn receive<H: Fn(&Input<'_>) + Sync>(
             buffer.mDataByteSize as usize / size_of::<f32>(),
         )
     };
-    handler(&Input {
+    let received = Input {
         time: unsafe { time.as_ref() },
         samples,
         channels: buffer.mNumberChannels as usize,
-    });
+    };
+    unsafe { Gated::<H>::enter(data, |handler| handler(&received)) };
     NO_ERROR
 }
 
-pub struct InputProc<H> {
+pub struct InputProc<H: 'static> {
     device: Device,
     id: AudioDeviceIOProcID,
-    _handler: Box<H>,
+    _handler: Gated<H>,
 }
 
 impl<H: Fn(&Input<'_>) + Send + Sync> InputProc<H> {
     pub fn start(device: Device, handler: H) -> Result<Self, AudioError> {
-        let boxed = Box::new(handler);
+        let gated = Gated::new(handler);
         let mut id: AudioDeviceIOProcID = None;
         check(unsafe {
             AudioDeviceCreateIOProcID(
                 device,
                 Some(receive::<H>),
-                ptr::from_ref::<H>(&boxed).cast_mut().cast(),
+                gated.context(),
                 NonNull::from(&mut id),
             )
         })?;
         let input = Self {
             device,
             id,
-            _handler: boxed,
+            _handler: gated,
         };
         check(unsafe { AudioDeviceStart(input.device, input.id) })?;
         Ok(input)
@@ -385,41 +426,43 @@ impl<H> Drop for InputProc<H> {
     }
 }
 
-unsafe extern "C-unwind" fn changed<H: Fn() + Sync>(
+unsafe extern "C-unwind" fn changed<H: Fn() + 'static>(
     _: AudioObjectID,
     _: u32,
     _: NonNull<AudioObjectPropertyAddress>,
     data: *mut c_void,
 ) -> i32 {
-    let handler = unsafe { &*data.cast_const().cast::<H>() };
-    handler();
+    unsafe { Gated::<H>::enter(data, |handler| handler()) };
     NO_ERROR
 }
 
-pub struct SystemListener<H> {
+pub struct PropertyListener<H: 'static> {
+    object: AudioObjectID,
     addresses: Vec<AudioObjectPropertyAddress>,
     listener: AudioObjectPropertyListenerProc,
-    handler: Box<H>,
+    handler: Gated<H>,
 }
 
-impl<H: Fn() + Send + Sync> SystemListener<H> {
+impl<H: Fn() + Send + Sync> PropertyListener<H> {
     pub fn listen(
+        object: AudioObjectID,
         selectors: &[AudioObjectPropertySelector],
         handler: H,
     ) -> Result<Self, AudioError> {
         let mut listener = Self {
+            object,
             addresses: Vec::with_capacity(selectors.len()),
             listener: Some(changed::<H>),
-            handler: Box::new(handler),
+            handler: Gated::new(handler),
         };
         for selector in selectors {
             let property = address(*selector, Scope::Global);
             check(unsafe {
                 AudioObjectAddPropertyListener(
-                    SYSTEM,
+                    object,
                     NonNull::from(&property),
                     listener.listener,
-                    listener.data(),
+                    listener.handler.context(),
                 )
             })?;
             listener.addresses.push(property);
@@ -428,21 +471,15 @@ impl<H: Fn() + Send + Sync> SystemListener<H> {
     }
 }
 
-impl<H> SystemListener<H> {
-    fn data(&self) -> *mut c_void {
-        ptr::from_ref::<H>(&self.handler).cast_mut().cast()
-    }
-}
-
-impl<H> Drop for SystemListener<H> {
+impl<H> Drop for PropertyListener<H> {
     fn drop(&mut self) {
         for property in &self.addresses {
             let removed = check(unsafe {
                 AudioObjectRemovePropertyListener(
-                    SYSTEM,
+                    self.object,
                     NonNull::from(property),
                     self.listener,
-                    self.data(),
+                    self.handler.context(),
                 )
             });
             if let Err(error) = removed {
