@@ -2,7 +2,7 @@ import { Channel, invoke, type InvokeArgs } from '@tauri-apps/api/core';
 import { z } from 'zod';
 import { readAndroidClockOffset } from '../audioSession/android.js';
 import { probeClockOffset } from '../audioSession/clockOffset.js';
-import { type NativeInputAccess } from '../audioSession/engineAudioSession.js';
+import { type NativePhone } from '../audioSession/engineAudioSession.js';
 import {
   recordingLatencyCalibrationClickVerdicts,
   recordingLatencyCalibrationOutcomeKinds,
@@ -223,7 +223,7 @@ export type NativeBridge = {
   ) => Promise<NativeMeasured>;
   openMicrophone: (
     deviceId: string | undefined,
-    phone: NativeInputAccess,
+    phone: NativePhone,
   ) => Promise<NativeOpenedInput>;
   closeMicrophone: () => Promise<void>;
   setInputGain: (gain: number) => Promise<void>;

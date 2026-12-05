@@ -106,7 +106,11 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   belongs to the engine. There the `engine` plugin lists the inputs by their port's
   UID, tells their changes, reads the permission to record and opens the app's
   settings (`src-tauri/src/engine/inputs.rs`), and `open_microphone` asks for the
-  permission once before the engine opens its microphone.
+  permission once before the engine opens its microphone. On Android and Windows
+  the app with the feature hears the microphone through the engine itself
+  (`src-tauri/src/engine/microphone.rs`); on Windows the `microphone` plugin still
+  lists the devices and their changes, and the page gives the engine the system's
+  id of the device it chose.
 - The native engine closes with the main window, and on macOS and iOS also when the
   system tells that the page's process died, since no page is left to stop the song.
   iOS then loads the page again; macOS leaves the window blank. Tauri has this hook
