@@ -321,12 +321,14 @@ the capacity of a core cannot be read, the thread runs where the system puts it.
 On Windows it is `wasapi.rs`: a shared stream on the output that is the system's
 default when it opens, at the smallest period `IAudioClient3` gives, then, where
 the device mixes at another rate or another count of channels, with the system's
-own conversion. Its audio thread runs as "Pro Audio" of the multimedia scheduler,
-wakes once a period and keeps written the fewest whole periods that hold 256
-frames. WASAPI counts no underruns, so the thread takes one when the stream's
-clock falls behind the performance counter by more than half a period between
-two groups of 8 readings. The arithmetic of its periods, `periods.rs`, builds and is
-tested on every system. The output's thread, which a lost stream has to wake, is
+own conversion. Each attempt asks for the raw mode, which leaves out the effects of
+the device's driver; where the device refuses it, the attempt opens the usual
+stream and says so in the log, and the path it reports names the mode. Its audio
+thread runs as "Pro Audio" of the multimedia scheduler, wakes once a period and
+keeps written the fewest whole periods that hold 256 frames. WASAPI counts no
+underruns, so the thread takes one when the stream's clock falls behind the
+performance counter by more than half a period between two groups of 8 readings.
+The arithmetic of its periods, `periods.rs`, builds and is tested on every system. The output's thread, which a lost stream has to wake, is
 parked, so there it reads the position 32 times a second.
 
 On macOS and iOS it is `apple/output.rs`, over the system's output unit, which takes

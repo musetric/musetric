@@ -10,9 +10,9 @@ use std::{
 
 use musetric_dsp::BoxedError;
 use wasapi::{
-    AudioClient, AudioClientProperties, AudioClock, AudioRenderClient, DeviceEnumerator, Direction,
-    Handle, SampleType, StreamCategory, StreamMode, TimingMode, WasapiError, WaveFormat,
-    deinitialize, initialize_mta,
+    AudioClient, AudioClientProperties, AudioClock, AudioRenderClient, Device, DeviceEnumerator,
+    Direction, Handle, SampleType, StreamCategory, StreamMode, StreamOption, TimingMode,
+    WasapiError, WaveFormat, deinitialize, initialize_mta,
 };
 use windows::{Win32::Foundation::E_FAIL, core::HRESULT};
 
@@ -215,6 +215,22 @@ fn initialize(attempt: Attempt, client: &mut AudioClient) -> Result<Option<u32>,
     }
 }
 
+fn client_of(
+    device: &Device,
+    attempt: Attempt,
+    raw: bool,
+) -> Result<(AudioClient, Option<u32>), WasapiError> {
+    let mut client = device.get_iaudioclient()?;
+    let properties = AudioClientProperties::new().set_category(StreamCategory::Other);
+    client.set_properties(if raw {
+        properties.set_option(StreamOption::Raw)
+    } else {
+        properties
+    })?;
+    let period = initialize(attempt, &mut client)?;
+    Ok((client, period))
+}
+
 impl Stream {
     fn open(
         attempt: Attempt,
@@ -222,9 +238,15 @@ impl Stream {
         audio: AudioThread,
     ) -> Result<(Self, Granted), BoxedError> {
         let device = DeviceEnumerator::new()?.get_default_device(Direction::Render)?;
-        let mut client = device.get_iaudioclient()?;
-        client.set_properties(AudioClientProperties::new().set_category(StreamCategory::Other))?;
-        let period = initialize(attempt, &mut client)?.ok_or("the device gave no period")?;
+        let (client, given, raw) = match client_of(&device, attempt, true) {
+            Ok((client, period)) => (client, period, true),
+            Err(refusal) => {
+                let (client, period) = client_of(&device, attempt, false)?;
+                log::warn!("the output opens without its raw mode: {refusal}");
+                (client, period, false)
+            }
+        };
+        let period = given.ok_or("the device gave no period")?;
         let buffer = client.get_buffer_size()?;
         let kept = kept_frames(period, buffer).ok_or_else(|| {
             format!("the device's buffer of {buffer} frames holds no period of {period}")
@@ -264,8 +286,9 @@ impl Stream {
                 mix.get_nchannels()
             ),
         };
+        let mode = if raw { "raw" } else { "normal" };
         let granted = Granted {
-            path: format!("WASAPI shared, {way}{priority}"),
+            path: format!("WASAPI shared {mode}, {way}{priority}"),
             burst_frames: period.cast_signed(),
             buffer_frames: kept.cast_signed(),
             capacity_frames: (buffer / period * period).cast_signed(),
