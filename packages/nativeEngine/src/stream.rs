@@ -314,7 +314,11 @@ impl OutputThread {
             return false;
         }
         self.audio.take_changes();
-        !self.audio.plays()
+        !self.audio.plays() && !self.keeps_open::<O>()
+    }
+
+    fn keeps_open<O: Output>(&self) -> bool {
+        O::REST.is_some() && self.shared.listening.load(Ordering::Acquire)
     }
 
     fn open_attempt<O: Output>(
@@ -380,7 +384,8 @@ impl OutputThread {
 
     fn keep_open<O: Output>(&self, stream: Stream<O>) -> Option<Stream<O>> {
         let reason = stream.loss();
-        let rests = reason.is_none() && stream.rested() && stream.audio.rest();
+        let rests =
+            reason.is_none() && stream.rested() && !self.keeps_open::<O>() && stream.audio.rest();
         if reason.is_none() && !rests {
             return Some(stream);
         }
@@ -439,7 +444,7 @@ impl OutputThread {
     }
 
     fn wait_for_play<O: Output>(&self, heard: Option<Heard>) {
-        while !self.quits() && !self.audio.plays() {
+        while !self.quits() && !self.audio.plays() && !self.keeps_open::<O>() {
             self.pass_pause::<O>(heard);
             self.audio.take_changes();
         }

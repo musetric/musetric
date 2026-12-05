@@ -30,6 +30,10 @@ const ENGINE_COMMANDS: &[&str] = &[
     "keep_loop_tries",
     "start_take",
     "answer",
+    "input_devices",
+    "watch_inputs",
+    "microphone_access",
+    "open_microphone_settings",
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {

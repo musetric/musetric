@@ -38,8 +38,8 @@ objc2-core-foundation = { version = "=0.3.2", default-features = false, features
 
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2-avf-audio = { version = "=0.3.2", default-features = false, features = ["std", "AVAudioApplication", "AVAudioSession", "AVAudioSessionRoute", "AVAudioSessionTypes", "block2"] }
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSError", "NSNotification"] }
-objc2-ui-kit = { version = "=0.3.2", default-features = false, features = ["std", "UIApplication"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSError", "NSNotification", "NSURL"] }
+objc2-ui-kit = { version = "=0.3.2", default-features = false, features = ["std", "UIApplication", "UIResponder", "block2"] }
 
 [dev-dependencies]
 assert_no_alloc = { version = "=1.1.2", default-features = false, features = ["warn_debug", "warn_release"] }

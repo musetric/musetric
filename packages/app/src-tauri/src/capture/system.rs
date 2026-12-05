@@ -7,8 +7,6 @@ use serde::Serialize;
 
 use super::chunk::Packet;
 
-pub(crate) const MICROPHONE_ACCESS_DENIED: &str = "microphone-access-denied";
-
 const MS_PER_SECOND: f64 = 1000.0;
 
 #[derive(Clone, Serialize)]

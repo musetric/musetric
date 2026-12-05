@@ -76,6 +76,8 @@ mod tray;
 #[cfg(desktop)]
 mod update;
 
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "ios"))]
+const MICROPHONE_ACCESS_DENIED: &str = "microphone-access-denied";
 const STARTUP_FAILURE: &str = "musetric could not start: ";
 const EXECUTOR_PREFIX: &str = "executor/";
 const MAIN_WINDOW: &str = "main";
@@ -124,6 +126,15 @@ mod mobile {
     #[tauri::mobile_entry_point]
     fn run() {
         super::run();
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn ask_microphone_permission() -> Result<(), String> {
+    if musetric_native_engine::apple::permission::ask_record_permission() {
+        Ok(())
+    } else {
+        Err(MICROPHONE_ACCESS_DENIED.to_owned())
     }
 }
 

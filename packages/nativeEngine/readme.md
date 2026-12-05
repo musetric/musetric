@@ -225,10 +225,11 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
   without a position, beside which a take would have no place, and gives up on a
   microphone that is silent for 3 s.
 - An output that rests, as one with a `REST` of zero does between a Stop and the
-  next Play, gives no position either: a microphone opened then is refused, and
-  one that is open closes 3 s later and says why. A take plays, so it never meets
-  this; on such a platform the level and the calibration need an open microphone
-  to keep the output from resting.
+  next Play, stays open while a microphone is open, and one opened then opens it
+  without a Play, so that the microphone has positions to be placed by. The
+  microphone opens only once the output is open again, never by the position it
+  left when it rested. Once the microphone closes, the output rests at the next
+  Stop, or at once if the song stands.
 - The thread ties the two streams 50 times a second by their positions. When the
   stream fails, it lets the callback read what was captured to the end; when the
   position stands for 3 s it does not wait for that. Then it cuts the take, gives
@@ -296,7 +297,8 @@ messenger does the rest:
   click could have been in it.
 
 The measure build counts the allocations of the callback with
-`assert_no_alloc`.
+`assert_no_alloc`, and on iOS those of the microphone's input callback in the same
+count.
 
 ## The output of a platform
 
@@ -493,7 +495,10 @@ the preferred one, or the system's choice; Bluetooth microphones are not among t
 since the session leaves out HFP, which would take the song down to its rate. An
 interruption, a reset of the media services, and a route that moves to another
 input fail the input at once; a route that lists no input, as one may while the
-session is inactive between two openings, does not.
+session is inactive between two openings, does not. `apple/inputs.rs` gives the app
+the session's available inputs, the current one and a watch of their changes, in the
+engine's category; `apple/permission.rs` asks for the permission to record once,
+when it is undetermined, and opens the app's settings.
 
 ## Rules
 

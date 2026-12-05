@@ -20,6 +20,21 @@ const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
 const MOST_LOST_FRAMES: f64 = 60.0 * 48_000.0;
 const LOADS: [Load; 3] = [Load::Idle, Load::Plain, Load::Stretched];
 
+static INPUT_ALLOCATIONS: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(all(target_os = "ios", feature = "measure"))]
+pub(crate) fn hear_counted(hear: impl FnOnce()) {
+    let before = assert_no_alloc::violation_count();
+    assert_no_alloc::assert_no_alloc(hear);
+    let counted = assert_no_alloc::violation_count() - before;
+    INPUT_ALLOCATIONS.fetch_add(counted, Ordering::Relaxed);
+}
+
+#[cfg(all(target_os = "ios", not(feature = "measure")))]
+pub(crate) fn hear_counted(hear: impl FnOnce()) {
+    hear();
+}
+
 #[expect(
     clippy::cast_precision_loss,
     reason = "a frame of the stream is far below the f64 mantissa"
@@ -156,7 +171,7 @@ impl AudioThread {
     }
 
     pub(crate) fn allocations(&self) -> u32 {
-        self.allocations.load(Ordering::Relaxed)
+        self.allocations.load(Ordering::Relaxed) + INPUT_ALLOCATIONS.load(Ordering::Relaxed)
     }
 
     pub(crate) fn load(&self) -> Load {

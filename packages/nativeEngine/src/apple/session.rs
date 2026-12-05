@@ -34,7 +34,7 @@ use super::{
 };
 use crate::{
     capture::Captured,
-    output::{Failure, SAMPLE_RATE},
+    output::{Failure, SAMPLE_RATE, hear_counted},
 };
 
 pub(super) const PATH: &str = "RemoteIO";
@@ -260,7 +260,7 @@ static SLOT: Mutex<Slot> = Mutex::new(Slot {
 static MISSED: AtomicI32 = AtomicI32::new(0);
 
 fn receive(time: &AudioTimeStamp, samples: Option<&[f32]>, channels: usize) {
-    match SLOT.try_lock() {
+    hear_counted(|| match SLOT.try_lock() {
         Ok(slot) => {
             if let Some(heard) = &slot.heard {
                 heard.receive(time, samples, channels);
@@ -269,7 +269,7 @@ fn receive(time: &AudioTimeStamp, samples: Option<&[f32]>, channels: usize) {
         Err(_) => {
             MISSED.fetch_add(1, Ordering::Relaxed);
         }
-    }
+    });
 }
 
 struct Joined {
@@ -350,20 +350,32 @@ impl Drop for Listener {
     }
 }
 
+fn set_category(session: &AVAudioSession) -> Result<(), AudioError> {
+    let (Some(category), options) = category() else {
+        return Err(AudioError::Unexpected(NO_CATEGORY));
+    };
+    let Some(mode) = (unsafe { AVAudioSessionModeDefault }) else {
+        return Err(AudioError::Unexpected(NO_MODE));
+    };
+    check("setCategory", unsafe {
+        session.setCategory_mode_options_error(category, mode, options)
+    })
+}
+
+pub(super) fn keep_category(session: &AVAudioSession) -> Result<(), AudioError> {
+    let (category, options) = category();
+    let current = unsafe { session.category() };
+    let kept = category.is_some_and(|ours| *ours == *current)
+        && unsafe { session.categoryOptions() } == options;
+    if kept { Ok(()) } else { set_category(session) }
+}
+
 struct ActiveSession(Retained<AVAudioSession>);
 
 impl ActiveSession {
     fn activate(buffer_frames: u32) -> Result<Self, AudioError> {
-        let (Some(category), options) = category() else {
-            return Err(AudioError::Unexpected(NO_CATEGORY));
-        };
-        let Some(mode) = (unsafe { AVAudioSessionModeDefault }) else {
-            return Err(AudioError::Unexpected(NO_MODE));
-        };
         let session = unsafe { AVAudioSession::sharedInstance() };
-        check("setCategory", unsafe {
-            session.setCategory_mode_options_error(category, mode, options)
-        })?;
+        set_category(&session)?;
         prefer("setPreferredSampleRate", unsafe {
             session.setPreferredSampleRate_error(f64::from(SAMPLE_RATE))
         });
