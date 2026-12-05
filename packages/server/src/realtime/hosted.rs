@@ -409,11 +409,12 @@ mod tests {
     use serde_json::Value;
     use tokio::{
         runtime::Handle,
+        spawn,
         sync::mpsc::UnboundedReceiver,
-        time::{advance, sleep, timeout},
+        time::{Instant, advance, sleep, timeout},
     };
 
-    use super::{HostedTake, STORE_LIMIT, STORED_FRAMES, TakeEnd, TakeKept, TakeState};
+    use super::{HostedTake, STORE_LIMIT, STORED_FRAMES, TakeEnd, TakeKept, TakeState, lock};
     use crate::{
         blobs::recording_area,
         garbage::collect,
@@ -967,22 +968,33 @@ mod tests {
         (kept, obstacle)
     }
 
+    async fn give_the_disk_back_when_the_take_gives_up(
+        take: &HostedTake,
+        obstacle: PathBuf,
+    ) -> Instant {
+        let samples = take.samples.clone().expect("the take should take samples");
+        let progress = Arc::clone(&take.progress);
+        let given_back = spawn(async move {
+            samples.closed().await;
+            assert_eq!(*lock(&progress.state), TakeState::Saving);
+            remove_dir(obstacle).expect("the obstacle should go");
+            Instant::now()
+        });
+        given_back.await.expect("the disk should be given back")
+    }
+
     #[tokio::test(start_paused = true)]
     async fn saves_what_it_stored_before_the_disk_refused_the_rest() {
         let host = Host::create();
         let take = host.start("take");
         let (kept, obstacle) = store_a_part(&host, &take).await;
+        let refused = Instant::now();
 
-        let mut waited = Duration::ZERO;
-        while take.state() != TakeState::Saving {
-            assert_eq!(take.state(), TakeState::Recording);
-            waited += Duration::from_millis(1);
-            advance(Duration::from_millis(1)).await;
-        }
-        remove_dir(obstacle).expect("the obstacle should go");
+        let given_back = give_the_disk_back_when_the_take_gives_up(&take, obstacle).await;
         wait_until("the take should end", || has_ended(&take)).await;
 
-        assert!(waited >= STORE_LIMIT, "it gave up after {waited:?}");
+        let held = given_back - refused;
+        assert!(held >= STORE_LIMIT, "it gave up after {held:?}");
         assert_eq!(
             take.state(),
             TakeState::Ended(TakeEnd {
