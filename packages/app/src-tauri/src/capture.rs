@@ -1,7 +1,5 @@
 mod chunk;
 #[cfg(target_os = "macos")]
-mod coreaudio;
-#[cfg(target_os = "macos")]
 mod macos;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod plugin;
