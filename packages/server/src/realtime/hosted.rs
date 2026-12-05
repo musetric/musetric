@@ -101,8 +101,7 @@ impl LiveTake {
 
     fn open(&self, start: &TakeStart) {
         let mut held = lock(&self.held);
-        self.rooms
-            .broadcast_event(self.project_id, &events::recording_started(start));
+        self.rooms.run_hosted_take(self.project_id, start);
         for chunk in held.take().into_iter().flatten() {
             self.send(&chunk);
         }
@@ -676,6 +675,21 @@ mod tests {
                 ("recording.list", None),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn tells_a_page_that_joins_of_the_take_only_while_it_runs() {
+        let host = Host::create();
+        let mut take = host.start("take");
+        wait_for(&take, TakeState::Recording).await;
+
+        let (_, mut page) = host.rooms.join(1);
+
+        let shown = read_shown(&mut page);
+        assert_eq!(events_of(&shown), [("recording.started", Some("take"))]);
+        settle(&mut take).await;
+        let (_, mut late) = host.rooms.join(1);
+        assert_eq!(read_shown(&mut late), []);
     }
 
     async fn expect_bridged(missing: usize) {
