@@ -1,17 +1,13 @@
 use std::{
     sync::{
-        Arc, Mutex, Weak,
+        Arc, Mutex,
         atomic::Ordering,
         mpsc::{self, Sender},
     },
     thread::{self, JoinHandle},
 };
 
-use musetric_dsp::{
-    page_window::Placement,
-    player::{Command, Transport},
-    render::STEM_COUNT,
-};
+use musetric_dsp::{page_window::Placement, player::Command, render::STEM_COUNT};
 
 pub use musetric_dsp::{
     page_window::Window,
@@ -27,6 +23,7 @@ use crate::{
     open,
     output::{AudioThread, Output, SAMPLE_RATE, Started},
     pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Track},
+    remote::{Card, Follower, Remote},
     stream::OutputThread,
 };
 
@@ -60,20 +57,6 @@ struct PageFailures(Arc<dyn Page>);
 impl Failures for PageFailures {
     fn failed(&self, reason: String) {
         self.0.failed(&reason);
-    }
-}
-
-pub struct Interrupter(Weak<Mutex<Data>>);
-
-impl Interrupter {
-    pub fn interrupt(&self) -> Result<(), String> {
-        let Some(held) = self.0.upgrade() else {
-            return Ok(());
-        };
-        let mut data = held.lock().map_err(|_| POISONED)?;
-        data.control
-            .apply(Command::Transport(Transport::Interrupt))
-            .map_err(|refused| refused.to_string())
     }
 }
 
@@ -121,6 +104,7 @@ impl Native {
     pub fn start<O: Output>(
         masters: Arc<dyn Masters>,
         page: Arc<dyn Page>,
+        card: Option<Arc<dyn Card>>,
     ) -> Result<Self, String> {
         let engine = open(SAMPLE_RATE);
         let data = Arc::new(Mutex::new(Data {
@@ -160,6 +144,8 @@ impl Native {
             page,
             orders: orders.clone(),
             shared: Arc::clone(&shared),
+            follower: card.map(Follower::new),
+            clock_nanos: O::clock_nanos,
         };
         let threads = vec![
             output,
@@ -178,14 +164,21 @@ impl Native {
     }
 
     #[must_use]
-    pub fn interrupter(&self) -> Interrupter {
-        Interrupter(Arc::downgrade(&self.data))
+    pub fn remote(&self) -> Remote {
+        Remote::new(&self.data)
     }
 
-    pub fn started(&self) -> Result<Started, String> {
-        let held = self.shared.started.lock().map_err(|_| POISONED)?;
-        held.clone()
-            .ok_or_else(|| "the output has not started".to_owned())
+    #[must_use]
+    pub fn started(&self) -> Option<Started> {
+        self.shared.started.lock().ok()?.clone()
+    }
+
+    #[must_use]
+    pub fn describe_output(&self) -> String {
+        self.started().map_or_else(
+            || "no output until the first Play".to_owned(),
+            |started| started.describe(),
+        )
     }
 
     pub fn command(&self, words: &[f64]) -> Result<(), String> {
@@ -327,7 +320,7 @@ impl Native {
     pub fn measured(&self) -> Result<Measured, String> {
         let clock = *self.shared.clock.lock().map_err(|_| POISONED)?;
         Ok(Measured {
-            output: self.started()?.describe(),
+            output: self.describe_output(),
             underruns: clock.map_or(0, |found| found.xruns),
             allocations: clock.map_or(0, |found| found.allocations),
             #[cfg(feature = "measure")]

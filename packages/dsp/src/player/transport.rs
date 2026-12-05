@@ -1,6 +1,8 @@
 use std::mem;
 
-use super::{Arm, Event, Latency, Player, PlayheadLine, Setting, Transport, range::PlayRange};
+use super::{
+    Arm, Event, Latency, Player, PlayheadLine, Remote, Setting, Transport, range::PlayRange,
+};
 
 impl Player {
     const fn sounding(&self) -> bool {
@@ -44,13 +46,20 @@ impl Player {
                 command,
                 revision,
                 latency,
-            } => self.play(command, revision, latency),
+                pauses,
+            } => {
+                self.meet(command, revision);
+                if self.mounted && pauses >= self.pauses {
+                    self.play(latency);
+                }
+                self.ack(false);
+            }
             Transport::Stop {
                 command,
                 revision,
                 frame,
             } => self.stop(command, revision, frame),
-            Transport::Interrupt => self.interrupt(),
+            Transport::Remote(remote) => self.obey(remote),
             Transport::SetFrozen { command, frozen } => {
                 self.command = command;
                 self.held.frozen = frozen;
@@ -72,6 +81,7 @@ impl Player {
             } => {
                 self.revision = revision;
                 self.apply_latency(latency);
+                self.renderer.settle_tempo();
                 let placement = self.placement();
                 let arm = Arm { take, frame, pass };
                 self.recording.start(arm, &placement, &mut self.outbox);
@@ -114,29 +124,36 @@ impl Player {
         self.recording.reset_input(self.input_latency);
     }
 
-    fn play(&mut self, command: f64, revision: f64, latency: Latency) {
+    const fn meet(&mut self, command: f64, revision: f64) {
         self.command = command;
-        self.revision = revision;
-        if !self.mounted {
-            self.ack(false);
-            return;
-        }
+        self.revision = self.revision.max(revision);
+    }
+
+    fn play(&mut self, latency: Latency) {
         self.apply_latency(latency);
+        self.roll_from_rest();
+        self.own_place = false;
+    }
+
+    fn roll_from_rest(&mut self) {
         self.metronome.seek(self.timeline.frame());
         self.playing = true;
-        self.interrupted = false;
         self.reset_recording_input();
-        self.ack(false);
     }
 
     fn stop(&mut self, command: f64, revision: f64, asked: f64) {
-        self.command = command;
-        self.revision = revision;
-        let frame = if mem::take(&mut self.interrupted) {
+        self.meet(command, revision);
+        let frame = if mem::take(&mut self.own_place) {
             self.timeline.frame()
         } else {
             asked
         };
+        self.halt(frame);
+        self.ack(false);
+        self.request_window(self.timeline.frame(), true);
+    }
+
+    fn halt(&mut self, frame: f64) {
         let sound_end = if self.playing && !self.held.frozen {
             let started = self.glide.start(
                 self.heard(),
@@ -158,22 +175,52 @@ impl Player {
             self.publish_held();
         }
         self.metronome.clear();
+    }
+
+    fn obey(&mut self, order: Remote) {
+        match order {
+            Remote::Toggle if self.playing => self.pause_remotely(),
+            Remote::Pause => self.pause_remotely(),
+            Remote::Toggle | Remote::Play => self.play_remotely(),
+            Remote::Seek { frame } => {
+                self.revision += 1.0;
+                let song = frame.min(self.frame_count - 1.0).max(0.0);
+                let place = self.range.map_or(song, |bounds| bounds.clamp(song));
+                self.jump(place);
+            }
+        }
+        self.own_place = true;
         self.ack(false);
         self.request_window(self.timeline.frame(), true);
     }
 
-    fn interrupt(&mut self) {
+    fn pause_remotely(&mut self) {
+        self.pauses += 1.0;
         if self.playing {
-            self.stop(self.command, self.revision, self.timeline.frame());
-            self.interrupted = true;
+            self.halt(self.timeline.frame());
         }
     }
 
+    fn play_remotely(&mut self) {
+        if !self.mounted || self.playing {
+            return;
+        }
+        if let Some(once) = self.range.filter(|bounds| !bounds.cycle) {
+            self.lay_range(Some(once.cycled()));
+        }
+        self.roll_from_rest();
+    }
+
     fn seek(&mut self, command: f64, revision: f64, frame: f64) {
-        self.command = command;
-        self.revision = revision;
-        self.interrupted = false;
-        self.glide.seek(frame, revision);
+        self.meet(command, revision);
+        self.own_place = false;
+        self.jump(frame);
+        self.request_window(frame, true);
+        self.ack(false);
+    }
+
+    fn jump(&mut self, frame: f64) {
+        self.glide.seek(frame, self.revision);
         self.timeline.begin(frame);
         if self.recording.active() {
             let placement = self.placement();
@@ -185,19 +232,21 @@ impl Player {
         if !self.glide.active() {
             self.publish_held();
         }
-        self.request_window(frame, true);
-        self.ack(false);
     }
 
     fn set_range(&mut self, command: f64, range: Option<PlayRange>) {
+        self.lay_range(range);
+        self.request_window(self.timeline.frame(), true);
+        self.command = command;
+        self.ack(false);
+    }
+
+    fn lay_range(&mut self, range: Option<PlayRange>) {
         self.glide.clear();
         self.range = range;
         self.renderer
             .set_range(range.as_ref().map(PlayRange::rendered));
         self.renderer.refill();
-        self.request_window(self.timeline.frame(), true);
-        self.command = command;
-        self.ack(false);
     }
 
     pub(super) fn end_playback(&mut self, frame: f64) {
@@ -211,6 +260,7 @@ impl Player {
         self.metronome.clear();
         self.publish_held();
         self.ack(true);
+        self.revision += 1.0;
     }
 
     pub(super) fn mount(&mut self, frame_count: f64) {
@@ -222,7 +272,7 @@ impl Player {
         self.renderer.refill();
         self.timeline.begin(0.0);
         self.playing = false;
-        self.interrupted = false;
+        self.own_place = false;
         self.reset_recording_input();
         self.publish_held();
         self.ack(false);

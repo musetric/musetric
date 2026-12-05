@@ -30,9 +30,14 @@ export type CreatePlaybackSettingsOptions = {
   nextCommand: () => number;
 };
 
+type OwnPlaybackSettings = PlaybackSettings & {
+  readLatency: () => EngineLatency;
+  followCycle: () => void;
+};
+
 export const createPlaybackSettings = (
   options: CreatePlaybackSettingsOptions,
-): PlaybackSettings & { readLatency: () => EngineLatency } => {
+): OwnPlaybackSettings => {
   const { port, store, sampleRate } = options;
 
   const sendStemVolume = (stemType: StemType) => {
@@ -127,6 +132,13 @@ export const createPlaybackSettings = (
       ) {
         publishRange();
       }
+    },
+    followCycle: () => {
+      store.update((state) => {
+        state.rangeRepeat = 'cycle';
+        state.rangeStopFrame = undefined;
+      });
+      sentRange = readRange();
     },
     readLatency,
     sendLatency: () => {

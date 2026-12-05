@@ -41,7 +41,11 @@ export type EngineMeasured = {
 };
 
 export type EngineCommandMethods = {
-  play: (message: { command: number; revision: number }) => void;
+  play: (message: {
+    command: number;
+    revision: number;
+    pauses: number;
+  }) => void;
   stop: (message: {
     command: number;
     revision: number;
@@ -89,7 +93,9 @@ export type EngineEventMethods = {
     revision: number;
     positionJump?: true;
     glide?: true;
+    pauses: number;
   }) => void;
+  outputClosed: () => void;
   mounted: () => void;
   recordingPassStarted: () => void;
   recordingPassEnded: (message: { complete: boolean }) => void;

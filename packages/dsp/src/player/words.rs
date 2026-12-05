@@ -92,10 +92,11 @@ fn setting(kind: PlayerCommandKind, fields: &[f64]) -> Option<Setting> {
 
 fn transport(kind: PlayerCommandKind, fields: &[f64]) -> Option<Transport> {
     let order = match (kind, fields) {
-        (PlayerCommandKind::Play, &[command, revision, total, input]) => Transport::Play {
+        (PlayerCommandKind::Play, &[command, revision, total, input, pauses]) => Transport::Play {
             command,
             revision,
             latency: Latency::new(total, input)?,
+            pauses,
         },
         (PlayerCommandKind::Stop, &[command, revision, frame]) => Transport::Stop {
             command,
@@ -199,6 +200,7 @@ fn push_ack(words: &mut Vec<f64>, ack: &Ack) {
         ack.revision,
         bit(ack.ended),
         bit(ack.glide),
+        ack.pauses,
     ]);
 }
 
@@ -291,7 +293,7 @@ fn kind_of_event(word: f64) -> Option<PlayerEventKind> {
 pub fn event_length(words: &[f64]) -> Option<usize> {
     let (&word, fields) = words.split_first()?;
     let length = match kind_of_event(word)? {
-        PlayerEventKind::Ack => 8,
+        PlayerEventKind::Ack => 9,
         PlayerEventKind::Mounted | PlayerEventKind::RecordingPassStarted => 1,
         PlayerEventKind::Playhead => 13,
         PlayerEventKind::RequestWindow => 5,
@@ -300,6 +302,62 @@ pub fn event_length(words: &[f64]) -> Option<usize> {
         PlayerEventKind::RecordingChunk => 5 + usize::try_from(whole(*fields.get(3)?)?).ok()?,
     };
     (length <= words.len()).then_some(length)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    Mounted,
+    Told { playing: bool, frame: f64 },
+    Heard(PlayheadLine),
+}
+
+#[must_use]
+pub fn place(words: &[f64]) -> Option<Place> {
+    let (&word, fields) = words.split_first()?;
+    match (kind_of_event(word)?, fields) {
+        (PlayerEventKind::Ack, &[_, playing, _, frame, ..]) => Some(Place::Told {
+            playing: flag(playing)?,
+            frame,
+        }),
+        (PlayerEventKind::Mounted, _) => Some(Place::Mounted),
+        (PlayerEventKind::Playhead, _) => line(fields).map(Place::Heard),
+        _ => None,
+    }
+}
+
+fn line(fields: &[f64]) -> Option<PlayheadLine> {
+    let &[
+        heard,
+        frame,
+        revision,
+        output_frame,
+        start_output_frame,
+        rate,
+        end_frame,
+        offset_set,
+        offset,
+        looped,
+        from,
+        to,
+    ] = fields
+    else {
+        return None;
+    };
+    Some(PlayheadLine {
+        shape: if flag(heard)? {
+            Shape::Heard
+        } else {
+            Shape::Held
+        },
+        frame,
+        revision,
+        output_frame,
+        start_output_frame,
+        rate,
+        end_frame,
+        output_offset: flag(offset_set)?.then_some(offset),
+        loop_span: flag(looped)?.then_some(Loop { from, to }),
+    })
 }
 
 #[must_use]

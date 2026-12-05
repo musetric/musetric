@@ -16,7 +16,7 @@ motions[PlayerMotionKind.Rolling] = 'rolling';
 motions[PlayerMotionKind.Held] = 'held';
 motions[PlayerMotionKind.Buffering] = 'buffering';
 
-export const ackWordCount = 8;
+export const ackWordCount = 9;
 export const playheadWordCount = 13;
 export const windowWordCount = 5;
 
@@ -36,6 +36,7 @@ export const readAck = (words: Float64Array, at: number): PlayingMessage => ({
   revision: words[at + 5],
   positionJump: words[at + 6] === 1 ? true : undefined,
   glide: words[at + 7] === 1 ? true : undefined,
+  pauses: words[at + 8],
 });
 
 type PlayheadValue = Parameters<EnginePlayheadMethods['publish']>[0];
@@ -74,6 +75,7 @@ export const commandWords = {
     message.revision,
     message.latencyFrameCount,
     message.inputLatencyFrameCount,
+    message.pauses,
   ],
   stop: (message: Command<'stop'>) => [
     PlayerCommandKind.Stop,

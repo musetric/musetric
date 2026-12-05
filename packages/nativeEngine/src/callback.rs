@@ -10,7 +10,7 @@ use std::{
 };
 
 use musetric_dsp::{
-    player::{CHUNK_FRAMES, Event, Player, words},
+    player::{CHUNK_FRAMES, Command, Event, Load, Player, Remote, Transport, words},
     render::{CHANNELS, QUANTUM},
     stretch::Queued,
 };
@@ -156,12 +156,46 @@ impl Callback {
         self.queues.times.record(started.elapsed());
     }
 
+    #[must_use]
+    pub fn load(&self) -> Load {
+        if self.failed {
+            Load::Idle
+        } else {
+            self.player.load()
+        }
+    }
+
     pub(crate) fn lose_output(&mut self) {
         self.player.lose_output();
     }
 
     pub(crate) fn take_output(&mut self, later: f64) {
         self.player.take_output(later);
+    }
+
+    pub(crate) const fn plays(&self) -> bool {
+        !self.failed && self.player.playing()
+    }
+
+    pub(crate) fn pause(&mut self) {
+        let order = Transport::Remote(Remote::Pause);
+        self.player.apply(self.frame, Command::Transport(order));
+    }
+
+    pub(crate) fn skip_until(&mut self, until: f64) {
+        let quanta = ((until - self.delivered()) / QUANTUM_FRAMES).floor();
+        self.frame += (quanta - 1.0).max(0.0) * QUANTUM_FRAMES;
+    }
+
+    pub(crate) fn has_changes(&self) -> bool {
+        !self.queues.changes.is_empty()
+    }
+
+    pub(crate) fn take_changes(&mut self) {
+        self.pass(QUANTUM);
+        while !self.queues.changes.is_empty() {
+            self.pass(QUANTUM);
+        }
     }
 
     pub(crate) fn pass(&mut self, frames: usize) {

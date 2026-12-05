@@ -1,7 +1,9 @@
+mod pace;
 mod takes;
 mod time_pitch;
 mod whole;
 
+pub use pace::Pace;
 pub use takes::{LaidPieces, Piece, Segment, TakeMix, Takes, Target, lay_out, stretches};
 pub use time_pitch::{Block, Fill, Start, TimePitch, js_round};
 pub use whole::{QUANTUM, Song, StemLayout, TrackPages, render_song};
@@ -11,6 +13,7 @@ use crate::{
     page_mix::{LoopRange, MixRequest, PageMixer},
     stretch::Queued,
 };
+use pace::Tempo;
 
 const STEM_TRACK: &str = "A take cannot lie on the track of a stem";
 
@@ -63,6 +66,7 @@ pub struct Renderer {
     lead: TimePitch,
     takes: Takes,
     target: Target,
+    tempo: Tempo,
     recording_volume: f32,
     lead_output: Vec<f32>,
 }
@@ -120,6 +124,7 @@ impl Renderer {
             lead,
             takes: Takes::new(sample_rate),
             target: Target::ORIGINAL,
+            tempo: Tempo::new(Target::ORIGINAL.tempo),
             recording_volume: 1.0,
             lead_output: Vec::with_capacity(CHANNELS * QUANTUM),
         }
@@ -132,7 +137,7 @@ impl Renderer {
     #[must_use]
     pub fn ready(&self, frame: i64) -> bool {
         let behind = !(self.song.bypassed() && self.lead.bypassed());
-        let takes_behind = behind || stretches(self.target, self.takes.pieces());
+        let takes_behind = behind || self.stretches();
         self.mixer.ready(frame, behind)
             && self
                 .mixer
@@ -176,10 +181,23 @@ impl Renderer {
         }
     }
 
-    pub const fn set_tempo(&mut self, tempo: f64) {
+    pub fn set_tempo(&mut self, tempo: f64) {
         self.target.tempo = tempo;
-        self.song.set_tempo(tempo);
-        self.lead.set_tempo(tempo);
+        match self.song.sounding_latency() {
+            Some(latency) => self.tempo.turn(tempo, latency),
+            None => self.tempo.set(tempo),
+        }
+        self.keep_pace(self.tempo.now());
+    }
+
+    const fn keep_pace(&mut self, pace: Pace) {
+        self.song.set_pace(pace);
+        self.lead.set_pace(pace);
+    }
+
+    pub fn settle_tempo(&mut self) {
+        self.tempo.settle();
+        self.keep_pace(self.tempo.now());
     }
 
     pub const fn set_transpose(&mut self, semitones: i32) {
@@ -204,6 +222,7 @@ impl Renderer {
     }
 
     pub fn reset(&mut self) {
+        self.settle_tempo();
         self.song.reset(Start::AtOnce);
         self.lead.reset(Start::AtOnce);
     }
@@ -227,6 +246,7 @@ impl Renderer {
     }
 
     pub fn rest(&mut self, frame: i64) {
+        self.settle_tempo();
         let lead_apart = self.lead_apart();
         let mask = self.song_stems();
         let Self {
@@ -249,6 +269,11 @@ impl Renderer {
         }
     }
 
+    #[must_use]
+    pub fn stretches(&self) -> bool {
+        stretches(self.target, self.takes.pieces())
+    }
+
     pub fn work(&mut self, queued: Queued) {
         self.song.work(queued);
         self.lead.work(queued);
@@ -262,6 +287,8 @@ impl Renderer {
     pub fn render_parts(&mut self, parts: Parts, quantum: Quantum, output: &mut [f32]) -> usize {
         let Quantum { frame, take_frame } = quantum;
         let frames = output.len() / CHANNELS;
+        let pace = self.tempo.pass(frames);
+        self.keep_pace(pace);
         let lead_apart = self.lead_apart();
         let mask = self.song_stems();
         let Self {
@@ -273,6 +300,7 @@ impl Renderer {
             target,
             recording_volume,
             lead_output,
+            ..
         } = self;
         output.fill(0.0);
         let processed = if parts.song {
@@ -295,7 +323,11 @@ impl Renderer {
         {
             let mix = TakeMix {
                 song_frame,
-                target: *target,
+                target: Target {
+                    tempo: pace.heard,
+                    ..*target
+                },
+                pace,
                 volume: *recording_volume,
             };
             if parts.song {

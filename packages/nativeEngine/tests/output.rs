@@ -17,17 +17,20 @@ mod tests {
         native::{Mount, Native, StemLayout},
         output::{AudioThread, Failure, Granted, Output, Position},
         pages::{Blob, Masters},
+        remote::{Card, NowPlaying},
     };
 
     const BURST: i32 = 96;
     const CAPACITY: i32 = 4 * BURST;
     const CALLBACK_FRAMES: [usize; 2] = [117, 118];
     const HELD_SAMPLES: usize = 8_000_000;
-    const PATIENCE: Duration = Duration::from_secs(5);
+    const PATIENCE: Duration = Duration::from_secs(8);
     const ONCE: Duration = Duration::from_millis(250);
+    const REST: Duration = Duration::from_millis(200);
     const LOST: NonZeroI32 = NonZeroI32::MIN;
     const SONG_FRAMES: i32 = 48_000 * 60;
     const BEAT_FRAMES: usize = 2_400;
+    const ALL_PAUSES: f64 = 1_000.0;
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Attempt {
@@ -47,6 +50,7 @@ mod tests {
         loud: AtomicBool,
         refusing: AtomicBool,
         placeless: AtomicBool,
+        now: AtomicI64,
     }
 
     impl Stage {
@@ -61,6 +65,7 @@ mod tests {
                 loud: AtomicBool::new(false),
                 refusing: AtomicBool::new(false),
                 placeless: AtomicBool::new(false),
+                now: AtomicI64::new(0),
             }
         }
 
@@ -109,6 +114,7 @@ mod tests {
 
     trait Scene: 'static {
         const ATTEMPTS: &'static [Attempt];
+        const REST: Option<Duration>;
 
         fn stage() -> &'static Stage;
     }
@@ -156,8 +162,10 @@ mod tests {
 
         const ATTEMPTS: &'static [Attempt] = S::ATTEMPTS;
 
+        const REST: Option<Duration> = S::REST;
+
         fn clock_nanos() -> i64 {
-            0
+            S::stage().now.load(Ordering::SeqCst)
         }
 
         fn open(attempt: Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String> {
@@ -169,6 +177,7 @@ mod tests {
             if attempt == Attempt::Lost {
                 failure.report(LOST);
             }
+            stage.paused.store(false, Ordering::SeqCst);
             *locked(&stage.failure) = Some(failure);
             *locked(&stage.audio) = Some(audio.clone());
             let written = Arc::new(AtomicI64::new(0));
@@ -209,9 +218,9 @@ mod tests {
                 self.attempt == Attempt::Played && !S::stage().placeless.load(Ordering::SeqCst);
             placed.then_some(Position {
                 frame: written - i64::from(BURST),
-                nanos: 1,
+                nanos: Self::clock_nanos(),
                 written,
-                written_nanos: 2,
+                written_nanos: Self::clock_nanos(),
             })
         }
 
@@ -254,6 +263,8 @@ mod tests {
         failures: Mutex<Vec<String>>,
         clock: Mutex<Option<Clock>>,
         reports: Mutex<Vec<String>>,
+        closures: Mutex<Vec<String>>,
+        cards: Mutex<Vec<Option<NowPlaying>>>,
     }
 
     impl Page for Seen {
@@ -269,6 +280,20 @@ mod tests {
 
         fn reopened(&self, report: &str) {
             locked(&self.reports).push(report.to_owned());
+        }
+
+        fn closed(&self, reason: &str) {
+            locked(&self.closures).push(reason.to_owned());
+        }
+    }
+
+    impl Card for Seen {
+        fn show(&self, now: &NowPlaying) {
+            locked(&self.cards).push(Some(*now));
+        }
+
+        fn clear(&self) {
+            locked(&self.cards).push(None);
         }
     }
 
@@ -291,6 +316,15 @@ mod tests {
             locked(&self.reports).clone()
         }
 
+        fn closures(&self) -> Vec<String> {
+            locked(&self.closures).clone()
+        }
+
+        fn card(&self) -> NowPlaying {
+            let last = locked(&self.cards).last().copied();
+            last.flatten().unwrap_or_default()
+        }
+
         fn wait_reopened(&self, times: usize) {
             wait_until("the sound is back", || self.reopened().len() == times);
         }
@@ -299,7 +333,9 @@ mod tests {
     fn start<S: Scene>() -> (Native, Arc<Seen>) {
         let seen = Arc::new(Seen::default());
         let page = Arc::clone(&seen) as Arc<dyn Page>;
-        let native = Native::start::<Fake<S>>(Arc::new(NoMasters), page).expect("an attempt plays");
+        let card = Arc::clone(&seen) as Arc<dyn Card>;
+        let native = Native::start::<Fake<S>>(Arc::new(NoMasters), page, Some(card))
+            .expect("an attempt plays");
         (native, seen)
     }
 
@@ -327,8 +363,15 @@ mod tests {
     fn play(native: &Native, command: f64) {
         let kind = f64::from(PlayerCommandKind::Play as u8);
         native
-            .command(&[kind, command, 0.0, 0.0, 0.0])
+            .command(&[kind, command, 0.0, 0.0, 0.0, ALL_PAUSES])
             .expect("the play is sent");
+    }
+
+    fn stop(native: &Native, command: f64) {
+        let kind = f64::from(PlayerCommandKind::Stop as u8);
+        native
+            .command(&[kind, command, 0.0, 0.0])
+            .expect("the stop is sent");
     }
 
     #[expect(
@@ -341,10 +384,14 @@ mod tests {
 
     macro_rules! scene {
         ($name:ident, $attempts:expr) => {
+            scene!($name, $attempts, None);
+        };
+        ($name:ident, $attempts:expr, $rest:expr) => {
             struct $name;
 
             impl Scene for $name {
                 const ATTEMPTS: &'static [Attempt] = $attempts;
+                const REST: Option<Duration> = $rest;
 
                 fn stage() -> &'static Stage {
                     static STAGE: Stage = Stage::new();
@@ -397,12 +444,22 @@ mod tests {
     scene!(Unstamped, &[Attempt::Unplaced]);
 
     #[test]
-    fn keeps_the_last_attempt_without_a_position() {
+    fn gives_the_last_attempt_longer_for_its_position_and_then_waits_for_play() {
+        let stage = Unstamped::stage();
         let (native, seen) = start::<Unstamped>();
-        thread::sleep(ONCE);
-        assert_eq!(Unstamped::stage().log(), ["open"]);
+        mount_clicks(&native);
+        play(&native, 1.0);
+        thread::sleep(Duration::from_secs(1));
+        assert_eq!(stage.log(), ["open"]);
         assert!(!seen.clock_is(|_| true), "no clock without a position");
+        assert_eq!(seen.closures(), Vec::<String>::new());
+
+        wait_until("the page is told", || !seen.closures().is_empty());
+        let reason = "fake gave no position within 2000 ms";
+        assert_eq!(seen.closures(), [format!("{reason}, and then {reason}")]);
         assert_eq!(seen.failures(), Vec::<String>::new());
+        assert_eq!(stage.log(), ["open", "close"].repeat(3));
+        assert_eq!(seen.reopened(), Vec::<String>::new());
         drop(native);
     }
 
@@ -477,27 +534,219 @@ mod tests {
         drop(native);
     }
 
+    scene!(Still, &[Attempt::Played]);
+
+    #[test]
+    fn opens_a_stream_again_that_stood_still_and_takes_what_came_meanwhile() {
+        let stage = Still::stage();
+        let (native, seen) = start::<Still>();
+        mount_clicks(&native);
+        play(&native, 1.0);
+        stage.wait_sound();
+
+        stage.paused.store(true, Ordering::SeqCst);
+        stop(&native, 2.0);
+        play(&native, 3.0);
+        seen.wait_reopened(1);
+        stage.wait_sound();
+        assert_eq!(stage.log(), ["open", "close", "open"]);
+        let report = seen.reopened().concat();
+        assert!(
+            report.starts_with("fake stood still for 500 ms, and the sound came back in "),
+            "{report}"
+        );
+
+        stage.paused.store(true, Ordering::SeqCst);
+        stop(&native, 4.0);
+        seen.wait_reopened(2);
+        assert!(!stage.sounds_for(ONCE), "the stop was taken");
+        assert_eq!(seen.failures(), Vec::<String>::new());
+        drop(native);
+    }
+
     scene!(Away, &[Attempt::Played, Attempt::Played]);
 
     #[test]
-    fn waits_for_an_output_before_it_fails() {
+    fn waits_for_an_output_and_then_for_a_play() {
         let stage = Away::stage();
         let (native, seen) = start::<Away>();
+        let remote = native.remote();
+        mount_clicks(&native);
+        play(&native, 1.0);
+        stage.wait_sound();
         stage.refusing.store(true, Ordering::SeqCst);
         stage.lose();
         thread::sleep(ONCE);
-        assert_eq!(seen.failures(), Vec::<String>::new());
+        assert_eq!(seen.closures(), Vec::<String>::new());
         stage.refusing.store(false, Ordering::SeqCst);
         seen.wait_reopened(1);
+        stage.wait_sound();
 
         stage.refusing.store(true, Ordering::SeqCst);
         stage.lose();
-        wait_until("the page is told", || !seen.failures().is_empty());
+        wait_until("the page is told", || !seen.closures().is_empty());
+        let reason = format!("lost with {LOST}, and then refused; refused");
+        assert_eq!(seen.closures(), [reason]);
+        wait_until("the card shows a pause", || !seen.card().playing);
+        stage.refusing.store(false, Ordering::SeqCst);
+        let tried = stage.log().len();
+        assert!(!stage.sounds_for(ONCE), "nothing plays by itself");
+        assert_eq!(stage.log().len(), tried, "nothing is opened for a pause");
+
+        remote.play().expect("the play is sent");
+        seen.wait_reopened(2);
+        stage.wait_sound();
+        wait_until("the card shows the song", || seen.card().playing);
+
+        remote.pause().expect("the pause is sent");
+        wait_until("the song stops", || !stage.sounds_for(ONCE));
+        stage.refusing.store(true, Ordering::SeqCst);
+        stage.lose();
+        thread::sleep(Duration::from_millis(2_500));
+        stage.refusing.store(false, Ordering::SeqCst);
+        let told = seen.closures().len();
+        assert_eq!(told, 1, "a song at rest loses nothing without an output");
+        play(&native, 3.0);
+        stage.wait_sound();
+        assert_eq!(seen.failures(), Vec::<String>::new());
+        drop(native);
+    }
+
+    scene!(Resting, &[Attempt::Played], Some(REST));
+
+    #[test]
+    fn closes_the_output_at_rest_and_opens_it_for_the_next_play() {
+        let stage = Resting::stage();
+        let (native, seen) = start::<Resting>();
+        let remote = native.remote();
+        let closed = |times: usize| {
+            wait_until("the output is closed", || {
+                stage.log() == ["open", "close"].repeat(times)
+            });
+        };
+        closed(1);
+        mount_clicks(&native);
         thread::sleep(ONCE);
-        assert_eq!(
-            seen.failures(),
-            [format!("lost with {LOST}, and then refused; refused")]
-        );
+        assert_eq!(stage.log().len(), 2, "only a Play opens the output");
+
+        play(&native, 1.0);
+        stage.wait_sound();
+        thread::sleep(2 * REST);
+        assert_eq!(stage.log().len(), 3, "a song that plays keeps it open");
+        remote.pause().expect("the pause is sent");
+        closed(2);
+
+        let before = locked(&seen.clock).expect("the output gave a clock").frame;
+        stage.now.fetch_add(600_000_000_000, Ordering::SeqCst);
+        play(&native, 2.0);
+        stage.wait_sound();
+        wait_until("the output's time went on in its sleep", || {
+            seen.clock_is(|clock| (0.0..96_000.0).contains(&(clock.frame - before - 28_800_000.0)))
+        });
+        stage.lose();
+        remote.pause().expect("the pause is sent");
+        closed(4);
+        assert_eq!(seen.closures(), Vec::<String>::new());
+
+        stage.refusing.store(true, Ordering::SeqCst);
+        remote.play().expect("the play is sent");
+        wait_until("the page is told", || !seen.closures().is_empty());
+        assert_eq!(seen.closures(), ["the output was closed, and then refused"]);
+        stage.refusing.store(false, Ordering::SeqCst);
+        assert!(!stage.sounds_for(ONCE), "nothing plays by itself");
+        remote.play().expect("the play is sent");
+        stage.wait_sound();
+        assert_eq!(seen.failures(), Vec::<String>::new());
+        drop(native);
+    }
+
+    scene!(Yielding, &[Attempt::Played], Some(Duration::ZERO));
+
+    #[test]
+    fn opens_nothing_for_a_song_that_was_paused_behind_other_commands() {
+        let stage = Yielding::stage();
+        let (native, seen) = start::<Yielding>();
+        mount_clicks(&native);
+        play(&native, 1.0);
+        stage.wait_sound();
+        stage.paused.store(true, Ordering::SeqCst);
+        for command in 2..41 {
+            play(&native, f64::from(command));
+        }
+        native.remote().pause().expect("the pause is sent");
+        stage.lose();
+        wait_until("the output is closed", || stage.log() == ["open", "close"]);
+        thread::sleep(ONCE);
+        assert_eq!(stage.log(), ["open", "close"]);
+        play(&native, 41.0);
+        stage.wait_sound();
+        assert_eq!(seen.closures(), Vec::<String>::new());
+        drop(native);
+    }
+
+    scene!(Shown, &[Attempt::Played]);
+
+    #[test]
+    fn tells_the_card_what_changes() {
+        let stage = Shown::stage();
+        let (native, seen) = start::<Shown>();
+        let remote = native.remote();
+        assert!(remote.play().is_err(), "no song is loaded");
+        mount_clicks(&native);
+        thread::sleep(ONCE);
+        assert!(locked(&seen.cards).is_empty(), "no card before a Play");
+        remote.toggle().expect("the toggle is sent");
+        stage.wait_sound();
+        wait_until("the card shows the song", || {
+            let card = seen.card();
+            card.playing && (card.speed - 1.0).abs() < 0.01
+        });
+        assert!((seen.card().duration - 60.0).abs() < 0.01);
+        remote.seek(30.0).expect("the seek is sent");
+        wait_until("the card shows the seek", || {
+            (30.0..30.6).contains(&seen.card().seconds)
+        });
+        remote.toggle().expect("the toggle is sent");
+        wait_until("the card shows the pause", || !seen.card().playing);
+        assert!((30.0..40.0).contains(&seen.card().seconds));
+        let told = locked(&seen.cards).len();
+        thread::sleep(ONCE);
+        assert_eq!(locked(&seen.cards).len(), told, "a song at rest tells once");
+        native.unmount().expect("the song is unmounted");
+        wait_until("the card goes", || locked(&seen.cards).ends_with(&[None]));
+        mount_clicks(&native);
+        remote.play().expect("the play is sent");
+        wait_until("the card is back", || seen.card().playing);
+        drop(native);
+        assert!(locked(&seen.cards).ends_with(&[None]), "no card stays");
+        assert!(remote.play().is_err(), "the engine is closed");
+    }
+
+    scene!(Grasped, &[Attempt::Played]);
+
+    #[test]
+    fn holds_the_card_while_a_finger_holds_the_song() {
+        let stage = Grasped::stage();
+        let (native, seen) = start::<Grasped>();
+        let goes = || (seen.card().speed - 1.0).abs() < 0.01;
+        let freeze = |command: f64, frozen: f64| {
+            let kind = f64::from(PlayerCommandKind::SetFrozen as u8);
+            native
+                .command(&[kind, command, frozen])
+                .expect("the hold is sent");
+        };
+        mount_clicks(&native);
+        play(&native, 1.0);
+        stage.wait_sound();
+        wait_until("the card goes with the song", goes);
+        freeze(2.0, 1.0);
+        wait_until("the card stands", || seen.card().speed.abs() < 0.01);
+        let told = locked(&seen.cards).len();
+        thread::sleep(3 * ONCE);
+        assert_eq!(locked(&seen.cards).len(), told, "a held song tells once");
+        assert!(seen.card().playing, "a held song still plays");
+        freeze(3.0, 0.0);
+        wait_until("the card goes on", goes);
         drop(native);
     }
 
@@ -520,6 +769,7 @@ mod tests {
         let report = seen.reopened().pop().unwrap_or_default();
         assert!(report.contains(" ms in all through "), "{report}");
         assert_eq!(seen.failures(), Vec::<String>::new());
+        assert_eq!(seen.closures(), Vec::<String>::new());
         drop(native);
     }
 
@@ -549,9 +799,9 @@ mod tests {
     fn stays_silent_after_the_system_stopped_it_whatever_the_stream_does() {
         let stage = Called::stage();
         let (native, seen) = start::<Called>();
-        let interrupter = native.interrupter();
+        let remote = native.remote();
         mount_clicks(&native);
-        let interrupt = || interrupter.interrupt().expect("the stop is sent");
+        let interrupt = || remote.pause().expect("the pause is sent");
         for (command, lost_first) in [(1.0, false), (2.0, true)] {
             play(&native, command);
             stage.wait_sound();
@@ -567,7 +817,6 @@ mod tests {
             assert!(!stage.sounds_for(ONCE), "nothing plays by itself");
         }
         drop(native);
-        interrupt();
     }
 
     scene!(Held, &[Attempt::Played]);

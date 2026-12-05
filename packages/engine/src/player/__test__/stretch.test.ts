@@ -11,6 +11,7 @@ import {
 } from './player.fixtures.js';
 
 const changeSecond = 2.75;
+const stretchLatency = 0.09 * rate;
 
 const playAcrossTempoChange = async (before: number, after: number) => {
   const harness = await createHarness([]);
@@ -20,6 +21,7 @@ const playAcrossTempoChange = async (before: number, after: number) => {
   harness.player.methods.play({
     command: 0,
     revision: 1,
+    pauses: 0,
     latencyFrameCount: 0,
     inputLatencyFrameCount: 0,
   });
@@ -38,13 +40,13 @@ const playAcrossTempoChange = async (before: number, after: number) => {
   for (let block = 0; block < afterBlocks; block += 1) {
     played.push(...harness.process(new Float32Array(blockSize)));
   }
-  const changeFrame = changeBlock * blockSize;
-  const changeSongFrame = changeFrame * before;
+  const turnFrame = changeBlock * blockSize + stretchLatency;
+  const turnSongFrame = turnFrame * before;
   const expected = burstSeconds.map((second) => {
     const songFrame = second * rate + burstLength / 2;
-    return songFrame < changeSongFrame
+    return songFrame < turnSongFrame
       ? songFrame / before
-      : changeFrame + (songFrame - changeSongFrame) / after;
+      : turnFrame + (songFrame - turnSongFrame) / after;
   });
   return { heard: burstCenters(Float32Array.from(played)), expected };
 };

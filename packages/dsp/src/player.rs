@@ -14,7 +14,7 @@ pub mod words;
 
 use std::collections::VecDeque;
 
-pub use command::{Command, Latency, Setting, Transport};
+pub use command::{Command, Latency, Remote, Setting, Transport};
 pub use cut_fade::CutFade;
 pub use event::{Ack, Event};
 pub use kinds::{PlayerCommandKind, PlayerEventKind, PlayerMotionKind};
@@ -41,6 +41,14 @@ pub struct Roll {
     frame: f64,
     at: f64,
     frames: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Load {
+    #[default]
+    Idle,
+    Plain,
+    Stretched,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -71,9 +79,10 @@ pub struct Player {
     output_offset: Option<f64>,
     revision: f64,
     command: f64,
+    pauses: f64,
     playing: bool,
     held: Held,
-    interrupted: bool,
+    own_place: bool,
     mounted: bool,
     recording: Recording,
     input_latency: f64,
@@ -124,9 +133,10 @@ impl Player {
             output_offset: None,
             revision: 0.0,
             command: 0.0,
+            pauses: 0.0,
             playing: false,
             held: Held::default(),
-            interrupted: false,
+            own_place: false,
             mounted: false,
             recording: Recording::new(),
             input_latency: 0.0,
@@ -162,17 +172,25 @@ impl Player {
     pub fn apply(&mut self, at: f64, command: Command) {
         self.now = at;
         match command {
+            Command::Transport(order @ Transport::Remote(Remote::Toggle)) => {
+                if self.playing {
+                    self.cut(order);
+                } else {
+                    self.after(order);
+                }
+            }
             Command::Transport(
                 order @ (Transport::Play { .. }
                 | Transport::SetRange { .. }
                 | Transport::StartRecording { .. }
                 | Transport::FlushRecording
                 | Transport::Set(_)
-                | Transport::SetFrozen { frozen: false, .. }),
+                | Transport::SetFrozen { frozen: false, .. }
+                | Transport::Remote(Remote::Play)),
             ) => self.after(order),
             Command::Transport(
                 order @ (Transport::Stop { .. }
-                | Transport::Interrupt
+                | Transport::Remote(Remote::Pause | Remote::Seek { .. })
                 | Transport::Seek { .. }
                 | Transport::SetFrozen { frozen: true, .. }),
             ) => self.cut(order),
@@ -232,6 +250,11 @@ impl Player {
     }
 
     #[must_use]
+    pub const fn playing(&self) -> bool {
+        self.playing
+    }
+
+    #[must_use]
     pub const fn lost(&self) -> bool {
         self.held.lost
     }
@@ -248,6 +271,17 @@ impl Player {
         self.timeline.set_output_latency(self.output_latency);
         if self.playing {
             self.timeline.begin(self.timeline.render_frame());
+        }
+    }
+
+    #[must_use]
+    pub fn load(&self) -> Load {
+        if !self.playing {
+            Load::Idle
+        } else if self.renderer.stretches() {
+            Load::Stretched
+        } else {
+            Load::Plain
         }
     }
 
@@ -366,6 +400,7 @@ impl Player {
             revision: self.revision,
             ended,
             glide: self.glide.active(),
+            pauses: self.pauses,
         }));
     }
 
@@ -469,6 +504,7 @@ mod tests {
                 shifted: true,
             })),
             Command::Transport(Transport::Play {
+                pauses: 0.0,
                 command: 1.0,
                 revision: 1.0,
                 latency: Latency::new(0.0, 0.0).expect("no latency is a latency"),

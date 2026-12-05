@@ -3,12 +3,17 @@ mod aaudio;
 mod callback;
 mod change;
 mod control;
+#[cfg(any(target_os = "android", test))]
+mod cores;
 pub mod messenger;
 pub mod native;
 pub mod output;
 pub mod pages;
 #[cfg(any(target_os = "windows", test))]
 mod periods;
+pub mod remote;
+#[cfg(target_os = "android")]
+mod scheduler;
 mod stream;
 #[cfg(feature = "measure")]
 mod times;

@@ -63,6 +63,7 @@ const playVoice = async (playback: VoicePlayback) => {
   harness.player.methods.play({
     command: 0,
     revision: 1,
+    pauses: 0,
     latencyFrameCount: 0,
     inputLatencyFrameCount: 0,
   });
@@ -248,6 +249,7 @@ describe('player voice', () => {
     harness.player.methods.play({
       command: 0,
       revision: 1,
+      pauses: 0,
       latencyFrameCount: 0,
       inputLatencyFrameCount: 0,
     });

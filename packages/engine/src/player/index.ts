@@ -14,6 +14,7 @@ import { createEngineCommandQueue } from './commandQueue.js';
 import { createEnginePlayerLoop, type EnginePlayerLoop } from './loop.js';
 import { createEnginePlayback, type EnginePlayback } from './playback.js';
 import { type EnginePositionWriter } from './position.js';
+import { createPressPlay } from './pressPlay.js';
 import { type PlayerWindow } from './protocol.cross.js';
 import { createEnginePlayerRange, type EnginePlayerRange } from './range.js';
 import { createEngineRecorder, type EngineRecorder } from './recorder.js';
@@ -22,7 +23,6 @@ import {
   createEnginePlayerSettings,
   type EnginePlayerSettings,
 } from './settings.js';
-import { createStartPlayback } from './startPlayback.js';
 import { createEngineStubPlayback } from './stubPlayback.js';
 
 const heldRequestMs = 100;
@@ -86,6 +86,16 @@ export const createEnginePlayer = (
     return assertDefined(engineRecorder, 'Player is not booted');
   };
 
+  const requestTarget = (frameIndex: number) => {
+    const { range, rangeRepeat } = store.get();
+    const target = {
+      frameIndex,
+      loop: rangeRepeat === 'cycle' ? range : undefined,
+    };
+    getProject().requestTarget(target);
+    options.requestTarget?.(target);
+  };
+
   const stop = async () => {
     if (store.get().take === 'arming') {
       armingStops += 1;
@@ -119,6 +129,7 @@ export const createEnginePlayer = (
       seeks,
       tap: options.tap,
       applyMotion: session.applyMotion,
+      onSystemSeek: requestTarget,
       onRecordingPassStarted: () => {
         engineRecorder?.handlePassStarted();
       },
@@ -190,22 +201,13 @@ export const createEnginePlayer = (
     );
   };
 
-  const startPlayback = createStartPlayback({
+  const pressPlay = createPressPlay({
     store,
     session,
+    queue,
     revive,
     getEnginePlayback: () => enginePlayback,
   });
-
-  const requestTarget = (frameIndex: number) => {
-    const { range, rangeRepeat } = store.get();
-    const target = {
-      frameIndex,
-      loop: rangeRepeat === 'cycle' ? range : undefined,
-    };
-    getProject().requestTarget(target);
-    options.requestTarget?.(target);
-  };
 
   const setFrozen = (frozen: boolean) => {
     if (!frozen && heldSeek !== undefined) {
@@ -225,13 +227,13 @@ export const createEnginePlayer = (
       await bootPlayback();
     },
     play: async () =>
-      queue.run(async () => {
+      pressPlay(async (start) => {
         store.update((draft) => {
           draft.rangeRepeat = 'cycle';
           draft.rangeStopFrame = undefined;
         });
         enginePlayback.sendRange();
-        await startPlayback();
+        await start();
       }),
     stop,
     readHeardFrame: () => enginePlayback.readHeardFrame(),
@@ -329,8 +331,7 @@ export const createEnginePlayer = (
       seek: (frameIndex) => {
         ref.seek(frameIndex, 'player');
       },
-      queue,
-      startPlayback,
+      pressPlay,
       sendRange: () => {
         enginePlayback.sendRange();
       },

@@ -2,7 +2,10 @@
 mod tests {
     use musetric_dsp::{
         page_mix::PageShape,
-        player::{Beats, Command, Player, PlayerCommandKind, PlayerEventKind, Transport, words},
+        player::{
+            Beats, Command, Load, Player, PlayerCommandKind, PlayerEventKind, Remote, Transport,
+            words,
+        },
         render::{CHANNELS, Piece, QUANTUM, STEM_COUNT},
     };
     use musetric_native_engine::{Engine, Refusal, Refused, open};
@@ -21,7 +24,7 @@ mod tests {
     const RING_WORDS: usize = 1 << 17;
     const HELD_WORDS: usize = 1 << 15;
     const EVENT_LENGTHS: [(PlayerEventKind, usize); 4] = [
-        (PlayerEventKind::Ack, 8),
+        (PlayerEventKind::Ack, 9),
         (PlayerEventKind::Mounted, 1),
         (PlayerEventKind::Playhead, 13),
         (PlayerEventKind::RequestWindow, 5),
@@ -49,7 +52,7 @@ mod tests {
         use PlayerCommandKind as Kind;
         vec![
             (0, vec![kind(Kind::SetLatency), 2_400.0, 0.0]),
-            (300, vec![kind(Kind::Play), 1.0, 1.0, 2_400.0, 0.0]),
+            (300, vec![kind(Kind::Play), 1.0, 1.0, 2_400.0, 0.0, 0.0]),
             (9_001, vec![kind(Kind::Seek), 2.0, 2.0, 50_000.0]),
             (14_000, vec![kind(Kind::SetTempo), 0.75]),
             (14_000, vec![kind(Kind::SetTranspose), 3.0]),
@@ -69,7 +72,7 @@ mod tests {
             (30_500, vec![kind(Kind::SetFrozen), 4.0, 1.0]),
             (33_000, vec![kind(Kind::SetFrozen), 5.0, 0.0]),
             (40_960, vec![kind(Kind::Stop), 6.0, 3.0, 40_000.0]),
-            (44_100, vec![kind(Kind::Play), 7.0, 4.0, 2_400.0, 0.0]),
+            (44_100, vec![kind(Kind::Play), 7.0, 4.0, 2_400.0, 0.0, 0.0]),
             (50_000, vec![kind(Kind::SetVoice), 1.0, 1.0]),
         ]
     }
@@ -312,15 +315,26 @@ mod tests {
         }
     }
 
-    fn play(engine: &mut Engine, command: f64, revision: f64) {
+    fn play_after(engine: &mut Engine, command: f64, revision: f64, pauses: f64) {
         let words = [
             kind(PlayerCommandKind::Play),
             command,
             revision,
             2_400.0,
             0.0,
+            pauses,
         ];
         engine.control.send_words(&words).expect("the play is sent");
+    }
+
+    fn play(engine: &mut Engine, command: f64, revision: f64) {
+        play_after(engine, command, revision, 0.0);
+    }
+
+    fn order(engine: &mut Engine, order: Remote) -> Result<(), Refused> {
+        engine
+            .control
+            .apply(Command::Transport(Transport::Remote(order)))
     }
 
     fn loud(samples: &[f32]) -> bool {
@@ -401,7 +415,7 @@ mod tests {
     }
 
     #[test]
-    fn stops_for_the_system_where_the_sound_stopped() {
+    fn pauses_for_the_system_where_the_sound_stopped() {
         let song = song();
         let mut engine = open(RATE);
         mount(&mut engine, &song);
@@ -410,8 +424,7 @@ mod tests {
         let mut posted = Vec::new();
         assert!(!engine.events.read(&mut posted));
         posted.clear();
-        let interrupt = Command::Transport(Transport::Interrupt);
-        engine.control.apply(interrupt).expect("the stop is sent");
+        order(&mut engine, Remote::Pause).expect("the pause is sent");
         let samples = fill_bursts(&mut engine, 40);
         assert!(!engine.events.read(&mut posted));
         let last = samples
@@ -443,6 +456,141 @@ mod tests {
             (reply[4] - place).abs() < 0.5,
             "{} is not {place}",
             reply[4]
+        );
+    }
+
+    fn last_ack(engine: &mut Engine) -> Vec<f64> {
+        let mut posted = Vec::new();
+        assert!(!engine.events.read(&mut posted));
+        let acks = of_kind(&posted, PlayerEventKind::Ack);
+        acks.last().expect("an ack is posted").to_vec()
+    }
+
+    #[test]
+    fn plays_for_the_system_as_it_plays_for_the_page() {
+        let song = song();
+        let [from_page, from_system] = [false, true].map(|system| {
+            let mut engine = open(RATE);
+            mount(&mut engine, &song);
+            fill_bursts(&mut engine, 4);
+            if system {
+                order(&mut engine, Remote::Play).expect("the play is sent");
+            } else {
+                play(&mut engine, 1.0, 1.0);
+            }
+            fill_bursts(&mut engine, 200)
+        });
+        assert!(loud(&from_page));
+        assert_eq!(from_page, from_system);
+    }
+
+    #[test]
+    fn refuses_the_system_without_a_song() {
+        let song = song();
+        let mut engine = open(RATE);
+        let refused = Err(Refused::Unmounted);
+        assert_eq!(order(&mut engine, Remote::Play), refused);
+        mount(&mut engine, &song);
+        assert_eq!(order(&mut engine, Remote::Play), Ok(()));
+        assert!(loud(&fill_bursts(&mut engine, 100)));
+        let unmount = [kind(PlayerCommandKind::Unmount)];
+        assert_eq!(engine.control.send_words(&unmount), Ok(()));
+        assert_eq!(order(&mut engine, Remote::Play), refused);
+    }
+
+    #[test]
+    fn plays_nothing_by_a_play_that_the_page_sent_before_it_heard_of_the_pause() {
+        let song = song();
+        let mut engine = open(RATE);
+        mount(&mut engine, &song);
+        play(&mut engine, 1.0, 1.0);
+        assert!(loud(&fill_bursts(&mut engine, 100)));
+        order(&mut engine, Remote::Pause).expect("the pause is sent");
+        play(&mut engine, 2.0, 1.0);
+        fill_bursts(&mut engine, 40);
+        let refused = last_ack(&mut engine);
+        assert_eq!((refused[1], refused[2], refused[8]), (2.0, 0.0, 1.0));
+        assert!(!loud(&fill_bursts(&mut engine, 100)));
+
+        play_after(&mut engine, 3.0, 1.0, refused[8]);
+        assert!(loud(&fill_bursts(&mut engine, 100)));
+        let taken = last_ack(&mut engine);
+        assert_eq!((taken[1], taken[2]), (3.0, 1.0));
+    }
+
+    #[test]
+    fn plays_and_pauses_by_one_button_however_fast_it_is_pressed() {
+        let song = song();
+        let mut engine = open(RATE);
+        mount(&mut engine, &song);
+        fill_bursts(&mut engine, 4);
+        let mut pressed = |times: usize| {
+            for _ in 0..times {
+                order(&mut engine, Remote::Toggle).expect("the press is sent");
+            }
+            fill_bursts(&mut engine, 40);
+            let playing = last_ack(&mut engine)[2];
+            (playing, loud(&fill_bursts(&mut engine, 40)))
+        };
+        assert_eq!(pressed(1), (1.0, true));
+        assert_eq!(pressed(2), (1.0, true));
+        assert_eq!(pressed(1), (0.0, false));
+        assert_eq!(pressed(2), (0.0, false));
+        assert_eq!(pressed(3), (1.0, true));
+    }
+
+    #[test]
+    fn seeks_for_the_system_within_the_song_and_the_range() {
+        let song = song();
+        let mut engine = open(RATE);
+        mount(&mut engine, &song);
+        play(&mut engine, 1.0, 5.0);
+        fill_bursts(&mut engine, 100);
+        let mut sought = |frame: f64| {
+            order(&mut engine, Remote::Seek { frame }).expect("the seek is sent");
+            fill_bursts(&mut engine, 100);
+            let ack = last_ack(&mut engine);
+            (ack[2], ack[5], (ack[4] - frame).abs() < 1_000.0)
+        };
+        assert_eq!(sought(50_000.0), (1.0, 6.0, true));
+        assert_eq!(sought(1e9), (0.0, 7.0, false), "the song ends at once");
+        let range = kind(PlayerCommandKind::SetRange);
+        let words = [range, 2.0, 1.0, 20_000.0, 60_000.0, 0.0, 0.0, 0.0];
+        engine
+            .control
+            .send_words(&words)
+            .expect("the range is sent");
+        order(&mut engine, Remote::Pause).expect("the pause is sent");
+        fill_bursts(&mut engine, 100);
+        for (frame, place) in [(-5.0, 20_000.0), (1e9, 59_999.0)] {
+            order(&mut engine, Remote::Seek { frame }).expect("the seek is sent");
+            fill_bursts(&mut engine, 10);
+            let found = last_ack(&mut engine)[4];
+            assert!((found - place).abs() < 0.5, "{found} is not {place}");
+        }
+    }
+
+    #[test]
+    fn plays_a_range_in_a_circle_for_the_system_after_it_was_played_once() {
+        let song = song();
+        let mut engine = open(RATE);
+        mount(&mut engine, &song);
+        let range = kind(PlayerCommandKind::SetRange);
+        let once = [range, 1.0, 1.0, 0.0, 9_600.0, 1.0, 0.0, 0.0];
+        engine.control.send_words(&once).expect("the range is sent");
+        play(&mut engine, 2.0, 1.0);
+        assert!(loud(&fill_bursts(&mut engine, 200)));
+        let ended = last_ack(&mut engine);
+        assert_eq!((ended[2], ended[5], ended[6]), (0.0, 1.0, 1.0));
+
+        order(&mut engine, Remote::Play).expect("the play is sent");
+        fill_bursts(&mut engine, 200);
+        assert!(loud(&fill_bursts(&mut engine, 100)));
+        let playing = last_ack(&mut engine);
+        assert_eq!(
+            (playing[2], playing[5], playing[6]),
+            (1.0, 2.0, 0.0),
+            "the page counts a revision for the end, and the engine does too"
         );
     }
 
@@ -691,6 +839,31 @@ mod tests {
     }
 
     #[test]
+    fn tells_how_much_the_player_does() {
+        use PlayerCommandKind as Kind;
+        let mut engine = open(RATE);
+        mount(&mut engine, &song());
+        let takes = engine.control.set_takes(Vec::new());
+        takes.expect("the takes are sent");
+        let steps = [
+            (vec![kind(Kind::SetTempo), 0.75], Load::Idle),
+            (
+                vec![kind(Kind::Play), 1.0, 1.0, 2_400.0, 0.0, 0.0],
+                Load::Stretched,
+            ),
+            (vec![kind(Kind::SetTempo), 1.0], Load::Plain),
+            (vec![kind(Kind::SetTranspose), 3.0], Load::Stretched),
+            (vec![kind(Kind::Stop), 2.0, 2.0, 10_000.0], Load::Idle),
+        ];
+        for (words, expected) in steps {
+            let sent = engine.control.send_words(&words);
+            sent.expect("the command is sent");
+            fill_for(&mut engine, 20);
+            assert_eq!(engine.callback.load(), expected, "after {words:?}");
+        }
+    }
+
+    #[test]
     fn refuses_a_track_beyond_its_room_and_plays_on() {
         let song = song();
         let mut engine = open(RATE);
@@ -734,9 +907,9 @@ mod tests {
         let refused = [
             vec![],
             vec![99.0],
-            vec![play, 1.0, 1.0, 2_400.0],
-            vec![play, 1.0, 1.0, 2_400.0, 0.5],
-            vec![play, f64::NAN, 1.0, 2_400.0, 0.0],
+            vec![play, 1.0, 1.0, 2_400.0, 0.0],
+            vec![play, 1.0, 1.0, 2_400.0, 0.5, 0.0],
+            vec![play, f64::NAN, 1.0, 2_400.0, 0.0, 0.0],
             vec![kind(PlayerCommandKind::SetTranspose), 1.5],
             vec![kind(PlayerCommandKind::SetTranspose), 7.0],
             vec![kind(PlayerCommandKind::SetVoice), 2.0, 1.0],
@@ -768,7 +941,9 @@ mod tests {
         let volumes = [kind(PlayerCommandKind::SetVolumes), loudest, 0.0, 1.0];
         assert_eq!(engine.control.send_words(&volumes), Ok(()));
         assert_eq!(
-            engine.control.send_words(&[play, 1.0, 1.0, 2_400.0, 0.0]),
+            engine
+                .control
+                .send_words(&[play, 1.0, 1.0, 2_400.0, 0.0, 0.0]),
             Ok(())
         );
     }

@@ -15,6 +15,7 @@ mod tests {
     use musetric_dsp::{
         BoxedError,
         player::{PlayerCommandKind, PlayerEventKind, words},
+        render::QUANTUM,
     };
     use musetric_native_engine::{
         messenger::{Clock, Page},
@@ -30,11 +31,13 @@ mod tests {
     const SONG: usize = 48_000 * 60;
     const PAGE: usize = 19_200;
     const TURN: usize = 20_000;
+    const FADE: usize = 400;
     const FLOOR: usize = 5_000;
     const LOST: NonZeroI32 = NonZeroI32::MIN;
     const PATIENCE: Duration = Duration::from_secs(9);
     const CLOSE: f64 = 15.0 * FRAMES_PER_MS;
     const BACK: f64 = 5.0 * FRAMES_PER_MS;
+    const MESSAGES_LATE: [f64; 6] = [0.0, 5.0, 10.0, 20.0, 40.0, 80.0];
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Kind {
@@ -144,6 +147,8 @@ mod tests {
     }
 
     trait Scene: 'static {
+        const REST: Option<Duration>;
+
         fn stage() -> &'static Stage;
     }
 
@@ -180,6 +185,8 @@ mod tests {
         type Attempt = usize;
 
         const ATTEMPTS: &'static [usize] = &[0, 1];
+
+        const REST: Option<Duration> = S::REST;
 
         fn clock_nanos() -> i64 {
             now_nanos()
@@ -239,7 +246,9 @@ mod tests {
         )]
         fn position(&self) -> Option<Position> {
             let heard = locked(&self.heard);
-            let nanos = now_nanos();
+            let now = now_nanos();
+            let ahead = S::REST.map_or(0.0, |_| heard.delay / FRAMES_PER_MS * 1_000_000.0);
+            let nanos = now + ahead as i64;
             let opened = heard.opened * 1_000_000.0;
             let frame = (float(nanos) - opened) / 1_000_000.0 * FRAMES_PER_MS - heard.delay;
             let written = i64::try_from(heard.samples.len()).ok()?;
@@ -248,7 +257,7 @@ mod tests {
                 frame: frame as i64,
                 nanos,
                 written,
-                written_nanos: nanos,
+                written_nanos: now,
             })
         }
 
@@ -327,6 +336,7 @@ mod tests {
     struct Seen {
         failures: Mutex<Vec<String>>,
         reports: Mutex<Vec<f64>>,
+        closures: Mutex<Vec<String>>,
         lines: Mutex<Vec<(f64, Line)>>,
         clocks: Mutex<Vec<(f64, Clock)>>,
     }
@@ -353,6 +363,10 @@ mod tests {
         fn reopened(&self, _: &str) {
             locked(&self.reports).push(now_ms());
         }
+
+        fn closed(&self, reason: &str) {
+            locked(&self.closures).push(reason.to_owned());
+        }
     }
 
     fn last_before<T: Copy>(told: &[(f64, T)], time: f64) -> Option<T> {
@@ -361,9 +375,9 @@ mod tests {
     }
 
     impl Seen {
-        fn cursor(&self, time: f64) -> Option<f64> {
-            let line = last_before(&locked(&self.lines), time)?;
-            let clock = last_before(&locked(&self.clocks), time)?;
+        fn cursor(&self, time: f64, late: f64) -> Option<f64> {
+            let line = last_before(&locked(&self.lines), time + late)?;
+            let clock = last_before(&locked(&self.clocks), time + late)?;
             let since = time - float(clock.nanos) / 1_000_000.0;
             let heard = clock.frame + since * FRAMES_PER_MS;
             let passed = heard.max(line.start_output_frame) - line.output_frame;
@@ -394,7 +408,8 @@ mod tests {
         *locked(&S::stage().delay) = delay;
         let seen = Arc::new(Seen::default());
         let page = Arc::clone(&seen) as Arc<dyn Page>;
-        let native = Native::start::<Fake<S>>(Arc::new(Saw), page).expect("an attempt plays");
+        let before = S::stage().opened();
+        let native = Native::start::<Fake<S>>(Arc::new(Saw), page, None).expect("an attempt plays");
         let empty = || StemLayout {
             frame_count: 0,
             page_starts: Vec::new(),
@@ -426,9 +441,16 @@ mod tests {
             })
             .expect("the song is mounted");
         thread::sleep(Duration::from_millis(100));
+        let latency = if S::REST.is_some() {
+            0.0
+        } else {
+            delay + AHEAD
+        };
+        let opened = S::stage().opened() - before;
+        assert_eq!(opened == 0, S::REST.is_some(), "a rest opens nothing");
         let play = f64::from(PlayerCommandKind::Play as u8);
         native
-            .command(&[play, 1.0, 1.0, delay + AHEAD, 0.0])
+            .command(&[play, 1.0, 1.0, latency, 0.0, 0.0])
             .expect("the play is sent");
         S::stage().wait_sound();
         thread::sleep(Duration::from_millis(300));
@@ -443,9 +465,14 @@ mod tests {
 
     macro_rules! scene {
         ($name:ident) => {
+            scene!($name, None);
+        };
+        ($name:ident, $rest:expr) => {
             struct $name;
 
             impl Scene for $name {
+                const REST: Option<Duration> = $rest;
+
                 fn stage() -> &'static Stage {
                     static STAGE: Stage = Stage::new();
                     &STAGE
@@ -454,54 +481,72 @@ mod tests {
         };
     }
 
+    struct Return {
+        stage: &'static Stage,
+        seen: Arc<Seen>,
+        delay: f64,
+        lost: f64,
+        back: f64,
+        until: f64,
+    }
+
+    impl Return {
+        fn beside(&self, time: f64, cursor: f64) -> bool {
+            let first = self.back + 8.0;
+            let sample = self.stage.at(time);
+            if sample != 0.0 && (time <= self.lost || time >= first) {
+                return (cursor - nearest_turn(sample, cursor)).abs() < CLOSE;
+            }
+            let start = nearest_turn(self.stage.at(first), cursor) - 8.0 * FRAMES_PER_MS;
+            (cursor - start).abs() < CLOSE + self.delay + AHEAD
+        }
+
+        fn follow(&self, late: f64) -> Option<String> {
+            let times = || milliseconds(self.lost - 100.0, self.until);
+            let cursors: Vec<f64> = times()
+                .map(|time| self.seen.cursor(time, late).unwrap_or(f64::NAN))
+                .collect();
+            let away = times()
+                .zip(&cursors)
+                .find(|(time, cursor)| !self.beside(*time, **cursor));
+            let back = cursors.windows(2).any(|pair| pair[1] < pair[0] - BACK);
+            (back || away.is_some()).then(|| {
+                let into = away.map(|(time, _)| time - self.lost);
+                format!("goes back: {back}, away from the sound at {into:?} ms")
+            })
+        }
+    }
+
+    fn milliseconds(from: f64, until: f64) -> impl Iterator<Item = f64> {
+        let times = (0..).map(move |passed| from + f64::from(passed));
+        times.take_while(move |time| *time < until)
+    }
+
     fn follow_the_cursor<S: Scene>(delay: f64, next_delay: f64) -> f64 {
         let stage = S::stage();
         let (native, seen) = start::<S>(delay);
         *locked(&stage.delay) = next_delay;
-        let from = now_ms() - 100.0;
         let lost = now_ms();
         stage.lose();
         seen.wait_reopened();
         thread::sleep(Duration::from_millis(500));
-        let until = now_ms() - 50.0;
+        let until = now_ms() - 100.0;
         drop(native);
         seen.hears_of_the_return_first(stage);
 
-        let times = || {
-            let milliseconds = (0..).map(f64::from);
-            milliseconds
-                .map(move |passed| from + passed)
-                .take_while(move |time| *time < until)
-        };
-        let back = times()
-            .find(|time| *time > lost + 1.0 && stage.at(*time) != 0.0)
+        let back = milliseconds(lost + 1.0, until)
+            .find(|time| stage.at(*time) != 0.0)
             .expect("the sound is back");
-        let mut before = 0.0;
-        for time in times() {
-            let cursor = seen.cursor(time).expect("the page knows the place");
-            let into = time - lost;
-            assert!(
-                cursor >= before - BACK,
-                "back at {into}: {before} to {cursor}"
-            );
-            before = cursor.max(before);
-            let sample = stage.at(time);
-            let fades = time > lost && time < back + 8.0;
-            let place = if sample == 0.0 || fades {
-                let first = back + 8.0;
-                nearest_turn(stage.at(first), cursor) - 8.0 * FRAMES_PER_MS
-            } else {
-                nearest_turn(sample, cursor)
-            };
-            let error = (cursor - place) / FRAMES_PER_MS;
-            assert!(
-                (cursor - place).abs() < CLOSE + delay + AHEAD,
-                "{into} ms: {error}"
-            );
-            if sample != 0.0 && !fades {
-                assert!((cursor - place).abs() < CLOSE, "{into} ms: {error}");
-            }
-        }
+        let found = Return {
+            stage,
+            seen,
+            delay,
+            lost,
+            back,
+            until,
+        };
+        let judged = MESSAGES_LATE.map(|late| found.follow(late));
+        assert!(judged.contains(&None), "{judged:?}");
         back - lost
     }
 
@@ -528,17 +573,85 @@ mod tests {
         follow_the_cursor::<Sooner>(9.0 * DELAY, DELAY);
     }
 
+    fn rest_and_play<S: Scene>(delay: f64) {
+        let stage = S::stage();
+        let from = now_ms();
+        let (native, seen) = start::<S>(delay);
+        let remote = native.remote();
+        let paused = now_ms();
+        remote.pause().expect("the pause is sent");
+        let first = Arc::clone(&locked(&stage.streams)[0]);
+        wait_until("the output is closed", || locked(&first).lost.is_finite());
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(stage.opened(), 1);
+        remote.play().expect("the play is sent");
+        wait_until("the output opens", || stage.opened() == 2);
+        stage.wait_sound();
+        let back = now_ms();
+        thread::sleep(Duration::from_millis(400));
+        let until = now_ms() - 50.0;
+        drop(native);
+
+        let held = locked(&first);
+        let last = held.samples.iter().rposition(|sample| *sample != 0.0);
+        let sounded = frames(last.expect("the song sounded")) + delay;
+        assert!(held.opened + sounded / FRAMES_PER_MS < held.lost, "cut off");
+        drop(held);
+        let began = milliseconds(from, paused)
+            .find(|time| stage.at(*time) != 0.0)
+            .expect("the song sounded");
+        let settled = |time: f64| (time > began + 20.0 && time < paused) || time > back + 20.0;
+        let follows = |late: f64| {
+            let cursors: Vec<f64> = milliseconds(from, until)
+                .map(|time| seen.cursor(time, late).unwrap_or(f64::NAN))
+                .collect();
+            let mut highest = f64::NEG_INFINITY;
+            let backward = cursors.iter().any(|cursor| {
+                let behind = *cursor < highest - BACK;
+                highest = highest.max(*cursor);
+                behind
+            });
+            let away = milliseconds(from, until)
+                .zip(&cursors)
+                .any(|(time, cursor)| {
+                    let sample = stage.at(time);
+                    let near = (cursor - nearest_turn(sample, *cursor)).abs() < CLOSE;
+                    let missing = cursor.is_nan() && time > back + 20.0;
+                    missing || (sample != 0.0 && settled(time) && !cursor.is_nan() && !near)
+                });
+            !backward && !away
+        };
+        assert!(
+            MESSAGES_LATE.into_iter().any(follows),
+            "the cursor leaves the sound"
+        );
+    }
+
+    scene!(Resting, Some(Duration::ZERO));
+
+    #[test]
+    fn closes_the_output_after_its_last_sound_and_keeps_the_cursor_with_the_next() {
+        rest_and_play::<Resting>(DELAY);
+    }
+
+    scene!(Distant, Some(Duration::ZERO));
+
+    #[test]
+    fn closes_the_output_after_its_last_sound_where_it_is_heard_much_later() {
+        rest_and_play::<Distant>(9.0 * DELAY);
+    }
+
     scene!(Stopped);
 
     #[test]
     fn sounds_nothing_on_the_new_stream_after_a_stop_while_the_old_one_was_lost() {
         let stage = Stopped::stage();
         let (native, seen) = start::<Stopped>(DELAY);
-        let interrupter = native.interrupter();
+        let remote = native.remote();
         stage.lose();
         thread::sleep(Duration::from_millis(20));
         let opened = stage.opened();
-        interrupter.interrupt().expect("the stop is sent");
+        remote.pause().expect("the pause is sent");
         seen.wait_reopened();
         thread::sleep(Duration::from_millis(100));
         drop(native);
@@ -547,37 +660,58 @@ mod tests {
         }
     }
 
-    fn lose_every_stream<S: Scene>(kind: Kind) -> f64 {
+    fn frames_between(old: &[f32], new: &[f32]) -> f64 {
+        let sounds = |sample: &f32| *sample != 0.0;
+        let last = old.iter().rposition(sounds).expect("the song sounded") - FADE;
+        let first = new.iter().position(sounds).expect("the song sounds") + FADE;
+        let passed = f64::from(new[first] - old[last]) * 32_768.0 - frames(2 * FADE);
+        passed - (passed / frames(TURN)).round() * frames(TURN)
+    }
+
+    fn lose_every_stream<S: Scene>(kind: Kind) -> [f64; 2] {
         let stage = S::stage();
         let (native, seen) = start::<S>(DELAY);
         let opened = stage.opened();
         *locked(&stage.rest) = kind;
         let lost = now_ms();
         stage.lose();
-        wait_until("the page is told", || !locked(&seen.failures).is_empty());
+        wait_until("the page is told", || !locked(&seen.closures).is_empty());
         let took = now_ms() - lost;
         assert!(stage.opened() - opened < 60, "a pause between the attempts");
-        assert_eq!(
-            *locked(&seen.failures),
-            [format!("lost with {LOST}, and then lost with {LOST}")]
-        );
+        let reason = format!("lost with {LOST}");
+        let told = locked(&seen.closures).concat();
+        assert!(told.starts_with(&format!("{reason}, and then ")), "{told}");
+        assert!(told.ends_with(&reason), "{told}");
+        assert!(locked(&seen.failures).is_empty());
+
+        *locked(&stage.rest) = Kind::Placed;
+        let remote = native.remote();
+        remote.play().expect("the play is sent");
+        stage.wait_sound();
+        thread::sleep(Duration::from_millis(100));
         drop(native);
-        took
+        let streams = locked(&stage.streams);
+        let [old, new] = [opened, streams.len()].map(|count| locked(&streams[count - 1]));
+        [took, frames_between(&old.samples, &new.samples)]
     }
 
     scene!(Dying);
 
     #[test]
-    fn tells_the_page_when_every_stream_opens_and_dies_at_once() {
-        let took = lose_every_stream::<Dying>(Kind::Dies);
+    fn goes_on_from_its_place_by_a_play_after_every_stream_opened_and_died_at_once() {
+        let [took, passed] = lose_every_stream::<Dying>(Kind::Dies);
         assert!((2_000.0..4_000.0).contains(&took), "{took} ms");
+        assert!(
+            (0.0..2.0 * frames(QUANTUM)).contains(&passed),
+            "{passed} frames of the song passed unheard"
+        );
     }
 
     scene!(Brief);
 
     #[test]
-    fn tells_the_page_when_every_stream_sounds_for_a_moment_and_dies() {
-        let took = lose_every_stream::<Brief>(Kind::Brief);
+    fn closes_after_every_stream_sounded_for_a_moment_and_died() {
+        let [took, _] = lose_every_stream::<Brief>(Kind::Brief);
         assert!((2_000.0..7_000.0).contains(&took), "{took} ms");
     }
 }

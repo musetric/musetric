@@ -74,6 +74,7 @@ export const playerChannel = createSyncMessageChannel<
       'recordingPassEnded',
       'mounted',
       'failed',
+      'outputClosed',
       'measured',
     ],
   },

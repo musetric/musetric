@@ -45,21 +45,30 @@ on three threads of its own beside the platform's audio thread:
 - the output's, which opens, reads and closes the stream. It tries the
   platform's attempts to open one in order, closes each before it opens the
   next, and keeps the first that gives a position within 500 ms, since the
-  page's clock of the output comes from it; the last one it keeps without it. It
-  says which attempt it took and why it passed over the others, reads the
-  position 50 times a second, asks for a wider buffer after an underrun, and never
-  stops the stream while the page plays or rests. A stream the platform lost, as
-  when headphones come or go, it closes and opens again by the same attempts,
-  until one sounds; after 2 s without sound it begins no other. A stream that
-  sounds for less than 2 s does not start them anew, but after the first such one
-  in a row it tries once in any case. Meanwhile it plays the player to nobody: the
-  song waits where it was rendered to, so what the old stream still held is not
-  heard, the output's time goes on, and the commands are taken except while the
-  platform opens a stream. An attempt plays silence until it is kept. Then the song
-  starts a new line of the playhead from where it waited, by the new output's delay.
-  The page hears which path the sound came back through and
-  after how long, and then the output's clock at once, since the report makes it
-  forget what it read of the old one. It hears of a failure only if none did;
+  page's clock of the output comes from it; the last one has 2 s for it. It says
+  which attempt it took and why it passed over the others, reads the position 50
+  times a second, and asks for a wider buffer after an underrun. A stream the
+  platform lost, as when headphones come or go, or whose position stood still
+  for 500 ms, since a platform can stop one without a word, it closes and opens
+  again by the same attempts, until one sounds; after 2 s without sound it
+  begins no other. A stream that sounds for less than 2 s does not start them
+  anew, but after the first such one in a row it tries once in any case.
+  Meanwhile it plays the player to nobody: the song waits where it was rendered
+  to, so what the old stream still held is not heard, the output's time goes on,
+  and the commands are taken except while the platform opens a stream. An
+  attempt plays silence until it is kept. Then the song starts a new line of the
+  playhead from where it waited, by the new output's delay. The page hears which
+  path the sound came back through and after how long, and then the output's
+  clock at once, since the report makes it forget what it read of the old one.
+  If none sounded, a song that was playing is paused at its place and the page
+  is told; nothing is opened then until the next Play, the page's or the
+  system's, which has 2 s of its own. A platform that has a `REST` gets there
+  without a loss too, once nothing has sounded for that long and, with the
+  callback held, the player neither plays nor has a command waiting. A stream
+  lost there waits for the Play too, and a widened buffer is asked for again
+  after it, as after a loss. With a `REST` of zero the engine starts as if its
+  output had rested since the start: the first Play waits for a position and
+  adds the new stream's delay, since the page has no clock yet;
 - the pages': `pages::Loader` reads the pages that the player's window asks
   for, the nearest in the song first, whatever track it is of, from the host
   (`pages::Masters`, the stems' FLAC masters and the takes' WAV pieces) and puts
@@ -75,14 +84,43 @@ on three threads of its own beside the platform's audio thread:
 The commands, the mount and the takes come from the page through the Tauri
 commands of `packages/app`, on the threads those run on.
 
-The system stops the player past the page, which the system freezes in the
-background: `native::Interrupter` puts a stop among the page's commands. On
-Android the app calls it at a loss of the audio focus and at a Pause or Stop of
-the media session. The page hears of it by the player's events, and nothing plays
-until its Play or Record, whatever becomes of the stream meanwhile. The app sends
-the same Pause to the page too: a Play that the page had already sent would
-otherwise come after the stop. The page's own Stop leaves the song where the
-system's put it.
+The system's card and buttons command the player past the page, which the system
+freezes in the background. `remote::Remote` puts Play, Pause, the one order of a
+button that is both, and a seek among the page's commands. Its calls only queue
+them, so the system's main thread may make them, and they work like the page's: a
+Play waits for a page of the song that is not read yet and opens an output that was
+closed. They answer with what refuses them: no loaded song, a closed engine or a
+full queue.
+
+`remote::Card` is told what to show:
+
+- `show` gives whether the song plays, how fast, how long it is, and the place of it
+  that is heard at that moment, by the output's own clock, with the delay of the
+  headphones in it. It is called from the first Play on, whenever that differs from
+  what was shown last and the time passed since: at Play, Pause, a seek, another
+  tempo, the end of the song, a lost output and its return. While the song simply
+  plays on, it is not called. A song that plays and waits, held by a finger or for a
+  page of it, has the speed 0.
+- `clear` is called when the song is closed or another one is, and when the engine
+  closes, as it does with its window, or is opened anew.
+
+On Android the app gives the media session's orders and the losses of the audio
+focus to the first, and the second to the media session and its notification. The
+title comes from the page.
+
+The page is told no orders but where the player is, so after a sleep of any length
+it takes the last state and sends nothing back:
+
+- A seek of the system counts a revision, as a seek of the page does, and the page
+  takes a revision above its own for its place. The end of the song counts one too,
+  as the page counts it.
+- `pauses` in an ack counts the system's pauses. The page sends back with its Play
+  the count it had heard of when Play was pressed, and a Play with a smaller one
+  plays nothing: it was pressed before the pause was heard of.
+- After an order of the system, a Stop of the page leaves the song where the player
+  has it, not where the page last saw it.
+- A range that was played once plays in a circle at the system's Play, as at the
+  page's, and the page takes a song that it did not start for that.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`.
@@ -105,14 +143,36 @@ call into the platform's interface, and `lib.rs` names it `System`:
   counts went through `AudioThread::render`.
 - `underruns` counts the gaps since the stream opened, and after `widen`, which
   does nothing at the capacity, the `granted` buffer is the one in force.
+- `REST` is how long after the last frame was heard the stream is closed until the
+  next Play, and `None`, which every platform has now, keeps it open. `Duration::ZERO`
+  is for a system where an open stream takes the sound from the other apps: there the
+  engine starts without one, a stream that is lost while nothing plays is not opened
+  again before a Play, and a pause ends the attempts to open one. The player goes on
+  meanwhile as over a loss, and over a sleep of any length its time is moved in one
+  step.
 - Dropping it closes the stream. What a platform still calls after that plays
   silence and reaches no player, and the memory it reads outlives it.
+- `keep_fast`, which the output's thread calls 50 times a second, keeps the audio
+  thread where it renders fast, on a platform that would move it elsewhere. It
+  hears the player's load: at rest, the song as it is, or the song stretched,
+  which is most of what a callback ever does.
 
 On Android it is `aaudio.rs`: an exclusive stream of low latency with the stereo
 channel mask, which MMAP takes where the system has the mask (API 32), then a
 shared one with a count of two channels, and last the same without low latency.
 Since a data callback can come after `AAudioStream_close` returned, what it reads
 is never freed and gives silence from then on.
+`cores.rs` keeps its audio thread on the cores with at least half the capacity
+of the fastest one, and while the player stretches the song on the fastest
+alone: on the others the Galaxy S24 Ultra keeps too low a clock for it, and on
+the slow ones a callback can take longer than its burst plays. At rest the
+thread has every core again. While the song plays the cores are set once a
+second, since the system gives a thread its cores anew as the app comes and
+goes. The OnePlus 9RT switches its fastest core off about once a second and lets a
+thread that was bound to it run on any other, the slow ones too, so a thread found
+elsewhere goes to the first set at once, and after the second time it stays there
+until the song rests. Ten seconds alone on the fastest core clear the count. Where
+the capacity of a core cannot be read, the thread runs where the system puts it.
 
 On Windows it is `wasapi.rs`: a shared stream on the output that is the system's
 default when it opens, at the smallest period `IAudioClient3` gives, then, where
@@ -144,9 +204,9 @@ parked, so there it reads the position 32 times a second.
   its old player posted.
 - `tests/output.rs` holds the output thread's checks against a fake platform:
   the attempts in order, the frames counted over all of them, a wider buffer
-  after an underrun, a lost stream told once and closed, and silence at once from
-  a callback that is held. `tests/callback.rs` holds the native checks of the
-  engine: every size of a callback plays what the player renders quantum by
+  after an underrun, a lost stream and one that stands still opened again, and
+  silence at once from a callback that is held. `tests/callback.rs` holds the
+  native checks of the engine: every size of a callback plays what the player renders quantum by
   quantum, one order for commands and changes, a command behind a hundred pages,
   a fault silences it until a restart and no word of the failed player follows
   it, unread events stop nothing and lose no line at rest, and a refused track or

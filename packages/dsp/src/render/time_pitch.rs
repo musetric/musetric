@@ -1,5 +1,6 @@
 use std::ops::Range;
 
+use super::pace::Pace;
 use crate::stretch::{Planar, PlanarMut, Queued, StretchStream};
 
 const CONTINUITY_FRAMES: i64 = 4;
@@ -49,7 +50,6 @@ pub(crate) const fn whole_to_i64(value: f64) -> i64 {
 
 #[derive(Clone, Copy)]
 struct Cursor {
-    tempo: f64,
     head: i64,
     next_input: i64,
 }
@@ -102,13 +102,20 @@ impl Stretcher {
         self.prepared = false;
     }
 
-    fn prime(&mut self, input_frame: i64, tempo: f64, fill: Fill<'_>) -> Cursor {
-        let latency = js_round(frames_to_f64(self.stream.output_latency()) * tempo);
-        let head_offset =
-            whole_to_i64(latency) + i64::try_from(self.stream.input_latency()).unwrap_or(0);
+    fn head_offset(&self, pace: Pace) -> i64 {
+        let ahead = frames_to_f64(self.stream.output_latency()) * pace.taken + pace.skew;
+        whole_to_i64(js_round(ahead)) + i64::try_from(self.stream.input_latency()).unwrap_or(0)
+    }
+
+    const fn sounds(&self) -> bool {
+        self.start.is_none() && !self.prepared
+    }
+
+    fn prime(&mut self, input_frame: i64, pace: Pace, fill: Fill<'_>) -> Cursor {
+        let head_offset = self.head_offset(pace);
         let at_once = self.start.take() == Some(Start::AtOnce);
         let ahead = if at_once {
-            js_round(frames_to_f64(self.stream.interval()) * tempo)
+            js_round(frames_to_f64(self.stream.interval()) * pace.taken)
         } else {
             0.0
         };
@@ -127,14 +134,13 @@ impl Stretcher {
                 stride: self.length,
                 frames: self.length,
             },
-            tempo,
+            pace.taken,
         );
         if at_once {
             self.stream.sound_at_once();
             self.feed(sounding_head..head_offset, fill);
         }
         Cursor {
-            tempo,
             head: input_frame + head_offset,
             next_input: input_frame,
         }
@@ -161,14 +167,27 @@ impl Stretcher {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Share(f64);
+
+impl Share {
+    fn count(&mut self, frames: usize, tempo: f64) -> i64 {
+        let raw = frames_to_f64(frames) * tempo;
+        let count = (raw + self.0).floor();
+        self.0 += raw - count;
+        whole_to_i64(count)
+    }
+}
+
 pub struct TimePitch {
     sample_rate: u32,
     channels: usize,
     stretcher: Option<Stretcher>,
     cursor: Option<Cursor>,
-    fraction: f64,
+    taken: Share,
+    heard: Share,
     semitones: i32,
-    tempo: f64,
+    pace: Pace,
     formants: bool,
 }
 
@@ -180,9 +199,10 @@ impl TimePitch {
             channels,
             stretcher: None,
             cursor: None,
-            fraction: 0.0,
+            taken: Share(0.0),
+            heard: Share(0.0),
             semitones: 0,
-            tempo: 1.0,
+            pace: Pace::steady(1.0),
             formants: false,
         }
     }
@@ -192,7 +212,8 @@ impl TimePitch {
             stretcher.reset(start);
         }
         self.cursor = None;
-        self.fraction = 0.0;
+        self.taken = Share(0.0);
+        self.heard = Share(0.0);
     }
 
     pub const fn refill(&mut self) {
@@ -203,28 +224,25 @@ impl TimePitch {
         self.semitones = semitones;
     }
 
-    pub const fn set_tempo(&mut self, tempo: f64) {
-        self.tempo = tempo;
+    pub const fn set_pace(&mut self, pace: Pace) {
+        self.pace = pace;
     }
 
     pub const fn set_formants(&mut self, formants: bool) {
         self.formants = formants;
     }
 
-    #[expect(
-        clippy::float_cmp,
-        reason = "the player passes a tempo of exactly 1 to bypass the stretch, as before"
-    )]
     #[must_use]
-    pub const fn bypassed(&self) -> bool {
-        self.semitones == 0 && self.tempo == 1.0
+    pub fn bypassed(&self) -> bool {
+        self.semitones == 0 && self.pace == Pace::steady(1.0)
     }
 
-    fn input_count(&mut self, frames: usize) -> usize {
-        let raw = frames_to_f64(frames) * self.tempo;
-        let count = (raw + self.fraction).floor();
-        self.fraction += raw - count;
-        usize::try_from(whole_to_i64(count)).unwrap_or(0)
+    #[must_use]
+    pub fn sounding_latency(&self) -> Option<usize> {
+        self.stretcher
+            .as_ref()
+            .filter(|stretcher| stretcher.sounds() && !self.bypassed())
+            .map(|stretcher| stretcher.stream.output_latency())
     }
 
     pub fn reserve(&mut self, frames: usize) {
@@ -258,14 +276,11 @@ impl TimePitch {
         }
     }
 
-    #[expect(
-        clippy::float_cmp,
-        reason = "a stream goes on only at the very tempo it was primed with, as before"
-    )]
     fn goes_on(&self, input_frame: i64) -> Option<Cursor> {
+        let head_offset = self.stretcher.as_ref()?.head_offset(self.pace);
         self.cursor.filter(|cursor| {
-            cursor.tempo == self.tempo
-                && (input_frame - cursor.next_input).abs() <= CONTINUITY_FRAMES
+            (input_frame - cursor.next_input).abs() <= CONTINUITY_FRAMES
+                && (input_frame + head_offset - cursor.head).abs() <= CONTINUITY_FRAMES
         })
     }
 
@@ -295,9 +310,9 @@ impl TimePitch {
         }
         self.reset(Start::AtOnce);
         self.prepare(0);
-        let tempo = self.tempo;
+        let pace = self.pace;
         self.cursor = self.stretcher.as_mut().map(|stretcher| {
-            let cursor = stretcher.prime(input_frame, tempo, fill);
+            let cursor = stretcher.prime(input_frame, pace, fill);
             stretcher.prepared = true;
             cursor
         });
@@ -314,7 +329,7 @@ impl TimePitch {
             self.leave();
             return frames;
         }
-        self.input_count(frames)
+        usize::try_from(self.heard.count(frames, self.pace.heard)).unwrap_or(0)
     }
 
     pub fn process(&mut self, output: &mut [f32], input_frame: i64, fill: Fill<'_>) -> usize {
@@ -329,18 +344,23 @@ impl TimePitch {
             });
             return frames;
         }
-        let count = self.input_count(frames);
-        let tempo = self.tempo;
+        let pace = self.pace;
+        let taken = self.taken.count(frames, pace.taken);
+        let heard = self.heard.count(frames, pace.heard);
+        let (count, passed) = (
+            usize::try_from(taken).unwrap_or(0),
+            usize::try_from(heard).unwrap_or(0),
+        );
         self.prepare(frames.max(count));
         let going = self.goes_on(input_frame);
         let Some(stretcher) = self.stretcher.as_mut() else {
-            return count;
+            return passed;
         };
         if going.is_none() && stretcher.prepared {
             stretcher.reset(Start::AtOnce);
         }
         stretcher.prepared = false;
-        let cursor = going.unwrap_or_else(|| stretcher.prime(input_frame, tempo, fill));
+        let cursor = going.unwrap_or_else(|| stretcher.prime(input_frame, pace, fill));
         stretcher.clear_input(count);
         fill(Block {
             samples: &mut stretcher.input,
@@ -360,17 +380,15 @@ impl TimePitch {
                 frames,
             },
         );
-        let taken = i64::try_from(count).unwrap_or(0);
         self.cursor = Some(Cursor {
-            tempo,
             head: cursor.head + taken,
-            next_input: input_frame + taken,
+            next_input: input_frame + heard,
         });
         for channel in 0..self.channels {
             let from = channel * stretcher.length;
             output[channel * frames..(channel + 1) * frames]
                 .copy_from_slice(&stretcher.output[from..from + frames]);
         }
-        count
+        passed
     }
 }

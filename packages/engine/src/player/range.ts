@@ -7,14 +7,13 @@ import {
   type EngineRangeRepeat,
   isPlaying,
 } from '../state.js';
-import { type EngineCommandQueue } from './commandQueue.js';
+import { type PressPlay } from './pressPlay.js';
 
 export type CreateEnginePlayerRangeOptions = {
   store: Store<EngineStoreState>;
   readPosition: () => number;
   seek: (frameIndex: number) => void;
-  queue: EngineCommandQueue;
-  startPlayback: () => Promise<void>;
+  pressPlay: PressPlay;
   sendRange: () => void;
 };
 
@@ -30,9 +29,10 @@ export type EnginePlayerRange = {
 export const createEnginePlayerRange = (
   options: CreateEnginePlayerRangeOptions,
 ): EnginePlayerRange => {
-  const { store, seek, queue, startPlayback, sendRange } = options;
+  const { store, seek, pressPlay, sendRange } = options;
 
   const playRange = async (
+    start: () => Promise<void>,
     repeat: EngineRangeRepeat,
     play?: EngineRangePlay,
   ) => {
@@ -48,7 +48,7 @@ export const createEnginePlayerRange = (
     sendRange();
     seek(play?.startFrame ?? range.fromFrame);
     if (!playing) {
-      await startPlayback();
+      await start();
     }
   };
 
@@ -68,12 +68,12 @@ export const createEnginePlayerRange = (
       }
     },
     playRange: async (repeat, play) =>
-      queue.run(async () => playRange(repeat, play)),
+      pressPlay(async (start) => playRange(start, repeat, play)),
     replayRange: async (play) =>
-      queue.run(async () => {
+      pressPlay(async (start) => {
         const { rangeRepeat } = store.get();
         const playing = isPlaying(store.get());
-        await playRange(playing ? rangeRepeat : 'once', play);
+        await playRange(start, playing ? rangeRepeat : 'once', play);
       }),
   };
 };

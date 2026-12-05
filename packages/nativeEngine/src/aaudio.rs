@@ -11,9 +11,14 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
+use musetric_dsp::player::Load;
 use ndk_sys as sys;
 
-use crate::output::{AudioThread, CHANNELS, Failure, Granted, Output, Position, SAMPLE_RATE};
+use crate::{
+    cores::{FastCores, Place},
+    output::{AudioThread, CHANNELS, Failure, Granted, Output, Position, SAMPLE_RATE},
+    scheduler::{self, Kernel},
+};
 
 const START_BURSTS: i32 = 2;
 const SET_CHANNEL_MASK: &CStr = c"AAudioStreamBuilder_setChannelMask";
@@ -98,6 +103,7 @@ pub struct Attempt {
 struct Driven {
     audio: Mutex<Option<AudioThread>>,
     failure: Failure,
+    place: Place,
 }
 
 impl Driven {
@@ -105,6 +111,7 @@ impl Driven {
         Box::leak(Box::new(Self {
             audio: Mutex::new(Some(audio)),
             failure,
+            place: Place::new(),
         }))
     }
 
@@ -131,6 +138,7 @@ unsafe extern "C" fn render(
     frames: i32,
 ) -> sys::aaudio_data_callback_result_t {
     let driven = unsafe { &*user.cast::<Driven>() };
+    scheduler::note(&driven.place);
     let samples = usize::try_from(frames).unwrap_or(0) * CHANNELS as usize;
     driven.render(unsafe { std::slice::from_raw_parts_mut(frames_data.cast::<f32>(), samples) });
     sys::AAUDIO_CALLBACK_RESULT_CONTINUE.cast_signed()
@@ -151,6 +159,7 @@ pub struct AAudio {
     stream: *mut sys::AAudioStream,
     driven: &'static Driven,
     granted: Granted,
+    cores: Option<FastCores>,
 }
 
 struct Builder(*mut sys::AAudioStreamBuilder);
@@ -236,6 +245,7 @@ impl Output for AAudio {
             stream,
             driven,
             granted: unsafe { granted(stream) },
+            cores: scheduler::cores().and_then(|cores| FastCores::among(&cores)),
         };
         output.start()?;
         Ok(output)
@@ -283,6 +293,12 @@ impl Output for AAudio {
         };
         self.set_buffer_frames(wider)
             .map_err(|error| error.to_string())
+    }
+
+    fn keep_fast(&mut self, load: Load) {
+        if let Some(cores) = &mut self.cores {
+            cores.keep(&self.driven.place, load, &Kernel);
+        }
     }
 }
 

@@ -3,19 +3,34 @@ use std::{
     panic::{self, AssertUnwindSafe},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, TryLockError,
-        atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering},
     },
     thread::{self, Thread},
+    time::Duration,
 };
 
-use musetric_dsp::render::QUANTUM;
+use musetric_dsp::player::Load;
 
 use crate::Callback;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const CHANNELS: u32 = 2;
 
+const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
 const MOST_LOST_FRAMES: f64 = 60.0 * 48_000.0;
+const LOADS: [Load; 3] = [Load::Idle, Load::Plain, Load::Stretched];
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a frame of the stream is far below the f64 mantissa"
+)]
+pub(crate) const fn frames_to_f64(frames: i64) -> f64 {
+    frames as f64
+}
+
+pub(crate) fn nanos_to_frames(nanos: i64) -> f64 {
+    frames_to_f64(nanos) * f64::from(SAMPLE_RATE) / NANOS_PER_SECOND
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Granted {
@@ -68,6 +83,7 @@ pub struct Position {
 pub struct AudioThread {
     callback: Arc<Mutex<Callback>>,
     allocations: Arc<AtomicU32>,
+    load: Arc<AtomicU8>,
     turn: Arc<Turn>,
 }
 
@@ -82,6 +98,7 @@ impl AudioThread {
         Self {
             callback: Arc::new(Mutex::new(callback)),
             allocations: Arc::default(),
+            load: Arc::default(),
             turn: Arc::default(),
         }
     }
@@ -97,6 +114,7 @@ impl AudioThread {
         let mut callback = self.held_callback();
         pass_until(&mut callback, until);
         callback.take_output(later);
+        self.load.store(callback.load() as u8, Ordering::Relaxed);
         self.turn.taken.store(true, Ordering::Release);
         callback.delivered()
     }
@@ -105,11 +123,33 @@ impl AudioThread {
         self.turn.taken.store(false, Ordering::Release);
         let mut callback = self.held_callback();
         callback.lose_output();
-        callback.pass(QUANTUM);
+        callback.take_changes();
+    }
+
+    pub(crate) fn rest(&self) -> bool {
+        let mut callback = self.held_callback();
+        if callback.plays() || callback.has_changes() {
+            return false;
+        }
+        self.turn.taken.store(false, Ordering::Release);
+        callback.lose_output();
+        true
     }
 
     pub(crate) fn pass_until(&self, until: f64) {
         pass_until(&mut self.held_callback(), until);
+    }
+
+    pub(crate) fn plays(&self) -> bool {
+        self.held_callback().plays()
+    }
+
+    pub(crate) fn pause(&self) {
+        self.held_callback().pause();
+    }
+
+    pub(crate) fn take_changes(&self) {
+        self.held_callback().take_changes();
     }
 
     pub(crate) fn silent(&self) -> f64 {
@@ -118,6 +158,11 @@ impl AudioThread {
 
     pub(crate) fn allocations(&self) -> u32 {
         self.allocations.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn load(&self) -> Load {
+        let stored = usize::from(self.load.load(Ordering::Relaxed));
+        LOADS.get(stored).copied().unwrap_or_default()
     }
 
     fn held_callback(&self) -> MutexGuard<'_, Callback> {
@@ -147,6 +192,7 @@ impl AudioThread {
                 self.fill_counted(&mut callback, output);
                 #[cfg(not(feature = "measure"))]
                 callback.fill(output);
+                self.load.store(callback.load() as u8, Ordering::Relaxed);
             })
         }));
         matches!(filled, Ok(Some(())))
@@ -167,6 +213,9 @@ impl AudioThread {
     reason = "a stream is lost for seconds, and their frames fit u32"
 )]
 fn pass_until(callback: &mut Callback, until: f64) {
+    if !callback.plays() {
+        callback.skip_until(until);
+    }
     let left = (until - callback.delivered()).clamp(0.0, MOST_LOST_FRAMES);
     callback.pass(left as usize);
 }
@@ -200,6 +249,8 @@ pub trait Output: Sized {
 
     const ATTEMPTS: &'static [Self::Attempt];
 
+    const REST: Option<Duration> = None;
+
     fn clock_nanos() -> i64;
 
     fn open(attempt: Self::Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String>;
@@ -213,4 +264,6 @@ pub trait Output: Sized {
     fn underruns(&self) -> i32;
 
     fn widen(&mut self) -> Result<(), String>;
+
+    fn keep_fast(&mut self, _load: Load) {}
 }

@@ -17,7 +17,7 @@ const createBridge = () => {
     },
     command: async (words) => {
       if (words[0] === PlayerCommandKind.Play) {
-        const ack = [PlayerEventKind.Ack, words[1], 1, 1, 0, words[2], 0, 0];
+        const ack = [PlayerEventKind.Ack, words[1], 1, 1, 0, words[2], 0, 0, 0];
         for (const listener of listeners) {
           listener({ type: 'events', words: ack });
         }
@@ -67,6 +67,7 @@ it('answers a command without a task of the event loop, which a frozen page does
     failed: (message) => {
       failures.push(message.reason);
     },
+    outputClosed: () => undefined,
     recordingFlushed: () => undefined,
     recordingPassStarted: () => undefined,
     recordingPassEnded: () => undefined,
@@ -84,6 +85,7 @@ it('answers a command without a task of the event loop, which a frozen page does
   port.methods.play({
     command: 5,
     revision: 1,
+    pauses: 0,
     latencyFrameCount: 0,
     inputLatencyFrameCount: 0,
   });
