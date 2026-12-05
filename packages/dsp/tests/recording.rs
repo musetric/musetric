@@ -3,7 +3,9 @@ mod tests {
     use std::{collections::VecDeque, ops::Range};
 
     use musetric_dsp::{
-        player::{Command, Event, Input, Latency, Player, Roll, Transport},
+        player::{
+            Command, Event, Input, Latency, Loop, PlayRange, Player, Remote, Roll, Transport,
+        },
         render::QUANTUM,
     };
 
@@ -45,10 +47,19 @@ mod tests {
         runs: Vec<Run>,
         flushed: bool,
         lift: f32,
+        passes_begun: usize,
+        passes_ended: Vec<bool>,
     }
 
     impl Singer {
         fn new() -> Self {
+            let mut singer = Self::resting();
+            singer.record();
+            singer.play();
+            singer
+        }
+
+        fn resting() -> Self {
             let mut player = Player::new(RATE);
             player.apply(
                 0.0,
@@ -56,7 +67,7 @@ mod tests {
                     frame_count: SONG_FRAMES,
                 },
             );
-            let mut singer = Self {
+            Self {
                 player,
                 at: 0.0,
                 song: 0.0,
@@ -67,13 +78,16 @@ mod tests {
                 runs: Vec::new(),
                 flushed: false,
                 lift: 0.0,
-            };
-            singer.record();
-            singer.play();
-            singer
+                passes_begun: 0,
+                passes_ended: Vec::new(),
+            }
         }
 
         fn record(&mut self) {
+            self.arm(false);
+        }
+
+        fn arm(&mut self, pass: bool) {
             self.runs.clear();
             self.flushed = false;
             self.order(Transport::StartRecording {
@@ -81,7 +95,7 @@ mod tests {
                 revision: self.revision,
                 latency: latency(),
                 frame: self.song,
-                pass: false,
+                pass,
             });
         }
 
@@ -120,6 +134,10 @@ mod tests {
 
         fn flush(&mut self) {
             self.order(Transport::FlushRecording);
+        }
+
+        fn remote(&mut self, order: Remote) {
+            self.order(Transport::Remote(order));
         }
 
         fn stop(&mut self) {
@@ -178,6 +196,8 @@ mod tests {
                 song,
                 revision,
                 flushed,
+                passes_begun,
+                passes_ended,
                 ..
             } = self;
             player.drain_events(|event, samples| match *event {
@@ -197,11 +217,17 @@ mod tests {
                     run.sung.extend(sung.map(|sample| to_song(*sample)));
                 }
                 Event::RecordingFlushed { .. } => *flushed = true,
+                Event::RecordingPassStarted => *passes_begun += 1,
+                Event::RecordingPassEnded { complete } => passes_ended.push(complete),
                 _ => {}
             });
         }
 
         fn expect_all_in_place(&self, sung: Range<usize>) {
+            self.expect_in_place(&[sung]);
+        }
+
+        fn expect_in_place(&self, sung: &[Range<usize>]) {
             assert!(self.flushed, "the take has ended");
             let places: Vec<f64> = self.runs.iter().flat_map(Run::places).collect();
             let heard = self.runs.iter().flat_map(|run| &run.sung);
@@ -213,8 +239,13 @@ mod tests {
                 self.runs.iter().all(Run::ends_exactly),
                 "a run ends a frame off its place"
             );
-            assert_eq!(places.len(), sung.len(), "the take has what was sung");
-            assert_eq!(places, self.played[sung], "each frame has its turn");
+            let played: Vec<f64> = sung
+                .iter()
+                .flat_map(|range| &self.played[range.clone()])
+                .copied()
+                .collect();
+            assert_eq!(places.len(), played.len(), "the take has what was sung");
+            assert_eq!(places, played, "each frame has its turn");
         }
     }
 
@@ -471,6 +502,48 @@ mod tests {
             singer.expect_all_in_place(0..singer.played.len() - pending(later));
             assert_eq!(singer.runs.len(), 1);
         }
+    }
+
+    #[test]
+    fn keeps_a_take_in_place_over_a_pause_and_a_play_of_the_system() {
+        let orders = [
+            (Remote::Pause, Remote::Play),
+            (Remote::Toggle, Remote::Toggle),
+        ];
+        for (pause, play) in orders {
+            for paused in [1, 20, 200] {
+                let mut singer = Singer::new();
+                singer.pass(200);
+                singer.remote(pause);
+                singer.pass(FADE_QUANTA + paused);
+                let stopped = singer.played.len();
+                singer.remote(play);
+                singer.pass(200);
+                singer.stop();
+                singer.flush();
+                singer.pass(40);
+                let end = singer.played.len() - pending(0.0);
+                singer.expect_in_place(&[0..stopped - pending(0.0), stopped..end]);
+                assert_eq!(singer.runs.len(), 2, "the Play begins a run");
+            }
+        }
+    }
+
+    #[test]
+    fn begins_a_pass_armed_at_rest_when_the_system_plays_the_song() {
+        let mut singer = Singer::resting();
+        let command = singer.next_command();
+        let span = Loop {
+            from: 0.0,
+            to: 48_000.0,
+        };
+        let range = PlayRange::new(span, true, None);
+        singer.order(Transport::SetRange { command, range });
+        singer.arm(true);
+        singer.remote(Remote::Play);
+        singer.pass(500);
+        assert_eq!(singer.passes_begun, 1);
+        assert_eq!(singer.passes_ended, [true], "the pass ends whole");
     }
 
     #[test]

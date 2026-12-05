@@ -1,3 +1,5 @@
+mod microphone;
+
 use std::{
     num::NonZeroI32,
     sync::{
@@ -10,11 +12,13 @@ use std::{
 
 use musetric_dsp::BoxedError;
 use wasapi::{
-    AudioClient, AudioClientProperties, AudioClock, AudioRenderClient, Device, DeviceEnumerator,
-    Direction, Handle, SampleType, StreamCategory, StreamMode, StreamOption, TimingMode,
-    WasapiError, WaveFormat, deinitialize, initialize_mta,
+    AudioClient, AudioClientProperties, AudioClock, AudioRenderClient, DeviceEnumerator, Direction,
+    Handle, SampleType, StreamCategory, StreamMode, StreamOption, TimingMode, WasapiError,
+    WaveFormat, deinitialize, initialize_mta,
 };
 use windows::{Win32::Foundation::E_FAIL, core::HRESULT};
+
+pub use microphone::WasapiInput;
 
 use crate::{
     output::{AudioThread, CHANNELS, Failure, Granted, Output, Position, SAMPLE_RATE},
@@ -95,12 +99,7 @@ impl Output for Wasapi {
     }
 
     fn describe_failure(code: NonZeroI32) -> String {
-        let result = HRESULT(code.get());
-        format!(
-            "the output's stream failed: {} ({:#010x})",
-            result.message(),
-            result.0
-        )
+        describe("output", code)
     }
 
     fn granted(&self) -> &Granted {
@@ -124,6 +123,42 @@ impl Output for Wasapi {
         }
         Ok(())
     }
+}
+
+fn describe(stream: &str, code: NonZeroI32) -> String {
+    let result = HRESULT(code.get());
+    format!(
+        "the {stream}'s stream failed: {} ({:#010x})",
+        result.message(),
+        result.0
+    )
+}
+
+fn properties(raw: bool) -> AudioClientProperties {
+    let properties = AudioClientProperties::new().set_category(StreamCategory::Other);
+    if raw {
+        properties.set_option(StreamOption::Raw)
+    } else {
+        properties
+    }
+}
+
+fn raw_or_usual<T>(
+    stream: &str,
+    mut open: impl FnMut(bool) -> Result<T, WasapiError>,
+) -> Result<(T, bool), WasapiError> {
+    match open(true) {
+        Ok(opened) => Ok((opened, true)),
+        Err(refusal) => {
+            let opened = open(false)?;
+            log::warn!("the {stream} opens without its raw mode: {refusal}");
+            Ok((opened, false))
+        }
+    }
+}
+
+const fn mode_of(raw: bool) -> &'static str {
+    if raw { "raw" } else { "normal" }
 }
 
 fn code_of(error: &WasapiError) -> NonZeroI32 {
@@ -215,22 +250,6 @@ fn initialize(attempt: Attempt, client: &mut AudioClient) -> Result<Option<u32>,
     }
 }
 
-fn client_of(
-    device: &Device,
-    attempt: Attempt,
-    raw: bool,
-) -> Result<(AudioClient, Option<u32>), WasapiError> {
-    let mut client = device.get_iaudioclient()?;
-    let properties = AudioClientProperties::new().set_category(StreamCategory::Other);
-    client.set_properties(if raw {
-        properties.set_option(StreamOption::Raw)
-    } else {
-        properties
-    })?;
-    let period = initialize(attempt, &mut client)?;
-    Ok((client, period))
-}
-
 impl Stream {
     fn open(
         attempt: Attempt,
@@ -238,14 +257,12 @@ impl Stream {
         audio: AudioThread,
     ) -> Result<(Self, Granted), BoxedError> {
         let device = DeviceEnumerator::new()?.get_default_device(Direction::Render)?;
-        let (client, given, raw) = match client_of(&device, attempt, true) {
-            Ok((client, period)) => (client, period, true),
-            Err(refusal) => {
-                let (client, period) = client_of(&device, attempt, false)?;
-                log::warn!("the output opens without its raw mode: {refusal}");
-                (client, period, false)
-            }
-        };
+        let ((client, given), raw) = raw_or_usual("output", |raw| {
+            let mut client = device.get_iaudioclient()?;
+            client.set_properties(properties(raw))?;
+            let period = initialize(attempt, &mut client)?;
+            Ok((client, period))
+        })?;
         let period = given.ok_or("the device gave no period")?;
         let buffer = client.get_buffer_size()?;
         let kept = kept_frames(period, buffer).ok_or_else(|| {
@@ -286,7 +303,7 @@ impl Stream {
                 mix.get_nchannels()
             ),
         };
-        let mode = if raw { "raw" } else { "normal" };
+        let mode = mode_of(raw);
         let granted = Granted {
             path: format!("WASAPI shared {mode}, {way}{priority}"),
             burst_frames: period.cast_signed(),

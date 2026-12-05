@@ -441,6 +441,18 @@ the reads of the callback it changes nothing but a counter of its own: a legacy
 stream answers under the lock of its `AudioRecord`, an MMAP one from an atomic
 pair.
 
+On Windows it is `wasapi/microphone.rs`: a shared stream of one channel at 48 kHz,
+which the system converts from the device's own format, polled, with a buffer of
+0.5 s. It asks for the raw mode as the output does, and opens the usual stream
+where the device refuses it. The callback of the output takes the packets of the
+device itself, one at a time, and keeps the rest of one for its next read. Every
+packet gives the device's number of its first frame and the moment it was captured
+on the performance counter, the clock of the output's positions; the callback
+leaves the last pair in a `latest::Latest`, which the input's thread reads as its
+position without a lock. A packet that the system marks as a break after the first
+one counts as an overrun. The COM interfaces of the stream go to the output's
+thread: both threads are in the multithreaded apartment.
+
 ## Rules
 
 - The callback allocates, locks and posts nothing: whatever changes the
