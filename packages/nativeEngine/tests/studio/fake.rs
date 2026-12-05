@@ -27,7 +27,7 @@ use musetric_native_engine::{
 };
 
 const STAGES: usize = 40;
-const BURST: i64 = 96;
+pub(crate) const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
 const INPUT_LAG: i64 = 576;
 pub(crate) const MARGIN: i64 = 7_200;
@@ -140,6 +140,10 @@ fn nanos_at(frame: i64) -> i64 {
     1_000_000_000 + frame * 1_000_000 / 48
 }
 
+pub(crate) fn frame_at(nanos: i64) -> f64 {
+    (nanos - 1_000_000_000) as f64 * 48.0 / 1_000_000.0
+}
+
 pub(crate) fn wait_for<T>(what: &str, find: impl Fn() -> Option<T>) -> T {
     let deadline = Instant::now() + Duration::from_secs(10);
     iter::repeat_with(|| {
@@ -152,13 +156,17 @@ pub(crate) fn wait_for<T>(what: &str, find: impl Fn() -> Option<T>) -> T {
     .unwrap_or_else(|| panic!("{what} never came"))
 }
 
-fn play(stage: &Stage, audio: &AudioThread, stopped: &AtomicBool) {
+fn sound_burst(stage: &Stage, audio: &AudioThread) {
     let mut samples = [0.0; 2 * BURST as usize];
+    audio.render(&mut samples);
+    held(&stage.played).extend(samples.iter().step_by(2));
+    stage.written.fetch_add(BURST, SeqCst);
+}
+
+fn play(stage: &Stage, audio: &AudioThread, stopped: &AtomicBool) {
     while !stopped.load(SeqCst) {
         if !stage.standing.load(SeqCst) {
-            audio.render(&mut samples);
-            held(&stage.played).extend(samples.iter().step_by(2));
-            stage.written.fetch_add(BURST, SeqCst);
+            sound_burst(stage, audio);
         }
         thread::sleep(Duration::from_millis(1));
     }
@@ -180,6 +188,7 @@ impl<const N: usize> Output for Speaker<N> {
     }
 
     fn open((): (), audio: AudioThread, _: Failure) -> Result<Self, String> {
+        sound_burst(&STAGE[N], &audio);
         let stopped = Arc::new(AtomicBool::new(false));
         let stops = Arc::clone(&stopped);
         let thread = thread::spawn(move || play(&STAGE[N], &audio, &stops));
@@ -346,6 +355,7 @@ pub(crate) struct Listener {
     pub(crate) failures: Mutex<Vec<String>>,
     pub(crate) levels: Mutex<Vec<f64>>,
     pub(crate) notices: Mutex<Vec<Notice>>,
+    pub(crate) clock: Mutex<Option<Clock>>,
 }
 
 impl Page for Listener {
@@ -357,7 +367,9 @@ impl Page for Listener {
         held(&self.failures).push(reason.to_owned());
     }
 
-    fn clock(&self, _: &Clock) {}
+    fn clock(&self, clock: &Clock) {
+        *held(&self.clock) = Some(*clock);
+    }
 
     fn reopened(&self, _: &str) {}
 

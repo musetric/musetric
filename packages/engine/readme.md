@@ -48,10 +48,11 @@ its worker or worklet.
   `engine.store`, which the frontend can only read.
 - **The engine itself**: `engine.opened` names the engine that answers, the
   rate of its frames and who holds the card of the system's player, `card`:
-  the page, or nobody with the native engine on iOS, where the page must play
-  no silent `<audio>` for it. `engine.supports(feature)` answers whether the
-  engine can monitor, choose the output, open a duplex stream or record. The
-  frontend asks these, never the platform, and reads no object of the browser.
+  the page, or the engine itself, as the native one does on macOS and iOS. There
+  the page makes no media session and no silent `<audio>`, which would interrupt
+  the engine on iOS. `engine.supports(feature)` answers whether the engine can
+  monitor, choose the output, open a duplex stream or record. The frontend asks
+  these, never the platform, and reads no object of the browser.
 
 ## The protocol
 

@@ -178,6 +178,28 @@ app, from the start of the engine to its end, whether a stream is open or not:
   plays on.
 - Headphones that are gone stop the song, which would go on aloud otherwise.
 
+On macOS and iOS `apple/card.rs` is both, for the card that the system shows in its
+Control Center and on the lock screen, and the page has no part in it:
+
+- The app names the song once the engine took its mount, with the project's name and
+  picture read from the host. Each mount makes the name before it stale, so one that is
+  read late never reaches the card of another song. The card does not wait for it, and
+  it forgets the name when the engine closes.
+- The picture is cut down to 1024 pixels on its longer side as it is read, off the main
+  thread, so the card holds 4 MiB of it at most. A project without a picture, or with
+  one the system cannot read, gets the app's own.
+- The card is on the system from the first Play until `clear`, and only then does the
+  system send the app its orders: Play, Pause, the one of a button that is both, and a
+  seek. The other commands are turned off. An order goes to the engine at once, on the
+  main thread, and its refusal is the answer to the system.
+- Everything else about the card happens on the main queue in the order it was told.
+  The place is counted on to the moment the system is given it, and kept within the
+  song.
+- macOS is told whether the song plays. iOS judges that by the output alone, which is
+  open there only while a song plays.
+
+`apple/media_player.rs` declares the few classes of MediaPlayer that this takes.
+
 The page is told no orders but where the player is, so after a sleep of any length
 it takes the last state and sends nothing back:
 
@@ -432,11 +454,30 @@ position without a lock. A packet that the system marks as a break after the fir
 one counts as an overrun. The COM interfaces of the stream go to the output's
 thread: both threads are in the multithreaded apartment.
 
+On macOS it is `apple/microphone.rs`: an IO procedure of CoreAudio's HAL on the
+device itself, as the app's own capture runs one, with no voice processing and at
+the device's own rate. The device is the one the request names by its UID, or the
+system's default input, read once: the engine stays on it when the default
+changes, as its output does. Each cycle writes its first channel into a wait-free
+ring of one second, beside a mark of its run and its first frame in the device's
+sample time; a cycle that finds the ring full is dropped and counted as an
+overrun. A cycle whose first frame comes before the end of the one before, as when
+the device restarts its IO after a sleep or a change, begins a new run; one that
+comes later stays in the run, and the frames between are lost. The position is the
+last cycle's sample time at its host time less the device's and the stream's input
+latency, on the host clock that the output's positions use. A device that goes
+away or changes its rate fails the input through a listener like the one that
+watches the output's device.
+
 ## Rules
 
 - The callback allocates, locks and posts nothing: whatever changes the
   player's structure is built off the audio thread and swapped in, what it
   replaces goes back to `control` to be freed, and every queue is wait-free.
+- A mutex that an IO procedure takes with `try_lock` is made by
+  `apple::lock::allocated`, which takes it once before the procedure starts: on
+  macOS and iOS a `std::sync::Mutex` allocates its pthread mutex at its first
+  lock.
 - An unread line of the playhead in motion, which the next line replaces, is
   dropped and counted when its queue nears full; a line at rest, which no
   line follows, and every other event keep room of their own, and the engine

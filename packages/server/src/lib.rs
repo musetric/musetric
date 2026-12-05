@@ -22,7 +22,7 @@ mod wav;
 #[cfg(test)]
 mod test_workspace;
 
-pub use blob_bytes::ByteSpan;
+pub use blob_bytes::{ByteSpan, ProjectLabel};
 pub use frontend::Frontend;
 pub use musetric_db::{BoxedError, MasterType, MigrationFailure, StorageLock, lock_storage};
 pub use musetric_gpu::{Asset, Assets, Bundle};

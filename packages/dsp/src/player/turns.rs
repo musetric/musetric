@@ -58,6 +58,10 @@ impl<Run> Turns<Run> {
         self.push(latency, turn);
     }
 
+    pub(super) const fn waits(&self) -> bool {
+        self.next.is_some()
+    }
+
     pub(super) fn begin(&mut self, latency: f64, run: Run) {
         if self.rolls {
             self.push(latency, Turn::Go(Some(run)));
