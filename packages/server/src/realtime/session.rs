@@ -6,7 +6,7 @@ use std::{
 };
 
 use musetric_db::{BoxedError, RecordingAudio, RecordingLayer, RecordingPiece, blob_path};
-use musetric_dsp::peaks::WAVE_PEAK_COUNT;
+use musetric_dsp::{gap::Gap, peaks::WAVE_PEAK_COUNT};
 use tokio::{
     fs::{File, OpenOptions},
     io::{AsyncSeekExt, AsyncWriteExt},
@@ -31,11 +31,53 @@ pub(crate) struct PeakPatch {
     pub(crate) peaks: Vec<f32>,
 }
 
+#[derive(Clone, Copy, Default)]
+struct RunEnd {
+    frame_count: i64,
+    last: f32,
+}
+
 struct Run {
     start_frame: i64,
     blob: StagedBlob,
     audio: File,
-    frame_count: i64,
+    end: RunEnd,
+}
+
+impl Run {
+    async fn write(&mut self, offset: i64, samples: &[f32]) -> Result<(), BoxedError> {
+        let mut chunk = Vec::with_capacity(samples.len() * usize::from(BYTES_PER_SAMPLE));
+        for sample in samples {
+            chunk.extend_from_slice(&to_pcm(*sample).to_le_bytes());
+        }
+        self.audio
+            .seek(SeekFrom::Start(frame_offset(offset)?))
+            .await?;
+        self.audio.write_all(&chunk).await?;
+        self.audio.flush().await?;
+        let frame_count = offset + i64::try_from(samples.len())?;
+        if frame_count >= self.end.frame_count {
+            self.end = RunEnd {
+                frame_count,
+                last: samples.last().copied().unwrap_or(self.end.last),
+            };
+        }
+        Ok(())
+    }
+
+    async fn bridge(&mut self, offset: i64, next: f32) -> Result<(), BoxedError> {
+        let RunEnd { frame_count, last } = self.end;
+        let gap = Gap {
+            frames: offset - frame_count,
+            before: last,
+            after: next,
+        };
+        if gap.frames <= 0 {
+            return Ok(());
+        }
+        let bridge: Vec<f32> = (0..gap.frames).map(|frame| gap.sample(frame)).collect();
+        self.write(frame_count, &bridge).await
+    }
 }
 
 struct LivePeak {
@@ -137,7 +179,7 @@ impl Session {
             start_frame,
             blob,
             audio,
-            frame_count: 0,
+            end: RunEnd::default(),
         })
     }
 
@@ -155,34 +197,41 @@ impl Session {
         if frame_length == 0 {
             return Ok(0);
         }
-        let continues = run_offset > 0
-            && self
-                .runs
-                .last()
-                .is_some_and(|run| run.start_frame == run_start);
-        if !continues {
+        let continued = self
+            .runs
+            .last()
+            .filter(|run| run_offset > 0 && run.start_frame == run_start)
+            .map(|run| run.end);
+        if continued.is_none() {
             let run = self.open_run(run_start).await?;
             self.runs.push(run);
         }
-        let Some(run) = self.runs.last_mut() else {
-            return Ok(0);
-        };
-        let mut chunk = Vec::with_capacity(frame_length * usize::from(BYTES_PER_SAMPLE));
-        for sample in &samples[..frame_length] {
-            chunk.extend_from_slice(&to_pcm(*sample).to_le_bytes());
+        let written = self.extend_run(run_offset, &samples[..frame_length]).await;
+        if written.is_err() {
+            self.take_back(continued);
         }
-        run.audio
-            .seek(SeekFrom::Start(frame_offset(run_offset)?))
-            .await?;
-        run.audio.write_all(&chunk).await?;
-        run.audio.flush().await?;
-        run.frame_count = run
-            .frame_count
-            .max(run_offset + i64::try_from(frame_length)?);
+        written?;
+        Ok(frame_length)
+    }
+
+    fn take_back(&mut self, continued: Option<RunEnd>) {
+        match (continued, self.runs.last_mut()) {
+            (Some(end), Some(run)) => run.end = end,
+            _ => {
+                self.runs.pop();
+            }
+        }
+    }
+
+    async fn extend_run(&mut self, offset: i64, samples: &[f32]) -> Result<(), BoxedError> {
+        if let Some(run) = self.runs.last_mut() {
+            run.bridge(offset, samples[0]).await?;
+            run.write(offset, samples).await?;
+        }
         if let Some(manifest) = self.manifest() {
             write_manifest(self.area.path(), &manifest).await?;
         }
-        Ok(frame_length)
+        Ok(())
     }
 
     pub(crate) fn held_runs(&self) -> Vec<HeldRun> {
@@ -190,7 +239,7 @@ impl Session {
             .iter()
             .map(|run| HeldRun {
                 start_frame: run.start_frame,
-                frame_count: run.frame_count,
+                frame_count: run.end.frame_count,
             })
             .collect()
     }
@@ -209,7 +258,7 @@ impl Session {
                 .map(|run| ManifestRun {
                     blob_id: run.blob.blob_id().to_owned(),
                     start_frame: run.start_frame,
-                    frame_count: run.frame_count,
+                    frame_count: run.end.frame_count,
                 })
                 .collect(),
             published: Vec::new(),
@@ -315,23 +364,23 @@ impl Session {
     ) -> Result<Option<History>, BoxedError> {
         let mut runs = Vec::with_capacity(self.runs.len());
         for mut run in std::mem::take(&mut self.runs) {
-            if run.frame_count == 0 {
-                continue;
-            }
             let header = create_header(
-                u32::try_from(run.frame_count)?,
+                u32::try_from(run.end.frame_count)?,
                 u32::try_from(self.sample_rate)?,
             );
             run.audio.seek(SeekFrom::Start(0)).await?;
             run.audio.write_all(&header).await?;
             run.audio.flush().await?;
+            run.audio
+                .set_len(frame_offset(run.end.frame_count)?)
+                .await?;
             drop(run.audio);
             runs.push(TakeRun {
                 piece: RecordingPiece {
                     blob_id: run.blob.blob_id().to_owned(),
                     layer: RecordingLayer::Fresh,
                     song_start_frame: run.start_frame,
-                    frame_count: run.frame_count,
+                    frame_count: run.end.frame_count,
                     tempo: self.tempo,
                     transpose: self.transpose,
                     octave: self.octave,
@@ -386,7 +435,7 @@ fn frame_offset(frame_index: i64) -> Result<u64, BoxedError> {
     clippy::cast_possible_truncation,
     reason = "the TypeScript recorder truncates a clamped sample before writing Int16LE"
 )]
-fn to_pcm(sample: f32) -> i16 {
+pub(super) fn to_pcm(sample: f32) -> i16 {
     let clamped = f64::from(sample).clamp(-1.0, 1.0);
     let scaled = if clamped < 0.0 {
         clamped * FULL_SCALE

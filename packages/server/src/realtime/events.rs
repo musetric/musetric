@@ -2,8 +2,8 @@ use axum::extract::ws::{CloseFrame, Message, Utf8Bytes};
 use serde_json::{Value, json};
 
 use crate::{
-    realtime::session::HeldRun,
-    recording::{RecordingSummary, TakeFormat},
+    realtime::{TakeStart, session::HeldRun},
+    recording::RecordingSummary,
 };
 
 pub(crate) fn text(event: &Value) -> Message {
@@ -17,14 +17,14 @@ pub(crate) fn close(code: u16, reason: &str) -> Message {
     }))
 }
 
-pub(crate) fn recording_started(session_id: &str, recording_id: i64, format: &TakeFormat) -> Value {
+pub(crate) fn recording_started(start: &TakeStart) -> Value {
     json!({
         "type": "recording.started",
-        "sessionId": session_id,
-        "recordingId": recording_id,
-        "tempo": format.tempo,
-        "transpose": format.transpose,
-        "octave": format.octave,
+        "sessionId": start.take_id,
+        "recordingId": start.recording_id,
+        "tempo": start.format.tempo,
+        "transpose": start.format.transpose,
+        "octave": start.format.octave,
     })
 }
 

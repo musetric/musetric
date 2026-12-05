@@ -27,6 +27,20 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
 - The host (`write_chunk` in `src/realtime/session.rs`) and the engine
   (`findRun` in `packages/engine/src/project/takePages.worker.ts`) split a
   take into runs by the same rule: a change to one is a change to both.
+- A take comes from the socket of a page or, in an app, from a thread of its own
+  process through `EmbeddedServer::start_take` (`src/realtime/hosted.rs`). Both
+  are opened, stored and saved by the same functions of `src/realtime.rs`. The
+  thread never waits: its samples are held in memory until the disk takes them.
+- The takes of the process stand in a line: one begun while the last is being
+  saved is recorded after it, and is not refused.
+- Every page of the project gets `recording.started` and then the sound of such a
+  take as it is sung, in packets of `live` in `src/realtime/packet.rs`. What was
+  sung before the take was accepted comes joined into a few large ones, so a page
+  that reads misses nothing. One that does not read loses the packets past
+  `LIVE_PACKETS`, and its socket after the silence of the heartbeat.
+- A chunk whose offset is past the end of its run leaves a gap that the host
+  fills with a fade to silence and back (`Run::bridge`), so a gap neither clicks
+  nor lets an older take through.
 - It is the host of [the product](https://github.com/musetric/headquarters/blob/main/product.md#how-it-is-built): the units
   and checkpoints of a step are in `src/analysis/stage_attempt.rs`.
 - `crates/media` reads and writes the audio files of the host through

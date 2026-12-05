@@ -26,6 +26,8 @@ pub use blob_bytes::ByteSpan;
 pub use frontend::Frontend;
 pub use musetric_db::{BoxedError, MasterType, MigrationFailure, StorageLock, lock_storage};
 pub use musetric_gpu::{Asset, Assets, Bundle};
+pub use realtime::{HostedTake, TakeEnd, TakeKept, TakeRefusal, TakeStart, TakeState};
+pub use recording::{StorageFault, TakeFormat};
 pub use serve::{
     EmbeddedServer, EmbeddedServerOptions, ServerOptions, TlsOptions, serve, start_embedded,
 };
