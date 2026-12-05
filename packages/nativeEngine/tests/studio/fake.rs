@@ -27,7 +27,7 @@ use musetric_native_engine::{
 };
 
 const STAGES: usize = 40;
-const BURST: i64 = 96;
+pub(crate) const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
 const INPUT_LAG: i64 = 576;
 pub(crate) const MARGIN: i64 = 7_200;
