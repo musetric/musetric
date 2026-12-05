@@ -33,8 +33,11 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
   thread never waits: its samples are held in memory until the disk takes them.
 - The takes of the process stand in a line: one begun while the last is being
   saved is recorded after it, and is not refused.
-- Every page of the project gets `recording.started` and then the sound of such a
-  take as it is sung, in packets of `live` in `src/realtime/packet.rs`. What was
+- A page that comes back asks for its take with `recording.resume`. The host takes
+  it from the page's old socket, also from one it has not found dead yet, and only a
+  take that nobody writes is answered with `recording.finished`.
+- Every page of the project, one that joins later too, gets `recording.started` of a
+  take of the process and then its sound as it is sung, in packets of `live` in `src/realtime/packet.rs`. What was
   sung before the take was accepted comes joined into a few large ones, so a page
   that reads misses nothing. One that does not read loses the packets past
   `LIVE_PACKETS`, and its socket after the silence of the heartbeat.

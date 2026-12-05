@@ -1,6 +1,10 @@
 use std::{env, error::Error};
 
+use serde_json::Value;
+use tauri_utils::{config::parse, platform::Target};
+
 const PUBLISH_VARIABLE: &str = "MUSETRIC_PUBLISH";
+const CONFIG_VARIABLE: &str = "TAURI_CONFIG";
 const MICROPHONE_PLUGIN: &str = "microphone";
 const MICROPHONE_COMMANDS: &[&str] = &["clock", "devices", "start", "stop", "watch"];
 const ENGINE_PLUGIN: &str = "engine";
@@ -20,6 +24,7 @@ const ENGINE_COMMANDS: &[&str] = &[
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rustc-check-cfg=cfg(development)");
     println!("cargo:rerun-if-env-changed={PUBLISH_VARIABLE}");
+    println!("cargo:rerun-if-env-changed={CONFIG_VARIABLE}");
     if development()? {
         println!("cargo:rustc-cfg=development");
     }
@@ -47,10 +52,25 @@ fn main() -> Result<(), Box<dyn Error>> {
 fn development() -> Result<bool, Box<dyn Error>> {
     let debug = env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some();
     Ok(match env::var("CARGO_CFG_TARGET_OS")?.as_str() {
-        "ios" => !published()?,
+        "ios" => identity_changed()?,
         "android" => debug || !published()?,
         _ => debug,
     })
+}
+
+fn identity_changed() -> Result<bool, Box<dyn Error>> {
+    let (file, _) = parse::read_from(Target::Ios, &env::current_dir()?)?;
+    let released = identifier(&file).ok_or("tauri.conf.json has no identifier")?;
+    let given = match env::var(CONFIG_VARIABLE) {
+        Ok(config) => serde_json::from_str::<Value>(&config)?,
+        Err(env::VarError::NotPresent) => Value::Null,
+        Err(error) => return Err(error.into()),
+    };
+    Ok(identifier(&given).is_some_and(|identifier| identifier != released))
+}
+
+fn identifier(config: &Value) -> Option<&str> {
+    config.get("identifier").and_then(Value::as_str)
 }
 
 fn published() -> Result<bool, Box<dyn Error>> {

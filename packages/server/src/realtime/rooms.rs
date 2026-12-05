@@ -17,7 +17,7 @@ use tokio::sync::{
 };
 
 use crate::realtime::{
-    Take,
+    Take, TakeStart,
     channel::{HEARTBEAT, Heartbeat},
     events,
 };
@@ -76,10 +76,32 @@ impl Turn {
     }
 }
 
-struct Parked {
-    take: Take,
-    member: MemberId,
-    released: oneshot::Sender<()>,
+enum Stage {
+    Opening,
+    Page {
+        take_id: String,
+    },
+    Host {
+        take_id: String,
+        started: Value,
+    },
+    Parked {
+        take: Box<Take>,
+        _released: oneshot::Sender<()>,
+    },
+    Saving,
+}
+
+struct Writer {
+    owner: MemberId,
+    stage: Stage,
+}
+
+pub(super) enum Resumption {
+    Taken(Box<Take>),
+    Held,
+    Hosted(Value),
+    Gone,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -91,25 +113,76 @@ pub(crate) enum Begin {
 
 struct Room {
     members: HashMap<MemberId, Member>,
-    session_owner: Option<MemberId>,
-    saving: bool,
-    parked: Option<Parked>,
+    writer: Option<Writer>,
 }
 
 impl Room {
     fn create() -> Self {
         Self {
             members: HashMap::new(),
-            session_owner: None,
-            saving: false,
-            parked: None,
+            writer: None,
         }
     }
 
-    fn release(&mut self, matches: impl FnOnce(&Parked) -> bool) -> Option<(MemberId, Take)> {
-        let parked = self.parked.take_if(|parked| matches(parked))?;
-        drop(parked.released);
-        Some((parked.member, parked.take))
+    fn run(&mut self, stage: Stage) {
+        if let Some(writer) = &mut self.writer
+            && matches!(writer.stage, Stage::Opening)
+        {
+            writer.stage = stage;
+        }
+    }
+
+    fn resume(&mut self, take_id: &str, member: MemberId) -> Resumption {
+        match &self.writer {
+            Some(Writer {
+                owner,
+                stage: Stage::Page { take_id: running },
+            }) if running == take_id => {
+                self.members.remove(owner);
+                return Resumption::Held;
+            }
+            Some(Writer {
+                stage:
+                    Stage::Host {
+                        take_id: running,
+                        started,
+                    },
+                ..
+            }) if running == take_id => return Resumption::Hosted(started.clone()),
+            _ => {}
+        }
+        let Some((_, take)) = self.release(|_, take| take.id == take_id) else {
+            return Resumption::Gone;
+        };
+        self.writer = Some(Writer {
+            owner: member,
+            stage: Stage::Page {
+                take_id: take_id.to_owned(),
+            },
+        });
+        Resumption::Taken(take)
+    }
+
+    fn release(
+        &mut self,
+        matches: impl FnOnce(MemberId, &Take) -> bool,
+    ) -> Option<(MemberId, Box<Take>)> {
+        match self.writer.take() {
+            Some(Writer {
+                owner,
+                stage: Stage::Parked { take, .. },
+            }) if matches(owner, &take) => {
+                self.writer = Some(Writer {
+                    owner,
+                    stage: Stage::Saving,
+                });
+                Some((owner, take))
+            }
+            writer => {
+                self.writer = writer;
+                None
+            }
+        }
     }
 
     fn send_to(&self, member: MemberId, event: &Value) {
@@ -202,12 +275,38 @@ impl Rooms {
         let member = self.name_member();
         let (outgoing, receiver) = unbounded_channel();
         let live = Arc::new(Semaphore::new(LIVE_PACKETS));
-        self.lock()
-            .entry(project_id)
-            .or_insert_with(Room::create)
-            .members
-            .insert(member, Member { outgoing, live });
+        let mut projects = self.lock();
+        let room = projects.entry(project_id).or_insert_with(Room::create);
+        room.members.insert(member, Member { outgoing, live });
+        if let Some(Writer {
+            stage: Stage::Host { started, .. },
+            ..
+        }) = &room.writer
+        {
+            room.send_to(member, started);
+        }
+        drop(projects);
         (member, receiver)
+    }
+
+    pub(super) fn run_page_take(&self, project_id: i64, member: MemberId, start: &TakeStart) {
+        self.in_room(project_id, |room| {
+            room.run(Stage::Page {
+                take_id: start.take_id.clone(),
+            });
+            room.send_to(member, &events::recording_started(start));
+        });
+    }
+
+    pub(super) fn run_hosted_take(&self, project_id: i64, start: &TakeStart) {
+        let started = events::recording_started(start);
+        self.in_room(project_id, |room| {
+            room.broadcast_event(&started);
+            room.run(Stage::Host {
+                take_id: start.take_id.clone(),
+                started,
+            });
+        });
     }
 
     pub(crate) fn queue_take(&self, project_id: i64) -> Turn {
@@ -241,11 +340,11 @@ impl Rooms {
     }
 
     pub(crate) fn begin_session(&self, project_id: i64, member: MemberId) -> Begin {
-        self.begin(project_id, member, false)
+        self.begin(project_id, member, Stage::Opening)
     }
 
     pub(crate) fn begin_saving(&self, project_id: i64, member: MemberId) -> Begin {
-        self.begin(project_id, member, true)
+        self.begin(project_id, member, Stage::Saving)
     }
 
     pub(crate) fn begin_edit(&self, project_id: i64) -> Option<MemberId> {
@@ -253,15 +352,17 @@ impl Rooms {
         (self.begin_saving(project_id, editor) == Begin::Started).then_some(editor)
     }
 
-    fn begin(&self, project_id: i64, member: MemberId, saving: bool) -> Begin {
+    fn begin(&self, project_id: i64, owner: MemberId, stage: Stage) -> Begin {
         let mut projects = self.lock();
         let room = projects.entry(project_id).or_insert_with(Room::create);
-        match room.session_owner {
-            Some(_) if room.saving => Begin::Saving,
+        match &room.writer {
+            Some(Writer {
+                stage: Stage::Saving,
+                ..
+            }) => Begin::Saving,
             Some(_) => Begin::Busy,
             None => {
-                room.session_owner = Some(member);
-                room.saving = saving;
+                room.writer = Some(Writer { owner, stage });
                 Begin::Started
             }
         }
@@ -269,8 +370,10 @@ impl Rooms {
 
     pub(crate) fn save_session(&self, project_id: i64, member: MemberId) {
         self.in_room(project_id, |room| {
-            if room.session_owner == Some(member) {
-                room.saving = true;
+            if let Some(writer) = &mut room.writer
+                && writer.owner == member
+            {
+                writer.stage = Stage::Saving;
             }
         });
     }
@@ -280,56 +383,42 @@ impl Rooms {
         let Some(room) = projects.get_mut(&project_id) else {
             return;
         };
-        if room.session_owner == Some(member) {
-            room.session_owner = None;
-            room.saving = false;
-        }
+        room.writer.take_if(|writer| writer.owner == member);
         forget_idle_room(&mut projects, project_id);
     }
 
     pub(super) fn park(
         &self,
         project_id: i64,
-        member: MemberId,
+        owner: MemberId,
         take: Take,
     ) -> oneshot::Receiver<()> {
         let (released, receiver) = oneshot::channel();
+        let stage = Stage::Parked {
+            take: Box::new(take),
+            _released: released,
+        };
         self.lock()
             .entry(project_id)
             .or_insert_with(Room::create)
-            .parked = Some(Parked {
-            take,
-            member,
-            released,
-        });
+            .writer = Some(Writer { owner, stage });
         receiver
     }
 
-    pub(super) fn resume(
-        &self,
-        project_id: i64,
-        session_id: &str,
-        member: MemberId,
-    ) -> Option<Take> {
-        self.with_room(project_id, |room| {
-            let (_, take) = room.release(|parked| parked.take.id == session_id)?;
-            room.session_owner = Some(member);
-            Some(take)
-        })
-        .flatten()
+    pub(super) fn resume(&self, project_id: i64, take_id: &str, member: MemberId) -> Resumption {
+        self.with_room(project_id, |room| room.resume(take_id, member))
+            .unwrap_or(Resumption::Gone)
     }
 
-    pub(super) fn claim_parked(&self, project_id: i64) -> Option<(MemberId, Take)> {
-        self.with_room(project_id, |room| room.release(|_| true))
+    pub(super) fn claim_parked(&self, project_id: i64) -> Option<(MemberId, Box<Take>)> {
+        self.with_room(project_id, |room| room.release(|_, _| true))
             .flatten()
     }
 
-    pub(super) fn unpark(&self, project_id: i64, member: MemberId) -> Option<Take> {
-        self.with_room(project_id, |room| {
-            room.release(|parked| parked.member == member)
-        })
-        .flatten()
-        .map(|(_, take)| take)
+    pub(super) fn unpark(&self, project_id: i64, member: MemberId) -> Option<Box<Take>> {
+        self.with_room(project_id, |room| room.release(|owner, _| owner == member))
+            .flatten()
+            .map(|(_, take)| take)
     }
 
     #[cfg(test)]
@@ -340,8 +429,16 @@ impl Rooms {
 
     #[cfg(test)]
     pub(crate) fn holds_parked_take(&self, project_id: i64) -> bool {
-        self.with_room(project_id, |room| room.parked.is_some())
-            .unwrap_or(false)
+        self.with_room(project_id, |room| {
+            matches!(
+                room.writer,
+                Some(Writer {
+                    stage: Stage::Parked { .. },
+                    ..
+                })
+            )
+        })
+        .unwrap_or(false)
     }
 
     fn with_room<Value>(
@@ -370,7 +467,7 @@ fn lock<Value>(shared: &Mutex<Value>) -> MutexGuard<'_, Value> {
 fn forget_idle_room(projects: &mut HashMap<i64, Room>, project_id: i64) {
     let idle = projects
         .get(&project_id)
-        .is_some_and(|room| room.members.is_empty() && room.session_owner.is_none());
+        .is_some_and(|room| room.members.is_empty() && room.writer.is_none());
     if idle {
         projects.remove(&project_id);
     }

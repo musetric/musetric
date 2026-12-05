@@ -101,8 +101,7 @@ impl LiveTake {
 
     fn open(&self, start: &TakeStart) {
         let mut held = lock(&self.held);
-        self.rooms
-            .broadcast_event(self.project_id, &events::recording_started(start));
+        self.rooms.run_hosted_take(self.project_id, start);
         for chunk in held.take().into_iter().flatten() {
             self.send(&chunk);
         }
@@ -409,11 +408,12 @@ mod tests {
     use serde_json::Value;
     use tokio::{
         runtime::Handle,
+        spawn,
         sync::mpsc::UnboundedReceiver,
-        time::{advance, sleep, timeout},
+        time::{Instant, advance, sleep, timeout},
     };
 
-    use super::{HostedTake, STORE_LIMIT, STORED_FRAMES, TakeEnd, TakeKept, TakeState};
+    use super::{HostedTake, STORE_LIMIT, STORED_FRAMES, TakeEnd, TakeKept, TakeState, lock};
     use crate::{
         blobs::recording_area,
         garbage::collect,
@@ -676,6 +676,21 @@ mod tests {
                 ("recording.list", None),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn tells_a_page_that_joins_of_the_take_only_while_it_runs() {
+        let host = Host::create();
+        let mut take = host.start("take");
+        wait_for(&take, TakeState::Recording).await;
+
+        let (_, mut page) = host.rooms.join(1);
+
+        let shown = read_shown(&mut page);
+        assert_eq!(events_of(&shown), [("recording.started", Some("take"))]);
+        settle(&mut take).await;
+        let (_, mut late) = host.rooms.join(1);
+        assert_eq!(read_shown(&mut late), []);
     }
 
     async fn expect_bridged(missing: usize) {
@@ -967,22 +982,33 @@ mod tests {
         (kept, obstacle)
     }
 
+    async fn give_the_disk_back_when_the_take_gives_up(
+        take: &HostedTake,
+        obstacle: PathBuf,
+    ) -> Instant {
+        let samples = take.samples.clone().expect("the take should take samples");
+        let progress = Arc::clone(&take.progress);
+        let given_back = spawn(async move {
+            samples.closed().await;
+            assert_eq!(*lock(&progress.state), TakeState::Saving);
+            remove_dir(obstacle).expect("the obstacle should go");
+            Instant::now()
+        });
+        given_back.await.expect("the disk should be given back")
+    }
+
     #[tokio::test(start_paused = true)]
     async fn saves_what_it_stored_before_the_disk_refused_the_rest() {
         let host = Host::create();
         let take = host.start("take");
         let (kept, obstacle) = store_a_part(&host, &take).await;
+        let refused = Instant::now();
 
-        let mut waited = Duration::ZERO;
-        while take.state() != TakeState::Saving {
-            assert_eq!(take.state(), TakeState::Recording);
-            waited += Duration::from_millis(1);
-            advance(Duration::from_millis(1)).await;
-        }
-        remove_dir(obstacle).expect("the obstacle should go");
+        let given_back = give_the_disk_back_when_the_take_gives_up(&take, obstacle).await;
         wait_until("the take should end", || has_ended(&take)).await;
 
-        assert!(waited >= STORE_LIMIT, "it gave up after {waited:?}");
+        let held = given_back - refused;
+        assert!(held >= STORE_LIMIT, "it gave up after {held:?}");
         assert_eq!(
             take.state(),
             TakeState::Ended(TakeEnd {
