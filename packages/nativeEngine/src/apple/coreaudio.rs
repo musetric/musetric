@@ -43,9 +43,9 @@ const NO_STRING: &str = "CoreAudio answered with no string";
 const NO_INPUT: &str = "the device has no input";
 const NOT_FLOAT: &str = "the microphone does not deliver 32-bit float samples";
 
-pub(crate) type Device = AudioObjectID;
+pub type Device = AudioObjectID;
 
-pub(crate) enum AudioError {
+pub enum AudioError {
     Status(i32),
     Unexpected(&'static str),
 }
@@ -79,7 +79,7 @@ fn check(status: i32) -> Result<(), AudioError> {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Scope {
+pub enum Scope {
     Global,
     Input,
     Output,
@@ -210,15 +210,15 @@ fn read_string(
     Ok(string.to_string())
 }
 
-pub(crate) fn system_devices() -> Result<Vec<Device>, AudioError> {
+pub fn system_devices() -> Result<Vec<Device>, AudioError> {
     read_objects(SYSTEM, kAudioHardwarePropertyDevices, Scope::Global)
 }
 
-pub(crate) fn system_device(selector: AudioObjectPropertySelector) -> Result<Device, AudioError> {
+pub fn system_device(selector: AudioObjectPropertySelector) -> Result<Device, AudioError> {
     read(SYSTEM, address(selector, Scope::Global), None)
 }
 
-pub(crate) fn device_of_uid(device_uid: &str) -> Result<Device, AudioError> {
+pub fn device_of_uid(device_uid: &str) -> Result<Device, AudioError> {
     let string = CFString::from_str(device_uid);
     let reference: *const CFString = &raw const *string;
     read(
@@ -228,15 +228,15 @@ pub(crate) fn device_of_uid(device_uid: &str) -> Result<Device, AudioError> {
     )
 }
 
-pub(crate) fn uid(device: Device) -> Result<String, AudioError> {
+pub fn uid(device: Device) -> Result<String, AudioError> {
     read_string(device, kAudioDevicePropertyDeviceUID)
 }
 
-pub(crate) fn name(device: Device) -> Result<String, AudioError> {
+pub fn name(device: Device) -> Result<String, AudioError> {
     read_string(device, kAudioObjectPropertyName)
 }
 
-pub(crate) fn transport(device: Device) -> Result<u32, AudioError> {
+pub fn transport(device: Device) -> Result<u32, AudioError> {
     read(
         device,
         address(kAudioDevicePropertyTransportType, Scope::Global),
@@ -244,7 +244,7 @@ pub(crate) fn transport(device: Device) -> Result<u32, AudioError> {
     )
 }
 
-pub(crate) fn channels(device: Device, scope: Scope) -> Result<u32, AudioError> {
+pub fn channels(device: Device, scope: Scope) -> Result<u32, AudioError> {
     let property = address(kAudioDevicePropertyStreamConfiguration, scope);
     let size = read_size(device, property)?;
     let mut storage = vec![0_u64; size.div_ceil(size_of::<u64>())];
@@ -262,12 +262,12 @@ pub(crate) fn channels(device: Device, scope: Scope) -> Result<u32, AudioError> 
     Ok(buffers.iter().map(|buffer| buffer.mNumberChannels).sum())
 }
 
-pub(crate) struct InputFormat {
-    pub(crate) sample_rate: f64,
-    pub(crate) latency_frames: u32,
+pub struct InputFormat {
+    pub sample_rate: f64,
+    pub latency_frames: u32,
 }
 
-pub(crate) fn input_format(device: Device) -> Result<InputFormat, AudioError> {
+pub fn input_format(device: Device) -> Result<InputFormat, AudioError> {
     let streams = read_objects(device, kAudioDevicePropertyStreams, Scope::Input)?;
     let stream = *streams.first().ok_or(AudioError::Unexpected(NO_INPUT))?;
     let format: AudioStreamBasicDescription = read(
@@ -301,18 +301,20 @@ pub(crate) fn input_format(device: Device) -> Result<InputFormat, AudioError> {
     clippy::cast_precision_loss,
     reason = "host time in nanoseconds stays below 2^53 for over a hundred days of uptime"
 )]
-pub(crate) fn host_time_ms(host_time: u64) -> f64 {
+#[must_use]
+pub fn host_time_ms(host_time: u64) -> f64 {
     (unsafe { AudioConvertHostTimeToNanos(host_time) }) as f64 / NANOS_PER_MS
 }
 
-pub(crate) fn current_host_time() -> u64 {
+#[must_use]
+pub fn current_host_time() -> u64 {
     unsafe { AudioGetCurrentHostTime() }
 }
 
-pub(crate) struct Input<'data> {
-    pub(crate) time: &'data AudioTimeStamp,
-    pub(crate) samples: &'data [f32],
-    pub(crate) channels: usize,
+pub struct Input<'data> {
+    pub time: &'data AudioTimeStamp,
+    pub samples: &'data [f32],
+    pub channels: usize,
 }
 
 unsafe extern "C-unwind" fn receive<H: Fn(&Input<'_>) + Sync>(
@@ -344,14 +346,14 @@ unsafe extern "C-unwind" fn receive<H: Fn(&Input<'_>) + Sync>(
     NO_ERROR
 }
 
-pub(crate) struct InputProc<H> {
+pub struct InputProc<H> {
     device: Device,
     id: AudioDeviceIOProcID,
     _handler: Box<H>,
 }
 
 impl<H: Fn(&Input<'_>) + Send + Sync> InputProc<H> {
-    pub(crate) fn start(device: Device, handler: H) -> Result<Self, AudioError> {
+    pub fn start(device: Device, handler: H) -> Result<Self, AudioError> {
         let boxed = Box::new(handler);
         let mut id: AudioDeviceIOProcID = None;
         check(unsafe {
@@ -394,14 +396,14 @@ unsafe extern "C-unwind" fn changed<H: Fn() + Sync>(
     NO_ERROR
 }
 
-pub(crate) struct SystemListener<H> {
+pub struct SystemListener<H> {
     addresses: Vec<AudioObjectPropertyAddress>,
     listener: AudioObjectPropertyListenerProc,
     handler: Box<H>,
 }
 
 impl<H: Fn() + Send + Sync> SystemListener<H> {
-    pub(crate) fn listen(
+    pub fn listen(
         selectors: &[AudioObjectPropertySelector],
         handler: H,
     ) -> Result<Self, AudioError> {
@@ -450,13 +452,14 @@ impl<H> Drop for SystemListener<H> {
     }
 }
 
-pub(crate) enum Permission {
+pub enum Permission {
     Granted,
     Denied,
     Undetermined,
 }
 
-pub(crate) fn record_permission() -> Permission {
+#[must_use]
+pub fn record_permission() -> Permission {
     let permission = unsafe { AVAudioApplication::sharedInstance().recordPermission() };
     if permission == AVAudioApplicationRecordPermission::Granted {
         Permission::Granted
@@ -467,7 +470,7 @@ pub(crate) fn record_permission() -> Permission {
     }
 }
 
-pub(crate) fn request_record_permission(answer: impl Fn(bool) + 'static) {
+pub fn request_record_permission(answer: impl Fn(bool) + 'static) {
     let block = RcBlock::new(move |granted: Bool| answer(granted.as_bool()));
     unsafe { AVAudioApplication::requestRecordPermissionWithCompletionHandler(&block) };
 }
