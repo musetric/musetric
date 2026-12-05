@@ -7,16 +7,11 @@ import {
 } from './takeHost.js';
 
 vi.mock('../../audioRequest/audioRequest.worker.js', () => ({
-  getRecordingList: async () =>
-    Promise.resolve({ recordings: [activeRecording] }),
+  getRecordingList: async (projectId: number) =>
+    Promise.resolve({ recordings: [{ ...activeRecording, id: projectId }] }),
   getRecordingPieces: async () => new Promise(() => undefined),
   getRecordingPieceRange: async () => new Promise(() => undefined),
 }));
-
-const refusals = (host: TakeHost) =>
-  host.received
-    .filter((message) => message.type === 'takeRefused')
-    .map((message) => message.payload);
 
 const finishedTakes = (host: TakeHost) =>
   host.received
@@ -94,7 +89,20 @@ const moves: Move[] = [
   },
 ];
 
-const playOrders = async (seed: number, takeIds: string[]) => {
+const leaveAndOpen: Move = async (play) => {
+  if (play.pick(2) === 0) {
+    await play.host.close();
+    await play.host.stop();
+    play.recording = false;
+    await play.host.open(1 + play.pick(3));
+  }
+};
+
+const playOrders = async (
+  seed: number,
+  takeIds: string[],
+  allowed: readonly Move[],
+) => {
   const play: Play = {
     host: await createTakeHost(),
     pick: createRandom(seed),
@@ -104,7 +112,7 @@ const playOrders = async (seed: number, takeIds: string[]) => {
   };
   const { host } = play;
   for (let step = 0; step < 100; step += 1) {
-    await moves[play.pick(moves.length)](play);
+    await allowed[play.pick(allowed.length)](play);
     await flushPorts();
   }
   await host.stop();
@@ -153,7 +161,7 @@ describe('take delivery', () => {
 
     expect(host.stored.get('take')).toEqual(host.sung('take'));
     expect(host.sent().at(-1)).toBe('recording.finish');
-    expect(refusals(host)).toEqual([]);
+    expect(host.refusals()).toEqual([]);
   });
 
   it('sends the frames it holds when the worklet never drains', async () => {
@@ -189,7 +197,7 @@ describe('take delivery', () => {
     expect(host.sung('take')).toHaveLength(2);
     expect(host.stored.get('take')).toEqual(host.sung('take'));
     expect(host.faults).toEqual([]);
-    expect(refusals(host)).toEqual([]);
+    expect(host.refusals()).toEqual([]);
   });
 
   it('delivers every frame once across a drop during the finish', async () => {
@@ -208,7 +216,7 @@ describe('take delivery', () => {
 
     expect(host.stored.get('take')).toEqual(host.sung('take'));
     expect(host.faults).toEqual([]);
-    expect(refusals(host)).toEqual([]);
+    expect(host.refusals()).toEqual([]);
   });
 
   it('stops a take the host refuses at once', async () => {
@@ -217,7 +225,7 @@ describe('take delivery', () => {
     await host.record('take');
     await host.settle();
 
-    expect(refusals(host)).toEqual([{ takeId: 'take', reason: 'busy' }]);
+    expect(host.refusals()).toEqual([{ takeId: 'take', reason: 'busy' }]);
 
     host.sing(100);
     await host.stop();
@@ -253,7 +261,7 @@ describe('take delivery', () => {
     await host.reconnect();
     await host.settle();
 
-    expect(refusals(host)).toEqual([{ takeId: 'take', reason: 'ended' }]);
+    expect(host.refusals()).toEqual([{ takeId: 'take', reason: 'ended' }]);
     expect(host.stored.get('take')).toEqual([
       { startFrame: 0, samples: host.sung('take')[0].samples.slice(0, 1000) },
     ]);
@@ -267,11 +275,26 @@ const seedGroups = Array.from({ length: 12 }, (_, index) => [
 ]);
 
 describe('take orders', () => {
-  it.each(seedGroups)(
-    'lands every frame once in the take of its id, seeds %i to %i',
-    async (firstSeed, lastSeed) => {
+  it.each([
+    ...seedGroups.map((seeds) => ({
+      name: 'in one project',
+      takeIds: ['first', 'second'],
+      allowed: moves,
+      seeds,
+    })),
+    ...seedGroups.map((seeds) => ({
+      name: 'when projects are left',
+      takeIds: ['first', 'second', 'third', 'fourth'],
+      allowed: [...moves, leaveAndOpen],
+      seeds,
+    })),
+  ])(
+    'lands every frame once in the take of its id $name, seeds $seeds',
+    async (orders) => {
+      const { takeIds, allowed, seeds } = orders;
+      const [firstSeed, lastSeed] = seeds;
       for (let seed = firstSeed; seed <= lastSeed; seed += 1) {
-        const { host, taken } = await playOrders(seed, ['first', 'second']);
+        const { host, taken } = await playOrders(seed, takeIds, allowed);
         for (const takeId of taken) {
           expect(host.stored.get(takeId), `seed ${seed}, ${takeId}`).toEqual(
             host.sung(takeId),
@@ -280,8 +303,9 @@ describe('take orders', () => {
         expect(finishedTakes(host), `seed ${seed}`).toHaveLength(taken.length);
         expect(finishedTakes(host)).toEqual(expect.arrayContaining(taken));
         expect(host.faults, `seed ${seed}`).toEqual([]);
-        expect(refusals(host), `seed ${seed}`).toEqual([]);
+        expect(host.refusals(), `seed ${seed}`).toEqual([]);
         await host.close();
+        expect(host.openSockets(), `seed ${seed}`).toEqual([]);
         vi.unstubAllGlobals();
       }
     },

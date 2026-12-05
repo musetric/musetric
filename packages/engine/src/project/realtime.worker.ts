@@ -12,21 +12,19 @@ const createWebSocketUrl = (projectId: number) => {
   return url.href;
 };
 
-type InternalRealtime = {
-  projectId: number;
+type Connection = {
   socket: WebSocket;
   pendingMessages: string[];
-  closed: boolean;
 };
 
 export type ProjectRealtimeOptions = {
-  onOpen: (projectId: number, reopened: boolean) => void;
+  projectId: number;
+  onOpen: (reopened: boolean) => void;
   onEvent: (event: api.project.realtime.Event) => void;
-  onClose: (error: Error) => void;
+  onClose: (code: number) => void;
 };
 
 export type ProjectRealtime = {
-  open: (projectId: number) => void;
   reconnect: () => void;
   drop: () => void;
   close: () => void;
@@ -38,49 +36,37 @@ export type ProjectRealtime = {
 export const createProjectRealtime = (
   options: ProjectRealtimeOptions,
 ): ProjectRealtime => {
-  const { onOpen, onEvent, onClose } = options;
-  let realtime: InternalRealtime | undefined = undefined;
-  let wantedProjectId: number | undefined = undefined;
+  const { projectId, onOpen, onEvent, onClose } = options;
+  let connection: Connection | undefined = undefined;
+  let closed = false;
   let attempt = 0;
   let retry: ReturnType<typeof setTimeout> | undefined = undefined;
 
   const flush = () => {
-    if (!realtime || realtime.socket.readyState !== WebSocket.OPEN) {
+    if (connection?.socket.readyState !== WebSocket.OPEN) {
       return;
     }
-    for (const message of realtime.pendingMessages) {
-      realtime.socket.send(message);
+    for (const message of connection.pendingMessages) {
+      connection.socket.send(message);
     }
-    realtime.pendingMessages = [];
+    connection.pendingMessages = [];
   };
 
   const isOpen = () =>
-    realtime !== undefined &&
-    !realtime.closed &&
-    realtime.socket.readyState === WebSocket.OPEN;
+    !closed && connection?.socket.readyState === WebSocket.OPEN;
 
-  const cancelRetry = () => {
+  const connect = () => {
     clearTimeout(retry);
-    retry = undefined;
-  };
-
-  const connect = (projectId: number) => {
-    cancelRetry();
     const socket = new WebSocket(createWebSocketUrl(projectId));
     socket.binaryType = 'arraybuffer';
-    const created: InternalRealtime = {
-      projectId,
-      socket,
-      pendingMessages: [],
-      closed: false,
-    };
+    connection = { socket, pendingMessages: [] };
     socket.addEventListener('open', () => {
-      if (created.closed) {
+      if (closed) {
         return;
       }
       const reopened = attempt > 0;
       attempt = 0;
-      onOpen(projectId, reopened);
+      onOpen(reopened);
       flush();
     });
     socket.addEventListener(
@@ -96,77 +82,52 @@ export const createProjectRealtime = (
         }
       },
     );
-    socket.addEventListener('close', () => {
-      if (realtime === created) {
-        realtime = undefined;
-      }
-      if (created.closed) {
+    socket.addEventListener('close', (event) => {
+      connection = undefined;
+      if (closed) {
         return;
       }
-      retry = setTimeout(() => {
-        connect(projectId);
-      }, reconnectDelayMs(attempt));
+      retry = setTimeout(connect, reconnectDelayMs(attempt));
       attempt += 1;
-      onClose(new Error('Project realtime WebSocket closed'));
+      onClose(event.code);
     });
-    realtime = created;
   };
 
+  connect();
+
   return {
-    open: (projectId) => {
-      if (realtime && realtime.projectId === projectId && !realtime.closed) {
-        return;
-      }
-      if (wantedProjectId !== projectId) {
-        attempt = 0;
-      }
-      wantedProjectId = projectId;
-      if (realtime) {
-        realtime.closed = true;
-        realtime.socket.close();
-      }
-      connect(projectId);
-    },
     reconnect: () => {
-      if (realtime || wantedProjectId === undefined) {
-        return;
+      if (!connection) {
+        connect();
       }
-      connect(wantedProjectId);
     },
     drop: () => {
-      realtime?.socket.close();
+      connection?.socket.close();
     },
     close: () => {
-      wantedProjectId = undefined;
-      attempt = 0;
-      cancelRetry();
-      if (!realtime) {
-        return;
-      }
-      const current = realtime;
-      realtime = undefined;
-      current.closed = true;
-      current.socket.close();
+      closed = true;
+      clearTimeout(retry);
+      connection?.socket.close();
     },
     isOpen,
     sendJson: (message) => {
-      if (!realtime || realtime.closed) {
+      if (!connection || closed) {
         return;
       }
       const json = JSON.stringify(message);
-      if (realtime.socket.readyState === WebSocket.OPEN) {
+      if (connection.socket.readyState === WebSocket.OPEN) {
         flush();
-        realtime.socket.send(json);
+        connection.socket.send(json);
         return;
       }
-      realtime.pendingMessages.push(json);
+      connection.pendingMessages.push(json);
     },
     sendBinary: (packet) => {
-      if (!realtime || !isOpen()) {
+      if (!connection || !isOpen()) {
         throw new Error('Project realtime socket is not open');
       }
       flush();
-      realtime.socket.send(packet);
+      connection.socket.send(packet);
     },
   };
 };
