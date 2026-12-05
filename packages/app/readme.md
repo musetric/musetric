@@ -104,6 +104,10 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   its page, like the website's, plays through the browser. On iOS the app with the
   feature has no `microphone` plugin: its Swift code sets the audio session, which
   belongs to the engine.
+- The native engine closes with the main window, and on macOS and iOS also when the
+  system tells that the page's process died, since no page is left to stop the song.
+  iOS then loads the page again; macOS leaves the window blank. Tauri has this hook
+  only for these two, so on Windows a song plays on until the window closes.
 - On Windows and macOS the app captures the microphone natively
   (`src-tauri/src/capture`); on Linux, which has no capture system, the page
   captures through `getUserMedia`, as in a browser. Windows captures through

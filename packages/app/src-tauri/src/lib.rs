@@ -135,8 +135,11 @@ fn with_native_engine(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tau
 }
 
 fn run_app() -> tauri::Result<()> {
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     let builder = with_native_engine(tauri::Builder::default().plugin(capture::init()));
+    #[cfg(target_os = "macos")]
+    let builder = with_native_engine(tauri::Builder::default().plugin(capture::init()))
+        .on_web_content_process_terminate(follow_dead_page);
     #[cfg(all(desktop, not(any(target_os = "windows", target_os = "macos"))))]
     let builder = tauri::Builder::default();
     #[cfg(target_os = "android")]
@@ -157,7 +160,7 @@ fn run_app() -> tauri::Result<()> {
         .plugin(screen_awake::init())
         .plugin(share::init())
         .plugin(text_interaction::init())
-        .on_web_content_process_terminate(reload_main_view);
+        .on_web_content_process_terminate(follow_dead_page);
     let app = builder
         .setup(|app| -> Result<(), Box<dyn std::error::Error>> {
             #[cfg(desktop)]
@@ -438,13 +441,25 @@ fn revive_server(app: &tauri::AppHandle) {
     }
 }
 
+#[cfg(target_vendor = "apple")]
+fn follow_dead_page(webview: &tauri::Webview) {
+    if webview.label() != MAIN_WINDOW {
+        return;
+    }
+    let main_view = webview.clone();
+    tauri::async_runtime::spawn(async move {
+        engine::close_without_page(main_view.app_handle().clone()).await;
+        #[cfg(target_os = "ios")]
+        reload_main_view(&main_view).await;
+    });
+}
+
 #[cfg(target_os = "ios")]
-fn reload_main_view(webview: &tauri::Webview) {
-    let app = webview.app_handle();
-    revive_server(app);
-    let Some(server) = app.try_state::<musetric_server::EmbeddedServer>() else {
+async fn reload_main_view(webview: &tauri::Webview) {
+    let Some(server) = webview.try_state::<musetric_server::EmbeddedServer>() else {
         return;
     };
+    let _ = server.revive().await;
     let target = webview
         .url()
         .ok()
