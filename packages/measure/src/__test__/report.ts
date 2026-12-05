@@ -63,9 +63,9 @@ export const formatLatency = (latency: PageLatency) => {
   const { sampleRate } = latency;
   const parts = [
     `engine ${latency.engine}`,
-    latency.engine === 'native' && latency.latencySource !== 'calibrated'
-      ? 'no calibration, native engine'
-      : `latency ${latency.latencySource}`,
+    latency.calibrates
+      ? `latency ${latency.latencySource}`
+      : 'no calibration, no microphone',
     `output reported ${toMs(latency.reportedOutputFrameCount, sampleRate)} ms, measured ${toMs(latency.outputFrameCount, sampleRate)} ms`,
     `recording ${toMs(latency.recordingFrameCount, sampleRate)} ms`,
   ];

@@ -42,6 +42,7 @@ export type ProtocolTraffic = z.infer<typeof protocolSchema>;
 
 const latencySchema = z.object({
   engine: engineSchema,
+  calibrates: z.boolean(),
   sampleRate: z.number(),
   latencySource: z.string(),
   latencyDevicePairKey: z.string().optional(),

@@ -11,6 +11,7 @@ use musetric_dsp::{
 use rtrb::{Consumer, Producer};
 
 use crate::{
+    calibration::Listening,
     callback::Shared,
     capture::{Capture, Readiness},
     change::{Change, Fate, Returned},
@@ -109,6 +110,7 @@ impl Control {
                 Returned::Room(spent) => drop(spent),
                 Returned::Beats(spent) => drop(spent),
                 Returned::Capture(spent) => drop(spent),
+                Returned::Listening(spent) => drop(spent),
                 Returned::Player(spent) => drop(spent),
             }
         }
@@ -222,6 +224,13 @@ impl Control {
 
     pub fn set_input_gain(&mut self, gain: f32) -> Result<(), Refused> {
         self.send(Change::InputGain(gain))
+    }
+
+    pub(crate) fn set_listening(
+        &mut self,
+        listening: Option<Box<Listening>>,
+    ) -> Result<(), Refused> {
+        self.send(Change::Listening(listening))
     }
 
     #[cfg(feature = "measure")]

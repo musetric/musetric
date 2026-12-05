@@ -23,6 +23,7 @@ pub use musetric_dsp::{
 use crate::CallbackTimes;
 use crate::{
     Control, Refused,
+    calibration::{ListenOrder, Listener, Plan},
     input::Microphone,
     messenger::{Messenger, Page, Shared},
     open,
@@ -76,6 +77,7 @@ pub struct Native {
     threads: Vec<JoinHandle<()>>,
     microphone: Arc<Microphone>,
     takes: Sender<TakeOrder>,
+    listening: Sender<ListenOrder>,
     started_takes: AtomicU32,
     take_tracks: Mutex<Vec<usize>>,
     #[cfg(feature = "measure")]
@@ -162,6 +164,8 @@ impl Native {
             microphone: Arc::clone(&microphone),
             page: Arc::clone(&page),
         };
+        let (listening, followed) = mpsc::channel();
+        let listener = Listener::new(followed, Arc::clone(&data), Arc::clone(&page));
         let messenger = Messenger {
             events: engine.events,
             data: Arc::clone(&data),
@@ -171,6 +175,7 @@ impl Native {
             follower: card.map(Follower::new),
             clock_nanos: O::clock_nanos,
             recorder: Recorder::new(ordered, links),
+            listener,
         };
         let threads = vec![
             output,
@@ -180,6 +185,7 @@ impl Native {
         Ok(Self {
             microphone,
             takes,
+            listening,
             started_takes: AtomicU32::new(0),
             data,
             orders: Mutex::new(orders),
@@ -269,6 +275,26 @@ impl Native {
 
     pub fn set_input_gain(&self, gain: f32) -> Result<(), String> {
         self.data(|control| control.set_input_gain(gain))
+    }
+
+    pub fn watch_input_level(&self, watched: bool) -> Result<(), String> {
+        self.order_listening(ListenOrder::Level(watched))
+    }
+
+    pub fn calibrate(&self, search_offset: f64) -> Result<Plan, String> {
+        self.data(|control| control.require_microphone())?;
+        self.order_listening(ListenOrder::Calibrate { search_offset })?;
+        Ok(Plan::KNOWN)
+    }
+
+    pub fn stop_calibration(&self) -> Result<(), String> {
+        self.order_listening(ListenOrder::Stop)
+    }
+
+    fn order_listening(&self, order: ListenOrder) -> Result<(), String> {
+        self.listening
+            .send(order)
+            .map_err(|error| error.to_string())
     }
 
     fn order(&self, order: Order) -> Result<(), String> {
