@@ -12,7 +12,8 @@ use musetric_native_engine::{
 };
 
 use crate::fake::{
-    CODE, MARGIN, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, UNPLUGGED, held, wait_for,
+    BURST, CODE, MARGIN, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, UNPLUGGED, frame_at, held,
+    wait_for,
 };
 
 fn expect_in_place<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {
@@ -22,9 +23,17 @@ fn expect_in_place<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {
         .rev()
         .find(|line| line[6] > 0.0)
         .expect("the song rolls");
+    let clock = held(&studio.page.clock).expect("the speaker tells its place");
+    let first_sound = frame_at(clock.nanos) - clock.frame;
+    let silent = first_sound - OUTPUT_LAG as f64;
+    let bursts = (silent / BURST as f64).round();
+    assert!(
+        bursts >= 1.0 && (silent - bursts * BURST as f64).abs() < 0.5,
+        "the speaker played {silent} frames before the engine's first, not whole silent bursts"
+    );
     for chunk in held(&shelf.chunks).iter() {
         let laid = f64::from(chunk.start_frame) + f64::from(chunk.offset);
-        let heard = line[4] + laid - line[2] + OUTPUT_LAG as f64;
+        let heard = first_sound + line[4] + laid - line[2];
         let captured = f64::from(chunk.samples[0]) / f64::from(CODE);
         assert!(
             (captured - heard).abs() < 10.0,
