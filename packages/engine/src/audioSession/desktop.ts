@@ -13,7 +13,7 @@ import {
   toNativeInputId,
   toPageInputId,
 } from './desktopInputs.js';
-import { readDesktopSystem } from './desktopSystem.js';
+import { type DesktopSystem, readDesktopSystem } from './desktopSystem.js';
 import {
   type EngineAudioSession,
   microphoneAccessDenied,
@@ -34,6 +34,11 @@ import {
 import { type CapturedChunkListener } from './timedMicrophone.js';
 
 const measure = import.meta.env.frontendMeasure === 'true';
+
+const hearsNativeInput: Record<DesktopSystem, boolean> = {
+  windows: true,
+  macos: false,
+};
 
 const devicesSchema = z.object({
   inputs: z.array(nativePortSchema),
@@ -96,6 +101,7 @@ export const createDesktopAudioSession = (
   outputClock: EngineOutputClock,
   onCaptured: CapturedChunkListener,
 ): EngineAudioSession => {
+  const system = readDesktopSystem();
   const deviceChanges = createNativeDeviceChanges();
   const microphones = createNativeMicrophones({
     getContext,
@@ -130,19 +136,20 @@ export const createDesktopAudioSession = (
       ];
     },
     subscribeDevices: deviceChanges.subscribe,
-    ...(readDesktopSystem() === 'windows' && {
-      prepareNativeInput: async () => {
-        const { inputs } = await readDevices();
-        return {
-          model: '',
-          builtInIds: [],
-          ids: {
-            toNative: (pageId) => toNativeInputId(inputs, pageId),
-            toPage: (nativeId) => toPageInputId(inputs, nativeId),
-          },
-        };
-      },
-    }),
+    ...(system &&
+      hearsNativeInput[system] && {
+        prepareNativeInput: async () => {
+          const { inputs } = await readDevices();
+          return {
+            model: '',
+            builtInIds: [],
+            ids: {
+              toNative: (pageId) => toNativeInputId(inputs, pageId),
+              toPage: (nativeId) => toPageInputId(inputs, nativeId),
+            },
+          };
+        },
+      }),
     readMicrophoneDenial: (error) =>
       error instanceof Error && error.message === microphoneAccessDenied
         ? 'system'
