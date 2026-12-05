@@ -3,6 +3,9 @@
     reason = "an audio unit has only a C interface; this module holds every call into it behind safe wrappers"
 )]
 
+#[cfg(target_os = "ios")]
+mod hearing;
+
 use std::{
     ffi::c_void,
     mem::size_of,
@@ -15,6 +18,8 @@ use objc2_core_audio_types::{
     kAudioFormatFlagIsPacked, kAudioFormatLinearPCM,
 };
 
+#[cfg(target_os = "ios")]
+pub(super) use self::hearing::Hearing;
 use super::{
     error::{AudioError, check_call},
     gate::Gated,
@@ -27,23 +32,38 @@ const APPLE: u32 = u32::from_be_bytes(*b"appl");
 const STREAM_FORMAT: u32 = 8;
 const MAXIMUM_FRAMES_PER_SLICE: u32 = 14;
 const SET_RENDER_CALLBACK: u32 = 23;
-const GLOBAL_SCOPE: u32 = 0;
-const INPUT_SCOPE: u32 = 1;
+const GLOBAL_SCOPE: Address = Address {
+    scope: 0,
+    element: 0,
+};
+const INPUT_SCOPE: Address = Address {
+    scope: 1,
+    element: 0,
+};
 pub(super) const WIDEST_SLICE: u32 = 4_096;
 const FLOAT_BYTES: u32 = 4;
-const FRAME_BYTES: u32 = CHANNELS * FLOAT_BYTES;
 const NO_UNIT: &str = "the system has no such audio unit";
-const FORMAT: AudioStreamBasicDescription = AudioStreamBasicDescription {
-    mSampleRate: SAMPLE_RATE as f64,
-    mFormatID: kAudioFormatLinearPCM,
-    mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
-    mBytesPerPacket: FRAME_BYTES,
-    mFramesPerPacket: 1,
-    mBytesPerFrame: FRAME_BYTES,
-    mChannelsPerFrame: CHANNELS,
-    mBitsPerChannel: 8 * FLOAT_BYTES,
-    mReserved: 0,
-};
+const FORMAT: AudioStreamBasicDescription = format(CHANNELS);
+
+const fn format(channels: u32) -> AudioStreamBasicDescription {
+    AudioStreamBasicDescription {
+        mSampleRate: SAMPLE_RATE as f64,
+        mFormatID: kAudioFormatLinearPCM,
+        mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+        mBytesPerPacket: channels * FLOAT_BYTES,
+        mFramesPerPacket: 1,
+        mBytesPerFrame: channels * FLOAT_BYTES,
+        mChannelsPerFrame: channels,
+        mBitsPerChannel: 8 * FLOAT_BYTES,
+        mReserved: 0,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Address {
+    scope: u32,
+    element: u32,
+}
 
 #[repr(C)]
 struct ComponentDescription {
@@ -159,13 +179,13 @@ impl Unit {
         Ok(Self(unit))
     }
 
-    fn set<T>(&self, property: u32, scope: u32, value: &T) -> Result<(), AudioError> {
+    fn set<T>(&self, property: u32, address: Address, value: &T) -> Result<(), AudioError> {
         check_call("AudioUnitSetProperty", unsafe {
             AudioUnitSetProperty(
                 self.0,
                 property,
-                scope,
-                0,
+                address.scope,
+                address.element,
                 ptr::from_ref(value).cast(),
                 u32::try_from(size_of::<T>()).unwrap_or(u32::MAX),
             )

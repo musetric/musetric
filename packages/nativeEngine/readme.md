@@ -309,7 +309,9 @@ call into the platform's interface, and `lib.rs` names it `System`:
   with any number of frames. The callback is behind a lock that the audio thread
   tries and never waits for: the output's thread takes it only between two
   streams. `Failure::report` says from any thread that the stream is lost, by
-  the platform's code or one of the module's own, never 0.
+  the platform's code or one of the module's own, never 0. A code that `reopens`
+  names, as when the iPhone's microphone joins its unit, opens the same attempt
+  again rather than the next.
 - A `Position` says which frame of the stream is heard at which moment of the
   platform's monotonic clock, the one `clock_nanos` reads, and how many frames were
   written by when. It goes on while only silence is rendered, and every frame it
@@ -378,10 +380,13 @@ output know neither:
   all that the engine sets of it.
 - `apple/session.rs` on an iPhone: the app's audio session, which the engine alone
   configures and which is active while the stream is open. `category` is the one place
-  that names what the session is for. The rate and the buffer are only preferred there,
-  and the buffer in force is read back. The session goes at every pause, and the other
-  apps are not told that they may play again: a player that the song interrupted would
-  play in that pause.
+  that names what the session is for: to play and record from the output's first
+  opening, so that a take never changes it under a playing unit, on the speaker rather
+  than the receiver, with Bluetooth headphones only as an output, to AirPlay, and not
+  mixed with other apps.
+  The rate and the buffer are only preferred there, and the buffer in force is read
+  back. The session goes at every pause, and the other apps are not told that they may
+  play again: a player that the song interrupted would play in that pause.
   Headphones that are gone are no interruption: iOS makes one of them for the app whose
   card it shows unless the session says no, and the song would stop or not by the card.
   The unit moves to another output by itself, as to headphones that connect, but the
@@ -411,8 +416,9 @@ What both keep:
   through the gate of `apple/gate.rs`, which frees it only once no call is inside and
   lets no later one in.
 
-`apple/coreaudio.rs` holds the safe wrappers of the HAL and of AVFAudio's permission
-to record, and the microphone capture of `packages/app` is built on them.
+`apple/coreaudio.rs` holds the safe wrappers of the HAL, `apple/permission.rs` those of
+AVFAudio's permission to record on both systems, and the microphone capture of
+`packages/app` is built on them.
 
 ## The microphone of a platform
 
@@ -458,16 +464,36 @@ On macOS it is `apple/microphone.rs`: an IO procedure of CoreAudio's HAL on the
 device itself, as the app's own capture runs one, with no voice processing and at
 the device's own rate. The device is the one the request names by its UID, or the
 system's default input, read once: the engine stays on it when the default
-changes, as its output does. Each cycle writes its first channel into a wait-free
-ring of one second, beside a mark of its run and its first frame in the device's
-sample time; a cycle that finds the ring full is dropped and counted as an
-overrun. A cycle whose first frame comes before the end of the one before, as when
-the device restarts its IO after a sleep or a change, begins a new run; one that
-comes later stays in the run, and the frames between are lost. The position is the
-last cycle's sample time at its host time less the device's and the stream's input
-latency, on the host clock that the output's positions use. A device that goes
-away or changes its rate fails the input through a listener like the one that
-watches the output's device.
+changes, as its output does. A cycle goes through `apple/ring.rs`, which both Apple
+systems share: it writes its first channel into a wait-free ring of one second,
+beside a mark of its run and its first frame in the device's sample time; a cycle
+that finds the ring full is dropped and counted as an overrun. A cycle whose first
+frame comes before the end of the one before, as when the device restarts its IO
+after a sleep or a change, begins a new run; one that comes later stays in the run,
+and the frames between are lost. The position is the last cycle's sample time at its
+host time less the input latency, on the host clock that the output's positions use:
+here the device's and the stream's. A device that goes away or changes its rate
+fails the input through a listener like the one that watches the output's device.
+
+On iOS it is `apple/remote_input.rs`: bus 1 of the output's own RemoteIO unit, with
+no voice processing, so that both directions run on one IO cycle and one sample
+clock. It refuses to open without the permission to record, so the engine never
+asks for it. Opening puts the ring into a slot of `apple/session.rs`, which every
+opening of the unit reads: bus 1 can be enabled only on a unit that is not
+initialized, so an output that plays without it fails with a code that reopens it
+at once with the same buffer, and one that opens later hears from the start. The
+unit's input callback pulls one channel at 48 kHz into a buffer allocated at the
+opening, with the input's own stamp, and passes it to the ring as on a Mac, less the
+latency of the session's input, which every opening of the unit reads anew with the
+session active. Every opening of the unit begins a new run. A cycle that the unit
+does not render, or that finds the slot taken, counts as an overrun. Closing the
+input empties the slot, and the bus stays enabled until the unit closes at the next
+Stop. The request's device is the UID of one of the session's available inputs, made
+the preferred one, or the system's choice; Bluetooth microphones are not among them,
+since the session leaves out HFP, which would take the song down to its rate. An
+interruption, a reset of the media services, and a route that moves to another
+input fail the input at once; a route that lists no input, as one may while the
+session is inactive between two openings, does not.
 
 ## Rules
 
