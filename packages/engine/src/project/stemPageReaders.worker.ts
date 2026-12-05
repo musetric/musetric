@@ -7,7 +7,11 @@ import {
 import stemPagesWorkerUrl from './stemPages.worker.ts?worker&url';
 
 export type StemPageReader = {
-  open: (projectId: number, sampleRate: number) => Promise<StemPagesInfo>;
+  open: (
+    projectId: number,
+    sampleRate: number,
+    signal: AbortSignal,
+  ) => Promise<StemPagesInfo>;
   read: (
     index: number,
     parts: MasterPageParts,
@@ -21,22 +25,42 @@ type Pending<Value> = {
   reject: (error: Error) => void;
 };
 
-type Opening = Pending<StemPagesInfo> & { id: number };
-
 const createStemPageReader = (stem: StemType): StemPageReader => {
   const port = stemPagesChannel.outbound(
     new Worker(stemPagesWorkerUrl, { type: 'module' }),
   );
-  let opening: Opening | undefined = undefined;
+  const openings = new Map<number, Pending<StemPagesInfo>>();
   const reads = new Map<number, Pending<StemPageSamples>>();
   let nextId = 0;
 
+  const request = async <Value>(
+    pending: Map<number, Pending<Value>>,
+    signal: AbortSignal,
+    send: (id: number) => void,
+  ) => {
+    signal.throwIfAborted();
+    return new Promise<Value>((resolve, reject) => {
+      const id = nextId;
+      nextId += 1;
+      pending.set(id, { resolve, reject });
+      send(id);
+      signal.addEventListener(
+        'abort',
+        () => {
+          if (pending.delete(id)) {
+            port.methods.cancel({ id });
+            reject(signal.reason);
+          }
+        },
+        { once: true },
+      );
+    });
+  };
+
   port.bindHandlers({
     opened: (message) => {
-      if (opening?.id === message.id) {
-        opening.resolve(message);
-        opening = undefined;
-      }
+      openings.get(message.id)?.resolve(message);
+      openings.delete(message.id);
     },
     page: (message) => {
       reads.get(message.id)?.resolve(message);
@@ -44,44 +68,22 @@ const createStemPageReader = (stem: StemType): StemPageReader => {
     },
     failed: (message) => {
       const error = new Error(message.reason);
-      if (opening?.id === message.id) {
-        opening.reject(error);
-        opening = undefined;
-        return;
-      }
+      openings.get(message.id)?.reject(error);
+      openings.delete(message.id);
       reads.get(message.id)?.reject(error);
       reads.delete(message.id);
     },
   });
 
   return {
-    open: async (projectId, sampleRate) =>
-      new Promise<StemPagesInfo>((resolve, reject) => {
-        opening?.reject(new Error(`The ${stem} master was opened again`));
-        const id = nextId;
-        nextId += 1;
-        opening = { id, resolve, reject };
+    open: async (projectId, sampleRate, signal) =>
+      request(openings, signal, (id) => {
         port.methods.open({ id, projectId, stem, sampleRate });
       }),
-    read: async (index, parts, signal) => {
-      signal.throwIfAborted();
-      return new Promise<StemPageSamples>((resolve, reject) => {
-        const id = nextId;
-        nextId += 1;
-        reads.set(id, { resolve, reject });
+    read: async (index, parts, signal) =>
+      request(reads, signal, (id) => {
         port.methods.read({ id, index, parts });
-        signal.addEventListener(
-          'abort',
-          () => {
-            if (reads.delete(id)) {
-              port.methods.cancel({ id });
-              reject(signal.reason);
-            }
-          },
-          { once: true },
-        );
-      });
-    },
+      }),
     setWanted: (indices) => {
       port.methods.setWanted({ indices });
     },

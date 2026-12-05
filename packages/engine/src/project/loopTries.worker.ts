@@ -177,7 +177,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
       kept.delete(tryId);
       if (liveTryId === tryId) {
         liveTryId = undefined;
-        await audio.reloadRecording(tryId);
+        audio.reloadRecording(tryId);
       }
       return true;
     },

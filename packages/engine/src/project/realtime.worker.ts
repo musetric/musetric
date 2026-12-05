@@ -16,24 +16,7 @@ type InternalRealtime = {
   projectId: number;
   socket: WebSocket;
   pendingMessages: string[];
-  openPromise: Promise<void>;
   closed: boolean;
-};
-
-const closeSocket = (realtime: InternalRealtime) => {
-  if (
-    realtime.socket.readyState === WebSocket.CLOSED ||
-    realtime.socket.readyState === WebSocket.CLOSING
-  ) {
-    return;
-  }
-  if (realtime.socket.readyState === WebSocket.CONNECTING) {
-    void realtime.openPromise.finally(() => {
-      closeSocket(realtime);
-    });
-    return;
-  }
-  realtime.socket.close();
 };
 
 export type ProjectRealtimeOptions = {
@@ -89,22 +72,17 @@ export const createProjectRealtime = (
       projectId,
       socket,
       pendingMessages: [],
-      openPromise: new Promise<void>((resolve, reject) => {
-        socket.addEventListener('open', () => {
-          if (!created.closed) {
-            const reopened = attempt > 0;
-            attempt = 0;
-            onOpen(projectId, reopened);
-            flush();
-          }
-          resolve();
-        });
-        socket.addEventListener('error', () => {
-          reject(new Error('Project realtime WebSocket failed'));
-        });
-      }),
       closed: false,
     };
+    socket.addEventListener('open', () => {
+      if (created.closed) {
+        return;
+      }
+      const reopened = attempt > 0;
+      attempt = 0;
+      onOpen(projectId, reopened);
+      flush();
+    });
     socket.addEventListener(
       'message',
       (event: MessageEvent<string | ArrayBuffer>) => {
@@ -131,7 +109,6 @@ export const createProjectRealtime = (
       attempt += 1;
       onClose(new Error('Project realtime WebSocket closed'));
     });
-    created.openPromise.catch(() => undefined);
     realtime = created;
   };
 
@@ -146,7 +123,7 @@ export const createProjectRealtime = (
       wantedProjectId = projectId;
       if (realtime) {
         realtime.closed = true;
-        closeSocket(realtime);
+        realtime.socket.close();
       }
       connect(projectId);
     },
@@ -169,7 +146,7 @@ export const createProjectRealtime = (
       const current = realtime;
       realtime = undefined;
       current.closed = true;
-      closeSocket(current);
+      current.socket.close();
     },
     isOpen,
     sendJson: (message) => {

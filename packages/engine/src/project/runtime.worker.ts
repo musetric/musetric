@@ -16,6 +16,7 @@ import {
   createTakeDelivery,
   type TakeDelivery,
 } from './takeDelivery.worker.js';
+import { type RecordingPlace } from './takeSources.worker.js';
 
 const measure = import.meta.env.frontendMeasure === 'true';
 
@@ -44,21 +45,23 @@ export const createProjectWorkerRuntime = (
 
   let takes: TakeDelivery | undefined = undefined;
 
-  let mountedProjectId: number | undefined = undefined;
+  let lifetime = new AbortController();
 
-  const readRecordingList = async (projectId: number) => {
-    const { recordings } = await getRecordingList(projectId);
-    if (mountedProjectId === projectId) {
-      recordingList.apply(recordings);
-    }
+  const readRecordingList = async (projectId: number, signal: AbortSignal) => {
+    const { recordings } = await getRecordingList(projectId, signal);
+    signal.throwIfAborted();
+    recordingList.apply(recordings);
   };
 
   const realtime = createProjectRealtime({
     onOpen: (projectId, reopened) => {
       port.methods.setRealtimeState({ status: 'success' });
       if (reopened) {
-        readRecordingList(projectId).catch((error: unknown) => {
-          console.error('Failed to read the recordings again', error);
+        const { signal } = lifetime;
+        readRecordingList(projectId, signal).catch((error: unknown) => {
+          if (!signal.aborted) {
+            console.error('Failed to read the recordings again', error);
+          }
         });
       }
       takes?.connect();
@@ -73,9 +76,7 @@ export const createProjectWorkerRuntime = (
       }
       if (event.type === 'recording.finished' && !event.unsaved) {
         finishedTakeId = event.sessionId;
-        audio.reloadRecording(event.sessionId).catch((error: unknown) => {
-          console.error('Failed to reload the recording', error);
-        });
+        audio.reloadRecording(event.sessionId);
       }
       takes?.apply(event);
     },
@@ -87,6 +88,20 @@ export const createProjectWorkerRuntime = (
   });
 
   takes = createTakeDelivery({ realtime, port });
+
+  const openProject = async (message: RecordingPlace, signal: AbortSignal) => {
+    try {
+      realtime.open(message.projectId);
+      await readRecordingList(message.projectId, signal);
+      const mounted = await audio.mount(message, signal);
+      port.methods.mounted({ frameCount: mounted.frameCount });
+    } catch (error) {
+      if (!signal.aborted) {
+        console.error('Failed to load and decode project audio track', error);
+        port.methods.setState({ status: 'error' });
+      }
+    }
+  };
 
   const closeDraft = () => {
     draft?.close();
@@ -108,24 +123,16 @@ export const createProjectWorkerRuntime = (
         ),
       });
     },
-    mount: async (message) => {
-      try {
-        mountedProjectId = message.projectId;
-        realtime.open(message.projectId);
-        await readRecordingList(message.projectId);
-        const mounted = await audio.mount(message);
-        port.methods.mounted({ frameCount: mounted.frameCount });
-      } catch (error) {
-        console.error('Failed to load and decode project audio track', error);
-        port.methods.setState({ status: 'error' });
-      }
+    mount: (message) => {
+      lifetime = new AbortController();
+      void openProject(message, lifetime.signal);
     },
     unmount: () => {
+      lifetime.abort();
       loopTries.clear();
       recordingList.clear();
       closeDraft();
       takes.clear();
-      mountedProjectId = undefined;
       realtime.close();
       audio.unmount();
       port.methods.unmounted();

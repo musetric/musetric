@@ -44,21 +44,26 @@ afterEach(() => {
 
 it('gives an opening its own layout when the one before it opens late', async () => {
   const { lead } = createReaders();
-  const left = lead.open(1, rate);
-  const next = lead.open(2, rate);
+  const leaving = new AbortController();
+  const left = lead.open(1, rate, leaving.signal);
+  leaving.abort();
+  const next = lead.open(2, rate, new AbortController().signal);
 
-  await expect(left).rejects.toThrow('The lead master was opened again');
+  await expect(left).rejects.toBe(leaving.signal.reason);
   expect((await next).frameCount).toBe(2 * rate);
 });
 
 it('opens a master when the one before it fails late', async () => {
   const { lead } = createReaders();
-  const left = lead.open(missingProjectId, rate);
-  const next = lead.open(2, rate);
+  const leaving = new AbortController();
+  const left = lead.open(missingProjectId, rate, leaving.signal);
+  leaving.abort();
+  const { signal } = new AbortController();
+  const next = lead.open(2, rate, signal);
 
-  await expect(left).rejects.toThrow('The lead master was opened again');
+  await expect(left).rejects.toBe(leaving.signal.reason);
   expect((await next).frameCount).toBe(2 * rate);
-  await expect(lead.open(missingProjectId, rate)).rejects.toThrow(
+  await expect(lead.open(missingProjectId, rate, signal)).rejects.toThrow(
     'The master is not found',
   );
 });

@@ -81,7 +81,7 @@ const singChunk = (singer: Singer, frameCount: number) => {
 
 export type EngineMessage = {
   type: string;
-  payload?: { takeId?: string; reason?: string };
+  payload?: { takeId?: string; reason?: string; loopTry?: { id: string } };
 };
 
 export type TakeHost = {

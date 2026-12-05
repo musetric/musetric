@@ -32,15 +32,18 @@ const createFakeSocket = (): FakeSocket => {
       socket.sent.push(message);
     },
     close: () => {
-      socket.readyState = WebSocket.CLOSED;
+      socket.readyState = WebSocket.CLOSING;
+      queueMicrotask(socket.hangUp);
     },
     open: () => {
       socket.readyState = WebSocket.OPEN;
       emit('open', {});
     },
     hangUp: () => {
-      socket.readyState = WebSocket.CLOSED;
-      emit('close', {});
+      if (socket.readyState !== WebSocket.CLOSED) {
+        socket.readyState = WebSocket.CLOSED;
+        emit('close', {});
+      }
     },
     receive: (event) => {
       emit('message', { data: JSON.stringify(event) });

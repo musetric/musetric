@@ -227,6 +227,18 @@ describe('take delivery', () => {
     expect(finishedTakes(host)).toEqual(['take']);
   });
 
+  it('sends the end of a take whose project is left right after it', async () => {
+    const host = await createTakeHost();
+    await host.record('take');
+    await host.settle();
+    host.sing(1000);
+    await Promise.all([host.stop(), host.close()]);
+    host.serve();
+
+    expect(host.received.at(-1)?.type).toBe('unmounted');
+    expect(host.stored.get('take')).toEqual(host.sung('take'));
+  });
+
   it('stops a take the host ended and keeps what reached it', async () => {
     const host = await createTakeHost();
     await host.record('take');
