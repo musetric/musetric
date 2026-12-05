@@ -11,6 +11,8 @@ import { type CompileStretch } from '../player/stretchModule.js';
 import projectWorkerUrl from './project.worker.ts?worker&url';
 import {
   engineProjectChannel,
+  type HostedLoopTryEnd,
+  type HostedLoopTryStart,
   type HostedTakeEnd,
   type HostedTakeStart,
   type SettledLoopTry,
@@ -42,6 +44,8 @@ export type EngineProject = {
   finishRecordingStream: (takeId: string, sequence: number) => Promise<void>;
   followHostedTake: (start: HostedTakeStart) => void;
   endHostedTake: (end: HostedTakeEnd) => void;
+  followHostedLoopTry: (start: HostedLoopTryStart) => void;
+  endHostedLoopTry: (end: HostedLoopTryEnd) => void;
   settleLoopTry: (keep: boolean) => Promise<SettledLoopTry | undefined>;
   selectLoopTry: (tryId: string | undefined) => void;
   deleteLoopTry: (tryId: string) => void;
@@ -274,6 +278,26 @@ export const createEngineProject = (
       });
       if (refusal) {
         onTakeRefused(refusal, streaming);
+      }
+    },
+    followHostedLoopTry: (start) => {
+      store.update((state) => {
+        state.takeLostSeconds = 0;
+      });
+      port.methods.followHostedLoopTry(start);
+    },
+    endHostedLoopTry: (end) => {
+      const { takeId, sung, refusal, lostSeconds } = end;
+      port.methods.endHostedLoopTry({
+        takeId,
+        cut: refusal !== undefined,
+        sung,
+      });
+      store.update((state) => {
+        state.takeLostSeconds = lostSeconds;
+      });
+      if (refusal) {
+        onTakeRefused(refusal, false);
       }
     },
     settleLoopTry: async (keep) => {

@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { createStore } from '../../common/store.js';
+import { type EngineStoreState, initialEngineState } from '../../ownState.js';
+import { type LoopTry } from '../../state.js';
+import { createHeldLoopTries } from '../heldLoopTries.js';
+
+const listed = (id: string): LoopTry => ({
+  id,
+  number: 1,
+  startFrame: 0,
+  frameCount: 1,
+  tempoRatio: 1,
+});
+
+const createStage = () => {
+  const store = createStore<EngineStoreState>(initialEngineState);
+  const kept: string[][] = [];
+  const followed = createHeldLoopTries(store);
+  followed.follow({
+    connect: () => ({
+      setGain: () => undefined,
+      disconnect: () => undefined,
+    }),
+    startTake: async () => Promise.reject(new Error('no take')),
+    keepLoopTries: (tryIds) => {
+      kept.push(tryIds);
+    },
+  });
+  return { store, kept, followed };
+};
+
+describe('the tries the audio thread holds', () => {
+  it('are those the page lists, from the start on', () => {
+    const { store, kept } = createStage();
+    store.update((state) => {
+      state.loopTries = [listed('first'), listed('second')];
+    });
+    store.update((state) => {
+      state.loopTries = [listed('second')];
+    });
+    expect(kept).toEqual([[], ['first', 'second'], ['second']]);
+  });
+
+  it('are left alone while a try is sung, until it is settled', () => {
+    const { store, kept } = createStage();
+    store.update((state) => {
+      state.loopTries = [listed('first')];
+      state.loopTryPhase = 'armed';
+    });
+    store.update((state) => {
+      state.loopTries = [];
+    });
+    expect(kept).toEqual([[]]);
+    store.update((state) => {
+      state.loopTryPhase = undefined;
+      state.loopTries = [listed('second')];
+    });
+    expect(kept).toEqual([[], ['second']]);
+  });
+
+  it('are let go when a try ends that is not kept', () => {
+    const { store, kept } = createStage();
+    for (const phase of ['armed', undefined] as const) {
+      store.update((state) => {
+        state.loopTryPhase = phase;
+      });
+    }
+    expect(kept).toEqual([[], []]);
+  });
+});

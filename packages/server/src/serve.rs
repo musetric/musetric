@@ -28,7 +28,7 @@ use crate::{
     frontend::Frontend,
     garbage::spawn_collector,
     publish::Publication,
-    realtime::{HostedTake, Rooms, TakeStart},
+    realtime::{HostedTake, Rooms, ShownTake, TakeStart},
     recording::{TakeAreas, recover_takes},
     router::{RouterOptions, create_router},
     storage::Storage,
@@ -112,6 +112,11 @@ impl EmbeddedServer {
             project_id,
             start,
         )
+    }
+
+    #[must_use]
+    pub fn show_take(&self, project_id: i64, take_id: String) -> ShownTake {
+        ShownTake::create(Arc::clone(&self.rooms), project_id, take_id)
     }
 
     pub async fn close(&self) {

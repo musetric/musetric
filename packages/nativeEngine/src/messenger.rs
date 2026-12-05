@@ -15,6 +15,7 @@ use musetric_dsp::{
 
 use crate::{
     Events, Refusal,
+    calibration::{Listener, Notice},
     output::{Started, nanos_to_frames},
     pages::{Data, Order},
     remote::{Follower, Heard},
@@ -63,6 +64,8 @@ pub trait Page: Send + Sync {
     fn reopened(&self, report: &str);
     fn closed(&self, reason: &str);
     fn ask(&self, number: u64);
+    fn input_level(&self, level: f64);
+    fn calibrated(&self, notice: &Notice);
 }
 
 #[derive(Default)]
@@ -83,6 +86,7 @@ pub struct Messenger {
     pub(crate) follower: Option<Follower>,
     pub(crate) clock_nanos: fn() -> i64,
     pub(crate) recorder: Recorder,
+    pub(crate) listener: Listener,
 }
 
 impl Messenger {
@@ -109,8 +113,10 @@ impl Messenger {
             if failed {
                 self.post_failure();
                 self.recorder.fail();
+                self.listener.fail();
             }
             self.recorder.step();
+            self.listener.step();
             if due {
                 clocked = Instant::now();
                 self.post_clock();

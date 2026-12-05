@@ -67,7 +67,7 @@ export const openCalibratedPage = async (request: MeasureRequest) => {
     const latency = calibrationSchema.shape.latency.parse(
       JSON.parse(await page.callText({ name: 'latency' })),
     );
-    if (latency.latencySource !== 'calibrated' && latency.engine !== 'native') {
+    if (latency.latencySource !== 'calibrated' && latency.calibrates) {
       throw new Error(
         'This setup has no stored calibration: run the command once with --calibrate, which plays aloud',
       );

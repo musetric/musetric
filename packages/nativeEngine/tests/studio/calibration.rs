@@ -1,0 +1,159 @@
+use std::{sync::atomic::Ordering::SeqCst, thread, time::Duration};
+
+use musetric_native_engine::calibration::{Notice, Outcome, Verdict};
+
+use crate::fake::{CODE, STAGE, Studio, held, wait_for};
+
+const ROOM: i64 = 432;
+const SEARCH_LEAD: f64 = 2_400.0;
+const HALF_MILLISECOND: f64 = 24.0;
+
+fn wait_for_end<const N: usize>(studio: &Studio<N>) -> Notice {
+    wait_for("the end of the calibration", || {
+        let notices = held(&studio.page.notices);
+        let end = notices
+            .iter()
+            .find(|notice| matches!(notice, Notice::Done { .. } | Notice::Failed));
+        end.cloned()
+    })
+}
+
+#[test]
+fn measures_how_far_behind_the_song_the_microphone_hears_it() {
+    let studio = Studio::<32>::open();
+    STAGE[32].echo.store(ROOM, SeqCst);
+    let opened = studio.listen().expect("the microphone opens");
+    studio.native.set_input_gain(0.0).expect("the engine runs");
+
+    let plan = studio
+        .native
+        .calibrate(opened.latency_frames - SEARCH_LEAD)
+        .expect("the microphone hears");
+
+    let Notice::Done { verdicts, outcome } = wait_for_end(&studio) else {
+        panic!("the calibration failed");
+    };
+    assert_eq!(verdicts, vec![Verdict::Clear; plan.click_count]);
+    let Outcome::Measured { latency, .. } = outcome else {
+        panic!("the clicks were not measured: {outcome:?}");
+    };
+    let room = latency - opened.latency_frames;
+    let rise = room - ROOM as f64;
+    assert!((0.0..HALF_MILLISECOND).contains(&rise), "{rise}");
+    let heard = held(&studio.page.notices)
+        .iter()
+        .find_map(|notice| match notice {
+            Notice::Heard {
+                click_index: 0,
+                peak,
+                ..
+            } => Some(peak.onset_frame - peak.click_frame),
+            _ => None,
+        });
+    let after_the_search = heard.expect("the first click is heard");
+    assert!((after_the_search - SEARCH_LEAD - room).abs() < 1.0);
+    let loudest = STAGE[32].loudest_since(0);
+    assert!((0.5..=1.0).contains(&loudest), "a click of {loudest}");
+    let quiet_from = STAGE[32].played_frames();
+    thread::sleep(Duration::from_millis(300));
+    assert!(STAGE[32].loudest_since(quiet_from) <= 0.0);
+    studio
+        .native
+        .measure(None, true)
+        .expect("the fault is sent");
+    wait_for("the failure of the engine", || {
+        (!held(&studio.page.failures).is_empty()).then_some(())
+    });
+    thread::sleep(Duration::from_millis(100));
+    assert!(matches!(
+        held(&studio.page.notices).last(),
+        Some(Notice::Done { .. })
+    ));
+}
+
+#[test]
+fn fails_a_calibration_whose_engine_failed() {
+    let studio = Studio::<36>::open();
+    studio.listen().expect("the microphone opens");
+    studio.native.calibrate(0.0).expect("the microphone hears");
+    wait_for("the first notice", || {
+        (!held(&studio.page.notices).is_empty()).then_some(())
+    });
+
+    studio
+        .native
+        .measure(None, true)
+        .expect("the fault is sent");
+
+    assert_eq!(wait_for_end(&studio), Notice::Failed);
+}
+
+#[test]
+fn plays_no_click_after_a_calibration_is_stopped() {
+    let studio = Studio::<33>::open();
+    STAGE[33].echo.store(ROOM, SeqCst);
+    studio.listen().expect("the microphone opens");
+    studio.native.calibrate(0.0).expect("the microphone hears");
+    wait_for("the first click", || {
+        (STAGE[33].loudest_since(0) > 0.0).then_some(())
+    });
+
+    studio.native.stop_calibration().expect("the engine runs");
+
+    thread::sleep(Duration::from_millis(100));
+    let told = held(&studio.page.notices).len();
+    let quiet_from = STAGE[33].played_frames();
+    thread::sleep(Duration::from_millis(1200));
+    assert!(STAGE[33].loudest_since(quiet_from) <= 0.0);
+    assert_eq!(held(&studio.page.notices).len(), told);
+}
+
+#[test]
+fn calibrates_only_with_a_microphone() {
+    let studio = Studio::<34>::open();
+    let refused = studio.native.calibrate(0.0);
+    assert_eq!(refused, Err("no microphone is open".to_owned()));
+    assert!(held(&studio.page.notices).is_empty());
+}
+
+#[test]
+fn tells_the_level_of_the_microphone_while_it_is_watched() {
+    let studio = Studio::<35>::open();
+    studio
+        .native
+        .watch_input_level(true)
+        .expect("the engine runs");
+    thread::sleep(Duration::from_millis(50));
+    assert!(held(&studio.page.levels).is_empty());
+    studio.listen().expect("the microphone opens");
+    studio.native.set_input_gain(0.0).expect("the engine runs");
+    let later = wait_for("20 levels", || {
+        let levels = held(&studio.page.levels);
+        levels.get(20).copied()
+    });
+    let captured = STAGE[35].captured() as f64 * f64::from(CODE);
+    assert!(later <= captured, "{later} of {captured}");
+    assert!(later >= captured / 4.0, "{later} of {captured}");
+
+    studio.native.microphone().close().expect("the engine runs");
+
+    wait_for("the silence", || {
+        let levels = held(&studio.page.levels);
+        levels.last().filter(|level| **level <= 0.0).copied()
+    });
+    let told = held(&studio.page.levels).len();
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(held(&studio.page.levels).len(), told);
+    studio.listen().expect("the microphone opens again");
+    wait_for("a level again", || {
+        (held(&studio.page.levels).len() > told).then_some(())
+    });
+    studio
+        .native
+        .watch_input_level(false)
+        .expect("the engine runs");
+    thread::sleep(Duration::from_millis(100));
+    let last = held(&studio.page.levels).len();
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(held(&studio.page.levels).len(), last);
+}

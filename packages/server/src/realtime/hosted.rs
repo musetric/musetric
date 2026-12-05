@@ -112,6 +112,27 @@ impl LiveTake {
     }
 }
 
+pub struct ShownTake(LiveTake);
+
+impl ShownTake {
+    pub(crate) const fn create(rooms: Arc<Rooms>, project_id: i64, take_id: String) -> Self {
+        Self(LiveTake {
+            project_id,
+            take_id,
+            rooms,
+            held: Mutex::new(None),
+        })
+    }
+
+    pub fn show(&self, start_frame: u32, offset: u32, samples: Vec<f32>) {
+        self.0.send(&StreamPacket {
+            start_frame,
+            offset,
+            samples,
+        });
+    }
+}
+
 pub struct HostedTake {
     owner: (i64, MemberId),
     rooms: Arc<Rooms>,
@@ -419,7 +440,7 @@ mod tests {
         time::{Instant, advance, sleep, timeout},
     };
 
-    use super::{HostedTake, STORE_LIMIT, STORED_FRAMES, TakeEnd, TakeKept, TakeState};
+    use super::{HostedTake, STORE_LIMIT, STORED_FRAMES, ShownTake, TakeEnd, TakeKept, TakeState};
     use crate::{
         blobs::recording_area,
         garbage::collect,
@@ -749,6 +770,22 @@ mod tests {
         let sung = voice(0..60 * SAMPLE_RATE);
         assert_eq!(host.heard(), [(0, stored(&sung))]);
         assert_eq!(live_sound(&read_shown(&mut page)), sung);
+    }
+
+    #[tokio::test]
+    async fn shows_a_try_of_a_loop_and_stores_nothing() {
+        let host = Host::create();
+        let (_, mut page) = host.rooms.join(1);
+        let shown = ShownTake::create(Arc::clone(&host.rooms), 1, "try".to_owned());
+
+        shown.show(0, 0, voice(0..1000));
+        shown.show(0, 2000, voice(2000..3000));
+
+        let live = |offset, frames| Shown::Live("try".to_owned(), offset, voice(frames));
+        let expected = [live(0, 0..1000), live(2000, 2000..3000)];
+        assert_eq!(read_shown(&mut page), expected);
+        assert!(is_free(&host), "a try takes no room");
+        assert_eq!(host.pieces(), []);
     }
 
     #[tokio::test]

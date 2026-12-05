@@ -1,0 +1,98 @@
+use musetric_native_engine::{
+    calibration::{Notice, Outcome, Peak, Verdict},
+    native::Native,
+};
+use serde_json::{Value, json};
+use tauri::{AppHandle, Manager, Runtime};
+
+use super::Engine;
+
+const fn name_verdict(verdict: Verdict) -> &'static str {
+    Verdict::NAMES[verdict.code()]
+}
+
+fn click_message(kind: &str, click_index: usize, (peak, verdict): (&Peak, Verdict)) -> Value {
+    json!({
+        "kind": kind,
+        "clickIndex": click_index,
+        "peak": {
+            "clickFrame": peak.click_frame,
+            "onsetFrame": peak.onset_frame,
+            "peakValue": peak.peak_value,
+            "noiseValue": peak.noise_value,
+        },
+        "verdict": name_verdict(verdict),
+    })
+}
+
+fn outcome_message(outcome: &Outcome) -> Value {
+    let kind = Outcome::NAMES[outcome.code()];
+    match outcome {
+        Outcome::Measured {
+            frame_counts,
+            latency,
+        } => json!({
+            "kind": kind,
+            "latencyFrameCount": latency,
+            "measuredLatencyFrameCounts": frame_counts,
+        }),
+        _ => json!({ "kind": kind }),
+    }
+}
+
+pub(super) fn notice_message(notice: &Notice) -> Value {
+    let message = match notice {
+        Notice::Level {
+            click_index,
+            level,
+            quiet,
+        } => json!({
+            "kind": "level",
+            "clickIndex": click_index.map_or(json!(-1), |index| json!(index)),
+            "level": level,
+            "quiet": quiet,
+        }),
+        Notice::Heard {
+            click_index,
+            peak,
+            verdict,
+        } => click_message("heard", *click_index, (peak, *verdict)),
+        Notice::Closed {
+            click_index,
+            peak,
+            verdict,
+        } => click_message("closed", *click_index, (peak, *verdict)),
+        Notice::Done { verdicts, outcome } => json!({
+            "kind": "done",
+            "verdicts": verdicts.iter().copied().map(name_verdict).collect::<Vec<_>>(),
+            "outcome": outcome_message(outcome),
+        }),
+        Notice::Failed => json!({ "kind": "failed" }),
+    };
+    json!({ "type": "calibration", "notice": message })
+}
+
+#[tauri::command]
+pub(super) fn watch_input_level<R: Runtime>(
+    app: AppHandle<R>,
+    watched: bool,
+) -> Result<(), String> {
+    app.state::<Engine>()
+        .with(|native| native.watch_input_level(watched))
+}
+
+#[tauri::command]
+pub(super) fn calibrate<R: Runtime>(
+    app: AppHandle<R>,
+    search_offset_frames: f64,
+) -> Result<Value, String> {
+    let plan = app
+        .state::<Engine>()
+        .with(|native| native.calibrate(search_offset_frames))?;
+    Ok(json!({ "clickCount": plan.click_count, "seconds": plan.seconds }))
+}
+
+#[tauri::command]
+pub(super) fn stop_calibration<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    app.state::<Engine>().with(Native::stop_calibration)
+}

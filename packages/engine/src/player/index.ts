@@ -11,6 +11,7 @@ import { type EngineMeasure, type EngineMeasured } from '../protocol.cross.js';
 import { clampToRange, isPlaying, isRecording } from '../state.js';
 import { type OpenAudioThread } from './audioThread.js';
 import { createEngineCommandQueue } from './commandQueue.js';
+import { createHeldLoopTries } from './heldLoopTries.js';
 import { createEnginePlayerLoop, type EnginePlayerLoop } from './loop.js';
 import { createEnginePlayback, type EnginePlayback } from './playback.js';
 import { type EnginePositionWriter } from './position.js';
@@ -77,6 +78,7 @@ export const createEnginePlayer = (
   let holds = 0;
   const session = createEngineSessionMachine(store, () => crypto.randomUUID());
   const queue = createEngineCommandQueue(store);
+  const heldLoopTries = createHeldLoopTries(store);
 
   let takesInput = true;
   const getEngineRecorder = () => {
@@ -143,6 +145,7 @@ export const createEnginePlayer = (
     });
     const { input } = audioThread;
     takesInput = input !== undefined;
+    heldLoopTries.follow(input);
     engineRecorder =
       input &&
       createEngineRecorder({

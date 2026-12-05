@@ -3,6 +3,10 @@ import { z } from 'zod';
 import { readAndroidClockOffset } from '../audioSession/android.js';
 import { probeClockOffset } from '../audioSession/clockOffset.js';
 import { type NativeInputAccess } from '../audioSession/engineAudioSession.js';
+import {
+  recordingLatencyCalibrationClickVerdicts,
+  recordingLatencyCalibrationOutcomeKinds,
+} from '../calibration/protocol.cross.js';
 import { type HostedTakeStart } from '../project/protocol.cross.js';
 import { type EngineRange } from '../protocol.cross.js';
 
@@ -33,19 +37,79 @@ const takeEndedSchema = z.object({
   lostSeconds: z.number(),
 });
 
+const loopTryEndedSchema = z.object({
+  type: z.literal('loopTryEnded'),
+  takeId: z.string(),
+  startFrame: z.number().optional(),
+  refusal: z.enum(['ended', 'microphone']).optional(),
+  lostSeconds: z.number(),
+});
+
+const verdictSchema = z.enum(recordingLatencyCalibrationClickVerdicts);
+
+const clickSchema = z.object({
+  clickIndex: z.number(),
+  peak: z.object({
+    clickFrame: z.number(),
+    onsetFrame: z.number(),
+    peakValue: z.number(),
+    noiseValue: z.number(),
+  }),
+  verdict: verdictSchema,
+});
+
+const outcomeSchema = z.union([
+  z.object({
+    kind: z.literal('measured'),
+    latencyFrameCount: z.number(),
+    measuredLatencyFrameCounts: z.array(z.number()),
+  }),
+  z.object({
+    kind: z.enum(recordingLatencyCalibrationOutcomeKinds).exclude(['measured']),
+  }),
+]);
+
+const calibrationSchema = z.object({
+  type: z.literal('calibration'),
+  notice: z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('level'),
+      clickIndex: z.number(),
+      level: z.number(),
+      quiet: z.number(),
+    }),
+    clickSchema.extend({ kind: z.literal('heard') }),
+    clickSchema.extend({ kind: z.literal('closed') }),
+    z.object({
+      kind: z.literal('done'),
+      verdicts: z.array(verdictSchema),
+      outcome: outcomeSchema,
+    }),
+    z.object({ kind: z.literal('failed') }),
+  ]),
+});
+
 const eventSchema = z.union([
   z.object({ type: z.literal('events'), words: z.array(wordSchema) }),
   z.object({ type: z.literal('failed'), reason: z.string() }),
   z.object({ type: z.literal('reopened'), report: z.string() }),
   z.object({ type: z.literal('closed'), reason: z.string() }),
   z.object({ type: z.literal('ask'), number: z.number() }),
+  z.object({ type: z.literal('inputLevel'), level: z.number() }),
+  calibrationSchema,
   takeEndedSchema,
+  loopTryEndedSchema,
   clockSchema,
 ]);
 
 const openedInputSchema = z.object({
   deviceId: z.string(),
   latencyFrames: z.number(),
+});
+
+const planSchema = z.object({
+  clickCount: z.number(),
+  seconds: z.number(),
 });
 
 const measuredSchema = z.object({
@@ -105,9 +169,11 @@ export type NativeLayout = {
   pageStarts: number[];
 };
 
+export type NativeTakeSound = { blob: string } | { loopTry: string };
+
 export type NativeTake = NativeLayout & {
   track: number;
-  blob: string;
+  sound: NativeTakeSound;
   songStartFrame: number;
   tempo: number;
   transpose: number;
@@ -162,6 +228,18 @@ export type NativeBridge = {
   closeMicrophone: () => Promise<void>;
   setInputGain: (gain: number) => Promise<void>;
   startTake: (words: number[], take: NativeTakeStart) => Promise<void>;
+  startLoopTry: (
+    words: number[],
+    projectId: number,
+    takeId: string,
+  ) => Promise<void>;
+  readLoopTry: (takeId: string) => Promise<Float32Array<ArrayBuffer>>;
+  keepLoopTries: (takeIds: string[]) => Promise<void>;
+  watchInputLevel: (watched: boolean) => Promise<void>;
+  calibrate: (
+    searchOffsetFrames: number,
+  ) => Promise<z.infer<typeof planSchema>>;
+  stopCalibration: () => Promise<void>;
 };
 
 export const createNativeBridge = (): NativeBridge => {
@@ -234,6 +312,26 @@ export const createNativeBridge = (): NativeBridge => {
     },
     startTake: async (words, take) => {
       await request('start_take', { words, take });
+    },
+    startLoopTry: async (words, projectId, takeId) => {
+      await request('start_loop_try', { words, projectId, takeId });
+    },
+    readLoopTry: async (takeId) =>
+      new Float32Array(
+        z
+          .instanceof(ArrayBuffer)
+          .parse(await call('read_loop_try', { takeId })),
+      ),
+    keepLoopTries: async (takeIds) => {
+      await request('keep_loop_tries', { takeIds });
+    },
+    watchInputLevel: async (watched) => {
+      await requestInput('watch_input_level', { watched });
+    },
+    calibrate: async (searchOffsetFrames) =>
+      planSchema.parse(await requestInput('calibrate', { searchOffsetFrames })),
+    stopCalibration: async () => {
+      await requestInput('stop_calibration');
     },
   };
 };

@@ -126,8 +126,9 @@ on three threads of its own beside the platform's audio thread:
   adds the new stream's delay, since the page has no clock yet;
 - the pages': `pages::Loader` reads the pages that the player's window asks
   for, the nearest in the song first, whatever track it is of, from the host
-  (`pages::Masters`, the stems' FLAC masters and the takes' WAV pieces) and puts
-  them through `control`. A page read under an older
+  (`pages::Masters`, the stems' FLAC masters and the takes' WAV pieces) or from a
+  try that the process holds (`pages::Sound::Held`), and puts them through
+  `control`. A page read under an older
   layout of the tracks than the one `control` holds, after a project or the
   takes changed during the read, is never put;
 - the messenger's: `messenger::Messenger` posts the events to the page every
@@ -235,6 +236,29 @@ that is lost and does not come back cuts nothing: its take ends at the next Play
 or when the engine closes. The gain of
 the recording, `Native::set_input_gain`, stands after the phone's processing and
 moves to its new value within a quantum.
+
+A try of a loop is a take that stays out of the recording until the singer puts it
+there, so its store is memory: `loop_tries::LoopTries` holds the sung passes of the
+loop, outside the `Native`, so that an engine opened anew still plays them. A
+`LoopTryPage` shows a try while it is sung and hears its end. The page reads the whole
+try once it ended, draws it and gives it to the host when the singer inserts it, and
+tells with `LoopTries::keep` which tries it still lists; a try that the pages' thread
+still reads goes when that track goes.
+
+The level of the microphone and the calibration of the latency hear what a take
+hears, after the phone's processing and before the gain. The callback only copies
+each quantum for them and adds the clicks of a calibration to the output; the
+messenger does the rest:
+
+- `Native::watch_input_level` tells the page the level of every 1024 frames, and one
+  zero when the microphone is gone.
+- `Native::calibrate` runs the `calibration::Session` of
+  [`musetric-dsp`](../dsp/readme.md), which the browser's worklet runs, and tells the
+  page each `Notice`. It needs an open microphone and begins with the first quantum
+  that is heard. The latency it measures is the whole way of the take, the round trip
+  of the microphone and what the positions of the streams do not know, so it takes
+  the place of both. A quantum that did not reach the messenger fails it, since a
+  click could have been in it.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`.
@@ -416,5 +440,7 @@ pair.
   a fake microphone and output: a take lies by the positions of both, a lost
   microphone keeps its sound to the last frames and is told once it is closed, and
   one that is refused, silent or closed while it opens leaves nothing open. There too:
-  each end of a take above, the places of lost and late frames, and nothing of a take
-  on the page.
+  each end of a take above, the places of lost and late frames, nothing of a take
+  on the page, a try of a loop that is whole, plays from memory and goes when the page
+  lists it no more, and a calibration that finds how far behind the song the microphone
+  hears it.

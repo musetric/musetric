@@ -20,7 +20,7 @@ const toLevel = (message: RecordingLatencyCalibrationLevel) => {
   return Math.min(1, Math.max(0, (levelDb - floorDb) / (ceilingDb - floorDb)));
 };
 
-export type CalibrationMeter = Required<CalibrationMeasurementListeners> & {
+export type CalibrationMeter = CalibrationMeasurementListeners & {
   stop: () => void;
 };
 

@@ -2,6 +2,7 @@
 mod aaudio;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
 pub mod apple;
+pub mod calibration;
 mod callback;
 pub mod capture;
 mod change;
@@ -9,6 +10,7 @@ mod control;
 #[cfg(any(target_os = "android", test))]
 mod cores;
 pub mod input;
+pub mod loop_tries;
 pub mod messenger;
 pub mod native;
 pub mod output;

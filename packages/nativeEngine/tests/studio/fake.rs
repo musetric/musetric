@@ -16,6 +16,7 @@ use musetric_dsp::{
     render::STEM_COUNT,
 };
 use musetric_native_engine::{
+    calibration::Notice,
     capture::{Captured, Moment, Read, Reader, Run},
     input::{GrantedInput, Input, InputRequest, OpenedInput},
     messenger::{Clock, Page},
@@ -25,7 +26,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 32;
+const STAGES: usize = 40;
 const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
 const INPUT_LAG: i64 = 576;
@@ -53,6 +54,8 @@ pub(crate) struct Stage {
     pub(crate) standing: AtomicBool,
     pub(crate) slower: AtomicI64,
     pub(crate) skipped: AtomicI64,
+    pub(crate) echo: AtomicI64,
+    played: Mutex<Vec<f32>>,
 }
 
 pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
@@ -72,6 +75,8 @@ impl Stage {
             standing: AtomicBool::new(false),
             slower: AtomicI64::new(0),
             skipped: AtomicI64::new(0),
+            echo: AtomicI64::new(-1),
+            played: Mutex::new(Vec::new()),
         }
     }
 
@@ -98,6 +103,25 @@ impl Stage {
         } else {
             (NEXT_RUN, frame - turned)
         }
+    }
+
+    fn sound(&self, frame: i64) -> f32 {
+        let echo = self.echo.load(SeqCst);
+        if echo < 0 {
+            return frame as f32 * CODE;
+        }
+        let played = usize::try_from(frame - OUTPUT_LAG - echo).ok();
+        let heard = played.and_then(|at| held(&self.played).get(at).copied());
+        heard.unwrap_or(0.0) / 4.0
+    }
+
+    pub(crate) fn loudest_since(&self, frame: usize) -> f32 {
+        let played = held(&self.played);
+        played[frame..].iter().copied().fold(0.0, f32::max)
+    }
+
+    pub(crate) fn played_frames(&self) -> usize {
+        held(&self.played).len()
     }
 
     pub(crate) fn unplug(&self) -> i64 {
@@ -133,6 +157,7 @@ fn play(stage: &Stage, audio: &AudioThread, stopped: &AtomicBool) {
     while !stopped.load(SeqCst) {
         if !stage.standing.load(SeqCst) {
             audio.render(&mut samples);
+            held(&stage.played).extend(samples.iter().step_by(2));
             stage.written.fetch_add(BURST, SeqCst);
         }
         thread::sleep(Duration::from_millis(1));
@@ -229,7 +254,7 @@ impl<const N: usize> Reader for Ear<N> {
         let count = samples
             .iter_mut()
             .zip(0..frames)
-            .map(|(sample, offset)| *sample = (from + offset) as f32 * CODE)
+            .map(|(sample, offset)| *sample = STAGE[N].sound(from + offset))
             .count();
         self.next += count as i64;
         let (run, frame) = STAGE[N].number(from, self.origin);
@@ -319,6 +344,8 @@ pub(crate) struct Listener {
     words: Mutex<Vec<f64>>,
     pub(crate) asked: AtomicU64,
     pub(crate) failures: Mutex<Vec<String>>,
+    pub(crate) levels: Mutex<Vec<f64>>,
+    pub(crate) notices: Mutex<Vec<Notice>>,
 }
 
 impl Page for Listener {
@@ -338,6 +365,14 @@ impl Page for Listener {
 
     fn ask(&self, number: u64) {
         self.asked.store(number, SeqCst);
+    }
+
+    fn input_level(&self, level: f64) {
+        held(&self.levels).push(level);
+    }
+
+    fn calibrated(&self, notice: &Notice) {
+        held(&self.notices).push(notice.clone());
     }
 }
 
@@ -456,14 +491,22 @@ impl<const N: usize> Studio<N> {
     }
 
     pub(crate) fn start(&self, latency_frames: f64, store: &Arc<Shelf>) -> Result<(), String> {
-        let input = latency_frames - OUTPUT_LAG as f64;
-        let kind = f64::from(PlayerCommandKind::StartRecording as u8);
-        let words = [kind, 0.0, 1.0, latency_frames, input, 0.0, 0.0];
-        let kept = Kept(Arc::clone(store));
-        self.native.start_take(&words, || Ok(Box::new(kept)))
+        self.sing(latency_frames, 0.0, Box::new(Kept(Arc::clone(store))))
     }
 
-    pub(crate) fn record(&self, latency_frames: f64) -> Result<Arc<Shelf>, String> {
+    pub(crate) fn sing(
+        &self,
+        latency_frames: f64,
+        pass: f64,
+        store: Box<dyn TakeStore>,
+    ) -> Result<(), String> {
+        let input = latency_frames - OUTPUT_LAG as f64;
+        let kind = f64::from(PlayerCommandKind::StartRecording as u8);
+        let words = [kind, 0.0, 1.0, latency_frames, input, 0.0, pass];
+        self.native.start_take(&words, || Ok(store))
+    }
+
+    pub(crate) fn play(&self, latency_frames: f64) -> Result<(), String> {
         let empty = StemLayout {
             frame_count: 0,
             page_starts: Vec::new(),
@@ -482,7 +525,11 @@ impl<const N: usize> Studio<N> {
             latency_frames - OUTPUT_LAG as f64,
             0.0,
         ];
-        self.send(PlayerCommandKind::Play, &play)?;
+        self.send(PlayerCommandKind::Play, &play)
+    }
+
+    pub(crate) fn record(&self, latency_frames: f64) -> Result<Arc<Shelf>, String> {
+        self.play(latency_frames)?;
         let store = Arc::new(Shelf::default());
         self.start(latency_frames, &store)?;
         Ok(store)

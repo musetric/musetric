@@ -19,6 +19,7 @@ use rtrb::{Consumer, Producer};
 #[cfg(feature = "measure")]
 use crate::times::CallbackTimes;
 use crate::{
+    calibration::Listening,
     capture::Capture,
     change::{Change, Fate, Returned},
 };
@@ -64,6 +65,7 @@ pub struct Callback {
     player: Box<Player>,
     capture: Option<Box<Capture>>,
     input_gain: f32,
+    listening: Option<Box<Listening>>,
     queues: Queues,
     event: Vec<f64>,
     held: Vec<f64>,
@@ -121,6 +123,7 @@ impl Callback {
             player,
             capture: None,
             input_gain: 1.0,
+            listening: None,
             queues,
             event: Vec::with_capacity(EVENT_WORDS),
             held: Vec::with_capacity(HELD_WORDS),
@@ -265,9 +268,14 @@ impl Callback {
             inject_fault();
         }
         let gain = self.input_gain;
-        let heard = match &mut self.capture {
-            Some(capture) => capture.hear(at, gain),
-            None => Input::missing(QUANTUM),
+        let listening = self.listening.as_deref_mut();
+        let heard = if let Some(capture) = &mut self.capture {
+            capture.hear(at, gain, listening)
+        } else {
+            if let Some(listener) = listening {
+                listener.hear(at, None);
+            }
+            Input::missing(QUANTUM)
         };
         let roll = self.player.begin_quantum(at, QUANTUM, Some(heard));
         self.post();
@@ -278,6 +286,9 @@ impl Callback {
                 self.post();
             }
             None => self.quantum.fill(0.0),
+        }
+        if let Some(clicks) = &mut self.listening {
+            clicks.play(at, &mut self.quantum);
         }
     }
 
@@ -349,6 +360,9 @@ impl Callback {
                 return None;
             }
             Change::Capture(capture) => Returned::Capture(mem::replace(&mut self.capture, capture)),
+            Change::Listening(listening) => {
+                Returned::Listening(mem::replace(&mut self.listening, listening))
+            }
             Change::InputGain(gain) => {
                 self.input_gain = gain;
                 return None;
@@ -397,6 +411,10 @@ impl Callback {
                 Change::Capture(capture) => {
                     Some(Returned::Capture(mem::replace(&mut self.capture, capture)))
                 }
+                Change::Listening(listening) => Some(Returned::Listening(mem::replace(
+                    &mut self.listening,
+                    listening,
+                ))),
                 Change::InputGain(gain) => {
                     self.input_gain = gain;
                     None

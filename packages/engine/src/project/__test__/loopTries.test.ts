@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { createLoopTries } from '../loopTries.worker.js';
+import { type HeldTake } from '../takePages.worker.js';
+
+const start = { takeId: 'first', tempo: 0.5, transpose: 3, octave: -1 };
+
+const readAll = (take: HeldTake) => ({
+  ...take.runs[0],
+  samples: [...take.read(0, 0, take.runs[0].frameCount)],
+});
+
+const createStage = () => {
+  const live: HeldTake[] = [];
+  const held: HeldTake[] = [];
+  const hidden: string[] = [];
+  const tries = createLoopTries({
+    audio: {
+      patchLiveTake: (_chunk, take) => {
+        live.push(take);
+      },
+      holdTake: (take) => {
+        held.push(take);
+      },
+      hideTake: (takeId) => {
+        hidden.push(takeId);
+      },
+      reloadRecording: async () => Promise.resolve(),
+    },
+  });
+  const sing = (takeId: string, offset: number, samples: number[]) => {
+    tries.receive(takeId, {
+      startFrame: 200,
+      offset,
+      samples: new Float32Array(samples),
+    });
+  };
+  return { tries, sing, live, held, hidden };
+};
+
+describe('a try of a loop that the host sings into its own memory', () => {
+  it('is drawn while it is sung and then is what the host holds', () => {
+    const { tries, sing, live, held } = createStage();
+    tries.openDraft(start);
+    sing('first', 0, [0.25]);
+    sing('another', 1, [1]);
+    sing('first', 2, [0.5]);
+    expect(live).toHaveLength(2);
+    expect(live[1]).toMatchObject(start);
+    expect(readAll(live[1])).toEqual({
+      startFrame: 200,
+      frameCount: 3,
+      samples: [0.25, 0, 0.5],
+    });
+
+    const sung = {
+      startFrame: 200,
+      samples: new Float32Array([0.25, 0.375, 0.5, 0.75]),
+    };
+    tries.endDraft({ takeId: 'another', cut: false });
+    tries.endDraft({ takeId: 'first', cut: false, sung });
+    expect(tries.settle(true)).toEqual({
+      id: 'first',
+      startFrame: 200,
+      frameCount: 4,
+    });
+    expect(readAll(held[0]).samples).toEqual([...sung.samples]);
+  });
+
+  it('is kept when the host cut it, and not when the person did', () => {
+    const { tries, sing, held } = createStage();
+    tries.openDraft(start);
+    sing('first', 0, [0.25]);
+    tries.endDraft({ takeId: 'first', cut: true });
+    expect(tries.settle(false)).toMatchObject({ id: 'first', frameCount: 1 });
+
+    tries.openDraft({ ...start, takeId: 'second' });
+    sing('second', 0, [0.25]);
+    tries.endDraft({ takeId: 'second', cut: false });
+    tries.endDraft({ takeId: 'first', cut: true });
+    expect(tries.settle(false)).toBeUndefined();
+    expect(held).toHaveLength(1);
+  });
+});

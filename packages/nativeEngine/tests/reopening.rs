@@ -18,10 +18,11 @@ mod tests {
         render::QUANTUM,
     };
     use musetric_native_engine::{
+        calibration::Notice,
         messenger::{Clock, Page},
         native::{Mount, Native, Piece, StemLayout, Take},
         output::{AudioThread, Failure, Granted, Output, Position},
-        pages::{Blob, Masters},
+        pages::{Blob, Masters, Sound},
     };
 
     const FRAMES_PER_MS: f64 = 48.0;
@@ -364,6 +365,11 @@ mod tests {
         }
 
         fn ask(&self, _number: u64) {}
+
+        fn input_level(&self, _level: f64) {}
+
+        fn calibrated(&self, _notice: &Notice) {}
+
         fn closed(&self, reason: &str) {
             locked(&self.closures).push(reason.to_owned());
         }
@@ -422,7 +428,9 @@ mod tests {
                 stems: vec![empty(), empty(), empty()],
                 takes: vec![Take {
                     track: 3,
-                    blob: "saw".to_owned(),
+                    sound: Sound::Stored(Blob::Piece {
+                        blob: "saw".to_owned(),
+                    }),
                     layout: StemLayout {
                         frame_count: length,
                         page_starts: (0..length).step_by(PAGE).collect(),

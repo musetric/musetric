@@ -1,5 +1,4 @@
 mod clock;
-mod seam;
 mod section;
 
 use std::{
@@ -11,15 +10,16 @@ use std::{
     },
 };
 
-use musetric_dsp::{microphone::AndroidBuiltInMicrophone, player::Input, render::QUANTUM};
+use musetric_dsp::{
+    microphone::AndroidBuiltInMicrophone, player::Input, render::QUANTUM, seam::Seam,
+};
 
 pub use self::clock::{CaptureClock, Captured, Moment};
 use self::{
     clock::{Link, Posted},
-    seam::Seam,
     section::{Section, count_to_f64},
 };
-use crate::{output::SAMPLE_RATE, place::DOUBT_FRAMES};
+use crate::{calibration::Listening, output::SAMPLE_RATE, place::DOUBT_FRAMES};
 
 const READ_FRAMES: usize = 1_024;
 const READS_PER_QUANTUM: usize = 64;
@@ -146,7 +146,12 @@ impl Capture {
         Readiness(Arc::downgrade(&self.shared))
     }
 
-    pub(crate) fn hear(&mut self, at: f64, gain: f32) -> Input<'_> {
+    pub(crate) fn hear(
+        &mut self,
+        at: f64,
+        gain: f32,
+        listening: Option<&mut Listening>,
+    ) -> Input<'_> {
         self.listen();
         let heard = at - self.latency_frames;
         self.take_places(heard);
@@ -160,6 +165,9 @@ impl Capture {
         self.shared.jumps.store(self.jumps, Ordering::Relaxed);
         if sounding == 0 {
             self.seam.break_off();
+            if let Some(listener) = listening {
+                listener.hear(at, None);
+            }
             return Input::missing(QUANTUM);
         }
         if sounding == QUANTUM {
@@ -167,6 +175,9 @@ impl Capture {
         }
         if let Some(phone) = &mut self.phone {
             phone.process(&mut self.quantum);
+        }
+        if let Some(listener) = listening {
+            listener.hear(at, Some(&self.quantum));
         }
         self.raise_to(gain);
         Input::mono(&self.quantum)

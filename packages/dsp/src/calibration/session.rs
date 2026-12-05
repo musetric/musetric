@@ -1,8 +1,7 @@
 use super::{
     analysis::{Outcome, Peak, Verdict, outcome, verdict, verdicts},
+    clicks::Clicks,
     detector::{Detector, Event},
-    frames::{to_f64, to_index},
-    schedule::{Schedule, click, schedule},
 };
 
 const NOTICES_RESERVE: usize = 64;
@@ -29,16 +28,6 @@ pub enum Notice {
         outcome: Outcome,
     },
     Failed,
-}
-
-fn add_click(click: &[f32], first: f64, output: &mut [f32]) {
-    let length = to_f64(click.len());
-    for (index, sample) in output.iter_mut().enumerate() {
-        let at = first + to_f64(index);
-        if at >= 0.0 && at < length {
-            *sample += click[to_index(at)];
-        }
-    }
 }
 
 fn notice(event: &Event, peaks: &[Peak], search_offset: f64, sample_rate: f64) -> Notice {
@@ -82,8 +71,7 @@ fn notice(event: &Event, peaks: &[Peak], search_offset: f64, sample_rate: f64) -
 pub struct Session {
     sample_rate: f64,
     detector: Detector,
-    click: Vec<f32>,
-    schedule: Option<Schedule>,
+    clicks: Clicks,
     search_offset: f64,
     notices: Vec<Notice>,
 }
@@ -94,30 +82,24 @@ impl Session {
         Self {
             sample_rate,
             detector: Detector::new(sample_rate),
-            click: click(sample_rate),
-            schedule: None,
+            clicks: Clicks::new(sample_rate),
             search_offset: 0.0,
             notices: Vec::with_capacity(NOTICES_RESERVE),
         }
     }
 
     pub fn start(&mut self, now: f64, search_offset: f64) {
-        let planned = schedule(now, self.sample_rate);
+        let planned = self.clicks.start(now);
         self.detector.start(
             planned.click_frames.map(|frame| frame + search_offset),
             planned.end_frame + search_offset,
         );
-        self.schedule = Some(planned);
         self.search_offset = search_offset;
     }
 
     pub fn process(&mut self, frame: f64, input: Option<&[f32]>, output: &mut [f32]) {
         output.fill(0.0);
-        if let Some(planned) = &self.schedule {
-            for click_frame in planned.click_frames {
-                add_click(&self.click, frame - click_frame, output);
-            }
-        }
+        self.clicks.add(frame, output);
         self.detector.process(frame, input);
         let Self {
             detector,

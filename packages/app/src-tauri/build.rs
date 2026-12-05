@@ -22,6 +22,12 @@ const ENGINE_COMMANDS: &[&str] = &[
     "open_microphone",
     "close_microphone",
     "set_input_gain",
+    "watch_input_level",
+    "calibrate",
+    "stop_calibration",
+    "start_loop_try",
+    "read_loop_try",
+    "keep_loop_tries",
     "start_take",
     "answer",
 ];

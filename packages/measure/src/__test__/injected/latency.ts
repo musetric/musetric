@@ -19,6 +19,7 @@ const calibrationSettleMs = 1500;
 
 export type MeasureLatency = {
   engine: EngineKind;
+  calibrates: boolean;
   sampleRate: number;
   latencySource: string;
   latencyDevicePairKey?: string;
@@ -41,6 +42,7 @@ export const readMeasureLatency = (engine: Engine): MeasureLatency => {
   });
   return {
     engine: engine.opened.engine,
+    calibrates: engine.supports('recording'),
     sampleRate: engine.opened.sampleRate,
     latencySource: state.latencySource,
     latencyDevicePairKey: state.latencyDevicePairKey,

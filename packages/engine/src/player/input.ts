@@ -48,6 +48,7 @@ export type AudioThreadInput = {
     take: TakeStart,
     targets: TakeTargets,
   ) => Promise<() => Promise<void>>;
+  keepLoopTries?: (tryIds: string[]) => void;
 };
 
 export const createWorkletInput = (

@@ -3,6 +3,8 @@
     reason = "Tauri hands a command its arguments by value"
 )]
 
+mod calibration;
+mod loop_tries;
 mod microphone;
 mod take;
 
@@ -10,10 +12,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use musetric_native_engine::{
     System,
+    calibration::Notice,
+    loop_tries::LoopTries,
     messenger::{Clock, Page, non_finite_name},
     native::{Loop, Mount, Native, Piece, StemLayout, Take, Window},
     output::Output,
-    pages::{Blob, Masters},
+    pages::{Blob, Masters, Sound},
 };
 use musetric_server::{BoxedError, ByteSpan, EmbeddedServer, MasterType};
 use serde::{Deserialize, Serialize};
@@ -92,6 +96,14 @@ impl Page for PageChannel {
         self.post(&json!({ "type": "ask", "number": number }));
     }
 
+    fn input_level(&self, level: f64) {
+        self.post(&json!({ "type": "inputLevel", "level": level }));
+    }
+
+    fn calibrated(&self, notice: &Notice) {
+        self.post(&calibration::notice_message(notice));
+    }
+
     fn clock(&self, clock: &Clock) {
         self.post(&json!({
             "type": "clock",
@@ -123,6 +135,7 @@ struct Open {
 struct Engine {
     open: Mutex<Option<Open>>,
     opening: Mutex<()>,
+    loop_tries: Arc<LoopTries>,
 }
 
 impl Engine {
@@ -165,9 +178,31 @@ impl LayoutMessage {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+enum SoundMessage {
+    Blob(String),
+    LoopTry(String),
+}
+
+impl SoundMessage {
+    fn sound(self, loop_tries: &LoopTries) -> Option<Sound> {
+        match self {
+            Self::Blob(blob) => Some(Sound::Stored(Blob::Piece { blob })),
+            Self::LoopTry(id) => {
+                let held = loop_tries.find(&id);
+                if held.is_none() {
+                    log::warn!("the try {id} is laid after it was let go");
+                }
+                held.map(|sung| Sound::Held(sung.samples))
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct TakeMessage {
     track: usize,
-    blob: String,
+    sound: SoundMessage,
     frame_count: i64,
     page_starts: Vec<i64>,
     song_start_frame: f64,
@@ -178,11 +213,11 @@ struct TakeMessage {
 }
 
 impl TakeMessage {
-    fn take(self) -> Result<Take, String> {
+    fn take(self, loop_tries: &LoopTries) -> Result<Option<Take>, String> {
         let frames = usize::try_from(self.frame_count).map_err(|error| error.to_string())?;
-        Ok(Take {
+        Ok(self.sound.sound(loop_tries).map(|sound| Take {
             track: self.track,
-            blob: self.blob,
+            sound,
             piece: Piece {
                 song_start: self.song_start_frame,
                 tempo: self.tempo,
@@ -196,12 +231,15 @@ impl TakeMessage {
                 page_starts: self.page_starts,
             },
             sounding: self.sounding,
-        })
+        }))
     }
 }
 
-fn takes_of(messages: Vec<TakeMessage>) -> Result<Vec<Take>, String> {
-    messages.into_iter().map(TakeMessage::take).collect()
+impl Engine {
+    fn takes_of(&self, messages: Vec<TakeMessage>) -> Result<Vec<Take>, String> {
+        let takes = messages.into_iter().map(|take| take.take(&self.loop_tries));
+        takes.filter_map(Result::transpose).collect()
+    }
 }
 
 #[derive(Deserialize)]
@@ -289,9 +327,10 @@ fn command<R: Runtime>(app: AppHandle<R>, words: Vec<f64>) -> Result<(), String>
 
 #[tauri::command]
 fn mount<R: Runtime>(app: AppHandle<R>, mount: MountMessage) -> Result<(), String> {
-    let takes = takes_of(mount.takes)?;
+    let engine = app.state::<Engine>();
+    let takes = engine.takes_of(mount.takes)?;
     let stems = mount.stems.into_iter().map(LayoutMessage::layout).collect();
-    app.state::<Engine>().with(|native| {
+    engine.with(|native| {
         native.mount(Mount {
             project: mount.project_id,
             frame_count: mount.frame_count,
@@ -308,9 +347,9 @@ fn set_takes<R: Runtime>(
     takes: Vec<TakeMessage>,
     resident_page_limit: usize,
 ) -> Result<(), String> {
-    let laid = takes_of(takes)?;
-    app.state::<Engine>()
-        .with(|native| native.set_takes(&laid, resident_page_limit))
+    let engine = app.state::<Engine>();
+    let laid = engine.takes_of(takes)?;
+    engine.with(|native| native.set_takes(&laid, resident_page_limit))
 }
 
 #[tauri::command]
@@ -406,6 +445,12 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             microphone::open_microphone,
             microphone::close_microphone,
             microphone::set_input_gain,
+            calibration::watch_input_level,
+            calibration::calibrate,
+            calibration::stop_calibration,
+            loop_tries::start_loop_try,
+            loop_tries::read_loop_try,
+            loop_tries::keep_loop_tries,
             take::start_take,
             take::answer
         ])

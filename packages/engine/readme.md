@@ -105,6 +105,14 @@ realtime socket (`project/hostedTakes.worker.ts`), reads from the bridge's
 lost, and answers the engine's `ask` once a second. After 10 s without an answer the
 engine ends the take and keeps it.
 
+A try of a loop stays with the page in the browser, in the memory of the project's
+worker. The native engine sings it into the memory of the app's process and plays it
+from there. The page draws it from the same live packets and replaces them by the whole
+try when it ended, so an inserted try goes one way to the host from both engines. A try
+that the engine had to cut, as when the microphone is lost, is kept as far as it was
+sung; one that the person stops is not. `player/heldLoopTries.ts` tells the engine which
+tries the page still lists.
+
 In the measure build `engine.player.measure` sets the output's gain, -120 dB
 to play below hearing, injects a fault into the audio thread and answers with
 `measured`: the gain, the underruns and the frames of the take the engine

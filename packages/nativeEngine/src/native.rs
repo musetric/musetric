@@ -23,11 +23,12 @@ pub use musetric_dsp::{
 use crate::CallbackTimes;
 use crate::{
     Control, Refused,
+    calibration::{ListenOrder, Listener, Plan},
     input::Microphone,
     messenger::{Messenger, Page, Shared},
     open,
     output::{AudioThread, Output, SAMPLE_RATE, Started},
-    pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Track},
+    pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Sound, Track},
     remote::{Card, Follower, Remote},
     stream::OutputThread,
     take::{Cut, END_LIMIT, Links, Recorder, TakeOrder, TakeStore},
@@ -39,7 +40,7 @@ const NO_TAKE: &str = "the words do not start a take";
 
 pub struct Take {
     pub track: usize,
-    pub blob: String,
+    pub sound: Sound,
     pub layout: StemLayout,
     pub piece: Piece,
     pub sounding: bool,
@@ -76,6 +77,7 @@ pub struct Native {
     threads: Vec<JoinHandle<()>>,
     microphone: Arc<Microphone>,
     takes: Sender<TakeOrder>,
+    listening: Sender<ListenOrder>,
     started_takes: AtomicU32,
     take_tracks: Mutex<Vec<usize>>,
     #[cfg(feature = "measure")]
@@ -92,9 +94,7 @@ fn empty() -> StemLayout {
 fn take_track(take: &Take) -> Track {
     Track {
         track: take.track,
-        blob: Blob::Piece {
-            blob: take.blob.clone(),
-        },
+        sound: take.sound.clone(),
         layout: take.layout.clone(),
         placement: Placement::take(
             take.piece.song_start,
@@ -162,6 +162,8 @@ impl Native {
             microphone: Arc::clone(&microphone),
             page: Arc::clone(&page),
         };
+        let (listening, followed) = mpsc::channel();
+        let listener = Listener::new(followed, Arc::clone(&data), Arc::clone(&page));
         let messenger = Messenger {
             events: engine.events,
             data: Arc::clone(&data),
@@ -171,6 +173,7 @@ impl Native {
             follower: card.map(Follower::new),
             clock_nanos: O::clock_nanos,
             recorder: Recorder::new(ordered, links),
+            listener,
         };
         let threads = vec![
             output,
@@ -180,6 +183,7 @@ impl Native {
         Ok(Self {
             microphone,
             takes,
+            listening,
             started_takes: AtomicU32::new(0),
             data,
             orders: Mutex::new(orders),
@@ -271,6 +275,26 @@ impl Native {
         self.data(|control| control.set_input_gain(gain))
     }
 
+    pub fn watch_input_level(&self, watched: bool) -> Result<(), String> {
+        self.order_listening(ListenOrder::Level(watched))
+    }
+
+    pub fn calibrate(&self, search_offset: f64) -> Result<Plan, String> {
+        self.data(|control| control.require_microphone())?;
+        self.order_listening(ListenOrder::Calibrate { search_offset })?;
+        Ok(Plan::KNOWN)
+    }
+
+    pub fn stop_calibration(&self) -> Result<(), String> {
+        self.order_listening(ListenOrder::Stop)
+    }
+
+    fn order_listening(&self, order: ListenOrder) -> Result<(), String> {
+        self.listening
+            .send(order)
+            .map_err(|error| error.to_string())
+    }
+
     fn order(&self, order: Order) -> Result<(), String> {
         let orders = self.orders.lock().map_err(|_| POISONED)?;
         orders.send(order).map_err(|error| error.to_string())
@@ -306,10 +330,10 @@ impl Native {
             .enumerate()
             .map(|(stem, layout)| Track {
                 track: stem,
-                blob: Blob::Master {
+                sound: Sound::Stored(Blob::Master {
                     project: mount.project,
                     stem,
-                },
+                }),
                 layout,
                 placement: Placement::STEM,
             })
