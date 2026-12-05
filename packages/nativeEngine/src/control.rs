@@ -170,7 +170,7 @@ impl Control {
         self.song
     }
 
-    fn require_microphone(&self) -> Result<(), Refused> {
+    pub fn require_microphone(&self) -> Result<(), Refused> {
         let microphone = self.microphone.as_ref().ok_or(Refused::MicrophoneClosed)?;
         microphone
             .is_ready()
@@ -218,6 +218,10 @@ impl Control {
 
     pub fn set_metronome(&mut self, enabled: bool, volume: f64) -> Result<(), Refused> {
         self.send(Change::Metronome { enabled, volume })
+    }
+
+    pub fn set_input_gain(&mut self, gain: f32) -> Result<(), Refused> {
+        self.send(Change::InputGain(gain))
     }
 
     #[cfg(feature = "measure")]

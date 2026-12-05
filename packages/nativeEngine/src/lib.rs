@@ -20,6 +20,7 @@ pub mod remote;
 #[cfg(target_os = "android")]
 mod scheduler;
 mod stream;
+pub mod take;
 #[cfg(feature = "measure")]
 mod times;
 #[cfg(target_os = "windows")]

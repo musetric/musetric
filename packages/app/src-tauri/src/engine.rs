@@ -80,6 +80,10 @@ impl Page for PageChannel {
         self.post(&json!({ "type": "failed", "reason": reason }));
     }
 
+    fn ask(&self, number: u64) {
+        self.post(&json!({ "type": "ask", "number": number }));
+    }
+
     fn clock(&self, clock: &Clock) {
         self.post(&json!({
             "type": "clock",
@@ -341,7 +345,7 @@ fn measure<R: Runtime>(app: AppHandle<R>, gain: Option<f32>, fault: bool) -> Res
         "underruns": measured.underruns,
         "allocations": measured.allocations,
         "callbackTimes": measured.callback_times,
-        "takeFramesSent": 0,
+        "takeFramesSent": measured.take_frames,
     }))
 }
 
