@@ -12,6 +12,7 @@ use rtrb::{Consumer, Producer};
 
 use crate::{
     callback::Shared,
+    capture::{Capture, Readiness},
     change::{Change, Fate, Returned},
 };
 
@@ -21,7 +22,8 @@ const KEPT_REFUSALS: usize = 256;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Refused {
     Unknown,
-    Recording,
+    MicrophoneClosed,
+    MicrophoneNotReady,
     Full,
     Takes,
     Unmounted,
@@ -32,7 +34,8 @@ impl fmt::Display for Refused {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Unknown => "the engine does not know the command",
-            Self::Recording => "the engine records nothing until its input comes",
+            Self::MicrophoneClosed => "no microphone is open",
+            Self::MicrophoneNotReady => "the microphone gives no sound yet",
             Self::Full => "the engine's queue is full",
             Self::Takes => "a take lies on the track of a stem",
             Self::Unmounted => "no song is loaded",
@@ -53,6 +56,7 @@ pub struct Control {
     changes: Producer<Change>,
     returned: Consumer<Returned>,
     sample_rate: u32,
+    microphone: Option<Readiness>,
     spare: Vec<Vec<f32>>,
     refusals: Vec<Refusal>,
     lost_refusals: usize,
@@ -69,6 +73,7 @@ impl Control {
             changes,
             returned,
             sample_rate,
+            microphone: None,
             spare: Vec::new(),
             refusals: Vec::new(),
             lost_refusals: 0,
@@ -103,6 +108,7 @@ impl Control {
                 Returned::Takes(spent) => drop(spent),
                 Returned::Room(spent) => drop(spent),
                 Returned::Beats(spent) => drop(spent),
+                Returned::Capture(spent) => drop(spent),
                 Returned::Player(spent) => drop(spent),
             }
         }
@@ -146,11 +152,8 @@ impl Control {
     }
 
     pub fn apply(&mut self, command: Command) -> Result<(), Refused> {
-        if matches!(
-            command,
-            Command::Transport(Transport::StartRecording { .. } | Transport::FlushRecording)
-        ) {
-            return Err(Refused::Recording);
+        if let Command::Transport(Transport::StartRecording { .. }) = command {
+            self.require_microphone()?;
         }
         match command {
             Command::Transport(Transport::Remote(_)) if self.song.is_none() => {
@@ -165,6 +168,21 @@ impl Control {
 
     pub(crate) const fn song(&self) -> Option<f64> {
         self.song
+    }
+
+    fn require_microphone(&self) -> Result<(), Refused> {
+        let microphone = self.microphone.as_ref().ok_or(Refused::MicrophoneClosed)?;
+        microphone
+            .is_ready()
+            .then_some(())
+            .ok_or(Refused::MicrophoneNotReady)
+    }
+
+    pub fn set_capture(&mut self, capture: Option<Box<Capture>>) -> Result<(), Refused> {
+        let microphone = capture.as_ref().map(|opened| opened.readiness());
+        self.send(Change::Capture(capture))?;
+        self.microphone = microphone;
+        Ok(())
     }
 
     pub fn reserve(&mut self, slot_count: usize, track_count: usize) -> Result<(), Refused> {
