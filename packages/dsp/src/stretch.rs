@@ -6,6 +6,8 @@ mod test_signal;
 mod vocoder;
 mod window;
 
+use std::ops::Range;
+
 use vocoder::{Engine, Settings};
 pub use vocoder::{Planar, PlanarMut};
 
@@ -74,6 +76,11 @@ impl StretchStream {
     #[must_use]
     pub const fn interval(&self) -> usize {
         self.engine.interval()
+    }
+
+    #[must_use]
+    pub const fn next_block(&self) -> Range<usize> {
+        self.engine.next_block()
     }
 
     #[must_use]
