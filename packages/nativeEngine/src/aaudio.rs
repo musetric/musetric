@@ -3,6 +3,8 @@
     reason = "AAudio has only a C interface; this module holds every call into it behind safe wrappers"
 )]
 
+mod microphone;
+
 use std::{
     ffi::{CStr, c_char, c_void},
     fmt, mem,
@@ -13,6 +15,8 @@ use std::{
 
 use musetric_dsp::player::Load;
 use ndk_sys as sys;
+
+pub use microphone::AAudioInput;
 
 use crate::{
     cores::{FastCores, Place},
@@ -165,6 +169,24 @@ pub struct AAudio {
 
 struct Builder(*mut sys::AAudioStreamBuilder);
 
+impl Builder {
+    fn create() -> Result<Self, AudioError> {
+        let mut raw = ptr::null_mut();
+        check("AAudio_createStreamBuilder", unsafe {
+            sys::AAudio_createStreamBuilder(&raw mut raw)
+        })?;
+        Ok(Self(raw))
+    }
+
+    unsafe fn open(self) -> Result<*mut sys::AAudioStream, AudioError> {
+        let mut stream = ptr::null_mut();
+        check("AAudioStreamBuilder_openStream", unsafe {
+            sys::AAudioStreamBuilder_openStream(self.0, &raw mut stream)
+        })?;
+        Ok(stream)
+    }
+}
+
 impl Drop for Builder {
     fn drop(&mut self) {
         unsafe { sys::AAudioStreamBuilder_delete(self.0) };
@@ -272,17 +294,7 @@ impl Output for AAudio {
     }
 
     fn position(&self) -> Option<Position> {
-        let mut frame = 0;
-        let mut nanos = 0;
-        let code = unsafe {
-            sys::AAudioStream_getTimestamp(
-                self.stream,
-                sys::CLOCK_MONOTONIC.cast_signed(),
-                &raw mut frame,
-                &raw mut nanos,
-            )
-        };
-        check("AAudioStream_getTimestamp", code).ok()?;
+        let (frame, nanos) = unsafe { timestamp(self.stream) }?;
         Some(Position {
             frame,
             nanos,
@@ -314,11 +326,7 @@ unsafe fn open_stream(
     attempt: Attempt,
     driven: &'static Driven,
 ) -> Result<*mut sys::AAudioStream, AudioError> {
-    let mut raw = ptr::null_mut();
-    check("AAudio_createStreamBuilder", unsafe {
-        sys::AAudio_createStreamBuilder(&raw mut raw)
-    })?;
-    let builder = Builder(raw);
+    let builder = Builder::create()?;
     unsafe {
         sys::AAudioStreamBuilder_setDirection(
             builder.0,
@@ -349,12 +357,8 @@ unsafe fn open_stream(
         let user = ptr::from_ref(driven).cast_mut().cast();
         sys::AAudioStreamBuilder_setDataCallback(builder.0, Some(render), user);
         sys::AAudioStreamBuilder_setErrorCallback(builder.0, Some(fault), user);
+        builder.open()
     }
-    let mut stream = ptr::null_mut();
-    check("AAudioStreamBuilder_openStream", unsafe {
-        sys::AAudioStreamBuilder_openStream(builder.0, &raw mut stream)
-    })?;
-    Ok(stream)
 }
 
 unsafe fn refuse_format(stream: *mut sys::AAudioStream) -> Result<(), String> {
@@ -414,4 +418,19 @@ unsafe fn granted(stream: *mut sys::AAudioStream) -> Granted {
             capacity_frames: sys::AAudioStream_getBufferCapacityInFrames(stream),
         }
     }
+}
+
+unsafe fn timestamp(stream: *mut sys::AAudioStream) -> Option<(i64, i64)> {
+    let mut frame = 0;
+    let mut nanos = 0;
+    let code = unsafe {
+        sys::AAudioStream_getTimestamp(
+            stream,
+            sys::CLOCK_MONOTONIC.cast_signed(),
+            &raw mut frame,
+            &raw mut nanos,
+        )
+    };
+    check("AAudioStream_getTimestamp", code).ok()?;
+    Some((frame, nanos))
 }

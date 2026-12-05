@@ -19,6 +19,7 @@ pub use musetric_dsp::{
 use crate::CallbackTimes;
 use crate::{
     Control, Refused,
+    input::Microphone,
     messenger::{Messenger, Page, Shared},
     open,
     output::{AudioThread, Output, SAMPLE_RATE, Started},
@@ -65,6 +66,7 @@ pub struct Native {
     orders: Mutex<Sender<Order>>,
     shared: Arc<Shared>,
     threads: Vec<JoinHandle<()>>,
+    microphone: Arc<Microphone>,
     take_tracks: Mutex<Vec<usize>>,
     #[cfg(feature = "measure")]
     times: Arc<CallbackTimes>,
@@ -153,6 +155,7 @@ impl Native {
             spawn("musetric-messenger", move || messenger.run())?,
         ];
         Ok(Self {
+            microphone: Arc::new(Microphone::new(Arc::clone(&data), Arc::clone(&shared))),
             data,
             orders: Mutex::new(orders),
             shared,
@@ -179,6 +182,11 @@ impl Native {
             || "no output until the first Play".to_owned(),
             |started| started.describe(),
         )
+    }
+
+    #[must_use]
+    pub fn microphone(&self) -> Arc<Microphone> {
+        Arc::clone(&self.microphone)
     }
 
     pub fn command(&self, words: &[f64]) -> Result<(), String> {
@@ -340,6 +348,7 @@ fn spawn(name: &str, run: impl FnOnce() + Send + 'static) -> Result<JoinHandle<(
 
 impl Drop for Native {
     fn drop(&mut self) {
+        self.microphone.close().ok();
         self.shared.quit.store(true, Ordering::Release);
         if let Ok(orders) = self.orders.lock() {
             drop(orders.send(Order::Quit));

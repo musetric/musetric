@@ -178,6 +178,32 @@ it takes the last state and sends nothing back:
 - A range that was played once plays in a circle at the system's Play, as at the
   page's, and the page takes a song that it did not start for that.
 
+`Native::microphone` is an `input::Microphone`, which opens the microphone for a
+take on a fourth thread and needs no hold on the `Native` while it waits:
+
+- `open` answers once the callback hears sound that has its place, about 0.5 s on
+  a phone, with the device the system gave and `latency_frames`, the round trip of
+  the take: the latency of the output at that moment and 70 ms, the margin
+  measured on both phones
+  ([#1495](https://github.com/musetric/musetric/issues/1495)). It refuses an output
+  without a position, beside which a take would have no place, and gives up on a
+  microphone that is silent for 3 s.
+- The thread ties the two streams 50 times a second by their positions. When the
+  stream fails, it lets the callback read what was captured to the end, closes the
+  microphone, and only then says why through the request's `lost`. When the
+  position stands for 3 s it closes the microphone at once. `lost` runs on this
+  thread and only passes the word on: a `close` or an `open` inside it would wait
+  for the thread it runs on, forever.
+- `close` and the next `open` return when the device is released, and interrupt an
+  opening that waits. The reader comes back from the callback before the stream
+  closes, so the audio thread never closes one.
+- Beside an output that is lost and does not come back, no callback gives the
+  reader back. `close` returns after 0.5 s then, and the device stays open until
+  the engine closes. The reason told there names the microphone, which gave no
+  sound, though it is the output that stands.
+- `counts` has the frames lost, late and jumped over, and the overruns the
+  platform tells.
+
 The measure build counts the allocations of the callback with
 `assert_no_alloc`.
 
@@ -272,6 +298,34 @@ the positions, the clock and the output know nothing of the HAL.
 `apple/coreaudio.rs` holds the safe wrappers of the HAL and of AVFAudio's permission
 to record, and the microphone capture of `packages/app` is built on them.
 
+## The microphone of a platform
+
+A platform implements `input::Input` beside its output, and `lib.rs` names it
+`SystemInput`:
+
+- `open` gives the part that stays with the input's thread and a
+  `capture::Reader`, which goes to the callback of the output. `read` runs on the
+  audio thread: it neither waits nor allocates, and gives one channel of floats
+  with the number of their first frame. The rate may be any: the engine converts
+  it. The first `Run` has the number 0 and the rate that was granted.
+- A `position` says which frame of which run was captured at which moment of the
+  clock that the positions of the output use, in the numbers `read` gives.
+- A failure comes by `Failure::report`, from any thread, the reader's too.
+- The request's `phone` names the model of an Android phone and the ids of its
+  built-in microphones: the sound of those takes the model's processing, the sound
+  of a headset does not.
+
+On Android it is `aaudio/microphone.rs`: a shared stream of one channel in the
+ordinary mode with `VOICE_PERFORMANCE`, since a fast input gives no positions on
+the OnePlus 9RT, and with a buffer of 0.5 s, so that a callback that stands for
+300 ms loses nothing. The position comes from `AAudioStream_getTimestamp`, the one
+getter that AAudio's
+[guide](https://developer.android.com/ndk/guides/audio/aaudio/aaudio#thread-safety)
+does not call safe between threads. Only the input's thread calls it, and beside
+the reads of the callback it changes nothing but a counter of its own: a legacy
+stream answers under the lock of its `AudioRecord`, an MMAP one from an atomic
+pair.
+
 ## Rules
 
 - The callback allocates, locks and posts nothing: whatever changes the
@@ -290,8 +344,8 @@ to record, and the microphone capture of `packages/app` is built on them.
   `latency_frames` is chosen so that it stays zero. Both count frames at 48 kHz,
   and no frame twice.
 - `control` refuses to start a take while no capture is set or before it is ready,
-  and a take whose capture is taken back ends with what it holds. No app sets one
-  yet ([#1495](https://github.com/musetric/musetric/issues/1495)).
+  and a take whose capture is taken back ends with what it holds. No app opens a
+  microphone yet ([#1495](https://github.com/musetric/musetric/issues/1495)).
 - A panic in the callback is caught at its edge: the engine goes silent,
   `events` reports the failure after the words posted before it, counting
   those that found no room, and only a restart, which brings a new player,
@@ -312,4 +366,7 @@ to record, and the microphone capture of `packages/app` is built on them.
   take's, through a simulated microphone and clock: a voice lies where it was sung
   at every rate of the device and over a change of it, under a drift and noisy
   positions, over lost and late frames, broken samples and an output that stalled,
-  and the callback never allocates.
+  and the callback never allocates. `tests/studio` holds the input thread's against
+  a fake microphone and output: a take lies by the positions of both, a lost
+  microphone keeps its sound to the last frames and is told once it is closed, and
+  one that is refused, silent or closed while it opens leaves nothing open.

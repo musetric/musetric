@@ -8,6 +8,7 @@ mod change;
 mod control;
 #[cfg(any(target_os = "android", test))]
 mod cores;
+pub mod input;
 pub mod messenger;
 pub mod native;
 pub mod output;
@@ -32,7 +33,7 @@ use musetric_dsp::player::Player;
 use rtrb::RingBuffer;
 
 #[cfg(target_os = "android")]
-pub use aaudio::AAudio as System;
+pub use aaudio::{AAudio as System, AAudioInput as SystemInput};
 #[cfg(target_os = "macos")]
 pub use apple::output::CoreAudio as System;
 pub use callback::Callback;

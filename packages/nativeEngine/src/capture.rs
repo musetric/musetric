@@ -64,6 +64,7 @@ pub struct Losses {
 #[derive(Default)]
 struct Shared {
     ready: AtomicBool,
+    sounding: AtomicBool,
     lost_frames: AtomicU64,
     late_frames: AtomicU64,
     jumps: AtomicU64,
@@ -149,6 +150,7 @@ impl Capture {
             self.jumps += u64::from(oldest.leave_far(heard));
         }
         let sounding = self.sound(heard);
+        self.shared.sounding.store(sounding > 0, Ordering::Relaxed);
         tell(&self.shared.lost_frames, self.lost);
         tell(&self.shared.late_frames, self.late);
         self.shared.jumps.store(self.jumps, Ordering::Relaxed);
