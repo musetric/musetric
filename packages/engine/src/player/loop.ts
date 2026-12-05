@@ -5,6 +5,7 @@ import { type EngineProject } from '../project/index.js';
 import { type EngineRange } from '../protocol.cross.js';
 import { isPlaying, isRecording } from '../state.js';
 import { type EngineCommandQueue } from './commandQueue.js';
+import { type Press, type PressRecord } from './pressPlay.js';
 import { type EngineRecorder } from './recorder.js';
 
 export type EnginePlayerLoop = {
@@ -28,9 +29,10 @@ export type CreateEnginePlayerLoopOptions = {
   recordTake: (
     projectId: number,
     takeId: string,
-    startPlayback: boolean,
+    startPlayback: Press | false,
     pass: boolean,
   ) => Promise<boolean>;
+  pressRecord: PressRecord;
   seek: (frameIndex: number) => void;
   setRange: (range: EngineRange | undefined) => void;
   sendRange: () => void;
@@ -40,7 +42,7 @@ export const createEnginePlayerLoop = (
   options: CreateEnginePlayerLoopOptions,
 ): EnginePlayerLoop => {
   const { store, session, queue, getProject, getEngineRecorder } = options;
-  const { recordTake } = options;
+  const { recordTake, pressRecord } = options;
   const { seek, setRange } = options;
 
   const discardTries = () => {
@@ -86,7 +88,7 @@ export const createEnginePlayerLoop = (
       setRange(undefined);
     },
     recordTry: async (projectId) =>
-      queue.run(async () => {
+      pressRecord(async (press) => {
         const currentState = store.get();
         const { range } = currentState;
         const playing = isPlaying(currentState);
@@ -115,7 +117,7 @@ export const createEnginePlayerLoop = (
           session.failTake(playing);
         };
         try {
-          if (await recordTake(projectId, takeId, !playing, true)) {
+          if (await recordTake(projectId, takeId, !playing && press, true)) {
             session.settleTake();
           } else {
             failTry();

@@ -43,6 +43,32 @@ export const readRecordingPacket = (data: ArrayBuffer): LiveTakeChunk => {
   };
 };
 
+export type LivePacket = {
+  takeId: string;
+  chunk: LiveTakeChunk;
+};
+
+export const readLivePacket = (data: ArrayBuffer): LivePacket => {
+  const view = new DataView(data);
+  const frameCount = view.getUint32(8, true);
+  const idStart =
+    recordingPacketHeaderByteLength + Uint32Array.BYTES_PER_ELEMENT;
+  const idLength = view.getUint32(recordingPacketHeaderByteLength, true);
+  const samplesStart =
+    data.byteLength - frameCount * Float32Array.BYTES_PER_ELEMENT;
+  if (samplesStart < idStart + idLength) {
+    throw new Error('A live packet of a take has invalid byte length');
+  }
+  return {
+    takeId: new TextDecoder().decode(new Uint8Array(data, idStart, idLength)),
+    chunk: {
+      startFrame: view.getUint32(0, true),
+      offset: view.getUint32(4, true),
+      samples: new Float32Array(data, samplesStart, frameCount),
+    },
+  };
+};
+
 type FlushWaiter = {
   sequence: number;
   resolve: () => void;

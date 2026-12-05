@@ -151,8 +151,8 @@ impl Microphone {
     }
 
     pub fn close(&self) -> Result<(), String> {
-        let held = self.held.lock().map_err(|_| POISONED)?.take();
-        if let Some(open) = held {
+        let mut held = self.held.lock().map_err(|_| POISONED)?;
+        if let Some(open) = held.take() {
             open.close();
         }
         Ok(())

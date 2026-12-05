@@ -201,8 +201,9 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
   thread and only passes the word on: a `close` or an `open` inside it would wait
   for the thread it runs on, forever.
 - `close` and the next `open` return when the device is released, and interrupt an
-  opening that waits. The reader comes back from the callback before the stream
-  closes, so the audio thread never closes one.
+  opening that waits. An `open` asked while a `close` waits begins after it, so one
+  microphone never takes back the capture of the next. The reader comes back from
+  the callback before the stream closes, so the audio thread never closes one.
 - Beside an output that is lost and does not come back, no callback gives the
   reader back. `close` returns after 0.5 s then, and the device stays open until
   the engine closes. The reason told there names the microphone, which gave no

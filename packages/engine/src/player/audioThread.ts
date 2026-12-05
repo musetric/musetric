@@ -1,4 +1,5 @@
 import { type EngineAudioOutput } from '../audioOutput/index.js';
+import { type AudioThreadInput, createWorkletInput } from './input.js';
 import playerWorkletUrl from './player.worklet.ts?worker&url';
 import {
   type PlayerPort,
@@ -6,11 +7,6 @@ import {
   playerProcessorName,
 } from './protocol.cross.js';
 import { type CompileStretch } from './stretchModule.js';
-
-export type AudioThreadInput = {
-  context: AudioContext;
-  connect: (source: AudioNode) => () => void;
-};
 
 export type PlayerAudioThread = {
   sampleRate: number;
@@ -66,14 +62,6 @@ export const createWorkletAudioThread =
         node.port.close();
         node.disconnect();
       },
-      input: {
-        context,
-        connect: (source) => {
-          source.connect(node);
-          return () => {
-            source.disconnect(node);
-          };
-        },
-      },
+      input: createWorkletInput(context, node),
     };
   };

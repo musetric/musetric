@@ -204,6 +204,39 @@ fn closes_one_microphone_before_it_opens_the_next() {
 }
 
 #[test]
+fn opens_the_next_microphone_once_the_one_closed_is_back() {
+    let studio = Studio::<29>::open();
+    studio.listen().expect("the first opens");
+    STAGE[29].standing.store(true, SeqCst);
+    let microphone = studio.native.microphone();
+    let closed_by = Arc::clone(&microphone);
+    let closing = thread::spawn(move || closed_by.close());
+    thread::sleep(Duration::from_millis(100));
+    let opened_by = Arc::clone(&microphone);
+    let request = studio.request();
+    let opening = thread::spawn(move || opened_by.open::<Plug<29>>(request));
+    thread::sleep(Duration::from_millis(100));
+    STAGE[29].standing.store(false, SeqCst);
+    closing
+        .join()
+        .expect("the closing ends")
+        .expect("it closes");
+    opening
+        .join()
+        .expect("the opening ends")
+        .expect("the next opens");
+    assert_eq!(
+        STAGE[29].log(),
+        [
+            "microphone opened",
+            "reader freed",
+            "microphone closed",
+            "microphone opened"
+        ]
+    );
+}
+
+#[test]
 fn closes_the_microphone_before_the_speaker() {
     let studio = Studio::<8>::open();
     studio.listen().expect("the microphone opens");

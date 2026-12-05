@@ -97,7 +97,7 @@ export const formatTimingTable = (results: readonly TimingResult[]) =>
     ...results.map((result) => {
       const take = result.take
         ? `${formatSignedSpread(result.take)}, ${result.take.count} matched`
-        : 'no take: the native engine records nothing';
+        : 'no take: this engine records nothing';
       return `| ${result.tempo} | ${result.heardClickCount} | ${formatSignedSpread(result.playhead)}, ${result.playhead.count} matched | ${formatNumber(result.renderToSoundMs, 1)} ms | ${take} | ${formatStopToSilence(result.stopToSilence)} |`;
     }),
   ].join('\n');
