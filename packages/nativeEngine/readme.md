@@ -124,6 +124,10 @@ call into the platform's interface, and `lib.rs` names it `System`:
 
 - It gives the audio thread two channels of floats at 48 kHz, the rate of every
   master, or refuses the attempt: the engine has no resampler at its output.
+- `device` is the system's id of the output the user chose, and without one the
+  stream follows the system's default. A platform whose system routes the sound takes
+  no notice of it. `Native::choose_output` opens the stream there; where it does not
+  open, the engine goes back to the device before and answers with the reason.
 - Its audio thread calls `AudioThread::render` and nothing else of the engine,
   with any number of frames. The callback is behind a lock that the audio thread
   tries and never waits for: the output's thread takes it only between two
@@ -158,8 +162,8 @@ Its audio thread runs as "Pro Audio" of the multimedia scheduler, wakes once a
 period and keeps written the fewest whole periods that hold 256 frames. WASAPI
 counts no underruns, so the thread takes one when the stream's clock falls behind
 the performance counter by more than half a period between two groups of 8
-readings. The stream is lost when the system names another default output, so
-that the next one opens there. An opening of more than 5 s is left to end by
+readings. Without a chosen device the stream is lost when the system names another
+default output, so that the next one opens there. An opening of more than 5 s is left to end by
 itself, unheard. The arithmetic of its periods, `periods.rs`, builds and is
 tested on every system. The output's thread, which a lost stream has to wake, is
 parked, so there it reads the position 32 times a second.

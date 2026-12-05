@@ -1,6 +1,6 @@
 import { type AudioDevice } from '@musetric/audio/recording';
 import { describe, expect, it } from 'vitest';
-import { matchDesktopInputs } from '../desktopInputs.js';
+import { matchDesktopDevices } from '../desktopDevices.js';
 
 const pageInput = (deviceId: string, label: string): AudioDevice => ({
   deviceId,
@@ -9,14 +9,15 @@ const pageInput = (deviceId: string, label: string): AudioDevice => ({
   label,
 });
 
-describe('matchDesktopInputs', () => {
+describe('matchDesktopDevices', () => {
   it('takes the page input of the name Chromium gives', () => {
     const labels = [
       'Microphone (High Definition Audio)',
       'Headset (Wireless Earbuds) (Bluetooth)',
       'Microphone (USB Microphone) (0d8c:0014)',
     ];
-    const inputs = matchDesktopInputs(
+    const inputs = matchDesktopDevices(
+      'audioinput',
       labels.map((label, index) => ({
         id: `endpoint-${index}`,
         label: label.replace(/ \((?:Bluetooth|0d8c:0014)\)$/u, ''),
@@ -39,8 +40,10 @@ describe('matchDesktopInputs', () => {
       { id: 'endpoint-a', label: 'Microphone (USB Audio)' },
       { id: 'endpoint-b', label: 'Microphone (USB Audio)' },
     ];
-    const unnamed = matchDesktopInputs(twins.slice(0, 1), [pageInput('', '')]);
-    const doubled = matchDesktopInputs(twins, [
+    const unnamed = matchDesktopDevices('audioinput', twins.slice(0, 1), [
+      pageInput('', ''),
+    ]);
+    const doubled = matchDesktopDevices('audioinput', twins, [
       pageInput('page-a', 'Microphone (USB Audio)'),
     ]);
     expect([...unnamed, ...doubled]).toEqual(

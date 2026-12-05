@@ -224,7 +224,11 @@ fn close_engine<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     Ok(())
 }
 
-fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Result<Opened, String> {
+fn open_engine<R: Runtime>(
+    app: &AppHandle<R>,
+    on_event: Channel<Value>,
+    chosen: Option<String>,
+) -> Result<Opened, String> {
     let engine = app.state::<Engine>();
     let _turn = engine.opening.lock().map_err(|_| POISONED)?;
     close_engine(app)?;
@@ -233,7 +237,7 @@ fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Resu
     #[cfg(not(target_os = "android"))]
     let card = None;
     let page = Arc::new(PageChannel(on_event));
-    let native = Native::start::<System>(Arc::new(Host(app.clone())), page, card)?;
+    let native = Native::start::<System>(Arc::new(Host(app.clone())), page, card, chosen)?;
     let output = native.describe_output();
     let device = native
         .started()
@@ -246,8 +250,31 @@ fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Resu
 }
 
 #[tauri::command]
-async fn open<R: Runtime>(app: AppHandle<R>, on_event: Channel<Value>) -> Result<Opened, String> {
-    blocking(move || open_engine(&app, on_event)).await
+async fn open<R: Runtime>(
+    app: AppHandle<R>,
+    on_event: Channel<Value>,
+    output: Option<String>,
+) -> Result<Opened, String> {
+    blocking(move || open_engine(&app, on_event, output)).await
+}
+
+#[tauri::command]
+async fn choose_output<R: Runtime>(
+    app: AppHandle<R>,
+    output: Option<String>,
+) -> Result<(), String> {
+    blocking(move || {
+        let asked = {
+            let engine = app.state::<Engine>();
+            let held = engine.native()?;
+            held.as_ref().map(|native| native.choose_output(output))
+        };
+        let Some(answered) = asked else {
+            return Ok(());
+        };
+        answered?.recv().map_err(|error| error.to_string())?
+    })
+    .await
 }
 
 #[tauri::command]
@@ -371,7 +398,17 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new(PLUGIN_NAME)
         .js_init_script(PAGE_MARK)
         .invoke_handler(tauri::generate_handler![
-            clock, open, close, command, mount, set_takes, unmount, metronome, target, measure
+            clock,
+            open,
+            choose_output,
+            close,
+            command,
+            mount,
+            set_takes,
+            unmount,
+            metronome,
+            target,
+            measure
         ])
         .setup(|app, _| {
             app.manage(Engine::default());

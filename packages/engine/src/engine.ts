@@ -103,9 +103,7 @@ export const createEngine = (): Engine => {
       capturedTap?.push(chunk);
     },
   );
-  const audioOutput = parts.createAudioOutput(
-    audioSession.routesOutputBySystem === true,
-  );
+  const audioOutput = parts.createAudioOutput(audioSession);
   const features: Record<EngineFeature, boolean> = {
     monitoring: false,
     outputChoice: audioOutput.supportsDeviceSelection,

@@ -10,6 +10,7 @@ const createBridge = () => {
   const listeners: ((event: NativeEvent) => void)[] = [];
   const bridge: NativeBridge = {
     open: async () => Promise.resolve({ output: 'a test', clockOffsetMs: 0 }),
+    chooseOutput: silent,
     close: silent,
     listen: (listener) => {
       listeners.push(listener);

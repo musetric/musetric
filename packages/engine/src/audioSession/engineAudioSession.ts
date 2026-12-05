@@ -26,6 +26,7 @@ export type EngineAudioSession = {
   releaseMicrophone?: () => void;
   enumerateDevices: () => Promise<AudioDevice[]>;
   routesOutputBySystem?: true;
+  findNativeOutput?: (deviceId: string) => Promise<string | undefined>;
   subscribeDevices: (listener: () => void) => () => void;
   checkMicrophoneAccess?: () => Promise<boolean>;
   readOutputVolume?: () => Promise<EngineOutputVolume>;

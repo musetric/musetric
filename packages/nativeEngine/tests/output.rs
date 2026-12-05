@@ -31,6 +31,8 @@ mod tests {
     const SONG_FRAMES: i32 = 48_000 * 60;
     const BEAT_FRAMES: usize = 2_400;
     const ALL_PAUSES: f64 = 1_000.0;
+    const MONITOR: &str = "the monitor";
+    const GONE: &str = "a device that is gone";
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Attempt {
@@ -44,6 +46,7 @@ mod tests {
         log: Mutex<Vec<&'static str>>,
         audio: Mutex<Option<AudioThread>>,
         failure: Mutex<Option<Failure>>,
+        device: Mutex<Option<String>>,
         underruns: AtomicI32,
         paused: AtomicBool,
         stuck: AtomicBool,
@@ -59,6 +62,7 @@ mod tests {
                 log: Mutex::new(Vec::new()),
                 audio: Mutex::new(None),
                 failure: Mutex::new(None),
+                device: Mutex::new(None),
                 underruns: AtomicI32::new(0),
                 paused: AtomicBool::new(false),
                 stuck: AtomicBool::new(false),
@@ -168,9 +172,18 @@ mod tests {
             S::stage().now.load(Ordering::SeqCst)
         }
 
-        fn open(attempt: Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String> {
+        fn open(
+            attempt: Attempt,
+            device: Option<&str>,
+            audio: AudioThread,
+            failure: Failure,
+        ) -> Result<Self, String> {
             let stage = S::stage();
             stage.note("open");
+            if device == Some(GONE) {
+                return Err("no such device".to_owned());
+            }
+            *locked(&stage.device) = device.map(str::to_owned);
             if attempt == Attempt::Refused || stage.refusing.load(Ordering::SeqCst) {
                 return Err("refused".to_owned());
             }
@@ -334,7 +347,7 @@ mod tests {
         let seen = Arc::new(Seen::default());
         let page = Arc::clone(&seen) as Arc<dyn Page>;
         let card = Arc::clone(&seen) as Arc<dyn Card>;
-        let native = Native::start::<Fake<S>>(Arc::new(NoMasters), page, Some(card))
+        let native = Native::start::<Fake<S>>(Arc::new(NoMasters), page, Some(card), None)
             .expect("an attempt plays");
         (native, seen)
     }
@@ -681,6 +694,48 @@ mod tests {
         play(&native, 20.0);
         stage.wait_sound();
         assert_eq!(seen.closures(), Vec::<String>::new());
+        drop(native);
+    }
+
+    fn choose(native: &Native, device: Option<&str>) -> Result<(), String> {
+        let answered = native
+            .choose_output(device.map(str::to_owned))
+            .expect("the choice is sent");
+        answered.recv().expect("the choice is answered")
+    }
+
+    scene!(Chosen, &[Attempt::Played]);
+
+    #[test]
+    fn plays_on_the_chosen_device_and_stays_there_when_another_does_not_open() {
+        let stage = Chosen::stage();
+        let (native, seen) = start::<Chosen>();
+        let device = || locked(&stage.device).clone();
+        mount_clicks(&native);
+        play(&native, 1.0);
+        stage.wait_sound();
+        assert_eq!(choose(&native, Some(MONITOR)), Ok(()));
+        assert_eq!(device().as_deref(), Some(MONITOR));
+        assert_eq!(stage.log(), ["open", "close", "open"]);
+        stage.wait_sound();
+        assert!(
+            seen.reopened()
+                .concat()
+                .starts_with("another output was chosen, ")
+        );
+
+        let refused = choose(&native, Some(GONE));
+        assert_eq!(refused, Err("no such device".to_owned()));
+        seen.wait_reopened(2);
+        assert_eq!(device().as_deref(), Some(MONITOR));
+        stage.lose();
+        seen.wait_reopened(3);
+        assert_eq!(device().as_deref(), Some(MONITOR));
+        stage.wait_sound();
+
+        assert_eq!(choose(&native, None), Ok(()));
+        assert_eq!(device(), None);
+        assert_eq!(seen.failures(), Vec::<String>::new());
         drop(native);
     }
 

@@ -15,6 +15,7 @@ use crate::{
     output::{Started, nanos_to_frames},
     pages::{Data, Order},
     remote::{Follower, Heard},
+    stream::Choice,
 };
 
 const PERIOD: Duration = Duration::from_millis(5);
@@ -62,6 +63,7 @@ pub trait Page: Send + Sync {
 
 #[derive(Default)]
 pub struct Shared {
+    pub(crate) choice: Mutex<Option<Choice>>,
     pub clock: Mutex<Option<Clock>>,
     pub started: Mutex<Option<Started>>,
     pub quit: AtomicBool,

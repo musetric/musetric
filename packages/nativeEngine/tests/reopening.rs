@@ -189,7 +189,12 @@ mod tests {
             now_nanos()
         }
 
-        fn open(_: usize, audio: AudioThread, failure: Failure) -> Result<Self, String> {
+        fn open(
+            _: usize,
+            _: Option<&str>,
+            audio: AudioThread,
+            failure: Failure,
+        ) -> Result<Self, String> {
             let stage = S::stage();
             thread::sleep(Duration::from_millis(60));
             let next = locked(&stage.script).pop_front();
@@ -393,7 +398,8 @@ mod tests {
         *locked(&S::stage().delay) = delay;
         let seen = Arc::new(Seen::default());
         let page = Arc::clone(&seen) as Arc<dyn Page>;
-        let native = Native::start::<Fake<S>>(Arc::new(Saw), page, None).expect("an attempt plays");
+        let native =
+            Native::start::<Fake<S>>(Arc::new(Saw), page, None, None).expect("an attempt plays");
         let empty = || StemLayout {
             frame_count: 0,
             page_starts: Vec::new(),

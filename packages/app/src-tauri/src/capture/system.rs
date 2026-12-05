@@ -23,8 +23,7 @@ pub(crate) struct Devices {
     pub(crate) inputs: Vec<Port>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) default_input: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) outputs: Option<Vec<Port>>,
+    pub(crate) outputs: Vec<Port>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) default_output: Option<String>,
 }

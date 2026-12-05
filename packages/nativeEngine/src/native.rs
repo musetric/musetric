@@ -1,8 +1,9 @@
 use std::{
+    cell::RefCell,
     sync::{
         Arc, Mutex,
         atomic::Ordering,
-        mpsc::{self, Sender},
+        mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
 };
@@ -24,7 +25,7 @@ use crate::{
     output::{AudioThread, Output, SAMPLE_RATE, Started},
     pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Track},
     remote::{Card, Follower, Remote},
-    stream::OutputThread,
+    stream::{Choice, OutputThread},
 };
 
 const POISONED: &str = "the native engine's state is poisoned";
@@ -105,6 +106,7 @@ impl Native {
         masters: Arc<dyn Masters>,
         page: Arc<dyn Page>,
         card: Option<Arc<dyn Card>>,
+        device: Option<String>,
     ) -> Result<Self, String> {
         let engine = open(SAMPLE_RATE);
         let data = Arc::new(Mutex::new(Data {
@@ -118,6 +120,7 @@ impl Native {
             audio: AudioThread::new(engine.callback),
             shared: Arc::clone(&shared),
             page: Arc::clone(&page),
+            device: RefCell::new(device),
         };
         let output = thread::Builder::new()
             .name("musetric-output".to_owned())
@@ -179,6 +182,18 @@ impl Native {
             || "no output until the first Play".to_owned(),
             |started| started.describe(),
         )
+    }
+
+    pub fn choose_output(
+        &self,
+        device: Option<String>,
+    ) -> Result<Receiver<Result<(), String>>, String> {
+        let (answer, answered) = mpsc::channel();
+        *self.shared.choice.lock().map_err(|_| POISONED)? = Some(Choice { device, answer });
+        if let Some(output) = self.threads.first() {
+            output.thread().unpark();
+        }
+        Ok(answered)
     }
 
     pub fn command(&self, words: &[f64]) -> Result<(), String> {

@@ -162,26 +162,33 @@ fn in_com<T>(work: impl FnOnce() -> T) -> T {
     result
 }
 
-fn read_devices() -> Result<Devices, Failure> {
-    let enumerator = DeviceEnumerator::new()?;
-    let collection = enumerator.get_device_collection(Direction::Capture)?;
-    let mut inputs = Vec::new();
+fn ports(enumerator: &DeviceEnumerator, direction: Direction) -> Result<Vec<Port>, WasapiError> {
+    let collection = enumerator.get_device_collection(direction)?;
+    let mut found = Vec::new();
     for listed in &collection {
         let device = listed?;
-        inputs.push(Port {
+        found.push(Port {
             id: device.get_id()?,
             label: device.get_friendlyname()?,
         });
     }
-    let default_input = enumerator
-        .get_default_device(Direction::Capture)
+    Ok(found)
+}
+
+fn default_id(enumerator: &DeviceEnumerator, direction: Direction) -> Option<String> {
+    enumerator
+        .get_default_device(direction)
         .and_then(|device| device.get_id())
-        .ok();
+        .ok()
+}
+
+fn read_devices() -> Result<Devices, Failure> {
+    let enumerator = DeviceEnumerator::new()?;
     Ok(Devices {
-        inputs,
-        default_input,
-        outputs: None,
-        default_output: None,
+        inputs: ports(&enumerator, Direction::Capture)?,
+        default_input: default_id(&enumerator, Direction::Capture),
+        outputs: ports(&enumerator, Direction::Render).unwrap_or_default(),
+        default_output: default_id(&enumerator, Direction::Render),
     })
 }
 

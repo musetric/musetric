@@ -76,15 +76,21 @@ impl Output for Wasapi {
         counter_nanos()
     }
 
-    fn open((): (), audio: AudioThread, failure: Failure) -> Result<Self, String> {
+    fn open(
+        (): (),
+        device: Option<&str>,
+        audio: AudioThread,
+        failure: Failure,
+    ) -> Result<Self, String> {
         let shared = Arc::new(Shared::default());
         let held = Arc::clone(&shared);
+        let chosen = device.map(str::to_owned);
         let (reply, opened) = mpsc::channel();
         let thread = thread::Builder::new()
             .name(AUDIO_THREAD.to_owned())
             .spawn(move || {
                 let _apartment = Apartment::enter();
-                let stream = Stream::open(held, audio, &failure);
+                let stream = Stream::open(chosen.as_deref(), held, audio, &failure);
                 play(stream, &reply, &failure);
             })
             .map_err(|error| error.to_string())?;
@@ -298,14 +304,19 @@ fn open_client(device: &Device) -> Result<Opened, BoxedError> {
 
 impl Stream {
     fn open(
+        chosen: Option<&str>,
         shared: Arc<Shared>,
         audio: AudioThread,
         failure: &Failure,
     ) -> Result<(Self, Granted), BoxedError> {
         let devices = DeviceEnumerator::new()?;
         let opened = Arc::new(OnceLock::new());
-        let watch = watch_default(&devices, Arc::clone(&opened), failure).ok();
-        let device = devices.get_default_device(Direction::Render)?;
+        let (device, watch) = if let Some(id) = chosen {
+            (devices.get_device(id)?, None)
+        } else {
+            let watch = watch_default(&devices, Arc::clone(&opened), failure).ok();
+            (devices.get_default_device(Direction::Render)?, watch)
+        };
         let device_id = device.get_id()?;
         opened.set(device_id.clone()).ok();
         let Opened {

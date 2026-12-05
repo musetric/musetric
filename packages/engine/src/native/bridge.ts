@@ -114,6 +114,7 @@ export type NativeOpened = z.infer<typeof openedSchema> & {
 export type NativeBridge = {
   open: () => Promise<NativeOpened>;
   close: () => Promise<void>;
+  chooseOutput: (deviceId: string | undefined) => Promise<void>;
   listen: (listener: (event: NativeEvent) => void) => () => void;
   command: (words: number[]) => Promise<void>;
   mount: (mount: NativeMount) => Promise<void>;
@@ -130,6 +131,7 @@ export type NativeBridge = {
 export const createNativeBridge = (): NativeBridge => {
   const request = createRequest();
   const listeners = new Set<(event: NativeEvent) => void>();
+  let output: string | undefined = undefined;
   return {
     open: async () => {
       const channel = new Channel<unknown>();
@@ -140,7 +142,7 @@ export const createNativeBridge = (): NativeBridge => {
         }
       };
       const opened = openedSchema.parse(
-        await request('open', { onEvent: channel }),
+        await request('open', { onEvent: channel, output }),
       );
       const clockOffsetMs =
         readAndroidClockOffset() ??
@@ -151,6 +153,10 @@ export const createNativeBridge = (): NativeBridge => {
     },
     close: async () => {
       await request('close');
+    },
+    chooseOutput: async (deviceId) => {
+      await request('choose_output', { output: deviceId });
+      output = deviceId;
     },
     listen: (listener) => {
       listeners.add(listener);

@@ -1,5 +1,6 @@
 use std::{
-    sync::{Arc, atomic::Ordering},
+    cell::RefCell,
+    sync::{Arc, atomic::Ordering, mpsc::Sender},
     thread,
     time::{Duration, Instant},
 };
@@ -19,6 +20,12 @@ const LONGEST_CHECK: Duration = Duration::from_millis(100);
 const REOPEN_WAIT: Duration = Duration::from_secs(2);
 const REOPEN_PAUSE: Duration = Duration::from_millis(20);
 const CLOSED: &str = "the output was closed";
+const CHOSEN: &str = "another output was chosen";
+
+pub(crate) struct Choice {
+    pub(crate) device: Option<String>,
+    pub(crate) answer: Sender<Result<(), String>>,
+}
 
 #[derive(Clone, Copy)]
 struct Heard {
@@ -215,6 +222,7 @@ pub(crate) struct OutputThread {
     pub(crate) audio: AudioThread,
     pub(crate) shared: Arc<Shared>,
     pub(crate) page: Arc<dyn Page>,
+    pub(crate) device: RefCell<Option<String>>,
 }
 
 impl OutputThread {
@@ -287,7 +295,8 @@ impl OutputThread {
     ) -> Result<Stream<O>, String> {
         let audio = self.audio.next_turn();
         let failure = Failure::of_this_thread();
-        let output = O::open(attempt, audio.clone(), failure.clone())?;
+        let device = self.device.borrow().clone();
+        let output = O::open(attempt, device.as_deref(), audio.clone(), failure.clone())?;
         if !last {
             self.wait_position(&output, &failure, heard)?;
         } else if heard.is_some() {
@@ -335,8 +344,9 @@ impl OutputThread {
     }
 
     fn keep_open<O: Output>(&self, mut stream: Stream<O>) -> Option<Stream<O>> {
+        let choice = self.take_choice();
         let found = stream.loss();
-        if found.is_none() && !stream.rested() {
+        if choice.is_none() && found.is_none() && !stream.rested() {
             return Some(stream);
         }
         let again = stream.lost.take().and_then(Loss::again);
@@ -346,6 +356,12 @@ impl OutputThread {
         };
         stream.audio.leave_turn();
         drop(stream.output);
+        if let Some(chosen) = choice {
+            if !self.rests::<O>() {
+                return self.change_device(closed, chosen);
+            }
+            self.keep(chosen);
+        }
         let Some(reason) = found else {
             return self.open_for_play(closed);
         };
@@ -356,6 +372,37 @@ impl OutputThread {
         self.open_again(closed, lost)
     }
 
+    fn take_choice(&self) -> Option<Choice> {
+        self.shared.choice.lock().ok()?.take()
+    }
+
+    fn change_device<O: Output>(&self, closed: Closed, choice: Choice) -> Option<Stream<O>> {
+        let lost = Loss::now(CHOSEN);
+        let before = self.device.replace(choice.device);
+        let opened = self.open(closed.heard);
+        if opened.is_err() {
+            self.device.replace(before);
+        }
+        choice
+            .answer
+            .send(opened.as_ref().map(|_| ()).map_err(Clone::clone))
+            .ok();
+        match opened {
+            Ok(found) => Some(self.keep_next(found, closed, lost)),
+            Err(_) => self.open_again(closed, lost),
+        }
+    }
+
+    fn keep_next<O: Output>(&self, found: Stream<O>, closed: Closed, lost: Loss) -> Stream<O> {
+        let next = Stream {
+            earlier_underruns: closed.underruns,
+            lost: Some(lost),
+            ..found
+        };
+        self.keep_started(&next);
+        next
+    }
+
     fn open_for_play<O: Output>(&self, closed: Closed) -> Option<Stream<O>> {
         self.wait_for_play::<O>(closed.heard);
         self.open_again(closed, Loss::now(CLOSED))
@@ -363,6 +410,7 @@ impl OutputThread {
 
     fn open_again<O: Output>(&self, closed: Closed, mut loss: Loss) -> Option<Stream<O>> {
         while !self.quits() {
+            self.keep_choice();
             let lasted = loss.lasted();
             if lasted && self.audio.plays() {
                 self.audio.pause();
@@ -375,15 +423,7 @@ impl OutputThread {
                 self.pass_pause::<O>(closed.heard);
             }
             match self.open(closed.heard) {
-                Ok(found) => {
-                    let next = Stream {
-                        earlier_underruns: closed.underruns,
-                        lost: Some(loss),
-                        ..found
-                    };
-                    self.keep_started(&next);
-                    return Some(next);
-                }
+                Ok(found) => return Some(self.keep_next(found, closed, loss)),
                 Err(reason) => loss = loss.and_then(reason),
             }
         }
@@ -394,7 +434,19 @@ impl OutputThread {
         while !self.quits() && !self.audio.plays() {
             self.pass_pause::<O>(heard);
             self.audio.take_changes();
+            self.keep_choice();
         }
+    }
+
+    fn keep_choice(&self) {
+        if let Some(choice) = self.take_choice() {
+            self.keep(choice);
+        }
+    }
+
+    fn keep(&self, choice: Choice) {
+        self.device.replace(choice.device);
+        choice.answer.send(Ok(())).ok();
     }
 
     fn pass_pause<O: Output>(&self, heard: Option<Heard>) {

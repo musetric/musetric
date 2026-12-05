@@ -12,7 +12,8 @@ export const createNativeEngineParts = (
   return {
     kind: 'native',
     outputClock,
-    createAudioOutput: () => createNativeAudioOutput(bridge),
+    createAudioOutput: (audioSession) =>
+      createNativeAudioOutput(bridge, audioSession),
     createAudioThread: () =>
       createNativeAudioThread({ bridge, outputClock, sampleRate }),
     requestTarget: (target) => {

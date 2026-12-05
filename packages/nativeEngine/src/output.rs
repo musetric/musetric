@@ -239,7 +239,12 @@ pub trait Output: Sized {
 
     fn clock_nanos() -> i64;
 
-    fn open(attempt: Self::Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String>;
+    fn open(
+        attempt: Self::Attempt,
+        device: Option<&str>,
+        audio: AudioThread,
+        failure: Failure,
+    ) -> Result<Self, String>;
 
     fn describe_failure(code: NonZeroI32) -> String;
 
