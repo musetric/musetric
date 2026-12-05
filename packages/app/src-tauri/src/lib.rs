@@ -47,6 +47,8 @@ mod screen_awake;
 mod settings;
 #[cfg(target_os = "ios")]
 mod share;
+#[cfg(mobile)]
+mod system_log;
 #[cfg(target_os = "ios")]
 mod text_interaction;
 #[cfg(target_os = "windows")]
@@ -81,6 +83,8 @@ const KEPT_LOG_COUNT: usize = 20;
 const WEBVIEW2_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --enable-unsafe-webgpu --disable-webgpu-blocklist --ignore-gpu-blocklist --force_high_performance_gpu --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
 
 pub fn run() {
+    #[cfg(mobile)]
+    system_log::init();
     if let Err(error) = run_app() {
         let _ = writeln!(io::stderr().lock(), "{STARTUP_FAILURE}{error}");
         exit(1);

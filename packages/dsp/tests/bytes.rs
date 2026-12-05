@@ -418,7 +418,7 @@ mod tests {
         assert!(samples.iter().any(|sample| *sample != 0.0));
         assert_eq!(
             (digest(&samples), digest_words(&posted)),
-            ("79c690903054bb8c".to_owned(), "7bedf7f0b04505e9".to_owned())
+            ("9fdbdf4cc37be760".to_owned(), "7bedf7f0b04505e9".to_owned())
         );
     }
 

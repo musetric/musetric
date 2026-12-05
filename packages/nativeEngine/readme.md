@@ -216,6 +216,9 @@ call into the platform's interface, and `lib.rs` names it `System`:
 On Android it is `aaudio.rs`: an exclusive stream of low latency with the stereo
 channel mask, which MMAP takes where the system has the mask (API 32), then a
 shared one with a count of two channels, and last the same without low latency.
+A stream starts with at least 6 ms of buffer, at least two bursts: the Galaxy S24
+Ultra wakes its audio thread up to 5.5 ms late now and then, which the two
+bursts of 2 ms of its MMAP stream did not cover.
 Since a data callback can come after `AAudioStream_close` returned, what it reads
 is never freed and gives silence from then on.
 `cores.rs` keeps its audio thread on the cores with at least half the capacity
@@ -240,6 +243,10 @@ clock falls behind the performance counter by more than half a period between
 two groups of 8 readings. The arithmetic of its periods, `periods.rs`, builds and is
 tested on every system. The output's thread, which a lost stream has to wake, is
 parked, so there it reads the position 32 times a second.
+
+On macOS there is no output yet. `apple/coreaudio.rs` holds the safe wrappers of
+CoreAudio's HAL and of AVFAudio's permission to record, the crate's only unsafe
+code there, and the microphone capture of `packages/app` is built on them.
 
 ## Rules
 

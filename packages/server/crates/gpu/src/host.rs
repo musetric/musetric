@@ -50,7 +50,7 @@ pub(crate) struct Liveness {
     pub(crate) silence: Duration,
 }
 
-pub(crate) const EXECUTOR_LOG: &str = "executor";
+const EXECUTOR_LOG: &str = "musetric_executor";
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_LIVENESS: Liveness = Liveness {
     ping: Duration::from_secs(15),
