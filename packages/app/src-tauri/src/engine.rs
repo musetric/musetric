@@ -411,6 +411,15 @@ fn measure<R: Runtime>(app: AppHandle<R>, gain: Option<f32>, fault: bool) -> Res
     }))
 }
 
+pub(crate) async fn close_without_page<R: Runtime>(app: AppHandle<R>) {
+    if app.try_state::<Engine>().is_none() {
+        return;
+    }
+    if let Err(error) = close(app).await {
+        log::error!("could not close the native engine: {error}");
+    }
+}
+
 fn close_with_the_page<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
     if let RunEvent::WindowEvent {
         label,
@@ -419,12 +428,7 @@ fn close_with_the_page<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
     } = event
         && label == MAIN_WINDOW
     {
-        let closing = close(app.clone());
-        tauri::async_runtime::spawn(async {
-            if let Err(error) = closing.await {
-                log::error!("could not close the native engine: {error}");
-            }
-        });
+        tauri::async_runtime::spawn(close_without_page(app.clone()));
     }
 }
 
