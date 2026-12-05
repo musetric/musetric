@@ -61,10 +61,25 @@ The host keeps a project's files in two folders.
   names.
 - `--work` holds what is not finished (`src/blobs.rs`): `upload/` the files of
   a request being read, `<project id>/<step>/` the area and checkpoints of a
-  step, `<project id>/recording/` the take being recorded, `mixdown/` the
-  exports of the last hour, and `executor-browser/` the profile of the
-  executor's browser. A step removes its area when it finishes and keeps it
-  after a failure or a pause, to resume from it.
+  step, `<project id>/recording/` a folder for each take that is not saved yet,
+  `mixdown/` the exports of the last hour, and `executor-browser/` the profile
+  of the executor's browser. A step removes its area when it finishes and keeps
+  it after a failure or a pause, to resume from it.
+
+A take's folder (`src/recording/area.rs`) holds its runs and `take.json`, which
+names them, and goes away once the recording has the take. A take that could
+not be saved, or whose host was killed, stays in it. The host saves it again at
+its start, when the project is opened, before and after the next take, and before an
+Undo, an export or an edit of the project (`save_left_takes` of
+`src/recording/manifest.rs`). The takes of a recording are saved in the order
+they were sung: while one of them waits, the later ones wait in folders of their
+own, and Undo and Redo change nothing, since a take that came later would lie
+over the newer ones. Until then the recording list names the cause in `unsaved`.
+Removing a recording removes its folders. One whose `take.json` is damaged can
+never be saved: it holds up no other take and stays until then, with the cause
+`damaged`. A new folder is named later than every one that is there, also when
+the clock of the computer went back. A take whose files lie straight in
+`recording/`, where the host put them before, is read the same way.
 
 What no project needs is removed: removing a project removes its folder under
 `--work`; at start the host empties `upload/` and `mixdown/`; at start and

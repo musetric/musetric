@@ -193,7 +193,7 @@ export namespace realtime {
         recordingId: number;
         runs: { startFrame: number; frameCount: number }[];
       }
-    | { type: 'recording.finished'; sessionId: string }
+    | { type: 'recording.finished'; sessionId: string; unsaved: boolean }
     | { type: 'recording.changed'; recordingId: number }
     | { type: 'recording.list'; recordings: recording.Item[] }
     | { type: 'error'; error: string };

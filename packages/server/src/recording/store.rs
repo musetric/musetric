@@ -4,17 +4,20 @@ use musetric_db::{
     BoxedError, Recording, RecordingAudio, RecordingLayer, RecordingPiece, blob_path,
 };
 use musetric_dsp::peaks::WAVE_PEAK_COUNT;
-use tokio::fs::{create_dir_all, read as read_file, rename, try_exists, write as write_file};
+use tokio::fs::{
+    create_dir_all, metadata, read as read_file, rename, try_exists, write as write_file,
+};
 
 use crate::{
     blobs::{StagedBlob, stage_blob},
     publish::publish,
     recording::{
-        manifest::{TakeManifest, write_manifest},
+        area::StorageFault,
+        manifest::{TakeManifest, unsaved_recordings, write_manifest},
         plan::{PlannedPiece, base_pieces, fresh_pieces, keep_base, merge_fresh, plan_take},
     },
     storage::{Storage, read_database, write_database},
-    wav::{HEADER_BYTE_LENGTH, create_header},
+    wav::{BYTES_PER_SAMPLE, HEADER_BYTE_LENGTH, create_header},
 };
 
 const FULL_SCALE: f64 = 32768.0;
@@ -59,6 +62,7 @@ pub(crate) struct RecordingSummary {
     pub(crate) history: History,
     pub(crate) empty: bool,
     pub(crate) lost: bool,
+    pub(crate) unsaved: Vec<StorageFault>,
 }
 
 type PcmCache = HashMap<String, Vec<i16>>;
@@ -115,6 +119,7 @@ pub(crate) async fn read_recordings(
         Ok(listed)
     })
     .await?;
+    let mut left = unsaved_recordings(storage, project_id).await;
     let mut gone: HashMap<String, bool> = HashMap::new();
     let mut summaries = Vec::with_capacity(listed.len());
     for (recording, history, heard) in listed {
@@ -132,11 +137,14 @@ pub(crate) async fn read_recordings(
                 break;
             }
         }
+        let unsaved = left.remove(&recording.id).unwrap_or_default();
+        let waits = unsaved.iter().any(|fault| *fault != StorageFault::Damaged);
         summaries.push(RecordingSummary {
             id: recording.id,
-            history,
+            history: if waits { History::default() } else { history },
             empty: heard.is_empty(),
             lost,
+            unsaved,
             name: recording.name,
             active: recording.active,
         });
@@ -189,8 +197,18 @@ async fn load_pcm(
     Ok(cache)
 }
 
-async fn has_file(storage: &Arc<Storage>, blob_id: &str) -> io::Result<bool> {
+pub(super) async fn has_file(storage: &Arc<Storage>, blob_id: &str) -> io::Result<bool> {
     try_exists(blob_path(&storage.blobs_path, blob_id)).await
+}
+
+async fn count_frames(path: &Path) -> Result<i64, BoxedError> {
+    let byte_length = match metadata(path).await {
+        Ok(file) => file.len(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
+        Err(error) => return Err(error.into()),
+    };
+    let sample_length = byte_length.saturating_sub(u64::try_from(HEADER_BYTE_LENGTH)?);
+    Ok(i64::try_from(sample_length / u64::from(BYTES_PER_SAMPLE))?)
 }
 
 async fn present_pieces(
@@ -198,8 +216,10 @@ async fn present_pieces(
     pieces: Vec<RecordingPiece>,
 ) -> Result<Vec<RecordingPiece>, BoxedError> {
     let mut present = Vec::with_capacity(pieces.len());
-    for piece in pieces {
-        if has_file(storage, &piece.blob_id).await? {
+    for mut piece in pieces {
+        let held = count_frames(&blob_path(&storage.blobs_path, &piece.blob_id)).await?;
+        piece.frame_count = piece.frame_count.min(held);
+        if piece.frame_count > 0 {
             present.push(piece);
         }
     }
@@ -407,10 +427,7 @@ fn encode_peaks(peaks: &[f32]) -> Vec<u8> {
     bytes
 }
 
-pub(crate) async fn write_peaks(
-    storage: &Arc<Storage>,
-    recording_id: i64,
-) -> Result<(), BoxedError> {
+async fn write_peaks(storage: &Arc<Storage>, recording_id: i64) -> Result<(), BoxedError> {
     let (recording, pieces) = read_state(storage, recording_id)
         .await?
         .ok_or(MISSING_RECORDING)?;
@@ -537,12 +554,37 @@ async fn assemble_take(
 pub(crate) async fn commit_take(
     storage: &Arc<Storage>,
     recording_id: i64,
+    take: FinishedTake<'_>,
+) -> Result<Option<History>, BoxedError> {
+    let Some((recording, stored)) = read_state(storage, recording_id).await? else {
+        return Ok(None);
+    };
+    let area = take.area;
+    let manifest = take.manifest.clone();
+    let mut staged = Vec::new();
+    if let Err(error) = store_take(storage, (recording, stored), take, &mut staged).await {
+        for blob in &staged {
+            let _ = blob.reclaim().await;
+        }
+        if let Some(left) = manifest {
+            left.sweep(area).await;
+        }
+        return Err(error);
+    }
+    Ok(Some(History {
+        can_undo: true,
+        can_redo: false,
+    }))
+}
+
+async fn store_take(
+    storage: &Arc<Storage>,
+    (recording, stored): (Recording, Vec<RecordingPiece>),
     mut take: FinishedTake<'_>,
-) -> Result<History, BoxedError> {
+    staged: &mut Vec<StagedBlob>,
+) -> Result<(), BoxedError> {
+    let recording_id = recording.id;
     let manifest = take.manifest.take();
-    let (recording, stored) = read_state(storage, recording_id)
-        .await?
-        .ok_or(MISSING_RECORDING)?;
     let sample_rate = recording
         .audio
         .as_ref()
@@ -562,7 +604,6 @@ pub(crate) async fn commit_take(
         .flat_map(|plan| plan.sources.iter().map(|source| source.blob_id.clone()))
         .collect();
     let pcm = load_pcm(storage, source_ids).await?;
-    let mut staged = Vec::new();
     let mut next = Vec::with_capacity(planned.len() + take.runs.len());
     let area = take.area;
     for plan in &planned {
@@ -599,17 +640,12 @@ pub(crate) async fn commit_take(
     publish(storage, &committed, move |writer| {
         writer.replace_recording_pieces(recording_id, &next, true)
     })
-    .await?;
-    Ok(History {
-        can_undo: true,
-        can_redo: false,
-    })
+    .await
 }
 
 pub(crate) async fn set_fresh_applied(
     storage: &Arc<Storage>,
-    project_id: i64,
-    recording_id: i64,
+    (project_id, recording_id): (i64, i64),
     applied: bool,
 ) -> Result<Option<History>, BoxedError> {
     let Some((recording, pieces)) = read_project_state(storage, project_id, recording_id).await?

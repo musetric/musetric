@@ -16,7 +16,7 @@ use crate::{
     realtime::{
         InsertedTake, TakeInsert, announce_recordings, begin_edit, insert_take, recording_item,
     },
-    recording::{TakeFormat, read_recordings},
+    recording::{TakeFormat, read_recordings, remove_left_takes},
     routes::{
         RouteState,
         item::{json_response, missing_message},
@@ -257,6 +257,7 @@ async fn remove(
     })
     .await?;
     settle(outcome, (project_id, recording_id), LAST_RECORDING)?;
+    remove_left_takes(&state.storage, (project_id, recording_id)).await;
     announced(state, project_id).await
 }
 

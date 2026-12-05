@@ -29,7 +29,7 @@ use crate::{
     garbage::spawn_collector,
     publish::Publication,
     realtime::Rooms,
-    recording::recover_takes,
+    recording::{TakeAreas, recover_takes},
     router::{RouterOptions, create_router},
     storage::Storage,
 };
@@ -336,6 +336,7 @@ fn create_storage(
         work_path: work,
         pcm: Arc::new(SymphoniaPcm),
         publication: Publication::default(),
+        takes: TakeAreas::default(),
     });
     spawn_collector(Arc::clone(&storage));
     Ok(storage)
