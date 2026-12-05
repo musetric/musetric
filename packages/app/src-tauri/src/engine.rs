@@ -32,6 +32,8 @@ use crate::{MAIN_WINDOW, blocking::blocking};
 
 #[cfg(target_os = "android")]
 use crate::remote;
+#[cfg(target_os = "ios")]
+use musetric_native_engine::apple::interruptions::Interruptions;
 
 const PLUGIN_NAME: &str = "engine";
 const PAGE_MARK: &str = "window.musetricNativeEngine = true;";
@@ -136,6 +138,8 @@ struct Engine {
     open: Mutex<Option<Open>>,
     opening: Mutex<()>,
     loop_tries: Arc<LoopTries>,
+    #[cfg(target_os = "ios")]
+    interruptions: Mutex<Option<Interruptions>>,
 }
 
 impl Engine {
@@ -147,6 +151,13 @@ impl Engine {
         let held = self.open()?;
         let open = held.as_ref().ok_or(NOT_OPEN)?;
         Ok(Arc::clone(&open.page))
+    }
+
+    #[cfg(target_os = "ios")]
+    fn follow(&self, interruptions: Option<Interruptions>) -> Result<(), String> {
+        let mut held = self.interruptions.lock().map_err(|_| POISONED)?;
+        *held = interruptions;
+        Ok(())
     }
 
     fn with<T>(&self, act: impl FnOnce(&Native) -> Result<T, String>) -> Result<T, String> {
@@ -278,6 +289,8 @@ fn close_engine<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     if let Err(error) = remote::release(app) {
         log::warn!("could not release the media session: {error}");
     }
+    #[cfg(target_os = "ios")]
+    app.state::<Engine>().follow(None)?;
     let open = app.state::<Engine>().open()?.take();
     drop(open);
     Ok(())
@@ -301,6 +314,8 @@ fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Resu
     log::info!("the native engine opened: {output}");
     #[cfg(target_os = "android")]
     remote::follow(app, native.remote())?;
+    #[cfg(target_os = "ios")]
+    engine.follow(Some(Interruptions::follow(&native.remote())))?;
     *engine.open()? = Some(Open { native, page });
     Ok(Opened { output })
 }

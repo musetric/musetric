@@ -7,6 +7,10 @@ mod device;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod error;
 mod gate;
+#[cfg(target_os = "ios")]
+pub mod interruptions;
+#[cfg(target_os = "ios")]
+mod observer;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) mod output;
 #[cfg(target_os = "ios")]
