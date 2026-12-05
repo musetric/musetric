@@ -26,6 +26,7 @@ const createReaders = () => {
           pageStarts: [0],
         });
       },
+      close: () => undefined,
       read: () => undefined,
       setWanted: () => undefined,
       cancel: () => undefined,

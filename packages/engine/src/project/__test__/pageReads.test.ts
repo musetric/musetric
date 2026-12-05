@@ -37,6 +37,7 @@ const reader = (): StemPageReader => ({
       samples: parts.samples ? new Float32Array(rate) : undefined,
       mean: parts.mean ? new Float32Array(4) : undefined,
     }),
+  close: () => undefined,
   setWanted: () => undefined,
 });
 
