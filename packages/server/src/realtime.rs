@@ -2124,8 +2124,13 @@ mod tests {
         leave_take(owner, session_id).await;
     }
 
-    async fn ask_history(owner: &mut ClientSocket, change: &str) {
+    async fn ask_history(owner: &mut ClientSocket, change: &str, changes: usize) {
+        expect_settled(owner).await;
         send_json(owner, json!({ "type": change, "recordingId": 1 })).await;
+        let told = json!({ "type": "recording.changed", "recordingId": 1 });
+        for _ in 0..changes {
+            while receive_json(owner).await != told {}
+        }
         expect_settled(owner).await;
     }
 
@@ -2156,7 +2161,7 @@ mod tests {
         expect_settled(&mut owner).await;
         let sung = [HALF, HALF, QUARTER, QUARTER, 0, 0, 0, 0];
         assert_eq!(composite(&storage).await, sung);
-        ask_history(&mut owner, "recording.undo").await;
+        ask_history(&mut owner, "recording.undo", 1).await;
         let before = [QUARTER, QUARTER, QUARTER, QUARTER, 0, 0, 0, 0];
         assert_eq!(composite(&storage).await, before);
         assert_eq!(left_folders(&storage).len(), 0);
@@ -2250,7 +2255,7 @@ mod tests {
         recover_takes(&storage).await;
         let sung = [QUARTER, QUARTER, HALF, HALF, HALF, HALF, 0, 0];
         assert_eq!(composite(&storage).await, sung);
-        ask_history(&mut owner, "recording.undo").await;
+        ask_history(&mut owner, "recording.undo", 1).await;
         let before = [QUARTER, QUARTER, QUARTER, QUARTER, 0, 0, 0, 0];
         assert_eq!(composite(&storage).await, before);
     }
@@ -2288,7 +2293,7 @@ mod tests {
 
         let kept = [HALF, HALF, 0, 0, 0, 0, 0, 0];
         for change in ["recording.undo", "recording.redo"] {
-            ask_history(&mut owner, change).await;
+            ask_history(&mut owner, change, 0).await;
             assert_eq!(composite(&storage).await, kept);
         }
         let listed = read_recordings(&storage, 1)
@@ -2297,9 +2302,9 @@ mod tests {
         assert!(!listed[0].history.can_undo && !listed[0].history.can_redo);
 
         workspace.seed(ACCEPT_PIECES);
-        ask_history(&mut owner, "recording.undo").await;
+        ask_history(&mut owner, "recording.undo", 2).await;
         assert_eq!(composite(&storage).await, kept);
-        ask_history(&mut owner, "recording.redo").await;
+        ask_history(&mut owner, "recording.redo", 1).await;
         let both = [HALF, HALF, 0, 0, QUARTER, QUARTER, QUARTER, QUARTER];
         assert_eq!(composite(&storage).await, both);
     }
@@ -2330,7 +2335,7 @@ mod tests {
 
         let with_both = [QUARTER, QUARTER, HALF, HALF, HALF, HALF, HALF, 0];
         assert_eq!(composite(&storage).await, with_both);
-        ask_history(&mut owner, "recording.undo").await;
+        ask_history(&mut owner, "recording.undo", 1).await;
         let with_second = [QUARTER, QUARTER, HALF, HALF, HALF, HALF, 0, 0];
         assert_eq!(composite(&storage).await, with_second);
     }
