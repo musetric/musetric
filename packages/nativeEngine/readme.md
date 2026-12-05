@@ -50,15 +50,16 @@ on three threads of its own beside the platform's audio thread:
   position 50 times a second, asks for a wider buffer after an underrun, and never
   stops the stream while the page plays or rests. A stream the platform lost, as
   when headphones come or go, it closes and opens again by the same attempts,
-  until one sounds; after 2 s without sound it begins no other, and a stream that
-  sounds for less than 2 s does not start them anew. Meanwhile it plays the
-  player to nobody: the song waits where it was rendered to, so what the old stream
-  still held is not heard, the output's time goes on, and the commands are taken
-  except while the platform opens a stream. An attempt plays silence until it
-  is kept. Then the song starts a new line of the playhead from where it waited, by
-  the new output's delay, and the page gets the output's clock at once. It hears
-  which path the sound came back through and after how long, and of a failure only
-  if none did;
+  until one sounds; after 2 s without sound it begins no other. A stream that
+  sounds for less than 2 s does not start them anew, but after the first such one
+  in a row it tries once in any case. Meanwhile it plays the player to nobody: the
+  song waits where it was rendered to, so what the old stream still held is not
+  heard, the output's time goes on, and the commands are taken except while the
+  platform opens a stream. An attempt plays silence until it is kept. Then the song
+  starts a new line of the playhead from where it waited, by the new output's delay.
+  The page hears which path the sound came back through and
+  after how long, and then the output's clock at once, since the report makes it
+  forget what it read of the old one. It hears of a failure only if none did;
 - the pages': `pages::Loader` reads the pages that the player's window asks
   for, the nearest in the song first, whatever track it is of, from the host
   (`pages::Masters`, the stems' FLAC masters and the takes' WAV pieces) and puts

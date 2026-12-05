@@ -326,7 +326,7 @@ mod tests {
     #[derive(Default)]
     struct Seen {
         failures: Mutex<Vec<String>>,
-        reports: Mutex<Vec<String>>,
+        reports: Mutex<Vec<f64>>,
         lines: Mutex<Vec<(f64, Line)>>,
         clocks: Mutex<Vec<(f64, Clock)>>,
     }
@@ -350,8 +350,8 @@ mod tests {
             locked(&self.clocks).push((now_ms(), *clock));
         }
 
-        fn reopened(&self, report: &str) {
-            locked(&self.reports).push(report.to_owned());
+        fn reopened(&self, _: &str) {
+            locked(&self.reports).push(now_ms());
         }
     }
 
@@ -373,6 +373,16 @@ mod tests {
                 0.0
             };
             Some((line.frame + extrapolated * line.rate).min(line.end_frame))
+        }
+
+        fn hears_of_the_return_first(&self, stage: &Stage) {
+            let streams = locked(&stage.streams);
+            let opened = locked(streams.last().expect("an output is open")).opened;
+            let told = locked(&self.reports)[0];
+            let clocks = locked(&self.clocks);
+            let read = |clock: &Clock| float(clock.nanos) / 1_000_000.0;
+            let mut new = clocks.iter().filter(|(_, clock)| read(clock) > opened);
+            assert!(new.all(|(at, _)| *at > told), "a clock before its report");
         }
 
         fn wait_reopened(&self) {
@@ -455,6 +465,7 @@ mod tests {
         thread::sleep(Duration::from_millis(500));
         let until = now_ms() - 50.0;
         drop(native);
+        seen.hears_of_the_return_first(stage);
 
         let times = || {
             let milliseconds = (0..).map(f64::from);

@@ -501,6 +501,28 @@ mod tests {
         drop(native);
     }
 
+    scene!(Late, &[Attempt::Played, Attempt::Played]);
+
+    #[test]
+    fn tries_again_after_a_late_return_and_a_loss_right_after_it() {
+        let stage = Late::stage();
+        let (native, seen) = start::<Late>();
+        stage.refusing.store(true, Ordering::SeqCst);
+        stage.lose();
+        thread::sleep(Duration::from_millis(1_800));
+        stage.placeless.store(true, Ordering::SeqCst);
+        stage.refusing.store(false, Ordering::SeqCst);
+        thread::sleep(2 * ONCE);
+        stage.placeless.store(false, Ordering::SeqCst);
+        seen.wait_reopened(1);
+        stage.lose();
+        seen.wait_reopened(2);
+        let report = seen.reopened().pop().unwrap_or_default();
+        assert!(report.contains(" ms in all through "), "{report}");
+        assert_eq!(seen.failures(), Vec::<String>::new());
+        drop(native);
+    }
+
     scene!(
         Leaving,
         &[Attempt::Played, Attempt::Played, Attempt::Played]

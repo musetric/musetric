@@ -211,7 +211,7 @@ fn clock() -> f64 {
 fn close_engine<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     #[cfg(target_os = "android")]
     if let Err(error) = interruptions::release(app) {
-        log::warn!("could not give up the audio focus: {error}");
+        log::warn!("could not stop the system's orders to the native engine: {error}");
     }
     let open = app.state::<Engine>().native()?.take();
     drop(open);
