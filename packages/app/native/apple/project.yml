@@ -62,6 +62,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         ITSAppUsesNonExemptEncryption: false
+        UIBackgroundModes: [audio]
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full
