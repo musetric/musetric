@@ -6,6 +6,7 @@ import {
   createEngineOutputClock,
   type EngineOutputClock,
 } from './audioOutput/outputClock.js';
+import { type EngineAudioSession } from './audioSession/engineAudioSession.js';
 import {
   createWorkletAudioThread,
   type OpenAudioThread,
@@ -23,6 +24,7 @@ export type EngineKindParts = {
     compileStretch: CompileStretch,
   ) => OpenAudioThread;
   requestTarget?: (target: PlayerWindow) => void;
+  hearThroughEngine?: (system: EngineAudioSession) => EngineAudioSession;
 };
 
 export const createBrowserEngineParts = (

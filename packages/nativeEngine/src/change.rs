@@ -27,6 +27,7 @@ pub(crate) enum Change {
         volume: f64,
     },
     Capture(Option<Box<Capture>>),
+    InputGain(f32),
     #[cfg(feature = "measure")]
     Gain(f32),
     #[cfg(feature = "measure")]

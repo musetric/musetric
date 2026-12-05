@@ -17,6 +17,11 @@ export type EngineMicrophoneRequest = {
   deviceId?: string;
 };
 
+export type NativeInputAccess = {
+  model: string;
+  builtInIds: string[];
+};
+
 export type EngineAudioSession = {
   openMicrophone: (
     request: EngineMicrophoneRequest,
@@ -28,6 +33,7 @@ export type EngineAudioSession = {
   routesOutputBySystem?: true;
   subscribeDevices: (listener: () => void) => () => void;
   checkMicrophoneAccess?: () => Promise<boolean>;
+  prepareNativeInput?: () => Promise<NativeInputAccess>;
   readOutputVolume?: () => Promise<EngineOutputVolume>;
   writeOutputVolume?: (volume: number) => Promise<EngineOutputVolume>;
   readMicrophoneDenial: (error: unknown) => MicrophoneDenial | undefined;

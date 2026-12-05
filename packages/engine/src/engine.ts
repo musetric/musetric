@@ -95,7 +95,7 @@ export const createEngine = (): Engine => {
   });
   const capturedTap = measure ? createCapturedTap() : undefined;
   const protocolTap = measure ? createProtocolTap() : undefined;
-  const audioSession = createEngineAudioSession(
+  const systemSession = createEngineAudioSession(
     getContext,
     outputClock,
     (chunk) => {
@@ -103,6 +103,8 @@ export const createEngine = (): Engine => {
       capturedTap?.push(chunk);
     },
   );
+  const audioSession =
+    parts.hearThroughEngine?.(systemSession) ?? systemSession;
   const audioOutput = parts.createAudioOutput(
     audioSession.routesOutputBySystem === true,
   );
@@ -110,6 +112,7 @@ export const createEngine = (): Engine => {
     monitoring: false,
     outputChoice: audioOutput.supportsDeviceSelection,
     duplex: false,
+    recording: !native || systemSession.prepareNativeInput !== undefined,
   };
   const followOutputState = () => {
     const running = !context || context.state === 'running';

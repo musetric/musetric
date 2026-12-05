@@ -166,14 +166,14 @@ export const createCalibrationPreview = (
 
         const context = getContext();
         applyInputLatencyEstimate(store, {
-          context,
+          sampleRate: context.sampleRate,
           microphone: previewMicrophone,
           sendLatency: options.sendLatency,
         });
         void previewMicrophone.whenInputLatencyMeasured().then(() => {
           if (!isStale()) {
             applyInputLatencyEstimate(store, {
-              context,
+              sampleRate: context.sampleRate,
               microphone: previewMicrophone,
               sendLatency: options.sendLatency,
             });

@@ -63,6 +63,7 @@ pub(crate) struct Queues {
 pub struct Callback {
     player: Box<Player>,
     capture: Option<Box<Capture>>,
+    input_gain: f32,
     queues: Queues,
     event: Vec<f64>,
     held: Vec<f64>,
@@ -119,6 +120,7 @@ impl Callback {
         Self {
             player,
             capture: None,
+            input_gain: 1.0,
             queues,
             event: Vec::with_capacity(EVENT_WORDS),
             held: Vec::with_capacity(HELD_WORDS),
@@ -262,8 +264,9 @@ impl Callback {
         if mem::take(&mut self.fault) {
             inject_fault();
         }
+        let gain = self.input_gain;
         let heard = match &mut self.capture {
-            Some(capture) => capture.hear(at),
+            Some(capture) => capture.hear(at, gain),
             None => Input::missing(QUANTUM),
         };
         let roll = self.player.begin_quantum(at, QUANTUM, Some(heard));
@@ -346,6 +349,10 @@ impl Callback {
                 return None;
             }
             Change::Capture(capture) => Returned::Capture(mem::replace(&mut self.capture, capture)),
+            Change::InputGain(gain) => {
+                self.input_gain = gain;
+                return None;
+            }
             #[cfg(feature = "measure")]
             Change::Gain(gain) => {
                 self.gain = gain;
@@ -389,6 +396,10 @@ impl Callback {
                 Change::Beats(beats) => Some(Returned::Beats(beats)),
                 Change::Capture(capture) => {
                     Some(Returned::Capture(mem::replace(&mut self.capture, capture)))
+                }
+                Change::InputGain(gain) => {
+                    self.input_gain = gain;
+                    None
                 }
                 #[cfg(feature = "measure")]
                 Change::Gain(gain) => {

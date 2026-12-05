@@ -9,18 +9,18 @@ from the frontend. What the player must do for the user is in headquarters'
 
 ## Parts
 
-| Folder         | What it holds                                                                                                                                                                    |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `player`       | Play, Stop, seeks, holds, the range, the loop and its tries, takes, tempo, key and volumes: the commands on the main thread, and the worklet that renders and plays the song     |
-| `project`      | The worker of the open project: the pages of the stems and takes it reads from the host, its socket and the takes sent over it, also once it was left, the recordings, the tries |
-| `audioSession` | The microphone of each platform: `getUserMedia` in the browser, the native capture of the apps                                                                                   |
-| `audioOutput`  | The output device, the idle node that keeps it on the device while the page is visible, and the output clock that reads how far the sound sent runs ahead of the sound heard     |
-| `calibration`  | The latency calibration by clicks, and the latency kept for each pair of devices                                                                                                 |
-| `spectrogram`  | The worker that draws the spectrogram of the song and the takes on WebGPU with `@musetric/spectrogram`                                                                           |
-| `waveform`     | The worker that draws the waves of the stems and the recording                                                                                                                   |
-| `audioRequest` | The workers' requests to the host's HTTP API                                                                                                                                     |
-| `measure`      | The taps of the measure build, behind `frontendMeasure`: what crosses the protocol, and the raw capture                                                                          |
-| `native`       | The native engine of the apps, in an app that marks the page with it: the bridge to it over Tauri, the runtime that answers the player as the worklet does, its output clock     |
+| Folder         | What it holds                                                                                                                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `player`       | Play, Stop, seeks, holds, the range, the loop and its tries, takes, tempo, key and volumes: the commands on the main thread, and the worklet that renders and plays the song                           |
+| `project`      | The worker of the open project: the pages of the stems and takes it reads from the host, its socket and the takes sent over it, also once it was left, the recordings, the tries                       |
+| `audioSession` | The microphone of each platform: `getUserMedia` in the browser, the native capture of the apps                                                                                                         |
+| `audioOutput`  | The output device, the idle node that keeps it on the device while the page is visible, and the output clock that reads how far the sound sent runs ahead of the sound heard                           |
+| `calibration`  | The latency calibration by clicks, and the latency kept for each pair of devices                                                                                                                       |
+| `spectrogram`  | The worker that draws the spectrogram of the song and the takes on WebGPU with `@musetric/spectrogram`                                                                                                 |
+| `waveform`     | The worker that draws the waves of the stems and the recording                                                                                                                                         |
+| `audioRequest` | The workers' requests to the host's HTTP API                                                                                                                                                           |
+| `measure`      | The taps of the measure build, behind `frontendMeasure`: what crosses the protocol, and the raw capture                                                                                                |
+| `native`       | The native engine of the apps, in an app that marks the page with it: the bridge to it over Tauri, the runtime that answers the player as the worklet does, its microphone and takes, its output clock |
 
 A worker that rests between its uses holds the timer of
 `common/awakeWorker.worker.ts` while it is in use
@@ -48,7 +48,7 @@ its worker or worklet.
   `engine.store`, which the frontend can only read.
 - **The engine itself**: `engine.opened` names the engine that answers and
   the rate of its frames, and `engine.supports(feature)` answers whether it
-  can monitor, choose the output or open a duplex stream. The frontend asks
+  can monitor, choose the output, open a duplex stream or record. The frontend asks
   these, never the platform, and reads no object of the browser.
 
 ## The protocol
@@ -92,6 +92,16 @@ of the audio thread in `packages/dsp`
 an event of its own, which the page reads today from the playhead's `loop`,
 and one stream of the take in progress in place of the spectrogram's two
 previews.
+
+The two engines keep a take in different ways, behind `AudioThreadInput` of
+`player/input.ts`. The worklet streams it to the project's worker, which sends it to
+the host. The native engine gives it to the host in its own process
+([nativeEngine](../nativeEngine/readme.md#the-engine-of-an-app)), so a page that
+hangs or is gone loses nothing of it: the page follows the take through the host's
+realtime socket (`project/hostedTakes.worker.ts`), reads from the bridge's
+`takeEnded` what the host kept, what ended the take and how much the microphone
+lost, and answers the engine's `ask` once a second. After 10 s without an answer the
+engine ends the take and keeps it.
 
 In the measure build `engine.player.measure` sets the output's gain, -120 dB
 to play below hearing, injects a fault into the audio thread and answers with

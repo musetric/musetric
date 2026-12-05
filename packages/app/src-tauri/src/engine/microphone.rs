@@ -1,0 +1,94 @@
+use musetric_native_engine::input::{Microphone, OpenedInput};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, Runtime};
+
+use super::Engine;
+use crate::blocking::blocking;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(
+    not(target_os = "android"),
+    expect(dead_code, reason = "only a phone has a processing of its own")
+)]
+pub(super) struct PhoneMessage {
+    model: String,
+    built_in_ids: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct OpenedMicrophone {
+    device_id: String,
+    latency_frames: f64,
+}
+
+#[cfg(target_os = "android")]
+fn open(
+    microphone: &Microphone,
+    device_id: Option<String>,
+    phone: PhoneMessage,
+) -> Result<OpenedInput, String> {
+    use musetric_native_engine::{
+        SystemInput,
+        input::{InputRequest, Phone},
+    };
+
+    microphone.open::<SystemInput>(InputRequest {
+        device_id,
+        phone: Some(Phone {
+            model: phone.model,
+            built_in_ids: phone.built_in_ids,
+        }),
+        lost: Box::new(|reason| log::error!("the microphone is lost: {reason}")),
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn open(_: &Microphone, _: Option<String>, _: PhoneMessage) -> Result<OpenedInput, String> {
+    Err("the native engine hears no microphone on Windows yet".to_owned())
+}
+
+#[tauri::command]
+pub(super) async fn open_microphone<R: Runtime>(
+    app: AppHandle<R>,
+    device_id: Option<String>,
+    phone: PhoneMessage,
+) -> Result<OpenedMicrophone, String> {
+    blocking(move || {
+        let microphone = app
+            .state::<Engine>()
+            .with(|native| Ok(native.microphone()))?;
+        let OpenedInput {
+            granted,
+            latency_frames,
+        } = open(&microphone, device_id, phone)?;
+        log::info!(
+            "the native engine hears the device {} at {} Hz by {}, {latency_frames} frames behind the song",
+            granted.device_id,
+            granted.sample_rate,
+            granted.path
+        );
+        Ok(OpenedMicrophone {
+            device_id: granted.device_id,
+            latency_frames,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(super) async fn close_microphone<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    blocking(move || {
+        app.state::<Engine>()
+            .with(|native| Ok(native.microphone()))?
+            .close()
+    })
+    .await
+}
+
+#[tauri::command]
+pub(super) fn set_input_gain<R: Runtime>(app: AppHandle<R>, gain: f32) -> Result<(), String> {
+    app.state::<Engine>()
+        .with(|native| native.set_input_gain(gain))
+}

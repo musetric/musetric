@@ -3,6 +3,9 @@
     reason = "Tauri hands a command its arguments by value"
 )]
 
+mod microphone;
+mod take;
+
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use musetric_native_engine::{
@@ -31,6 +34,7 @@ const PAGE_MARK: &str = "window.musetricNativeEngine = true;";
 const NANOS_PER_MS: f64 = 1_000_000.0;
 const POISONED: &str = "the native engine's state is poisoned";
 const NOT_OPEN: &str = "the native engine is not open";
+const NO_HOST: &str = "the host is not running";
 const STEM_MASTERS: [MasterType; 3] = [
     MasterType::Lead,
     MasterType::Backing,
@@ -41,10 +45,7 @@ struct Host<R: Runtime>(AppHandle<R>);
 
 impl<R: Runtime> Masters for Host<R> {
     fn read(&self, blob: &Blob, from: u64, to: Option<u64>) -> Result<Vec<u8>, BoxedError> {
-        let server = self
-            .0
-            .try_state::<EmbeddedServer>()
-            .ok_or("the host is not running")?;
+        let server = self.0.try_state::<EmbeddedServer>().ok_or(NO_HOST)?;
         let span = ByteSpan { from, to };
         match blob {
             Blob::Master { project, stem } => {
@@ -68,6 +69,13 @@ impl PageChannel {
             log::error!("could not post to the page: {error}");
         }
     }
+
+    fn tell(&self, message: &impl Serialize) {
+        match serde_json::to_value(message) {
+            Ok(value) => self.post(&value),
+            Err(error) => log::error!("could not write a message to the page: {error}"),
+        }
+    }
 }
 
 impl Page for PageChannel {
@@ -78,6 +86,10 @@ impl Page for PageChannel {
 
     fn failed(&self, reason: &str) {
         self.post(&json!({ "type": "failed", "reason": reason }));
+    }
+
+    fn ask(&self, number: u64) {
+        self.post(&json!({ "type": "ask", "number": number }));
     }
 
     fn clock(&self, clock: &Clock) {
@@ -102,20 +114,31 @@ impl Page for PageChannel {
     }
 }
 
+struct Open {
+    native: Native,
+    page: Arc<PageChannel>,
+}
+
 #[derive(Default)]
 struct Engine {
-    native: Mutex<Option<Native>>,
+    open: Mutex<Option<Open>>,
     opening: Mutex<()>,
 }
 
 impl Engine {
-    fn native(&self) -> Result<MutexGuard<'_, Option<Native>>, String> {
-        self.native.lock().map_err(|_| POISONED.to_owned())
+    fn open(&self) -> Result<MutexGuard<'_, Option<Open>>, String> {
+        self.open.lock().map_err(|_| POISONED.to_owned())
+    }
+
+    fn page(&self) -> Result<Arc<PageChannel>, String> {
+        let held = self.open()?;
+        let open = held.as_ref().ok_or(NOT_OPEN)?;
+        Ok(Arc::clone(&open.page))
     }
 
     fn with<T>(&self, act: impl FnOnce(&Native) -> Result<T, String>) -> Result<T, String> {
-        let held = self.native()?;
-        act(held.as_ref().ok_or(NOT_OPEN)?)
+        let held = self.open()?;
+        act(&held.as_ref().ok_or(NOT_OPEN)?.native)
     }
 }
 
@@ -217,7 +240,7 @@ fn close_engine<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     if let Err(error) = remote::release(app) {
         log::warn!("could not release the media session: {error}");
     }
-    let open = app.state::<Engine>().native()?.take();
+    let open = app.state::<Engine>().open()?.take();
     drop(open);
     Ok(())
 }
@@ -231,12 +254,16 @@ fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Resu
     #[cfg(not(target_os = "android"))]
     let card = None;
     let page = Arc::new(PageChannel(on_event));
-    let native = Native::start::<System>(Arc::new(Host(app.clone())), page, card)?;
+    let native = Native::start::<System>(
+        Arc::new(Host(app.clone())),
+        Arc::<PageChannel>::clone(&page),
+        card,
+    )?;
     let output = native.describe_output();
     log::info!("the native engine opened: {output}");
     #[cfg(target_os = "android")]
     remote::follow(app, native.remote())?;
-    *engine.native()? = Some(native);
+    *engine.open()? = Some(Open { native, page });
     Ok(Opened { output })
 }
 
@@ -341,7 +368,7 @@ fn measure<R: Runtime>(app: AppHandle<R>, gain: Option<f32>, fault: bool) -> Res
         "underruns": measured.underruns,
         "allocations": measured.allocations,
         "callbackTimes": measured.callback_times,
-        "takeFramesSent": 0,
+        "takeFramesSent": measured.take_frames,
     }))
 }
 
@@ -366,7 +393,21 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new(PLUGIN_NAME)
         .js_init_script(PAGE_MARK)
         .invoke_handler(tauri::generate_handler![
-            clock, open, close, command, mount, set_takes, unmount, metronome, target, measure
+            clock,
+            open,
+            close,
+            command,
+            mount,
+            set_takes,
+            unmount,
+            metronome,
+            target,
+            measure,
+            microphone::open_microphone,
+            microphone::close_microphone,
+            microphone::set_input_gain,
+            take::start_take,
+            take::answer
         ])
         .setup(|app, _| {
             app.manage(Engine::default());

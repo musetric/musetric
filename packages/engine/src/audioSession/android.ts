@@ -86,6 +86,11 @@ const accessSchema = z.object({
   granted: z.boolean(),
 });
 
+const preparedSchema = z.object({
+  model: z.string(),
+  builtInIds: z.array(z.string()),
+});
+
 const volumeSchema = z.object({
   volume: z.number(),
   steps: z.number(),
@@ -94,6 +99,7 @@ const volumeSchema = z.object({
 type AndroidMicrophoneCommand =
   | { type: 'devices' }
   | { type: 'access' }
+  | { type: 'prepareNativeInput' }
   | { type: 'volume' }
   | { type: 'setVolume'; volume: number }
   | ({ type: 'start' } & NativeCaptureRequest)
@@ -184,6 +190,8 @@ export const createAndroidAudioSession = (
     subscribeDevices: deviceChanges.subscribe,
     checkMicrophoneAccess: async () =>
       accessSchema.parse(await request({ type: 'access' })).granted,
+    prepareNativeInput: async () =>
+      preparedSchema.parse(await request({ type: 'prepareNativeInput' })),
     readOutputVolume: async () =>
       volumeSchema.parse(await request({ type: 'volume' })),
     writeOutputVolume: async (volume) =>

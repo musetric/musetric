@@ -4,18 +4,21 @@ import { playerChannel } from '../../player/protocol.cross.js';
 import { createNativeAudioThread } from '../audioThread.js';
 import { type NativeBridge, type NativeEvent } from '../bridge.js';
 
+// eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+const fake = <Type>(value: object): Type => value as Type;
+
 const silent = async () => Promise.resolve();
 
 const createBridge = () => {
   const listeners: ((event: NativeEvent) => void)[] = [];
-  const bridge: NativeBridge = {
+  return fake<NativeBridge>({
     open: async () => Promise.resolve({ output: 'a test', clockOffsetMs: 0 }),
     close: silent,
-    listen: (listener) => {
+    listen: (listener: (event: NativeEvent) => void) => {
       listeners.push(listener);
       return () => undefined;
     },
-    command: async (words) => {
+    command: async (words: number[]) => {
       if (words[0] === PlayerCommandKind.Play) {
         const ack = [PlayerEventKind.Ack, words[1], 1, 1, 0, words[2], 0, 0, 0];
         for (const listener of listeners) {
@@ -24,14 +27,7 @@ const createBridge = () => {
       }
       return Promise.resolve();
     },
-    mount: silent,
-    setTakes: silent,
-    unmount: silent,
-    metronome: silent,
-    target: silent,
-    measure: async () => Promise.reject(new Error('nothing is measured')),
-  };
-  return bridge;
+  });
 };
 
 const runMicrotasks = async () => {

@@ -1,13 +1,17 @@
 use std::{
     sync::{
         Arc, Mutex,
-        atomic::Ordering,
+        atomic::{AtomicU32, Ordering},
         mpsc::{self, Sender},
     },
     thread::{self, JoinHandle},
 };
 
-use musetric_dsp::{page_window::Placement, player::Command, render::STEM_COUNT};
+use musetric_dsp::{
+    page_window::Placement,
+    player::{Command, Transport, words},
+    render::STEM_COUNT,
+};
 
 pub use musetric_dsp::{
     page_window::Window,
@@ -26,9 +30,12 @@ use crate::{
     pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Track},
     remote::{Card, Follower, Remote},
     stream::OutputThread,
+    take::{Cut, END_LIMIT, Links, Recorder, TakeOrder, TakeStore},
 };
 
 const POISONED: &str = "the native engine's state is poisoned";
+const UNKEPT: &str = "a take starts with a place that keeps it";
+const NO_TAKE: &str = "the words do not start a take";
 
 pub struct Take {
     pub track: usize,
@@ -51,6 +58,7 @@ pub struct Measured {
     pub underruns: i32,
     pub allocations: u32,
     pub callback_times: Vec<(u32, u32)>,
+    pub take_frames: u64,
 }
 
 struct PageFailures(Arc<dyn Page>);
@@ -67,6 +75,8 @@ pub struct Native {
     shared: Arc<Shared>,
     threads: Vec<JoinHandle<()>>,
     microphone: Arc<Microphone>,
+    takes: Sender<TakeOrder>,
+    started_takes: AtomicU32,
     take_tracks: Mutex<Vec<usize>>,
     #[cfg(feature = "measure")]
     times: Arc<CallbackTimes>,
@@ -140,6 +150,18 @@ impl Native {
             failures: Arc::new(PageFailures(Arc::clone(&page))),
         };
         let loader = Loader::new(feed, received, SAMPLE_RATE);
+        let (takes, ordered) = mpsc::channel();
+        let microphone = Arc::new(Microphone::new(
+            Arc::clone(&data),
+            Arc::clone(&shared),
+            takes.clone(),
+        ));
+        let links = Links {
+            data: Arc::clone(&data),
+            shared: Arc::clone(&shared),
+            microphone: Arc::clone(&microphone),
+            page: Arc::clone(&page),
+        };
         let messenger = Messenger {
             events: engine.events,
             data: Arc::clone(&data),
@@ -148,6 +170,7 @@ impl Native {
             shared: Arc::clone(&shared),
             follower: card.map(Follower::new),
             clock_nanos: O::clock_nanos,
+            recorder: Recorder::new(ordered, links),
         };
         let threads = vec![
             output,
@@ -155,7 +178,9 @@ impl Native {
             spawn("musetric-messenger", move || messenger.run())?,
         ];
         Ok(Self {
-            microphone: Arc::new(Microphone::new(Arc::clone(&data), Arc::clone(&shared))),
+            microphone,
+            takes,
+            started_takes: AtomicU32::new(0),
             data,
             orders: Mutex::new(orders),
             shared,
@@ -190,7 +215,60 @@ impl Native {
     }
 
     pub fn command(&self, words: &[f64]) -> Result<(), String> {
-        self.data(|control| control.send_words(words))
+        let command = words::command(words).ok_or_else(|| Refused::Unknown.to_string())?;
+        if matches!(
+            command,
+            Command::Transport(Transport::StartRecording { .. })
+        ) {
+            return Err(UNKEPT.to_owned());
+        }
+        self.data(|control| control.apply(command))
+    }
+
+    pub fn start_take(
+        &self,
+        words: &[f64],
+        store: impl FnOnce() -> Result<Box<dyn TakeStore>, String>,
+    ) -> Result<(), String> {
+        let Some(Command::Transport(Transport::StartRecording {
+            revision,
+            latency,
+            frame,
+            pass,
+            ..
+        })) = words::command(words)
+        else {
+            return Err(NO_TAKE.to_owned());
+        };
+        self.data(|control| control.require_microphone())?;
+        let take = f64::from(self.started_takes.fetch_add(1, Ordering::Relaxed));
+        self.order_take(TakeOrder::Start {
+            take,
+            store: store()?,
+        })?;
+        let start = Transport::StartRecording {
+            take,
+            revision,
+            latency,
+            frame,
+            pass,
+        };
+        self.data(|control| control.apply(Command::Transport(start)))
+            .inspect_err(|_| {
+                self.order_take(TakeOrder::Refused { take }).ok();
+            })
+    }
+
+    fn order_take(&self, order: TakeOrder) -> Result<(), String> {
+        self.takes.send(order).map_err(|error| error.to_string())
+    }
+
+    pub fn answer(&self, number: u64) {
+        self.shared.answered.fetch_max(number, Ordering::AcqRel);
+    }
+
+    pub fn set_input_gain(&self, gain: f32) -> Result<(), String> {
+        self.data(|control| control.set_input_gain(gain))
     }
 
     fn order(&self, order: Order) -> Result<(), String> {
@@ -331,6 +409,7 @@ impl Native {
             output: self.describe_output(),
             underruns: clock.map_or(0, |found| found.xruns),
             allocations: clock.map_or(0, |found| found.allocations),
+            take_frames: self.shared.take_frames.load(Ordering::Relaxed),
             #[cfg(feature = "measure")]
             callback_times: self.times.read(),
             #[cfg(not(feature = "measure"))]
@@ -348,6 +427,10 @@ fn spawn(name: &str, run: impl FnOnce() + Send + 'static) -> Result<JoinHandle<(
 
 impl Drop for Native {
     fn drop(&mut self) {
+        let (ended, told) = mpsc::channel();
+        if self.takes.send(TakeOrder::Cut(Cut::Closing, ended)).is_ok() {
+            told.recv_timeout(END_LIMIT).ok();
+        }
         self.microphone.close().ok();
         self.shared.quit.store(true, Ordering::Release);
         if let Ok(orders) = self.orders.lock() {
