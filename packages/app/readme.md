@@ -128,8 +128,11 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   one origin and with it its local storage: Musetric listens on 47206, Musetric
   Dev, a desktop debug build included, on 47205. `src-tauri/build.rs` sets the
   `development` cfg by the same rules that pick the identifier and the desktop
-  data folder. While another process holds the port, the host takes a free one
-  for that run.
+  data folder. On iOS it compares the identifier in `TAURI_CONFIG` with the one
+  of `tauri.conf.json`, the identity of Musetric: cargo runs there inside Xcode,
+  which the Tauri CLI starts with a few variables of its choice, and
+  `MUSETRIC_PUBLISH` is not among them.
+  While another process holds the port, the host takes a free one for that run.
 - An app in the App Sandbox, as every app of the Mac App Store is, leaves its
   updates to the store and never starts its own updater
   (`APP_SANDBOX_CONTAINER_ID` in `src-tauri/src/update.rs`).
