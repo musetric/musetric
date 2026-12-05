@@ -26,15 +26,19 @@ pub struct Placement {
 }
 
 #[derive(Clone, Copy)]
-pub struct Input<'input> {
-    left: &'input [f32],
-    right: Option<&'input [f32]>,
+enum Heard<'input> {
+    Mono(&'input [f32]),
+    Stereo(&'input [f32], &'input [f32]),
+    Missing(usize),
 }
+
+#[derive(Clone, Copy)]
+pub struct Input<'input>(Heard<'input>);
 
 impl<'input> Input<'input> {
     #[must_use]
     pub const fn mono(left: &'input [f32]) -> Self {
-        Self { left, right: None }
+        Self(Heard::Mono(left))
     }
 
     #[must_use]
@@ -42,10 +46,19 @@ impl<'input> Input<'input> {
         if left.len() != right.len() {
             return None;
         }
-        Some(Self {
-            left,
-            right: Some(right),
-        })
+        Some(Self(Heard::Stereo(left, right)))
+    }
+
+    #[must_use]
+    pub const fn missing(frames: usize) -> Self {
+        Self(Heard::Missing(frames))
+    }
+
+    const fn frames(&self) -> usize {
+        match self.0 {
+            Heard::Mono(samples) | Heard::Stereo(samples, _) => samples.len(),
+            Heard::Missing(frames) => frames,
+        }
     }
 }
 
@@ -203,21 +216,37 @@ impl Recording {
         outbox.push(Event::RecordingPassEnded { complete });
     }
 
-    fn push_sample(&mut self, sample: f64, outbox: &mut Outbox) {
+    fn enters_take(&mut self, outbox: &mut Outbox) -> bool {
         if self.lead_in > 0.0 {
             self.lead_in -= 1.0;
-            return;
+            return false;
         }
         if self.pass_state == PassState::Ended {
-            return;
+            return false;
         }
         if self.run_write_offset >= self.run_end_offset {
             self.end_pass(true, outbox);
-            return;
+            return false;
         }
         if self.pass && self.pass_state == PassState::Waiting {
             self.pass_state = PassState::Writing;
             outbox.push(Event::RecordingPassStarted);
+        }
+        true
+    }
+
+    fn skip_sample(&mut self, outbox: &mut Outbox) {
+        if !self.enters_take(outbox) {
+            return;
+        }
+        self.flush_chunk(outbox);
+        self.run_write_offset += 1.0;
+        self.run_chunk_offset = self.run_write_offset;
+    }
+
+    fn push_sample(&mut self, sample: f64, outbox: &mut Outbox) {
+        if !self.enters_take(outbox) {
+            return;
         }
         self.chunk[self.offset] = to_sample(sample.clamp(-1.0, 1.0));
         self.offset += 1;
@@ -228,22 +257,26 @@ impl Recording {
     }
 
     fn write(&mut self, input: Option<Input<'_>>, outbox: &mut Outbox) {
-        let Some(Input { left, right }) = input else {
+        let Some(heard) = input else {
             return;
         };
-        let frames = frames_to_f64(left.len());
+        let frames = frames_to_f64(heard.frames());
         let skipped = to_index(frames.min((self.input_skip - self.input_offset).max(0.0)));
         self.input_offset += frames_to_f64(skipped);
-        let written = &left[skipped..];
-        match right {
-            None => {
-                for value in written {
+        match heard.0 {
+            Heard::Mono(samples) => {
+                for value in &samples[skipped..] {
                     self.push_sample(f64::from(*value), outbox);
                 }
             }
-            Some(other) => {
-                for (value, paired) in written.iter().zip(&other[skipped..]) {
+            Heard::Stereo(left, right) => {
+                for (value, paired) in left[skipped..].iter().zip(&right[skipped..]) {
                     self.push_sample(f64::midpoint(f64::from(*value), f64::from(*paired)), outbox);
+                }
+            }
+            Heard::Missing(missing) => {
+                for _ in skipped..missing {
+                    self.skip_sample(outbox);
                 }
             }
         }

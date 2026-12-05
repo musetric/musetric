@@ -1,5 +1,6 @@
 mod channel;
 mod events;
+mod hosted;
 mod packet;
 mod rooms;
 mod session;
@@ -23,16 +24,17 @@ use uuid::Uuid;
 use crate::{
     realtime::channel::{CLOSE_GOING_AWAY, CLOSE_POLICY, CLOSE_UNSUPPORTED, Channel},
     recording::{
-        History, TakeFormat, is_active_recording, read_recordings, refresh_peaks,
-        set_fresh_applied, write_peaks,
+        StorageFault, TakeFormat, has_left_takes, holds_take, is_active_recording, read_recordings,
+        refresh_peaks, require_earlier_takes, save_left_takes, set_fresh_applied,
     },
     routes::RouteState,
     storage::{Storage, read},
 };
 
 pub(crate) use events::recording_item;
-use rooms::MemberId;
+pub use hosted::{HostedTake, TakeEnd, TakeKept, TakeState};
 pub(crate) use rooms::Rooms;
+use rooms::{Begin, Live, MemberId};
 
 const SAVE_WAIT: Duration = Duration::from_secs(30);
 const SAVE_POLL: Duration = Duration::from_millis(50);
@@ -69,17 +71,26 @@ async fn serve(
     };
     let _live = state.rooms.enter();
     let (member, outgoing) = state.rooms.join(project_id);
-    let mut channel = Channel::create(socket, outgoing, state.rooms.heartbeat());
+    let mut channel = Channel::create(
+        socket,
+        outgoing,
+        state.rooms.closing(),
+        state.rooms.heartbeat(),
+    );
     let mut connection = Connection::new(project_id, member, Arc::clone(&state.storage));
-    let dropped = open_project(&mut channel, &state.storage, project_id).await
-        && run_connection(&mut channel, &state.rooms, &mut connection).await;
+    let opened = open_project(&mut channel, &state.storage, project_id).await;
+    if opened {
+        let live = state.rooms.enter();
+        tokio::spawn(save_left_on_opening(live, state.clone(), project_id));
+    }
+    let dropped = opened && run_connection(&mut channel, &state.rooms, &mut connection).await;
     state.rooms.leave(project_id, member);
     if dropped && !state.rooms.is_closing() {
         drop(channel);
         park_take(&state.rooms, connection).await;
         return;
     }
-    let _ = finish_session(&mut channel, &state.rooms, &mut connection).await;
+    finish_session(&mut channel, &state.rooms, &mut connection).await;
     if state.rooms.is_closing() {
         channel.close(CLOSE_GOING_AWAY, "The host is closing").await;
     }
@@ -102,15 +113,41 @@ async fn park_take(rooms: &Rooms, connection: Connection) {
     }
 }
 
-async fn claim_room(rooms: &Rooms, storage: &Arc<Storage>, project_id: i64) {
-    if let Some((member, parked)) = rooms.claim_parked(project_id) {
-        commit_parked(rooms, storage, (project_id, member), parked).await;
-    }
+async fn claim_room(rooms: &Rooms, storage: &Arc<Storage>, project_id: i64) -> bool {
+    let Some((member, parked)) = rooms.claim_parked(project_id) else {
+        return false;
+    };
+    commit_parked(rooms, storage, (project_id, member), parked).await;
+    true
 }
 
 async fn commit_parked(rooms: &Rooms, storage: &Arc<Storage>, owner: (i64, MemberId), take: Take) {
     let saved = save_take(rooms, storage, owner, take).await;
-    let _ = settle_take(rooms, storage, owner, saved).await;
+    settle_take(rooms, storage, owner, &saved).await;
+}
+
+async fn save_left_on_opening(live: Live, state: RouteState, project_id: i64) {
+    let RouteState { rooms, storage, .. } = state;
+    if has_left_takes(&storage, project_id).await
+        && let Some(editor) = rooms.begin_edit(project_id)
+    {
+        save_left(&rooms, &storage, project_id).await;
+        rooms.end_session(project_id, editor);
+    }
+    drop(live);
+}
+
+async fn save_left(rooms: &Rooms, storage: &Arc<Storage>, project_id: i64) {
+    if !has_left_takes(storage, project_id).await {
+        return;
+    }
+    for take in save_left_takes(storage, project_id).await {
+        let finished = events::recording_finished(&take.take_id, false);
+        rooms.broadcast_event(project_id, &finished);
+        let changed = events::recording_changed(take.recording_id);
+        rooms.broadcast_event(project_id, &changed);
+    }
+    announce_recordings(rooms, storage, project_id).await;
 }
 
 pub(crate) async fn begin_edit(
@@ -119,7 +156,9 @@ pub(crate) async fn begin_edit(
     project_id: i64,
 ) -> Option<MemberId> {
     claim_room(rooms, storage, project_id).await;
-    rooms.begin_edit(project_id)
+    let editor = rooms.begin_edit(project_id)?;
+    save_left(rooms, storage, project_id).await;
+    Some(editor)
 }
 
 async fn open_project(channel: &mut Channel, storage: &Arc<Storage>, project_id: i64) -> bool {
@@ -143,8 +182,7 @@ async fn open_project(channel: &mut Channel, storage: &Arc<Storage>, project_id:
 }
 
 async fn run_connection(channel: &mut Channel, rooms: &Rooms, connection: &mut Connection) -> bool {
-    let mut closing = rooms.closing();
-    while let Some(incoming) = channel.receive(&mut closing).await {
+    while let Some(incoming) = channel.receive().await {
         if matches!(incoming, Message::Close(_)) {
             return true;
         }
@@ -161,6 +199,20 @@ struct Connection {
     storage: Arc<Storage>,
     take: Option<Take>,
     refused: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct TakeStart {
+    pub take_id: String,
+    pub recording_id: i64,
+    pub format: TakeFormat,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TakeRefusal {
+    Invalid,
+    Busy,
+    Inactive,
 }
 
 struct Take {
@@ -221,7 +273,8 @@ async fn handle_text(
                     .await;
                 return false;
             };
-            start_recording(channel, rooms, connection, start).await
+            start_recording(channel, rooms, connection, start).await;
+            true
         }
         "recording.resume" => {
             let Some(session_id) = event.get("sessionId").and_then(Value::as_str) else {
@@ -230,9 +283,13 @@ async fn handle_text(
                     .await;
                 return false;
             };
-            resume_recording(channel, rooms, connection, session_id).await
+            resume_recording(channel, rooms, connection, session_id).await;
+            true
         }
-        "recording.finish" => finish_recording(channel, rooms, connection).await,
+        "recording.finish" => {
+            finish_recording(channel, rooms, connection).await;
+            true
+        }
         "recording.undo" | "recording.redo" => {
             if let Some(recording_id) = event.get("recordingId").and_then(read_integer) {
                 change_history(rooms, connection, recording_id, kind == "recording.redo").await;
@@ -247,54 +304,55 @@ async fn start_recording(
     channel: &mut Channel,
     rooms: &Rooms,
     connection: &mut Connection,
-    start: RecordingStart,
-) -> bool {
-    if finish_session(channel, rooms, connection).await.is_err() {
-        channel.fail("Failed to start recording session").await;
-        return false;
+    start: TakeStart,
+) {
+    finish_session(channel, rooms, connection).await;
+    let (project_id, member) = (connection.project_id, connection.member);
+    claim_room(rooms, &connection.storage, project_id).await;
+    if !begin_after_save(|| rooms.begin_session(project_id, member)).await {
+        refuse_recording(rooms, connection, start.take_id);
+        return;
     }
-    claim_room(rooms, &connection.storage, connection.project_id).await;
-    if !begin_after_save(rooms, connection).await {
-        refuse_recording(rooms, connection, start.session_id);
-        return true;
-    }
-    let active = is_active_recording(
-        &connection.storage,
-        connection.project_id,
-        start.recording_id,
-    )
-    .await;
-    if !matches!(active, Ok(true)) {
-        rooms.end_session(connection.project_id, connection.member);
-        refuse_recording(rooms, connection, start.session_id);
-        return true;
-    }
-    let created = session::Session::create(
-        &connection.storage,
-        (connection.project_id, start.recording_id),
-        start.format,
-        Some(start.session_id.clone()),
-    )
-    .await;
-    let session = match created {
-        Ok(session) => session,
-        Err(error) => {
-            rooms.end_session(connection.project_id, connection.member);
-            let failed = events::failed(&format!("Failed to start recording session: {error}"));
-            rooms.send_to(connection.project_id, connection.member, &failed);
-            connection.refused = Some(start.session_id);
-            return true;
+    save_left(rooms, &connection.storage, project_id).await;
+    match open_take(&connection.storage, project_id, &start).await {
+        Ok(Some(take)) => {
+            rooms.send_to(project_id, member, &events::recording_started(&start));
+            connection.refused = None;
+            connection.take = Some(take);
         }
-    };
-    let started = events::recording_started(&start.session_id, start.recording_id, &start.format);
-    rooms.send_to(connection.project_id, connection.member, &started);
-    connection.refused = None;
-    connection.take = Some(Take {
+        Ok(None) => {
+            rooms.end_session(project_id, member);
+            refuse_recording(rooms, connection, start.take_id);
+        }
+        Err(error) => {
+            rooms.end_session(project_id, member);
+            let failed = events::failed(&format!("Failed to start recording session: {error}"));
+            rooms.send_to(project_id, member, &failed);
+            connection.refused = Some(start.take_id);
+        }
+    }
+}
+
+async fn open_take(
+    storage: &Arc<Storage>,
+    project_id: i64,
+    start: &TakeStart,
+) -> Result<Option<Take>, BoxedError> {
+    if !is_active_recording(storage, project_id, start.recording_id).await? {
+        return Ok(None);
+    }
+    let session = session::Session::create(
+        storage,
+        (project_id, start.recording_id),
+        start.format,
+        Some(start.take_id.clone()),
+    )
+    .await?;
+    Ok(Some(Take {
         session,
-        id: start.session_id,
+        id: start.take_id.clone(),
         recording_id: start.recording_id,
-    });
-    true
+    }))
 }
 
 async fn resume_recording(
@@ -302,35 +360,30 @@ async fn resume_recording(
     rooms: &Rooms,
     connection: &mut Connection,
     session_id: &str,
-) -> bool {
-    if finish_session(channel, rooms, connection).await.is_err() {
-        channel.fail("Failed to resume recording session").await;
-        return false;
-    }
-    let Some(take) = rooms.resume(connection.project_id, session_id, connection.member) else {
-        rooms.send_to(
-            connection.project_id,
-            connection.member,
-            &events::recording_finished(session_id),
-        );
-        return true;
+) {
+    finish_session(channel, rooms, connection).await;
+    let project_id = connection.project_id;
+    let Some(take) = rooms.resume(project_id, session_id, connection.member) else {
+        let unsaved = holds_take(&connection.storage, project_id, session_id).await;
+        let finished = events::recording_finished(session_id, unsaved);
+        rooms.send_to(project_id, connection.member, &finished);
+        return;
     };
     let resumed = events::recording_resumed(&take.id, take.recording_id, &take.session.held_runs());
-    rooms.send_to(connection.project_id, connection.member, &resumed);
+    rooms.send_to(project_id, connection.member, &resumed);
     connection.refused = None;
     connection.take = Some(take);
-    true
 }
 
-async fn begin_after_save(rooms: &Rooms, connection: &Connection) -> bool {
+async fn begin_after_save(begin: impl Fn() -> Begin) -> bool {
     let deadline = Instant::now() + SAVE_WAIT;
     loop {
-        match rooms.begin_session(connection.project_id, connection.member) {
-            rooms::Begin::Started => return true,
-            rooms::Begin::Saving if Instant::now() < deadline => {
+        match begin() {
+            Begin::Started => return true,
+            Begin::Saving if Instant::now() < deadline => {
                 tokio::time::sleep(SAVE_POLL).await;
             }
-            rooms::Begin::Saving | rooms::Begin::Busy => return false,
+            Begin::Saving | Begin::Busy => return false,
         }
     }
 }
@@ -339,29 +392,21 @@ fn refuse_recording(rooms: &Rooms, connection: &mut Connection, session_id: Stri
     rooms.send_to(
         connection.project_id,
         connection.member,
-        &events::recording_finished(&session_id),
+        &events::recording_finished(&session_id, false),
     );
     connection.refused = Some(session_id);
 }
 
-async fn finish_recording(
-    channel: &mut Channel,
-    rooms: &Rooms,
-    connection: &mut Connection,
-) -> bool {
+async fn finish_recording(channel: &mut Channel, rooms: &Rooms, connection: &mut Connection) {
     if let Some(refused) = connection.refused.take() {
         rooms.send_to(
             connection.project_id,
             connection.member,
-            &events::recording_finished(&refused),
+            &events::recording_finished(&refused, false),
         );
-        return true;
+        return;
     }
-    if finish_session(channel, rooms, connection).await.is_err() {
-        channel.fail("Failed to finish recording session").await;
-        return false;
-    }
-    true
+    finish_session(channel, rooms, connection).await;
 }
 
 async fn handle_packet(
@@ -418,23 +463,20 @@ async fn write_packet(
         .await
 }
 
-async fn finish_session(
-    channel: &mut Channel,
-    rooms: &Rooms,
-    connection: &mut Connection,
-) -> Result<(), BoxedError> {
+async fn finish_session(channel: &mut Channel, rooms: &Rooms, connection: &mut Connection) {
     let Some(take) = connection.take.take() else {
-        return Ok(());
+        return;
     };
     let owner = (connection.project_id, connection.member);
     let saved = save_take(rooms, &connection.storage, owner, take).await;
     channel.flush().await;
-    settle_take(rooms, &connection.storage, owner, saved).await
+    settle_take(rooms, &connection.storage, owner, &saved).await;
 }
 
 struct SavedTake {
     recording_id: i64,
-    finished: Result<Option<History>, BoxedError>,
+    has_sound: bool,
+    fault: Option<StorageFault>,
 }
 
 async fn save_take(
@@ -444,15 +486,16 @@ async fn save_take(
     take: Take,
 ) -> SavedTake {
     rooms.save_session(project_id, member);
+    save_left(rooms, storage, project_id).await;
     let finished = take.session.finish(storage).await;
     rooms.broadcast_event(
         project_id,
-        &events::recording_finished(&take.id),
-        finished.is_err().then_some(member),
+        &events::recording_finished(&take.id, finished.is_err()),
     );
     SavedTake {
         recording_id: take.recording_id,
-        finished,
+        has_sound: !matches!(finished, Ok(None)),
+        fault: finished.err().map(|error| StorageFault::of(&error)),
     }
 }
 
@@ -460,51 +503,40 @@ async fn settle_take(
     rooms: &Rooms,
     storage: &Arc<Storage>,
     (project_id, member): (i64, MemberId),
-    saved: SavedTake,
-) -> Result<(), BoxedError> {
-    let SavedTake {
-        recording_id,
-        finished,
-    } = saved;
-    let changed = match &finished {
-        Ok(None) => false,
-        Ok(Some(_)) => {
-            refresh_peaks(storage, recording_id).await;
-            true
-        }
-        Err(_) => write_peaks(storage, recording_id).await.is_ok(),
-    };
-    if changed {
-        rooms.broadcast_event(project_id, &events::recording_changed(recording_id), None);
+    saved: &SavedTake,
+) {
+    if saved.has_sound {
+        refresh_peaks(storage, saved.recording_id).await;
+        let changed = events::recording_changed(saved.recording_id);
+        rooms.broadcast_event(project_id, &changed);
     }
     rooms.end_session(project_id, member);
-    if matches!(finished, Ok(Some(_))) {
+    if saved.has_sound {
         announce_recordings(rooms, storage, project_id).await;
     }
-    finished.map(|_| ())
 }
 
 async fn change_history(rooms: &Rooms, connection: &Connection, recording_id: i64, applied: bool) {
-    claim_room(rooms, &connection.storage, connection.project_id).await;
-    if !begin_after_save(rooms, connection).await {
+    let Connection {
+        project_id,
+        member,
+        storage,
+        ..
+    } = connection;
+    claim_room(rooms, storage, *project_id).await;
+    if !begin_after_save(|| rooms.begin_saving(*project_id, *member)).await {
         return;
     }
-    rooms.save_session(connection.project_id, connection.member);
-    let changed = set_fresh_applied(
-        &connection.storage,
-        connection.project_id,
-        recording_id,
-        applied,
-    )
-    .await;
-    rooms.end_session(connection.project_id, connection.member);
+    save_left(rooms, storage, *project_id).await;
+    let owner = (*project_id, recording_id);
+    let changed = match require_earlier_takes(storage, owner).await {
+        Ok(()) => set_fresh_applied(storage, owner, applied).await,
+        Err(earlier) => Err(earlier.into()),
+    };
+    rooms.end_session(*project_id, *member);
     if let Ok(Some(_)) = changed {
-        rooms.broadcast_event(
-            connection.project_id,
-            &events::recording_changed(recording_id),
-            None,
-        );
-        announce_recordings(rooms, &connection.storage, connection.project_id).await;
+        rooms.broadcast_event(*project_id, &events::recording_changed(recording_id));
+        announce_recordings(rooms, storage, *project_id).await;
     }
 }
 
@@ -534,7 +566,7 @@ pub(crate) async fn insert_take(
     rooms.end_session(project_id, editor);
     let outcome = written?;
     if outcome == TakeInsert::Inserted {
-        rooms.broadcast_event(project_id, &events::recording_changed(recording_id), None);
+        rooms.broadcast_event(project_id, &events::recording_changed(recording_id));
         announce_recordings(rooms, storage, project_id).await;
     }
     Ok(outcome)
@@ -561,46 +593,33 @@ async fn write_inserted_take(
 
 pub(crate) async fn announce_recordings(rooms: &Rooms, storage: &Arc<Storage>, project_id: i64) {
     if let Ok(recordings) = read_recordings(storage, project_id).await {
-        rooms.broadcast_event(project_id, &events::recording_list(&recordings), None);
+        rooms.broadcast_event(project_id, &events::recording_list(&recordings));
     }
 }
 
-struct RecordingStart {
-    format: TakeFormat,
-    session_id: String,
-    recording_id: i64,
-}
-
-fn read_recording_start(event: &serde_json::Map<String, Value>) -> Option<RecordingStart> {
+fn read_recording_start(event: &serde_json::Map<String, Value>) -> Option<TakeStart> {
     let recording_id = read_integer(event.get("recordingId")?)?;
     let sample_rate = read_integer(event.get("sampleRate")?)?;
     let frame_count = read_integer(event.get("frameCount")?)?;
     let latency_frame_count = read_integer(event.get("latencyFrameCount")?)?;
-    let session_id = match event.get("sessionId") {
+    let take_id = match event.get("sessionId") {
         Some(id) => id.as_str()?.to_owned(),
         None => Uuid::new_v4().to_string(),
     };
     let tempo = event.get("tempo").map_or(Some(1.0), Value::as_f64)?;
     let transpose = event.get("transpose").map_or(Some(0), read_integer)?;
     let octave = event.get("octave").map_or(Some(0), read_integer)?;
-    if sample_rate == 0
-        || frame_count < 0
-        || latency_frame_count < 0
-        || !tempo.is_finite()
-        || tempo <= 0.0
-    {
-        return None;
-    }
-    Some(RecordingStart {
-        format: TakeFormat {
-            sample_rate,
-            frame_count,
-            tempo,
-            transpose,
-            octave,
-        },
-        session_id,
+    let format = TakeFormat {
+        sample_rate,
+        frame_count,
+        tempo,
+        transpose,
+        octave,
+    };
+    (latency_frame_count >= 0 && format.is_valid()).then_some(TakeStart {
+        take_id,
         recording_id,
+        format,
     })
 }
 
@@ -623,31 +642,41 @@ fn read_integer(json_value: &Value) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use std::{sync::Arc, time::Duration};
+    use std::{
+        path::{Path, PathBuf},
+        sync::Arc,
+        time::Duration,
+    };
 
-    use axum::Router;
+    use axum::{
+        Router,
+        body::Body,
+        http::{Request, StatusCode},
+    };
     use futures_util::{SinkExt, StreamExt};
     use serde_json::{Value, json};
-    use tokio::{net::TcpListener, task::JoinHandle, time::timeout};
+    use tokio::{net::TcpListener, runtime::Handle, task::JoinHandle, time::timeout};
     use tokio_tungstenite::{
         connect_async,
         tungstenite::{Message as ClientMessage, Utf8Bytes},
     };
+    use tower::ServiceExt;
 
-    use musetric_db::{RecordingLayer, RecordingPiece};
+    use musetric_db::{OpenOptions, RecordingLayer, RecordingPiece, open_database};
 
     use super::{
-        Rooms,
+        HostedTake, InsertedTake, Rooms, TakeInsert, TakeStart, TakeState,
         channel::{HEARTBEAT, Heartbeat},
-        packet,
+        insert_take, packet,
         session::Session,
     };
     use crate::{
         blobs::recording_area,
-        recording::{TakeFormat, read_sounding, recover_takes},
+        recording::{TakeFormat, read_recordings, read_sounding, recover_takes},
         routes::{self, RouteState},
         storage::Storage,
         test_workspace::{Workspace, create_route_state},
+        wav::create_header,
     };
 
     const PROJECT: &str = "
@@ -668,6 +697,7 @@ mod tests {
     const SECOND_TAKE: &str = "second-take";
     const THIRD_TAKE: &str = "third-take";
     const SILENCE: Duration = Duration::from_millis(300);
+    const PATIENCE: Duration = Duration::from_secs(10);
     const SHORT_WINDOW: Duration = Duration::from_secs(1);
     const LONG_WINDOW: Duration = Duration::from_secs(10);
 
@@ -716,7 +746,7 @@ mod tests {
         socket
     }
 
-    async fn receive_data(socket: &mut ClientSocket) -> ClientMessage {
+    async fn next_data(socket: &mut ClientSocket) -> ClientMessage {
         loop {
             let received_message = socket
                 .next()
@@ -730,6 +760,12 @@ mod tests {
                 return received_message;
             }
         }
+    }
+
+    async fn receive_data(socket: &mut ClientSocket) -> ClientMessage {
+        timeout(PATIENCE, next_data(socket))
+            .await
+            .expect("the server should answer in time")
     }
 
     async fn receive_json(socket: &mut ClientSocket) -> Value {
@@ -791,11 +827,23 @@ mod tests {
         chunk_at(start_frame, 0, samples)
     }
 
+    async fn skip_lists(socket: &mut ClientSocket) -> Value {
+        loop {
+            let event = receive_json(socket).await;
+            if event["type"] != "recording.list" {
+                return event;
+            }
+        }
+    }
+
+    fn finished(session_id: &str, unsaved: bool) -> Value {
+        json!({ "type": "recording.finished", "sessionId": session_id, "unsaved": unsaved })
+    }
+
     async fn finish_take(owner: &mut ClientSocket, listener: &mut ClientSocket, session_id: &str) {
         send_json(owner, json!({ "type": "recording.finish" })).await;
-        let finished = json!({ "type": "recording.finished", "sessionId": session_id });
-        assert_eq!(receive_json(owner).await, finished);
-        assert_eq!(receive_json(listener).await, finished);
+        assert_eq!(receive_json(owner).await, finished(session_id, false));
+        assert_eq!(receive_json(listener).await, finished(session_id, false));
     }
 
     async fn expect_listed(socket: &mut ClientSocket, histories: &[(bool, bool)]) {
@@ -952,6 +1000,45 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        reason = "the fixture is short and its samples are within the 16-bit range"
+    )]
+    async fn stores_the_exact_bytes_of_a_take_without_a_gap() {
+        const PACKET_FRAMES: usize = 1500;
+        const FRAMES: usize = 20 * PACKET_FRAMES;
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, FRAMES).await;
+        let voice: Vec<f32> = (0..FRAMES)
+            .map(|frame| (frame * 7919 % 65_537) as f32 / 32_768.0 - 1.0)
+            .collect();
+
+        for (index, samples) in voice.chunks(PACKET_FRAMES).enumerate() {
+            let offset = u32::try_from(index * PACKET_FRAMES).expect("the offset should fit");
+            sing_packet(&mut owner, chunk_at(0, offset, samples)).await;
+        }
+        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
+
+        let mut expected =
+            create_header(u32::try_from(FRAMES).expect("the take should fit"), 48000);
+        for sample in &voice {
+            let scale = 32768.0 - f64::from(u8::from(*sample >= 0.0));
+            let level = (f64::from(*sample) * scale) as i16;
+            expected.extend_from_slice(&level.to_le_bytes());
+        }
+        let stored = std::fs::read(musetric_db::blob_path(
+            &storage.blobs_path,
+            &stored_pieces(&storage)[0].blob_id,
+        ))
+        .expect("the recording piece should exist");
+        assert!(stored == expected, "the stored file differs");
+    }
+
     async fn serve_parking(
         workspace: &Workspace,
         storage: Arc<Storage>,
@@ -976,10 +1063,7 @@ mod tests {
     }
 
     async fn expect_committed(socket: &mut ClientSocket, session_id: &str) {
-        assert_eq!(
-            receive_json(socket).await,
-            json!({ "type": "recording.finished", "sessionId": session_id })
-        );
+        assert_eq!(receive_json(socket).await, finished(session_id, false));
         assert_eq!(
             receive_json(socket).await,
             json!({ "type": "recording.changed", "recordingId": 1 })
@@ -1148,7 +1232,7 @@ mod tests {
         send_json(&mut listener, start_message(LISTENER_TAKE, FRAME_COUNT)).await;
         assert_eq!(
             receive_json(&mut listener).await,
-            json!({ "type": "recording.finished", "sessionId": LISTENER_TAKE })
+            finished(LISTENER_TAKE, false)
         );
 
         send_packet(&mut listener, chunk(0, &[0.5_f32])).await;
@@ -1158,14 +1242,11 @@ mod tests {
         send_json(&mut listener, json!({ "type": "recording.finish" })).await;
         assert_eq!(
             receive_json(&mut listener).await,
-            json!({ "type": "recording.finished", "sessionId": LISTENER_TAKE })
+            finished(LISTENER_TAKE, false)
         );
 
         send_json(&mut owner, json!({ "type": "recording.finish" })).await;
-        assert_eq!(
-            receive_json(&mut owner).await,
-            json!({ "type": "recording.finished", "sessionId": OWNER_TAKE })
-        );
+        assert_eq!(receive_json(&mut owner).await, finished(OWNER_TAKE, false));
     }
 
     #[tokio::test]
@@ -1226,6 +1307,12 @@ mod tests {
             usize::try_from(reused.frame_count).expect("the frame count should be positive"),
             FRAME_COUNT
         );
+    }
+
+    async fn sing_a_take_before(owner: &mut ClientSocket, listener: &mut ClientSocket, next: &str) {
+        sing(owner, 0, &[0.25; 4]).await;
+        commit_take(owner, listener, OWNER_TAKE).await;
+        restart_take(owner, next).await;
     }
 
     #[tokio::test]
@@ -1347,9 +1434,7 @@ mod tests {
         let storage = workspace.create_storage();
         let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
         let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
-        sing(&mut owner, 0, &[0.25; 4]).await;
-        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
-        restart_take(&mut owner, SECOND_TAKE).await;
+        sing_a_take_before(&mut owner, &mut listener, SECOND_TAKE).await;
         sing(&mut owner, 4, &[0.5; 2]).await;
         commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
         let lost = &stored_pieces(&storage)[0].blob_id;
@@ -1501,10 +1586,7 @@ mod tests {
 
         send_json(&mut owner, start).await;
 
-        assert_eq!(
-            receive_json(&mut owner).await,
-            json!({ "type": "recording.finished", "sessionId": OWNER_TAKE })
-        );
+        assert_eq!(receive_json(&mut owner).await, finished(OWNER_TAKE, false));
         let hidden = storage
             .database
             .recording(2)
@@ -1695,8 +1777,109 @@ mod tests {
         events
     }
 
+    const REFUSE_PIECES: &str = "
+      CREATE TRIGGER refuse_piece BEFORE INSERT ON RecordingPiece
+      BEGIN SELECT RAISE(ABORT, 'refused'); END;
+    ";
+    const REFUSE_FIRST_RECORDING: &str = "
+      CREATE TRIGGER refuse_piece BEFORE INSERT ON RecordingPiece WHEN NEW.recordingId = 1
+      BEGIN SELECT RAISE(ABORT, 'refused'); END;
+    ";
+    const ACCEPT_PIECES: &str = "DROP TRIGGER refuse_piece;";
+
+    async fn expect_left(socket: &mut ClientSocket, causes: &[Value]) {
+        let listed = receive_json(socket).await;
+        assert_eq!(listed["type"], "recording.list");
+        let recordings = listed["recordings"]
+            .as_array()
+            .expect("the list should hold recordings");
+        let found: Vec<&Value> = recordings
+            .iter()
+            .map(|recording| &recording["unsaved"])
+            .collect();
+        assert_eq!(found, causes.iter().collect::<Vec<_>>());
+    }
+
+    async fn leave_take(owner: &mut ClientSocket, session_id: &str) {
+        send_json(owner, json!({ "type": "recording.finish" })).await;
+        assert_eq!(skip_lists(owner).await, finished(session_id, true));
+        assert_eq!(receive_json(owner).await["type"], "recording.changed");
+        assert_eq!(receive_json(owner).await["type"], "recording.list");
+    }
+
+    fn list_paths(directory: &Path) -> Vec<PathBuf> {
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            return Vec::new();
+        };
+        let mut paths: Vec<PathBuf> = entries
+            .map(|entry| entry.expect("the entry should be readable").path())
+            .collect();
+        paths.sort();
+        paths
+    }
+
+    fn left_folders(storage: &Storage) -> Vec<PathBuf> {
+        list_paths(&recording_area(&storage.work_path, 1))
+    }
+
+    fn blob_files(storage: &Storage) -> Vec<PathBuf> {
+        list_paths(&storage.blobs_path)
+            .iter()
+            .flat_map(|first| list_paths(first))
+            .flat_map(|second| list_paths(&second))
+            .collect()
+    }
+
+    const fn song_format() -> TakeFormat {
+        TakeFormat {
+            sample_rate: 48000,
+            frame_count: 8,
+            tempo: 1.0,
+            transpose: 0,
+            octave: 0,
+        }
+    }
+
+    async fn crash_take(storage: &Arc<Storage>, runs: &[(u32, [f32; 2])]) -> PathBuf {
+        let before = left_folders(storage);
+        let mut crashed =
+            Session::create(storage, (1, 1), song_format(), Some(OWNER_TAKE.to_owned()))
+                .await
+                .expect("the take should open");
+        for (start_frame, samples) in runs {
+            crashed
+                .write_chunk(*start_frame, 0, samples)
+                .await
+                .expect("the chunk should reach the disk");
+        }
+        drop(crashed);
+        left_folders(storage)
+            .into_iter()
+            .find(|folder| !before.contains(folder))
+            .expect("the take should leave its folder")
+    }
+
+    fn run_files(folder: &Path) -> Vec<String> {
+        let bytes = std::fs::read(folder.join("take.json")).expect("the take should be listed");
+        let manifest: Value = serde_json::from_slice(&bytes).expect("the list should be json");
+        manifest["runs"]
+            .as_array()
+            .expect("the take should hold runs")
+            .iter()
+            .filter_map(|run| Some(run["blobId"].as_str()?.to_owned()))
+            .collect()
+    }
+
+    fn publish_file(storage: &Storage, folder: &Path, blob_id: &str) -> PathBuf {
+        let published = musetric_db::blob_path(&storage.blobs_path, blob_id);
+        let directory = published.parent().expect("a blob should have a directory");
+        std::fs::create_dir_all(directory).expect("the directory should be created");
+        std::fs::rename(folder.join(blob_id), &published).expect("the run should move");
+        published
+    }
+
     #[tokio::test]
-    async fn ends_a_take_that_cannot_be_saved_for_every_member_and_restores_the_wave() {
+    async fn tells_every_member_that_a_take_is_not_saved_and_restores_the_wave() {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
@@ -1704,27 +1887,536 @@ mod tests {
         let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
         let silent = read_wave(&storage).await;
         sing(&mut owner, 0, &[0.5; 4]).await;
-        workspace.seed(
-            "CREATE TRIGGER refuse_piece BEFORE INSERT ON RecordingPiece
-             BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;",
-        );
+        let live = read_recordings(&storage, 1)
+            .await
+            .expect("the recordings should be readable");
+        assert_eq!(live[0].unsaved, []);
+        workspace.seed(REFUSE_PIECES);
 
         send_json(&mut owner, json!({ "type": "recording.finish" })).await;
 
+        for socket in [&mut owner, &mut listener] {
+            assert_eq!(receive_json(socket).await, finished(OWNER_TAKE, true));
+            assert_eq!(
+                receive_json(socket).await,
+                json!({ "type": "recording.changed", "recordingId": 1 })
+            );
+            expect_left(socket, &[json!(["failed"])]).await;
+        }
+        assert_eq!(read_wave(&storage).await, silent);
+        assert_eq!(left_folders(&storage).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn saves_a_left_take_once_its_project_opens_again() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let mut owner = connect(&base).await;
+        restart_take(&mut owner, OWNER_TAKE).await;
+        sing(&mut owner, 2, &[0.5; 4]).await;
+        workspace.seed(REFUSE_PIECES);
+        leave_take(&mut owner, OWNER_TAKE).await;
+        workspace.seed(ACCEPT_PIECES);
+
+        let mut opened = connect(&base).await;
+
+        for socket in [&mut owner, &mut opened] {
+            assert_eq!(receive_json(socket).await, finished(OWNER_TAKE, false));
+            assert_eq!(
+                receive_json(socket).await,
+                json!({ "type": "recording.changed", "recordingId": 1 })
+            );
+            expect_left(socket, &[json!([])]).await;
+        }
         assert_eq!(
-            receive_json(&mut listener).await,
-            json!({ "type": "recording.finished", "sessionId": OWNER_TAKE })
+            composite(&storage).await,
+            [0, 0, HALF, HALF, HALF, HALF, 0, 0]
         );
+        assert_eq!(left_folders(&storage).len(), 0);
+    }
+
+    #[tokio::test]
+    async fn answers_a_page_before_the_take_left_in_its_project_is_saved() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        crash_take(&storage, &[(0, [0.5; 2])]).await;
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let options = OpenOptions { foreign_keys: true };
+        let writer = open_database(&workspace.database_path(), &options)
+            .expect("the database should open twice");
+        writer
+            .execute_batch("BEGIN IMMEDIATE")
+            .expect("no one else should write");
+
+        let mut opened = connect(&base).await;
+        send_json(
+            &mut opened,
+            json!({ "type": "recording.resume", "sessionId": SECOND_TAKE }),
+        )
+        .await;
+
         assert_eq!(
-            receive_json(&mut listener).await,
-            json!({ "type": "recording.changed", "recordingId": 1 })
+            receive_json(&mut opened).await,
+            finished(SECOND_TAKE, false)
         );
+        writer
+            .execute_batch("COMMIT")
+            .expect("the writer should let go");
+        expect_committed(&mut opened, OWNER_TAKE).await;
+    }
+
+    #[tokio::test]
+    async fn saves_a_take_that_lies_in_the_one_folder_of_the_version_before() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let folder = crash_take(&storage, &[(2, [0.5; 2]), (6, [0.25; 2])]).await;
+        let old = recording_area(&storage.work_path, 1);
+        for file in list_paths(&folder) {
+            let name = file.file_name().expect("a file should have a name");
+            std::fs::rename(&file, old.join(name)).expect("the file should move");
+        }
+        std::fs::remove_dir(&folder).expect("the folder should be empty");
+        let mut next = Session::create(&storage, (1, 1), song_format(), None)
+            .await
+            .expect("the next take should open beside it");
+        next.write_chunk(0, 0, &[0.75; 1])
+            .await
+            .expect("the next take should be written");
+        let listed = read_recordings(&storage, 1)
+            .await
+            .expect("the recordings should be readable");
+        let causes: Vec<_> = listed[0].unsaved.iter().map(|fault| fault.name()).collect();
+        assert_eq!(causes, ["failed"]);
+
+        recover_takes(&storage).await;
+
+        assert_eq!(
+            composite(&storage).await,
+            [0, 0, HALF, HALF, 0, 0, QUARTER, QUARTER]
+        );
+        next.finish(&storage)
+            .await
+            .expect("the next take should be saved");
+        assert_eq!(composite(&storage).await[0], THREE_QUARTERS);
+        assert_eq!(left_folders(&storage).len(), 0);
+    }
+
+    #[tokio::test]
+    async fn tells_a_page_that_comes_back_whether_its_take_is_saved() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let mut owner = connect(&base).await;
+        restart_take(&mut owner, OWNER_TAKE).await;
+        sing(&mut owner, 0, &[0.5; 4]).await;
+        workspace.seed(REFUSE_PIECES);
+        leave_take(&mut owner, OWNER_TAKE).await;
+        drop(owner);
+        let resume = json!({ "type": "recording.resume", "sessionId": OWNER_TAKE });
+
+        let mut refused = connect(&base).await;
+        expect_left(&mut refused, &[json!(["failed"])]).await;
+        send_json(&mut refused, resume.clone()).await;
+        assert_eq!(receive_json(&mut refused).await, finished(OWNER_TAKE, true));
+        drop(refused);
+
+        workspace.seed(ACCEPT_PIECES);
+        let mut saved = connect(&base).await;
+        expect_committed(&mut saved, OWNER_TAKE).await;
+        send_json(&mut saved, resume).await;
+        assert_eq!(receive_json(&mut saved).await, finished(OWNER_TAKE, false));
+    }
+
+    #[tokio::test]
+    async fn keeps_only_what_was_sung_however_often_a_take_fails_to_save() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
+        sing_a_take_before(&mut owner, &mut listener, SECOND_TAKE).await;
+        sing(&mut owner, 2, &[0.5; 4]).await;
+        commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
+        let stored = blob_files(&storage);
+        restart_take(&mut owner, THIRD_TAKE).await;
+        sing(&mut owner, 0, &[0.75; 2]).await;
+        sing(&mut owner, 1, &[0.75; 2]).await;
+        workspace.seed(REFUSE_PIECES);
+
+        leave_take(&mut owner, THIRD_TAKE).await;
+        for _ in 0..3 {
+            recover_takes(&storage).await;
+        }
+
+        let folders = left_folders(&storage);
+        let [folder] = &folders[..] else {
+            panic!("the take should leave one folder: {folders:?}");
+        };
+        let mut expected = run_files(folder);
+        expected.push("take.json".to_owned());
+        expected.sort();
+        let names: Vec<String> = list_paths(folder)
+            .iter()
+            .filter_map(|path| Some(path.file_name()?.to_str()?.to_owned()))
+            .collect();
+        assert_eq!(names, expected);
+        assert_eq!(names.len(), 3);
+        assert_eq!(blob_files(&storage), stored);
+    }
+
+    #[tokio::test]
+    async fn records_on_beside_a_take_that_cannot_be_saved() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        workspace.seed(SECOND_RECORDING);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let mut owner = connect(&base).await;
+        workspace.seed(REFUSE_FIRST_RECORDING);
+        restart_take(&mut owner, OWNER_TAKE).await;
+        sing(&mut owner, 0, &[0.25; 4]).await;
+        leave_take(&mut owner, OWNER_TAKE).await;
+        send_json(&mut owner, start_message(THIRD_TAKE, SONG_FRAME_COUNT)).await;
+        assert_eq!(receive_json(&mut owner).await["type"], "recording.list");
+        assert_eq!(receive_json(&mut owner).await["type"], "recording.started");
+        sing(&mut owner, 2, &[0.5; 4]).await;
+        leave_take(&mut owner, THIRD_TAKE).await;
+        assert_eq!(left_folders(&storage).len(), 2);
+
+        storage
+            .writer
+            .activate_recording(1, 2)
+            .expect("the second recording should become active");
+        let mut start = start_message(SECOND_TAKE, SONG_FRAME_COUNT);
+        start["recordingId"] = json!(2);
+        send_json(&mut owner, start).await;
+        assert_eq!(receive_json(&mut owner).await["type"], "recording.list");
+        assert_eq!(receive_json(&mut owner).await["type"], "recording.started");
+        send_packet(&mut owner, chunk(4, &[0.25; 2])).await;
+        assert_eq!(receive_json(&mut owner).await["recordingId"], 2);
+        send_json(&mut owner, json!({ "type": "recording.finish" })).await;
+        assert_eq!(skip_lists(&mut owner).await, finished(SECOND_TAKE, false));
         assert_eq!(
             receive_json(&mut owner).await,
-            json!({ "type": "recording.changed", "recordingId": 1 })
+            json!({ "type": "recording.changed", "recordingId": 2 })
         );
-        assert_eq!(receive_json(&mut owner).await["type"], "error");
-        assert_eq!(read_wave(&storage).await, silent);
+        expect_left(&mut owner, &[json!(["failed", "failed"]), json!([])]).await;
+
+        workspace.seed(ACCEPT_PIECES);
+        recover_takes(&storage).await;
+
+        assert_eq!(
+            composite(&storage).await,
+            [QUARTER, QUARTER, HALF, HALF, HALF, HALF, 0, 0]
+        );
+        assert_eq!(left_folders(&storage).len(), 0);
+    }
+
+    async fn leave_take_at(owner: &mut ClientSocket, session_id: &str, sung: (u32, [f32; 4])) {
+        send_json(owner, start_message(session_id, SONG_FRAME_COUNT)).await;
+        assert_eq!(skip_lists(owner).await["type"], "recording.started");
+        sing(owner, sung.0, &sung.1).await;
+        leave_take(owner, session_id).await;
+    }
+
+    async fn ask_history(owner: &mut ClientSocket, change: &str, changes: usize) {
+        expect_settled(owner).await;
+        send_json(owner, json!({ "type": change, "recordingId": 1 })).await;
+        let told = json!({ "type": "recording.changed", "recordingId": 1 });
+        for _ in 0..changes {
+            while receive_json(owner).await != told {}
+        }
+        expect_settled(owner).await;
+    }
+
+    async fn expect_settled(owner: &mut ClientSocket) {
+        while timeout(SILENCE, next_data(owner)).await.is_ok() {}
+    }
+
+    #[tokio::test]
+    async fn lays_a_take_saved_later_under_every_take_sung_after_it() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let mut owner = connect(&base).await;
+        workspace.seed(REFUSE_PIECES);
+        leave_take_at(&mut owner, OWNER_TAKE, (0, [0.25; 4])).await;
+        send_json(&mut owner, start_message(SECOND_TAKE, SONG_FRAME_COUNT)).await;
+        assert_eq!(skip_lists(&mut owner).await["type"], "recording.started");
+        sing(&mut owner, 0, &[0.5; 2]).await;
+        workspace.seed(ACCEPT_PIECES);
+
+        send_json(&mut owner, json!({ "type": "recording.finish" })).await;
+
+        for saved in [OWNER_TAKE, SECOND_TAKE] {
+            assert_eq!(skip_lists(&mut owner).await, finished(saved, false));
+            assert_eq!(receive_json(&mut owner).await["type"], "recording.changed");
+        }
+        expect_settled(&mut owner).await;
+        let sung = [HALF, HALF, QUARTER, QUARTER, 0, 0, 0, 0];
+        assert_eq!(composite(&storage).await, sung);
+        ask_history(&mut owner, "recording.undo", 1).await;
+        let before = [QUARTER, QUARTER, QUARTER, QUARTER, 0, 0, 0, 0];
+        assert_eq!(composite(&storage).await, before);
+        assert_eq!(left_folders(&storage).len(), 0);
+    }
+
+    struct HiddenList {
+        list: PathBuf,
+        kept: PathBuf,
+    }
+
+    impl HiddenList {
+        fn of(folder: &Path) -> Self {
+            let list = folder.join("take.json");
+            let kept = folder.join("hidden.json");
+            std::fs::rename(&list, &kept).expect("the list should move");
+            std::fs::create_dir(&list).expect("a directory should take its place");
+            Self { list, kept }
+        }
+
+        fn show(self) {
+            std::fs::remove_dir(&self.list).expect("the directory should go");
+            std::fs::rename(&self.kept, &self.list).expect("the list should come back");
+        }
+    }
+
+    #[tokio::test]
+    async fn inserts_no_loop_try_over_a_take_that_waits() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let folder = crash_take(&storage, &[(0, [0.25; 2]), (2, [0.25; 2])]).await;
+        let hidden = HiddenList::of(&folder);
+        let rooms = Rooms::create();
+        let insert = || {
+            let inserted = InsertedTake {
+                format: song_format(),
+                start_frame: 1,
+                samples: vec![0.5; 2],
+            };
+            insert_take(&rooms, &storage, (1, 1), inserted)
+        };
+
+        assert!(insert().await.is_err());
+        assert_eq!(left_folders(&storage), [folder]);
+        hidden.show();
+
+        assert_eq!(insert().await.ok(), Some(TakeInsert::Inserted));
+        let sung = [QUARTER, HALF, HALF, QUARTER, 0, 0, 0, 0];
+        assert_eq!(composite(&storage).await, sung);
+    }
+
+    #[tokio::test]
+    async fn removes_an_unsaved_take_with_its_recording() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        workspace.seed(SECOND_RECORDING);
+        let storage = workspace.create_storage();
+        crash_take(&storage, &[(0, [0.25; 2])]).await;
+        workspace.seed(REFUSE_PIECES);
+        let state = create_route_state(&workspace, Arc::clone(&storage)).await;
+        let request = Request::delete("/api/project/1/recording/1/remove")
+            .body(Body::empty())
+            .expect("the request should be valid");
+
+        let removed = routes::create_router(state)
+            .oneshot(request)
+            .await
+            .expect("the router should answer");
+
+        assert_eq!(removed.status(), StatusCode::OK);
+        assert_eq!(left_folders(&storage).len(), 0);
+    }
+
+    #[tokio::test]
+    async fn keeps_a_take_waiting_behind_the_one_before_it() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let mut owner = connect(&base).await;
+        workspace.seed(REFUSE_PIECES);
+        leave_take_at(&mut owner, OWNER_TAKE, (0, [0.25; 4])).await;
+        let hidden = HiddenList::of(&left_folders(&storage)[0]);
+        workspace.seed(ACCEPT_PIECES);
+
+        leave_take_at(&mut owner, SECOND_TAKE, (2, [0.5; 4])).await;
+        recover_takes(&storage).await;
+        assert_eq!(composite(&storage).await, [0; 8]);
+
+        hidden.show();
+        recover_takes(&storage).await;
+        let sung = [QUARTER, QUARTER, HALF, HALF, HALF, HALF, 0, 0];
+        assert_eq!(composite(&storage).await, sung);
+        ask_history(&mut owner, "recording.undo", 1).await;
+        let before = [QUARTER, QUARTER, QUARTER, QUARTER, 0, 0, 0, 0];
+        assert_eq!(composite(&storage).await, before);
+    }
+
+    #[tokio::test]
+    async fn leaves_nothing_of_a_take_without_a_sound_beside_one_that_waits() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let mut owner = connect(&base).await;
+        workspace.seed(REFUSE_PIECES);
+        leave_take_at(&mut owner, OWNER_TAKE, (0, [0.25; 4])).await;
+        let left = left_folders(&storage);
+        send_json(&mut owner, start_message(SECOND_TAKE, SONG_FRAME_COUNT)).await;
+        assert_eq!(skip_lists(&mut owner).await["type"], "recording.started");
+
+        send_json(&mut owner, json!({ "type": "recording.finish" })).await;
+
+        assert_eq!(skip_lists(&mut owner).await, finished(SECOND_TAKE, false));
+        assert_eq!(left_folders(&storage), left);
+    }
+
+    #[tokio::test]
+    async fn undoes_nothing_while_a_take_waits_and_then_that_take() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
+        sing(&mut owner, 0, &[0.5; 2]).await;
+        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
+        workspace.seed(REFUSE_PIECES);
+        leave_take_at(&mut owner, SECOND_TAKE, (4, [0.25; 4])).await;
+
+        let kept = [HALF, HALF, 0, 0, 0, 0, 0, 0];
+        for change in ["recording.undo", "recording.redo"] {
+            ask_history(&mut owner, change, 0).await;
+            assert_eq!(composite(&storage).await, kept);
+        }
+        let listed = read_recordings(&storage, 1)
+            .await
+            .expect("the recordings should be readable");
+        assert!(!listed[0].history.can_undo && !listed[0].history.can_redo);
+
+        workspace.seed(ACCEPT_PIECES);
+        ask_history(&mut owner, "recording.undo", 2).await;
+        assert_eq!(composite(&storage).await, kept);
+        ask_history(&mut owner, "recording.redo", 1).await;
+        let both = [HALF, HALF, 0, 0, QUARTER, QUARTER, QUARTER, QUARTER];
+        assert_eq!(composite(&storage).await, both);
+    }
+
+    #[tokio::test]
+    async fn saves_a_take_over_a_file_cut_short_and_keeps_its_beginning() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
+        sing(&mut owner, 0, &[0.25; 8]).await;
+        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
+        let sung = stored_pieces(&storage).remove(0).blob_id;
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(musetric_db::blob_path(&storage.blobs_path, &sung))
+            .expect("the file should open");
+        file.set_len(44 + 3 * 2).expect("the file should be cut");
+        drop(file);
+
+        restart_take(&mut owner, SECOND_TAKE).await;
+        sing(&mut owner, 2, &[0.5; 4]).await;
+        commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
+        restart_take(&mut owner, THIRD_TAKE).await;
+        sing(&mut owner, 5, &[0.5; 2]).await;
+        commit_take(&mut owner, &mut listener, THIRD_TAKE).await;
+
+        let with_both = [QUARTER, QUARTER, HALF, HALF, HALF, HALF, HALF, 0];
+        assert_eq!(composite(&storage).await, with_both);
+        ask_history(&mut owner, "recording.undo", 1).await;
+        let with_second = [QUARTER, QUARTER, HALF, HALF, HALF, HALF, 0, 0];
+        assert_eq!(composite(&storage).await, with_second);
+    }
+
+    #[tokio::test]
+    async fn keeps_a_take_whose_list_of_runs_cannot_be_read() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let folder = crash_take(&storage, &[(0, [0.5; 2])]).await;
+        std::fs::write(folder.join("take.json"), "").expect("the list should be emptied");
+        let left = list_paths(&folder);
+        crash_take(&storage, &[(4, [0.5; 2])]).await;
+
+        recover_takes(&storage).await;
+        assert_eq!(composite(&storage).await, [0, 0, 0, 0, HALF, HALF, 0, 0]);
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let mut owner = connect(&base).await;
+        expect_left(&mut owner, &[json!(["damaged"])]).await;
+        send_json(&mut owner, start_message(SECOND_TAKE, SONG_FRAME_COUNT)).await;
+        assert_eq!(receive_json(&mut owner).await["type"], "recording.list");
+        assert_eq!(receive_json(&mut owner).await["type"], "recording.started");
+        sing(&mut owner, 6, &[0.25; 2]).await;
+        send_json(&mut owner, json!({ "type": "recording.finish" })).await;
+
+        assert_eq!(skip_lists(&mut owner).await, finished(SECOND_TAKE, false));
+        let both = [0, 0, 0, 0, HALF, HALF, QUARTER, QUARTER];
+        assert_eq!(composite(&storage).await, both);
+        assert_eq!(list_paths(&folder), left);
+        let listed = read_recordings(&storage, 1)
+            .await
+            .expect("the recordings should be readable");
+        assert!(listed[0].history.can_undo);
+
+        workspace.seed("DELETE FROM Recording WHERE id = 1;");
+        recover_takes(&storage).await;
+        assert!(!folder.exists());
+    }
+
+    #[tokio::test]
+    async fn takes_every_run_back_before_it_saves_a_take_again() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let folder = crash_take(&storage, &[(0, [0.25; 2]), (4, [0.5; 2])]).await;
+        let runs = run_files(&folder);
+        let published: Vec<PathBuf> = runs
+            .iter()
+            .map(|run| publish_file(&storage, &folder, run))
+            .collect();
+        std::fs::remove_file(&published[0]).expect("the first run should be removed");
+        std::fs::create_dir(&published[0]).expect("a directory should take its place");
+
+        recover_takes(&storage).await;
+
+        assert!(folder.join(&runs[1]).is_file());
+        assert!(!published[1].exists());
+        assert!(folder.join("take.json").is_file());
+    }
+
+    #[tokio::test]
+    async fn saves_a_take_whose_published_files_were_taken_back() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let folder = crash_take(&storage, &[(0, [0.5; 2])]).await;
+        let run = run_files(&folder).remove(0);
+        workspace.seed(&format!(
+            "INSERT INTO RecordingPiece
+               (recordingId, blobId, layer, songStartFrame, frameCount, tempo, transpose, octave)
+             VALUES (1, '{run}', 'fresh', 0, 2, 1.0, 0, 0);"
+        ));
+        let listed = std::fs::read_to_string(folder.join("take.json"))
+            .expect("the list should be readable")
+            .replace("\"published\":[]", &format!("\"published\":[\"{run}\"]"));
+        std::fs::write(folder.join("take.json"), listed).expect("the list should be written");
+
+        recover_takes(&storage).await;
+
+        assert_eq!(composite(&storage).await, [HALF, HALF, 0, 0, 0, 0, 0, 0]);
+        assert!(!folder.exists());
     }
 
     #[tokio::test]
@@ -1740,10 +2432,7 @@ mod tests {
         send_json(&mut owner, json!({ "type": "recording.finish" })).await;
 
         let events = collect_events(&mut listener).await;
-        assert_eq!(
-            events.first(),
-            Some(&json!({ "type": "recording.finished", "sessionId": OWNER_TAKE }))
-        );
+        assert_eq!(events.first(), Some(&finished(OWNER_TAKE, false)));
         assert!(
             events
                 .iter()
@@ -1818,11 +2507,84 @@ mod tests {
         assert_eq!(
             events,
             [
-                json!({ "type": "recording.finished", "sessionId": OWNER_TAKE }),
+                finished(OWNER_TAKE, false),
                 json!({ "type": "recording.changed", "recordingId": 1 }),
             ]
         );
         assert_eq!(stored_pieces(&storage).len(), 1);
         drop(owner);
+    }
+
+    async fn fill_a_page_that_does_not_read(
+        workspace: &Workspace,
+        storage: &Arc<Storage>,
+        heartbeat: Heartbeat,
+    ) -> (ClientSocket, TestServer, Arc<Rooms>, HostedTake) {
+        const SECONDS: u32 = 300;
+        let mut state = create_route_state(workspace, Arc::clone(storage)).await;
+        state.rooms = Arc::new(Rooms::with_timing(heartbeat, SHORT_WINDOW));
+        let rooms = Arc::clone(&state.rooms);
+        let (base, server) = serve_state(state).await;
+        let mut page = connect(&base).await;
+        let start = TakeStart {
+            take_id: OWNER_TAKE.to_owned(),
+            recording_id: 1,
+            format: TakeFormat {
+                sample_rate: 48_000,
+                frame_count: 480_000,
+                tempo: 1.0,
+                transpose: 0,
+                octave: 0,
+            },
+        };
+        let host = (Arc::clone(&rooms), Arc::clone(storage));
+        let take = HostedTake::start(&Handle::current(), host, 1, start);
+        assert_eq!(receive_json(&mut page).await["type"], "recording.started");
+        for second in 0..SECONDS {
+            take.write(0, second * 48_000, vec![0.5; 48_000]);
+        }
+        (page, server, rooms, take)
+    }
+
+    #[tokio::test]
+    async fn closes_beside_a_page_that_does_not_read() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (_page, _server, rooms, take) =
+            fill_a_page_that_does_not_read(&workspace, &storage, HEARTBEAT).await;
+
+        timeout(Duration::from_secs(5), rooms.close())
+            .await
+            .expect("the host should close in time");
+
+        assert!(matches!(take.state(), TakeState::Ended(_)));
+        assert_ne!(stored_pieces(&storage).len(), 0);
+    }
+
+    async fn wait_for_an_empty_room(rooms: &Rooms) {
+        while rooms.has_members(1) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn lets_go_of_a_page_that_does_not_read() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let heartbeat = Heartbeat {
+            interval: Duration::from_millis(100),
+            silence: Duration::from_millis(500),
+        };
+        let (page, _server, rooms, mut take) =
+            fill_a_page_that_does_not_read(&workspace, &storage, heartbeat).await;
+
+        timeout(Duration::from_secs(5), wait_for_an_empty_room(&rooms))
+            .await
+            .expect("the host should let go of the page");
+
+        take.finish();
+        drop(page);
     }
 }

@@ -5,6 +5,9 @@ export const nameMaxLength = 64;
 
 export const nameSchema = z.string().trim().min(1).max(nameMaxLength);
 
+export const unsavedCauseSchema = z.enum(['diskFull', 'failed', 'damaged']);
+export type UnsavedCause = z.infer<typeof unsavedCauseSchema>;
+
 export const itemSchema = z.object({
   id: z.number(),
   name: z.string(),
@@ -13,6 +16,7 @@ export const itemSchema = z.object({
   canRedo: z.boolean(),
   empty: z.boolean(),
   lost: z.boolean(),
+  unsaved: z.array(unsavedCauseSchema),
 });
 export type Item = z.infer<typeof itemSchema>;
 

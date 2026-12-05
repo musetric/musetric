@@ -27,6 +27,20 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
 - The host (`write_chunk` in `src/realtime/session.rs`) and the engine
   (`findRun` in `packages/engine/src/project/takePages.worker.ts`) split a
   take into runs by the same rule: a change to one is a change to both.
+- A take comes from the socket of a page or, in an app, from a thread of its own
+  process through `EmbeddedServer::start_take` (`src/realtime/hosted.rs`). Both
+  are opened, stored and saved by the same functions of `src/realtime.rs`. The
+  thread never waits: its samples are held in memory until the disk takes them.
+- The takes of the process stand in a line: one begun while the last is being
+  saved is recorded after it, and is not refused.
+- Every page of the project gets `recording.started` and then the sound of such a
+  take as it is sung, in packets of `live` in `src/realtime/packet.rs`. What was
+  sung before the take was accepted comes joined into a few large ones, so a page
+  that reads misses nothing. One that does not read loses the packets past
+  `LIVE_PACKETS`, and its socket after the silence of the heartbeat.
+- A chunk whose offset is past the end of its run leaves a gap that the host
+  fills with a fade to silence and back (`Run::bridge`), so a gap neither clicks
+  nor lets an older take through.
 - It is the host of [the product](https://github.com/musetric/headquarters/blob/main/product.md#how-it-is-built): the units
   and checkpoints of a step are in `src/analysis/stage_attempt.rs`.
 - `crates/media` reads and writes the audio files of the host through
@@ -61,10 +75,25 @@ The host keeps a project's files in two folders.
   names.
 - `--work` holds what is not finished (`src/blobs.rs`): `upload/` the files of
   a request being read, `<project id>/<step>/` the area and checkpoints of a
-  step, `<project id>/recording/` the take being recorded, `mixdown/` the
-  exports of the last hour, and `executor-browser/` the profile of the
-  executor's browser. A step removes its area when it finishes and keeps it
-  after a failure or a pause, to resume from it.
+  step, `<project id>/recording/` a folder for each take that is not saved yet,
+  `mixdown/` the exports of the last hour, and `executor-browser/` the profile
+  of the executor's browser. A step removes its area when it finishes and keeps
+  it after a failure or a pause, to resume from it.
+
+A take's folder (`src/recording/area.rs`) holds its runs and `take.json`, which
+names them, and goes away once the recording has the take. A take that could
+not be saved, or whose host was killed, stays in it. The host saves it again at
+its start, when the project is opened, before and after the next take, and before an
+Undo, an export or an edit of the project (`save_left_takes` of
+`src/recording/manifest.rs`). The takes of a recording are saved in the order
+they were sung: while one of them waits, the later ones wait in folders of their
+own, and Undo and Redo change nothing, since a take that came later would lie
+over the newer ones. Until then the recording list names the cause in `unsaved`.
+Removing a recording removes its folders. One whose `take.json` is damaged can
+never be saved: it holds up no other take and stays until then, with the cause
+`damaged`. A new folder is named later than every one that is there, also when
+the clock of the computer went back. A take whose files lie straight in
+`recording/`, where the host put them before, is read the same way.
 
 What no project needs is removed: removing a project removes its folder under
 `--work`; at start the host empties `upload/` and `mixdown/`; at start and

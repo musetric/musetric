@@ -80,11 +80,26 @@ const KEPT_LOG_COUNT: usize = 20;
 #[cfg(target_os = "windows")]
 const WEBVIEW2_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --enable-unsafe-webgpu --disable-webgpu-blocklist --ignore-gpu-blocklist --force_high_performance_gpu --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if let Err(error) = run_app() {
         let _ = writeln!(io::stderr().lock(), "{STARTUP_FAILURE}{error}");
         exit(1);
+    }
+}
+
+#[cfg(mobile)]
+mod mobile {
+    #![cfg_attr(
+        target_os = "android",
+        expect(
+            clippy::too_many_arguments,
+            reason = "the JNI functions that tauri::mobile_entry_point writes take five arguments"
+        )
+    )]
+
+    #[tauri::mobile_entry_point]
+    fn run() {
+        super::run();
     }
 }
 

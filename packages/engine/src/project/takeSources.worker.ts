@@ -25,11 +25,16 @@ export type RecordingPlace = {
 export const loadStored = async (
   place: RecordingPlace,
   recordingId: number | undefined,
+  signal: AbortSignal,
 ): Promise<StoredRecording> => {
   if (recordingId === undefined) {
     return { recordingId, pieces: [] };
   }
-  const { pieces } = await getRecordingPieces(place.projectId, recordingId);
+  const { pieces } = await getRecordingPieces(
+    place.projectId,
+    recordingId,
+    signal,
+  );
   const other = pieces.find((piece) => piece.sampleRate !== place.sampleRate);
   if (other) {
     throw new Error(
@@ -44,7 +49,7 @@ type StoredPlace = RecordingPlace & StoredRecording;
 type StoredFrames = {
   from: number;
   to: number;
-  signal?: AbortSignal;
+  signal: AbortSignal;
 };
 
 const readStored = async (

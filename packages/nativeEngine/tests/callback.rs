@@ -936,7 +936,10 @@ mod tests {
             0.0,
             0.0,
         ];
-        assert_eq!(engine.control.send_words(&record), Err(Refused::Recording));
+        assert_eq!(
+            engine.control.send_words(&record),
+            Err(Refused::MicrophoneClosed)
+        );
         let loudest = 7.943_282_347_242_815;
         let volumes = [kind(PlayerCommandKind::SetVolumes), loudest, 0.0, 1.0];
         assert_eq!(engine.control.send_words(&volumes), Ok(()));

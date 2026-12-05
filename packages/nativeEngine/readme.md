@@ -29,6 +29,61 @@ worklet plays. The crate is a member of the Cargo workspace of
 - `events`, the words of the player's events, those the worklet posts, and
   whether the engine failed since the last read.
 
+`capture::capture(options)` opens the microphone in two parts:
+
+- `Capture`, the audio thread's, which `control.set_capture` sends to the
+  callback. At the start of each quantum it reads, without waiting, what a
+  `Reader` of the platform holds, in the frames and at the rate of the device,
+  into the ring of `musetric_dsp::capture`, and gives the player 128 frames at
+  48 kHz: those captured `latency_frames` before the quantum is heard. A phone's
+  microphone passes its processing after the ring.
+- `CaptureClock`, which stays with the thread that reads the positions of both
+  streams, some 50 times a second. `follow` takes a moment of each, which say at
+  which frame of the device the output's frame 0 lay, and the median of the last
+  15 takes the noise of the readings away, so the conversion of the rate gathers
+  no error. A drift of the two clocks is steered away, a quarter of the error in a
+  second. `is_ready` says that the capture gave the player its first whole
+  quantum: `control` refuses a take before that.
+
+An output that stood plays on at another place, and so does a device that numbers
+its frames anew. Two readings in a row that lie more than 1.5 ms off and agree
+begin the new place half way between the last reading of the old one and the first
+of the new one. The take reads what was heard `latency_frames` ago, so it learns
+of the new place before it gets there, changes to it at that frame, and
+`Losses::jumps` counts it. A smaller error is steered away, a quarter of it in a
+second. One over 5 ms never is: a capture nobody heard for a while, as beside a
+failed engine, goes to its place at once, which is a jump too.
+
+A platform's `Reader` gives one channel:
+
+- `read` fills what the device holds, without waiting, and says the `Run` and the
+  device's frame of the first sample. It ends at a break in the frames, so a short
+  read does not mean that no more is there; an empty one does.
+- A `Run` is a stretch of one rate and one numbering of frames. A device that
+  changes its rate, or numbers its frames anew, begins the next one: its number
+  goes up, its frames may begin at any, and a read never crosses from one to the
+  other. The clock is told of the run of every position.
+- Within a run the frames go forward. One whose frames go back all the same begins
+  the ring anew, which is a jump.
+- It says nothing of a microphone that is lost: the platform tells that apart, as
+  an output does by `Failure`.
+
+Every run has a ring of its own, which the clock's thread builds at the first
+position of the run; what is read before that waits, and the rest stays with the
+platform. So a rate acts from the frame where it began, not from the moment when it
+became known. The old run is heard to its last frame and the new one from its first,
+by a place of its own, which its first reading gives and the next ones refine. The
+pause between the two counts as lost, and what of the new run passed before its
+place was known as late.
+
+Where the take changes from one stretch of sound to another, or to silence, the
+difference between their levels fades out over 256 frames, so that nothing clicks.
+A frame that has not come when it is due is late: the player goes on in place
+without it.
+
+A capture set in the middle of a take goes on with it at its own `latency_frames`,
+and what was not heard between the two is missing.
+
 The feature `measure` adds the measure build's gain of the output, a fault
 injected into the audio thread and `times`, how many calls of `fill` took how
 long since the engine opened, in steps of a hundredth of a millisecond. A step
@@ -104,9 +159,10 @@ full queue.
 - `clear` is called when the song is closed or another one is, and when the engine
   closes, as it does with its window, or is opened anew.
 
-On Android the app gives the media session's orders and the losses of the audio
-focus to the first, and the second to the media session and its notification. The
-title comes from the page.
+On Android the app gives the first the media session's orders, the losses of the
+audio focus and a Pause when headphones go, before the sound turns to the speaker.
+The second goes to the media session and its notification, whose title comes from
+the page.
 
 The page is told no orders but where the player is, so after a sleep of any length
 it takes the last state and sends nothing back:
@@ -197,9 +253,17 @@ parked, so there it reads the position 32 times a second.
   dropped and counted when its queue nears full; a line at rest, which no
   line follows, and every other event keep room of their own, and the engine
   fails only when 64 Ki words of them wait unread.
-- The engine records nothing until its input comes
-  ([#1495](https://github.com/musetric/musetric/issues/1495)): `control`
-  refuses a take's commands.
+- The take keeps its length whatever the microphone does. Frames the device
+  never gave, or gave as samples no microphone gives, which are not numbers or lie
+  over four times the full scale, fade to silence and back in the ring, and
+  `Losses::lost_frames` counts them. A quantum whose frames have not come yet is
+  missing to the player, whose next chunk starts as far ahead, and
+  `Losses::late_frames` counts those that the device did give, but too late:
+  `latency_frames` is chosen so that it stays zero. Both count frames at 48 kHz,
+  and no frame twice.
+- `control` refuses to start a take while no capture is set or before it is ready,
+  and a take whose capture is taken back ends with what it holds. No app sets one
+  yet ([#1495](https://github.com/musetric/musetric/issues/1495)).
 - A panic in the callback is caught at its edge: the engine goes silent,
   `events` reports the failure after the words posted before it, counting
   those that found no room, and only a restart, which brings a new player,
@@ -215,4 +279,8 @@ parked, so there it reads the position 32 times a second.
   it, unread events stop nothing and lose no line at rest, and a refused track or
   word fails nothing. `tests/pages.rs` holds the loader's: a page read under an older
   layout never plays, and the page of the current one does, and the pages of all
-  tracks are read by their distance in the song.
+  tracks are read by their distance in the song. `tests/capture.rs` holds the
+  take's, through a simulated microphone and clock: a voice lies where it was sung
+  at every rate of the device and over a change of it, under a drift and noisy
+  positions, over lost and late frames, broken samples and an output that stalled,
+  and the callback never allocates.

@@ -11,15 +11,21 @@ const ownBuffer = (samples: Float32Array): Float32Array<ArrayBuffer> =>
 export type FetchRange = (
   from: number,
   to: number | undefined,
+  signal: AbortSignal,
 ) => Promise<Uint8Array>;
 
-const readHeader = async (fetchRange: FetchRange): Promise<FlacPages> => {
+const readHeader = async (
+  fetchRange: FetchRange,
+  signal: AbortSignal,
+): Promise<FlacPages> => {
   let prefix = new Uint8Array(0);
   for (;;) {
     const chunk = await fetchRange(
       prefix.length,
       prefix.length + headerChunkBytes,
+      signal,
     );
+    signal.throwIfAborted();
     const joined = new Uint8Array(prefix.length + chunk.length);
     joined.set(prefix);
     joined.set(chunk, prefix.length);
@@ -57,9 +63,10 @@ export type MasterPages = {
 
 export const openMasterPages = async (
   fetchRange: FetchRange,
+  signal: AbortSignal,
 ): Promise<MasterPages> => {
   await init();
-  const pages = await readHeader(fetchRange);
+  const pages = await readHeader(fetchRange, signal);
   const channelCount = pages.channels;
   const pageStarts = Array.from(
     { length: pages.pageCount },
@@ -70,14 +77,14 @@ export const openMasterPages = async (
     sampleRate: pages.sampleRate,
     channelCount,
     pageStarts,
-    read: async (index, parts, signal) => {
+    read: async (index, parts, readSignal) => {
       const from = pages.byteStart(index);
       const frameCount = pages.pageFrames(index);
       if (from === undefined || frameCount === undefined) {
         throw new Error(`The master has no page ${String(index)}`);
       }
-      const bytes = await fetchRange(from, pages.byteEnd(index));
-      signal.throwIfAborted();
+      const bytes = await fetchRange(from, pages.byteEnd(index), readSignal);
+      readSignal.throwIfAborted();
       pages.decode(index, bytes);
       return {
         index,

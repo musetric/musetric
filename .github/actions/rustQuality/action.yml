@@ -1,9 +1,9 @@
 name: Rust Quality
-description: Rust ast, format, clippy and test checks, natively and for WebAssembly, and the notices of the crates, one part at a time
+description: Rust ast, format, clippy and test checks, natively, for WebAssembly and for Android, and the notices of the crates, one part at a time
 
 inputs:
   part:
-    description: native (ast, format, clippy and tests of the workspace), wasm (clippy and tests of musetric-dsp for WebAssembly) or notices (the notices of the crates each build compiles)
+    description: native (ast, format, clippy and tests of the workspace), wasm (clippy and tests of musetric-dsp for WebAssembly), android (clippy of the native engine and the app for Android) or notices (the notices of the crates each build compiles)
     required: true
 
 runs:
@@ -32,6 +32,12 @@ runs:
         workspaces: packages/server
         shared-key: rust-wasm
         save-if: ${{ github.ref == 'refs/heads/main' }}
+    - if: inputs.part == 'android'
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: packages/server
+        shared-key: rust-android
+        save-if: ${{ github.ref == 'refs/heads/main' }}
     - if: inputs.part == 'notices'
       uses: Swatinem/rust-cache@v2
       with:
@@ -39,7 +45,7 @@ runs:
         shared-key: rust-notices
         cache-targets: false
         save-if: ${{ github.ref == 'refs/heads/main' }}
-    - if: inputs.part == 'native'
+    - if: inputs.part == 'native' || inputs.part == 'android'
       uses: ./.github/actions/setupWasmBindgen
     - if: inputs.part == 'native'
       id: image
@@ -86,6 +92,18 @@ runs:
     - if: inputs.part == 'wasm'
       run: pnpm --filter @musetric/server check:rust:wasm
       shell: bash
+    - if: inputs.part == 'android'
+      run: pnpm --filter @musetric/app build:ui
+      shell: bash
+    - if: inputs.part == 'android'
+      name: Clippy for Android, with the clang of the runner's NDK for the crates that build C
+      run: |
+        bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+        export CC_aarch64_linux_android="$bin/aarch64-linux-android31-clang" AR_aarch64_linux_android="$bin/llvm-ar"
+        rustup target add aarch64-linux-android
+        pnpm check:rust:android
+      shell: bash
+      working-directory: packages/server
     - if: inputs.part == 'notices'
       name: Install cargo-about
       shell: bash

@@ -2,8 +2,8 @@ use axum::extract::ws::{CloseFrame, Message, Utf8Bytes};
 use serde_json::{Value, json};
 
 use crate::{
-    realtime::session::HeldRun,
-    recording::{RecordingSummary, TakeFormat},
+    realtime::{TakeStart, session::HeldRun},
+    recording::RecordingSummary,
 };
 
 pub(crate) fn text(event: &Value) -> Message {
@@ -17,14 +17,14 @@ pub(crate) fn close(code: u16, reason: &str) -> Message {
     }))
 }
 
-pub(crate) fn recording_started(session_id: &str, recording_id: i64, format: &TakeFormat) -> Value {
+pub(crate) fn recording_started(start: &TakeStart) -> Value {
     json!({
         "type": "recording.started",
-        "sessionId": session_id,
-        "recordingId": recording_id,
-        "tempo": format.tempo,
-        "transpose": format.transpose,
-        "octave": format.octave,
+        "sessionId": start.take_id,
+        "recordingId": start.recording_id,
+        "tempo": start.format.tempo,
+        "transpose": start.format.transpose,
+        "octave": start.format.octave,
     })
 }
 
@@ -41,8 +41,8 @@ pub(crate) fn recording_resumed(session_id: &str, recording_id: i64, runs: &[Hel
     })
 }
 
-pub(crate) fn recording_finished(session_id: &str) -> Value {
-    json!({ "type": "recording.finished", "sessionId": session_id })
+pub(crate) fn recording_finished(session_id: &str, unsaved: bool) -> Value {
+    json!({ "type": "recording.finished", "sessionId": session_id, "unsaved": unsaved })
 }
 
 pub(crate) fn recording_changed(recording_id: i64) -> Value {
@@ -50,6 +50,7 @@ pub(crate) fn recording_changed(recording_id: i64) -> Value {
 }
 
 pub(crate) fn recording_item(recording: &RecordingSummary) -> Value {
+    let unsaved: Vec<&str> = recording.unsaved.iter().map(|fault| fault.name()).collect();
     json!({
         "id": recording.id,
         "name": recording.name,
@@ -58,6 +59,7 @@ pub(crate) fn recording_item(recording: &RecordingSummary) -> Value {
         "canRedo": recording.history.can_redo,
         "empty": recording.empty,
         "lost": recording.lost,
+        "unsaved": unsaved,
     })
 }
 

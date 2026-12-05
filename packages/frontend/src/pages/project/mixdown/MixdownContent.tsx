@@ -174,6 +174,16 @@ export const MixdownContent: FC<MixdownContentProps> = (props) => {
           ))}
         </Stack>
       </Stack>
+      {activeRecording?.unsaved.some((cause) => cause !== 'damaged') && (
+        <Alert severity='warning'>
+          {t('pages.project.mixdown.unsaved', { name: activeRecording.name })}
+        </Alert>
+      )}
+      {activeRecording?.unsaved.includes('damaged') && (
+        <Alert severity='warning'>
+          {t('pages.project.mixdown.damaged', { name: activeRecording.name })}
+        </Alert>
+      )}
       {failed && !exporting && (
         <Alert severity='error'>{t('pages.project.mixdown.failed')}</Alert>
       )}

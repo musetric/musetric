@@ -34,12 +34,6 @@ pub(crate) fn recording_area(work_path: &Path, project_id: i64) -> PathBuf {
     project_area(work_path, project_id).join(RECORDING_AREA)
 }
 
-pub(crate) async fn open_area(area: &Path) -> Result<(), BoxedError> {
-    remove_dir_all(area).await.ok();
-    create_dir_all(area).await?;
-    Ok(())
-}
-
 pub(crate) async fn ensure_area(area: &Path) -> Result<(), BoxedError> {
     create_dir_all(area).await?;
     Ok(())

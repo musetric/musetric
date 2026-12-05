@@ -1,6 +1,7 @@
 #[cfg(target_os = "android")]
 mod aaudio;
 mod callback;
+pub mod capture;
 mod change;
 mod control;
 #[cfg(any(target_os = "android", test))]
@@ -11,6 +12,7 @@ pub mod output;
 pub mod pages;
 #[cfg(any(target_os = "windows", test))]
 mod periods;
+mod place;
 pub mod remote;
 #[cfg(target_os = "android")]
 mod scheduler;

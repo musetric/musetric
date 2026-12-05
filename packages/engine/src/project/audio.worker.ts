@@ -1,3 +1,4 @@
+import { stemTypes } from '@musetric/audio/es';
 import {
   type LiveTakeChunk,
   type playerDataChannel,
@@ -35,14 +36,17 @@ export type CreateProjectAudioOptions = {
 
 export type ProjectAudio = {
   connectPlayer: (port: PlayerPort) => boolean;
-  mount: (message: RecordingPlace) => Promise<{
+  mount: (
+    message: RecordingPlace,
+    signal: AbortSignal,
+  ) => Promise<{
     frameCount: number;
   }>;
   setActiveRecording: (recordingId: number | undefined) => void;
   patchLiveTake: (chunk: LiveTakeChunk, take: HeldTake) => void;
   holdTake: (take: HeldTake) => void;
   hideTake: (takeId: string) => void;
-  reloadRecording: (finishedTakeId?: string) => Promise<void>;
+  reloadRecording: (finishedTakeId?: string) => void;
   requestTarget: (window: PlayerWindow) => void;
   unmount: () => void;
 };
@@ -51,6 +55,7 @@ type MountedAudio = RecordingPlace &
   StoredRecording & {
     frameCount: number;
     layouts: PlayerStemLayouts;
+    signal: AbortSignal;
   };
 
 type Reload = {
@@ -70,7 +75,6 @@ export const createProjectAudio = (
   let held: HeldTake | undefined = undefined;
   let live: HeldTake | undefined = undefined;
   let spectrogramSources: TakeSource[] = [];
-  let spectrogramReads = new AbortController();
   let activeRecordingId: number | undefined = undefined;
   let reloading: Promise<void> = Promise.resolve();
   let reloadOnMount: Reload | undefined = undefined;
@@ -110,18 +114,14 @@ export const createProjectAudio = (
     showSpectrogramTakes();
   };
 
-  const reloadPieces = async (reload: Reload): Promise<void> => {
-    const current = mounted;
-    if (!current) {
-      reloadOnMount = { finishedTakeId: reload.finishedTakeId };
-      return;
-    }
+  const reloadPieces = async (reload: Reload, current: MountedAudio) => {
     const recordingId = activeRecordingId;
     if (reload.switched && current.recordingId === recordingId) {
       return;
     }
-    const stored = await loadStored(current, recordingId);
-    if (mounted !== current || activeRecordingId !== recordingId) {
+    const stored = await loadStored(current, recordingId, current.signal);
+    current.signal.throwIfAborted();
+    if (activeRecordingId !== recordingId) {
       return;
     }
     const switched =
@@ -146,12 +146,21 @@ export const createProjectAudio = (
     });
   };
 
-  const queueReload = async (reload: Reload): Promise<void> => {
-    const next = reloading
-      .catch(() => undefined)
-      .then(async () => reloadPieces(reload));
-    reloading = next;
-    await next;
+  const queueReload = (reload: Reload) => {
+    reloading = reloading.then(async () => {
+      const current = mounted;
+      if (!current) {
+        reloadOnMount = { finishedTakeId: reload.finishedTakeId };
+        return;
+      }
+      try {
+        await reloadPieces(reload, current);
+      } catch (error) {
+        if (!current.signal.aborted) {
+          console.error('Failed to reload the recording', error);
+        }
+      }
+    });
   };
 
   const createReads = (audio: MountedAudio, current: StemPageReaders) =>
@@ -185,10 +194,10 @@ export const createProjectAudio = (
         return;
       }
       const source = spectrogramSources.find((item) => item.key === key);
-      if (!source) {
+      if (!source || !mounted) {
         return;
       }
-      const { signal } = spectrogramReads;
+      const { signal } = mounted;
       for (const index of indices) {
         source
           .read(index, signal)
@@ -230,7 +239,7 @@ export const createProjectAudio = (
       mountPlayer(mounted, pageReads);
       return true;
     },
-    mount: async (message) => {
+    mount: async (message, signal) => {
       const { projectId, sampleRate } = message;
       const recordingId = activeRecordingId;
       readers ??= createStemPageReaders();
@@ -239,12 +248,13 @@ export const createProjectAudio = (
       pageReads = undefined;
       const [[lead, backing, instrumental], stored] = await Promise.all([
         Promise.all([
-          current.lead.open(projectId, sampleRate),
-          current.backing.open(projectId, sampleRate),
-          current.instrumental.open(projectId, sampleRate),
+          current.lead.open(projectId, sampleRate, signal),
+          current.backing.open(projectId, sampleRate, signal),
+          current.instrumental.open(projectId, sampleRate, signal),
         ]),
-        loadStored(message, recordingId),
+        loadStored(message, recordingId, signal),
       ]);
+      signal.throwIfAborted();
       const audio: MountedAudio = {
         projectId,
         sampleRate,
@@ -265,6 +275,7 @@ export const createProjectAudio = (
           },
         },
         ...stored,
+        signal,
       };
       held = undefined;
       live = undefined;
@@ -281,9 +292,7 @@ export const createProjectAudio = (
       const pending = reloadOnMount;
       reloadOnMount = undefined;
       if (pending || activeRecordingId !== recordingId) {
-        queueReload(pending ?? {}).catch((error: unknown) => {
-          console.error('Failed to reload the recording', error);
-        });
+        queueReload(pending ?? {});
       }
       return { frameCount: audio.frameCount };
     },
@@ -295,9 +304,7 @@ export const createProjectAudio = (
       if (!mounted) {
         return;
       }
-      queueReload({ switched: true }).catch((error: unknown) => {
-        console.error('Failed to switch the recording', error);
-      });
+      queueReload({ switched: true });
     },
     patchLiveTake: (chunk, take) => {
       if (
@@ -329,7 +336,9 @@ export const createProjectAudio = (
         showSpectrogramTakes();
       }
     },
-    reloadRecording: async (finishedTakeId) => queueReload({ finishedTakeId }),
+    reloadRecording: (finishedTakeId) => {
+      queueReload({ finishedTakeId });
+    },
     requestTarget: (window) => {
       pageReads?.requestTarget(window);
     },
@@ -338,10 +347,13 @@ export const createProjectAudio = (
       held = undefined;
       live = undefined;
       spectrogramSources = [];
-      spectrogramReads.abort();
-      spectrogramReads = new AbortController();
       pageReads?.close();
       pageReads = undefined;
+      if (readers) {
+        for (const stem of stemTypes) {
+          readers[stem].close();
+        }
+      }
       reloadOnMount = undefined;
       activeRecordingId = undefined;
       playerPort?.methods.unmount();
