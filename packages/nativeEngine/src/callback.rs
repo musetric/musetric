@@ -10,7 +10,7 @@ use std::{
 };
 
 use musetric_dsp::{
-    player::{CHUNK_FRAMES, Command, Event, Player, Remote, Transport, words},
+    player::{CHUNK_FRAMES, Command, Event, Load, Player, Remote, Transport, words},
     render::{CHANNELS, QUANTUM},
     stretch::Queued,
 };
@@ -154,6 +154,15 @@ impl Callback {
         self.work();
         #[cfg(feature = "measure")]
         self.queues.times.record(started.elapsed());
+    }
+
+    #[must_use]
+    pub fn load(&self) -> Load {
+        if self.failed {
+            Load::Idle
+        } else {
+            self.player.load()
+        }
     }
 
     pub(crate) fn lose_output(&mut self) {

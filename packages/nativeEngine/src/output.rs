@@ -3,12 +3,12 @@ use std::{
     panic::{self, AssertUnwindSafe},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, TryLockError,
-        atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering},
     },
     thread::{self, Thread},
 };
 
-use musetric_dsp::render::QUANTUM;
+use musetric_dsp::{player::Load, render::QUANTUM};
 
 use crate::Callback;
 
@@ -17,6 +17,7 @@ pub const CHANNELS: u32 = 2;
 
 const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
 const MOST_LOST_FRAMES: f64 = 60.0 * 48_000.0;
+const LOADS: [Load; 3] = [Load::Idle, Load::Plain, Load::Stretched];
 
 #[expect(
     clippy::cast_precision_loss,
@@ -81,6 +82,7 @@ pub struct Position {
 pub struct AudioThread {
     callback: Arc<Mutex<Callback>>,
     allocations: Arc<AtomicU32>,
+    load: Arc<AtomicU8>,
     turn: Arc<Turn>,
 }
 
@@ -95,6 +97,7 @@ impl AudioThread {
         Self {
             callback: Arc::new(Mutex::new(callback)),
             allocations: Arc::default(),
+            load: Arc::default(),
             turn: Arc::default(),
         }
     }
@@ -145,6 +148,11 @@ impl AudioThread {
         self.allocations.load(Ordering::Relaxed)
     }
 
+    pub(crate) fn load(&self) -> Load {
+        let stored = usize::from(self.load.load(Ordering::Relaxed));
+        LOADS.get(stored).copied().unwrap_or_default()
+    }
+
     fn held_callback(&self) -> MutexGuard<'_, Callback> {
         self.callback.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -172,6 +180,7 @@ impl AudioThread {
                 self.fill_counted(&mut callback, output);
                 #[cfg(not(feature = "measure"))]
                 callback.fill(output);
+                self.load.store(callback.load() as u8, Ordering::Relaxed);
             })
         }));
         matches!(filled, Ok(Some(())))
@@ -238,4 +247,6 @@ pub trait Output: Sized {
     fn underruns(&self) -> i32;
 
     fn widen(&mut self) -> Result<(), String>;
+
+    fn keep_fast(&mut self, _load: Load) {}
 }

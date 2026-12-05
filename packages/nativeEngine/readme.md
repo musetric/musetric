@@ -139,12 +139,27 @@ call into the platform's interface, and `lib.rs` names it `System`:
   does nothing at the capacity, the `granted` buffer is the one in force.
 - Dropping it closes the stream. What a platform still calls after that plays
   silence and reaches no player, and the memory it reads outlives it.
+- `keep_fast`, which the output's thread calls 50 times a second, keeps the audio
+  thread where it renders fast, on a platform that would move it elsewhere. It
+  hears the player's load: at rest, the song as it is, or the song stretched,
+  which is most of what a callback ever does.
 
 On Android it is `aaudio.rs`: an exclusive stream of low latency with the stereo
 channel mask, which MMAP takes where the system has the mask (API 32), then a
 shared one with a count of two channels, and last the same without low latency.
 Since a data callback can come after `AAudioStream_close` returned, what it reads
 is never freed and gives silence from then on.
+`cores.rs` keeps its audio thread on the cores with at least half the capacity
+of the fastest one, and while the player stretches the song on the fastest
+alone: on the others the Galaxy S24 Ultra keeps too low a clock for it, and on
+the slow ones a callback can take longer than its burst plays. At rest the
+thread has every core again. While the song plays the cores are set once a
+second, since the system gives a thread its cores anew as the app comes and
+goes. The OnePlus 9RT switches its fastest core off about once a second and lets a
+thread that was bound to it run on any other, the slow ones too, so a thread found
+elsewhere goes to the first set at once, and after the second time it stays there
+until the song rests. Ten seconds alone on the fastest core clear the count. Where
+the capacity of a core cannot be read, the thread runs where the system puts it.
 
 On Windows it is `wasapi.rs`: a shared stream on the output that is the system's
 default when it opens, at the smallest period `IAudioClient3` gives, then, where
