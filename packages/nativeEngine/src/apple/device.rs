@@ -35,6 +35,13 @@ pub(super) const fn describe_loss(code: NonZeroI32) -> &'static str {
     }
 }
 
+pub(super) const fn describe_microphone_loss(code: NonZeroI32) -> &'static str {
+    match code {
+        OTHER_RATE => "the microphone changed its sample rate",
+        _ => "the microphone is gone",
+    }
+}
+
 fn default_device() -> Result<Device, AudioError> {
     let device = system_device(kAudioHardwarePropertyDefaultOutputDevice)?;
     if device == kAudioObjectUnknown {
@@ -62,7 +69,7 @@ fn find_loss(device: Device, opened_rate: f64) -> Option<NonZeroI32> {
     clippy::cast_possible_truncation,
     reason = "the latency of a device is seconds at most"
 )]
-fn frames_to_nanos(frames: u32, rate: f64) -> i64 {
+pub(super) fn frames_to_nanos(frames: u32, rate: f64) -> i64 {
     (f64::from(frames) / rate * NANOS_PER_SECOND) as i64
 }
 
@@ -83,9 +90,9 @@ fn stream_frames(device_frames: u32, rate: f64) -> u32 {
     whole_frames(convert_frames(device_frames, rate, f64::from(SAMPLE_RATE)).round())
 }
 
-type Handler = Box<dyn Fn() + Send + Sync>;
+pub(super) type Handler = Box<dyn Fn() + Send + Sync>;
 
-fn watch_loss(
+pub(super) fn watch_loss(
     device: Device,
     rate: f64,
     failure: Failure,

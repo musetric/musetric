@@ -13,7 +13,7 @@ use musetric_native_engine::apple::{
     clock::{current_host_time, host_time_ms},
     coreaudio::{
         Device, Input, InputProc, Permission, PropertyListener, SYSTEM, Scope, channels,
-        device_of_uid, input_format, name, record_permission, request_record_permission,
+        input_device, input_format, name, record_permission, request_record_permission,
         system_device, system_devices, transport, uid,
     },
     error::AudioError,
@@ -33,10 +33,7 @@ use super::{
     },
 };
 
-const DEFAULT_DEVICE: &str = "default";
 const BLUETOOTH_SUFFIX: &str = " (Bluetooth)";
-const DEVICE_GONE: &str = "the microphone is not connected";
-const NO_RATE: &str = "the microphone reports no sample rate";
 const THREAD_LOST: &str = "the microphone thread could not start";
 const CAPTURE_THREAD: &str = "musetric-microphone";
 const DRAIN_INTERVAL: Duration = Duration::from_millis(10);
@@ -282,18 +279,6 @@ fn read_devices() -> Result<Devices, AudioError> {
     })
 }
 
-fn resolve(device_id: Option<&str>) -> Result<Device, String> {
-    let device = match device_id {
-        None | Some("" | DEFAULT_DEVICE) => system_device(kAudioHardwarePropertyDefaultInputDevice),
-        Some(id) => device_of_uid(id),
-    }
-    .map_err(|error| error.to_string())?;
-    if device == kAudioObjectUnknown {
-        return Err(DEVICE_GONE.to_owned());
-    }
-    Ok(device)
-}
-
 fn ensure_permission() -> Result<(), String> {
     let granted = match record_permission() {
         Permission::Granted => true,
@@ -313,20 +298,6 @@ fn ensure_permission() -> Result<(), String> {
     }
 }
 
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "a sample rate is rounded to whole hertz and checked to be positive"
-)]
-fn whole_hertz(sample_rate: f64) -> Result<u32, String> {
-    let hertz = sample_rate.round();
-    if (1.0..=f64::from(u32::MAX)).contains(&hertz) {
-        Ok(hertz as u32)
-    } else {
-        Err(NO_RATE.to_owned())
-    }
-}
-
 impl CaptureSystem for CoreAudio {
     type Stream = CoreAudioStream;
     type Watch = CoreAudioWatch;
@@ -337,10 +308,11 @@ impl CaptureSystem for CoreAudio {
 
     fn open(request: OpenRequest, sink: SinkForRate) -> Result<Opened<CoreAudioStream>, String> {
         ensure_permission()?;
-        let device = resolve(request.device_id.as_deref())?;
+        let device =
+            input_device(request.device_id.as_deref()).map_err(|error| error.to_string())?;
         let device_id = uid(device).map_err(|error| error.to_string())?;
         let format = input_format(device).map_err(|error| error.to_string())?;
-        let sample_rate = whole_hertz(format.sample_rate)?;
+        let sample_rate = format.whole_hertz().map_err(|error| error.to_string())?;
         let frames = sample_rate as usize * BUFFERED_SECONDS;
         let ring = Arc::new(Ring {
             pending: Mutex::new(Pending {
