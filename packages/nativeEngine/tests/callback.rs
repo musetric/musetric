@@ -2,7 +2,7 @@
 mod tests {
     use musetric_dsp::{
         page_mix::PageShape,
-        player::{Beats, Command, Player, PlayerCommandKind, PlayerEventKind, words},
+        player::{Beats, Command, Player, PlayerCommandKind, PlayerEventKind, Transport, words},
         render::{CHANNELS, Piece, QUANTUM, STEM_COUNT},
     };
     use musetric_native_engine::{Engine, Refusal, Refused, open};
@@ -14,6 +14,8 @@ mod tests {
     const SIZES: [usize; 7] = [1, 37, 96, 128, 192, 1_000, 4_096];
     const TAKE_FRAMES: [usize; 2] = [40_000, 20_000];
     const TAKE_PAGE_STARTS: [i64; 2] = [0, 19_200];
+    const BURST: usize = 96;
+    const FADE_FRAMES: usize = 240;
     const TRACKS: usize = STEM_COUNT + 2;
     const SLOTS: usize = STEM_COUNT * PAGE_STARTS.len() + 2 * TAKE_PAGE_STARTS.len();
     const RING_WORDS: usize = 1 << 17;
@@ -218,8 +220,12 @@ mod tests {
         clippy::cast_precision_loss,
         reason = "a frame of the scene is far below the f64 mantissa"
     )]
+    const fn frames(count: usize) -> f64 {
+        count as f64
+    }
+
     const fn frame_at(quantum: usize) -> f64 {
-        (quantum * QUANTUM) as f64
+        frames(quantum * QUANTUM)
     }
 
     fn applied_quantum(due: usize, size: usize) -> usize {
@@ -384,6 +390,60 @@ mod tests {
             engine.callback.fill(&mut output);
         }
         output
+    }
+
+    fn fill_bursts(engine: &mut Engine, bursts: usize) -> Vec<f32> {
+        let mut samples = vec![0.0; bursts * BURST * CHANNELS];
+        for output in samples.chunks_mut(BURST * CHANNELS) {
+            engine.callback.fill(output);
+        }
+        samples
+    }
+
+    #[test]
+    fn stops_for_the_system_where_the_sound_stopped() {
+        let song = song();
+        let mut engine = open(RATE);
+        mount(&mut engine, &song);
+        play(&mut engine, 7.0, 3.0);
+        assert!(loud(&fill_bursts(&mut engine, 100)));
+        let mut posted = Vec::new();
+        assert!(!engine.events.read(&mut posted));
+        posted.clear();
+        let interrupt = Command::Transport(Transport::Interrupt);
+        engine.control.apply(interrupt).expect("the stop is sent");
+        let samples = fill_bursts(&mut engine, 40);
+        assert!(!engine.events.read(&mut posted));
+        let last = samples
+            .iter()
+            .rposition(|sample| *sample != 0.0)
+            .expect("the fade sounds");
+        assert!(last / CHANNELS < BURST + QUANTUM + FADE_FRAMES);
+        let acks = of_kind(&posted, PlayerEventKind::Ack);
+        let [ack] = acks[..] else {
+            panic!("the stop gives one ack");
+        };
+        assert_eq!((ack[1], ack[2], ack[5], ack[6]), (7.0, 0.0, 3.0, 0.0));
+        let sounded = 100 * BURST + last / CHANNELS;
+        let [from, to] = [sounded, sounded + QUANTUM].map(frames);
+        assert!((from..=to).contains(&ack[4]), "{} past {from}", ack[4]);
+
+        let place = ack[4];
+        posted.clear();
+        let stop = [kind(PlayerCommandKind::Stop), 8.0, 3.0, place + 12_000.0];
+        engine.control.send_words(&stop).expect("the stop is sent");
+        fill_bursts(&mut engine, 4);
+        assert!(!engine.events.read(&mut posted));
+        let replies = of_kind(&posted, PlayerEventKind::Ack);
+        let [reply] = replies[..] else {
+            panic!("the page's stop gives one ack");
+        };
+        assert_eq!((reply[1], reply[2]), (8.0, 0.0));
+        assert!(
+            (reply[4] - place).abs() < 0.5,
+            "{} is not {place}",
+            reply[4]
+        );
     }
 
     fn failed_engine(song: &Song) -> Engine {

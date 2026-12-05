@@ -1,8 +1,10 @@
+use std::mem;
+
 use super::{Arm, Event, Latency, Player, PlayheadLine, Setting, Transport, range::PlayRange};
 
 impl Player {
     const fn sounding(&self) -> bool {
-        self.playing && !self.frozen && self.mounted
+        self.playing && !self.held.any() && self.mounted
     }
 
     pub(super) fn cut(&mut self, order: Transport) {
@@ -48,9 +50,10 @@ impl Player {
                 revision,
                 frame,
             } => self.stop(command, revision, frame),
+            Transport::Interrupt => self.interrupt(),
             Transport::SetFrozen { command, frozen } => {
                 self.command = command;
-                self.frozen = frozen;
+                self.held.frozen = frozen;
                 self.renderer.reset();
                 self.ack(false);
             }
@@ -121,14 +124,20 @@ impl Player {
         self.apply_latency(latency);
         self.metronome.seek(self.timeline.frame());
         self.playing = true;
+        self.interrupted = false;
         self.reset_recording_input();
         self.ack(false);
     }
 
-    fn stop(&mut self, command: f64, revision: f64, frame: f64) {
+    fn stop(&mut self, command: f64, revision: f64, asked: f64) {
         self.command = command;
         self.revision = revision;
-        let sound_end = if self.playing && !self.frozen {
+        let frame = if mem::take(&mut self.interrupted) {
+            self.timeline.frame()
+        } else {
+            asked
+        };
+        let sound_end = if self.playing && !self.held.frozen {
             let started = self.glide.start(
                 self.heard(),
                 self.timeline.render_frame(),
@@ -153,9 +162,17 @@ impl Player {
         self.request_window(self.timeline.frame(), true);
     }
 
+    fn interrupt(&mut self) {
+        if self.playing {
+            self.stop(self.command, self.revision, self.timeline.frame());
+            self.interrupted = true;
+        }
+    }
+
     fn seek(&mut self, command: f64, revision: f64, frame: f64) {
         self.command = command;
         self.revision = revision;
+        self.interrupted = false;
         self.glide.seek(frame, revision);
         self.timeline.begin(frame);
         if self.recording.active() {
@@ -205,6 +222,7 @@ impl Player {
         self.renderer.refill();
         self.timeline.begin(0.0);
         self.playing = false;
+        self.interrupted = false;
         self.reset_recording_input();
         self.publish_held();
         self.ack(false);

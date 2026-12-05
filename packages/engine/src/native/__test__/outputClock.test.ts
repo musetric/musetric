@@ -64,4 +64,26 @@ describe('the native output clock', () => {
     expect(play(20, 512, 1_343)).toBe(1_343);
     expect(play(40, 256, 1_088)).toBe(1_088);
   });
+
+  it('tells the delay of a reopened output at its first reading', () => {
+    const clock = createNativeOutputClock(rate);
+    clock.open(0);
+    const read = (frame: number, written: number) => {
+      const nanos = frame * nanosPerFrame;
+      clock.update({
+        type: 'clock',
+        frame,
+        nanos,
+        written: frame + written,
+        readNanos: nanos,
+        xruns: 0,
+        bufferFrames: 2 * burst,
+        burstFrames: burst,
+      });
+      return Math.round((clock.read()?.renderAhead ?? Number.NaN) * rate);
+    };
+    expect(read(0, 9_600)).toBe(9_600);
+    clock.reopen();
+    expect(read(4_800, 480)).toBe(480);
+  });
 });

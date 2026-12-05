@@ -33,6 +33,8 @@ static MEASURED_ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::All
 mod executor_view;
 #[cfg(target_os = "ios")]
 mod haptics;
+#[cfg(target_os = "android")]
+mod interruptions;
 #[cfg(desktop)]
 mod lifecycle;
 #[cfg(target_os = "ios")]
@@ -103,7 +105,11 @@ fn run_app() -> tauri::Result<()> {
     #[cfg(all(desktop, not(any(target_os = "windows", target_os = "macos"))))]
     let builder = tauri::Builder::default();
     #[cfg(target_os = "android")]
-    let builder = with_native_engine(tauri::Builder::default().plugin(executor_view::init()));
+    let builder = with_native_engine(
+        tauri::Builder::default()
+            .plugin(executor_view::init())
+            .plugin(interruptions::init()),
+    );
     #[cfg(target_os = "ios")]
     let builder = tauri::Builder::default()
         .plugin(executor_view::init())

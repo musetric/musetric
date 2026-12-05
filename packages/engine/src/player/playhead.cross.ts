@@ -4,13 +4,13 @@ import {
   extrapolatePlayhead,
   type PlayheadValue,
 } from '@musetric/transport';
-import { playheadChannel } from './protocol.cross.js';
+import { type PlayerPort, playheadChannel } from './protocol.cross.js';
 
 export const readEpochMs = (): number =>
   performance.timeOrigin + performance.now();
 
 export type Playhead = {
-  connect: (port: MessagePort) => void;
+  connect: (port: PlayerPort) => void;
   read: () => PlayheadValue;
   readFrameIndex: () => number;
   readFrameIndexAt: (epochMs: number) => number;
@@ -22,7 +22,7 @@ export const createPlayhead = (
   observe?: (value: PlayheadValue) => void,
 ): Playhead => {
   let value: PlayheadValue = createHeldPlayheadValue(0, 0);
-  let connected: MessagePort | undefined = undefined;
+  let connected: PlayerPort | undefined = undefined;
   const presenter = createPlayheadPresenter(sampleRate);
 
   return {

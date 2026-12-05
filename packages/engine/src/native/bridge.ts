@@ -26,6 +26,7 @@ const wordSchema = z
 const eventSchema = z.union([
   z.object({ type: z.literal('events'), words: z.array(wordSchema) }),
   z.object({ type: z.literal('failed'), reason: z.string() }),
+  z.object({ type: z.literal('reopened'), report: z.string() }),
   clockSchema,
 ]);
 

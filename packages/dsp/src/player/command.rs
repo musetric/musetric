@@ -36,6 +36,7 @@ pub enum Transport {
         revision: f64,
         frame: f64,
     },
+    Interrupt,
     SetFrozen {
         command: f64,
         frozen: bool,
