@@ -85,6 +85,7 @@ targets:
       - sdk: AVFAudio.framework
       - sdk: AudioToolbox.framework
       - sdk: CoreGraphics.framework
+      - sdk: MediaPlayer.framework
       - sdk: Metal.framework
       - sdk: MetalKit.framework
       - sdk: QuartzCore.framework

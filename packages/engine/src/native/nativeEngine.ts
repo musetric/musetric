@@ -15,9 +15,10 @@ export const createNativeEngineParts = (
   return {
     kind: 'native',
     card:
-      navigator.userAgent.includes('Android') || readDesktopSystem()
+      navigator.userAgent.includes('Android') ||
+      readDesktopSystem() === 'windows'
         ? 'page'
-        : 'none',
+        : 'engine',
     outputClock,
     createAudioOutput: () => createNativeAudioOutput(bridge),
     createAudioThread: () =>
