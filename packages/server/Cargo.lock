@@ -3069,6 +3069,7 @@ name = "musetric-native-engine"
 version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
+ "libm",
  "musetric-dsp",
  "musetric-native-engine",
  "ndk-sys",

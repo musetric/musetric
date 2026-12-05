@@ -54,9 +54,9 @@ The core of the player, `player::Player`, on a handle that lives as long as the 
 A ring of the last 131 072 samples of one channel, read at any position between them through a windowed sinc kernel, on a handle that lives as long as the module.
 
 - `openCapture()` returns a handle.
-- `captureInput(handle, length)` returns the pointer where `length` samples go before `writeCapture(handle, frame, length)` stores them from the frame `frame` of the recording; the frames it skips are silence.
+- `captureInput(handle, length)` returns the pointer where `length` samples go before `writeCapture(handle, frame, length)` stores them from the frame `frame` of the recording; frames it skips fade to silence and back, so that they never click, and samples that come late go to their place among those the ring holds.
 - `setCaptureStep(handle, step)` sets the step of the reads to come: above 1, the kernel's cutoff falls to `1 / step`, against aliasing.
-- `renderCapture(handle, at, ratio, length)` reads `length` samples from the position `at`, `ratio` frames apart, into the buffer at `captureOutput(handle)`, and returns the position after the last.
+- `renderCapture(handle, at, ratio, length)` reads `length` samples from the position `at`, `ratio` frames apart, into the buffer at `captureOutput(handle)`, and returns the position after the last. Where nothing was written it gives silence, and up to that edge it reads as if the sound went on past it.
 - `clearCapture(handle)` empties the ring.
 
 The calibration of the latency, `calibration::Session`, on its own handle: it plays five clicks of 80 ms at 1800 Hz, a second apart and 0.25 s ahead, into its output, finds each in the input through a band-pass at their frequency, and judges them as the page showed them: a click stands clear 10 times above its noise, faint 7 times, stray off the others by more than 10 ms, or missed; three clear clicks that agree give the median latency.

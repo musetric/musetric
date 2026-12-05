@@ -5,6 +5,7 @@ import { loadTestCapture } from './captureModule.js';
 const rate = 48000;
 const blockSize = 128;
 const chunkSize = 1920;
+const fadeFrames = 256;
 const delay = 0.45 * rate;
 const captureStart = 4800;
 const deliveryFrames = 0.08 * rate;
@@ -134,16 +135,24 @@ describe('timed microphone runtime', () => {
     expect(largestError(played, 2.5)).toBeLessThan(0.05);
   });
 
-  it('leaves silence for a late chunk and keeps the next ones on time', () => {
+  it('fades a late chunk to silence and back and keeps the next ones on time', () => {
     const lateChunk = 40;
     const played = simulate({ seconds: 4, lateChunk });
     const lateFrom = captureStart + lateChunk * chunkSize + delay;
-    const late = played.filter(
-      (sample) =>
-        sample.frame >= lateFrom + blockSize &&
-        sample.frame < lateFrom + chunkSize - blockSize,
-    );
-    expect(late.every((sample) => sample.value === 0)).toBe(true);
+    const lateTo = lateFrom + chunkSize;
+    const between = (from: number, to: number) =>
+      played.filter((sample) => sample.frame >= from && sample.frame < to);
+    const silent = between(lateFrom + fadeFrames, lateTo - fadeFrames);
+    expect(silent.map((sample) => sample.value)).toEqual(silent.map(() => 0));
+    const fading = [
+      ...between(lateFrom, lateFrom + fadeFrames),
+      ...between(lateTo - fadeFrames, lateTo),
+    ];
+    expect(fading).toHaveLength((2 * fadeFrames) / blockSize);
+    for (const sample of fading) {
+      expect(sample.value).toBeGreaterThan(0);
+      expect(sample.value).toBeLessThan(sample.expected);
+    }
     const after = played.filter(
       (sample) => sample.frame >= lateFrom + chunkSize + blockSize,
     );
