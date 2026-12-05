@@ -6,7 +6,7 @@
 use objc2_avf_audio::{
     AVAudioSessionInterruptionNotification, AVAudioSessionInterruptionType,
     AVAudioSessionInterruptionTypeKey, AVAudioSessionRouteChangeNotification,
-    AVAudioSessionRouteChangeReasonKey,
+    AVAudioSessionRouteChangeReason, AVAudioSessionRouteChangeReasonKey,
 };
 use objc2_foundation::{NSArray, NSBundle, NSNotification, NSNumber, NSString, ns_string};
 use objc2_ui_kit::UIApplicationDidEnterBackgroundNotification;
@@ -52,11 +52,14 @@ fn watch_interruptions(remote: Remote) -> Observer {
     })
 }
 
-fn watch_route() -> Observer {
+fn watch_route(remote: Remote) -> Observer {
     let name = unsafe { AVAudioSessionRouteChangeNotification };
-    Observer::listen(name, |notice| {
+    Observer::listen(name, move |notice| {
         let reason = number(notice, unsafe { AVAudioSessionRouteChangeReasonKey });
         log::info!("the route of the audio session changed for the reason {reason:?}");
+        if reason == Some(AVAudioSessionRouteChangeReason::OldDeviceUnavailable.0) {
+            pause(&remote);
+        }
     })
 }
 
@@ -79,7 +82,7 @@ impl Interruptions {
     pub fn follow(remote: &Remote) -> Self {
         Self {
             _taken: watch_interruptions(remote.clone()),
-            _rerouted: watch_route(),
+            _rerouted: watch_route(remote.clone()),
             _hidden: (!plays_in_the_background()).then(|| watch_background(remote.clone())),
         }
     }

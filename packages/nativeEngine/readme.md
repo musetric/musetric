@@ -176,6 +176,7 @@ app, from the start of the engine to its end, whether a stream is open or not:
   fades it out, tells it of no interruption and plays on from there when the app is
   back, so the song stops at the notice that the app left the screen. With the mode it
   plays on.
+- Headphones that are gone stop the song, which would go on aloud otherwise.
 
 The page is told no orders but where the player is, so after a sleep of any length
 it takes the last state and sends nothing back:
