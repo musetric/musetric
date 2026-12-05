@@ -30,8 +30,12 @@ use tauri::{
 
 use crate::{MAIN_WINDOW, blocking::blocking};
 
+#[cfg(target_vendor = "apple")]
+use crate::now_playing;
 #[cfg(target_os = "android")]
 use crate::remote;
+#[cfg(target_os = "ios")]
+use musetric_native_engine::apple::interruptions::Interruptions;
 
 const PLUGIN_NAME: &str = "engine";
 const PAGE_MARK: &str = "window.musetricNativeEngine = true;";
@@ -136,6 +140,8 @@ struct Engine {
     open: Mutex<Option<Open>>,
     opening: Mutex<()>,
     loop_tries: Arc<LoopTries>,
+    #[cfg(target_os = "ios")]
+    interruptions: Mutex<Option<Interruptions>>,
 }
 
 impl Engine {
@@ -147,6 +153,13 @@ impl Engine {
         let held = self.open()?;
         let open = held.as_ref().ok_or(NOT_OPEN)?;
         Ok(Arc::clone(&open.page))
+    }
+
+    #[cfg(target_os = "ios")]
+    fn follow(&self, interruptions: Option<Interruptions>) -> Result<(), String> {
+        let mut held = self.interruptions.lock().map_err(|_| POISONED)?;
+        *held = interruptions;
+        Ok(())
     }
 
     fn with<T>(&self, act: impl FnOnce(&Native) -> Result<T, String>) -> Result<T, String> {
@@ -278,6 +291,10 @@ fn close_engine<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     if let Err(error) = remote::release(app) {
         log::warn!("could not release the media session: {error}");
     }
+    #[cfg(target_os = "ios")]
+    app.state::<Engine>().follow(None)?;
+    #[cfg(target_vendor = "apple")]
+    now_playing::forget(app);
     let open = app.state::<Engine>().open()?.take();
     drop(open);
     Ok(())
@@ -289,7 +306,9 @@ fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Resu
     close_engine(app)?;
     #[cfg(target_os = "android")]
     let card = Some(remote::card(app));
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_vendor = "apple")]
+    let card = Some(now_playing::card(app));
+    #[cfg(not(any(target_os = "android", target_vendor = "apple")))]
     let card = None;
     let page = Arc::new(PageChannel(on_event));
     let native = Native::start::<System>(
@@ -301,6 +320,10 @@ fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Resu
     log::info!("the native engine opened: {output}");
     #[cfg(target_os = "android")]
     remote::follow(app, native.remote())?;
+    #[cfg(target_os = "ios")]
+    engine.follow(Some(Interruptions::follow(&native.remote())))?;
+    #[cfg(target_vendor = "apple")]
+    now_playing::follow(app, native.remote());
     *engine.open()? = Some(Open { native, page });
     Ok(Opened { output })
 }
@@ -330,15 +353,19 @@ fn mount<R: Runtime>(app: AppHandle<R>, mount: MountMessage) -> Result<(), Strin
     let engine = app.state::<Engine>();
     let takes = engine.takes_of(mount.takes)?;
     let stems = mount.stems.into_iter().map(LayoutMessage::layout).collect();
+    let project = mount.project_id;
     engine.with(|native| {
         native.mount(Mount {
-            project: mount.project_id,
+            project,
             frame_count: mount.frame_count,
             stems,
             takes,
             resident_pages: mount.resident_page_limit,
         })
-    })
+    })?;
+    #[cfg(target_vendor = "apple")]
+    now_playing::name(&app, project);
+    Ok(())
 }
 
 #[tauri::command]
@@ -460,6 +487,8 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
         ])
         .setup(|app, _| {
             app.manage(Engine::default());
+            #[cfg(target_vendor = "apple")]
+            app.manage(now_playing::SharedCard::default());
             Ok(())
         })
         .on_event(close_with_the_page)

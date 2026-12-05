@@ -55,6 +55,8 @@ mod haptics;
 mod lifecycle;
 #[cfg(target_os = "ios")]
 mod microphone;
+#[cfg(target_vendor = "apple")]
+mod now_playing;
 #[cfg(desktop)]
 mod permission;
 #[cfg(target_os = "android")]

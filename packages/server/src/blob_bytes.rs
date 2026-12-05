@@ -14,7 +14,30 @@ pub struct ByteSpan {
     pub to: Option<u64>,
 }
 
+pub struct ProjectLabel {
+    pub name: String,
+    pub preview: Option<Vec<u8>>,
+}
+
 impl EmbeddedServer {
+    pub fn project_label(&self, project_id: i64) -> Result<ProjectLabel, BoxedError> {
+        let database = &self.storage.database;
+        let project = database
+            .project(project_id)?
+            .ok_or_else(|| format!("Project with id {project_id} not found"))?;
+        let preview = project
+            .preview_id
+            .map(|preview_id| database.preview(preview_id))
+            .transpose()?
+            .flatten()
+            .map(|found| self.blob_bytes(&found.blob_id, ByteSpan { from: 0, to: None }))
+            .transpose()?;
+        Ok(ProjectLabel {
+            name: project.name,
+            preview,
+        })
+    }
+
     pub fn master_bytes(
         &self,
         project_id: i64,

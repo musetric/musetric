@@ -1,9 +1,9 @@
-use std::{
-    hint,
-    sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Ordering, fence},
-};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Ordering};
 
-use crate::output::{Position, SAMPLE_RATE};
+use crate::{
+    latest::Latest,
+    output::{Position, SAMPLE_RATE},
+};
 
 pub(super) const WIDEST_BUFFER: u32 = 1_024;
 const WIDEST_BUFFERS_OF_A_CALL: i64 = 2;
@@ -12,7 +12,6 @@ const LONGEST_OVERLOAD_NANOS: i64 =
     WIDEST_BUFFERS_OF_A_CALL * WIDEST_BUFFER as i64 * NANOS_PER_SECOND / SAMPLE_RATE as i64;
 const SAME_SIZE_FRAMES: u32 = 1;
 const JUMP_FRAMES: f64 = 0.5;
-const WORDS: usize = 4;
 
 #[derive(Clone, Copy)]
 pub(super) struct Stamp {
@@ -37,53 +36,6 @@ pub(super) const fn same_size(call_frames: u32, other_frames: u32) -> bool {
     call_frames.abs_diff(other_frames) <= SAME_SIZE_FRAMES
 }
 
-#[derive(Default)]
-struct Latest {
-    version: AtomicU64,
-    words: [AtomicI64; WORDS],
-}
-
-impl Latest {
-    fn store(&self, position: Position) {
-        let words = [
-            position.frame,
-            position.nanos,
-            position.written,
-            position.written_nanos,
-        ];
-        let version = self.version.load(Ordering::Relaxed);
-        self.version.store(version + 1, Ordering::Relaxed);
-        fence(Ordering::Release);
-        for (slot, word) in self.words.iter().zip(words) {
-            slot.store(word, Ordering::Relaxed);
-        }
-        self.version.store(version + 2, Ordering::Release);
-    }
-
-    fn load(&self) -> Option<Position> {
-        loop {
-            let before = self.version.load(Ordering::Acquire);
-            if before == 0 {
-                return None;
-            }
-            let [frame, nanos, written, written_nanos] = self
-                .words
-                .each_ref()
-                .map(|slot| slot.load(Ordering::Relaxed));
-            fence(Ordering::Acquire);
-            if before.is_multiple_of(2) && self.version.load(Ordering::Relaxed) == before {
-                return Some(Position {
-                    frame,
-                    nanos,
-                    written,
-                    written_nanos,
-                });
-            }
-            hint::spin_loop();
-        }
-    }
-}
-
 pub(super) struct Timeline {
     latency_nanos: i64,
     makes_up_cycles: bool,
@@ -94,7 +46,7 @@ pub(super) struct Timeline {
     entered_nanos: AtomicI64,
     gaps: AtomicI32,
     overloads: AtomicI32,
-    latest: Latest,
+    latest: Latest<4>,
 }
 
 impl Timeline {
@@ -136,12 +88,12 @@ impl Timeline {
             self.gaps.fetch_add(1, Ordering::Release);
         }
         if let Some(stamp) = call.stamp {
-            self.latest.store(Position {
+            self.latest.store([
                 frame,
-                nanos: stamp.host_nanos + self.latency_nanos,
-                written: frame + frames,
-                written_nanos: call.entered_nanos,
-            });
+                stamp.host_nanos + self.latency_nanos,
+                frame + frames,
+                call.entered_nanos,
+            ]);
         }
     }
 
@@ -162,7 +114,14 @@ impl Timeline {
     }
 
     pub(super) fn position(&self) -> Option<Position> {
-        self.latest.load()
+        self.latest
+            .load()
+            .map(|[frame, nanos, written, written_nanos]| Position {
+                frame,
+                nanos,
+                written,
+                written_nanos,
+            })
     }
 }
 

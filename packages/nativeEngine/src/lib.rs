@@ -10,6 +10,8 @@ mod control;
 #[cfg(any(target_os = "android", test))]
 mod cores;
 pub mod input;
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "ios", test))]
+mod latest;
 pub mod loop_tries;
 pub mod messenger;
 pub mod native;
@@ -44,7 +46,7 @@ pub use control::{Control, Events, Refusal, Refused};
 #[cfg(feature = "measure")]
 pub use times::CallbackTimes;
 #[cfg(target_os = "windows")]
-pub use wasapi::Wasapi as System;
+pub use wasapi::{Wasapi as System, WasapiInput as SystemInput};
 
 use callback::{Queues, Shared};
 
