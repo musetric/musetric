@@ -25,18 +25,27 @@ impl Latency {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Remote {
+    Play,
+    Pause,
+    Toggle,
+    Seek { frame: f64 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Transport {
     Play {
         command: f64,
         revision: f64,
         latency: Latency,
+        pauses: f64,
     },
     Stop {
         command: f64,
         revision: f64,
         frame: f64,
     },
-    Interrupt,
+    Remote(Remote),
     SetFrozen {
         command: f64,
         frozen: bool,

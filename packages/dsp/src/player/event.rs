@@ -12,6 +12,7 @@ pub struct Ack {
     pub revision: f64,
     pub ended: bool,
     pub glide: bool,
+    pub pauses: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

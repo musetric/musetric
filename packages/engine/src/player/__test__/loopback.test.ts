@@ -49,6 +49,7 @@ const recordRunsThroughLoopback = async (loopback: Loopback) => {
   harness.player.methods.play({
     command: 0,
     revision: 1,
+    pauses: 0,
     latencyFrameCount: roundTrip,
     inputLatencyFrameCount: inputLatency,
   });
@@ -114,7 +115,12 @@ const recordTogglesThroughLoopback = async (toggles: Toggles) => {
   const roundTrip = toggleOutputLatency + inputLatency;
   const harness = await createHarness([]);
   harness.player.methods.setTempoRatio({ tempoRatio: tempo });
-  harness.player.methods.play({ command: 0, revision: 1, ...playLatency });
+  harness.player.methods.play({
+    command: 0,
+    revision: 1,
+    pauses: 0,
+    ...playLatency,
+  });
   await settle();
   const streams = takes.map(() => createTakeStream());
   const blockAt = (seconds: number) =>
@@ -184,6 +190,7 @@ const recordUntilHeard = async (heardSeconds: number) => {
   harness.player.methods.play({
     command: 0,
     revision: 1,
+    pauses: 0,
     latencyFrameCount: roundTrip,
     inputLatencyFrameCount: slowInput,
   });

@@ -57,6 +57,18 @@ impl PlayRange {
         if self.cycle { Some(self.span) } else { None }
     }
 
+    pub(super) const fn cycled(&self) -> Self {
+        Self {
+            span: self.span,
+            cycle: true,
+            end: self.span.to,
+        }
+    }
+
+    pub(super) const fn clamp(&self, frame: f64) -> f64 {
+        frame.max(self.span.from).min(self.span.to - 1.0)
+    }
+
     #[must_use]
     pub const fn rendered(&self) -> LoopRange {
         LoopRange {

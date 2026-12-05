@@ -10,7 +10,7 @@ use std::{
 };
 
 use musetric_dsp::{
-    player::{CHUNK_FRAMES, Event, Player, words},
+    player::{CHUNK_FRAMES, Command, Event, Player, Remote, Transport, words},
     render::{CHANNELS, QUANTUM},
     stretch::Queued,
 };
@@ -162,6 +162,15 @@ impl Callback {
 
     pub(crate) fn take_output(&mut self, later: f64) {
         self.player.take_output(later);
+    }
+
+    pub(crate) const fn plays(&self) -> bool {
+        !self.failed && self.player.playing()
+    }
+
+    pub(crate) fn pause(&mut self) {
+        let order = Transport::Remote(Remote::Pause);
+        self.player.apply(self.frame, Command::Transport(order));
     }
 
     pub(crate) fn pass(&mut self, frames: usize) {

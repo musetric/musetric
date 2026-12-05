@@ -17,12 +17,9 @@ import {
 } from './playbackSettings.js';
 import { createPlayhead, readEpochMs } from './playhead.cross.js';
 import { type EnginePositionWriter } from './position.js';
-import {
-  playerChannel,
-  type PlayerInboundMethods,
-  type PlayerOutboundMethods,
-} from './protocol.cross.js';
+import { playerChannel, type PlayerOutboundMethods } from './protocol.cross.js';
 import { type EngineSeeksWriter } from './seeks.js';
+import { createSystemOrders, type PlayingReply } from './systemOrders.js';
 import {
   createWorkletMeasure,
   type EngineWorkletMeasured,
@@ -30,7 +27,8 @@ import {
 
 export type EnginePlayback = PlaybackSettings & {
   boot: () => Promise<boolean>;
-  play: () => Promise<boolean>;
+  readPauses: () => number;
+  play: (pauses?: number) => Promise<boolean>;
   stop: () => Promise<number>;
   readHeardFrame: () => number;
   setFrozen: (frozen: boolean) => void;
@@ -60,6 +58,7 @@ export type CreateEnginePlaybackOptions = {
   position: EnginePositionWriter;
   seeks: EngineSeeksWriter;
   onPlaybackEnded?: () => void;
+  onSystemSeek: (frameIndex: number) => void;
   applyMotion: (motion: PlayerMotion) => void;
   onRecordingPassStarted?: () => void;
   onRecordingPassEnded?: (complete: boolean) => void;
@@ -68,8 +67,6 @@ export type CreateEnginePlaybackOptions = {
 };
 
 type PlayingAck = { frameIndex: number; playing: boolean };
-
-type PlayingReply = Parameters<PlayerInboundMethods['setPlaying']>[0];
 
 type PlayingWaiter = {
   command: number;
@@ -105,6 +102,16 @@ export const createEnginePlayback = (
     sentCommand += 1;
     return sentCommand;
   };
+  const settings = createPlaybackSettings({
+    port,
+    store,
+    sampleRate,
+    nextCommand,
+  });
+  const systemOrders = createSystemOrders({
+    ...options,
+    followCycle: settings.followCycle,
+  });
   let recordingFlushPromise: ControlledPromise<number> | undefined = undefined;
   const workletMeasure = createWorkletMeasure();
   const unsubscribes: (() => void)[] = [];
@@ -185,6 +192,9 @@ export const createEnginePlayback = (
   };
 
   const followReply = (message: PlayingReply, currentRevision: boolean) => {
+    if (message.playing) {
+      systemOrders.followStart();
+    }
     if (currentRevision && !message.playing && !message.glide) {
       position.write(message.frameIndex);
     }
@@ -215,6 +225,11 @@ export const createEnginePlayback = (
     failed: (message) => {
       fail(message.reason);
     },
+    outputClosed: () => {
+      store.update((state) => {
+        state.outputClosed = true;
+      });
+    },
     recordingFlushed: (message) => {
       recordingFlushPromise?.resolve(message.sequence);
       recordingFlushPromise = undefined;
@@ -227,6 +242,7 @@ export const createEnginePlayback = (
     },
     measured: workletMeasure.receive,
     setPlaying: (message) => {
+      systemOrders.followPlace(message);
       const currentRevision = isCurrentRevision(message.revision);
       if (message.command === sentCommand) {
         followReply(message, currentRevision);
@@ -242,13 +258,6 @@ export const createEnginePlayback = (
         }
       }
     },
-  });
-
-  const settings = createPlaybackSettings({
-    port,
-    store,
-    sampleRate,
-    nextCommand,
   });
 
   const publishOutputClock = () => {
@@ -295,7 +304,8 @@ export const createEnginePlayback = (
       settings.publishRange();
       return !failed;
     },
-    play: async () => {
+    readPauses: systemOrders.readPauses,
+    play: async (pauses) => {
       await outputClock.wake();
       await audioOutput.play();
       if (failed) {
@@ -304,7 +314,12 @@ export const createEnginePlayback = (
       const { revision } = seeks.read();
       const command = nextCommand();
       const playingPromise = createPlayingPromise(command);
-      port.methods.play({ command, revision, ...settings.readLatency() });
+      port.methods.play({
+        command,
+        revision,
+        pauses: pauses ?? systemOrders.readPauses(),
+        ...settings.readLatency(),
+      });
       return (await playingPromise).playing;
     },
     stop: async () => {

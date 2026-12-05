@@ -100,6 +100,7 @@ export type EngineState = {
   audioOutputDeviceId?: string;
   audioDevices: AudioDevice[];
   outputRunning: boolean;
+  outputClosed: boolean;
   outputLatencyFrameCount: number;
   outputLatencyFloorFrameCount: number;
   latencyCorrectionFrameCount: number;

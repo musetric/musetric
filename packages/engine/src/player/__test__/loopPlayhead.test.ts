@@ -40,6 +40,7 @@ describe('the playhead of a loop', () => {
       harness.player.methods.play({
         command: 0,
         revision: 1,
+        pauses: 0,
         latencyFrameCount: roundTrip,
         inputLatencyFrameCount: inputLatency,
       });
