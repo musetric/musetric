@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [native, wasm, notices]
+        part: [native, wasm, android, notices]
     runs-on: ubuntu-latest
     permissions:
       contents: read
