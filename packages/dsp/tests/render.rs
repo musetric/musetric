@@ -538,6 +538,65 @@ mod tests {
         assert!(whole.iter().any(|sample| f32::from_bits(*sample) != 0.0));
     }
 
+    fn play_a_loop(target: Target, frames_turn: bool) -> Vec<u32> {
+        let mut tracks = Tracks::new(SONG_FRAMES, Vec::new());
+        tracks.stem_page = STEM_PAGE;
+        let mut renderer = Renderer::new(RATE);
+        renderer.set_volumes(&[0.8, 0.5, 1.25]);
+        for stem in 0..STEM_COUNT {
+            load_stem(&mut renderer, &mut tracks, stem);
+        }
+        renderer.set_tempo(target.tempo);
+        renderer.set_transpose(target.transpose);
+        renderer.set_voice(target.voice_octave, target.voice_shifted);
+        let range = LoopRange {
+            from: 40_000,
+            to: 60_000,
+            end: 60_000,
+            cycle: true,
+        };
+        renderer.set_range(Some(range));
+        renderer.reset();
+        let mut output = vec![0.0; CHANNELS * QUANTUM];
+        let mut bits = Vec::new();
+        let mut frame = 50_000;
+        for _ in 0..600 {
+            let quantum = Quantum {
+                frame: if frames_turn {
+                    range.song_frame(frame)
+                } else {
+                    frame
+                },
+                take_frame: None,
+            };
+            let processed = renderer.render(quantum, &mut output);
+            bits.extend(output.iter().map(|sample| sample.to_bits()));
+            frame += i64::try_from(processed).unwrap();
+        }
+        bits
+    }
+
+    #[test]
+    fn goes_on_with_the_stretch_through_a_turn_of_the_loop() {
+        for (tempo, transpose, voice_shifted) in [(0.8, 0, false), (1.25, -2, true), (1.0, 3, true)]
+        {
+            let target = Target {
+                tempo,
+                transpose,
+                voice_octave: 1,
+                voice_shifted,
+            };
+            let turned = play_a_loop(target, true);
+            let straight = play_a_loop(target, false);
+            let parted = turned
+                .iter()
+                .zip(&straight)
+                .position(|(left, right)| left != right);
+            assert_eq!(parted, None, "{target:?}");
+            assert!(turned.iter().any(|sample| f32::from_bits(*sample) != 0.0));
+        }
+    }
+
     #[test]
     fn holds_for_a_missing_take_page() {
         let mut player = Player::open(TAKE_PAGE);
