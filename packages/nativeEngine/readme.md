@@ -453,11 +453,30 @@ position without a lock. A packet that the system marks as a break after the fir
 one counts as an overrun. The COM interfaces of the stream go to the output's
 thread: both threads are in the multithreaded apartment.
 
+On macOS it is `apple/microphone.rs`: an IO procedure of CoreAudio's HAL on the
+device itself, as the app's own capture runs one, with no voice processing and at
+the device's own rate. The device is the one the request names by its UID, or the
+system's default input, read once: the engine stays on it when the default
+changes, as its output does. Each cycle writes its first channel into a wait-free
+ring of one second, beside a mark of its run and its first frame in the device's
+sample time; a cycle that finds the ring full is dropped and counted as an
+overrun. A cycle whose first frame comes before the end of the one before, as when
+the device restarts its IO after a sleep or a change, begins a new run; one that
+comes later stays in the run, and the frames between are lost. The position is the
+last cycle's sample time at its host time less the device's and the stream's input
+latency, on the host clock that the output's positions use. A device that goes
+away or changes its rate fails the input through a listener like the one that
+watches the output's device.
+
 ## Rules
 
 - The callback allocates, locks and posts nothing: whatever changes the
   player's structure is built off the audio thread and swapped in, what it
   replaces goes back to `control` to be freed, and every queue is wait-free.
+- A mutex that an IO procedure takes with `try_lock` is made by
+  `apple::lock::allocated`, which takes it once before the procedure starts: on
+  macOS and iOS a `std::sync::Mutex` allocates its pthread mutex at its first
+  lock.
 - An unread line of the playhead in motion, which the next line replaces, is
   dropped and counted when its queue nears full; a line at rest, which no
   line follows, and every other event keep room of their own, and the engine
