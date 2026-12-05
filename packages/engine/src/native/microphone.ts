@@ -19,12 +19,14 @@ export const createNativeEngineAudioSession = (
         system.prepareNativeInput,
         'The system prepares no input for the native engine',
       );
+      const { model, builtInIds, ids } = await prepare();
       const input = await bridge.openMicrophone(
-        request.deviceId,
-        await prepare(),
+        ids ? ids.toNative(request.deviceId) : request.deviceId,
+        { model, builtInIds },
       );
+      const deviceId = ids ? ids.toPage(input.deviceId) : input.deviceId;
       const microphone: EngineMicrophone = {
-        getSettings: () => ({ deviceId: input.deviceId }),
+        getSettings: () => ({ deviceId }),
         getMeasuredInputLatency: () => undefined,
         whenInputLatencyMeasured: async () => Promise.resolve(),
         exactRoundTripLatency: input.latencyFrames / sampleRate,

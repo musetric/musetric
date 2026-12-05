@@ -103,7 +103,10 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   native engine by that mark alone. An app without the feature has neither, and
   its page, like the website's, plays through the browser. On iOS the app with the
   feature has no `microphone` plugin: its Swift code sets the audio session, which
-  belongs to the engine.
+  belongs to the engine. On Android and Windows the app with the feature hears the
+  microphone through the engine itself (`src-tauri/src/engine/microphone.rs`); on
+  Windows the `microphone` plugin still lists the devices and their changes, and
+  the page gives the engine the system's id of the device it chose.
 - The native engine closes with the main window, and on macOS and iOS also when the
   system tells that the page's process died, since no page is left to stop the song.
   iOS then loads the page again; macOS leaves the window blank. Tauri has this hook
