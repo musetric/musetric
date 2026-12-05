@@ -1,17 +1,16 @@
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { type FetchRange, type MasterPages } from '@musetric/audio/decoder';
 import axios from 'axios';
 import { afterEach, expect, it, vi } from 'vitest';
 import { recordingStreamChannel } from '../../player/recordingStream.cross.js';
-import { spectrogramDataChannel } from '../../spectrogram/protocol.cross.js';
-import { engineProjectChannel } from '../protocol.cross.js';
-import { createProjectWorkerRuntime } from '../runtime.worker.js';
 import { createStemPageReaders } from '../stemPageReaders.worker.js';
-import { stubSockets } from './fakeSocket.js';
-import { activeRecording, type EngineMessage, flushPorts } from './takeHost.js';
+import {
+  createProject,
+  rate,
+  stubStemWorkers,
+  takeStart,
+} from './projectPage.js';
+import { activeRecording, flushPorts } from './takeHost.js';
 
-const rate = 48000;
 const parts = { samples: true, mean: false };
 
 vi.mock('@musetric/audio/decoder', () => ({
@@ -108,77 +107,15 @@ const serveHost = (hangs: Hangs, heedsAbort = true) => {
   return requests;
 };
 
-const stubStemWorkers = () => {
-  const location = { href: 'http://127.0.0.1:47205/' };
-  let booting: Promise<unknown> = Promise.resolve();
-  vi.stubGlobal('Worker', function createWorker() {
-    const { port1, port2 } = new MessageChannel();
-    booting = booting.then(async () => {
-      vi.resetModules();
-      vi.stubGlobal('self', Object.assign(port2, { location }));
-      await import('../stemPages.worker.js');
-    });
-    return port1;
-  });
-};
-
-const createProject = () => {
-  const sockets = stubSockets();
-  stubStemWorkers();
-  const control = new MessageChannel();
-  const spectrogram = new MessageChannel();
-  createProjectWorkerRuntime({
-    stretchModule: new WebAssembly.Module(
-      readFileSync(
-        createRequire(import.meta.url).resolve('@musetric/dsp/stretch.wasm'),
-      ),
-    ),
-    port: engineProjectChannel.inbound(control.port1),
-    spectrogramPort: spectrogramDataChannel.outbound(spectrogram.port1),
-  });
-  const received: EngineMessage[] = [];
-  control.port2.onmessage = (event: MessageEvent<EngineMessage>) => {
-    received.push(event.data);
-  };
-  const engine = engineProjectChannel.outbound(control.port2);
-  const told = async (type: string) =>
-    vi.waitFor(() => {
-      const message = received.at(-1);
-      expect(message?.type).toBe(type);
-      return message?.payload;
-    });
-  return {
-    engine: engine.methods,
-    received,
-    sockets,
-    told,
-    open: async (projectId: number) => {
-      engine.methods.mount({ projectId, sampleRate: rate });
-      return told('mounted');
-    },
-  };
-};
-
 const singTry = async (project: ReturnType<typeof createProject>) => {
   const { engine, told } = project;
   const stream = new MessageChannel();
-  engine.startRecordingStream({
-    takeId: 'try',
-    projectId: 1,
-    sampleRate: rate,
-    frameCount: rate,
-    latencyFrameCount: 0,
-    tempo: 1,
-    transpose: 0,
-    octave: 0,
-    draft: true,
-    port: stream.port1,
-  });
+  engine.startRecordingStream({ ...takeStart(stream.port1), draft: true });
   const worklet = recordingStreamChannel.inbound(stream.port2);
   const samples = Float32Array.of(0.5);
   worklet.methods.chunk({ sequence: 1, startFrame: 0, offset: 0, samples });
   worklet.methods.flush({ sequence: 2 });
-  engine.finishRecordingStream({ takeId: 'try', sequence: 2 });
+  engine.finishRecordingStream({ takeId: 'take', sequence: 2 });
   engine.settleLoopTry({ keep: true });
   const settled = await told('loopTrySettled');
   return settled?.loopTry?.id ?? '';
@@ -257,6 +194,73 @@ it('keeps the recordings of a project that was left out of the next one', async 
   expect(
     requests.some((asked) => asked.projectId === 1 && asked.what !== 'list'),
   ).toBe(false);
+});
+
+it('keeps the newer list when the one it asked for comes later', async () => {
+  const requests = serveHost((asked) => asked.what === 'list');
+  const project = createProject();
+  project.engine.mount({ projectId: 1, sampleRate: rate });
+  await vi.waitFor(() => {
+    expect(requests).toHaveLength(1);
+  });
+  const [socket] = project.sockets;
+  socket.open();
+  const recordings = [{ ...recordingOf(1), canUndo: true }];
+  socket.receive({ type: 'recording.list', recordings });
+  requests[0].answer();
+  await project.told('mounted');
+
+  expect(
+    project.received.filter((message) => message.type === 'recordingsChanged'),
+  ).toEqual([{ type: 'recordingsChanged', payload: { recordings } }]);
+});
+
+it('shows a take on its way only in its own project', async () => {
+  serveHost(() => false);
+  const project = createProject();
+  const { engine, sockets, told } = project;
+  await project.open(1);
+  sockets[0].open();
+  const stream = new MessageChannel();
+  const start = takeStart(stream.port1);
+  engine.startRecordingStream(start);
+  const worklet = recordingStreamChannel.inbound(stream.port2);
+  const sing = (sequence: number) => {
+    const samples = Float32Array.of(0.5);
+    const offset = sequence - 1;
+    worklet.methods.chunk({ sequence, startFrame: 0, offset, samples });
+  };
+  sing(1);
+  engine.unmount();
+  await told('unmounted');
+  await project.open(2);
+  sing(2);
+  worklet.methods.flush({ sequence: 3 });
+  engine.finishRecordingStream({ takeId: start.takeId, sequence: 3 });
+  await told('recordingStreamFinished');
+  await flushPorts();
+  expect(project.shownTakes()).toEqual([]);
+
+  engine.unmount();
+  await told('unmounted');
+  await project.open(1);
+  await flushPorts();
+  expect(project.shownTakes()).toEqual(['take:take:0']);
+});
+
+it('refuses a take that begins when its project was left', async () => {
+  serveHost(() => false);
+  const project = createProject();
+  await project.open(2);
+  project.sockets[0].open();
+  project.engine.startRecordingStream(takeStart(new MessageChannel().port1));
+
+  expect(await project.told('takeRefused')).toEqual({
+    takeId: 'take',
+    reason: 'failed',
+  });
+  expect(project.sockets).toHaveLength(1);
+  expect(project.sockets[0].sent).toEqual([]);
 });
 
 it('closes a socket that still connects when its project is left', async () => {
