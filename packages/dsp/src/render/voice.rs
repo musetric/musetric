@@ -1,13 +1,10 @@
 use super::{ACCOMPANIMENT, ALL_STEMS, CHANNELS, Renderer, time_pitch::Start};
 
-fn to_signed(frames: usize) -> i64 {
-    i64::try_from(frames).unwrap_or(i64::MAX)
-}
-
 #[derive(Clone, Copy)]
 pub(super) struct Passage {
-    until: i64,
-    length: i64,
+    start: usize,
+    length: usize,
+    passed: usize,
 }
 
 impl Passage {
@@ -15,28 +12,31 @@ impl Passage {
         clippy::cast_precision_loss,
         reason = "a passage is a few thousand frames, far below the f32 mantissa"
     )]
-    fn share(self, frame: i64) -> f32 {
-        let passed = frame - self.until;
-        if passed >= self.length {
+    fn share(self, frame: usize) -> f32 {
+        let along = (self.passed + frame).saturating_sub(self.start);
+        if along >= self.length {
             return 1.0;
         }
-        let along = passed.max(0) as f32 / self.length as f32;
-        along * along * along * (10.0 - along * (15.0 - along * 6.0))
+        let part = along as f32 / self.length as f32;
+        part * part * part * (10.0 - part * (15.0 - part * 6.0))
     }
 
     pub(super) fn fade(self, samples: &mut [f32], rises: bool) {
         let frames = samples.len() / CHANNELS;
+        if frames == 0 {
+            return;
+        }
         let (rest, sign) = if rises { (0.0, 1.0) } else { (1.0, -1.0) };
         for channel in samples.chunks_exact_mut(frames) {
-            for (frame, sample) in (0..).zip(channel) {
+            for (frame, sample) in channel.iter_mut().enumerate() {
                 *sample *= rest + sign * self.share(frame);
             }
         }
     }
 
     fn after(self, frames: usize) -> Option<Self> {
-        let until = self.until - to_signed(frames);
-        (until + self.length > 0).then_some(Self { until, ..self })
+        let passed = self.passed + frames;
+        (passed < self.start + self.length).then_some(Self { passed, ..self })
     }
 }
 
@@ -66,6 +66,10 @@ impl Voice {
 }
 
 impl Renderer {
+    fn song_stretched(&self) -> bool {
+        !self.song.bypassed()
+    }
+
     const fn tune_lead(&mut self) {
         self.lead_shift = self.voice_shift();
         self.lead
@@ -81,33 +85,34 @@ impl Renderer {
         Voice {
             apart,
             passage: None,
-            stretched: !self.song.bypassed(),
+            stretched: self.song_stretched(),
         }
     }
 
     fn start_passage(&mut self) -> Voice {
         let apart = self.lead_apart();
-        let song = self.song.comes_in();
-        let mut until = song.start;
+        let song = self.song.next_block();
+        let mut start = song.start;
         if apart {
             self.tune_lead();
             self.lead.reset(Start::NextInterval);
-            until = until.max(self.lead.comes_in().start);
+            start = start.max(self.lead.next_block().start);
         }
         self.song.refill();
         Voice {
             apart,
             passage: Some(Passage {
-                until: to_signed(until),
-                length: to_signed(song.len()),
+                start,
+                length: song.len(),
+                passed: 0,
             }),
-            stretched: !self.song.bypassed(),
+            stretched: self.song_stretched(),
         }
     }
 
     pub(super) fn place_voice(&mut self) -> Voice {
         let apart = self.lead_apart();
-        let stretched = !self.song.bypassed();
+        let stretched = self.song_stretched();
         let song_starts_over = self
             .voice
             .is_some_and(|voice| stretched && !voice.stretched);

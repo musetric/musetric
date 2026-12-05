@@ -246,7 +246,7 @@ impl TimePitch {
     }
 
     #[must_use]
-    pub fn comes_in(&self) -> Range<usize> {
+    pub fn next_block(&self) -> Range<usize> {
         let block = self
             .stretcher
             .as_ref()
