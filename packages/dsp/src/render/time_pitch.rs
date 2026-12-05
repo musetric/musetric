@@ -296,6 +296,20 @@ impl TimePitch {
         })
     }
 
+    pub fn follow_turn(&mut self, input_frame: i64, span: i64) {
+        let Some(cursor) = self.cursor else {
+            return;
+        };
+        let jump = cursor.next_input - input_frame;
+        if jump.abs() <= CONTINUITY_FRAMES || (jump - span).abs() > CONTINUITY_FRAMES {
+            return;
+        }
+        self.cursor = Some(Cursor {
+            head: cursor.head - jump,
+            next_input: input_frame,
+        });
+    }
+
     pub fn leave(&mut self) {
         self.cursor = None;
         if self
