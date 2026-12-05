@@ -16,14 +16,14 @@ use crate::{blobs::recording_area, storage::Storage};
 pub(super) const MANIFEST: &str = "take.json";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum StorageFault {
+pub enum StorageFault {
     DiskFull,
     Failed,
     Damaged,
 }
 
 impl StorageFault {
-    fn of(error: &BoxedError) -> Self {
+    pub(crate) fn of(error: &BoxedError) -> Self {
         if let Some(earlier) = error.downcast_ref::<EarlierTake>() {
             earlier.0
         } else if is_disk_full(error.as_ref()) {
