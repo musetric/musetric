@@ -1,3 +1,4 @@
+import { stemTypes } from '@musetric/audio/es';
 import {
   type LiveTakeChunk,
   type playerDataChannel,
@@ -348,6 +349,11 @@ export const createProjectAudio = (
       spectrogramSources = [];
       pageReads?.close();
       pageReads = undefined;
+      if (readers) {
+        for (const stem of stemTypes) {
+          readers[stem].close();
+        }
+      }
       reloadOnMount = undefined;
       activeRecordingId = undefined;
       playerPort?.methods.unmount();

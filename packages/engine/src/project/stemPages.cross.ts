@@ -31,6 +31,7 @@ export type StemPageSamples = {
 
 export type StemPagesOutboundMethods = {
   open: (message: StemPagesOpen) => void;
+  close: () => void;
   read: (message: StemPageRequest) => void;
   setWanted: (message: { indices: number[] }) => void;
   cancel: (message: { id: number }) => void;
@@ -56,6 +57,6 @@ export const stemPagesChannel = createMessageChannel<
     },
   },
   outbound: {
-    keys: ['open', 'read', 'setWanted', 'cancel'],
+    keys: ['open', 'close', 'read', 'setWanted', 'cancel'],
   },
 });

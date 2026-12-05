@@ -1,6 +1,7 @@
 import { initSync } from '@musetric/dsp/stretch';
 import { type MessagePortLike } from '@musetric/utils/cross/messagePort';
 import { getRecordingList } from '../audioRequest/audioRequest.worker.js';
+import { createAwakeWorker } from '../common/awakeWorker.worker.js';
 import { playerDataChannel } from '../player/protocol.cross.js';
 import { type spectrogramDataChannel } from '../spectrogram/protocol.cross.js';
 import { createProjectAudio } from './audio.worker.js';
@@ -33,6 +34,8 @@ export const createProjectWorkerRuntime = (
 ): void => {
   const { port, spectrogramPort } = options;
   initSync({ module: options.stretchModule });
+
+  const awakeWorker = createAwakeWorker();
 
   const audio = createProjectAudio({ spectrogramPort });
 
@@ -124,10 +127,12 @@ export const createProjectWorkerRuntime = (
       });
     },
     mount: (message) => {
+      awakeWorker.setActive(true);
       lifetime = new AbortController();
       void openProject(message, lifetime.signal);
     },
     unmount: () => {
+      awakeWorker.setActive(false);
       lifetime.abort();
       loopTries.clear();
       recordingList.clear();
