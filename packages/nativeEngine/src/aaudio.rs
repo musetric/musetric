@@ -21,6 +21,7 @@ use crate::{
 };
 
 const START_BURSTS: i32 = 2;
+const START_FRAMES: i32 = 288;
 const SET_CHANNEL_MASK: &CStr = c"AAudioStreamBuilder_setChannelMask";
 const IS_MMAP_USED: &CStr = c"AAudioStream_isMMapUsed";
 
@@ -180,6 +181,13 @@ impl Drop for AAudio {
     }
 }
 
+fn start_frames(burst: i32) -> i32 {
+    if burst <= 0 {
+        return burst;
+    }
+    burst * ((START_FRAMES + burst - 1) / burst).max(START_BURSTS)
+}
+
 impl AAudio {
     fn set_buffer_frames(&mut self, frames: i32) -> Result<(), AudioError> {
         let granted = unsafe { sys::AAudioStream_setBufferSizeInFrames(self.stream, frames) };
@@ -195,7 +203,7 @@ impl AAudio {
 
     fn start(&mut self) -> Result<(), String> {
         unsafe { refuse_format(self.stream) }?;
-        self.set_buffer_frames(START_BURSTS * self.granted.burst_frames)
+        self.set_buffer_frames(start_frames(self.granted.burst_frames))
             .and_then(|()| {
                 check("AAudioStream_requestStart", unsafe {
                     sys::AAudioStream_requestStart(self.stream)
