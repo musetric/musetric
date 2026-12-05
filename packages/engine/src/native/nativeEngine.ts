@@ -1,3 +1,4 @@
+import { readDesktopSystem } from '../audioSession/desktopSystem.js';
 import { type EngineKindParts } from '../engineKind.js';
 import { createNativeAudioOutput } from './audioOutput.js';
 import { createNativeAudioThread } from './audioThread.js';
@@ -13,6 +14,10 @@ export const createNativeEngineParts = (
   const outputClock = createNativeOutputClock(sampleRate);
   return {
     kind: 'native',
+    card:
+      navigator.userAgent.includes('Android') || readDesktopSystem()
+        ? 'page'
+        : 'none',
     outputClock,
     createAudioOutput: () => createNativeAudioOutput(bridge),
     createAudioThread: () =>

@@ -18,6 +18,9 @@ declare const MusetricMedia: NativeMediaBridge | undefined;
 const driftMilliseconds = 500;
 
 export const getMediaBridge = (): MediaBridge | undefined => {
+  if (engine.opened.card !== 'page') {
+    return undefined;
+  }
   if (typeof MusetricMedia !== 'undefined') {
     const native = MusetricMedia;
     return {

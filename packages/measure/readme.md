@@ -100,7 +100,8 @@ before the [app's commands](../app/readme.md#commands).
   Android.
 - iPhone: `frontendMeasure=true pnpm build:ios --debug --export-method debugging`
   installed over Musetric Dev, and `pymobiledevice3 webinspector cdp --port 9333`
-  serving the phone's Web Inspector, then `--device iphone`.
+  serving the phone's Web Inspector, then `--device iphone`. The native engine
+  takes the same features as on the Mac.
 
 The page answers over the binding of `Runtime.addBinding` on Android, in Chrome
 and in the desktop app, and over a socket to port 9336 on the Mac, whose WebView

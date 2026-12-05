@@ -46,10 +46,12 @@ its worker or worklet.
   `engine.seeks`, the transport through `isPlaying`, `isRecording`,
   `isTransportBusy` and `isBuffering`, and the rest of `EngineState` from
   `engine.store`, which the frontend can only read.
-- **The engine itself**: `engine.opened` names the engine that answers and
-  the rate of its frames, and `engine.supports(feature)` answers whether it
-  can monitor, choose the output, open a duplex stream or record. The frontend asks
-  these, never the platform, and reads no object of the browser.
+- **The engine itself**: `engine.opened` names the engine that answers, the
+  rate of its frames and who holds the card of the system's player, `card`:
+  the page, or nobody with the native engine on iOS, where the page must play
+  no silent `<audio>` for it. `engine.supports(feature)` answers whether the
+  engine can monitor, choose the output, open a duplex stream or record. The
+  frontend asks these, never the platform, and reads no object of the browser.
 
 ## The protocol
 
