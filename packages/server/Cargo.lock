@@ -3077,6 +3077,7 @@ dependencies = [
  "objc2-core-audio-types",
  "objc2-core-foundation",
  "objc2-foundation",
+ "objc2-ui-kit",
  "rtrb",
  "wasapi",
  "windows",
