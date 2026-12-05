@@ -6,7 +6,7 @@ import axios from 'axios';
 type ByteRange = {
   from: number;
   to: number | undefined;
-  signal?: AbortSignal;
+  signal: AbortSignal;
 };
 
 const getRange = async (
@@ -33,17 +33,20 @@ const getRange = async (
   return new Uint8Array(await response.arrayBuffer());
 };
 
+export type MasterAudioRange = ByteRange & {
+  projectId: number;
+  type: StemType;
+};
+
 export const getMasterAudioRange = async (
-  projectId: number,
-  type: StemType,
-  from: number,
-  to: number | undefined,
+  range: MasterAudioRange,
 ): Promise<Uint8Array> => {
+  const { projectId, type } = range;
   const name = `The ${type} master of project ${projectId}`;
   const bytes = await getRange(
     api.audio.masterContent.base.endpoint({ projectId, type }),
     name,
-    { from, to },
+    range,
   );
   if (!bytes) {
     throw new Error(`${name} is not found`);
@@ -68,22 +71,28 @@ export const getRecordingPieceRange = async (
   );
 };
 
-export const getRecordingList = async (projectId: number) =>
+export const getRecordingList = async (
+  projectId: number,
+  signal: AbortSignal,
+) =>
   await requestWithAxios(axios, api.recording.list.base, {
     params: {
       projectId,
     },
+    signal,
   });
 
 export const getRecordingPieces = async (
   projectId: number,
   recordingId: number,
+  signal: AbortSignal,
 ) =>
   await requestWithAxios(axios, api.audio.recordingPieces.base, {
     params: {
       projectId,
       recordingId,
     },
+    signal,
   });
 
 export const getMasterWave = async (projectId: number, type: StemType) =>

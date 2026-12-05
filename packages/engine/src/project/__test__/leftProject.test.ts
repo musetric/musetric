@@ -1,0 +1,370 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { type FetchRange, type MasterPages } from '@musetric/audio/decoder';
+import axios from 'axios';
+import { afterEach, expect, it, vi } from 'vitest';
+import { recordingStreamChannel } from '../../player/recordingStream.cross.js';
+import { spectrogramDataChannel } from '../../spectrogram/protocol.cross.js';
+import { engineProjectChannel } from '../protocol.cross.js';
+import { createProjectWorkerRuntime } from '../runtime.worker.js';
+import { createStemPageReaders } from '../stemPageReaders.worker.js';
+import { stubSockets } from './fakeSocket.js';
+import { activeRecording, type EngineMessage, flushPorts } from './takeHost.js';
+
+const rate = 48000;
+const parts = { samples: true, mean: false };
+
+vi.mock('@musetric/audio/decoder', () => ({
+  openMasterPages: async (
+    fetchRange: FetchRange,
+    signal: AbortSignal,
+  ): Promise<MasterPages> => {
+    const [pageCount] = await fetchRange(0, 1, signal);
+    return {
+      frameCount: pageCount * rate,
+      sampleRate: rate,
+      channelCount: 2,
+      pageStarts: Array.from({ length: pageCount }, (_, at) => at * rate),
+      read: async (index, _parts, readSignal) => {
+        await fetchRange(index + 1, index + 2, readSignal);
+        return {
+          index,
+          startFrame: index * rate,
+          frameCount: rate,
+          samples: new Float32Array(2 * rate),
+          mean: new Float32Array(rate),
+        };
+      },
+      free: () => undefined,
+    };
+  },
+}));
+
+const secondsOf = (projectId: number) => projectId + 1;
+
+const recordingOf = (projectId: number) => ({
+  ...activeRecording,
+  id: projectId * 10,
+});
+
+type Asked = {
+  what: 'list' | 'pieces' | 'take' | 'master';
+  projectId: number;
+  from: number;
+  signal: AbortSignal | undefined;
+  answer: () => void;
+};
+
+type Hangs = (asked: Asked, earlier: Asked[]) => boolean;
+
+const serveHost = (hangs: Hangs, heedsAbort = true) => {
+  const requests: Asked[] = [];
+  const serve = async <Answer>(
+    request: Omit<Asked, 'projectId' | 'answer'> & { url: string },
+    respond: (projectId: number) => Answer,
+  ) => {
+    const { url, ...rest } = request;
+    const projectId = Number(/project\/(\d+)/.exec(url)?.[1]);
+    const { promise, resolve, reject } = Promise.withResolvers<Answer>();
+    const answer = () => {
+      resolve(respond(projectId));
+    };
+    const asked = { ...rest, projectId, answer };
+    const hung = hangs(asked, [...requests]);
+    requests.push(asked);
+    if (!hung) {
+      answer();
+    } else if (heedsAbort) {
+      rest.signal?.addEventListener('abort', () => {
+        reject(new Error('The request was given up'));
+      });
+    }
+    return promise;
+  };
+  const kinds = [
+    { end: '/recording/list', what: 'list' },
+    { end: '/pieces', what: 'pieces' },
+    { end: '/take', what: 'take' },
+  ] as const;
+  vi.spyOn(axios, 'request').mockImplementation(async (config) => {
+    const { url = '' } = config;
+    const what = kinds.find((kind) => url.endsWith(kind.end))?.what ?? 'master';
+    const signal =
+      config.signal instanceof AbortSignal ? config.signal : undefined;
+    return serve({ what, url, from: 0, signal }, (projectId) => ({
+      data: { recordings: [recordingOf(projectId)], pieces: [] },
+    }));
+  });
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    const range = new Headers(init.headers).get('range') ?? '';
+    const from = Number(/\d+/.exec(range)?.[0]);
+    const signal = init.signal ?? undefined;
+    return serve(
+      { what: 'master', url, from, signal },
+      (projectId) =>
+        new Response(Uint8Array.of(secondsOf(projectId)), { status: 206 }),
+    );
+  });
+  return requests;
+};
+
+const stubStemWorkers = () => {
+  const location = { href: 'http://127.0.0.1:47205/' };
+  let booting: Promise<unknown> = Promise.resolve();
+  vi.stubGlobal('Worker', function createWorker() {
+    const { port1, port2 } = new MessageChannel();
+    booting = booting.then(async () => {
+      vi.resetModules();
+      vi.stubGlobal('self', Object.assign(port2, { location }));
+      await import('../stemPages.worker.js');
+    });
+    return port1;
+  });
+};
+
+const createProject = () => {
+  const sockets = stubSockets();
+  stubStemWorkers();
+  const control = new MessageChannel();
+  const spectrogram = new MessageChannel();
+  createProjectWorkerRuntime({
+    stretchModule: new WebAssembly.Module(
+      readFileSync(
+        createRequire(import.meta.url).resolve('@musetric/dsp/stretch.wasm'),
+      ),
+    ),
+    port: engineProjectChannel.inbound(control.port1),
+    spectrogramPort: spectrogramDataChannel.outbound(spectrogram.port1),
+  });
+  const received: EngineMessage[] = [];
+  control.port2.onmessage = (event: MessageEvent<EngineMessage>) => {
+    received.push(event.data);
+  };
+  const engine = engineProjectChannel.outbound(control.port2);
+  const told = async (type: string) =>
+    vi.waitFor(() => {
+      const message = received.at(-1);
+      expect(message?.type).toBe(type);
+      return message?.payload;
+    });
+  return {
+    engine: engine.methods,
+    received,
+    sockets,
+    told,
+    open: async (projectId: number) => {
+      engine.methods.mount({ projectId, sampleRate: rate });
+      return told('mounted');
+    },
+  };
+};
+
+const singTry = async (project: ReturnType<typeof createProject>) => {
+  const { engine, told } = project;
+  const stream = new MessageChannel();
+  engine.startRecordingStream({
+    takeId: 'try',
+    projectId: 1,
+    sampleRate: rate,
+    frameCount: rate,
+    latencyFrameCount: 0,
+    tempo: 1,
+    transpose: 0,
+    octave: 0,
+    draft: true,
+    port: stream.port1,
+  });
+  const worklet = recordingStreamChannel.inbound(stream.port2);
+  const samples = Float32Array.of(0.5);
+  worklet.methods.chunk({ sequence: 1, startFrame: 0, offset: 0, samples });
+  worklet.methods.flush({ sequence: 2 });
+  engine.finishRecordingStream({ takeId: 'try', sequence: 2 });
+  engine.settleLoopTry({ keep: true });
+  const settled = await told('loopTrySettled');
+  return settled?.loopTry?.id ?? '';
+};
+
+const aborted = (requests: Asked[]) =>
+  requests.map((asked) => asked.signal?.aborted);
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it.each([
+  { what: 'list', count: 1, next: 2 },
+  { what: 'list', count: 1, next: 1 },
+  { what: 'pieces', count: 1, next: 2 },
+  { what: 'pieces', count: 1, next: 1 },
+  { what: 'master', count: 3, next: 2 },
+  { what: 'master', count: 3, next: 1 },
+])(
+  'opens project $next when project 1 is left while its $what hangs',
+  async (hung) => {
+    const { what, count, next } = hung;
+    const errors = vi.spyOn(console, 'error');
+    const isHung: Hangs = (asked, earlier) =>
+      asked.what === what &&
+      earlier.filter((other) => other.what === what).length < count;
+    const requests = serveHost(isHung);
+    const project = createProject();
+    project.engine.mount({ projectId: 1, sampleRate: rate });
+    const ofKind = () => requests.filter((asked) => asked.what === what);
+    await vi.waitFor(() => {
+      expect(ofKind()).toHaveLength(count);
+    });
+
+    project.engine.unmount();
+    const opened = await project.open(next);
+    await flushPorts();
+
+    expect(opened).toEqual({ frameCount: secondsOf(next) * rate });
+    expect(aborted(ofKind())).toEqual(
+      ofKind().map((_asked, order) => order < count),
+    );
+    expect(project.received.map((message) => message.type)).toEqual([
+      ...(what === 'list' ? [] : ['recordingsChanged']),
+      'unmounted',
+      'recordingsChanged',
+      'mounted',
+    ]);
+    expect(errors).not.toHaveBeenCalled();
+  },
+);
+
+it('keeps the recordings of a project that was left out of the next one', async () => {
+  const requests = serveHost(
+    (asked) => asked.what === 'list' && asked.projectId === 1,
+    false,
+  );
+  const project = createProject();
+  project.engine.mount({ projectId: 1, sampleRate: rate });
+  await vi.waitFor(() => {
+    expect(requests).toHaveLength(1);
+  });
+  project.engine.unmount();
+  await project.open(2);
+  requests[0].answer();
+  await flushPorts();
+
+  expect(
+    project.received.filter((message) => message.type === 'recordingsChanged'),
+  ).toEqual([
+    { type: 'recordingsChanged', payload: { recordings: [recordingOf(2)] } },
+  ]);
+  expect(
+    requests.some((asked) => asked.projectId === 1 && asked.what !== 'list'),
+  ).toBe(false);
+});
+
+it('closes a socket that still connects when its project is left', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  serveHost(() => false);
+  const project = createProject();
+  await project.open(1);
+  expect(project.sockets[0].readyState).toBe(WebSocket.CONNECTING);
+
+  project.engine.unmount();
+  await project.told('unmounted');
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  expect(project.sockets.map((socket) => socket.readyState)).toEqual([
+    WebSocket.CLOSED,
+  ]);
+});
+
+it('is silent about the pieces that it read again when the project was left', async () => {
+  const errors = vi.spyOn(console, 'error');
+  const requests = serveHost(
+    (asked, earlier) =>
+      asked.what === 'pieces' &&
+      earlier.some((other) => other.what === 'pieces'),
+  );
+  const project = createProject();
+  await project.open(1);
+  project.sockets[0].open();
+  project.sockets[0].receive({
+    type: 'recording.changed',
+    recordingId: recordingOf(1).id,
+  });
+  const pieces = () => requests.filter((asked) => asked.what === 'pieces');
+  await vi.waitFor(() => {
+    expect(pieces()).toHaveLength(2);
+  });
+
+  project.engine.unmount();
+  await project.told('unmounted');
+  await flushPorts();
+
+  expect(aborted(pieces())).toEqual([true, true]);
+  expect(errors).not.toHaveBeenCalled();
+});
+
+it('reads a page while the one that was given up hangs', async () => {
+  const requests = serveHost((asked) => asked.from === 1);
+  stubStemWorkers();
+  const { lead } = createStemPageReaders();
+  const { signal } = new AbortController();
+  await lead.open(1, rate, signal);
+  const seek = new AbortController();
+  const left = lead.read(0, parts, seek.signal);
+  const next = lead.read(1, parts, signal);
+  await vi.waitFor(() => {
+    expect(requests.at(-1)?.from).toBe(1);
+  });
+  seek.abort();
+
+  await expect(left).rejects.toBe(seek.signal.reason);
+  expect((await next).index).toBe(1);
+});
+
+it('inserts a try of a loop whose project was left', async () => {
+  const requests = serveHost((asked) => asked.what === 'take');
+  const project = createProject();
+  await project.open(1);
+  const tryId = await singTry(project);
+
+  project.engine.insertLoopTry({
+    projectId: 1,
+    tryId,
+    sampleRate: rate,
+    frameCount: rate,
+  });
+  project.engine.unmount();
+  await vi.waitFor(() => {
+    expect(requests.at(-1)?.what).toBe('take');
+  });
+  const insertion = requests.at(-1);
+  insertion?.answer();
+  await project.told('unmounted');
+
+  expect(insertion?.signal).toBeUndefined();
+  expect(project.received.at(-2)).toEqual({
+    type: 'loopTryInserted',
+    payload: { inserted: true },
+  });
+});
+
+it('leaves a project whose pieces hang after a try was inserted', async () => {
+  const requests = serveHost(
+    (asked, earlier) =>
+      asked.what === 'pieces' &&
+      earlier.some((other) => other.what === 'pieces'),
+  );
+  const project = createProject();
+  await project.open(1);
+  const tryId = await singTry(project);
+
+  project.engine.insertLoopTry({
+    projectId: 1,
+    tryId,
+    sampleRate: rate,
+    frameCount: rate,
+  });
+  project.engine.unmount();
+  await project.told('unmounted');
+
+  expect(requests.filter((asked) => asked.what === 'take')).toHaveLength(1);
+});
