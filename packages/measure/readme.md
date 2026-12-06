@@ -105,8 +105,13 @@ before the [app's commands](../app/readme.md#commands).
 
 The page answers over the binding of `Runtime.addBinding` on Android, in Chrome
 and in the desktop app, and over a socket to port 9336 on the Mac, whose WebView
-no command can inspect. On the iPhone the command asks for the answers every
-50 ms, since WebKit has no such binding. A tap or a swipe on the Mac and the
+no command can inspect; the socket's address carries the hash of the page's
+sources, and the command leaves alone a page of other sources, such as another
+measure build that runs for other work.
+On the iPhone the command asks for the answers every
+50 ms, since WebKit has no such binding. The page finds its way when it runs,
+not from the build's platform, so a frontend built apart from Tauri's command
+answers too. A tap or a swipe on the Mac and the
 iPhone is played in the page as pointer events, `isTrusted` false, a mouse on the
 Mac and a touch on the iPhone, not through WebKit's input pipeline as CDP's input
 goes through Chromium's.
