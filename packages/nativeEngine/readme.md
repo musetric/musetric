@@ -368,7 +368,8 @@ keeps written the fewest whole periods that hold 256 frames. WASAPI counts no
 underruns, so the thread takes one when the stream's clock falls behind the
 performance counter by more than half a period between two groups of 8 readings.
 The stream is lost when the system names another default output, so that the next
-one opens there. The arithmetic of its periods, `periods.rs`, builds and is tested
+one opens there and the engine plays on the output that the page names, as
+`apple/device.rs` does on a Mac. The arithmetic of its periods, `periods.rs`, builds and is tested
 on every system. The output's thread, which a lost stream has to wake, is parked,
 so there it reads the position 32 times a second.
 

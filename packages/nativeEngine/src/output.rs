@@ -14,6 +14,7 @@ use musetric_dsp::player::Load;
 use crate::Callback;
 
 pub const SAMPLE_RATE: u32 = 48_000;
+pub const DEFAULT_OUTPUT_CHANGED: &str = "the system's default output changed";
 pub const CHANNELS: u32 = 2;
 
 const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
