@@ -10,12 +10,14 @@ const fake = <Type>(value: object): Type => value as Type;
 
 export type Microphone = {
   open: () => void;
+  fail: (failure: Error) => void;
 };
 
 export const createMicrophone = (): {
   session: EngineAudioSession;
 } & Microphone => {
   let opened: (() => void) | undefined = undefined;
+  let failed: ((failure: Error) => void) | undefined = undefined;
   let openedEarly = false;
   const microphone: EngineMicrophone = {
     getSettings: () => ({}),
@@ -26,10 +28,11 @@ export const createMicrophone = (): {
   return {
     session: {
       openMicrophone: async () =>
-        new Promise<EngineMicrophone>((resolve) => {
+        new Promise<EngineMicrophone>((resolve, reject) => {
           opened = () => {
             resolve(microphone);
           };
+          failed = reject;
           if (openedEarly) {
             openedEarly = false;
             opened();
@@ -49,6 +52,11 @@ export const createMicrophone = (): {
       } else {
         openedEarly = true;
       }
+    },
+    fail: (failure) => {
+      failed?.(failure);
+      opened = undefined;
+      failed = undefined;
     },
   };
 };

@@ -118,7 +118,6 @@ export const createEngineRecorder = (
     if (currentSession === session) {
       currentSession = undefined;
     }
-    options.endTake();
   };
 
   const stopInitializedSession = async (
