@@ -22,8 +22,9 @@ from the frontend. What the player must do for the user is in headquarters'
 | `measure`      | The taps of the measure build, behind `frontendMeasure`: what crosses the protocol, and the raw capture                                                                                                |
 | `native`       | The native engine of the apps, in an app that marks the page with it: the bridge to it over Tauri, the runtime that answers the player as the worklet does, its microphone and takes, its output clock |
 
-A worker that rests between its uses holds the timer of
-`common/awakeWorker.worker.ts` while it is in use
+Each worker calls `keepWorkerAwake` of `common/awakeWorker.worker.ts` once as
+it starts, so that WebKit hears it after a rest: a worker at rest wakes only
+right after a garbage collection
 ([#1534](https://github.com/musetric/musetric/issues/1534)).
 
 `engine.ts` builds the parts and connects their ports, and `view.ts` holds the

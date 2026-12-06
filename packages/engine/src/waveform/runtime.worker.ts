@@ -13,7 +13,7 @@ import {
   getMasterWave,
   getRecordingAudioWave,
 } from '../audioRequest/audioRequest.worker.js';
-import { createAwakeWorker } from '../common/awakeWorker.worker.js';
+import { keepWorkerAwake } from '../common/awakeWorker.worker.js';
 import { type waveformChannel } from './protocol.cross.js';
 
 export type CreateWaveformRuntimeOptions = {
@@ -33,18 +33,11 @@ export const createWaveformRuntime = (
   options: CreateWaveformRuntimeOptions,
 ) => {
   const { port } = options;
-  const awakeWorker = createAwakeWorker();
+  keepWorkerAwake();
 
   const stemWaveformItems: Partial<Record<StemType, WaveformItem>> = {};
   let recordingWaveformItem: WaveformItem | undefined = undefined;
   let sourceGainDb = 0;
-
-  const followMounted = () => {
-    awakeWorker.setActive(
-      recordingWaveformItem !== undefined ||
-        stemTypes.some((stemType) => stemWaveformItems[stemType] !== undefined),
-    );
-  };
 
   const dbToGain = (db: number) => 10 ** (db / 20);
   const amplitudeToDb = (amplitude: number) => 20 * Math.log10(amplitude);
@@ -163,7 +156,6 @@ export const createWaveformRuntime = (
     mountStem: async (message) => {
       try {
         stemWaveformItems[message.stemType] = createWaveformItem(message);
-        followMounted();
         await reloadStem(message.stemType);
         port.methods.setStemState({
           stemType: message.stemType,
@@ -183,7 +175,6 @@ export const createWaveformRuntime = (
           ...createWaveformItem(message),
           recordingId: message.recordingId,
         };
-        followMounted();
         await reloadRecording();
         port.methods.setRecordingState({
           status: 'success',
@@ -197,11 +188,9 @@ export const createWaveformRuntime = (
     },
     unmountStem: (message) => {
       stemWaveformItems[message.stemType] = undefined;
-      followMounted();
     },
     unmountRecording: () => {
       recordingWaveformItem = undefined;
-      followMounted();
     },
     setColors: (message) => {
       for (const stemType of stemTypes) {
