@@ -17,7 +17,7 @@ mod lock;
 mod media_player;
 #[cfg(target_os = "macos")]
 pub(crate) mod microphone;
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod observer;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) mod output;
@@ -33,6 +33,8 @@ pub(crate) mod ring;
 mod session;
 #[cfg(target_os = "ios")]
 pub mod session_ports;
+#[cfg(target_os = "macos")]
+pub mod sleep;
 mod timeline;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod unit;

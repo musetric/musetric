@@ -36,6 +36,13 @@ impl Remote {
         self.order(player::Remote::Pause)
     }
 
+    pub fn pause_for_the_system(&self) {
+        match self.pause() {
+            Ok(()) | Err(Refused::Unmounted | Refused::Closed) => (),
+            Err(refused) => log::error!("the song did not stop for the system: {refused}"),
+        }
+    }
+
     pub fn toggle(&self) -> Result<(), Refused> {
         self.order(player::Remote::Toggle)
     }

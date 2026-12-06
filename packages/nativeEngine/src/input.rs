@@ -95,6 +95,7 @@ pub struct Microphone {
     takes: Sender<TakeOrder>,
     counts: Arc<Mutex<InputCounts>>,
     worker: Worker<u64>,
+    lost: Arc<Mutex<Option<String>>>,
 }
 
 impl Microphone {
@@ -109,14 +110,17 @@ impl Microphone {
             takes,
             counts: Arc::default(),
             worker: Worker::default(),
+            lost: Arc::default(),
         }
     }
 
     pub fn open<I: Input>(&self, request: InputRequest) -> Result<OpenedInput, String> {
+        *self.lost.lock().map_err(|_| POISONED)? = None;
         let data = Arc::clone(&self.data);
         let shared = Arc::clone(&self.shared);
         let takes = self.takes.clone();
         let counts = Arc::clone(&self.counts);
+        let lost = Arc::clone(&self.lost);
         self.worker
             .start(request.number, "musetric-input", move |closing, report| {
                 let thread = InputThread {
@@ -125,6 +129,7 @@ impl Microphone {
                     takes,
                     counts,
                     closing,
+                    lost,
                     report,
                 };
                 thread.run::<I>(request);
@@ -137,6 +142,12 @@ impl Microphone {
 
     pub(crate) fn close_any(&self) -> Result<(), String> {
         self.worker.stop()
+    }
+
+    pub fn lose(&self, reason: &str) {
+        if let Ok(mut lost) = self.lost.lock() {
+            lost.get_or_insert_with(|| reason.to_owned());
+        }
     }
 
     #[must_use]
@@ -250,6 +261,7 @@ struct InputThread {
     takes: Sender<TakeOrder>,
     counts: Arc<Mutex<InputCounts>>,
     closing: Arc<AtomicBool>,
+    lost: Arc<Mutex<Option<String>>>,
     report: Report<OpenedInput>,
 }
 
@@ -307,6 +319,10 @@ impl InputThread {
         self.closing.load(Ordering::Acquire) || self.shared.quit.load(Ordering::Acquire)
     }
 
+    fn lost_reason(&self) -> Option<String> {
+        self.lost.lock().ok()?.clone()
+    }
+
     fn heard(&self) -> Option<Clock> {
         self.shared.clock.lock().ok().and_then(|held| *held)
     }
@@ -354,6 +370,9 @@ impl InputThread {
     fn wait_output(&self) -> Result<Clock, String> {
         let began = Instant::now();
         while !self.is_closing() {
+            if let Some(reason) = self.lost_reason() {
+                return Err(reason);
+            }
             if self.output_started()
                 && let Some(clock) = self.heard()
             {
@@ -371,6 +390,9 @@ impl InputThread {
         thread::park_timeout(PERIOD);
         if self.is_closing() {
             return Err(End::Closed);
+        }
+        if let Some(reason) = self.lost_reason() {
+            return Err(End::Lost(Cut::Microphone(reason)));
         }
         if let Some(reason) = listening.loss() {
             return Err(End::Lost(reason));

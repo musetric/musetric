@@ -41,7 +41,9 @@ use crate::now_playing;
 #[cfg(target_os = "android")]
 use crate::remote;
 #[cfg(target_os = "ios")]
-use musetric_native_engine::apple::interruptions::Interruptions;
+use musetric_native_engine::apple::interruptions::Interruptions as SystemWatch;
+#[cfg(target_os = "macos")]
+use musetric_native_engine::apple::sleep::Sleep as SystemWatch;
 
 const PLUGIN_NAME: &str = "engine";
 const PAGE_MARK: &str = "window.musetricNativeEngine = true;";
@@ -183,8 +185,8 @@ struct Engine {
     opening: Mutex<()>,
     microphones: AtomicU64,
     loop_tries: Arc<LoopTries>,
-    #[cfg(target_os = "ios")]
-    interruptions: Mutex<Option<Interruptions>>,
+    #[cfg(target_vendor = "apple")]
+    watch: Mutex<Option<SystemWatch>>,
 }
 
 impl Engine {
@@ -198,10 +200,10 @@ impl Engine {
         Ok(Arc::clone(&open.page))
     }
 
-    #[cfg(target_os = "ios")]
-    fn follow(&self, interruptions: Option<Interruptions>) -> Result<(), String> {
-        let mut held = self.interruptions.lock().map_err(|_| POISONED)?;
-        *held = interruptions;
+    #[cfg(target_vendor = "apple")]
+    fn follow(&self, watch: Option<SystemWatch>) -> Result<(), String> {
+        let mut held = self.watch.lock().map_err(|_| POISONED)?;
+        *held = watch;
         Ok(())
     }
 
@@ -342,7 +344,7 @@ fn close_engine<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     if let Err(error) = remote::release(app) {
         log::warn!("could not release the media session: {error}");
     }
-    #[cfg(target_os = "ios")]
+    #[cfg(target_vendor = "apple")]
     app.state::<Engine>().follow(None)?;
     #[cfg(target_vendor = "apple")]
     now_playing::forget(app);
@@ -376,7 +378,12 @@ fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Resu
     #[cfg(target_os = "android")]
     remote::follow(app, native.remote())?;
     #[cfg(target_os = "ios")]
-    engine.follow(Some(Interruptions::follow(&native.remote())))?;
+    engine.follow(Some(SystemWatch::follow(&native.remote())))?;
+    #[cfg(target_os = "macos")]
+    engine.follow(Some(SystemWatch::follow(
+        &native.remote(),
+        &native.microphone(),
+    )))?;
     #[cfg(target_vendor = "apple")]
     now_playing::follow(app, native.remote());
     *engine.open()? = Some(Open { native, page });
