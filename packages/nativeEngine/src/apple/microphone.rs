@@ -12,7 +12,7 @@ use super::{
 use crate::{
     capture::Captured,
     input::{GrantedInput, Input},
-    output::Failure,
+    output::{Failure, hear_counted},
 };
 
 const PATH: &str = "IO proc";
@@ -47,8 +47,9 @@ impl CoreAudioInput {
         };
         let loss = watch_loss(device, sample_rate(device)?, failure)?;
         let shared = Arc::clone(&heard);
-        let receiver: Receiver =
-            Box::new(move |cycle| shared.receive(cycle.time, Some(cycle.samples), cycle.channels));
+        let receiver: Receiver = Box::new(move |cycle| {
+            hear_counted(|| shared.receive(cycle.time, Some(cycle.samples), cycle.channels));
+        });
         let input = Self {
             _input: InputProc::start(device, receiver)?,
             _loss: loss,

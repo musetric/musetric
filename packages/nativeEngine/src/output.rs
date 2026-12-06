@@ -22,7 +22,7 @@ const LOADS: [Load; 3] = [Load::Idle, Load::Plain, Load::Stretched];
 
 static INPUT_ALLOCATIONS: AtomicU32 = AtomicU32::new(0);
 
-#[cfg(all(target_os = "ios", feature = "measure"))]
+#[cfg(all(any(target_os = "macos", target_os = "ios"), feature = "measure"))]
 pub(crate) fn hear_counted(hear: impl FnOnce()) {
     let before = assert_no_alloc::violation_count();
     assert_no_alloc::assert_no_alloc(hear);
@@ -30,7 +30,7 @@ pub(crate) fn hear_counted(hear: impl FnOnce()) {
     INPUT_ALLOCATIONS.fetch_add(counted, Ordering::Relaxed);
 }
 
-#[cfg(all(target_os = "ios", not(feature = "measure")))]
+#[cfg(all(any(target_os = "macos", target_os = "ios"), not(feature = "measure")))]
 pub(crate) fn hear_counted(hear: impl FnOnce()) {
     hear();
 }

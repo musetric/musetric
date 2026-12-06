@@ -37,7 +37,7 @@ const measure = import.meta.env.frontendMeasure === 'true';
 
 const hearsNativeInput: Record<DesktopSystem, boolean> = {
   windows: true,
-  macos: false,
+  macos: true,
 };
 
 const devicesSchema = z.object({
