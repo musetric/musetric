@@ -114,6 +114,22 @@ describe('the commands of the player', () => {
     expect(seam.store.get().take).toBe('none');
   });
 
+  it('stops a take whose playback fails after it began, with an error read as a denial', async () => {
+    const seam = await open();
+    const recording = seam.player.record(1);
+    await flush();
+    const failure = new Error(microphoneAccessDenied);
+    seam.failWake(failure);
+    seam.microphone.open();
+    const rejected = expect(recording).rejects.toBe(failure);
+    await seam.run(quantaOfSeconds(0.5));
+    await rejected;
+    expect(seam.host).toEqual(['recording.start', 'recording.finish']);
+    expect(seam.store.get().session).toBe('idle');
+    expect(seam.store.get().take).toBe('none');
+    expect(seam.store.get().microphoneDenialOpen).toBe(false);
+  });
+
   it('shows a denied microphone and settles the Record without an error', async () => {
     const seam = await open();
     const recording = seam.player.record(1);
