@@ -176,7 +176,18 @@ const playStretches = (stretches: Stretch[], halt = neverHalted) => {
 };
 
 const edgeOf = (sampleRate: number) =>
-  blockSize + Math.ceil((32 * rate) / sampleRate);
+  blockSize + Math.ceil(((32 + fadeFrames) * rate) / sampleRate);
+
+const largestStep = (output: Float32Array, from: number) =>
+  output
+    .subarray(from)
+    .reduce(
+      (largest, value, index, values) =>
+        index === 0
+          ? largest
+          : Math.max(largest, Math.abs(value - values[index - 1])),
+      0,
+    );
 
 const largestMiss = (
   output: Float32Array,
@@ -247,6 +258,25 @@ describe('timed microphone runtime', () => {
         ),
       ];
       expect(Math.max(...misses)).toBeLessThan(0.1);
+    },
+  );
+
+  it.each([
+    [48000, 44100],
+    [44100, 48000],
+    [48000, 16000],
+  ])(
+    'fades into the pause and out of it when %i Hz becomes %i Hz',
+    (first, second) => {
+      const pauseFrom = 2 * rate;
+      const pauseUntil = 2.1 * rate;
+      const output = playStretches([
+        { sampleRate: first, from: 0, until: pauseFrom },
+        { sampleRate: second, from: pauseUntil, until: 3 * rate },
+      ]);
+      expect(largestStep(output, rate)).toBeLessThan(
+        (2 * pauseUntil) / fadeFrames,
+      );
     },
   );
 

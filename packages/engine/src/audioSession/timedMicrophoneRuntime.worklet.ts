@@ -16,10 +16,13 @@ const median = (values: readonly number[]) => {
 type Stretch = {
   step: number;
   shift: number;
+  from: number;
 };
 
 const timeOf = (stretch: Stretch, frame: number) =>
   stretch.shift + frame / stretch.step;
+
+const beginningOf = (stretch: Stretch) => timeOf(stretch, stretch.from);
 
 export type TimedMicrophoneRuntime = {
   push: (chunk: TimedMicrophoneChunk) => void;
@@ -43,8 +46,9 @@ export const createTimedMicrophoneRuntime = (
   const waitingFrames = waitingSeconds * sampleRate;
   const starts: number[] = [];
   const waiting: WaitingChunk[] = [];
+  const silence = new Float32Array(1);
   let start: number | undefined = undefined;
-  let captured: Stretch = { step: 1, shift: 0 };
+  let captured: Stretch = { step: 1, shift: 0, from: 0 };
   let capturedEnd = 0;
   let played = captured;
   let position: number | undefined = undefined;
@@ -73,27 +77,39 @@ export const createTimedMicrophoneRuntime = (
     ring.setStep(stretch.step);
   };
 
+  const fadeOut = (stretch: Stretch, time: number) => {
+    ring.write(Math.round((time - stretch.shift) * stretch.step), silence);
+  };
+
   const playNext = () => {
     const [{ stretch }] = waiting;
     const count = waiting.findIndex((next) => next.stretch !== stretch);
     ring.clear();
     position = undefined;
     play(stretch);
+    ring.write(stretch.from, silence);
     for (const { chunk } of waiting.splice(
       0,
       count < 0 ? waiting.length : count,
     )) {
       ring.write(chunk.frame, chunk.samples);
     }
+    if (waiting.length > 0) {
+      fadeOut(stretch, beginningOf(waiting[0].stretch));
+    }
   };
 
-  const followRate = (step: number) => {
+  const followRate = (step: number, frame: number) => {
     if (start === undefined) {
-      captured = { step, shift: 0 };
+      captured = { step, shift: 0, from: 0 };
       play(captured);
     } else if (step !== captured.step) {
       const shift = timeOf(captured, capturedEnd) - capturedEnd / step;
-      captured = { step, shift };
+      const next = { step, shift, from: Math.round((capturedEnd + frame) / 2) };
+      if (captured === played) {
+        fadeOut(played, beginningOf(next));
+      }
+      captured = next;
     }
   };
 
@@ -108,7 +124,7 @@ export const createTimedMicrophoneRuntime = (
   return {
     push: (chunk) => {
       const { frame, at, samples } = chunk;
-      followRate(chunk.sampleRate / sampleRate);
+      followRate(chunk.sampleRate / sampleRate, frame);
       capturedEnd = Math.max(capturedEnd, frame + samples.length);
       starts.push(at - timeOf(captured, frame));
       if (starts.length > anchorCount) {
@@ -128,7 +144,7 @@ export const createTimedMicrophoneRuntime = (
         return;
       }
       const end = currentFrame - start + output.length;
-      while (waiting.length > 0 && waiting[0].time < end) {
+      while (waiting.length > 0 && beginningOf(waiting[0].stretch) < end) {
         // eslint-disable-next-line musetric/no-audio-thread-allocations -- once per change of the microphone's rate, when playback reaches it
         playNext();
       }
