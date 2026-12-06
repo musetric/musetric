@@ -483,10 +483,10 @@ here the device's and the stream's. A device that goes away fails the input
 through a listener like the one that watches the output's device. A device that
 changes its rate does not: the same listener reads the new rate and the latency
 there, and the next cycle begins a run at that rate, which the capture converts as
-it converts the first. On the built-in microphone of a Mac the notice came 150 ms
-before the first cycle at the new rate, between the pause of the device and its
-restart; a device whose first cycles came before it would have them in the old
-run.
+it converts the first. What it cannot read it reads again for 40 ms, less than a
+listener being closed waits for: a rate or a latency it still cannot read fails the
+input, as does a device found gone meanwhile. Cycles of the new rate that come
+before the listener hears of it stay in the old run.
 
 On iOS it is `apple/remote_input.rs`: bus 1 of the output's own RemoteIO unit, with
 no voice processing, so that both directions run on one IO cycle and one sample

@@ -1,4 +1,10 @@
-use std::{num::NonZeroI32, ops::RangeInclusive, sync::Arc, time::Duration};
+use std::{
+    num::NonZeroI32,
+    ops::RangeInclusive,
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
 
 use objc2_core_audio::{
     kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyNominalSampleRate,
@@ -23,10 +29,13 @@ pub(super) const REST: Option<Duration> = None;
 const SUBTYPE: u32 = u32::from_be_bytes(*b"ahal");
 const CURRENT_DEVICE: u32 = 2_000;
 const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
+const RATE_WAIT: Duration = Duration::from_millis(40);
+const RATE_POLL: Duration = Duration::from_millis(5);
 const SAME_RATE: f64 = 0.5;
 const GONE: NonZeroI32 = NonZeroI32::new(1).unwrap();
 const OTHER_RATE: NonZeroI32 = NonZeroI32::new(2).unwrap();
 const DEFAULT_CHANGED: NonZeroI32 = NonZeroI32::new(3).unwrap();
+const UNREAD_RATE: NonZeroI32 = NonZeroI32::new(3).unwrap();
 const NO_DEVICE: &str = "there is no output device";
 const NO_RATE: &str = "the output device reports no sample rate";
 
@@ -38,8 +47,13 @@ pub(super) const fn describe_loss(code: NonZeroI32) -> &'static str {
     }
 }
 
-pub(super) const fn describe_microphone_loss(_: NonZeroI32) -> &'static str {
-    "the microphone is gone"
+pub(super) const fn describe_microphone_loss(code: NonZeroI32) -> &'static str {
+    match code {
+        UNREAD_RATE => {
+            "the microphone changed its sample rate, and the new rate or its latency cannot be read"
+        }
+        _ => "the microphone is gone",
+    }
 }
 
 fn default_device() -> Result<Device, AudioError> {
@@ -117,9 +131,6 @@ pub(super) fn watch_loss(
 pub(super) type RateSink = Box<dyn Fn(u32, i64) + Send + Sync>;
 
 fn read_rate(device: Device) -> Option<(u32, i64)> {
-    if !is_alive(device).ok()? {
-        return None;
-    }
     let rate = sample_rate(device).ok()?;
     let latency_frames = input_format(device).ok()?.latency_frames;
     let hertz = InputFormat {
@@ -137,9 +148,24 @@ pub(super) fn watch_microphone(
     failure: Failure,
 ) -> Result<PropertyListener<Handler>, AudioError> {
     let follow = Arc::new(sink);
-    let report = move || match read_rate(device) {
-        Some((rate, latency_nanos)) => follow(rate, latency_nanos),
-        None => failure.report(GONE),
+    let report = move || {
+        let started = Instant::now();
+        loop {
+            if !is_alive(device).unwrap_or(false) {
+                failure.report(GONE);
+                return;
+            }
+            if let Some((rate, latency_nanos)) = read_rate(device) {
+                follow(rate, latency_nanos);
+                return;
+            }
+            if started.elapsed() >= RATE_WAIT {
+                log::error!("{}", describe_microphone_loss(UNREAD_RATE));
+                failure.report(UNREAD_RATE);
+                return;
+            }
+            thread::sleep(RATE_POLL);
+        }
     };
     let listener = PropertyListener::<Handler>::listen(
         device,
