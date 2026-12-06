@@ -141,6 +141,42 @@ describe('what the page sends the native engine', () => {
     ]);
   });
 
+  it('opens the microphone by the id of the system and names it by the page', async () => {
+    const arrived: unknown[] = [];
+    const invoke = async (command: string, args?: unknown) => {
+      arrived.push([command, args]);
+      return Promise.resolve({ deviceId: 'system-mic', latencyFrames: 4800 });
+    };
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: { invoke } });
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+    const system = {
+      prepareNativeInput: async () =>
+        Promise.resolve({
+          model: '',
+          builtInIds: [],
+          ids: {
+            toNative: (pageId: string | undefined) => `system-${pageId}`,
+            toPage: (nativeId: string) => nativeId.replace('system-', ''),
+          },
+        }),
+    } as unknown as EngineAudioSession;
+    const audioSession = createNativeEngineAudioSession(
+      system,
+      createNativeBridge(),
+      48_000,
+    );
+
+    const microphone = await audioSession.openMicrophone({ deviceId: 'mic' });
+
+    expect(microphone.getSettings()).toEqual({ deviceId: 'mic' });
+    expect(arrived).toEqual([
+      [
+        'plugin:engine|open_microphone',
+        { deviceId: 'system-mic', phone: { model: '', builtInIds: [] } },
+      ],
+    ]);
+  });
+
   it('reads the sound of a try and names the tries to keep', async () => {
     const arrived: unknown[] = [];
     const sung = new Float32Array([0.25, -0.5]);

@@ -17,9 +17,18 @@ export type EngineMicrophoneRequest = {
   deviceId?: string;
 };
 
-export type NativeInputAccess = {
+export type NativePhone = {
   model: string;
   builtInIds: string[];
+};
+
+export type NativeInputIds = {
+  toNative: (pageId: string | undefined) => string | undefined;
+  toPage: (nativeId: string) => string;
+};
+
+export type NativeInputAccess = NativePhone & {
+  ids?: NativeInputIds;
 };
 
 export type EngineAudioSession = {
