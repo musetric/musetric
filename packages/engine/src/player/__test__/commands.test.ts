@@ -1,4 +1,5 @@
 import { describe, expect, it, onTestFinished } from 'vitest';
+import { microphoneAccessDenied } from '../../audioSession/engineAudioSession.js';
 import { isPlaying } from '../../state.js';
 import { rate } from './player.fixtures.js';
 import { createSeam, type CreateSeamOptions, flush } from './seam.fixtures.js';
@@ -110,6 +111,19 @@ describe('the commands of the player', () => {
     seam.microphone.fail(new Error('microphone-failed'));
     await expect(recording).rejects.toThrow('microphone-failed');
     expect(seam.store.get().session).toBe('playing');
+    expect(seam.store.get().take).toBe('none');
+  });
+
+  it('shows a denied microphone and settles the Record without an error', async () => {
+    const seam = await open();
+    const recording = seam.player.record(1);
+    await flush();
+    expect(seam.store.get().take).toBe('arming');
+    seam.microphone.fail(new Error(microphoneAccessDenied));
+    await expect(recording).resolves.toBeUndefined();
+    expect(seam.store.get().microphoneDenial).toBe('app');
+    expect(seam.store.get().microphoneDenialOpen).toBe(true);
+    expect(seam.store.get().session).toBe('idle');
     expect(seam.store.get().take).toBe('none');
   });
 

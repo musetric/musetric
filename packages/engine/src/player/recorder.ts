@@ -266,9 +266,11 @@ export const createEngineRecorder = (
 
       await playPressed(session.startPlayback, getEnginePlayback());
     } catch (error) {
-      reportMicrophoneFailure(store, audioSession, error);
+      const denied = reportMicrophoneFailure(store, audioSession, error);
       failSession(session);
-      throw error;
+      if (!denied) {
+        throw error;
+      }
     }
   };
 

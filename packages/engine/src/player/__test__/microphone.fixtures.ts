@@ -1,6 +1,7 @@
 import {
   type EngineAudioSession,
   type EngineMicrophone,
+  microphoneAccessDenied,
 } from '../../audioSession/engineAudioSession.js';
 
 const noop = (): void => undefined;
@@ -41,7 +42,10 @@ export const createMicrophone = (): {
       closeMicrophone: noop,
       enumerateDevices: async () => Promise.resolve([]),
       subscribeDevices: () => noop,
-      readMicrophoneDenial: () => undefined,
+      readMicrophoneDenial: (error) =>
+        error instanceof Error && error.message === microphoneAccessDenied
+          ? 'app'
+          : undefined,
       canOpenMicrophoneSettings: () => false,
       openMicrophoneSettings: noop,
     },
