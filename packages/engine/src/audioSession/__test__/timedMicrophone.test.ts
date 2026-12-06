@@ -109,14 +109,13 @@ type Stretch = {
   sampleRate: number;
   from: number;
   until: number;
-  firstStampError?: number;
 };
 
 const captureStretches = (stretches: Stretch[]) => {
   let frame = 0;
   let end = 0;
   return stretches.flatMap((stretch) => {
-    const { sampleRate, from, until, firstStampError = 0 } = stretch;
+    const { sampleRate, from, until } = stretch;
     const length = sampleRate / 50;
     const ratio = rate / sampleRate;
     frame += Math.round((from - end) / ratio);
@@ -128,7 +127,7 @@ const captureStretches = (stretches: Stretch[]) => {
         const chunk = {
           frame,
           sampleRate,
-          stampedAt: capturedAt + (index === 0 ? firstStampError : 0),
+          capturedAt,
           deliveredAt: capturedAt + length * ratio + deliveryFrames,
           samples: Float32Array.from(
             { length },
@@ -162,8 +161,8 @@ const playStretches = (stretches: Stretch[], halt = neverHalted) => {
   let played = 0;
   for (let now = 0; now < output.length; now += blockSize) {
     while (next < chunks.length && chunks[next].deliveredAt <= now) {
-      const { frame, sampleRate, stampedAt, samples } = chunks[next];
-      const at = stampedAt + delay - (now < halt.until ? 0 : halted);
+      const { frame, sampleRate, capturedAt, samples } = chunks[next];
+      const at = capturedAt + delay - (now < halt.until ? 0 : halted);
       runtime.push({ frame, at, sampleRate, samples });
       next += 1;
     }
@@ -221,24 +220,18 @@ describe('timed microphone runtime', () => {
   });
 
   it.each([
-    [48000, 16000, 0],
-    [48000, 44100, 0],
-    [44100, 48000, 0],
-    [48000, 96000, 0],
-    [48000, 44100, -0.1 * rate],
+    [48000, 16000],
+    [48000, 44100],
+    [44100, 48000],
+    [48000, 96000],
   ])(
-    'keeps every sample in its place when %i Hz becomes %i Hz with a first stamp %i frames off',
-    (first, second, firstStampError) => {
+    'keeps every sample in its place when %i Hz becomes %i Hz',
+    (first, second) => {
       const pauseFrom = 2 * rate;
       const pauseUntil = 2.1 * rate;
       const output = playStretches([
         { sampleRate: first, from: 0, until: pauseFrom },
-        {
-          sampleRate: second,
-          from: pauseUntil,
-          until: 4 * rate,
-          firstStampError,
-        },
+        { sampleRate: second, from: pauseUntil, until: 4 * rate },
       ]);
       const edge = edgeOf(Math.min(first, second));
       const capturedAt = (frame: number) => frame - delay;
