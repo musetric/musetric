@@ -243,10 +243,7 @@ export const createEnginePlayer = (
         await start();
       }),
     stop,
-    recover: async () =>
-      queue.run(async () => {
-        await revive();
-      }),
+    recover: async () => queue.run(async () => revive().then(() => undefined)),
     readHeardFrame: () => enginePlayback.readHeardFrame(),
     seek: (requestedFrameIndex, origin) => {
       const { range } = store.get();
