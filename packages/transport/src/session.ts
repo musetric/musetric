@@ -44,7 +44,7 @@ export type EngineSessionMachine = {
   settleStop: () => void;
   beginTake: () => string;
   settleTake: () => void;
-  failTake: (wasPlaying: boolean) => void;
+  failTake: () => void;
   beginDrain: () => void;
   settleDrain: () => void;
   endTake: () => void;
@@ -116,11 +116,11 @@ export const createEngineSessionMachine = (
         }
       });
     },
-    failTake: (wasPlaying) => {
+    failTake: () => {
       update((state) => {
         state.take = 'none';
         if (state.session === 'taking') {
-          state.session = wasPlaying ? 'playing' : 'idle';
+          state.session = state.motion === 'stopped' ? 'idle' : 'playing';
         }
       });
     },

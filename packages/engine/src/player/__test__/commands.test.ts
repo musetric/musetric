@@ -1,4 +1,5 @@
 import { describe, expect, it, onTestFinished } from 'vitest';
+import { microphoneAccessDenied } from '../../audioSession/engineAudioSession.js';
 import { isPlaying } from '../../state.js';
 import { rate } from './player.fixtures.js';
 import { createSeam, type CreateSeamOptions, flush } from './seam.fixtures.js';
@@ -85,6 +86,92 @@ describe('the commands of the player', () => {
     expect(seam.store.get().session).toBe('idle');
     expect(seam.store.get().take).toBe('none');
     expect(seam.host).toEqual([]);
+  });
+
+  it('stops when the microphone of a take begun while stopped fails to open', async () => {
+    const seam = await open();
+    const recording = seam.player.record(1);
+    await flush();
+    expect(seam.store.get().take).toBe('arming');
+    seam.microphone.fail(new Error('microphone-failed'));
+    await expect(recording).rejects.toThrow('microphone-failed');
+    expect(seam.store.get().session).toBe('idle');
+    expect(seam.store.get().take).toBe('none');
+    expect(isPlaying(seam.store.get())).toBe(false);
+    expect(seam.toWorklet).not.toContain('play');
+  });
+
+  it('plays on when the microphone of a take begun while playing fails to open', async () => {
+    const seam = await open();
+    await seam.player.play();
+    await seam.run(quantaOfSeconds(0.2));
+    const recording = seam.player.record(1);
+    await flush();
+    expect(seam.store.get().take).toBe('arming');
+    seam.microphone.fail(new Error('microphone-failed'));
+    await expect(recording).rejects.toThrow('microphone-failed');
+    expect(seam.store.get().session).toBe('playing');
+    expect(seam.store.get().take).toBe('none');
+  });
+
+  it('stops when the microphone of a try begun while stopped fails to open', async () => {
+    const seam = await open();
+    seam.player.openLoop({ fromFrame: rate, toFrame: 3 * rate });
+    seam.player.lockLoop();
+    const trying = seam.player.recordTry(1);
+    await flush();
+    expect(seam.store.get().take).toBe('arming');
+    seam.microphone.fail(new Error('microphone-failed'));
+    await expect(trying).rejects.toThrow('microphone-failed');
+    expect(seam.store.get().session).toBe('idle');
+    expect(seam.store.get().take).toBe('none');
+    expect(seam.store.get().loopTryPhase).toBeUndefined();
+    expect(seam.toWorklet).not.toContain('play');
+  });
+
+  it('stops when the song ends while a take arms and its microphone fails', async () => {
+    const seam = await open();
+    seam.player.seek(7.7 * rate, 'player');
+    await seam.player.play();
+    await seam.run(quantaOfSeconds(0.1));
+    const recording = seam.player.record(1);
+    await flush();
+    expect(seam.store.get().take).toBe('arming');
+    await seam.run(quantaOfSeconds(1));
+    expect(seam.store.get().motion).toBe('stopped');
+    seam.microphone.fail(new Error('microphone-failed'));
+    await expect(recording).rejects.toThrow('microphone-failed');
+    expect(seam.store.get().session).toBe('idle');
+    expect(isPlaying(seam.store.get())).toBe(false);
+  });
+
+  it('stops a take whose playback fails after it began, with an error read as a denial', async () => {
+    const seam = await open();
+    const recording = seam.player.record(1);
+    await flush();
+    const failure = new Error(microphoneAccessDenied);
+    seam.failWake(failure);
+    seam.microphone.open();
+    const rejected = expect(recording).rejects.toBe(failure);
+    await seam.run(quantaOfSeconds(0.5));
+    await rejected;
+    expect(seam.host).toEqual(['recording.start', 'recording.finish']);
+    expect(seam.store.get().session).toBe('idle');
+    expect(seam.store.get().take).toBe('none');
+    expect(seam.store.get().microphoneDenialOpen).toBe(false);
+  });
+
+  it('shows a denied microphone and settles the Record without an error', async () => {
+    const seam = await open();
+    const recording = seam.player.record(1);
+    await flush();
+    expect(seam.store.get().take).toBe('arming');
+    seam.microphone.fail(new Error(microphoneAccessDenied));
+    await expect(recording).resolves.toBeUndefined();
+    expect(seam.store.get().microphoneDenial).toBe('app');
+    expect(seam.store.get().microphoneDenialOpen).toBe(true);
+    expect(seam.store.get().session).toBe('idle');
+    expect(seam.store.get().take).toBe('none');
   });
 
   it('drops a Play that waits when Stop is pressed after it', async () => {

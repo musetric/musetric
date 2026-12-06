@@ -1,6 +1,7 @@
 import {
   type EngineAudioSession,
   type EngineMicrophone,
+  microphoneAccessDenied,
 } from '../../audioSession/engineAudioSession.js';
 
 const noop = (): void => undefined;
@@ -10,12 +11,14 @@ const fake = <Type>(value: object): Type => value as Type;
 
 export type Microphone = {
   open: () => void;
+  fail: (failure: Error) => void;
 };
 
 export const createMicrophone = (): {
   session: EngineAudioSession;
 } & Microphone => {
   let opened: (() => void) | undefined = undefined;
+  let failed: ((failure: Error) => void) | undefined = undefined;
   let openedEarly = false;
   const microphone: EngineMicrophone = {
     getSettings: () => ({}),
@@ -26,10 +29,12 @@ export const createMicrophone = (): {
   return {
     session: {
       openMicrophone: async () =>
-        new Promise<EngineMicrophone>((resolve) => {
+        new Promise<EngineMicrophone>((resolve, reject) => {
           opened = () => {
             resolve(microphone);
+            failed = undefined;
           };
+          failed = reject;
           if (openedEarly) {
             openedEarly = false;
             opened();
@@ -38,7 +43,10 @@ export const createMicrophone = (): {
       closeMicrophone: noop,
       enumerateDevices: async () => Promise.resolve([]),
       subscribeDevices: () => noop,
-      readMicrophoneDenial: () => undefined,
+      readMicrophoneDenial: (error) =>
+        error instanceof Error && error.message === microphoneAccessDenied
+          ? 'app'
+          : undefined,
       canOpenMicrophoneSettings: () => false,
       openMicrophoneSettings: noop,
     },
@@ -49,6 +57,14 @@ export const createMicrophone = (): {
       } else {
         openedEarly = true;
       }
+    },
+    fail: (failure) => {
+      if (!failed) {
+        throw new Error('No microphone is opening');
+      }
+      failed(failure);
+      opened = undefined;
+      failed = undefined;
     },
   };
 };

@@ -118,7 +118,6 @@ export const createEngineRecorder = (
     if (currentSession === session) {
       currentSession = undefined;
     }
-    options.endTake();
   };
 
   const stopInitializedSession = async (
@@ -180,14 +179,9 @@ export const createEngineRecorder = (
     await session.stopPromise;
   };
 
-  const initializeSession = async (session: RecordingSession) => {
+  const openSessionMicrophone = async (session: RecordingSession) => {
+    const { microphoneDeviceId } = store.get();
     try {
-      await outputClock.wake();
-      if (isStopRequested(session)) {
-        return;
-      }
-
-      const { microphoneDeviceId } = store.get();
       let microphone = await openKnownMicrophone(
         audioSession,
         microphoneDeviceId,
@@ -195,7 +189,7 @@ export const createEngineRecorder = (
       session.microphone = microphone;
       clearMicrophoneDenial(store);
       if (isStopRequested(session)) {
-        return;
+        return undefined;
       }
 
       const devices = await audioSession.enumerateDevices();
@@ -206,10 +200,28 @@ export const createEngineRecorder = (
           devices,
         });
         session.microphone = microphone;
-        if (isStopRequested(session)) {
-          return;
-        }
       }
+      return { microphone, devices };
+    } catch (error) {
+      if (reportMicrophoneFailure(store, audioSession, error)) {
+        return undefined;
+      }
+      throw error;
+    }
+  };
+
+  const initializeSession = async (session: RecordingSession) => {
+    try {
+      await outputClock.wake();
+      if (isStopRequested(session)) {
+        return;
+      }
+
+      const opened = await openSessionMicrophone(session);
+      if (!opened || isStopRequested(session)) {
+        return;
+      }
+      const { microphone, devices } = opened;
 
       await outputClock.whenSettled();
       await microphone.whenInputLatencyMeasured();
@@ -267,7 +279,6 @@ export const createEngineRecorder = (
 
       await playPressed(session.startPlayback, getEnginePlayback());
     } catch (error) {
-      reportMicrophoneFailure(store, audioSession, error);
       failSession(session);
       throw error;
     }

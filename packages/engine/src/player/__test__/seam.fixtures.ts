@@ -49,6 +49,7 @@ export type Seam = {
   toWorklet: string[];
   fromWorklet: string[];
   microphone: Microphone;
+  failWake: (failure: Error) => void;
   onPostToWorklet: (type: string, hook: PostHook) => void;
   onPostFromWorklet: (type: string, hook: PostHook) => void;
   injectFault: (fault: EngineFault) => void;
@@ -95,6 +96,7 @@ export const createSeam = async (
   let onPostToWorklet: Seam['onPostToWorklet'] = noop;
   let onPostFromWorklet: Seam['onPostFromWorklet'] = noop;
   let animationCallbacks: FrameRequestCallback[] = [];
+  let wakeFailure: Error | undefined = undefined;
 
   class FakeAudioWorkletNode {
     readonly port: MessagePort;
@@ -185,7 +187,8 @@ export const createSeam = async (
     read: () => undefined,
     subscribe: () => noop,
     whenSettled: async () => Promise.resolve(),
-    wake: async () => Promise.resolve(),
+    wake: async () =>
+      wakeFailure ? Promise.reject(wakeFailure) : Promise.resolve(),
     setActive: noop,
     attach: noop,
   };
@@ -201,6 +204,8 @@ export const createSeam = async (
     });
   };
   const project = fake<EngineProject>({
+    discardLoopTries: noop,
+    selectLoopTry: noop,
     requestTarget: noop,
     startRecordingStream,
     finishRecordingStream: async () => {
@@ -309,6 +314,9 @@ export const createSeam = async (
     toWorklet,
     fromWorklet,
     microphone,
+    failWake: (failure) => {
+      wakeFailure = failure;
+    },
     onPostToWorklet: (type, hook) => {
       onPostToWorklet(type, hook);
     },

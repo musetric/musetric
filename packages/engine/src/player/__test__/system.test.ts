@@ -1,7 +1,7 @@
 import { expect, it, onTestFinished } from 'vitest';
 import { isPlaying } from '../../state.js';
 import { rate } from './player.fixtures.js';
-import { createSeam } from './seam.fixtures.js';
+import { createSeam, flush } from './seam.fixtures.js';
 
 type Ack = {
   playing: boolean;
@@ -117,4 +117,18 @@ it('plays nothing by a Play pressed before the page heard of a pause', async () 
   const played = seam.play();
   await seam.tell({ playing: false, seconds: 1, pauses: 2 });
   expect(await played).toMatchObject({ pauses: 1 });
+});
+
+it('plays on when the system plays while a take arms and its microphone fails', async () => {
+  const seam = await open();
+  await seam.tell({ playing: false, seconds: 1, pauses: 1 });
+  const recording = seam.player.record(1);
+  await flush();
+  expect(seam.store.get().take).toBe('arming');
+  await seam.tell({ playing: true, seconds: 1, pauses: 1 });
+  expect(seam.store.get().motion).toBe('rolling');
+  seam.microphone.fail(new Error('microphone-failed'));
+  await expect(recording).rejects.toThrow('microphone-failed');
+  expect(seam.store.get().session).toBe('playing');
+  expect(isPlaying(seam.store.get())).toBe(true);
 });
