@@ -21,6 +21,7 @@ pub(super) struct Port {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Inputs {
     inputs: Vec<Port>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     default_input: Option<String>,
 }
 
