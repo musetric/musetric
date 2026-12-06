@@ -85,7 +85,9 @@ A capture set in the middle of a take goes on with it at its own `latency_frames
 and what was not heard between the two is missing.
 
 The feature `measure` adds the measure build's gain of the output, a fault
-injected into the audio thread and `times`, how many calls of `fill` took how
+injected into the audio thread, the tap of the input, which hands the page
+each quantum the microphone gave before a phone's processing, by the frame of
+the output it lies on, and `times`, how many calls of `fill` took how
 long since the engine opened, in steps of a hundredth of a millisecond. A step
 is named by its lower edge, and the last one, 49.99 ms, holds all that took
 longer.

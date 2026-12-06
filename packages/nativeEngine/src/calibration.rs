@@ -11,6 +11,11 @@ use rtrb::{Consumer, Producer, RingBuffer};
 
 pub use musetric_dsp::calibration::{Notice, Outcome, Peak, Verdict};
 
+#[cfg(feature = "measure")]
+use crate::{
+    messenger::Clock,
+    tap::{Tap, Tapping},
+};
 use crate::{messenger::Page, output::SAMPLE_RATE, pages::Data};
 
 const HEARD_QUANTA: usize = 512;
@@ -55,9 +60,18 @@ pub(crate) struct Listening {
     started: bool,
     heard: Producer<Heard>,
     sound: Samples,
+    #[cfg(feature = "measure")]
+    tapping: Option<Tapping>,
 }
 
 impl Listening {
+    #[cfg(feature = "measure")]
+    pub(crate) fn tap(&mut self, frame: f64, samples: Option<&Samples>) {
+        if let Some(tapping) = &mut self.tapping {
+            tapping.tap(frame, samples);
+        }
+    }
+
     pub(crate) fn hear(&mut self, at: f64, samples: Option<&Samples>) {
         if let Some(clicks) = &mut self.clicks
             && !mem::replace(&mut self.started, true)
@@ -88,8 +102,12 @@ impl Listening {
 
 pub(crate) enum ListenOrder {
     Level(bool),
-    Calibrate { search_offset: f64 },
+    Calibrate {
+        search_offset: f64,
+    },
     Stop,
+    #[cfg(feature = "measure")]
+    Tap,
 }
 
 #[derive(Default)]
@@ -154,6 +172,10 @@ pub(crate) struct Listener {
     heard: Option<Consumer<Heard>>,
     level: Option<Level>,
     calibrating: Option<Calibrating>,
+    #[cfg(feature = "measure")]
+    tapped: bool,
+    #[cfg(feature = "measure")]
+    tap: Option<Tap>,
 }
 
 impl Listener {
@@ -169,6 +191,17 @@ impl Listener {
             heard: None,
             level: None,
             calibrating: None,
+            #[cfg(feature = "measure")]
+            tapped: false,
+            #[cfg(feature = "measure")]
+            tap: None,
+        }
+    }
+
+    #[cfg(feature = "measure")]
+    pub(crate) fn step_tap(&mut self, clock: Option<&Clock>) {
+        if let Some(tap) = &mut self.tap {
+            tap.step(clock, &*self.page);
         }
     }
 
@@ -205,6 +238,11 @@ impl Listener {
                 self.listen();
             }
             ListenOrder::Stop => self.stop(),
+            #[cfg(feature = "measure")]
+            ListenOrder::Tap => {
+                self.tapped = true;
+                self.listen();
+            }
         }
     }
 
@@ -225,10 +263,26 @@ impl Listener {
         }
     }
 
+    #[cfg(feature = "measure")]
+    fn open_tap(&mut self) -> Option<Tapping> {
+        self.tap = None;
+        self.tapped.then(|| {
+            let (tap, tapping) = Tap::open();
+            self.tap = Some(tap);
+            tapping
+        })
+    }
+
     fn listen(&mut self) {
         let clicks = self.calibrating.is_some().then(|| Clicks::new(RATE));
         self.heard = None;
-        let listening = (self.level.is_some() || clicks.is_some()).then(|| {
+        #[cfg(feature = "measure")]
+        let tapping = self.open_tap();
+        #[cfg(feature = "measure")]
+        let tapped = tapping.is_some();
+        #[cfg(not(feature = "measure"))]
+        let tapped = false;
+        let listening = (self.level.is_some() || clicks.is_some() || tapped).then(|| {
             let (sender, receiver) = RingBuffer::new(HEARD_QUANTA);
             self.heard = Some(receiver);
             Box::new(Listening {
@@ -236,6 +290,8 @@ impl Listener {
                 started: false,
                 heard: sender,
                 sound: [0.0; QUANTUM],
+                #[cfg(feature = "measure")]
+                tapping,
             })
         });
         let installed = self

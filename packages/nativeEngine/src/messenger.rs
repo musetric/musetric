@@ -66,6 +66,8 @@ pub trait Page: Send + Sync {
     fn ask(&self, number: u64);
     fn input_level(&self, level: f64);
     fn calibrated(&self, notice: &Notice);
+    #[cfg(feature = "measure")]
+    fn heard(&self, _chunk: &[u8]) {}
 }
 
 #[derive(Default)]
@@ -118,6 +120,8 @@ impl Messenger {
             }
             self.recorder.step();
             self.listener.step();
+            #[cfg(feature = "measure")]
+            self.listener.step_tap(self.heard().as_ref());
             if due {
                 clocked = Instant::now();
                 self.post_clock();

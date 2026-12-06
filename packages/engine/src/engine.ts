@@ -104,7 +104,7 @@ export const createEngine = (): Engine => {
     },
   );
   const audioSession =
-    parts.hearThroughEngine?.(systemSession) ?? systemSession;
+    parts.hearThroughEngine?.(systemSession, capturedTap) ?? systemSession;
   const audioOutput = parts.createAudioOutput(
     audioSession.routesOutputBySystem === true,
   );
