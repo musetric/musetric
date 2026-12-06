@@ -114,7 +114,7 @@ export const createEnginePlayerLoop = (
           store.update((draft) => {
             draft.loopTryPhase = undefined;
           });
-          session.failTake(playing);
+          session.failTake();
         };
         try {
           if (await recordTake(projectId, takeId, !playing && press, true)) {

@@ -307,10 +307,10 @@ export const createEnginePlayer = (
           if (await recordTake(projectId, takeId, !playing && press, false)) {
             session.settleTake();
           } else {
-            session.failTake(playing);
+            session.failTake();
           }
         } catch (error) {
-          session.failTake(playing);
+          session.failTake();
           throw error;
         }
       }),

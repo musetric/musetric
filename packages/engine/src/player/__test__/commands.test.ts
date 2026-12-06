@@ -114,6 +114,22 @@ describe('the commands of the player', () => {
     expect(seam.store.get().take).toBe('none');
   });
 
+  it('stops when the song ends while a take arms and its microphone fails', async () => {
+    const seam = await open();
+    seam.player.seek(7.7 * rate, 'player');
+    await seam.player.play();
+    await seam.run(quantaOfSeconds(0.1));
+    const recording = seam.player.record(1);
+    await flush();
+    expect(seam.store.get().take).toBe('arming');
+    await seam.run(quantaOfSeconds(1));
+    expect(seam.store.get().motion).toBe('stopped');
+    seam.microphone.fail(new Error('microphone-failed'));
+    await expect(recording).rejects.toThrow('microphone-failed');
+    expect(seam.store.get().session).toBe('idle');
+    expect(isPlaying(seam.store.get())).toBe(false);
+  });
+
   it('stops a take whose playback fails after it began, with an error read as a denial', async () => {
     const seam = await open();
     const recording = seam.player.record(1);
