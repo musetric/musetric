@@ -138,12 +138,38 @@ const findStopToSilence = (
     : { ms: tail[first].epochMs - stopEpochMs, floorBelowDb };
 };
 
+type TakeEnd =
+  | {
+      againstCursorMs: number;
+      cursorAfterStopMs: number;
+      takeAfterStopMs: number;
+    }
+  | { unmeasured: string };
+
+const findTakeEnd = (
+  take: NonNullable<TimingRun['take']>,
+  framesPerMs: number,
+): TakeEnd => {
+  const { endFrame, cursorAtStop } = take;
+  if (endFrame === undefined) {
+    return { unmeasured: 'the take has no pieces' };
+  }
+  return {
+    againstCursorMs: (endFrame - cursorAtStop.restFrame) / framesPerMs,
+    cursorAfterStopMs:
+      (cursorAtStop.restFrame - cursorAtStop.frame) / framesPerMs,
+    takeAfterStopMs: (endFrame - cursorAtStop.frame) / framesPerMs,
+  };
+};
+
 export type TimingResult = {
   tempo: number;
   heardClickCount: number;
+  unheard?: string;
   playhead: ClickErrors;
   renderToSoundMs: number;
   take?: ClickErrors;
+  takeEnd?: TakeEnd;
   stopToSilence?: StopToSilence;
 };
 
@@ -169,6 +195,7 @@ export const analyzeTiming = (run: TimingRun): TimingResult => {
   return {
     tempo: run.tempo,
     heardClickCount: heard.length,
+    unheard: run.unheard,
     playhead,
     renderToSoundMs: outputMs + playhead.median,
     take:
@@ -182,6 +209,7 @@ export const analyzeTiming = (run: TimingRun): TimingResult => {
           heardFramesPerMs,
         ),
       ),
+    takeEnd: run.take && findTakeEnd(run.take, heardFramesPerMs),
     stopToSilence: run.stop && findStopToSilence(run.stop),
   };
 };

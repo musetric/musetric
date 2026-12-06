@@ -31,9 +31,7 @@ import {
   canOpenWebMicrophoneSettings,
   openWebMicrophoneSettings,
 } from './settings.js';
-import { type CapturedChunkListener } from './timedMicrophone.js';
-
-const measure = import.meta.env.frontendMeasure === 'true';
+import { type CapturedListeners } from './timedMicrophone.js';
 
 const hearsNativeInput: Record<DesktopSystem, boolean> = {
   windows: true,
@@ -99,8 +97,9 @@ const capture: NativeCapture = {
 export const createDesktopAudioSession = (
   getContext: () => AudioContext,
   outputClock: EngineOutputClock,
-  onCaptured: CapturedChunkListener,
+  listeners: CapturedListeners,
 ): EngineAudioSession => {
+  const { onCaptured, onMeasured } = listeners;
   const system = readDesktopSystem();
   const deviceChanges = createNativeDeviceChanges();
   const microphones = createNativeMicrophones({
@@ -109,9 +108,8 @@ export const createDesktopAudioSession = (
     onCaptured,
     capture,
   });
-  const measureCapture = measure
-    ? createMeasureCapture(capture, onCaptured)
-    : undefined;
+  const measureCapture =
+    onMeasured && createMeasureCapture(capture, onMeasured);
 
   void request('watch', {
     onChange: new Channel<null>(deviceChanges.notify),

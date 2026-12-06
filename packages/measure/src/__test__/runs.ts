@@ -76,7 +76,19 @@ export const timingRunSchema = z.object({
   beatFrames: z.array(z.number()),
   playhead: z.array(z.tuple([z.number(), z.number(), z.number()])),
   captured: capturedSchema,
-  take: z.object({ firstFrame: z.number(), samples: samplesSchema }).optional(),
+  unheard: z.string().optional(),
+  take: z
+    .object({
+      firstFrame: z.number(),
+      samples: samplesSchema,
+      endFrame: z.number().optional(),
+      cursorAtStop: z.object({
+        epochMs: z.number(),
+        frame: z.number(),
+        restFrame: z.number(),
+      }),
+    })
+    .optional(),
   stop: z
     .object({ stopEpochMs: z.number(), captured: capturedSchema })
     .optional(),
