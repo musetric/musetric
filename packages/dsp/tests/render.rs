@@ -597,6 +597,88 @@ mod tests {
         }
     }
 
+    const TURN_FROM: f64 = 40_000.0;
+    const TURN_TO: f64 = 60_000.0;
+    const TURN_TEMPO: f64 = 0.75;
+
+    struct Sung {
+        take_frame: f64,
+        bits: Vec<u32>,
+    }
+
+    fn sing_takes(looped: bool, pieces: Vec<Piece>, from: f64) -> Vec<Sung> {
+        let samples = vec![noise(80_000, 31), noise(30_000, 32)];
+        let mut tracks = Tracks::silent(SONG_FRAMES, samples);
+        let mut renderer = Renderer::new(RATE);
+        for stem in 0..STEM_COUNT {
+            load_stem(&mut renderer, &mut tracks, stem);
+        }
+        for track in STEM_COUNT..STEM_COUNT + 2 {
+            for index in 0..lay_out_track(&mut renderer, &tracks, track) {
+                load(&mut renderer, &mut tracks, track, index);
+            }
+        }
+        renderer.set_takes(pieces).unwrap();
+        renderer.set_tempo(TURN_TEMPO);
+        renderer.set_transpose(3);
+        if looped {
+            renderer.set_range(Some(LoopRange {
+                from: 40_000,
+                to: 60_000,
+                end: 60_000,
+                cycle: true,
+            }));
+        }
+        renderer.reset();
+        let step = TURN_TEMPO * song_frame_of(i64::try_from(QUANTUM).unwrap());
+        let mut output = vec![0.0; CHANNELS * QUANTUM];
+        let mut take_frame = from;
+        (0..400)
+            .map(|_| {
+                let quantum = Quantum {
+                    frame: 0,
+                    take_frame: Some(take_frame),
+                };
+                renderer.render_parts(Parts::TAKES, quantum, &mut output);
+                let sung = Sung {
+                    take_frame,
+                    bits: output.iter().map(|sample| sample.to_bits()).collect(),
+                };
+                take_frame += step;
+                if looped && take_frame >= TURN_TO {
+                    take_frame -= TURN_TO - TURN_FROM;
+                }
+                sung
+            })
+            .collect()
+    }
+
+    #[test]
+    fn primes_a_take_for_the_turn_of_the_loop_as_for_its_start_in_the_song() {
+        let take = sung(10_000.0, &noise(80_000, 31), 1.0, 0);
+        let after = sung(TURN_TO, &noise(30_000, 32), 1.0, 1);
+        let turned = sing_takes(true, vec![take, after], 50_000.0);
+        let cover = sung(10_000.0, &noise(30_000, 32), 1.0, 1);
+        let entered = sing_takes(false, vec![take, cover], 50_000.0 - (TURN_TO - TURN_FROM));
+        let turns: Vec<usize> = (1..turned.len())
+            .filter(|quantum| turned[*quantum].take_frame < turned[quantum - 1].take_frame)
+            .collect();
+        assert!(turns.len() >= 2, "{turns:?}");
+        let looped = turns[0]..turns[1] - 1;
+        for quantum in looped.clone() {
+            assert_eq!(turned[quantum].take_frame, entered[quantum].take_frame);
+            assert_eq!(
+                turned[quantum].bits, entered[quantum].bits,
+                "quantum {quantum}"
+            );
+        }
+        assert!(
+            looped
+                .flat_map(|quantum| turned[quantum].bits.iter())
+                .any(|sample| f32::from_bits(*sample) != 0.0)
+        );
+    }
+
     #[test]
     fn holds_for_a_missing_take_page() {
         let mut player = Player::open(TAKE_PAGE);
