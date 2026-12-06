@@ -91,6 +91,13 @@ fn empty() -> StemLayout {
     }
 }
 
+fn track_room(takes: &[Take]) -> usize {
+    takes
+        .iter()
+        .map(|take| take.track + 1)
+        .fold(STEM_COUNT, usize::max)
+}
+
 fn take_track(take: &Take) -> Track {
     Track {
         track: take.track,
@@ -316,7 +323,7 @@ impl Native {
     }
 
     pub fn mount(&self, mount: Mount) -> Result<(), String> {
-        let tracks = STEM_COUNT + mount.takes.len();
+        let tracks = track_room(&mount.takes);
         self.lay(|data| {
             data.reserve(mount.resident_pages, tracks)?;
             for (track, layout) in mount.stems.iter().enumerate() {
@@ -355,7 +362,7 @@ impl Native {
         let tracks: Vec<usize> = takes.iter().map(|take| take.track).collect();
         let mut held = self.take_tracks.lock().map_err(|_| POISONED)?;
         let layout_revision = self.lay(|data| {
-            data.reserve(resident_pages, STEM_COUNT + takes.len())?;
+            data.reserve(resident_pages, track_room(takes))?;
             for gone in held.iter().filter(|track| !tracks.contains(track)) {
                 data.set_track(*gone, 0, Vec::new())?;
             }
