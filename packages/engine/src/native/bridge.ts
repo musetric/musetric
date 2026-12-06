@@ -250,6 +250,7 @@ export const createNativeBridge = (): NativeBridge => {
   const request = createRequest();
   const requestInput = createRequest();
   const listeners = new Set<(event: NativeEvent) => void>();
+  let measureGain: number | undefined = undefined;
   return {
     open: async () => {
       const channel = new Channel<unknown>();
@@ -266,6 +267,9 @@ export const createNativeBridge = (): NativeBridge => {
       const opened = openedSchema.parse(
         await request('open', { onEvent: channel }),
       );
+      if (measureGain !== undefined) {
+        await request('measure', { gain: measureGain, fault: false });
+      }
       return { ...opened, clockOffsetMs: await readClockOffsetMs() };
     },
     close: async () => {
@@ -297,8 +301,10 @@ export const createNativeBridge = (): NativeBridge => {
         window: { frame, loopFrom: loop?.fromFrame, loopTo: loop?.toFrame },
       });
     },
-    measure: async (gain, fault) =>
-      measuredSchema.parse(await request('measure', { gain, fault })),
+    measure: async (gain, fault) => {
+      measureGain = gain ?? measureGain;
+      return measuredSchema.parse(await request('measure', { gain, fault }));
+    },
     openMicrophone: async (deviceId, phone) =>
       openedInputSchema.parse(
         await requestInput('open_microphone', { deviceId, phone }),
