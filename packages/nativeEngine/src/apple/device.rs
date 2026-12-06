@@ -1,4 +1,4 @@
-use std::{num::NonZeroI32, ops::RangeInclusive, time::Duration};
+use std::{num::NonZeroI32, ops::RangeInclusive, sync::Arc, time::Duration};
 
 use objc2_core_audio::{
     kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyNominalSampleRate,
@@ -7,8 +7,9 @@ use objc2_core_audio::{
 
 use super::{
     coreaudio::{
-        Device, PropertyListener, SYSTEM, Scope, buffer_frames, buffer_range, channels, is_alive,
-        output_latency_frames, sample_rate, set_buffer_frames, system_device, transport,
+        Device, InputFormat, PropertyListener, SYSTEM, Scope, buffer_frames, buffer_range,
+        channels, input_format, is_alive, output_latency_frames, sample_rate, set_buffer_frames,
+        system_device, transport,
     },
     error::{AudioError, Code},
     unit::Unit,
@@ -37,11 +38,8 @@ pub(super) const fn describe_loss(code: NonZeroI32) -> &'static str {
     }
 }
 
-pub(super) const fn describe_microphone_loss(code: NonZeroI32) -> &'static str {
-    match code {
-        OTHER_RATE => "the microphone changed its sample rate",
-        _ => "the microphone is gone",
-    }
+pub(super) const fn describe_microphone_loss(_: NonZeroI32) -> &'static str {
+    "the microphone is gone"
 }
 
 fn default_device() -> Result<Device, AudioError> {
@@ -113,6 +111,45 @@ pub(super) fn watch_loss(
         Box::new(report_loss.clone()),
     )?;
     report_loss();
+    Ok(listener)
+}
+
+pub(super) type RateSink = Box<dyn Fn(u32, i64) + Send + Sync>;
+
+fn read_rate(device: Device) -> Option<(u32, i64)> {
+    if !is_alive(device).ok()? {
+        return None;
+    }
+    let rate = sample_rate(device).ok()?;
+    let latency_frames = input_format(device).ok()?.latency_frames;
+    let hertz = InputFormat {
+        sample_rate: rate,
+        latency_frames,
+    }
+    .whole_hertz()
+    .ok()?;
+    Some((hertz, frames_to_nanos(latency_frames, rate)))
+}
+
+pub(super) fn watch_microphone(
+    device: Device,
+    sink: RateSink,
+    failure: Failure,
+) -> Result<PropertyListener<Handler>, AudioError> {
+    let follow = Arc::new(sink);
+    let report = move || match read_rate(device) {
+        Some((rate, latency_nanos)) => follow(rate, latency_nanos),
+        None => failure.report(GONE),
+    };
+    let listener = PropertyListener::<Handler>::listen(
+        device,
+        &[
+            kAudioDevicePropertyDeviceIsAlive,
+            kAudioDevicePropertyNominalSampleRate,
+        ],
+        Box::new(report.clone()),
+    )?;
+    report();
     Ok(listener)
 }
 

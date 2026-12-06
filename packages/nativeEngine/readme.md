@@ -479,8 +479,14 @@ frame comes before the end of the one before, as when the device restarts its IO
 after a sleep or a change, begins a new run; one that comes later stays in the run,
 and the frames between are lost. The position is the last cycle's sample time at its
 host time less the input latency, on the host clock that the output's positions use:
-here the device's and the stream's. A device that goes away or changes its rate
-fails the input through a listener like the one that watches the output's device.
+here the device's and the stream's. A device that goes away fails the input
+through a listener like the one that watches the output's device. A device that
+changes its rate does not: the same listener reads the new rate and the latency
+there, and the next cycle begins a run at that rate, which the capture converts as
+it converts the first. On the built-in microphone of a Mac the notice came 150 ms
+before the first cycle at the new rate, between the pause of the device and its
+restart; a device whose first cycles came before it would have them in the old
+run.
 
 On iOS it is `apple/remote_input.rs`: bus 1 of the output's own RemoteIO unit, with
 no voice processing, so that both directions run on one IO cycle and one sample
