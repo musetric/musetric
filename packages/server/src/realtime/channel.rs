@@ -25,8 +25,8 @@ pub(crate) struct Heartbeat {
 }
 
 pub(crate) const HEARTBEAT: Heartbeat = Heartbeat {
-    interval: Duration::from_secs(5),
-    silence: Duration::from_secs(15),
+    interval: Duration::from_secs(1),
+    silence: Duration::from_secs(4),
 };
 
 struct Patience {
@@ -85,26 +85,36 @@ impl Channel {
 
     pub(crate) async fn receive(&mut self) -> Option<Message> {
         loop {
-            let next = tokio::select! {
+            let (next, then) = tokio::select! {
                 received = self.socket.recv() => {
                     self.heard = Instant::now();
                     return received.and_then(Result::ok);
                 }
-                queued = self.outgoing.recv() => queued?,
-                beat = self.beats.tick() => {
-                    let stalled = beat.elapsed();
+                queued = self.outgoing.recv() => (queued?, None),
+                tick = self.beats.tick() => {
+                    let stalled = tick.elapsed();
                     self.heard += stalled;
                     if self.heard.elapsed() >= self.patience.silence {
                         return None;
                     }
-                    Outgoing { message: Message::Ping(Bytes::new()), place: None }
+                    let beat = Outgoing { message: events::text(&events::beat()), place: None };
+                    (beat, Some(Outgoing { message: Message::Ping(Bytes::new()), place: None }))
                 }
                 _ = self.patience.closing.wait_for(|closed| *closed) => return None,
             };
             if !self.send(next).await {
                 return None;
             }
+            if let Some(ping) = then
+                && !self.send(ping).await
+            {
+                return None;
+            }
         }
+    }
+
+    pub(crate) const fn heard(&self) -> Instant {
+        self.heard
     }
 
     async fn send(&mut self, outgoing: Outgoing) -> bool {

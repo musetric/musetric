@@ -80,8 +80,11 @@ export const createProjectWorkerRuntime = (
       hostedTakes.receive(takeId, chunk);
       loopTries.receive(takeId, chunk);
     },
-    onClose: () => {
-      port.methods.setRealtimeState({ status: 'error' });
+    onClose: (droppedAt) => {
+      port.methods.setRealtimeState({ status: 'error', droppedAt });
+    },
+    onRestored: (cut) => {
+      port.methods.realtimeRestored({ cut });
     },
     onTakeRefused: (takeId, reason) => {
       port.methods.takeRefused({ takeId, reason });

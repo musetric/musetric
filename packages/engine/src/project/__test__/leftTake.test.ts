@@ -157,13 +157,8 @@ describe('take of a project that was left', () => {
     expect(
       host.received
         .filter((message) => message.type === 'setRealtimeState')
-        .map((message) => message.payload),
-    ).toEqual([
-      { status: 'success' },
-      { status: 'success' },
-      { status: 'error' },
-      { status: 'success' },
-    ]);
+        .map((message) => message.payload?.status),
+    ).toEqual(['success', 'success', 'error', 'success']);
   });
 
   it('is given up when its project was removed', async () => {

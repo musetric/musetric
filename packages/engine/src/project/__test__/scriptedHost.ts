@@ -57,11 +57,13 @@ export const createScriptedHost = (
   let refusals = 0;
   let failures = 0;
   let left: HostTake[] = [];
+  const cut = new Set<string>();
 
   const finished = (sessionId: string, unsaved = false) => ({
     type: 'recording.finished',
     sessionId,
     unsaved,
+    cut: cut.has(sessionId),
   });
 
   const changed = { type: 'recording.changed', recordingId: recording.id };
@@ -118,6 +120,7 @@ export const createScriptedHost = (
   const start = (sessionId: string) => {
     commitOpen();
     if (parked) {
+      cut.add(parked.id);
       commit(parked);
       parked = undefined;
     }
@@ -216,6 +219,7 @@ export const createScriptedHost = (
       processed = socket.sent.length;
       if (open && expire) {
         stored.set(open.id, open.runs);
+        cut.add(open.id);
       }
       if (open && !expire) {
         parked = open;

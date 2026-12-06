@@ -86,8 +86,9 @@ async fn serve(
     let dropped = opened && run_connection(&mut channel, &state.rooms, &mut connection).await;
     state.rooms.leave(project_id, member);
     if dropped && !state.rooms.is_closing() {
+        let since = channel.heard();
         drop(channel);
-        park_take(&state.rooms, connection).await;
+        park_take(&state.rooms, connection, since).await;
         return;
     }
     finish_session(&mut channel, &state.rooms, &mut connection).await;
@@ -96,15 +97,15 @@ async fn serve(
     }
 }
 
-async fn park_take(rooms: &Rooms, connection: Connection) {
+async fn park_take(rooms: &Rooms, connection: Connection, dropped: tokio::time::Instant) {
     let Some(take) = connection.take else {
         return;
     };
     let owner = (connection.project_id, connection.member);
-    let released = rooms.park(owner.0, owner.1, take);
+    let released = rooms.park(owner, take, dropped);
     let mut closing = rooms.closing();
     tokio::select! {
-        () = tokio::time::sleep(rooms.parking_window()) => {}
+        () = tokio::time::sleep_until(dropped + rooms.parking_window()) => {}
         _ = closing.wait_for(|closed| *closed) => {}
         _ = released => {}
     }
@@ -122,6 +123,7 @@ async fn claim_room(rooms: &Rooms, storage: &Arc<Storage>, project_id: i64) -> b
 }
 
 async fn commit_parked(rooms: &Rooms, storage: &Arc<Storage>, owner: (i64, MemberId), take: Take) {
+    rooms.remember_cut(&take.id);
     let saved = save_take(rooms, storage, owner, take).await;
     settle_take(rooms, storage, owner, &saved).await;
 }
@@ -142,7 +144,7 @@ async fn save_left(rooms: &Rooms, storage: &Arc<Storage>, project_id: i64) {
         return;
     }
     for take in save_left_takes(storage, project_id).await {
-        let finished = events::recording_finished(&take.take_id, false);
+        let finished = events::recording_finished(&take.take_id, false, false);
         rooms.broadcast_event(project_id, &finished);
         let changed = events::recording_changed(take.recording_id);
         rooms.broadcast_event(project_id, &changed);
@@ -374,7 +376,7 @@ async fn resume_recording(
         Resumption::Hosted(started) => started,
         Resumption::Held | Resumption::Gone => {
             let unsaved = holds_take(&connection.storage, project_id, session_id).await;
-            events::recording_finished(session_id, unsaved)
+            events::recording_finished(session_id, unsaved, rooms.was_cut(session_id))
         }
     };
     rooms.send_to(project_id, member, &answer);
@@ -412,7 +414,7 @@ fn refuse_recording(rooms: &Rooms, connection: &mut Connection, session_id: Stri
     rooms.send_to(
         connection.project_id,
         connection.member,
-        &events::recording_finished(&session_id, false),
+        &events::recording_finished(&session_id, false, false),
     );
     connection.refused = Some(session_id);
 }
@@ -422,7 +424,7 @@ async fn finish_recording(channel: &mut Channel, rooms: &Rooms, connection: &mut
         rooms.send_to(
             connection.project_id,
             connection.member,
-            &events::recording_finished(&refused, false),
+            &events::recording_finished(&refused, false, false),
         );
         return;
     }
@@ -510,7 +512,7 @@ async fn save_take(
     let finished = take.session.finish(storage).await;
     rooms.broadcast_event(
         project_id,
-        &events::recording_finished(&take.id, finished.is_err()),
+        &events::recording_finished(&take.id, finished.is_err(), rooms.was_cut(&take.id)),
     );
     SavedTake {
         recording_id: take.recording_id,
@@ -689,7 +691,7 @@ mod tests {
         HostedTake, InsertedTake, Rooms, TakeInsert, TakeStart, TakeState,
         channel::{HEARTBEAT, Heartbeat},
         insert_take, packet,
-        rooms::Begin,
+        rooms::{Begin, TIMING, Timing},
         session::Session,
     };
     use crate::{
@@ -768,6 +770,14 @@ mod tests {
         socket
     }
 
+    fn is_beat(message: &ClientMessage) -> bool {
+        match message {
+            ClientMessage::Ping(_) | ClientMessage::Pong(_) => true,
+            ClientMessage::Text(text) => text.as_str() == r#"{"type":"beat"}"#,
+            _ => false,
+        }
+    }
+
     async fn next_data(socket: &mut ClientSocket) -> ClientMessage {
         loop {
             let received_message = socket
@@ -775,10 +785,7 @@ mod tests {
                 .await
                 .expect("the server should send a message")
                 .expect("the message should be valid");
-            if !matches!(
-                received_message,
-                ClientMessage::Ping(_) | ClientMessage::Pong(_)
-            ) {
+            if !is_beat(&received_message) {
                 return received_message;
             }
         }
@@ -811,7 +818,7 @@ mod tests {
     }
 
     async fn expect_silence(socket: &mut ClientSocket) {
-        let quiet = timeout(SILENCE, socket.next()).await;
+        let quiet = timeout(SILENCE, next_data(socket)).await;
         assert!(quiet.is_err(), "the server should not answer");
     }
 
@@ -859,7 +866,11 @@ mod tests {
     }
 
     fn finished(session_id: &str, unsaved: bool) -> Value {
-        json!({ "type": "recording.finished", "sessionId": session_id, "unsaved": unsaved })
+        json!({ "type": "recording.finished", "sessionId": session_id, "unsaved": unsaved, "cut": false })
+    }
+
+    fn cut(session_id: &str) -> Value {
+        json!({ "type": "recording.finished", "sessionId": session_id, "unsaved": false, "cut": true })
     }
 
     async fn finish_take(owner: &mut ClientSocket, listener: &mut ClientSocket, session_id: &str) {
@@ -1067,7 +1078,11 @@ mod tests {
         window: Duration,
     ) -> (String, TestServer, Arc<Rooms>) {
         let mut state = create_route_state(workspace, storage).await;
-        state.rooms = Arc::new(Rooms::with_timing(HEARTBEAT, window));
+        state.rooms = Arc::new(Rooms::with_timing(Timing {
+            parking_window: window,
+            hold: Duration::ZERO,
+            ..TIMING
+        }));
         let rooms = Arc::clone(&state.rooms);
         let (base, server) = serve_state(state).await;
         (base, server, rooms)
@@ -1084,8 +1099,8 @@ mod tests {
             .expect("the host should park the take of the dropped socket");
     }
 
-    async fn expect_committed(socket: &mut ClientSocket, session_id: &str) {
-        assert_eq!(receive_json(socket).await, finished(session_id, false));
+    async fn expect_committed(socket: &mut ClientSocket, finished: Value) {
+        assert_eq!(receive_json(socket).await, finished);
         assert_eq!(
             receive_json(socket).await,
             json!({ "type": "recording.changed", "recordingId": 1 })
@@ -1094,7 +1109,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn commits_a_dropped_take_with_what_arrived_when_its_window_ends() {
+    async fn commits_a_dropped_take_with_what_arrived_when_its_window_ends_and_calls_it_cut() {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
@@ -1109,7 +1124,7 @@ mod tests {
 
         timeout(
             Duration::from_secs(5),
-            expect_committed(&mut listener, OWNER_TAKE),
+            expect_committed(&mut listener, cut(OWNER_TAKE)),
         )
         .await
         .expect("the host should commit the take once its window ends");
@@ -1121,6 +1136,10 @@ mod tests {
             composite(&storage).await,
             [HALF, HALF, HALF, HALF, 0, 0, 0, 0]
         );
+        let mut back = connect(&base).await;
+        let resume = json!({ "type": "recording.resume", "sessionId": OWNER_TAKE });
+        send_json(&mut back, resume).await;
+        assert_eq!(receive_json(&mut back).await, cut(OWNER_TAKE));
     }
 
     async fn serve_a_parked_take(
@@ -1161,7 +1180,7 @@ mod tests {
         sing_packet(&mut resumed, chunk_at(0, 2, &[0.25; 2])).await;
         sing_packet(&mut resumed, chunk_at(0, 4, &[0.5; 4])).await;
         send_json(&mut resumed, json!({ "type": "recording.finish" })).await;
-        expect_committed(&mut resumed, OWNER_TAKE).await;
+        expect_committed(&mut resumed, finished(OWNER_TAKE, false)).await;
         let pieces = stored_pieces(&storage);
         assert_eq!(layout(&pieces), [piece(RecordingLayer::Fresh, 0, 8)]);
         assert_eq!(
@@ -1193,7 +1212,7 @@ mod tests {
         }
 
         send_json(&mut singing, json!({ "type": "recording.finish" })).await;
-        expect_committed(&mut singing, OWNER_TAKE).await;
+        expect_committed(&mut singing, finished(OWNER_TAKE, false)).await;
         let pieces = stored_pieces(&storage);
         assert_eq!(layout(&pieces), [piece(RecordingLayer::Fresh, 0, 8)]);
         assert_eq!(
@@ -1220,7 +1239,7 @@ mod tests {
         let (_, _server, rooms, _) = serve_a_parked_take(&workspace).await;
         let (first, take) = rooms.claim_parked(1).expect("the take is parked");
         let next = rooms.name_member();
-        let _released = rooms.park(1, next, *take);
+        let _released = rooms.park((1, next), *take, tokio::time::Instant::now());
 
         assert!(rooms.unpark(1, first).is_none(), "it is another page's");
         assert!(rooms.unpark(1, next).is_some(), "it is this page's");
@@ -1244,14 +1263,14 @@ mod tests {
         )
         .await;
 
-        expect_committed(&mut listener, OWNER_TAKE).await;
+        expect_committed(&mut listener, cut(OWNER_TAKE)).await;
         assert_eq!(
             receive_json(&mut listener).await,
             json!({ "type": "recording.started", "sessionId": LISTENER_TAKE, "recordingId": 1, "tempo": 1.0, "transpose": 0, "octave": 0 })
         );
         sing(&mut listener, 4, &[0.5; 2]).await;
         send_json(&mut listener, json!({ "type": "recording.finish" })).await;
-        expect_committed(&mut listener, LISTENER_TAKE).await;
+        expect_committed(&mut listener, finished(LISTENER_TAKE, false)).await;
         assert_eq!(
             layout(&stored_pieces(&storage)),
             [
@@ -1262,6 +1281,54 @@ mod tests {
         assert_eq!(
             composite(&storage).await,
             [QUARTER, QUARTER, 0, 0, HALF, HALF, 0, 0]
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_new_take_while_a_dropped_one_still_holds_the_project() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let mut state = create_route_state(&workspace, Arc::clone(&storage)).await;
+        state.rooms = Arc::new(Rooms::with_timing(Timing {
+            parking_window: LONG_WINDOW,
+            hold: LONG_WINDOW,
+            ..TIMING
+        }));
+        let rooms = Arc::clone(&state.rooms);
+        let (base, _server) = serve_state(state).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
+        sing(&mut owner, 0, &[0.25; 2]).await;
+
+        drop(owner);
+        wait_for_parked(&rooms).await;
+        let start = start_message(LISTENER_TAKE, SONG_FRAME_COUNT);
+        send_json(&mut listener, start).await;
+
+        assert_eq!(
+            receive_json(&mut listener).await,
+            finished(LISTENER_TAKE, false)
+        );
+        assert!(rooms.holds_parked_take(1), "the dropped take stays open");
+    }
+
+    #[tokio::test]
+    async fn beats_to_a_quiet_page() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let (base, _server) = start_server(&workspace, workspace.create_storage()).await;
+        let mut page = connect(&base).await;
+
+        let heard = timeout(Duration::from_secs(2), page.next())
+            .await
+            .expect("the host should beat within a second")
+            .expect("the socket should stay open")
+            .expect("the beat should be valid");
+
+        assert!(is_beat(&heard), "the host should beat, not send {heard:?}");
+        assert!(
+            matches!(heard, ClientMessage::Text(_)),
+            "the beat is an event the page sees"
         );
     }
 
@@ -1855,7 +1922,13 @@ mod tests {
 
     async fn collect_events(socket: &mut ClientSocket) -> Vec<Value> {
         let mut events = Vec::new();
-        while let Ok(Some(Ok(ClientMessage::Text(text)))) = timeout(SILENCE, socket.next()).await {
+        while let Ok(Some(Ok(message))) = timeout(SILENCE, socket.next()).await {
+            if is_beat(&message) {
+                continue;
+            }
+            let ClientMessage::Text(text) = message else {
+                break;
+            };
             events.push(serde_json::from_str(&text).expect("the event should be json"));
         }
         events
@@ -2049,7 +2122,7 @@ mod tests {
         writer
             .execute_batch("COMMIT")
             .expect("the writer should let go");
-        expect_committed(&mut opened, OWNER_TAKE).await;
+        expect_committed(&mut opened, finished(OWNER_TAKE, false)).await;
     }
 
     #[tokio::test]
@@ -2111,7 +2184,7 @@ mod tests {
 
         workspace.seed(ACCEPT_PIECES);
         let mut saved = connect(&base).await;
-        expect_committed(&mut saved, OWNER_TAKE).await;
+        expect_committed(&mut saved, finished(OWNER_TAKE, false)).await;
         send_json(&mut saved, resume).await;
         assert_eq!(receive_json(&mut saved).await, finished(OWNER_TAKE, false));
     }
@@ -2547,11 +2620,7 @@ mod tests {
     }
     async fn receive_event(socket: &mut ClientSocket) -> Value {
         loop {
-            let received_message = socket
-                .next()
-                .await
-                .expect("the server should send an event")
-                .expect("the event should be valid");
+            let received_message = next_data(socket).await;
             if let ClientMessage::Text(event_text) = received_message {
                 return serde_json::from_str(&event_text).expect("the event should be json");
             }
@@ -2573,13 +2642,14 @@ mod tests {
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
         let mut state = create_route_state(&workspace, Arc::clone(&storage)).await;
-        state.rooms = Arc::new(Rooms::with_timing(
-            Heartbeat {
+        state.rooms = Arc::new(Rooms::with_timing(Timing {
+            heartbeat: Heartbeat {
                 interval: Duration::from_millis(100),
                 silence: Duration::from_secs(1),
             },
-            SHORT_WINDOW,
-        ));
+            parking_window: SHORT_WINDOW,
+            ..TIMING
+        }));
         let (base, _server) = serve_state(state).await;
         let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
         sing(&mut owner, 0, &[0.5; 4]).await;
@@ -2591,7 +2661,7 @@ mod tests {
         assert_eq!(
             events,
             [
-                finished(OWNER_TAKE, false),
+                cut(OWNER_TAKE),
                 json!({ "type": "recording.changed", "recordingId": 1 }),
             ]
         );
@@ -2645,7 +2715,11 @@ mod tests {
     ) -> (ClientSocket, TestServer, Arc<Rooms>, HostedTake) {
         const SECONDS: u32 = 300;
         let mut state = create_route_state(workspace, Arc::clone(storage)).await;
-        state.rooms = Arc::new(Rooms::with_timing(heartbeat, SHORT_WINDOW));
+        state.rooms = Arc::new(Rooms::with_timing(Timing {
+            heartbeat,
+            parking_window: SHORT_WINDOW,
+            ..TIMING
+        }));
         let rooms = Arc::clone(&state.rooms);
         let (base, server) = serve_state(state).await;
         let mut page = connect(&base).await;

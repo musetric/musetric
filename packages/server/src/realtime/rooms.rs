@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering},
@@ -15,6 +15,7 @@ use tokio::sync::{
     oneshot::{self, error::TryRecvError},
     watch,
 };
+use tokio::time::Instant;
 
 use crate::realtime::{
     Take, TakeStart,
@@ -24,8 +25,23 @@ use crate::realtime::{
 
 pub(crate) type MemberId = u64;
 
-const PARKING_WINDOW: Duration = Duration::from_secs(10);
+const PARKING_WINDOW: Duration = Duration::from_secs(60);
+const TAKE_HOLD: Duration = Duration::from_secs(10);
+const CUT_MEMORY: usize = 64;
 pub(crate) const LIVE_PACKETS: usize = 1024;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Timing {
+    pub(crate) heartbeat: Heartbeat,
+    pub(crate) parking_window: Duration,
+    pub(crate) hold: Duration,
+}
+
+pub(crate) const TIMING: Timing = Timing {
+    heartbeat: HEARTBEAT,
+    parking_window: PARKING_WINDOW,
+    hold: TAKE_HOLD,
+};
 
 pub(crate) struct Outgoing {
     pub(crate) message: Message,
@@ -87,6 +103,7 @@ enum Stage {
     },
     Parked {
         take: Box<Take>,
+        dropped: Instant,
         _released: oneshot::Sender<()>,
     },
     Saving,
@@ -151,7 +168,7 @@ impl Room {
             }) if running == take_id => return Resumption::Hosted(started.clone()),
             _ => {}
         }
-        let Some((_, take)) = self.release(|_, take| take.id == take_id) else {
+        let Some((_, take)) = self.release(|_, take, _| take.id == take_id) else {
             return Resumption::Gone;
         };
         self.writer = Some(Writer {
@@ -165,13 +182,13 @@ impl Room {
 
     fn release(
         &mut self,
-        matches: impl FnOnce(MemberId, &Take) -> bool,
+        matches: impl FnOnce(MemberId, &Take, Instant) -> bool,
     ) -> Option<(MemberId, Box<Take>)> {
         match self.writer.take() {
             Some(Writer {
                 owner,
-                stage: Stage::Parked { take, .. },
-            }) if matches(owner, &take) => {
+                stage: Stage::Parked { take, dropped, .. },
+            }) if matches(owner, &take, dropped) => {
                 self.writer = Some(Writer {
                     owner,
                     stage: Stage::Saving,
@@ -211,8 +228,8 @@ pub(crate) struct Rooms {
     next_member: AtomicU64,
     closing: watch::Sender<bool>,
     live: watch::Sender<usize>,
-    heartbeat: Heartbeat,
-    parking_window: Duration,
+    timing: Timing,
+    cut: Mutex<VecDeque<String>>,
 }
 
 pub(crate) struct Live(Arc<Rooms>);
@@ -225,27 +242,27 @@ impl Drop for Live {
 
 impl Rooms {
     pub(crate) fn create() -> Self {
-        Self::with_timing(HEARTBEAT, PARKING_WINDOW)
+        Self::with_timing(TIMING)
     }
 
-    pub(crate) fn with_timing(heartbeat: Heartbeat, parking_window: Duration) -> Self {
+    pub(crate) fn with_timing(timing: Timing) -> Self {
         Self {
             projects: Mutex::new(HashMap::new()),
             turns: Mutex::new(HashMap::new()),
             next_member: AtomicU64::new(0),
             closing: watch::Sender::new(false),
             live: watch::Sender::new(0),
-            heartbeat,
-            parking_window,
+            timing,
+            cut: Mutex::new(VecDeque::new()),
         }
     }
 
     pub(crate) const fn heartbeat(&self) -> Heartbeat {
-        self.heartbeat
+        self.timing.heartbeat
     }
 
     pub(crate) const fn parking_window(&self) -> Duration {
-        self.parking_window
+        self.timing.parking_window
     }
 
     pub(crate) fn enter(self: &Arc<Self>) -> Live {
@@ -389,13 +406,14 @@ impl Rooms {
 
     pub(super) fn park(
         &self,
-        project_id: i64,
-        owner: MemberId,
+        (project_id, owner): (i64, MemberId),
         take: Take,
+        dropped: Instant,
     ) -> oneshot::Receiver<()> {
         let (released, receiver) = oneshot::channel();
         let stage = Stage::Parked {
             take: Box::new(take),
+            dropped,
             _released: released,
         };
         self.lock()
@@ -411,14 +429,31 @@ impl Rooms {
     }
 
     pub(super) fn claim_parked(&self, project_id: i64) -> Option<(MemberId, Box<Take>)> {
-        self.with_room(project_id, |room| room.release(|_, _| true))
-            .flatten()
+        let hold = self.timing.hold;
+        self.with_room(project_id, |room| {
+            room.release(|_, _, dropped| dropped.elapsed() >= hold)
+        })
+        .flatten()
     }
 
     pub(super) fn unpark(&self, project_id: i64, member: MemberId) -> Option<Box<Take>> {
-        self.with_room(project_id, |room| room.release(|owner, _| owner == member))
-            .flatten()
-            .map(|(_, take)| take)
+        self.with_room(project_id, |room| {
+            room.release(|owner, _, _| owner == member)
+        })
+        .flatten()
+        .map(|(_, take)| take)
+    }
+
+    pub(super) fn remember_cut(&self, take_id: &str) {
+        let mut cut = lock(&self.cut);
+        if cut.len() == CUT_MEMORY {
+            cut.pop_front();
+        }
+        cut.push_back(take_id.to_owned());
+    }
+
+    pub(super) fn was_cut(&self, take_id: &str) -> bool {
+        lock(&self.cut).iter().any(|cut| cut == take_id)
     }
 
     #[cfg(test)]
