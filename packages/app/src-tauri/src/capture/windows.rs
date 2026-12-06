@@ -18,10 +18,11 @@ use wasapi::{
 use super::{
     chunk::Packet,
     system::{
-        CaptureSystem, ChangeSink, Devices, MICROPHONE_ACCESS_DENIED, OpenRequest, Opened,
-        PacketSink, Port, SinkForRate, clock_ms,
+        CaptureSystem, ChangeSink, Devices, OpenRequest, Opened, PacketSink, Port, SinkForRate,
+        clock_ms,
     },
 };
+use crate::MICROPHONE_ACCESS_DENIED;
 
 const DEFAULT_DEVICE: &str = "default";
 const BUFFER_HNS: i64 = 2_000_000;

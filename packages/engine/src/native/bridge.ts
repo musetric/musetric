@@ -129,7 +129,7 @@ export const nativeEngineChosen = (): boolean => {
   return target.musetricNativeEngine === true;
 };
 
-const call = async (command: string, args?: InvokeArgs) =>
+export const call = async (command: string, args?: InvokeArgs) =>
   invoke<unknown>(`plugin:engine|${command}`, args).catch((error: unknown) => {
     throw typeof error === 'string' ? new Error(error) : error;
   });

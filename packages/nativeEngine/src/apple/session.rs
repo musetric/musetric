@@ -34,7 +34,7 @@ use super::{
 };
 use crate::{
     capture::Captured,
-    output::{Failure, SAMPLE_RATE},
+    output::{Failure, SAMPLE_RATE, hear_counted},
 };
 
 pub(super) const PATH: &str = "RemoteIO";
@@ -260,7 +260,7 @@ static SLOT: Mutex<Slot> = Mutex::new(Slot {
 static MISSED: AtomicI32 = AtomicI32::new(0);
 
 fn receive(time: &AudioTimeStamp, samples: Option<&[f32]>, channels: usize) {
-    match SLOT.try_lock() {
+    hear_counted(|| match SLOT.try_lock() {
         Ok(slot) => {
             if let Some(heard) = &slot.heard {
                 heard.receive(time, samples, channels);
@@ -269,7 +269,7 @@ fn receive(time: &AudioTimeStamp, samples: Option<&[f32]>, channels: usize) {
         Err(_) => {
             MISSED.fetch_add(1, Ordering::Relaxed);
         }
-    }
+    });
 }
 
 struct Joined {
@@ -350,20 +350,36 @@ impl Drop for Listener {
     }
 }
 
-struct ActiveSession(Retained<AVAudioSession>);
+fn set_category(session: &AVAudioSession) -> Result<(), AudioError> {
+    let (Some(category), options) = category() else {
+        return Err(AudioError::Unexpected(NO_CATEGORY));
+    };
+    let Some(mode) = (unsafe { AVAudioSessionModeDefault }) else {
+        return Err(AudioError::Unexpected(NO_MODE));
+    };
+    check("setCategory", unsafe {
+        session.setCategory_mode_options_error(category, mode, options)
+    })
+}
+
+pub(super) fn keep_category(session: &AVAudioSession) -> Result<(), AudioError> {
+    let (category, options) = category();
+    let mode = unsafe { AVAudioSessionModeDefault };
+    let current = unsafe { session.category() };
+    let current_mode = unsafe { session.mode() };
+    let kept = category.is_some_and(|ours| *ours == *current)
+        && mode.is_some_and(|ours| *ours == *current_mode)
+        && unsafe { session.categoryOptions() } == options;
+    if kept { Ok(()) } else { set_category(session) }
+}
+
+struct ActiveSession(Retained<AVAudioSession>, Failure);
 
 impl ActiveSession {
-    fn activate(buffer_frames: u32) -> Result<Self, AudioError> {
-        let (Some(category), options) = category() else {
-            return Err(AudioError::Unexpected(NO_CATEGORY));
-        };
-        let Some(mode) = (unsafe { AVAudioSessionModeDefault }) else {
-            return Err(AudioError::Unexpected(NO_MODE));
-        };
-        let session = unsafe { AVAudioSession::sharedInstance() };
-        check("setCategory", unsafe {
-            session.setCategory_mode_options_error(category, mode, options)
-        })?;
+    fn activate(buffer_frames: u32, failure: Failure) -> Result<Self, AudioError> {
+        let active = Self(unsafe { AVAudioSession::sharedInstance() }, failure);
+        let session = &active.0;
+        keep_category(session)?;
         prefer("setPreferredSampleRate", unsafe {
             session.setPreferredSampleRate_error(f64::from(SAMPLE_RATE))
         });
@@ -374,13 +390,18 @@ impl ActiveSession {
             session.setPrefersInterruptionOnRouteDisconnect_error(false)
         });
         check("setActive", unsafe { session.setActive_error(true) })?;
-        Ok(Self(session))
+        Ok(active)
     }
 }
 
 impl Drop for ActiveSession {
     fn drop(&mut self) {
-        let released = check("setActive", unsafe { self.0.setActive_error(false) });
+        let Self(session, failure) = self;
+        if failure.code().is_some_and(reopens) {
+            log::info!("the audio session stays active for the output that opens again");
+            return;
+        }
+        let released = check("setActive", unsafe { session.setActive_error(false) });
         if let Err(error) = released {
             log::error!("could not let the audio session go: {error}");
         }
@@ -398,7 +419,7 @@ pub(super) struct Route {
 
 impl Route {
     pub(super) fn open(buffer_frames: u32, failure: Failure) -> Result<(Self, Unit), AudioError> {
-        let session = ActiveSession::activate(buffer_frames)?;
+        let session = ActiveSession::activate(buffer_frames, failure.clone())?;
         let port = OUTPUT.now(&session.0)?;
         log::info!("the output is {port}");
         let unit = Unit::new(SUBTYPE)?;
