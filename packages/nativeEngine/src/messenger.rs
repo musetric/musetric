@@ -73,6 +73,7 @@ pub struct Shared {
     pub clock: Mutex<Option<Clock>>,
     pub started: Mutex<Option<Started>>,
     pub quit: AtomicBool,
+    pub listening: AtomicBool,
     pub answered: AtomicU64,
     pub take_frames: AtomicU64,
 }

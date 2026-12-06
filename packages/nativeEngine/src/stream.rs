@@ -1,4 +1,5 @@
 use std::{
+    num::NonZeroI32,
     sync::{Arc, atomic::Ordering},
     thread,
     time::{Duration, Instant},
@@ -226,6 +227,11 @@ fn take_over<O: Output>(output: &O, audio: &AudioThread, heard: Option<Heard>) -
     }
 }
 
+struct Failed {
+    reason: String,
+    code: Option<NonZeroI32>,
+}
+
 pub(crate) struct OutputThread {
     pub(crate) audio: AudioThread,
     pub(crate) shared: Arc<Shared>,
@@ -291,11 +297,14 @@ impl OutputThread {
             && !self.quits()
             && !self.rests::<O>()
         {
-            match self.open_attempt(*attempt, heard, rest.is_empty()) {
+            let failed = match self.open_attempt(*attempt, heard, rest.is_empty()) {
                 Ok(found) => return Ok(Stream { passed, ..found }),
-                Err(reason) => passed.push(reason),
+                Err(failed) => failed,
+            };
+            if !failed.code.is_some_and(O::reopens) {
+                left = rest;
             }
-            left = rest;
+            passed.push(failed.reason);
         }
         Err(passed.join("; "))
     }
@@ -305,7 +314,11 @@ impl OutputThread {
             return false;
         }
         self.audio.take_changes();
-        !self.audio.plays()
+        !self.audio.plays() && !self.keeps_open::<O>()
+    }
+
+    fn keeps_open<O: Output>(&self) -> bool {
+        O::REST.is_some() && self.shared.listening.load(Ordering::Acquire)
     }
 
     fn open_attempt<O: Output>(
@@ -313,15 +326,19 @@ impl OutputThread {
         attempt: O::Attempt,
         heard: Option<Heard>,
         last: bool,
-    ) -> Result<Stream<O>, String> {
+    ) -> Result<Stream<O>, Failed> {
         let audio = self.audio.next_turn();
         let failure = Failure::of_this_thread();
-        let output = O::open(attempt, audio.clone(), failure.clone())?;
+        let output = O::open(attempt, audio.clone(), failure.clone())
+            .map_err(|reason| Failed { reason, code: None })?;
         if (!last || heard.is_some())
             && let Err(reason) = self.wait_position(&output, &failure, heard)
             && (!last || failure.code().is_some())
         {
-            return Err(reason);
+            return Err(Failed {
+                reason,
+                code: failure.code(),
+            });
         }
         let Taken { base, delay } = take_over(&output, &audio, heard);
         Ok(Stream {
@@ -367,7 +384,8 @@ impl OutputThread {
 
     fn keep_open<O: Output>(&self, stream: Stream<O>) -> Option<Stream<O>> {
         let reason = stream.loss();
-        let rests = reason.is_none() && stream.rested() && stream.audio.rest();
+        let rests =
+            reason.is_none() && stream.rested() && !self.keeps_open::<O>() && stream.audio.rest();
         if reason.is_none() && !rests {
             return Some(stream);
         }
@@ -426,7 +444,7 @@ impl OutputThread {
     }
 
     fn wait_for_play<O: Output>(&self, heard: Option<Heard>) {
-        while !self.quits() && !self.audio.plays() {
+        while !self.quits() && !self.audio.plays() && !self.keeps_open::<O>() {
             self.pass_pause::<O>(heard);
             self.audio.take_changes();
         }

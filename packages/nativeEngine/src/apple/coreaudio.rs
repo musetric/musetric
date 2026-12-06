@@ -1,6 +1,6 @@
 #![expect(
     unsafe_code,
-    reason = "CoreAudio and AVFAudio reach the microphone only through their C and Objective-C interfaces"
+    reason = "CoreAudio reaches the audio devices only through its C interface"
 )]
 
 use std::{
@@ -11,9 +11,6 @@ use std::{
     slice,
 };
 
-use block2::RcBlock;
-use objc2::runtime::Bool;
-use objc2_avf_audio::{AVAudioApplication, AVAudioApplicationRecordPermission};
 use objc2_core_audio::{
     AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID, AudioDeviceIOProcID, AudioDeviceStart,
     AudioDeviceStop, AudioObjectAddPropertyListener, AudioObjectGetPropertyData,
@@ -518,27 +515,4 @@ impl<H> Drop for PropertyListener<H> {
             }
         }
     }
-}
-
-pub enum Permission {
-    Granted,
-    Denied,
-    Undetermined,
-}
-
-#[must_use]
-pub fn record_permission() -> Permission {
-    let permission = unsafe { AVAudioApplication::sharedInstance().recordPermission() };
-    if permission == AVAudioApplicationRecordPermission::Granted {
-        Permission::Granted
-    } else if permission == AVAudioApplicationRecordPermission::Denied {
-        Permission::Denied
-    } else {
-        Permission::Undetermined
-    }
-}
-
-pub fn request_record_permission(answer: impl Fn(bool) + 'static) {
-    let block = RcBlock::new(move |granted: Bool| answer(granted.as_bool()));
-    unsafe { AVAudioApplication::requestRecordPermissionWithCompletionHandler(&block) };
 }

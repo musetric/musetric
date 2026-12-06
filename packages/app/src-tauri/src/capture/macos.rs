@@ -3,7 +3,6 @@ use std::{
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
-        mpsc,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -12,9 +11,8 @@ use std::{
 use musetric_native_engine::apple::{
     clock::{current_host_time, host_time_ms},
     coreaudio::{
-        Device, Input, InputProc, Permission, PropertyListener, SYSTEM, Scope, channels,
-        input_device, input_format, name, record_permission, request_record_permission,
-        system_device, system_devices, transport, uid,
+        Device, Input, InputProc, PropertyListener, SYSTEM, Scope, channels, input_device,
+        input_format, name, system_device, system_devices, transport, uid,
     },
     error::AudioError,
 };
@@ -28,8 +26,8 @@ use objc2_core_audio_types::AudioTimeStampFlags;
 use super::{
     chunk::Packet,
     system::{
-        CaptureSystem, ChangeSink, Devices, MICROPHONE_ACCESS_DENIED, OpenRequest, Opened,
-        PacketSink, Port, SinkForRate, clock_ms,
+        CaptureSystem, ChangeSink, Devices, OpenRequest, Opened, PacketSink, Port, SinkForRate,
+        clock_ms,
     },
 };
 
@@ -279,25 +277,6 @@ fn read_devices() -> Result<Devices, AudioError> {
     })
 }
 
-fn ensure_permission() -> Result<(), String> {
-    let granted = match record_permission() {
-        Permission::Granted => true,
-        Permission::Denied => false,
-        Permission::Undetermined => {
-            let (answer, answered) = mpsc::channel();
-            request_record_permission(move |granted| {
-                let _ = answer.send(granted);
-            });
-            answered.recv().unwrap_or(false)
-        }
-    };
-    if granted {
-        Ok(())
-    } else {
-        Err(MICROPHONE_ACCESS_DENIED.to_owned())
-    }
-}
-
 impl CaptureSystem for CoreAudio {
     type Stream = CoreAudioStream;
     type Watch = CoreAudioWatch;
@@ -307,7 +286,7 @@ impl CaptureSystem for CoreAudio {
     }
 
     fn open(request: OpenRequest, sink: SinkForRate) -> Result<Opened<CoreAudioStream>, String> {
-        ensure_permission()?;
+        crate::ask_microphone_permission()?;
         let device =
             input_device(request.device_id.as_deref()).map_err(|error| error.to_string())?;
         let device_id = uid(device).map_err(|error| error.to_string())?;

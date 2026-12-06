@@ -225,10 +225,11 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
   without a position, beside which a take would have no place, and gives up on a
   microphone that is silent for 3 s.
 - An output that rests, as one with a `REST` of zero does between a Stop and the
-  next Play, gives no position either: a microphone opened then is refused, and
-  one that is open closes 3 s later and says why. A take plays, so it never meets
-  this; on such a platform the level and the calibration need an open microphone
-  to keep the output from resting.
+  next Play, stays open while a microphone is open, and one opened then opens it
+  without a Play, so that the microphone has positions to be placed by. The
+  microphone opens only once the output is open again, never by the position it
+  left when it rested. Once the microphone closes, the output rests at the next
+  Stop, or at once if the song stands.
 - The thread ties the two streams 50 times a second by their positions. When the
   stream fails, it lets the callback read what was captured to the end; when the
   position stands for 3 s it does not wait for that. Then it cuts the take, gives
@@ -296,7 +297,8 @@ messenger does the rest:
   click could have been in it.
 
 The measure build counts the allocations of the callback with
-`assert_no_alloc`.
+`assert_no_alloc`, and on iOS those of the microphone's input callback in the same
+count.
 
 ## The output of a platform
 
@@ -309,7 +311,9 @@ call into the platform's interface, and `lib.rs` names it `System`:
   with any number of frames. The callback is behind a lock that the audio thread
   tries and never waits for: the output's thread takes it only between two
   streams. `Failure::report` says from any thread that the stream is lost, by
-  the platform's code or one of the module's own, never 0.
+  the platform's code or one of the module's own, never 0. A code that `reopens`
+  names, as when the iPhone's microphone joins its unit, opens the same attempt
+  again rather than the next.
 - A `Position` says which frame of the stream is heard at which moment of the
   platform's monotonic clock, the one `clock_nanos` reads, and how many frames were
   written by when. It goes on while only silence is rendered, and every frame it
@@ -363,9 +367,10 @@ thread runs as "Pro Audio" of the multimedia scheduler, wakes once a period and
 keeps written the fewest whole periods that hold 256 frames. WASAPI counts no
 underruns, so the thread takes one when the stream's clock falls behind the
 performance counter by more than half a period between two groups of 8 readings.
-The arithmetic of its periods, `periods.rs`, builds and is tested on every system.
-The output's thread, which a lost stream has to wake, is parked, so there it reads
-the position 32 times a second.
+The stream is lost when the system names another default output, so that the next
+one opens there. The arithmetic of its periods, `periods.rs`, builds and is tested
+on every system. The output's thread, which a lost stream has to wake, is parked,
+so there it reads the position 32 times a second.
 
 On macOS and iOS it is `apple/output.rs`, over the system's output unit, which takes
 48 kHz and converts to the rate of the device. What only one of them has is in a
@@ -377,10 +382,13 @@ output know neither:
   all that the engine sets of it.
 - `apple/session.rs` on an iPhone: the app's audio session, which the engine alone
   configures and which is active while the stream is open. `category` is the one place
-  that names what the session is for. The rate and the buffer are only preferred there,
-  and the buffer in force is read back. The session goes at every pause, and the other
-  apps are not told that they may play again: a player that the song interrupted would
-  play in that pause.
+  that names what the session is for: to play and record from the output's first
+  opening, so that a take never changes it under a playing unit, on the speaker rather
+  than the receiver, with Bluetooth headphones only as an output, to AirPlay, and not
+  mixed with other apps.
+  The rate and the buffer are only preferred there, and the buffer in force is read
+  back. The session goes at every pause, and the other apps are not told that they may
+  play again: a player that the song interrupted would play in that pause.
   Headphones that are gone are no interruption: iOS makes one of them for the app whose
   card it shows unless the session says no, and the song would stop or not by the card.
   The unit moves to another output by itself, as to headphones that connect, but the
@@ -410,8 +418,9 @@ What both keep:
   through the gate of `apple/gate.rs`, which frees it only once no call is inside and
   lets no later one in.
 
-`apple/coreaudio.rs` holds the safe wrappers of the HAL and of AVFAudio's permission
-to record, and the microphone capture of `packages/app` is built on them.
+`apple/coreaudio.rs` holds the safe wrappers of the HAL, `apple/permission.rs` those of
+AVFAudio's permission to record on both systems, and the microphone capture of
+`packages/app` is built on them.
 
 ## The microphone of a platform
 
@@ -457,16 +466,39 @@ On macOS it is `apple/microphone.rs`: an IO procedure of CoreAudio's HAL on the
 device itself, as the app's own capture runs one, with no voice processing and at
 the device's own rate. The device is the one the request names by its UID, or the
 system's default input, read once: the engine stays on it when the default
-changes, as its output does. Each cycle writes its first channel into a wait-free
-ring of one second, beside a mark of its run and its first frame in the device's
-sample time; a cycle that finds the ring full is dropped and counted as an
-overrun. A cycle whose first frame comes before the end of the one before, as when
-the device restarts its IO after a sleep or a change, begins a new run; one that
-comes later stays in the run, and the frames between are lost. The position is the
-last cycle's sample time at its host time less the device's and the stream's input
-latency, on the host clock that the output's positions use. A device that goes
-away or changes its rate fails the input through a listener like the one that
-watches the output's device.
+changes, as its output does. A cycle goes through `apple/ring.rs`, which both Apple
+systems share: it writes its first channel into a wait-free ring of one second,
+beside a mark of its run and its first frame in the device's sample time; a cycle
+that finds the ring full is dropped and counted as an overrun. A cycle whose first
+frame comes before the end of the one before, as when the device restarts its IO
+after a sleep or a change, begins a new run; one that comes later stays in the run,
+and the frames between are lost. The position is the last cycle's sample time at its
+host time less the input latency, on the host clock that the output's positions use:
+here the device's and the stream's. A device that goes away or changes its rate
+fails the input through a listener like the one that watches the output's device.
+
+On iOS it is `apple/remote_input.rs`: bus 1 of the output's own RemoteIO unit, with
+no voice processing, so that both directions run on one IO cycle and one sample
+clock. It refuses to open without the permission to record, so the engine never
+asks for it. Opening puts the ring into a slot of `apple/session.rs`, which every
+opening of the unit reads: bus 1 can be enabled only on a unit that is not
+initialized, so an output that plays without it fails with a code that reopens it
+at once with the same buffer, and one that opens later hears from the start. The
+unit's input callback pulls one channel at 48 kHz into a buffer allocated at the
+opening, with the input's own stamp, and passes it to the ring as on a Mac, less the
+latency of the session's input, which every opening of the unit reads anew with the
+session active. Every opening of the unit begins a new run. A cycle that the unit
+does not render, or that finds the slot taken, counts as an overrun. Closing the
+input empties the slot, and the bus stays enabled until the unit closes at the next
+Stop. The request's device is the UID of one of the session's available inputs, made
+the preferred one, or the system's choice; Bluetooth microphones are not among them,
+since the session leaves out HFP, which would take the song down to its rate. An
+interruption, a reset of the media services, and a route that moves to another
+input fail the input at once; a route that lists no input, as one may while the
+session is inactive between two openings, does not. `apple/inputs.rs` gives the app
+the session's available inputs, the current one and a watch of their changes, in the
+engine's category; `apple/permission.rs` asks for the permission to record once,
+when it is undetermined, and opens the app's settings.
 
 ## Rules
 
