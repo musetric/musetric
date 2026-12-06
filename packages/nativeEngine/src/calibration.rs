@@ -311,44 +311,16 @@ impl Listener {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-
     use musetric_dsp::{
         calibration::{Notice, Session},
         render::QUANTUM,
     };
 
     use super::{Calibrating, Heard, LEVEL_QUANTA, Level, QUANTUM_FRAMES, RATE};
-    use crate::messenger::{Clock, Page};
-
-    #[derive(Default)]
-    struct Seen(Mutex<Vec<Notice>>);
-
-    impl Page for Seen {
-        fn events(&self, _: &[f64]) {}
-
-        fn failed(&self, _: &str) {}
-
-        fn reopened(&self, _: &str) {}
-
-        fn closed(&self, _: &str) {}
-
-        fn clock(&self, _: &Clock) {}
-
-        fn ask(&self, _: u64) {}
-
-        fn input_level(&self, _: f64) {}
-
-        fn calibrated(&self, notice: &Notice) {
-            self.0
-                .lock()
-                .expect("nothing panicked")
-                .push(notice.clone());
-        }
-    }
+    use crate::messenger::Noted;
 
     fn hear_each(quanta: [f64; 3]) -> (Vec<bool>, Vec<Notice>) {
-        let page = Seen::default();
+        let page = Noted::default();
         let mut calibrating = Calibrating {
             session: Session::new(RATE),
             search_offset: 0.0,
@@ -361,7 +333,7 @@ mod tests {
             };
             calibrating.hear(&heard, &page)
         });
-        let told = page.0.into_inner().expect("nothing panicked");
+        let told = page.notices.into_inner().expect("nothing panicked");
         (over.to_vec(), told)
     }
 

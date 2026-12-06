@@ -100,43 +100,10 @@ impl Tap {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-
     use musetric_dsp::render::QUANTUM;
 
     use super::{CHUNK_FRAMES, HEADER, Tap};
-    use crate::{
-        calibration::Notice,
-        messenger::{Clock, Page},
-    };
-
-    #[derive(Default)]
-    struct Heard(Mutex<Vec<Vec<u8>>>);
-
-    impl Page for Heard {
-        fn events(&self, _: &[f64]) {}
-
-        fn failed(&self, _: &str) {}
-
-        fn reopened(&self, _: &str) {}
-
-        fn closed(&self, _: &str) {}
-
-        fn clock(&self, _: &Clock) {}
-
-        fn ask(&self, _: u64) {}
-
-        fn input_level(&self, _: f64) {}
-
-        fn calibrated(&self, _: &Notice) {}
-
-        fn heard(&self, chunk: &[u8]) {
-            self.0
-                .lock()
-                .expect("nothing panicked")
-                .push(chunk.to_vec());
-        }
-    }
+    use crate::messenger::{Clock, Noted};
 
     const CLOCK: Clock = Clock {
         frame: 48_000.0,
@@ -159,7 +126,7 @@ mod tests {
 
     #[test]
     fn sends_a_run_of_quanta_as_one_chunk_timed_by_the_output() {
-        let page = Heard::default();
+        let page = Noted::default();
         let (mut tap, mut tapping) = Tap::open();
         let mut frame = 24_000.0;
         for _ in 0..CHUNK_FRAMES / QUANTUM {
@@ -167,7 +134,7 @@ mod tests {
             frame += 128.0;
         }
         tap.step(Some(&CLOCK), &page);
-        let sent = page.0.into_inner().expect("nothing panicked");
+        let sent = page.chunks.into_inner().expect("nothing panicked");
         assert_eq!(sent.len(), 1);
         let [session, at_ms, rate, first] = header(&sent[0]);
         assert!(session.abs() < 1e-9 && (at_ms - 1_500.0).abs() < 1e-6);
@@ -179,7 +146,7 @@ mod tests {
 
     #[test]
     fn begins_another_chunk_after_a_silence_or_a_skip() {
-        let page = Heard::default();
+        let page = Noted::default();
         let (mut tap, mut tapping) = Tap::open();
         tapping.tap(0.0, Some(&[0.0; QUANTUM]));
         tapping.tap(128.0, None);
@@ -191,7 +158,7 @@ mod tests {
         tapping.tap(1_256.0, None);
         tap.step(Some(&CLOCK), &page);
         let firsts: Vec<String> = page
-            .0
+            .chunks
             .into_inner()
             .expect("nothing panicked")
             .iter()
