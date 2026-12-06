@@ -34,6 +34,7 @@ export type EnginePlayer = EnginePlayerLoop &
     boot: () => Promise<void>;
     play: () => Promise<void>;
     stop: () => Promise<void>;
+    recover: () => Promise<void>;
     readHeardFrame: () => number;
     seek: (frameIndex: number, origin: EngineSeekOrigin) => void;
     hold: () => () => void;
@@ -242,6 +243,7 @@ export const createEnginePlayer = (
         await start();
       }),
     stop,
+    recover: async () => queue.run(async () => revive().then(() => undefined)),
     readHeardFrame: () => enginePlayback.readHeardFrame(),
     seek: (requestedFrameIndex, origin) => {
       const { range } = store.get();

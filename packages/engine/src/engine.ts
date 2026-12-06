@@ -188,6 +188,7 @@ export const createEngine = (): Engine => {
       },
       onUnmounted: () => {
         ref.player.setRange(undefined);
+        void ref.player.recover();
       },
     }),
     player: createEnginePlayer({
