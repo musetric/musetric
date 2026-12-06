@@ -1,6 +1,6 @@
 #![expect(
     unsafe_code,
-    reason = "CoreAudio and AVFAudio reach the microphone only through their C and Objective-C interfaces"
+    reason = "CoreAudio reaches the audio devices only through its C interface"
 )]
 
 use std::{
@@ -11,9 +11,6 @@ use std::{
     slice,
 };
 
-use block2::RcBlock;
-use objc2::runtime::Bool;
-use objc2_avf_audio::{AVAudioApplication, AVAudioApplicationRecordPermission};
 use objc2_core_audio::{
     AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID, AudioDeviceIOProcID, AudioDeviceStart,
     AudioDeviceStop, AudioObjectAddPropertyListener, AudioObjectGetPropertyData,
@@ -23,7 +20,8 @@ use objc2_core_audio::{
     kAudioDevicePropertyBufferFrameSize, kAudioDevicePropertyBufferFrameSizeRange,
     kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency,
     kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyStreamConfiguration,
-    kAudioDevicePropertyStreams, kAudioDevicePropertyTransportType, kAudioHardwarePropertyDevices,
+    kAudioDevicePropertyStreams, kAudioDevicePropertyTransportType,
+    kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices,
     kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain,
     kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
     kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject, kAudioObjectUnknown,
@@ -45,6 +43,9 @@ const NO_STRING: &str = "CoreAudio answered with no string";
 const NO_INPUT: &str = "the device has no input";
 const NO_OUTPUT: &str = "the device has no output";
 const NOT_FLOAT: &str = "the microphone does not deliver 32-bit float samples";
+const DEFAULT_DEVICE: &str = "default";
+const DEVICE_GONE: &str = "the microphone is not connected";
+const NO_RATE: &str = "the microphone reports no sample rate";
 
 pub type Device = AudioObjectID;
 
@@ -227,6 +228,17 @@ pub fn device_of_uid(device_uid: &str) -> Result<Device, AudioError> {
     )
 }
 
+pub fn input_device(device_id: Option<&str>) -> Result<Device, AudioError> {
+    let device = match device_id {
+        None | Some("" | DEFAULT_DEVICE) => system_device(kAudioHardwarePropertyDefaultInputDevice),
+        Some(id) => device_of_uid(id),
+    }?;
+    if device == kAudioObjectUnknown {
+        return Err(AudioError::Unexpected(DEVICE_GONE));
+    }
+    Ok(device)
+}
+
 pub fn uid(device: Device) -> Result<String, AudioError> {
     read_string(device, kAudioDevicePropertyDeviceUID)
 }
@@ -331,6 +343,22 @@ pub(super) fn output_latency_frames(device: Device) -> Result<u32, AudioError> {
 pub struct InputFormat {
     pub sample_rate: f64,
     pub latency_frames: u32,
+}
+
+impl InputFormat {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a sample rate is rounded to whole hertz and checked to be positive"
+    )]
+    pub fn whole_hertz(&self) -> Result<u32, AudioError> {
+        let hertz = self.sample_rate.round();
+        if (1.0..=f64::from(u32::MAX)).contains(&hertz) {
+            Ok(hertz as u32)
+        } else {
+            Err(AudioError::Unexpected(NO_RATE))
+        }
+    }
 }
 
 pub fn input_format(device: Device) -> Result<InputFormat, AudioError> {
@@ -487,27 +515,4 @@ impl<H> Drop for PropertyListener<H> {
             }
         }
     }
-}
-
-pub enum Permission {
-    Granted,
-    Denied,
-    Undetermined,
-}
-
-#[must_use]
-pub fn record_permission() -> Permission {
-    let permission = unsafe { AVAudioApplication::sharedInstance().recordPermission() };
-    if permission == AVAudioApplicationRecordPermission::Granted {
-        Permission::Granted
-    } else if permission == AVAudioApplicationRecordPermission::Denied {
-        Permission::Denied
-    } else {
-        Permission::Undetermined
-    }
-}
-
-pub fn request_record_permission(answer: impl Fn(bool) + 'static) {
-    let block = RcBlock::new(move |granted: Bool| answer(granted.as_bool()));
-    unsafe { AVAudioApplication::requestRecordPermissionWithCompletionHandler(&block) };
 }

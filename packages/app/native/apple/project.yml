@@ -62,6 +62,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         ITSAppUsesNonExemptEncryption: false
+        UIBackgroundModes: [audio]
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full
@@ -84,6 +85,7 @@ targets:
       - sdk: AVFAudio.framework
       - sdk: AudioToolbox.framework
       - sdk: CoreGraphics.framework
+      - sdk: MediaPlayer.framework
       - sdk: Metal.framework
       - sdk: MetalKit.framework
       - sdk: QuartzCore.framework

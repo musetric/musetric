@@ -155,6 +155,11 @@ impl Output for CoreAudio {
         describe_loss(code).to_owned()
     }
 
+    #[cfg(target_os = "ios")]
+    fn reopens(code: NonZeroI32) -> bool {
+        route::reopens(code)
+    }
+
     fn granted(&self) -> &Granted {
         &self.granted
     }

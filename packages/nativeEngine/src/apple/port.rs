@@ -27,7 +27,7 @@ impl fmt::Display for Port {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "{} at {} Hz with {} channels, heard {} s after the stamp",
+            "{} at {} Hz with {} channels, {} s from the stamp",
             self.kind, self.rate, self.channels, self.latency
         )
     }
