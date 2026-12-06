@@ -8,6 +8,7 @@ import { MicrophoneAccessDialog } from './audioSettings/MicrophoneAccessDialog.j
 import { TempoPicker } from './buttons/TempoPicker.js';
 import { TransposePicker } from './buttons/TransposePicker.js';
 import { CalibrationDialog } from './calibration/CalibrationDialog.js';
+import { CalibrationOutputChangedNotice } from './calibration/CalibrationOutputChangedNotice.js';
 import { subscribeLoopBack } from './loop/subscribeLoopBack.js';
 import { MediaSessionSync } from './mediaSession/MediaSessionSync.js';
 import { MixPopover } from './mix/MixPopover.js';
@@ -28,6 +29,7 @@ import { ProjectSettings } from './settings/field/ProjectSettings.js';
 import { subscribeSettingsStore } from './settings/store.js';
 import { ProjectShortcuts } from './shortcuts/ProjectShortcuts.js';
 import { VoiceRangeSync } from './spectrogram/VoiceRangeSync.js';
+import { useProjectStore } from './store.js';
 
 export type ProjectAppProps = {
   project: api.project.Item;
@@ -41,6 +43,9 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
     (state) => state.takeRefusal !== undefined,
   );
   const takeLost = useEngineStore((state) => state.takeLostSeconds > 0);
+  const calibrationOutputChanged = useProjectStore(
+    (state) => state.calibrationOutputChanged,
+  );
 
   useEffect(() => subscribeSettingsStore(), []);
   useEffect(() => subscribeTakeInterruptions(), []);
@@ -68,6 +73,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
         <PlaybackPanel />
       </Stack>
       {playerFailed && <PlayerFailedNotice />}
+      {calibrationOutputChanged && <CalibrationOutputChangedNotice />}
       <RhythmMetronomeSync projectId={project.id} />
       <MediaSessionSync title={project.name} coverUrl={project.previewUrl} />
       <ProjectShortcuts projectId={project.id} />

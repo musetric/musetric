@@ -45,9 +45,12 @@ const listen = (listeners: CalibrationMeasurementListeners) => {
   };
   return {
     handlers,
-    done: async (seconds: number) => {
+    done: async (seconds: number, stop: Promise<void>) => {
       try {
-        return await waitWithTimeout(done.promise, Math.round(seconds * 1000));
+        return await Promise.race([
+          waitWithTimeout(done.promise, Math.round(seconds * 1000)),
+          stop.then(() => 'stopped' as const),
+        ]);
       } finally {
         settled = true;
       }
@@ -59,6 +62,7 @@ export type CalibrationMeasurementOptions = CalibrationMeasurementListeners & {
   audio: CalibrationAudio;
   sampleRate: number;
   microphone: EngineMicrophone;
+  stop: Promise<void>;
 };
 
 export type CalibrationMeasurementResult = (
@@ -71,12 +75,13 @@ export type CalibrationMeasurementResult = (
   | { kind: 'quiet' }
   | { kind: 'unsteady' }
   | { kind: 'silent' }
+  | { kind: 'stopped' }
 ) & { verdicts: RecordingLatencyCalibrationClickVerdict[] };
 
 export const measureRecordingLatency = async (
   options: CalibrationMeasurementOptions,
 ): Promise<CalibrationMeasurementResult> => {
-  const { audio, sampleRate, microphone } = options;
+  const { audio, sampleRate, microphone, stop } = options;
   const searchOffsetSeconds =
     microphone.exactRoundTripLatency === undefined
       ? 0
@@ -96,7 +101,11 @@ export const measureRecordingLatency = async (
     }
     const done = await session.done(
       seconds + timeoutMarginSeconds + searchOffsetSeconds,
+      stop,
     );
+    if (done === 'stopped') {
+      return { kind: 'stopped', verdicts: [] };
+    }
     if (!done) {
       return { kind: 'silent', verdicts: [] };
     }

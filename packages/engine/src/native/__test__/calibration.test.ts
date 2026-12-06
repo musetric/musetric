@@ -46,6 +46,7 @@ const createStage = (clickCount = 5, refusal?: Error) => {
     }),
   );
   const heard: unknown[] = [];
+  const stop = Promise.withResolvers<void>();
   return {
     audio,
     asked,
@@ -64,7 +65,11 @@ const createStage = (clickCount = 5, refusal?: Error) => {
         onLevel: (message) => heard.push(['level', message.level]),
         onHeard: (message) => heard.push(['heard', message.verdict]),
         onClosed: (message) => heard.push(['closed', message.verdict]),
+        stop: stop.promise,
       }),
+    stop: () => {
+      stop.resolve();
+    },
   };
 };
 
@@ -112,6 +117,16 @@ describe('a calibration through the native engine', () => {
       ['heard', 'clear'],
       ['closed', 'clear'],
     ]);
+    expect(stage.asked.at(-1)).toEqual(['stopCalibration', undefined]);
+    expect(stage.listening()).toBe(0);
+  });
+
+  it('stops its clicks at once when it is stopped', async () => {
+    const stage = createStage();
+    const measuring = stage.measure();
+    await vi.advanceTimersByTimeAsync(1000);
+    stage.stop();
+    await expect(measuring).resolves.toEqual({ kind: 'stopped', verdicts: [] });
     expect(stage.asked.at(-1)).toEqual(['stopCalibration', undefined]);
     expect(stage.listening()).toBe(0);
   });
