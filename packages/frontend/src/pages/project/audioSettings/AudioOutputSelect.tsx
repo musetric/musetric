@@ -83,7 +83,7 @@ export const AudioOutputSelect: FC = () => {
         }}
         renderValue={(value) => {
           const device = outputControlUnavailable
-            ? undefined
+            ? defaultOutputDevice
             : findOutput(value);
           if (!device) {
             return outputControlUnavailable
@@ -98,7 +98,7 @@ export const AudioOutputSelect: FC = () => {
             >
               {outputIconByKind[classifyAudioOutputDevice(device)]}
               <Typography component='span' variant='inherit' noWrap>
-                {value === defaultChoice
+                {value === defaultChoice && !outputControlUnavailable
                   ? nameDefault(device)
                   : nameOutput(device)}
               </Typography>

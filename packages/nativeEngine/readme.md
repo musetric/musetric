@@ -495,10 +495,12 @@ the preferred one, or the system's choice; Bluetooth microphones are not among t
 since the session leaves out HFP, which would take the song down to its rate. An
 interruption, a reset of the media services, and a route that moves to another
 input fail the input at once; a route that lists no input, as one may while the
-session is inactive between two openings, does not. `apple/inputs.rs` gives the app
-the session's available inputs, the current one and a watch of their changes, in the
-engine's category; `apple/permission.rs` asks for the permission to record once,
-when it is undetermined, and opens the app's settings.
+session is inactive between two openings, does not. `apple/session_ports.rs` gives
+the app the session's available inputs, the current one, the outputs of the route
+and a watch of their changes and of the engine's activation of the session, in the
+engine's category, each named by its port with " (Bluetooth)" after a Bluetooth
+one, as a Mac names its devices; `apple/permission.rs` asks for the permission to
+record once, when it is undetermined, and opens the app's settings.
 
 ## Rules
 

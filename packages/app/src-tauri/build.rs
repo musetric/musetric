@@ -30,8 +30,8 @@ const ENGINE_COMMANDS: &[&str] = &[
     "keep_loop_tries",
     "start_take",
     "answer",
-    "input_devices",
-    "watch_inputs",
+    "audio_devices",
+    "watch_devices",
     "microphone_access",
     "open_microphone_settings",
 ];
