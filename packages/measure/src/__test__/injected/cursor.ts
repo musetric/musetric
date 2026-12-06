@@ -1,5 +1,6 @@
 import { isBuffering, isPlaying } from '@musetric/engine';
 import { type MeasureCalls } from '../calls.js';
+import { findPlayButton, tapAt } from './controls.js';
 import { type PageHooks } from './hooks.js';
 import { type InputBridge } from './input.js';
 import { setOutput } from './output.js';
@@ -18,7 +19,6 @@ const swipeFrom = 0.75;
 const swipeTo = 0.25;
 const releaseMs = 4000;
 const playStartMs = 2000;
-const playIconPath = 'M8 6.82v10.36';
 const loopOffsetSeconds = 10;
 const loopSeconds = 2;
 const loopTurns = 3.5;
@@ -37,16 +37,6 @@ const findSpectrogram = () => {
     throw new Error('The page shows no spectrogram to swipe');
   }
   return largest.getBoundingClientRect();
-};
-
-const findPlayButton = () => {
-  const button = document
-    .querySelector(`path[d^="${playIconPath}"]`)
-    ?.closest('button');
-  if (!button) {
-    throw new Error('The page shows no Play button to tap');
-  }
-  return button.getBoundingClientRect();
 };
 
 const waitUntil = async (check: () => boolean, timeoutMs: number) => {
@@ -150,11 +140,7 @@ export const measureCursor = async (
     await setOutput(hooks, 'silent');
     const button = findPlayButton();
     mark('play', readPosition());
-    await input({
-      kind: 'tap',
-      x: button.left + button.width / 2,
-      y: button.top + button.height / 2,
-    });
+    await input(tapAt(button));
     if (!(await waitUntil(() => isPlaying(store.get()), playStartMs))) {
       throw new Error('A tap on Play did not start the song');
     }

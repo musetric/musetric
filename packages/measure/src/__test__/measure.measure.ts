@@ -6,6 +6,7 @@ import { runFrame } from './driver/measureFrame.js';
 import { runSeek } from './driver/measureSeek.js';
 import { runSound } from './driver/measureSound.js';
 import { runTiming } from './driver/measureTiming.js';
+import { runTries } from './driver/measureTries.js';
 import { type MeasureCommand, type MeasureRequest } from './driver/session.js';
 
 declare module 'vitest' {
@@ -26,6 +27,7 @@ const commands: Record<
   failure: runFailure,
   seek: runSeek,
   frame: runFrame,
+  tries: runTries,
 };
 
 it('runs the measure command', async () => {
