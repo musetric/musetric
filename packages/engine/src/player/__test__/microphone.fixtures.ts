@@ -32,6 +32,7 @@ export const createMicrophone = (): {
         new Promise<EngineMicrophone>((resolve, reject) => {
           opened = () => {
             resolve(microphone);
+            failed = undefined;
           };
           failed = reject;
           if (openedEarly) {
@@ -58,7 +59,10 @@ export const createMicrophone = (): {
       }
     },
     fail: (failure) => {
-      failed?.(failure);
+      if (!failed) {
+        throw new Error('No microphone is opening');
+      }
+      failed(failure);
       opened = undefined;
       failed = undefined;
     },

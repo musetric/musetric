@@ -204,6 +204,8 @@ export const createSeam = async (
     });
   };
   const project = fake<EngineProject>({
+    discardLoopTries: noop,
+    selectLoopTry: noop,
     requestTarget: noop,
     startRecordingStream,
     finishRecordingStream: async () => {
