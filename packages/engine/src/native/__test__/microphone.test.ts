@@ -39,11 +39,19 @@ type Asked = { microphone?: number };
 const openApp = (listings: Promise<unknown>[] = []) => {
   let given = 0;
   let heard: number | undefined = undefined;
-  const closes: unknown[] = [];
+  const arrivals = [1, 2, 3].map(() => Promise.withResolvers<void>());
+  let asked = 0;
+  const closes: number[] = [];
+  const answered: string[] = [];
   const invoke = async (command: string, args?: Asked) => {
+    if (command === 'plugin:engine|open_microphone') {
+      arrivals[asked]?.resolve();
+      asked += 1;
+    }
     await new Promise((done) => {
       setTimeout(done, 10);
     });
+    answered.push(command);
     if (command === 'plugin:microphone|devices') {
       return listings.shift() ?? { inputs: [] };
     }
@@ -57,9 +65,14 @@ const openApp = (listings: Promise<unknown>[] = []) => {
       };
     }
     if (command === 'plugin:engine|close_microphone') {
-      closes.push(args?.microphone);
       const named = args?.microphone;
-      if (named === undefined || named === heard) {
+      if (named === undefined) {
+        throw new Error(
+          'invalid args `microphone` for command `close_microphone`: command close_microphone missing required key microphone',
+        );
+      }
+      closes.push(named);
+      if (named === heard) {
         heard = undefined;
       }
     }
@@ -68,7 +81,12 @@ const openApp = (listings: Promise<unknown>[] = []) => {
   vi.stubGlobal('window', {
     __TAURI_INTERNALS__: { invoke, transformCallback: () => 0 },
   });
-  return { heard: () => heard, closes };
+  return {
+    heard: () => heard,
+    asked: async (count: number) => arrivals[count - 1]?.promise,
+    closes,
+    answered,
+  };
 };
 
 type Told =
@@ -113,14 +131,21 @@ describe('a microphone of the native engine', () => {
       48_000,
     );
 
-    const preview = audioSession.openMicrophone({});
+    const preview = await audioSession.openMicrophone({});
     const take = audioSession.openMicrophone({});
-    audioSession.closeMicrophone(await preview);
+    await app.asked(2);
+    audioSession.closeMicrophone(preview);
     await take;
 
     await vi.waitFor(() => {
       expect(app.closes).toHaveLength(1);
     });
+    expect(app.answered).toEqual([
+      'plugin:engine|open_microphone',
+      'plugin:engine|open_microphone',
+      'plugin:engine|close_microphone',
+    ]);
+    expect(app.closes).toEqual([1]);
     expect(app.heard()).toBe(2);
   });
 
