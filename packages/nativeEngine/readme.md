@@ -600,14 +600,15 @@ Then it follows the voice every 20 ms:
   route was checked, and starts each new opening at level zero, so a new output
   hears no voice until its route is known; a route that is refused, or a delay that
   grew past the rule after a wider buffer, keeps it muted, with the reason in
-  `state()`.
+  `state()`. While it is muted, its delay is checked again every 20 ms, so a delay
+  that was unknown for a moment, or came back under the rule, unmutes it.
 - An input that fails, or that stands behind for 150 ms while the output plays, is
   muted, opened again and heard only once its delay passed again: a delay that
   another device or a shared path made too long keeps it muted with the reason. One
   that cannot be opened again, or was opened again more than 10 times in a minute,
   is told once to `request.lost`, and monitoring ends.
-- A thread of monitoring that panics still mutes the voice and gives its monitor
-  back, so its input closes.
+- A thread of monitoring that panics still mutes the voice, gives its monitor back,
+  so its input closes, and tells `request.lost`.
 - `set_level` takes a level from 0 to 1 and refuses any other, and `close` takes
   the monitor back and closes its input. An output that rests stays open while
   monitoring runs.
@@ -687,6 +688,8 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   an input opens, a voice later than its rule or of an unknown delay is refused
   unheard and its input closed, an input that stands behind is opened again, a new
   output that is the speaker is silent from its first call until headphones come
-  back, an input opened again is muted until its delay is known, one opened again
-  more than 10 times in a minute ends monitoring, and an input that cannot come back
-  is told once.
+  back, a route that cannot be asked mutes it, an input a call of the output and 4
+  bursts behind is no lag, an input opened again is muted until its delay is known
+  and heard once it is, one opened again more than 10 times in a minute ends
+  monitoring, a thread that panics mutes the voice and tells it, and an input that
+  cannot come back is told once.

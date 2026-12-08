@@ -26,7 +26,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 51;
+const STAGES: usize = 52;
 pub(crate) const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
 const INPUT_LAG: i64 = 576;
@@ -64,6 +64,7 @@ pub(crate) struct Stage {
     pub(crate) fast_behind: AtomicI64,
     pub(crate) behind_opens: AtomicI64,
     pub(crate) untimed: AtomicBool,
+    pub(crate) fast_panics: AtomicBool,
 }
 
 pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
@@ -93,6 +94,7 @@ impl Stage {
             fast_behind: AtomicI64::new(0),
             behind_opens: AtomicI64::new(0),
             untimed: AtomicBool::new(false),
+            fast_panics: AtomicBool::new(false),
         }
     }
 

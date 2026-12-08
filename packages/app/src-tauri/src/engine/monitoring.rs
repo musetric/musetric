@@ -62,10 +62,11 @@ mod route {
     ) -> Option<OutputKind> {
         let id: i32 = device_id.parse().ok()?;
         let plugin = &app.state::<AudioRoute<R>>().0;
-        let asked = async_runtime::block_on(tokio::time::timeout(
-            PATIENCE,
-            plugin.run_mobile_plugin_async::<Answer>("outputKind", json!({ "deviceId": id })),
-        ));
+        let asked = async_runtime::block_on(async {
+            let answer =
+                plugin.run_mobile_plugin_async::<Answer>("outputKind", json!({ "deviceId": id }));
+            tokio::time::timeout(PATIENCE, answer).await
+        });
         match asked {
             Ok(Ok(Answer { kind })) => kind.as_deref().and_then(kind_of),
             Ok(Err(error)) => {

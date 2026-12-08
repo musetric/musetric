@@ -3,7 +3,7 @@ use std::{
     num::NonZeroI32,
     panic::{self, AssertUnwindSafe},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -29,6 +29,7 @@ const MOST_REOPENINGS: usize = 10;
 const REOPENINGS_WINDOW: Duration = Duration::from_secs(60);
 const POISONED: &str = "the native engine's state is poisoned";
 const CLOSED: &str = "monitoring was closed while it opened";
+const BROKEN: &str = "the thread of monitoring failed";
 const SILENT: &str = "the output does not play, and the voice has nowhere to go";
 const UNTIMED: &str =
     "the microphone or the output gives no timestamps, and the delay of the voice is unknown";
@@ -76,11 +77,13 @@ pub trait FastInput: Sized {
 
 pub type Route = Box<dyn Fn(&str) -> Option<OutputKind> + Send>;
 
+pub type Lost = Box<dyn FnOnce(&str) + Send>;
+
 pub struct MonitoringRequest {
     pub device_id: Option<String>,
     pub route: Route,
     pub most_frames: f64,
-    pub lost: Box<dyn FnOnce(&str) + Send>,
+    pub lost: Lost,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -183,6 +186,7 @@ struct Followed {
     written: f64,
     behind_since: Option<Instant>,
     reopened: VecDeque<Instant>,
+    heard: bool,
 }
 
 impl Followed {
@@ -204,16 +208,28 @@ struct MonitorThread {
     report: Report<OpenedMonitoring>,
 }
 
-struct Ending<'thread>(&'thread MonitorThread);
+struct Ending<'thread> {
+    monitor: &'thread MonitorThread,
+    lost: Option<Lost>,
+}
+
+impl Ending<'_> {
+    fn tell(&mut self, reason: &str) {
+        if let Some(lost) = self.lost.take() {
+            lost(reason);
+        }
+    }
+}
 
 impl Drop for Ending<'_> {
     fn drop(&mut self) {
-        let Ending(monitor) = self;
+        let monitor = self.monitor;
         monitor.gate.close();
-        if thread::panicking()
-            && let Ok(mut data) = monitor.data.lock()
-        {
+        if thread::panicking() {
+            let mut data = monitor.data.lock().unwrap_or_else(PoisonError::into_inner);
             data.control.set_monitor(None).ok();
+            drop(data);
+            self.tell(BROKEN);
         }
         monitor.shared.monitoring.store(false, Ordering::Release);
     }
@@ -223,20 +239,23 @@ impl MonitorThread {
     fn run<F: FastInput>(self, request: MonitoringRequest) {
         self.note(|state| *state = MonitoringState::default());
         self.shared.monitoring.store(true, Ordering::Release);
-        let _ending = Ending(&self);
         let MonitoringRequest {
             device_id,
             route,
             most_frames,
             lost,
         } = request;
+        let mut ending = Ending {
+            monitor: &self,
+            lost: Some(lost),
+        };
         let ask = Ask {
             device_id,
             route,
             most_frames,
         };
         if let Some(reason) = self.hear::<F>(&ask) {
-            lost(&reason);
+            ending.tell(&reason);
         }
     }
 
@@ -431,6 +450,7 @@ impl MonitorThread {
             written: self.written(),
             behind_since: None,
             reopened: VecDeque::with_capacity(MOST_REOPENINGS + 1),
+            heard: true,
         };
         loop {
             thread::park_timeout(PERIOD);
@@ -440,10 +460,14 @@ impl MonitorThread {
             }
             self.note(|state| state.counts = voice.watch.counts());
             self.follow_output(&voice, ask, &mut followed);
+            if !followed.heard {
+                self.judge(&voice, ask, &mut followed);
+            }
             if !self.needs_reopening(&voice, &mut followed) {
                 continue;
             }
             self.gate.close();
+            followed.heard = false;
             self.take_back(voice);
             if followed.reopens_too_often() {
                 return Some(format!(
@@ -497,6 +521,7 @@ impl MonitorThread {
         };
         followed.routed = Some((now.opening, routed.clone()));
         let verdict = routed.and_then(|()| self.latency_of(voice, ask));
+        followed.heard = verdict.is_ok();
         match verdict {
             Ok(latency_frames) => {
                 self.gate.open_for(now.opening);
