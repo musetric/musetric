@@ -104,6 +104,7 @@ impl PageChannel {
     }
 
     fn microphone_lost(&self, microphone: u64, reason: &str) {
+        log::warn!("the native engine lost the microphone {microphone}: {reason}");
         self.post(&json!({
             "type": "microphoneLost",
             "microphone": microphone,
@@ -119,6 +120,7 @@ impl Page for PageChannel {
     }
 
     fn failed(&self, reason: &str) {
+        log::error!("the native engine failed: {reason}");
         self.post(&json!({ "type": "failed", "reason": reason }));
     }
 
@@ -148,10 +150,12 @@ impl Page for PageChannel {
     }
 
     fn reopened(&self, report: &str) {
+        log::info!("the native output opened again: {report}");
         self.post(&json!({ "type": "reopened", "report": report }));
     }
 
     fn closed(&self, reason: &str) {
+        log::warn!("the native output closed: {reason}");
         self.post(&json!({ "type": "closed", "reason": reason }));
     }
 
