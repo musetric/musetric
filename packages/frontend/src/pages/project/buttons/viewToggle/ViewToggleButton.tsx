@@ -38,7 +38,13 @@ export const ViewToggleButton: FC<ViewToggleButtonProps> = (props) => {
           disabled={realtimeFailed}
           selected={selected}
           value={target.view}
-          sx={{ border: 0, borderRadius: 2, px: 1, py: 1 }}
+          sx={{
+            border: 0,
+            borderRadius: 2,
+            px: 1,
+            py: 1,
+            '&.Mui-disabled': { border: 0 },
+          }}
           onClick={() => {
             toggleView(target);
           }}
