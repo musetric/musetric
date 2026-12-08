@@ -20,6 +20,7 @@ pub mod peaks;
 pub mod player;
 pub mod render;
 pub mod resample;
+pub mod reverb;
 pub mod seam;
 pub mod stretch;
 pub mod wav;
