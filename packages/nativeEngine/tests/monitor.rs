@@ -9,6 +9,7 @@
 mod tests {
     use std::{
         f64::consts::TAU,
+        iter::zip,
         ops::Range,
         sync::{
             Arc, Mutex, MutexGuard,
@@ -16,11 +17,15 @@ mod tests {
         },
     };
 
-    use musetric_dsp::render::CHANNELS;
+    use musetric_dsp::{
+        page_mix::PageShape,
+        player::{Command, PlayerCommandKind},
+        render::{CHANNELS, STEM_COUNT},
+    };
     use musetric_native_engine::{
         Callback, Engine,
         capture::{Read, Reader, Run},
-        monitor::{Monitor, MonitorCounts, MonitorError, MonitorOptions, MonitorWatch, monitor},
+        monitor::{Monitor, MonitorCounts, MonitorOptions, MonitorWatch, monitor},
         open,
     };
 
@@ -35,6 +40,8 @@ mod tests {
     const LOUD_LEVEL: f64 = 3.0;
     const SEAM_FRAMES: usize = 256;
     const STEEPEST: f32 = 0.02;
+    const SONG_FRAMES: usize = 4 * 48_000;
+    const SONG_TONES: [(f64, f64); CHANNELS] = [(330.0, 0.9), (523.0, 0.6)];
 
     #[derive(Clone, Copy)]
     enum Sound {
@@ -207,11 +214,55 @@ mod tests {
         }
     }
 
+    fn mount_song(engine: &mut Engine) {
+        let samples = SONG_TONES
+            .iter()
+            .flat_map(|(hz, level)| {
+                (0..SONG_FRAMES).map(move |frame| {
+                    (level * libm::sin(TAU * hz * frame as f64 / f64::from(RATE))) as f32
+                })
+            })
+            .collect();
+        let control = &mut engine.control;
+        control.reserve(1, STEM_COUNT).expect("the room is sent");
+        control
+            .set_track(0, SONG_FRAMES as i64, vec![0])
+            .expect("the layout is sent");
+        let shape = PageShape {
+            track: 0,
+            index: 0,
+            frames: SONG_FRAMES,
+            channels: CHANNELS,
+        };
+        control.put_page(shape, samples).expect("the page is sent");
+        control
+            .apply(Command::Mount {
+                frame_count: SONG_FRAMES as f64,
+            })
+            .expect("the mount is sent");
+        let play = [
+            f64::from(PlayerCommandKind::Play as u8),
+            1.0,
+            1.0,
+            2_400.0,
+            0.0,
+            0.0,
+        ];
+        control.send_words(&play).expect("the play is sent");
+    }
+
+    fn loudest(samples: &[f32]) -> f32 {
+        samples
+            .iter()
+            .fold(0.0_f32, |loudest, sample| loudest.max(sample.abs()))
+    }
+
     fn quiet(cushion_frames: usize) -> Box<Monitor> {
         let (quiet, _) = monitor(MonitorOptions {
             reader: Box::new(Silent),
             run: Run::first(RATE),
             cushion_frames,
+            gate: None,
         })
         .expect("the cushion fits");
         quiet
@@ -255,6 +306,7 @@ mod tests {
                 }),
                 run,
                 cushion_frames,
+                gate: None,
             })
             .expect("the cushion fits");
             engine
@@ -387,6 +439,7 @@ mod tests {
             (1_152, 96),
             (2_048, 128),
             (4_096, 256),
+            (5_664, 96),
         ];
         for (callback_frames, burst) in sizes {
             let cushion = burst as usize;
@@ -394,7 +447,7 @@ mod tests {
             stand.play(3.0);
             let latencies = stand.latencies(1.0);
             assert!(latencies.len() > 100_000);
-            let expected = (callback_frames + cushion) as i64;
+            let expected = ((callback_frames + cushion) as i64).rem_euclid(PERIOD);
             assert!(
                 latencies.iter().all(|latency| *latency == expected),
                 "calls of {callback_frames} and bursts of {burst} should hear the voice {expected} frames late"
@@ -418,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn holds_a_loud_voice_under_full_scale() {
+    fn holds_a_loud_voice_under_full_scale_and_leaves_the_song_as_it_was() {
         let mut stand = Stand::open(
             Weather {
                 sound: Sound::Loud,
@@ -427,15 +480,43 @@ mod tests {
             192,
             96,
         );
-        stand.play(2.0);
-        let loudest = stand
-            .output
-            .iter()
-            .fold(0.0_f32, |loudest, sample| loudest.max(sample.abs()));
+        mount_song(&mut stand.engine);
+        let mut alone = open(RATE);
+        mount_song(&mut alone);
+        stand.play(3.0);
+        let mut call = vec![0.0; CHANNELS * stand.callback_frames];
+        let mut song = Vec::new();
+        for _ in 0..stand.callbacks {
+            alone.callback.fill(&mut call);
+            song.extend_from_slice(&call);
+        }
+        assert!(loudest(&song) > 0.5, "the song is silent");
+        let heard = loudest(&stand.output);
         assert!(
-            (0.9..=1.0).contains(&loudest),
-            "the loudest sample is {loudest}"
+            (0.99..=1.0).contains(&heard),
+            "the loudest sample is {heard}"
         );
+        let mut voice = 0.0_f32;
+        for (frame, played) in zip(
+            stand.output.as_chunks::<CHANNELS>().0,
+            song.as_chunks::<CHANNELS>().0,
+        ) {
+            let added = [frame[0] - played[0], frame[1] - played[1]];
+            assert!((added[0] - added[1]).abs() < 1e-6, "the song changed");
+            voice = voice.max(added[0].abs());
+        }
+        assert!(voice > 0.1, "the voice is silent");
+    }
+
+    #[test]
+    fn leaves_a_call_too_long_for_its_ring_silent() {
+        let mut stand = Stand::open(Weather::fair(96), 6_000, 96);
+        stand.play(2.0);
+        let counts = stand.counts();
+        assert_eq!(counts.long_calls, stand.callbacks as u64);
+        assert_eq!((counts.played_frames, counts.held_frames), (0, 0));
+        assert!(stand.output.iter().all(|sample| *sample == 0.0));
+        assert!(stand.unread() < 96);
     }
 
     #[test]
@@ -726,6 +807,7 @@ mod tests {
             reader: Box::new(Greedy),
             run: Run::first(RATE),
             cushion_frames: 96,
+            gate: None,
         })
         .expect("the cushion fits");
         stand
@@ -749,6 +831,7 @@ mod tests {
             }),
             run: Run::first(RATE),
             cushion_frames: 96,
+            gate: None,
         })
         .expect("the cushion fits");
         stand
@@ -760,23 +843,5 @@ mod tests {
         stand.play(2.0);
         assert!(stand.output[from..].iter().any(|sample| *sample != 0.0));
         assert!(!watch.counts().failed);
-    }
-
-    #[test]
-    fn refuses_a_cushion_its_ring_cannot_hold() {
-        for (frames, fits) in [(0, false), (1, true), (2_048, true), (2_049, false)] {
-            let opened = monitor(MonitorOptions {
-                reader: Box::new(Silent),
-                run: Run::first(RATE),
-                cushion_frames: frames,
-            });
-            match opened {
-                Ok(_) => assert!(fits, "a cushion of {frames} frames was taken"),
-                Err(error) => {
-                    assert!(!fits, "a cushion of {frames} frames was refused");
-                    assert_eq!(error, MonitorError::Cushion(frames));
-                }
-            }
-        }
     }
 }

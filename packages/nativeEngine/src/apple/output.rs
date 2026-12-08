@@ -93,6 +93,7 @@ impl CoreAudio {
         });
         let granted = Granted {
             path: PATH.to_owned(),
+            device_id: None,
             burst_frames: buffer_frames,
             buffer_frames,
             capacity_frames: route.widest_buffer.min(WIDEST_BUFFER).cast_signed(),

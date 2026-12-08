@@ -10,6 +10,7 @@ use musetric_dsp::{render::CHANNELS, seam::Seam};
 
 use crate::{
     capture::{Reader, Run, is_sound},
+    messenger,
     output::SAMPLE_RATE,
 };
 
@@ -31,6 +32,7 @@ pub struct MonitorCounts {
     pub drops: u64,
     pub dropped_frames: u64,
     pub broken_frames: u64,
+    pub long_calls: u64,
     pub refused: bool,
     pub failed: bool,
 }
@@ -43,6 +45,7 @@ struct Shared {
     drops: AtomicU64,
     dropped_frames: AtomicU64,
     broken_frames: AtomicU64,
+    long_calls: AtomicU64,
     refused: AtomicBool,
     failed: AtomicBool,
 }
@@ -62,9 +65,41 @@ impl MonitorWatch {
             drops: shared.drops.load(Ordering::Relaxed),
             dropped_frames: shared.dropped_frames.load(Ordering::Relaxed),
             broken_frames: shared.broken_frames.load(Ordering::Relaxed),
+            long_calls: shared.long_calls.load(Ordering::Relaxed),
             refused: shared.refused.load(Ordering::Relaxed),
             failed: shared.failed.load(Ordering::Relaxed),
         }
+    }
+
+    pub(crate) fn is_freed(&self) -> bool {
+        Arc::strong_count(&self.shared) == 1
+    }
+}
+
+pub struct Gate {
+    engine: Arc<messenger::Shared>,
+    checked: AtomicU64,
+}
+
+impl Gate {
+    pub(crate) const fn new(engine: Arc<messenger::Shared>) -> Self {
+        Self {
+            engine,
+            checked: AtomicU64::new(0),
+        }
+    }
+
+    pub(crate) fn open_for(&self, opening: u64) {
+        self.checked.store(opening, Ordering::Release);
+    }
+
+    pub(crate) fn close(&self) {
+        self.checked.store(0, Ordering::Release);
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        let checked = self.checked.load(Ordering::Acquire);
+        checked != 0 && checked == self.engine.openings.load(Ordering::Acquire)
     }
 }
 
@@ -72,6 +107,7 @@ pub struct MonitorOptions {
     pub reader: Box<dyn Reader>,
     pub run: Run,
     pub cushion_frames: usize,
+    pub gate: Option<Arc<Gate>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -102,6 +138,7 @@ pub fn monitor(options: MonitorOptions) -> Result<(Box<Monitor>, MonitorWatch), 
     shared.refused.store(refused, Ordering::Relaxed);
     let monitor = Monitor {
         reader: options.reader,
+        gate: options.gate,
         run: options.run,
         refused,
         cushion,
@@ -124,6 +161,7 @@ pub fn monitor(options: MonitorOptions) -> Result<(Box<Monitor>, MonitorWatch), 
 
 pub struct Monitor {
     reader: Box<dyn Reader>,
+    gate: Option<Arc<Gate>>,
     run: Run,
     refused: bool,
     cushion: usize,
@@ -144,11 +182,13 @@ pub struct Monitor {
 
 impl Monitor {
     pub(crate) fn mix(&mut self, output: &mut [f32], level: f32) {
+        let heard = self.gate.as_ref().is_none_or(|gate| gate.is_open());
+        let target = if heard { level } else { 0.0 };
         self.take_in();
         let frames = output.len() / CHANNELS;
         let (playing, mut short) = self.ready(frames);
-        let from = self.level.replace(level).unwrap_or(level);
-        let step = (level - from) / frames_to_f32(frames.max(1));
+        let from = self.level.replace(target).unwrap_or(target);
+        let step = (target - from) / frames_to_f32(frames.max(1));
         let mut gain = from;
         let mut done = 0;
         for part in output.chunks_mut(CHANNELS * MONO_FRAMES) {
@@ -210,11 +250,6 @@ impl Monitor {
         self.shared
             .broken_frames
             .fetch_add(broken, Ordering::Relaxed);
-        let overflow = self.held().saturating_sub(frames_to_u64(RING_FRAMES));
-        if overflow > 0 {
-            self.skip(overflow);
-            self.crossing = true;
-        }
     }
 
     fn break_off(&mut self) {
@@ -229,6 +264,11 @@ impl Monitor {
     }
 
     fn ready(&mut self, frames: usize) -> (usize, bool) {
+        if frames + self.cushion + MOST_EXCESS_FRAMES > RING_FRAMES {
+            self.shared.long_calls.fetch_add(1, Ordering::Relaxed);
+            self.break_off();
+            return (0, false);
+        }
         if self.primed {
             self.steer(frames);
         } else if !self.prime(frames) {
@@ -361,7 +401,7 @@ const fn ring_index(frame: u64) -> usize {
 
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "what the monitor holds is at most the 8192 frames of its ring"
+    reason = "the monitor holds at most its ring and the 65536 frames of one fill"
 )]
 const fn u64_to_frames(frames: u64) -> usize {
     frames as usize

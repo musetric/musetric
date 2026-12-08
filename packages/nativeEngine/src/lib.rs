@@ -15,6 +15,7 @@ mod latest;
 pub mod loop_tries;
 pub mod messenger;
 pub mod monitor;
+pub mod monitoring;
 pub mod native;
 pub mod output;
 pub mod pages;
@@ -34,6 +35,7 @@ mod times;
 mod wasapi;
 #[cfg(target_os = "windows")]
 mod win32;
+mod worker;
 
 use std::sync::Arc;
 
@@ -41,7 +43,9 @@ use musetric_dsp::player::Player;
 use rtrb::RingBuffer;
 
 #[cfg(target_os = "android")]
-pub use aaudio::{AAudio as System, AAudioInput as SystemInput};
+pub use aaudio::{
+    AAudio as System, AAudioFastInput as SystemFastInput, AAudioInput as SystemInput,
+};
 #[cfg(target_os = "macos")]
 pub use apple::microphone::CoreAudioInput as SystemInput;
 #[cfg(any(target_os = "macos", target_os = "ios"))]

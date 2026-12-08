@@ -247,6 +247,7 @@ mod tests {
                 heard,
                 granted: Granted {
                     path: "fake".to_owned(),
+                    device_id: None,
                     burst_frames: 96,
                     buffer_frames: 192,
                     capacity_frames: 960,

@@ -117,6 +117,8 @@ pub struct Shared {
     pub started: Mutex<Option<Started>>,
     pub quit: AtomicBool,
     pub listening: AtomicBool,
+    pub monitoring: AtomicBool,
+    pub openings: AtomicU64,
     pub answered: AtomicU64,
     pub take_frames: AtomicU64,
 }
