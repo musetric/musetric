@@ -26,6 +26,7 @@ pub enum Refused {
     Unknown,
     MicrophoneClosed,
     MicrophoneNotReady,
+    MicrophoneMoved,
     Full,
     Takes,
     Unmounted,
@@ -38,6 +39,9 @@ impl fmt::Display for Refused {
             Self::Unknown => "the engine does not know the command",
             Self::MicrophoneClosed => "no microphone is open",
             Self::MicrophoneNotReady => "the microphone gives no sound yet",
+            Self::MicrophoneMoved => {
+                "the microphone hears farther behind the song than when it opened"
+            }
             Self::Full => "the engine's queue is full",
             Self::Takes => "a take lies on the track of a stem",
             Self::Unmounted => "no song is loaded",
@@ -47,6 +51,13 @@ impl fmt::Display for Refused {
 }
 
 impl std::error::Error for Refused {}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RoundTrip {
+    Free,
+    Held,
+    Moved,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Refusal {
@@ -59,6 +70,7 @@ pub struct Control {
     returned: Consumer<Returned>,
     sample_rate: u32,
     microphone: Option<Readiness>,
+    round_trip: RoundTrip,
     spare: Vec<Vec<f32>>,
     refusals: Vec<Refusal>,
     lost_refusals: usize,
@@ -76,6 +88,7 @@ impl Control {
             returned,
             sample_rate,
             microphone: None,
+            round_trip: RoundTrip::Free,
             spare: Vec::new(),
             refusals: Vec::new(),
             lost_refusals: 0,
@@ -156,8 +169,12 @@ impl Control {
     }
 
     pub fn apply(&mut self, command: Command) -> Result<(), Refused> {
-        if let Command::Transport(Transport::StartRecording { .. }) = command {
-            self.require_microphone()?;
+        let takes = matches!(
+            command,
+            Command::Transport(Transport::StartRecording { .. })
+        );
+        if takes {
+            self.require_take()?;
         }
         match command {
             Command::Transport(Transport::Remote(_)) if self.song.is_none() => {
@@ -167,7 +184,11 @@ impl Control {
             Command::Unmount => self.song = None,
             _ => (),
         }
-        self.send(Change::Command(command))
+        self.send(Change::Command(command))?;
+        if takes {
+            self.round_trip = RoundTrip::Held;
+        }
+        Ok(())
     }
 
     pub(crate) const fn song(&self) -> Option<f64> {
@@ -182,10 +203,28 @@ impl Control {
             .ok_or(Refused::MicrophoneNotReady)
     }
 
+    pub fn require_take(&self) -> Result<(), Refused> {
+        self.require_microphone()?;
+        (self.round_trip != RoundTrip::Moved)
+            .then_some(())
+            .ok_or(Refused::MicrophoneMoved)
+    }
+
+    pub(crate) fn move_round_trip(&mut self, told: bool) -> bool {
+        if self.microphone.is_none() || self.round_trip == RoundTrip::Held {
+            return false;
+        }
+        if told {
+            self.round_trip = RoundTrip::Moved;
+        }
+        true
+    }
+
     pub fn set_capture(&mut self, capture: Option<Box<Capture>>) -> Result<(), Refused> {
         let microphone = capture.as_ref().map(|opened| opened.readiness());
         self.send(Change::Capture(capture))?;
         self.microphone = microphone;
+        self.round_trip = RoundTrip::Free;
         Ok(())
     }
 

@@ -313,7 +313,7 @@ impl Callback {
             capture.hear(at, gain, listening)
         } else {
             if let Some(listener) = listening {
-                listener.hear(at, None);
+                listener.hear(at, None, None);
             }
             Input::missing(QUANTUM)
         };

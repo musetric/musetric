@@ -391,15 +391,15 @@ mod tests {
             locked(&self.reports).push(now_ms());
         }
 
+        fn closed(&self, reason: &str) {
+            locked(&self.closures).push(reason.to_owned());
+        }
+
         fn ask(&self, _number: u64) {}
 
         fn input_level(&self, _level: f64) {}
 
-        fn calibrated(&self, _notice: &Notice) {}
-
-        fn closed(&self, reason: &str) {
-            locked(&self.closures).push(reason.to_owned());
-        }
+        fn calibrated(&self, _notice: &Notice, _: Option<f64>) {}
     }
 
     fn last_before<T: Copy>(told: &[(f64, T)], time: f64) -> Option<T> {

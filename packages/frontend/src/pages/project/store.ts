@@ -13,6 +13,7 @@ export type ProjectState = {
   audioSettingsOpen: boolean;
   mixdownOpen: boolean;
   calibrationPrompt?: CalibrationPrompt;
+  calibrationOutputChanged: boolean;
   pickerSide: PickerSide;
   mixAnchorEl?: HTMLElement;
   transposeAnchorEl?: HTMLElement;
@@ -30,6 +31,7 @@ const initialState: ProjectState = {
   chordsOpen: false,
   audioSettingsOpen: false,
   mixdownOpen: false,
+  calibrationOutputChanged: false,
   pickerSide: 'top',
   insertingTry: false,
 };
@@ -41,6 +43,7 @@ export type ProjectActions = {
   setAudioSettingsOpen: (value: boolean) => void;
   setMixdownOpen: (value: boolean) => void;
   setCalibrationPrompt: (value: CalibrationPrompt | undefined) => void;
+  setCalibrationOutputChanged: (value: boolean) => void;
   setMixAnchorEl: (
     anchorEl: HTMLElement | undefined,
     side?: PickerSide,
@@ -71,6 +74,8 @@ export const useProjectStore = create<State>()(
     setAudioSettingsOpen: (audioSettingsOpen) => set({ audioSettingsOpen }),
     setMixdownOpen: (mixdownOpen) => set({ mixdownOpen }),
     setCalibrationPrompt: (calibrationPrompt) => set({ calibrationPrompt }),
+    setCalibrationOutputChanged: (calibrationOutputChanged) =>
+      set({ calibrationOutputChanged }),
     setMixAnchorEl: (mixAnchorEl, side = 'top') =>
       set(mixAnchorEl ? { mixAnchorEl, pickerSide: side } : { mixAnchorEl }),
     setTransposeAnchorEl: (transposeAnchorEl, side = 'top') =>

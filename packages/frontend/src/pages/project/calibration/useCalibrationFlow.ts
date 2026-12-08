@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { routes } from '../../../app/router/routes.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { type CalibrationPrompt } from '../store.js';
+import { type CalibrationPrompt, useProjectStore } from '../store.js';
 import { startTake } from './takeActions.js';
 
 export type CalibrationFailure =
@@ -63,12 +63,21 @@ export const useCalibrationFlow = (
   const calibrating = useEngineStore((state) => state.calibrating);
   const error = useEngineStore((state) => state.calibrationError);
   const [result, setResult] = useState<Result>('none');
+  const setOutputChanged = useProjectStore(
+    (state) => state.setCalibrationOutputChanged,
+  );
   const phase = getPhase(calibrating, result, error);
   const take = prompt === 'settings' ? undefined : prompt;
 
   const measure = () => {
     setResult('none');
+    setOutputChanged(false);
     void engine.calibration.calibrate().then((calibrated) => {
+      if (engine.store.get().calibrationError === 'outputChanged') {
+        setOutputChanged(true);
+        onClose();
+        return;
+      }
       setResult(calibrated ? 'done' : 'failed');
     });
   };

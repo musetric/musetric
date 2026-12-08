@@ -15,6 +15,7 @@ export type PortStatus = 'pending' | 'success' | 'error';
 export type CalibrationErrorCode =
   | 'preview'
   | 'output'
+  | 'outputChanged'
   | 'calibration'
   | 'noisy'
   | 'quiet'

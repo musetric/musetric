@@ -25,6 +25,7 @@ import { applyInputLatencyEstimate } from './estimate.js';
 import { clampRecordingLatencyFrameCount } from './limits.js';
 import { measureRecordingLatency } from './measurement.js';
 import { createCalibrationMeter } from './meter.js';
+import { watchCalibrationOutput } from './outputWatch.js';
 import {
   type CalibrationPreview,
   createCalibrationPreview,
@@ -141,20 +142,19 @@ export const createEngineCalibration = (
   const saveCorrection = (
     targetLatencyFrameCount: number,
     source: 'manual' | 'calibrated',
-    correctsOutput: boolean,
+    roundTripFrameCount?: number,
   ) => {
     const state = store.get();
-    const inputLatencyFrameCount = getInputLatencyFrameCount(state);
-    const outputCorrectionFrameCount = correctsOutput
-      ? targetLatencyFrameCount -
-        inputLatencyFrameCount -
-        state.outputLatencyFrameCount
-      : state.outputCorrectionFrameCount;
-    const latencyCorrectionFrameCount = correctsOutput
-      ? 0
-      : targetLatencyFrameCount -
-        inputLatencyFrameCount -
-        getOutputLatencyFrameCount(state);
+    const outputCorrectionFrameCount =
+      roundTripFrameCount === undefined
+        ? state.outputCorrectionFrameCount
+        : targetLatencyFrameCount - roundTripFrameCount;
+    const latencyCorrectionFrameCount =
+      roundTripFrameCount === undefined
+        ? targetLatencyFrameCount -
+          getInputLatencyFrameCount(state) -
+          getOutputLatencyFrameCount(state)
+        : 0;
     store.update((draft) => {
       draft.latencyCorrectionFrameCount = latencyCorrectionFrameCount;
       draft.outputCorrectionFrameCount = outputCorrectionFrameCount;
@@ -260,6 +260,7 @@ export const createEngineCalibration = (
       draft.calibrationError = undefined;
     });
     const meter = createCalibrationMeter(store);
+    const output = watchCalibrationOutput(store, devices, microphone);
 
     try {
       await outputClock.wake();
@@ -272,11 +273,18 @@ export const createEngineCalibration = (
         onLevel: meter.onLevel,
         onHeard: meter.onHeard,
         onClosed: meter.onClosed,
+        stop: output.changed,
       });
       store.update((draft) => {
         draft.calibrationClicks = result.verdicts;
       });
 
+      if (result.kind === 'stopped' || (await output.hasChanged())) {
+        store.update((draft) => {
+          draft.calibrationError = 'outputChanged';
+        });
+        return false;
+      }
       if (result.kind !== 'measured') {
         store.update((draft) => {
           draft.calibrationError = result.kind;
@@ -292,17 +300,19 @@ export const createEngineCalibration = (
       saveCorrection(
         result.latencyFrameCount,
         'calibrated',
-        microphone.exactRoundTripLatency !== undefined,
+        result.roundTripFrameCount,
       );
 
       return true;
     } catch (error) {
       console.error('Failed to calibrate recording latency', error);
+      const changed = await output.hasChanged();
       store.update((draft) => {
-        draft.calibrationError = 'calibration';
+        draft.calibrationError = changed ? 'outputChanged' : 'calibration';
       });
       return false;
     } finally {
+      output.stop();
       meter.stop();
       store.update((draft) => {
         draft.calibrating = false;
@@ -354,7 +364,7 @@ export const createEngineCalibration = (
       if (frameCount === getRecordingLatencyFrameCount(store.get())) {
         return;
       }
-      saveCorrection(frameCount, 'manual', false);
+      saveCorrection(frameCount, 'manual');
     },
     calibrate: runCalibration,
     skip: () => {
