@@ -166,15 +166,11 @@ export const createEngineCalibration = (
         draft.calibrationClicks = result.verdicts;
       });
 
-      if (lost.told) {
+      const changed = await output.hasChanged();
+      if (changed || lost.told || result.kind === 'stopped') {
         store.update((draft) => {
-          draft.calibrationError = 'calibration';
-        });
-        return false;
-      }
-      if (result.kind === 'stopped' || (await output.hasChanged())) {
-        store.update((draft) => {
-          draft.calibrationError = 'outputChanged';
+          draft.calibrationError =
+            changed || !lost.told ? 'outputChanged' : 'calibration';
         });
         return false;
       }
@@ -202,7 +198,8 @@ export const createEngineCalibration = (
     } catch (error) {
       console.error('Failed to calibrate recording latency', error);
       const changed = await output.hasChanged();
-      const failed = output.lagGrew() ? 'outputLagGrew' : 'calibration';
+      const lagGrew = output.lagGrew() && !lost.told;
+      const failed = lagGrew ? 'outputLagGrew' : 'calibration';
       store.update((draft) => {
         draft.calibrationError = changed ? 'outputChanged' : failed;
       });

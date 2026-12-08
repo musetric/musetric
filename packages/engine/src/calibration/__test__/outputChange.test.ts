@@ -41,11 +41,13 @@ const output = (deviceId: string, groupId: string): AudioDevice => ({
 });
 
 const createStage = () => {
+  let lost = Promise.withResolvers<string>();
   const microphone: EngineMicrophone = {
     getSettings: () => ({ deviceId: 'microphone' }),
     getMeasuredInputLatency: () => undefined,
     whenInputLatencyMeasured: async () => Promise.resolve(),
     exactRoundTripLatency: 0.18,
+    whenLost: async () => lost.promise,
     createSource: () => {
       throw new Error('The calibration of the test hears no audio');
     },
@@ -102,7 +104,10 @@ const createStage = () => {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
-      openMicrophone: async () => Promise.resolve(microphone),
+      openMicrophone: async () => {
+        lost = Promise.withResolvers<string>();
+        return Promise.resolve(microphone);
+      },
       closeMicrophone: () => undefined,
     }),
     store,
@@ -120,6 +125,9 @@ const createStage = () => {
       const calibrated = calibration.calibrate();
       await until('the clicks', () => handlers !== undefined);
       return { calibrated };
+    },
+    lose: () => {
+      lost.resolve('the headphones were turned off');
     },
     moveRoundTrip: () => {
       microphone.exactRoundTripLatency = 0.35;
@@ -200,6 +208,16 @@ describe('a calibration whose output changes', () => {
     stage.moveRoundTrip();
     await tick();
     stage.fail();
+    await expect(calibrated).resolves.toBe(false);
+    expect(stage.store.get().calibrationError).toBe('outputChanged');
+    expect(stage.saved()).toEqual([]);
+  });
+
+  it('says only that the output changed when its microphone was lost with it', async () => {
+    const stage = createStage();
+    const { calibrated } = await stage.calibrate();
+    stage.switchOutput('headphones', true);
+    stage.lose();
     await expect(calibrated).resolves.toBe(false);
     expect(stage.store.get().calibrationError).toBe('outputChanged');
     expect(stage.saved()).toEqual([]);
