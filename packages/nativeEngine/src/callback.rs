@@ -22,6 +22,7 @@ use crate::{
     calibration::Listening,
     capture::Capture,
     change::{Change, Fate, Returned},
+    voice::Voice,
 };
 
 const QUANTUM_SAMPLES: usize = CHANNELS * QUANTUM;
@@ -66,6 +67,8 @@ pub struct Callback {
     capture: Option<Box<Capture>>,
     input_gain: f32,
     listening: Option<Box<Listening>>,
+    voice: Option<Box<Voice>>,
+    voice_level: f32,
     queues: Queues,
     event: Vec<f64>,
     held: Vec<f64>,
@@ -124,6 +127,8 @@ impl Callback {
             capture: None,
             input_gain: 1.0,
             listening: None,
+            voice: None,
+            voice_level: 1.0,
             queues,
             event: Vec::with_capacity(EVENT_WORDS),
             held: Vec::with_capacity(HELD_WORDS),
@@ -161,6 +166,7 @@ impl Callback {
             at += count;
             self.played += count / CHANNELS;
         }
+        self.mix_voice(frames);
         self.work();
         #[cfg(feature = "measure")]
         self.queues.times.record(started.elapsed());
@@ -217,6 +223,27 @@ impl Callback {
             let count = (QUANTUM - self.played).min(left);
             self.played += count;
             left -= count;
+        }
+    }
+
+    fn mix_voice(&mut self, frames: &mut [f32]) {
+        let Some(voice) = &mut self.voice else {
+            return;
+        };
+        #[cfg(feature = "measure")]
+        let level = if self.failed {
+            0.0
+        } else {
+            self.voice_level * self.gain
+        };
+        #[cfg(not(feature = "measure"))]
+        let level = if self.failed { 0.0 } else { self.voice_level };
+        let mixed = panic::catch_unwind(AssertUnwindSafe(|| voice.mix(frames, level)));
+        if mixed.is_err() {
+            let spent = self.voice.take();
+            self.give_back(Returned::Voice(spent));
+            frames.fill(0.0);
+            self.fail();
         }
     }
 
@@ -367,6 +394,11 @@ impl Callback {
                 self.input_gain = gain;
                 return None;
             }
+            Change::Voice(voice) => Returned::Voice(mem::replace(&mut self.voice, voice)),
+            Change::VoiceLevel(level) => {
+                self.voice_level = level;
+                return None;
+            }
             #[cfg(feature = "measure")]
             Change::Gain(gain) => {
                 self.gain = gain;
@@ -417,6 +449,11 @@ impl Callback {
                 ))),
                 Change::InputGain(gain) => {
                     self.input_gain = gain;
+                    None
+                }
+                Change::Voice(voice) => Some(Returned::Voice(mem::replace(&mut self.voice, voice))),
+                Change::VoiceLevel(level) => {
+                    self.voice_level = level;
                     None
                 }
                 #[cfg(feature = "measure")]

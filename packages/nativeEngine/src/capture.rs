@@ -364,7 +364,7 @@ fn tell(count: &AtomicU64, frames: f64) {
     count.store(frames.round() as u64, Ordering::Relaxed);
 }
 
-const fn is_sound(sample: f32) -> bool {
+pub(crate) const fn is_sound(sample: f32) -> bool {
     sample.abs() <= LOUDEST
 }
 

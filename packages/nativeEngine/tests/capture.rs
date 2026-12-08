@@ -25,6 +25,7 @@ mod tests {
             CaptureClock, CaptureOptions, Captured, Losses, Moment, Read, Reader, Run, capture,
         },
         open,
+        voice::{self as monitor, VoiceOptions},
     };
 
     #[global_allocator]
@@ -222,6 +223,32 @@ mod tests {
     impl Reader for Microphone {
         fn read(&mut self, samples: &mut [f32]) -> Read {
             locked(&self.0).read(samples)
+        }
+    }
+
+    struct Singer {
+        frame: i64,
+        given: bool,
+    }
+
+    impl Reader for Singer {
+        fn read(&mut self, samples: &mut [f32]) -> Read {
+            self.given = !self.given;
+            let count = if self.given {
+                CALLBACK_FRAMES.min(samples.len())
+            } else {
+                0
+            };
+            for (offset, sample) in samples[..count].iter_mut().enumerate() {
+                *sample = voice((self.frame + offset as i64) as f64 / RATE) as f32;
+            }
+            let frame = self.frame;
+            self.frame += count as i64;
+            Read {
+                run: Run::first(48_000),
+                frame,
+                count,
+            }
         }
     }
 
@@ -458,6 +485,21 @@ mod tests {
             self.clock = listen(&mut self.engine, &self.device);
         }
 
+        fn hear_the_singer(&mut self) {
+            let (sung, _) = monitor::voice(VoiceOptions {
+                reader: Box::new(Singer {
+                    frame: 0,
+                    given: false,
+                }),
+                run: Run::first(48_000),
+                cushion_frames: CALLBACK_FRAMES,
+            });
+            self.engine
+                .control
+                .set_voice(Some(sung))
+                .expect("the voice is sent");
+        }
+
         fn take_capture_back(&mut self) {
             self.engine
                 .control
@@ -587,6 +629,24 @@ mod tests {
             assert!((take.samples.len() as f64 / RATE - SUNG_SECONDS).abs() < 0.11);
             expect_in_place(&studio, &take, 2e-5);
         }
+    }
+
+    #[test]
+    fn records_the_same_take_beside_the_singers_voice() {
+        let mut alone = Studio::open(Weather::fair());
+        alone.sing();
+        let mut heard = Studio::open(Weather::fair());
+        heard.hear_the_singer();
+        heard.sing();
+        let (bare, beside) = (alone.take(), heard.take());
+        assert!(bare.flushed && beside.flushed);
+        assert!(bare.start == beside.start && bare.samples == beside.samples);
+        let differs = alone
+            .output
+            .iter()
+            .zip(&heard.output)
+            .any(|(left, right)| left.to_bits() != right.to_bits());
+        assert!(differs, "the voice was not heard");
     }
 
     #[test]

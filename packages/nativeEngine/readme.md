@@ -84,6 +84,28 @@ without it.
 A capture set in the middle of a take goes on with it at its own `latency_frames`,
 and what was not heard between the two is missing.
 
+`voice::voice(options)` gives a `Voice`, the singer's own voice in the output
+([#1496](https://github.com/musetric/musetric/issues/1496)), which
+`control.set_voice` sends to the callback, and a `VoiceWatch` of its counts. It
+needs a `Reader` of its own, never the capture's, so the take hears what it heard
+without it:
+
+- Each call of `fill` reads all that the reader holds, whatever the level and also
+  beside a failed engine, since an input of AAudio's MMAP that is not read for 80 ms
+  runs over and stays a whole buffer behind. It adds the newest frames to both
+  channels of what the call plays, after the song and not in its quantum, which would
+  hold them up to 128 frames more: the voice is heard one call and
+  `cushion_frames` after the frame was captured.
+- It plays once it holds a call and the cushion, and from then on keeps the cushion,
+  which is at least the burst of the microphone: what a faster microphone heaps up
+  beyond another cushion for 0.1 s, or beyond 50 ms at once, is dropped. A slower
+  microphone that leaves the voice short, a break in the frames, and a new run are
+  gaps, after which it waits for the cushion again. Each change of the frames joins
+  through the seam of the take, so nothing clicks.
+- A run of another rate than 48 kHz is refused, and samples no microphone gives are
+  silent. `control.set_voice_level` sets its level, reached over one call; a failed
+  engine plays it at zero.
+
 The feature `measure` adds the measure build's gain of the output, a fault
 injected into the audio thread, the tap of the input, which hands the page
 each quantum the microphone gave before a phone's processing, by the frame of
@@ -559,9 +581,15 @@ record once, when it is undetermined, and opens the app's settings.
   take's, through a simulated microphone and clock: a voice lies where it was sung
   at every rate of the device and over a change of it, under a drift and noisy
   positions, over lost and late frames, broken samples and an output that stalled,
-  and the callback never allocates. `tests/studio` holds the input thread's against
-  a fake microphone and output: a take lies by the positions of both, a lost
-  microphone keeps its sound to the last frames and is told once it is closed, and
+  and the callback never allocates; the take is the same bit for bit beside a voice.
+  `tests/voice.rs` holds the voice's against a simulated microphone: it is heard one
+  call and the cushion late at every size of a call and a burst, at its level on both
+  channels, drops what a faster microphone heaps up, fades over the gaps of a slower
+  one and over a break, silences broken samples, refuses another rate, and drains its
+  microphone at level zero and beside a failed engine, but no more once taken back.
+  `tests/studio` holds the input thread's against a fake microphone and output: a
+  take lies by the positions of both, a lost microphone keeps its sound to the last
+  frames and is told once it is closed, and
   one that is refused, silent or closed while it opens leaves nothing open. There too:
   each end of a take above, the places of lost and late frames, nothing of a take
   on the page, a try of a loop that is whole, plays from memory and goes when the page

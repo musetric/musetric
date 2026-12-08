@@ -15,6 +15,7 @@ use crate::{
     callback::Shared,
     capture::{Capture, Readiness},
     change::{Change, Fate, Returned},
+    voice::Voice,
 };
 
 const SPARE_BUFFERS: usize = 64;
@@ -111,6 +112,7 @@ impl Control {
                 Returned::Beats(spent) => drop(spent),
                 Returned::Capture(spent) => drop(spent),
                 Returned::Listening(spent) => drop(spent),
+                Returned::Voice(spent) => drop(spent),
                 Returned::Player(spent) => drop(spent),
             }
         }
@@ -224,6 +226,14 @@ impl Control {
 
     pub fn set_input_gain(&mut self, gain: f32) -> Result<(), Refused> {
         self.send(Change::InputGain(gain))
+    }
+
+    pub fn set_voice(&mut self, voice: Option<Box<Voice>>) -> Result<(), Refused> {
+        self.send(Change::Voice(voice))
+    }
+
+    pub fn set_voice_level(&mut self, level: f32) -> Result<(), Refused> {
+        self.send(Change::VoiceLevel(level))
     }
 
     pub(crate) fn set_listening(
