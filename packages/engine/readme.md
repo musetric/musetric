@@ -26,6 +26,18 @@ A worker that rests between its uses holds the timer of
 `common/awakeWorker.worker.ts` while it is in use
 ([#1534](https://github.com/musetric/musetric/issues/1534)).
 
+The output clock of the browser engine hears the output by the timestamp it
+reports. On Apple's WebKit, which its `GestureEvent` tells, it hears it one
+render quantum behind `currentTime`, since WebKit's timestamp leaves the
+output's latency out and stands still in some processes, and `outputLatency`
+of macOS falls short and stays behind a change of the output
+([#1657](https://github.com/musetric/musetric/issues/1657)). The calibration
+of a device pair carries the rest of the delay, and a calibration taken on
+another basis moves onto the quantum when it is restored. Only the estimate of
+a pair with no calibration takes `outputLatency + baseLatency`, as a floor.
+WebKitGTK of the Linux build has no `GestureEvent` and keeps the timestamp; it
+was not measured.
+
 `engine.ts` builds the parts and connects their ports, and `view.ts` holds the
 commands of the picture. The store keeps two parts of one state: `state.ts`
 holds `EngineState`, the part the frontend reads, with the readings derived

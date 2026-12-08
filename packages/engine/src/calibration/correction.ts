@@ -1,4 +1,8 @@
 import { type AudioDevice } from '@musetric/audio/recording';
+import {
+  type OutputClockBasis,
+  renderQuantumFrameCount,
+} from '../audioOutput/outputClockBasis.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineKind } from '../protocol.cross.js';
@@ -10,6 +14,7 @@ import {
 import {
   type CalibrationLatencyStore,
   createCalibrationLatencyStore,
+  type StoredLatency,
 } from './storage.js';
 
 const routeToleranceSeconds = 0.03;
@@ -29,15 +34,53 @@ const clearCorrection = (state: EngineStoreState) => {
   state.latencySource = 'estimated';
 };
 
+const toQuantumBasis = (
+  stored: StoredLatency,
+  outputLatencyFloorFrameCount: number,
+): StoredLatency => {
+  const { outputLatencyFrameCount, outputCorrectionFrameCount } = stored;
+  if (outputLatencyFrameCount === renderQuantumFrameCount) {
+    return stored;
+  }
+  const heardFrameCount =
+    outputCorrectionFrameCount === undefined
+      ? Math.max(outputLatencyFrameCount, outputLatencyFloorFrameCount)
+      : outputLatencyFrameCount + outputCorrectionFrameCount;
+  return {
+    ...stored,
+    outputLatencyFrameCount: renderQuantumFrameCount,
+    outputCorrectionFrameCount: heardFrameCount - renderQuantumFrameCount,
+  };
+};
+
+const readKeptOutputCorrection = (
+  state: EngineState,
+  basis: OutputClockBasis | undefined,
+) =>
+  state.outputCorrectionFrameCount === undefined && basis === 'quantum'
+    ? getOutputLatencyFrameCount(state) - state.outputLatencyFrameCount
+    : state.outputCorrectionFrameCount;
+
+const findStored = (
+  latencyStore: CalibrationLatencyStore,
+  devicePairKey: string,
+  state: EngineState,
+  basis: OutputClockBasis | undefined,
+) => {
+  if (basis !== 'quantum') {
+    return latencyStore.find(devicePairKey, state.outputLatencyFrameCount);
+  }
+  const latest = latencyStore.findLatest(devicePairKey);
+  return latest && toQuantumBasis(latest, state.outputLatencyFloorFrameCount);
+};
+
 const restoreLatencyState = (
   store: Store<EngineStoreState>,
   latencyStore: CalibrationLatencyStore,
   devicePairKey: string,
+  basis: OutputClockBasis | undefined,
 ) => {
-  const stored = latencyStore.find(
-    devicePairKey,
-    store.get().outputLatencyFrameCount,
-  );
+  const stored = findStored(latencyStore, devicePairKey, store.get(), basis);
   store.update((state) => {
     state.latencyDevicePairKey = devicePairKey;
     if (stored) {
@@ -67,6 +110,7 @@ export type LatencyCorrection = {
 
 export type CreateLatencyCorrectionOptions = {
   engine: EngineKind;
+  outputClockBasis?: OutputClockBasis;
   sampleRate: number;
   store: Store<EngineStoreState>;
   sendLatency: () => void;
@@ -75,7 +119,7 @@ export type CreateLatencyCorrectionOptions = {
 export const createLatencyCorrection = (
   options: CreateLatencyCorrectionOptions,
 ): LatencyCorrection => {
-  const { engine, sampleRate, store, sendLatency } = options;
+  const { engine, outputClockBasis, sampleRate, store, sendLatency } = options;
   const latencyStore = createCalibrationLatencyStore(
     Math.round(routeToleranceSeconds * sampleRate),
     engine,
@@ -89,6 +133,7 @@ export const createLatencyCorrection = (
       store,
       latencyStore,
       lastDevicePairKey ?? devicePairKey,
+      outputClockBasis,
     );
     sendLatency();
   };
@@ -101,7 +146,7 @@ export const createLatencyCorrection = (
     const state = store.get();
     const outputCorrectionFrameCount =
       roundTripFrameCount === undefined
-        ? state.outputCorrectionFrameCount
+        ? readKeptOutputCorrection(state, outputClockBasis)
         : targetLatencyFrameCount - roundTripFrameCount;
     const latencyCorrectionFrameCount =
       roundTripFrameCount === undefined

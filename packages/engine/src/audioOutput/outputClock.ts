@@ -1,4 +1,16 @@
 import { createClockStall } from './clockStall.cross.js';
+import {
+  isWithinSpread,
+  median,
+  pushWithin,
+  trimmedMean,
+} from './clockWindow.cross.js';
+import {
+  type Heard,
+  heardReaders,
+  type OutputClockBasis,
+  reportedLatencyReaders,
+} from './outputClockBasis.js';
 
 const sampleIntervalMs = 100;
 const refillIntervalMs = 20;
@@ -14,66 +26,18 @@ const startupSampleDelaysMs = Array.from(
 const timestampMoveSeconds = 0.005;
 const renderAheadStepSeconds = 0.001;
 const clockOffsetStepSeconds = 0.0005;
-const staleTimestampMs = 100;
 const settleMs = 1000;
 const stallMs = 500;
 const heldAgreementSeconds = 0.002;
 const heldAgreementWindow = 30;
-const trimmedShare = 0.2;
 
-const median = (values: readonly number[]) => {
-  const sorted = values.toSorted((left, right) => left - right);
-  return sorted[Math.floor(sorted.length / 2)];
-};
-
-const trimmedMean = (values: readonly number[]) => {
-  const sorted = values.toSorted((left, right) => left - right);
-  const cut = Math.floor(sorted.length * trimmedShare);
-  const kept = sorted.slice(cut, sorted.length - cut);
-  return kept.reduce((sum, value) => sum + value, 0) / kept.length;
-};
-
-const pushWithin = (values: number[], value: number, size: number) => {
-  values.push(value);
-  if (values.length > size) {
-    values.shift();
-  }
-};
-
-const readHeard = (context: AudioContext, nowMs: number) => {
-  const { currentTime } = context;
-  const timestamp = context.getOutputTimestamp();
-  const { contextTime = 0, performanceTime = 0 } = timestamp;
-  const given =
-    contextTime > 0 && contextTime < currentTime && performanceTime > 0;
-  const fresh = nowMs - performanceTime < staleTimestampMs;
-  if (
-    given &&
-    fresh &&
-    contextTime + (nowMs - performanceTime) / 1000 < currentTime
-  ) {
-    return {
-      contextTime,
-      performanceMs: performanceTime,
-      reported: true,
-      standing: false,
-    };
-  }
-  return {
-    contextTime:
-      context.currentTime - (context.outputLatency || 0) - context.baseLatency,
-    performanceMs: nowMs,
-    reported: false,
-    standing: given && !fresh,
-  };
-};
-
-const readClockOffset = (heard: ReturnType<typeof readHeard>) =>
+const readClockOffset = (heard: Heard) =>
   heard.contextTime - (performance.timeOrigin + heard.performanceMs) / 1000;
 
 export type OutputClockReading = {
   renderAhead: number;
   clockOffset: number;
+  reportedLatency?: number;
 };
 
 type HeldReading = {
@@ -92,7 +56,11 @@ export type EngineOutputClock = {
 
 export const createEngineOutputClock = (
   initialContext: AudioContext,
+  basis: OutputClockBasis,
 ): EngineOutputClock => {
+  const readHeard = heardReaders[basis];
+  const readReportedLatency = reportedLatencyReaders[basis];
+  const byTimestamp = basis === 'timestamp';
   let context = initialContext;
   const renderAheads: number[] = [];
   const clockOffsets: number[] = [];
@@ -100,6 +68,7 @@ export const createEngineOutputClock = (
   const reportedWhileHeld: number[] = [];
   const listeners = new Set<(reading: OutputClockReading) => void>();
   let published: OutputClockReading | undefined = undefined;
+  let reportedLatency: number | undefined = undefined;
   let refilling = false;
   let standing = false;
   let offsetHeardMs = 0;
@@ -130,15 +99,20 @@ export const createEngineOutputClock = (
     clearSamples();
   };
 
-  const pushClockOffset = (heard: ReturnType<typeof readHeard>) => {
+  const readOffsetSettled = (heard: Heard, clockOffset: number) =>
+    heard.reported
+      ? clockOffsets.length > 0 &&
+        Math.abs(clockOffset - median(clockOffsets)) <= timestampMoveSeconds
+      : byTimestamp ||
+        clockOffsets.length < refillCount ||
+        isWithinSpread(clockOffsets, clockOffset, timestampMoveSeconds);
+
+  const pushClockOffset = (heard: Heard) => {
     if (clockOffsets.length > 0 && heard.performanceMs === offsetHeardMs) {
       return offsetSettled;
     }
     const clockOffset = readClockOffset(heard);
-    offsetSettled =
-      !heard.reported ||
-      (clockOffsets.length > 0 &&
-        Math.abs(clockOffset - median(clockOffsets)) <= timestampMoveSeconds);
+    offsetSettled = readOffsetSettled(heard, clockOffset);
     if (!offsetSettled && clockOffsets.length > 0) {
       clockOffsets.length = 0;
       refilling = true;
@@ -164,6 +138,24 @@ export const createEngineOutputClock = (
       : published?.renderAhead;
   };
 
+  const publish = (reading: OutputClockReading) => {
+    const changed =
+      published === undefined ||
+      Math.abs(reading.renderAhead - published.renderAhead) >=
+        renderAheadStepSeconds ||
+      Math.abs(reading.clockOffset - published.clockOffset) >=
+        clockOffsetStepSeconds ||
+      Math.abs((reportedLatency ?? 0) - (published.reportedLatency ?? 0)) >=
+        renderAheadStepSeconds;
+    if (!changed) {
+      return;
+    }
+    published = reading;
+    for (const listener of listeners) {
+      listener(reading);
+    }
+  };
+
   const sample = () => {
     if (context.state !== 'running') {
       return;
@@ -176,6 +168,7 @@ export const createEngineOutputClock = (
       contextOffsetWindow,
     );
     const heard = readHeard(context, nowMs);
+    reportedLatency = readReportedLatency(context) ?? reportedLatency;
     standing = heard.standing;
     if (heard.reported !== reported) {
       refilling = reported !== undefined;
@@ -202,25 +195,13 @@ export const createEngineOutputClock = (
     if (delay === undefined) {
       return;
     }
-    const reading: OutputClockReading = {
+    publish({
       renderAhead: delay,
       clockOffset: held
         ? trimmedMean(contextOffsets) + held.heardShift
         : median(clockOffsets),
-    };
-    const changed =
-      published === undefined ||
-      Math.abs(reading.renderAhead - published.renderAhead) >=
-        renderAheadStepSeconds ||
-      Math.abs(reading.clockOffset - published.clockOffset) >=
-        clockOffsetStepSeconds;
-    if (!changed) {
-      return;
-    }
-    published = reading;
-    for (const listener of listeners) {
-      listener(reading);
-    }
+      reportedLatency,
+    });
   };
 
   const readSettlingMs = () =>
@@ -267,7 +248,13 @@ export const createEngineOutputClock = (
 
   const applyState = () => {
     const running = context.state === 'running';
-    if (!running && !pausedReading && published && contextOffsets.length > 0) {
+    if (
+      byTimestamp &&
+      !running &&
+      !pausedReading &&
+      published &&
+      contextOffsets.length > 0
+    ) {
       pausedReading = {
         renderAhead: published.renderAhead,
         heardShift: published.clockOffset - trimmedMean(contextOffsets),
