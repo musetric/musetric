@@ -1,4 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type EngineOutputClock } from '../../audioOutput/outputClock.js';
+import {
+  createDesktopAudioSession,
+  deviceListingLimitMs,
+} from '../../audioSession/desktop.js';
 import { type EngineAudioSession } from '../../audioSession/engineAudioSession.js';
 import {
   createNativeBridge,
@@ -9,6 +14,7 @@ import {
 import { createNativeEngineAudioSession } from '../microphone.js';
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -30,7 +36,7 @@ const waiting = (milliseconds: number) => async () =>
 
 type Asked = { microphone?: number };
 
-const openApp = () => {
+const openApp = (listings: Promise<unknown>[] = []) => {
   let given = 0;
   let heard: number | undefined = undefined;
   const closes: unknown[] = [];
@@ -38,6 +44,9 @@ const openApp = () => {
     await new Promise((done) => {
       setTimeout(done, 10);
     });
+    if (command === 'plugin:microphone|devices') {
+      return listings.shift() ?? { inputs: [] };
+    }
     if (command === 'plugin:engine|open_microphone') {
       given += 1;
       heard = given;
@@ -56,7 +65,9 @@ const openApp = () => {
     }
     return undefined;
   };
-  vi.stubGlobal('window', { __TAURI_INTERNALS__: { invoke } });
+  vi.stubGlobal('window', {
+    __TAURI_INTERNALS__: { invoke, transformCallback: () => 0 },
+  });
   return { heard: () => heard, closes };
 };
 
@@ -146,6 +157,43 @@ describe('a microphone of the native engine', () => {
     const next = audioSession.openMicrophone({});
 
     await expect(failed).rejects.toThrow('the devices are not listed');
+    await next;
+    expect(app.heard()).toBe(1);
+  });
+
+  it('fails an opening whose devices the desktop does not list in time, and opens the next', async () => {
+    vi.useFakeTimers();
+    const app = openApp([new Promise(() => undefined)]);
+    vi.stubGlobal('navigator', {
+      userAgent: 'Windows',
+      maxTouchPoints: 0,
+      mediaDevices: {
+        enumerateDevices: async () => Promise.resolve([]),
+        addEventListener: () => undefined,
+      },
+    });
+    const desktop = createDesktopAudioSession(
+      () => {
+        throw new Error('The test plays nothing');
+      },
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+      {} as unknown as EngineOutputClock,
+      { onCaptured: () => undefined },
+    );
+    const audioSession = createNativeEngineAudioSession(
+      desktop,
+      createNativeBridge(),
+      48_000,
+    );
+
+    const hung = audioSession.openMicrophone({});
+    const next = audioSession.openMicrophone({});
+    const failed = expect(hung).rejects.toThrow(
+      `The system did not list its devices in ${deviceListingLimitMs} ms`,
+    );
+    await vi.advanceTimersByTimeAsync(deviceListingLimitMs + 100);
+
+    await failed;
     await next;
     expect(app.heard()).toBe(1);
   });

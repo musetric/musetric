@@ -1,4 +1,5 @@
 import { toAudioDevices } from '@musetric/audio/recording';
+import { waitWithTimeout } from '@musetric/utils/cross/waitWithTimeout';
 import {
   Channel,
   invoke,
@@ -34,6 +35,8 @@ import {
 import { type CapturedListeners } from './timedMicrophone.js';
 
 const measure = import.meta.env.frontendMeasure === 'true';
+
+export const deviceListingLimitMs = 3000;
 
 const hearsNativeInput: Record<DesktopSystem, boolean> = {
   windows: true,
@@ -141,7 +144,16 @@ export const createDesktopAudioSession = (
     ...(system &&
       hearsNativeInput[system] && {
         prepareNativeInput: async () => {
-          const { inputs } = await readDevices();
+          const listed = await waitWithTimeout(
+            readDevices(),
+            deviceListingLimitMs,
+          );
+          if (!listed) {
+            throw new Error(
+              `The system did not list its devices in ${deviceListingLimitMs} ms`,
+            );
+          }
+          const { inputs } = listed;
           return {
             model: '',
             builtInIds: [],

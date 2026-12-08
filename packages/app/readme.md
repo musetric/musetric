@@ -122,6 +122,9 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   engine checks the number under the lock in which an opening replaces its
   microphone. The page opens its microphones one whole opening after another, the
   listing of the devices included, so a later one never overtakes an earlier one.
+  On Windows and macOS a listing that does not answer in 3 s fails its opening
+  with the reason, rather than hold up the next or open a device the user did not
+  choose.
 - On Android the `engine` plugin also plays the user's own voice in headphones
   (`src-tauri/src/engine/monitoring.rs`,
   [#1496](https://github.com/musetric/musetric/issues/1496)): `open_monitoring`
