@@ -316,3 +316,43 @@ describe('engine output clock through a rest', () => {
     expect(await settlesWithin(clock, 200)).toBe(true);
   });
 });
+
+describe('engine output clock by the render quantum through a rest', () => {
+  it('reads no timestamp before the rest, so it publishes nothing through it when currentTime moves by 85 ms', async () => {
+    const quantum = 4096 / 48_000;
+    for (let phase = 0; phase < 8; phase += 1) {
+      const fakeContext = createFakeContext(quantum);
+      const clock = createEngineOutputClock(fakeContext.context, 'quantum');
+      await vi.advanceTimersByTimeAsync(
+        3000 + Math.round((phase * quantum * 1000) / 8),
+      );
+      const before = clock.read();
+      clock.setActive(false);
+      await vi.advanceTimersByTimeAsync(30000 + suspendMs);
+
+      expect(fakeContext.context.state).toBe('suspended');
+      expect(clock.read()).toBe(before);
+    }
+  });
+
+  it('settles as soon as the output renders after a rest on the same output, whatever its timestamp says', async () => {
+    const fakeContext = createFakeContext();
+    const clock = createEngineOutputClock(fakeContext.context, 'quantum');
+    await vi.advanceTimersByTimeAsync(3000);
+    clock.setActive(false);
+    await vi.advanceTimersByTimeAsync(30000 + suspendMs);
+    expect(fakeContext.context.state).toBe('suspended');
+    clock.setActive(true);
+    const waking = clock.wake();
+    await vi.advanceTimersByTimeAsync(resumeMs);
+    await waking;
+    let settled = false;
+    void clock.whenSettled().then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(30);
+
+    expect(settled).toBe(true);
+    expectHeard(fakeContext, clock.read(), 128 / 48_000);
+  });
+});

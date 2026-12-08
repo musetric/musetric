@@ -5,13 +5,13 @@ import {
   trimmedMean,
 } from './clockReadings.es.js';
 import { createClockStall } from './clockStall.cross.js';
-import { createOutputHold } from './outputHold.js';
 import {
   type Heard,
   heardReaders,
   type OutputClockBasis,
   reportedLatencyReaders,
 } from './outputClockBasis.js';
+import { createOutputHold } from './outputHold.js';
 import { createOutputRender } from './outputRender.js';
 import { createOutputRest, resumeLimitMs } from './outputRest.js';
 import { readClockOffset, readReportedOffsets } from './outputTimestamp.js';
@@ -73,6 +73,7 @@ export const createEngineOutputClock = (
   const hold = createOutputHold();
   let runningSinceMs =
     context.state === 'running' ? performance.now() : undefined;
+  let pausedOnOutput = false;
   let resumedOnKept = false;
   let active = true;
   let timer: ReturnType<typeof setInterval> | undefined = undefined;
@@ -112,6 +113,7 @@ export const createEngineOutputClock = (
         isWithinSpread(clockOffsets, clockOffset, timestampMoveSeconds);
 
   const forgetOutput = () => {
+    pausedOnOutput = false;
     resumedOnKept = false;
     hold.forget();
     releaseHeld();
@@ -296,7 +298,8 @@ export const createEngineOutputClock = (
     if (byTimestamp && !running && !hold.keeps() && published) {
       hold.keep({ renderAhead: published.renderAhead });
     }
-    resumedOnKept = running && hold.keeps();
+    resumedOnKept = running && pausedOnOutput;
+    pausedOnOutput = !running && (pausedOnOutput || published !== undefined);
     if (resumedOnKept) {
       releaseHeld();
       hold.resume();
