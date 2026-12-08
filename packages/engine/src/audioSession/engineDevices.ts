@@ -7,6 +7,7 @@ import {
 } from './engineAudioSession.js';
 import {
   createNativeDeviceChanges,
+  type NativePort,
   nativePortSchema,
   toNativeAudioDevices,
 } from './nativeCapture.js';
@@ -14,18 +15,20 @@ import {
 const devicesSchema = z.object({
   inputs: z.array(nativePortSchema),
   defaultInput: z.string().optional(),
+  outputs: z.array(nativePortSchema),
 });
 
 const accessSchema = z.boolean();
 
-export const createEngineInputs = (
+export const createEngineDevices = (
   web: EngineAudioSession,
 ): EngineAudioSession => {
   const deviceChanges = createNativeDeviceChanges();
-  void call('watch_inputs', {
+  let lastListedOutputs: NativePort[] = [];
+  void call('watch_devices', {
     onChange: new Channel<null>(deviceChanges.notify),
   }).catch((error: unknown) => {
-    console.error('Failed to watch the inputs', error);
+    console.error('Failed to watch the audio devices', error);
   });
 
   return {
@@ -33,10 +36,20 @@ export const createEngineInputs = (
     openMicrophone: async () =>
       Promise.reject(new Error('The native engine opens the microphone')),
     enumerateDevices: async () => {
-      const { inputs, defaultInput } = devicesSchema.parse(
-        await call('input_devices'),
+      const { inputs, defaultInput, outputs } = devicesSchema.parse(
+        await call('audio_devices'),
       );
-      return toNativeAudioDevices('audioinput', inputs, defaultInput);
+      if (outputs.length > 0) {
+        lastListedOutputs = outputs;
+      }
+      return [
+        ...toNativeAudioDevices('audioinput', inputs, defaultInput),
+        ...toNativeAudioDevices(
+          'audiooutput',
+          lastListedOutputs,
+          lastListedOutputs[0]?.id,
+        ),
+      ];
     },
     subscribeDevices: deviceChanges.subscribe,
     checkMicrophoneAccess: async () =>

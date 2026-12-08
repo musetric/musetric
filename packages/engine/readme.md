@@ -111,9 +111,9 @@ lost, and answers the engine's `ask` once a second. After 10 s without an answer
 engine ends the take and keeps it.
 
 The native engine opens its microphone itself, and the system's session only names
-it: on iOS `audioSession/engineInputs.ts`, over the browser's session, takes the
-inputs, their changes, the permission and the settings from the app and names an
-input by its port's UID, so the page never opens one through `getUserMedia` there.
+it: on iOS `audioSession/engineDevices.ts`, over the browser's session, takes the
+inputs, the output of the route, their changes, the permission and the settings from
+the app and names a device by its port's UID, so the page never opens one through `getUserMedia` there.
 
 A try of a loop stays with the page in the browser, in the memory of the project's
 worker. The native engine sings it into the memory of the app's process and plays it

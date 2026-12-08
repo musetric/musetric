@@ -372,7 +372,8 @@ keeps written the fewest whole periods that hold 256 frames. WASAPI counts no
 underruns, so the thread takes one when the stream's clock falls behind the
 performance counter by more than half a period between two groups of 8 readings.
 The stream is lost when the system names another default output, so that the next
-one opens there. The arithmetic of its periods, `periods.rs`, builds and is tested
+one opens there and the engine plays on the output that the page names, as
+`apple/device.rs` does on a Mac. The arithmetic of its periods, `periods.rs`, builds and is tested
 on every system. The output's thread, which a lost stream has to wake, is parked,
 so there it reads the position 32 times a second.
 
@@ -499,10 +500,12 @@ the preferred one, or the system's choice; Bluetooth microphones are not among t
 since the session leaves out HFP, which would take the song down to its rate. An
 interruption, a reset of the media services, and a route that moves to another
 input fail the input at once; a route that lists no input, as one may while the
-session is inactive between two openings, does not. `apple/inputs.rs` gives the app
-the session's available inputs, the current one and a watch of their changes, in the
-engine's category; `apple/permission.rs` asks for the permission to record once,
-when it is undetermined, and opens the app's settings.
+session is inactive between two openings, does not. `apple/session_ports.rs` gives
+the app the session's available inputs, the current one, the outputs of the route
+and a watch of their changes and of the engine's activation of the session, in the
+engine's category, each named by its port with " (Bluetooth)" after a Bluetooth
+one, as a Mac names its devices; `apple/permission.rs` asks for the permission to
+record once, when it is undetermined, and opens the app's settings.
 
 ## Rules
 

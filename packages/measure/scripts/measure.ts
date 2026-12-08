@@ -8,7 +8,14 @@ import { startVitest } from 'vitest/node';
 type DeviceKind = 'android' | 'chrome' | 'desktop' | 'mac' | 'iphone';
 
 type MeasureCommand =
-  'timing' | 'delay' | 'sound' | 'cursor' | 'failure' | 'seek' | 'frame';
+  | 'timing'
+  | 'delay'
+  | 'sound'
+  | 'cursor'
+  | 'failure'
+  | 'seek'
+  | 'frame'
+  | 'tries';
 
 type MeasureRequest = {
   command: MeasureCommand;
@@ -31,6 +38,7 @@ type MeasureRequest = {
   tempos: number[];
   startSeconds: number;
   takeSeconds: number;
+  loopSeconds: number;
   volumeDb: number;
   signal?: string;
 };
@@ -42,7 +50,7 @@ declare module 'vitest' {
   }
 }
 
-const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|sound|cursor|failure|seek|frame> [options]
+const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|sound|cursor|failure|seek|frame|tries> [options]
 
   measure:timing   the playhead against the heard metronome click, and the take against the beats
   measure:delay    how far the voice line, the spectrogram and the newest audio trail the playhead
@@ -51,6 +59,7 @@ const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|soun
   measure:failure  a fault thrown in the player during a take: the notice, the stop and the take on the host
   measure:seek     seeks to far frames while playing: the time to the first sound and the range requests of the stems
   measure:frame    the spectrogram's frames while playing and during a swipe of the progress bar, and the swipe's screens against the ruler
+  measure:tries    tries of a loop through its buttons, the first kept in the recording during play: the notice the page shows, Play after Stop, the pieces on the host
 
   timing, delay and sound play aloud; the others turn the page's output down to -120 dB, never 0, before every Play and take, and stop if it is not there
 
@@ -64,8 +73,9 @@ options
   --calibrate                        timing, delay and sound: calibrate first, which plays aloud, instead of using the stored calibration
   --seconds <n>                      take length for timing and delay, the time to the fault for failure (default: 20)
   --tempos <a,b>                     timing tempos (default: 1)
-  --start <seconds>                  where delay, sound and failure takes, the cursor events, the seeks and the frames start in the song (default: 30)
-  --cycles <n>                       cursor and frame: how many times the events repeat (default: 3)
+  --start <seconds>                  where delay, sound and failure takes, the cursor events, the seeks, the frames and the loop start in the song (default: 30)
+  --cycles <n>                       cursor and frame: how many times the events repeat; tries: how many tries (default: 3)
+  --loop <seconds>                   tries: the loop's length (default: 4)
   --seeks <n>                        seek: how many far seeks (default: 20)
   --seed <n>                         seek: the seed of the targets, the same seed seeks to the same frames (default: 1)
   --double <ms>                      seek: first seek to another far frame this many ms before each seek (default: 0, none)
@@ -83,6 +93,7 @@ const commands: readonly MeasureCommand[] = [
   'failure',
   'seek',
   'frame',
+  'tries',
 ];
 const aloud: readonly MeasureCommand[] = ['timing', 'delay', 'sound'];
 const devices: readonly DeviceKind[] = [
@@ -125,6 +136,7 @@ const parseOptions = (argv: string[]) => {
         tempos: { type: 'string', default: '1' },
         start: { type: 'string', default: '30' },
         'take-seconds': { type: 'string', default: '60' },
+        loop: { type: 'string', default: '4' },
         volume: { type: 'string', default: '0' },
         signal: { type: 'string' },
       },
@@ -179,6 +191,7 @@ const readRequest = (argv: string[]): MeasureRequest => {
     tempos: values.tempos.split(',').map(Number),
     startSeconds: Number(values.start),
     takeSeconds: Number(values['take-seconds']),
+    loopSeconds: Number(values.loop),
     volumeDb: Number(values.volume),
     signal: values.signal === undefined ? undefined : resolve(values.signal),
   };
