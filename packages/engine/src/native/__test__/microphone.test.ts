@@ -1,11 +1,50 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type EngineAudioSession } from '../../audioSession/engineAudioSession.js';
 import {
+  createNativeBridge,
   type NativeBridge,
   type NativeEvent,
   readNativeEvent,
 } from '../bridge.js';
 import { createNativeEngineAudioSession } from '../microphone.js';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+// eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+const system = {
+  prepareNativeInput: async () =>
+    Promise.resolve({ model: 'phone', builtInIds: [] }),
+} as unknown as EngineAudioSession;
+
+type Asked = { microphone?: number };
+
+const openApp = () => {
+  let given = 0;
+  let heard: number | undefined = undefined;
+  const closes: unknown[] = [];
+  const invoke = async (command: string, args?: Asked) => {
+    await new Promise((done) => {
+      setTimeout(done, 10);
+    });
+    if (command === 'plugin:engine|open_microphone') {
+      given += 1;
+      heard = given;
+      return { microphone: given, deviceId: '7', latencyFrames: 4800 };
+    }
+    if (command === 'plugin:engine|close_microphone') {
+      closes.push(args?.microphone);
+      const named = args?.microphone;
+      if (named === undefined || named === heard) {
+        heard = undefined;
+      }
+    }
+    return undefined;
+  };
+  vi.stubGlobal('window', { __TAURI_INTERNALS__: { invoke } });
+  return { heard: () => heard, closes };
+};
 
 type Told =
   | { type: 'roundTrip'; microphone: number; latencyFrames: number }
@@ -36,16 +75,30 @@ const openMicrophoneTold = async (told: Told[]) => {
       });
     },
   } as unknown as NativeBridge;
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  const system = {
-    prepareNativeInput: async () =>
-      Promise.resolve({ model: 'phone', builtInIds: [] }),
-  } as unknown as EngineAudioSession;
   const audioSession = createNativeEngineAudioSession(system, bridge, 48_000);
   return { microphone: await audioSession.openMicrophone({}), tell };
 };
 
 describe('a microphone of the native engine', () => {
+  it('closes only itself when a newer one opened before its close', async () => {
+    const app = openApp();
+    const audioSession = createNativeEngineAudioSession(
+      system,
+      createNativeBridge(),
+      48_000,
+    );
+
+    const preview = audioSession.openMicrophone({});
+    const take = audioSession.openMicrophone({});
+    audioSession.closeMicrophone(await preview);
+    await take;
+
+    await vi.waitFor(() => {
+      expect(app.closes).toHaveLength(1);
+    });
+    expect(app.heard()).toBe(2);
+  });
+
   it('keeps a move of its round trip told before the engine answered the opening', async () => {
     const { microphone } = await openMicrophoneTold([
       { type: 'roundTrip', microphone: 2, latencyFrames: 12_000 },

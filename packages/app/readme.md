@@ -116,7 +116,10 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   (`src-tauri/src/engine/microphone.rs`); on Windows and macOS the `microphone`
   plugin still lists the devices and their changes, and the page gives the engine
   the system's id of the device it chose. On macOS `open_microphone` asks for the
-  permission to record as the plugin does.
+  permission to record as the plugin does. `open_microphone` numbers each
+  microphone it opens, and `close_microphone` closes only the one whose number the
+  page names: a close that waited behind a newer opening leaves the newer one. The
+  two take turns, so that the check of the number and the close are one step.
 - On Android the `engine` plugin also plays the user's own voice in headphones
   (`src-tauri/src/engine/monitoring.rs`,
   [#1496](https://github.com/musetric/musetric/issues/1496)): `open_monitoring`

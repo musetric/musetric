@@ -105,8 +105,9 @@ export const createNativeEngineAudioSession = (
     if (microphone !== opened?.microphone) {
       return;
     }
+    const { number } = opened;
     opened = undefined;
-    bridge.closeMicrophone().catch((error: unknown) => {
+    bridge.closeMicrophone(number).catch((error: unknown) => {
       console.error('The native engine did not close its microphone', error);
     });
   };
