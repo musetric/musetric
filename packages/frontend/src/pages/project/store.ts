@@ -1,3 +1,4 @@
+import { type CalibrationErrorCode } from '@musetric/engine';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { type PickerSide } from './pickerPlacement.js';
@@ -6,6 +7,11 @@ export type DetailsView = 'text' | 'tracks';
 
 export type CalibrationPrompt = 'record' | 'recordTry' | 'settings';
 
+export type CalibrationOutputChange = Extract<
+  CalibrationErrorCode,
+  'outputChanged' | 'outputLagGrew'
+>;
+
 export type ProjectState = {
   detailsView?: DetailsView;
   spectrogramOpen: boolean;
@@ -13,7 +19,7 @@ export type ProjectState = {
   audioSettingsOpen: boolean;
   mixdownOpen: boolean;
   calibrationPrompt?: CalibrationPrompt;
-  calibrationOutputChanged: boolean;
+  calibrationOutputChange?: CalibrationOutputChange;
   pickerSide: PickerSide;
   mixAnchorEl?: HTMLElement;
   transposeAnchorEl?: HTMLElement;
@@ -31,7 +37,6 @@ const initialState: ProjectState = {
   chordsOpen: false,
   audioSettingsOpen: false,
   mixdownOpen: false,
-  calibrationOutputChanged: false,
   pickerSide: 'top',
   insertingTry: false,
 };
@@ -43,7 +48,9 @@ export type ProjectActions = {
   setAudioSettingsOpen: (value: boolean) => void;
   setMixdownOpen: (value: boolean) => void;
   setCalibrationPrompt: (value: CalibrationPrompt | undefined) => void;
-  setCalibrationOutputChanged: (value: boolean) => void;
+  setCalibrationOutputChange: (
+    value: CalibrationOutputChange | undefined,
+  ) => void;
   setMixAnchorEl: (
     anchorEl: HTMLElement | undefined,
     side?: PickerSide,
@@ -74,8 +81,8 @@ export const useProjectStore = create<State>()(
     setAudioSettingsOpen: (audioSettingsOpen) => set({ audioSettingsOpen }),
     setMixdownOpen: (mixdownOpen) => set({ mixdownOpen }),
     setCalibrationPrompt: (calibrationPrompt) => set({ calibrationPrompt }),
-    setCalibrationOutputChanged: (calibrationOutputChanged) =>
-      set({ calibrationOutputChanged }),
+    setCalibrationOutputChange: (calibrationOutputChange) =>
+      set({ calibrationOutputChange }),
     setMixAnchorEl: (mixAnchorEl, side = 'top') =>
       set(mixAnchorEl ? { mixAnchorEl, pickerSide: side } : { mixAnchorEl }),
     setTransposeAnchorEl: (transposeAnchorEl, side = 'top') =>

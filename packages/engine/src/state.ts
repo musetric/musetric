@@ -16,6 +16,7 @@ export type CalibrationErrorCode =
   | 'preview'
   | 'output'
   | 'outputChanged'
+  | 'outputLagGrew'
   | 'calibration'
   | 'noisy'
   | 'quiet'

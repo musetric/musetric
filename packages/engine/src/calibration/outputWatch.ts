@@ -12,6 +12,7 @@ const readOutputDeviceId = (state: EngineState) =>
 export type CalibrationOutputWatch = {
   changed: Promise<void>;
   hasChanged: () => Promise<boolean>;
+  lagGrew: () => boolean;
   stop: () => void;
 };
 
@@ -21,21 +22,18 @@ export const watchCalibrationOutput = (
   microphone: EngineMicrophone,
 ): CalibrationOutputWatch => {
   const output = readOutputDeviceId(store.get());
+  const roundTrip = microphone.exactRoundTripLatency;
   const changed = Promise.withResolvers<void>();
-  const change = () => {
+  const stop = store.subscribe(readOutputDeviceId, () => {
     changed.resolve();
-  };
-  const unwatchOutput = store.subscribe(readOutputDeviceId, change);
-  const unwatchRoundTrip = microphone.subscribeRoundTrip?.(change);
+  });
   return {
     changed: changed.promise,
     hasChanged: async () => {
       await devices.refresh();
       return readOutputDeviceId(store.get()) !== output;
     },
-    stop: () => {
-      unwatchOutput();
-      unwatchRoundTrip?.();
-    },
+    lagGrew: () => microphone.exactRoundTripLatency !== roundTrip,
+    stop,
   };
 };

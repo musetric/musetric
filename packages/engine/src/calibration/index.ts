@@ -287,7 +287,9 @@ export const createEngineCalibration = (
       }
       if (result.kind !== 'measured') {
         store.update((draft) => {
-          draft.calibrationError = result.kind;
+          draft.calibrationError = output.lagGrew()
+            ? 'outputLagGrew'
+            : result.kind;
         });
         return false;
       }
@@ -307,8 +309,9 @@ export const createEngineCalibration = (
     } catch (error) {
       console.error('Failed to calibrate recording latency', error);
       const changed = await output.hasChanged();
+      const failed = output.lagGrew() ? 'outputLagGrew' : 'calibration';
       store.update((draft) => {
-        draft.calibrationError = changed ? 'outputChanged' : 'calibration';
+        draft.calibrationError = changed ? 'outputChanged' : failed;
       });
       return false;
     } finally {

@@ -63,18 +63,22 @@ export const useCalibrationFlow = (
   const calibrating = useEngineStore((state) => state.calibrating);
   const error = useEngineStore((state) => state.calibrationError);
   const [result, setResult] = useState<Result>('none');
-  const setOutputChanged = useProjectStore(
-    (state) => state.setCalibrationOutputChanged,
+  const setOutputChange = useProjectStore(
+    (state) => state.setCalibrationOutputChange,
   );
   const phase = getPhase(calibrating, result, error);
   const take = prompt === 'settings' ? undefined : prompt;
 
   const measure = () => {
     setResult('none');
-    setOutputChanged(false);
+    setOutputChange(undefined);
     void engine.calibration.calibrate().then((calibrated) => {
-      if (engine.store.get().calibrationError === 'outputChanged') {
-        setOutputChanged(true);
+      const { calibrationError } = engine.store.get();
+      if (
+        calibrationError === 'outputChanged' ||
+        calibrationError === 'outputLagGrew'
+      ) {
+        setOutputChange(calibrationError);
         onClose();
         return;
       }
