@@ -84,9 +84,9 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
           {takeLost && <TakeLostNotice />}
           <UnsavedTakes />
           {playerFailed && <PlayerFailedNotice />}
+          {calibrationOutputChanged && <CalibrationOutputChangedNotice />}
         </Stack>
       </Snackbar>
-      {calibrationOutputChanged && <CalibrationOutputChangedNotice />}
       <RhythmMetronomeSync projectId={project.id} />
       <MediaSessionSync title={project.name} coverUrl={project.previewUrl} />
       <ProjectShortcuts projectId={project.id} />
