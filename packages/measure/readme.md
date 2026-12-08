@@ -16,6 +16,7 @@ the open project, deletes it afterwards and writes the runs and `report.md` to
 | `pnpm --filter @musetric/measure measure:failure` | silent | A fault thrown in the player during a take: the notice, the stop, the take on the host, and play after a reload ([#1365](https://github.com/musetric/musetric/issues/1365))                                                                                     |
 | `pnpm --filter @musetric/measure measure:seek`    | silent | Seeks to far frames while playing: the time to the first sound and the range requests of the stems ([#1364](https://github.com/musetric/musetric/issues/1364))                                                                                                  |
 | `pnpm --filter @musetric/measure measure:frame`   | silent | The spectrogram's frames while playing and in a swipe of the progress bar, its screens against the ruler ([#1426](https://github.com/musetric/musetric/issues/1426))                                                                                            |
+| `pnpm --filter @musetric/measure measure:tries`   | silent | Tries of a loop through its buttons, the first kept in the recording during play: the notice the page shows, Play after Stop, the pieces on the host, the project opened again ([#1604](https://github.com/musetric/musetric/issues/1604))                      |
 
 A measure build of an app hears through the app's own capture of the
 microphone, its chunks timed by the app's monotonic clock, straight into the
@@ -40,6 +41,14 @@ Android and Mac apps, and closes it at Stop; the iPhone has none and hears only
 through the take. The capture feeds only the measurements, never the take or
 its spectrogram, and `--unheard` leaves it closed to compare the take without
 it.
+
+`measure:tries` opens the loop through the engine at tempo 1, then taps Record
+for each try, the first try and the button that keeps it, as the user does, and
+reads the notice the page shows. A try is a take: when the setup has no
+calibration, it skips it as the Skip of the page's prompt does, so it plays
+nothing aloud, and undoes the skip once the last try ends. Last it taps the
+home button and the project, reads the player and the notice of the project
+opened again, and taps Play.
 
 A command that plays aloud measures with the calibration stored for the setup
 and stops before it plays when there is none, unless the engine has no microphone;

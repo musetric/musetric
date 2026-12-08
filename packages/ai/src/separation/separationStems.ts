@@ -24,17 +24,15 @@ export const peakOf = (samples: Float32Array): number => {
 export const peakScale = (peak: number): number =>
   peak === 0 || peak <= maxPeak ? 1 : maxPeak / peak;
 
-export const stemScales = (peaks: StemValues): StemValues => ({
-  instrumental: peakScale(peaks.instrumental),
-  lead: peakScale(peaks.lead),
-  backing: peakScale(peaks.backing),
-});
+export const storedScale = (peaks: StemValues): number =>
+  peakScale(Math.max(peaks.instrumental, peaks.lead, peaks.backing));
 
 export type StemRegion = {
   vocals: Float32Array[];
   backing: Float32Array[];
   mixture: Float32Array[];
   offset: number;
+  gain: number;
 };
 
 export type SeparatedStems = Record<StemName, Float32Array<ArrayBuffer>>;
@@ -52,9 +50,10 @@ export const separateStems = (region: StemRegion): SeparatedStems => {
     const mixture = region.mixture[channel];
     for (let frame = 0; frame < frames; frame += 1) {
       const at = frame * stereoChannels + channel;
-      stems.backing[at] = backing[frame];
-      stems.instrumental[at] = mixture[region.offset + frame] - vocals[frame];
-      stems.lead[at] = vocals[frame] - backing[frame];
+      stems.backing[at] = backing[frame] * region.gain;
+      stems.instrumental[at] =
+        (mixture[region.offset + frame] - vocals[frame]) * region.gain;
+      stems.lead[at] = (vocals[frame] - backing[frame]) * region.gain;
     }
   }
   return stems;

@@ -7,6 +7,7 @@ import {
   playerProcessorName,
 } from './protocol.cross.js';
 import { type CompileStretch } from './stretchModule.js';
+import { limitWorkletStart } from './workletStart.js';
 
 export type PlayerAudioThread = {
   sampleRate: number;
@@ -41,25 +42,28 @@ export const createWorkletAudioThread =
       outputChannelCount: [2],
     });
     node.connect(options.audioOutput.getOutputNode());
+    const running = () => context.state === 'running';
+    const watchRunning = (listener: () => void) => {
+      context.addEventListener('statechange', listener);
+      return () => {
+        context.removeEventListener('statechange', listener);
+      };
+    };
+    const port = limitWorkletStart(node.port, { running, watchRunning });
     return {
       sampleRate: context.sampleRate,
-      port: node.port,
+      port,
       createChannel: () => new MessageChannel(),
       stretchModule,
-      running: () => context.state === 'running',
-      watchRunning: (listener) => {
-        context.addEventListener('statechange', listener);
-        return () => {
-          context.removeEventListener('statechange', listener);
-        };
-      },
+      running,
+      watchRunning,
       onError: (listener) => {
         node.onprocessorerror = (event) => {
           listener(event.message);
         };
       },
       close: () => {
-        node.port.close();
+        port.close();
         node.disconnect();
       },
       input: createWorkletInput(context, node),
