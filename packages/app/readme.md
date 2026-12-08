@@ -221,6 +221,10 @@ Android, and on iOS the unified log of a debug build only: Tauri keeps a release
 lines back. In `logcat` each of them has the tag `RustStdoutStderr` and the priority Info,
 so a filter by priority finds no error: the level is the first word of the text.
 
+What the native engine tells the page of a failure, of its output closed or open
+again and of a microphone lost is a line of the log too (`src-tauri/src/engine.rs`),
+so the log keeps what a notice said.
+
 ## Toolchain
 
 - Android: `ANDROID_HOME`, `NDK_HOME` and `ANDROID_NDK_HOME` at the same NDK,
