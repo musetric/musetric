@@ -114,6 +114,8 @@ The native engine opens its microphone itself, and the system's session only nam
 it: on iOS `audioSession/engineDevices.ts`, over the browser's session, takes the
 inputs, the output of the route, their changes, the permission and the settings from
 the app and names a device by its port's UID, so the page never opens one through `getUserMedia` there.
+A microphone that the engine loses is told by the bridge's `microphoneLost`, and the
+calibration's preview opens one again, as it does when the device or the output changes.
 
 A try of a loop stays with the page in the browser, in the memory of the project's
 worker. The native engine sings it into the memory of the app's process and plays it

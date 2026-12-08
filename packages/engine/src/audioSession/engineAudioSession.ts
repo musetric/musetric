@@ -10,6 +10,7 @@ export type EngineMicrophone = {
   whenInputLatencyMeasured: () => Promise<void>;
   exactRoundTripLatency?: number;
   subscribeRoundTrip?: (listener: () => void) => () => void;
+  whenLost?: () => Promise<string>;
   outputLatency?: number;
   createSource: () => AudioNode;
 };

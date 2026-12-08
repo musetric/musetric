@@ -161,6 +161,15 @@ export const createCalibrationPreview = (
 
         unwatchRoundTrip = previewMicrophone.subscribeRoundTrip?.(estimate);
         unwatchLevel = audio.watchLevel(previewMicrophone, showLevel);
+        void previewMicrophone.whenLost?.().then((reason) => {
+          if (!isStale()) {
+            console.error(
+              'The engine lost the microphone of the preview',
+              reason,
+            );
+            void openInput();
+          }
+        });
       } catch (error) {
         failInput(error);
       }

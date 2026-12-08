@@ -199,9 +199,11 @@ describe('a calibration through the native engine', () => {
 
 const clicks = Array.from({ length: 5 }, () => 'clear' as const);
 
-const openDialog = () => {
+const openDialog = (refusedOpenings: number[] = []) => {
   const listeners = new Set<(event: NativeEvent) => void>();
   const asked: number[] = [];
+  const watched: boolean[] = [];
+  let openings = 0;
   const bridge = fake<NativeBridge>({
     listen: (listener: (event: NativeEvent) => void) => {
       listeners.add(listener);
@@ -209,10 +211,21 @@ const openDialog = () => {
         listeners.delete(listener);
       };
     },
-    openMicrophone: async () =>
-      Promise.resolve({ microphone: 1, deviceId: '7', latencyFrames: 8640 }),
+    openMicrophone: async () => {
+      openings += 1;
+      return refusedOpenings.includes(openings)
+        ? Promise.reject(new Error('the device is gone'))
+        : Promise.resolve({
+            microphone: openings,
+            deviceId: '7',
+            latencyFrames: 8640,
+          });
+    },
     closeMicrophone: async () => Promise.resolve(),
-    watchInputLevel: async () => Promise.resolve(),
+    watchInputLevel: async (watching: boolean) => {
+      watched.push(watching);
+      return Promise.resolve();
+    },
     calibrate: async (searchOffsetFrames: number) => {
       asked.push(searchOffsetFrames);
       return Promise.resolve({ clickCount: 5, seconds: 5.35 });
@@ -223,6 +236,7 @@ const openDialog = () => {
     prepareNativeInput: async () => Promise.resolve({}),
     enumerateDevices: async () => Promise.resolve([]),
     subscribeDevices: () => () => undefined,
+    readMicrophoneDenial: () => undefined,
   });
   const store = createStore(initialEngineState);
   const calibration = createEngineCalibration({
@@ -251,7 +265,7 @@ const openDialog = () => {
       listener(read);
     }
   };
-  return { calibration, store, post, asked };
+  return { calibration, store, post, asked, watched };
 };
 
 const nextTask = async () =>
@@ -325,6 +339,39 @@ describe('a calibration of the native engine in the dialog', () => {
     const state = store.get();
     expect(state.calibrationError).toBe('outputLagGrew');
     expect(state.latencySource).toBe('estimated');
+    close();
+  });
+
+  it('opens a microphone again when the engine lost the one it heard', async () => {
+    const { calibration, store, post, watched } = openDialog();
+    const close = calibration.openPreview();
+    await vi.waitFor(() => {
+      expect(watched).toEqual([true]);
+    });
+
+    post({ type: 'microphoneLost', microphone: 7, reason: 'an older one' });
+    post({ type: 'microphoneLost', microphone: 1, reason: 'it was unplugged' });
+
+    await vi.waitFor(() => {
+      expect(watched).toEqual([true, false, true]);
+    });
+    expect(store.get().calibrationError).toBeUndefined();
+    close();
+  });
+
+  it('shows that the microphone is gone when it can open none again', async () => {
+    const { calibration, store, post, watched } = openDialog([2]);
+    const close = calibration.openPreview();
+    await vi.waitFor(() => {
+      expect(watched).toEqual([true]);
+    });
+
+    post({ type: 'microphoneLost', microphone: 1, reason: 'it was unplugged' });
+
+    await vi.waitFor(() => {
+      expect(store.get().calibrationError).toBe('preview');
+    });
+    expect(watched).toEqual([true, false]);
     close();
   });
 });
