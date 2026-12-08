@@ -213,7 +213,7 @@ export const createEnginePlayer = (
     session,
     queue,
     revive,
-    wake: async () => outputClock.wake(),
+    outputClock,
     getEnginePlayback: () => enginePlayback,
   });
 

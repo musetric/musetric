@@ -50,6 +50,23 @@ describe('the commands of the player', () => {
     expect(isPlaying(seam.store.get())).toBe(false);
   });
 
+  it('fails a take whose output does not wake and says the sound stopped', async () => {
+    const seam = await open();
+    const errors = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    onTestFinished(() => {
+      errors.mockRestore();
+    });
+    seam.failWake(new Error('The output did not resume in 5000 ms'));
+    await seam.player.record(1);
+    expect(errors).toHaveBeenCalledOnce();
+    expect(seam.host).toEqual([]);
+    expect(seam.store.get().session).toBe('idle');
+    expect(seam.store.get().take).toBe('none');
+    expect(seam.store.get().outputClosed).toBe(true);
+  });
+
   it('keeps a take playing when the ack of an earlier seek comes after it began', async () => {
     const seam = await open();
     seam.player.seek(rate, 'player');
