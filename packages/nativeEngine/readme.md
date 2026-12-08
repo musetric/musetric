@@ -84,6 +84,35 @@ without it.
 A capture set in the middle of a take goes on with it at its own `latency_frames`,
 and what was not heard between the two is missing.
 
+`monitor::monitor(options)` gives a `Monitor`, the user's own voice in the output
+([#1496](https://github.com/musetric/musetric/issues/1496)), which
+`control.set_monitor` sends to the callback, and a `MonitorWatch` of its counts, or
+refuses a `cushion_frames` outside 1 to 2048. It needs a `Reader` of its own, never
+the capture's, so the take reads what it read without it:
+
+- Each call of `fill` reads all that the reader holds, whatever the level and also
+  beside a failed engine, since an input of AAudio's MMAP that is not read for 80 ms
+  runs over and stays a whole buffer behind. It adds the newest frames to both
+  channels of what the call plays, after the song and not in its quantum, which would
+  hold them up to 128 frames more: the voice is heard one call and
+  `cushion_frames` after the frame was captured, at any size of a call. The caller
+  gives a cushion of at least the microphone's burst; a smaller one leaves gaps.
+- It plays once it holds a call and the cushion, and from then on keeps the cushion:
+  what a faster microphone heaps up beyond another cushion for 0.1 s, or beyond 50 ms
+  at once, is dropped, and so is what runs over its ring of 8192 frames after a
+  stall. A slower microphone that leaves the voice short, a break in the frames, and
+  a new run are gaps, after which it waits for the cushion again. Each change of the
+  frames joins through the seam of the take, and a monitor taken back or replaced
+  fades out over one more call, so nothing clicks.
+- A run of another rate than 48 kHz is refused until a run of 48 kHz comes, and
+  samples no microphone gives are silent. `control.set_monitor_level` sets its level,
+  reached over one call; a failed engine plays it at zero. The voice is held under
+  full scale beside the song: a frame where they would pass it lowers the voice at
+  once, and the voice comes back over 50 ms. The song is never changed.
+- A reader that panics, or gives more frames than it was asked for, ends the
+  monitor alone: the callback gives it back, `counts().failed` says so, and the song
+  and the take go on.
+
 The feature `measure` adds the measure build's gain of the output, a fault
 injected into the audio thread, the tap of the input, which hands the page
 each quantum the microphone gave before a phone's processing, by the frame of
@@ -222,9 +251,9 @@ it takes the last state and sends nothing back:
 take on a fourth thread and needs no hold on the `Native` while it waits:
 
 - `open` answers once the callback hears sound that has its place, about 0.5 s on
-  a phone, with the device the system gave and `latency_frames`, the round trip of
-  the take: the latency of the output at that moment and 150 ms, the margin
-  measured on both phones
+  a phone, with the device the system gave and `latency_frames`, the round trip
+  through which it hears the song: the latency of the output at that moment and
+  150 ms, the margin measured on both phones
   ([#1495](https://github.com/musetric/musetric/issues/1495)). It refuses an output
   without a position, beside which a take would have no place, and gives up on a
   microphone that is silent for 3 s.
@@ -241,6 +270,22 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
   and only then says why through the request's `lost`. `lost` runs on this
   thread and only passes the word on: a `close` or an `open` inside it would wait
   for the thread it runs on, forever.
+- An output that stays slower than the round trip for half a second, as when the
+  system names a slower default output while the microphone is open, would leave
+  the microphone deaf: each of its frames would come too late. A take holds the
+  round trip of its microphone from its start until the microphone closes, even
+  after the take ended. While it is held, a slower output closes the microphone
+  and cuts the take if it still runs (`Cut::Output`). Before the first take, the
+  round trip moves to the latency of the output and the margin, and the capture
+  hears through it from then, so the level and the calibration hear the song
+  again. The request's `moved` tells the page the new `latency_frames` on this
+  thread before the capture hears through it, while the engine's state is held, so
+  the page hears of the move before any notice heard through the new round trip;
+  like `lost`, it only passes the word on. A take on a microphone whose round trip
+  moved after `open` answered is refused (`Refused::MicrophoneMoved`), since the
+  page has timed it by the old one. The page shows nothing for it and nothing
+  retries it: the user presses Record again, which opens a new microphone. A move
+  before the answer is in the answer.
 - `close` and the next `open` return when the device is released, and interrupt an
   opening that waits. An `open` asked while a `close` waits begins after it, so one
   microphone never takes back the capture of the next. The reader comes back from
@@ -298,7 +343,14 @@ messenger does the rest:
   that is heard. The latency it measures is the whole way of the take, the round trip
   of the microphone and what the positions of the streams do not know, so it takes
   the place of both. A quantum that did not reach the messenger fails it, since a
-  click could have been in it.
+  click could have been in it, and so does a round trip that moved during it, since
+  its clicks would be measured through two; the page, told of the move first, says
+  that the output plays later. A `Failed` names which of these, or a failed audio
+  thread, or an input that is not finite, and the page logs that reason. Each
+  `Notice` goes with the round trip through which it heard, and the page saves the
+  latency against that one: a round trip that moves after the last quantum of a
+  calibration can reach the page before its `Done`, which was still measured
+  through the old one.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`, and on macOS and iOS those of the microphone's callback in the
@@ -536,8 +588,9 @@ record once, when it is undetermined, and opens the app's settings.
   `Losses::late_frames` counts those that the device did give, but too late:
   `latency_frames` is chosen so that it stays zero. Both count frames at 48 kHz,
   and no frame twice.
-- `control` refuses to start a take while no capture is set or before it is ready,
-  and a take whose capture is taken back ends with what it holds.
+- `control` refuses to start a take while no capture is set, before it is ready or
+  once its round trip moved, and a take whose capture is taken back ends with what
+  it holds.
 - A panic in the callback is caught at its edge: the engine goes silent,
   `events` reports the failure after the words posted before it, counting
   those that found no room, and only a restart, which brings a new player,
@@ -559,11 +612,21 @@ record once, when it is undetermined, and opens the app's settings.
   take's, through a simulated microphone and clock: a voice lies where it was sung
   at every rate of the device and over a change of it, under a drift and noisy
   positions, over lost and late frames, broken samples and an output that stalled,
-  and the callback never allocates. `tests/studio` holds the input thread's against
-  a fake microphone and output: a take lies by the positions of both, a lost
-  microphone keeps its sound to the last frames and is told once it is closed, and
+  and the callback never allocates; the take is the same bit for bit while a monitor
+  reads a second input of the same microphone. `tests/monitor.rs` holds the monitor's
+  against a simulated microphone: it is heard one call and the cushion late at calls
+  of 96 to 4096 frames, at its level on both channels and under full scale, drops what
+  a faster microphone heaps up, at once past 50 ms and after a stall, fades over the
+  gaps of a slower one, over a break, a change of its level and its removal,
+  silences broken samples, refuses another rate until 48 kHz comes back, drains its
+  microphone at level zero and beside a failed engine but no more once taken back,
+  and a reader that panics ends it alone.
+  `tests/studio` holds the input thread's against a fake microphone and output: a
+  take lies by the positions of both, a lost microphone keeps its sound to the last
+  frames and is told once it is closed, and
   one that is refused, silent or closed while it opens leaves nothing open. There too:
   each end of a take above, the places of lost and late frames, nothing of a take
   on the page, a try of a loop that is whole, plays from memory and goes when the page
   lists it no more, and a calibration that finds how far behind the song the microphone
-  hears it.
+  hears it, also once an output became slower while no take ran, and one that fails
+  when that happens during it.

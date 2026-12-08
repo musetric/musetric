@@ -1,0 +1,782 @@
+#[cfg(test)]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "the scene lasts seconds, so its frames are exact in every number type"
+)]
+mod tests {
+    use std::{
+        f64::consts::TAU,
+        ops::Range,
+        sync::{
+            Arc, Mutex, MutexGuard,
+            atomic::{AtomicBool, Ordering},
+        },
+    };
+
+    use musetric_dsp::render::CHANNELS;
+    use musetric_native_engine::{
+        Callback, Engine,
+        capture::{Read, Reader, Run},
+        monitor::{Monitor, MonitorCounts, MonitorError, MonitorOptions, MonitorWatch, monitor},
+        open,
+    };
+
+    #[global_allocator]
+    static COUNTED_ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
+
+    const RATE: u32 = 48_000;
+    const PERIOD: i64 = 4_999;
+    const STEP: f32 = 1.0 / 8_192.0;
+    const SINE_HZ: f64 = 220.0;
+    const SINE_LEVEL: f64 = 0.5;
+    const LOUD_LEVEL: f64 = 3.0;
+    const SEAM_FRAMES: usize = 256;
+    const STEEPEST: f32 = 0.02;
+
+    #[derive(Clone, Copy)]
+    enum Sound {
+        Ramp,
+        Sine,
+        Loud,
+    }
+
+    impl Sound {
+        fn at(self, frame: i64) -> f32 {
+            let sine = libm::sin(TAU * SINE_HZ * frame as f64 / f64::from(RATE));
+            match self {
+                Self::Ramp => (frame.rem_euclid(PERIOD) + 1) as f32 * STEP,
+                Self::Sine => (SINE_LEVEL * sine) as f32,
+                Self::Loud => (LOUD_LEVEL * sine) as f32,
+            }
+        }
+    }
+
+    #[derive(Clone)]
+    struct Weather {
+        burst: i64,
+        drift: f64,
+        rate: u32,
+        sound: Sound,
+        jump: Option<(i64, i64)>,
+        change: Option<i64>,
+        flood: Option<(usize, i64)>,
+        broken: Range<i64>,
+        loud: Range<i64>,
+    }
+
+    impl Weather {
+        const fn fair(burst: i64) -> Self {
+            Self {
+                burst,
+                drift: 0.0,
+                rate: RATE,
+                sound: Sound::Ramp,
+                jump: None,
+                change: None,
+                flood: None,
+                broken: 0..0,
+                loud: 0..0,
+            }
+        }
+
+        fn captured(&self, frame: usize) -> f64 {
+            let flooded = match self.flood {
+                Some((at, extra)) if frame >= at => extra as f64,
+                _ => 0.0,
+            };
+            frame as f64 * (1.0 + self.drift) + flooded
+        }
+
+        fn run(&self, index: i64) -> Run {
+            match self.change {
+                Some(at) if index >= at => Run {
+                    number: 1,
+                    rate: RATE,
+                },
+                _ => Run {
+                    number: 0,
+                    rate: self.rate,
+                },
+            }
+        }
+    }
+
+    struct Device {
+        weather: Weather,
+        produced: i64,
+        read: i64,
+    }
+
+    impl Device {
+        fn sample(&self, index: i64) -> f32 {
+            if self.weather.broken.contains(&index) {
+                return f32::NAN;
+            }
+            if self.weather.loud.contains(&index) {
+                return 50.0;
+            }
+            self.weather.sound.at(index)
+        }
+
+        fn number(&self, index: i64) -> i64 {
+            match self.weather.jump {
+                Some((at, by)) if index >= at => index + by,
+                _ => index,
+            }
+        }
+
+        fn read(&mut self, samples: &mut [f32]) -> Read {
+            let first = self.read;
+            let stops = [self.weather.jump.map(|(at, _)| at), self.weather.change];
+            let end = stops
+                .into_iter()
+                .flatten()
+                .filter(|stop| first < *stop)
+                .fold(self.produced.min(first + samples.len() as i64), i64::min);
+            let count = (end - first).max(0) as usize;
+            for (offset, sample) in samples[..count].iter_mut().enumerate() {
+                *sample = self.sample(first + offset as i64);
+            }
+            self.read = first + count as i64;
+            Read {
+                run: self.weather.run(first),
+                frame: self.number(first),
+                count,
+            }
+        }
+    }
+
+    fn locked(device: &Mutex<Device>) -> MutexGuard<'_, Device> {
+        device.lock().expect("no thread of the test panicked")
+    }
+
+    struct Microphone {
+        device: Arc<Mutex<Device>>,
+        reads_left: Option<usize>,
+        dropped: Arc<AtomicBool>,
+    }
+
+    impl Reader for Microphone {
+        fn read(&mut self, samples: &mut [f32]) -> Read {
+            if let Some(left) = &mut self.reads_left {
+                assert!(*left > 0, "the microphone's driver broke");
+                *left -= 1;
+            }
+            locked(&self.device).read(samples)
+        }
+    }
+
+    impl Drop for Microphone {
+        fn drop(&mut self) {
+            self.dropped.store(true, Ordering::Relaxed);
+        }
+    }
+
+    struct Silent;
+
+    impl Reader for Silent {
+        fn read(&mut self, _samples: &mut [f32]) -> Read {
+            Read {
+                run: Run::first(RATE),
+                frame: 0,
+                count: 0,
+            }
+        }
+    }
+
+    struct Greedy;
+
+    impl Reader for Greedy {
+        fn read(&mut self, samples: &mut [f32]) -> Read {
+            Read {
+                run: Run::first(RATE),
+                frame: 0,
+                count: samples.len() + 1,
+            }
+        }
+    }
+
+    fn fill(callback: &mut Callback, output: &mut [f32], counted: bool) {
+        if counted {
+            assert_no_alloc::assert_no_alloc(|| callback.fill(output));
+        } else {
+            callback.fill(output);
+        }
+    }
+
+    fn quiet(cushion_frames: usize) -> Box<Monitor> {
+        let (quiet, _) = monitor(MonitorOptions {
+            reader: Box::new(Silent),
+            run: Run::first(RATE),
+            cushion_frames,
+        })
+        .expect("the cushion fits");
+        quiet
+    }
+
+    struct Stand {
+        engine: Engine,
+        device: Arc<Mutex<Device>>,
+        watch: MonitorWatch,
+        dropped: Arc<AtomicBool>,
+        callback_frames: usize,
+        callbacks: usize,
+        output: Vec<f32>,
+        crossed: Vec<usize>,
+    }
+
+    impl Stand {
+        fn open(weather: Weather, callback_frames: usize, cushion_frames: usize) -> Self {
+            Self::open_with(weather, callback_frames, cushion_frames, None)
+        }
+
+        fn open_with(
+            weather: Weather,
+            callback_frames: usize,
+            cushion_frames: usize,
+            reads_left: Option<usize>,
+        ) -> Self {
+            let mut engine = open(RATE);
+            let run = weather.run(0);
+            let device = Arc::new(Mutex::new(Device {
+                weather,
+                produced: 0,
+                read: 0,
+            }));
+            let dropped = Arc::new(AtomicBool::new(false));
+            let (heard, watch) = monitor(MonitorOptions {
+                reader: Box::new(Microphone {
+                    device: Arc::clone(&device),
+                    reads_left,
+                    dropped: Arc::clone(&dropped),
+                }),
+                run,
+                cushion_frames,
+            })
+            .expect("the cushion fits");
+            engine
+                .control
+                .set_monitor(Some(heard))
+                .expect("the monitor is sent");
+            Self {
+                engine,
+                device,
+                watch,
+                dropped,
+                callback_frames,
+                callbacks: 0,
+                output: Vec::new(),
+                crossed: Vec::new(),
+            }
+        }
+
+        fn play(&mut self, seconds: f64) {
+            self.pass(seconds, true);
+            assert_eq!(
+                assert_no_alloc::violation_count(),
+                0,
+                "a callback allocated or freed"
+            );
+        }
+
+        fn fail_until(&mut self, seconds: f64) {
+            self.engine
+                .control
+                .inject_fault()
+                .expect("the fault is sent");
+            self.pass(seconds, false);
+        }
+
+        fn stall_until(&mut self, seconds: f64) {
+            self.callbacks = (seconds * f64::from(RATE)) as usize / self.callback_frames;
+        }
+
+        fn set_level(&mut self, level: f32) {
+            self.engine
+                .control
+                .set_monitor_level(level)
+                .expect("the level is sent");
+        }
+
+        fn pass(&mut self, seconds: f64, counted: bool) {
+            let until = (seconds * f64::from(RATE)) as usize / self.callback_frames;
+            let mut output = vec![0.0; CHANNELS * self.callback_frames];
+            while self.callbacks < until {
+                let mut device = locked(&self.device);
+                let burst = device.weather.burst;
+                let heard = device
+                    .weather
+                    .captured(self.callbacks * self.callback_frames)
+                    as i64;
+                device.produced = device.produced.max(heard / burst * burst);
+                drop(device);
+                let before = self.counts();
+                fill(&mut self.engine.callback, &mut output, counted);
+                let after = self.counts();
+                let crossed = after.drops > before.drops || after.gaps > before.gaps;
+                self.crossed
+                    .extend(crossed.then_some(self.output.len() / CHANNELS));
+                self.output.extend_from_slice(&output);
+                self.callbacks += 1;
+            }
+        }
+
+        fn counts(&self) -> MonitorCounts {
+            self.watch.counts()
+        }
+
+        fn left(&self) -> impl Iterator<Item = f32> + '_ {
+            self.output.iter().step_by(CHANNELS).copied()
+        }
+
+        fn unread(&self) -> i64 {
+            let device = locked(&self.device);
+            device.produced - device.read
+        }
+
+        fn first_sound(&self) -> usize {
+            self.left()
+                .position(|sample| sample != 0.0)
+                .expect("the voice should sound")
+        }
+
+        fn settled(&self, frame: usize, first: usize) -> bool {
+            frame >= first + SEAM_FRAMES
+                && self
+                    .crossed
+                    .iter()
+                    .all(|crossed| frame < *crossed || frame >= crossed + 2 * SEAM_FRAMES)
+        }
+
+        fn latencies(&self, level: f32) -> Vec<i64> {
+            self.latencies_from(level, 0)
+        }
+
+        fn latencies_from(&self, level: f32, from: usize) -> Vec<i64> {
+            let first = self.first_sound().max(from);
+            let weather = locked(&self.device).weather.clone();
+            self.left()
+                .enumerate()
+                .filter(|(frame, _)| self.settled(*frame, first))
+                .map(|(frame, sample)| {
+                    let residue = (sample / level / STEP).round() as i64 - 1;
+                    let heard = weather.captured(frame).round() as i64;
+                    (heard - residue).rem_euclid(PERIOD)
+                })
+                .collect()
+        }
+
+        fn steepest(&self) -> f32 {
+            let left: Vec<f32> = self.left().collect();
+            left.windows(2)
+                .map(|pair| (pair[1] - pair[0]).abs())
+                .fold(0.0, f32::max)
+        }
+    }
+
+    #[test]
+    fn plays_the_newest_frames_behind_its_cushion() {
+        let sizes = [
+            (192, 96),
+            (96, 192),
+            (96, 96),
+            (144, 96),
+            (1_152, 96),
+            (2_048, 128),
+            (4_096, 256),
+        ];
+        for (callback_frames, burst) in sizes {
+            let cushion = burst as usize;
+            let mut stand = Stand::open(Weather::fair(burst), callback_frames, cushion);
+            stand.play(3.0);
+            let latencies = stand.latencies(1.0);
+            assert!(latencies.len() > 100_000);
+            let expected = (callback_frames + cushion) as i64;
+            assert!(
+                latencies.iter().all(|latency| *latency == expected),
+                "calls of {callback_frames} and bursts of {burst} should hear the voice {expected} frames late"
+            );
+            let counts = stand.counts();
+            assert_eq!((counts.gaps, counts.drops, counts.broken_frames), (0, 0, 0));
+            assert!(stand.unread() < burst);
+        }
+    }
+
+    #[test]
+    fn adds_its_voice_to_both_channels_at_its_level() {
+        let mut stand = Stand::open(Weather::fair(96), 192, 96);
+        stand.set_level(0.25);
+        stand.play(2.0);
+        assert!(stand.latencies(0.25).iter().all(|latency| *latency == 288));
+        for frame in stand.output.as_chunks::<CHANNELS>().0 {
+            assert_eq!(frame[0].to_bits(), frame[1].to_bits());
+            assert!(frame[0] <= PERIOD as f32 * STEP * 0.25);
+        }
+    }
+
+    #[test]
+    fn holds_a_loud_voice_under_full_scale() {
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Loud,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.play(2.0);
+        let loudest = stand
+            .output
+            .iter()
+            .fold(0.0_f32, |loudest, sample| loudest.max(sample.abs()));
+        assert!(
+            (0.9..=1.0).contains(&loudest),
+            "the loudest sample is {loudest}"
+        );
+    }
+
+    #[test]
+    fn drains_its_microphone_at_level_zero() {
+        let mut stand = Stand::open(Weather::fair(96), 192, 96);
+        stand.set_level(0.0);
+        stand.play(2.0);
+        assert!(stand.output.iter().all(|sample| *sample == 0.0));
+        assert!(stand.unread() < 96);
+        assert!(stand.counts().played_frames > 90_000);
+    }
+
+    #[test]
+    fn glides_to_a_new_level() {
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Sine,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.play(1.0);
+        stand.set_level(0.0);
+        stand.play(1.5);
+        stand.set_level(1.0);
+        stand.play(2.0);
+        assert!(stand.steepest() < STEEPEST, "a change of the level clicked");
+        assert!(
+            stand.output[CHANNELS * 60_000..CHANNELS * 70_000]
+                .iter()
+                .all(|sample| *sample == 0.0)
+        );
+    }
+
+    #[test]
+    fn drops_what_a_faster_microphone_heaps_up() {
+        let mut stand = Stand::open(
+            Weather {
+                drift: 0.002,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.play(20.0);
+        let counts = stand.counts();
+        assert!(counts.drops >= 3, "{counts:?}");
+        assert_eq!(counts.gaps, 0);
+        let latencies = stand.latencies(1.0);
+        let latest = latencies.iter().copied().max().expect("the voice sounds");
+        assert!(
+            latest <= 288 + 2 * 96 + 32,
+            "the voice lagged {latest} frames"
+        );
+        let earliest = latencies.iter().copied().min().expect("the voice sounds");
+        assert!(earliest >= 287, "the voice came {earliest} frames late");
+    }
+
+    #[test]
+    fn drops_a_heap_beyond_fifty_milliseconds_at_once() {
+        for (extra, from, to) in [(2_976, 48_000, 48_000), (1_536, 52_600, 52_800)] {
+            let mut stand = Stand::open(
+                Weather {
+                    flood: Some((48_000, extra)),
+                    ..Weather::fair(96)
+                },
+                192,
+                96,
+            );
+            stand.play(2.0);
+            assert_eq!(stand.counts().drops, 1);
+            let crossed = stand.crossed[0];
+            assert!(
+                (from..=to).contains(&crossed),
+                "{extra} frames heaped up were dropped at {crossed}"
+            );
+            let after = stand.latencies_from(1.0, crossed);
+            assert!(after.len() > 40_000);
+            assert!(after.iter().all(|latency| *latency == 288));
+        }
+    }
+
+    #[test]
+    fn drops_what_ran_over_while_the_output_stalled() {
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Sine,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.play(1.0);
+        stand.stall_until(1.3);
+        stand.play(2.5);
+        let counts = stand.counts();
+        assert!(counts.dropped_frames > 14_000, "{counts:?}");
+        assert_eq!(counts.gaps, 0);
+        assert!(stand.steepest() < STEEPEST, "the stall clicked");
+        assert!(stand.unread() < 96);
+    }
+
+    #[test]
+    fn fades_over_the_gaps_of_a_slower_microphone() {
+        let mut stand = Stand::open(
+            Weather {
+                drift: -0.002,
+                sound: Sound::Sine,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.play(20.0);
+        let counts = stand.counts();
+        assert!((5..60).contains(&counts.gaps), "{counts:?}");
+        assert_eq!(counts.drops, 0);
+        assert!(stand.steepest() < STEEPEST, "a gap clicked");
+    }
+
+    #[test]
+    fn fades_over_a_break_in_the_frames() {
+        let mut stand = Stand::open(
+            Weather {
+                jump: Some((48_000, 5_000)),
+                sound: Sound::Sine,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.play(3.0);
+        let counts = stand.counts();
+        assert_eq!((counts.gaps, counts.drops), (1, 0));
+        assert!(stand.steepest() < STEEPEST, "the break clicked");
+    }
+
+    #[test]
+    fn silences_samples_no_microphone_gives() {
+        let mut stand = Stand::open(
+            Weather {
+                broken: 48_000..48_010,
+                loud: 60_000..60_005,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.play(2.0);
+        assert_eq!(stand.counts().broken_frames, 15);
+        assert!(
+            stand
+                .output
+                .iter()
+                .all(|sample| sample.is_finite() && sample.abs() <= PERIOD as f32 * STEP)
+        );
+    }
+
+    #[test]
+    fn refuses_another_rate_until_one_of_48_khz() {
+        let mut stand = Stand::open(
+            Weather {
+                rate: 44_100,
+                change: Some(48_000),
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.play(0.9);
+        let counts = stand.counts();
+        assert!(counts.refused);
+        assert_eq!(counts.played_frames, 0);
+        assert!(stand.output.iter().all(|sample| *sample == 0.0));
+        assert!(stand.unread() < 96);
+        stand.play(3.0);
+        assert!(!stand.counts().refused);
+        let latencies = stand.latencies(1.0);
+        assert!(latencies.len() > 90_000);
+        assert!(latencies.iter().all(|latency| *latency == 288));
+    }
+
+    #[test]
+    fn keeps_draining_while_the_engine_failed() {
+        let mut stand = Stand::open(Weather::fair(96), 192, 96);
+        stand.play(1.0);
+        stand.fail_until(1.01);
+        let silent_from = stand.output.len();
+        stand.play(2.0);
+        assert!(
+            stand.output[silent_from..]
+                .iter()
+                .all(|sample| *sample == 0.0)
+        );
+        assert!(stand.unread() < 96);
+        stand.engine.control.restart().expect("the restart is sent");
+        let revived_from = stand.output.len();
+        stand.play(3.0);
+        assert!(
+            stand.output[revived_from..]
+                .iter()
+                .any(|sample| *sample != 0.0)
+        );
+    }
+
+    #[test]
+    fn fades_out_when_replaced_or_taken_back() {
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Sine,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.play(1.0);
+        stand
+            .engine
+            .control
+            .set_monitor(Some(quiet(96)))
+            .expect("the monitor is replaced");
+        stand.play(1.5);
+        assert!(stand.steepest() < STEEPEST, "the replaced monitor clicked");
+        assert!(
+            stand.output[CHANNELS * 48_500..]
+                .iter()
+                .all(|sample| *sample == 0.0)
+        );
+
+        let mut taken = Stand::open(
+            Weather {
+                sound: Sound::Sine,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        taken.play(1.0);
+        taken
+            .engine
+            .control
+            .set_monitor(None)
+            .expect("the monitor is taken back");
+        taken.play(1.5);
+        assert!(
+            taken.steepest() < STEEPEST,
+            "the monitor taken back clicked"
+        );
+    }
+
+    #[test]
+    fn is_freed_off_the_callback_once_taken_back() {
+        let mut stand = Stand::open(Weather::fair(96), 192, 96);
+        stand.play(0.5);
+        stand
+            .engine
+            .control
+            .set_monitor(None)
+            .expect("the monitor is taken back");
+        stand.play(0.6);
+        assert!(!stand.dropped.load(Ordering::Relaxed));
+        stand.engine.control.collect();
+        assert!(stand.dropped.load(Ordering::Relaxed));
+        let unread = stand.unread();
+        stand.play(1.0);
+        assert!(
+            stand.unread() > unread,
+            "a monitor taken back reads no more"
+        );
+    }
+
+    #[test]
+    fn ends_alone_when_its_reader_panics() {
+        let mut stand = Stand::open_with(Weather::fair(96), 192, 96, Some(200));
+        stand.pass(1.0, false);
+        assert!(stand.counts().failed);
+        stand.engine.control.collect();
+        assert!(stand.dropped.load(Ordering::Relaxed));
+        hears_a_new_monitor(&mut stand);
+    }
+
+    #[test]
+    fn ends_alone_when_its_reader_gives_more_than_it_was_asked() {
+        let mut stand = Stand::open(Weather::fair(96), 192, 96);
+        stand.play(1.0);
+        let (greedy, watch) = monitor(MonitorOptions {
+            reader: Box::new(Greedy),
+            run: Run::first(RATE),
+            cushion_frames: 96,
+        })
+        .expect("the cushion fits");
+        stand
+            .engine
+            .control
+            .set_monitor(Some(greedy))
+            .expect("the monitor is sent");
+        stand.pass(1.5, false);
+        assert!(watch.counts().failed);
+        stand.engine.control.collect();
+        hears_a_new_monitor(&mut stand);
+    }
+
+    fn hears_a_new_monitor(stand: &mut Stand) {
+        let dropped = Arc::new(AtomicBool::new(false));
+        let (heard, watch) = monitor(MonitorOptions {
+            reader: Box::new(Microphone {
+                device: Arc::clone(&stand.device),
+                reads_left: None,
+                dropped,
+            }),
+            run: Run::first(RATE),
+            cushion_frames: 96,
+        })
+        .expect("the cushion fits");
+        stand
+            .engine
+            .control
+            .set_monitor(Some(heard))
+            .expect("the monitor is sent");
+        let from = stand.output.len();
+        stand.play(2.0);
+        assert!(stand.output[from..].iter().any(|sample| *sample != 0.0));
+        assert!(!watch.counts().failed);
+    }
+
+    #[test]
+    fn refuses_a_cushion_its_ring_cannot_hold() {
+        for (frames, fits) in [(0, false), (1, true), (2_048, true), (2_049, false)] {
+            let opened = monitor(MonitorOptions {
+                reader: Box::new(Silent),
+                run: Run::first(RATE),
+                cushion_frames: frames,
+            });
+            match opened {
+                Ok(_) => assert!(fits, "a cushion of {frames} frames was taken"),
+                Err(error) => {
+                    assert!(!fits, "a cushion of {frames} frames was refused");
+                    assert_eq!(error, MonitorError::Cushion(frames));
+                }
+            }
+        }
+    }
+}

@@ -286,7 +286,7 @@ mod tests {
 
         fn input_level(&self, _level: f64) {}
 
-        fn calibrated(&self, _notice: &Notice) {}
+        fn calibrated(&self, _notice: &Notice, _: Option<f64>) {}
 
         fn closed(&self, reason: &str) {
             locked(&self.closures).push(reason.to_owned());

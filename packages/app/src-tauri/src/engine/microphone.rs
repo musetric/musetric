@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use musetric_native_engine::input::{Microphone, OpenedInput};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
@@ -24,6 +26,7 @@ pub(super) struct PhoneMessage {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct OpenedMicrophone {
+    microphone: u64,
     device_id: String,
     latency_frames: f64,
 }
@@ -36,6 +39,7 @@ pub(super) struct OpenedMicrophone {
 ))]
 fn open(
     microphone: &Microphone,
+    moved: Box<dyn FnMut(f64) + Send>,
     device_id: Option<String>,
     phone: PhoneMessage,
 ) -> Result<OpenedInput, String> {
@@ -52,6 +56,7 @@ fn open(
             model: phone.model,
             built_in_ids: phone.built_in_ids,
         }),
+        moved,
         lost: Box::new(|reason| log::error!("the microphone is lost: {reason}")),
     })
 }
@@ -62,7 +67,12 @@ fn open(
     target_os = "macos",
     target_os = "windows"
 )))]
-fn open(_: &Microphone, _: Option<String>, _: PhoneMessage) -> Result<OpenedInput, String> {
+fn open(
+    _: &Microphone,
+    _: Box<dyn FnMut(f64) + Send>,
+    _: Option<String>,
+    _: PhoneMessage,
+) -> Result<OpenedInput, String> {
     Err("the native engine hears no microphone on this system yet".to_owned())
 }
 
@@ -73,13 +83,15 @@ pub(super) async fn open_microphone<R: Runtime>(
     phone: PhoneMessage,
 ) -> Result<OpenedMicrophone, String> {
     blocking(move || {
-        let microphone = app
-            .state::<Engine>()
-            .with(|native| Ok(native.microphone()))?;
+        let engine = app.state::<Engine>();
+        let microphone = engine.with(|native| Ok(native.microphone()))?;
+        let page = engine.page()?;
+        let number = engine.microphones.fetch_add(1, Ordering::Relaxed) + 1;
+        let moved = Box::new(move |latency_frames| page.round_trip(number, latency_frames));
         let OpenedInput {
             granted,
             latency_frames,
-        } = open(&microphone, device_id, phone)?;
+        } = open(&microphone, moved, device_id, phone)?;
         log::info!(
             "the native engine hears the device {} at {} Hz by {}, {latency_frames} frames behind the song",
             granted.device_id,
@@ -87,6 +99,7 @@ pub(super) async fn open_microphone<R: Runtime>(
             granted.path
         );
         Ok(OpenedMicrophone {
+            microphone: number,
             device_id: granted.device_id,
             latency_frames,
         })

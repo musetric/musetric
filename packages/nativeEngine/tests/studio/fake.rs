@@ -26,7 +26,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 40;
+const STAGES: usize = 43;
 pub(crate) const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
 const INPUT_LAG: i64 = 576;
@@ -110,7 +110,8 @@ impl Stage {
         if echo < 0 {
             return frame as f32 * CODE;
         }
-        let played = usize::try_from(frame - OUTPUT_LAG - echo).ok();
+        let lag = OUTPUT_LAG + self.slower.load(SeqCst);
+        let played = usize::try_from(frame - lag - echo).ok();
         let heard = played.and_then(|at| held(&self.played).get(at).copied());
         heard.unwrap_or(0.0) / 4.0
     }
@@ -355,6 +356,7 @@ pub(crate) struct Listener {
     pub(crate) failures: Mutex<Vec<String>>,
     pub(crate) levels: Mutex<Vec<f64>>,
     pub(crate) notices: Mutex<Vec<Notice>>,
+    pub(crate) heard_through: Mutex<Option<f64>>,
     pub(crate) clock: Mutex<Option<Clock>>,
 }
 
@@ -383,8 +385,9 @@ impl Page for Listener {
         held(&self.levels).push(level);
     }
 
-    fn calibrated(&self, notice: &Notice) {
+    fn calibrated(&self, notice: &Notice, latency_frames: Option<f64>) {
         held(&self.notices).push(notice.clone());
+        *held(&self.heard_through) = latency_frames;
     }
 }
 
@@ -463,6 +466,8 @@ pub(crate) struct Studio<const N: usize> {
     pub(crate) page: Arc<Listener>,
     pub(crate) lost: mpsc::Receiver<String>,
     losing: mpsc::Sender<String>,
+    pub(crate) moved: mpsc::Receiver<f64>,
+    moving: mpsc::Sender<f64>,
 }
 
 impl<const N: usize> Studio<N> {
@@ -472,19 +477,26 @@ impl<const N: usize> Studio<N> {
         let native = Native::start::<Speaker<N>>(Arc::new(Silence), posted, None)
             .expect("the speaker opens");
         let (losing, lost) = mpsc::channel();
+        let (moving, moved) = mpsc::channel();
         Self {
             native,
             page,
             lost,
             losing,
+            moved,
+            moving,
         }
     }
 
     pub(crate) fn request(&self) -> InputRequest {
         let losing = self.losing.clone();
+        let moving = self.moving.clone();
         InputRequest {
             device_id: Some("7".to_owned()),
             phone: None,
+            moved: Box::new(move |latency_frames| {
+                moving.send(latency_frames).ok();
+            }),
             lost: Box::new(move |reason| {
                 STAGE[N].note("told");
                 losing.send(reason.to_owned()).ok();

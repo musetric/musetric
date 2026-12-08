@@ -24,6 +24,7 @@ mod tests {
         capture::{
             CaptureClock, CaptureOptions, Captured, Losses, Moment, Read, Reader, Run, capture,
         },
+        monitor::{MonitorOptions, monitor},
         open,
     };
 
@@ -222,6 +223,18 @@ mod tests {
     impl Reader for Microphone {
         fn read(&mut self, samples: &mut [f32]) -> Read {
             locked(&self.0).read(samples)
+        }
+    }
+
+    struct SecondInput {
+        first: Arc<Mutex<Device>>,
+        own: Device,
+    }
+
+    impl Reader for SecondInput {
+        fn read(&mut self, samples: &mut [f32]) -> Read {
+            self.own.now = locked(&self.first).now;
+            self.own.read(samples)
         }
     }
 
@@ -458,6 +471,29 @@ mod tests {
             self.clock = listen(&mut self.engine, &self.device);
         }
 
+        fn monitor_the_voice(&mut self) {
+            let weather = locked(&self.device).weather.clone();
+            let run = weather.stretch(0).run;
+            let (heard, _) = monitor(MonitorOptions {
+                reader: Box::new(SecondInput {
+                    first: Arc::clone(&self.device),
+                    own: Device {
+                        weather,
+                        now: 0.0,
+                        number: 0,
+                        next: 0,
+                    },
+                }),
+                run,
+                cushion_frames: CALLBACK_FRAMES,
+            })
+            .expect("the cushion fits");
+            self.engine
+                .control
+                .set_monitor(Some(heard))
+                .expect("the monitor is sent");
+        }
+
         fn take_capture_back(&mut self) {
             self.engine
                 .control
@@ -587,6 +623,24 @@ mod tests {
             assert!((take.samples.len() as f64 / RATE - SUNG_SECONDS).abs() < 0.11);
             expect_in_place(&studio, &take, 2e-5);
         }
+    }
+
+    #[test]
+    fn records_the_same_take_while_monitoring() {
+        let mut alone = Studio::open(Weather::fair());
+        alone.sing();
+        let mut heard = Studio::open(Weather::fair());
+        heard.monitor_the_voice();
+        heard.sing();
+        let (bare, beside) = (alone.take(), heard.take());
+        assert!(bare.flushed && beside.flushed);
+        assert!(bare.start == beside.start && bare.samples == beside.samples);
+        let differs = alone
+            .output
+            .iter()
+            .zip(&heard.output)
+            .any(|(left, right)| left.to_bits() != right.to_bits());
+        assert!(differs, "the voice was not monitored");
     }
 
     #[test]

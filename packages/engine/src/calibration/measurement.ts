@@ -45,9 +45,12 @@ const listen = (listeners: CalibrationMeasurementListeners) => {
   };
   return {
     handlers,
-    done: async (seconds: number) => {
+    done: async (seconds: number, stop: Promise<void>) => {
       try {
-        return await waitWithTimeout(done.promise, Math.round(seconds * 1000));
+        return await Promise.race([
+          waitWithTimeout(done.promise, Math.round(seconds * 1000)),
+          stop.then(() => 'stopped' as const),
+        ]);
       } finally {
         settled = true;
       }
@@ -59,6 +62,7 @@ export type CalibrationMeasurementOptions = CalibrationMeasurementListeners & {
   audio: CalibrationAudio;
   sampleRate: number;
   microphone: EngineMicrophone;
+  stop: Promise<void>;
 };
 
 export type CalibrationMeasurementResult = (
@@ -66,21 +70,24 @@ export type CalibrationMeasurementResult = (
       kind: 'measured';
       latencyFrameCount: number;
       measuredLatencyFrameCounts: number[];
+      roundTripFrameCount?: number;
     }
   | { kind: 'noisy' }
   | { kind: 'quiet' }
   | { kind: 'unsteady' }
   | { kind: 'silent' }
+  | { kind: 'stopped' }
 ) & { verdicts: RecordingLatencyCalibrationClickVerdict[] };
 
 export const measureRecordingLatency = async (
   options: CalibrationMeasurementOptions,
 ): Promise<CalibrationMeasurementResult> => {
-  const { audio, sampleRate, microphone } = options;
+  const { audio, sampleRate, microphone, stop } = options;
+  const roundTripLatency = microphone.exactRoundTripLatency;
   const searchOffsetSeconds =
-    microphone.exactRoundTripLatency === undefined
+    roundTripLatency === undefined
       ? 0
-      : Math.max(0, microphone.exactRoundTripLatency - searchLeadSeconds);
+      : Math.max(0, roundTripLatency - searchLeadSeconds);
   const session = listen(options);
   const running = await audio.start({
     microphone,
@@ -96,7 +103,11 @@ export const measureRecordingLatency = async (
     }
     const done = await session.done(
       seconds + timeoutMarginSeconds + searchOffsetSeconds,
+      stop,
     );
+    if (done === 'stopped') {
+      return { kind: 'stopped', verdicts: [] };
+    }
     if (!done) {
       return { kind: 'silent', verdicts: [] };
     }
@@ -104,6 +115,11 @@ export const measureRecordingLatency = async (
     if (outcome.kind !== 'measured') {
       return { kind: outcome.kind, verdicts };
     }
+    const roundTripFrameCount =
+      done.roundTripFrameCount ??
+      (roundTripLatency === undefined
+        ? undefined
+        : roundTripLatency * sampleRate);
     return {
       kind: 'measured',
       verdicts,
@@ -112,6 +128,10 @@ export const measureRecordingLatency = async (
         sampleRate,
       ),
       measuredLatencyFrameCounts: outcome.measuredLatencyFrameCounts,
+      roundTripFrameCount:
+        roundTripFrameCount === undefined
+          ? undefined
+          : Math.round(roundTripFrameCount),
     };
   } finally {
     running.release();
