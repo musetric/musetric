@@ -11,7 +11,7 @@ repository = "https://github.com/musetric/musetric"
 [dependencies]
 futures-util = "=0.3.34"
 musetric-db = { path = "../db" }
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 tokio = { version = "=1.54.1", features = ["macros", "rt", "sync", "time"] }
 
 [lints]
