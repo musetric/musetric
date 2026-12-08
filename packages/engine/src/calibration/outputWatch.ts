@@ -33,7 +33,9 @@ export const watchCalibrationOutput = (
       await devices.refresh();
       return readOutputDeviceId(store.get()) !== output;
     },
-    lagGrew: () => microphone.exactRoundTripLatency !== roundTrip,
+    lagGrew: () =>
+      roundTrip !== undefined &&
+      (microphone.exactRoundTripLatency ?? roundTrip) > roundTrip,
     stop,
   };
 };

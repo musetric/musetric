@@ -176,9 +176,8 @@ export const createEngineCalibration = (
       }
       if (result.kind !== 'measured') {
         store.update((draft) => {
-          draft.calibrationError = output.lagGrew()
-            ? 'outputLagGrew'
-            : result.kind;
+          draft.calibrationError =
+            result.kind === 'lagGrew' ? 'outputLagGrew' : result.kind;
         });
         return false;
       }

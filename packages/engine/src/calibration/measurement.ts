@@ -76,6 +76,7 @@ export type CalibrationMeasurementResult = (
   | { kind: 'quiet' }
   | { kind: 'unsteady' }
   | { kind: 'silent' }
+  | { kind: 'lagGrew' }
   | { kind: 'stopped' }
 ) & { verdicts: RecordingLatencyCalibrationClickVerdict[] };
 
@@ -84,6 +85,10 @@ export const measureRecordingLatency = async (
 ): Promise<CalibrationMeasurementResult> => {
   const { audio, sampleRate, microphone, stop } = options;
   const roundTripLatency = microphone.exactRoundTripLatency;
+  const searchedRoundTripFrameCount =
+    roundTripLatency === undefined
+      ? undefined
+      : Math.round(roundTripLatency * sampleRate);
   const searchOffsetSeconds =
     roundTripLatency === undefined
       ? 0
@@ -112,14 +117,17 @@ export const measureRecordingLatency = async (
       return { kind: 'silent', verdicts: [] };
     }
     const { outcome, verdicts } = done;
-    if (outcome.kind !== 'measured') {
-      return { kind: outcome.kind, verdicts };
-    }
     const roundTripFrameCount =
-      done.roundTripFrameCount ??
-      (roundTripLatency === undefined
-        ? undefined
-        : roundTripLatency * sampleRate);
+      done.roundTripFrameCount === undefined
+        ? searchedRoundTripFrameCount
+        : Math.round(done.roundTripFrameCount);
+    if (outcome.kind !== 'measured') {
+      const lagGrew =
+        roundTripFrameCount !== undefined &&
+        searchedRoundTripFrameCount !== undefined &&
+        roundTripFrameCount > searchedRoundTripFrameCount;
+      return { kind: lagGrew ? 'lagGrew' : outcome.kind, verdicts };
+    }
     return {
       kind: 'measured',
       verdicts,
@@ -128,10 +136,7 @@ export const measureRecordingLatency = async (
         sampleRate,
       ),
       measuredLatencyFrameCounts: outcome.measuredLatencyFrameCounts,
-      roundTripFrameCount:
-        roundTripFrameCount === undefined
-          ? undefined
-          : Math.round(roundTripFrameCount),
+      roundTripFrameCount,
     };
   } finally {
     running.release();

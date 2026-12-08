@@ -4,12 +4,12 @@ import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type CalibrationOutputChange, useProjectStore } from '../store.js';
 
-export type CalibrationOutputChangedNoticeProps = {
+export type CalibrationOutputChangeNoticeProps = {
   change: CalibrationOutputChange;
 };
 
-export const CalibrationOutputChangedNotice: FC<
-  CalibrationOutputChangedNoticeProps
+export const CalibrationOutputChangeNotice: FC<
+  CalibrationOutputChangeNoticeProps
 > = (props) => {
   const { change } = props;
   const { t } = useTranslation();
@@ -40,7 +40,7 @@ export const CalibrationOutputChangedNotice: FC<
           <IconButton
             size='small'
             color='inherit'
-            aria-label={t('pages.project.calibration.outputChanged.close')}
+            aria-label={t('pages.project.calibration.outputChange.close')}
             onClick={() => {
               setOutputChange(undefined);
             }}
