@@ -11,6 +11,7 @@ import {
   type OutputClockBasis,
   reportedLatencyReaders,
 } from './outputClockBasis.js';
+import { createOutputRest } from './outputRest.js';
 
 const sampleIntervalMs = 100;
 const refillIntervalMs = 20;
@@ -51,6 +52,8 @@ export type EngineOutputClock = {
   whenSettled: () => Promise<void>;
   wake: () => Promise<void>;
   setActive: (active: boolean) => void;
+  keepRunning: () => () => void;
+  rests: () => boolean;
   attach: (context: AudioContext) => void;
 };
 
@@ -79,6 +82,7 @@ export const createEngineOutputClock = (
   let runningSinceMs =
     context.state === 'running' ? performance.now() : undefined;
   let active = true;
+  const outputRest = createOutputRest(() => context);
   let timer: ReturnType<typeof setInterval> | undefined = undefined;
   let timerMs = 0;
   const stall = createClockStall(
@@ -301,6 +305,7 @@ export const createEngineOutputClock = (
       sample();
     },
     wake: async () => {
+      await outputRest.whenSuspended();
       if (context.state !== 'running') {
         await context.resume();
         return;
@@ -330,7 +335,10 @@ export const createEngineOutputClock = (
         sample();
       }
       schedule();
+      outputRest.setNeeded(active);
     },
+    keepRunning: outputRest.keepRunning,
+    rests: outputRest.rests,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {
@@ -344,6 +352,7 @@ export const createEngineOutputClock = (
       releaseHeld();
       listen(next);
       applyState();
+      outputRest.attach(next);
     },
   };
 };

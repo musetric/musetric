@@ -52,6 +52,8 @@ export const createNativeOutputClock = (
     whenSettled: async () => settledPromise,
     wake: async () => Promise.resolve(),
     setActive: () => undefined,
+    keepRunning: () => () => undefined,
+    rests: () => false,
     attach: () => {
       published = undefined;
       aheads.length = 0;

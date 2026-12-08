@@ -4,6 +4,8 @@ import {
   createFakeContext,
   expectHeard,
   heardDelay,
+  resumeMs,
+  suspendMs,
 } from './fakeOutputContext.js';
 
 beforeEach(() => {
@@ -160,9 +162,9 @@ describe('engine output clock', () => {
       vi.advanceTimersByTime(3000 + Math.round((phase * quantum * 1000) / 8));
       for (const lost of [0, 0.005, 0.01, 0.015, 0.02, 0.03]) {
         clock.setActive(false);
-        vi.advanceTimersByTime(25000);
+        vi.advanceTimersByTime(20000);
         fakeContext.lose(lost);
-        vi.advanceTimersByTime(10000);
+        vi.advanceTimersByTime(9000);
         clock.setActive(true);
         vi.advanceTimersByTime(150);
         const atPlay = clock.read()?.clockOffset ?? 0;
@@ -194,5 +196,41 @@ describe('engine output clock', () => {
         3,
       );
     }
+  });
+
+  it('suspends the output 30 s after it is no longer needed, and a Play resumes it with the heard time', async () => {
+    const fakeContext = createFakeContext();
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+    await vi.advanceTimersByTimeAsync(3000);
+    clock.setActive(false);
+    await vi.advanceTimersByTimeAsync(30000 + suspendMs);
+    expect(fakeContext.context.state).toBe('suspended');
+    expect(clock.rests()).toBe(true);
+
+    clock.setActive(true);
+    const waking = clock.wake();
+    await vi.advanceTimersByTimeAsync(resumeMs);
+    await waking;
+    expect(fakeContext.context.state).toBe('running');
+    expect(clock.rests()).toBe(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expectHeard(fakeContext, clock.read(), heardDelay);
+  });
+
+  it('resumes the output after its suspend when a Play comes while the output goes to rest', async () => {
+    const fakeContext = createFakeContext();
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+    await vi.advanceTimersByTimeAsync(3000);
+    clock.setActive(false);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(fakeContext.context.state).toBe('running');
+    expect(clock.rests()).toBe(true);
+
+    clock.setActive(true);
+    const waking = clock.wake();
+    await vi.advanceTimersByTimeAsync(suspendMs + resumeMs);
+    await waking;
+    expect(fakeContext.context.state).toBe('running');
+    expect(clock.rests()).toBe(false);
   });
 });

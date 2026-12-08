@@ -202,6 +202,8 @@ export const createSeam = async (
     wake: async () =>
       wakeFailure ? Promise.reject(wakeFailure) : Promise.resolve(),
     setActive: noop,
+    keepRunning: () => noop,
+    rests: () => false,
     attach: noop,
   };
   const startRecordingStream: EngineProject['startRecordingStream'] = (

@@ -1,6 +1,8 @@
 import { expect } from 'vitest';
 
 export const heardDelay = 0.07;
+export const suspendMs = 5;
+export const resumeMs = 40;
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
@@ -35,6 +37,16 @@ export const createFakeContext = (quantum = 0) => {
       listener();
     }
   };
+  const suspendNow = () => {
+    frozenTime = readCurrentTime();
+    state = 'suspended';
+    emit('statechange');
+  };
+  const resumeNow = () => {
+    runStartMs = performance.now();
+    state = 'running';
+    emit('statechange');
+  };
   const readTimestamp = (): AudioTimestamp =>
     reporting
       ? {
@@ -60,19 +72,23 @@ export const createFakeContext = (quantum = 0) => {
     addEventListener: (type: string, listener: () => void) => {
       listeners.set(type, [...(listeners.get(type) ?? []), listener]);
     },
+    suspend: async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, suspendMs);
+      });
+      suspendNow();
+    },
+    resume: async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, resumeMs);
+      });
+      resumeNow();
+    },
   });
   return {
     context,
-    suspend: () => {
-      frozenTime = readCurrentTime();
-      state = 'suspended';
-      emit('statechange');
-    },
-    resume: () => {
-      runStartMs = performance.now();
-      state = 'running';
-      emit('statechange');
-    },
+    suspend: suspendNow,
+    resume: resumeNow,
     report: (next: ReportContextTime) => {
       reportContextTime = next;
     },

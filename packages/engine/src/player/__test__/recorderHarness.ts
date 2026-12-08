@@ -50,6 +50,8 @@ export const createRecorderHarness = (
     whenSettled: async () => Promise.resolve(),
     wake: async () => Promise.resolve(),
     setActive: noop,
+    keepRunning: () => noop,
+    rests: () => false,
     attach: noop,
   };
   const finished: number[] = [];

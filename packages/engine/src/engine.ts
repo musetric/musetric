@@ -129,7 +129,8 @@ export const createEngine = (): Engine => {
     recording: !native || systemSession.prepareNativeInput !== undefined,
   };
   const followOutputState = () => {
-    const running = !context || context.state === 'running';
+    const running =
+      !context || context.state === 'running' || outputClock.rests();
     if (running !== store.get().outputRunning) {
       store.update((state) => {
         state.outputRunning = running;
