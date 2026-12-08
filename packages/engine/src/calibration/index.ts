@@ -142,6 +142,10 @@ export const createEngineCalibration = (
     });
     const meter = createCalibrationMeter(store);
     const output = watchCalibrationOutput(store, devices, microphone);
+    const lost = { told: false };
+    const whenLost = microphone.whenLost?.().then(() => {
+      lost.told = true;
+    });
 
     try {
       await outputClock.wake();
@@ -154,23 +158,26 @@ export const createEngineCalibration = (
         onLevel: meter.onLevel,
         onHeard: meter.onHeard,
         onClosed: meter.onClosed,
-        stop: output.changed,
+        stop: whenLost
+          ? Promise.race([output.changed, whenLost])
+          : output.changed,
       });
       store.update((draft) => {
         draft.calibrationClicks = result.verdicts;
       });
 
-      if (result.kind === 'stopped' || (await output.hasChanged())) {
+      const changed = await output.hasChanged();
+      if (changed || lost.told || result.kind === 'stopped') {
         store.update((draft) => {
-          draft.calibrationError = 'outputChanged';
+          draft.calibrationError =
+            changed || !lost.told ? 'outputChanged' : 'calibration';
         });
         return false;
       }
       if (result.kind !== 'measured') {
         store.update((draft) => {
-          draft.calibrationError = output.lagGrew()
-            ? 'outputLagGrew'
-            : result.kind;
+          draft.calibrationError =
+            result.kind === 'lagGrew' ? 'outputLagGrew' : result.kind;
         });
         return false;
       }
@@ -190,7 +197,8 @@ export const createEngineCalibration = (
     } catch (error) {
       console.error('Failed to calibrate recording latency', error);
       const changed = await output.hasChanged();
-      const failed = output.lagGrew() ? 'outputLagGrew' : 'calibration';
+      const lagGrew = output.lagGrew() && !lost.told;
+      const failed = lagGrew ? 'outputLagGrew' : 'calibration';
       store.update((draft) => {
         draft.calibrationError = changed ? 'outputChanged' : failed;
       });

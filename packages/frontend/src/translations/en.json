@@ -89,7 +89,7 @@
   "pages.project.calibration.noisy.text": "The microphone heard other sounds over the clicks. Pause any music or talk nearby and try again.",
   "pages.project.calibration.noisy.title": "Other sounds covered the clicks",
   "pages.project.calibration.notNow": "Not now",
-  "pages.project.calibration.outputChanged.close": "Close",
+  "pages.project.calibration.outputChange.close": "Close",
   "pages.project.calibration.outputChanged.message": "The output changed during the calibration, so nothing was kept. Calibrate again.",
   "pages.project.calibration.outputLagGrew.message": "The output began to play later during the calibration, so nothing was kept. Calibrate again.",
   "pages.project.calibration.place.headphones.computer": "Take the headphones off and hold an ear cup next to the computer's microphone. On most laptops it sits beside the camera.",

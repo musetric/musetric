@@ -1,4 +1,4 @@
-use std::sync::atomic::Ordering;
+use std::sync::{Arc, atomic::Ordering};
 
 use musetric_native_engine::input::{Microphone, OpenedInput};
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,20 @@ pub(super) struct PhoneMessage {
     built_in_ids: Vec<String>,
 }
 
+#[cfg_attr(
+    not(any(
+        target_os = "android",
+        target_os = "ios",
+        target_os = "macos",
+        target_os = "windows"
+    )),
+    expect(dead_code, reason = "no microphone of the native engine here yet")
+)]
+struct Told {
+    moved: Box<dyn FnMut(f64) + Send>,
+    lost: Box<dyn FnOnce(&str) + Send>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct OpenedMicrophone {
@@ -39,7 +53,7 @@ pub(super) struct OpenedMicrophone {
 ))]
 fn open(
     microphone: &Microphone,
-    moved: Box<dyn FnMut(f64) + Send>,
+    told: Told,
     device_id: Option<String>,
     phone: PhoneMessage,
 ) -> Result<OpenedInput, String> {
@@ -56,8 +70,8 @@ fn open(
             model: phone.model,
             built_in_ids: phone.built_in_ids,
         }),
-        moved,
-        lost: Box::new(|reason| log::error!("the microphone is lost: {reason}")),
+        moved: told.moved,
+        lost: told.lost,
     })
 }
 
@@ -69,7 +83,7 @@ fn open(
 )))]
 fn open(
     _: &Microphone,
-    _: Box<dyn FnMut(f64) + Send>,
+    _: Told,
     _: Option<String>,
     _: PhoneMessage,
 ) -> Result<OpenedInput, String> {
@@ -87,11 +101,18 @@ pub(super) async fn open_microphone<R: Runtime>(
         let microphone = engine.with(|native| Ok(native.microphone()))?;
         let page = engine.page()?;
         let number = engine.microphones.fetch_add(1, Ordering::Relaxed) + 1;
-        let moved = Box::new(move |latency_frames| page.round_trip(number, latency_frames));
+        let moving = Arc::clone(&page);
+        let told = Told {
+            moved: Box::new(move |latency_frames| moving.round_trip(number, latency_frames)),
+            lost: Box::new(move |reason| {
+                log::error!("the microphone is lost: {reason}");
+                page.microphone_lost(number, reason);
+            }),
+        };
         let OpenedInput {
             granted,
             latency_frames,
-        } = open(&microphone, moved, device_id, phone)?;
+        } = open(&microphone, told, device_id, phone)?;
         log::info!(
             "the native engine hears the device {} at {} Hz by {}, {latency_frames} frames behind the song",
             granted.device_id,

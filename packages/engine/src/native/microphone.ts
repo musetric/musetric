@@ -14,9 +14,10 @@ type OpenedMicrophone = {
   number: number;
   microphone: EngineMicrophone;
   move: (roundTripLatency: number) => void;
+  lose: (reason: string) => void;
 };
 
-type Move = { microphone: number; roundTripLatency: number };
+type Told = { roundTripLatency?: number; lostReason?: string };
 
 export const createNativeEngineAudioSession = (
   system: EngineAudioSession,
@@ -25,17 +26,26 @@ export const createNativeEngineAudioSession = (
   onTapped?: CapturedChunkListener,
 ): EngineAudioSession => {
   let opened: OpenedMicrophone | undefined = undefined;
-  let unanswered: Move | undefined = undefined;
+  const unanswered = new Map<number, Told>();
   bridge.listen((event) => {
-    if (event.type !== 'roundTrip') {
-      return;
+    if (event.type === 'roundTrip') {
+      const roundTripLatency = event.latencyFrames / sampleRate;
+      if (opened?.number === event.microphone) {
+        opened.move(roundTripLatency);
+      } else {
+        const told = unanswered.get(event.microphone);
+        unanswered.set(event.microphone, { ...told, roundTripLatency });
+      }
+    } else if (event.type === 'microphoneLost') {
+      if (opened?.number === event.microphone) {
+        const { lose } = opened;
+        opened = undefined;
+        lose(event.reason);
+      } else {
+        const told = unanswered.get(event.microphone);
+        unanswered.set(event.microphone, { ...told, lostReason: event.reason });
+      }
     }
-    const roundTripLatency = event.latencyFrames / sampleRate;
-    if (opened?.number === event.microphone) {
-      opened.move(roundTripLatency);
-      return;
-    }
-    unanswered = { microphone: event.microphone, roundTripLatency };
   });
 
   const openMicrophone = async (request: EngineMicrophoneRequest) => {
@@ -51,28 +61,32 @@ export const createNativeEngineAudioSession = (
       ids ? ids.toNative(request.deviceId) : request.deviceId,
       { model, builtInIds },
     );
-    const moved =
-      unanswered?.microphone === input.microphone
-        ? unanswered.roundTripLatency
-        : undefined;
-    unanswered = undefined;
+    const told = unanswered.get(input.microphone) ?? {};
+    unanswered.clear();
     const deviceId = ids ? ids.toPage(input.deviceId) : input.deviceId;
     const roundTripListeners = new Set<() => void>();
+    const lost = Promise.withResolvers<string>();
     const microphone: EngineMicrophone = {
       getSettings: () => ({ deviceId }),
       getMeasuredInputLatency: () => undefined,
       whenInputLatencyMeasured: async () => Promise.resolve(),
-      exactRoundTripLatency: moved ?? input.latencyFrames / sampleRate,
+      exactRoundTripLatency:
+        told.roundTripLatency ?? input.latencyFrames / sampleRate,
       subscribeRoundTrip: (listener) => {
         roundTripListeners.add(listener);
         return () => {
           roundTripListeners.delete(listener);
         };
       },
+      whenLost: async () => lost.promise,
       createSource: () => {
         throw new Error('The native engine hears its microphone itself');
       },
     };
+    if (told.lostReason !== undefined) {
+      lost.resolve(told.lostReason);
+      return microphone;
+    }
     opened = {
       number: input.microphone,
       microphone,
@@ -82,6 +96,7 @@ export const createNativeEngineAudioSession = (
           listener();
         }
       },
+      lose: lost.resolve,
     };
     return microphone;
   };

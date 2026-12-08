@@ -102,6 +102,11 @@ const eventSchema = z.union([
     microphone: z.number(),
     latencyFrames: z.number(),
   }),
+  z.object({
+    type: z.literal('microphoneLost'),
+    microphone: z.number(),
+    reason: z.string(),
+  }),
   calibrationSchema,
   takeEndedSchema,
   loopTryEndedSchema,

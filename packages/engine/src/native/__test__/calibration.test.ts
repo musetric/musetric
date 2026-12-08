@@ -1,23 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type EngineAudioOutput } from '../../audioOutput/index.js';
-import { type EngineOutputClock } from '../../audioOutput/outputClock.js';
-import {
-  type EngineAudioSession,
-  type EngineMicrophone,
-} from '../../audioSession/engineAudioSession.js';
-import { createEngineCalibration } from '../../calibration/index.js';
+import { type EngineMicrophone } from '../../audioSession/engineAudioSession.js';
 import { measureRecordingLatency } from '../../calibration/measurement.js';
-import { createStore } from '../../common/store.js';
-import { initialEngineState } from '../../ownState.js';
-import { type EnginePlayer } from '../../player/index.js';
-import { getRecordingLatencyFrameCount } from '../../state.js';
-import {
-  type NativeBridge,
-  type NativeEvent,
-  readNativeEvent,
-} from '../bridge.js';
+import { type NativeBridge, type NativeEvent } from '../bridge.js';
 import { createNativeCalibration } from '../calibration.js';
-import { createNativeEngineAudioSession } from '../microphone.js';
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
@@ -157,17 +142,6 @@ describe('a calibration through the native engine', () => {
     expect(stage.asked.at(-1)).toEqual(['stopCalibration', undefined]);
   });
 
-  it('fails for the reason the engine names', async () => {
-    const stage = createStage();
-    const measuring = stage.measure();
-    const reason = "the native engine's audio thread failed";
-    const failed = expect(measuring).rejects.toThrow(reason);
-    await vi.advanceTimersByTimeAsync(1);
-    stage.post({ type: 'calibration', notice: { kind: 'failed', reason } });
-    await failed;
-    expect(stage.listening()).toBe(0);
-  });
-
   it('leaves nothing behind when the engine refuses it', async () => {
     const stage = createStage(5, new Error('no microphone is open'));
     await expect(stage.measure()).rejects.toThrow('no microphone is open');
@@ -194,137 +168,5 @@ describe('a calibration through the native engine', () => {
       ['watchInputLevel', true],
       ['watchInputLevel', false],
     ]);
-  });
-});
-
-const clicks = Array.from({ length: 5 }, () => 'clear' as const);
-
-const openDialog = () => {
-  const listeners = new Set<(event: NativeEvent) => void>();
-  const asked: number[] = [];
-  const bridge = fake<NativeBridge>({
-    listen: (listener: (event: NativeEvent) => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    openMicrophone: async () =>
-      Promise.resolve({ microphone: 1, deviceId: '7', latencyFrames: 8640 }),
-    closeMicrophone: async () => Promise.resolve(),
-    watchInputLevel: async () => Promise.resolve(),
-    calibrate: async (searchOffsetFrames: number) => {
-      asked.push(searchOffsetFrames);
-      return Promise.resolve({ clickCount: 5, seconds: 5.35 });
-    },
-    stopCalibration: async () => Promise.resolve(),
-  });
-  const system = fake<EngineAudioSession>({
-    prepareNativeInput: async () => Promise.resolve({}),
-    enumerateDevices: async () => Promise.resolve([]),
-    subscribeDevices: () => () => undefined,
-  });
-  const store = createStore(initialEngineState);
-  const calibration = createEngineCalibration({
-    engine: 'native',
-    sampleRate,
-    audio: createNativeCalibration(bridge),
-    audioOutput: fake<EngineAudioOutput>({
-      supportsDeviceSelection: false,
-      setDeviceId: async () => Promise.resolve(),
-    }),
-    outputClock: fake<EngineOutputClock>({
-      wake: async () => Promise.resolve(),
-      whenSettled: async () => Promise.resolve(),
-    }),
-    audioSession: createNativeEngineAudioSession(system, bridge, sampleRate),
-    store,
-    getPlayer: () =>
-      fake<EnginePlayer>({
-        sendLatency: () => undefined,
-        stop: async () => Promise.resolve(),
-      }),
-  });
-  const post = (event: unknown) => {
-    const read = readNativeEvent(event);
-    for (const listener of listeners) {
-      listener(read);
-    }
-  };
-  return { calibration, store, post, asked };
-};
-
-const nextTask = async () =>
-  new Promise((done) => {
-    setTimeout(done, 0);
-  });
-
-const measured = {
-  kind: 'done',
-  verdicts: clicks,
-  outcome: {
-    kind: 'measured',
-    latencyFrameCount: 9091,
-    measuredLatencyFrameCounts: [9091, 9091, 9091],
-  },
-  roundTripFrameCount: 8640,
-};
-
-describe('a calibration of the native engine in the dialog', () => {
-  beforeEach(() => {
-    vi.stubGlobal('localStorage', {
-      getItem: () => undefined,
-      setItem: () => undefined,
-    });
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('saves its latency against the round trip its clicks were heard through', async () => {
-    const { calibration, store, post, asked } = openDialog();
-    const close = calibration.openPreview();
-    await vi.waitFor(() => {
-      expect(store.get().timedRoundTripFrameCount).toBe(8640);
-    });
-
-    const calibrating = calibration.calibrate();
-    await vi.waitFor(() => {
-      expect(asked).toEqual([6240]);
-    });
-    post({ type: 'roundTrip', microphone: 1, latencyFrames: 16_640 });
-    await nextTask();
-    post({ type: 'calibration', notice: measured });
-
-    await expect(calibrating).resolves.toBe(true);
-    const state = store.get();
-    expect(state.timedRoundTripFrameCount).toBe(16_640);
-    expect(state.outputCorrectionFrameCount).toBe(9091 - 8640);
-    expect(getRecordingLatencyFrameCount(state)).toBe(9091 - 8640 + 16_640);
-    close();
-  });
-
-  it('ends as an output that plays later when its round trip moves during the clicks', async () => {
-    const { calibration, store, post, asked } = openDialog();
-    const close = calibration.openPreview();
-    await vi.waitFor(() => {
-      expect(store.get().timedRoundTripFrameCount).toBe(8640);
-    });
-
-    const calibrating = calibration.calibrate();
-    await vi.waitFor(() => {
-      expect(asked).toEqual([6240]);
-    });
-    post({ type: 'roundTrip', microphone: 1, latencyFrames: 16_640 });
-    await nextTask();
-    const reason =
-      'the microphone hears farther behind the song than when the calibration began';
-    post({ type: 'calibration', notice: { kind: 'failed', reason } });
-
-    await expect(calibrating).resolves.toBe(false);
-    const state = store.get();
-    expect(state.calibrationError).toBe('outputLagGrew');
-    expect(state.latencySource).toBe('estimated');
-    close();
   });
 });

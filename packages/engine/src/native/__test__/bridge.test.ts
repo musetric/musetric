@@ -312,12 +312,14 @@ describe('what the page sends the native engine', () => {
   });
 });
 
-type Told = { microphone: number; latencyFrames: number };
+type Told =
+  | { type: 'roundTrip'; microphone: number; latencyFrames: number }
+  | { type: 'microphoneLost'; microphone: number; reason: string };
 
 const openMicrophoneTold = async (told: Told[]) => {
   const listeners = new Set<(event: NativeEvent) => void>();
-  const tell = (move: Told) => {
-    const event = readNativeEvent({ type: 'roundTrip', ...move });
+  const tell = (message: Told) => {
+    const event = readNativeEvent(message);
     for (const listener of listeners) {
       listener(event);
     }
@@ -351,17 +353,30 @@ const openMicrophoneTold = async (told: Told[]) => {
 describe('a microphone of the native engine', () => {
   it('keeps a move of its round trip told before the engine answered the opening', async () => {
     const { microphone } = await openMicrophoneTold([
-      { microphone: 2, latencyFrames: 12_000 },
+      { type: 'roundTrip', microphone: 2, latencyFrames: 12_000 },
     ]);
 
     expect(microphone.exactRoundTripLatency).toBeCloseTo(0.25);
   });
 
   it('leaves a move of the microphone before it to that one', async () => {
-    const stale = { microphone: 1, latencyFrames: 12_000 };
+    const stale = {
+      type: 'roundTrip' as const,
+      microphone: 1,
+      latencyFrames: 12_000,
+    };
     const { microphone, tell } = await openMicrophoneTold([stale]);
     tell(stale);
 
     expect(microphone.exactRoundTripLatency).toBeCloseTo(0.1);
+  });
+
+  it('is lost when the engine lost it before it answered the opening', async () => {
+    const { microphone } = await openMicrophoneTold([
+      { type: 'microphoneLost', microphone: 1, reason: 'an older one' },
+      { type: 'microphoneLost', microphone: 2, reason: 'it was unplugged' },
+    ]);
+
+    await expect(microphone.whenLost?.()).resolves.toBe('it was unplugged');
   });
 });
