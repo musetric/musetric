@@ -31,7 +31,11 @@ export const requestTake = (kind: TakeKind, projectId: number) => {
 };
 
 export const canPressRecord = (state: EngineState): boolean =>
-  canStartPlayback(state) && getActiveRecording(state) !== undefined;
+  canStartPlayback(state) &&
+  getActiveRecording(state) !== undefined &&
+  (!state.realtimeDown ||
+    isRecording(state) ||
+    state.loopTryPhase !== undefined);
 
 export const pressRecord = (projectId: number) => {
   const state = engine.store.get();

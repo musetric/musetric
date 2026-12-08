@@ -16,7 +16,7 @@ use super::macos::CoreAudio as System;
 use super::windows::Wasapi as System;
 use super::{
     chunk::ChunkFramer,
-    system::{CaptureSystem, Devices, OpenRequest, PacketSink, SinkForRate, clock_ms},
+    system::{CaptureSystem, Devices, OpenRequest, PacketSink, clock_ms},
 };
 use crate::blocking::blocking;
 
@@ -64,16 +64,9 @@ impl Microphone {
         session.count = session.count.wrapping_add(1);
         let count = session.count;
         let page_rate = request.sample_rate;
-        let sink: SinkForRate = Box::new(move |sample_rate| {
-            let mut framer = ChunkFramer::new(
-                count,
-                sample_rate,
-                (sample_rate / CHUNKS_PER_SECOND) as usize,
-            );
-            let packets: PacketSink = Box::new(move |packet| {
-                framer.push(packet, &mut |bytes| send_chunk(&on_chunk, bytes));
-            });
-            packets
+        let mut framer = ChunkFramer::new(count, CHUNKS_PER_SECOND);
+        let sink: PacketSink = Box::new(move |packet| {
+            framer.push(packet, &mut |bytes| send_chunk(&on_chunk, bytes));
         });
         let opened = System::open(request, sink)?;
         log::info!(

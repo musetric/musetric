@@ -41,8 +41,17 @@ pub(crate) fn recording_resumed(session_id: &str, recording_id: i64, runs: &[Hel
     })
 }
 
-pub(crate) fn recording_finished(session_id: &str, unsaved: bool) -> Value {
-    json!({ "type": "recording.finished", "sessionId": session_id, "unsaved": unsaved })
+pub(crate) fn beat() -> Value {
+    json!({ "type": "beat" })
+}
+
+pub(crate) fn recording_finished(session_id: &str, unsaved: bool, cut: bool) -> Value {
+    json!({
+        "type": "recording.finished",
+        "sessionId": session_id,
+        "unsaved": unsaved,
+        "cut": cut,
+    })
 }
 
 pub(crate) fn recording_changed(recording_id: i64) -> Value {

@@ -42,6 +42,7 @@ export const initialEngineState: EngineStoreState = {
       recording: 'pending',
     },
   },
+  realtimeDown: true,
   colors: defaultSpectrogramConfig.colors,
   spectrogramView: 'notes',
   expandedSpectrumLane: 'none',

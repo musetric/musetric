@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { createTimedMicrophoneRuntime } from '../timedMicrophoneRuntime.worklet.js';
 import { loadTestCapture } from './captureModule.js';
+import {
+  blockSize,
+  delay,
+  deliveryFrames,
+  fadeFrames,
+  rate,
+} from './timedMicrophone.fixtures.js';
 
-const rate = 48000;
-const blockSize = 128;
 const chunkSize = 1920;
-const fadeFrames = 256;
-const delay = 0.45 * rate;
 const captureStart = 4800;
-const deliveryFrames = 0.08 * rate;
 
 const spread = (index: number) => ((index * 3) % 5) / 2 - 1;
 

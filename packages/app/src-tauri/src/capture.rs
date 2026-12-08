@@ -1,4 +1,6 @@
 mod chunk;
+#[cfg(any(target_os = "macos", test))]
+mod format;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
