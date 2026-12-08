@@ -177,6 +177,12 @@ pub(super) fn set_monitor_level<R: Runtime>(app: AppHandle<R>, level: f32) -> Re
 }
 
 #[tauri::command]
+pub(super) fn set_monitor_reverb<R: Runtime>(app: AppHandle<R>, level: f32) -> Result<(), String> {
+    app.state::<Engine>()
+        .with(|native| native.monitoring().set_reverb(level))
+}
+
+#[tauri::command]
 pub(super) fn monitoring_state<R: Runtime>(app: AppHandle<R>) -> Result<VoiceState, String> {
     let MonitoringState {
         latency_frames,
