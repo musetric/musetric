@@ -1,7 +1,10 @@
 use musetric_db::{MasterType, StemLoudness};
 use musetric_dsp::loudness::{LeadVisualLoudness, Loudness};
 
-const SOURCE_TARGET_LUFS: f64 = -16.0;
+#[cfg(test)]
+mod tests;
+
+const SOURCE_TARGET_LUFS: f64 = -14.0;
 const SOURCE_TRUE_PEAK_CEILING_DB: f64 = -1.0;
 const SOURCE_GAIN_MINIMUM_DB: f64 = -12.0;
 const SOURCE_GAIN_MAXIMUM_DB: f64 = 18.0;
