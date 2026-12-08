@@ -22,7 +22,7 @@ use crate::{
     calibration::Listening,
     capture::Capture,
     change::{Change, Fate, Returned},
-    voice::Voice,
+    monitor::Monitor,
 };
 
 const QUANTUM_SAMPLES: usize = CHANNELS * QUANTUM;
@@ -67,8 +67,9 @@ pub struct Callback {
     capture: Option<Box<Capture>>,
     input_gain: f32,
     listening: Option<Box<Listening>>,
-    voice: Option<Box<Voice>>,
-    voice_level: f32,
+    monitor: Option<Box<Monitor>>,
+    leaving: Option<Box<Monitor>>,
+    monitor_level: f32,
     queues: Queues,
     event: Vec<f64>,
     held: Vec<f64>,
@@ -127,8 +128,9 @@ impl Callback {
             capture: None,
             input_gain: 1.0,
             listening: None,
-            voice: None,
-            voice_level: 1.0,
+            monitor: None,
+            leaving: None,
+            monitor_level: 1.0,
             queues,
             event: Vec::with_capacity(EVENT_WORDS),
             held: Vec::with_capacity(HELD_WORDS),
@@ -166,7 +168,7 @@ impl Callback {
             at += count;
             self.played += count / CHANNELS;
         }
-        self.mix_voice(frames);
+        self.mix_monitors(frames);
         self.work();
         #[cfg(feature = "measure")]
         self.queues.times.record(started.elapsed());
@@ -226,25 +228,36 @@ impl Callback {
         }
     }
 
-    fn mix_voice(&mut self, frames: &mut [f32]) {
-        let Some(voice) = &mut self.voice else {
-            return;
-        };
+    fn mix_monitors(&mut self, frames: &mut [f32]) {
+        if let Some(mut leaving) = self.leaving.take() {
+            let faded = panic::catch_unwind(AssertUnwindSafe(|| leaving.mix(frames, 0.0)));
+            if faded.is_err() {
+                leaving.fail();
+            }
+            self.give_back(Returned::Monitor(Some(leaving)));
+        }
         #[cfg(feature = "measure")]
         let level = if self.failed {
             0.0
         } else {
-            self.voice_level * self.gain
+            self.monitor_level * self.gain
         };
         #[cfg(not(feature = "measure"))]
-        let level = if self.failed { 0.0 } else { self.voice_level };
-        let mixed = panic::catch_unwind(AssertUnwindSafe(|| voice.mix(frames, level)));
+        let level = if self.failed { 0.0 } else { self.monitor_level };
+        let Some(monitor) = &mut self.monitor else {
+            return;
+        };
+        let mixed = panic::catch_unwind(AssertUnwindSafe(|| monitor.mix(frames, level)));
         if mixed.is_err() {
-            let spent = self.voice.take();
-            self.give_back(Returned::Voice(spent));
-            frames.fill(0.0);
-            self.fail();
+            monitor.fail();
+            let spent = self.monitor.take();
+            self.give_back(Returned::Monitor(spent));
         }
+    }
+
+    fn replace_monitor(&mut self, monitor: Option<Box<Monitor>>) -> Returned {
+        let left = mem::replace(&mut self.monitor, monitor);
+        Returned::Monitor(mem::replace(&mut self.leaving, left))
     }
 
     fn work(&mut self) {
@@ -394,9 +407,9 @@ impl Callback {
                 self.input_gain = gain;
                 return None;
             }
-            Change::Voice(voice) => Returned::Voice(mem::replace(&mut self.voice, voice)),
-            Change::VoiceLevel(level) => {
-                self.voice_level = level;
+            Change::Monitor(monitor) => self.replace_monitor(monitor),
+            Change::MonitorLevel(level) => {
+                self.monitor_level = level;
                 return None;
             }
             #[cfg(feature = "measure")]
@@ -451,9 +464,9 @@ impl Callback {
                     self.input_gain = gain;
                     None
                 }
-                Change::Voice(voice) => Some(Returned::Voice(mem::replace(&mut self.voice, voice))),
-                Change::VoiceLevel(level) => {
-                    self.voice_level = level;
+                Change::Monitor(monitor) => Some(self.replace_monitor(monitor)),
+                Change::MonitorLevel(level) => {
+                    self.monitor_level = level;
                     None
                 }
                 #[cfg(feature = "measure")]

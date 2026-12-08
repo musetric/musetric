@@ -14,6 +14,7 @@ pub mod input;
 mod latest;
 pub mod loop_tries;
 pub mod messenger;
+pub mod monitor;
 pub mod native;
 pub mod output;
 pub mod pages;
@@ -29,7 +30,6 @@ pub mod take;
 mod tap;
 #[cfg(feature = "measure")]
 mod times;
-pub mod voice;
 #[cfg(target_os = "windows")]
 mod wasapi;
 #[cfg(target_os = "windows")]

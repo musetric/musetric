@@ -1,6 +1,9 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+use std::{
+    fmt,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
 };
 
 use musetric_dsp::{render::CHANNELS, seam::Seam};
@@ -11,14 +14,17 @@ use crate::{
 };
 
 const RING_FRAMES: usize = 8_192;
+const MOST_CUSHION_FRAMES: usize = RING_FRAMES / 4;
 const READ_FRAMES: usize = 1_024;
 const READS_PER_FILL: usize = 64;
 const MONO_FRAMES: usize = 1_024;
 const PATIENCE_FRAMES: usize = 4_800;
 const MOST_EXCESS_FRAMES: usize = 2_400;
+const FULL_SCALE: f32 = 1.0;
+const RELEASE: f32 = 1.0 / 2_400.0;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct VoiceCounts {
+pub struct MonitorCounts {
     pub played_frames: u64,
     pub held_frames: u64,
     pub gaps: u64,
@@ -26,6 +32,7 @@ pub struct VoiceCounts {
     pub dropped_frames: u64,
     pub broken_frames: u64,
     pub refused: bool,
+    pub failed: bool,
 }
 
 #[derive(Default)]
@@ -37,17 +44,18 @@ struct Shared {
     dropped_frames: AtomicU64,
     broken_frames: AtomicU64,
     refused: AtomicBool,
+    failed: AtomicBool,
 }
 
-pub struct VoiceWatch {
+pub struct MonitorWatch {
     shared: Arc<Shared>,
 }
 
-impl VoiceWatch {
+impl MonitorWatch {
     #[must_use]
-    pub fn counts(&self) -> VoiceCounts {
+    pub fn counts(&self) -> MonitorCounts {
         let shared = &self.shared;
-        VoiceCounts {
+        MonitorCounts {
             played_frames: shared.played_frames.load(Ordering::Relaxed),
             held_frames: shared.held_frames.load(Ordering::Relaxed),
             gaps: shared.gaps.load(Ordering::Relaxed),
@@ -55,28 +63,48 @@ impl VoiceWatch {
             dropped_frames: shared.dropped_frames.load(Ordering::Relaxed),
             broken_frames: shared.broken_frames.load(Ordering::Relaxed),
             refused: shared.refused.load(Ordering::Relaxed),
+            failed: shared.failed.load(Ordering::Relaxed),
         }
-    }
-
-    #[must_use]
-    pub fn is_freed(&self) -> bool {
-        Arc::strong_count(&self.shared) == 1
     }
 }
 
-pub struct VoiceOptions {
+pub struct MonitorOptions {
     pub reader: Box<dyn Reader>,
     pub run: Run,
     pub cushion_frames: usize,
 }
 
-#[must_use]
-pub fn voice(options: VoiceOptions) -> (Box<Voice>, VoiceWatch) {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MonitorError {
+    Cushion(usize),
+}
+
+impl fmt::Display for MonitorError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Cushion(frames) => write!(
+                formatter,
+                "a cushion of {frames} frames is outside 1 to {MOST_CUSHION_FRAMES}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for MonitorError {}
+
+pub fn monitor(options: MonitorOptions) -> Result<(Box<Monitor>, MonitorWatch), MonitorError> {
+    let cushion = options.cushion_frames;
+    if !(1..=MOST_CUSHION_FRAMES).contains(&cushion) {
+        return Err(MonitorError::Cushion(cushion));
+    }
     let shared = Arc::new(Shared::default());
-    let voice = Voice {
+    let refused = options.run.rate != SAMPLE_RATE;
+    shared.refused.store(refused, Ordering::Relaxed);
+    let monitor = Monitor {
         reader: options.reader,
         run: options.run,
-        cushion: options.cushion_frames.min(RING_FRAMES / 4),
+        refused,
+        cushion,
         ring: vec![0.0; RING_FRAMES],
         written: 0,
         read: 0,
@@ -86,16 +114,18 @@ pub fn voice(options: VoiceOptions) -> (Box<Voice>, VoiceWatch) {
         over: 0,
         seam: Seam::default(),
         level: None,
+        ceiling: FULL_SCALE,
         scratch: vec![0.0; READ_FRAMES],
         mono: vec![0.0; MONO_FRAMES],
         shared: Arc::clone(&shared),
     };
-    (Box::new(voice), VoiceWatch { shared })
+    Ok((Box::new(monitor), MonitorWatch { shared }))
 }
 
-pub struct Voice {
+pub struct Monitor {
     reader: Box<dyn Reader>,
     run: Run,
+    refused: bool,
     cushion: usize,
     ring: Vec<f32>,
     written: u64,
@@ -106,22 +136,40 @@ pub struct Voice {
     over: usize,
     seam: Seam,
     level: Option<f32>,
+    ceiling: f32,
     scratch: Vec<f32>,
     mono: Vec<f32>,
     shared: Arc<Shared>,
 }
 
-impl Voice {
+impl Monitor {
     pub(crate) fn mix(&mut self, output: &mut [f32], level: f32) {
         self.take_in();
+        let frames = output.len() / CHANNELS;
+        let (playing, mut short) = self.ready(frames);
+        let from = self.level.replace(level).unwrap_or(level);
+        let step = (level - from) / frames_to_f32(frames.max(1));
+        let mut gain = from;
+        let mut done = 0;
         for part in output.chunks_mut(CHANNELS * MONO_FRAMES) {
-            let frames = part.len() / CHANNELS;
-            self.render(frames);
-            self.add(part, frames, level);
+            let count = part.len() / CHANNELS;
+            let sounding = playing.saturating_sub(done).min(count);
+            self.consume(sounding);
+            if sounding < count && short {
+                short = false;
+                self.crossing = true;
+            }
+            self.silence(sounding, count);
+            gain = self.add(part, gain, step);
+            done += count;
         }
         self.shared
             .held_frames
             .store(self.held(), Ordering::Relaxed);
+    }
+
+    pub(crate) fn fail(&self) {
+        self.shared.failed.store(true, Ordering::Relaxed);
     }
 
     fn take_in(&mut self) {
@@ -133,23 +181,23 @@ impl Voice {
             if read.run != self.run {
                 self.run = read.run;
                 self.break_off();
+                self.refused = read.run.rate != SAMPLE_RATE;
+                self.shared.refused.store(self.refused, Ordering::Relaxed);
             }
-            if self.run.rate != SAMPLE_RATE {
-                self.shared.refused.store(true, Ordering::Relaxed);
+            if self.refused {
                 continue;
             }
             if self.next.is_some_and(|next| next != read.frame) {
                 self.break_off();
             }
-            self.next = read.frame.checked_add(frames_to_i64(read.count));
             self.store(read.count);
+            self.next = read.frame.checked_add(frames_to_i64(read.count));
         }
     }
 
     fn store(&mut self, count: usize) {
         let mut broken = 0;
-        for at in 0..count.min(READ_FRAMES) {
-            let sample = self.scratch[at];
+        for &sample in &self.scratch[..count] {
             let sound = if is_sound(sample) {
                 sample
             } else {
@@ -180,29 +228,25 @@ impl Voice {
         self.crossing = true;
     }
 
-    fn render(&mut self, frames: usize) {
+    fn ready(&mut self, frames: usize) -> (usize, bool) {
         if self.primed {
             self.steer(frames);
         } else if !self.prime(frames) {
-            self.silence(0, frames);
-            return;
+            return (0, false);
         }
         let held = u64_to_frames(self.held());
-        if held < frames {
-            self.consume(0, held);
-            self.primed = false;
-            self.crossing = true;
-            self.shared.gaps.fetch_add(1, Ordering::Relaxed);
-            self.silence(held, frames);
-            return;
+        if held >= frames {
+            return (frames, false);
         }
-        self.consume(0, frames);
+        self.primed = false;
+        self.shared.gaps.fetch_add(1, Ordering::Relaxed);
+        (held, true)
     }
 
     fn prime(&mut self, frames: usize) -> bool {
         let held = u64_to_frames(self.held());
         let wanted = frames + self.cushion;
-        if self.shared.refused.load(Ordering::Relaxed) || held < wanted {
+        if self.refused || held < wanted {
             return false;
         }
         self.drop_excess(held - wanted, false);
@@ -248,15 +292,15 @@ impl Voice {
             .fetch_add(frames, Ordering::Relaxed);
     }
 
-    fn consume(&mut self, at: usize, frames: usize) {
+    fn consume(&mut self, frames: usize) {
         if frames == 0 {
             return;
         }
-        for sample in &mut self.mono[at..at + frames] {
+        for sample in &mut self.mono[..frames] {
             *sample = self.ring[ring_index(self.read)];
             self.read += 1;
         }
-        self.join(at, frames);
+        self.join(0, frames);
         self.shared
             .played_frames
             .fetch_add(frames_to_u64(frames), Ordering::Relaxed);
@@ -280,18 +324,26 @@ impl Voice {
         }
     }
 
-    fn add(&mut self, part: &mut [f32], frames: usize, level: f32) {
-        let from = self.level.replace(level).unwrap_or(level);
-        let step = (level - from) / frames_to_f32(frames.max(1));
+    fn add(&mut self, part: &mut [f32], from: f32, step: f32) -> f32 {
         let mut gain = from;
         let (whole, _) = part.as_chunks_mut::<CHANNELS>();
         for (frame, sample) in whole.iter_mut().zip(&self.mono) {
             gain += step;
-            let sung = sample * gain;
-            for channel in frame {
-                *channel += sung;
+            let heard = sample * gain;
+            let loudest = frame
+                .iter()
+                .fold(0.0_f32, |loudest, song| loudest.max(song.abs()));
+            let room = (FULL_SCALE - loudest).max(0.0);
+            if heard.abs() * self.ceiling > room {
+                self.ceiling = room / heard.abs();
             }
+            let limited = heard * self.ceiling;
+            for channel in frame {
+                *channel += limited;
+            }
+            self.ceiling += (FULL_SCALE - self.ceiling) * RELEASE;
         }
+        gain
     }
 
     const fn held(&self) -> u64 {
@@ -309,7 +361,7 @@ const fn ring_index(frame: u64) -> usize {
 
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "what the voice holds is at most the 8192 frames of its ring"
+    reason = "what the monitor holds is at most the 8192 frames of its ring"
 )]
 const fn u64_to_frames(frames: u64) -> usize {
     frames as usize
@@ -319,14 +371,17 @@ const fn frames_to_u64(frames: usize) -> u64 {
     frames as u64
 }
 
-#[expect(clippy::cast_possible_wrap, reason = "a read is at most 1024 frames")]
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "a read is at most the 1024 frames of the scratch"
+)]
 const fn frames_to_i64(frames: usize) -> i64 {
     frames as i64
 }
 
 #[expect(
     clippy::cast_precision_loss,
-    reason = "a part of a fill is at most 1024 frames"
+    reason = "a call of the output is far below 2^24 frames"
 )]
 const fn frames_to_f32(frames: usize) -> f32 {
     frames as f32

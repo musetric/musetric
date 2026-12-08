@@ -24,8 +24,8 @@ mod tests {
         capture::{
             CaptureClock, CaptureOptions, Captured, Losses, Moment, Read, Reader, Run, capture,
         },
+        monitor::{MonitorOptions, monitor},
         open,
-        voice::{self as monitor, VoiceOptions},
     };
 
     #[global_allocator]
@@ -226,29 +226,15 @@ mod tests {
         }
     }
 
-    struct Singer {
-        frame: i64,
-        given: bool,
+    struct SecondInput {
+        first: Arc<Mutex<Device>>,
+        own: Device,
     }
 
-    impl Reader for Singer {
+    impl Reader for SecondInput {
         fn read(&mut self, samples: &mut [f32]) -> Read {
-            self.given = !self.given;
-            let count = if self.given {
-                CALLBACK_FRAMES.min(samples.len())
-            } else {
-                0
-            };
-            for (offset, sample) in samples[..count].iter_mut().enumerate() {
-                *sample = voice((self.frame + offset as i64) as f64 / RATE) as f32;
-            }
-            let frame = self.frame;
-            self.frame += count as i64;
-            Read {
-                run: Run::first(48_000),
-                frame,
-                count,
-            }
+            self.own.now = locked(&self.first).now;
+            self.own.read(samples)
         }
     }
 
@@ -485,19 +471,27 @@ mod tests {
             self.clock = listen(&mut self.engine, &self.device);
         }
 
-        fn hear_the_singer(&mut self) {
-            let (sung, _) = monitor::voice(VoiceOptions {
-                reader: Box::new(Singer {
-                    frame: 0,
-                    given: false,
+        fn monitor_the_voice(&mut self) {
+            let weather = locked(&self.device).weather.clone();
+            let run = weather.stretch(0).run;
+            let (heard, _) = monitor(MonitorOptions {
+                reader: Box::new(SecondInput {
+                    first: Arc::clone(&self.device),
+                    own: Device {
+                        weather,
+                        now: 0.0,
+                        number: 0,
+                        next: 0,
+                    },
                 }),
-                run: Run::first(48_000),
+                run,
                 cushion_frames: CALLBACK_FRAMES,
-            });
+            })
+            .expect("the cushion fits");
             self.engine
                 .control
-                .set_voice(Some(sung))
-                .expect("the voice is sent");
+                .set_monitor(Some(heard))
+                .expect("the monitor is sent");
         }
 
         fn take_capture_back(&mut self) {
@@ -632,11 +626,11 @@ mod tests {
     }
 
     #[test]
-    fn records_the_same_take_beside_the_singers_voice() {
+    fn records_the_same_take_while_monitoring() {
         let mut alone = Studio::open(Weather::fair());
         alone.sing();
         let mut heard = Studio::open(Weather::fair());
-        heard.hear_the_singer();
+        heard.monitor_the_voice();
         heard.sing();
         let (bare, beside) = (alone.take(), heard.take());
         assert!(bare.flushed && beside.flushed);
@@ -646,7 +640,7 @@ mod tests {
             .iter()
             .zip(&heard.output)
             .any(|(left, right)| left.to_bits() != right.to_bits());
-        assert!(differs, "the voice was not heard");
+        assert!(differs, "the voice was not monitored");
     }
 
     #[test]

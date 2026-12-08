@@ -84,27 +84,34 @@ without it.
 A capture set in the middle of a take goes on with it at its own `latency_frames`,
 and what was not heard between the two is missing.
 
-`voice::voice(options)` gives a `Voice`, the singer's own voice in the output
+`monitor::monitor(options)` gives a `Monitor`, the user's own voice in the output
 ([#1496](https://github.com/musetric/musetric/issues/1496)), which
-`control.set_voice` sends to the callback, and a `VoiceWatch` of its counts. It
-needs a `Reader` of its own, never the capture's, so the take hears what it heard
-without it:
+`control.set_monitor` sends to the callback, and a `MonitorWatch` of its counts, or
+refuses a `cushion_frames` outside 1 to 2048. It needs a `Reader` of its own, never
+the capture's, so the take reads what it read without it:
 
 - Each call of `fill` reads all that the reader holds, whatever the level and also
   beside a failed engine, since an input of AAudio's MMAP that is not read for 80 ms
   runs over and stays a whole buffer behind. It adds the newest frames to both
   channels of what the call plays, after the song and not in its quantum, which would
   hold them up to 128 frames more: the voice is heard one call and
-  `cushion_frames` after the frame was captured.
-- It plays once it holds a call and the cushion, and from then on keeps the cushion,
-  which is at least the burst of the microphone: what a faster microphone heaps up
-  beyond another cushion for 0.1 s, or beyond 50 ms at once, is dropped. A slower
-  microphone that leaves the voice short, a break in the frames, and a new run are
-  gaps, after which it waits for the cushion again. Each change of the frames joins
-  through the seam of the take, so nothing clicks.
-- A run of another rate than 48 kHz is refused, and samples no microphone gives are
-  silent. `control.set_voice_level` sets its level, reached over one call; a failed
-  engine plays it at zero.
+  `cushion_frames` after the frame was captured, at any size of a call. The caller
+  gives a cushion of at least the microphone's burst; a smaller one leaves gaps.
+- It plays once it holds a call and the cushion, and from then on keeps the cushion:
+  what a faster microphone heaps up beyond another cushion for 0.1 s, or beyond 50 ms
+  at once, is dropped, and so is what runs over its ring of 8192 frames after a
+  stall. A slower microphone that leaves the voice short, a break in the frames, and
+  a new run are gaps, after which it waits for the cushion again. Each change of the
+  frames joins through the seam of the take, and a monitor taken back or replaced
+  fades out over one more call, so nothing clicks.
+- A run of another rate than 48 kHz is refused until a run of 48 kHz comes, and
+  samples no microphone gives are silent. `control.set_monitor_level` sets its level,
+  reached over one call; a failed engine plays it at zero. The voice is held under
+  full scale beside the song: a frame where they would pass it lowers the voice at
+  once, and the voice comes back over 50 ms. The song is never changed.
+- A reader that panics, or gives more frames than it was asked for, ends the
+  monitor alone: the callback gives it back, `counts().failed` says so, and the song
+  and the take go on.
 
 The feature `measure` adds the measure build's gain of the output, a fault
 injected into the audio thread, the tap of the input, which hands the page
@@ -581,12 +588,15 @@ record once, when it is undetermined, and opens the app's settings.
   take's, through a simulated microphone and clock: a voice lies where it was sung
   at every rate of the device and over a change of it, under a drift and noisy
   positions, over lost and late frames, broken samples and an output that stalled,
-  and the callback never allocates; the take is the same bit for bit beside a voice.
-  `tests/voice.rs` holds the voice's against a simulated microphone: it is heard one
-  call and the cushion late at every size of a call and a burst, at its level on both
-  channels, drops what a faster microphone heaps up, fades over the gaps of a slower
-  one and over a break, silences broken samples, refuses another rate, and drains its
-  microphone at level zero and beside a failed engine, but no more once taken back.
+  and the callback never allocates; the take is the same bit for bit while a monitor
+  reads a second input of the same microphone. `tests/monitor.rs` holds the monitor's
+  against a simulated microphone: it is heard one call and the cushion late at calls
+  of 96 to 4096 frames, at its level on both channels and under full scale, drops what
+  a faster microphone heaps up, at once past 50 ms and after a stall, fades over the
+  gaps of a slower one, over a break, a change of its level and its removal,
+  silences broken samples, refuses another rate until 48 kHz comes back, drains its
+  microphone at level zero and beside a failed engine but no more once taken back,
+  and a reader that panics ends it alone.
   `tests/studio` holds the input thread's against a fake microphone and output: a
   take lies by the positions of both, a lost microphone keeps its sound to the last
   frames and is told once it is closed, and
