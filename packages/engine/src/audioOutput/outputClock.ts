@@ -199,7 +199,7 @@ export const createEngineOutputClock = (
     publish({
       renderAhead: delay,
       clockOffset: held
-        ? trimmedMean(contextOffsets) + held.heardShift
+        ? trimmedMean(contextOffsets) - held.renderAhead
         : median(clockOffsets),
       reportedLatency,
     });
@@ -278,17 +278,8 @@ export const createEngineOutputClock = (
 
   const applyState = () => {
     const running = context.state === 'running';
-    if (
-      byTimestamp &&
-      !running &&
-      !hold.keeps() &&
-      published &&
-      contextOffsets.length > 0
-    ) {
-      hold.keep({
-        renderAhead: published.renderAhead,
-        heardShift: published.clockOffset - trimmedMean(contextOffsets),
-      });
+    if (byTimestamp && !running && !hold.keeps() && published) {
+      hold.keep({ renderAhead: published.renderAhead });
     }
     resumedOnKept = running && hold.keeps();
     if (resumedOnKept) {

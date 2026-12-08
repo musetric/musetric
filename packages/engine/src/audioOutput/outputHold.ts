@@ -8,7 +8,6 @@ const steadySeconds = 0.005;
 
 export type HeldReading = {
   renderAhead: number;
-  heardShift: number;
 };
 
 export type HeardDelay = {

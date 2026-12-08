@@ -180,6 +180,41 @@ describe('engine output clock through a rest', () => {
     await playAfterRestOf();
   });
 
+  it('keeps the heard position within 3 ms through a rest when currentTime jumps in the pause and something reads the clock only now and then', async () => {
+    const renderQuantum = 128 / 48000;
+    for (const readEveryMs of [1000, 2000, 5000]) {
+      const fakeContext = createFakeContext(512 / 48000);
+      fakeContext.report((currentTime) => currentTime - renderQuantum);
+      const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+      await vi.advanceTimersByTimeAsync(3000);
+      clock.setActive(false);
+      const reading = setInterval(() => {
+        void clock.whenSettled();
+      }, readEveryMs);
+      await vi.advanceTimersByTimeAsync(4200);
+      fakeContext.lose(0.14);
+      await vi.advanceTimersByTimeAsync(4000);
+      fakeContext.lose(0.044);
+      await vi.advanceTimersByTimeAsync(21800 + suspendMs);
+      clearInterval(reading);
+      expect(fakeContext.context.state).toBe('suspended');
+
+      fakeContext.report((currentTime) => currentTime);
+      await vi.advanceTimersByTimeAsync(15000);
+      clock.setActive(true);
+      const waking = clock.wake();
+      await vi.advanceTimersByTimeAsync(resumeMs);
+      await waking;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(
+        Math.abs(
+          (clock.read()?.clockOffset ?? 0) -
+            fakeContext.heardClockOffset(renderQuantum),
+        ),
+      ).toBeLessThan(0.003);
+    }
+  });
+
   const playAfterRest = async (
     change: (
       fakeContext: ReturnType<typeof createFakeContext>,
