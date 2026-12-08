@@ -21,9 +21,9 @@ import {
   type SeparatedStems,
   separateStems,
   silentPeaks,
-  stemScales,
   type StemValues,
   stereoChannels,
+  storedScale,
 } from './separationStems.js';
 
 const masks = 2;
@@ -108,7 +108,7 @@ const restoreProgress = (
 
 export const separateTrack = async (
   options: SeparateTrackOptions,
-): Promise<StemValues> => {
+): Promise<number> => {
   const { geometry, source } = options;
   if (options.channels !== stereoChannels || options.masks !== masks) {
     throw new Error('Separation needs a stereo model with two masks');
@@ -129,7 +129,7 @@ export const separateTrack = async (
   };
   const restored = restoreProgress(options, foldOptions, layout);
   if ((restored?.fold.nextUnit() ?? 0) === units.length) {
-    return stemScales(restored?.peaks ?? silentPeaks());
+    return storedScale(restored?.peaks ?? silentPeaks());
   }
   const model = await options.loadModel();
   try {
@@ -167,6 +167,7 @@ export const separateTrack = async (
           window.subarray(chunkSamples, stereoChannels * chunkSamples),
         ],
         offset: region.start - unit.start,
+        gain: 1 / mixtureScale,
       });
       peaks = raisePeaks(peaks, stems);
       const state = writeSeparationState(layout, {
@@ -184,7 +185,7 @@ export const separateTrack = async (
       committing.catch(() => undefined);
     }
     await committing;
-    return stemScales(peaks);
+    return storedScale(peaks);
   } finally {
     await model.release();
   }

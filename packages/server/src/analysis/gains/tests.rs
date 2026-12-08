@@ -1,6 +1,7 @@
 use musetric_db::{MasterType, StemLoudness};
+use musetric_dsp::loudness::Loudness;
 
-use super::source_gain;
+use super::{source_gain, source_loudness_at};
 
 const LOOSE: f64 = 1e-9;
 
@@ -40,4 +41,29 @@ fn raises_a_quiet_song_no_further_than_its_peaks_allow() {
 fn keeps_the_gain_within_its_bounds() {
     assert_gain(0.0, 0.0, -12.0);
     assert_gain(-40.0, -30.0, 18.0);
+}
+
+fn played_by_stems_at_half_the_song(integrated_lufs: f64, true_peak_db: f64) -> (f64, f64) {
+    let half = 20.0 * libm::log10(0.5);
+    let measured = Loudness {
+        integrated_loudness_db: integrated_lufs,
+        true_peak_db,
+    };
+    let gain = source_gain(&source_loudness_at(measured, 0.5));
+    (integrated_lufs + half + gain, true_peak_db + half + gain)
+}
+
+#[test]
+fn plays_stems_stored_under_the_song_at_14_lufs() {
+    let (played_lufs, _) = played_by_stems_at_half_the_song(-8.0, -0.2);
+    assert!((played_lufs + 14.0).abs() < LOOSE, "{played_lufs} LUFS");
+}
+
+#[test]
+fn keeps_stems_stored_under_the_song_at_a_true_peak_of_minus_1_dbtp() {
+    let (_, played_peak_db) = played_by_stems_at_half_the_song(-20.0, -3.0);
+    assert!(
+        (played_peak_db + 1.0).abs() < LOOSE,
+        "{played_peak_db} dBTP"
+    );
 }

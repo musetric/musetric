@@ -8,6 +8,8 @@ import { type CapturedChunkListener } from '../audioSession/timedMicrophone.js';
 import { type NativeBridge } from './bridge.js';
 import { tapNativeInput } from './tap.js';
 
+const measure = import.meta.env.frontendMeasure === 'true';
+
 export const createNativeEngineAudioSession = (
   system: EngineAudioSession,
   bridge: NativeBridge,
@@ -22,7 +24,7 @@ export const createNativeEngineAudioSession = (
       'The system prepares no input for the native engine',
     );
     const { model, builtInIds, ids } = await prepare();
-    if (onTapped) {
+    if (measure && onTapped) {
       await tapNativeInput(onTapped);
     }
     const input = await bridge.openMicrophone(
@@ -57,16 +59,17 @@ export const createNativeEngineAudioSession = (
     ...system,
     openMicrophone,
     closeMicrophone,
-    ...(onTapped && {
-      openMeasureCapture: async () => {
-        if (opened) {
-          return () => undefined;
-        }
-        const microphone = await openMicrophone({});
-        return () => {
-          closeMicrophone(microphone);
-        };
-      },
-    }),
+    ...(measure &&
+      onTapped && {
+        openMeasureCapture: async () => {
+          if (opened) {
+            return () => undefined;
+          }
+          const microphone = await openMicrophone({});
+          return () => {
+            closeMicrophone(microphone);
+          };
+        },
+      }),
   };
 };

@@ -94,7 +94,10 @@ export type EngineProjectInboundMethods = {
   bootFailed: (message: { message: string }) => void;
   playerConnected: (message: { mounted: boolean }) => void;
   setState: (message: { status: 'error' }) => void;
-  setRealtimeState: (message: { status: 'success' | 'error' }) => void;
+  setRealtimeState: (
+    message: { status: 'success' } | { status: 'error'; droppedAt: number },
+  ) => void;
+  realtimeRestored: (message: { cut: boolean }) => void;
   mounted: (message: { frameCount: number }) => void;
   unmounted: () => void;
   recordingStreamFinished: (message: { takeId: string }) => void;
@@ -121,6 +124,7 @@ export const engineProjectChannel = createMessageChannel<
       'playerConnected',
       'setState',
       'setRealtimeState',
+      'realtimeRestored',
       'mounted',
       'unmounted',
       'recordingStreamFinished',

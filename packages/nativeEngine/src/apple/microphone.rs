@@ -2,10 +2,9 @@ use std::{num::NonZeroI32, sync::Arc};
 
 use super::{
     coreaudio::{
-        Input as Cycle, InputProc, PropertyListener, buffer_frames, input_device, input_format,
-        sample_rate, uid,
+        Input as Cycle, InputProc, PropertyListener, buffer_frames, input_device, input_format, uid,
     },
-    device::{self, describe_microphone_loss, frames_to_nanos, watch_loss},
+    device::{self, describe_microphone_loss, frames_to_nanos, watch_microphone},
     error::AudioError,
     ring::{CoreAudioReader, Heard},
 };
@@ -45,7 +44,12 @@ impl CoreAudioInput {
             burst_frames: buffer_frames(device)?.cast_signed(),
             capacity_frames: heard.capacity_frames(),
         };
-        let loss = watch_loss(device, sample_rate(device)?, failure)?;
+        let followed = Arc::clone(&heard);
+        let loss = watch_microphone(
+            device,
+            Box::new(move |now, latency_nanos| followed.follow_rate(now, latency_nanos)),
+            failure,
+        )?;
         let shared = Arc::clone(&heard);
         let receiver: Receiver = Box::new(move |cycle| {
             hear_counted(|| shared.receive(cycle.time, Some(cycle.samples), cycle.channels));

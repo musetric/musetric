@@ -8,17 +8,25 @@ import {
   type WaveformProcessor,
 } from '@musetric/audio/waveform';
 import { type ViewSize, waveformVisualPeakCeilingDb } from '@musetric/utils';
+import { type MessagePortLike } from '@musetric/utils/cross/messagePort';
 import { setOffscreenCanvasSize } from '@musetric/utils/cross/offscreenCanvas';
 import {
   getMasterWave,
   getRecordingAudioWave,
 } from '../audioRequest/audioRequest.worker.js';
 import { createAwakeWorker } from '../common/awakeWorker.worker.js';
-import { type waveformChannel } from './protocol.cross.js';
+import {
+  type waveformChannel,
+  type WaveformOutboundMethods,
+} from './protocol.cross.js';
 
 export type CreateWaveformRuntimeOptions = {
-  port: ReturnType<typeof waveformChannel.inbound<DedicatedWorkerGlobalScope>>;
+  port: ReturnType<typeof waveformChannel.inbound<MessagePortLike>>;
 };
+
+type RecordingPeakPatch = Parameters<
+  WaveformOutboundMethods['applyRecordingPeakPatch']
+>[0];
 
 type WaveformItem = {
   canvas: OffscreenCanvas;
@@ -27,6 +35,8 @@ type WaveformItem = {
   projectId: number;
   recordingId?: number;
   frameCount: number;
+  loading?: AbortController;
+  patches?: RecordingPeakPatch[];
 };
 
 export const createWaveformRuntime = (
@@ -102,40 +112,80 @@ export const createWaveformRuntime = (
     renderItem(recordingWaveformItem);
   };
 
-  const reloadStem = async (stemType: StemType): Promise<void> => {
-    const item = stemWaveformItems[stemType];
-    if (!item) {
-      return;
-    }
-    item.wavePeaks = await getMasterWave(item.projectId, stemType);
-    renderStemItems();
+  const startLoading = (item: WaveformItem): AbortSignal => {
+    item.loading?.abort();
+    item.loading = new AbortController();
+    return item.loading.signal;
   };
 
-  const reloadRecording = async (): Promise<void> => {
-    const item = recordingWaveformItem;
-    const recordingId = item?.recordingId;
-    if (!item || recordingId === undefined) {
-      return;
-    }
-    const wavePeaks = await getRecordingAudioWave(item.projectId, recordingId);
-    if (recordingWaveformItem !== item || item.recordingId !== recordingId) {
-      return;
-    }
-    item.wavePeaks = wavePeaks;
-    renderItem(item);
+  const giveUp = (item: WaveformItem | undefined) => {
+    item?.loading?.abort();
   };
 
-  const refreshRecording = async (): Promise<void> => {
+  const loadStem = async (
+    stemType: StemType,
+    item: WaveformItem,
+    failure: string,
+  ): Promise<void> => {
+    const signal = startLoading(item);
     try {
-      await reloadRecording();
-      port.methods.setRecordingState({
-        status: 'success',
-      });
+      const wavePeaks = await getMasterWave(item.projectId, stemType, signal);
+      if (signal.aborted) {
+        return;
+      }
+      item.wavePeaks = wavePeaks;
+      renderStemItems();
+      port.methods.setStemState({ stemType, status: 'success' });
     } catch (error) {
-      console.error('Failed to refresh recording waveform', error);
-      port.methods.setRecordingState({
-        status: 'error',
-      });
+      if (signal.aborted) {
+        return;
+      }
+      console.error(failure, error);
+      port.methods.setStemState({ stemType, status: 'error' });
+    }
+  };
+
+  const applyPatch = (wavePeaks: Float32Array, patch: RecordingPeakPatch) => {
+    wavePeaks.set(patch.peaks, patch.startPeakIndex * 2);
+  };
+
+  const loadRecording = async (
+    item: WaveformItem,
+    failure: string,
+  ): Promise<void> => {
+    const { recordingId } = item;
+    if (recordingId === undefined) {
+      giveUp(item);
+      item.patches = undefined;
+      port.methods.setRecordingState({ status: 'success' });
+      return;
+    }
+    const signal = startLoading(item);
+    const patches = item.patches ?? [];
+    item.patches = patches;
+    try {
+      const wavePeaks = await getRecordingAudioWave(
+        item.projectId,
+        recordingId,
+        signal,
+      );
+      if (signal.aborted) {
+        return;
+      }
+      for (const patch of patches) {
+        applyPatch(wavePeaks, patch);
+      }
+      item.patches = undefined;
+      item.wavePeaks = wavePeaks;
+      renderItem(item);
+      port.methods.setRecordingState({ status: 'success' });
+    } catch (error) {
+      if (signal.aborted) {
+        return;
+      }
+      item.patches = undefined;
+      console.error(failure, error);
+      port.methods.setRecordingState({ status: 'error' });
     }
   };
 
@@ -160,46 +210,41 @@ export const createWaveformRuntime = (
   };
 
   port.bindHandlers({
-    mountStem: async (message) => {
+    mountStem: (message) => {
+      const { stemType } = message;
       try {
-        stemWaveformItems[message.stemType] = createWaveformItem(message);
+        const item = createWaveformItem(message);
+        giveUp(stemWaveformItems[stemType]);
+        stemWaveformItems[stemType] = item;
         followMounted();
-        await reloadStem(message.stemType);
-        port.methods.setStemState({
-          stemType: message.stemType,
-          status: 'success',
-        });
+        void loadStem(stemType, item, 'Failed to load project waveform');
       } catch (error) {
         console.error('Failed to load project waveform', error);
-        port.methods.setStemState({
-          stemType: message.stemType,
-          status: 'error',
-        });
+        port.methods.setStemState({ stemType, status: 'error' });
       }
     },
-    mountRecording: async (message) => {
+    mountRecording: (message) => {
       try {
-        recordingWaveformItem = {
+        const item: WaveformItem = {
           ...createWaveformItem(message),
           recordingId: message.recordingId,
         };
+        giveUp(recordingWaveformItem);
+        recordingWaveformItem = item;
         followMounted();
-        await reloadRecording();
-        port.methods.setRecordingState({
-          status: 'success',
-        });
+        void loadRecording(item, 'Failed to load recording waveform');
       } catch (error) {
         console.error('Failed to load recording waveform', error);
-        port.methods.setRecordingState({
-          status: 'error',
-        });
+        port.methods.setRecordingState({ status: 'error' });
       }
     },
     unmountStem: (message) => {
+      giveUp(stemWaveformItems[message.stemType]);
       stemWaveformItems[message.stemType] = undefined;
       followMounted();
     },
     unmountRecording: () => {
+      giveUp(recordingWaveformItem);
       recordingWaveformItem = undefined;
       followMounted();
     },
@@ -232,37 +277,43 @@ export const createWaveformRuntime = (
       setOffscreenCanvasSize(item.canvas, message.viewSize);
       renderItem(item);
     },
-    refreshStem: async (message) => {
-      try {
-        await reloadStem(message.stemType);
-        port.methods.setStemState({
-          stemType: message.stemType,
-          status: 'success',
-        });
-      } catch (error) {
-        console.error('Failed to refresh project waveform', error);
-        port.methods.setStemState({
-          stemType: message.stemType,
-          status: 'error',
-        });
+    refreshStem: (message) => {
+      const { stemType } = message;
+      const item = stemWaveformItems[stemType];
+      if (!item) {
+        port.methods.setStemState({ stemType, status: 'success' });
+        return;
       }
+      void loadStem(stemType, item, 'Failed to refresh project waveform');
     },
-    refreshRecording,
-    setRecording: async (message) => {
+    refreshRecording: () => {
+      const item = recordingWaveformItem;
+      if (!item) {
+        port.methods.setRecordingState({ status: 'success' });
+        return;
+      }
+      void loadRecording(item, 'Failed to refresh recording waveform');
+    },
+    setRecording: (message) => {
       const item = recordingWaveformItem;
       if (!item || item.recordingId === message.recordingId) {
         return;
       }
       item.recordingId = message.recordingId;
-      await refreshRecording();
+      item.wavePeaks = undefined;
+      item.patches = undefined;
+      void loadRecording(item, 'Failed to refresh recording waveform');
     },
     applyRecordingPeakPatch: (message) => {
       const item = recordingWaveformItem;
-      if (!item?.wavePeaks || item.recordingId !== message.recordingId) {
+      if (!item || item.recordingId !== message.recordingId) {
         return;
       }
-
-      item.wavePeaks.set(message.peaks, message.startPeakIndex * 2);
+      item.patches?.push(message);
+      if (!item.wavePeaks) {
+        return;
+      }
+      applyPatch(item.wavePeaks, message);
       renderItem(item);
     },
   });

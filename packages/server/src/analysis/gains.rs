@@ -28,6 +28,16 @@ pub(crate) fn plain_loudness(stem: MasterType, loudness: Loudness) -> StemLoudne
     }
 }
 
+pub(crate) fn source_loudness_at(loudness: Loudness, stems_scale: f64) -> StemLoudness {
+    let shift = 20.0 * libm::log10(stems_scale);
+    StemLoudness {
+        stem: MasterType::Source,
+        integrated_lufs: loudness.integrated_loudness_db + shift,
+        true_peak_db: loudness.true_peak_db + shift,
+        p95_rms_db: None,
+    }
+}
+
 pub(crate) fn lead_loudness(measured: &LeadVisualLoudness) -> StemLoudness {
     StemLoudness {
         stem: MasterType::Lead,

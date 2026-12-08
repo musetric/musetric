@@ -328,7 +328,9 @@ call into the platform's interface, and `lib.rs` names it `System`:
   another. One that the platform refuses is the last of its stream: the old
   buffer plays on, and only the log is told.
 - `REST` is how long after the last frame was heard the stream is closed until the
-  next Play, and `None`, which every platform but iOS has, keeps it open. iOS has
+  next Play, and `None`, which Android and macOS have, keeps it open. Windows has
+  30 s: an open stream keeps the laptop awake, and opening one takes 70 to 500 ms
+  there, which a Play after a shorter pause does not pay. iOS has
   `Duration::ZERO`, since an open stream takes the sound from the other apps there: the
   engine starts without one, a stream that is lost while nothing plays is not opened
   again before a Play, and a pause ends the attempts to open one. The player goes on
@@ -479,8 +481,14 @@ frame comes before the end of the one before, as when the device restarts its IO
 after a sleep or a change, begins a new run; one that comes later stays in the run,
 and the frames between are lost. The position is the last cycle's sample time at its
 host time less the input latency, on the host clock that the output's positions use:
-here the device's and the stream's. A device that goes away or changes its rate
-fails the input through a listener like the one that watches the output's device.
+here the device's and the stream's. A device that goes away fails the input
+through a listener like the one that watches the output's device. A device that
+changes its rate does not: the same listener reads the new rate and the latency
+there, and the next cycle begins a run at that rate, which the capture converts as
+it converts the first. What it cannot read it reads again for 40 ms, less than a
+listener being closed waits for: a rate or a latency it still cannot read fails the
+input, as does a device found gone meanwhile. Cycles of the new rate that come
+before the listener hears of it stay in the old run.
 
 On iOS it is `apple/remote_input.rs`: bus 1 of the output's own RemoteIO unit, with
 no voice processing, so that both directions run on one IO cycle and one sample

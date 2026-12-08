@@ -131,7 +131,8 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   procedure of CoreAudio's HAL on the device itself, with no voice processing,
   at the device's own sample rate, which the page converts. A system joins by
   implementing `CaptureSystem` of `src-tauri/src/capture/system.rs`, whose
-  timestamps share the clock of the `clock` command.
+  timestamps share the clock of the `clock` command and whose every packet names
+  the rate its samples came at, since a device may change it during a take.
 - On Windows the app grants the microphone to the embedded host's origin in
   the WebView2 profile when the main window opens
   (`src-tauri/src/permission.rs`), so the page names its devices and outputs

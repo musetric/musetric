@@ -37,6 +37,7 @@ export type ScriptedHost = {
   answer: (count?: number) => void;
   idle: () => boolean;
   drop: (expire: boolean) => void;
+  recordElsewhere: (sessionId: string) => void;
   refuseNextStart: () => void;
   leaveNextTake: () => void;
   saveLeftTakes: () => void;
@@ -57,11 +58,13 @@ export const createScriptedHost = (
   let refusals = 0;
   let failures = 0;
   let left: HostTake[] = [];
+  const cut = new Set<string>();
 
   const finished = (sessionId: string, unsaved = false) => ({
     type: 'recording.finished',
     sessionId,
     unsaved,
+    cut: cut.has(sessionId),
   });
 
   const changed = { type: 'recording.changed', recordingId: recording.id };
@@ -118,6 +121,7 @@ export const createScriptedHost = (
   const start = (sessionId: string) => {
     commitOpen();
     if (parked) {
+      cut.add(parked.id);
       commit(parked);
       parked = undefined;
     }
@@ -216,6 +220,7 @@ export const createScriptedHost = (
       processed = socket.sent.length;
       if (open && expire) {
         stored.set(open.id, open.runs);
+        cut.add(open.id);
       }
       if (open && !expire) {
         parked = open;
@@ -223,6 +228,11 @@ export const createScriptedHost = (
       open = undefined;
       refused = undefined;
       socket.hangUp();
+    },
+    recordElsewhere: (sessionId) => {
+      const answered = outbox.length;
+      start(sessionId);
+      outbox = outbox.slice(0, answered);
     },
     refuseNextStart: () => {
       refusals += 1;

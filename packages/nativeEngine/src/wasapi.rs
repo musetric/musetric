@@ -8,6 +8,7 @@ use std::{
         mpsc::{self, Sender},
     },
     thread::{self, JoinHandle},
+    time::Duration,
 };
 
 use musetric_dsp::BoxedError;
@@ -41,6 +42,7 @@ const WAIT_MS: u32 = 100;
 const AUDIO_THREAD: &str = "musetric-wasapi";
 const THREAD_LOST: &str = "the audio thread stopped before it opened the device";
 const DEFAULT_CHANGED: NonZeroI32 = NonZeroI32::new(S_FALSE.0).unwrap();
+const REST: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy)]
 pub enum Attempt {
@@ -75,6 +77,8 @@ impl Output for Wasapi {
     type Attempt = Attempt;
 
     const ATTEMPTS: &'static [Attempt] = &[Attempt::SmallestPeriod, Attempt::Converted];
+
+    const REST: Option<Duration> = Some(REST);
 
     fn clock_nanos() -> i64 {
         counter_nanos()
