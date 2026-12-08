@@ -110,10 +110,9 @@ before the [app's commands](../app/readme.md#commands).
   `--device desktop`. The take comes from the app's native capture.
 - Desktop app on Windows with the native engine:
   `frontendMeasure=true pnpm build:app --features native-engine,measure`,
-  started in the same way. It has no microphone and so no calibration
-  yet ([#1495](https://github.com/musetric/musetric/issues/1495)), so
-  `measure:failure`, which records a take, does not run there, and
-  `measure:timing` plays the metronome without a take.
+  started in the same way. The take and `--calibrate` go through the
+  engine's input ([#1590](https://github.com/musetric/musetric/pull/1590)),
+  which the page hears as the measure capture above says.
 - Mac app: `frontendMeasure=true pnpm exec tauri build --debug --bundles app`
   in `packages/app`, with `--config` setting `identifier` to
   `com.musetric.client.dev` and `productName` to `Musetric Dev`, started with
