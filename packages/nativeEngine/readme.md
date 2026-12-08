@@ -328,7 +328,9 @@ call into the platform's interface, and `lib.rs` names it `System`:
   another. One that the platform refuses is the last of its stream: the old
   buffer plays on, and only the log is told.
 - `REST` is how long after the last frame was heard the stream is closed until the
-  next Play, and `None`, which every platform but iOS has, keeps it open. iOS has
+  next Play, and `None`, which Android and macOS have, keeps it open. Windows has
+  30 s: an open stream keeps the laptop awake, and opening one takes 70 to 500 ms
+  there, which a Play after a shorter pause does not pay. iOS has
   `Duration::ZERO`, since an open stream takes the sound from the other apps there: the
   engine starts without one, a stream that is lost while nothing plays is not opened
   again before a Play, and a pause ends the attempts to open one. The player goes on
