@@ -3,6 +3,7 @@ use musetric_dsp::{
     page_mix::{PageShape, Room, Track},
     player::{Beats, Command, Player},
     render::LaidPieces,
+    reverb::Level,
 };
 
 pub(crate) enum Change {
@@ -31,6 +32,7 @@ pub(crate) enum Change {
     Listening(Option<Box<Listening>>),
     Monitor(Option<Box<Monitor>>),
     MonitorLevel(f32),
+    MonitorReverb(Level),
     #[cfg(feature = "measure")]
     Gain(f32),
     #[cfg(feature = "measure")]

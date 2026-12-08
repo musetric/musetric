@@ -21,6 +21,7 @@ mod tests {
         page_mix::PageShape,
         player::{Command, PlayerCommandKind},
         render::{CHANNELS, STEM_COUNT},
+        reverb::Level,
     };
     use musetric_native_engine::{
         Callback, Engine,
@@ -353,6 +354,14 @@ mod tests {
                 .expect("the level is sent");
         }
 
+        fn set_reverb(&mut self, level: f32) {
+            let reverb = Level::new(level).expect("the level is between 0 and 1");
+            self.engine
+                .control
+                .set_monitor_reverb(reverb)
+                .expect("the reverb is sent");
+        }
+
         fn pass(&mut self, seconds: f64, counted: bool) {
             let until = (seconds * f64::from(RATE)) as usize / self.callback_frames;
             let mut output = vec![0.0; CHANNELS * self.callback_frames];
@@ -517,6 +526,29 @@ mod tests {
         assert_eq!((counts.played_frames, counts.held_frames), (0, 0));
         assert!(stand.output.iter().all(|sample| *sample == 0.0));
         assert!(stand.unread() < 96);
+    }
+
+    #[test]
+    fn rings_on_after_the_voice_at_its_reverb() {
+        for (level, rings) in [(0.0_f32, false), (1.0, true)] {
+            let mut stand = Stand::open(
+                Weather {
+                    sound: Sound::Sine,
+                    broken: 48_000..i64::MAX,
+                    ..Weather::fair(96)
+                },
+                192,
+                96,
+            );
+            stand.set_reverb(level);
+            stand.play(2.0);
+            let tail = loudest(&stand.output[CHANNELS * 50_000..CHANNELS * 60_000]);
+            assert_eq!(
+                tail > 0.0,
+                rings,
+                "the tail at a reverb of {level} is {tail}"
+            );
+        }
     }
 
     #[test]
