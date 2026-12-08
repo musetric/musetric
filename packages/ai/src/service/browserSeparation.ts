@@ -70,7 +70,7 @@ export const separate = createBrowserJobApi<BrowserSeparateRequest>(
       request.stateUrl === undefined
         ? undefined
         : await fetchBytes(request.stateUrl, 'the separation state');
-    const scales = await separateTrack({
+    const scale = await separateTrack({
       geometry: {
         sampleRate: request.sampleRate,
         chunkSamples: graph.chunkSamples,
@@ -115,6 +115,6 @@ export const separate = createBrowserJobApi<BrowserSeparateRequest>(
         );
       },
     });
-    return { scales };
+    return { scale };
   },
 );

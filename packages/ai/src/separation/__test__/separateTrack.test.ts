@@ -6,7 +6,7 @@ import {
   type SeparationSource,
 } from '../separateTrack.js';
 import { type SeparationGeometry } from '../separationPlan.js';
-import { peakOf, stemNames, type StemValues } from '../separationStems.js';
+import { peakOf, type StemName, stemNames } from '../separationStems.js';
 
 const geometry: SeparationGeometry = { sampleRate: 4, chunkSamples: 44 };
 const frames = 150;
@@ -29,16 +29,26 @@ const source: SeparationSource = {
   },
 };
 
+type Masks = {
+  vocals: number;
+  backing: number;
+};
+
+const halfAndQuarter: Masks = { vocals: 0.5, backing: 0.25 };
+
 type Run = {
   commits: SeparationCommit[];
   reported: number[];
   loads: number;
   processed: number;
-  scales: StemValues;
+  scale: number;
 };
 
-const run = async (resume?: Uint8Array): Promise<Run> => {
-  const found: Omit<Run, 'scales'> = {
+const run = async (
+  resume?: Uint8Array,
+  masks: Masks = halfAndQuarter,
+): Promise<Run> => {
+  const found: Omit<Run, 'scale'> = {
     commits: [],
     reported: [],
     loads: 0,
@@ -60,8 +70,8 @@ const run = async (resume?: Uint8Array): Promise<Run> => {
           for (let channel = 0; channel < 2; channel += 1) {
             for (let position = 0; position < size; position += 1) {
               const value = input[channel * size + position];
-              output[channel * size + position] = value * 0.5;
-              output[(channel + 2) * size + position] = value * 0.25;
+              output[channel * size + position] = value * masks.vocals;
+              output[(channel + 2) * size + position] = value * masks.backing;
             }
           }
           return Promise.resolve();
@@ -77,9 +87,15 @@ const run = async (resume?: Uint8Array): Promise<Run> => {
       return Promise.resolve();
     },
   };
-  const scales = await separateTrack(options);
-  return { ...found, scales };
+  const scale = await separateTrack(options);
+  return { ...found, scale };
 };
+
+const stemValues = (commits: SeparationCommit[], name: StemName) =>
+  commits.flatMap((commit) => Array.from(commit.stems[name]));
+
+const mixtureAt = (index: number): number =>
+  mixture[index % 2][Math.floor(index / 2)];
 
 const stemBytes = (commits: SeparationCommit[]): number[][] =>
   stemNames.map((name) =>
@@ -104,32 +120,33 @@ describe('separateTrack', () => {
     }
   });
 
-  it('separates a normalized mixture into its stems', async () => {
+  it('separates the mixture into stems of its own level', async () => {
     const found = await run();
-    const peak = Math.max(
-      ...mixture.flatMap((channel) => Array.from(channel, Math.abs)),
-    );
-    const scale = 0.9 / peak;
     const shares = {
       instrumental: 0.5,
       lead: 0.25,
       backing: 0.25,
     };
     for (const name of stemNames) {
-      const values = found.commits.flatMap((commit) =>
-        Array.from(commit.stems[name]),
-      );
-      for (const [index, value] of values.entries()) {
-        const expected =
-          mixture[index % 2][Math.floor(index / 2)] * scale * shares[name];
-        expect(value).toBeCloseTo(expected, 5);
+      for (const [index, value] of stemValues(found.commits, name).entries()) {
+        expect(value).toBeCloseTo(mixtureAt(index) * shares[name], 5);
       }
     }
-    expect(found.scales).toEqual({
-      instrumental: 1,
-      lead: 1,
-      backing: 1,
-    });
+    expect(found.scale).toBe(1);
+  });
+
+  it('answers one scale that keeps the loudest stem at 0.9', async () => {
+    const found = await run(undefined, { vocals: -0.25, backing: 0.25 });
+    const stems = stemNames.map((name) => stemValues(found.commits, name));
+    for (let index = 0; index < frames * 2; index += 1) {
+      const sum = stems.reduce((total, stem) => total + stem[index], 0);
+      expect(sum).toBeCloseTo(mixtureAt(index), 5);
+    }
+    const loudest = Math.max(
+      ...stems.map((stem) => peakOf(Float32Array.from(stem))),
+    );
+    expect(loudest).toBeGreaterThan(0.9);
+    expect(found.scale).toBeCloseTo(0.9 / loudest, 6);
   });
 
   it('resumes after any unit to the same bytes', async () => {
@@ -137,7 +154,7 @@ describe('separateTrack', () => {
     for (const [index, commit] of whole.commits.entries()) {
       const resumed = await run(commit.state);
       expect(resumed.processed).toBe(whole.commits.length - index - 1);
-      expect(resumed.scales).toEqual(whole.scales);
+      expect(resumed.scale).toBe(whole.scale);
       expect(
         stemBytes([...whole.commits.slice(0, index + 1), ...resumed.commits]),
       ).toEqual(stemBytes(whole.commits));
@@ -152,7 +169,7 @@ describe('separateTrack', () => {
     const resumed = await run(whole.commits.at(-1)?.state);
     expect(resumed.loads).toBe(0);
     expect(resumed.commits).toEqual([]);
-    expect(resumed.scales).toEqual(whole.scales);
+    expect(resumed.scale).toBe(whole.scale);
   });
 
   it('starts again from the first unit when the state is not of this track', async () => {
