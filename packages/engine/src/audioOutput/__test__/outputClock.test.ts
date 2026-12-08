@@ -300,4 +300,38 @@ describe('engine output clock', () => {
     await vi.advanceTimersByTimeAsync(1500);
     expectHeard(fakeContext, clock.read(), 0.25);
   });
+
+  const settlesWithin = async (
+    clock: ReturnType<typeof createEngineOutputClock>,
+    ms: number,
+  ) => {
+    let settled = false;
+    void clock.whenSettled().then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(ms);
+    return settled;
+  };
+
+  it('settles at once after a rest on the same output, so a take after it does not wait a second', async () => {
+    const fakeContext = createFakeContext();
+    const clock = createEngineOutputClock(fakeContext.context);
+    await vi.advanceTimersByTimeAsync(3000);
+    clock.setActive(false);
+    await vi.advanceTimersByTimeAsync(30000 + suspendMs);
+    clock.setActive(true);
+    const waking = clock.wake();
+    await vi.advanceTimersByTimeAsync(resumeMs);
+    await waking;
+    expect(await settlesWithin(clock, 0)).toBe(true);
+    expectHeard(fakeContext, clock.read(), heardDelay);
+  });
+
+  it('waits a second to settle after the output changed during the rest', async () => {
+    const { clock } = await playAfterRest((target) => {
+      target.changeSink();
+    });
+    expect(await settlesWithin(clock, 900)).toBe(false);
+    expect(await settlesWithin(clock, 200)).toBe(true);
+  });
 });

@@ -74,6 +74,7 @@ export const createEngineOutputClock = (
   const hold = createOutputHold();
   let runningSinceMs =
     context.state === 'running' ? performance.now() : undefined;
+  let resumedOnKept = false;
   let active = true;
   const outputRest = createOutputRest(() => context);
   let timer: ReturnType<typeof setInterval> | undefined = undefined;
@@ -104,6 +105,7 @@ export const createEngineOutputClock = (
         isWithinSpread(clockOffsets, clockOffset, timestampMoveSeconds);
 
   const forgetOutput = () => {
+    resumedOnKept = false;
     hold.forget();
     releaseHeld();
   };
@@ -262,7 +264,8 @@ export const createEngineOutputClock = (
         heardShift: published.clockOffset - trimmedMean(contextOffsets),
       });
     }
-    if (running && hold.keeps()) {
+    resumedOnKept = running && hold.keeps();
+    if (resumedOnKept) {
       releaseHeld();
       hold.resume();
     }
@@ -293,7 +296,7 @@ export const createEngineOutputClock = (
   return {
     read: () => published,
     whenSettled: async () => {
-      const settlingMs = readSettlingMs();
+      const settlingMs = resumedOnKept ? 0 : readSettlingMs();
       if (settlingMs > 0) {
         await new Promise((resolve) => {
           setTimeout(resolve, settlingMs);
