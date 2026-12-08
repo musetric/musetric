@@ -201,6 +201,7 @@ const clicks = Array.from({ length: 5 }, () => 'clear' as const);
 const openDialog = () => {
   const listeners = new Set<(event: NativeEvent) => void>();
   const asked: number[] = [];
+  const reading: { then?: () => void } = {};
   const bridge = fake<NativeBridge>({
     listen: (listener: (event: NativeEvent) => void) => {
       listeners.add(listener);
@@ -220,7 +221,11 @@ const openDialog = () => {
   });
   const system = fake<EngineAudioSession>({
     prepareNativeInput: async () => Promise.resolve({}),
-    enumerateDevices: async () => Promise.resolve([]),
+    enumerateDevices: async () => {
+      reading.then?.();
+      reading.then = undefined;
+      return Promise.resolve([]);
+    },
     subscribeDevices: () => () => undefined,
   });
   const store = createStore(initialEngineState);
@@ -250,7 +255,18 @@ const openDialog = () => {
       listener(read);
     }
   };
-  return { calibration, store, post, asked };
+  return { calibration, store, post, asked, reading };
+};
+
+const measured = {
+  kind: 'done',
+  verdicts: clicks,
+  outcome: {
+    kind: 'measured',
+    latencyFrameCount: 9091,
+    measuredLatencyFrameCounts: [9091, 9091, 9091],
+  },
+  roundTripFrameCount: 8640,
 };
 
 describe('a calibration of the native engine in the dialog', () => {
@@ -265,6 +281,30 @@ describe('a calibration of the native engine in the dialog', () => {
   });
 
   it('saves its latency against the round trip its clicks were heard through', async () => {
+    const { calibration, store, post, asked, reading } = openDialog();
+    const close = calibration.openPreview();
+    await vi.waitFor(() => {
+      expect(store.get().timedRoundTripFrameCount).toBe(8640);
+    });
+
+    const calibrating = calibration.calibrate();
+    await vi.waitFor(() => {
+      expect(asked).toEqual([6240]);
+    });
+    reading.then = () => {
+      post({ type: 'roundTrip', microphone: 1, latencyFrames: 16_640 });
+    };
+    post({ type: 'calibration', notice: measured });
+
+    await expect(calibrating).resolves.toBe(true);
+    const state = store.get();
+    expect(state.timedRoundTripFrameCount).toBe(16_640);
+    expect(state.outputCorrectionFrameCount).toBe(9091 - 8640);
+    expect(getRecordingLatencyFrameCount(state)).toBe(9091 - 8640 + 16_640);
+    close();
+  });
+
+  it('stops as an output change when its round trip moves during the clicks', async () => {
     const { calibration, store, post, asked } = openDialog();
     const close = calibration.openPreview();
     await vi.waitFor(() => {
@@ -276,25 +316,13 @@ describe('a calibration of the native engine in the dialog', () => {
       expect(asked).toEqual([6240]);
     });
     post({ type: 'roundTrip', microphone: 1, latencyFrames: 16_640 });
-    post({
-      type: 'calibration',
-      notice: {
-        kind: 'done',
-        verdicts: clicks,
-        outcome: {
-          kind: 'measured',
-          latencyFrameCount: 9091,
-          measuredLatencyFrameCounts: [9091, 9091, 9091],
-        },
-        roundTripFrameCount: 8640,
-      },
-    });
+    post({ type: 'calibration', notice: { kind: 'failed' } });
+    post({ type: 'calibration', notice: measured });
 
-    await expect(calibrating).resolves.toBe(true);
+    await expect(calibrating).resolves.toBe(false);
     const state = store.get();
-    expect(state.timedRoundTripFrameCount).toBe(16_640);
-    expect(state.outputCorrectionFrameCount).toBe(9091 - 8640);
-    expect(getRecordingLatencyFrameCount(state)).toBe(9091 - 8640 + 16_640);
+    expect(state.calibrationError).toBe('outputChanged');
+    expect(state.latencySource).toBe('estimated');
     close();
   });
 });

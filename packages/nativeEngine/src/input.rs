@@ -417,6 +417,9 @@ impl InputThread {
         if !data.control.move_round_trip(listening.moved.is_some()) {
             return false;
         }
+        if let Some(moved) = &mut listening.moved {
+            moved(latency_frames);
+        }
         listening.clock.move_round_trip(latency_frames);
         drop(data);
         log::info!(
@@ -424,9 +427,6 @@ impl InputThread {
         );
         listening.latency_frames = latency_frames;
         listening.outrun = 0;
-        if let Some(moved) = &mut listening.moved {
-            moved(latency_frames);
-        }
         true
     }
 

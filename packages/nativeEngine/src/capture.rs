@@ -155,7 +155,7 @@ impl Capture {
         listening: Option<&mut Listening>,
     ) -> Input<'_> {
         self.listen();
-        let latency_frames = f64::from_bits(self.shared.latency_frames.load(Ordering::Relaxed));
+        let latency_frames = f64::from_bits(self.shared.latency_frames.load(Ordering::Acquire));
         let heard = at - latency_frames;
         self.take_places(heard);
         if let Some(oldest) = self.sections.front_mut() {

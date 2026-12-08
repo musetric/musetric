@@ -260,7 +260,7 @@ export const createEngineCalibration = (
       draft.calibrationError = undefined;
     });
     const meter = createCalibrationMeter(store);
-    const output = watchCalibrationOutput(store, devices);
+    const output = watchCalibrationOutput(store, devices, microphone);
 
     try {
       await outputClock.wake();
