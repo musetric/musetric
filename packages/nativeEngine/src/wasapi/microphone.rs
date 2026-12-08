@@ -16,7 +16,7 @@ use wasapi::{
     WasapiError, WaveFormat,
 };
 
-use super::{Apartment, code_of, describe, mode_of, properties, raw_or_usual};
+use super::{Apartment, code_of, describe, describe_error, mode_of, properties, raw_or_usual};
 use crate::{
     capture::{Captured, Moment, Read, Reader, Run},
     input::{GrantedInput, Input},
@@ -126,7 +126,7 @@ pub struct WasapiInput {
 impl Drop for WasapiInput {
     fn drop(&mut self) {
         if let Err(error) = self.client.client.stop_stream() {
-            log::error!("could not stop the microphone: {error}");
+            log::error!("could not stop the microphone: {}", describe_error(&error));
         }
     }
 }
@@ -142,7 +142,7 @@ impl Input for WasapiInput {
 
     fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, WasapiReader), String> {
         let apartment = Apartment::enter();
-        let (opened, granted) = open_client(device_id).map_err(|error| error.to_string())?;
+        let (opened, granted) = open_client(device_id).map_err(|error| describe_error(&error))?;
         let client = Arc::new(opened);
         let shared = Arc::new(Shared::default());
         let capacity = usize::try_from(granted.capacity_frames).unwrap_or(0);
@@ -156,7 +156,7 @@ impl Input for WasapiInput {
             .client
             .client
             .start_stream()
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| describe_error(&error))?;
         let reader = WasapiReader {
             client,
             shared,
