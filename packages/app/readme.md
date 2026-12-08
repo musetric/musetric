@@ -107,10 +107,11 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   ([#1579](https://github.com/musetric/musetric/issues/1579)); an Android build
   without it records through Kotlin's bridge. On iOS the app with the
   feature has no `microphone` plugin: its Swift code sets the audio session, which
-  belongs to the engine. There the `engine` plugin lists the inputs by their port's
-  UID, tells their changes, reads the permission to record and opens the app's
-  settings (`src-tauri/src/engine/inputs.rs`), and `open_microphone` asks for the
-  permission once before the engine opens its microphone. On Android, Windows and
+  belongs to the engine. There the `engine` plugin lists the inputs and the outputs
+  of the route by their port's UID, tells their changes, reads the permission to
+  record and opens the app's settings (`src-tauri/src/engine/devices.rs`), and
+  `open_microphone` asks for the permission once before the engine opens its
+  microphone. On Android, Windows and
   macOS the app with the feature hears the microphone through the engine itself
   (`src-tauri/src/engine/microphone.rs`); on Windows and macOS the `microphone`
   plugin still lists the devices and their changes, and the page gives the engine

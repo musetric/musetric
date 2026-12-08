@@ -30,6 +30,7 @@ use super::{
     observer::Observer,
     port::Port,
     ring::Heard,
+    session_ports,
     unit::{Hearing, Unit, WIDEST_SLICE},
 };
 use crate::{
@@ -390,6 +391,7 @@ impl ActiveSession {
             session.setPrefersInterruptionOnRouteDisconnect_error(false)
         });
         check("setActive", unsafe { session.setActive_error(true) })?;
+        session_ports::tell_activated();
         Ok(active)
     }
 }

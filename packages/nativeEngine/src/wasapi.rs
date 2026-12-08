@@ -25,7 +25,10 @@ use windows::{
 pub use microphone::WasapiInput;
 
 use crate::{
-    output::{AudioThread, CHANNELS, Failure, Granted, Output, Position, SAMPLE_RATE},
+    output::{
+        AudioThread, CHANNELS, DEFAULT_OUTPUT_CHANGED, Failure, Granted, Output, Position,
+        SAMPLE_RATE,
+    },
     periods::{Gaps, frames_of, kept_frames, nanos_of, period_of},
     win32::{ProAudio, counter_nanos},
 };
@@ -105,7 +108,7 @@ impl Output for Wasapi {
 
     fn describe_failure(code: NonZeroI32) -> String {
         if code == DEFAULT_CHANGED {
-            return "the system's default output changed".to_owned();
+            return DEFAULT_OUTPUT_CHANGED.to_owned();
         }
         describe("output", code)
     }

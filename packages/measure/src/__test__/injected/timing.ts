@@ -7,9 +7,11 @@ import { type ProtocolTraffic, watchProtocol } from './protocol.js';
 import { encodeSamples, epochNow, joinSamples, wait } from './samples.js';
 import {
   applySettings,
+  type CursorAtStop,
   recordTemporaryTake,
   saveSettings,
   type TakeProbe,
+  type TemporaryTake,
 } from './temporaryTake.js';
 
 const minimumBeatCount = 8;
@@ -57,6 +59,46 @@ const openCapture = async (hooks: PageHooks) => {
     );
   }
   return hooks.openCapture(hooks.engine.opened.sampleRate);
+};
+
+const describe = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+type HeardTake = { close: () => void; unheard?: string };
+
+const hearNativeTake = async (
+  hooks: PageHooks,
+  unheard: boolean,
+): Promise<HeardTake> => {
+  if (hooks.engine.opened.engine !== 'native') {
+    return { close: () => undefined };
+  }
+  if (unheard) {
+    return { close: () => undefined, unheard: 'asked by --unheard' };
+  }
+  if (!hooks.openCapture) {
+    return {
+      close: () => undefined,
+      unheard: 'the page has no measure capture',
+    };
+  }
+  try {
+    const close = await openCapture(hooks);
+    let open = true;
+    return {
+      close: () => {
+        if (open) {
+          open = false;
+          close();
+        }
+      },
+    };
+  } catch (error) {
+    return {
+      close: () => undefined,
+      unheard: `the measure capture did not open: ${describe(error)}`,
+    };
+  }
 };
 
 type HeardPlay = {
@@ -140,7 +182,13 @@ export type TimingRun = {
   beatFrames: number[];
   playhead: [epochMs: number, frameIndex: number, playing: number][];
   captured: CapturedAudio;
-  take?: { firstFrame: number; samples: string };
+  unheard?: string;
+  take?: {
+    firstFrame: number;
+    samples: string;
+    endFrame?: number;
+    cursorAtStop: CursorAtStop;
+  };
   stop?: { stopEpochMs: number; captured: CapturedAudio };
   latency: MeasureLatency;
   latencyDuring?: MeasureLatency;
@@ -161,6 +209,11 @@ export const measureTimingTake = async (
   const heard: { captured?: CapturedAudio } = {};
   let latencyDuring: MeasureLatency | undefined = undefined;
 
+  const records = engine.supports('recording');
+  const heardTake = records
+    ? await hearNativeTake(hooks, options.unheard)
+    : undefined;
+
   const probe = () => {
     const unsubscribePlayhead = engine.position.subscribe((frameIndex) => {
       playhead.push([
@@ -177,12 +230,14 @@ export const measureTimingTake = async (
       clearTimeout(latencyTimeout);
       unsubscribePlayhead();
       heard.captured = finishCaptured();
+      heardTake?.close();
     };
   };
 
-  const records = engine.supports('recording');
-  const take = records
-    ? await recordTemporaryTake(
+  let take: TemporaryTake | undefined = undefined;
+  try {
+    if (records) {
+      take = await recordTemporaryTake(
         hooks,
         {
           projectId: options.projectId,
@@ -194,8 +249,11 @@ export const measureTimingTake = async (
           output: 'aloud',
         },
         probe,
-      )
-    : undefined;
+      );
+    }
+  } finally {
+    heardTake?.close();
+  }
   if (!records) {
     await playHeard(
       hooks,
@@ -218,9 +276,12 @@ export const measureTimingTake = async (
     beatFrames: beats.map((beat) => Math.round(beat * sampleRate)),
     playhead,
     captured,
+    unheard: heardTake?.unheard,
     take: take && {
       firstFrame: take.firstFrame,
       samples: encodeSamples(take.samples),
+      endFrame: take.endFrame,
+      cursorAtStop: take.cursorAtStop,
     },
     stop,
     latency,

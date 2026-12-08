@@ -296,6 +296,11 @@ impl Native {
         self.order_listening(ListenOrder::Stop)
     }
 
+    #[cfg(feature = "measure")]
+    pub fn tap(&self) -> Result<(), String> {
+        self.order_listening(ListenOrder::Tap)
+    }
+
     fn order_listening(&self, order: ListenOrder) -> Result<(), String> {
         self.listening
             .send(order)

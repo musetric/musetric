@@ -85,7 +85,9 @@ A capture set in the middle of a take goes on with it at its own `latency_frames
 and what was not heard between the two is missing.
 
 The feature `measure` adds the measure build's gain of the output, a fault
-injected into the audio thread and `times`, how many calls of `fill` took how
+injected into the audio thread, the tap of the input, which hands the page
+each quantum the microphone gave before a phone's processing, by the frame of
+the output it lies on, and `times`, how many calls of `fill` took how
 long since the engine opened, in steps of a hundredth of a millisecond. A step
 is named by its lower edge, and the last one, 49.99 ms, holds all that took
 longer.
@@ -370,7 +372,8 @@ keeps written the fewest whole periods that hold 256 frames. WASAPI counts no
 underruns, so the thread takes one when the stream's clock falls behind the
 performance counter by more than half a period between two groups of 8 readings.
 The stream is lost when the system names another default output, so that the next
-one opens there. The arithmetic of its periods, `periods.rs`, builds and is tested
+one opens there and the engine plays on the output that the page names, as
+`apple/device.rs` does on a Mac. The arithmetic of its periods, `periods.rs`, builds and is tested
 on every system. The output's thread, which a lost stream has to wake, is parked,
 so there it reads the position 32 times a second.
 
@@ -497,10 +500,12 @@ the preferred one, or the system's choice; Bluetooth microphones are not among t
 since the session leaves out HFP, which would take the song down to its rate. An
 interruption, a reset of the media services, and a route that moves to another
 input fail the input at once; a route that lists no input, as one may while the
-session is inactive between two openings, does not. `apple/inputs.rs` gives the app
-the session's available inputs, the current one and a watch of their changes, in the
-engine's category; `apple/permission.rs` asks for the permission to record once,
-when it is undetermined, and opens the app's settings.
+session is inactive between two openings, does not. `apple/session_ports.rs` gives
+the app the session's available inputs, the current one, the outputs of the route
+and a watch of their changes and of the engine's activation of the session, in the
+engine's category, each named by its port with " (Bluetooth)" after a Bluetooth
+one, as a Mac names its devices; `apple/permission.rs` asks for the permission to
+record once, when it is undetermined, and opens the app's settings.
 
 ## Rules
 
