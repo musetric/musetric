@@ -351,7 +351,9 @@ messenger does the rest:
   `Notice` goes with the round trip through which it heard, and the page saves the
   latency against that one: a round trip that moves after the last quantum of a
   calibration can reach the page before its `Done`, which was still measured
-  through the old one.
+  through the old one. A `Done` that measured nothing through a later round trip
+  than the one the page searched behind also says that the output plays later,
+  since the move came before its clicks; a move after them leaves their verdict.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`, and on macOS and iOS those of the microphone's callback in the

@@ -186,6 +186,53 @@ describe('a calibration of the native engine in the dialog', () => {
     close();
   });
 
+  const unheard = (roundTripFrameCount: number) => ({
+    kind: 'done',
+    verdicts: clicks.map(() => 'missed'),
+    outcome: { kind: 'silent' },
+    roundTripFrameCount,
+  });
+
+  it('ends as an output that plays later when its clicks were heard behind a round trip that moved before them', async () => {
+    const { calibration, store, post, asked } = openDialog();
+    const close = calibration.openPreview();
+    await vi.waitFor(() => {
+      expect(store.get().timedRoundTripFrameCount).toBe(8640);
+    });
+
+    const calibrating = calibration.calibrate();
+    await vi.waitFor(() => {
+      expect(asked).toEqual([6240]);
+    });
+    post({ type: 'roundTrip', microphone: 1, latencyFrames: 16_640 });
+    await nextTask();
+    post({ type: 'calibration', notice: unheard(16_640) });
+
+    await expect(calibrating).resolves.toBe(false);
+    expect(store.get().calibrationError).toBe('outputLagGrew');
+    close();
+  });
+
+  it('keeps the verdict of its clicks when its round trip moves after them', async () => {
+    const { calibration, store, post, asked } = openDialog();
+    const close = calibration.openPreview();
+    await vi.waitFor(() => {
+      expect(store.get().timedRoundTripFrameCount).toBe(8640);
+    });
+
+    const calibrating = calibration.calibrate();
+    await vi.waitFor(() => {
+      expect(asked).toEqual([6240]);
+    });
+    post({ type: 'roundTrip', microphone: 1, latencyFrames: 16_640 });
+    await nextTask();
+    post({ type: 'calibration', notice: unheard(8640) });
+
+    await expect(calibrating).resolves.toBe(false);
+    expect(store.get().calibrationError).toBe('silent');
+    close();
+  });
+
   it('opens a microphone again when the engine lost the one it heard', async () => {
     const { calibration, store, post, watched } = openDialog();
     const close = calibration.openPreview();
