@@ -123,6 +123,21 @@ describe('play after a failure of the player', () => {
     },
   );
 
+  it('starts again without playing when it is recovered', async () => {
+    const seam = await open();
+    await seam.player.play();
+    await seam.run(quantaOfSeconds(0.2));
+    seam.injectFault('caught');
+    await seam.run(1);
+    await seam.frame();
+    expectFailed(seam);
+    await seam.player.recover();
+    const state = seam.store.get();
+    expect(state.statuses.player).toBe('success');
+    expect(isPlaying(state)).toBe(false);
+    expect(isTransportBusy(state)).toBe(false);
+  });
+
   it('plays again after a second failure', async () => {
     const seam = await open();
     for (const fault of faults) {

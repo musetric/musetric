@@ -144,6 +144,42 @@ fn holds_a_whole_pass_of_the_loop_and_plays_it() {
 }
 
 #[test]
+fn plays_a_take_whose_track_comes_after_a_gap() {
+    let studio = Studio::<30>::open();
+    let latency_frames = studio.listen().expect("the input opens").latency_frames;
+    let range = [1.0, 1.0, NEAR, NEAR + FRAMES as f64, 0.0, 0.0, 0.0];
+    let ranged = studio.send(PlayerCommandKind::SetRange, &range);
+    ranged.expect("the loop is set");
+    studio.play(latency_frames).expect("the song plays");
+    let track = STEM_COUNT + 2;
+    let take = Take {
+        track,
+        sound: Sound::Held(vec![0.25; FRAMES].into()),
+        layout: StemLayout {
+            frame_count: 9_600,
+            page_starts: vec![0, 4_800],
+        },
+        piece: Piece {
+            song_start: NEAR,
+            tempo: 1.0,
+            transpose: 0,
+            octave: 0,
+            track,
+            frame_count: FRAMES,
+        },
+        sounding: true,
+    };
+    let before = STAGE[30].played_frames();
+    let laid = studio.native.set_takes(&[take], 4);
+    laid.expect("the take is laid");
+    wait_for("the sound of the take", || {
+        thread::sleep(Duration::from_millis(50));
+        (STAGE[30].loudest_since(before) > 0.2).then_some(())
+    });
+    assert!(held(&studio.page.failures).is_empty());
+}
+
+#[test]
 fn holds_nothing_of_a_try_that_was_not_sung() {
     let session = sing::<38>(FAR);
     session.finish();

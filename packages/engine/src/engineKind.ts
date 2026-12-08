@@ -9,6 +9,7 @@ import {
 import { type EngineAudioSession } from './audioSession/engineAudioSession.js';
 import { type CalibrationAudio } from './calibration/audio.js';
 import { createWorkletCalibration } from './calibration/worklet.js';
+import { type CapturedTap } from './measure/capturedTap.js';
 import {
   createWorkletAudioThread,
   type OpenAudioThread,
@@ -28,7 +29,10 @@ export type EngineKindParts = {
   ) => OpenAudioThread;
   createCalibration: (audioOutput: EngineAudioOutput) => CalibrationAudio;
   requestTarget?: (target: PlayerWindow) => void;
-  hearThroughEngine?: (system: EngineAudioSession) => EngineAudioSession;
+  hearThroughEngine?: (
+    system: EngineAudioSession,
+    tap?: CapturedTap,
+  ) => EngineAudioSession;
 };
 
 export const createBrowserEngineParts = (
