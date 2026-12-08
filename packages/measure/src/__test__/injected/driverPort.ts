@@ -1,34 +1,44 @@
+import { readDesktopSystem } from '@musetric/engine';
+import { isTauri } from '@tauri-apps/api/core';
+
 const retryMs = 250;
 const takeLength = 1_000_000;
-const socketUrl = 'ws://127.0.0.1:9336';
+const sources: string = import.meta.env.frontendMeasureSources;
+const socketUrl = `ws://127.0.0.1:9336/?sources=${sources}`;
 
-declare const musetricMeasureSend: (text: string) => void;
-
-type PageObject = {
-  receive: (text: string) => unknown;
-  take?: () => unknown;
-};
-
-const exposePage = (musetricMeasure: PageObject) => {
-  // eslint-disable-next-line musetric/no-global-state -- an inspector protocol reaches the page only through an object of its global scope
-  Object.assign(globalThis, { musetricMeasure });
-};
+declare const musetricMeasureSend: ((text: string) => void) | undefined;
 
 export type DriverPort = {
   post: (text: string) => void;
   listen: (receive: (text: string) => void) => void;
 };
 
-const createBindingPort = (): DriverPort => ({
-  post: (text) => {
-    musetricMeasureSend(text);
-  },
-  listen: (receive) => {
-    exposePage({ receive });
-  },
-});
+const createSocketPort = (): DriverPort => {
+  let opened: WebSocket | undefined = undefined;
+  const connect = (receive: (text: string) => void) => {
+    const socket = new WebSocket(socketUrl);
+    socket.addEventListener('open', () => {
+      opened = socket;
+    });
+    socket.addEventListener('message', (event) => {
+      receive(String(event.data));
+    });
+    socket.addEventListener('close', () => {
+      opened = undefined;
+      setTimeout(() => {
+        connect(receive);
+      }, retryMs);
+    });
+  };
+  return {
+    post: (text) => {
+      opened?.send(text);
+    },
+    listen: connect,
+  };
+};
 
-const createOutboxPort = (): DriverPort => {
+const createInspectedPort = (): DriverPort => {
   const pageId = crypto.getRandomValues(new Uint32Array(2)).join('.');
   const outbox: string[] = [];
   const take = () => {
@@ -44,51 +54,28 @@ const createOutboxPort = (): DriverPort => {
   };
   return {
     post: (text) => {
+      if (typeof musetricMeasureSend === 'function') {
+        musetricMeasureSend(text);
+        return;
+      }
       outbox.push(text);
     },
     listen: (receive) => {
-      exposePage({
-        receive: (text) => {
-          receive(text);
-          return take();
+      // eslint-disable-next-line musetric/no-global-state -- an inspector protocol reaches the page only through an object of its global scope
+      Object.assign(globalThis, {
+        musetricMeasure: {
+          receive: (text: string) => {
+            receive(text);
+            return take();
+          },
+          take,
         },
-        take,
       });
     },
   };
 };
 
-const createSocketPort = (): DriverPort => {
-  let opened: WebSocket | undefined = undefined;
-  return {
-    post: (text) => {
-      opened?.send(text);
-    },
-    listen: (receive) => {
-      const connect = () => {
-        const socket = new WebSocket(socketUrl);
-        socket.addEventListener('open', () => {
-          opened = socket;
-        });
-        socket.addEventListener('message', (event) => {
-          receive(String(event.data));
-        });
-        socket.addEventListener('close', () => {
-          opened = undefined;
-          setTimeout(connect, retryMs);
-        });
-      };
-      connect();
-    },
-  };
-};
-
-export const createDriverPort = (): DriverPort => {
-  if (import.meta.env.TAURI_ENV_PLATFORM === 'darwin') {
-    return createSocketPort();
-  }
-  if (import.meta.env.TAURI_ENV_PLATFORM === 'ios') {
-    return createOutboxPort();
-  }
-  return createBindingPort();
-};
+export const createDriverPort = (): DriverPort =>
+  isTauri() && readDesktopSystem() === 'macos'
+    ? createSocketPort()
+    : createInspectedPort();

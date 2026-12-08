@@ -252,6 +252,14 @@ impl TakeMessage {
 
 impl Engine {
     fn takes_of(&self, messages: Vec<TakeMessage>) -> Result<Vec<Take>, String> {
+        let named: Vec<String> = messages
+            .iter()
+            .filter_map(|take| match &take.sound {
+                SoundMessage::LoopTry(id) => Some(id.clone()),
+                SoundMessage::Blob(_) => None,
+            })
+            .collect();
+        self.loop_tries.lay(&named);
         let takes = messages.into_iter().map(|take| take.take(&self.loop_tries));
         takes.filter_map(Result::transpose).collect()
     }
@@ -383,7 +391,9 @@ fn set_takes<R: Runtime>(
 
 #[tauri::command]
 fn unmount<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    app.state::<Engine>().with(Native::unmount)
+    let engine = app.state::<Engine>();
+    engine.loop_tries.lay(&[]);
+    engine.with(Native::unmount)
 }
 
 #[derive(Deserialize)]

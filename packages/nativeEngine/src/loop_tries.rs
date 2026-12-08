@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
@@ -20,7 +20,14 @@ pub trait LoopTryPage: Send {
 }
 
 #[derive(Default)]
-pub struct LoopTries(Mutex<HashMap<String, LoopTry>>);
+struct Held {
+    tries: HashMap<String, LoopTry>,
+    laid: Vec<String>,
+    let_go: HashSet<String>,
+}
+
+#[derive(Default)]
+pub struct LoopTries(Mutex<Held>);
 
 impl LoopTries {
     #[must_use]
@@ -35,11 +42,44 @@ impl LoopTries {
 
     #[must_use]
     pub fn find(&self, id: &str) -> Option<LoopTry> {
-        lock(&self.0).get(id).cloned()
+        lock(&self.0).tries.get(id).cloned()
     }
 
     pub fn keep(&self, ids: &[String]) {
-        lock(&self.0).retain(|id, _| ids.contains(id));
+        let mut held = lock(&self.0);
+        let Held {
+            tries,
+            laid,
+            let_go,
+        } = &mut *held;
+        let_go.clear();
+        tries.retain(|id, _| {
+            if ids.contains(id) {
+                return true;
+            }
+            let still_laid = laid.contains(id);
+            if still_laid {
+                let_go.insert(id.clone());
+            }
+            still_laid
+        });
+    }
+
+    pub fn lay(&self, ids: &[String]) {
+        let mut held = lock(&self.0);
+        let Held {
+            tries,
+            laid,
+            let_go,
+        } = &mut *held;
+        *laid = ids.to_vec();
+        let_go.retain(|id| {
+            let still_laid = ids.contains(id);
+            if !still_laid {
+                tries.remove(id);
+            }
+            still_laid
+        });
     }
 }
 
@@ -106,7 +146,7 @@ impl TakeStore for Singing {
             samples: samples.into(),
         });
         if let Some(sound) = held.clone() {
-            lock(&tries.0).insert(id, sound);
+            lock(&tries.0).tries.insert(id, sound);
         }
         page.ended(held.as_ref(), report);
     }
@@ -149,11 +189,30 @@ mod tests {
     fn holds_the_tries_it_is_told_to_keep() {
         let tries = LoopTries::default();
         for id in ["first", "second"] {
-            lock(&tries.0).insert(id.to_owned(), held(&[0.5]));
+            lock(&tries.0).tries.insert(id.to_owned(), held(&[0.5]));
         }
         tries.keep(&["second".to_owned(), "another".to_owned()]);
         assert_eq!(tries.find("first"), None);
         assert_eq!(tries.find("second"), Some(held(&[0.5])));
         assert_eq!(tries.find("another"), None);
+    }
+
+    #[test]
+    fn holds_a_try_let_go_until_no_take_names_it() {
+        let tries = LoopTries::default();
+        for id in ["first", "second", "third"] {
+            lock(&tries.0).tries.insert(id.to_owned(), held(&[0.5]));
+        }
+        let named = |ids: &[&str]| ids.iter().map(|&id| id.to_owned()).collect::<Vec<_>>();
+        tries.lay(&named(&["first", "third"]));
+        tries.keep(&named(&["second"]));
+        assert_eq!(tries.find("first"), Some(held(&[0.5])));
+        assert_eq!(tries.find("third"), Some(held(&[0.5])));
+        tries.lay(&named(&["first", "second"]));
+        assert_eq!(tries.find("first"), Some(held(&[0.5])));
+        assert_eq!(tries.find("third"), None);
+        tries.lay(&[]);
+        assert_eq!(tries.find("first"), None);
+        assert_eq!(tries.find("second"), Some(held(&[0.5])));
     }
 }
