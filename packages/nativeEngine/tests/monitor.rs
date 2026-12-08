@@ -187,6 +187,18 @@ mod tests {
         }
     }
 
+    struct Greedy;
+
+    impl Reader for Greedy {
+        fn read(&mut self, samples: &mut [f32]) -> Read {
+            Read {
+                run: Run::first(RATE),
+                frame: 0,
+                count: samples.len() + 1,
+            }
+        }
+    }
+
     fn fill(callback: &mut Callback, output: &mut [f32], counted: bool) {
         if counted {
             assert_no_alloc::assert_no_alloc(|| callback.fill(output));
@@ -703,6 +715,31 @@ mod tests {
         assert!(stand.counts().failed);
         stand.engine.control.collect();
         assert!(stand.dropped.load(Ordering::Relaxed));
+        hears_a_new_monitor(&mut stand);
+    }
+
+    #[test]
+    fn ends_alone_when_its_reader_gives_more_than_it_was_asked() {
+        let mut stand = Stand::open(Weather::fair(96), 192, 96);
+        stand.play(1.0);
+        let (greedy, watch) = monitor(MonitorOptions {
+            reader: Box::new(Greedy),
+            run: Run::first(RATE),
+            cushion_frames: 96,
+        })
+        .expect("the cushion fits");
+        stand
+            .engine
+            .control
+            .set_monitor(Some(greedy))
+            .expect("the monitor is sent");
+        stand.pass(1.5, false);
+        assert!(watch.counts().failed);
+        stand.engine.control.collect();
+        hears_a_new_monitor(&mut stand);
+    }
+
+    fn hears_a_new_monitor(stand: &mut Stand) {
         let dropped = Arc::new(AtomicBool::new(false));
         let (heard, watch) = monitor(MonitorOptions {
             reader: Box::new(Microphone {
