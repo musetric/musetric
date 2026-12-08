@@ -26,6 +26,8 @@ mod scheduler;
 mod stream;
 pub mod take;
 #[cfg(feature = "measure")]
+mod tap;
+#[cfg(feature = "measure")]
 mod times;
 #[cfg(target_os = "windows")]
 mod wasapi;

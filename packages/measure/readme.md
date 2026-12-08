@@ -17,9 +17,13 @@ the open project, deletes it afterwards and writes the runs and `report.md` to
 | `pnpm --filter @musetric/measure measure:seek`    | silent | Seeks to far frames while playing: the time to the first sound and the range requests of the stems ([#1364](https://github.com/musetric/musetric/issues/1364))                                                                                                  |
 | `pnpm --filter @musetric/measure measure:frame`   | silent | The spectrogram's frames while playing and in a swipe of the progress bar, its screens against the ruler ([#1426](https://github.com/musetric/musetric/issues/1426))                                                                                            |
 
-On Android a measure build also hears through the app's own capture of the
+A measure build of an app hears through the app's own capture of the
 microphone, its chunks timed by the app's monotonic clock, straight into the
-stream of the raw capture, with no `AudioContext`: `measure:timing` plays the
+stream of the raw capture, with no `AudioContext`. With the native engine
+that capture is the engine's own input: in a take, and opened for the
+measurement where there is none, its quanta come to the page as the engine
+places them on the output's frames, before the processing of a phone's
+built-in microphone, timed by the output's clock. `measure:timing` plays the
 song 3 s aloud there, stops it and takes Stop to silence as the time from the
 call of Stop to the first 50 ms whose 10 ms windows all stay 40 dB below the
 last second of playing. The render to the sound is the output delay the

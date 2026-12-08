@@ -23,8 +23,8 @@ export const createNativeEngineParts = (
     createAudioOutput: () => createNativeAudioOutput(bridge),
     createAudioThread: () =>
       createNativeAudioThread({ bridge, outputClock, sampleRate }),
-    hearThroughEngine: (system) =>
-      createNativeEngineAudioSession(system, bridge, sampleRate),
+    hearThroughEngine: (system, tap) =>
+      createNativeEngineAudioSession(system, bridge, sampleRate, tap?.push),
     createCalibration: () => createNativeCalibration(bridge),
     requestTarget: (target) => {
       bridge.target(target.frameIndex, target.loop).catch((error: unknown) => {
