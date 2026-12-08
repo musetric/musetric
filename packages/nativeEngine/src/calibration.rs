@@ -157,7 +157,7 @@ impl Calibrating {
         match expected {
             None => self.session.start(heard.at / RATE, self.search_offset),
             Some(next) if heard.at > next || moved => {
-                page.calibrated(&Notice::Failed);
+                page.calibrated(&Notice::Failed, known);
                 return true;
             }
             Some(_) => {}
@@ -165,9 +165,10 @@ impl Calibrating {
         let samples = heard.samples.as_ref().map(Samples::as_slice);
         self.session.process(heard.at, samples, &mut [0.0; QUANTUM]);
         let mut over = false;
+        let latency_frames = self.latency_frames;
         self.session.drain(|notice| {
             over |= matches!(notice, Notice::Done { .. } | Notice::Failed);
-            page.calibrated(notice);
+            page.calibrated(notice, latency_frames);
         });
         over
     }
@@ -223,8 +224,9 @@ impl Listener {
     }
 
     pub(crate) fn fail(&mut self) {
-        if self.calibrating.is_some() {
-            self.page.calibrated(&Notice::Failed);
+        if let Some(calibrating) = &self.calibrating {
+            self.page
+                .calibrated(&Notice::Failed, calibrating.latency_frames);
             self.stop();
         }
     }

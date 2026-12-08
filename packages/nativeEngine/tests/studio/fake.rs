@@ -356,6 +356,7 @@ pub(crate) struct Listener {
     pub(crate) failures: Mutex<Vec<String>>,
     pub(crate) levels: Mutex<Vec<f64>>,
     pub(crate) notices: Mutex<Vec<Notice>>,
+    pub(crate) heard_through: Mutex<Option<f64>>,
     pub(crate) clock: Mutex<Option<Clock>>,
 }
 
@@ -384,8 +385,9 @@ impl Page for Listener {
         held(&self.levels).push(level);
     }
 
-    fn calibrated(&self, notice: &Notice) {
+    fn calibrated(&self, notice: &Notice, latency_frames: Option<f64>) {
         held(&self.notices).push(notice.clone());
+        *held(&self.heard_through) = latency_frames;
     }
 }
 

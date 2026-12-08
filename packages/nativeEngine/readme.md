@@ -310,7 +310,10 @@ messenger does the rest:
   of the microphone and what the positions of the streams do not know, so it takes
   the place of both. A quantum that did not reach the messenger fails it, since a
   click could have been in it, and so does a round trip that moved during it, since
-  its clicks would be measured through two.
+  its clicks would be measured through two. Each `Notice` goes with the round trip
+  through which it heard, and the page saves the latency against that one: a round
+  trip that moves after the last quantum of a calibration can reach the page before
+  its `Done`, which was still measured through the old one.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`, and on macOS and iOS those of the microphone's callback in the

@@ -121,8 +121,8 @@ impl Page for PageChannel {
         self.post(&json!({ "type": "inputLevel", "level": level }));
     }
 
-    fn calibrated(&self, notice: &Notice) {
-        self.post(&calibration::notice_message(notice));
+    fn calibrated(&self, notice: &Notice, latency_frames: Option<f64>) {
+        self.post(&calibration::notice_message(notice, latency_frames));
     }
 
     fn clock(&self, clock: &Clock) {

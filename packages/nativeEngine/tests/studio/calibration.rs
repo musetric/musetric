@@ -104,6 +104,11 @@ fn keeps_a_microphone_without_a_take_beside_an_output_that_became_slower() {
     };
     let rise = latency - latency_frames - ROOM as f64;
     assert!((0.0..HALF_MILLISECOND).contains(&rise), "{rise}");
+    assert_eq!(
+        *held(&studio.page.heard_through),
+        Some(latency_frames),
+        "the calibration tells the round trip through which it heard"
+    );
     let unkept = Arc::new(Shelf::default());
     assert_eq!(
         studio.start(latency_frames.round(), &unkept),
