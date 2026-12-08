@@ -1,0 +1,194 @@
+use musetric_native_engine::monitoring::{Monitoring, MonitoringState, OpenedMonitoring};
+use serde::Serialize;
+use tauri::{AppHandle, Manager, Runtime, plugin::PluginApi};
+
+use super::Engine;
+use crate::blocking::blocking;
+
+#[cfg(target_os = "android")]
+const MOST_DELAY_MS: f64 = 20.0;
+const FRAMES_PER_MS: f64 = 48.0;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct OpenedVoice {
+    device_id: String,
+    delay_ms: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct VoiceState {
+    delay_ms: Option<f64>,
+    muted: Option<String>,
+    reopenings: u32,
+}
+
+#[cfg(target_os = "android")]
+mod route {
+    use std::time::Duration;
+
+    use musetric_native_engine::monitoring::OutputKind;
+    use serde::Deserialize;
+    use serde_json::json;
+    use tauri::{AppHandle, Manager, Runtime, async_runtime, plugin::PluginHandle};
+
+    pub(super) const PLUGIN_PACKAGE: &str = "com.musetric.client";
+    pub(super) const PLUGIN_CLASS: &str = "AudioRoutePlugin";
+    const PATIENCE: Duration = Duration::from_secs(1);
+
+    pub(super) struct AudioRoute<R: Runtime>(pub(super) PluginHandle<R>);
+
+    #[derive(Deserialize)]
+    struct Answer {
+        kind: Option<String>,
+    }
+
+    fn kind_of(name: &str) -> Option<OutputKind> {
+        match name {
+            "speaker" => Some(OutputKind::Speaker),
+            "wired" => Some(OutputKind::Wired),
+            "usb" => Some(OutputKind::Usb),
+            "bluetooth" => Some(OutputKind::Bluetooth),
+            "hdmi" => Some(OutputKind::Hdmi),
+            "other" => Some(OutputKind::Other),
+            _ => None,
+        }
+    }
+
+    pub(super) fn output_kind<R: Runtime>(
+        app: &AppHandle<R>,
+        device_id: &str,
+    ) -> Option<OutputKind> {
+        let id: i32 = device_id.parse().ok()?;
+        let plugin = &app.state::<AudioRoute<R>>().0;
+        let asked = async_runtime::block_on(async {
+            let answer =
+                plugin.run_mobile_plugin_async::<Answer>("outputKind", json!({ "deviceId": id }));
+            tokio::time::timeout(PATIENCE, answer).await
+        });
+        match asked {
+            Ok(Ok(Answer { kind })) => kind.as_deref().and_then(kind_of),
+            Ok(Err(error)) => {
+                log::error!("the kind of the output {device_id} is unknown: {error}");
+                None
+            }
+            Err(_) => {
+                log::error!("the kind of the output {device_id} did not come in {PATIENCE:?}");
+                None
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+pub(super) fn follow_routes<R: Runtime>(
+    app: &AppHandle<R>,
+    api: &PluginApi<R, ()>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let handle = api.register_android_plugin(route::PLUGIN_PACKAGE, route::PLUGIN_CLASS)?;
+    app.manage(route::AudioRoute(handle));
+    Ok(())
+}
+
+#[cfg(not(target_os = "android"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "Android registers the plugin of the routes here, which may fail"
+)]
+pub(super) fn follow_routes<R: Runtime>(
+    _: &AppHandle<R>,
+    _: &PluginApi<R, ()>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+fn open<R: Runtime>(
+    app: &AppHandle<R>,
+    monitoring: &Monitoring,
+    device_id: Option<String>,
+) -> Result<OpenedMonitoring, String> {
+    use musetric_native_engine::{SystemFastInput, monitoring::MonitoringRequest};
+
+    let routes = app.clone();
+    monitoring.open::<SystemFastInput>(MonitoringRequest {
+        device_id,
+        route: Box::new(move |device| route::output_kind(&routes, device)),
+        most_frames: MOST_DELAY_MS * FRAMES_PER_MS,
+        lost: Box::new(|reason| log::error!("monitoring is lost: {reason}")),
+    })
+}
+
+#[cfg(not(target_os = "android"))]
+fn open<R: Runtime>(
+    _: &AppHandle<R>,
+    _: &Monitoring,
+    _: Option<String>,
+) -> Result<OpenedMonitoring, String> {
+    Err("the native engine monitors no voice on this system yet".to_owned())
+}
+
+fn delay_ms(frames: f64) -> f64 {
+    frames / FRAMES_PER_MS
+}
+
+#[tauri::command]
+pub(super) async fn open_monitoring<R: Runtime>(
+    app: AppHandle<R>,
+    device_id: Option<String>,
+) -> Result<OpenedVoice, String> {
+    blocking(move || {
+        let monitoring = app
+            .state::<Engine>()
+            .with(|native| Ok(native.monitoring()))?;
+        let OpenedMonitoring {
+            granted,
+            latency_frames,
+        } = open(&app, &monitoring, device_id)?;
+        log::info!(
+            "the native engine plays the voice of the device {} by {}, {:.1} ms late",
+            granted.device_id,
+            granted.path,
+            delay_ms(latency_frames)
+        );
+        Ok(OpenedVoice {
+            device_id: granted.device_id,
+            delay_ms: delay_ms(latency_frames),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(super) async fn close_monitoring<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    blocking(move || {
+        app.state::<Engine>()
+            .with(|native| Ok(native.monitoring()))?
+            .close()
+    })
+    .await
+}
+
+#[tauri::command]
+pub(super) fn set_monitor_level<R: Runtime>(app: AppHandle<R>, level: f32) -> Result<(), String> {
+    app.state::<Engine>()
+        .with(|native| native.monitoring().set_level(level))
+}
+
+#[tauri::command]
+pub(super) fn monitoring_state<R: Runtime>(app: AppHandle<R>) -> Result<VoiceState, String> {
+    let MonitoringState {
+        latency_frames,
+        muted,
+        reopenings,
+        ..
+    } = app
+        .state::<Engine>()
+        .with(|native| native.monitoring().state())?;
+    Ok(VoiceState {
+        delay_ms: latency_frames.map(delay_ms),
+        muted,
+        reopenings,
+    })
+}

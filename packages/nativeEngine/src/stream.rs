@@ -160,6 +160,7 @@ impl Silence {
 
 struct Stream<O> {
     output: O,
+    opening: u64,
     audio: AudioThread,
     failure: Failure,
     sounds: Instant,
@@ -178,6 +179,7 @@ impl<O: Output> Stream<O> {
     fn started(&self) -> Started {
         Started {
             granted: self.output.granted().clone(),
+            opening: self.opening,
             passed: self.passed.clone(),
         }
     }
@@ -318,7 +320,9 @@ impl OutputThread {
     }
 
     fn keeps_open<O: Output>(&self) -> bool {
-        O::REST.is_some() && self.shared.listening.load(Ordering::Acquire)
+        O::REST.is_some()
+            && (self.shared.listening.load(Ordering::Acquire)
+                || self.shared.monitoring.load(Ordering::Acquire))
     }
 
     fn open_attempt<O: Output>(
@@ -329,6 +333,7 @@ impl OutputThread {
     ) -> Result<Stream<O>, Failed> {
         let audio = self.audio.next_turn();
         let failure = Failure::of_this_thread();
+        let opening = self.shared.openings.fetch_add(1, Ordering::AcqRel) + 1;
         let output = O::open(attempt, audio.clone(), failure.clone())
             .map_err(|reason| Failed { reason, code: None })?;
         if (!last || heard.is_some())
@@ -343,6 +348,7 @@ impl OutputThread {
         let Taken { base, delay } = take_over(&output, &audio, heard);
         Ok(Stream {
             output,
+            opening,
             audio,
             failure,
             progress: Progress::new(),

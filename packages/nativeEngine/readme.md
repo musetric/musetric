@@ -99,11 +99,14 @@ the capture's, so the take reads what it read without it:
   gives a cushion of at least the microphone's burst; a smaller one leaves gaps.
 - It plays once it holds a call and the cushion, and from then on keeps the cushion:
   what a faster microphone heaps up beyond another cushion for 0.1 s, or beyond 50 ms
-  at once, is dropped, and so is what runs over its ring of 8192 frames after a
-  stall. A slower microphone that leaves the voice short, a break in the frames, and
-  a new run are gaps, after which it waits for the cushion again. Each change of the
-  frames joins through the seam of the take, and a monitor taken back or replaced
-  fades out over one more call, so nothing clicks.
+  at once, is dropped, also after a stall that ran over its ring of 8192 frames. A
+  call longer than the ring holds beside the cushion and those 50 ms stays silent,
+  drains the microphone and is counted in `counts().long_calls`. A slower microphone
+  that leaves the voice short, a break in the frames, and a new run are gaps, after
+  which it waits for the cushion again. Each change of the frames joins through the
+  seam of the take, and a monitor taken back or replaced fades out over one more
+  call, so nothing clicks; while the output calls no `fill`, it waits in the callback
+  with its reader until the next call.
 - A run of another rate than 48 kHz is refused until a run of 48 kHz comes, and
   samples no microphone gives are silent. `control.set_monitor_level` sets its level,
   reached over one call; a failed engine plays it at zero. The voice is held under
@@ -570,6 +573,56 @@ engine's category, each named by its port with " (Bluetooth)" after a Bluetooth
 one, as a Mac names its devices; `apple/permission.rs` asks for the permission to
 record once, when it is undetermined, and opens the app's settings.
 
+## Monitoring
+
+`native.monitoring()` gives the `monitoring::Monitoring` of the engine, which plays
+the user's own voice in the output through a `Monitor` of the callback
+([#1496](https://github.com/musetric/musetric/issues/1496)), from a microphone of
+its own, never the take's. `open::<F>(request)` closes what it played before and
+starts a thread that answers once:
+
+- It waits up to 3 s for an output that plays, and asks `request.route` the kind of
+  the output's device (`Granted::device_id`). Only wired and USB headphones pass: the
+  speaker, Bluetooth, HDMI, an output of another kind, one that does not tell its
+  device and one whose kind cannot be asked, as when `request.route` panics, are
+  refused with the reason.
+- It opens the fast input `F` only then, under a running output, and hands its
+  reader to the callback at once, with a cushion of the input's burst: an MMAP input
+  of AAudio started before the output runs, or not read for 80 ms, runs over and
+  stays its whole buffer behind. After 150 ms, an input behind by more than a call of
+  the output and 4 of its bursts is closed and opened again, up to 3 times.
+- Its number is the input's delay by its timestamps, the cushion and the output's
+  delay by its position. A voice later than `request.most_frames`, or one whose
+  delay is unknown, is refused, and its input closed: the voice is heard only once
+  its delay passed.
+
+Then it follows the voice every 20 ms:
+
+- Each opening of the output has a number (`Started::opening`), counted before the
+  stream starts. The monitor plays only while the output's opening is the one whose
+  route was checked, and starts each new opening at level zero, so a new output
+  hears no voice until its route is known; a route that is refused, or a delay that
+  grew past the rule after a wider buffer, keeps it muted, with the reason in
+  `state()`. While it is muted, its delay is checked again every 20 ms, so a delay
+  that was unknown for a moment, or came back under the rule, unmutes it.
+- An input that fails, or that stands behind for 150 ms while the output plays, is
+  muted, opened again and heard only once its delay passed again: a delay that
+  another device or a shared path made too long keeps it muted with the reason. One
+  that cannot be opened again, or was opened again more than 10 times in a minute,
+  is told once to `request.lost`, and monitoring ends.
+- A thread of monitoring that panics still mutes the voice, gives its monitor back,
+  so its input closes, and tells `request.lost`.
+- `set_level` takes a level from 0 to 1 and refuses any other, and `close` takes
+  the monitor back and closes its input. An output that rests stays open while
+  monitoring runs.
+
+A platform implements `monitoring::FastInput` for it, which `lib.rs` names
+`SystemFastInput`: on Android an AAudio input of low latency, exclusive if the
+platform gives it and shared if not, with `VOICE_PERFORMANCE`, one channel of
+floats at 48 kHz and a buffer of 2 bursts. Its `behind_frames` is what the device
+wrote less what was read, and its `latency_frames` comes from its timestamp. The
+Android app asks the kind of an output from `AudioManager` by the device's id.
+
 ## Rules
 
 - The callback allocates, locks and posts nothing: whatever changes the
@@ -618,7 +671,8 @@ record once, when it is undetermined, and opens the app's settings.
   and the callback never allocates; the take is the same bit for bit while a monitor
   reads a second input of the same microphone. `tests/monitor.rs` holds the monitor's
   against a simulated microphone: it is heard one call and the cushion late at calls
-  of 96 to 4096 frames, at its level on both channels and under full scale, drops what
+  of 96 to 5664 frames, at its level on both channels and under full scale beside a
+  song it leaves as it was, silent and drained at a call too long for its ring, drops what
   a faster microphone heaps up, at once past 50 ms and after a stall, fades over the
   gaps of a slower one, over a break, a change of its level and its removal,
   silences broken samples, refuses another rate until 48 kHz comes back, drains its
@@ -632,4 +686,13 @@ record once, when it is undetermined, and opens the app's settings.
   on the page, a try of a loop that is whole, plays from memory and goes when the page
   lists it no more, and a calibration that finds how far behind the song the microphone
   hears it, also once an output became slower while no take ran, and one that fails
-  when that happens during it.
+  when that happens during it. Monitoring there, against a fake fast input:
+  headphones play the voice and tell its delay, every other output is refused before
+  an input opens, a voice later than its rule or of an unknown delay is refused
+  unheard and its input closed, an input that stands behind is opened again, a new
+  output that is the speaker is silent from its first call until headphones come
+  back, a route that cannot be asked mutes it, an input a call of the output and 4
+  bursts behind is no lag, an input opened again is muted until its delay is known
+  and heard once it is, one opened again more than 10 times in a minute ends
+  monitoring, a thread that panics mutes the voice and tells it, and an input that
+  cannot come back is told once.

@@ -2,7 +2,7 @@ use std::{ffi::c_void, num::NonZeroI32, ptr, sync::Arc};
 
 use ndk_sys as sys;
 
-use super::{AudioError, Builder, check, describe_path, timestamp};
+use super::{AudioError, Builder, Sharing, check, describe_path, timestamp};
 use crate::{
     capture::{Captured, Moment, Read, Reader, Run},
     input::{GrantedInput, Input},
@@ -10,8 +10,20 @@ use crate::{
 };
 
 const CAPACITY_FRAMES: i32 = 24_000;
+const TAKE_WAY: Way = Way {
+    sharing: Sharing::Shared,
+    low_latency: false,
+    capacity_frames: Some(CAPACITY_FRAMES),
+};
 
-struct Stream(*mut sys::AAudioStream);
+#[derive(Clone, Copy)]
+pub(super) struct Way {
+    pub(super) sharing: Sharing,
+    pub(super) low_latency: bool,
+    pub(super) capacity_frames: Option<i32>,
+}
+
+pub(super) struct Stream(pub(super) *mut sys::AAudioStream);
 
 unsafe impl Send for Stream {}
 unsafe impl Sync for Stream {}
@@ -27,6 +39,17 @@ pub struct AAudioReader {
     run: Run,
     failure: Failure,
     failed: bool,
+}
+
+impl AAudioReader {
+    pub(super) const fn new(stream: Arc<Stream>, run: Run, failure: Failure) -> Self {
+        Self {
+            stream,
+            run,
+            failure,
+            failed: false,
+        }
+    }
 }
 
 impl Reader for AAudioReader {
@@ -90,14 +113,9 @@ impl Input for AAudioInput {
     type Reader = AAudioReader;
 
     fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, AAudioReader), String> {
-        let device = device_id
-            .map(|id| {
-                id.parse()
-                    .map_err(|_| format!("the microphone {id} is no device of this phone"))
-            })
-            .transpose()?;
-        let kept_for_good: &'static Failure = Box::leak(Box::new(failure.clone()));
-        let stream = unsafe { open_stream(device, kept_for_good) }
+        let device = device_of(device_id)?;
+        let kept_for_good = keep_for_good(&failure);
+        let stream = unsafe { open_stream(device, TAKE_WAY, kept_for_good) }
             .map(|raw| Arc::new(Stream(raw)))
             .map_err(|error| error.to_string())?;
         unsafe { refuse_format(stream.0) }?;
@@ -109,12 +127,7 @@ impl Input for AAudioInput {
             sys::AAudioStream_requestStart(stream.0)
         })
         .map_err(|error| error.to_string())?;
-        let reader = AAudioReader {
-            run: input.run(),
-            stream,
-            failure,
-            failed: false,
-        };
+        let reader = AAudioReader::new(stream, input.run(), failure);
         Ok((input, reader))
     }
 
@@ -150,8 +163,22 @@ impl Input for AAudioInput {
     }
 }
 
-unsafe fn open_stream(
+pub(super) fn device_of(device_id: Option<&str>) -> Result<Option<i32>, String> {
+    device_id
+        .map(|id| {
+            id.parse()
+                .map_err(|_| format!("the microphone {id} is no device of this phone"))
+        })
+        .transpose()
+}
+
+pub(super) fn keep_for_good(failure: &Failure) -> &'static Failure {
+    Box::leak(Box::new(failure.clone()))
+}
+
+pub(super) unsafe fn open_stream(
     device: Option<i32>,
+    way: Way,
     failure: &'static Failure,
 ) -> Result<*mut sys::AAudioStream, AudioError> {
     let builder = Builder::create()?;
@@ -163,26 +190,29 @@ unsafe fn open_stream(
         sys::AAudioStreamBuilder_setSampleRate(builder.0, SAMPLE_RATE.cast_signed());
         sys::AAudioStreamBuilder_setChannelCount(builder.0, 1);
         sys::AAudioStreamBuilder_setFormat(builder.0, sys::AAUDIO_FORMAT_PCM_FLOAT);
-        sys::AAudioStreamBuilder_setSharingMode(
-            builder.0,
-            sys::AAUDIO_SHARING_MODE_SHARED.cast_signed(),
-        );
+        sys::AAudioStreamBuilder_setSharingMode(builder.0, way.sharing.mode());
         sys::AAudioStreamBuilder_setPerformanceMode(
             builder.0,
-            sys::AAUDIO_PERFORMANCE_MODE_NONE.cast_signed(),
+            if way.low_latency {
+                sys::AAUDIO_PERFORMANCE_MODE_LOW_LATENCY.cast_signed()
+            } else {
+                sys::AAUDIO_PERFORMANCE_MODE_NONE.cast_signed()
+            },
         );
         sys::AAudioStreamBuilder_setInputPreset(
             builder.0,
             sys::AAUDIO_INPUT_PRESET_VOICE_PERFORMANCE.cast_signed(),
         );
-        sys::AAudioStreamBuilder_setBufferCapacityInFrames(builder.0, CAPACITY_FRAMES);
+        if let Some(frames) = way.capacity_frames {
+            sys::AAudioStreamBuilder_setBufferCapacityInFrames(builder.0, frames);
+        }
         let user = ptr::from_ref(failure).cast_mut().cast();
         sys::AAudioStreamBuilder_setErrorCallback(builder.0, Some(fault), user);
         builder.open()
     }
 }
 
-unsafe fn refuse_format(stream: *mut sys::AAudioStream) -> Result<(), String> {
+pub(super) unsafe fn refuse_format(stream: *mut sys::AAudioStream) -> Result<(), String> {
     let (channels, format) = unsafe {
         (
             sys::AAudioStream_getChannelCount(stream),
@@ -197,7 +227,7 @@ unsafe fn refuse_format(stream: *mut sys::AAudioStream) -> Result<(), String> {
     Ok(())
 }
 
-unsafe fn granted(stream: *mut sys::AAudioStream) -> GrantedInput {
+pub(super) unsafe fn granted(stream: *mut sys::AAudioStream) -> GrantedInput {
     unsafe {
         GrantedInput {
             path: describe_path(stream),

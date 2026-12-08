@@ -26,7 +26,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 43;
+const STAGES: usize = 52;
 pub(crate) const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
 const INPUT_LAG: i64 = 576;
@@ -56,6 +56,15 @@ pub(crate) struct Stage {
     pub(crate) skipped: AtomicI64,
     pub(crate) echo: AtomicI64,
     played: Mutex<Vec<f32>>,
+    pub(crate) output_failure: Mutex<Option<Failure>>,
+    pub(crate) output_device: AtomicI64,
+    pub(crate) openings: Mutex<Vec<usize>>,
+    pub(crate) fast_failure: Mutex<Option<Failure>>,
+    pub(crate) fast_refused: AtomicBool,
+    pub(crate) fast_behind: AtomicI64,
+    pub(crate) behind_opens: AtomicI64,
+    pub(crate) untimed: AtomicBool,
+    pub(crate) fast_panics: AtomicBool,
 }
 
 pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
@@ -77,10 +86,19 @@ impl Stage {
             skipped: AtomicI64::new(0),
             echo: AtomicI64::new(-1),
             played: Mutex::new(Vec::new()),
+            output_failure: Mutex::new(None),
+            output_device: AtomicI64::new(3),
+            openings: Mutex::new(Vec::new()),
+            fast_failure: Mutex::new(None),
+            fast_refused: AtomicBool::new(false),
+            fast_behind: AtomicI64::new(0),
+            behind_opens: AtomicI64::new(0),
+            untimed: AtomicBool::new(false),
+            fast_panics: AtomicBool::new(false),
         }
     }
 
-    fn note(&self, what: &'static str) {
+    pub(crate) fn note(&self, what: &'static str) {
         held(&self.log).push(what);
     }
 
@@ -105,7 +123,7 @@ impl Stage {
         }
     }
 
-    fn sound(&self, frame: i64) -> f32 {
+    pub(crate) fn sound(&self, frame: i64) -> f32 {
         let echo = self.echo.load(SeqCst);
         if echo < 0 {
             return frame as f32 * CODE;
@@ -123,6 +141,16 @@ impl Stage {
 
     pub(crate) fn played_frames(&self) -> usize {
         held(&self.played).len()
+    }
+
+    pub(crate) fn played_since(&self, frame: usize) -> Vec<f32> {
+        held(&self.played)[frame..].to_vec()
+    }
+
+    pub(crate) fn lose_output(&self) {
+        if let Some(failure) = held(&self.output_failure).as_ref() {
+            failure.report(UNPLUGGED);
+        }
     }
 
     pub(crate) fn unplug(&self) -> i64 {
@@ -188,7 +216,9 @@ impl<const N: usize> Output for Speaker<N> {
         nanos_at(STAGE[N].written.load(SeqCst))
     }
 
-    fn open((): (), audio: AudioThread, _: Failure) -> Result<Self, String> {
+    fn open((): (), audio: AudioThread, failure: Failure) -> Result<Self, String> {
+        *held(&STAGE[N].output_failure) = Some(failure);
+        held(&STAGE[N].openings).push(STAGE[N].played_frames());
         sound_burst(&STAGE[N], &audio);
         let stopped = Arc::new(AtomicBool::new(false));
         let stops = Arc::clone(&stopped);
@@ -196,6 +226,7 @@ impl<const N: usize> Output for Speaker<N> {
         Ok(Self {
             granted: Granted {
                 path: "speaker".to_owned(),
+                device_id: Some(STAGE[N].output_device.load(SeqCst).to_string()),
                 burst_frames: BURST as i32,
                 buffer_frames: BURST as i32,
                 capacity_frames: BURST as i32,

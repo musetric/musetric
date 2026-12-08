@@ -8,6 +8,7 @@ mod calibration;
 mod devices;
 mod loop_tries;
 mod microphone;
+mod monitoring;
 mod take;
 
 use std::sync::{Arc, Mutex, MutexGuard, atomic::AtomicU64};
@@ -538,6 +539,10 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             microphone::open_microphone,
             microphone::close_microphone,
             microphone::set_input_gain,
+            monitoring::open_monitoring,
+            monitoring::close_monitoring,
+            monitoring::set_monitor_level,
+            monitoring::monitoring_state,
             calibration::watch_input_level,
             calibration::calibrate,
             calibration::stop_calibration,
@@ -555,8 +560,9 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             #[cfg(target_os = "ios")]
             devices::open_microphone_settings
         ])
-        .setup(|app, _| {
+        .setup(|app, api| {
             app.manage(Engine::default());
+            monitoring::follow_routes(app, &api)?;
             #[cfg(target_os = "ios")]
             app.manage(devices::Watched::default());
             #[cfg(target_vendor = "apple")]

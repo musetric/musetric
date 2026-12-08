@@ -193,6 +193,7 @@ mod tests {
                 attempt,
                 granted: Granted {
                     path: "fake".to_owned(),
+                    device_id: None,
                     burst_frames: BURST,
                     buffer_frames: 2 * BURST,
                     capacity_frames: CAPACITY,

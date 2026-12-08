@@ -5,7 +5,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, RecvTimeoutError, Sender},
     },
-    thread::{self, JoinHandle},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -17,11 +17,11 @@ use crate::{
     output::{Failure, SAMPLE_RATE},
     pages::Data,
     take::{Cut, END_LIMIT, TakeOrder},
+    worker::{self, Report, Worker},
 };
 
 const PERIOD: Duration = Duration::from_millis(20);
 const PATIENCE: Duration = Duration::from_secs(3);
-const RETURN_WAIT: Duration = Duration::from_millis(500);
 const RETURN_POLL: Duration = Duration::from_millis(5);
 const ROUND_TRIP_MARGIN_FRAMES: f64 = 7_200.0;
 const INPUT_LATENCY_FRAMES: f64 = 960.0;
@@ -88,25 +88,12 @@ pub struct InputCounts {
     pub overruns: i32,
 }
 
-struct Held {
-    closing: Arc<AtomicBool>,
-    thread: JoinHandle<()>,
-}
-
-impl Held {
-    fn close(self) {
-        self.closing.store(true, Ordering::Release);
-        self.thread.thread().unpark();
-        self.thread.join().ok();
-    }
-}
-
 pub struct Microphone {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
     takes: Sender<TakeOrder>,
     counts: Arc<Mutex<InputCounts>>,
-    held: Mutex<Option<Held>>,
+    worker: Worker,
 }
 
 impl Microphone {
@@ -120,50 +107,35 @@ impl Microphone {
             shared,
             takes,
             counts: Arc::default(),
-            held: Mutex::new(None),
+            worker: Worker::default(),
         }
     }
 
     pub fn open<I: Input>(&self, request: InputRequest) -> Result<OpenedInput, String> {
-        let (report, opened) = mpsc::channel();
-        let mut held = self.held.lock().map_err(|_| POISONED)?;
-        if let Some(before) = held.take() {
-            before.close();
-        }
-        let closing = Arc::new(AtomicBool::new(false));
-        let thread = InputThread {
-            data: Arc::clone(&self.data),
-            shared: Arc::clone(&self.shared),
-            takes: self.takes.clone(),
-            counts: Arc::clone(&self.counts),
-            closing: Arc::clone(&closing),
-            report,
-        };
-        let spawned = thread::Builder::new()
-            .name("musetric-input".to_owned())
-            .spawn(move || thread.run::<I>(request))
-            .map_err(|error| error.to_string())?;
-        *held = Some(Held {
-            closing,
-            thread: spawned,
-        });
-        drop(held);
-        opened.recv().map_err(|error| error.to_string())?
+        let data = Arc::clone(&self.data);
+        let shared = Arc::clone(&self.shared);
+        let takes = self.takes.clone();
+        let counts = Arc::clone(&self.counts);
+        self.worker.start("musetric-input", move |closing, report| {
+            let thread = InputThread {
+                data,
+                shared,
+                takes,
+                counts,
+                closing,
+                report,
+            };
+            thread.run::<I>(request);
+        })
     }
 
     pub fn close(&self) -> Result<(), String> {
-        let mut held = self.held.lock().map_err(|_| POISONED)?;
-        if let Some(open) = held.take() {
-            open.close();
-        }
-        Ok(())
+        self.worker.stop()
     }
 
     #[must_use]
     pub fn is_open(&self) -> bool {
-        self.held.try_lock().map_or(true, |held| {
-            held.as_ref().is_some_and(|open| !open.thread.is_finished())
-        })
+        self.worker.is_running()
     }
 
     pub fn counts(&self) -> Result<InputCounts, String> {
@@ -272,7 +244,7 @@ struct InputThread {
     takes: Sender<TakeOrder>,
     counts: Arc<Mutex<InputCounts>>,
     closing: Arc<AtomicBool>,
-    report: Sender<Result<OpenedInput, String>>,
+    report: Report<OpenedInput>,
 }
 
 impl InputThread {
@@ -464,24 +436,12 @@ impl InputThread {
         }
     }
 
-    fn ask_back(&self, asked: bool) -> bool {
-        let Ok(mut data) = self.data.lock() else {
-            return asked;
-        };
-        if asked {
-            data.control.collect();
-            return true;
-        }
-        data.control.set_capture(None).is_ok()
-    }
-
     fn take_back<I: Input>(&self, listening: Listening<I>) {
-        let began = Instant::now();
-        let mut asked = false;
-        while !listening.clock.is_freed() && began.elapsed() < RETURN_WAIT {
-            asked = self.ask_back(asked);
-            thread::sleep(RETURN_POLL);
-        }
+        worker::take_back(
+            &self.data,
+            || listening.clock.is_freed(),
+            |data| data.control.set_capture(None).is_ok(),
+        );
         drop(listening);
     }
 }
@@ -494,7 +454,7 @@ fn round_trip(output: &Clock) -> f64 {
     clippy::cast_precision_loss,
     reason = "a position is read within seconds of the moment it tells"
 )]
-fn output_frames(clock: &Clock) -> f64 {
+pub(crate) fn output_frames(clock: &Clock) -> f64 {
     let passed = (clock.read_nanos - clock.nanos) as f64 * FRAMES_PER_NANO;
     clock.written - clock.frame - passed
 }

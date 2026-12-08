@@ -346,6 +346,7 @@ impl Stream {
         let mode = mode_of(raw);
         let granted = Granted {
             path: format!("WASAPI shared {mode}, {way}{priority}"),
+            device_id: None,
             burst_frames: period.cast_signed(),
             buffer_frames: kept.cast_signed(),
             capacity_frames: (buffer / period * period).cast_signed(),
