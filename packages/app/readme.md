@@ -101,7 +101,11 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   `pnpm build:app --features native-engine`, registers the `engine` plugin,
   which marks the page before its first script, and the page plays through the
   native engine by that mark alone. An app without the feature has neither, and
-  its page, like the website's, plays through the browser. On iOS the app with the
+  its page, like the website's, plays through the browser. The Android app takes
+  the feature in every build, from `build.features` of
+  `src-tauri/tauri.android.conf.json`, the other apps only when it is asked for
+  ([#1579](https://github.com/musetric/musetric/issues/1579)); an Android build
+  without it records through Kotlin's bridge. On iOS the app with the
   feature has no `microphone` plugin: its Swift code sets the audio session, which
   belongs to the engine. There the `engine` plugin lists the inputs by their port's
   UID, tells their changes, reads the permission to record and opens the app's
