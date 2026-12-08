@@ -1,15 +1,15 @@
 use std::sync::Mutex;
 
 use musetric_native_engine::apple::{
-    inputs as session,
     permission::{Permission, open_settings, record_permission},
+    session_ports,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, ipc::Channel};
 
 use crate::blocking::blocking;
 
-const POISONED: &str = "the watch of the inputs is poisoned";
+const POISONED: &str = "the watch of the audio devices is poisoned";
 
 #[derive(Serialize)]
 pub(super) struct Port {
@@ -19,42 +19,47 @@ pub(super) struct Port {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Inputs {
+pub(super) struct Devices {
     inputs: Vec<Port>,
     #[serde(skip_serializing_if = "Option::is_none")]
     default_input: Option<String>,
+    outputs: Vec<Port>,
 }
 
 #[derive(Default)]
-pub(super) struct Watched(Mutex<Option<session::InputsWatch>>);
+pub(super) struct Watched(Mutex<Option<session_ports::PortsWatch>>);
+
+fn listed(found: Vec<session_ports::SessionPort>) -> Vec<Port> {
+    found
+        .into_iter()
+        .map(|port| Port {
+            id: port.id,
+            label: port.label,
+        })
+        .collect()
+}
 
 #[tauri::command]
-pub(super) async fn input_devices() -> Result<Inputs, String> {
+pub(super) async fn audio_devices() -> Result<Devices, String> {
     blocking(|| {
-        let found = session::inputs().map_err(|error| error.to_string())?;
-        Ok(Inputs {
-            inputs: found
-                .ports
-                .into_iter()
-                .map(|port| Port {
-                    id: port.id,
-                    label: port.label,
-                })
-                .collect(),
-            default_input: found.current,
+        let found = session_ports::list().map_err(|error| error.to_string())?;
+        Ok(Devices {
+            inputs: listed(found.inputs),
+            default_input: found.current_input,
+            outputs: listed(found.outputs),
         })
     })
     .await
 }
 
 #[tauri::command]
-pub(super) fn watch_inputs<R: Runtime>(
+pub(super) fn watch_devices<R: Runtime>(
     app: AppHandle<R>,
     on_change: Channel<()>,
 ) -> Result<(), String> {
-    let watch = session::watch_inputs(move || {
+    let watch = session_ports::watch(move || {
         if let Err(error) = on_change.send(()) {
-            log::error!("could not report a change of the inputs: {error}");
+            log::error!("could not report a change of the audio devices: {error}");
         }
     });
     let watched = app.state::<Watched>();
