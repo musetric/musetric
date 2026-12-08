@@ -94,7 +94,11 @@ of the audio thread in `packages/dsp`
 ([#1493](https://github.com/musetric/musetric/issues/1493)): a loop's turn as
 an event of its own, which the page reads today from the playhead's `loop`,
 and one stream of the take in progress in place of the spectrogram's two
-previews.
+previews. A resolved `addModule` proves nothing of the worklet, so one that has
+not answered its boot after 5 s of a running output fails with `failed`, as if
+it had sent it (`player/workletStart.ts`). The 5 s count only while the
+context runs and start again whenever it resumes, so a page waiting for a
+gesture does not fail; the next Play starts the player again.
 
 The two engines keep a take in different ways, behind `AudioThreadInput` of
 `player/input.ts`. The worklet streams it to the project's worker, which sends it to
