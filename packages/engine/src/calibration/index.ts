@@ -142,6 +142,10 @@ export const createEngineCalibration = (
     });
     const meter = createCalibrationMeter(store);
     const output = watchCalibrationOutput(store, devices, microphone);
+    const lost = { told: false };
+    const whenLost = microphone.whenLost?.().then(() => {
+      lost.told = true;
+    });
 
     try {
       await outputClock.wake();
@@ -154,12 +158,20 @@ export const createEngineCalibration = (
         onLevel: meter.onLevel,
         onHeard: meter.onHeard,
         onClosed: meter.onClosed,
-        stop: output.changed,
+        stop: whenLost
+          ? Promise.race([output.changed, whenLost])
+          : output.changed,
       });
       store.update((draft) => {
         draft.calibrationClicks = result.verdicts;
       });
 
+      if (lost.told) {
+        store.update((draft) => {
+          draft.calibrationError = 'calibration';
+        });
+        return false;
+      }
       if (result.kind === 'stopped' || (await output.hasChanged())) {
         store.update((draft) => {
           draft.calibrationError = 'outputChanged';

@@ -117,7 +117,8 @@ the app and names a device by its port's UID, so the page never opens one throug
 A microphone that the engine loses is told by the bridge's `microphoneLost`. The
 calibration's preview opens one again, as it does when the device or the output changes,
 but only once: when the microphone it opened again is lost too, it shows its error, since
-a device that keeps failing would be opened over and over.
+a device that keeps failing would be opened over and over. A calibration whose microphone
+is lost ends at once, as one whose microphone could not be used.
 
 A try of a loop stays with the page in the browser, in the memory of the project's
 worker. The native engine sings it into the memory of the app's process and plays it
