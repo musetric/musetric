@@ -42,14 +42,28 @@ export type CreatePressPlayOptions = {
   session: EngineSessionMachine;
   queue: EngineCommandQueue;
   revive: () => Promise<boolean>;
+  wake: () => Promise<void>;
   getEnginePlayback: () => EnginePlayback;
 };
 
 export const createPressPlay = (options: CreatePressPlayOptions): PressPlay => {
-  const { store, session, queue, revive, getEnginePlayback } = options;
+  const { store, session, queue, revive, wake, getEnginePlayback } = options;
+
+  const wakeOutput = async () => {
+    try {
+      await wake();
+      return true;
+    } catch (error) {
+      console.error('The output did not wake for Play', error);
+      store.update((state) => {
+        state.outputClosed = true;
+      });
+      return false;
+    }
+  };
 
   const play = async (press: Press) => {
-    if (!(await revive())) {
+    if (!(await revive()) || !(await wakeOutput())) {
       return false;
     }
     return playPressed(press, getEnginePlayback());
