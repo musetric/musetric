@@ -75,12 +75,10 @@ before the [app's commands](../app/readme.md#commands).
 - **One open page carries the measurements.** The pages of one origin share the
   channel of their workers, so a command stops when it finds two.
 
-- Android: `frontendMeasure=true pnpm build:android`, then
-  `pnpm start:android <serial> --install`. The APK is Musetric Dev, whose
-  WebView can be inspected; the command forwards its socket with `adb`.
-- Android with the native engine:
-  `frontendMeasure=true pnpm build:android --features native-engine,measure`,
-  whose feature `measure` gives the engine its gain and its fault.
+- Android: `frontendMeasure=true pnpm build:android --features measure`, then
+  `pnpm start:android <serial> --install`. The APK is Musetric Dev with the
+  native engine, whose WebView can be inspected; the command forwards its socket
+  with `adb`, and the feature `measure` gives the engine its gain and its fault.
 - Chrome: the frontend run with `frontendMeasure=true` and Chrome with
   `--remote-debugging-port=9334`, then `--device chrome`.
 - Desktop app: `frontendMeasure=true pnpm build:app`, started with

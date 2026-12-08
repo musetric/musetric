@@ -93,8 +93,10 @@ longer.
 ## The engine of an app
 
 `native::Native` plays the parts above through the output of a platform,
-behind the app's Cargo feature `native-engine` until the owner chooses the
-native engine ([#1501](https://github.com/musetric/musetric/issues/1501)),
+behind the app's Cargo feature `native-engine`, which the Android app always
+takes ([#1579](https://github.com/musetric/musetric/issues/1579)) and the other
+apps once the owner chooses the native engine for them
+([#1501](https://github.com/musetric/musetric/issues/1501)),
 on three threads of its own beside the platform's audio thread:
 
 - the output's, which opens, reads and closes the stream. It tries the
