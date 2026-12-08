@@ -112,8 +112,10 @@ the capture's, so the take reads what it read without it:
   reached over one call; a failed engine plays it at zero. `control.set_monitor_reverb`
   takes a `reverb::Level` of dsp and adds the reverb of
   [#1496](https://github.com/musetric/musetric/issues/1496) to the voice before its
-  level, also reached over one call: dry by default and at 0, and its tail rings on
-  after the voice. The voice, its reverb with it, is held under full scale beside the
+  level, reached over one call, or over its first 1024 frames in a longer one, since
+  the reverb runs in pieces of 1024 frames: dry by default and at 0, kept when it
+  comes while the engine is failed, and its tail rings on after the voice and is cut
+  with it when the voice is muted. The voice, its reverb with it, is held under full scale beside the
   song: a frame where they would pass it lowers the voice at once, and the voice
   comes back over 50 ms. The song is never changed.
 - A reader that panics, or gives more frames than it was asked for, ends the
@@ -678,10 +680,11 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   at every rate of the device and over a change of it, under a drift and noisy
   positions, over lost and late frames, broken samples and an output that stalled,
   and the callback never allocates; the take is the same bit for bit while a monitor
-  reads a second input of the same microphone. `tests/monitor.rs` holds the monitor's
+  reads a second input of the same microphone at a reverb of 1. `tests/monitor.rs` holds the monitor's
   against a simulated microphone: it is heard one call and the cushion late at calls
   of 96 to 5664 frames, at its level on both channels and under full scale beside a
-  song it leaves as it was, rings on after the voice at a reverb of 1 and not at 0,
+  song it leaves as it was, rings on after the voice at a reverb of 1, also one set while
+  the engine failed, and not at 0,
   silent and drained at a call too long for its ring, drops what
   a faster microphone heaps up, at once past 50 ms and after a stall, fades over the
   gaps of a slower one, over a break, a change of its level and its removal,
@@ -704,5 +707,6 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   back, a route that cannot be asked mutes it, an input a call of the output and 4
   bursts behind is no lag, an input opened again is muted until its delay is known
   and heard once it is, one opened again more than 10 times in a minute ends
-  monitoring, a thread that panics mutes the voice and tells it, and an input that
-  cannot come back is told once.
+  monitoring, a thread that panics mutes the voice and tells it, an input that
+  cannot come back is told once, the tail of the reverb is muted with the voice on a
+  new output, and a level or a reverb outside 0 to 1 is refused.

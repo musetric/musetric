@@ -376,3 +376,28 @@ fn tells_a_microphone_that_cannot_come_back() {
         .expect("the loss is told");
     assert!(reason.contains("taken"), "{reason}");
 }
+
+#[test]
+fn cuts_the_reverb_of_a_voice_muted_on_a_new_output() {
+    let studio = Studio::<53>::open();
+    let monitoring = studio.native.monitoring();
+    for refused in [-0.1, 1.1, f32::NAN] {
+        assert!(
+            monitoring.set_reverb(refused).is_err(),
+            "a reverb of {refused}"
+        );
+        assert!(
+            monitoring.set_level(refused).is_err(),
+            "a level of {refused}"
+        );
+    }
+    monitoring.set_reverb(1.0).expect("the reverb is set");
+    monitor(&studio, 2_000.0).expect("monitoring opens");
+    wait_for_sound::<53>();
+    let opened = reopen_output(&studio, SPEAKER);
+    thread::sleep(Duration::from_millis(300));
+    assert!(
+        !sounds::<53>(opened),
+        "the speaker played the voice's reverb"
+    );
+}

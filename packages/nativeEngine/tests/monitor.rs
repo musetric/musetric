@@ -552,6 +552,30 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_reverb_set_while_the_engine_failed() {
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Sine,
+                broken: 120_000..i64::MAX,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.play(1.0);
+        stand.fail_until(1.01);
+        stand.set_reverb(1.0);
+        stand.pass(1.05, false);
+        stand.engine.control.restart().expect("the restart is sent");
+        stand.play(3.0);
+        let tail = loudest(&stand.output[CHANNELS * 122_000..CHANNELS * 132_000]);
+        assert!(
+            tail > 0.0,
+            "the reverb set while the engine failed was lost"
+        );
+    }
+
+    #[test]
     fn drains_its_microphone_at_level_zero() {
         let mut stand = Stand::open(Weather::fair(96), 192, 96);
         stand.set_level(0.0);
