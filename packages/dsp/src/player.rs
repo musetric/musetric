@@ -219,7 +219,7 @@ impl Player {
         self.now = at;
         self.settle();
         if !self.mounted || !self.playing {
-            self.recording.follow(false, self.input_latency.floor());
+            self.follow_recording(false);
             self.recording.hear(frames, input, &mut self.outbox);
             if let Some(step) = self.glide.advance(at) {
                 self.publish_glide(step, false);
