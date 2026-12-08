@@ -82,7 +82,7 @@ export const createCalibrationPreview = (
       });
     };
 
-    const openInput = async () => {
+    const openInput = async (afterLoss?: boolean) => {
       const current = ++lifecycle.generation;
       const isStale = (): boolean =>
         lifecycle.cancelled || current !== lifecycle.generation;
@@ -162,13 +162,21 @@ export const createCalibrationPreview = (
         unwatchRoundTrip = previewMicrophone.subscribeRoundTrip?.(estimate);
         unwatchLevel = audio.watchLevel(previewMicrophone, showLevel);
         void previewMicrophone.whenLost?.().then((reason) => {
-          if (!isStale()) {
-            console.error(
-              'The engine lost the microphone of the preview',
-              reason,
-            );
-            void openInput();
+          if (isStale()) {
+            return;
           }
+          console.error(
+            'The engine lost the microphone of the preview',
+            reason,
+          );
+          if (!afterLoss) {
+            void openInput(true);
+            return;
+          }
+          teardown();
+          failInput(
+            new Error(`The microphone opened again is lost: ${reason}`),
+          );
         });
       } catch (error) {
         failInput(error);

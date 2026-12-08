@@ -199,11 +199,23 @@ describe('a calibration through the native engine', () => {
 
 const clicks = Array.from({ length: 5 }, () => 'clear' as const);
 
-const openDialog = (refusedOpenings: number[] = []) => {
+type DialogEngine = {
+  refusedOpenings?: number[];
+  losesEach?: boolean;
+};
+
+const openDialog = (engine: DialogEngine = {}) => {
+  const { refusedOpenings = [], losesEach = false } = engine;
   const listeners = new Set<(event: NativeEvent) => void>();
   const asked: number[] = [];
   const watched: boolean[] = [];
   let openings = 0;
+  const post = (event: unknown) => {
+    const read = readNativeEvent(event);
+    for (const listener of listeners) {
+      listener(read);
+    }
+  };
   const bridge = fake<NativeBridge>({
     listen: (listener: (event: NativeEvent) => void) => {
       listeners.add(listener);
@@ -213,13 +225,21 @@ const openDialog = (refusedOpenings: number[] = []) => {
     },
     openMicrophone: async () => {
       openings += 1;
-      return refusedOpenings.includes(openings)
-        ? Promise.reject(new Error('the device is gone'))
-        : Promise.resolve({
-            microphone: openings,
-            deviceId: '7',
-            latencyFrames: 8640,
-          });
+      const number = openings;
+      if (refusedOpenings.includes(number)) {
+        return Promise.reject(new Error('the device is gone'));
+      }
+      if (losesEach) {
+        setTimeout(() => {
+          const reason = 'it gave no sound for 3 s';
+          post({ type: 'microphoneLost', microphone: number, reason });
+        }, 0);
+      }
+      return Promise.resolve({
+        microphone: number,
+        deviceId: '7',
+        latencyFrames: 8640,
+      });
     },
     closeMicrophone: async () => Promise.resolve(),
     watchInputLevel: async (watching: boolean) => {
@@ -259,13 +279,14 @@ const openDialog = (refusedOpenings: number[] = []) => {
         stop: async () => Promise.resolve(),
       }),
   });
-  const post = (event: unknown) => {
-    const read = readNativeEvent(event);
-    for (const listener of listeners) {
-      listener(read);
-    }
+  return {
+    calibration,
+    store,
+    post,
+    asked,
+    watched,
+    openings: () => openings,
   };
-  return { calibration, store, post, asked, watched };
 };
 
 const nextTask = async () =>
@@ -360,7 +381,9 @@ describe('a calibration of the native engine in the dialog', () => {
   });
 
   it('shows that the microphone is gone when it can open none again', async () => {
-    const { calibration, store, post, watched } = openDialog([2]);
+    const { calibration, store, post, watched } = openDialog({
+      refusedOpenings: [2],
+    });
     const close = calibration.openPreview();
     await vi.waitFor(() => {
       expect(watched).toEqual([true]);
@@ -372,6 +395,19 @@ describe('a calibration of the native engine in the dialog', () => {
       expect(store.get().calibrationError).toBe('preview');
     });
     expect(watched).toEqual([true, false]);
+    close();
+  });
+
+  it('shows that the microphone is gone when the one it opened again is lost too', async () => {
+    const { calibration, store, openings } = openDialog({ losesEach: true });
+    const close = calibration.openPreview();
+
+    await vi.waitFor(() => {
+      expect(store.get().calibrationError).toBe('preview');
+    });
+    await nextTask();
+    expect(openings()).toBe(2);
+    expect(store.get().inputLevel).toBe(0);
     close();
   });
 });
