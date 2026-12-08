@@ -27,16 +27,14 @@ export const createNativeEngineAudioSession = (
 ): EngineAudioSession => {
   let opened: OpenedMicrophone | undefined = undefined;
   const unanswered = new Map<number, Told>();
-  const tell = (microphone: number, told: Told) => {
-    unanswered.set(microphone, { ...unanswered.get(microphone), ...told });
-  };
   bridge.listen((event) => {
     if (event.type === 'roundTrip') {
       const roundTripLatency = event.latencyFrames / sampleRate;
       if (opened?.number === event.microphone) {
         opened.move(roundTripLatency);
       } else {
-        tell(event.microphone, { roundTripLatency });
+        const told = unanswered.get(event.microphone);
+        unanswered.set(event.microphone, { ...told, roundTripLatency });
       }
     } else if (event.type === 'microphoneLost') {
       if (opened?.number === event.microphone) {
@@ -44,7 +42,8 @@ export const createNativeEngineAudioSession = (
         opened = undefined;
         lose(event.reason);
       } else {
-        tell(event.microphone, { lostReason: event.reason });
+        const told = unanswered.get(event.microphone);
+        unanswered.set(event.microphone, { ...told, lostReason: event.reason });
       }
     }
   });
