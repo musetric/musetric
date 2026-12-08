@@ -1449,6 +1449,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn gives_a_page_its_take_at_once_from_a_socket_that_still_answers() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let mut state = create_route_state(&workspace, workspace.create_storage()).await;
+        serve_beating(&mut state, LONG_WINDOW);
+        let (base, _server) = serve_state(state).await;
+        let mut old = connect(&base).await;
+        restart_take(&mut old, OWNER_TAKE).await;
+        sing(&mut old, 0, &[0.25; 2]).await;
+        let answering = tokio::spawn(old.for_each(|_| std::future::ready(())));
+
+        let mut back = connect(&base).await;
+        let resume = json!({ "type": "recording.resume", "sessionId": OWNER_TAKE });
+        send_json(&mut back, resume).await;
+        let resumed = timeout(Duration::from_millis(500), receive_json(&mut back))
+            .await
+            .expect("the take should come back before the old socket falls silent");
+        answering.abort();
+
+        assert_eq!(resumed["type"], "recording.resumed", "{resumed}");
+    }
+
+    #[tokio::test]
     async fn gives_a_page_back_its_take_that_a_connection_it_left_opened() {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);

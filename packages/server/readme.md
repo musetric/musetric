@@ -81,8 +81,10 @@ The host keeps a project's files in two folders.
 - `--work` holds what is not finished (`src/blobs.rs`): `upload/` the files of
   a request being read, `<project id>/<step>/` the area and checkpoints of a
   step, `<project id>/recording/` a folder for each take that is not saved yet,
-  `mixdown/` the exports of the last hour, and `executor-browser/` the profile
-  of the executor's browser. A step removes its area when it finishes and keeps
+  `cutTakes.json` the ids of the last 64 takes the host closed without their page
+  (`src/realtime/cut.rs`), so a page that comes back for one hears that it was cut,
+  also after a restart, `mixdown/` the exports of the last hour, and
+  `executor-browser/` the profile of the executor's browser. A step removes its area when it finishes and keeps
   it after a failure or a pause, to resume from it.
 
 A take's folder (`src/recording/area.rs`) holds its runs and `take.json`, which

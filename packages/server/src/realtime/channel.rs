@@ -76,18 +76,18 @@ struct Writer {
     orders: UnboundedReceiver<Order>,
     patience: Patience,
     beats: Interval,
+    left: watch::Sender<bool>,
 }
 
 impl Writer {
     async fn run(mut self) {
-        let mut left = false;
         loop {
             let sent = tokio::select! {
-                next = self.outgoing.recv(), if !left => {
+                next = self.outgoing.recv(), if !*self.left.borrow() => {
                     if let Some(queued) = next {
                         self.send(queued).await
                     } else {
-                        left = true;
+                        self.left.send_replace(true);
                         true
                     }
                 }
@@ -161,6 +161,7 @@ pub(crate) struct Channel {
     incoming: SplitStream<WebSocket>,
     orders: UnboundedSender<Order>,
     writer: JoinHandle<()>,
+    left: watch::Receiver<bool>,
     closing: watch::Receiver<bool>,
     silence: Duration,
     watch: Interval,
@@ -176,6 +177,7 @@ impl Channel {
     ) -> Self {
         let (sink, incoming) = socket.split();
         let (orders, ordered) = unbounded_channel();
+        let (left_sender, left) = watch::channel(false);
         let writer = Writer {
             sink,
             outgoing,
@@ -186,11 +188,13 @@ impl Channel {
                 last_call: None,
             },
             beats: every(heartbeat.interval),
+            left: left_sender,
         };
         Self {
             incoming,
             orders,
             writer: tokio::spawn(writer.run()),
+            left,
             closing,
             silence: heartbeat.silence,
             watch: every(heartbeat.interval),
@@ -212,6 +216,7 @@ impl Channel {
                     }
                 }
                 () = self.orders.closed() => return None,
+                _ = self.left.wait_for(|left| *left) => return None,
                 _ = self.closing.wait_for(|closed| *closed) => return None,
             }
         }
