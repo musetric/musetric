@@ -445,7 +445,7 @@ impl Rooms {
         .map(|(_, take)| take)
     }
 
-    pub(super) async fn remember_cut(&self, work_path: &Path, take_id: &str) {
+    pub(crate) async fn remember_cut(&self, work_path: &Path, take_id: &str) {
         self.cut.remember(work_path, take_id).await;
     }
 

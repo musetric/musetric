@@ -28,8 +28,8 @@ use crate::{
     frontend::Frontend,
     garbage::spawn_collector,
     publish::Publication,
-    realtime::{HostedTake, Rooms, ShownTake, TakeStart},
-    recording::{TakeAreas, recover_takes},
+    realtime::{HostedTake, Rooms, ShownTake, TakeStart, recover_takes_as_cut},
+    recording::TakeAreas,
     router::{RouterOptions, create_router},
     storage::Storage,
 };
@@ -262,7 +262,8 @@ struct CreatedApp {
 
 async fn create_app(options: AppOptions) -> Result<CreatedApp, BoxedError> {
     let storage = options.storage;
-    recover_takes(&storage).await;
+    let rooms = Arc::new(Rooms::create());
+    recover_takes_as_cut(&rooms, &storage).await;
     let host = ExecutorHost::start(options.browser_bundle).await?;
     let pins = Arc::new(ModelPins::read()?);
     let runner = AnalysisRunner::create(AnalysisContext {
@@ -286,7 +287,6 @@ async fn create_app(options: AppOptions) -> Result<CreatedApp, BoxedError> {
     }
     let executor_url = host.base_url().to_owned();
     let executor = Arc::clone(&host);
-    let rooms = Arc::new(Rooms::create());
     let router = create_router(RouterOptions {
         frontend: options.frontend,
         rooms: Arc::clone(&rooms),

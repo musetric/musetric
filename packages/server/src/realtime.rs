@@ -26,7 +26,7 @@ use crate::{
     realtime::channel::{CLOSE_GOING_AWAY, CLOSE_POLICY, CLOSE_UNSUPPORTED, Channel},
     recording::{
         StorageFault, TakeFormat, has_left_takes, holds_take, is_active_recording, read_recordings,
-        refresh_peaks, require_earlier_takes, save_left_takes, set_fresh_applied,
+        recover_takes, refresh_peaks, require_earlier_takes, save_left_takes, set_fresh_applied,
     },
     routes::RouteState,
     storage::{Storage, read},
@@ -127,6 +127,12 @@ async fn commit_parked(rooms: &Rooms, storage: &Arc<Storage>, owner: (i64, Membe
     rooms.remember_cut(&storage.work_path, &take.id).await;
     let saved = save_take(rooms, storage, owner, take).await;
     settle_take(rooms, storage, owner, &saved).await;
+}
+
+pub(crate) async fn recover_takes_as_cut(rooms: &Rooms, storage: &Arc<Storage>) {
+    for take in recover_takes(storage).await {
+        rooms.remember_cut(&storage.work_path, &take.take_id).await;
+    }
 }
 
 async fn save_left_on_opening(live: Live, state: RouteState, project_id: i64) {
@@ -710,7 +716,7 @@ mod tests {
     use super::{
         HostedTake, InsertedTake, Rooms, TakeInsert, TakeStart, TakeState,
         channel::{HEARTBEAT, Heartbeat},
-        insert_take, packet,
+        insert_take, packet, recover_takes_as_cut,
         rooms::{Begin, TIMING, Timing},
         session::Session,
     };
@@ -1355,6 +1361,41 @@ mod tests {
         let (restarted, _server, _) =
             serve_parking(&workspace, Arc::clone(&storage), LONG_WINDOW).await;
         let mut back = connect(&restarted).await;
+        let resume = json!({ "type": "recording.resume", "sessionId": OWNER_TAKE });
+        send_json(&mut back, resume).await;
+
+        assert_eq!(receive_json(&mut back).await, cut(OWNER_TAKE));
+        assert_eq!(
+            composite(&storage).await,
+            [HALF, HALF, HALF, HALF, 0, 0, 0, 0]
+        );
+    }
+
+    #[tokio::test]
+    async fn calls_a_take_cut_that_the_host_saved_after_it_crashed() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let format = TakeFormat {
+            sample_rate: 48000,
+            frame_count: 8,
+            tempo: 1.0,
+            transpose: 0,
+            octave: 0,
+        };
+        let mut crashed = Session::create(&storage, (1, 1), format, Some(OWNER_TAKE.to_owned()))
+            .await
+            .expect("the take should open");
+        crashed
+            .write_chunk(0, 0, &[0.5; 4])
+            .await
+            .expect("the chunk should reach the disk");
+        drop(crashed);
+
+        let state = create_route_state(&workspace, Arc::clone(&storage)).await;
+        recover_takes_as_cut(&state.rooms, &storage).await;
+        let (base, _server) = serve_state(state).await;
+        let mut back = connect(&base).await;
         let resume = json!({ "type": "recording.resume", "sessionId": OWNER_TAKE });
         send_json(&mut back, resume).await;
 

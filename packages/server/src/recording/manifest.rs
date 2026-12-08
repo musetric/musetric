@@ -158,16 +158,18 @@ pub(crate) async fn holds_take(storage: &Storage, project_id: i64, take_id: &str
     false
 }
 
-pub(crate) async fn recover_takes(storage: &Arc<Storage>) {
+pub(crate) async fn recover_takes(storage: &Arc<Storage>) -> Vec<RecoveredTake> {
+    let mut recovered = Vec::new();
     let Ok(mut entries) = read_dir(&storage.work_path).await else {
-        return;
+        return recovered;
     };
     while let Ok(Some(entry)) = entries.next_entry().await {
         let Some(project_id) = read_project_area_id(&entry.path()) else {
             continue;
         };
-        save_left_takes(storage, project_id).await;
+        recovered.extend(save_left_takes(storage, project_id).await);
     }
+    recovered
 }
 
 pub(crate) async fn save_left_takes(storage: &Arc<Storage>, project_id: i64) -> Vec<RecoveredTake> {
