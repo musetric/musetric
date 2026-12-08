@@ -10,7 +10,7 @@ mod loop_tries;
 mod microphone;
 mod take;
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, atomic::AtomicU64};
 
 use musetric_native_engine::{
     System,
@@ -93,6 +93,14 @@ impl PageChannel {
             Err(error) => log::error!("could not write a message to the page: {error}"),
         }
     }
+
+    fn round_trip(&self, microphone: u64, latency_frames: f64) {
+        self.post(&json!({
+            "type": "roundTrip",
+            "microphone": microphone,
+            "latencyFrames": latency_frames,
+        }));
+    }
 }
 
 impl Page for PageChannel {
@@ -113,8 +121,8 @@ impl Page for PageChannel {
         self.post(&json!({ "type": "inputLevel", "level": level }));
     }
 
-    fn calibrated(&self, notice: &Notice) {
-        self.post(&calibration::notice_message(notice));
+    fn calibrated(&self, notice: &Notice, latency_frames: Option<f64>) {
+        self.post(&calibration::notice_message(notice, latency_frames));
     }
 
     fn clock(&self, clock: &Clock) {
@@ -160,6 +168,7 @@ struct Open {
 struct Engine {
     open: Mutex<Option<Open>>,
     opening: Mutex<()>,
+    microphones: AtomicU64,
     loop_tries: Arc<LoopTries>,
     #[cfg(target_os = "ios")]
     interruptions: Mutex<Option<Interruptions>>,

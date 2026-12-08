@@ -1,12 +1,21 @@
-use std::{sync::atomic::Ordering::SeqCst, thread, time::Duration};
+use std::{
+    sync::{Arc, atomic::Ordering::SeqCst, mpsc},
+    thread,
+    time::Duration,
+};
 
-use musetric_native_engine::calibration::{Notice, Outcome, Verdict};
+use musetric_native_engine::{
+    calibration::{Notice, Outcome, Verdict},
+    input::InputRequest,
+};
 
-use crate::fake::{CODE, STAGE, Studio, held, wait_for};
+use crate::fake::{CODE, MARGIN, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, held, wait_for};
 
 const ROOM: i64 = 432;
+const SLOWER: i64 = 8_000;
 const SEARCH_LEAD: f64 = 2_400.0;
 const HALF_MILLISECOND: f64 = 24.0;
+const SLOW_PAGE: Duration = Duration::from_millis(200);
 
 fn wait_for_end<const N: usize>(studio: &Studio<N>) -> Notice {
     wait_for("the end of the calibration", || {
@@ -69,6 +78,89 @@ fn measures_how_far_behind_the_song_the_microphone_hears_it() {
         held(&studio.page.notices).last(),
         Some(Notice::Done { .. })
     ));
+}
+
+#[test]
+fn keeps_a_microphone_without_a_take_beside_an_output_that_became_slower() {
+    let studio = Studio::<40>::open();
+    STAGE[40].echo.store(ROOM, SeqCst);
+    studio.listen().expect("the microphone opens");
+    studio.native.set_input_gain(0.0).expect("the engine runs");
+
+    STAGE[40].slower.store(SLOWER, SeqCst);
+
+    let moved = studio.moved.recv_timeout(Duration::from_millis(1_500));
+    let lost = studio.lost.try_recv();
+    assert!(lost.is_err(), "{lost:?}");
+    let latency_frames = moved.expect("the round trip moves");
+    let expected = (OUTPUT_LAG + SLOWER + MARGIN) as f64;
+    assert!((latency_frames - expected).abs() < 1.0, "{latency_frames}");
+    let plan = studio
+        .native
+        .calibrate(latency_frames - SEARCH_LEAD)
+        .expect("the microphone hears");
+    let Notice::Done { verdicts, outcome } = wait_for_end(&studio) else {
+        panic!("the calibration failed");
+    };
+    assert_eq!(verdicts, vec![Verdict::Clear; plan.click_count]);
+    let Outcome::Measured { latency, .. } = outcome else {
+        panic!("the clicks were not measured: {outcome:?}");
+    };
+    let rise = latency - latency_frames - ROOM as f64;
+    assert!((0.0..HALF_MILLISECOND).contains(&rise), "{rise}");
+    assert_eq!(
+        *held(&studio.page.heard_through),
+        Some(latency_frames),
+        "the calibration tells the round trip through which it heard"
+    );
+    let unkept = Arc::new(Shelf::default());
+    assert_eq!(
+        studio.start(latency_frames.round(), &unkept),
+        Err("the microphone hears farther behind the song than when it opened".to_owned()),
+        "a take is timed by the round trip of the page"
+    );
+}
+
+#[test]
+fn fails_a_calibration_whose_round_trip_moved() {
+    let studio = Studio::<41>::open();
+    STAGE[41].echo.store(ROOM, SeqCst);
+    let page = Arc::clone(&studio.page);
+    let (telling, told) = mpsc::channel();
+    let request = InputRequest {
+        moved: Box::new(move |_| {
+            thread::sleep(SLOW_PAGE);
+            let notices = held(&page.notices);
+            let failed = notices
+                .iter()
+                .any(|notice| matches!(notice, Notice::Failed));
+            telling.send(failed).ok();
+        }),
+        ..studio.request()
+    };
+    let microphone = studio.native.microphone();
+    let opened = microphone
+        .open::<Plug<41>>(request)
+        .expect("the microphone opens");
+    studio.native.set_input_gain(0.0).expect("the engine runs");
+    studio
+        .native
+        .calibrate(opened.latency_frames - SEARCH_LEAD)
+        .expect("the microphone hears");
+    wait_for("the third click", || {
+        let notices = held(&studio.page.notices);
+        let heard = notices
+            .iter()
+            .any(|notice| matches!(notice, Notice::Heard { click_index: 2, .. }));
+        heard.then_some(())
+    });
+
+    STAGE[41].slower.store(SLOWER, SeqCst);
+
+    let moved = told.recv_timeout(Duration::from_millis(2_000));
+    let failed = moved.expect("the round trip moves");
+    assert!(!failed, "the page hears of the failure before the move");
+    assert_eq!(wait_for_end(&studio), Notice::Failed);
 }
 
 #[test]

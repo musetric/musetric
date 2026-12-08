@@ -72,6 +72,7 @@ impl Phone {
 pub struct InputRequest {
     pub device_id: Option<String>,
     pub phone: Option<Phone>,
+    pub moved: Box<dyn FnMut(f64) + Send>,
     pub lost: Box<dyn FnOnce(&str) + Send>,
 }
 
@@ -184,6 +185,7 @@ struct Listening<I> {
     failure: Failure,
     clock: CaptureClock,
     latency_frames: f64,
+    moved: Option<Box<dyn FnMut(f64) + Send>>,
     stood: Stood,
     outrun: u32,
 }
@@ -232,10 +234,11 @@ impl<I: Input> Listening<I> {
         if let Some(code) = self.failure.code() {
             return Some(Cut::Microphone(I::describe_failure(code)));
         }
-        if self.stood.since.elapsed() >= PATIENCE {
-            return Some(Cut::Microphone(self.describe_silence()));
-        }
-        (self.outrun >= OUTRUN_READINGS).then_some(Cut::Output)
+        (self.stood.since.elapsed() >= PATIENCE).then(|| Cut::Microphone(self.describe_silence()))
+    }
+
+    const fn is_outrun(&self) -> bool {
+        self.outrun >= OUTRUN_READINGS
     }
 
     fn is_ending(&self) -> bool {
@@ -280,27 +283,33 @@ impl InputThread {
     }
 
     fn hear<I: Input>(&self, request: InputRequest) {
-        let mut listening =
-            match self.listen::<I>(request.device_id.as_deref(), request.phone.as_ref()) {
-                Ok(found) => found,
-                Err(reason) => {
-                    self.report.send(Err(reason)).ok();
-                    return;
-                }
-            };
+        let InputRequest {
+            device_id,
+            phone,
+            moved,
+            lost,
+        } = request;
+        let mut listening = match self.listen::<I>(device_id.as_deref(), phone.as_ref()) {
+            Ok(found) => found,
+            Err(reason) => {
+                self.report.send(Err(reason)).ok();
+                return;
+            }
+        };
         if let Err(reason) = self.wait_ready(&mut listening) {
             self.take_back(listening);
             self.report.send(Err(reason)).ok();
             return;
         }
         self.report.send(Ok(listening.opened())).ok();
-        let lost = self.follow(&mut listening);
-        if let Some(loss) = &lost {
+        listening.moved = Some(moved);
+        let ended = self.follow(&mut listening);
+        if let Some(loss) = &ended {
             self.cut(loss.clone());
         }
         self.take_back(listening);
-        if let Some(loss) = lost {
-            (request.lost)(reason_of(&loss));
+        if let Some(loss) = ended {
+            lost(reason_of(&loss));
         }
     }
 
@@ -335,7 +344,7 @@ impl InputThread {
         let output = self.wait_output()?;
         let failure = Failure::of_this_thread();
         let (input, reader) = I::open(device_id, failure.clone())?;
-        let latency_frames = output_frames(&output) + ROUND_TRIP_MARGIN_FRAMES;
+        let latency_frames = round_trip(&output);
         let run = Run::first(input.granted().sample_rate);
         let (heard, clock) = capture(CaptureOptions {
             reader: Box::new(reader),
@@ -353,6 +362,7 @@ impl InputThread {
             failure,
             clock,
             latency_frames,
+            moved: None,
             stood: Stood {
                 run,
                 frame: f64::NEG_INFINITY,
@@ -386,11 +396,38 @@ impl InputThread {
         if let Some(reason) = listening.loss() {
             return Err(End::Lost(reason));
         }
+        if listening.is_outrun() && !self.move_round_trip(listening) {
+            return Err(End::Lost(Cut::Output));
+        }
         listening.follow(self.heard());
         if let Ok(mut counts) = self.counts.lock() {
             *counts = listening.counts();
         }
         Ok(())
+    }
+
+    fn move_round_trip<I: Input>(&self, listening: &mut Listening<I>) -> bool {
+        let Some(output) = self.heard() else {
+            return false;
+        };
+        let latency_frames = round_trip(&output);
+        let Ok(mut data) = self.data.lock() else {
+            return false;
+        };
+        if !data.control.move_round_trip(listening.moved.is_some()) {
+            return false;
+        }
+        if let Some(moved) = &mut listening.moved {
+            moved(latency_frames);
+        }
+        listening.clock.move_round_trip(latency_frames);
+        drop(data);
+        log::info!(
+            "the output became slower than the round trip of the microphone, which hears {latency_frames} frames behind the song now"
+        );
+        listening.latency_frames = latency_frames;
+        listening.outrun = 0;
+        true
     }
 
     fn wait_ready<I: Input>(&self, listening: &mut Listening<I>) -> Result<(), String> {
@@ -447,6 +484,10 @@ impl InputThread {
         }
         drop(listening);
     }
+}
+
+fn round_trip(output: &Clock) -> f64 {
+    output_frames(output) + ROUND_TRIP_MARGIN_FRAMES
 }
 
 #[expect(
