@@ -76,7 +76,21 @@ export const timingRunSchema = z.object({
   beatFrames: z.array(z.number()),
   playhead: z.array(z.tuple([z.number(), z.number(), z.number()])),
   captured: capturedSchema,
-  take: z.object({ firstFrame: z.number(), samples: samplesSchema }).optional(),
+  unheard: z.string().optional(),
+  take: z
+    .object({
+      firstFrame: z.number(),
+      samples: samplesSchema,
+      endFrame: z.number().optional(),
+      cursorAtStop: z
+        .object({
+          epochMs: z.number(),
+          frame: z.number(),
+          restFrame: z.number(),
+        })
+        .optional(),
+    })
+    .optional(),
   stop: z
     .object({ stopEpochMs: z.number(), captured: capturedSchema })
     .optional(),
@@ -154,6 +168,54 @@ export const failureRunSchema = z.object({
 });
 
 export type FailureRun = z.infer<typeof failureRunSchema>;
+
+const playerMomentSchema = z.tuple([
+  z.number(),
+  z.number(),
+  z.number(),
+  z.string(),
+  z.string(),
+]);
+
+export const triesRunSchema = z.object({
+  sampleRate: z.number(),
+  latencySource: z.string().optional(),
+  calibrationSkipped: z.boolean().optional(),
+  fromFrame: z.number(),
+  toFrame: z.number(),
+  asked: z.number(),
+  tries: z.array(
+    z.object({
+      number: z.number(),
+      startFrame: z.number(),
+      frameCount: z.number(),
+      endedMs: z.number(),
+    }),
+  ),
+  failed: z.string().optional(),
+  playingAtInsert: z.boolean().optional(),
+  inserted: z.boolean().optional(),
+  insertMs: z.number().optional(),
+  afterInsert: z.array(playerMomentSchema),
+  stopError: z.string().optional(),
+  replayError: z.string().optional(),
+  replay: z.array(playerMomentSchema),
+  piecesError: z.string().optional(),
+  pieces: z.array(
+    z.object({
+      songStartFrame: z.number(),
+      frameCount: z.number(),
+      tempo: z.number(),
+    }),
+  ),
+  reopenError: z.string().optional(),
+  reopened: z.array(playerMomentSchema).default([]),
+  reopenReplayError: z.string().optional(),
+  reopenReplay: z.array(playerMomentSchema).default([]),
+  protocol: protocolSchema,
+});
+
+export type TriesRun = z.infer<typeof triesRunSchema>;
 
 export const recoveryRunSchema = z.object({
   player: z.string(),

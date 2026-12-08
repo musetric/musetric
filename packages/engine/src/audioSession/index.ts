@@ -3,26 +3,27 @@ import { nativeEngineChosen } from '../native/bridge.js';
 import { createAndroidAudioSession, readAndroidMicrophone } from './android.js';
 import { createDesktopAudioSession, hasDesktopMicrophone } from './desktop.js';
 import { type EngineAudioSession } from './engineAudioSession.js';
-import { createEngineInputs } from './engineInputs.js';
+import { createEngineDevices } from './engineDevices.js';
 import {
   createNativeAudioSession,
   readNativeMicrophoneHandler,
 } from './native.js';
-import { type CapturedChunkListener } from './timedMicrophone.js';
+import { type CapturedListeners } from './timedMicrophone.js';
 import { createWebAudioSession } from './web.js';
 
 export const createEngineAudioSession = (
   getContext: () => AudioContext,
   outputClock: EngineOutputClock,
-  onCaptured: CapturedChunkListener,
+  listeners: CapturedListeners,
 ): EngineAudioSession => {
+  const { onCaptured } = listeners;
   const android = readAndroidMicrophone();
   if (android) {
     return createAndroidAudioSession(
       getContext,
       outputClock,
       android,
-      onCaptured,
+      listeners,
     );
   }
   const handler = readNativeMicrophoneHandler();
@@ -30,8 +31,8 @@ export const createEngineAudioSession = (
     return createNativeAudioSession(getContext, handler);
   }
   if (hasDesktopMicrophone()) {
-    return createDesktopAudioSession(getContext, outputClock, onCaptured);
+    return createDesktopAudioSession(getContext, outputClock, listeners);
   }
   const web = createWebAudioSession(getContext, outputClock, onCaptured);
-  return nativeEngineChosen() ? createEngineInputs(web) : web;
+  return nativeEngineChosen() ? createEngineDevices(web) : web;
 };

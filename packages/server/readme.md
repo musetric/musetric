@@ -52,6 +52,13 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
   `musetric-dsp` of `packages/dsp`, which decodes and encodes all audio, and
   the import of `src/routes/project.rs` refuses a format it cannot read with a
   message that says so.
+- The separation stores the three stems at one scale, the one that keeps the
+  loudest of them within a peak of 0.9 in its 16-bit master, so that they add
+  up to the song at that scale and keep its balance. The source's row of
+  `StemLoudness` is the song's loudness at that scale, so the source gain of
+  `src/analysis/gains.rs` plays the stems at the target, as the tests
+  `plays_stems_stored_under_the_song_at_14_lufs` and
+  `keeps_stems_stored_under_the_song_at_a_true_peak_of_minus_1_dbtp` check.
 - A silent stem goes to the absolute gate of BS.1770 instead of failing, as
   the test `puts_silence_on_the_absolute_gate_instead_of_failing` of
   `packages/dsp/src/loudness.rs` checks.

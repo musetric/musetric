@@ -94,7 +94,11 @@ of the audio thread in `packages/dsp`
 ([#1493](https://github.com/musetric/musetric/issues/1493)): a loop's turn as
 an event of its own, which the page reads today from the playhead's `loop`,
 and one stream of the take in progress in place of the spectrogram's two
-previews.
+previews. A resolved `addModule` proves nothing of the worklet, so one that has
+not answered its boot after 5 s of a running output fails with `failed`, as if
+it had sent it (`player/workletStart.ts`). The 5 s count only while the
+context runs and start again whenever it resumes, so a page waiting for a
+gesture does not fail; the next Play starts the player again.
 
 The two engines keep a take in different ways, behind `AudioThreadInput` of
 `player/input.ts`. The worklet streams it to the project's worker, which sends it to
@@ -107,9 +111,9 @@ lost, and answers the engine's `ask` once a second. After 10 s without an answer
 engine ends the take and keeps it.
 
 The native engine opens its microphone itself, and the system's session only names
-it: on iOS `audioSession/engineInputs.ts`, over the browser's session, takes the
-inputs, their changes, the permission and the settings from the app and names an
-input by its port's UID, so the page never opens one through `getUserMedia` there.
+it: on iOS `audioSession/engineDevices.ts`, over the browser's session, takes the
+inputs, the output of the route, their changes, the permission and the settings from
+the app and names a device by its port's UID, so the page never opens one through `getUserMedia` there.
 
 A try of a loop stays with the page in the browser, in the memory of the project's
 worker. The native engine sings it into the memory of the app's process and plays it

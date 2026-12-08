@@ -18,6 +18,7 @@ export const measureCallSchema = z.discriminatedUnion('name', [
     projectId: idSchema,
     seconds: z.number(),
     tempo: z.number(),
+    unheard: z.boolean(),
   }),
   z.strictObject({
     name: z.literal('delay'),
@@ -62,6 +63,13 @@ export const measureCallSchema = z.discriminatedUnion('name', [
     seconds: z.number(),
     startSeconds: z.number(),
     songVolume: z.number(),
+  }),
+  z.strictObject({
+    name: z.literal('tries'),
+    projectId: idSchema,
+    startSeconds: z.number(),
+    loopSeconds: z.number(),
+    tries: z.int(),
   }),
   z.strictObject({ name: z.literal('inputDone'), id: idSchema }),
   z.strictObject({

@@ -95,21 +95,28 @@ export const getRecordingPieces = async (
     signal,
   });
 
-export const getMasterWave = async (projectId: number, type: StemType) =>
+export const getMasterWave = async (
+  projectId: number,
+  type: StemType,
+  signal: AbortSignal,
+) =>
   await requestWithAxios(axios, api.audio.masterWave.base, {
     params: {
       projectId,
       type,
     },
+    signal,
   });
 
 export const getRecordingAudioWave = async (
   projectId: number,
   recordingId: number,
+  signal: AbortSignal,
 ) =>
   await requestWithAxios(axios, api.audio.recordingWave.base, {
     params: {
       projectId,
       recordingId,
     },
+    signal,
   });

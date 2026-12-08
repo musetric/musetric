@@ -10,8 +10,6 @@ mod device;
 pub mod error;
 mod gate;
 #[cfg(target_os = "ios")]
-pub mod inputs;
-#[cfg(target_os = "ios")]
 pub mod interruptions;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod lock;
@@ -33,6 +31,8 @@ pub(crate) mod remote_input;
 pub(crate) mod ring;
 #[cfg(target_os = "ios")]
 mod session;
+#[cfg(target_os = "ios")]
+pub mod session_ports;
 mod timeline;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod unit;
