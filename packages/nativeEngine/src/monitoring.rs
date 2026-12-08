@@ -1,5 +1,6 @@
 use std::{
     collections::VecDeque,
+    fmt, mem,
     num::NonZeroI32,
     panic::{self, AssertUnwindSafe},
     sync::{
@@ -63,6 +64,50 @@ impl OutputKind {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum Refusal {
+    Output(OutputKind),
+    UnknownOutput(String),
+    Late {
+        latency_frames: f64,
+        most_frames: f64,
+    },
+    Untimed,
+    Failed(String),
+}
+
+impl Refusal {
+    fn is_like(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Output(mine), Self::Output(theirs)) => mine == theirs,
+            _ => mem::discriminant(self) == mem::discriminant(other),
+        }
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Output(kind) => write!(
+                formatter,
+                "the song plays to {}, and the voice is heard only in wired or USB headphones",
+                kind.describe()
+            ),
+            Self::UnknownOutput(reason) | Self::Failed(reason) => formatter.write_str(reason),
+            Self::Late {
+                latency_frames,
+                most_frames,
+            } => write!(
+                formatter,
+                "the voice would come {:.1} ms late, more than {:.1} ms",
+                milliseconds(*latency_frames),
+                milliseconds(*most_frames)
+            ),
+            Self::Untimed => formatter.write_str(UNTIMED),
+        }
+    }
+}
+
 pub trait FastInput: Sized {
     type Reader: Reader + 'static;
 
@@ -81,11 +126,14 @@ pub type Route = Box<dyn Fn(&str) -> Option<OutputKind> + Send>;
 
 pub type Lost = Box<dyn FnOnce(&str) + Send>;
 
+pub type Changed = Box<dyn Fn(&MonitoringState) + Send>;
+
 pub struct MonitoringRequest {
     pub device_id: Option<String>,
     pub route: Route,
     pub most_frames: f64,
     pub lost: Lost,
+    pub changed: Changed,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -97,7 +145,7 @@ pub struct OpenedMonitoring {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MonitoringState {
     pub latency_frames: Option<f64>,
-    pub muted: Option<String>,
+    pub muted: Option<Refusal>,
     pub reopenings: u32,
     pub counts: MonitorCounts,
 }
@@ -122,7 +170,7 @@ impl Monitoring {
     pub fn open<F: FastInput>(
         &self,
         request: MonitoringRequest,
-    ) -> Result<OpenedMonitoring, String> {
+    ) -> Result<OpenedMonitoring, Refusal> {
         let data = Arc::clone(&self.data);
         let shared = Arc::clone(&self.shared);
         let state = Arc::clone(&self.state);
@@ -138,6 +186,7 @@ impl Monitoring {
                 };
                 thread.run::<F>(request);
             })
+            .map_err(Refusal::Failed)?
     }
 
     pub fn close(&self) -> Result<(), String> {
@@ -188,11 +237,12 @@ struct Ask {
     device_id: Option<String>,
     route: Route,
     most_frames: f64,
+    changed: Changed,
 }
 
 struct Followed {
     started: Option<Started>,
-    routed: Option<(u64, Result<(), String>)>,
+    routed: Option<(u64, Result<(), Refusal>)>,
     written: f64,
     behind_since: Option<Instant>,
     reopened: VecDeque<Instant>,
@@ -215,7 +265,7 @@ struct MonitorThread {
     state: Arc<Mutex<MonitoringState>>,
     gate: Arc<Gate>,
     closing: Arc<AtomicBool>,
-    report: Report<OpenedMonitoring>,
+    report: Report<Result<OpenedMonitoring, Refusal>>,
 }
 
 struct Ending<'thread> {
@@ -254,6 +304,7 @@ impl MonitorThread {
             route,
             most_frames,
             lost,
+            changed,
         } = request;
         let mut ending = Ending {
             monitor: &self,
@@ -263,6 +314,7 @@ impl MonitorThread {
             device_id,
             route,
             most_frames,
+            changed,
         };
         if let Some(reason) = self.hear::<F>(&ask) {
             ending.tell(&reason);
@@ -273,11 +325,11 @@ impl MonitorThread {
         let begun = self.begin::<F>(ask);
         let (voice, started) = match begun {
             Ok((voice, opened, started)) => {
-                self.report.send(Ok(opened)).ok();
+                self.report.send(Ok(Ok(opened))).ok();
                 (voice, started)
             }
-            Err(reason) => {
-                self.report.send(Err(reason)).ok();
+            Err(refusal) => {
+                self.report.send(Ok(Err(refusal))).ok();
                 return None;
             }
         };
@@ -358,10 +410,10 @@ impl MonitorThread {
     fn begin<F: FastInput>(
         &self,
         ask: &Ask,
-    ) -> Result<(Voice<F>, OpenedMonitoring, Started), String> {
-        let started = self.wait_output()?;
+    ) -> Result<(Voice<F>, OpenedMonitoring, Started), Refusal> {
+        let started = self.wait_output().map_err(Refusal::Failed)?;
         route_of(ask, &started)?;
-        let voice = self.open_settled::<F>(ask)?;
+        let voice = self.open_settled::<F>(ask).map_err(Refusal::Failed)?;
         let latency_frames = match self.latency_of(&voice, ask) {
             Ok(found) => found,
             Err(reason) => {
@@ -438,16 +490,15 @@ impl MonitorThread {
         clippy::cast_precision_loss,
         reason = "a cushion is a few bursts, far below the f64 mantissa"
     )]
-    fn latency_of<F: FastInput>(&self, voice: &Voice<F>, ask: &Ask) -> Result<f64, String> {
-        let input = voice.input.latency_frames().ok_or(UNTIMED)?;
-        let clock = self.clock().ok_or(UNTIMED)?;
+    fn latency_of<F: FastInput>(&self, voice: &Voice<F>, ask: &Ask) -> Result<f64, Refusal> {
+        let input = voice.input.latency_frames().ok_or(Refusal::Untimed)?;
+        let clock = self.clock().ok_or(Refusal::Untimed)?;
         let found = input + voice.cushion_frames as f64 + output_frames(&clock);
         if found > ask.most_frames {
-            return Err(format!(
-                "the voice would come {:.1} ms late, more than {:.1} ms",
-                milliseconds(found),
-                milliseconds(ask.most_frames)
-            ));
+            return Err(Refusal::Late {
+                latency_frames: found,
+                most_frames: ask.most_frames,
+            });
         }
         Ok(found)
     }
@@ -535,15 +586,32 @@ impl MonitorThread {
         match verdict {
             Ok(latency_frames) => {
                 self.gate.open_for(now.opening);
-                self.note(|state| {
-                    state.latency_frames = Some(latency_frames);
-                    state.muted = None;
-                });
+                self.tell_heard(ask, Some(latency_frames), None);
             }
-            Err(reason) => {
+            Err(refusal) => {
                 self.gate.close();
-                self.note(|state| state.muted = Some(reason));
+                self.tell_heard(ask, None, Some(refusal));
             }
+        }
+    }
+
+    fn tell_heard(&self, ask: &Ask, latency_frames: Option<f64>, muted: Option<Refusal>) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        let changed = match (&state.muted, &muted) {
+            (None, None) => state.latency_frames != latency_frames,
+            (Some(before), Some(now)) => !before.is_like(now),
+            _ => true,
+        };
+        if let Some(found) = latency_frames {
+            state.latency_frames = Some(found);
+        }
+        state.muted = muted;
+        let news = changed.then(|| state.clone());
+        drop(state);
+        if let Some(told) = news {
+            (ask.changed)(&told);
         }
     }
 
@@ -557,22 +625,24 @@ impl MonitorThread {
     }
 }
 
-fn route_of(ask: &Ask, started: &Started) -> Result<(), String> {
+fn route_of(ask: &Ask, started: &Started) -> Result<(), Refusal> {
     let path = &started.granted.path;
     let device_id = started
         .granted
         .device_id
         .as_deref()
-        .ok_or_else(|| format!("{path} does not tell its device"))?;
-    let asked = panic::catch_unwind(AssertUnwindSafe(|| (ask.route)(device_id)))
-        .map_err(|_| format!("the kind of the output {device_id} could not be asked"))?;
+        .ok_or_else(|| Refusal::UnknownOutput(format!("{path} does not tell its device")))?;
+    let asked = panic::catch_unwind(AssertUnwindSafe(|| (ask.route)(device_id))).map_err(|_| {
+        Refusal::UnknownOutput(format!(
+            "the kind of the output {device_id} could not be asked"
+        ))
+    })?;
     match asked {
         Some(kind) if kind.is_headphones() => Ok(()),
-        Some(kind) => Err(format!(
-            "the song plays to {}, and the voice is heard only in wired or USB headphones",
-            kind.describe()
-        )),
-        None => Err(format!("the output {device_id} is of no known kind")),
+        Some(kind) => Err(Refusal::Output(kind)),
+        None => Err(Refusal::UnknownOutput(format!(
+            "the output {device_id} is of no known kind"
+        ))),
     }
 }
 

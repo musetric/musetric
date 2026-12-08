@@ -590,7 +590,10 @@ record once, when it is undetermined, and opens the app's settings.
 the user's own voice in the output through a `Monitor` of the callback
 ([#1496](https://github.com/musetric/musetric/issues/1496)), from a microphone of
 its own, never the take's. `open::<F>(request)` closes what it played before and
-starts a thread that answers once:
+starts a thread that answers once, with the voice's delay or a `monitoring::Refusal`:
+the kind of an output that is not headphones, an output of no known kind, a delay
+later than the rule, a delay that is unknown, or any other failure with its reason,
+so that the page can say each in its own words:
 
 - It waits up to 3 s for an output that plays, and asks `request.route` the kind of
   the output's device (`Granted::device_id`). Only wired and USB headphones pass: the
@@ -616,6 +619,9 @@ Then it follows the voice every 20 ms:
   grew past the rule after a wider buffer, keeps it muted, with the reason in
   `state()`. While it is muted, its delay is checked again every 20 ms, so a delay
   that was unknown for a moment, or came back under the rule, unmutes it.
+- `request.changed` is told the state when the voice is muted or heard again, when
+  the kind of its refusal changes, and when a new opening of the output brings a new
+  delay; a check that only finds the same refusal again tells nothing.
 - An input that fails, or that stands behind for 150 ms while the output plays, is
   muted, opened again and heard only once its delay passed again: a delay that
   another device or a shared path made too long keeps it muted with the reason. One
@@ -704,9 +710,10 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   an input opens, a voice later than its rule or of an unknown delay is refused
   unheard and its input closed, an input that stands behind is opened again, a new
   output that is the speaker is silent from its first call until headphones come
-  back, a route that cannot be asked mutes it, an input a call of the output and 4
-  bursts behind is no lag, an input opened again is muted until its delay is known
-  and heard once it is, one opened again more than 10 times in a minute ends
-  monitoring, a thread that panics mutes the voice and tells it, an input that
-  cannot come back is told once, the tail of the reverb is muted with the voice on a
-  new output, and a level or a reverb outside 0 to 1 is refused.
+  back, with each new kind of refusal told once, a route that cannot be asked mutes
+  it, an input a call of the output and 4 bursts behind is no lag, an input opened
+  again is muted until its delay is known and heard once it is, one opened again
+  more than 10 times in a minute ends monitoring, a thread that panics mutes the
+  voice and tells it, an input that cannot come back is told once, the tail of the
+  reverb is muted with the voice on a new output, and a level or a reverb outside 0
+  to 1 is refused.

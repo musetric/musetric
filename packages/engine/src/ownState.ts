@@ -79,6 +79,9 @@ export const initialEngineState: EngineStoreState = {
   microphoneDenialOpen: false,
   inputLevel: 0,
   recordingGain: 1,
+  monitoring: { status: 'off' },
+  monitorLevel: 1,
+  monitorReverb: 1,
   sourceGainDb: 0,
   leadSpectrogramGainDb: defaultSpectrogramConfig.lanes.lead.gainDb,
   trackVolumes: {

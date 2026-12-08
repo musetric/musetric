@@ -1,0 +1,71 @@
+import { type InvokeArgs } from '@tauri-apps/api/core';
+import { z } from 'zod';
+import {
+  type MonitoringBridge,
+  type MonitoringChange,
+} from '../monitoring/protocol.js';
+
+const refusalSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('output'),
+    output: z.enum(['speaker', 'wired', 'usb', 'bluetooth', 'hdmi', 'other']),
+  }),
+  z.object({ kind: z.literal('unknownOutput') }),
+  z.object({
+    kind: z.literal('late'),
+    delayMs: z.number(),
+    mostMs: z.number(),
+  }),
+  z.object({ kind: z.literal('untimed') }),
+  z.object({ kind: z.literal('failed'), reason: z.string() }),
+]);
+
+const openingSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('heard'),
+    deviceId: z.string(),
+    delayMs: z.number(),
+  }),
+  z.object({ kind: z.literal('refused'), refusal: refusalSchema }),
+]);
+
+export const monitoringSchema = z.object({
+  type: z.literal('monitoring'),
+  delayMs: z.number().optional(),
+  muted: refusalSchema.optional(),
+});
+
+export const monitoringLostSchema = z.object({
+  type: z.literal('monitoringLost'),
+  reason: z.string(),
+});
+
+type Event = { type: string };
+
+const isMonitoringChange = (event: Event): event is MonitoringChange =>
+  event.type === 'monitoring' || event.type === 'monitoringLost';
+
+type Request = (command: string, args?: InvokeArgs) => Promise<unknown>;
+
+export const createMonitoringBridge = (
+  request: Request,
+  listen: (listener: (event: Event) => void) => () => void,
+): MonitoringBridge => ({
+  openMonitoring: async (deviceId) =>
+    openingSchema.parse(await request('open_monitoring', { deviceId })),
+  closeMonitoring: async () => {
+    await request('close_monitoring');
+  },
+  setMonitorLevel: async (level) => {
+    await request('set_monitor_level', { level });
+  },
+  setMonitorReverb: async (level) => {
+    await request('set_monitor_reverb', { level });
+  },
+  listenMonitoring: (listener) =>
+    listen((event) => {
+      if (isMonitoringChange(event)) {
+        listener(event);
+      }
+    }),
+});

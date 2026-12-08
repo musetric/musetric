@@ -53,6 +53,15 @@ its worker or worklet.
   the engine on iOS. `engine.supports(feature)` answers whether the engine can
   monitor, choose the output, open a duplex stream or record. The frontend asks
   these, never the platform, and reads no object of the browser.
+- **The voice in the headphones**: `engine.monitoring` opens and closes the
+  user's own voice, sets its level and the level of its reverb, and keeps
+  `monitoring` of `EngineState` (off, opening, heard with its delay, muted or
+  refused with the kind of the refusal, lost), `monitorLevel` and
+  `monitorReverb`. Only the native engine on Android monitors
+  ([#1496](https://github.com/musetric/musetric/issues/1496)); the browser engine
+  answers `supports('monitoring')` with no. It asks for the microphone first, as a
+  take does, opens the microphone the user chose and opens it again when the choice
+  changes, and plays the voice at level zero while a calibration runs.
 
 ## The protocol
 

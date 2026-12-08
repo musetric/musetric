@@ -82,6 +82,21 @@ export type FrequencyRange = {
   maxFrequency: number;
 };
 
+export type MonitoringOutput =
+  'speaker' | 'wired' | 'usb' | 'bluetooth' | 'hdmi' | 'other';
+
+export type MonitoringRefusal =
+  | { kind: 'output'; output: MonitoringOutput }
+  | { kind: 'unknownOutput' }
+  | { kind: 'late'; delayMs: number; mostMs: number }
+  | { kind: 'untimed' }
+  | { kind: 'failed'; reason: string };
+
+export type MonitoringState =
+  | { status: 'off' | 'opening' | 'lost' }
+  | { status: 'heard'; delayMs: number }
+  | { status: 'muted' | 'refused'; refusal: MonitoringRefusal };
+
 export type RealtimeNotice =
   'unsteady' | 'lost' | 'restoring' | 'restored' | 'cut';
 
@@ -127,6 +142,9 @@ export type EngineState = {
   microphoneDenialOpen: boolean;
   inputLevel: number;
   recordingGain: number;
+  monitoring: MonitoringState;
+  monitorLevel: number;
+  monitorReverb: number;
   trackVolumes: Record<StemType, number> & {
     recording: number;
   };

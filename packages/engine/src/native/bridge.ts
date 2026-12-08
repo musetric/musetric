@@ -7,8 +7,14 @@ import {
   recordingLatencyCalibrationClickVerdicts,
   recordingLatencyCalibrationOutcomeKinds,
 } from '../calibration/protocol.cross.js';
+import { type MonitoringBridge } from '../monitoring/protocol.js';
 import { type HostedTakeStart } from '../project/protocol.cross.js';
 import { type EngineRange } from '../protocol.cross.js';
+import {
+  createMonitoringBridge,
+  monitoringLostSchema,
+  monitoringSchema,
+} from './monitoringBridge.js';
 
 const openedSchema = z.object({
   output: z.string(),
@@ -107,6 +113,8 @@ const eventSchema = z.union([
     microphone: z.number(),
     reason: z.string(),
   }),
+  monitoringSchema,
+  monitoringLostSchema,
   calibrationSchema,
   takeEndedSchema,
   loopTryEndedSchema,
@@ -223,7 +231,7 @@ export type NativeTakeStart = HostedTakeStart & {
   frameCount: number;
 };
 
-export type NativeBridge = {
+export type NativeBridge = MonitoringBridge & {
   open: () => Promise<NativeOpened>;
   close: () => Promise<void>;
   listen: (listener: (event: NativeEvent) => void) => () => void;
@@ -261,9 +269,17 @@ export type NativeBridge = {
 export const createNativeBridge = (): NativeBridge => {
   const request = createRequest();
   const requestInput = createRequest();
+  const requestVoice = createRequest();
   const listeners = new Set<(event: NativeEvent) => void>();
+  const listen = (listener: (event: NativeEvent) => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
   let measureGain: number | undefined = undefined;
   return {
+    ...createMonitoringBridge(requestVoice, listen),
     open: async () => {
       const channel = new Channel<unknown>();
       channel.onmessage = (message) => {
@@ -287,12 +303,7 @@ export const createNativeBridge = (): NativeBridge => {
     close: async () => {
       await request('close');
     },
-    listen: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    listen,
     command: async (words) => {
       await request('command', { words });
     },

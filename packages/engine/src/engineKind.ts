@@ -10,6 +10,7 @@ import { type EngineAudioSession } from './audioSession/engineAudioSession.js';
 import { type CalibrationAudio } from './calibration/audio.js';
 import { createWorkletCalibration } from './calibration/worklet.js';
 import { type CapturedTap } from './measure/capturedTap.js';
+import { type MonitoringBridge } from './monitoring/protocol.js';
 import {
   createWorkletAudioThread,
   type OpenAudioThread,
@@ -33,6 +34,7 @@ export type EngineKindParts = {
     system: EngineAudioSession,
     tap?: CapturedTap,
   ) => EngineAudioSession;
+  monitoring?: MonitoringBridge;
 };
 
 export const createBrowserEngineParts = (
