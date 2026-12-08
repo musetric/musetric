@@ -1,10 +1,12 @@
+use crate::BoxedError;
+
 const SAMPLE_RATE: f32 = 48_000.0;
 const LINES: [usize; 4] = [1_123, 1_361, 1_597, 1_873];
 const DIFFUSERS: [usize; 2] = [245, 371];
 const DIFFUSION: f32 = 0.5;
 const RING_SECONDS: f32 = 0.45;
 const DAMPING: f32 = 0.25;
-const WET: f32 = 0.39;
+const WET: f32 = 0.28;
 const QUIETEST: f32 = 1e-20;
 
 #[derive(Clone, Debug)]
@@ -67,6 +69,19 @@ impl Line {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Level(f32);
+
+impl Level {
+    pub fn new(value: f32) -> Result<Self, BoxedError> {
+        if (0.0..=1.0).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(format!("a level of {value} is outside 0 to 1").into())
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Reverb {
     diffusers: [Diffuser; 2],
@@ -92,13 +107,12 @@ impl Reverb {
         }
     }
 
-    pub fn process(&mut self, samples: &mut [f32], level: f32) {
-        let target = if level.is_finite() {
-            level.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let step = (target - self.level) / to_f32(samples.len().max(1));
+    pub fn process(&mut self, samples: &mut [f32], level: Level) {
+        if samples.is_empty() {
+            return;
+        }
+        let Level(target) = level;
+        let step = (target - self.level) / to_f32(samples.len());
         let mut gain = self.level;
         for sample in samples.iter_mut() {
             let dry = if sample.is_finite() { *sample } else { 0.0 };

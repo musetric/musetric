@@ -2,13 +2,16 @@
 mod tests {
     use std::{f32::consts::TAU, iter::zip};
 
-    use musetric_dsp::reverb::Reverb;
+    use musetric_dsp::reverb::{Level, Reverb};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     const RATE: usize = 48_000;
     const CALL: usize = 192;
-    const WINDOW: usize = 480;
+    const SETTLED: usize = 5 * RATE;
+    const REFLECTIONS: usize = RATE / 20;
+    const QUALITY: f64 = 2.0;
+    const VOICE_CORNER: f32 = 800.0;
 
     #[expect(
         clippy::cast_precision_loss,
@@ -35,18 +38,62 @@ mod tests {
             .collect()
     }
 
-    fn play(reverb: &mut Reverb, dry: &[f32], level: impl Fn(usize) -> f32) -> Vec<f32> {
+    fn darkened(samples: &[f32], corner: f32) -> Vec<f32> {
+        let pole = libm::expf(-TAU * corner / to_f32(RATE));
+        let mut state = 0.0;
+        samples
+            .iter()
+            .map(|sample| {
+                state = state * pole + sample * (1.0 - pole);
+                state
+            })
+            .collect()
+    }
+
+    fn band(samples: &[f32], centre: f64) -> Vec<f64> {
+        let omega = std::f64::consts::TAU * centre / f64::from(to_f32(RATE));
+        let alpha = libm::sin(omega) / (2.0 * QUALITY);
+        let scale = 1.0 + alpha;
+        let feedback = [-2.0 * libm::cos(omega) / scale, (1.0 - alpha) / scale];
+        let mut inputs = [0.0; 2];
+        let mut outputs = [0.0; 2];
+        samples
+            .iter()
+            .map(|sample| {
+                let input = f64::from(*sample);
+                let output = alpha / scale * (input - inputs[1])
+                    - feedback[0] * outputs[0]
+                    - feedback[1] * outputs[1];
+                inputs = [input, inputs[0]];
+                outputs = [output, outputs[0]];
+                output
+            })
+            .collect()
+    }
+
+    fn level(value: f32) -> Level {
+        Level::new(value).expect("a level between 0 and 1")
+    }
+
+    fn play(reverb: &mut Reverb, dry: &[f32], levels: impl Fn(usize) -> f32) -> Vec<f32> {
         let mut output = dry.to_vec();
         for (call, samples) in output.chunks_mut(CALL).enumerate() {
-            reverb.process(samples, level(call));
+            reverb.process(samples, level(levels(call)));
         }
         output
     }
 
-    fn at_level(level: f32) -> Reverb {
+    fn at_level(value: f32) -> Reverb {
         let mut reverb = Reverb::new();
-        reverb.process(&mut [], level);
+        reverb.process(&mut [0.0; CALL], level(value));
         reverb
+    }
+
+    fn impulse(length: usize) -> Vec<f32> {
+        let mut dry = vec![0.0; length];
+        dry[0] = 1.0;
+        let output = play(&mut at_level(1.0), &dry, |_| 1.0);
+        wet(&dry, &output)
     }
 
     fn wet(dry: &[f32], output: &[f32]) -> Vec<f32> {
@@ -80,9 +127,28 @@ mod tests {
     fn seconds_until(levels: &[f64], below: f64) -> f64 {
         let index = levels
             .iter()
-            .position(|level| *level <= below)
+            .position(|decibel| *decibel <= below)
             .expect("the tail falls that far");
         f64::from(to_f32(index)) / f64::from(to_f32(RATE))
+    }
+
+    fn ring(tail: &[f64]) -> f64 {
+        let mut summed = 0.0;
+        let mut remaining: Vec<f64> = tail
+            .iter()
+            .rev()
+            .map(|sample| {
+                summed += sample * sample;
+                summed
+            })
+            .collect();
+        remaining.reverse();
+        let total = remaining[0];
+        let levels: Vec<f64> = remaining
+            .iter()
+            .map(|rest| decibels(rest / total))
+            .collect();
+        3.0 * (seconds_until(&levels, -25.0) - seconds_until(&levels, -5.0))
     }
 
     #[test]
@@ -100,61 +166,36 @@ mod tests {
 
     #[test]
     fn rings_for_about_four_tenths_of_a_second() {
-        let mut dry = vec![0.0; 2 * RATE];
-        dry[0] = 1.0;
-        let tail = wet(&dry, &play(&mut at_level(1.0), &dry, |_| 1.0));
-        let mut summed = 0.0;
-        let mut remaining: Vec<f64> = tail
+        let tail: Vec<f64> = impulse(2 * RATE)
             .iter()
-            .rev()
-            .map(|sample| {
-                summed += f64::from(*sample) * f64::from(*sample);
-                summed
-            })
+            .map(|sample| f64::from(*sample))
             .collect();
-        remaining.reverse();
-        let total = remaining[0];
-        let levels: Vec<f64> = remaining
-            .iter()
-            .map(|rest| decibels(rest / total))
-            .collect();
-        let ring = 3.0 * (seconds_until(&levels, -25.0) - seconds_until(&levels, -5.0));
-        assert!((0.35..0.45).contains(&ring), "it rings {ring} s");
+        let seconds = ring(&tail);
+        assert!((0.35..0.45).contains(&seconds), "it rings {seconds} s");
     }
 
     #[test]
     fn damps_the_highs_faster_than_the_lows() {
-        let fall = |frequency: f32| {
-            let mut dry = sine(frequency, RATE / 2, 0.5);
-            dry.resize(3 * RATE / 2, 0.0);
-            let tail = wet(&dry, &play(&mut at_level(1.0), &dry, |_| 1.0));
-            let levels: Vec<f64> = tail
-                .windows(WINDOW)
-                .step_by(48)
-                .map(|window| decibels(energy(window) / f64::from(to_f32(WINDOW)) + 1e-30))
-                .collect();
-            let end = (RATE / 2 - WINDOW) / 48;
-            let quieter = levels[end] - 20.0;
-            let steps = levels[end..]
-                .iter()
-                .position(|level| *level <= quieter)
-                .expect("the tail falls 20 dB");
-            f64::from(to_f32(steps * 48)) / f64::from(to_f32(RATE))
-        };
-        let low = fall(500.0);
-        let high = fall(6_000.0);
-        assert!(
-            high < 0.8 * low,
-            "500 Hz falls in {low} s, 6 kHz in {high} s"
-        );
+        let tail = impulse(2 * RATE);
+        let low = ring(&band(&tail, 500.0)[REFLECTIONS..]);
+        let high = ring(&band(&tail, 12_000.0)[REFLECTIONS..]);
+        assert!(high < 0.8 * low, "500 Hz rings {low} s, 12 kHz {high} s");
     }
 
     #[test]
-    fn adds_a_light_room_six_decibels_under_the_voice() {
-        let dry = noise(10 * RATE, 3, 0.3);
+    fn sounds_six_decibels_under_a_voice() {
+        let dry = darkened(&noise(10 * RATE, 3, 0.6), VOICE_CORNER);
         let tail = wet(&dry, &play(&mut at_level(1.0), &dry, |_| 1.0));
         let under = decibels(energy(&tail[RATE..]) / energy(&dry[RATE..]));
-        assert!((-7.0..-5.0).contains(&under), "the room is {under} dB");
+        assert!((-7.0..-5.0).contains(&under), "the reverb is {under} dB");
+    }
+
+    #[test]
+    fn falls_to_exact_silence_after_the_voice() {
+        let mut dry = noise(RATE, 13, 0.5);
+        dry.resize(SETTLED + RATE, 0.0);
+        let output = play(&mut at_level(1.0), &dry, |_| 1.0);
+        assert_eq!(bits(&output[SETTLED..]), bits(&dry[SETTLED..]));
     }
 
     #[test]
@@ -186,20 +227,5 @@ mod tests {
             if (call / 10) % 2 == 0 { 0.0 } else { 1.0 }
         });
         assert!(steepest(&changing) < steepest(&steady) + 0.005);
-    }
-
-    #[test]
-    fn holds_its_level_between_zero_and_one() {
-        let dry = noise(RATE, 5, 0.3);
-        let loudest = play(&mut at_level(1.0), &dry, |_| 1.0);
-        assert_eq!(
-            bits(&play(&mut at_level(2.0), &dry, |_| 2.0)),
-            bits(&loudest)
-        );
-        assert_eq!(
-            bits(&play(&mut at_level(f32::NAN), &dry, |_| f32::NAN)),
-            bits(&dry)
-        );
-        assert_eq!(bits(&play(&mut at_level(-1.0), &dry, |_| -1.0)), bits(&dry));
     }
 }
