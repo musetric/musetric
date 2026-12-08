@@ -3,7 +3,7 @@ import {
   median,
   pushWithin,
   trimmedMean,
-} from './clockReadings.cross.js';
+} from './clockReadings.es.js';
 import { createClockStall } from './clockStall.cross.js';
 import { createOutputHold } from './outputHold.js';
 import {

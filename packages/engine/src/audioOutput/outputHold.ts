@@ -1,4 +1,4 @@
-import { median, pushWithin, trimmed } from './clockReadings.cross.js';
+import { median, pushWithin, trimmed } from './clockReadings.es.js';
 
 const agreementSeconds = 0.002;
 const agreementWindow = 30;
