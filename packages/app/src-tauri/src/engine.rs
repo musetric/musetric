@@ -101,6 +101,14 @@ impl PageChannel {
             "latencyFrames": latency_frames,
         }));
     }
+
+    fn microphone_lost(&self, microphone: u64, reason: &str) {
+        self.post(&json!({
+            "type": "microphoneLost",
+            "microphone": microphone,
+            "reason": reason,
+        }));
+    }
 }
 
 impl Page for PageChannel {

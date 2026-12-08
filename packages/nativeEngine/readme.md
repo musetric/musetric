@@ -267,9 +267,10 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
   stream fails, it lets the callback read what was captured to the end; when the
   position stands for 3 s it does not wait for that. Then it cuts the take, gives
   the capture back once the take has ended or after 2 s, closes the microphone,
-  and only then says why through the request's `lost`. `lost` runs on this
-  thread and only passes the word on: a `close` or an `open` inside it would wait
-  for the thread it runs on, forever.
+  and only then says why through the request's `lost`, which the app tells the page
+  with the number of the microphone. `lost` runs on this thread and only passes the
+  word on: a `close` or an `open` inside it would wait for the thread it runs on,
+  forever.
 - An output that stays slower than the round trip for half a second, as when the
   system names a slower default output while the microphone is open, would leave
   the microphone deaf: each of its frames would come too late. A take holds the
