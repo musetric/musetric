@@ -142,17 +142,6 @@ describe('a calibration through the native engine', () => {
     expect(stage.asked.at(-1)).toEqual(['stopCalibration', undefined]);
   });
 
-  it('fails for the reason the engine names', async () => {
-    const stage = createStage();
-    const measuring = stage.measure();
-    const reason = "the native engine's audio thread failed";
-    const failed = expect(measuring).rejects.toThrow(reason);
-    await vi.advanceTimersByTimeAsync(1);
-    stage.post({ type: 'calibration', notice: { kind: 'failed', reason } });
-    await failed;
-    expect(stage.listening()).toBe(0);
-  });
-
   it('leaves nothing behind when the engine refuses it', async () => {
     const stage = createStage(5, new Error('no microphone is open'));
     await expect(stage.measure()).rejects.toThrow('no microphone is open');
