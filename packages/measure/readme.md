@@ -46,8 +46,9 @@ it.
 for each try, the first try and the button that keeps it, as the user does, and
 reads the notice the page shows. A try is a take: when the setup has no
 calibration, it skips it as the Skip of the page's prompt does, so it plays
-nothing aloud. Last it taps the home button and the project, reads the player
-and the notice of the project opened again, and taps Play.
+nothing aloud, and undoes the skip once the last try ends. Last it taps the
+home button and the project, reads the player and the notice of the project
+opened again, and taps Play.
 
 A command that plays aloud measures with the calibration stored for the setup
 and stops before it plays when there is none, unless the engine has no microphone;

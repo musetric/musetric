@@ -137,25 +137,30 @@ const recordTries = async (steps: TriesSteps) => {
   const { engine } = hooks;
   const startedAt = epochNow();
   const loopMs = ((run.toFrame - run.fromFrame) / run.sampleRate) * 1000;
-  for (let count = 1; count <= run.asked; count += 1) {
-    await tapRecord(steps);
-    const ended = await waitUntil(
-      () => {
-        const { loopTries, loopTryPhase } = engine.store.get();
-        return loopTries.length >= count && loopTryPhase === undefined;
-      },
-      loopMs * triedPasses + triedSlackMs,
-    );
-    const tried = engine.store.get().loopTries.at(-1);
-    if (!ended || !tried) {
-      throw new Error(`Try ${count} did not end`);
+  const undoSkip = run.calibrationSkipped ? hooks.skipCalibration() : undefined;
+  try {
+    for (let count = 1; count <= run.asked; count += 1) {
+      await tapRecord(steps);
+      const ended = await waitUntil(
+        () => {
+          const { loopTries, loopTryPhase } = engine.store.get();
+          return loopTries.length >= count && loopTryPhase === undefined;
+        },
+        loopMs * triedPasses + triedSlackMs,
+      );
+      const tried = engine.store.get().loopTries.at(-1);
+      if (!ended || !tried) {
+        throw new Error(`Try ${count} did not end`);
+      }
+      run.tries.push({
+        number: tried.number,
+        startFrame: tried.startFrame,
+        frameCount: tried.frameCount,
+        endedMs: epochNow() - startedAt,
+      });
     }
-    run.tries.push({
-      number: tried.number,
-      startFrame: tried.startFrame,
-      frameCount: tried.frameCount,
-      endedMs: epochNow() - startedAt,
-    });
+  } finally {
+    undoSkip?.();
   }
 };
 
@@ -215,6 +220,19 @@ const stopPlayer = async (engine: Engine, run: TriesSteps['run']) => {
   } catch (error) {
     run.stopError ??= describe(error);
   }
+};
+
+const watchTries = async (steps: TriesSteps): Promise<ProtocolTraffic> => {
+  const { hooks, run } = steps;
+  const finishProtocol = watchProtocol(hooks);
+  try {
+    await recordTries(steps);
+    await keepFirstTry(steps);
+  } catch (error) {
+    run.failed = describe(error);
+  }
+  await stopPlayer(hooks.engine, run);
+  return finishProtocol();
 };
 
 type Replay = { error?: string; moments: PlayerMoment[] };
@@ -305,10 +323,6 @@ export const measureLoopTries = async (
   }
   const { sampleRate, fromFrame, toFrame } = readLoop(engine, options);
   const calibrationSkipped = getCalibrationNeeded(engine.store.get());
-  if (calibrationSkipped) {
-    engine.calibration.skip();
-  }
-  const finishProtocol = watchProtocol(hooks);
   const saved = saveSettings(engine);
   return withTemporaryRecording(engine, projectId, async (recordingId) => {
     const run: Omit<TriesRun, 'protocol'> = {
@@ -329,14 +343,7 @@ export const measureLoopTries = async (
     try {
       applySettings(engine, { ...saved, tempoRatio: 1 });
       engine.player.openLoop({ fromFrame, toFrame });
-      try {
-        await recordTries(steps);
-        await keepFirstTry(steps);
-      } catch (error) {
-        run.failed = describe(error);
-      }
-      await stopPlayer(engine, run);
-      const protocol = await finishProtocol();
+      const protocol = await watchTries(steps);
       const replay = await tapPlay(steps);
       run.replayError = replay.error;
       run.replay = replay.moments;
