@@ -1,4 +1,5 @@
 const restMs = 30_000;
+const readLeadMs = 1000;
 const resumeLimitMs = 5000;
 
 const resumeWithin = async (context: AudioContext) => {
@@ -25,17 +26,25 @@ export type OutputRest = {
 
 export const createOutputRest = (
   readContext: () => AudioContext,
+  readAfresh: () => Promise<void>,
 ): OutputRest => {
   let needed = true;
   let keepers = 0;
+  let turn = 0;
   let timer: ReturnType<typeof setTimeout> | undefined = undefined;
+  let reading: Promise<void> | undefined = undefined;
   let resting: AudioContext | undefined = undefined;
   let suspending: Promise<void> | undefined = undefined;
 
-  const rest = () => {
+  const isDue = () =>
+    !needed && keepers === 0 && readContext().state === 'running';
+
+  const rest = async () => {
     timer = undefined;
+    const restTurn = turn;
+    await reading;
     const context = readContext();
-    if (needed || keepers > 0 || context.state !== 'running') {
+    if (restTurn !== turn || !isDue()) {
       return;
     }
     resting = context;
@@ -50,9 +59,26 @@ export const createOutputRest = (
       });
   };
 
+  const prepare = () => {
+    timer = undefined;
+    if (!isDue()) {
+      return;
+    }
+    reading = readAfresh().catch((error: unknown) => {
+      console.error('The output was not read before its rest', error);
+    });
+    timer = setTimeout(() => {
+      void rest();
+    }, readLeadMs);
+  };
+
   const follow = () => {
+    turn += 1;
     clearTimeout(timer);
-    timer = needed || keepers > 0 ? undefined : setTimeout(rest, restMs);
+    timer =
+      needed || keepers > 0
+        ? undefined
+        : setTimeout(prepare, restMs - readLeadMs);
   };
 
   const attach = (context: AudioContext) => {

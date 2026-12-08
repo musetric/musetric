@@ -13,6 +13,7 @@ import {
   reportedLatencyReaders,
 } from './outputClockBasis.js';
 import { createOutputRest } from './outputRest.js';
+import { readClockOffset, readReportedOffsets } from './outputTimestamp.js';
 
 const sampleIntervalMs = 100;
 const refillIntervalMs = 20;
@@ -30,9 +31,6 @@ const renderAheadStepSeconds = 0.001;
 const clockOffsetStepSeconds = 0.0005;
 const settleMs = 1000;
 const stallMs = 500;
-
-const readClockOffset = (heard: Heard) =>
-  heard.contextTime - (performance.timeOrigin + heard.performanceMs) / 1000;
 
 export type OutputClockReading = {
   renderAhead: number;
@@ -76,7 +74,6 @@ export const createEngineOutputClock = (
     context.state === 'running' ? performance.now() : undefined;
   let resumedOnKept = false;
   let active = true;
-  const outputRest = createOutputRest(() => context);
   let timer: ReturnType<typeof setInterval> | undefined = undefined;
   let timerMs = 0;
   const stall = createClockStall(
@@ -208,6 +205,35 @@ export const createEngineOutputClock = (
     });
   };
 
+  const readBurst = () => {
+    clockOffsets.length = 0;
+    contextOffsets.length = 0;
+    for (const delay of startupSampleDelaysMs) {
+      setTimeout(sample, delay);
+    }
+  };
+
+  const outputRest = createOutputRest(
+    () => context,
+    async () => {
+      if (!byTimestamp || hold.read()) {
+        return;
+      }
+      const offsets = await readReportedOffsets(
+        () => context,
+        startupSampleDelaysMs,
+      );
+      if (
+        published &&
+        offsets.length >= refillCount &&
+        Math.abs(median(offsets) - published.clockOffset) > timestampMoveSeconds
+      ) {
+        forgetOutput();
+        readBurst();
+      }
+    },
+  );
+
   const readSettlingMs = () =>
     runningSinceMs === undefined
       ? settleMs
@@ -324,11 +350,7 @@ export const createEngineOutputClock = (
       active = next;
       if (active) {
         if (rested) {
-          clockOffsets.length = 0;
-          contextOffsets.length = 0;
-          for (const delay of startupSampleDelaysMs) {
-            setTimeout(sample, delay);
-          }
+          readBurst();
         }
         sample();
       }
