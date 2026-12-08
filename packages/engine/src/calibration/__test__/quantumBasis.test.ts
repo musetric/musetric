@@ -161,7 +161,7 @@ describe('a calibration restored on WebKit', () => {
     expect(stage.recording()).toBe(bluetoothFloor + 2000);
   });
 
-  it('lets a manual latency taken on the quantum follow the estimate', () => {
+  it('leaves a manual latency stored on the quantum with no output correction as it is', () => {
     const stage = createStage('quantum', [
       { ...manual, outputLatencyFrameCount: quantum },
     ]);
@@ -182,6 +182,28 @@ describe('a calibration restored on WebKit', () => {
     stage.open();
 
     expect(stage.heard()).toBe(1354);
+  });
+
+  it('pins a manual latency saved on the quantum at the estimate it was saved with', () => {
+    const stage = createStage('quantum', []);
+    stage.hear(quantum);
+    stage.open();
+    stage.report(224);
+    stage.correction.save(5000, 'manual');
+    stage.report(300);
+
+    expect(stage.heard()).toBe(224);
+    expect(stage.recording()).toBe(5000);
+    expect(stage.saved()).toEqual({
+      [pairKey]: [
+        {
+          outputLatencyFrameCount: quantum,
+          latencyCorrectionFrameCount: 5000 - 224,
+          outputCorrectionFrameCount: 224 - quantum,
+          source: 'manual',
+        },
+      ],
+    });
   });
 
   it('saves a new calibration on the quantum', () => {
@@ -237,6 +259,25 @@ describe.each<[string, OutputClockBasis | undefined, EngineKind]>([
     stage.hear(888);
     expect(stage.heard()).toBe(888 + 857);
     expect(stage.saved()).toEqual({ [pairKey]: [stored] });
+  });
+
+  it('saves a manual latency with no output correction that follows the estimate', () => {
+    const stage = createStage(basis, [], engine);
+    stage.hear(224);
+    stage.open();
+    stage.correction.save(5000, 'manual');
+    stage.hear(300);
+
+    expect(stage.heard()).toBe(300);
+    expect(stage.saved()).toEqual({
+      [pairKey]: [
+        {
+          outputLatencyFrameCount: 224,
+          latencyCorrectionFrameCount: 5000 - 224,
+          source: 'manual',
+        },
+      ],
+    });
   });
 
   it('is not found on an output far from it', () => {

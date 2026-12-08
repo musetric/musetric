@@ -53,6 +53,14 @@ const toQuantumBasis = (
   };
 };
 
+const readKeptOutputCorrection = (
+  state: EngineState,
+  basis: OutputClockBasis | undefined,
+) =>
+  state.outputCorrectionFrameCount === undefined && basis === 'quantum'
+    ? getOutputLatencyFrameCount(state) - state.outputLatencyFrameCount
+    : state.outputCorrectionFrameCount;
+
 const findStored = (
   latencyStore: CalibrationLatencyStore,
   devicePairKey: string,
@@ -138,7 +146,7 @@ export const createLatencyCorrection = (
     const state = store.get();
     const outputCorrectionFrameCount =
       roundTripFrameCount === undefined
-        ? state.outputCorrectionFrameCount
+        ? readKeptOutputCorrection(state, outputClockBasis)
         : targetLatencyFrameCount - roundTripFrameCount;
     const latencyCorrectionFrameCount =
       roundTripFrameCount === undefined
