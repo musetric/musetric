@@ -12,7 +12,7 @@ use musetric_native_engine::{
     output::Failure,
 };
 
-use crate::fake::{BURST, OUTPUT_LAG, STAGE, Studio, UNPLUGGED, held, wait_for};
+use crate::fake::{OUTPUT_LAG, STAGE, Studio, UNPLUGGED, held, wait_for};
 
 const FAST_BURST: i64 = 96;
 const FAST_LATENCY: f64 = 192.0;
@@ -216,6 +216,7 @@ fn refuses_a_voice_later_than_its_rule() {
     let opened = log.iter().filter(|line| **line == "mouth opened").count();
     let closed = log.iter().filter(|line| **line == "mouth closed").count();
     assert_eq!((opened, closed), (2, 2));
+    assert!(!sounds::<45>(0), "a refused voice played");
 }
 
 #[test]
@@ -246,11 +247,7 @@ fn mutes_a_new_output_until_its_route_is_known() {
     wait_for_sound::<47>();
     let opened = reopen_output(&studio, SPEAKER);
     thread::sleep(Duration::from_millis(300));
-    let fading = 2 * BURST as usize;
-    assert!(
-        !sounds::<47>(opened + fading),
-        "the speaker played the voice"
-    );
+    assert!(!sounds::<47>(opened), "the speaker played the voice");
     let state = studio.native.monitoring().state().expect("it tells");
     let muted = state.muted.expect("the voice is muted");
     assert!(muted.contains("the speaker"), "{muted}");
@@ -260,6 +257,56 @@ fn mutes_a_new_output_until_its_route_is_known() {
         let now = studio.native.monitoring().state().ok()?;
         now.muted.is_none().then_some(())
     });
+}
+
+#[test]
+fn mutes_a_microphone_opened_again_until_its_delay_is_known() {
+    let studio = Studio::<49>::open();
+    monitor(&studio, 2_000.0).expect("monitoring opens");
+    wait_for_sound::<49>();
+    STAGE[49].untimed.store(true, SeqCst);
+    if let Some(failure) = held(&STAGE[49].fast_failure).as_ref() {
+        failure.report(UNPLUGGED);
+    }
+    wait_for("a reopening", || {
+        let state = studio.native.monitoring().state().ok()?;
+        (state.reopenings > 0).then_some(())
+    });
+    let reopened = STAGE[49].played_frames();
+    let muted = wait_for("the voice muted", || {
+        studio.native.monitoring().state().ok()?.muted
+    });
+    assert!(muted.contains("no timestamps"), "{muted}");
+    thread::sleep(Duration::from_millis(300));
+    assert!(
+        !sounds::<49>(reopened),
+        "the microphone played before its delay was known"
+    );
+}
+
+#[test]
+fn ends_a_microphone_opened_again_too_often() {
+    let studio = Studio::<50>::open();
+    let (lost, told) = mpsc::channel();
+    studio
+        .native
+        .monitoring()
+        .open::<Mouth<50>>(request(2_000.0, lost))
+        .expect("monitoring opens");
+    let reason = (0..400)
+        .find_map(|_| {
+            if let Some(failure) = held(&STAGE[50].fast_failure).as_ref() {
+                failure.report(UNPLUGGED);
+            }
+            told.recv_timeout(Duration::from_millis(25)).ok()
+        })
+        .expect("the loss is told");
+    assert!(
+        reason.contains("more than 10 times in a minute"),
+        "{reason}"
+    );
+    let state = studio.native.monitoring().state().expect("it tells");
+    assert_eq!(state.reopenings, 10);
 }
 
 #[test]

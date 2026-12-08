@@ -580,27 +580,34 @@ starts a thread that answers once:
 
 - It waits up to 3 s for an output that plays, and asks `request.route` the kind of
   the output's device (`Granted::device_id`). Only wired and USB headphones pass: the
-  speaker, Bluetooth, HDMI, an output of another kind and one that does not tell its
-  device are refused with the reason.
+  speaker, Bluetooth, HDMI, an output of another kind, one that does not tell its
+  device and one whose kind cannot be asked, as when `request.route` panics, are
+  refused with the reason.
 - It opens the fast input `F` only then, under a running output, and hands its
   reader to the callback at once, with a cushion of the input's burst: an MMAP input
   of AAudio started before the output runs, or not read for 80 ms, runs over and
-  stays its whole buffer behind. After 150 ms, an input more than 4 bursts behind is
-  closed and opened again, up to 3 times.
+  stays its whole buffer behind. After 150 ms, an input behind by more than a call of
+  the output and 4 of its bursts is closed and opened again, up to 3 times.
 - Its number is the input's delay by its timestamps, the cushion and the output's
   delay by its position. A voice later than `request.most_frames`, or one whose
-  delay is unknown, is refused, and its input closed.
+  delay is unknown, is refused, and its input closed: the voice is heard only once
+  its delay passed.
 
 Then it follows the voice every 20 ms:
 
 - Each opening of the output has a number (`Started::opening`), counted before the
   stream starts. The monitor plays only while the output's opening is the one whose
-  route was checked, so a new output mutes the voice from its first call, over that
-  call, until its route is known; a route that is refused, or a delay that grew past
-  the rule after a wider buffer, keeps it muted, with the reason in `state()`.
+  route was checked, and starts each new opening at level zero, so a new output
+  hears no voice until its route is known; a route that is refused, or a delay that
+  grew past the rule after a wider buffer, keeps it muted, with the reason in
+  `state()`.
 - An input that fails, or that stands behind for 150 ms while the output plays, is
-  opened again; one that cannot be is told once to `request.lost`, and monitoring
-  ends.
+  muted, opened again and heard only once its delay passed again: a delay that
+  another device or a shared path made too long keeps it muted with the reason. One
+  that cannot be opened again, or was opened again more than 10 times in a minute,
+  is told once to `request.lost`, and monitoring ends.
+- A thread of monitoring that panics still mutes the voice and gives its monitor
+  back, so its input closes.
 - `set_level` takes a level from 0 to 1 and refuses any other, and `close` takes
   the monitor back and closes its input. An output that rests stays open while
   monitoring runs.
@@ -677,7 +684,9 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   hears it, also once an output became slower while no take ran, and one that fails
   when that happens during it. Monitoring there, against a fake fast input:
   headphones play the voice and tell its delay, every other output is refused before
-  an input opens, a voice later than its rule or of an unknown delay is refused and
-  its input closed, an input that stands behind is opened again, a new output that is
-  the speaker is silent from its second call until headphones come back, and an input
-  that cannot come back is told once.
+  an input opens, a voice later than its rule or of an unknown delay is refused
+  unheard and its input closed, an input that stands behind is opened again, a new
+  output that is the speaker is silent from its first call until headphones come
+  back, an input opened again is muted until its delay is known, one opened again
+  more than 10 times in a minute ends monitoring, and an input that cannot come back
+  is told once.

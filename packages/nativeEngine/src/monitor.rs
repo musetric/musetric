@@ -97,9 +97,10 @@ impl Gate {
         self.checked.store(0, Ordering::Release);
     }
 
-    pub(crate) fn is_open(&self) -> bool {
+    fn heard_on(&self) -> (u64, bool) {
+        let opening = self.engine.openings.load(Ordering::Acquire);
         let checked = self.checked.load(Ordering::Acquire);
-        checked != 0 && checked == self.engine.openings.load(Ordering::Acquire)
+        (opening, checked != 0 && checked == opening)
     }
 }
 
@@ -151,6 +152,7 @@ pub fn monitor(options: MonitorOptions) -> Result<(Box<Monitor>, MonitorWatch), 
         over: 0,
         seam: Seam::default(),
         level: None,
+        opening: 0,
         ceiling: FULL_SCALE,
         scratch: vec![0.0; READ_FRAMES],
         mono: vec![0.0; MONO_FRAMES],
@@ -174,6 +176,7 @@ pub struct Monitor {
     over: usize,
     seam: Seam,
     level: Option<f32>,
+    opening: u64,
     ceiling: f32,
     scratch: Vec<f32>,
     mono: Vec<f32>,
@@ -182,7 +185,11 @@ pub struct Monitor {
 
 impl Monitor {
     pub(crate) fn mix(&mut self, output: &mut [f32], level: f32) {
-        let heard = self.gate.as_ref().is_none_or(|gate| gate.is_open());
+        let (opening, heard) = self.gate.as_ref().map_or((0, true), |gate| gate.heard_on());
+        if opening != self.opening {
+            self.opening = opening;
+            self.level = Some(0.0);
+        }
         let target = if heard { level } else { 0.0 };
         self.take_in();
         let frames = output.len() / CHANNELS;

@@ -1,5 +1,7 @@
 use std::{
+    collections::VecDeque,
     num::NonZeroI32,
+    panic::{self, AssertUnwindSafe},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -23,6 +25,8 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const SETTLE: Duration = Duration::from_millis(150);
 const TRIES: usize = 3;
 const BEHIND_BURSTS: i64 = 4;
+const MOST_REOPENINGS: usize = 10;
+const REOPENINGS_WINDOW: Duration = Duration::from_secs(60);
 const POISONED: &str = "the native engine's state is poisoned";
 const CLOSED: &str = "monitoring was closed while it opened";
 const SILENT: &str = "the output does not play, and the voice has nowhere to go";
@@ -161,8 +165,9 @@ struct Voice<F> {
 }
 
 impl<F: FastInput> Voice<F> {
-    fn is_behind(&self) -> bool {
-        self.input.behind_frames() > BEHIND_BURSTS * i64::from(self.input.granted().burst_frames)
+    fn is_behind(&self, call_frames: i64) -> bool {
+        let bursts = BEHIND_BURSTS * i64::from(self.input.granted().burst_frames);
+        self.input.behind_frames() > call_frames + bursts
     }
 }
 
@@ -177,6 +182,17 @@ struct Followed {
     routed: Option<(u64, Result<(), String>)>,
     written: f64,
     behind_since: Option<Instant>,
+    reopened: VecDeque<Instant>,
+}
+
+impl Followed {
+    fn reopens_too_often(&mut self) -> bool {
+        let now = Instant::now();
+        self.reopened
+            .retain(|at| now.duration_since(*at) < REOPENINGS_WINDOW);
+        self.reopened.push_back(now);
+        self.reopened.len() > MOST_REOPENINGS
+    }
 }
 
 struct MonitorThread {
@@ -188,10 +204,26 @@ struct MonitorThread {
     report: Report<OpenedMonitoring>,
 }
 
+struct Ending<'thread>(&'thread MonitorThread);
+
+impl Drop for Ending<'_> {
+    fn drop(&mut self) {
+        let Ending(monitor) = self;
+        monitor.gate.close();
+        if thread::panicking()
+            && let Ok(mut data) = monitor.data.lock()
+        {
+            data.control.set_monitor(None).ok();
+        }
+        monitor.shared.monitoring.store(false, Ordering::Release);
+    }
+}
+
 impl MonitorThread {
     fn run<F: FastInput>(self, request: MonitoringRequest) {
         self.note(|state| *state = MonitoringState::default());
         self.shared.monitoring.store(true, Ordering::Release);
+        let _ending = Ending(&self);
         let MonitoringRequest {
             device_id,
             route,
@@ -206,8 +238,6 @@ impl MonitorThread {
         if let Some(reason) = self.hear::<F>(&ask) {
             lost(&reason);
         }
-        self.gate.close();
-        self.shared.monitoring.store(false, Ordering::Release);
     }
 
     fn hear<F: FastInput>(&self, ask: &Ask) -> Option<String> {
@@ -239,6 +269,11 @@ impl MonitorThread {
 
     fn clock(&self) -> Option<Clock> {
         self.shared.clock.lock().ok().and_then(|held| *held)
+    }
+
+    fn call_frames(&self) -> i64 {
+        self.clock()
+            .map_or(0, |clock| i64::from(clock.burst_frames))
     }
 
     fn note(&self, change: impl FnOnce(&mut MonitoringState)) {
@@ -297,7 +332,6 @@ impl MonitorThread {
     ) -> Result<(Voice<F>, OpenedMonitoring, Started), String> {
         let started = self.wait_output()?;
         route_of(ask, &started)?;
-        self.gate.open_for(started.opening);
         let voice = self.open_settled::<F>(ask)?;
         let latency_frames = match self.latency_of(&voice, ask) {
             Ok(found) => found,
@@ -306,6 +340,7 @@ impl MonitorThread {
                 return Err(reason);
             }
         };
+        self.gate.open_for(started.opening);
         self.note(|state| state.latency_frames = Some(latency_frames));
         let opened = OpenedMonitoring {
             granted: voice.input.granted().clone(),
@@ -323,7 +358,7 @@ impl MonitorThread {
                 self.take_back(voice);
                 return Err(reason);
             }
-            if !voice.is_behind() {
+            if !voice.is_behind(self.call_frames()) {
                 return Ok(voice);
             }
             passed.push(format!(
@@ -395,6 +430,7 @@ impl MonitorThread {
             started: Some(started),
             written: self.written(),
             behind_since: None,
+            reopened: VecDeque::with_capacity(MOST_REOPENINGS + 1),
         };
         loop {
             thread::park_timeout(PERIOD);
@@ -407,12 +443,19 @@ impl MonitorThread {
             if !self.needs_reopening(&voice, &mut followed) {
                 continue;
             }
+            self.gate.close();
             self.take_back(voice);
+            if followed.reopens_too_often() {
+                return Some(format!(
+                    "the microphone had to be opened again more than {MOST_REOPENINGS} times in a minute"
+                ));
+            }
             self.note(|state| state.reopenings += 1);
             match self.open_settled::<F>(ask) {
                 Ok(next) => voice = next,
                 Err(reason) => return Some(reason),
             }
+            self.judge(&voice, ask, &mut followed);
         }
     }
 
@@ -423,7 +466,7 @@ impl MonitorThread {
         let written = self.written();
         let running = written > followed.written;
         followed.written = written;
-        if !running || !voice.is_behind() {
+        if !running || !voice.is_behind(self.call_frames()) {
             followed.behind_since = None;
             return false;
         }
@@ -440,13 +483,17 @@ impl MonitorThread {
         if started == followed.started {
             return;
         }
-        followed.started.clone_from(&started);
-        let Some(now) = started else {
+        followed.started = started;
+        self.judge(voice, ask, followed);
+    }
+
+    fn judge<F: FastInput>(&self, voice: &Voice<F>, ask: &Ask, followed: &mut Followed) {
+        let Some(now) = followed.started.as_ref() else {
             return;
         };
         let routed = match followed.routed.take() {
             Some((opening, verdict)) if opening == now.opening => verdict,
-            _ => route_of(ask, &now),
+            _ => route_of(ask, now),
         };
         followed.routed = Some((now.opening, routed.clone()));
         let verdict = routed.and_then(|()| self.latency_of(voice, ask));
@@ -482,7 +529,9 @@ fn route_of(ask: &Ask, started: &Started) -> Result<(), String> {
         .device_id
         .as_deref()
         .ok_or_else(|| format!("{path} does not tell its device"))?;
-    match (ask.route)(device_id) {
+    let asked = panic::catch_unwind(AssertUnwindSafe(|| (ask.route)(device_id)))
+        .map_err(|_| format!("the kind of the output {device_id} could not be asked"))?;
+    match asked {
         Some(kind) if kind.is_headphones() => Ok(()),
         Some(kind) => Err(format!(
             "the song plays to {}, and the voice is heard only in wired or USB headphones",

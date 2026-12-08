@@ -122,7 +122,9 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   [#1496](https://github.com/musetric/musetric/issues/1496)): `open_monitoring`
   opens it with a rule of 20 ms and answers how late the voice comes,
   `monitoring_state` tells whether it is muted and why, and `AudioRoutePlugin.kt`
-  tells the engine the kind of the output's device. Other systems refuse it.
+  tells the engine the kind of the output's device, within 1 s or the output counts
+  as unknown; a USB accessory, often a dock or a car with speakers, counts as an
+  output of another kind. Other systems refuse it.
 - The native engine closes with the main window, and on macOS and iOS also when the
   system tells that the page's process died, since no page is left to stop the song.
   iOS then loads the page again; macOS leaves the window blank. Tauri has this hook

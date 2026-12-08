@@ -26,13 +26,16 @@ pub(super) struct VoiceState {
 
 #[cfg(target_os = "android")]
 mod route {
+    use std::time::Duration;
+
     use musetric_native_engine::monitoring::OutputKind;
     use serde::Deserialize;
     use serde_json::json;
-    use tauri::{AppHandle, Manager, Runtime, plugin::PluginHandle};
+    use tauri::{AppHandle, Manager, Runtime, async_runtime, plugin::PluginHandle};
 
     pub(super) const PLUGIN_PACKAGE: &str = "com.musetric.client";
     pub(super) const PLUGIN_CLASS: &str = "AudioRoutePlugin";
+    const PATIENCE: Duration = Duration::from_secs(1);
 
     pub(super) struct AudioRoute<R: Runtime>(pub(super) PluginHandle<R>);
 
@@ -58,14 +61,19 @@ mod route {
         device_id: &str,
     ) -> Option<OutputKind> {
         let id: i32 = device_id.parse().ok()?;
-        let asked = app
-            .state::<AudioRoute<R>>()
-            .0
-            .run_mobile_plugin::<Answer>("outputKind", json!({ "deviceId": id }));
+        let plugin = &app.state::<AudioRoute<R>>().0;
+        let asked = async_runtime::block_on(tokio::time::timeout(
+            PATIENCE,
+            plugin.run_mobile_plugin_async::<Answer>("outputKind", json!({ "deviceId": id })),
+        ));
         match asked {
-            Ok(Answer { kind }) => kind.as_deref().and_then(kind_of),
-            Err(error) => {
+            Ok(Ok(Answer { kind })) => kind.as_deref().and_then(kind_of),
+            Ok(Err(error)) => {
                 log::error!("the kind of the output {device_id} is unknown: {error}");
+                None
+            }
+            Err(_) => {
+                log::error!("the kind of the output {device_id} did not come in {PATIENCE:?}");
                 None
             }
         }
