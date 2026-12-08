@@ -96,6 +96,7 @@ const eventSchema = z.union([
   z.object({ type: z.literal('closed'), reason: z.string() }),
   z.object({ type: z.literal('ask'), number: z.number() }),
   z.object({ type: z.literal('inputLevel'), level: z.number() }),
+  z.object({ type: z.literal('roundTrip'), latencyFrames: z.number() }),
   calibrationSchema,
   takeEndedSchema,
   loopTryEndedSchema,

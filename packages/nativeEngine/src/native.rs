@@ -251,7 +251,7 @@ impl Native {
         else {
             return Err(NO_TAKE.to_owned());
         };
-        self.data(|control| control.require_microphone())?;
+        self.data(|control| control.require_take())?;
         let take = f64::from(self.started_takes.fetch_add(1, Ordering::Relaxed));
         self.order_take(TakeOrder::Start {
             take,

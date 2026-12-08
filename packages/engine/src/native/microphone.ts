@@ -10,13 +10,29 @@ import { tapNativeInput } from './tap.js';
 
 const measure = import.meta.env.frontendMeasure === 'true';
 
+type OpenedMicrophone = {
+  microphone: EngineMicrophone;
+  move: (roundTripLatency: number) => void;
+};
+
+type Opening = { movedRoundTripLatency?: number };
+
 export const createNativeEngineAudioSession = (
   system: EngineAudioSession,
   bridge: NativeBridge,
   sampleRate: number,
   onTapped?: CapturedChunkListener,
 ): EngineAudioSession => {
-  let opened: EngineMicrophone | undefined = undefined;
+  let opening: Opening = {};
+  let opened: OpenedMicrophone | undefined = undefined;
+  bridge.listen((event) => {
+    if (event.type !== 'roundTrip') {
+      return;
+    }
+    const roundTripLatency = event.latencyFrames / sampleRate;
+    opening.movedRoundTripLatency = roundTripLatency;
+    opened?.move(roundTripLatency);
+  });
 
   const openMicrophone = async (request: EngineMicrophoneRequest) => {
     const prepare = assertDefined(
@@ -27,26 +43,44 @@ export const createNativeEngineAudioSession = (
     if (measure && onTapped) {
       await tapNativeInput(onTapped);
     }
+    const thisOpening: Opening = {};
+    opening = thisOpening;
     const input = await bridge.openMicrophone(
       ids ? ids.toNative(request.deviceId) : request.deviceId,
       { model, builtInIds },
     );
     const deviceId = ids ? ids.toPage(input.deviceId) : input.deviceId;
+    const roundTripListeners = new Set<() => void>();
     const microphone: EngineMicrophone = {
       getSettings: () => ({ deviceId }),
       getMeasuredInputLatency: () => undefined,
       whenInputLatencyMeasured: async () => Promise.resolve(),
-      exactRoundTripLatency: input.latencyFrames / sampleRate,
+      exactRoundTripLatency:
+        thisOpening.movedRoundTripLatency ?? input.latencyFrames / sampleRate,
+      subscribeRoundTrip: (listener) => {
+        roundTripListeners.add(listener);
+        return () => {
+          roundTripListeners.delete(listener);
+        };
+      },
       createSource: () => {
         throw new Error('The native engine hears its microphone itself');
       },
     };
-    opened = microphone;
+    opened = {
+      microphone,
+      move: (roundTripLatency) => {
+        microphone.exactRoundTripLatency = roundTripLatency;
+        for (const listener of roundTripListeners) {
+          listener();
+        }
+      },
+    };
     return microphone;
   };
 
   const closeMicrophone = (microphone: EngineMicrophone) => {
-    if (microphone !== opened) {
+    if (microphone !== opened?.microphone) {
       return;
     }
     opened = undefined;

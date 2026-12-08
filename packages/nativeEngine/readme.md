@@ -222,9 +222,9 @@ it takes the last state and sends nothing back:
 take on a fourth thread and needs no hold on the `Native` while it waits:
 
 - `open` answers once the callback hears sound that has its place, about 0.5 s on
-  a phone, with the device the system gave and `latency_frames`, the round trip of
-  the take: the latency of the output at that moment and 150 ms, the margin
-  measured on both phones
+  a phone, with the device the system gave and `latency_frames`, the round trip
+  through which it hears the song: the latency of the output at that moment and
+  150 ms, the margin measured on both phones
   ([#1495](https://github.com/musetric/musetric/issues/1495)). It refuses an output
   without a position, beside which a take would have no place, and gives up on a
   microphone that is silent for 3 s.
@@ -241,6 +241,16 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
   and only then says why through the request's `lost`. `lost` runs on this
   thread and only passes the word on: a `close` or an `open` inside it would wait
   for the thread it runs on, forever.
+- An output that stays slower than the round trip for half a second, as when the
+  system names a slower default output while the microphone is open, would leave
+  the microphone deaf: each of its frames would come too late. Once a take has
+  started on the microphone, that cuts it (`Cut::Output`). Before that, the round
+  trip moves to the latency of the output and the margin, the capture hears through
+  it from then, and the request's `moved` tells the page the new `latency_frames` on
+  this thread, so the level and the calibration hear the song again. No take starts
+  on a microphone whose round trip moved after `open` answered, since the page has
+  timed the take by the old one: the take opens a microphone of its own. A move
+  before the answer is in the answer.
 - `close` and the next `open` return when the device is released, and interrupt an
   opening that waits. An `open` asked while a `close` waits begins after it, so one
   microphone never takes back the capture of the next. The reader comes back from
@@ -536,8 +546,9 @@ record once, when it is undetermined, and opens the app's settings.
   `Losses::late_frames` counts those that the device did give, but too late:
   `latency_frames` is chosen so that it stays zero. Both count frames at 48 kHz,
   and no frame twice.
-- `control` refuses to start a take while no capture is set or before it is ready,
-  and a take whose capture is taken back ends with what it holds.
+- `control` refuses to start a take while no capture is set, before it is ready or
+  once its round trip moved, and a take whose capture is taken back ends with what
+  it holds.
 - A panic in the callback is caught at its edge: the engine goes silent,
   `events` reports the failure after the words posted before it, counting
   those that found no room, and only a restart, which brings a new player,
@@ -566,4 +577,4 @@ record once, when it is undetermined, and opens the app's settings.
   each end of a take above, the places of lost and late frames, nothing of a take
   on the page, a try of a loop that is whole, plays from memory and goes when the page
   lists it no more, and a calibration that finds how far behind the song the microphone
-  hears it.
+  hears it, also once an output became slower while no take ran.

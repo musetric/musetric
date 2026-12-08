@@ -3,7 +3,9 @@ import { type EngineAudioSession } from '../../audioSession/engineAudioSession.j
 import { resolvePreferredMicrophone } from '../../player/microphone.js';
 import {
   createNativeBridge,
+  type NativeBridge,
   nativeEngineChosen,
+  type NativeEvent,
   readNativeEvent,
 } from '../bridge.js';
 import { createNativeEngineAudioSession } from '../microphone.js';
@@ -296,5 +298,64 @@ describe('what the page sends the native engine', () => {
     await bridge.open();
 
     expect(gains).toEqual([{ gain: 0.000_001, fault: false }]);
+  });
+});
+
+const openMovingMicrophone = async (movedFirst: boolean) => {
+  const listeners = new Set<(event: NativeEvent) => void>();
+  const move = (latencyFrames: number) => {
+    const event = readNativeEvent({ type: 'roundTrip', latencyFrames });
+    for (const listener of listeners) {
+      listener(event);
+    }
+  };
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  const bridge = {
+    listen: (listener: (event: NativeEvent) => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    openMicrophone: async () => {
+      if (movedFirst) {
+        move(12_000);
+      }
+      return Promise.resolve({ deviceId: '7', latencyFrames: 4800 });
+    },
+    closeMicrophone: async () => Promise.resolve(),
+  } as unknown as NativeBridge;
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  const system = {
+    prepareNativeInput: async () =>
+      Promise.resolve({ model: 'phone', builtInIds: [] }),
+  } as unknown as EngineAudioSession;
+  const audioSession = createNativeEngineAudioSession(system, bridge, 48_000);
+  const microphone = await audioSession.openMicrophone({});
+  return { audioSession, microphone, move };
+};
+
+describe('a microphone of the native engine', () => {
+  it('hears as far behind the song as the engine moved it while it is open', async () => {
+    const { audioSession, microphone, move } =
+      await openMovingMicrophone(false);
+    const heard: (number | undefined)[] = [];
+    microphone.subscribeRoundTrip?.(() => {
+      heard.push(microphone.exactRoundTripLatency);
+    });
+    expect(microphone.exactRoundTripLatency).toBeCloseTo(0.1);
+
+    move(12_000);
+    audioSession.closeMicrophone(microphone);
+    move(24_000);
+
+    expect(heard).toEqual([0.25]);
+    expect(microphone.exactRoundTripLatency).toBeCloseTo(0.25);
+  });
+
+  it('keeps a move told before the engine answered the opening', async () => {
+    const { microphone } = await openMovingMicrophone(true);
+
+    expect(microphone.exactRoundTripLatency).toBeCloseTo(0.25);
   });
 });

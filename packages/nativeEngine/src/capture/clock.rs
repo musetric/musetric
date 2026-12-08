@@ -81,6 +81,12 @@ impl CaptureClock {
         }
     }
 
+    pub fn move_round_trip(&self, latency_frames: f64) {
+        self.shared
+            .latency_frames
+            .store(latency_frames.to_bits(), Ordering::Relaxed);
+    }
+
     #[must_use]
     pub fn is_ready(&self) -> bool {
         self.shared.ready.load(Ordering::Acquire)

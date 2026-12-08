@@ -43,14 +43,17 @@ export const createCalibrationPreview = (
   const open = () => {
     const lifecycle = { cancelled: false, generation: 0 };
     let unwatchLevel: (() => void) | undefined = undefined;
+    let unwatchRoundTrip: (() => void) | undefined = undefined;
 
-    const stopMeter = () => {
+    const stopWatching = () => {
       unwatchLevel?.();
       unwatchLevel = undefined;
+      unwatchRoundTrip?.();
+      unwatchRoundTrip = undefined;
     };
 
     const teardown = () => {
-      stopMeter();
+      stopWatching();
       if (activeMicrophone) {
         audioSession.closeMicrophone(activeMicrophone);
         activeMicrophone = undefined;
@@ -83,7 +86,7 @@ export const createCalibrationPreview = (
       const current = ++lifecycle.generation;
       const isStale = (): boolean =>
         lifecycle.cancelled || current !== lifecycle.generation;
-      stopMeter();
+      stopWatching();
       if (activeMicrophone) {
         audioSession.closeMicrophone(activeMicrophone);
         activeMicrophone = undefined;
@@ -142,21 +145,21 @@ export const createCalibrationPreview = (
           activeMicrophone = previewMicrophone;
         }
 
-        applyInputLatencyEstimate(store, {
-          sampleRate,
-          microphone: previewMicrophone,
-          sendLatency: options.sendLatency,
-        });
+        const estimate = () => {
+          applyInputLatencyEstimate(store, {
+            sampleRate,
+            microphone: previewMicrophone,
+            sendLatency: options.sendLatency,
+          });
+        };
+        estimate();
         void previewMicrophone.whenInputLatencyMeasured().then(() => {
           if (!isStale()) {
-            applyInputLatencyEstimate(store, {
-              sampleRate,
-              microphone: previewMicrophone,
-              sendLatency: options.sendLatency,
-            });
+            estimate();
           }
         });
 
+        unwatchRoundTrip = previewMicrophone.subscribeRoundTrip?.(estimate);
         unwatchLevel = audio.watchLevel(previewMicrophone, showLevel);
       } catch (error) {
         failInput(error);

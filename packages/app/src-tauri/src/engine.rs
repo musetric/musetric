@@ -93,6 +93,10 @@ impl PageChannel {
             Err(error) => log::error!("could not write a message to the page: {error}"),
         }
     }
+
+    fn round_trip(&self, latency_frames: f64) {
+        self.post(&json!({ "type": "roundTrip", "latencyFrames": latency_frames }));
+    }
 }
 
 impl Page for PageChannel {

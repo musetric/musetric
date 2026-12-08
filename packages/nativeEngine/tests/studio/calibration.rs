@@ -1,10 +1,15 @@
-use std::{sync::atomic::Ordering::SeqCst, thread, time::Duration};
+use std::{
+    sync::{Arc, atomic::Ordering::SeqCst},
+    thread,
+    time::Duration,
+};
 
 use musetric_native_engine::calibration::{Notice, Outcome, Verdict};
 
-use crate::fake::{CODE, STAGE, Studio, held, wait_for};
+use crate::fake::{CODE, MARGIN, OUTPUT_LAG, STAGE, Shelf, Studio, held, wait_for};
 
 const ROOM: i64 = 432;
+const SLOWER: i64 = 8_000;
 const SEARCH_LEAD: f64 = 2_400.0;
 const HALF_MILLISECOND: f64 = 24.0;
 
@@ -69,6 +74,42 @@ fn measures_how_far_behind_the_song_the_microphone_hears_it() {
         held(&studio.page.notices).last(),
         Some(Notice::Done { .. })
     ));
+}
+
+#[test]
+fn keeps_a_microphone_without_a_take_beside_an_output_that_became_slower() {
+    let studio = Studio::<40>::open();
+    STAGE[40].echo.store(ROOM, SeqCst);
+    studio.listen().expect("the microphone opens");
+    studio.native.set_input_gain(0.0).expect("the engine runs");
+
+    STAGE[40].slower.store(SLOWER, SeqCst);
+
+    let moved = studio.moved.recv_timeout(Duration::from_millis(1_500));
+    let lost = studio.lost.try_recv();
+    assert!(lost.is_err(), "{lost:?}");
+    let latency_frames = moved.expect("the round trip moves");
+    let expected = (OUTPUT_LAG + SLOWER + MARGIN) as f64;
+    assert!((latency_frames - expected).abs() < 1.0, "{latency_frames}");
+    let plan = studio
+        .native
+        .calibrate(latency_frames - SEARCH_LEAD)
+        .expect("the microphone hears");
+    let Notice::Done { verdicts, outcome } = wait_for_end(&studio) else {
+        panic!("the calibration failed");
+    };
+    assert_eq!(verdicts, vec![Verdict::Clear; plan.click_count]);
+    let Outcome::Measured { latency, .. } = outcome else {
+        panic!("the clicks were not measured: {outcome:?}");
+    };
+    let rise = latency - latency_frames - ROOM as f64;
+    assert!((0.0..HALF_MILLISECOND).contains(&rise), "{rise}");
+    let unkept = Arc::new(Shelf::default());
+    assert_eq!(
+        studio.start(latency_frames.round(), &unkept),
+        Err("the microphone hears farther behind the song than when it opened".to_owned()),
+        "a take opens a microphone of its own"
+    );
 }
 
 #[test]
