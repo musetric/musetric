@@ -17,9 +17,6 @@ const storedLatencySchema = z.object({
   latencyCorrectionFrameCount: z.number().int(),
   outputCorrectionFrameCount: z.number().int().optional(),
   source: z.union([z.literal('manual'), z.literal('calibrated')]),
-  outputDelaySource: z
-    .union([z.literal('timestamp'), z.literal('latency')])
-    .optional(),
 });
 
 const storedRoutesSchema = z.union([
@@ -59,6 +56,7 @@ export type CalibrationLatencyStore = {
     devicePairKey: string,
     outputLatencyFrameCount: number,
   ) => StoredLatency | undefined;
+  findLatest: (devicePairKey: string) => StoredLatency | undefined;
   set: (devicePairKey: string, value: StoredLatency) => void;
   getLastDevicePairKey: () => string | undefined;
 };
@@ -94,6 +92,7 @@ export const createCalibrationLatencyStore = (
         outputLatencyFrameCount,
         routeOptions,
       ),
+    findLatest: (devicePairKey) => entries[devicePairKey]?.[0],
     set: (devicePairKey, value) => {
       entries[devicePairKey] = putLatencyRoute(
         entries[devicePairKey] ?? [],

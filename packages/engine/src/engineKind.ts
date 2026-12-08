@@ -7,9 +7,9 @@ import {
   type EngineOutputClock,
 } from './audioOutput/outputClock.js';
 import {
-  type OutputDelaySource,
-  readOutputDelaySource,
-} from './audioOutput/outputDelay.js';
+  type OutputClockBasis,
+  readOutputClockBasis,
+} from './audioOutput/outputClockBasis.js';
 import { type EngineAudioSession } from './audioSession/engineAudioSession.js';
 import { type CalibrationAudio } from './calibration/audio.js';
 import { createWorkletCalibration } from './calibration/worklet.js';
@@ -26,7 +26,7 @@ export type EngineKindParts = {
   kind: EngineKind;
   card: EngineCard;
   outputClock: EngineOutputClock;
-  outputDelaySource?: OutputDelaySource;
+  outputClockBasis?: OutputClockBasis;
   createAudioOutput: (routesOutputBySystem: boolean) => EngineAudioOutput;
   createAudioThread: (
     audioOutput: EngineAudioOutput,
@@ -43,12 +43,12 @@ export type EngineKindParts = {
 export const createBrowserEngineParts = (
   getContext: () => AudioContext,
 ): EngineKindParts => {
-  const outputDelaySource = readOutputDelaySource();
+  const outputClockBasis = readOutputClockBasis();
   return {
     kind: 'browser',
     card: 'page',
-    outputClock: createEngineOutputClock(getContext(), outputDelaySource),
-    outputDelaySource,
+    outputClock: createEngineOutputClock(getContext(), outputClockBasis),
+    outputClockBasis,
     createAudioOutput: (routesOutputBySystem) =>
       createEngineAudioOutput(getContext(), routesOutputBySystem),
     createAudioThread: (audioOutput, compileStretch) =>

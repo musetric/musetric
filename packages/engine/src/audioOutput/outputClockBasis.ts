@@ -1,14 +1,16 @@
 const staleTimestampMs = 100;
 
-export type OutputDelaySource = 'timestamp' | 'latency';
+export const renderQuantumFrameCount = 128;
+
+export type OutputClockBasis = 'timestamp' | 'quantum';
 
 type WebKitWindow = Window & {
   GestureEvent?: unknown;
 };
 
-export const readOutputDelaySource = (): OutputDelaySource => {
+export const readOutputClockBasis = (): OutputClockBasis => {
   const target: WebKitWindow = window;
-  return target.GestureEvent === undefined ? 'timestamp' : 'latency';
+  return target.GestureEvent === undefined ? 'timestamp' : 'quantum';
 };
 
 export type Heard = {
@@ -18,18 +20,11 @@ export type Heard = {
   standing: boolean;
 };
 
-type ReadHeard = (
-  context: AudioContext,
-  nowMs: number,
-  keptDelay?: number,
-) => Heard;
+type ReadHeard = (context: AudioContext, nowMs: number) => Heard;
 
-const readHeardByLatency: ReadHeard = (context, nowMs, keptDelay) => ({
+const readHeardByQuantum: ReadHeard = (context, nowMs) => ({
   contextTime:
-    context.currentTime -
-    (context.outputLatency > 0
-      ? context.outputLatency + context.baseLatency
-      : (keptDelay ?? context.baseLatency)),
+    context.currentTime - renderQuantumFrameCount / context.sampleRate,
   performanceMs: nowMs,
   reported: false,
   standing: false,
@@ -55,12 +50,28 @@ const readHeardByTimestamp: ReadHeard = (context, nowMs) => {
     };
   }
   return {
-    ...readHeardByLatency(context, nowMs),
+    contextTime:
+      context.currentTime - (context.outputLatency || 0) - context.baseLatency,
+    performanceMs: nowMs,
+    reported: false,
     standing: given && !fresh,
   };
 };
 
-export const heardReaders: Record<OutputDelaySource, ReadHeard> = {
+export const heardReaders: Record<OutputClockBasis, ReadHeard> = {
   timestamp: readHeardByTimestamp,
-  latency: readHeardByLatency,
+  quantum: readHeardByQuantum,
+};
+
+type ReadReportedLatency = (context: AudioContext) => number | undefined;
+
+export const reportedLatencyReaders: Record<
+  OutputClockBasis,
+  ReadReportedLatency
+> = {
+  timestamp: () => undefined,
+  quantum: (context) =>
+    context.outputLatency > 0
+      ? context.outputLatency + context.baseLatency
+      : undefined,
 };

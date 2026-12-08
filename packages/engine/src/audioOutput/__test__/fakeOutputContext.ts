@@ -54,6 +54,7 @@ export const createFakeContext = (quantum = 0) => {
     get outputLatency() {
       return reporting ? outputLatency : 0;
     },
+    sampleRate: 48_000,
     baseLatency: 0.02,
     getOutputTimestamp: () => standing?.timestamp ?? readTimestamp(),
     addEventListener: (type: string, listener: () => void) => {

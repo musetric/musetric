@@ -1,18 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readOutputDelaySource } from '../outputDelay.js';
+import { readOutputClockBasis } from '../outputClockBasis.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('the source of the output delay', () => {
+describe('the basis of the output clock', () => {
   it('is the timestamp on an engine without WebKit gesture events, as Chromium of Android and Windows', () => {
     vi.stubGlobal('window', {});
-    expect(readOutputDelaySource()).toBe('timestamp');
+    expect(readOutputClockBasis()).toBe('timestamp');
   });
 
-  it('is the output latency on WebKit', () => {
+  it('is the render quantum on WebKit', () => {
     vi.stubGlobal('window', { GestureEvent: () => undefined });
-    expect(readOutputDelaySource()).toBe('latency');
+    expect(readOutputClockBasis()).toBe('quantum');
   });
 });
