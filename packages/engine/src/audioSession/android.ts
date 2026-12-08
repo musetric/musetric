@@ -17,6 +17,7 @@ import {
 import { type CapturedListeners } from './timedMicrophone.js';
 
 const clockProbeCount = 9;
+const measure = import.meta.env.frontendMeasure === 'true';
 
 const devicesSchema = z.object({
   inputs: z.array(nativePortSchema),
@@ -144,7 +145,9 @@ export const createAndroidAudioSession = (
     capture,
   });
   const measureCapture =
-    onMeasured && createMeasureCapture(capture, onMeasured);
+    measure && onMeasured
+      ? createMeasureCapture(capture, onMeasured)
+      : undefined;
 
   bridge.addEventListener('message', (event) => {
     const { data } = event;

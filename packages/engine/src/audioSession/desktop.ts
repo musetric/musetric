@@ -33,6 +33,8 @@ import {
 } from './settings.js';
 import { type CapturedListeners } from './timedMicrophone.js';
 
+const measure = import.meta.env.frontendMeasure === 'true';
+
 const hearsNativeInput: Record<DesktopSystem, boolean> = {
   windows: true,
   macos: true,
@@ -109,7 +111,9 @@ export const createDesktopAudioSession = (
     capture,
   });
   const measureCapture =
-    onMeasured && createMeasureCapture(capture, onMeasured);
+    measure && onMeasured
+      ? createMeasureCapture(capture, onMeasured)
+      : undefined;
 
   void request('watch', {
     onChange: new Channel<null>(deviceChanges.notify),
