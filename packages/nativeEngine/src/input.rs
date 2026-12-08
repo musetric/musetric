@@ -70,6 +70,7 @@ impl Phone {
 }
 
 pub struct InputRequest {
+    pub number: u64,
     pub device_id: Option<String>,
     pub phone: Option<Phone>,
     pub moved: Box<dyn FnMut(f64) + Send>,
@@ -93,7 +94,7 @@ pub struct Microphone {
     shared: Arc<Shared>,
     takes: Sender<TakeOrder>,
     counts: Arc<Mutex<InputCounts>>,
-    worker: Worker,
+    worker: Worker<u64>,
 }
 
 impl Microphone {
@@ -116,20 +117,25 @@ impl Microphone {
         let shared = Arc::clone(&self.shared);
         let takes = self.takes.clone();
         let counts = Arc::clone(&self.counts);
-        self.worker.start("musetric-input", move |closing, report| {
-            let thread = InputThread {
-                data,
-                shared,
-                takes,
-                counts,
-                closing,
-                report,
-            };
-            thread.run::<I>(request);
-        })
+        self.worker
+            .start(request.number, "musetric-input", move |closing, report| {
+                let thread = InputThread {
+                    data,
+                    shared,
+                    takes,
+                    counts,
+                    closing,
+                    report,
+                };
+                thread.run::<I>(request);
+            })
     }
 
-    pub fn close(&self) -> Result<(), String> {
+    pub fn close(&self, number: u64) -> Result<(), String> {
+        self.worker.stop_numbered(number)
+    }
+
+    pub(crate) fn close_any(&self) -> Result<(), String> {
         self.worker.stop()
     }
 
@@ -260,6 +266,7 @@ impl InputThread {
             phone,
             moved,
             lost,
+            ..
         } = request;
         let mut listening = match self.listen::<I>(device_id.as_deref(), phone.as_ref()) {
             Ok(found) => found,

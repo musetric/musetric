@@ -11,7 +11,7 @@ mod microphone;
 mod monitoring;
 mod take;
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, atomic::AtomicU64};
 
 use musetric_native_engine::{
     System,
@@ -177,7 +177,7 @@ struct Open {
 struct Engine {
     open: Mutex<Option<Open>>,
     opening: Mutex<()>,
-    microphones: microphone::Microphones,
+    microphones: AtomicU64,
     loop_tries: Arc<LoopTries>,
     #[cfg(target_os = "ios")]
     interruptions: Mutex<Option<Interruptions>>,

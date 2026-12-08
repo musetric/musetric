@@ -476,7 +476,7 @@ impl Drop for Native {
         if self.takes.send(TakeOrder::Cut(Cut::Closing, ended)).is_ok() {
             told.recv_timeout(END_LIMIT).ok();
         }
-        self.microphone.close().ok();
+        self.microphone.close_any().ok();
         self.monitoring.close().ok();
         self.shared.quit.store(true, Ordering::Release);
         if let Ok(orders) = self.orders.lock() {

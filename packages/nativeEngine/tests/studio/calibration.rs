@@ -9,7 +9,9 @@ use musetric_native_engine::{
     input::InputRequest,
 };
 
-use crate::fake::{CODE, MARGIN, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, held, wait_for};
+use crate::fake::{
+    CODE, MARGIN, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, held, wait_for,
+};
 
 const ROOM: i64 = 432;
 const SLOWER: i64 = 8_000;
@@ -256,7 +258,11 @@ fn tells_the_level_of_the_microphone_while_it_is_watched() {
     assert!(later <= captured, "{later} of {captured}");
     assert!(later >= captured / 4.0, "{later} of {captured}");
 
-    studio.native.microphone().close().expect("the engine runs");
+    studio
+        .native
+        .microphone()
+        .close(MICROPHONE)
+        .expect("the engine runs");
 
     wait_for("the silence", || {
         let levels = held(&studio.page.levels);
