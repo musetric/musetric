@@ -81,8 +81,13 @@ export type FrequencyRange = {
   maxFrequency: number;
 };
 
+export type RealtimeNotice =
+  'unsteady' | 'lost' | 'restoring' | 'restored' | 'cut';
+
 export type EngineState = {
   statuses: EngineStatuses;
+  realtimeDown: boolean;
+  realtimeNotice?: RealtimeNotice;
   frameCount?: number;
   spectrogramView: SpectrogramViewMode;
   expandedSpectrumLane: SpectrogramExpandedLane;

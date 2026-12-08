@@ -22,7 +22,8 @@ export type ProjectRoomsOptions = {
   onOpen: (projectId: number, reopened: boolean) => void;
   onEvent: (event: api.project.realtime.Event) => void;
   onPacket: (packet: ArrayBuffer) => void;
-  onClose: () => void;
+  onClose: (droppedAt: number) => void;
+  onRestored: (cut: boolean) => void;
   onTakeRefused: (takeId: string, reason: TakeRefusal) => void;
 };
 
@@ -36,7 +37,8 @@ export type ProjectRooms = {
 export const createProjectRooms = (
   options: ProjectRoomsOptions,
 ): ProjectRooms => {
-  const { onOpen, onEvent, onPacket, onClose, onTakeRefused } = options;
+  const { onOpen, onEvent, onPacket, onClose, onRestored, onTakeRefused } =
+    options;
   const rooms = new Map<number, ProjectRoom>();
   const untold = new Map<number, () => void>();
   let shown: ProjectRoom | undefined = undefined;
@@ -74,11 +76,11 @@ export const createProjectRooms = (
           onPacket(packet);
         }
       },
-      onClose: (code) => {
+      onClose: (code, droppedAt) => {
         console.error('Project realtime socket closed', projectId, code);
         rooms.get(projectId)?.takes.disconnect();
         if (isShown()) {
-          onClose();
+          onClose(droppedAt);
         } else if (code === missingProjectCloseCode) {
           close(projectId);
         }
@@ -101,6 +103,11 @@ export const createProjectRooms = (
           close(projectId);
         }
       },
+      onRestored: (cut) => {
+        if (isShown()) {
+          onRestored(cut);
+        }
+      },
     });
     const room = { projectId, realtime, takes };
     rooms.set(projectId, room);
@@ -118,7 +125,7 @@ export const createProjectRooms = (
       if (left?.realtime.isOpen()) {
         onOpen(projectId, false);
       } else if (left) {
-        onClose();
+        onClose(Date.now());
         left.realtime.reconnect();
       }
       untold.get(projectId)?.();

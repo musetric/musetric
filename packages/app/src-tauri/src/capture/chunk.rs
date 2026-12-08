@@ -4,6 +4,7 @@ const BYTES_PER_SAMPLE: usize = size_of::<f32>();
 const MS_PER_SECOND: f64 = 1000.0;
 
 pub(crate) struct Packet<'samples> {
+    pub(crate) sample_rate: u32,
     pub(crate) capture_ms: Option<f64>,
     pub(crate) discontinuity: bool,
     pub(crate) samples: &'samples [f32],
@@ -11,8 +12,8 @@ pub(crate) struct Packet<'samples> {
 
 pub(crate) struct ChunkFramer {
     session: f64,
-    sample_rate: f64,
-    chunk_frames: usize,
+    chunks_per_second: u32,
+    sample_rate: u32,
     frame: u64,
     end_ms: Option<f64>,
     start_ms: f64,
@@ -33,21 +34,23 @@ fn frames_as_f64(frames: u64) -> f64 {
     clippy::cast_sign_loss,
     reason = "the gap is rounded and positive, and far below u64::MAX frames"
 )]
-fn gap_frames(gap_ms: f64, sample_rate: f64) -> u64 {
-    (gap_ms * sample_rate / MS_PER_SECOND).round().max(0.0) as u64
+fn gap_frames(gap_ms: f64, sample_rate: u32) -> u64 {
+    (gap_ms * f64::from(sample_rate) / MS_PER_SECOND)
+        .round()
+        .max(0.0) as u64
 }
 
 impl ChunkFramer {
-    pub(crate) fn new(session: u32, sample_rate: u32, chunk_frames: usize) -> Self {
+    pub(crate) fn new(session: u32, chunks_per_second: u32) -> Self {
         Self {
             session: f64::from(session),
-            sample_rate: f64::from(sample_rate),
-            chunk_frames,
+            chunks_per_second,
+            sample_rate: 0,
             frame: 0,
             end_ms: None,
             start_ms: 0.0,
             start_frame: 0,
-            samples: Vec::with_capacity(chunk_frames * 2),
+            samples: Vec::new(),
         }
     }
 
@@ -55,8 +58,9 @@ impl ChunkFramer {
         let Some(capture_ms) = packet.capture_ms.or(self.end_ms) else {
             return;
         };
-        if packet.discontinuity {
+        if packet.discontinuity || packet.sample_rate != self.sample_rate {
             self.flush(emit);
+            self.sample_rate = packet.sample_rate;
             if let Some(end_ms) = self.end_ms {
                 self.frame += gap_frames(capture_ms - end_ms, self.sample_rate);
             }
@@ -68,8 +72,9 @@ impl ChunkFramer {
         let frames = packet.samples.len() as u64;
         self.samples.extend_from_slice(packet.samples);
         self.frame += frames;
-        self.end_ms = Some(capture_ms + frames_as_f64(frames) * MS_PER_SECOND / self.sample_rate);
-        if self.samples.len() >= self.chunk_frames {
+        self.end_ms =
+            Some(capture_ms + frames_as_f64(frames) * MS_PER_SECOND / f64::from(self.sample_rate));
+        if self.samples.len() >= (self.sample_rate / self.chunks_per_second) as usize {
             self.flush(emit);
         }
     }
@@ -84,7 +89,7 @@ impl ChunkFramer {
         let header = [
             self.session,
             self.start_ms,
-            self.sample_rate,
+            f64::from(self.sample_rate),
             frames_as_f64(self.start_frame),
         ];
         for value in header {
@@ -105,6 +110,7 @@ mod tests {
     const RATE: u32 = 48_000;
     const PACKET: usize = 480;
     const CHUNK: usize = 960;
+    const CHUNKS_PER_SECOND: u32 = 50;
 
     struct Chunk {
         session: f64,
@@ -142,12 +148,22 @@ mod tests {
             .collect()
     }
 
-    fn run(packets: &[(Option<f64>, bool, Vec<f32>)]) -> Vec<Chunk> {
-        let mut framer = ChunkFramer::new(7, RATE, CHUNK);
+    type Received = (Option<f64>, bool, Vec<f32>);
+
+    fn run(packets: &[Received]) -> Vec<Chunk> {
+        run_at(&[(RATE, packets)])
+    }
+
+    fn run_at(rates: &[(u32, &[Received])]) -> Vec<Chunk> {
+        let mut framer = ChunkFramer::new(7, CHUNKS_PER_SECOND);
         let mut chunks = Vec::new();
-        for (capture_ms, discontinuity, samples) in packets {
+        let packets = rates.iter().flat_map(|(sample_rate, packets)| {
+            packets.iter().map(move |packet| (*sample_rate, packet))
+        });
+        for (sample_rate, (capture_ms, discontinuity, samples)) in packets {
             framer.push(
                 &Packet {
+                    sample_rate,
                     capture_ms: *capture_ms,
                     discontinuity: *discontinuity,
                     samples,
@@ -190,6 +206,42 @@ mod tests {
         assert_eq!(chunks[1].capture_ms, 150.0);
         assert_eq!(chunks[1].frame, 2400.0);
         assert_eq!(chunks[1].samples, [ramp(PACKET), ramp(2 * PACKET)].concat());
+    }
+
+    #[test]
+    fn starts_a_chunk_of_its_own_at_a_new_rate() {
+        let chunks = run_at(&[
+            (
+                RATE,
+                &[
+                    (Some(100.0), false, ramp(0)),
+                    (Some(110.0), false, ramp(PACKET)),
+                    (Some(120.0), false, ramp(2 * PACKET)),
+                ],
+            ),
+            (16_000, &[(Some(180.0), false, ramp(3 * PACKET))]),
+            (RATE, &[(Some(210.0), false, ramp(4 * PACKET))]),
+            (RATE, &[(Some(220.0), false, ramp(5 * PACKET))]),
+        ]);
+        let named: Vec<(f64, f64, f64)> = chunks
+            .iter()
+            .map(|chunk| (chunk.sample_rate, chunk.capture_ms, chunk.frame))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                (48_000.0, 100.0, 0.0),
+                (48_000.0, 120.0, 960.0),
+                (16_000.0, 180.0, 2_240.0),
+                (48_000.0, 210.0, 2_720.0),
+            ]
+        );
+        assert_eq!(chunks[1].samples, ramp(2 * PACKET));
+        assert_eq!(chunks[2].samples, ramp(3 * PACKET));
+        assert_eq!(
+            chunks[3].samples,
+            [ramp(4 * PACKET), ramp(5 * PACKET)].concat()
+        );
     }
 
     #[test]

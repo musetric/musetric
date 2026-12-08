@@ -368,12 +368,12 @@ impl Recording {
         self.begin(from, placement);
     }
 
-    pub(super) fn flush_after_drain(&mut self, input_latency: f64, outbox: &mut Outbox) {
+    pub(super) fn flush_after_drain(&mut self, latency: f64, outbox: &mut Outbox) {
         if !self.active {
             self.flush(outbox);
             return;
         }
-        let left = *self.drain_left.get_or_insert(input_latency);
+        let left = *self.drain_left.get_or_insert(latency);
         if left <= 0.0 {
             self.flush(outbox);
         }

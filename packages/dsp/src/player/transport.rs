@@ -2,6 +2,7 @@ use std::mem;
 
 use super::{
     Arm, Event, Latency, Player, PlayheadLine, Remote, Setting, Transport, range::PlayRange,
+    round_trip,
 };
 
 impl Player {
@@ -90,8 +91,12 @@ impl Player {
                 self.recording.start(arm, &placement, &mut self.outbox);
             }
             Transport::FlushRecording => {
-                self.recording
-                    .flush_after_drain(self.input_latency, &mut self.outbox);
+                let latency = if self.sounding() {
+                    self.input_latency.floor()
+                } else {
+                    round_trip(self.input_latency, self.output_latency)
+                };
+                self.recording.flush_after_drain(latency, &mut self.outbox);
             }
             Transport::Set(setting) => self.set(setting),
         }

@@ -21,7 +21,8 @@
     "measure:cursor": "node ./scripts/measure.ts cursor",
     "measure:failure": "node ./scripts/measure.ts failure",
     "measure:seek": "node ./scripts/measure.ts seek",
-    "measure:frame": "node ./scripts/measure.ts frame"
+    "measure:frame": "node ./scripts/measure.ts frame",
+    "measure:tries": "node ./scripts/measure.ts tries"
   },
   "devDependencies": {
     "@musetric/api": "workspace:*",
