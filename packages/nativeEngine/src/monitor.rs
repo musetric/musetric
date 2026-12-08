@@ -6,7 +6,11 @@ use std::{
     },
 };
 
-use musetric_dsp::{render::CHANNELS, seam::Seam};
+use musetric_dsp::{
+    render::CHANNELS,
+    reverb::{Level, Reverb},
+    seam::Seam,
+};
 
 use crate::{
     capture::{Reader, Run, is_sound},
@@ -153,6 +157,7 @@ pub fn monitor(options: MonitorOptions) -> Result<(Box<Monitor>, MonitorWatch), 
         seam: Seam::default(),
         level: None,
         opening: 0,
+        reverb: Reverb::new(),
         ceiling: FULL_SCALE,
         scratch: vec![0.0; READ_FRAMES],
         mono: vec![0.0; MONO_FRAMES],
@@ -177,6 +182,7 @@ pub struct Monitor {
     seam: Seam,
     level: Option<f32>,
     opening: u64,
+    reverb: Reverb,
     ceiling: f32,
     scratch: Vec<f32>,
     mono: Vec<f32>,
@@ -184,7 +190,7 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    pub(crate) fn mix(&mut self, output: &mut [f32], level: f32) {
+    pub(crate) fn mix(&mut self, output: &mut [f32], level: f32, reverb: Level) {
         let (opening, heard) = self.gate.as_ref().map_or((0, true), |gate| gate.heard_on());
         if opening != self.opening {
             self.opening = opening;
@@ -207,6 +213,7 @@ impl Monitor {
                 self.crossing = true;
             }
             self.silence(sounding, count);
+            self.reverb.process(&mut self.mono[..count], reverb);
             gain = self.add(part, gain, step);
             done += count;
         }

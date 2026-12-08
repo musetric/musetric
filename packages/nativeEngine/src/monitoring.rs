@@ -10,6 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use musetric_dsp::reverb::Level;
+
 use crate::{
     capture::{Reader, Run},
     input::{GrantedInput, output_frames},
@@ -149,6 +151,14 @@ impl Monitoring {
         let mut data = self.data.lock().map_err(|_| POISONED)?;
         data.control
             .set_monitor_level(level)
+            .map_err(|refused| refused.to_string())
+    }
+
+    pub fn set_reverb(&self, level: f32) -> Result<(), String> {
+        let reverb = Level::new(level).map_err(|error| error.to_string())?;
+        let mut data = self.data.lock().map_err(|_| POISONED)?;
+        data.control
+            .set_monitor_reverb(reverb)
             .map_err(|refused| refused.to_string())
     }
 

@@ -109,9 +109,13 @@ the capture's, so the take reads what it read without it:
   with its reader until the next call.
 - A run of another rate than 48 kHz is refused until a run of 48 kHz comes, and
   samples no microphone gives are silent. `control.set_monitor_level` sets its level,
-  reached over one call; a failed engine plays it at zero. The voice is held under
-  full scale beside the song: a frame where they would pass it lowers the voice at
-  once, and the voice comes back over 50 ms. The song is never changed.
+  reached over one call; a failed engine plays it at zero. `control.set_monitor_reverb`
+  takes a `reverb::Level` of dsp and adds the reverb of
+  [#1496](https://github.com/musetric/musetric/issues/1496) to the voice before its
+  level, also reached over one call: dry by default and at 0, and its tail rings on
+  after the voice. The voice, its reverb with it, is held under full scale beside the
+  song: a frame where they would pass it lowers the voice at once, and the voice
+  comes back over 50 ms. The song is never changed.
 - A reader that panics, or gives more frames than it was asked for, ends the
   monitor alone: the callback gives it back, `counts().failed` says so, and the song
   and the take go on.
@@ -617,9 +621,9 @@ Then it follows the voice every 20 ms:
   is told once to `request.lost`, and monitoring ends.
 - A thread of monitoring that panics still mutes the voice, gives its monitor back,
   so its input closes, and tells `request.lost`.
-- `set_level` takes a level from 0 to 1 and refuses any other, and `close` takes
-  the monitor back and closes its input. An output that rests stays open while
-  monitoring runs.
+- `set_level` takes a level from 0 to 1 and refuses any other, `set_reverb` the level
+  of the reverb, refused the same way, and `close` takes the monitor back and closes
+  its input. An output that rests stays open while monitoring runs.
 
 A platform implements `monitoring::FastInput` for it, which `lib.rs` names
 `SystemFastInput`: on Android an AAudio input of low latency, exclusive if the
@@ -677,7 +681,8 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   reads a second input of the same microphone. `tests/monitor.rs` holds the monitor's
   against a simulated microphone: it is heard one call and the cushion late at calls
   of 96 to 5664 frames, at its level on both channels and under full scale beside a
-  song it leaves as it was, silent and drained at a call too long for its ring, drops what
+  song it leaves as it was, rings on after the voice at a reverb of 1 and not at 0,
+  silent and drained at a call too long for its ring, drops what
   a faster microphone heaps up, at once past 50 ms and after a stall, fades over the
   gaps of a slower one, over a break, a change of its level and its removal,
   silences broken samples, refuses another rate until 48 kHz comes back, drains its

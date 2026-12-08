@@ -12,6 +12,7 @@ use std::{
 use musetric_dsp::{
     player::{CHUNK_FRAMES, Command, Event, Input, Load, Player, Remote, Transport, words},
     render::{CHANNELS, QUANTUM},
+    reverb::Level,
     stretch::Queued,
 };
 use rtrb::{Consumer, Producer};
@@ -70,6 +71,7 @@ pub struct Callback {
     monitor: Option<Box<Monitor>>,
     leaving: Option<Box<Monitor>>,
     monitor_level: f32,
+    monitor_reverb: Level,
     queues: Queues,
     event: Vec<f64>,
     held: Vec<f64>,
@@ -131,6 +133,7 @@ impl Callback {
             monitor: None,
             leaving: None,
             monitor_level: 1.0,
+            monitor_reverb: Level::default(),
             queues,
             event: Vec::with_capacity(EVENT_WORDS),
             held: Vec::with_capacity(HELD_WORDS),
@@ -229,8 +232,9 @@ impl Callback {
     }
 
     fn mix_monitors(&mut self, frames: &mut [f32]) {
+        let reverb = self.monitor_reverb;
         if let Some(mut leaving) = self.leaving.take() {
-            let faded = panic::catch_unwind(AssertUnwindSafe(|| leaving.mix(frames, 0.0)));
+            let faded = panic::catch_unwind(AssertUnwindSafe(|| leaving.mix(frames, 0.0, reverb)));
             if faded.is_err() {
                 leaving.fail();
             }
@@ -247,7 +251,7 @@ impl Callback {
         let Some(monitor) = &mut self.monitor else {
             return;
         };
-        let mixed = panic::catch_unwind(AssertUnwindSafe(|| monitor.mix(frames, level)));
+        let mixed = panic::catch_unwind(AssertUnwindSafe(|| monitor.mix(frames, level, reverb)));
         if mixed.is_err() {
             monitor.fail();
             let spent = self.monitor.take();
@@ -412,6 +416,10 @@ impl Callback {
                 self.monitor_level = level;
                 return None;
             }
+            Change::MonitorReverb(level) => {
+                self.monitor_reverb = level;
+                return None;
+            }
             #[cfg(feature = "measure")]
             Change::Gain(gain) => {
                 self.gain = gain;
@@ -467,6 +475,10 @@ impl Callback {
                 Change::Monitor(monitor) => Some(self.replace_monitor(monitor)),
                 Change::MonitorLevel(level) => {
                     self.monitor_level = level;
+                    None
+                }
+                Change::MonitorReverb(level) => {
+                    self.monitor_reverb = level;
                     None
                 }
                 #[cfg(feature = "measure")]

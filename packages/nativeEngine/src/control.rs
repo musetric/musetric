@@ -7,6 +7,7 @@ use musetric_dsp::{
     page_mix::{PageShape, Room, Track},
     player::{Beats, Command, Player, Transport, words},
     render::{Piece, Renderer},
+    reverb::Level,
 };
 use rtrb::{Consumer, Producer};
 
@@ -273,6 +274,10 @@ impl Control {
 
     pub fn set_monitor_level(&mut self, level: f32) -> Result<(), Refused> {
         self.send(Change::MonitorLevel(level))
+    }
+
+    pub fn set_monitor_reverb(&mut self, level: Level) -> Result<(), Refused> {
+        self.send(Change::MonitorReverb(level))
     }
 
     pub(crate) fn set_listening(

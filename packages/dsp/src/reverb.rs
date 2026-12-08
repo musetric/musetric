@@ -69,7 +69,7 @@ impl Line {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Level(f32);
 
 impl Level {

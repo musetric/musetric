@@ -542,6 +542,7 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             monitoring::open_monitoring,
             monitoring::close_monitoring,
             monitoring::set_monitor_level,
+            monitoring::set_monitor_reverb,
             monitoring::monitoring_state,
             calibration::watch_input_level,
             calibration::calibrate,
