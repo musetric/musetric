@@ -122,6 +122,33 @@ fn keeps_a_microphone_without_a_take_beside_an_output_that_became_slower() {
 }
 
 #[test]
+fn answers_with_a_round_trip_that_moved_while_the_microphone_opened() {
+    let studio = Studio::<42>::open();
+    STAGE[42].deaf.store(true, SeqCst);
+    let microphone = studio.native.microphone();
+    let request = studio.request();
+    let opening = thread::spawn(move || microphone.open::<Plug<42>>(request));
+    wait_for("the microphone", || {
+        STAGE[42].log().contains(&"microphone opened").then_some(())
+    });
+
+    STAGE[42].slower.store(SLOWER, SeqCst);
+    thread::sleep(Duration::from_millis(1_000));
+    STAGE[42].deaf.store(false, SeqCst);
+
+    let opened = opening.join().expect("the opening ends");
+    let latency_frames = opened.expect("the microphone opens").latency_frames;
+    let expected = (OUTPUT_LAG + SLOWER + MARGIN) as f64;
+    assert!((latency_frames - expected).abs() < 1.0, "{latency_frames}");
+    assert!(
+        studio.moved.try_recv().is_err(),
+        "the answer tells the move"
+    );
+    let unkept = Arc::new(Shelf::default());
+    assert_eq!(studio.start(latency_frames.round(), &unkept), Ok(()));
+}
+
+#[test]
 fn fails_a_calibration_whose_round_trip_moved() {
     let studio = Studio::<41>::open();
     STAGE[41].echo.store(ROOM, SeqCst);
