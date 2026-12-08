@@ -1,4 +1,4 @@
-import { Alert, Snackbar } from '@mui/material';
+import { Alert } from '@mui/material';
 import { isPlaying, isRecording } from '@musetric/engine';
 import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,19 +11,17 @@ export const PlayerFailedNotice: FC = () => {
     (state) => isPlaying(state) || isRecording(state),
   );
 
+  if (closed || starting) {
+    return undefined;
+  }
   return (
-    <Snackbar
-      open={!closed && !starting}
-      anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+    <Alert
+      severity='error'
+      onClose={() => {
+        setClosed(true);
+      }}
     >
-      <Alert
-        severity='error'
-        onClose={() => {
-          setClosed(true);
-        }}
-      >
-        {t('pages.project.player.failed')}
-      </Alert>
-    </Snackbar>
+      {t('pages.project.player.failed')}
+    </Alert>
   );
 };

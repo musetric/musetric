@@ -30,6 +30,17 @@ last second of playing. The render to the sound is the output delay the
 playhead assumed, as reported plus the calibration, and the playhead's error
 against the heard click.
 
+`measure:timing` also gives the take's end against the cursor at Stop
+([#1602](https://github.com/musetric/musetric/issues/1602)): the end is the
+furthest frame the take's pieces reach on the song, the cursor the frame it
+rests on after Stop, and both are given against the frame shown at the call of
+Stop too. A take of the native engine is heard by the engine alone, so the
+command opens the measure capture beside it where the page has one, in the
+Android and Mac apps, and closes it at Stop; the iPhone has none and hears only
+through the take. The capture feeds only the measurements, never the take or
+its spectrogram, and `--unheard` leaves it closed to compare the take without
+it.
+
 A command that plays aloud measures with the calibration stored for the setup
 and stops before it plays when there is none, unless the engine has no microphone;
 `--calibrate` runs the app's calibration first, which plays its clicks aloud.
@@ -79,12 +90,10 @@ before the [app's commands](../app/readme.md#commands).
 - **One open page carries the measurements.** The pages of one origin share the
   channel of their workers, so a command stops when it finds two.
 
-- Android: `frontendMeasure=true pnpm build:android`, then
-  `pnpm start:android <serial> --install`. The APK is Musetric Dev, whose
-  WebView can be inspected; the command forwards its socket with `adb`.
-- Android with the native engine:
-  `frontendMeasure=true pnpm build:android --features native-engine,measure`,
-  whose feature `measure` gives the engine its gain and its fault.
+- Android: `frontendMeasure=true pnpm build:android --features measure`, then
+  `pnpm start:android <serial> --install`. The APK is Musetric Dev with the
+  native engine, whose WebView can be inspected; the command forwards its socket
+  with `adb`, and the feature `measure` gives the engine its gain and its fault.
 - Chrome: the frontend run with `frontendMeasure=true` and Chrome with
   `--remote-debugging-port=9334`, then `--device chrome`.
 - Desktop app: `frontendMeasure=true pnpm build:app`, started with
