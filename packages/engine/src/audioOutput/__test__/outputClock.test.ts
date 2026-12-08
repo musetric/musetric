@@ -237,6 +237,25 @@ describe('engine output clock', () => {
     expectHeard(fakeContext, clock.read(), heardDelay);
   });
 
+  it('keeps the delay through an output that stands after the resume while its timestamp comes 35 ms short', async () => {
+    const fakeContext = createFakeContext();
+    fakeContext.report((currentTime) => currentTime - 0.2);
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+    await vi.advanceTimersByTimeAsync(3000);
+    clock.setActive(false);
+    await vi.advanceTimersByTimeAsync(30000 + suspendMs);
+    fakeContext.report((currentTime) => currentTime - 0.165);
+    clock.setActive(true);
+    const waking = clock.wake();
+    await vi.advanceTimersByTimeAsync(resumeMs);
+    await waking;
+    fakeContext.stand();
+    await vi.advanceTimersByTimeAsync(700);
+    fakeContext.move();
+    await vi.advanceTimersByTimeAsync(20000);
+    expectHeard(fakeContext, clock.read(), 0.2);
+  });
+
   const playAfterRest = async (
     change: (
       fakeContext: ReturnType<typeof createFakeContext>,
@@ -244,7 +263,7 @@ describe('engine output clock', () => {
     ) => void,
   ) => {
     const fakeContext = createFakeContext();
-    const clock = createEngineOutputClock(fakeContext.context);
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
     await vi.advanceTimersByTimeAsync(3000);
     clock.setActive(false);
     await vi.advanceTimersByTimeAsync(30000 + suspendMs);
@@ -274,9 +293,11 @@ describe('engine output clock', () => {
     expectHeard(fakeContext, clock.read(), 0.25);
   });
 
-  it('follows an output that changes unannounced during the rest once its delay stands 50 ms away', async () => {
+  it('follows an output that changes unannounced during the rest once its timestamps stand 50 ms away for 3 s', async () => {
     const { fakeContext, clock } = await playAfterRest(() => undefined);
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(2500);
+    expectHeard(fakeContext, clock.read(), heardDelay);
+    await vi.advanceTimersByTimeAsync(1500);
     expectHeard(fakeContext, clock.read(), 0.25);
   });
 });

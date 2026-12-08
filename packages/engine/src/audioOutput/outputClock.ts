@@ -1,10 +1,11 @@
-import { createClockStall } from './clockStall.cross.js';
 import {
   isWithinSpread,
   median,
   pushWithin,
   trimmedMean,
-} from './clockWindow.cross.js';
+} from './clockReadings.cross.js';
+import { createClockStall } from './clockStall.cross.js';
+import { createOutputHold } from './outputHold.js';
 import {
   type Heard,
   heardReaders,
@@ -29,19 +30,6 @@ const renderAheadStepSeconds = 0.001;
 const clockOffsetStepSeconds = 0.0005;
 const settleMs = 1000;
 const stallMs = 500;
-const heldAgreementSeconds = 0.002;
-const heldAgreementWindow = 30;
-
-const heldOutputSeconds = 0.05;
-const trimmedShare = 0.2;
-
-const isSteadyAround = (values: readonly number[], middle: number) => {
-  const sorted = values.toSorted((left, right) => left - right);
-  const cut = Math.floor(sorted.length * trimmedShare);
-  return sorted
-    .slice(cut, sorted.length - cut)
-    .every((value) => Math.abs(value - middle) < timestampMoveSeconds);
-};
 
 const readClockOffset = (heard: Heard) =>
   heard.contextTime - (performance.timeOrigin + heard.performanceMs) / 1000;
@@ -50,11 +38,6 @@ export type OutputClockReading = {
   renderAhead: number;
   clockOffset: number;
   reportedLatency?: number;
-};
-
-type HeldReading = {
-  renderAhead: number;
-  heardShift: number;
 };
 
 export type EngineOutputClock = {
@@ -80,7 +63,6 @@ export const createEngineOutputClock = (
   const renderAheads: number[] = [];
   const clockOffsets: number[] = [];
   const contextOffsets: number[] = [];
-  const reportedWhileHeld: number[] = [];
   const listeners = new Set<(reading: OutputClockReading) => void>();
   let published: OutputClockReading | undefined = undefined;
   let reportedLatency: number | undefined = undefined;
@@ -89,8 +71,7 @@ export const createEngineOutputClock = (
   let offsetHeardMs = 0;
   let offsetSettled = false;
   let reported: boolean | undefined = undefined;
-  let pausedReading: HeldReading | undefined = undefined;
-  let held: HeldReading | undefined = undefined;
+  const hold = createOutputHold();
   let runningSinceMs =
     context.state === 'running' ? performance.now() : undefined;
   let active = true;
@@ -109,9 +90,8 @@ export const createEngineOutputClock = (
   };
 
   const releaseHeld = () => {
-    held = undefined;
+    hold.release();
     refilling = false;
-    reportedWhileHeld.length = 0;
     clearSamples();
   };
 
@@ -124,20 +104,8 @@ export const createEngineOutputClock = (
         isWithinSpread(clockOffsets, clockOffset, timestampMoveSeconds);
 
   const forgetOutput = () => {
-    pausedReading = undefined;
+    hold.forget();
     releaseHeld();
-  };
-
-  const isHeldOver = (kept: HeldReading) => {
-    if (reportedWhileHeld.length < heldAgreementWindow) {
-      return false;
-    }
-    const middle = median(reportedWhileHeld);
-    const away = Math.abs(middle - kept.renderAhead);
-    return (
-      away < heldAgreementSeconds ||
-      (away > heldOutputSeconds && isSteadyAround(reportedWhileHeld, middle))
-    );
   };
 
   const pushClockOffset = (heard: Heard) => {
@@ -159,6 +127,7 @@ export const createEngineOutputClock = (
   };
 
   const pushRenderAhead = (renderAhead: number, settled: boolean) => {
+    const held = hold.read();
     if (settled || held || !published) {
       pushWithin(
         renderAheads,
@@ -211,11 +180,14 @@ export const createEngineOutputClock = (
     const renderAhead =
       context.currentTime -
       (heard.contextTime + (nowMs - heard.performanceMs) / 1000);
-    if (held) {
-      pushWithin(reportedWhileHeld, renderAhead, heldAgreementWindow);
-      if (isHeldOver(held)) {
-        releaseHeld();
-      }
+    if (
+      hold.hear({
+        renderAhead,
+        reported: heard.reported,
+        atMs: heard.performanceMs,
+      })
+    ) {
+      releaseHeld();
     }
     const delay = pushRenderAhead(
       renderAhead,
@@ -224,6 +196,7 @@ export const createEngineOutputClock = (
     if (delay === undefined) {
       return;
     }
+    const held = hold.read();
     publish({
       renderAhead: delay,
       clockOffset: held
@@ -253,7 +226,7 @@ export const createEngineOutputClock = (
     if (isResting()) {
       return restObserveMs;
     }
-    return standing || (refilling && !held)
+    return standing || (refilling && !hold.read())
       ? refillIntervalMs
       : sampleIntervalMs;
   };
@@ -280,19 +253,18 @@ export const createEngineOutputClock = (
     if (
       byTimestamp &&
       !running &&
-      !pausedReading &&
+      !hold.keeps() &&
       published &&
       contextOffsets.length > 0
     ) {
-      pausedReading = {
+      hold.keep({
         renderAhead: published.renderAhead,
         heardShift: published.clockOffset - trimmedMean(contextOffsets),
-      };
+      });
     }
-    if (running && pausedReading) {
+    if (running && hold.keeps()) {
       releaseHeld();
-      held = pausedReading;
-      pausedReading = undefined;
+      hold.resume();
     }
     contextOffsets.length = 0;
     runningSinceMs = running ? performance.now() : undefined;
