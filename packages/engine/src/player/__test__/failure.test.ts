@@ -1,6 +1,7 @@
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { type EngineFault } from '../../protocol.cross.js';
 import { isPlaying, isRecording, isTransportBusy } from '../../state.js';
+import { workletStartLimitMs } from '../workletStart.js';
 import { rate } from './player.fixtures.js';
 import {
   createSeam,
@@ -92,6 +93,9 @@ describe('a failure of the player on the audio thread', () => {
     expectFailed(seam);
   });
 });
+
+const countBoots = (seam: Seam) =>
+  seam.toWorklet.filter((type) => type === 'boot').length;
 
 const expectPlaysOnFrom = async (seam: Seam, held: number) => {
   const state = seam.store.get();
@@ -204,6 +208,33 @@ describe('play after a failure of the player', () => {
     seam.breakBoots(1);
     await seam.player.play();
     expect(seam.rebuilds()).toBe(1);
+    await expectPlaysOnFrom(seam, held);
+  });
+
+  it('builds the output again when the worklet does not answer its boot', async () => {
+    const seam = await open();
+    await seam.player.play();
+    await seam.run(quantaOfSeconds(0.2));
+    seam.injectFault('caught');
+    await seam.run(1);
+    await seam.frame();
+    const held = seam.position.read();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    seam.holdBoots(1);
+    const boots = countBoots(seam);
+    const recovering = seam.player.recover();
+    for (let tries = 0; countBoots(seam) === boots && tries < 100; tries += 1) {
+      await flush();
+    }
+    await vi.advanceTimersByTimeAsync(workletStartLimitMs);
+    await recovering;
+    vi.useRealTimers();
+    expect(countBoots(seam)).toBe(boots + 2);
+    expect(seam.rebuilds()).toBe(1);
+    await seam.player.play();
     await expectPlaysOnFrom(seam, held);
   });
 
