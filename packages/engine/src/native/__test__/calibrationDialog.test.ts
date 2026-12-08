@@ -136,6 +136,7 @@ describe('a calibration of the native engine in the dialog', () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it('saves its latency against the round trip its clicks were heard through', async () => {
@@ -220,7 +221,7 @@ describe('a calibration of the native engine in the dialog', () => {
     close();
   });
 
-  it('shows that the microphone is gone when the one it opened again is lost too', async () => {
+  it('shows that the microphone is gone when the one it opened again is lost soon', async () => {
     const { calibration, store, openings } = openDialog({ losesEach: true });
     const close = calibration.openPreview();
 
@@ -230,6 +231,28 @@ describe('a calibration of the native engine in the dialog', () => {
     await nextTask();
     expect(openings()).toBe(2);
     expect(store.get().inputLevel).toBe(0);
+    close();
+  });
+
+  it('opens a microphone again when the one it opened again is lost after it worked a while', async () => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    const { calibration, store, post, watched } = openDialog();
+    const close = calibration.openPreview();
+    await vi.waitFor(() => {
+      expect(watched).toEqual([true]);
+    });
+
+    post({ type: 'microphoneLost', microphone: 1, reason: 'a headset came' });
+    await vi.waitFor(() => {
+      expect(watched).toEqual([true, false, true]);
+    });
+    vi.advanceTimersByTime(10_000);
+    post({ type: 'microphoneLost', microphone: 2, reason: 'it was unplugged' });
+
+    await vi.waitFor(() => {
+      expect(watched).toEqual([true, false, true, false, true]);
+    });
+    expect(store.get().calibrationError).toBeUndefined();
     close();
   });
 

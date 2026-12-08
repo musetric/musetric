@@ -17,6 +17,7 @@ import { type CalibrationAudio } from './audio.js';
 import { applyInputLatencyEstimate } from './estimate.js';
 
 const meterScale = 8;
+const reopenTrialMs = 10_000;
 
 export type CalibrationPreviewOptions = {
   audio: CalibrationAudio;
@@ -161,6 +162,7 @@ export const createCalibrationPreview = (
 
         unwatchRoundTrip = previewMicrophone.subscribeRoundTrip?.(estimate);
         unwatchLevel = audio.watchLevel(previewMicrophone, showLevel);
+        const openedAt = performance.now();
         void previewMicrophone.whenLost?.().then((reason) => {
           if (isStale()) {
             return;
@@ -169,7 +171,7 @@ export const createCalibrationPreview = (
             'The engine lost the microphone of the preview',
             reason,
           );
-          if (!afterLoss) {
+          if (!afterLoss || performance.now() - openedAt >= reopenTrialMs) {
             void openInput(true);
             return;
           }
