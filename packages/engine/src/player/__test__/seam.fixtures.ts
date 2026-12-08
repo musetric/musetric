@@ -204,6 +204,7 @@ export const createSeam = async (
     setActive: noop,
     keepRunning: () => noop,
     rests: () => false,
+    changeOutput: noop,
     attach: noop,
   };
   const startRecordingStream: EngineProject['startRecordingStream'] = (

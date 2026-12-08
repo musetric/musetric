@@ -52,6 +52,7 @@ export const createRecorderHarness = (
     setActive: noop,
     keepRunning: () => noop,
     rests: () => false,
+    changeOutput: noop,
     attach: noop,
   };
   const finished: number[] = [];

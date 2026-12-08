@@ -1,9 +1,24 @@
 const restMs = 30_000;
+const resumeLimitMs = 5000;
+
+const resumeWithin = async (context: AudioContext) => {
+  let timer: ReturnType<typeof setTimeout> | undefined = undefined;
+  const limit = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`The output did not resume in ${resumeLimitMs} ms`));
+    }, resumeLimitMs);
+  });
+  try {
+    await Promise.race([context.resume(), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 export type OutputRest = {
   setNeeded: (needed: boolean) => void;
   keepRunning: () => () => void;
-  whenSuspended: () => Promise<void>;
+  resume: () => Promise<boolean>;
   rests: () => boolean;
   attach: (context: AudioContext) => void;
 };
@@ -42,9 +57,13 @@ export const createOutputRest = (
 
   const attach = (context: AudioContext) => {
     context.addEventListener('statechange', () => {
-      if (context.state === 'running' && context === resting) {
+      if (context.state !== 'running' || context !== readContext()) {
+        return;
+      }
+      if (context === resting) {
         resting = undefined;
       }
+      follow();
     });
     follow();
   };
@@ -68,8 +87,14 @@ export const createOutputRest = (
         }
       };
     },
-    whenSuspended: async () => {
+    resume: async () => {
       await suspending;
+      const context = readContext();
+      if (context.state === 'running') {
+        return false;
+      }
+      await resumeWithin(context);
+      return true;
     },
     rests: () => {
       const context = readContext();

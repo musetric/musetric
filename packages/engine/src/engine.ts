@@ -36,7 +36,11 @@ import {
   createEngineSpectrogram,
   type EngineSpectrogram,
 } from './spectrogram/index.js';
-import { type EngineState, getActiveRecording } from './state.js';
+import {
+  type EngineState,
+  getActiveRecording,
+  getOutputDeviceId,
+} from './state.js';
 import { createEngineView, type EngineView } from './view.js';
 import { createEngineWaveform, type EngineWaveform } from './waveform/index.js';
 
@@ -143,6 +147,9 @@ export const createEngine = (): Engine => {
     state.session !== 'idle' || state.take !== 'none' || state.calibrating;
   outputClock.setActive(isClockNeeded(store.get()));
   store.subscribe(isClockNeeded, outputClock.setActive);
+  store.subscribe(getOutputDeviceId, () => {
+    outputClock.changeOutput();
+  });
 
   const ref: Engine = {
     opened: { engine: parts.kind, card: parts.card, sampleRate },

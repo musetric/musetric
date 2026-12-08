@@ -6,7 +6,7 @@ import {
 
 export const keepOutputWhileListening = (
   session: EngineAudioSession,
-  outputClock: Pick<EngineOutputClock, 'keepRunning'>,
+  outputClock: Pick<EngineOutputClock, 'keepRunning' | 'wake'>,
 ): EngineAudioSession => {
   const releases = new Map<EngineMicrophone, () => void>();
   return {
@@ -14,6 +14,7 @@ export const keepOutputWhileListening = (
     openMicrophone: async (request) => {
       const release = outputClock.keepRunning();
       try {
+        await outputClock.wake();
         const microphone = await session.openMicrophone(request);
         releases.set(microphone, release);
         return microphone;

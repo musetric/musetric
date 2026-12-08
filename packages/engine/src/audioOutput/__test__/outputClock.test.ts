@@ -217,7 +217,7 @@ describe('engine output clock', () => {
     expectHeard(fakeContext, clock.read(), heardDelay);
   });
 
-  it('resumes the output after its suspend when a Play comes while the output goes to rest', async () => {
+  it('keeps the heard time when a Play comes while the output goes to rest', async () => {
     const fakeContext = createFakeContext();
     const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
     await vi.advanceTimersByTimeAsync(3000);
@@ -231,6 +231,52 @@ describe('engine output clock', () => {
     await vi.advanceTimersByTimeAsync(suspendMs + resumeMs);
     await waking;
     expect(fakeContext.context.state).toBe('running');
-    expect(clock.rests()).toBe(false);
+    await vi.advanceTimersByTimeAsync(100);
+    expectHeard(fakeContext, clock.read(), heardDelay);
+    await vi.advanceTimersByTimeAsync(3000);
+    expectHeard(fakeContext, clock.read(), heardDelay);
+  });
+
+  const playAfterRest = async (
+    change: (
+      fakeContext: ReturnType<typeof createFakeContext>,
+      clock: ReturnType<typeof createEngineOutputClock>,
+    ) => void,
+  ) => {
+    const fakeContext = createFakeContext();
+    const clock = createEngineOutputClock(fakeContext.context);
+    await vi.advanceTimersByTimeAsync(3000);
+    clock.setActive(false);
+    await vi.advanceTimersByTimeAsync(30000 + suspendMs);
+    fakeContext.report((currentTime) => currentTime - 0.25);
+    change(fakeContext, clock);
+    await vi.advanceTimersByTimeAsync(2000);
+    clock.setActive(true);
+    const waking = clock.wake();
+    await vi.advanceTimersByTimeAsync(resumeMs);
+    await waking;
+    return { fakeContext, clock };
+  };
+
+  it('follows an output chosen during the rest', async () => {
+    const { fakeContext, clock } = await playAfterRest((target) => {
+      target.changeSink();
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    expectHeard(fakeContext, clock.read(), 0.25);
+  });
+
+  it('follows an output the device list changes to during the rest', async () => {
+    const { fakeContext, clock } = await playAfterRest((_target, rested) => {
+      rested.changeOutput();
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    expectHeard(fakeContext, clock.read(), 0.25);
+  });
+
+  it('follows an output that changes unannounced during the rest once its delay stands 50 ms away', async () => {
+    const { fakeContext, clock } = await playAfterRest(() => undefined);
+    await vi.advanceTimersByTimeAsync(5000);
+    expectHeard(fakeContext, clock.read(), 0.25);
   });
 });

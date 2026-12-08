@@ -32,6 +32,17 @@ const stallMs = 500;
 const heldAgreementSeconds = 0.002;
 const heldAgreementWindow = 30;
 
+const heldOutputSeconds = 0.05;
+const trimmedShare = 0.2;
+
+const isSteadyAround = (values: readonly number[], middle: number) => {
+  const sorted = values.toSorted((left, right) => left - right);
+  const cut = Math.floor(sorted.length * trimmedShare);
+  return sorted
+    .slice(cut, sorted.length - cut)
+    .every((value) => Math.abs(value - middle) < timestampMoveSeconds);
+};
+
 const readClockOffset = (heard: Heard) =>
   heard.contextTime - (performance.timeOrigin + heard.performanceMs) / 1000;
 
@@ -54,6 +65,7 @@ export type EngineOutputClock = {
   setActive: (active: boolean) => void;
   keepRunning: () => () => void;
   rests: () => boolean;
+  changeOutput: () => void;
   attach: (context: AudioContext) => void;
 };
 
@@ -110,6 +122,23 @@ export const createEngineOutputClock = (
       : byTimestamp ||
         clockOffsets.length < refillCount ||
         isWithinSpread(clockOffsets, clockOffset, timestampMoveSeconds);
+
+  const forgetOutput = () => {
+    pausedReading = undefined;
+    releaseHeld();
+  };
+
+  const isHeldOver = (kept: HeldReading) => {
+    if (reportedWhileHeld.length < heldAgreementWindow) {
+      return false;
+    }
+    const middle = median(reportedWhileHeld);
+    const away = Math.abs(middle - kept.renderAhead);
+    return (
+      away < heldAgreementSeconds ||
+      (away > heldOutputSeconds && isSteadyAround(reportedWhileHeld, middle))
+    );
+  };
 
   const pushClockOffset = (heard: Heard) => {
     if (clockOffsets.length > 0 && heard.performanceMs === offsetHeardMs) {
@@ -184,11 +213,7 @@ export const createEngineOutputClock = (
       (heard.contextTime + (nowMs - heard.performanceMs) / 1000);
     if (held) {
       pushWithin(reportedWhileHeld, renderAhead, heldAgreementWindow);
-      if (
-        reportedWhileHeld.length === heldAgreementWindow &&
-        Math.abs(median(reportedWhileHeld) - held.renderAhead) <
-          heldAgreementSeconds
-      ) {
+      if (isHeldOver(held)) {
         releaseHeld();
       }
     }
@@ -285,7 +310,7 @@ export const createEngineOutputClock = (
     });
     target.addEventListener('sinkchange', () => {
       if (target === context) {
-        releaseHeld();
+        forgetOutput();
       }
     });
   };
@@ -305,9 +330,7 @@ export const createEngineOutputClock = (
       sample();
     },
     wake: async () => {
-      await outputRest.whenSuspended();
-      if (context.state !== 'running') {
-        await context.resume();
+      if (await outputRest.resume()) {
         return;
       }
       const nowMs = performance.now();
@@ -339,6 +362,7 @@ export const createEngineOutputClock = (
     },
     keepRunning: outputRest.keepRunning,
     rests: outputRest.rests,
+    changeOutput: forgetOutput,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {
@@ -348,8 +372,7 @@ export const createEngineOutputClock = (
     attach: (next) => {
       context = next;
       published = undefined;
-      pausedReading = undefined;
-      releaseHeld();
+      forgetOutput();
       listen(next);
       applyState();
       outputRest.attach(next);

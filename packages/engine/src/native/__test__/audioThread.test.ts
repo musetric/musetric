@@ -47,6 +47,7 @@ it('answers a command without a task of the event loop, which a frozen page does
       setActive: () => undefined,
       keepRunning: () => () => undefined,
       rests: () => false,
+      changeOutput: () => undefined,
       attach: () => undefined,
       open: () => undefined,
       update: () => undefined,

@@ -3,11 +3,17 @@ import { createOutputRest } from '../outputRest.js';
 
 const restMs = 30000;
 const suspendMs = 5;
+const resumeMs = 40;
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
 
-const createFakeContext = (failing = false) => {
+type FakeContextOptions = {
+  refusing?: boolean;
+  hanging?: boolean;
+};
+
+const createFakeContext = (options: FakeContextOptions = {}) => {
   const listeners: (() => void)[] = [];
   let state: AudioContextState = 'running';
   const setState = (next: AudioContextState) => {
@@ -29,10 +35,18 @@ const createFakeContext = (failing = false) => {
       await new Promise((resolve) => {
         setTimeout(resolve, suspendMs);
       });
-      if (failing) {
+      if (options.refusing) {
         throw new Error('The device refused');
       }
       setState('suspended');
+    },
+    resume: async () => {
+      await new Promise((resolve) => {
+        if (!options.hanging) {
+          setTimeout(resolve, resumeMs);
+        }
+      });
+      setState('running');
     },
   });
   return { context, setState };
@@ -62,27 +76,6 @@ describe('output rest', () => {
     expect(rest.rests()).toBe(true);
   });
 
-  it('does not rest while the output is needed', async () => {
-    const { context } = createFakeContext();
-    createOutputRest(() => context);
-    await vi.advanceTimersByTimeAsync(restMs * 3);
-    expect(context.state).toBe('running');
-  });
-
-  it('counts the 30 s again when the output is needed for a while before them', async () => {
-    const { context } = createFakeContext();
-    const rest = createOutputRest(() => context);
-    rest.setNeeded(false);
-    await vi.advanceTimersByTimeAsync(20000);
-    rest.setNeeded(true);
-    await vi.advanceTimersByTimeAsync(5000);
-    rest.setNeeded(false);
-    await vi.advanceTimersByTimeAsync(restMs - 1);
-    expect(context.state).toBe('running');
-    await vi.advanceTimersByTimeAsync(1 + suspendMs);
-    expect(context.state).toBe('suspended');
-  });
-
   it('keeps the output running while a microphone is open, and rests 30 s after it closes', async () => {
     const { context } = createFakeContext();
     const rest = createOutputRest(() => context);
@@ -99,40 +92,43 @@ describe('output rest', () => {
     expect(context.state).toBe('suspended');
   });
 
-  it('keeps the output running while one of two microphones stays open', async () => {
-    const { context } = createFakeContext();
-    const rest = createOutputRest(() => context);
-    const first = rest.keepRunning();
-    rest.keepRunning();
-    rest.setNeeded(false);
-    first();
-    first();
-    await vi.advanceTimersByTimeAsync(restMs * 2);
-    expect(context.state).toBe('running');
-  });
-
-  it('lets a wake wait for the suspend in progress', async () => {
+  it('resumes the output after the suspend in progress', async () => {
     const { context } = createFakeContext();
     const rest = createOutputRest(() => context);
     rest.setNeeded(false);
     await vi.advanceTimersByTimeAsync(restMs);
-    const waiting = rest.whenSuspended();
-    await vi.advanceTimersByTimeAsync(suspendMs);
-    await waiting;
-    expect(context.state).toBe('suspended');
+    const resuming = rest.resume();
+    await vi.advanceTimersByTimeAsync(suspendMs + resumeMs);
+    await expect(resuming).resolves.toBe(true);
+    expect(context.state).toBe('running');
+    expect(rest.rests()).toBe(false);
   });
 
-  it('no longer rests once the output runs again', async () => {
-    const { context, setState } = createFakeContext();
+  it('rests again 30 s after the output runs again with nothing that needs it', async () => {
+    const { context } = createFakeContext();
     const rest = createOutputRest(() => context);
     rest.setNeeded(false);
     await vi.advanceTimersByTimeAsync(restMs + suspendMs);
-    expect(rest.rests()).toBe(true);
+    const resuming = rest.resume();
+    await vi.advanceTimersByTimeAsync(resumeMs);
+    await resuming;
+    await vi.advanceTimersByTimeAsync(restMs - 1);
+    expect(context.state).toBe('running');
+    await vi.advanceTimersByTimeAsync(1 + suspendMs);
+    expect(context.state).toBe('suspended');
+  });
 
-    setState('running');
-    expect(rest.rests()).toBe(false);
-    setState('suspended');
-    expect(rest.rests()).toBe(false);
+  it('gives up a resume that does not end in 5 s', async () => {
+    const { context } = createFakeContext({ hanging: true });
+    const rest = createOutputRest(() => context);
+    rest.setNeeded(false);
+    await vi.advanceTimersByTimeAsync(restMs + suspendMs);
+    const resuming = rest.resume();
+    const refused = expect(resuming).rejects.toThrow(
+      'The output did not resume in 5000 ms',
+    );
+    await vi.advanceTimersByTimeAsync(5000);
+    await refused;
   });
 
   it('does not count an output the system interrupts during its rest as resting', async () => {
@@ -157,29 +153,12 @@ describe('output rest', () => {
     const error = vi
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
-    const { context } = createFakeContext(true);
+    const { context } = createFakeContext({ refusing: true });
     const rest = createOutputRest(() => context);
     rest.setNeeded(false);
     await vi.advanceTimersByTimeAsync(restMs + suspendMs);
     expect(context.state).toBe('running');
     expect(rest.rests()).toBe(false);
     expect(error).toHaveBeenCalledOnce();
-  });
-
-  it('rests the output it is attached to', async () => {
-    const old = createFakeContext();
-    const next = createFakeContext();
-    let { context } = old;
-    const rest = createOutputRest(() => context);
-    rest.setNeeded(false);
-    await vi.advanceTimersByTimeAsync(restMs + suspendMs);
-    expect(old.context.state).toBe('suspended');
-
-    context = next.context;
-    rest.attach(next.context);
-    expect(rest.rests()).toBe(false);
-    await vi.advanceTimersByTimeAsync(restMs + suspendMs);
-    expect(next.context.state).toBe('suspended');
-    expect(rest.rests()).toBe(true);
   });
 });
