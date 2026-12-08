@@ -1,5 +1,4 @@
 import {
-  type AudioDevice,
   getRecordingLatencyDevicePairKey,
   resolveAudioInputDevice,
   resolveAudioOutputDevice,
@@ -13,13 +12,11 @@ import { type EnginePlayer } from '../player/index.js';
 import { type EngineKind } from '../protocol.cross.js';
 import {
   type EngineOutputVolume,
-  type EngineState,
-  getInputLatencyFrameCount,
-  getOutputLatencyFrameCount,
   getRecordingLatencyFrameCount,
   isPlaying,
 } from '../state.js';
 import { type CalibrationAudio } from './audio.js';
+import { createLatencyCorrection } from './correction.js';
 import { createCalibrationDevices } from './devices.js';
 import { applyInputLatencyEstimate } from './estimate.js';
 import { clampRecordingLatencyFrameCount } from './limits.js';
@@ -31,54 +28,6 @@ import {
   createCalibrationPreview,
 } from './preview.js';
 import { recordingLatencyCalibrationClickCount } from './schedule.js';
-import {
-  type CalibrationLatencyStore,
-  createCalibrationLatencyStore,
-} from './storage.js';
-
-const routeToleranceSeconds = 0.03;
-
-const isSameRoute = (
-  state: EngineState,
-  outputLatencyFrameCount: number,
-  sampleRate: number,
-) =>
-  Math.abs(state.outputLatencyFrameCount - outputLatencyFrameCount) <=
-  routeToleranceSeconds * sampleRate;
-
-const clearCorrection = (state: EngineStoreState) => {
-  state.latencyCorrectionFrameCount = 0;
-  state.outputCorrectionFrameCount = undefined;
-  state.correctedOutputLatencyFrameCount = undefined;
-  state.latencySource = 'estimated';
-};
-
-const restoreLatencyState = (
-  store: Store<EngineStoreState>,
-  latencyStore: CalibrationLatencyStore,
-  devicePairKey: string,
-) => {
-  const stored = latencyStore.find(
-    devicePairKey,
-    store.get().outputLatencyFrameCount,
-  );
-  store.update((state) => {
-    state.latencyDevicePairKey = devicePairKey;
-    if (stored) {
-      state.latencyCorrectionFrameCount = stored.latencyCorrectionFrameCount;
-      state.outputCorrectionFrameCount = stored.outputCorrectionFrameCount;
-      state.correctedOutputLatencyFrameCount = stored.outputLatencyFrameCount;
-      state.latencySource = stored.source;
-    } else {
-      clearCorrection(state);
-    }
-  });
-};
-
-const hasHiddenInputs = (devices: AudioDevice[]) =>
-  devices.some(
-    (device) => device.kind === 'audioinput' && device.deviceId === '',
-  );
 
 const stopActivePlayback = async (
   store: Store<EngineStoreState>,
@@ -122,81 +71,13 @@ export const createEngineCalibration = (
     getPlayer().sendLatency();
   };
   const { engine, sampleRate } = options;
-  const latencyStore = createCalibrationLatencyStore(
-    Math.round(routeToleranceSeconds * sampleRate),
+  const correction = createLatencyCorrection({
     engine,
-  );
-
-  const restore = (devicePairKey: string) => {
-    const lastDevicePairKey = hasHiddenInputs(store.get().audioDevices)
-      ? latencyStore.getLastDevicePairKey()
-      : undefined;
-    restoreLatencyState(
-      store,
-      latencyStore,
-      lastDevicePairKey ?? devicePairKey,
-    );
-    sendLatency();
-  };
-
-  const saveCorrection = (
-    targetLatencyFrameCount: number,
-    source: 'manual' | 'calibrated',
-    roundTripFrameCount?: number,
-  ) => {
-    const state = store.get();
-    const outputCorrectionFrameCount =
-      roundTripFrameCount === undefined
-        ? state.outputCorrectionFrameCount
-        : targetLatencyFrameCount - roundTripFrameCount;
-    const latencyCorrectionFrameCount =
-      roundTripFrameCount === undefined
-        ? targetLatencyFrameCount -
-          getInputLatencyFrameCount(state) -
-          getOutputLatencyFrameCount(state)
-        : 0;
-    store.update((draft) => {
-      draft.latencyCorrectionFrameCount = latencyCorrectionFrameCount;
-      draft.outputCorrectionFrameCount = outputCorrectionFrameCount;
-      draft.correctedOutputLatencyFrameCount = draft.outputLatencyFrameCount;
-      draft.latencySource = source;
-    });
-    sendLatency();
-    if (state.latencyDevicePairKey !== undefined) {
-      latencyStore.set(state.latencyDevicePairKey, {
-        outputLatencyFrameCount: state.outputLatencyFrameCount,
-        latencyCorrectionFrameCount,
-        outputCorrectionFrameCount,
-        source,
-      });
-    }
-  };
-
-  store.subscribe(
-    (state) => state.latencyDevicePairKey,
-    (devicePairKey) => {
-      if (devicePairKey !== undefined) {
-        restore(devicePairKey);
-      }
-    },
-  );
-  store.subscribe(
-    (state) => state.outputLatencyFrameCount,
-    () => {
-      const state = store.get();
-      const corrected = state.correctedOutputLatencyFrameCount;
-      if (corrected === undefined) {
-        if (state.latencyDevicePairKey !== undefined) {
-          restore(state.latencyDevicePairKey);
-        }
-        return;
-      }
-      if (!isSameRoute(state, corrected, sampleRate)) {
-        store.update(clearCorrection);
-        sendLatency();
-      }
-    },
-  );
+    sampleRate,
+    store,
+    sendLatency,
+  });
+  const { restore } = correction;
 
   const restoreForCurrentDevices = () => {
     const state = store.get();
@@ -299,7 +180,7 @@ export const createEngineCalibration = (
         microphone,
         sendLatency,
       });
-      saveCorrection(
+      correction.save(
         result.latencyFrameCount,
         'calibrated',
         result.roundTripFrameCount,
@@ -367,7 +248,7 @@ export const createEngineCalibration = (
       if (frameCount === getRecordingLatencyFrameCount(store.get())) {
         return;
       }
-      saveCorrection(frameCount, 'manual');
+      correction.save(frameCount, 'manual');
     },
     calibrate: runCalibration,
     skip: () => {
