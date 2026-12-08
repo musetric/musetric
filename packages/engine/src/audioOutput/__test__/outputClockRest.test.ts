@@ -215,6 +215,28 @@ describe('engine output clock through a rest', () => {
     }
   });
 
+  it('reads the output afresh before a rest that follows minutes of a microphone, whose clock went 30 ms off the page meanwhile', async () => {
+    const fakeContext = createFakeContext();
+    const clock = createEngineOutputClock(fakeContext.context);
+    await vi.advanceTimersByTimeAsync(3000);
+    clock.setActive(false);
+    const release = clock.keepRunning();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    fakeContext.lose(0.03);
+    release();
+    await vi.advanceTimersByTimeAsync(30000 - 100);
+    expectHeard(fakeContext, clock.read(), heardDelay);
+    await vi.advanceTimersByTimeAsync(100 + suspendMs);
+    expect(fakeContext.context.state).toBe('suspended');
+
+    clock.setActive(true);
+    const waking = clock.wake();
+    await vi.advanceTimersByTimeAsync(resumeMs);
+    await waking;
+    await vi.advanceTimersByTimeAsync(1000);
+    expectHeard(fakeContext, clock.read(), heardDelay);
+  });
+
   const playAfterRest = async (
     change: (
       fakeContext: ReturnType<typeof createFakeContext>,
