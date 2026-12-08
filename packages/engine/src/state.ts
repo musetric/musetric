@@ -92,7 +92,10 @@ export type MonitoringRefusal =
   | { kind: 'untimed' }
   | { kind: 'failed'; reason: string };
 
+export type MonitoringUnavailable = 'needsAndroidApp' | 'notOnThisDevice';
+
 export type MonitoringState =
+  | { status: 'unavailable'; reason: MonitoringUnavailable }
   | { status: 'off' | 'opening' | 'lost' }
   | { status: 'heard'; delayMs: number }
   | { status: 'muted' | 'refused'; refusal: MonitoringRefusal };

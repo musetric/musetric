@@ -1,12 +1,10 @@
-use std::sync::Arc;
-
 use musetric_native_engine::monitoring::{
     Monitoring, MonitoringState, OpenedMonitoring, OutputKind, Refusal,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, plugin::PluginApi};
 
-use super::{Engine, PageChannel};
+use super::Engine;
 use crate::blocking::blocking;
 
 #[cfg(target_os = "android")]
@@ -79,14 +77,15 @@ impl From<&Refusal> for PageRefusal {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-pub(super) enum VoiceOpening {
+pub(super) enum MonitoringOpening {
     Heard { device_id: String, delay_ms: f64 },
+    Muted { refusal: PageRefusal },
     Refused { refusal: PageRefusal },
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct VoiceState {
+pub(super) struct PageMonitoringState {
     #[serde(skip_serializing_if = "Option::is_none")]
     delay_ms: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -94,7 +93,7 @@ pub(super) struct VoiceState {
     reopenings: u32,
 }
 
-impl From<&MonitoringState> for VoiceState {
+impl From<&MonitoringState> for PageMonitoringState {
     fn from(state: &MonitoringState) -> Self {
         Self {
             delay_ms: state.latency_frames.map(delay_ms),
@@ -111,14 +110,16 @@ impl From<&MonitoringState> for VoiceState {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-enum VoiceNotice<'reason> {
+enum MonitoringNotice<'reason> {
     Monitoring {
+        opening: u32,
         #[serde(skip_serializing_if = "Option::is_none")]
         delay_ms: Option<f64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         muted: Option<PageRefusal>,
     },
     MonitoringLost {
+        opening: u32,
         reason: &'reason str,
     },
 }
@@ -206,30 +207,37 @@ pub(super) fn follow_routes<R: Runtime>(
 fn open<R: Runtime>(
     app: &AppHandle<R>,
     monitoring: &Monitoring,
-    page: &Arc<PageChannel>,
     device_id: Option<String>,
+    opening: u32,
 ) -> Result<OpenedMonitoring, Refusal> {
+    use std::sync::Arc;
+
     use musetric_native_engine::{SystemFastInput, monitoring::MonitoringRequest};
 
+    let page = app.state::<Engine>().page().map_err(Refusal::Failed)?;
     let routes = app.clone();
-    let lost = Arc::clone(page);
-    let changed = Arc::clone(page);
+    let lost = Arc::clone(&page);
+    let changed = page;
     monitoring.open::<SystemFastInput>(MonitoringRequest {
         device_id,
         route: Box::new(move |device| route::output_kind(&routes, device)),
         most_frames: MOST_DELAY_MS * FRAMES_PER_MS,
         lost: Box::new(move |reason| {
             log::error!("monitoring is lost: {reason}");
-            lost.tell(&VoiceNotice::MonitoringLost { reason });
+            lost.tell(&MonitoringNotice::MonitoringLost { opening, reason });
         }),
         changed: Box::new(move |state| {
             if let Some(refusal) = &state.muted {
                 log::info!("the voice is muted: {refusal}");
             }
-            let VoiceState {
+            let PageMonitoringState {
                 delay_ms, muted, ..
             } = state.into();
-            changed.tell(&VoiceNotice::Monitoring { delay_ms, muted });
+            changed.tell(&MonitoringNotice::Monitoring {
+                opening,
+                delay_ms,
+                muted,
+            });
         }),
     })
 }
@@ -238,8 +246,8 @@ fn open<R: Runtime>(
 fn open<R: Runtime>(
     _: &AppHandle<R>,
     _: &Monitoring,
-    _: &Arc<PageChannel>,
     _: Option<String>,
+    _: u32,
 ) -> Result<OpenedMonitoring, Refusal> {
     Err(Refusal::Failed(
         "the native engine monitors no voice on this system yet".to_owned(),
@@ -254,13 +262,13 @@ fn delay_ms(frames: f64) -> f64 {
 pub(super) async fn open_monitoring<R: Runtime>(
     app: AppHandle<R>,
     device_id: Option<String>,
-) -> Result<VoiceOpening, String> {
+    opening: u32,
+) -> Result<MonitoringOpening, String> {
     blocking(move || {
         let engine = app.state::<Engine>();
         let monitoring = engine.with(|native| Ok(native.monitoring()))?;
-        let page = engine.page()?;
-        match open(&app, &monitoring, &page, device_id) {
-            Ok(OpenedMonitoring {
+        match open(&app, &monitoring, device_id, opening) {
+            Ok(OpenedMonitoring::Heard {
                 granted,
                 latency_frames,
             }) => {
@@ -270,14 +278,20 @@ pub(super) async fn open_monitoring<R: Runtime>(
                     granted.path,
                     delay_ms(latency_frames)
                 );
-                Ok(VoiceOpening::Heard {
+                Ok(MonitoringOpening::Heard {
                     device_id: granted.device_id,
                     delay_ms: delay_ms(latency_frames),
                 })
             }
+            Ok(OpenedMonitoring::Muted(refusal)) => {
+                log::info!("the native engine waits for headphones to play the voice: {refusal}");
+                Ok(MonitoringOpening::Muted {
+                    refusal: (&refusal).into(),
+                })
+            }
             Err(refusal) => {
                 log::info!("the native engine plays no voice: {refusal}");
-                Ok(VoiceOpening::Refused {
+                Ok(MonitoringOpening::Refused {
                     refusal: (&refusal).into(),
                 })
             }
@@ -309,7 +323,9 @@ pub(super) fn set_monitor_reverb<R: Runtime>(app: AppHandle<R>, level: f32) -> R
 }
 
 #[tauri::command]
-pub(super) fn monitoring_state<R: Runtime>(app: AppHandle<R>) -> Result<VoiceState, String> {
+pub(super) fn monitoring_state<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<PageMonitoringState, String> {
     let state = app
         .state::<Engine>()
         .with(|native| native.monitoring().state())?;

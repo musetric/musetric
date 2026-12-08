@@ -128,7 +128,7 @@ export const createEngine = (): Engine => {
     audioSession.routesOutputBySystem === true,
   );
   const features: Record<EngineFeature, boolean> = {
-    monitoring: parts.monitoring !== undefined,
+    monitoring: typeof parts.monitoring !== 'string',
     outputChoice: audioOutput.supportsDeviceSelection,
     duplex: false,
     recording: !native || systemSession.prepareNativeInput !== undefined,
@@ -173,7 +173,7 @@ export const createEngine = (): Engine => {
     monitoring: createEngineMonitoring({
       store,
       audioSession,
-      bridge: parts.monitoring,
+      monitoring: parts.monitoring,
     }),
     calibration: createEngineCalibration({
       engine: parts.kind,

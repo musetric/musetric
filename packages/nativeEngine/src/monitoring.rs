@@ -77,6 +77,10 @@ pub enum Refusal {
 }
 
 impl Refusal {
+    const fn waits_for_output(&self) -> bool {
+        matches!(self, Self::Output(_) | Self::UnknownOutput(_))
+    }
+
     fn is_like(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Output(mine), Self::Output(theirs)) => mine == theirs,
@@ -137,9 +141,12 @@ pub struct MonitoringRequest {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct OpenedMonitoring {
-    pub granted: GrantedInput,
-    pub latency_frames: f64,
+pub enum OpenedMonitoring {
+    Heard {
+        granted: GrantedInput,
+        latency_frames: f64,
+    },
+    Muted(Refusal),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -322,18 +329,60 @@ impl MonitorThread {
     }
 
     fn hear<F: FastInput>(&self, ask: &Ask) -> Option<String> {
-        let begun = self.begin::<F>(ask);
-        let (voice, started) = match begun {
-            Ok((voice, opened, started)) => {
-                self.report.send(Ok(Ok(opened))).ok();
-                (voice, started)
-            }
-            Err(refusal) => {
-                self.report.send(Ok(Err(refusal))).ok();
+        let mut started = match self.wait_output() {
+            Ok(found) => found,
+            Err(reason) => {
+                self.report.send(Ok(Err(Refusal::Failed(reason)))).ok();
                 return None;
             }
         };
-        self.follow(voice, ask, started)
+        let mut answered = false;
+        loop {
+            match self.begin::<F>(ask, &started) {
+                Ok((voice, latency_frames)) if answered => {
+                    self.tell_heard(ask, Some(latency_frames), None);
+                    return self.follow(voice, ask, started);
+                }
+                Ok((voice, latency_frames)) => {
+                    let opened = OpenedMonitoring::Heard {
+                        granted: voice.input.granted().clone(),
+                        latency_frames,
+                    };
+                    self.report.send(Ok(Ok(opened))).ok();
+                    return self.follow(voice, ask, started);
+                }
+                Err(_) if answered && self.is_closing() => return None,
+                Err(Refusal::Failed(reason)) if answered => return Some(reason),
+                Err(refusal) if answered => self.tell_heard(ask, None, Some(refusal)),
+                Err(refusal) if refusal.waits_for_output() => {
+                    self.note(|state| state.muted = Some(refusal.clone()));
+                    self.report
+                        .send(Ok(Ok(OpenedMonitoring::Muted(refusal))))
+                        .ok();
+                    answered = true;
+                }
+                Err(refusal) => {
+                    self.report.send(Ok(Err(refusal))).ok();
+                    return None;
+                }
+            }
+            started = self.wait_new_output(&started)?;
+        }
+    }
+
+    fn wait_new_output(&self, before: &Started) -> Option<Started> {
+        loop {
+            thread::park_timeout(PERIOD);
+            if self.is_closing() {
+                return None;
+            }
+            if let Some(now) = self.started()
+                && now != *before
+                && self.clock().is_some()
+            {
+                return Some(now);
+            }
+        }
     }
 
     fn is_closing(&self) -> bool {
@@ -410,9 +459,9 @@ impl MonitorThread {
     fn begin<F: FastInput>(
         &self,
         ask: &Ask,
-    ) -> Result<(Voice<F>, OpenedMonitoring, Started), Refusal> {
-        let started = self.wait_output().map_err(Refusal::Failed)?;
-        route_of(ask, &started)?;
+        started: &Started,
+    ) -> Result<(Voice<F>, f64), Refusal> {
+        route_of(ask, started)?;
         let voice = self.open_settled::<F>(ask).map_err(Refusal::Failed)?;
         let latency_frames = match self.latency_of(&voice, ask) {
             Ok(found) => found,
@@ -423,11 +472,7 @@ impl MonitorThread {
         };
         self.gate.open_for(started.opening);
         self.note(|state| state.latency_frames = Some(latency_frames));
-        let opened = OpenedMonitoring {
-            granted: voice.input.granted().clone(),
-            latency_frames,
-        };
-        Ok((voice, opened, started))
+        Ok((voice, latency_frames))
     }
 
     fn open_settled<F: FastInput>(&self, ask: &Ask) -> Result<Voice<F>, String> {

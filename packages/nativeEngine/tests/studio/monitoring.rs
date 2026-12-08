@@ -184,12 +184,17 @@ fn reopen_output<const N: usize>(studio: &Studio<N>, device: &str) -> usize {
 #[test]
 fn plays_the_voice_in_headphones_and_tells_its_delay() {
     let studio = Studio::<43>::open();
-    let opened = monitor(&studio, 2_000.0).expect("monitoring opens");
-    assert_eq!(opened.granted.path, "mouth");
+    let Ok(OpenedMonitoring::Heard {
+        granted,
+        latency_frames,
+    }) = monitor(&studio, 2_000.0)
+    else {
+        panic!("monitoring is not heard");
+    };
+    assert_eq!(granted.path, "mouth");
     assert!(
-        (opened.latency_frames - NUMBER).abs() < 1.0,
-        "the voice comes {} frames late",
-        opened.latency_frames
+        (latency_frames - NUMBER).abs() < 1.0,
+        "the voice comes {latency_frames} frames late"
     );
     wait_for_sound::<43>();
     let state = studio.native.monitoring().state().expect("it tells");
@@ -204,23 +209,57 @@ fn plays_the_voice_in_headphones_and_tells_its_delay() {
 }
 
 #[test]
-fn refuses_every_output_but_headphones() {
+fn waits_for_headphones_to_open_the_voice() {
     let studio = Studio::<44>::open();
-    for (device, refusal) in [
-        (SPEAKER, Refusal::Output(OutputKind::Speaker)),
-        ("5", Refusal::Output(OutputKind::Bluetooth)),
-        (
-            "9",
-            Refusal::UnknownOutput("the output 9 is of no known kind".to_owned()),
-        ),
-    ] {
+    reopen_output(&studio, SPEAKER);
+    let (lost, gone) = mpsc::channel();
+    let (changed, told) = mpsc::channel();
+    let opened = studio
+        .native
+        .monitoring()
+        .open::<Mouth<44>>(request(2_000.0, lost, changed));
+    assert_eq!(
+        opened,
+        Ok(OpenedMonitoring::Muted(Refusal::Output(
+            OutputKind::Speaker
+        )))
+    );
+    for device in ["5", "9"] {
         reopen_output(&studio, device);
-        let refused = monitor(&studio, 2_000.0).expect_err("monitoring is refused");
-        assert_eq!(refused, refusal);
     }
+    let unknown = wait_for("the output of no known kind", || {
+        let now = told.try_iter().last()?;
+        matches!(now, Err(Refusal::UnknownOutput(_))).then_some(now)
+    });
+    assert_eq!(
+        unknown,
+        Err(Refusal::UnknownOutput(
+            "the output 9 is of no known kind".to_owned()
+        ))
+    );
     assert!(!STAGE[44].log().contains(&"mouth opened"));
     reopen_output(&studio, "6");
-    monitor(&studio, 2_000.0).expect("wired headphones are heard");
+    wait_for_sound::<44>();
+    let heard = told.recv_timeout(Duration::from_secs(5));
+    assert!(
+        matches!(heard, Ok(Ok(found)) if (found - NUMBER).abs() < 1.0),
+        "{heard:?}"
+    );
+    studio.native.monitoring().close().expect("it closes");
+    reopen_output(&studio, SPEAKER);
+    let (lost_again, gone_again) = mpsc::channel();
+    studio
+        .native
+        .monitoring()
+        .open::<Mouth<44>>(request(2_000.0, lost_again, mpsc::channel().0))
+        .expect("monitoring waits");
+    STAGE[44].fast_refused.store(true, SeqCst);
+    reopen_output(&studio, HEADPHONES);
+    let reason = gone_again
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the loss is told");
+    assert!(reason.contains("taken"), "{reason}");
+    assert!(gone.try_recv().is_err(), "a closed voice told a loss");
 }
 
 #[test]

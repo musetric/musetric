@@ -26,7 +26,9 @@ export const createNativeEngineParts = (
     hearThroughEngine: (system, tap) =>
       createNativeEngineAudioSession(system, bridge, sampleRate, tap?.push),
     createCalibration: () => createNativeCalibration(bridge),
-    monitoring: navigator.userAgent.includes('Android') ? bridge : undefined,
+    monitoring: navigator.userAgent.includes('Android')
+      ? bridge
+      : 'notOnThisDevice',
     requestTarget: (target) => {
       bridge.target(target.frameIndex, target.loop).catch((error: unknown) => {
         console.error('The native engine did not take the target', error);

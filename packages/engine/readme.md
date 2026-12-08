@@ -55,13 +55,17 @@ its worker or worklet.
   these, never the platform, and reads no object of the browser.
 - **The voice in the headphones**: `engine.monitoring` opens and closes the
   user's own voice, sets its level and the level of its reverb, and keeps
-  `monitoring` of `EngineState` (off, opening, heard with its delay, muted or
-  refused with the kind of the refusal, lost), `monitorLevel` and
-  `monitorReverb`. Only the native engine on Android monitors
-  ([#1496](https://github.com/musetric/musetric/issues/1496)); the browser engine
-  answers `supports('monitoring')` with no. It asks for the microphone first, as a
-  take does, opens the microphone the user chose and opens it again when the choice
-  changes, and plays the voice at level zero while a calibration runs.
+  `monitoring` of `EngineState` (unavailable with its reason, off, opening, heard
+  with its delay, muted or refused with the kind of the refusal, lost),
+  `monitorLevel` and `monitorReverb`. Only the native engine on Android monitors
+  ([#1496](https://github.com/musetric/musetric/issues/1496)); another engine
+  answers `supports('monitoring')` with no, and its `monitoring` says why: the
+  voice needs the Android app, or the native engine of this system has none yet.
+  It asks for the microphone first, as a take does, and drops an opening the page
+  closed at each step. It numbers each opening and follows only the changes of
+  the last. It opens the voice again in an engine opened again, and in the
+  microphone the user chose, once no take or calibration runs. It plays the voice
+  at level zero while a calibration runs.
 
 ## The protocol
 

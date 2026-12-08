@@ -269,7 +269,7 @@ export type NativeBridge = MonitoringBridge & {
 export const createNativeBridge = (): NativeBridge => {
   const request = createRequest();
   const requestInput = createRequest();
-  const requestVoice = createRequest();
+  const requestMonitoring = createRequest();
   const listeners = new Set<(event: NativeEvent) => void>();
   const listen = (listener: (event: NativeEvent) => void) => {
     listeners.add(listener);
@@ -277,9 +277,16 @@ export const createNativeBridge = (): NativeBridge => {
       listeners.delete(listener);
     };
   };
+  const openedListeners = new Set<() => void>();
+  const listenOpened = (listener: () => void) => {
+    openedListeners.add(listener);
+    return () => {
+      openedListeners.delete(listener);
+    };
+  };
   let measureGain: number | undefined = undefined;
   return {
-    ...createMonitoringBridge(requestVoice, listen),
+    ...createMonitoringBridge(requestMonitoring, listen, listenOpened),
     open: async () => {
       const channel = new Channel<unknown>();
       channel.onmessage = (message) => {
@@ -295,6 +302,9 @@ export const createNativeBridge = (): NativeBridge => {
       const opened = openedSchema.parse(
         await request('open', { onEvent: channel }),
       );
+      for (const listener of openedListeners) {
+        listener();
+      }
       if (measureGain !== undefined) {
         await request('measure', { gain: measureGain, fault: false });
       }

@@ -590,16 +590,20 @@ record once, when it is undetermined, and opens the app's settings.
 the user's own voice in the output through a `Monitor` of the callback
 ([#1496](https://github.com/musetric/musetric/issues/1496)), from a microphone of
 its own, never the take's. `open::<F>(request)` closes what it played before and
-starts a thread that answers once, with the voice's delay or a `monitoring::Refusal`:
-the kind of an output that is not headphones, an output of no known kind, a delay
-later than the rule, a delay that is unknown, or any other failure with its reason,
-so that the page can say each in its own words:
+starts a thread that answers once: `OpenedMonitoring::Heard` with the voice's
+delay, `OpenedMonitoring::Muted` while it waits for headphones, or a
+`monitoring::Refusal`. A refusal is the kind of an output that is not headphones,
+an output of no known kind, a delay later than the rule, a delay that is unknown, or
+any other failure with its reason, so that the page can say each in its own words:
 
 - It waits up to 3 s for an output that plays, and asks `request.route` the kind of
   the output's device (`Granted::device_id`). Only wired and USB headphones pass: the
   speaker, Bluetooth, HDMI, an output of another kind, one that does not tell its
-  device and one whose kind cannot be asked, as when `request.route` panics, are
-  refused with the reason.
+  device and one whose kind cannot be asked, as when `request.route` panics, answer
+  `Muted` with the reason, open no input and wait for the next opening of the
+  output. Each new output is asked again: a new kind of refusal is told to
+  `request.changed`, headphones open the voice as below and tell its delay, and any
+  other failure then is told to `request.lost`.
 - It opens the fast input `F` only then, under a running output, and hands its
   reader to the callback at once, with a cushion of the input's burst: an MMAP input
   of AAudio started before the output runs, or not read for 80 ms, runs over and
@@ -706,9 +710,11 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   lists it no more, and a calibration that finds how far behind the song the microphone
   hears it, also once an output became slower while no take ran, and one that fails
   when that happens during it. Monitoring there, against a fake fast input:
-  headphones play the voice and tell its delay, every other output is refused before
-  an input opens, a voice later than its rule or of an unknown delay is refused
-  unheard and its input closed, an input that stands behind is opened again, a new
+  headphones play the voice and tell its delay, a voice opened on any other output
+  waits muted with no input open, tells each new kind of output and is heard once
+  headphones come, and an input that cannot open then is told, a voice later than
+  its rule or of an unknown delay is refused unheard and its input closed, an input
+  that stands behind is opened again, a new
   output that is the speaker is silent from its first call until headphones come
   back, with each new kind of refusal told once, a route that cannot be asked mutes
   it, an input a call of the output and 4 bursts behind is no lag, an input opened

@@ -15,6 +15,7 @@ import {
   type MonitoringOutput,
   type MonitoringRefusal,
   type MonitoringState,
+  type MonitoringUnavailable,
 } from '@musetric/engine';
 import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -60,10 +61,14 @@ const useRefusalText = () => {
 const useStatusText = (monitoring: MonitoringState): string | undefined => {
   const { t } = useTranslation();
   const describeRefusal = useRefusalText();
-  if (!engine.supports('monitoring')) {
-    return engine.opened.engine === 'browser'
-      ? t('pages.project.audioSettings.monitoring.browser')
-      : t('pages.project.audioSettings.monitoring.unsupported');
+  const unavailable: Record<MonitoringUnavailable, () => string> = {
+    needsAndroidApp: () =>
+      t('pages.project.audioSettings.monitoring.unavailable.needsAndroidApp'),
+    notOnThisDevice: () =>
+      t('pages.project.audioSettings.monitoring.unavailable.notOnThisDevice'),
+  };
+  if (monitoring.status === 'unavailable') {
+    return unavailable[monitoring.reason]();
   }
   if (monitoring.status === 'heard') {
     return t('pages.project.audioSettings.monitoring.delay', {
@@ -106,6 +111,11 @@ export const MonitoringControl: FC = () => {
         control={
           <Switch
             checked={on}
+            slotProps={{
+              input: {
+                'aria-describedby': status ? 'monitoring-status' : undefined,
+              },
+            }}
             onChange={(_, checked) => {
               if (!checked) {
                 engine.monitoring.close();
@@ -122,10 +132,12 @@ export const MonitoringControl: FC = () => {
       />
       {status && (
         <Typography
+          id='monitoring-status'
           variant='body2'
           sx={{
             color:
-              monitoring.status === 'heard' || !supported
+              monitoring.status === 'heard' ||
+              monitoring.status === 'unavailable'
                 ? 'text.secondary'
                 : 'warning.main',
           }}
@@ -135,12 +147,13 @@ export const MonitoringControl: FC = () => {
       )}
       {on && (
         <>
-          <Typography variant='body2'>
+          <Typography id='monitoring-level' variant='body2'>
             {t('pages.project.audioSettings.monitoring.level', {
               value: levelPercent,
             })}
           </Typography>
           <Slider
+            aria-labelledby='monitoring-level'
             min={0}
             max={100}
             step={5}
@@ -153,12 +166,13 @@ export const MonitoringControl: FC = () => {
               engine.monitoring.setLevel(value / 100);
             }}
           />
-          <Typography variant='body2'>
+          <Typography id='monitoring-reverb' variant='body2'>
             {t('pages.project.audioSettings.monitoring.reverb', {
               value: reverbPercent,
             })}
           </Typography>
           <Slider
+            aria-labelledby='monitoring-reverb'
             min={0}
             max={100}
             step={5}

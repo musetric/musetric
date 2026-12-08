@@ -26,17 +26,20 @@ const openingSchema = z.discriminatedUnion('kind', [
     deviceId: z.string(),
     delayMs: z.number(),
   }),
+  z.object({ kind: z.literal('muted'), refusal: refusalSchema }),
   z.object({ kind: z.literal('refused'), refusal: refusalSchema }),
 ]);
 
 export const monitoringSchema = z.object({
   type: z.literal('monitoring'),
+  opening: z.number(),
   delayMs: z.number().optional(),
   muted: refusalSchema.optional(),
 });
 
 export const monitoringLostSchema = z.object({
   type: z.literal('monitoringLost'),
+  opening: z.number(),
   reason: z.string(),
 });
 
@@ -50,9 +53,12 @@ type Request = (command: string, args?: InvokeArgs) => Promise<unknown>;
 export const createMonitoringBridge = (
   request: Request,
   listen: (listener: (event: Event) => void) => () => void,
+  listenEngineOpened: MonitoringBridge['listenEngineOpened'],
 ): MonitoringBridge => ({
-  openMonitoring: async (deviceId) =>
-    openingSchema.parse(await request('open_monitoring', { deviceId })),
+  openMonitoring: async (deviceId, opening) =>
+    openingSchema.parse(
+      await request('open_monitoring', { deviceId, opening }),
+    ),
   closeMonitoring: async () => {
     await request('close_monitoring');
   },
@@ -68,4 +74,5 @@ export const createMonitoringBridge = (
         listener(event);
       }
     }),
+  listenEngineOpened,
 });
