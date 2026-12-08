@@ -17,14 +17,29 @@ the open project, deletes it afterwards and writes the runs and `report.md` to
 | `pnpm --filter @musetric/measure measure:seek`    | silent | Seeks to far frames while playing: the time to the first sound and the range requests of the stems ([#1364](https://github.com/musetric/musetric/issues/1364))                                                                                                  |
 | `pnpm --filter @musetric/measure measure:frame`   | silent | The spectrogram's frames while playing and in a swipe of the progress bar, its screens against the ruler ([#1426](https://github.com/musetric/musetric/issues/1426))                                                                                            |
 
-On Android a measure build also hears through the app's own capture of the
+A measure build of an app hears through the app's own capture of the
 microphone, its chunks timed by the app's monotonic clock, straight into the
-stream of the raw capture, with no `AudioContext`: `measure:timing` plays the
+stream of the raw capture, with no `AudioContext`. With the native engine
+that capture is the engine's own input: in a take, and opened for the
+measurement where there is none, its quanta come to the page as the engine
+places them on the output's frames, before the processing of a phone's
+built-in microphone, timed by the output's clock. `measure:timing` plays the
 song 3 s aloud there, stops it and takes Stop to silence as the time from the
 call of Stop to the first 50 ms whose 10 ms windows all stay 40 dB below the
 last second of playing. The render to the sound is the output delay the
 playhead assumed, as reported plus the calibration, and the playhead's error
 against the heard click.
+
+`measure:timing` also gives the take's end against the cursor at Stop
+([#1602](https://github.com/musetric/musetric/issues/1602)): the end is the
+furthest frame the take's pieces reach on the song, the cursor the frame it
+rests on after Stop, and both are given against the frame shown at the call of
+Stop too. A take of the native engine is heard by the engine alone, so the
+command opens the measure capture beside it where the page has one, in the
+Android and Mac apps, and closes it at Stop; the iPhone has none and hears only
+through the take. The capture feeds only the measurements, never the take or
+its spectrogram, and `--unheard` leaves it closed to compare the take without
+it.
 
 A command that plays aloud measures with the calibration stored for the setup
 and stops before it plays when there is none, unless the engine has no microphone;
@@ -75,12 +90,10 @@ before the [app's commands](../app/readme.md#commands).
 - **One open page carries the measurements.** The pages of one origin share the
   channel of their workers, so a command stops when it finds two.
 
-- Android: `frontendMeasure=true pnpm build:android`, then
-  `pnpm start:android <serial> --install`. The APK is Musetric Dev, whose
-  WebView can be inspected; the command forwards its socket with `adb`.
-- Android with the native engine:
-  `frontendMeasure=true pnpm build:android --features native-engine,measure`,
-  whose feature `measure` gives the engine its gain and its fault.
+- Android: `frontendMeasure=true pnpm build:android --features measure`, then
+  `pnpm start:android <serial> --install`. The APK is Musetric Dev with the
+  native engine, whose WebView can be inspected; the command forwards its socket
+  with `adb`, and the feature `measure` gives the engine its gain and its fault.
 - Chrome: the frontend run with `frontendMeasure=true` and Chrome with
   `--remote-debugging-port=9334`, then `--device chrome`.
 - Desktop app: `frontendMeasure=true pnpm build:app`, started with
@@ -105,8 +118,13 @@ before the [app's commands](../app/readme.md#commands).
 
 The page answers over the binding of `Runtime.addBinding` on Android, in Chrome
 and in the desktop app, and over a socket to port 9336 on the Mac, whose WebView
-no command can inspect. On the iPhone the command asks for the answers every
-50 ms, since WebKit has no such binding. A tap or a swipe on the Mac and the
+no command can inspect; the socket's address carries the hash of the page's
+sources, and the command leaves alone a page of other sources, such as another
+measure build that runs for other work.
+On the iPhone the command asks for the answers every
+50 ms, since WebKit has no such binding. The page finds its way when it runs,
+not from the build's platform, so a frontend built apart from Tauri's command
+answers too. A tap or a swipe on the Mac and the
 iPhone is played in the page as pointer events, `isTrusted` false, a mouse on the
 Mac and a touch on the iPhone, not through WebKit's input pipeline as CDP's input
 goes through Chromium's.

@@ -4,14 +4,17 @@ import {
   type EngineMicrophoneAccess,
 } from './audioSession/access.js';
 import { createEngineAudioSession } from './audioSession/index.js';
-import { type CapturedChunkListener } from './audioSession/timedMicrophone.js';
+import {
+  type CapturedChunkListener,
+  type CapturedListeners,
+} from './audioSession/timedMicrophone.js';
 import {
   createEngineCalibration,
   type EngineCalibration,
 } from './calibration/index.js';
 import { createStore, type ReadonlyStore } from './common/store.js';
 import { createBrowserEngineParts } from './engineKind.js';
-import { createCapturedTap } from './measure/capturedTap.js';
+import { type CapturedTap, createCapturedTap } from './measure/capturedTap.js';
 import { createProtocolTap } from './measure/protocolTap.js';
 import { nativeEngineChosen } from './native/bridge.js';
 import { createNativeEngineParts } from './native/nativeEngine.js';
@@ -47,6 +50,17 @@ const createAudioContext = () =>
       ? androidOutputBufferSeconds
       : 'interactive',
   });
+
+const createCapturedListeners = (
+  previewLiveTake: CapturedChunkListener,
+  capturedTap: CapturedTap | undefined,
+): CapturedListeners => ({
+  onCaptured: (chunk) => {
+    previewLiveTake(chunk);
+    capturedTap?.push(chunk);
+  },
+  onMeasured: capturedTap?.push,
+});
 
 export type EngineMeasurePoints = {
   listenProtocol: (listener: EngineTapListener) => () => void;
@@ -98,13 +112,12 @@ export const createEngine = (): Engine => {
   const systemSession = createEngineAudioSession(
     getContext,
     outputClock,
-    (chunk) => {
+    createCapturedListeners((chunk) => {
       spectrogram.previewLiveTake(chunk);
-      capturedTap?.push(chunk);
-    },
+    }, capturedTap),
   );
   const audioSession =
-    parts.hearThroughEngine?.(systemSession) ?? systemSession;
+    parts.hearThroughEngine?.(systemSession, capturedTap) ?? systemSession;
   const audioOutput = parts.createAudioOutput(
     audioSession.routesOutputBySystem === true,
   );
@@ -188,6 +201,7 @@ export const createEngine = (): Engine => {
       },
       onUnmounted: () => {
         ref.player.setRange(undefined);
+        void ref.player.recover();
       },
     }),
     player: createEnginePlayer({

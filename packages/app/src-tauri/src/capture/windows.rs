@@ -11,7 +11,7 @@ use std::{
 
 use wasapi::{
     AudioCaptureClient, AudioClient, AudioClientProperties, AudioClock, Device, DeviceEnumerator,
-    DeviceEventCallbacks, DeviceEventRegistration, Direction, Handle, SampleType, StreamMode,
+    DeviceEventCallbacks, DeviceEventRegistration, Direction, Handle, Role, SampleType, StreamMode,
     StreamOption, WasapiError, WaveFormat, deinitialize, initialize_mta,
 };
 
@@ -332,8 +332,10 @@ fn register(on_change: ChangeSink) -> Result<DeviceEventRegistration, Failure> {
     callbacks.set_device_removed_callback(move |_| removed());
     let state = Arc::clone(&notify);
     callbacks.set_device_state_callback(move |_, _| state());
-    callbacks.set_default_device_callback(move |direction, _, _| {
-        if direction == Direction::Capture {
+    callbacks.set_default_device_callback(move |direction, role, _| {
+        if direction == Direction::Capture
+            || (direction == Direction::Render && role == Role::Console)
+        {
             notify();
         }
     });
