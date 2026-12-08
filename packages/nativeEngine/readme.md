@@ -314,10 +314,12 @@ messenger does the rest:
   the place of both. A quantum that did not reach the messenger fails it, since a
   click could have been in it, and so does a round trip that moved during it, since
   its clicks would be measured through two; the page, told of the move first, stops
-  the calibration as one whose output changed. Each `Notice` goes with the round
-  trip through which it heard, and the page saves the latency against that one: a
-  round trip that moves after the `Done` can reach the page before it keeps the
-  latency, which was measured through the old one.
+  the calibration as one whose output changed. A `Failed` names which of these, or
+  a failed audio thread, or an input that is not finite, and the page logs that
+  reason. Each `Notice` goes with the round trip through which it heard, and the
+  page saves the latency against that one: a round trip that moves after the `Done`
+  can reach the page before it keeps the latency, which was measured through the
+  old one.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`, and on macOS and iOS those of the microphone's callback in the

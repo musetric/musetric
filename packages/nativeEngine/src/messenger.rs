@@ -25,6 +25,7 @@ use crate::{
 const PERIOD: Duration = Duration::from_millis(5);
 const CLOCK_PERIOD: Duration = Duration::from_millis(100);
 const WORDS_RESERVE: usize = 4_096;
+pub(crate) const AUDIO_THREAD_FAILED: &str = "the native engine's audio thread failed";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Clock {
@@ -193,10 +194,10 @@ impl Messenger {
         }
         let lost = self.events.lost_words();
         if lost == 0 {
-            self.page.failed("the native engine's audio thread failed");
+            self.page.failed(AUDIO_THREAD_FAILED);
         } else {
             self.page.failed(&format!(
-                "the native engine's audio thread failed, and {lost} words of its events were lost"
+                "{AUDIO_THREAD_FAILED}, and {lost} words of its events were lost"
             ));
         }
     }

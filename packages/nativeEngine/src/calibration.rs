@@ -16,9 +16,15 @@ use crate::{
     messenger::Clock,
     tap::{Tap, Tapping},
 };
-use crate::{messenger::Page, output::SAMPLE_RATE, pages::Data};
+use crate::{
+    messenger::{AUDIO_THREAD_FAILED, Page},
+    output::SAMPLE_RATE,
+    pages::Data,
+};
 
 const HEARD_QUANTA: usize = 512;
+const LOST: &str = "the engine lost a part of the input";
+const MOVED: &str = "the microphone hears farther behind the song than when the calibration began";
 const LEVEL_QUANTA: usize = 8;
 const POISONED: &str = "the native engine's state is poisoned";
 const RATE: f64 = SAMPLE_RATE as f64;
@@ -154,20 +160,24 @@ impl Calibrating {
         let moved = known
             .zip(heard.latency_frames)
             .is_some_and(|(first, now)| first.to_bits() != now.to_bits());
-        match expected {
-            None => self.session.start(heard.at / RATE, self.search_offset),
-            Some(next) if heard.at > next || moved => {
-                page.calibrated(&Notice::Failed, known);
-                return true;
+        let failed = match expected {
+            None => {
+                self.session.start(heard.at / RATE, self.search_offset);
+                None
             }
-            Some(_) => {}
+            Some(next) if heard.at > next => Some(LOST),
+            Some(_) => moved.then_some(MOVED),
+        };
+        if let Some(reason) = failed {
+            page.calibrated(&Notice::Failed { reason }, known);
+            return true;
         }
         let samples = heard.samples.as_ref().map(Samples::as_slice);
         self.session.process(heard.at, samples, &mut [0.0; QUANTUM]);
         let mut over = false;
         let latency_frames = self.latency_frames;
         self.session.drain(|notice| {
-            over |= matches!(notice, Notice::Done { .. } | Notice::Failed);
+            over |= matches!(notice, Notice::Done { .. } | Notice::Failed { .. });
             page.calibrated(notice, latency_frames);
         });
         over
@@ -225,8 +235,10 @@ impl Listener {
 
     pub(crate) fn fail(&mut self) {
         if let Some(calibrating) = &self.calibrating {
-            self.page
-                .calibrated(&Notice::Failed, calibrating.latency_frames);
+            let failed = Notice::Failed {
+                reason: AUDIO_THREAD_FAILED,
+            };
+            self.page.calibrated(&failed, calibrating.latency_frames);
             self.stop();
         }
     }
@@ -327,7 +339,7 @@ mod tests {
         render::QUANTUM,
     };
 
-    use super::{Calibrating, Heard, LEVEL_QUANTA, Level, QUANTUM_FRAMES, RATE};
+    use super::{Calibrating, Heard, LEVEL_QUANTA, LOST, Level, MOVED, QUANTUM_FRAMES, RATE};
     use crate::messenger::Noted;
 
     const ROUND_TRIP: f64 = 8_640.0;
@@ -370,18 +382,14 @@ mod tests {
         let heard = [(0.0, ROUND_TRIP), (1.0, ROUND_TRIP), (2.0, ROUND_TRIP)];
         assert_eq!(hear_each(heard), (vec![false; 3], Vec::new()));
         let unheard = [(0.0, ROUND_TRIP), (1.0, ROUND_TRIP), (3.0, ROUND_TRIP)];
-        assert_eq!(
-            hear_each(unheard),
-            (vec![false, false, true], vec![Notice::Failed])
-        );
+        let failed = Notice::Failed { reason: LOST };
+        assert_eq!(hear_each(unheard), (vec![false, false, true], vec![failed]));
     }
 
     #[test]
     fn fails_a_calibration_whose_round_trip_moved() {
         let moved = [(0.0, ROUND_TRIP), (1.0, ROUND_TRIP), (2.0, 16_640.0)];
-        assert_eq!(
-            hear_each(moved),
-            (vec![false, false, true], vec![Notice::Failed])
-        );
+        let failed = Notice::Failed { reason: MOVED };
+        assert_eq!(hear_each(moved), (vec![false, false, true], vec![failed]));
     }
 }

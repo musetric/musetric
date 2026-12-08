@@ -157,12 +157,13 @@ describe('a calibration through the native engine', () => {
     expect(stage.asked.at(-1)).toEqual(['stopCalibration', undefined]);
   });
 
-  it('fails when the engine lost a part of the input', async () => {
+  it('fails for the reason the engine names', async () => {
     const stage = createStage();
     const measuring = stage.measure();
-    const failed = expect(measuring).rejects.toThrow('lost a part');
+    const reason = "the native engine's audio thread failed";
+    const failed = expect(measuring).rejects.toThrow(reason);
     await vi.advanceTimersByTimeAsync(1);
-    stage.post({ type: 'calibration', notice: { kind: 'failed' } });
+    stage.post({ type: 'calibration', notice: { kind: 'failed', reason } });
     await failed;
     expect(stage.listening()).toBe(0);
   });
@@ -316,7 +317,9 @@ describe('a calibration of the native engine in the dialog', () => {
       expect(asked).toEqual([6240]);
     });
     post({ type: 'roundTrip', microphone: 1, latencyFrames: 16_640 });
-    post({ type: 'calibration', notice: { kind: 'failed' } });
+    const reason =
+      'the microphone hears farther behind the song than when the calibration began';
+    post({ type: 'calibration', notice: { kind: 'failed', reason } });
     post({ type: 'calibration', notice: measured });
 
     await expect(calibrating).resolves.toBe(false);

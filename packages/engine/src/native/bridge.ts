@@ -86,7 +86,7 @@ const calibrationSchema = z.object({
       outcome: outcomeSchema,
       roundTripFrameCount: z.number().optional(),
     }),
-    z.object({ kind: z.literal('failed') }),
+    z.object({ kind: z.literal('failed'), reason: z.string() }),
   ]),
 });
 

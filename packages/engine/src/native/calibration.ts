@@ -36,7 +36,7 @@ export const createNativeCalibration = (
       } else if (notice.kind === 'done') {
         handlers.done(notice);
       } else {
-        handlers.failed({ message: 'the engine lost a part of the input' });
+        handlers.failed({ message: notice.reason });
       }
     });
     try {

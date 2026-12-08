@@ -22,7 +22,7 @@ fn wait_for_end<const N: usize>(studio: &Studio<N>) -> Notice {
         let notices = held(&studio.page.notices);
         let end = notices
             .iter()
-            .find(|notice| matches!(notice, Notice::Done { .. } | Notice::Failed));
+            .find(|notice| matches!(notice, Notice::Done { .. } | Notice::Failed { .. }));
         end.cloned()
     })
 }
@@ -160,7 +160,7 @@ fn fails_a_calibration_whose_round_trip_moved() {
             let notices = held(&page.notices);
             let failed = notices
                 .iter()
-                .any(|notice| matches!(notice, Notice::Failed));
+                .any(|notice| matches!(notice, Notice::Failed { .. }));
             telling.send(failed).ok();
         }),
         ..studio.request()
@@ -187,7 +187,8 @@ fn fails_a_calibration_whose_round_trip_moved() {
     let moved = told.recv_timeout(Duration::from_millis(2_000));
     let failed = moved.expect("the round trip moves");
     assert!(!failed, "the page hears of the failure before the move");
-    assert_eq!(wait_for_end(&studio), Notice::Failed);
+    let reason = "the microphone hears farther behind the song than when the calibration began";
+    assert_eq!(wait_for_end(&studio), Notice::Failed { reason });
 }
 
 #[test]
@@ -204,7 +205,8 @@ fn fails_a_calibration_whose_engine_failed() {
         .measure(None, true)
         .expect("the fault is sent");
 
-    assert_eq!(wait_for_end(&studio), Notice::Failed);
+    let reason = "the native engine's audio thread failed";
+    assert_eq!(wait_for_end(&studio), Notice::Failed { reason });
 }
 
 #[test]
