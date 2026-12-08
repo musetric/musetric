@@ -80,6 +80,7 @@ mod tests {
         opened: f64,
         lost: f64,
         samples: Vec<f32>,
+        written: Vec<f64>,
     }
 
     impl Heard {
@@ -88,12 +89,27 @@ mod tests {
             clippy::cast_sign_loss,
             reason = "a negative frame is not heard, and the others are few"
         )]
-        fn at(&self, time: f64) -> Option<f32> {
+        fn slot(&self, time: f64) -> Option<usize> {
             let frame = (time - self.opened) * FRAMES_PER_MS - self.delay;
-            let sounds = frame >= 0.0 && time < self.lost;
-            sounds
-                .then(|| self.samples.get(frame as usize).copied())
+            (frame >= 0.0 && time < self.lost).then_some(frame as usize)
+        }
+
+        fn meant(&self, time: f64) -> Option<f32> {
+            self.samples.get(self.slot(time)?).copied()
+        }
+
+        fn at(&self, time: f64) -> Option<f32> {
+            let index = self.slot(time)?;
+            let written = *self.written.get(index / BURST)?;
+            let read = time - self.delay / FRAMES_PER_MS;
+            (written <= read)
+                .then(|| self.samples.get(index).copied())
                 .flatten()
+        }
+
+        fn wants(&self, time: f64) -> bool {
+            let due = (time - self.opened) * FRAMES_PER_MS + AHEAD;
+            self.lost.is_infinite() && frames(self.samples.len()) < due
         }
     }
 
@@ -128,10 +144,20 @@ mod tests {
             failure.as_ref().expect("an output is open").report(LOST);
         }
 
-        fn at(&self, time: f64) -> f32 {
+        fn find(&self, time: f64, read: fn(&Heard, f64) -> Option<f32>) -> f32 {
             let streams = locked(&self.streams);
-            let mut sounding = streams.iter().filter_map(|stream| locked(stream).at(time));
+            let mut sounding = streams
+                .iter()
+                .filter_map(|stream| read(&locked(stream), time));
             sounding.find(|sample| *sample != 0.0).unwrap_or(0.0)
+        }
+
+        fn at(&self, time: f64) -> f32 {
+            self.find(time, Heard::at)
+        }
+
+        fn meant(&self, time: f64) -> f32 {
+            self.find(time, Heard::meant)
         }
 
         fn wait_sound(&self) {
@@ -162,14 +188,14 @@ mod tests {
     }
 
     fn play_to_the_end(audio: &AudioThread, heard: &Mutex<Heard>, stopped: &AtomicBool) {
-        let opened = locked(heard).opened;
         while !stopped.load(Ordering::SeqCst) {
-            while frames(locked(heard).samples.len()) < (now_ms() - opened) * FRAMES_PER_MS + AHEAD
-            {
+            while locked(heard).wants(now_ms()) {
                 let mut samples = [1.0; 2 * BURST];
                 audio.render(&mut samples);
                 let left = samples.chunks(2).map(|frame| frame[0]);
-                locked(heard).samples.extend(left);
+                let mut held = locked(heard);
+                held.samples.extend(left);
+                held.written.push(now_ms());
             }
             thread::sleep(Duration::from_millis(1));
         }
@@ -204,6 +230,7 @@ mod tests {
                 opened: now_ms(),
                 lost: f64::INFINITY,
                 samples: Vec::new(),
+                written: Vec::new(),
             }));
             locked(&stage.streams).push(Arc::clone(&heard));
             if kind == Kind::Dies {
@@ -502,10 +529,10 @@ mod tests {
         fn beside(&self, time: f64, cursor: f64) -> bool {
             let first = self.back + 8.0;
             let sample = self.stage.at(time);
-            if sample != 0.0 && (time <= self.lost || time >= first) {
-                return (cursor - nearest_turn(sample, cursor)).abs() < CLOSE;
+            if time <= self.lost || time >= first {
+                return sample == 0.0 || (cursor - nearest_turn(sample, cursor)).abs() < CLOSE;
             }
-            let start = nearest_turn(self.stage.at(first), cursor) - 8.0 * FRAMES_PER_MS;
+            let start = nearest_turn(self.stage.meant(first), cursor) - 8.0 * FRAMES_PER_MS;
             (cursor - start).abs() < CLOSE + self.delay + AHEAD
         }
 
@@ -543,7 +570,7 @@ mod tests {
         seen.hears_of_the_return_first(stage);
 
         let back = milliseconds(lost + 1.0, until)
-            .find(|time| stage.at(*time) != 0.0)
+            .find(|time| stage.meant(*time) != 0.0)
             .expect("the sound is back");
         let found = Return {
             stage,
@@ -606,7 +633,7 @@ mod tests {
         assert!(held.opened + sounded / FRAMES_PER_MS < held.lost, "cut off");
         drop(held);
         let began = milliseconds(from, paused)
-            .find(|time| stage.at(*time) != 0.0)
+            .find(|time| stage.meant(*time) != 0.0)
             .expect("the song sounded");
         let settled = |time: f64| (time > began + 20.0 && time < paused) || time > back + 20.0;
         let follows = |late: f64| {
