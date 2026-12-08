@@ -18,11 +18,18 @@ export type Heard = {
   standing: boolean;
 };
 
-type ReadHeard = (context: AudioContext, nowMs: number) => Heard;
+type ReadHeard = (
+  context: AudioContext,
+  nowMs: number,
+  keptDelay?: number,
+) => Heard;
 
-const readHeardByLatency: ReadHeard = (context, nowMs) => ({
+const readHeardByLatency: ReadHeard = (context, nowMs, keptDelay) => ({
   contextTime:
-    context.currentTime - (context.outputLatency || 0) - context.baseLatency,
+    context.currentTime -
+    (context.outputLatency > 0
+      ? context.outputLatency + context.baseLatency
+      : (keptDelay ?? context.baseLatency)),
   performanceMs: nowMs,
   reported: false,
   standing: false,
