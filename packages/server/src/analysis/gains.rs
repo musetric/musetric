@@ -1,7 +1,10 @@
 use musetric_db::{MasterType, StemLoudness};
 use musetric_dsp::loudness::{LeadVisualLoudness, Loudness};
 
-const SOURCE_TARGET_LUFS: f64 = -16.0;
+#[cfg(test)]
+mod tests;
+
+const SOURCE_TARGET_LUFS: f64 = -14.0;
 const SOURCE_TRUE_PEAK_CEILING_DB: f64 = -1.0;
 const SOURCE_GAIN_MINIMUM_DB: f64 = -12.0;
 const SOURCE_GAIN_MAXIMUM_DB: f64 = 18.0;
@@ -21,6 +24,16 @@ pub(crate) fn plain_loudness(stem: MasterType, loudness: Loudness) -> StemLoudne
         stem,
         integrated_lufs: loudness.integrated_loudness_db,
         true_peak_db: loudness.true_peak_db,
+        p95_rms_db: None,
+    }
+}
+
+pub(crate) fn source_loudness_at(loudness: Loudness, stems_scale: f64) -> StemLoudness {
+    let shift = 20.0 * libm::log10(stems_scale);
+    StemLoudness {
+        stem: MasterType::Source,
+        integrated_lufs: loudness.integrated_loudness_db + shift,
+        true_peak_db: loudness.true_peak_db + shift,
         p95_rms_db: None,
     }
 }

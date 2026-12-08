@@ -1,5 +1,4 @@
 import { type VocalsPinGraph } from '../runtime/modelGraphs.js';
-import { type StemValues } from '../separation/separationStems.js';
 
 export const separateApiName = 'musetricAiSeparate';
 
@@ -20,5 +19,5 @@ export type BrowserSeparateRequest = {
 };
 
 export type BrowserSeparateResult = {
-  scales: StemValues;
+  scale: number;
 };

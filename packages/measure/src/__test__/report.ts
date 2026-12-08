@@ -90,15 +90,34 @@ const formatStopToSilence = (silence: TimingResult['stopToSilence']) => {
   return `not measured: ${silence.unmeasured}`;
 };
 
+const formatTakeEnd = (takeEnd: TimingResult['takeEnd']) => {
+  if (!takeEnd) {
+    return 'no take';
+  }
+  if ('unmeasured' in takeEnd) {
+    return `not measured: ${takeEnd.unmeasured}`;
+  }
+  return `${formatSigned(takeEnd.againstCursorMs, 1)} ms; after Stop the cursor ${formatSigned(takeEnd.cursorAfterStopMs, 1)} ms, the take ${formatSigned(takeEnd.takeAfterStopMs, 1)} ms`;
+};
+
+const formatRenderToSound = (result: TimingResult) =>
+  result.playhead.count === 0
+    ? 'none'
+    : `${formatNumber(result.renderToSoundMs, 1)} ms`;
+
 export const formatTimingTable = (results: readonly TimingResult[]) =>
   [
-    '| Tempo | Heard clicks | Playhead against the heard click | Render to sound | Take against the beats | Stop to silence |',
-    '| --- | ---: | ---: | ---: | ---: | ---: |',
+    "| Tempo | Heard clicks | Playhead against the heard click | Render to sound | Take against the beats | Take's end against the cursor at Stop | Stop to silence |",
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
     ...results.map((result) => {
       const take = result.take
         ? `${formatSignedSpread(result.take)}, ${result.take.count} matched`
         : 'no take: this engine records nothing';
-      return `| ${result.tempo} | ${result.heardClickCount} | ${formatSignedSpread(result.playhead)}, ${result.playhead.count} matched | ${formatNumber(result.renderToSoundMs, 1)} ms | ${take} | ${formatStopToSilence(result.stopToSilence)} |`;
+      const heard =
+        result.unheard === undefined
+          ? `${result.heardClickCount}`
+          : `${result.heardClickCount}, unheard: ${result.unheard}`;
+      return `| ${result.tempo} | ${heard} | ${formatSignedSpread(result.playhead)}, ${result.playhead.count} matched | ${formatRenderToSound(result)} | ${take} | ${formatTakeEnd(result.takeEnd)} | ${formatStopToSilence(result.stopToSilence)} |`;
     }),
   ].join('\n');
 

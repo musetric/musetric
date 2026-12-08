@@ -159,6 +159,51 @@ describe('timed microphone runtime', () => {
     expect(largestError(after, 0)).toBeLessThan(0.01);
   });
 
+  it('fades out where the microphone pauses for longer than the delay', () => {
+    const runtime = createTimedMicrophoneRuntime(
+      loadTestCapture(),
+      rate,
+      () => undefined,
+    );
+    const pauseFrom = 50 * chunkSize;
+    const pauseUntil = 63 * chunkSize;
+    const frames = Array.from(
+      { length: Math.round((3 * rate) / chunkSize) },
+      (_, index) => index * chunkSize,
+    ).filter((frame) => frame < pauseFrom || frame >= pauseUntil);
+    const output = new Float32Array(3 * rate);
+    let next = 0;
+    for (let now = 0; now < output.length; now += blockSize) {
+      while (
+        next < frames.length &&
+        captureStart + frames[next] + chunkSize + deliveryFrames <= now
+      ) {
+        const frame = frames[next];
+        runtime.push({
+          frame,
+          at: captureStart + frame + delay,
+          sampleRate: rate,
+          samples: Float32Array.from(
+            { length: chunkSize },
+            (_, index) => frame + index,
+          ),
+        });
+        next += 1;
+      }
+      runtime.process(output.subarray(now, now + blockSize), now);
+    }
+    const heard = (frame: number) => captureStart + frame + delay;
+    const steps = output
+      .subarray(rate)
+      .map((value, index) => Math.abs(value - output[rate + index - 1]));
+    expect(Math.max(...steps)).toBeLessThan((2 * pauseUntil) / fadeFrames);
+    expect(
+      output
+        .subarray(heard(pauseFrom) + fadeFrames, heard(pauseUntil) - fadeFrames)
+        .every((value) => value === 0),
+    ).toBe(true);
+  });
+
   it('reports ready once the first captured sample plays', () => {
     let readyCount = 0;
     simulate({

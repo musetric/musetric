@@ -8,8 +8,8 @@ use std::{
     },
 };
 
-use musetric_db::{MasterType, NewStems, PendingJob, blob_path};
-use musetric_dsp::{loudness::Loudness, resample::SampleRates};
+use musetric_db::{MasterType, NewStems, PendingJob, StemLoudness, blob_path};
+use musetric_dsp::resample::SampleRates;
 use musetric_gpu::{
     ExecutorPhase, ExecutorSession, ExecutorSessionOptions, PhaseSink, UnitSession,
 };
@@ -27,7 +27,7 @@ use crate::{
         browser::{
             Failure, count_frames, decode_reporter, ensure_files, require_executor, show_phase,
         },
-        gains::{lead_loudness, plain_loudness},
+        gains::{lead_loudness, plain_loudness, source_loudness_at},
         models::VOCALS,
         separation_sink::{
             FRAME_BYTES, SeparationSink, SinkCheckpoint, SinkCursor, SinkOptions, SinkStem,
@@ -45,7 +45,7 @@ use crate::{
 const LABEL: &str = "Headless stem separation";
 const API_NAME: &str = "musetricAiSeparate";
 const PASS: &str = "vocals";
-const CHECKPOINT_FORMAT: &str = "separation-stems-v2";
+const CHECKPOINT_FORMAT: &str = "separation-stems-v3";
 const MIXTURE_NAME: &str = "mixture.f32";
 const MODEL: &str = "model";
 const MODEL_DATA: &str = "modelData";
@@ -54,7 +54,7 @@ const STEREO: u64 = 2;
 const NOT_ACTIVE: &str = "the attempt is not active";
 const NO_AUDIO: &str = "The decoder produced no audio data";
 const UNFINISHED: &str = "the separation answered before its stems covered the track";
-const NO_SCALES: &str = "the separation answered without the scales of its stems";
+const NO_SCALE: &str = "the separation answered without the scale of its stems";
 
 struct Separated {
     instrumental: StemFiles,
@@ -91,15 +91,8 @@ impl Separated {
 }
 
 #[derive(Deserialize)]
-struct StemScales {
-    instrumental: f64,
-    lead: f64,
-    backing: f64,
-}
-
-#[derive(Deserialize)]
 struct SeparationAnswer {
-    scales: StemScales,
+    scale: f64,
 }
 
 struct Mixture {
@@ -144,8 +137,14 @@ async fn separate(
             .map_err(Failure::from)
     };
     let produced = process_stems(running, job, stems, sample_rate);
-    let (source_loudness, ()) = tokio::try_join!(source_analysis, produced)?;
-    store(running, stems, sample_rate, source_loudness).await
+    let (source_loudness, scale) = tokio::try_join!(source_analysis, produced)?;
+    store(
+        running,
+        stems,
+        sample_rate,
+        source_loudness_at(source_loudness, scale),
+    )
+    .await
 }
 
 async fn process_stems(
@@ -153,8 +152,8 @@ async fn process_stems(
     job: &PendingJob,
     stems: &Separated,
     sample_rate: u32,
-) -> Result<(), Failure> {
-    let scales = separate_stems(running, job, stems).await?;
+) -> Result<f64, Failure> {
+    let scale = separate_stems(running, job, stems).await?;
     (running.report)(StepPhase::Saving);
     let model_rate = running.context.pins.separation.model.sample_rate;
     let rates = SampleRates {
@@ -162,9 +161,9 @@ async fn process_stems(
         output: sample_rate,
     };
     tokio::try_join!(
-        stems.instrumental.encode(rates, scales.instrumental),
-        stems.lead.encode(rates, scales.lead),
-        stems.backing.encode(rates, scales.backing),
+        stems.instrumental.encode(rates, scale),
+        stems.lead.encode(rates, scale),
+        stems.backing.encode(rates, scale),
     )?;
     let pcm = running.context.storage.pcm.as_ref();
     tokio::try_join!(
@@ -172,14 +171,14 @@ async fn process_stems(
         stems.lead.write_peaks(pcm, sample_rate),
         stems.backing.write_peaks(pcm, sample_rate),
     )?;
-    Ok(())
+    Ok(scale)
 }
 
 async fn separate_stems(
     running: &StageRun<'_>,
     job: &PendingJob,
     stems: &Separated,
-) -> Result<StemScales, Failure> {
+) -> Result<f64, Failure> {
     let context = running.context;
     let pin = &context.pins.separation;
     let cached = VOCALS.cached(&pin.model, &context.models_path);
@@ -249,11 +248,11 @@ async fn separate_stems(
     };
     let outcome = drive(running, &session, &separation, &mut reported).await;
     drop(session);
-    let scales = outcome?;
+    let scale = outcome?;
     if sink.cursor()?.frames != mixture.frames {
         return Err(Failure::Refused(UNFINISHED.to_owned()));
     }
-    Ok(scales)
+    Ok(scale)
 }
 
 async fn drive(
@@ -261,7 +260,7 @@ async fn drive(
     session: &ExecutorSession,
     separation: &SeparationJob<'_>,
     reported: &mut mpsc::UnboundedReceiver<ExecutorPhase>,
-) -> Result<StemScales, Failure> {
+) -> Result<f64, Failure> {
     let pin = &running.context.pins.separation;
     session.wait_ready().await?;
     (running.report)(StepPhase::Loading { progress: None });
@@ -297,8 +296,8 @@ async fn drive(
             finished = &mut answered => {
                 let value = finished.map_err(Failure::from)?;
                 return serde_json::from_value::<SeparationAnswer>(value)
-                    .map(|answer| answer.scales)
-                    .map_err(|_| Failure::Refused(NO_SCALES.to_owned()));
+                    .map(|answer| answer.scale)
+                    .map_err(|_| Failure::Refused(NO_SCALE.to_owned()));
             }
             Some(phase) = reported.recv() => {
                 if let ExecutorPhase::Running { unit_count: count, .. } = phase {
@@ -413,7 +412,7 @@ async fn store(
     running: &StageRun<'_>,
     stems: &Separated,
     sample_rate: u32,
-    source_loudness: Loudness,
+    source: StemLoudness,
 ) -> Result<(), Failure> {
     let context = running.context;
     let pcm = context.storage.pcm.as_ref();
@@ -425,7 +424,7 @@ async fn store(
     let separated = NewStems {
         project_id: running.project_id,
         loudness: vec![
-            plain_loudness(MasterType::Source, source_loudness),
+            source,
             plain_loudness(MasterType::Instrumental, instrumental),
             lead_loudness(&lead),
             plain_loudness(MasterType::Backing, backing),
