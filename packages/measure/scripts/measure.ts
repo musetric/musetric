@@ -22,6 +22,7 @@ type MeasureRequest = {
   reanalyze: boolean;
   calibrate: boolean;
   takeOnly: boolean;
+  unheard: boolean;
   seconds: number;
   cycles: number;
   seeks: number;
@@ -70,6 +71,7 @@ options
   --double <ms>                      seek: first seek to another far frame this many ms before each seek (default: 0, none)
   --take-seconds <n>                 the sound take with the song (default: 60)
   --take-only                        sound: only the take with the song, without the file comparison
+  --unheard                          timing: leave the measure capture closed during a native take, to compare the take without it
   --volume <dB>                      gain of the file the PC plays (default: 0)
   --signal <wav>                     a file to play instead of the generated one`;
 
@@ -114,6 +116,7 @@ const parseOptions = (argv: string[]) => {
         reanalyze: { type: 'boolean', default: false },
         calibrate: { type: 'boolean', default: false },
         'take-only': { type: 'boolean', default: false },
+        unheard: { type: 'boolean', default: false },
         seconds: { type: 'string', default: '20' },
         cycles: { type: 'string', default: '3' },
         seeks: { type: 'string', default: '20' },
@@ -144,6 +147,11 @@ const readRequest = (argv: string[]): MeasureRequest => {
       `measure:${command} plays nothing aloud and uses no calibration: --calibrate is for timing, delay and sound`,
     );
   }
+  if (values.unheard && command !== 'timing') {
+    throw new Error(
+      '--unheard is for timing, the only command that hears a take',
+    );
+  }
   if (kind === 'mac' && values.port !== undefined) {
     throw new Error(
       '--device mac takes no --port: the page of its measure build connects to 9336',
@@ -162,6 +170,7 @@ const readRequest = (argv: string[]): MeasureRequest => {
     reanalyze: values.reanalyze,
     calibrate: values.calibrate,
     takeOnly: values['take-only'],
+    unheard: values.unheard,
     seconds: Number(values.seconds),
     cycles: Number(values.cycles),
     seeks: Number(values.seeks),
