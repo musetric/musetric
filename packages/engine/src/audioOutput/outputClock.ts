@@ -12,6 +12,7 @@ import {
   type OutputClockBasis,
   reportedLatencyReaders,
 } from './outputClockBasis.js';
+import { createOutputRender } from './outputRender.js';
 import { createOutputRest } from './outputRest.js';
 import { readClockOffset, readReportedOffsets } from './outputTimestamp.js';
 
@@ -81,6 +82,15 @@ export const createEngineOutputClock = (
     context.currentTime,
     performance.now(),
   );
+  const render = createOutputRender(context.currentTime);
+
+  const followRender = (nowMs: number) => {
+    const state = render.observe(context.currentTime, nowMs);
+    if (state === 'starts') {
+      contextOffsets.length = 0;
+    }
+    return state !== 'stands';
+  };
 
   const clearSamples = () => {
     renderAheads.length = 0;
@@ -163,6 +173,9 @@ export const createEngineOutputClock = (
     }
     const nowMs = performance.now();
     stall.observe(context.currentTime, nowMs);
+    if (!followRender(nowMs)) {
+      return;
+    }
     pushWithin(
       contextOffsets,
       context.currentTime - (performance.timeOrigin + nowMs) / 1000,
@@ -246,7 +259,9 @@ export const createEngineOutputClock = (
 
   const observeStall = () => {
     if (context.state === 'running') {
-      stall.observe(context.currentTime, performance.now());
+      const nowMs = performance.now();
+      stall.observe(context.currentTime, nowMs);
+      followRender(nowMs);
     }
   };
 
@@ -254,7 +269,7 @@ export const createEngineOutputClock = (
     if (isResting()) {
       return restObserveMs;
     }
-    return standing || (refilling && !hold.read())
+    return standing || render.stands() || (refilling && !hold.read())
       ? refillIntervalMs
       : sampleIntervalMs;
   };
@@ -287,6 +302,10 @@ export const createEngineOutputClock = (
       hold.resume();
     }
     contextOffsets.length = 0;
+    render.restart(context.currentTime);
+    if (!running) {
+      render.release();
+    }
     runningSinceMs = running ? performance.now() : undefined;
     stall.restart(performance.now());
     for (const delay of startupSampleDelaysMs) {
@@ -318,6 +337,9 @@ export const createEngineOutputClock = (
         await new Promise((resolve) => {
           setTimeout(resolve, settlingMs);
         });
+      }
+      if (context.state === 'running') {
+        await render.whenRenders();
       }
       sample();
     },

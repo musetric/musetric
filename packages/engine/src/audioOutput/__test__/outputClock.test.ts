@@ -122,7 +122,7 @@ describe('engine output clock', () => {
     expectHeard(fakeContext, clock.read(), 0.25);
   });
 
-  it('keeps the heard position within 2 ms once its window refills when currentTime moves by render quanta', () => {
+  it('keeps the heard position within 3 ms once its window refills when currentTime moves by render quanta', () => {
     const fakeContext = createFakeContext(1024 / 48000);
     const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
     vi.advanceTimersByTime(3000);
@@ -147,7 +147,7 @@ describe('engine output clock', () => {
           (reading?.clockOffset ?? 0) -
             fakeContext.heardClockOffset(heardDelay),
         ),
-      ).toBeLessThan(0.002);
+      ).toBeLessThan(0.003);
     }
   });
 

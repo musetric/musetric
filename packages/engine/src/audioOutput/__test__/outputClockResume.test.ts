@@ -1,0 +1,74 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEngineOutputClock } from '../outputClock.js';
+import {
+  createFakeContext,
+  expectHeard,
+  resumeMs,
+  suspendMs,
+} from './fakeOutputContext.js';
+
+beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: [
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+      'performance',
+    ],
+  });
+  vi.advanceTimersByTime(1000);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const standMs = 900;
+const caughtUpSeconds = 0.87;
+const timestampDelay = 0.03;
+
+const resumeStanding = async () => {
+  const fakeContext = createFakeContext();
+  fakeContext.report((currentTime) => currentTime - timestampDelay);
+  const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+  await vi.advanceTimersByTimeAsync(3000);
+  clock.setActive(false);
+  await vi.advanceTimersByTimeAsync(30000 + suspendMs);
+  expect(fakeContext.context.state).toBe('suspended');
+  clock.setActive(true);
+  fakeContext.stand();
+  const waking = clock.wake();
+  await vi.advanceTimersByTimeAsync(resumeMs);
+  await waking;
+  return { fakeContext, clock };
+};
+
+const startRendering = (fakeContext: ReturnType<typeof createFakeContext>) => {
+  fakeContext.move();
+  fakeContext.lose(-caughtUpSeconds);
+};
+
+describe('engine output clock right after a rest resumes', () => {
+  it('gives the heard time as soon as the output renders after standing almost a second past the resume', async () => {
+    const { fakeContext, clock } = await resumeStanding();
+    await vi.advanceTimersByTimeAsync(standMs);
+    startRendering(fakeContext);
+    await vi.advanceTimersByTimeAsync(100);
+    expectHeard(fakeContext, clock.read(), timestampDelay);
+  });
+
+  it('settles only once the output renders after a resume, so a take places nothing by a standing time', async () => {
+    const { fakeContext, clock } = await resumeStanding();
+    let settled = false;
+    void clock.whenSettled().then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(standMs);
+    expect(settled).toBe(false);
+    startRendering(fakeContext);
+    await vi.advanceTimersByTimeAsync(25);
+    expect(settled).toBe(true);
+    expectHeard(fakeContext, clock.read(), timestampDelay);
+  });
+});
