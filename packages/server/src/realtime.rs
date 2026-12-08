@@ -1360,13 +1360,31 @@ mod tests {
         drop(server);
         let (restarted, _server, _) =
             serve_parking(&workspace, Arc::clone(&storage), LONG_WINDOW).await;
-        let mut back = connect(&restarted).await;
+
+        expect_cut_on_resume(&restarted, &storage).await;
+    }
+
+    async fn open_left_take(storage: &Arc<Storage>) -> Session {
+        let format = TakeFormat {
+            sample_rate: 48000,
+            frame_count: 8,
+            tempo: 1.0,
+            transpose: 0,
+            octave: 0,
+        };
+        Session::create(storage, (1, 1), format, Some(OWNER_TAKE.to_owned()))
+            .await
+            .expect("the take should open")
+    }
+
+    async fn expect_cut_on_resume(base: &str, storage: &Arc<Storage>) {
+        let mut back = connect(base).await;
         let resume = json!({ "type": "recording.resume", "sessionId": OWNER_TAKE });
         send_json(&mut back, resume).await;
 
         assert_eq!(receive_json(&mut back).await, cut(OWNER_TAKE));
         assert_eq!(
-            composite(&storage).await,
+            composite(storage).await,
             [HALF, HALF, HALF, HALF, 0, 0, 0, 0]
         );
     }
@@ -1376,16 +1394,7 @@ mod tests {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
-        let format = TakeFormat {
-            sample_rate: 48000,
-            frame_count: 8,
-            tempo: 1.0,
-            transpose: 0,
-            octave: 0,
-        };
-        let mut crashed = Session::create(&storage, (1, 1), format, Some(OWNER_TAKE.to_owned()))
-            .await
-            .expect("the take should open");
+        let mut crashed = open_left_take(&storage).await;
         crashed
             .write_chunk(0, 0, &[0.5; 4])
             .await
@@ -1395,15 +1404,8 @@ mod tests {
         let state = create_route_state(&workspace, Arc::clone(&storage)).await;
         recover_takes_as_cut(&state.rooms, &storage).await;
         let (base, _server) = serve_state(state).await;
-        let mut back = connect(&base).await;
-        let resume = json!({ "type": "recording.resume", "sessionId": OWNER_TAKE });
-        send_json(&mut back, resume).await;
 
-        assert_eq!(receive_json(&mut back).await, cut(OWNER_TAKE));
-        assert_eq!(
-            composite(&storage).await,
-            [HALF, HALF, HALF, HALF, 0, 0, 0, 0]
-        );
+        expect_cut_on_resume(&base, &storage).await;
     }
 
     fn serve_beating(state: &mut RouteState, hold: Duration) -> Arc<Rooms> {
@@ -1504,16 +1506,7 @@ mod tests {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
-        let format = TakeFormat {
-            sample_rate: 48000,
-            frame_count: 8,
-            tempo: 1.0,
-            transpose: 0,
-            octave: 0,
-        };
-        let mut crashed = Session::create(&storage, (1, 1), format, Some(OWNER_TAKE.to_owned()))
-            .await
-            .expect("the take should open");
+        let mut crashed = open_left_take(&storage).await;
         for (start_frame, offset, samples) in
             [(0, 0, [0.25; 2]), (4, 0, [0.5; 2]), (4, 2, [0.5; 2])]
         {
