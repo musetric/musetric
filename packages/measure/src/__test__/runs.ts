@@ -82,11 +82,13 @@ export const timingRunSchema = z.object({
       firstFrame: z.number(),
       samples: samplesSchema,
       endFrame: z.number().optional(),
-      cursorAtStop: z.object({
-        epochMs: z.number(),
-        frame: z.number(),
-        restFrame: z.number(),
-      }),
+      cursorAtStop: z
+        .object({
+          epochMs: z.number(),
+          frame: z.number(),
+          restFrame: z.number(),
+        })
+        .optional(),
     })
     .optional(),
   stop: z

@@ -151,6 +151,9 @@ const findTakeEnd = (
   framesPerMs: number,
 ): TakeEnd => {
   const { endFrame, cursorAtStop } = take;
+  if (cursorAtStop === undefined) {
+    return { unmeasured: 'the run kept no cursor at Stop' };
+  }
   if (endFrame === undefined) {
     return { unmeasured: 'the take has no pieces' };
   }
