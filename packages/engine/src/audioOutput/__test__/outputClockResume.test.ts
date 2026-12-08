@@ -71,4 +71,27 @@ describe('engine output clock right after a rest resumes', () => {
     expect(settled).toBe(true);
     expectHeard(fakeContext, clock.read(), timestampDelay);
   });
+
+  it('does not suspend and resume again when a Play wakes it twice before the state event, while its time stands where it was last seen', async () => {
+    const fakeContext = createFakeContext();
+    fakeContext.deferStateEvents();
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+    await vi.advanceTimersByTimeAsync(3000);
+    clock.setActive(false);
+    await vi.advanceTimersByTimeAsync(28000);
+    fakeContext.stand();
+    await vi.advanceTimersByTimeAsync(2000 + suspendMs);
+    expect(fakeContext.context.state).toBe('suspended');
+    await vi.advanceTimersByTimeAsync(15000);
+
+    const suspend = vi.spyOn(fakeContext.context, 'suspend');
+    clock.setActive(true);
+    const waking = clock.wake().then(async () => clock.wake());
+    await vi.advanceTimersByTimeAsync(resumeMs + suspendMs + resumeMs + 10);
+    await waking;
+    fakeContext.move();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fakeContext.context.state).toBe('running');
+    expect(suspend).not.toHaveBeenCalled();
+  });
 });

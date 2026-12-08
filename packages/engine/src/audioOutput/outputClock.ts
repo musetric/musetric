@@ -345,6 +345,7 @@ export const createEngineOutputClock = (
     },
     wake: async () => {
       if (await outputRest.resume()) {
+        stall.restart(performance.now());
         return;
       }
       const nowMs = performance.now();

@@ -17,6 +17,7 @@ export const createFakeContext = (quantum = 0) => {
   let reportContextTime: ReportContextTime | undefined = undefined;
   let reporting = true;
   let outputLatency = 0.05;
+  let lateStateEvents = false;
   let standing: { elapsed: number; timestamp: AudioTimestamp } | undefined =
     undefined;
   const readElapsed = () => {
@@ -37,15 +38,27 @@ export const createFakeContext = (quantum = 0) => {
       listener();
     }
   };
+  const emitState = () => {
+    if (lateStateEvents) {
+      setTimeout(() => {
+        emit('statechange');
+      }, 0);
+    } else {
+      emit('statechange');
+    }
+  };
   const suspendNow = () => {
     frozenTime = readCurrentTime();
+    if (standing) {
+      standing = { ...standing, elapsed: 0 };
+    }
     state = 'suspended';
-    emit('statechange');
+    emitState();
   };
   const resumeNow = () => {
     runStartMs = performance.now();
     state = 'running';
-    emit('statechange');
+    emitState();
   };
   const readTimestamp = (): AudioTimestamp =>
     reporting
@@ -91,6 +104,9 @@ export const createFakeContext = (quantum = 0) => {
     resume: resumeNow,
     report: (next: ReportContextTime) => {
       reportContextTime = next;
+    },
+    deferStateEvents: () => {
+      lateStateEvents = true;
     },
     setReporting: (next: boolean) => {
       reporting = next;
