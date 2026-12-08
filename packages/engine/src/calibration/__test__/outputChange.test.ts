@@ -1,0 +1,202 @@
+import { type AudioDevice } from '@musetric/audio/recording';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type EngineAudioOutput } from '../../audioOutput/index.js';
+import { type EngineOutputClock } from '../../audioOutput/outputClock.js';
+import {
+  type EngineAudioSession,
+  type EngineMicrophone,
+} from '../../audioSession/engineAudioSession.js';
+import { createStore } from '../../common/store.js';
+import { initialEngineState } from '../../ownState.js';
+import { type EnginePlayer } from '../../player/index.js';
+import { type CalibrationAudio, type CalibrationHandlers } from '../audio.js';
+import { createEngineCalibration } from '../index.js';
+import { recordingLatencyCalibrationClickCount } from '../schedule.js';
+
+// eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+const fake = <Type>(value: object): Type => value as Type;
+
+const latencyKey = 'musetric.calibration.latencyByDevicePair';
+
+const tick = async () =>
+  new Promise((done) => {
+    setTimeout(done, 0);
+  });
+
+const until = async (what: string, holds: () => boolean) => {
+  for (let ticks = 0; ticks <= 100; ticks += 1) {
+    if (holds()) {
+      return;
+    }
+    await tick();
+  }
+  throw new Error(`${what} never came`);
+};
+
+const output = (deviceId: string, groupId: string): AudioDevice => ({
+  deviceId,
+  groupId,
+  kind: 'audiooutput',
+  label: deviceId === 'default' ? 'Default' : deviceId,
+});
+
+const microphone: EngineMicrophone = {
+  getSettings: () => ({ deviceId: 'microphone' }),
+  getMeasuredInputLatency: () => undefined,
+  whenInputLatencyMeasured: async () => Promise.resolve(),
+  createSource: () => {
+    throw new Error('The calibration of the test hears no audio');
+  },
+};
+
+const createStage = () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: storage.get.bind(storage),
+    setItem: storage.set.bind(storage),
+  });
+  let defaultOutput = 'speakers';
+  const listeners = new Set<() => void>();
+  const devices = (): AudioDevice[] => [
+    {
+      deviceId: 'microphone',
+      groupId: 'microphone',
+      kind: 'audioinput',
+      label: 'microphone',
+    },
+    output('default', defaultOutput),
+    output('speakers', 'speakers'),
+    output('headphones', 'headphones'),
+  ];
+  let handlers: CalibrationHandlers | undefined = undefined;
+  let released = false;
+  const audio: CalibrationAudio = {
+    watchLevel: () => () => undefined,
+    start: async (start) => {
+      ({ handlers } = start);
+      return Promise.resolve({
+        plan: { clickCount: recordingLatencyCalibrationClickCount, seconds: 5 },
+        release: () => {
+          released = true;
+          handlers = undefined;
+        },
+      });
+    },
+  };
+  const store = createStore(initialEngineState);
+  const calibration = createEngineCalibration({
+    engine: 'browser',
+    sampleRate: 48_000,
+    audio,
+    audioOutput: fake<EngineAudioOutput>({
+      supportsDeviceSelection: true,
+      setDeviceId: async () => Promise.resolve(),
+    }),
+    outputClock: fake<EngineOutputClock>({
+      wake: async () => Promise.resolve(),
+      whenSettled: async () => Promise.resolve(),
+    }),
+    audioSession: fake<EngineAudioSession>({
+      enumerateDevices: async () => Promise.resolve(devices()),
+      subscribeDevices: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      openMicrophone: async () => Promise.resolve(microphone),
+      closeMicrophone: () => undefined,
+    }),
+    store,
+    getPlayer: () =>
+      fake<EnginePlayer>({
+        sendLatency: () => undefined,
+        stop: async () => Promise.resolve(),
+      }),
+  });
+  return {
+    store,
+    calibrate: async () => {
+      calibration.openPreview();
+      await until('the preview', () => store.get().inputLatencyFrameCount > 0);
+      const calibrated = calibration.calibrate();
+      await until('the clicks', () => handlers !== undefined);
+      return { calibrated };
+    },
+    switchOutput: (deviceId: string, told: boolean) => {
+      defaultOutput = deviceId;
+      if (told) {
+        for (const listener of listeners) {
+          listener();
+        }
+      }
+    },
+    finish: () => {
+      handlers?.done({
+        verdicts: ['clear'],
+        outcome: {
+          kind: 'measured',
+          latencyFrameCount: 9_600,
+          measuredLatencyFrameCounts: [9_600],
+        },
+      });
+    },
+    fail: () => {
+      handlers?.failed({ message: 'the stream was opened again' });
+    },
+    released: () => released,
+    saved: () => Object.keys(JSON.parse(storage.get(latencyKey) ?? '{}')),
+  };
+};
+
+describe('a calibration whose output changes', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('keeps the delay of an output that stays', async () => {
+    const stage = createStage();
+    const { calibrated } = await stage.calibrate();
+    stage.finish();
+    await expect(calibrated).resolves.toBe(true);
+    expect(stage.saved()).toEqual([
+      'audioinput:microphone|audiooutput:speakers',
+    ]);
+    expect(stage.store.get().latencySource).toBe('calibrated');
+  });
+
+  it('stops at once and keeps nothing', async () => {
+    const stage = createStage();
+    const { calibrated } = await stage.calibrate();
+    stage.switchOutput('headphones', true);
+    await until('the stop', stage.released);
+    stage.finish();
+    await expect(calibrated).resolves.toBe(false);
+    const state = stage.store.get();
+    expect(state.calibrationError).toBe('outputChanged');
+    expect(state.latencySource).toBe('estimated');
+    expect(stage.saved()).toEqual([]);
+  });
+
+  it('keeps nothing when the page hears of the change only after the clicks', async () => {
+    const stage = createStage();
+    const { calibrated } = await stage.calibrate();
+    stage.switchOutput('headphones', false);
+    stage.finish();
+    await expect(calibrated).resolves.toBe(false);
+    expect(stage.store.get().calibrationError).toBe('outputChanged');
+    expect(stage.saved()).toEqual([]);
+  });
+
+  it('says that the output changed when the clicks failed with it', async () => {
+    const stage = createStage();
+    const { calibrated } = await stage.calibrate();
+    stage.switchOutput('headphones', false);
+    stage.fail();
+    await expect(calibrated).resolves.toBe(false);
+    expect(stage.store.get().calibrationError).toBe('outputChanged');
+    expect(stage.saved()).toEqual([]);
+  });
+});
