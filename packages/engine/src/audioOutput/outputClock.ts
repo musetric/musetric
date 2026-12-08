@@ -13,7 +13,7 @@ import {
   reportedLatencyReaders,
 } from './outputClockBasis.js';
 import { createOutputRender } from './outputRender.js';
-import { createOutputRest } from './outputRest.js';
+import { createOutputRest, resumeLimitMs } from './outputRest.js';
 import { readClockOffset, readReportedOffsets } from './outputTimestamp.js';
 
 const sampleIntervalMs = 100;
@@ -339,7 +339,7 @@ export const createEngineOutputClock = (
         });
       }
       if (context.state === 'running') {
-        await render.whenRenders();
+        await render.whenRenders(resumeLimitMs);
       }
       sample();
     },

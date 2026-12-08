@@ -72,6 +72,18 @@ describe('engine output clock right after a rest resumes', () => {
     expectHeard(fakeContext, clock.read(), timestampDelay);
   });
 
+  it('settles anyway when the output does not render 5 s after the resume, so a dead output holds nothing for good', async () => {
+    const { clock } = await resumeStanding();
+    let settled = false;
+    void clock.whenSettled().then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(4990);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(settled).toBe(true);
+  });
+
   it('does not suspend and resume again when a Play wakes it twice before the state event, while its time stands where it was last seen', async () => {
     const fakeContext = createFakeContext();
     fakeContext.deferStateEvents();

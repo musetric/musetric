@@ -1,6 +1,6 @@
 const restMs = 30_000;
 const readLeadMs = 1000;
-const resumeLimitMs = 5000;
+export const resumeLimitMs = 5000;
 
 const resumeWithin = async (context: AudioContext) => {
   let timer: ReturnType<typeof setTimeout> | undefined = undefined;
