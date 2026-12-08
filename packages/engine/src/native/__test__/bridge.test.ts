@@ -259,4 +259,42 @@ describe('what the page sends the native engine', () => {
     mounted();
     await mounting;
   });
+
+  it('gives an engine opened again the gain of a measure build', async () => {
+    const gains: unknown[] = [];
+    const answers = new Map<string, unknown>([
+      ['plugin:engine|open', { output: 'fake' }],
+      ['plugin:engine|clock', 0],
+      [
+        'plugin:engine|measure',
+        {
+          output: 'fake',
+          underruns: 0,
+          allocations: 0,
+          callbackTimes: [],
+          takeFramesSent: 0,
+        },
+      ],
+    ]);
+    const invoke = async (command: string, args?: unknown) => {
+      if (command === 'plugin:engine|measure') {
+        gains.push(args);
+      }
+      return Promise.resolve(answers.get(command));
+    };
+    vi.stubGlobal('window', {
+      __TAURI_INTERNALS__: { invoke, transformCallback: () => 1 },
+    });
+    const bridge = createNativeBridge();
+    await bridge.open();
+    expect(gains).toEqual([]);
+    await bridge.measure(0.000_001, false);
+    await bridge.measure(undefined, true);
+    gains.length = 0;
+
+    await bridge.close();
+    await bridge.open();
+
+    expect(gains).toEqual([{ gain: 0.000_001, fault: false }]);
+  });
 });

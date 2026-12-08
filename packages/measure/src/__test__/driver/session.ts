@@ -25,7 +25,14 @@ export const createOutput = (outDir: string): MeasureOutput => {
 };
 
 export type MeasureCommand =
-  'timing' | 'delay' | 'sound' | 'cursor' | 'failure' | 'seek' | 'frame';
+  | 'timing'
+  | 'delay'
+  | 'sound'
+  | 'cursor'
+  | 'failure'
+  | 'seek'
+  | 'frame'
+  | 'tries';
 
 export type MeasureRequest = {
   command: MeasureCommand;
@@ -43,6 +50,7 @@ export type MeasureRequest = {
   tempos: number[];
   startSeconds: number;
   takeSeconds: number;
+  loopSeconds: number;
   volumeDb: number;
   signal?: string;
 };
