@@ -1,4 +1,4 @@
-import { Stack } from '@mui/material';
+import { Snackbar, Stack } from '@mui/material';
 import { type api } from '@musetric/api';
 import { type FC, useEffect } from 'react';
 import { engine } from '../../engine/engine.js';
@@ -65,14 +65,27 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
   return (
     <ProjectLayout framed>
       <Stack sx={{ width: '100%', flexGrow: 1, minHeight: 0, gap: 2 }}>
-        <RealtimeNotice />
-        {takeRefused && <TakeRefusedNotice />}
-        {takeLost && <TakeLostNotice />}
-        <UnsavedTakes />
         <ProjectContent />
         <PlaybackPanel />
       </Stack>
-      {playerFailed && <PlayerFailedNotice />}
+      <Snackbar
+        open
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        sx={{
+          top: {
+            xs: 'max(8px, env(safe-area-inset-top))',
+            sm: 'max(24px, env(safe-area-inset-top))',
+          },
+        }}
+      >
+        <Stack sx={{ gap: 1 }}>
+          <RealtimeNotice />
+          {takeRefused && <TakeRefusedNotice />}
+          {takeLost && <TakeLostNotice />}
+          <UnsavedTakes />
+          {playerFailed && <PlayerFailedNotice />}
+        </Stack>
+      </Snackbar>
       {calibrationOutputChanged && <CalibrationOutputChangedNotice />}
       <RhythmMetronomeSync projectId={project.id} />
       <MediaSessionSync title={project.name} coverUrl={project.previewUrl} />
