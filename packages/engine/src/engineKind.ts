@@ -6,6 +6,10 @@ import {
   createEngineOutputClock,
   type EngineOutputClock,
 } from './audioOutput/outputClock.js';
+import {
+  type OutputDelaySource,
+  readOutputDelaySource,
+} from './audioOutput/outputDelay.js';
 import { type EngineAudioSession } from './audioSession/engineAudioSession.js';
 import { type CalibrationAudio } from './calibration/audio.js';
 import { createWorkletCalibration } from './calibration/worklet.js';
@@ -22,6 +26,7 @@ export type EngineKindParts = {
   kind: EngineKind;
   card: EngineCard;
   outputClock: EngineOutputClock;
+  outputDelaySource?: OutputDelaySource;
   createAudioOutput: (routesOutputBySystem: boolean) => EngineAudioOutput;
   createAudioThread: (
     audioOutput: EngineAudioOutput,
@@ -37,14 +42,18 @@ export type EngineKindParts = {
 
 export const createBrowserEngineParts = (
   getContext: () => AudioContext,
-): EngineKindParts => ({
-  kind: 'browser',
-  card: 'page',
-  outputClock: createEngineOutputClock(getContext()),
-  createAudioOutput: (routesOutputBySystem) =>
-    createEngineAudioOutput(getContext(), routesOutputBySystem),
-  createAudioThread: (audioOutput, compileStretch) =>
-    createWorkletAudioThread({ getContext, audioOutput, compileStretch }),
-  createCalibration: (audioOutput) =>
-    createWorkletCalibration({ getContext, audioOutput }),
-});
+): EngineKindParts => {
+  const outputDelaySource = readOutputDelaySource();
+  return {
+    kind: 'browser',
+    card: 'page',
+    outputClock: createEngineOutputClock(getContext(), outputDelaySource),
+    outputDelaySource,
+    createAudioOutput: (routesOutputBySystem) =>
+      createEngineAudioOutput(getContext(), routesOutputBySystem),
+    createAudioThread: (audioOutput, compileStretch) =>
+      createWorkletAudioThread({ getContext, audioOutput, compileStretch }),
+    createCalibration: (audioOutput) =>
+      createWorkletCalibration({ getContext, audioOutput }),
+  };
+};

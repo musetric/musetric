@@ -167,6 +167,7 @@ export const createEngine = (): Engine => {
     microphoneAccess: createEngineMicrophoneAccess({ store, audioSession }),
     calibration: createEngineCalibration({
       engine: parts.kind,
+      outputDelaySource: parts.outputDelaySource,
       sampleRate,
       audio: features.recording
         ? parts.createCalibration(audioOutput)

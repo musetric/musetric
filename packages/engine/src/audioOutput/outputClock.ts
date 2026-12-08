@@ -1,4 +1,9 @@
 import { createClockStall } from './clockStall.cross.js';
+import {
+  type Heard,
+  heardReaders,
+  type OutputDelaySource,
+} from './outputDelay.js';
 
 const sampleIntervalMs = 100;
 const refillIntervalMs = 20;
@@ -14,7 +19,6 @@ const startupSampleDelaysMs = Array.from(
 const timestampMoveSeconds = 0.005;
 const renderAheadStepSeconds = 0.001;
 const clockOffsetStepSeconds = 0.0005;
-const staleTimestampMs = 100;
 const settleMs = 1000;
 const stallMs = 500;
 const heldAgreementSeconds = 0.002;
@@ -40,35 +44,7 @@ const pushWithin = (values: number[], value: number, size: number) => {
   }
 };
 
-const readHeard = (context: AudioContext, nowMs: number) => {
-  const { currentTime } = context;
-  const timestamp = context.getOutputTimestamp();
-  const { contextTime = 0, performanceTime = 0 } = timestamp;
-  const given =
-    contextTime > 0 && contextTime < currentTime && performanceTime > 0;
-  const fresh = nowMs - performanceTime < staleTimestampMs;
-  if (
-    given &&
-    fresh &&
-    contextTime + (nowMs - performanceTime) / 1000 < currentTime
-  ) {
-    return {
-      contextTime,
-      performanceMs: performanceTime,
-      reported: true,
-      standing: false,
-    };
-  }
-  return {
-    contextTime:
-      context.currentTime - (context.outputLatency || 0) - context.baseLatency,
-    performanceMs: nowMs,
-    reported: false,
-    standing: given && !fresh,
-  };
-};
-
-const readClockOffset = (heard: ReturnType<typeof readHeard>) =>
+const readClockOffset = (heard: Heard) =>
   heard.contextTime - (performance.timeOrigin + heard.performanceMs) / 1000;
 
 export type OutputClockReading = {
@@ -92,7 +68,9 @@ export type EngineOutputClock = {
 
 export const createEngineOutputClock = (
   initialContext: AudioContext,
+  delaySource: OutputDelaySource,
 ): EngineOutputClock => {
+  const readHeard = heardReaders[delaySource];
   let context = initialContext;
   const renderAheads: number[] = [];
   const clockOffsets: number[] = [];
@@ -130,7 +108,7 @@ export const createEngineOutputClock = (
     clearSamples();
   };
 
-  const pushClockOffset = (heard: ReturnType<typeof readHeard>) => {
+  const pushClockOffset = (heard: Heard) => {
     if (clockOffsets.length > 0 && heard.performanceMs === offsetHeardMs) {
       return offsetSettled;
     }

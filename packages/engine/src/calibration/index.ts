@@ -5,6 +5,7 @@ import {
 } from '@musetric/audio/recording';
 import { type EngineAudioOutput } from '../audioOutput/index.js';
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
+import { type OutputDelaySource } from '../audioOutput/outputDelay.js';
 import { type EngineAudioSession } from '../audioSession/engineAudioSession.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
@@ -53,6 +54,7 @@ export type EngineCalibration = {
 
 export type CreateEngineCalibrationOptions = {
   engine: EngineKind;
+  outputDelaySource?: OutputDelaySource;
   sampleRate: number;
   audio?: CalibrationAudio;
   audioOutput: EngineAudioOutput;
@@ -70,9 +72,10 @@ export const createEngineCalibration = (
   const sendLatency = () => {
     getPlayer().sendLatency();
   };
-  const { engine, sampleRate } = options;
+  const { engine, outputDelaySource, sampleRate } = options;
   const correction = createLatencyCorrection({
     engine,
+    outputDelaySource,
     sampleRate,
     store,
     sendLatency,

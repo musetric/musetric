@@ -1,4 +1,5 @@
 import { type AudioDevice } from '@musetric/audio/recording';
+import { type OutputDelaySource } from '../audioOutput/outputDelay.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineKind } from '../protocol.cross.js';
@@ -10,9 +11,11 @@ import {
 import {
   type CalibrationLatencyStore,
   createCalibrationLatencyStore,
+  type StoredLatency,
 } from './storage.js';
 
 const routeToleranceSeconds = 0.03;
+const renderQuantumFrameCount = 128;
 
 const isSameRoute = (
   state: EngineState,
@@ -29,15 +32,62 @@ const clearCorrection = (state: EngineStoreState) => {
   state.latencySource = 'estimated';
 };
 
+const isUnderQuantum = (frameCount: number) =>
+  frameCount < renderQuantumFrameCount;
+
+const awaitsOutputLatency = (stored: StoredLatency, state: EngineState) =>
+  stored.outputDelaySource !== 'latency' &&
+  isUnderQuantum(stored.outputLatencyFrameCount) &&
+  !isUnderQuantum(state.outputLatencyFrameCount);
+
+const moveToOutputLatency = (
+  stored: StoredLatency,
+  state: EngineState,
+): StoredLatency => {
+  const { outputLatencyFrameCount, outputLatencyFloorFrameCount } = state;
+  const moved: StoredLatency = {
+    ...stored,
+    outputLatencyFrameCount,
+    outputDelaySource: 'latency',
+  };
+  if (stored.outputCorrectionFrameCount !== undefined) {
+    return {
+      ...moved,
+      outputCorrectionFrameCount:
+        stored.outputCorrectionFrameCount -
+        (outputLatencyFrameCount - stored.outputLatencyFrameCount),
+    };
+  }
+  const heardShift =
+    Math.max(outputLatencyFrameCount, outputLatencyFloorFrameCount) -
+    Math.max(stored.outputLatencyFrameCount, outputLatencyFloorFrameCount);
+  return {
+    ...moved,
+    latencyCorrectionFrameCount:
+      stored.latencyCorrectionFrameCount - heardShift,
+  };
+};
+
 const restoreLatencyState = (
   store: Store<EngineStoreState>,
   latencyStore: CalibrationLatencyStore,
   devicePairKey: string,
+  outputDelaySource: OutputDelaySource | undefined,
 ) => {
-  const stored = latencyStore.find(
+  const current = store.get();
+  const found = latencyStore.find(
     devicePairKey,
-    store.get().outputLatencyFrameCount,
+    current.outputLatencyFrameCount,
   );
+  const stored =
+    found !== undefined &&
+    outputDelaySource === 'latency' &&
+    awaitsOutputLatency(found, current)
+      ? moveToOutputLatency(found, current)
+      : found;
+  if (stored !== undefined && stored !== found) {
+    latencyStore.set(devicePairKey, stored);
+  }
   store.update((state) => {
     state.latencyDevicePairKey = devicePairKey;
     if (stored) {
@@ -67,6 +117,7 @@ export type LatencyCorrection = {
 
 export type CreateLatencyCorrectionOptions = {
   engine: EngineKind;
+  outputDelaySource?: OutputDelaySource;
   sampleRate: number;
   store: Store<EngineStoreState>;
   sendLatency: () => void;
@@ -75,7 +126,7 @@ export type CreateLatencyCorrectionOptions = {
 export const createLatencyCorrection = (
   options: CreateLatencyCorrectionOptions,
 ): LatencyCorrection => {
-  const { engine, sampleRate, store, sendLatency } = options;
+  const { engine, outputDelaySource, sampleRate, store, sendLatency } = options;
   const latencyStore = createCalibrationLatencyStore(
     Math.round(routeToleranceSeconds * sampleRate),
     engine,
@@ -89,6 +140,7 @@ export const createLatencyCorrection = (
       store,
       latencyStore,
       lastDevicePairKey ?? devicePairKey,
+      outputDelaySource,
     );
     sendLatency();
   };
@@ -122,6 +174,7 @@ export const createLatencyCorrection = (
         latencyCorrectionFrameCount,
         outputCorrectionFrameCount,
         source,
+        outputDelaySource,
       });
     }
   };
@@ -139,7 +192,12 @@ export const createLatencyCorrection = (
     () => {
       const state = store.get();
       const corrected = state.correctedOutputLatencyFrameCount;
-      if (corrected === undefined) {
+      const moves =
+        outputDelaySource === 'latency' &&
+        corrected !== undefined &&
+        isUnderQuantum(corrected) &&
+        !isUnderQuantum(state.outputLatencyFrameCount);
+      if (corrected === undefined || moves) {
         if (state.latencyDevicePairKey !== undefined) {
           restore(state.latencyDevicePairKey);
         }

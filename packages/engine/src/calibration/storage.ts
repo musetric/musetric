@@ -17,6 +17,9 @@ const storedLatencySchema = z.object({
   latencyCorrectionFrameCount: z.number().int(),
   outputCorrectionFrameCount: z.number().int().optional(),
   source: z.union([z.literal('manual'), z.literal('calibrated')]),
+  outputDelaySource: z
+    .union([z.literal('timestamp'), z.literal('latency')])
+    .optional(),
 });
 
 const storedRoutesSchema = z.union([
