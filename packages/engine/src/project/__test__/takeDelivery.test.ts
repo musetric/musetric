@@ -267,6 +267,69 @@ describe('take delivery', () => {
     ]);
     expect(host.sent().slice(sentBefore)).not.toContain('packet');
   });
+
+  it('stores the rest of a take stopped while the connection was out', async () => {
+    const host = await createTakeHost();
+    await host.record('take');
+    await host.settle();
+    host.sing(1000);
+    await flushPorts();
+    await host.settle();
+    await host.drop();
+    host.sing(2000);
+    await host.stop();
+    await host.reconnect();
+    await host.settle();
+
+    expect(host.stored.get('take')).toEqual(host.sung('take'));
+    expect(host.refusals()).toEqual([]);
+    expect(host.restorations()).toEqual([false]);
+  });
+
+  it('drops the rest of a stopped take that the host cut and says so', async () => {
+    const host = await createTakeHost();
+    await host.record('take');
+    await host.settle();
+    host.sing(1000);
+    await flushPorts();
+    await host.settle();
+    await host.drop(true);
+    host.sing(2000);
+    await host.stop();
+    const sentBefore = host.sent().length;
+    await host.reconnect();
+    await host.settle();
+
+    expect(host.stored.get('take')).toEqual([
+      { startFrame: 0, samples: host.sung('take')[0].samples.slice(0, 1000) },
+    ]);
+    expect(host.sent().slice(sentBefore)).not.toContain('packet');
+    expect(host.refusals()).toEqual([]);
+    expect(host.restorations()).toEqual([true]);
+  });
+
+  it('drops the rest of a stopped take that the Record of another page closed and says so', async () => {
+    const host = await createTakeHost();
+    await host.record('take');
+    await host.settle();
+    host.sing(1000);
+    await flushPorts();
+    await host.settle();
+    await host.drop();
+    host.sing(2000);
+    await host.stop();
+    host.recordElsewhere('other');
+    const sentBefore = host.sent().length;
+    await host.reconnect();
+    await host.settle();
+
+    expect(host.stored.get('take')).toEqual([
+      { startFrame: 0, samples: host.sung('take')[0].samples.slice(0, 1000) },
+    ]);
+    expect(host.sent().slice(sentBefore)).not.toContain('packet');
+    expect(host.refusals()).toEqual([]);
+    expect(host.restorations()).toEqual([true]);
+  });
 });
 
 const seedGroups = Array.from({ length: 12 }, (_, index) => [

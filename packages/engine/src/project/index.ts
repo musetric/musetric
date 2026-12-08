@@ -18,8 +18,7 @@ import {
   type SettledLoopTry,
   type TakeRefusal,
 } from './protocol.cross.js';
-
-const realtimeStopDelayMs = 10_000;
+import { createRealtimeLoss } from './realtimeLoss.js';
 
 type Unmount = () => void;
 
@@ -96,33 +95,12 @@ export const createEngineProject = (
     ControlledPromise<SettledLoopTry | undefined> | undefined = undefined;
   let loopTryInsertPromise: ControlledPromise<boolean> | undefined = undefined;
   const runtimeSampleRate = options.sampleRate;
-  let realtimeDropped = false;
-  let realtimeStop: number | undefined = undefined;
-
-  const cancelRealtimeStop = () => {
-    window.clearTimeout(realtimeStop);
-    realtimeStop = undefined;
-  };
-
-  const showRealtimeLoss = () => {
-    if (realtimeStop !== undefined || document.visibilityState !== 'visible') {
-      return;
-    }
-    store.update((state) => {
-      state.statuses.realtime = 'error';
-    });
-    realtimeStop = window.setTimeout(onRealtimeLost, realtimeStopDelayMs);
-  };
-
-  document.addEventListener('visibilitychange', () => {
-    if (!realtimeDropped) {
-      return;
-    }
-    if (document.visibilityState !== 'visible') {
-      cancelRealtimeStop();
-      return;
-    }
-    port.methods.reconnectRealtime();
+  const realtimeLoss = createRealtimeLoss({
+    store,
+    reconnect: () => {
+      port.methods.reconnectRealtime();
+    },
+    onLost: onRealtimeLost,
   });
 
   port.instance.onerror = () => {
@@ -152,15 +130,18 @@ export const createEngineProject = (
       mountPromise = undefined;
     },
     setRealtimeState: (message) => {
-      realtimeDropped = message.status === 'error';
-      if (realtimeDropped) {
-        showRealtimeLoss();
+      if (message.status === 'error') {
+        realtimeLoss.drop(message.droppedAt);
+      } else {
+        realtimeLoss.open();
+      }
+    },
+    realtimeRestored: (message) => {
+      if (message.cut) {
+        realtimeLoss.cut();
         return;
       }
-      cancelRealtimeStop();
-      store.update((state) => {
-        state.statuses.realtime = message.status;
-      });
+      realtimeLoss.restored();
     },
     mounted: (message) => {
       store.update((state) => {
@@ -172,8 +153,7 @@ export const createEngineProject = (
       mountPromise = undefined;
     },
     unmounted: () => {
-      realtimeDropped = false;
-      cancelRealtimeStop();
+      realtimeLoss.forget();
       store.update((state) => {
         state.statuses.project = 'pending';
         state.statuses.realtime = 'pending';

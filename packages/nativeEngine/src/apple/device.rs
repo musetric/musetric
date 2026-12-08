@@ -1,4 +1,10 @@
-use std::{num::NonZeroI32, ops::RangeInclusive, time::Duration};
+use std::{
+    num::NonZeroI32,
+    ops::RangeInclusive,
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
 
 use objc2_core_audio::{
     kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyNominalSampleRate,
@@ -7,13 +13,14 @@ use objc2_core_audio::{
 
 use super::{
     coreaudio::{
-        Device, PropertyListener, SYSTEM, Scope, buffer_frames, buffer_range, channels, is_alive,
-        output_latency_frames, sample_rate, set_buffer_frames, system_device, transport,
+        Device, InputFormat, PropertyListener, SYSTEM, Scope, buffer_frames, buffer_range,
+        channels, input_format, is_alive, output_latency_frames, sample_rate, set_buffer_frames,
+        system_device, transport,
     },
     error::{AudioError, Code},
     unit::Unit,
 };
-use crate::output::{Failure, SAMPLE_RATE};
+use crate::output::{DEFAULT_OUTPUT_CHANGED, Failure, SAMPLE_RATE};
 
 pub(super) const PATH: &str = "AUHAL";
 pub(super) const BUFFERS: &[u32] = &[256, 512];
@@ -22,22 +29,29 @@ pub(super) const REST: Option<Duration> = None;
 const SUBTYPE: u32 = u32::from_be_bytes(*b"ahal");
 const CURRENT_DEVICE: u32 = 2_000;
 const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
+const RATE_WAIT: Duration = Duration::from_millis(40);
+const RATE_POLL: Duration = Duration::from_millis(5);
 const SAME_RATE: f64 = 0.5;
 const GONE: NonZeroI32 = NonZeroI32::new(1).unwrap();
 const OTHER_RATE: NonZeroI32 = NonZeroI32::new(2).unwrap();
+const DEFAULT_CHANGED: NonZeroI32 = NonZeroI32::new(3).unwrap();
+const UNREAD_RATE: NonZeroI32 = NonZeroI32::new(3).unwrap();
 const NO_DEVICE: &str = "there is no output device";
 const NO_RATE: &str = "the output device reports no sample rate";
 
 pub(super) const fn describe_loss(code: NonZeroI32) -> &'static str {
     match code {
         OTHER_RATE => "the output device changed its sample rate",
+        DEFAULT_CHANGED => DEFAULT_OUTPUT_CHANGED,
         _ => "the output device is gone",
     }
 }
 
 pub(super) const fn describe_microphone_loss(code: NonZeroI32) -> &'static str {
     match code {
-        OTHER_RATE => "the microphone changed its sample rate",
+        UNREAD_RATE => {
+            "the microphone changed its sample rate, and the new rate or its latency cannot be read"
+        }
         _ => "the microphone is gone",
     }
 }
@@ -114,14 +128,80 @@ pub(super) fn watch_loss(
     Ok(listener)
 }
 
-fn watch_default() -> Result<PropertyListener<Handler>, AudioError> {
-    PropertyListener::listen(
+pub(super) type RateSink = Box<dyn Fn(u32, i64) + Send + Sync>;
+
+fn read_rate(device: Device) -> Option<(u32, i64)> {
+    let rate = sample_rate(device).ok()?;
+    let latency_frames = input_format(device).ok()?.latency_frames;
+    let hertz = InputFormat {
+        sample_rate: rate,
+        latency_frames,
+    }
+    .whole_hertz()
+    .ok()?;
+    Some((hertz, frames_to_nanos(latency_frames, rate)))
+}
+
+pub(super) fn watch_microphone(
+    device: Device,
+    sink: RateSink,
+    failure: Failure,
+) -> Result<PropertyListener<Handler>, AudioError> {
+    let follow = Arc::new(sink);
+    let report = move || {
+        let started = Instant::now();
+        loop {
+            if !is_alive(device).unwrap_or(false) {
+                failure.report(GONE);
+                return;
+            }
+            if let Some((rate, latency_nanos)) = read_rate(device) {
+                follow(rate, latency_nanos);
+                return;
+            }
+            if started.elapsed() >= RATE_WAIT {
+                log::error!("{}", describe_microphone_loss(UNREAD_RATE));
+                failure.report(UNREAD_RATE);
+                return;
+            }
+            thread::sleep(RATE_POLL);
+        }
+    };
+    let listener = PropertyListener::<Handler>::listen(
+        device,
+        &[
+            kAudioDevicePropertyDeviceIsAlive,
+            kAudioDevicePropertyNominalSampleRate,
+        ],
+        Box::new(report.clone()),
+    )?;
+    report();
+    Ok(listener)
+}
+
+fn watch_default(
+    device: Device,
+    failure: Failure,
+) -> Result<PropertyListener<Handler>, AudioError> {
+    let report_move = move || {
+        let Ok(default) = system_device(kAudioHardwarePropertyDefaultOutputDevice) else {
+            return;
+        };
+        if default != device && default != kAudioObjectUnknown {
+            log::info!(
+                "the system's default output is the device {default} of the kind {} now, the engine leaves the device {device}",
+                kind_of(default)
+            );
+            failure.report(DEFAULT_CHANGED);
+        }
+    };
+    let listener = PropertyListener::<Handler>::listen(
         SYSTEM,
         &[kAudioHardwarePropertyDefaultOutputDevice],
-        Box::new(|| {
-            log::info!("the system has another default output, the engine stays on its own");
-        }),
-    )
+        Box::new(report_move.clone()),
+    )?;
+    report_move();
+    Ok(listener)
 }
 
 pub(super) struct Route {
@@ -143,7 +223,7 @@ impl Route {
         }
         let latency_frames = output_latency_frames(device)?;
         log::info!(
-            "the output device of the kind {} runs at {rate} Hz and is heard {latency_frames} frames after the stamp",
+            "the output device {device} of the kind {} runs at {rate} Hz and is heard {latency_frames} frames after the stamp",
             kind_of(device)
         );
         let buffers = buffer_range(device)?;
@@ -155,7 +235,10 @@ impl Route {
             latency_nanos: frames_to_nanos(latency_frames, rate),
             is_mono: channels(device, Scope::Output)? == 1,
             widest_buffer,
-            _listeners: [watch_loss(device, rate, failure)?, watch_default()?],
+            _listeners: [
+                watch_loss(device, rate, failure.clone())?,
+                watch_default(device, failure)?,
+            ],
         };
         route.set_buffer_frames(buffer_frames)?;
         let unit = Unit::new(SUBTYPE)?;

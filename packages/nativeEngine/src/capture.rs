@@ -166,6 +166,8 @@ impl Capture {
         if sounding == 0 {
             self.seam.break_off();
             if let Some(listener) = listening {
+                #[cfg(feature = "measure")]
+                listener.tap(heard, None);
                 listener.hear(at, None);
             }
             return Input::missing(QUANTUM);
@@ -173,14 +175,22 @@ impl Capture {
         if sounding == QUANTUM {
             self.shared.ready.store(true, Ordering::Release);
         }
-        if let Some(phone) = &mut self.phone {
-            phone.process(&mut self.quantum);
-        }
         if let Some(listener) = listening {
+            #[cfg(feature = "measure")]
+            listener.tap(heard, Some(&self.quantum));
+            self.process_phone();
             listener.hear(at, Some(&self.quantum));
+        } else {
+            self.process_phone();
         }
         self.raise_to(gain);
         Input::mono(&self.quantum)
+    }
+
+    fn process_phone(&mut self) {
+        if let Some(phone) = &mut self.phone {
+            phone.process(&mut self.quantum);
+        }
     }
 
     fn listen(&mut self) {

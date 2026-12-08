@@ -1,6 +1,6 @@
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicI32, AtomicI64, Ordering},
+    atomic::{AtomicI32, AtomicI64, AtomicU32, Ordering},
 };
 
 use objc2_core_audio_types::{AudioTimeStamp, AudioTimeStampFlags};
@@ -27,8 +27,13 @@ struct Writer {
 }
 
 impl Writer {
-    fn follow(&mut self, frame: i64, count: u32) -> Run {
-        if self.end.is_some_and(|end| frame < end) {
+    fn follow(&mut self, rate: u32, frame: i64, count: u32) -> Run {
+        if rate != self.run.rate {
+            self.run = Run {
+                number: self.run.number + 1,
+                rate,
+            };
+        } else if self.end.is_some_and(|end| frame < end) {
             self.run.number += 1;
         }
         self.end = Some(frame + i64::from(count));
@@ -59,6 +64,7 @@ pub(super) struct Heard {
     stamp: Mutex<Option<Captured>>,
     overruns: AtomicI32,
     latency_nanos: AtomicI64,
+    rate: AtomicU32,
     capacity_frames: i32,
 }
 
@@ -88,6 +94,7 @@ impl Heard {
             stamp: lock::allocated(None),
             overruns: AtomicI32::new(0),
             latency_nanos: AtomicI64::new(latency_nanos),
+            rate: AtomicU32::new(rate),
             capacity_frames,
         });
         let reader = CoreAudioReader {
@@ -117,7 +124,7 @@ impl Heard {
             return;
         };
         let frame = first_frame(time);
-        let run = writer.follow(frame, count);
+        let run = writer.follow(self.rate.load(Ordering::Acquire), frame, count);
         if time.mFlags.contains(AudioTimeStampFlags::HostTimeValid)
             && let Ok(mut stamp) = self.stamp.try_lock()
         {
@@ -133,6 +140,12 @@ impl Heard {
         if !writer.write(samples, channels, Mark { run, frame, count }) {
             self.overruns.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn follow_rate(&self, rate: u32, latency_nanos: i64) {
+        self.latency_nanos.store(latency_nanos, Ordering::Relaxed);
+        self.rate.store(rate, Ordering::Release);
     }
 
     #[cfg(target_os = "ios")]
@@ -189,5 +202,97 @@ impl Reader for CoreAudioReader {
             frame: mark.frame,
             count: count as usize,
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use objc2_core_audio_types::{
+        AudioTimeStamp, AudioTimeStampFlags, SMPTETime, SMPTETimeFlags, SMPTETimeType,
+    };
+
+    use super::{CoreAudioReader, Heard};
+    use crate::capture::{Reader, Run};
+
+    const CYCLE: usize = 512;
+    const LATENCY_NANOS: i64 = 31_000_000;
+
+    fn stamp(sample_time: f64) -> AudioTimeStamp {
+        AudioTimeStamp {
+            mSampleTime: sample_time,
+            mHostTime: 0,
+            mRateScalar: 1.0,
+            mWordClockTime: 0,
+            mSMPTETime: SMPTETime {
+                mSubframes: 0,
+                mSubframeDivisor: 0,
+                mCounter: 0,
+                mType: SMPTETimeType::Type24,
+                mFlags: SMPTETimeFlags(0),
+                mHours: 0,
+                mMinutes: 0,
+                mSeconds: 0,
+                mFrames: 0,
+            },
+            mFlags: AudioTimeStampFlags::SampleTimeValid | AudioTimeStampFlags::HostTimeValid,
+            mReserved: 0,
+        }
+    }
+
+    fn hear(heard: &Heard, reader: &mut CoreAudioReader, sample_times: &[f64]) -> Vec<Run> {
+        let samples = [0.5; CYCLE];
+        let mut read = [0.0; CYCLE];
+        sample_times
+            .iter()
+            .map(|sample_time| {
+                heard.receive(&stamp(*sample_time), Some(&samples), 1);
+                let got = reader.read(&mut read);
+                assert_eq!(got.count, CYCLE);
+                assert_eq!(heard.position().map(|captured| captured.run), Some(got.run));
+                got.run
+            })
+            .collect()
+    }
+
+    const fn run(number: u32, rate: u32) -> Run {
+        Run { number, rate }
+    }
+
+    #[test]
+    fn begins_one_run_at_the_rate_the_microphone_changed_to() {
+        let (heard, mut reader) = Heard::open(48_000, LATENCY_NANOS)
+            .map_err(|error| error.to_string())
+            .unwrap();
+        heard.follow_rate(48_000, LATENCY_NANOS);
+        assert_eq!(
+            hear(&heard, &mut reader, &[0.0, 512.0]),
+            [run(0, 48_000); 2]
+        );
+        heard.follow_rate(44_100, LATENCY_NANOS);
+        assert_eq!(
+            hear(&heard, &mut reader, &[0.0, 512.0, 1024.0]),
+            [run(1, 44_100); 3]
+        );
+        heard.follow_rate(48_000, LATENCY_NANOS);
+        assert_eq!(
+            hear(&heard, &mut reader, &[1536.0, 2048.0]),
+            [run(2, 48_000); 2]
+        );
+        assert_eq!(hear(&heard, &mut reader, &[0.0]), [run(3, 48_000)]);
+    }
+
+    #[test]
+    fn places_the_new_run_by_the_latency_of_the_new_rate() {
+        let (heard, mut reader) = Heard::open(48_000, LATENCY_NANOS)
+            .map_err(|error| error.to_string())
+            .unwrap();
+        hear(&heard, &mut reader, &[0.0]);
+        let before = heard.position().unwrap().moment.nanos;
+        heard.follow_rate(44_100, 2 * LATENCY_NANOS);
+        hear(&heard, &mut reader, &[0.0]);
+        assert_eq!(
+            heard.position().unwrap().moment.nanos,
+            before - LATENCY_NANOS
+        );
     }
 }

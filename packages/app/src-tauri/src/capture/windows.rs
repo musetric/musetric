@@ -11,16 +11,13 @@ use std::{
 
 use wasapi::{
     AudioCaptureClient, AudioClient, AudioClientProperties, AudioClock, Device, DeviceEnumerator,
-    DeviceEventCallbacks, DeviceEventRegistration, Direction, Handle, SampleType, StreamMode,
+    DeviceEventCallbacks, DeviceEventRegistration, Direction, Handle, Role, SampleType, StreamMode,
     StreamOption, WasapiError, WaveFormat, deinitialize, initialize_mta,
 };
 
 use super::{
     chunk::Packet,
-    system::{
-        CaptureSystem, ChangeSink, Devices, OpenRequest, Opened, PacketSink, Port, SinkForRate,
-        clock_ms,
-    },
+    system::{CaptureSystem, ChangeSink, Devices, OpenRequest, Opened, PacketSink, Port, clock_ms},
 };
 use crate::MICROPHONE_ACCESS_DENIED;
 
@@ -152,6 +149,7 @@ struct Capture {
     reader: AudioCaptureClient,
     event: Handle,
     clock: CounterClock,
+    sample_rate: u32,
 }
 
 fn in_com<T>(work: impl FnOnce() -> T) -> T {
@@ -241,6 +239,7 @@ impl Capture {
                 reader,
                 event,
                 clock,
+                sample_rate: request.sample_rate,
             },
             opened,
         ))
@@ -293,6 +292,7 @@ impl Capture {
                 .map(|sample| f32::from_le_bytes(*sample)),
         );
         sink(&Packet {
+            sample_rate: self.sample_rate,
             capture_ms: (!info.flags.timestamp_error).then(|| self.clock.to_ms(info.timestamp)),
             discontinuity: info.flags.data_discontinuity,
             samples: &buffers.samples,
@@ -332,8 +332,10 @@ fn register(on_change: ChangeSink) -> Result<DeviceEventRegistration, Failure> {
     callbacks.set_device_removed_callback(move |_| removed());
     let state = Arc::clone(&notify);
     callbacks.set_device_state_callback(move |_, _| state());
-    callbacks.set_default_device_callback(move |direction, _, _| {
-        if direction == Direction::Capture {
+    callbacks.set_default_device_callback(move |direction, role, _| {
+        if direction == Direction::Capture
+            || (direction == Direction::Render && role == Role::Console)
+        {
             notify();
         }
     });
@@ -365,15 +367,14 @@ impl CaptureSystem for Wasapi {
         in_com(read_devices).map_err(|error| error.to_string())
     }
 
-    fn open(request: OpenRequest, sink: SinkForRate) -> Result<Opened<WasapiStream>, String> {
+    fn open(request: OpenRequest, sink: PacketSink) -> Result<Opened<WasapiStream>, String> {
         let sample_rate = request.sample_rate;
-        let packets = sink(sample_rate);
         let (ready_sender, ready) = mpsc::sync_channel(1);
         let running = Arc::new(AtomicBool::new(true));
         let thread_running = Arc::clone(&running);
         let thread = thread::Builder::new()
             .name(CAPTURE_THREAD.to_owned())
-            .spawn(move || in_com(|| capture(&request, packets, &thread_running, &ready_sender)))
+            .spawn(move || in_com(|| capture(&request, sink, &thread_running, &ready_sender)))
             .map_err(|error| error.to_string())?;
         let stream = WasapiStream {
             running,

@@ -66,6 +66,7 @@ export type EngineMeasurePoints = {
   listenProtocol: (listener: EngineTapListener) => () => void;
   listenCaptured: (listener: CapturedChunkListener) => () => void;
   openCapture?: (sampleRate: number) => Promise<() => void>;
+  skipCalibration: () => () => void;
 };
 
 export type Engine = {
@@ -117,7 +118,7 @@ export const createEngine = (): Engine => {
     }, capturedTap),
   );
   const audioSession =
-    parts.hearThroughEngine?.(systemSession) ?? systemSession;
+    parts.hearThroughEngine?.(systemSession, capturedTap) ?? systemSession;
   const audioOutput = parts.createAudioOutput(
     audioSession.routesOutputBySystem === true,
   );
@@ -151,6 +152,15 @@ export const createEngine = (): Engine => {
             listenProtocol: protocolTap.listen,
             listenCaptured: capturedTap.listen,
             openCapture: audioSession.openMeasureCapture,
+            skipCalibration: () => {
+              const { calibrationSkippedPairKeys } = store.get();
+              ref.calibration.skip();
+              return () => {
+                store.update((state) => {
+                  state.calibrationSkippedPairKeys = calibrationSkippedPairKeys;
+                });
+              };
+            },
           }
         : undefined,
     store,

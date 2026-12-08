@@ -134,6 +134,10 @@ export const call = async (command: string, args?: InvokeArgs) =>
     throw typeof error === 'string' ? new Error(error) : error;
   });
 
+export const readClockOffsetMs = async () =>
+  readAndroidClockOffset() ??
+  (await probeClockOffset(async () => z.number().parse(await call('clock'))));
+
 const answerEngine = (number: number) => {
   call('answer', { number }).catch((error: unknown) => {
     console.error('The native engine did not take the answer', error);
@@ -246,6 +250,7 @@ export const createNativeBridge = (): NativeBridge => {
   const request = createRequest();
   const requestInput = createRequest();
   const listeners = new Set<(event: NativeEvent) => void>();
+  let measureGain: number | undefined = undefined;
   return {
     open: async () => {
       const channel = new Channel<unknown>();
@@ -262,12 +267,10 @@ export const createNativeBridge = (): NativeBridge => {
       const opened = openedSchema.parse(
         await request('open', { onEvent: channel }),
       );
-      const clockOffsetMs =
-        readAndroidClockOffset() ??
-        (await probeClockOffset(async () =>
-          z.number().parse(await request('clock')),
-        ));
-      return { ...opened, clockOffsetMs };
+      if (measureGain !== undefined) {
+        await request('measure', { gain: measureGain, fault: false });
+      }
+      return { ...opened, clockOffsetMs: await readClockOffsetMs() };
     },
     close: async () => {
       await request('close');
@@ -298,8 +301,10 @@ export const createNativeBridge = (): NativeBridge => {
         window: { frame, loopFrom: loop?.fromFrame, loopTo: loop?.toFrame },
       });
     },
-    measure: async (gain, fault) =>
-      measuredSchema.parse(await request('measure', { gain, fault })),
+    measure: async (gain, fault) => {
+      measureGain = gain ?? measureGain;
+      return measuredSchema.parse(await request('measure', { gain, fault }));
+    },
     openMicrophone: async (deviceId, phone) =>
       openedInputSchema.parse(
         await requestInput('open_microphone', { deviceId, phone }),

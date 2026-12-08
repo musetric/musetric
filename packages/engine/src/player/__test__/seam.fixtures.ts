@@ -37,6 +37,19 @@ export const flush = async (): Promise<void> => {
   }
 };
 
+const replaceBoot = (port: MessagePort, replacement?: object) => {
+  const post = port.postMessage.bind(port);
+  Object.assign(port, {
+    postMessage: (message: unknown, transfer: Transferable[] = []) => {
+      if (!isPortMessage(message) || message.type !== 'boot') {
+        post(message, transfer);
+      } else if (replacement) {
+        post(replacement, transfer);
+      }
+    },
+  });
+};
+
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
 
@@ -54,6 +67,7 @@ export type Seam = {
   onPostFromWorklet: (type: string, hook: PostHook) => void;
   injectFault: (fault: EngineFault) => void;
   breakBoots: (count: number) => void;
+  holdBoots: (count: number) => void;
   postToWorklet: (message: unknown) => void;
   deliverFromWorklet: (message: unknown) => Promise<void>;
   hostFrames: () => number;
@@ -92,6 +106,7 @@ export const createSeam = async (
   let hostFrames = 0;
   let faulted = options.bootFault === true;
   let brokenBoots = options.bootFault ? Infinity : 0;
+  let heldBoots = 0;
   let worklet: FakeWorklet | undefined = undefined;
   let onPostToWorklet: Seam['onPostToWorklet'] = noop;
   let onPostFromWorklet: Seam['onPostFromWorklet'] = noop;
@@ -107,15 +122,12 @@ export const createSeam = async (
     constructor() {
       const channel = new MessageChannel();
       this.port = channel.port1;
-      if (brokenBoots > 0) {
+      if (heldBoots > 0) {
+        heldBoots -= 1;
+        replaceBoot(channel.port1);
+      } else if (brokenBoots > 0) {
         brokenBoots -= 1;
-        const post = channel.port1.postMessage.bind(channel.port1);
-        Object.assign(channel.port1, {
-          postMessage: (message: unknown, transfer: Transferable[] = []) => {
-            const boot = isPortMessage(message) && message.type === 'boot';
-            post(boot ? { type: 'boot', payload: {} } : message, transfer);
-          },
-        });
+        replaceBoot(channel.port1, { type: 'boot', payload: {} });
       }
       onPostToWorklet = watchPosts(channel.port1, toWorklet);
       onPostFromWorklet = watchPosts(channel.port2, fromWorklet);
@@ -334,6 +346,10 @@ export const createSeam = async (
     breakBoots: (count) => {
       faulted = true;
       brokenBoots = count;
+    },
+    holdBoots: (count) => {
+      faulted = true;
+      heldBoots = count;
     },
     postToWorklet: (message) => {
       faulted = true;

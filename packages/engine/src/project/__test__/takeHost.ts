@@ -17,6 +17,9 @@ import {
 export const takeRate = 1000;
 const chunkFrameCount = 16;
 const reconnectWaitMs = 10_000;
+const retryStepMs = 100;
+const retryLimitMs = 2000;
+const beatMs = 1000;
 const settleRounds = 100;
 
 export const activeRecording = {
@@ -83,7 +86,13 @@ const singChunk = (singer: Singer, frameCount: number) => {
 
 export type EngineMessage = {
   type: string;
-  payload?: { takeId?: string; reason?: string; loopTry?: { id: string } };
+  payload?: {
+    takeId?: string;
+    reason?: string;
+    loopTry?: { id: string };
+    status?: string;
+    cut?: boolean;
+  };
 };
 
 export type TakeHost = {
@@ -107,6 +116,8 @@ export type TakeHost = {
   sockets: FakeSocket[];
   openSockets: () => number[];
   refusals: () => EngineMessage['payload'][];
+  restorations: () => (boolean | undefined)[];
+  recordElsewhere: (takeId: string) => void;
   refuseNextStart: () => void;
   leaveNextTake: () => void;
   saveLeftTakes: () => void;
@@ -166,6 +177,16 @@ export const createTakeHost = async (): Promise<TakeHost> => {
 
   await open(1);
 
+  const beat = () => {
+    for (const socket of sockets) {
+      if (up && socket.readyState === WebSocket.OPEN) {
+        socket.receive({ type: 'beat' });
+      }
+    }
+    setTimeout(beat, beatMs);
+  };
+  setTimeout(beat, beatMs);
+
   const sung = new Map<string, TakeRun[]>();
   let singer: Singer | undefined = undefined;
 
@@ -200,6 +221,10 @@ export const createTakeHost = async (): Promise<TakeHost> => {
       received
         .filter((message) => message.type === 'takeRefused')
         .map((message) => message.payload),
+    restorations: () =>
+      received
+        .filter((message) => message.type === 'realtimeRestored')
+        .map((message) => message.payload?.cut),
     record: async (takeId) => {
       const stream = new MessageChannel();
       const runs: TakeRun[] = [];
@@ -283,6 +308,10 @@ export const createTakeHost = async (): Promise<TakeHost> => {
       await vi.advanceTimersByTimeAsync(reconnectWaitMs);
       up = true;
       accept();
+      for (let waited = 0; waited < retryLimitMs; waited += retryStepMs) {
+        await vi.advanceTimersByTimeAsync(retryStepMs);
+        accept();
+      }
       await flushPorts();
     },
     connected: () => up,
@@ -296,6 +325,9 @@ export const createTakeHost = async (): Promise<TakeHost> => {
         socket.hangUp(1008);
       }
       await flushPorts();
+    },
+    recordElsewhere: (takeId) => {
+      rooms.get(projectId)?.recordElsewhere(takeId);
     },
     refuseNextStart: () => {
       rooms.get(projectId)?.refuseNextStart();

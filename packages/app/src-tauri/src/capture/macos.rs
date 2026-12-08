@@ -21,14 +21,12 @@ use objc2_core_audio::{
     kAudioDeviceTransportTypeBluetoothLE, kAudioHardwarePropertyDefaultInputDevice,
     kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices, kAudioObjectUnknown,
 };
-use objc2_core_audio_types::AudioTimeStampFlags;
+use objc2_core_audio_types::{AudioTimeStamp, AudioTimeStampFlags};
 
 use super::{
     chunk::Packet,
-    system::{
-        CaptureSystem, ChangeSink, Devices, OpenRequest, Opened, PacketSink, Port, SinkForRate,
-        clock_ms,
-    },
+    format::{Format, FormatFollower, FormatReader},
+    system::{CaptureSystem, ChangeSink, Devices, OpenRequest, Opened, PacketSink, Port, clock_ms},
 };
 
 const BLUETOOTH_SUFFIX: &str = " (Bluetooth)";
@@ -96,9 +94,36 @@ impl HostClock {
     }
 }
 
+struct Stamp {
+    host_time: Option<u64>,
+    sample_time: Option<f64>,
+}
+
+impl Stamp {
+    fn of(time: &AudioTimeStamp) -> Self {
+        Self {
+            host_time: time
+                .mFlags
+                .contains(AudioTimeStampFlags::HostTimeValid)
+                .then_some(time.mHostTime),
+            sample_time: time
+                .mFlags
+                .contains(AudioTimeStampFlags::SampleTimeValid)
+                .then_some(time.mSampleTime),
+        }
+    }
+
+    fn rate_until(&self, later: &Self) -> Option<f64> {
+        let frames = later.sample_time? - self.sample_time?;
+        let ms = host_time_ms(later.host_time?) - host_time_ms(self.host_time?);
+        (frames > 0.0 && ms > 0.0).then(|| frames * MS_PER_SECOND / ms)
+    }
+}
+
 struct Mark {
     frames: usize,
-    capture_ms: Option<f64>,
+    captured: Stamp,
+    received: Stamp,
     discontinuity: bool,
 }
 
@@ -120,13 +145,20 @@ impl Batch {
             && self.marks.len() < self.marks.capacity()
     }
 
-    fn send(&mut self, sink: &mut PacketSink) {
+    fn send(&mut self, outlet: &mut Outlet) {
         let mut start = 0;
         for mark in &self.marks {
             let end = start + mark.frames;
+            let format = outlet
+                .formats
+                .follow(mark.captured.rate_until(&mark.received));
             if let Some(samples) = self.samples.get(start..end) {
-                sink(&Packet {
-                    capture_ms: mark.capture_ms,
+                (outlet.sink)(&Packet {
+                    sample_rate: format.sample_rate,
+                    capture_ms: mark
+                        .captured
+                        .host_time
+                        .map(|host_time| outlet.clock.to_ms(host_time) - format.latency_ms),
                     discontinuity: mark.discontinuity,
                     samples,
                 });
@@ -138,6 +170,12 @@ impl Batch {
     }
 }
 
+struct Outlet {
+    clock: HostClock,
+    formats: FormatFollower,
+    sink: PacketSink,
+}
+
 struct Pending {
     batch: Batch,
     next_sample_time: Option<f64>,
@@ -146,8 +184,6 @@ struct Pending {
 
 struct Ring {
     pending: Mutex<Pending>,
-    clock: HostClock,
-    latency_ms: f64,
 }
 
 #[expect(
@@ -165,15 +201,9 @@ impl Ring {
 
     fn write(&self, input: &Input<'_>) {
         let frames = input.samples.len() / input.channels;
-        let time = input.time;
-        let capture_ms = time
-            .mFlags
-            .contains(AudioTimeStampFlags::HostTimeValid)
-            .then(|| self.clock.to_ms(time.mHostTime) - self.latency_ms);
-        let sample_time = time
-            .mFlags
-            .contains(AudioTimeStampFlags::SampleTimeValid)
-            .then_some(time.mSampleTime);
+        let captured = Stamp::of(input.time);
+        let received = Stamp::of(input.now);
+        let sample_time = captured.sample_time;
         let mut pending = self.lock();
         let skipped = sample_time
             .zip(pending.next_sample_time)
@@ -195,17 +225,18 @@ impl Ring {
         );
         pending.batch.marks.push(Mark {
             frames,
-            capture_ms,
+            captured,
+            received,
             discontinuity,
         });
     }
 
-    fn drain(&self, sink: &mut PacketSink, running: &AtomicBool, frames: usize) {
+    fn drain(&self, outlet: &mut Outlet, running: &AtomicBool, frames: usize) {
         let mut taken = Batch::with_capacity(frames);
         while running.load(Ordering::Acquire) {
             thread::sleep(DRAIN_INTERVAL);
             mem::swap(&mut self.lock().batch, &mut taken);
-            taken.send(sink);
+            taken.send(outlet);
         }
     }
 }
@@ -277,6 +308,14 @@ fn read_devices() -> Result<Devices, AudioError> {
     })
 }
 
+fn read_format(device: Device) -> Result<Format, String> {
+    let format = input_format(device).map_err(|error| error.to_string())?;
+    Ok(Format {
+        sample_rate: format.whole_hertz().map_err(|error| error.to_string())?,
+        latency_ms: f64::from(format.latency_frames) * MS_PER_SECOND / format.sample_rate,
+    })
+}
+
 impl CaptureSystem for CoreAudio {
     type Stream = CoreAudioStream;
     type Watch = CoreAudioWatch;
@@ -285,30 +324,32 @@ impl CaptureSystem for CoreAudio {
         read_devices().map_err(|error| error.to_string())
     }
 
-    fn open(request: OpenRequest, sink: SinkForRate) -> Result<Opened<CoreAudioStream>, String> {
+    fn open(request: OpenRequest, sink: PacketSink) -> Result<Opened<CoreAudioStream>, String> {
         crate::ask_microphone_permission()?;
         let device =
             input_device(request.device_id.as_deref()).map_err(|error| error.to_string())?;
         let device_id = uid(device).map_err(|error| error.to_string())?;
-        let format = input_format(device).map_err(|error| error.to_string())?;
-        let sample_rate = format.whole_hertz().map_err(|error| error.to_string())?;
-        let frames = sample_rate as usize * BUFFERED_SECONDS;
+        let format = read_format(device)?;
+        let frames = format.sample_rate as usize * BUFFERED_SECONDS;
         let ring = Arc::new(Ring {
             pending: Mutex::new(Pending {
                 batch: Batch::with_capacity(frames),
                 next_sample_time: None,
                 lost: false,
             }),
-            clock: HostClock::measure(),
-            latency_ms: f64::from(format.latency_frames) * MS_PER_SECOND / format.sample_rate,
         });
+        let read_again: FormatReader = Box::new(move || read_format(device));
+        let mut outlet = Outlet {
+            clock: HostClock::measure(),
+            formats: FormatFollower::new(format, read_again),
+            sink,
+        };
         let running = Arc::new(AtomicBool::new(true));
-        let mut packets = sink(sample_rate);
         let drained = Arc::clone(&ring);
         let draining = Arc::clone(&running);
         let thread = thread::Builder::new()
             .name(CAPTURE_THREAD.to_owned())
-            .spawn(move || drained.drain(&mut packets, &draining, frames))
+            .spawn(move || drained.drain(&mut outlet, &draining, frames))
             .map_err(|_| THREAD_LOST.to_owned())?;
         let mut stream = CoreAudioStream {
             input: None,
@@ -320,7 +361,7 @@ impl CaptureSystem for CoreAudio {
         Ok(Opened {
             stream,
             device_id,
-            sample_rate,
+            sample_rate: format.sample_rate,
             raw: true,
         })
     }

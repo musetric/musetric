@@ -77,13 +77,24 @@ export type TakeDeliveryOptions = {
   realtime: Pick<ProjectRealtime, 'isOpen' | 'sendJson' | 'sendBinary'>;
   onRefused: (takeId: string, reason: TakeRefusal) => void;
   onDelivered: () => void;
+  onRestored: (cut: boolean) => void;
 };
 
 export const createTakeDelivery = (
   options: TakeDeliveryOptions,
 ): TakeDelivery => {
-  const { realtime, onRefused, onDelivered } = options;
+  const { realtime, onRefused, onDelivered, onRestored } = options;
   let takes: Take[] = [];
+  let restoring: { cut: boolean } | undefined = undefined;
+
+  const settle = () => {
+    if (!restoring || !takes.every((take) => take.link === 'ready')) {
+      return;
+    }
+    const { cut } = restoring;
+    restoring = undefined;
+    onRestored(cut);
+  };
 
   const sendStart = (take: Take) => {
     const { takeId, ...start } = take.start;
@@ -135,6 +146,7 @@ export const createTakeDelivery = (
     if (takes.length === 0) {
       onDelivered();
     }
+    settle();
   };
 
   const refuse = (take: Take, reason: TakeRefusal) => {
@@ -146,9 +158,17 @@ export const createTakeDelivery = (
     take.link = 'ready';
     take.accepted = true;
     pump();
+    settle();
   };
 
-  const applyFinished = (take: Take) => {
+  const applyFinished = (take: Take, cut: boolean) => {
+    if (cut && take.finishing) {
+      if (restoring) {
+        restoring.cut = true;
+      }
+      drop(take);
+      return;
+    }
     if (take.link === 'closing' || (take.link === 'resuming' && take.asked)) {
       drop(take);
       return;
@@ -202,8 +222,12 @@ export const createTakeDelivery = (
       pump();
       return toHeldTake(take);
     },
-    connect: link,
+    connect: () => {
+      link();
+      settle();
+    },
     disconnect: () => {
+      restoring ??= { cut: false };
       for (const take of takes) {
         take.link = 'offline';
       }
@@ -232,7 +256,7 @@ export const createTakeDelivery = (
         return;
       }
       if (event.type === 'recording.finished') {
-        applyFinished(take);
+        applyFinished(take, event.cut);
       }
     },
     clear: () => {

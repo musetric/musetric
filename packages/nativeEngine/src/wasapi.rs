@@ -8,6 +8,7 @@ use std::{
         mpsc::{self, Sender},
     },
     thread::{self, JoinHandle},
+    time::Duration,
 };
 
 use musetric_dsp::BoxedError;
@@ -25,7 +26,10 @@ use windows::{
 pub use microphone::WasapiInput;
 
 use crate::{
-    output::{AudioThread, CHANNELS, Failure, Granted, Output, Position, SAMPLE_RATE},
+    output::{
+        AudioThread, CHANNELS, DEFAULT_OUTPUT_CHANGED, Failure, Granted, Output, Position,
+        SAMPLE_RATE,
+    },
     periods::{Gaps, frames_of, kept_frames, nanos_of, period_of},
     win32::{ProAudio, counter_nanos},
 };
@@ -38,6 +42,7 @@ const WAIT_MS: u32 = 100;
 const AUDIO_THREAD: &str = "musetric-wasapi";
 const THREAD_LOST: &str = "the audio thread stopped before it opened the device";
 const DEFAULT_CHANGED: NonZeroI32 = NonZeroI32::new(S_FALSE.0).unwrap();
+const REST: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy)]
 pub enum Attempt {
@@ -73,6 +78,8 @@ impl Output for Wasapi {
 
     const ATTEMPTS: &'static [Attempt] = &[Attempt::SmallestPeriod, Attempt::Converted];
 
+    const REST: Option<Duration> = Some(REST);
+
     fn clock_nanos() -> i64 {
         counter_nanos()
     }
@@ -105,7 +112,7 @@ impl Output for Wasapi {
 
     fn describe_failure(code: NonZeroI32) -> String {
         if code == DEFAULT_CHANGED {
-            return "the system's default output changed".to_owned();
+            return DEFAULT_OUTPUT_CHANGED.to_owned();
         }
         describe("output", code)
     }
