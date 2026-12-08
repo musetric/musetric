@@ -76,7 +76,7 @@ fn push_notice(words: &mut Vec<f64>, notice: &Notice) {
             verdict,
         } => push_click(words, CLOSED, (*click_index, peak, *verdict)),
         Notice::Done { verdicts, outcome } => push_done(words, verdicts, outcome),
-        Notice::Failed => words.push(FAILED),
+        Notice::Failed { .. } => words.push(FAILED),
     }
 }
 

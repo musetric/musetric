@@ -73,7 +73,7 @@ pub(super) fn notice_message(notice: &Notice, latency_frames: Option<f64>) -> Va
             }
             done
         }
-        Notice::Failed => json!({ "kind": "failed" }),
+        Notice::Failed { reason } => json!({ "kind": "failed", "reason": reason }),
     };
     json!({ "type": "calibration", "notice": message })
 }

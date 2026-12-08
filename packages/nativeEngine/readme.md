@@ -272,18 +272,20 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
   for the thread it runs on, forever.
 - An output that stays slower than the round trip for half a second, as when the
   system names a slower default output while the microphone is open, would leave
-  the microphone deaf: each of its frames would come too late. Once a take has
-  started on the microphone, that cuts it (`Cut::Output`). Before that, the round
-  trip moves to the latency of the output and the margin, and the capture hears
-  through it from then, so the level and the calibration hear the song again. The
-  request's `moved` tells the page the new `latency_frames` on this thread before
-  the capture hears through it, while the engine's state is held, so the page hears
-  of the move before any notice heard through the new round trip; like `lost`, it
-  only passes the word on. A take on a microphone whose round trip moved after
-  `open` answered is refused (`Refused::MicrophoneMoved`), since the page has timed
-  it by the old one. The page shows nothing for it and nothing retries it: the user
-  presses Record again, which opens a new microphone. A move before the answer is
-  in the answer.
+  the microphone deaf: each of its frames would come too late. A take holds the
+  round trip of its microphone from its start until the microphone closes, even
+  after the take ended. While it is held, a slower output closes the microphone
+  and cuts the take if it still runs (`Cut::Output`). Before the first take, the
+  round trip moves to the latency of the output and the margin, and the capture
+  hears through it from then, so the level and the calibration hear the song
+  again. The request's `moved` tells the page the new `latency_frames` on this
+  thread before the capture hears through it, while the engine's state is held, so
+  the page hears of the move before any notice heard through the new round trip;
+  like `lost`, it only passes the word on. A take on a microphone whose round trip
+  moved after `open` answered is refused (`Refused::MicrophoneMoved`), since the
+  page has timed it by the old one. The page shows nothing for it and nothing
+  retries it: the user presses Record again, which opens a new microphone. A move
+  before the answer is in the answer.
 - `close` and the next `open` return when the device is released, and interrupt an
   opening that waits. An `open` asked while a `close` waits begins after it, so one
   microphone never takes back the capture of the next. The reader comes back from
@@ -342,11 +344,13 @@ messenger does the rest:
   of the microphone and what the positions of the streams do not know, so it takes
   the place of both. A quantum that did not reach the messenger fails it, since a
   click could have been in it, and so does a round trip that moved during it, since
-  its clicks would be measured through two; the page, told of the move first, stops
-  the calibration as one whose output changed. Each `Notice` goes with the round
-  trip through which it heard, and the page saves the latency against that one: a
-  round trip that moves after the `Done` can reach the page before it keeps the
-  latency, which was measured through the old one.
+  its clicks would be measured through two; the page, told of the move first, says
+  that the output plays later. A `Failed` names which of these, or a failed audio
+  thread, or an input that is not finite, and the page logs that reason. Each
+  `Notice` goes with the round trip through which it heard, and the page saves the
+  latency against that one: a round trip that moves after the last quantum of a
+  calibration can reach the page before its `Done`, which was still measured
+  through the old one.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`, and on macOS and iOS those of the microphone's callback in the

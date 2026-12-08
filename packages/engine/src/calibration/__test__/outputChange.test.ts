@@ -40,16 +40,16 @@ const output = (deviceId: string, groupId: string): AudioDevice => ({
   label: deviceId === 'default' ? 'Default' : deviceId,
 });
 
-const microphone: EngineMicrophone = {
-  getSettings: () => ({ deviceId: 'microphone' }),
-  getMeasuredInputLatency: () => undefined,
-  whenInputLatencyMeasured: async () => Promise.resolve(),
-  createSource: () => {
-    throw new Error('The calibration of the test hears no audio');
-  },
-};
-
 const createStage = () => {
+  const microphone: EngineMicrophone = {
+    getSettings: () => ({ deviceId: 'microphone' }),
+    getMeasuredInputLatency: () => undefined,
+    whenInputLatencyMeasured: async () => Promise.resolve(),
+    exactRoundTripLatency: 0.18,
+    createSource: () => {
+      throw new Error('The calibration of the test hears no audio');
+    },
+  };
   const storage = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: storage.get.bind(storage),
@@ -121,6 +121,9 @@ const createStage = () => {
       await until('the clicks', () => handlers !== undefined);
       return { calibrated };
     },
+    moveRoundTrip: () => {
+      microphone.exactRoundTripLatency = 0.35;
+    },
     switchOutput: (deviceId: string, told: boolean) => {
       defaultOutput = deviceId;
       if (told) {
@@ -185,6 +188,18 @@ describe('a calibration whose output changes', () => {
     const { calibrated } = await stage.calibrate();
     stage.switchOutput('headphones', false);
     stage.finish();
+    await expect(calibrated).resolves.toBe(false);
+    expect(stage.store.get().calibrationError).toBe('outputChanged');
+    expect(stage.saved()).toEqual([]);
+  });
+
+  it('says only that the output changed when its round trip moved with it', async () => {
+    const stage = createStage();
+    const { calibrated } = await stage.calibrate();
+    stage.switchOutput('headphones', false);
+    stage.moveRoundTrip();
+    await tick();
+    stage.fail();
     await expect(calibrated).resolves.toBe(false);
     expect(stage.store.get().calibrationError).toBe('outputChanged');
     expect(stage.saved()).toEqual([]);

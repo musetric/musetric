@@ -2,12 +2,19 @@ import CloseIcon from '@mui/icons-material/Close';
 import { Alert, Button, IconButton } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useProjectStore } from '../store.js';
+import { type CalibrationOutputChange, useProjectStore } from '../store.js';
 
-export const CalibrationOutputChangedNotice: FC = () => {
+export type CalibrationOutputChangedNoticeProps = {
+  change: CalibrationOutputChange;
+};
+
+export const CalibrationOutputChangedNotice: FC<
+  CalibrationOutputChangedNoticeProps
+> = (props) => {
+  const { change } = props;
   const { t } = useTranslation();
-  const setOutputChanged = useProjectStore(
-    (state) => state.setCalibrationOutputChanged,
+  const setOutputChange = useProjectStore(
+    (state) => state.setCalibrationOutputChange,
   );
   const setAudioSettingsOpen = useProjectStore(
     (state) => state.setAudioSettingsOpen,
@@ -23,7 +30,7 @@ export const CalibrationOutputChangedNotice: FC = () => {
             color='inherit'
             size='small'
             onClick={() => {
-              setOutputChanged(false);
+              setOutputChange(undefined);
               setAudioSettingsOpen(false);
               setPrompt('settings');
             }}
@@ -35,7 +42,7 @@ export const CalibrationOutputChangedNotice: FC = () => {
             color='inherit'
             aria-label={t('pages.project.calibration.outputChanged.close')}
             onClick={() => {
-              setOutputChanged(false);
+              setOutputChange(undefined);
             }}
           >
             <CloseIcon fontSize='small' />
@@ -43,7 +50,9 @@ export const CalibrationOutputChangedNotice: FC = () => {
         </>
       }
     >
-      {t('pages.project.calibration.outputChanged.message')}
+      {change === 'outputLagGrew'
+        ? t('pages.project.calibration.outputLagGrew.message')
+        : t('pages.project.calibration.outputChanged.message')}
     </Alert>
   );
 };

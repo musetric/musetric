@@ -43,8 +43,8 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
     (state) => state.takeRefusal !== undefined,
   );
   const takeLost = useEngineStore((state) => state.takeLostSeconds > 0);
-  const calibrationOutputChanged = useProjectStore(
-    (state) => state.calibrationOutputChanged,
+  const calibrationOutputChange = useProjectStore(
+    (state) => state.calibrationOutputChange,
   );
 
   useEffect(() => subscribeSettingsStore(), []);
@@ -84,7 +84,9 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
           {takeLost && <TakeLostNotice />}
           <UnsavedTakes />
           {playerFailed && <PlayerFailedNotice />}
-          {calibrationOutputChanged && <CalibrationOutputChangedNotice />}
+          {calibrationOutputChange && (
+            <CalibrationOutputChangedNotice change={calibrationOutputChange} />
+          )}
         </Stack>
       </Snackbar>
       <RhythmMetronomeSync projectId={project.id} />
