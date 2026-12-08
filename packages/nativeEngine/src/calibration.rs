@@ -52,6 +52,7 @@ type Samples = [f32; QUANTUM];
 
 struct Heard {
     at: f64,
+    latency_frames: Option<f64>,
     samples: Option<Samples>,
 }
 
@@ -72,7 +73,7 @@ impl Listening {
         }
     }
 
-    pub(crate) fn hear(&mut self, at: f64, samples: Option<&Samples>) {
+    pub(crate) fn hear(&mut self, at: f64, latency_frames: Option<f64>, samples: Option<&Samples>) {
         if let Some(clicks) = &mut self.clicks
             && !mem::replace(&mut self.started, true)
         {
@@ -80,6 +81,7 @@ impl Listening {
         }
         let heard = Heard {
             at,
+            latency_frames,
             samples: samples.copied(),
         };
         self.heard.push(heard).ok();
@@ -141,14 +143,20 @@ struct Calibrating {
     session: Session,
     search_offset: f64,
     next: Option<f64>,
+    latency_frames: Option<f64>,
 }
 
 impl Calibrating {
     fn hear(&mut self, heard: &Heard, page: &dyn Page) -> bool {
         let expected = self.next.replace(heard.at + QUANTUM_FRAMES);
+        let known = self.latency_frames;
+        self.latency_frames = known.or(heard.latency_frames);
+        let moved = known
+            .zip(heard.latency_frames)
+            .is_some_and(|(first, now)| first.to_bits() != now.to_bits());
         match expected {
             None => self.session.start(heard.at / RATE, self.search_offset),
-            Some(next) if heard.at > next => {
+            Some(next) if heard.at > next || moved => {
                 page.calibrated(&Notice::Failed);
                 return true;
             }
@@ -234,6 +242,7 @@ impl Listener {
                     session: Session::new(RATE),
                     search_offset,
                     next: None,
+                    latency_frames: None,
                 });
                 self.listen();
             }
@@ -319,16 +328,20 @@ mod tests {
     use super::{Calibrating, Heard, LEVEL_QUANTA, Level, QUANTUM_FRAMES, RATE};
     use crate::messenger::Noted;
 
-    fn hear_each(quanta: [f64; 3]) -> (Vec<bool>, Vec<Notice>) {
+    const ROUND_TRIP: f64 = 8_640.0;
+
+    fn hear_each(quanta: [(f64, f64); 3]) -> (Vec<bool>, Vec<Notice>) {
         let page = Noted::default();
         let mut calibrating = Calibrating {
             session: Session::new(RATE),
             search_offset: 0.0,
             next: None,
+            latency_frames: None,
         };
-        let over = quanta.map(|quantum| {
+        let over = quanta.map(|(quantum, latency_frames)| {
             let heard = Heard {
                 at: 4_800.0 + quantum * QUANTUM_FRAMES,
+                latency_frames: Some(latency_frames),
                 samples: Some([0.0; QUANTUM]),
             };
             calibrating.hear(&heard, &page)
@@ -352,9 +365,20 @@ mod tests {
 
     #[test]
     fn fails_a_calibration_of_which_a_quantum_was_not_heard() {
-        assert_eq!(hear_each([0.0, 1.0, 2.0]), (vec![false; 3], Vec::new()));
+        let heard = [(0.0, ROUND_TRIP), (1.0, ROUND_TRIP), (2.0, ROUND_TRIP)];
+        assert_eq!(hear_each(heard), (vec![false; 3], Vec::new()));
+        let unheard = [(0.0, ROUND_TRIP), (1.0, ROUND_TRIP), (3.0, ROUND_TRIP)];
         assert_eq!(
-            hear_each([0.0, 1.0, 3.0]),
+            hear_each(unheard),
+            (vec![false, false, true], vec![Notice::Failed])
+        );
+    }
+
+    #[test]
+    fn fails_a_calibration_whose_round_trip_moved() {
+        let moved = [(0.0, ROUND_TRIP), (1.0, ROUND_TRIP), (2.0, 16_640.0)];
+        assert_eq!(
+            hear_each(moved),
             (vec![false, false, true], vec![Notice::Failed])
         );
     }

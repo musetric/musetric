@@ -247,10 +247,11 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
   started on the microphone, that cuts it (`Cut::Output`). Before that, the round
   trip moves to the latency of the output and the margin, the capture hears through
   it from then, and the request's `moved` tells the page the new `latency_frames` on
-  this thread, so the level and the calibration hear the song again. No take starts
-  on a microphone whose round trip moved after `open` answered, since the page has
-  timed the take by the old one: the take opens a microphone of its own. A move
-  before the answer is in the answer.
+  this thread, so the level and the calibration hear the song again. A take on a
+  microphone whose round trip moved after `open` answered is refused
+  (`Refused::MicrophoneMoved`), since the page has timed it by the old one. The
+  page shows nothing for it and nothing retries it: the user presses Record again,
+  which opens a new microphone. A move before the answer is in the answer.
 - `close` and the next `open` return when the device is released, and interrupt an
   opening that waits. An `open` asked while a `close` waits begins after it, so one
   microphone never takes back the capture of the next. The reader comes back from
@@ -308,7 +309,8 @@ messenger does the rest:
   that is heard. The latency it measures is the whole way of the take, the round trip
   of the microphone and what the positions of the streams do not know, so it takes
   the place of both. A quantum that did not reach the messenger fails it, since a
-  click could have been in it.
+  click could have been in it, and so does a round trip that moved during it, since
+  its clicks would be measured through two.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`, and on macOS and iOS those of the microphone's callback in the
@@ -577,4 +579,5 @@ record once, when it is undetermined, and opens the app's settings.
   each end of a take above, the places of lost and late frames, nothing of a take
   on the page, a try of a loop that is whole, plays from memory and goes when the page
   lists it no more, and a calibration that finds how far behind the song the microphone
-  hears it, also once an output became slower while no take ran.
+  hears it, also once an output became slower while no take ran, and one that fails
+  when that happens during it.

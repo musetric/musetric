@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use musetric_native_engine::input::{Microphone, OpenedInput};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
@@ -24,6 +26,7 @@ pub(super) struct PhoneMessage {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct OpenedMicrophone {
+    microphone: u64,
     device_id: String,
     latency_frames: f64,
 }
@@ -83,7 +86,8 @@ pub(super) async fn open_microphone<R: Runtime>(
         let engine = app.state::<Engine>();
         let microphone = engine.with(|native| Ok(native.microphone()))?;
         let page = engine.page()?;
-        let moved = Box::new(move |latency_frames| page.round_trip(latency_frames));
+        let number = engine.microphones.fetch_add(1, Ordering::Relaxed) + 1;
+        let moved = Box::new(move |latency_frames| page.round_trip(number, latency_frames));
         let OpenedInput {
             granted,
             latency_frames,
@@ -95,6 +99,7 @@ pub(super) async fn open_microphone<R: Runtime>(
             granted.path
         );
         Ok(OpenedMicrophone {
+            microphone: number,
             device_id: granted.device_id,
             latency_frames,
         })

@@ -171,7 +171,7 @@ impl Capture {
             if let Some(listener) = listening {
                 #[cfg(feature = "measure")]
                 listener.tap(heard, None);
-                listener.hear(at, None);
+                listener.hear(at, Some(latency_frames), None);
             }
             return Input::missing(QUANTUM);
         }
@@ -182,7 +182,7 @@ impl Capture {
             #[cfg(feature = "measure")]
             listener.tap(heard, Some(&self.quantum));
             self.process_phone();
-            listener.hear(at, Some(&self.quantum));
+            listener.hear(at, Some(latency_frames), Some(&self.quantum));
         } else {
             self.process_phone();
         }

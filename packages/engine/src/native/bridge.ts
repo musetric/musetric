@@ -96,7 +96,11 @@ const eventSchema = z.union([
   z.object({ type: z.literal('closed'), reason: z.string() }),
   z.object({ type: z.literal('ask'), number: z.number() }),
   z.object({ type: z.literal('inputLevel'), level: z.number() }),
-  z.object({ type: z.literal('roundTrip'), latencyFrames: z.number() }),
+  z.object({
+    type: z.literal('roundTrip'),
+    microphone: z.number(),
+    latencyFrames: z.number(),
+  }),
   calibrationSchema,
   takeEndedSchema,
   loopTryEndedSchema,
@@ -104,6 +108,7 @@ const eventSchema = z.union([
 ]);
 
 const openedInputSchema = z.object({
+  microphone: z.number(),
   deviceId: z.string(),
   latencyFrames: z.number(),
 });

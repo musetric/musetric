@@ -104,7 +104,7 @@ describe('what the page sends the native engine', () => {
       });
       arrived.push(`${command} answered`);
       return command === 'plugin:engine|open_microphone'
-        ? { deviceId: granted.shift(), latencyFrames: 4800 }
+        ? { microphone: 1, deviceId: granted.shift(), latencyFrames: 4800 }
         : undefined;
     };
     vi.stubGlobal('window', { __TAURI_INTERNALS__: { invoke } });
@@ -147,7 +147,11 @@ describe('what the page sends the native engine', () => {
     const arrived: unknown[] = [];
     const invoke = async (command: string, args?: unknown) => {
       arrived.push([command, args]);
-      return Promise.resolve({ deviceId: 'system-mic', latencyFrames: 4800 });
+      return Promise.resolve({
+        microphone: 1,
+        deviceId: 'system-mic',
+        latencyFrames: 4800,
+      });
     };
     vi.stubGlobal('window', { __TAURI_INTERNALS__: { invoke } });
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
@@ -210,7 +214,10 @@ describe('what the page sends the native engine', () => {
     const answers = new Map<string, unknown>([
       ['plugin:engine|open', { output: 'fake' }],
       ['plugin:engine|clock', 0],
-      ['plugin:engine|open_microphone', { deviceId: '7', latencyFrames: 4800 }],
+      [
+        'plugin:engine|open_microphone',
+        { microphone: 1, deviceId: '7', latencyFrames: 4800 },
+      ],
     ]);
     const invoke = async (command: string, args?: unknown) => {
       if (command === 'plugin:engine|mount') {
@@ -252,7 +259,11 @@ describe('what the page sends the native engine', () => {
     }
     await Promise.resolve();
 
-    expect(opened).toEqual({ deviceId: '7', latencyFrames: 4800 });
+    expect(opened).toEqual({
+      microphone: 1,
+      deviceId: '7',
+      latencyFrames: 4800,
+    });
     expect(arrived).toEqual([
       `plugin:engine|open_microphone ${JSON.stringify({ phone })}`,
       'plugin:engine|answer {"number":3}',
@@ -301,10 +312,12 @@ describe('what the page sends the native engine', () => {
   });
 });
 
-const openMovingMicrophone = async (movedFirst: boolean) => {
+type Told = { microphone: number; latencyFrames: number };
+
+const openMicrophoneTold = async (told: Told[]) => {
   const listeners = new Set<(event: NativeEvent) => void>();
-  const move = (latencyFrames: number) => {
-    const event = readNativeEvent({ type: 'roundTrip', latencyFrames });
+  const tell = (move: Told) => {
+    const event = readNativeEvent({ type: 'roundTrip', ...move });
     for (const listener of listeners) {
       listener(event);
     }
@@ -318,12 +331,13 @@ const openMovingMicrophone = async (movedFirst: boolean) => {
       };
     },
     openMicrophone: async () => {
-      if (movedFirst) {
-        move(12_000);
-      }
-      return Promise.resolve({ deviceId: '7', latencyFrames: 4800 });
+      told.forEach(tell);
+      return Promise.resolve({
+        microphone: 2,
+        deviceId: '7',
+        latencyFrames: 4800,
+      });
     },
-    closeMicrophone: async () => Promise.resolve(),
   } as unknown as NativeBridge;
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   const system = {
@@ -331,31 +345,23 @@ const openMovingMicrophone = async (movedFirst: boolean) => {
       Promise.resolve({ model: 'phone', builtInIds: [] }),
   } as unknown as EngineAudioSession;
   const audioSession = createNativeEngineAudioSession(system, bridge, 48_000);
-  const microphone = await audioSession.openMicrophone({});
-  return { audioSession, microphone, move };
+  return { microphone: await audioSession.openMicrophone({}), tell };
 };
 
 describe('a microphone of the native engine', () => {
-  it('hears as far behind the song as the engine moved it while it is open', async () => {
-    const { audioSession, microphone, move } =
-      await openMovingMicrophone(false);
-    const heard: (number | undefined)[] = [];
-    microphone.subscribeRoundTrip?.(() => {
-      heard.push(microphone.exactRoundTripLatency);
-    });
-    expect(microphone.exactRoundTripLatency).toBeCloseTo(0.1);
+  it('keeps a move of its round trip told before the engine answered the opening', async () => {
+    const { microphone } = await openMicrophoneTold([
+      { microphone: 2, latencyFrames: 12_000 },
+    ]);
 
-    move(12_000);
-    audioSession.closeMicrophone(microphone);
-    move(24_000);
-
-    expect(heard).toEqual([0.25]);
     expect(microphone.exactRoundTripLatency).toBeCloseTo(0.25);
   });
 
-  it('keeps a move told before the engine answered the opening', async () => {
-    const { microphone } = await openMovingMicrophone(true);
+  it('leaves a move of the microphone before it to that one', async () => {
+    const stale = { microphone: 1, latencyFrames: 12_000 };
+    const { microphone, tell } = await openMicrophoneTold([stale]);
+    tell(stale);
 
-    expect(microphone.exactRoundTripLatency).toBeCloseTo(0.25);
+    expect(microphone.exactRoundTripLatency).toBeCloseTo(0.1);
   });
 });

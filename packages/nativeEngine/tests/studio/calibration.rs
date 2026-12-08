@@ -108,8 +108,33 @@ fn keeps_a_microphone_without_a_take_beside_an_output_that_became_slower() {
     assert_eq!(
         studio.start(latency_frames.round(), &unkept),
         Err("the microphone hears farther behind the song than when it opened".to_owned()),
-        "a take opens a microphone of its own"
+        "a take is timed by the round trip of the page"
     );
+}
+
+#[test]
+fn fails_a_calibration_whose_round_trip_moved() {
+    let studio = Studio::<41>::open();
+    STAGE[41].echo.store(ROOM, SeqCst);
+    let opened = studio.listen().expect("the microphone opens");
+    studio.native.set_input_gain(0.0).expect("the engine runs");
+    studio
+        .native
+        .calibrate(opened.latency_frames - SEARCH_LEAD)
+        .expect("the microphone hears");
+    wait_for("the third click", || {
+        let notices = held(&studio.page.notices);
+        let heard = notices
+            .iter()
+            .any(|notice| matches!(notice, Notice::Heard { click_index: 2, .. }));
+        heard.then_some(())
+    });
+
+    STAGE[41].slower.store(SLOWER, SeqCst);
+
+    let moved = studio.moved.recv_timeout(Duration::from_millis(1_500));
+    moved.expect("the round trip moves");
+    assert_eq!(wait_for_end(&studio), Notice::Failed);
 }
 
 #[test]
