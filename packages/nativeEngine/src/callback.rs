@@ -22,6 +22,7 @@ use crate::{
     calibration::Listening,
     capture::Capture,
     change::{Change, Fate, Returned},
+    monitor::Monitor,
 };
 
 const QUANTUM_SAMPLES: usize = CHANNELS * QUANTUM;
@@ -66,6 +67,9 @@ pub struct Callback {
     capture: Option<Box<Capture>>,
     input_gain: f32,
     listening: Option<Box<Listening>>,
+    monitor: Option<Box<Monitor>>,
+    leaving: Option<Box<Monitor>>,
+    monitor_level: f32,
     queues: Queues,
     event: Vec<f64>,
     held: Vec<f64>,
@@ -124,6 +128,9 @@ impl Callback {
             capture: None,
             input_gain: 1.0,
             listening: None,
+            monitor: None,
+            leaving: None,
+            monitor_level: 1.0,
             queues,
             event: Vec::with_capacity(EVENT_WORDS),
             held: Vec::with_capacity(HELD_WORDS),
@@ -161,6 +168,7 @@ impl Callback {
             at += count;
             self.played += count / CHANNELS;
         }
+        self.mix_monitors(frames);
         self.work();
         #[cfg(feature = "measure")]
         self.queues.times.record(started.elapsed());
@@ -218,6 +226,38 @@ impl Callback {
             self.played += count;
             left -= count;
         }
+    }
+
+    fn mix_monitors(&mut self, frames: &mut [f32]) {
+        if let Some(mut leaving) = self.leaving.take() {
+            let faded = panic::catch_unwind(AssertUnwindSafe(|| leaving.mix(frames, 0.0)));
+            if faded.is_err() {
+                leaving.fail();
+            }
+            self.give_back(Returned::Monitor(Some(leaving)));
+        }
+        #[cfg(feature = "measure")]
+        let level = if self.failed {
+            0.0
+        } else {
+            self.monitor_level * self.gain
+        };
+        #[cfg(not(feature = "measure"))]
+        let level = if self.failed { 0.0 } else { self.monitor_level };
+        let Some(monitor) = &mut self.monitor else {
+            return;
+        };
+        let mixed = panic::catch_unwind(AssertUnwindSafe(|| monitor.mix(frames, level)));
+        if mixed.is_err() {
+            monitor.fail();
+            let spent = self.monitor.take();
+            self.give_back(Returned::Monitor(spent));
+        }
+    }
+
+    fn replace_monitor(&mut self, monitor: Option<Box<Monitor>>) -> Returned {
+        let left = mem::replace(&mut self.monitor, monitor);
+        Returned::Monitor(mem::replace(&mut self.leaving, left))
     }
 
     fn work(&mut self) {
@@ -367,6 +407,11 @@ impl Callback {
                 self.input_gain = gain;
                 return None;
             }
+            Change::Monitor(monitor) => self.replace_monitor(monitor),
+            Change::MonitorLevel(level) => {
+                self.monitor_level = level;
+                return None;
+            }
             #[cfg(feature = "measure")]
             Change::Gain(gain) => {
                 self.gain = gain;
@@ -417,6 +462,11 @@ impl Callback {
                 ))),
                 Change::InputGain(gain) => {
                     self.input_gain = gain;
+                    None
+                }
+                Change::Monitor(monitor) => Some(self.replace_monitor(monitor)),
+                Change::MonitorLevel(level) => {
+                    self.monitor_level = level;
                     None
                 }
                 #[cfg(feature = "measure")]
