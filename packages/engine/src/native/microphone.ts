@@ -48,7 +48,7 @@ export const createNativeEngineAudioSession = (
     }
   });
 
-  const openMicrophone = async (request: EngineMicrophoneRequest) => {
+  const openInTurn = async (request: EngineMicrophoneRequest) => {
     const prepare = assertDefined(
       system.prepareNativeInput,
       'The system prepares no input for the native engine',
@@ -99,6 +99,13 @@ export const createNativeEngineAudioSession = (
       lose: lost.resolve,
     };
     return microphone;
+  };
+
+  let opening: Promise<unknown> = Promise.resolve();
+  const openMicrophone = async (request: EngineMicrophoneRequest) => {
+    const turn = opening.then(async () => openInTurn(request));
+    opening = turn.catch(() => undefined);
+    return turn;
   };
 
   const closeMicrophone = (microphone: EngineMicrophone) => {

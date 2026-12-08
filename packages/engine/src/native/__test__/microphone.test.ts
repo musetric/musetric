@@ -12,11 +12,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-const system = {
-  prepareNativeInput: async () =>
-    Promise.resolve({ model: 'phone', builtInIds: [] }),
-} as unknown as EngineAudioSession;
+const systemPreparing = (...waits: (() => Promise<void>)[]) => {
+  const prepareNativeInput = async () => {
+    await waits.shift()?.();
+    return { model: 'phone', builtInIds: [] };
+  };
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  return { prepareNativeInput } as unknown as EngineAudioSession;
+};
+
+const system = systemPreparing();
+
+const waiting = (milliseconds: number) => async () =>
+  new Promise<void>((done) => {
+    setTimeout(done, milliseconds);
+  });
 
 type Asked = { microphone?: number };
 
@@ -31,7 +41,11 @@ const openApp = () => {
     if (command === 'plugin:engine|open_microphone') {
       given += 1;
       heard = given;
-      return { microphone: given, deviceId: '7', latencyFrames: 4800 };
+      return {
+        microphone: given,
+        deviceId: String(given),
+        latencyFrames: 4800,
+      };
     }
     if (command === 'plugin:engine|close_microphone') {
       closes.push(args?.microphone);
@@ -97,6 +111,43 @@ describe('a microphone of the native engine', () => {
       expect(app.closes).toHaveLength(1);
     });
     expect(app.heard()).toBe(2);
+  });
+
+  it('opens in the order it was asked when the first prepares longer', async () => {
+    const app = openApp();
+    const audioSession = createNativeEngineAudioSession(
+      systemPreparing(waiting(30)),
+      createNativeBridge(),
+      48_000,
+    );
+
+    const preview = audioSession.openMicrophone({});
+    const take = audioSession.openMicrophone({});
+    audioSession.closeMicrophone(await preview);
+    const heardByTake = Number((await take).getSettings().deviceId);
+
+    await vi.waitFor(() => {
+      expect(app.closes).toHaveLength(1);
+    });
+    expect(app.heard()).toBe(heardByTake);
+  });
+
+  it('opens after an opening that failed', async () => {
+    const app = openApp();
+    const audioSession = createNativeEngineAudioSession(
+      systemPreparing(async () =>
+        Promise.reject(new Error('the devices are not listed')),
+      ),
+      createNativeBridge(),
+      48_000,
+    );
+
+    const failed = audioSession.openMicrophone({});
+    const next = audioSession.openMicrophone({});
+
+    await expect(failed).rejects.toThrow('the devices are not listed');
+    await next;
+    expect(app.heard()).toBe(1);
   });
 
   it('keeps a move of its round trip told before the engine answered the opening', async () => {
