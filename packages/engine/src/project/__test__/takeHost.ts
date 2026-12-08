@@ -17,6 +17,8 @@ import {
 export const takeRate = 1000;
 const chunkFrameCount = 16;
 const reconnectWaitMs = 10_000;
+const retryStepMs = 100;
+const retryLimitMs = 2000;
 const beatMs = 1000;
 const settleRounds = 100;
 
@@ -115,6 +117,7 @@ export type TakeHost = {
   openSockets: () => number[];
   refusals: () => EngineMessage['payload'][];
   restorations: () => (boolean | undefined)[];
+  recordElsewhere: (takeId: string) => void;
   refuseNextStart: () => void;
   leaveNextTake: () => void;
   saveLeftTakes: () => void;
@@ -305,6 +308,10 @@ export const createTakeHost = async (): Promise<TakeHost> => {
       await vi.advanceTimersByTimeAsync(reconnectWaitMs);
       up = true;
       accept();
+      for (let waited = 0; waited < retryLimitMs; waited += retryStepMs) {
+        await vi.advanceTimersByTimeAsync(retryStepMs);
+        accept();
+      }
       await flushPorts();
     },
     connected: () => up,
@@ -318,6 +325,9 @@ export const createTakeHost = async (): Promise<TakeHost> => {
         socket.hangUp(1008);
       }
       await flushPorts();
+    },
+    recordElsewhere: (takeId) => {
+      rooms.get(projectId)?.recordElsewhere(takeId);
     },
     refuseNextStart: () => {
       rooms.get(projectId)?.refuseNextStart();

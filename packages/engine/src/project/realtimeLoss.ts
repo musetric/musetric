@@ -24,6 +24,7 @@ export const createRealtimeLoss = (
 ): RealtimeLoss => {
   const { store, reconnect, onLost } = options;
   let droppedAt: number | undefined = undefined;
+  let lost = false;
   let shownAt = Date.now();
   let timers: number[] = [];
   let noteTimer: number | undefined = undefined;
@@ -38,6 +39,7 @@ export const createRealtimeLoss = (
   const show = () => {
     if (
       droppedAt === undefined ||
+      lost ||
       timers.length > 0 ||
       document.visibilityState !== 'visible'
     ) {
@@ -51,6 +53,7 @@ export const createRealtimeLoss = (
         });
       }, warningMs - lostMs),
       window.setTimeout(() => {
+        lost = true;
         store.update((state) => {
           state.statuses.realtime = 'error';
           state.realtimeNotice = 'lost';
@@ -105,6 +108,7 @@ export const createRealtimeLoss = (
     },
     open: () => {
       droppedAt = undefined;
+      lost = false;
       cancel();
       store.update((state) => {
         state.statuses.realtime = 'success';
@@ -127,6 +131,7 @@ export const createRealtimeLoss = (
     },
     forget: () => {
       droppedAt = undefined;
+      lost = false;
       cancel();
       window.clearTimeout(noteTimer);
       store.update((state) => {

@@ -1,5 +1,6 @@
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
+    path::Path,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering},
@@ -20,6 +21,7 @@ use tokio::time::Instant;
 use crate::realtime::{
     Take, TakeStart,
     channel::{HEARTBEAT, Heartbeat},
+    cut::CutTakes,
     events,
 };
 
@@ -27,7 +29,6 @@ pub(crate) type MemberId = u64;
 
 const PARKING_WINDOW: Duration = Duration::from_secs(60);
 const TAKE_HOLD: Duration = Duration::from_secs(10);
-const CUT_MEMORY: usize = 64;
 pub(crate) const LIVE_PACKETS: usize = 1024;
 
 #[derive(Clone, Copy)]
@@ -229,7 +230,7 @@ pub(crate) struct Rooms {
     closing: watch::Sender<bool>,
     live: watch::Sender<usize>,
     timing: Timing,
-    cut: Mutex<VecDeque<String>>,
+    cut: CutTakes,
 }
 
 pub(crate) struct Live(Arc<Rooms>);
@@ -253,7 +254,7 @@ impl Rooms {
             closing: watch::Sender::new(false),
             live: watch::Sender::new(0),
             timing,
-            cut: Mutex::new(VecDeque::new()),
+            cut: CutTakes::default(),
         }
     }
 
@@ -444,16 +445,12 @@ impl Rooms {
         .map(|(_, take)| take)
     }
 
-    pub(super) fn remember_cut(&self, take_id: &str) {
-        let mut cut = lock(&self.cut);
-        if cut.len() == CUT_MEMORY {
-            cut.pop_front();
-        }
-        cut.push_back(take_id.to_owned());
+    pub(super) async fn remember_cut(&self, work_path: &Path, take_id: &str) {
+        self.cut.remember(work_path, take_id).await;
     }
 
-    pub(super) fn was_cut(&self, take_id: &str) -> bool {
-        lock(&self.cut).iter().any(|cut| cut == take_id)
+    pub(super) async fn was_cut(&self, work_path: &Path, take_id: &str) -> bool {
+        self.cut.holds(work_path, take_id).await
     }
 
     #[cfg(test)]

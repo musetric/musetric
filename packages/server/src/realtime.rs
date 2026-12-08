@@ -1,4 +1,5 @@
 mod channel;
+mod cut;
 mod events;
 mod hosted;
 mod packet;
@@ -123,7 +124,7 @@ async fn claim_room(rooms: &Rooms, storage: &Arc<Storage>, project_id: i64) -> b
 }
 
 async fn commit_parked(rooms: &Rooms, storage: &Arc<Storage>, owner: (i64, MemberId), take: Take) {
-    rooms.remember_cut(&take.id);
+    rooms.remember_cut(&storage.work_path, &take.id).await;
     let saved = save_take(rooms, storage, owner, take).await;
     settle_take(rooms, storage, owner, &saved).await;
 }
@@ -310,9 +311,14 @@ async fn start_recording(
 ) {
     finish_session(channel, rooms, connection).await;
     let (project_id, member) = (connection.project_id, connection.member);
+    if take_back(rooms, connection, &start).await {
+        return;
+    }
     claim_room(rooms, &connection.storage, project_id).await;
     if !begin_after_save(|| rooms.begin_session(project_id, member)).await {
-        refuse_recording(rooms, connection, start.take_id);
+        if !take_back(rooms, connection, &start).await {
+            refuse_recording(rooms, connection, start.take_id);
+        }
         return;
     }
     save_left(rooms, &connection.storage, project_id).await;
@@ -333,6 +339,17 @@ async fn start_recording(
             connection.refused = Some(start.take_id);
         }
     }
+}
+
+async fn take_back(rooms: &Rooms, connection: &mut Connection, start: &TakeStart) -> bool {
+    let owner = (connection.project_id, connection.member);
+    let Resumption::Taken(take) = resume_once_let_go(rooms, owner, &start.take_id).await else {
+        return false;
+    };
+    rooms.send_to(owner.0, owner.1, &events::recording_started(start));
+    connection.refused = None;
+    connection.take = Some(*take);
+    true
 }
 
 async fn open_take(
@@ -375,8 +392,10 @@ async fn resume_recording(
         }
         Resumption::Hosted(started) => started,
         Resumption::Held | Resumption::Gone => {
-            let unsaved = holds_take(&connection.storage, project_id, session_id).await;
-            events::recording_finished(session_id, unsaved, rooms.was_cut(session_id))
+            let storage = &connection.storage;
+            let unsaved = holds_take(storage, project_id, session_id).await;
+            let cut = rooms.was_cut(&storage.work_path, session_id).await;
+            events::recording_finished(session_id, unsaved, cut)
         }
     };
     rooms.send_to(project_id, member, &answer);
@@ -510,9 +529,10 @@ async fn save_take(
     rooms.save_session(project_id, member);
     save_left(rooms, storage, project_id).await;
     let finished = take.session.finish(storage).await;
+    let cut = rooms.was_cut(&storage.work_path, &take.id).await;
     rooms.broadcast_event(
         project_id,
-        &events::recording_finished(&take.id, finished.is_err(), rooms.was_cut(&take.id)),
+        &events::recording_finished(&take.id, finished.is_err(), cut),
     );
     SavedTake {
         recording_id: take.recording_id,
@@ -1282,6 +1302,10 @@ mod tests {
             composite(&storage).await,
             [QUARTER, QUARTER, 0, 0, HALF, HALF, 0, 0]
         );
+        let mut back = connect(&base).await;
+        let resume = json!({ "type": "recording.resume", "sessionId": OWNER_TAKE });
+        send_json(&mut back, resume).await;
+        assert_eq!(receive_json(&mut back).await, cut(OWNER_TAKE));
     }
 
     #[tokio::test]
@@ -1310,6 +1334,108 @@ mod tests {
             finished(LISTENER_TAKE, false)
         );
         assert!(rooms.holds_parked_take(1), "the dropped take stays open");
+    }
+
+    #[tokio::test]
+    async fn remembers_a_cut_take_after_the_host_restarts() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, server, rooms) =
+            serve_parking(&workspace, Arc::clone(&storage), LONG_WINDOW).await;
+        let (mut owner, _listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
+        sing(&mut owner, 0, &[0.5; 4]).await;
+        drop(owner);
+        wait_for_parked(&rooms).await;
+
+        timeout(Duration::from_secs(5), rooms.close())
+            .await
+            .expect("the host should close in time");
+        drop(server);
+        let (restarted, _server, _) =
+            serve_parking(&workspace, Arc::clone(&storage), LONG_WINDOW).await;
+        let mut back = connect(&restarted).await;
+        let resume = json!({ "type": "recording.resume", "sessionId": OWNER_TAKE });
+        send_json(&mut back, resume).await;
+
+        assert_eq!(receive_json(&mut back).await, cut(OWNER_TAKE));
+        assert_eq!(
+            composite(&storage).await,
+            [HALF, HALF, HALF, HALF, 0, 0, 0, 0]
+        );
+    }
+
+    fn serve_beating(state: &mut RouteState, hold: Duration) -> Arc<Rooms> {
+        state.rooms = Arc::new(Rooms::with_timing(Timing {
+            heartbeat: Heartbeat {
+                interval: Duration::from_millis(100),
+                silence: Duration::from_secs(1),
+            },
+            parking_window: LONG_WINDOW,
+            hold,
+        }));
+        Arc::clone(&state.rooms)
+    }
+
+    #[tokio::test]
+    async fn beats_to_a_page_while_its_start_waits_for_a_save() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let mut state = create_route_state(&workspace, workspace.create_storage()).await;
+        let rooms = serve_beating(&mut state, Duration::ZERO);
+        let (base, _server) = serve_state(state).await;
+        let editor = rooms.begin_edit(1).expect("the project should be free");
+        let mut page = connect(&base).await;
+        send_json(&mut page, start_message(OWNER_TAKE, FRAME_COUNT)).await;
+
+        let mut beats = 0;
+        let waited = tokio::time::Instant::now();
+        while waited.elapsed() < Duration::from_secs(2) {
+            let heard = timeout(Duration::from_millis(500), page.next())
+                .await
+                .expect("the host should beat while the start waits")
+                .expect("the socket should stay open")
+                .expect("the beat should be valid");
+            assert!(is_beat(&heard), "the start should wait, not send {heard:?}");
+            beats += 1;
+        }
+        rooms.end_session(1, editor);
+
+        assert!(beats >= 10, "the host beat {beats} times");
+        assert_eq!(receive_json(&mut page).await["type"], "recording.started");
+    }
+
+    #[tokio::test]
+    async fn gives_a_page_back_its_take_that_a_connection_it_left_opened() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let mut state = create_route_state(&workspace, Arc::clone(&storage)).await;
+        let rooms = serve_beating(&mut state, LONG_WINDOW);
+        let (base, _server) = serve_state(state).await;
+        let editor = rooms.begin_edit(1).expect("the project should be free");
+        let mut left = connect(&base).await;
+        send_json(&mut left, start_message(OWNER_TAKE, SONG_FRAME_COUNT)).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(left);
+        rooms.end_session(1, editor);
+        wait_for_parked(&rooms).await;
+
+        let mut back = connect(&base).await;
+        send_json(&mut back, start_message(OWNER_TAKE, SONG_FRAME_COUNT)).await;
+
+        assert_eq!(
+            receive_json(&mut back).await["type"],
+            "recording.started",
+            "the take is the page's own"
+        );
+        sing(&mut back, 0, &[0.5; 4]).await;
+        send_json(&mut back, json!({ "type": "recording.finish" })).await;
+        expect_committed(&mut back, finished(OWNER_TAKE, false)).await;
+        assert_eq!(
+            composite(&storage).await,
+            [HALF, HALF, HALF, HALF, 0, 0, 0, 0]
+        );
     }
 
     #[tokio::test]

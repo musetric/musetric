@@ -19,6 +19,7 @@ export type HostEvent = Exclude<api.project.realtime.Event, { type: 'beat' }>;
 type Connection = {
   socket: WebSocket;
   pendingMessages: string[];
+  silence?: ReturnType<typeof setTimeout>;
 };
 
 export type ProjectRealtimeOptions = {
@@ -47,7 +48,6 @@ export const createProjectRealtime = (
   let attempt = 0;
   let retry: ReturnType<typeof setTimeout> | undefined = undefined;
   let heardAt = Date.now();
-  let silence: ReturnType<typeof setTimeout> | undefined = undefined;
 
   const flush = () => {
     if (connection?.socket.readyState !== WebSocket.OPEN) {
@@ -63,10 +63,10 @@ export const createProjectRealtime = (
     !closed && connection?.socket.readyState === WebSocket.OPEN;
 
   const lose = (socket: WebSocket) => {
-    clearTimeout(silence);
     if (connection?.socket !== socket) {
       return false;
     }
+    clearTimeout(connection.silence);
     connection = undefined;
     return !closed;
   };
@@ -75,7 +75,8 @@ export const createProjectRealtime = (
     clearTimeout(retry);
     const socket = new WebSocket(createWebSocketUrl(projectId));
     socket.binaryType = 'arraybuffer';
-    connection = { socket, pendingMessages: [] };
+    const current: Connection = { socket, pendingMessages: [] };
+    connection = current;
     const drop = (code: number) => {
       if (!lose(socket)) {
         return;
@@ -85,12 +86,13 @@ export const createProjectRealtime = (
       onClose(code, heardAt);
     };
     const watch = () => {
-      clearTimeout(silence);
-      silence = setTimeout(() => {
+      clearTimeout(current.silence);
+      current.silence = setTimeout(() => {
         socket.close();
         drop(1006);
       }, silenceMs);
     };
+    watch();
     socket.addEventListener('open', () => {
       if (closed || connection?.socket !== socket) {
         return;
@@ -143,7 +145,7 @@ export const createProjectRealtime = (
     close: () => {
       closed = true;
       clearTimeout(retry);
-      clearTimeout(silence);
+      clearTimeout(connection?.silence);
       connection?.socket.close();
     },
     isOpen,

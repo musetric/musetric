@@ -37,6 +37,7 @@ export type ScriptedHost = {
   answer: (count?: number) => void;
   idle: () => boolean;
   drop: (expire: boolean) => void;
+  recordElsewhere: (sessionId: string) => void;
   refuseNextStart: () => void;
   leaveNextTake: () => void;
   saveLeftTakes: () => void;
@@ -227,6 +228,11 @@ export const createScriptedHost = (
       open = undefined;
       refused = undefined;
       socket.hangUp();
+    },
+    recordElsewhere: (sessionId) => {
+      const answered = outbox.length;
+      start(sessionId);
+      outbox = outbox.slice(0, answered);
     },
     refuseNextStart: () => {
       refusals += 1;
