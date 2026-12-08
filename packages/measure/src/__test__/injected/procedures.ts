@@ -12,6 +12,7 @@ import { epochNow } from './samples.js';
 import { measureSeek } from './seek.js';
 import { captureBrowserMicrophone, recordSoundTake } from './sound.js';
 import { measureTimingTake } from './timing.js';
+import { measureLoopTries } from './tries.js';
 
 type RunCalls = Omit<MeasureCalls, 'open'>;
 
@@ -41,6 +42,7 @@ export const createProcedures = (
     now: epochNow,
     browserCapture: async (call) => captureBrowserMicrophone(hooks, call),
     take: async (call) => recordSoundTake(hooks, call),
+    tries: async (call) => measureLoopTries(hooks, call, input.send),
     inputDone: (call) => {
       input.finish(call.id);
     },
