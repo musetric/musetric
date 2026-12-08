@@ -16,14 +16,14 @@ measure = ["dep:assert_no_alloc", "musetric-native-engine/measure"]
 native-engine = []
 
 [build-dependencies]
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 tauri-build = { version = "=2.7.6", features = [] }
 tauri-utils = { version = "=2.10.4", features = ["build-2"] }
 
 [dependencies]
 log = "=0.4.35"
 musetric-server = { path = "../../server" }
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 tauri = { version = "=2.12.7", features = [] }
 tokio = { version = "=1.54.1", features = ["sync", "time"] }
 
