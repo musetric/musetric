@@ -33,6 +33,7 @@ pub(super) struct PhoneMessage {
     expect(dead_code, reason = "no microphone of the native engine here yet")
 )]
 struct Told {
+    number: u64,
     moved: Box<dyn FnMut(f64) + Send>,
     lost: Box<dyn FnOnce(&str) + Send>,
 }
@@ -65,6 +66,7 @@ fn open(
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     crate::ask_microphone_permission()?;
     microphone.open::<SystemInput>(InputRequest {
+        number: told.number,
         device_id,
         phone: cfg!(target_os = "android").then(|| Phone {
             model: phone.model,
@@ -103,6 +105,7 @@ pub(super) async fn open_microphone<R: Runtime>(
         let number = engine.microphones.fetch_add(1, Ordering::Relaxed) + 1;
         let moving = Arc::clone(&page);
         let told = Told {
+            number,
             moved: Box::new(move |latency_frames| moving.round_trip(number, latency_frames)),
             lost: Box::new(move |reason| {
                 log::error!("the microphone is lost: {reason}");
@@ -129,11 +132,14 @@ pub(super) async fn open_microphone<R: Runtime>(
 }
 
 #[tauri::command]
-pub(super) async fn close_microphone<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+pub(super) async fn close_microphone<R: Runtime>(
+    app: AppHandle<R>,
+    microphone: u64,
+) -> Result<(), String> {
     blocking(move || {
         app.state::<Engine>()
             .with(|native| Ok(native.microphone()))?
-            .close()
+            .close(microphone)
     })
     .await
 }

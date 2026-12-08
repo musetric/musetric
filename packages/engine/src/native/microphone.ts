@@ -48,7 +48,7 @@ export const createNativeEngineAudioSession = (
     }
   });
 
-  const openMicrophone = async (request: EngineMicrophoneRequest) => {
+  const openInTurn = async (request: EngineMicrophoneRequest) => {
     const prepare = assertDefined(
       system.prepareNativeInput,
       'The system prepares no input for the native engine',
@@ -101,12 +101,20 @@ export const createNativeEngineAudioSession = (
     return microphone;
   };
 
+  let opening: Promise<unknown> = Promise.resolve();
+  const openMicrophone = async (request: EngineMicrophoneRequest) => {
+    const turn = opening.then(async () => openInTurn(request));
+    opening = turn.catch(() => undefined);
+    return turn;
+  };
+
   const closeMicrophone = (microphone: EngineMicrophone) => {
     if (microphone !== opened?.microphone) {
       return;
     }
+    const { number } = opened;
     opened = undefined;
-    bridge.closeMicrophone().catch((error: unknown) => {
+    bridge.closeMicrophone(number).catch((error: unknown) => {
       console.error('The native engine did not close its microphone', error);
     });
   };

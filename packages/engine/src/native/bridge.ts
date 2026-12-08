@@ -241,7 +241,7 @@ export type NativeBridge = {
     deviceId: string | undefined,
     phone: NativePhone,
   ) => Promise<NativeOpenedInput>;
-  closeMicrophone: () => Promise<void>;
+  closeMicrophone: (microphone: number) => Promise<void>;
   setInputGain: (gain: number) => Promise<void>;
   startTake: (words: number[], take: NativeTakeStart) => Promise<void>;
   startLoopTry: (
@@ -321,8 +321,8 @@ export const createNativeBridge = (): NativeBridge => {
       openedInputSchema.parse(
         await requestInput('open_microphone', { deviceId, phone }),
       ),
-    closeMicrophone: async () => {
-      await requestInput('close_microphone');
+    closeMicrophone: async (microphone) => {
+      await requestInput('close_microphone', { microphone });
     },
     setInputGain: async (gain) => {
       await requestInput('set_input_gain', { gain });

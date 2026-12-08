@@ -127,7 +127,7 @@ impl Monitoring {
         let shared = Arc::clone(&self.shared);
         let state = Arc::clone(&self.state);
         self.worker
-            .start("musetric-monitor", move |closing, report| {
+            .start((), "musetric-monitor", move |closing, report| {
                 let thread = MonitorThread {
                     data,
                     gate: Arc::new(Gate::new(Arc::clone(&shared))),

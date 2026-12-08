@@ -16,12 +16,13 @@ const POISONED: &str = "the native engine's state is poisoned";
 
 pub(crate) type Report<T> = Sender<Result<T, String>>;
 
-struct Running {
+struct Running<N> {
+    number: N,
     closing: Arc<AtomicBool>,
     thread: JoinHandle<()>,
 }
 
-impl Running {
+impl<N> Running<N> {
     fn close(self) {
         self.closing.store(true, Ordering::Release);
         self.thread.thread().unpark();
@@ -30,10 +31,10 @@ impl Running {
 }
 
 #[derive(Default)]
-pub(crate) struct Worker(Mutex<Option<Running>>);
+pub(crate) struct Worker<N = ()>(Mutex<Option<Running<N>>>);
 
-impl Worker {
-    pub(crate) fn start<T, R>(&self, name: &str, run: R) -> Result<T, String>
+impl<N: Copy + PartialEq> Worker<N> {
+    pub(crate) fn start<T, R>(&self, number: N, name: &str, run: R) -> Result<T, String>
     where
         T: Send + 'static,
         R: FnOnce(Arc<AtomicBool>, Report<T>) + Send + 'static,
@@ -49,7 +50,11 @@ impl Worker {
             .name(name.to_owned())
             .spawn(move || run(flag, report))
             .map_err(|error| error.to_string())?;
-        *running = Some(Running { closing, thread });
+        *running = Some(Running {
+            number,
+            closing,
+            thread,
+        });
         drop(running);
         opened.recv().map_err(|error| error.to_string())?
     }
@@ -57,6 +62,14 @@ impl Worker {
     pub(crate) fn stop(&self) -> Result<(), String> {
         let mut running = self.0.lock().map_err(|_| POISONED)?;
         if let Some(open) = running.take() {
+            open.close();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn stop_numbered(&self, number: N) -> Result<(), String> {
+        let mut running = self.0.lock().map_err(|_| POISONED)?;
+        if let Some(open) = running.take_if(|open| open.number == number) {
             open.close();
         }
         Ok(())

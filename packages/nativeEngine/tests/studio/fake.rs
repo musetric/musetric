@@ -26,7 +26,8 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 52;
+const STAGES: usize = 53;
+pub(crate) const MICROPHONE: u64 = 1;
 pub(crate) const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
 const INPUT_LAG: i64 = 576;
@@ -523,6 +524,7 @@ impl<const N: usize> Studio<N> {
         let losing = self.losing.clone();
         let moving = self.moving.clone();
         InputRequest {
+            number: MICROPHONE,
             device_id: Some("7".to_owned()),
             phone: None,
             moved: Box::new(move |latency_frames| {
