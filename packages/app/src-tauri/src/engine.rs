@@ -32,6 +32,9 @@ use tauri::{
 
 use crate::{MAIN_WINDOW, blocking::blocking};
 
+#[cfg(feature = "measure")]
+use tauri::ipc::InvokeResponseBody;
+
 #[cfg(target_vendor = "apple")]
 use crate::now_playing;
 #[cfg(target_os = "android")]
@@ -67,7 +70,11 @@ impl<R: Runtime> Masters for Host<R> {
     }
 }
 
-struct PageChannel(Channel<Value>);
+struct PageChannel {
+    events: Channel<Value>,
+    #[cfg(feature = "measure")]
+    heard: Mutex<Option<Channel>>,
+}
 
 fn word_value(word: f64) -> Value {
     non_finite_name(word).map_or_else(|| json!(word), |name| json!(name))
@@ -75,7 +82,7 @@ fn word_value(word: f64) -> Value {
 
 impl PageChannel {
     fn post(&self, message: &Value) {
-        if let Err(error) = self.0.send(message.clone()) {
+        if let Err(error) = self.events.send(message.clone()) {
             log::error!("could not post to the page: {error}");
         }
     }
@@ -129,6 +136,18 @@ impl Page for PageChannel {
 
     fn closed(&self, reason: &str) {
         self.post(&json!({ "type": "closed", "reason": reason }));
+    }
+
+    #[cfg(feature = "measure")]
+    fn heard(&self, chunk: &[u8]) {
+        let Ok(heard) = self.heard.lock() else {
+            return;
+        };
+        if let Some(channel) = heard.as_ref()
+            && let Err(error) = channel.send(InvokeResponseBody::Raw(chunk.to_vec()))
+        {
+            log::error!("could not post what the microphone heard: {error}");
+        }
     }
 }
 
@@ -252,6 +271,14 @@ impl TakeMessage {
 
 impl Engine {
     fn takes_of(&self, messages: Vec<TakeMessage>) -> Result<Vec<Take>, String> {
+        let named: Vec<String> = messages
+            .iter()
+            .filter_map(|take| match &take.sound {
+                SoundMessage::LoopTry(id) => Some(id.clone()),
+                SoundMessage::Blob(_) => None,
+            })
+            .collect();
+        self.loop_tries.lay(&named);
         let takes = messages.into_iter().map(|take| take.take(&self.loop_tries));
         takes.filter_map(Result::transpose).collect()
     }
@@ -312,7 +339,11 @@ fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Resu
     let card = Some(now_playing::card(app));
     #[cfg(not(any(target_os = "android", target_vendor = "apple")))]
     let card = None;
-    let page = Arc::new(PageChannel(on_event));
+    let page = Arc::new(PageChannel {
+        events: on_event,
+        #[cfg(feature = "measure")]
+        heard: Mutex::default(),
+    });
     let native = Native::start::<System>(
         Arc::new(Host(app.clone())),
         Arc::<PageChannel>::clone(&page),
@@ -383,7 +414,9 @@ fn set_takes<R: Runtime>(
 
 #[tauri::command]
 fn unmount<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    app.state::<Engine>().with(Native::unmount)
+    let engine = app.state::<Engine>();
+    engine.loop_tries.lay(&[]);
+    engine.with(Native::unmount)
 }
 
 #[derive(Deserialize)]
@@ -440,6 +473,14 @@ fn measure<R: Runtime>(app: AppHandle<R>, gain: Option<f32>, fault: bool) -> Res
     }))
 }
 
+#[cfg(feature = "measure")]
+#[tauri::command]
+fn measure_tap<R: Runtime>(app: AppHandle<R>, on_heard: Channel) -> Result<(), String> {
+    let engine = app.state::<Engine>();
+    *engine.page()?.heard.lock().map_err(|_| POISONED)? = Some(on_heard);
+    engine.with(Native::tap)
+}
+
 pub(crate) async fn close_without_page<R: Runtime>(app: AppHandle<R>) {
     if app.try_state::<Engine>().is_none() {
         return;
@@ -475,6 +516,8 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             metronome,
             target,
             measure,
+            #[cfg(feature = "measure")]
+            measure_tap,
             microphone::open_microphone,
             microphone::close_microphone,
             microphone::set_input_gain,

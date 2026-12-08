@@ -66,6 +66,48 @@ pub trait Page: Send + Sync {
     fn ask(&self, number: u64);
     fn input_level(&self, level: f64);
     fn calibrated(&self, notice: &Notice);
+    #[cfg(feature = "measure")]
+    fn heard(&self, _chunk: &[u8]) {}
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct Noted {
+    pub(crate) notices: Mutex<Vec<Notice>>,
+    #[cfg(feature = "measure")]
+    pub(crate) chunks: Mutex<Vec<Vec<u8>>>,
+}
+
+#[cfg(test)]
+impl Page for Noted {
+    fn events(&self, _: &[f64]) {}
+
+    fn failed(&self, _: &str) {}
+
+    fn clock(&self, _: &Clock) {}
+
+    fn reopened(&self, _: &str) {}
+
+    fn closed(&self, _: &str) {}
+
+    fn ask(&self, _: u64) {}
+
+    fn input_level(&self, _: f64) {}
+
+    fn calibrated(&self, notice: &Notice) {
+        self.notices
+            .lock()
+            .expect("nothing panicked")
+            .push(notice.clone());
+    }
+
+    #[cfg(feature = "measure")]
+    fn heard(&self, chunk: &[u8]) {
+        self.chunks
+            .lock()
+            .expect("nothing panicked")
+            .push(chunk.to_vec());
+    }
 }
 
 #[derive(Default)]
@@ -118,6 +160,8 @@ impl Messenger {
             }
             self.recorder.step();
             self.listener.step();
+            #[cfg(feature = "measure")]
+            self.listener.step_tap(self.heard().as_ref());
             if due {
                 clocked = Instant::now();
                 self.post_clock();

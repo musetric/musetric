@@ -14,7 +14,7 @@ import {
   nativeStartSchema,
   toNativeAudioDevices,
 } from './nativeCapture.js';
-import { type CapturedChunkListener } from './timedMicrophone.js';
+import { type CapturedListeners } from './timedMicrophone.js';
 
 const clockProbeCount = 9;
 const measure = import.meta.env.frontendMeasure === 'true';
@@ -115,8 +115,9 @@ export const createAndroidAudioSession = (
   getContext: () => AudioContext,
   outputClock: EngineOutputClock,
   android: AndroidMicrophone,
-  onCaptured: CapturedChunkListener,
+  listeners: CapturedListeners,
 ): EngineAudioSession => {
+  const { onCaptured, onMeasured } = listeners;
   const { bridge, clock } = android;
   const pending = new Map<number, PendingRequest>();
   const deviceChanges = createNativeDeviceChanges();
@@ -143,9 +144,10 @@ export const createAndroidAudioSession = (
     onCaptured,
     capture,
   });
-  const measureCapture = measure
-    ? createMeasureCapture(capture, onCaptured)
-    : undefined;
+  const measureCapture =
+    measure && onMeasured
+      ? createMeasureCapture(capture, onMeasured)
+      : undefined;
 
   bridge.addEventListener('message', (event) => {
     const { data } = event;

@@ -1,7 +1,9 @@
 import { once } from 'node:events';
+import { IncomingMessage } from 'node:http';
 import { setTimeout } from 'node:timers/promises';
-import { type WebSocket, WebSocketServer } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
+import { hashMeasureSources } from '../measureBuild.vite.js';
 import { findInspectedPage } from './inspector.js';
 import { type LinkEnds, type PageLink } from './link.js';
 
@@ -85,16 +87,32 @@ export const linkIphonePage = async (
   };
 };
 
-const waitForPage = async (server: WebSocketServer): Promise<WebSocket> => {
-  const [socket]: WebSocket[] = await once(server, 'connection', {
-    signal: AbortSignal.timeout(connectMs),
-  }).catch((error: unknown) => {
-    throw new Error(
-      'No page of a measure build connected: start Musetric built with frontendMeasure=true and bring its window forward',
-      { cause: error },
-    );
-  });
-  return socket;
+const isOfSources = (request: IncomingMessage, sources: string) =>
+  new URL(request.url ?? '/', 'ws://127.0.0.1').searchParams.get('sources') ===
+  sources;
+
+const waitForPage = async (
+  server: WebSocketServer,
+  sources: string,
+): Promise<WebSocket> => {
+  const signal = AbortSignal.timeout(connectMs);
+  for (;;) {
+    const [socket, request]: unknown[] = await once(server, 'connection', {
+      signal,
+    }).catch((error: unknown) => {
+      throw new Error(
+        'No page of a measure build of these sources connected: start Musetric built with frontendMeasure=true from this tree and bring its window forward',
+        { cause: error },
+      );
+    });
+    if (
+      socket instanceof WebSocket &&
+      request instanceof IncomingMessage &&
+      isOfSources(request, sources)
+    ) {
+      return socket;
+    }
+  }
 };
 
 export const linkMacPage = async (
@@ -109,7 +127,8 @@ export const linkMacPage = async (
     }
     server.close();
   };
-  const socket = await waitForPage(server).catch((error: unknown) => {
+  const sources = hashMeasureSources();
+  const socket = await waitForPage(server, sources).catch((error: unknown) => {
     close();
     throw error;
   });
@@ -122,8 +141,10 @@ export const linkMacPage = async (
   socket.on('close', () => {
     ends.fail('The page closed its connection during the run');
   });
-  server.on('connection', () => {
-    ends.fail('The page connected again during the run');
+  server.on('connection', (_socket, request) => {
+    if (isOfSources(request, sources)) {
+      ends.fail('The page connected again during the run');
+    }
   });
   return {
     send: async (text) =>

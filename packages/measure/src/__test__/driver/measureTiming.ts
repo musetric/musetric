@@ -24,6 +24,7 @@ const recordRuns = async (request: MeasureRequest, output: MeasureOutput) => {
           projectId: page.projectId,
           seconds: request.seconds,
           tempo,
+          unheard: request.unheard,
         }),
       );
     }

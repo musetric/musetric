@@ -134,6 +134,10 @@ export const call = async (command: string, args?: InvokeArgs) =>
     throw typeof error === 'string' ? new Error(error) : error;
   });
 
+export const readClockOffsetMs = async () =>
+  readAndroidClockOffset() ??
+  (await probeClockOffset(async () => z.number().parse(await call('clock'))));
+
 const answerEngine = (number: number) => {
   call('answer', { number }).catch((error: unknown) => {
     console.error('The native engine did not take the answer', error);
@@ -262,12 +266,7 @@ export const createNativeBridge = (): NativeBridge => {
       const opened = openedSchema.parse(
         await request('open', { onEvent: channel }),
       );
-      const clockOffsetMs =
-        readAndroidClockOffset() ??
-        (await probeClockOffset(async () =>
-          z.number().parse(await request('clock')),
-        ));
-      return { ...opened, clockOffsetMs };
+      return { ...opened, clockOffsetMs: await readClockOffsetMs() };
     },
     close: async () => {
       await request('close');
