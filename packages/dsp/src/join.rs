@@ -228,11 +228,11 @@ mod tests {
     fn finds_the_period_nearest_to_the_shift_it_wants() {
         let tail = tone(100.0, 0.0, TAIL_FRAMES);
         let mut scores = Vec::with_capacity(SCORES);
-        let lag = find_lag(&tail, &tail, -130, &mut scores);
-        assert_eq!(lag.shift(), -100);
+        let earlier = find_lag(&tail, &tail, -130, &mut scores);
+        assert_eq!(earlier.shift(), -100);
         assert!(scores.len() <= SCORES);
-        let lag = find_lag(&tail, &tail, 160, &mut scores);
-        assert_eq!(lag.shift(), 200);
+        let later = find_lag(&tail, &tail, 160, &mut scores);
+        assert_eq!(later.shift(), 200);
     }
 
     #[test]

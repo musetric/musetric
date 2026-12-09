@@ -2080,18 +2080,17 @@ mod tests {
             layout(&stored_pieces(&storage)),
             [piece(RecordingLayer::Fresh, 0, 6)]
         );
+        let laid = composite(&storage).await;
+        let mut fallen = [32767.0_f32; 2];
+        fall(&mut fallen);
+        assert!(
+            (f32::from(laid[1]) - fallen[1]).abs() <= 0.5,
+            "the first run fades out where the second lands: {laid:?}"
+        );
+        assert_eq!(laid[0], QUARTER);
         assert_eq!(
-            composite(&storage).await,
-            [
-                QUARTER,
-                32767,
-                THREE_QUARTERS,
-                THREE_QUARTERS,
-                32767,
-                32767,
-                0,
-                0
-            ]
+            laid[2..],
+            [THREE_QUARTERS, THREE_QUARTERS, 32767, 32767, 0, 0]
         );
     }
 

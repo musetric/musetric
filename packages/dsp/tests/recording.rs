@@ -928,12 +928,12 @@ mod tests {
     }
 
     #[test]
-    fn joins_press_after_press_where_each_stopped_without_moving_the_voice() {
+    fn joins_ten_presses_in_a_row_where_each_stopped_without_moving_the_voice() {
         for hertz in [NOTE, LOW_NOTE] {
             let tone = Tone::steady(hertz);
             let mut singer = Singer::singing(tone);
             singer.pass(200);
-            let presses = [0.13, 0.3, 0.21, 0.37, 0.17, 0.26];
+            let presses = [0.13, 0.3, 0.21, 0.37, 0.17, 0.26, 0.11, 0.33, 0.19, 0.29];
             for seconds in presses {
                 singer.freeze(true);
                 singer.pass(quanta_of(seconds));
