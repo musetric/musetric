@@ -576,6 +576,12 @@ impl Recording {
         self.begin(frame, placement);
     }
 
+    pub(super) fn resume(&mut self, frame: f64, placement: &Placement) {
+        if self.active && !self.pass && self.drain_left.is_none() && !self.turns.waits() {
+            self.begin(frame, placement);
+        }
+    }
+
     pub(super) fn go_on(&mut self, frame: f64, placement: &Placement, outbox: &mut Outbox) {
         if !self.turns.waits() {
             self.seek(frame, placement, outbox);

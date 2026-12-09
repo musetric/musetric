@@ -511,13 +511,20 @@ mod tests {
         singer.expect_all_in_place(first..singer.played.len());
     }
 
-    fn press_and_go_on(hertz: f64, turned: bool) -> Singer {
+    fn expect_gone_on(singer: &Singer, why: &str) {
+        assert_eq!(singer.runs.len(), 2, "{why}");
+        assert!(singer.runs[0].goes_on_into(&singer.runs[1]), "{why}");
+    }
+
+    fn press_and_go_on(hertz: f64, turned: bool, sought: bool) -> Singer {
         let mut singer = Singer::singing(Tone::steady(hertz));
         singer.pass(200);
         let pressed = singer.at;
         singer.freeze(true);
         singer.pass(quanta_of(PRESS_SECONDS));
-        singer.seek(singer.song);
+        if sought {
+            singer.seek(singer.song);
+        }
         if turned {
             let caught = pressed + to_frames(FADE_QUANTA * QUANTUM) + ROUND_TRIP;
             let at = singer.at + ROUND_TRIP;
@@ -530,11 +537,7 @@ mod tests {
         singer.freeze(false);
         singer.pass(200);
         singer.end_take();
-        assert_eq!(singer.runs.len(), 2, "the release begins a run");
-        assert!(
-            singer.runs[0].goes_on_into(&singer.runs[1]),
-            "the release goes on where the take stopped"
-        );
+        expect_gone_on(&singer, "the release goes on where the take stopped");
         singer
     }
 
@@ -599,7 +602,7 @@ mod tests {
             singer.freeze(false);
             singer.pass(200);
             expect_whole_take(&mut singer);
-            assert_eq!(singer.runs.len(), 1, "a hold moves nothing");
+            expect_gone_on(&singer, "the release goes on where the take stopped");
         }
     }
 
@@ -792,7 +795,7 @@ mod tests {
         singer.freeze(false);
         singer.pass(100);
         expect_take_from(&mut singer, first);
-        assert_eq!(singer.runs.len(), 1);
+        expect_gone_on(&singer, "the release goes on where the take stopped");
     }
 
     #[test]
@@ -806,7 +809,7 @@ mod tests {
             singer.pass(200);
             singer.end_take();
             singer.expect_all_in_place(0..singer.played.len());
-            assert_eq!(singer.runs.len(), 1);
+            expect_gone_on(&singer, "the output goes on where the take stopped");
         }
     }
 
@@ -851,7 +854,7 @@ mod tests {
     }
 
     #[test]
-    fn fades_the_step_where_a_held_run_goes_on_and_nowhere_else() {
+    fn crosses_into_a_louder_voice_where_a_held_run_goes_on_and_nowhere_else() {
         let mut singer = Singer::new();
         singer.pass(200);
         singer.freeze(true);
@@ -864,43 +867,56 @@ mod tests {
         singer.end_take();
         let step = to_song(LOUDER);
         let fade = fade_frames();
-        let held = &singer.runs[0];
-        let lifts: Vec<f64> = held
-            .sung
-            .iter()
-            .zip(held.places())
-            .map(|(sung, place)| sung - place)
-            .take(held.sung.len() - fade)
-            .skip(fade)
-            .collect();
-        let steepest = steepest_step(&lifts);
-        assert!(
-            steepest < 0.02 * step,
-            "the louder voice steps by {steepest}"
+        assert_eq!(
+            singer.runs.len(),
+            3,
+            "the release and the seek begin a run each"
         );
-        assert!(lifts.first().is_some_and(|lift| lift.abs() < 1.0));
-        assert!(lifts.last().is_some_and(|lift| (lift - step).abs() < 1.0));
-        let sought = &singer.runs[1];
+        assert!(singer.runs[0].goes_on_into(&singer.runs[1]));
+        let lifts = |run: &Run| -> Vec<f64> {
+            run.sung
+                .iter()
+                .zip(run.places())
+                .map(|(sung, place)| sung - place)
+                .take(run.sung.len() - fade)
+                .collect()
+        };
+        let before = lifts(&singer.runs[0]);
+        let after = lifts(&singer.runs[1]);
+        assert!(before.iter().skip(fade).all(|lift| lift.abs() < 1.0));
+        assert!(
+            after
+                .iter()
+                .skip(fade)
+                .all(|lift| (lift - step).abs() < 1.0)
+        );
+        let sought = &singer.runs[2];
         let unfaded = sought.sung[fade] - sought.from - to_frames(fade);
         assert!((unfaded - step).abs() < 1.0);
     }
 
     #[test]
     fn joins_a_held_note_where_the_release_goes_on_without_a_step() {
-        let singer = press_and_go_on(NOTE, false);
-        expect_smooth_join(&singer, &Tone::steady(NOTE));
+        for sought in [true, false] {
+            let singer = press_and_go_on(NOTE, false, sought);
+            expect_smooth_join(&singer, &Tone::steady(NOTE));
+        }
     }
 
     #[test]
     fn joins_a_note_that_goes_on_turned_by_half_a_period_without_a_dip() {
-        let singer = press_and_go_on(NOTE, true);
-        expect_smooth_join(&singer, &Tone::steady(NOTE));
+        for sought in [true, false] {
+            let singer = press_and_go_on(NOTE, true, sought);
+            expect_smooth_join(&singer, &Tone::steady(NOTE));
+        }
     }
 
     #[test]
     fn joins_a_low_note_that_goes_on_turned_by_half_a_period_without_a_dip() {
-        let singer = press_and_go_on(LOW_NOTE, true);
-        expect_smooth_join(&singer, &Tone::steady(LOW_NOTE));
+        for sought in [true, false] {
+            let singer = press_and_go_on(LOW_NOTE, true, sought);
+            expect_smooth_join(&singer, &Tone::steady(LOW_NOTE));
+        }
     }
 
     #[test]
