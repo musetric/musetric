@@ -619,10 +619,10 @@ mod tests {
             let gain = (frame[0] - frame[1]) / apart;
             lowered += usize::from(gain < 0.9);
             let voice = frame[0] / gain - played[0];
-            let sung = Sound::Loud.at(index as i64 - LATENCY);
+            let expected = Sound::Loud.at(index as i64 - LATENCY);
             assert!(
-                (voice - sung).abs() < 1e-3,
-                "at {index} the voice came as {voice} against the song, not {sung}"
+                (voice - expected).abs() < 1e-3,
+                "at {index} the voice came as {voice} against the song, not {expected}"
             );
         }
         assert!(lowered > 1_000, "the sum was lowered at {lowered} frames");
@@ -676,8 +676,8 @@ mod tests {
         let mut stand = Stand::open(Weather::fair(96), 192, 96);
         stand.play(0.5);
         let mut handed = 0;
-        let lost = stand.watch.take_listened(|samples| handed += samples.len());
-        assert_eq!((handed, lost), (0, 0));
+        let unlistened = stand.watch.take_listened(|samples| handed += samples.len());
+        assert_eq!((handed, unlistened), (0, 0));
         stand.watch.listen(true);
         stand.play(1.5);
         let lost = stand.watch.take_listened(|samples| handed += samples.len());
