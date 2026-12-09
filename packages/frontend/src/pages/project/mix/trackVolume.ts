@@ -37,6 +37,10 @@ export const setTrackVolume = (target: TrackVolumeTarget, value: number) => {
   engine.player.setTrackVolume(getTrackKey(target), value);
 };
 
+export const rememberTrackVolume = (target: TrackVolumeTarget) => {
+  engine.player.rememberTrackVolume(getTrackKey(target));
+};
+
 export const toggleTrackMute = (target: TrackVolumeTarget) => {
   engine.player.toggleTrackMute(getTrackKey(target));
 };
