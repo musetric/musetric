@@ -85,7 +85,8 @@ its worker or worklet.
   each microphone, so the singing keeps its own dynamics: `localStorage`
   `musetric.monitoring.voiceLevelByInput` keeps, by the input's key, the gain the
   step of the page found (`monitorBalance`), the level the user set against it
-  (`monitorLevel`, from 0 to 32) and whether the step ran (`monitorCalibrated`). A
+  (`monitorLevel`, from 0 to twice the balance, which `mostVoicePercent` of 200
+  keeps) and whether the step ran (`monitorCalibrated`). A
   microphone never measured, or one whose entry is broken, gets 8; a change of the
   input restores its own. `startLevelMeasure` and `finishLevelMeasure` measure the
   voice from the microphone, after the curve of a phone's built-in microphone and
@@ -93,7 +94,8 @@ its worker or worklet.
   sets every song to -14 LUFS, and answer the level that puts the voice 9 dB over
   the song. Less than 3 s of singing is refused and keeps nothing; a level over 32
   is answered as wanted beside the 32 that is given, never cut in silence.
-  `keepLevel` keeps it as the microphone's balance.
+  `keepLevel` keeps it as the microphone's balance. `isMonitoring` tells whether
+  the voice is on: opening, heard or muted.
 
 ## The protocol
 

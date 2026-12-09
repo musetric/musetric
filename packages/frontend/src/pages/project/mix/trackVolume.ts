@@ -10,7 +10,6 @@ const dragLockDistance = 8;
 export const volumeFullPercent = 100;
 export const volumeTickEvery = 10;
 const volumeMajorTickEvery = 50;
-export const volumeMajorNotchIndex = volumeMajorTickEvery / volumeTickEvery - 1;
 
 export const playVolumeTick = (from: number, to: number) => {
   playCrossedTick(

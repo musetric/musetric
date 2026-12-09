@@ -652,8 +652,9 @@ Then it follows the voice every 20 ms:
   is told once to `request.lost`, and monitoring ends.
 - A thread of monitoring that panics still mutes the voice, gives its monitor back,
   so its input closes, and tells `request.lost`.
-- `set_level` takes a level from 0 to 32 (+30 dB) and refuses any other, since a
-  phone's microphone hears normal singing 30 to 42 dB under full scale,
+- `set_level` takes a level from 0 to 64 (+36 dB) and refuses any other, since a
+  phone's microphone hears normal singing 30 to 42 dB under full scale and the
+  singer may set the voice up to twice the level of 32 a measure gives at most,
   `set_reverb` the level of the reverb, from 0 to 1, and `close` takes the monitor
   back and closes its input. An output that rests stays open while monitoring runs.
 - `start_listening`, refused while no monitoring runs, begins to measure the voice
@@ -752,5 +753,5 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   again is muted until its delay is known and heard once it is, one opened again
   more than 10 times in a minute ends monitoring, a thread that panics mutes the
   voice and tells it, an input that cannot come back is told once, the tail of the
-  reverb is muted with the voice on a new output, and a level outside 0 to 32 or a
+  reverb is muted with the voice on a new output, and a level outside 0 to 64 or a
   reverb outside 0 to 1 is refused.

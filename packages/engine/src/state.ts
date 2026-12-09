@@ -306,6 +306,11 @@ export const isPlaying = (state: Pick<EngineState, 'transport'>): boolean =>
 export const isRecording = (state: Pick<EngineState, 'transport'>): boolean =>
   state.transport.recording;
 
+export const isMonitoring = (state: Pick<EngineState, 'monitoring'>): boolean =>
+  state.monitoring.status === 'opening' ||
+  state.monitoring.status === 'heard' ||
+  state.monitoring.status === 'muted';
+
 export const isTransportBusy = (
   state: Pick<EngineState, 'transport'>,
 ): boolean => state.transport.busy;

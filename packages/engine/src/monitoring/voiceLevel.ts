@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { type MeasuredVoice } from './protocol.js';
 
-export const mostVoiceLevel = 32;
+export const mostVoiceBalance = 32;
+export const mostVoicePercent = 200;
+const mostVoiceLevel = (mostVoiceBalance * mostVoicePercent) / 100;
 export const defaultVoiceLevel = 8;
 export const leastSungSeconds = 3;
 export const songLoudnessDb = -14;
@@ -10,8 +12,8 @@ export const voiceOverSongDb = 9;
 const storageKey = 'musetric.monitoring.voiceLevelByInput';
 
 const voiceLevelSchema = z.object({
-  balance: z.number().positive().max(mostVoiceLevel),
-  level: z.number().positive().max(mostVoiceLevel),
+  balance: z.number().positive().max(mostVoiceBalance),
+  level: z.number().min(0).max(mostVoiceLevel),
   calibrated: z.boolean(),
 });
 
@@ -35,16 +37,13 @@ export const measureVoiceLevel = (voice: MeasuredVoice): VoiceLevelMeasure => {
     10 ** ((songLoudnessDb + voiceOverSongDb - voice.loudnessDb) / 20);
   return {
     kind: 'measured',
-    level: Math.min(wantedLevel, mostVoiceLevel),
+    level: Math.min(wantedLevel, mostVoiceBalance),
     wantedLevel,
   };
 };
 
 export const decibelsOfLevel = (balance: number, level: number) =>
   20 * Math.log10(level / balance);
-
-export const levelOfDecibels = (balance: number, decibels: number) =>
-  Math.min(balance * 10 ** (decibels / 20), mostVoiceLevel);
 
 const load = (): Partial<Record<string, VoiceLevel>> => {
   try {

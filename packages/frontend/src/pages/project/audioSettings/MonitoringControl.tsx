@@ -11,27 +11,24 @@ import {
   Typography,
 } from '@mui/material';
 import {
-  decibelsOfLevel,
+  isMonitoring,
   isRecording,
-  levelOfDecibels,
   type MonitoringOutput,
   type MonitoringRefusal,
   type MonitoringState,
   type MonitoringUnavailable,
-  mostVoiceLevel,
 } from '@musetric/engine';
 import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { playCrossedTick } from '../haptics.js';
+import { MonitorSlider } from '../mix/MonitorSlider.js';
 import {
   loadHeadphonesAnswer,
   saveHeadphonesAnswer,
 } from './headphonesAnswer.js';
 import { VoiceLevelDialog } from './VoiceLevelDialog.js';
-
-const knobDb = 12;
 
 const useRefusalText = () => {
   const { t } = useTranslation();
@@ -93,8 +90,6 @@ const useStatusText = (monitoring: MonitoringState): string | undefined => {
 export const MonitoringControl: FC = () => {
   const { t } = useTranslation();
   const monitoring = useEngineStore((state) => state.monitoring);
-  const level = useEngineStore((state) => state.monitorLevel);
-  const balance = useEngineStore((state) => state.monitorBalance);
   const calibrated = useEngineStore((state) => state.monitorCalibrated);
   const [calibrating, setCalibrating] = useState(false);
   const reverb = useEngineStore((state) => state.monitorReverb);
@@ -103,15 +98,7 @@ export const MonitoringControl: FC = () => {
   const [asking, setAsking] = useState(false);
   const status = useStatusText(monitoring);
   const supported = engine.supports('monitoring');
-  const on =
-    monitoring.status === 'opening' ||
-    monitoring.status === 'heard' ||
-    monitoring.status === 'muted';
-  const levelDb = Math.round(decibelsOfLevel(balance, level));
-  const mostDb = Math.min(
-    knobDb,
-    Math.floor(decibelsOfLevel(balance, mostVoiceLevel)),
-  );
+  const on = useEngineStore(isMonitoring);
   const reverbPercent = Math.round(reverb * 100);
 
   return (
@@ -174,26 +161,7 @@ export const MonitoringControl: FC = () => {
               ? t('pages.project.audioSettings.monitoring.calibrate.redo')
               : t('pages.project.audioSettings.monitoring.calibrate.open')}
           </Button>
-          <Typography id='monitoring-level' variant='body2'>
-            {t('pages.project.audioSettings.monitoring.level', {
-              value: levelDb > 0 ? `+${levelDb}` : levelDb,
-            })}
-          </Typography>
-          <Slider
-            aria-labelledby='monitoring-level'
-            min={-knobDb}
-            max={mostDb}
-            step={1}
-            marks={[{ value: 0 }]}
-            value={levelDb}
-            onChange={(_, value) => {
-              if (Array.isArray(value)) {
-                return;
-              }
-              playCrossedTick(levelDb, value, 1, (tick) => tick === 0);
-              engine.monitoring.setLevel(levelOfDecibels(balance, value));
-            }}
-          />
+          <MonitorSlider />
           <Typography variant='caption' sx={{ color: 'text.secondary' }}>
             {t('pages.project.audioSettings.monitoring.balance')}
           </Typography>
