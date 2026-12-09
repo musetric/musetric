@@ -480,6 +480,57 @@ mod tests {
     }
 
     #[test]
+    fn plays_the_voice_as_loud_as_it_hears_it_at_full_level() {
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Sine,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.set_level(1.0);
+        stand.play(2.0);
+        let levels = stand.watch.take_levels();
+        let sine_rms = SINE_LEVEL / 2.0_f64.sqrt();
+        let played: Vec<f32> = stand.left().collect();
+        let played_rms = (played
+            .iter()
+            .map(|sample| f64::from(*sample).powi(2))
+            .sum::<f64>()
+            / played.len() as f64)
+            .sqrt();
+        let db = |rms: f64| 20.0 * libm::log10(rms / sine_rms);
+        assert!(db(levels.input.rms()).abs() < 0.01, "{levels:?}");
+        assert!(db(levels.mixed.rms()).abs() < 0.05, "{levels:?}");
+        assert!(db(played_rms).abs() < 0.05, "the output has {played_rms}");
+        assert_eq!(levels.lowest_ceiling.to_bits(), 1.0_f32.to_bits());
+        assert_eq!(levels.mixed.frames, played.len() as u64);
+        let taken = stand.watch.take_levels();
+        assert_eq!((taken.input.frames, taken.mixed.frames), (0, 0));
+    }
+
+    #[test]
+    fn plays_a_voice_that_fits_under_the_song_at_its_level() {
+        let level = 0.2;
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Sine,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        mount_song(&mut stand.engine);
+        stand.set_level(level);
+        stand.play(2.0);
+        let levels = stand.watch.take_levels();
+        let wanted = levels.input.rms() * f64::from(level);
+        let db = 20.0 * libm::log10(levels.mixed.rms() / wanted);
+        assert!(db.abs() < 0.1, "the voice is {db} dB off: {levels:?}");
+    }
+
+    #[test]
     fn holds_a_loud_voice_under_full_scale_and_leaves_the_song_as_it_was() {
         let mut stand = Stand::open(
             Weather {

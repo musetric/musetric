@@ -28,6 +28,7 @@ const ENGINE_COMMANDS: &[&str] = &[
     "set_monitor_level",
     "set_monitor_reverb",
     "monitoring_state",
+    "monitoring_levels",
     "watch_input_level",
     "calibrate",
     "stop_calibration",
