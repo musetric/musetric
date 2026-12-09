@@ -10,6 +10,7 @@ import {
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import {
+  isMonitoring,
   isRecording,
   type MonitoringState,
   type MonitoringUnavailable,
@@ -21,11 +22,6 @@ import {
   type VoiceLevel,
   type VoiceLevelMeasure,
 } from './voiceLevel.js';
-
-const isOpen = (monitoring: MonitoringState) =>
-  monitoring.status === 'opening' ||
-  monitoring.status === 'heard' ||
-  monitoring.status === 'muted';
 
 const isBusy = (state: EngineStoreState) =>
   isRecording(state) || state.calibrating;
@@ -109,7 +105,7 @@ export const createEngineMonitoring = (
   const restoreLevel = () => {
     const voiceLevel = voiceLevels.find(routeOf(store.get()));
     showLevel(voiceLevel);
-    if (isOpen(store.get().monitoring)) {
+    if (isMonitoring(store.get())) {
       sendLevel(voiceLevel.level);
     }
   };
@@ -215,7 +211,7 @@ export const createEngineMonitoring = (
   };
 
   const open = async () => {
-    if (!bridge || isOpen(store.get().monitoring)) {
+    if (!bridge || isMonitoring(store.get())) {
       return;
     }
     await start(bridge);
@@ -224,7 +220,7 @@ export const createEngineMonitoring = (
   const followMicrophone = () => {
     const state = store.get();
     if (
-      !isOpen(state.monitoring) ||
+      !isMonitoring(state) ||
       isBusy(state) ||
       state.microphoneDeviceId === openedDeviceId
     ) {
@@ -236,7 +232,7 @@ export const createEngineMonitoring = (
 
   bridge?.listenMonitoring(follow);
   bridge?.listenEngineOpened(() => {
-    if (isOpen(store.get().monitoring)) {
+    if (isMonitoring(store.get())) {
       void start(bridge);
     }
   });

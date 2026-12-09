@@ -489,7 +489,7 @@ fn cuts_the_reverb_of_a_voice_muted_on_a_new_output() {
             "a reverb of {refused}"
         );
     }
-    for refused in [-0.1, 32.1, f32::NAN] {
+    for refused in [-0.1, 64.1, f32::NAN] {
         assert!(
             monitoring.set_level(refused).is_err(),
             "a level of {refused}"
@@ -507,7 +507,7 @@ fn cuts_the_reverb_of_a_voice_muted_on_a_new_output() {
 }
 
 #[test]
-fn measures_the_voice_it_hears_and_takes_a_level_up_to_32() {
+fn measures_the_voice_it_hears_and_takes_a_level_up_to_64() {
     let studio = Studio::<54>::open();
     let monitoring = studio.native.monitoring();
     let unheard = monitoring
@@ -515,11 +515,11 @@ fn measures_the_voice_it_hears_and_takes_a_level_up_to_32() {
         .expect_err("no voice is heard yet");
     assert!(unheard.contains("not heard"), "{unheard}");
     monitor(&studio, 2_000.0).expect("monitoring opens");
-    monitoring.set_level(32.0).expect("a level of 32 is taken");
+    monitoring.set_level(64.0).expect("a level of 64 is taken");
     let refused = monitoring
-        .set_level(33.0)
-        .expect_err("a level of 33 is refused");
-    assert!(refused.contains("outside 0 to 32"), "{refused}");
+        .set_level(65.0)
+        .expect_err("a level of 65 is refused");
+    assert!(refused.contains("outside 0 to 64"), "{refused}");
     monitoring.start_listening().expect("the measuring begins");
     let from = STAGE[54].played_frames();
     wait_for("half a second of the voice", || {

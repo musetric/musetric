@@ -10,7 +10,7 @@ import {
 import {
   decibelsOfLevel,
   leastSungSeconds,
-  mostVoiceLevel,
+  mostVoiceBalance,
   type VoiceLevelMeasure,
   voiceOverSongDb,
 } from '@musetric/engine';
@@ -34,9 +34,11 @@ const useMeasureText = () => {
         least: leastSungSeconds,
       });
     }
-    if (measure.wantedLevel > mostVoiceLevel) {
+    if (measure.wantedLevel > mostVoiceBalance) {
       return t('pages.project.audioSettings.monitoring.calibrate.quiet', {
-        value: decibelsOfLevel(mostVoiceLevel, measure.wantedLevel).toFixed(1),
+        value: decibelsOfLevel(mostVoiceBalance, measure.wantedLevel).toFixed(
+          1,
+        ),
       });
     }
     return t('pages.project.audioSettings.monitoring.calibrate.measured', {

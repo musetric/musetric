@@ -31,7 +31,7 @@ use crate::monitor::VoiceLevels;
 pub use loudness::{Listening, VoiceLoudness};
 
 const PERIOD: Duration = Duration::from_millis(20);
-const MOST_LEVEL: f32 = 32.0;
+const MOST_LEVEL: f32 = 64.0;
 const PATIENCE: Duration = Duration::from_secs(3);
 const SETTLE: Duration = Duration::from_millis(150);
 const TRIES: usize = 3;
