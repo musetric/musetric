@@ -17,7 +17,7 @@ use musetric_dsp::reverb::Level;
 
 use crate::{
     capture::{Reader, Run},
-    input::{GrantedInput, output_frames},
+    input::{GrantedInput, Phone, output_frames},
     messenger::{Clock, Shared},
     monitor::{Gate, MonitorCounts, MonitorOptions, MonitorWatch, monitor},
     output::{Failure, SAMPLE_RATE, Started},
@@ -144,6 +144,7 @@ pub type Changed = Box<dyn Fn(&MonitoringState) + Send>;
 
 pub struct MonitoringRequest {
     pub device_id: Option<String>,
+    pub phone: Option<Phone>,
     pub route: Route,
     pub most_frames: f64,
     pub lost: Lost,
@@ -280,6 +281,7 @@ impl<F: FastInput> Voice<F> {
 
 struct Ask {
     device_id: Option<String>,
+    phone: Option<Phone>,
     route: Route,
     most_frames: f64,
     changed: Changed,
@@ -362,6 +364,7 @@ impl MonitorThread {
         self.shared.monitoring.store(true, Ordering::Release);
         let MonitoringRequest {
             device_id,
+            phone,
             route,
             most_frames,
             lost,
@@ -373,6 +376,7 @@ impl MonitorThread {
         };
         let ask = Ask {
             device_id,
+            phone,
             route,
             most_frames,
             changed,
@@ -581,6 +585,7 @@ impl MonitorThread {
             run: Run::first(granted.sample_rate),
             cushion_frames,
             gate: Some(Arc::clone(&self.gate)),
+            curve: ask.phone.as_ref().and_then(|phone| phone.curve_of(granted)),
         })
         .map_err(|error| error.to_string())?;
         let mut data = self.data.lock().map_err(|_| POISONED)?;

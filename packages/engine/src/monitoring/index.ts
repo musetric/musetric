@@ -3,7 +3,10 @@ import {
   resolveAudioInputDevice,
 } from '@musetric/audio/recording';
 import { reportMicrophoneFailure } from '../audioSession/access.js';
-import { type EngineAudioSession } from '../audioSession/engineAudioSession.js';
+import {
+  type EngineAudioSession,
+  type NativePhone,
+} from '../audioSession/engineAudioSession.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import {
@@ -140,6 +143,14 @@ export const createEngineMonitoring = (
     }
   };
 
+  const preparePhone = async (): Promise<NativePhone> => {
+    const prepared = await audioSession.prepareNativeInput?.();
+    return {
+      model: prepared?.model ?? '',
+      builtInIds: prepared?.builtInIds ?? [],
+    };
+  };
+
   const start = async (voice: MonitoringBridge) => {
     opening += 1;
     const mine = opening;
@@ -147,7 +158,7 @@ export const createEngineMonitoring = (
     early = undefined;
     setMonitoring({ status: 'opening' });
     try {
-      await audioSession.prepareNativeInput?.();
+      const phone = await preparePhone();
       if (stale()) {
         return;
       }
@@ -161,7 +172,7 @@ export const createEngineMonitoring = (
         return;
       }
       openedDeviceId = store.get().microphoneDeviceId;
-      const answer = await voice.openMonitoring(openedDeviceId, mine);
+      const answer = await voice.openMonitoring(openedDeviceId, phone, mine);
       if (stale()) {
         return;
       }

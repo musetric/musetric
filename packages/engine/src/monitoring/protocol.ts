@@ -1,3 +1,4 @@
+import { type NativePhone } from '../audioSession/engineAudioSession.js';
 import { type MonitoringRefusal } from '../state.js';
 
 export type MonitoringOpening =
@@ -24,6 +25,7 @@ export type MeasuredVoice = {
 export type MonitoringBridge = {
   openMonitoring: (
     deviceId: string | undefined,
+    phone: NativePhone,
     opening: number,
   ) => Promise<MonitoringOpening>;
   closeMonitoring: () => Promise<void>;

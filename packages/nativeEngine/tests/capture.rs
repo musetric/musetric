@@ -488,6 +488,7 @@ mod tests {
                 run,
                 cushion_frames: CALLBACK_FRAMES,
                 gate: None,
+                curve: None,
             })
             .expect("the cushion fits");
             self.engine

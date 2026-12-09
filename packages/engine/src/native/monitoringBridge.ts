@@ -63,9 +63,9 @@ export const createMonitoringBridge = (
   listen: (listener: (event: Event) => void) => () => void,
   listenEngineOpened: MonitoringBridge['listenEngineOpened'],
 ): MonitoringBridge => ({
-  openMonitoring: async (deviceId, opening) =>
+  openMonitoring: async (deviceId, phone, opening) =>
     openingSchema.parse(
-      await request('open_monitoring', { deviceId, opening }),
+      await request('open_monitoring', { deviceId, phone, opening }),
     ),
   closeMonitoring: async () => {
     await request('close_monitoring');

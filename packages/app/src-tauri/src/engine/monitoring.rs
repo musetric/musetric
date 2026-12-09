@@ -6,7 +6,7 @@ use musetric_native_engine::monitoring::{
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, plugin::PluginApi};
 
-use super::Engine;
+use super::{Engine, microphone::PhoneMessage};
 use crate::blocking::blocking;
 
 #[cfg(target_os = "android")]
@@ -215,23 +215,38 @@ pub(super) fn follow_routes<R: Runtime>(
     Ok(())
 }
 
+#[cfg_attr(
+    not(target_os = "android"),
+    expect(dead_code, reason = "only Android plays the voice")
+)]
+struct VoiceRequest {
+    device_id: Option<String>,
+    phone: PhoneMessage,
+    opening: u32,
+}
+
 #[cfg(target_os = "android")]
 fn open<R: Runtime>(
     app: &AppHandle<R>,
     monitoring: &Monitoring,
-    device_id: Option<String>,
-    opening: u32,
+    request: VoiceRequest,
 ) -> Result<OpenedMonitoring, Refusal> {
     use std::sync::Arc;
 
     use musetric_native_engine::{SystemFastInput, monitoring::MonitoringRequest};
 
+    let VoiceRequest {
+        device_id,
+        phone,
+        opening,
+    } = request;
     let page = app.state::<Engine>().page().map_err(Refusal::Failed)?;
     let routes = app.clone();
     let lost = Arc::clone(&page);
     let changed = page;
     monitoring.open::<SystemFastInput>(MonitoringRequest {
         device_id,
+        phone: Some(phone.into()),
         route: Box::new(move |device| route::output_kind(&routes, device)),
         most_frames: MOST_DELAY_MS * FRAMES_PER_MS,
         lost: Box::new(move |reason| {
@@ -258,8 +273,7 @@ fn open<R: Runtime>(
 fn open<R: Runtime>(
     _: &AppHandle<R>,
     _: &Monitoring,
-    _: Option<String>,
-    _: u32,
+    _: VoiceRequest,
 ) -> Result<OpenedMonitoring, Refusal> {
     Err(Refusal::Failed(
         "the native engine monitors no voice on this system yet".to_owned(),
@@ -274,12 +288,18 @@ fn delay_ms(frames: f64) -> f64 {
 pub(super) async fn open_monitoring<R: Runtime>(
     app: AppHandle<R>,
     device_id: Option<String>,
+    phone: PhoneMessage,
     opening: u32,
 ) -> Result<MonitoringOpening, String> {
     blocking(move || {
         let engine = app.state::<Engine>();
         let monitoring = engine.with(|native| Ok(native.monitoring()))?;
-        match open(&app, &monitoring, device_id, opening) {
+        let request = VoiceRequest {
+            device_id,
+            phone,
+            opening,
+        };
+        match open(&app, &monitoring, request) {
             Ok(OpenedMonitoring::Heard {
                 granted,
                 latency_frames,

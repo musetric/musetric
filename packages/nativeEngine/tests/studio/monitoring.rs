@@ -129,6 +129,7 @@ fn request(
 ) -> MonitoringRequest {
     MonitoringRequest {
         device_id: None,
+        phone: None,
         route: Box::new(kind_of),
         most_frames,
         lost: Box::new(move |reason| {

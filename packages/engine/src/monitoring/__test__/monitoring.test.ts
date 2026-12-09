@@ -1,6 +1,9 @@
 import { type AudioDevice } from '@musetric/audio/recording';
 import { describe, expect, it, vi } from 'vitest';
-import { type EngineAudioSession } from '../../audioSession/engineAudioSession.js';
+import {
+  type EngineAudioSession,
+  type NativePhone,
+} from '../../audioSession/engineAudioSession.js';
 import { createStore } from '../../common/store.js';
 import { initialEngineState } from '../../ownState.js';
 import { createEngineMonitoring } from '../index.js';
@@ -47,9 +50,11 @@ const openStand = (stored?: string) => {
   const engineOpened = new Set<() => void>();
   const answers: PromiseWithResolvers<MonitoringOpening>[] = [];
   const calls: string[] = [];
+  const phones: NativePhone[] = [];
   const bridge: MonitoringBridge = {
-    openMonitoring: async (deviceId, opening) => {
+    openMonitoring: async (deviceId, phone, opening) => {
       calls.push(`open ${deviceId ?? 'default'} ${opening}`);
+      phones.push(phone);
       const answer = Promise.withResolvers<MonitoringOpening>();
       answers.push(answer);
       return answer.promise;
@@ -89,7 +94,7 @@ const openStand = (stored?: string) => {
   };
   const audioSession = fake<EngineAudioSession>({
     prepareNativeInput: async () =>
-      Promise.resolve({ model: 'test', builtInIds: [] }),
+      Promise.resolve({ model: 'SM-S928B', builtInIds: ['22'] }),
     readMicrophoneDenial: () => undefined,
   });
   const monitoring = createEngineMonitoring({
@@ -123,6 +128,7 @@ const openStand = (stored?: string) => {
     answer,
     reopenEngine,
     calls,
+    phones,
     storage,
     sing,
   };
@@ -155,6 +161,14 @@ describe('the voice in the headphones', () => {
     expect(stand.store.get().monitoring).toEqual({ status: 'lost' });
     stand.monitoring.close();
     expect(stand.calls.at(-1)).toBe('close');
+  });
+
+  it('tells the engine the phone, whose built-in microphone it hears through its curve', async () => {
+    const stand = openStand();
+    const opened = stand.monitoring.open();
+    await stand.answer(0, heard);
+    await opened;
+    expect(stand.phones).toEqual([{ model: 'SM-S928B', builtInIds: ['22'] }]);
   });
 
   it('keeps a change told before the answer of its opening', async () => {

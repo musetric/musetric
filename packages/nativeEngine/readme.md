@@ -120,8 +120,12 @@ the capture's, so the take reads what it read without it:
   voice keeps its level against the song, and both come back with a time constant of
   50 ms, within 0.1 dB some 200 ms after a cut of 6 dB; under full scale nothing
   changes, the song alone included.
-- While `MonitorWatch::listen` is on, each sample the monitor stores, before its
-  level and its reverb, also goes to a ring of 0.5 s that `take_listened` empties,
+- `MonitorOptions::curve` takes a `microphone::MicrophoneCurve` of dsp, the curve
+  of a phone's model that the take of its built-in microphone passes, and none of
+  that take's gain or dynamics: the monitor runs it on each sample it stores, so the
+  voice is heard and measured through it.
+- While `MonitorWatch::listen` is on, each sample the monitor stores, after its
+  curve and before its level and its reverb, also goes to a ring of 0.5 s that `take_listened` empties,
   and those that found no room are counted.
 - A reader that panics, or gives more frames than it was asked for, ends the
   monitor alone: the callback gives it back, `counts().failed` says so, and the song
@@ -614,6 +618,9 @@ any other failure with its reason, so that the page can say each in its own word
   output. Each new output is asked again: a new kind of refusal is told to
   `request.changed`, headphones open the voice as below and tell its delay, and any
   other failure then is told to `request.lost`.
+- The request's `phone` is a take's: the voice of one of its built-in microphones
+  passes the curve of its model, the one its take passes, and a headset's passes
+  none.
 - It opens the fast input `F` only then, under a running output, and hands its
   reader to the callback at once, with a cushion of the input's burst: an MMAP input
   of AAudio started before the output runs, or not read for 80 ms, runs over and
@@ -650,7 +657,8 @@ Then it follows the voice every 20 ms:
   `set_reverb` the level of the reverb, from 0 to 1, and `close` takes the monitor
   back and closes its input. An output that rests stays open while monitoring runs.
 - `start_listening`, refused while no monitoring runs, begins to measure the voice
-  from the microphone, before its level and its reverb, and `finish_listening`
+  from the microphone, after the curve of its phone and before its level and its
+  reverb, and `finish_listening`
   answers a `VoiceLoudness`: its integrated loudness and true peak by the meter of
   dsp that sets every song to -14 LUFS, the voice on both channels as it is heard,
   the seconds heard, those of 100 ms blocks over -50 dBFS, which count as sung, and
@@ -714,7 +722,9 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   of 96 to 5664 frames, at its level on both channels, beside a song as both are
   while they fit under full scale, and with the song under full scale at the voice's
   own level against it when they do not, hands what it hears to the meter of a song's
-  loudness unchanged, rings on after the voice at a reverb of 1, also one set while
+  loudness unchanged, plays and measures a phone's built-in microphone through the
+  curve of its take, the very samples of a quiet take that its dynamics leave alone,
+  rings on after the voice at a reverb of 1, also one set while
   the engine failed, and not at 0,
   silent and drained at a call too long for its ring, drops what
   a faster microphone heaps up, at once past 50 ms and after a stall, fades over the
