@@ -11,15 +11,15 @@ builds the WebAssembly of `@musetric/dsp` first. None of them needs
 `build:project`, which builds the packages for npm. A change of the page alone
 is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development).
 
-| Command                                 | What it gives                                                                                                                                                                                                                                                          |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev:app`                          | Musetric Dev on this computer, a debug build whose window reads the page from `dist` at every load: after a change of the frontend, `pnpm --filter @musetric/app build:ui` and a reload of the window show it without a build of Rust                                  |
-| `pnpm build:app`                        | `packages/server/target/release/musetric-app.exe`, the release build without an installer, on the data of the installed app                                                                                                                                            |
-| `pnpm pack:installer`                   | The installers of this computer's platform, as `appBuild.yml` builds them                                                                                                                                                                                              |
-| `pnpm build:android`                    | Musetric Dev for an arm64 phone, a release build signed with the debug keystore, in `src-tauri/gen/android/app/build/outputs/apk/universal/release`; `--debug` builds a debuggable APK, which `adb shell run-as` can enter                                             |
-| `pnpm start:android <serial> --install` | Installs that APK with `adb install -r`, which keeps the app's data, starts Musetric Dev again until it stays up, since an install can stop its first start, and forwards the DevTools of its WebView to port 9333; `--eval <expression>` prints the value in the page |
-| `pnpm dev:ios`                          | Runs a connected device against the development server                                                                                                                                                                                                                 |
-| `pnpm build:ios`                        | Builds the app                                                                                                                                                                                                                                                         |
+| Command                                 | What it gives                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev:app`                          | Musetric Dev on this computer, a debug build whose window reads the page from `dist` at every load: after a change of the frontend, `pnpm --filter @musetric/app build:ui` and a reload of the window show it without a build of Rust                                                                                                                                                 |
+| `pnpm build:app`                        | `packages/server/target/release/musetric-app.exe`, the release build without an installer, on the data of the installed app                                                                                                                                                                                                                                                           |
+| `pnpm pack:installer`                   | The installers of this computer's platform, as `appBuild.yml` builds them                                                                                                                                                                                                                                                                                                             |
+| `pnpm build:android`                    | Musetric Dev for an arm64 phone, a release build signed with the debug keystore, in `src-tauri/gen/android/app/build/outputs/apk/universal/release`; `--debug` builds a debuggable APK, which `adb shell run-as` can enter                                                                                                                                                            |
+| `pnpm start:android <serial> --install` | Installs that APK with `adb install -r`, which keeps the app's data, starts Musetric Dev again until it stays up, since an install can stop its first start, and forwards the DevTools of its WebView to port 9333; `--eval <expression>` prints the value in the page, of the app that runs without starting it again, since a start hides the page for a moment and so stops a take |
+| `pnpm dev:ios`                          | Runs a connected device against the development server                                                                                                                                                                                                                                                                                                                                |
+| `pnpm build:ios`                        | Builds the app                                                                                                                                                                                                                                                                                                                                                                        |
 
 ## Rules
 
@@ -105,13 +105,16 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   the feature in every build, from `build.features` of
   `src-tauri/tauri.android.conf.json`, the other apps only when it is asked for
   ([#1579](https://github.com/musetric/musetric/issues/1579)); an Android build
-  without it records through Kotlin's bridge. On iOS the app with the
-  feature has no `microphone` plugin: its Swift code sets the audio session, which
-  belongs to the engine. There the `engine` plugin lists the inputs and the outputs
-  of the route by their port's UID, tells their changes, reads the permission to
-  record and opens the app's settings (`src-tauri/src/engine/devices.rs`), and
-  `open_microphone` asks for the permission once before the engine opens its
-  microphone. On Android, Windows and
+  without it has no microphone. Kotlin gives the Android page no sound: its
+  `MusetricAudio` answers the permission to record, the devices and their changes,
+  the volume and which inputs are built in (`AudioBridge.kt`), and
+  `MusetricClock` the clock by which the page reads the engine's time. On iOS
+  the app with the feature has no `microphone` plugin: its Swift code sets the
+  audio session, which belongs to the engine. There the `engine` plugin lists the
+  inputs and the outputs of the route by their port's UID, tells their changes,
+  reads the permission to record and opens the app's settings
+  (`src-tauri/src/engine/devices.rs`), and `open_microphone` asks for the
+  permission once before the engine opens its microphone. On Android, Windows and
   macOS the app with the feature hears the microphone through the engine itself
   (`src-tauri/src/engine/microphone.rs`); on Windows and macOS the `microphone`
   plugin still lists the devices and their changes, and the page gives the engine
