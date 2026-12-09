@@ -13,6 +13,7 @@ use crate::{
     publish::publish,
     recording::{
         area::StorageFault,
+        cross::{PcmCache, cross_runs, overlaps},
         manifest::{TakeManifest, unsaved_recordings, write_manifest},
         plan::{PlannedPiece, base_pieces, fresh_pieces, keep_base, merge_fresh, plan_take},
     },
@@ -70,8 +71,6 @@ pub(crate) struct RecordingSummary {
     pub(crate) lost: bool,
     pub(crate) unsaved: Vec<StorageFault>,
 }
-
-type PcmCache = HashMap<String, Vec<i16>>;
 
 async fn read_state(
     storage: &Arc<Storage>,
@@ -514,17 +513,27 @@ async fn assemble_take(
     storage: &Arc<Storage>,
     take: FinishedTake<'_>,
     sample_rate: i64,
+    below: &[&RecordingPiece],
 ) -> Result<(Vec<StagedBlob>, Vec<RecordingPiece>), BoxedError> {
     let runs: Vec<RecordingPiece> = take.runs.iter().map(|run| run.piece.clone()).collect();
     let planned = plan_take(&runs);
     let mut pcm = PcmCache::new();
-    if planned.iter().any(|plan| plan.reused_blob(&runs).is_none()) {
-        for run in &take.runs {
-            if let Some(samples) = read_pcm(run.blob.path()).await? {
-                pcm.insert(run.piece.blob_id.clone(), samples);
-            }
+    for run in &take.runs {
+        if let Some(samples) = read_pcm(run.blob.path()).await? {
+            pcm.insert(run.piece.blob_id.clone(), samples);
         }
     }
+    let overlapping: Vec<&RecordingPiece> = below
+        .iter()
+        .copied()
+        .filter(|piece| overlaps(piece, &runs))
+        .collect();
+    let below_ids = overlapping
+        .iter()
+        .map(|piece| piece.blob_id.clone())
+        .collect();
+    let below_pcm = load_pcm(storage, below_ids).await?;
+    let crossed = cross_runs(&runs, &mut pcm, &overlapping, &below_pcm);
     let mut unused: HashMap<String, StagedBlob> = take
         .runs
         .into_iter()
@@ -535,6 +544,7 @@ async fn assemble_take(
     for plan in &planned {
         let reused = plan
             .reused_blob(&runs)
+            .filter(|blob_id| !crossed.contains(*blob_id))
             .and_then(|blob_id| unused.remove(blob_id));
         let blob = if let Some(blob) = reused {
             blob
@@ -597,6 +607,7 @@ async fn store_take(
         .ok_or(MISSING_RECORDING)?
         .sample_rate;
     let pieces = present_pieces(storage, stored).await?;
+    let below = sounding(&recording, &pieces);
     let base = base_pieces(&pieces);
     let fresh = fresh_pieces(&pieces);
     let planned = if recording.fresh_applied && !fresh.is_empty() {
@@ -632,7 +643,7 @@ async fn store_take(
             octave: plan.octave,
         });
     }
-    let (take_blobs, take_pieces) = assemble_take(storage, take, sample_rate).await?;
+    let (take_blobs, take_pieces) = assemble_take(storage, take, sample_rate, &below).await?;
     if let Some(mut published) = manifest {
         published.published = take_pieces
             .iter()

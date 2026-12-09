@@ -712,7 +712,10 @@ mod tests {
     use tower::ServiceExt;
 
     use musetric_db::{OpenOptions, RecordingLayer, RecordingPiece, open_database};
-    use musetric_dsp::join::fall;
+    use musetric_dsp::{
+        gap::fade,
+        join::{FADE, rise},
+    };
 
     use super::{
         HostedTake, InsertedTake, Rooms, TakeInsert, TakeStart, TakeState,
@@ -1007,6 +1010,19 @@ mod tests {
             samples[start..end].copy_from_slice(&source[..end - start]);
         }
         samples
+    }
+
+    const fn over(top: i16, under: i16) -> i16 {
+        top.saturating_add(under)
+    }
+
+    fn expect_laid(laid: &[i16], expected: &[i16]) {
+        let near = laid.len() == expected.len()
+            && laid
+                .iter()
+                .zip(expected)
+                .all(|(sample, wanted)| (i32::from(*sample) - i32::from(*wanted)).abs() <= 64);
+        assert!(near, "laid {laid:?}, expected about {expected:?}");
     }
 
     async fn start_recording_room(base: &str) -> (ClientSocket, ClientSocket) {
@@ -1557,33 +1573,138 @@ mod tests {
         assert!(!recording_area(&storage.work_path, 1).exists());
     }
 
+    const NOTE_RATE: f64 = 48_000.0;
+    const NOTE_HERTZ: f64 = 240.0;
+    const NOTE_PERIOD: usize = 200;
+    const NOTE_PERIOD_FRAMES: f64 = 200.0;
+    const NOTE_LEVEL: f64 = 0.25;
+    const NOTE_SONG: usize = 24_000;
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        reason = "a test note lasts half a second"
+    )]
+    fn note_at(song_frame: usize) -> f32 {
+        let phase = std::f64::consts::TAU * NOTE_HERTZ * song_frame as f64 / NOTE_RATE;
+        (NOTE_LEVEL * libm::sin(phase)) as f32
+    }
+
+    fn sung_run(from: usize, frames: usize) -> Vec<f32> {
+        let reach = frames.min(FADE);
+        let closing = frames - reach;
+        (0..frames)
+            .map(|frame| {
+                let falling = frame.checked_sub(closing).map_or(1.0, |into| {
+                    fade(
+                        i64::try_from(into).expect("a fade is short"),
+                        i64::try_from(reach).expect("a fade is short"),
+                    )
+                });
+                note_at(from + frame) * rise(frame) * falling
+            })
+            .collect()
+    }
+
+    async fn sing_note(owner: &mut ClientSocket, from: usize, frames: usize) {
+        let start = u32::try_from(from).expect("a run starts inside the song");
+        sing(owner, start, &sung_run(from, frames)).await;
+    }
+
+    async fn composite_of(storage: &Arc<Storage>, frames: usize) -> Vec<i16> {
+        let sounding = read_sounding(storage, 1, 1)
+            .await
+            .expect("the sounding pieces should be readable")
+            .expect("the recording should exist");
+        let mut samples = vec![0_i16; frames];
+        for piece in &sounding.pieces {
+            let start = usize::try_from(piece.song_start_frame)
+                .expect("the piece should start inside the song");
+            let source = read_samples(storage, &piece.blob_id);
+            let end = (start + source.len()).min(frames);
+            samples[start..end].copy_from_slice(&source[..end - start]);
+        }
+        samples
+    }
+
+    fn expect_note_through(laid: &[i16], join: usize) {
+        let own = NOTE_LEVEL / std::f64::consts::SQRT_2;
+        let around = join - 4 * NOTE_PERIOD..join + 3 * NOTE_PERIOD;
+        for from in around.clone().step_by(8) {
+            let period = &laid[from..from + NOTE_PERIOD];
+            let energy: f64 = period
+                .iter()
+                .map(|sample| (f64::from(*sample) / 32768.0).powi(2))
+                .sum();
+            let level = (energy / NOTE_PERIOD_FRAMES).sqrt();
+            let off = 20.0 * libm::log10(level / own);
+            assert!(
+                off.abs() <= 1.0,
+                "the note at {from} is {off:.2} dB off its own level around {join}"
+            );
+        }
+        let own_step = 2.0 * NOTE_LEVEL * libm::sin(std::f64::consts::PI * NOTE_HERTZ / NOTE_RATE);
+        let step = laid[around]
+            .windows(2)
+            .map(|pair| f64::from((i32::from(pair[1]) - i32::from(pair[0])).unsigned_abs()))
+            .fold(0.0, f64::max)
+            / 32768.0;
+        assert!(
+            step <= own_step + 3.0 / 32768.0,
+            "a step of {step:.5} around {join}, the note's own is {own_step:.5}"
+        );
+    }
+
     #[tokio::test]
-    async fn fades_a_run_out_where_a_later_run_of_the_take_lands_on_it() {
+    async fn keeps_the_level_of_a_note_through_a_landing_on_the_take() {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
-        let mut take = open_left_take(&storage).await;
-        for (start_frame, samples) in [(0, &[0.5; 8][..]), (4, &[0.25; 4][..]), (4, &[0.25; 4][..])]
-        {
-            take.write_chunk(start_frame, 0, samples)
-                .await
-                .expect("the chunk should reach the disk");
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, NOTE_SONG).await;
+        sing_note(&mut owner, 2_000, 10_000).await;
+        sing_note(&mut owner, 8_000, 12_000).await;
+        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
+
+        let laid = composite_of(&storage, NOTE_SONG).await;
+        expect_note_through(&laid, 8_000);
+    }
+
+    #[tokio::test]
+    async fn keeps_the_level_of_a_note_where_a_run_ends_inside_earlier_audio() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, NOTE_SONG).await;
+        sing_note(&mut owner, 2_000, 18_000).await;
+        sing_note(&mut owner, 6_000, 6_000).await;
+        sing_note(&mut owner, 9_000, 300).await;
+        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
+
+        let laid = composite_of(&storage, NOTE_SONG).await;
+        for join in [6_000, 9_000, 9_300, 12_000] {
+            expect_note_through(&laid, join);
         }
-        drop(take);
+    }
 
-        recover_takes(&storage).await;
+    #[tokio::test]
+    async fn keeps_the_level_of_a_note_through_a_landing_on_an_earlier_take() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, NOTE_SONG).await;
+        sing_note(&mut owner, 2_000, 18_000).await;
+        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
+        restart_take(&mut owner, SECOND_TAKE).await;
+        sing_note(&mut owner, 6_000, 6_000).await;
+        commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
 
-        let mut fallen = [f32::from(HALF); 4];
-        fall(&mut fallen);
-        let laid = composite(&storage).await;
-        assert!(
-            laid[..4]
-                .iter()
-                .zip(fallen)
-                .all(|(sample, faded)| (f32::from(*sample) - faded).abs() <= 0.5),
-            "the run falls once to where the later one lands: {laid:?}"
-        );
-        assert_eq!(laid[4..], [QUARTER; 4]);
+        let laid = composite_of(&storage, NOTE_SONG).await;
+        for join in [6_000, 12_000] {
+            expect_note_through(&laid, join);
+        }
     }
 
     #[tokio::test]
@@ -1759,22 +1880,23 @@ mod tests {
             ]
         );
         assert!(pieces.iter().all(|stored| stored.blob_id != first));
-        assert_eq!(
-            read_samples(&storage, &pieces[0].blob_id),
-            [QUARTER, QUARTER, HALF, HALF, HALF, HALF]
+        let crossed = over(HALF, QUARTER);
+        expect_laid(
+            &read_samples(&storage, &pieces[0].blob_id),
+            &[QUARTER, QUARTER, crossed, crossed, HALF, HALF],
         );
-        assert_eq!(
-            composite(&storage).await,
-            [
+        expect_laid(
+            &composite(&storage).await,
+            &[
                 QUARTER,
                 QUARTER,
-                HALF,
-                HALF,
+                crossed,
+                crossed,
                 HALF,
                 HALF,
                 THREE_QUARTERS,
-                THREE_QUARTERS
-            ]
+                THREE_QUARTERS,
+            ],
         );
     }
 
@@ -2064,33 +2186,35 @@ mod tests {
         let storage = workspace.create_storage();
         let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
         let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
-        sing_packet(&mut owner, chunk(0, &[1.0; 3])).await;
-        sing_packet(&mut owner, chunk_at(0, 3, &[1.0; 3])).await;
-        let middle = sing(&mut owner, 2, &[0.75; 2]).await;
-        let start = sing(&mut owner, 0, &[0.25; 1]).await;
+        sing_packet(&mut owner, chunk(0, &[0.25; 3])).await;
+        sing_packet(&mut owner, chunk_at(0, 3, &[0.25; 3])).await;
+        let middle = sing(&mut owner, 2, &[0.5; 2]).await;
+        let start = sing(&mut owner, 0, &[0.75; 1]).await;
         commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
 
+        let half = f64::from(HALF) / 32768.0;
         let three_quarters = f64::from(THREE_QUARTERS) / 32768.0;
-        let quarter = f64::from(QUARTER) / 32768.0;
         assert_eq!(middle["startPeakIndex"], 2);
-        assert_eq!(middle["peaks"], json!(vec![three_quarters; 4]));
+        assert_eq!(middle["peaks"], json!(vec![half; 4]));
         assert_eq!(start["startPeakIndex"], 0);
-        assert_eq!(start["peaks"], json!(vec![quarter; 2]));
+        assert_eq!(start["peaks"], json!(vec![three_quarters; 2]));
         assert_eq!(
             layout(&stored_pieces(&storage)),
             [piece(RecordingLayer::Fresh, 0, 6)]
         );
-        let laid = composite(&storage).await;
-        let mut fallen = [32767.0_f32; 2];
-        fall(&mut fallen);
-        assert!(
-            (f32::from(laid[1]) - fallen[1]).abs() <= 0.5,
-            "the first run fades out where the second lands: {laid:?}"
-        );
-        assert_eq!(laid[0], QUARTER);
-        assert_eq!(
-            laid[2..],
-            [THREE_QUARTERS, THREE_QUARTERS, 32767, 32767, 0, 0]
+        let crossed = over(HALF, QUARTER);
+        expect_laid(
+            &composite(&storage).await,
+            &[
+                over(THREE_QUARTERS, QUARTER),
+                QUARTER,
+                crossed,
+                crossed,
+                QUARTER,
+                QUARTER,
+                0,
+                0,
+            ],
         );
     }
 
@@ -2109,12 +2233,12 @@ mod tests {
         commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
         let sung = [
             QUARTER,
-            HALF,
+            over(HALF, QUARTER),
             QUARTER,
             QUARTER,
             QUARTER,
-            THREE_QUARTERS,
-            THREE_QUARTERS,
+            over(THREE_QUARTERS, QUARTER),
+            over(THREE_QUARTERS, QUARTER),
             QUARTER,
         ];
 
@@ -2126,7 +2250,7 @@ mod tests {
                 piece(RecordingLayer::Fresh, 5, 2),
             ]
         );
-        assert_eq!(composite(&storage).await, sung);
+        expect_laid(&composite(&storage).await, &sung);
 
         send_json(
             &mut owner,
@@ -2142,7 +2266,7 @@ mod tests {
         )
         .await;
         expect_changed([&mut owner, &mut listener], true, false).await;
-        assert_eq!(composite(&storage).await, sung);
+        expect_laid(&composite(&storage).await, &sung);
     }
     async fn read_wave(storage: &Storage) -> Vec<u8> {
         tokio::fs::read(musetric_db::blob_path(
@@ -2500,9 +2624,10 @@ mod tests {
         workspace.seed(ACCEPT_PIECES);
         recover_takes(&storage).await;
 
-        assert_eq!(
-            composite(&storage).await,
-            [QUARTER, QUARTER, HALF, HALF, HALF, HALF, 0, 0]
+        let crossed = over(HALF, QUARTER);
+        expect_laid(
+            &composite(&storage).await,
+            &[QUARTER, QUARTER, crossed, crossed, HALF, HALF, 0, 0],
         );
         assert_eq!(left_folders(&storage).len(), 0);
     }
@@ -2549,8 +2674,9 @@ mod tests {
             assert_eq!(receive_json(&mut owner).await["type"], "recording.changed");
         }
         expect_settled(&mut owner).await;
-        let sung = [HALF, HALF, QUARTER, QUARTER, 0, 0, 0, 0];
-        assert_eq!(composite(&storage).await, sung);
+        let crossed = over(HALF, QUARTER);
+        let sung = [crossed, crossed, QUARTER, QUARTER, 0, 0, 0, 0];
+        expect_laid(&composite(&storage).await, &sung);
         ask_history(&mut owner, "recording.undo", 1).await;
         let before = [QUARTER, QUARTER, QUARTER, QUARTER, 0, 0, 0, 0];
         assert_eq!(composite(&storage).await, before);
@@ -2599,8 +2725,9 @@ mod tests {
         hidden.show();
 
         assert_eq!(insert().await.ok(), Some(TakeInsert::Inserted));
-        let sung = [QUARTER, HALF, HALF, QUARTER, 0, 0, 0, 0];
-        assert_eq!(composite(&storage).await, sung);
+        let crossed = over(HALF, QUARTER);
+        let sung = [QUARTER, crossed, crossed, QUARTER, 0, 0, 0, 0];
+        expect_laid(&composite(&storage).await, &sung);
     }
 
     #[tokio::test]
@@ -2643,8 +2770,9 @@ mod tests {
 
         hidden.show();
         recover_takes(&storage).await;
-        let sung = [QUARTER, QUARTER, HALF, HALF, HALF, HALF, 0, 0];
-        assert_eq!(composite(&storage).await, sung);
+        let crossed = over(HALF, QUARTER);
+        let sung = [QUARTER, QUARTER, crossed, crossed, HALF, HALF, 0, 0];
+        expect_laid(&composite(&storage).await, &sung);
         ask_history(&mut owner, "recording.undo", 1).await;
         let before = [QUARTER, QUARTER, QUARTER, QUARTER, 0, 0, 0, 0];
         assert_eq!(composite(&storage).await, before);
@@ -2723,11 +2851,13 @@ mod tests {
         sing(&mut owner, 5, &[0.5; 2]).await;
         commit_take(&mut owner, &mut listener, THIRD_TAKE).await;
 
-        let with_both = [QUARTER, QUARTER, HALF, HALF, HALF, HALF, HALF, 0];
-        assert_eq!(composite(&storage).await, with_both);
+        let crossed = over(HALF, QUARTER);
+        let doubled = over(HALF, HALF);
+        let with_both = [QUARTER, QUARTER, crossed, HALF, HALF, doubled, HALF, 0];
+        expect_laid(&composite(&storage).await, &with_both);
         ask_history(&mut owner, "recording.undo", 1).await;
-        let with_second = [QUARTER, QUARTER, HALF, HALF, HALF, HALF, 0, 0];
-        assert_eq!(composite(&storage).await, with_second);
+        let with_second = [QUARTER, QUARTER, crossed, HALF, HALF, HALF, 0, 0];
+        expect_laid(&composite(&storage).await, &with_second);
     }
 
     #[tokio::test]
