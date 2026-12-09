@@ -34,6 +34,7 @@ const platforms = new Map<string, Platform>([
         'app/src/main/res/layout/activity_main.xml',
         'app/src/main/res/values-night/themes.xml',
         'app/src/main/res/values/strings.xml',
+        'app/src/main/java/com/musetric/client/MicrophoneBridge.kt',
       ],
     },
   ],
@@ -112,9 +113,30 @@ const applyOverlay = (sourceDir: string, targetDir: string): boolean => {
   return changed;
 };
 
-const overlayChanged = applyOverlay(overlayDir, genDir);
+const listOverlay = (sourceDir: string, prefix: string): string[] =>
+  readdirSync(sourceDir, { withFileTypes: true }).flatMap((entry) => {
+    const file = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+    return entry.isDirectory()
+      ? listOverlay(join(sourceDir, entry.name), file)
+      : [file];
+  });
 
-const staleRemoved = platform.staleFiles.filter((file) => {
+const overlayListPath = join(genDir, 'overlay-files.json');
+
+const readLaidFiles = (): string[] => {
+  if (!existsSync(overlayListPath)) return [];
+  const parsed: unknown = JSON.parse(readFileSync(overlayListPath, 'utf8'));
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter((file): file is string => typeof file === 'string');
+};
+
+const overlayChanged = applyOverlay(overlayDir, genDir);
+const overlayFiles = listOverlay(overlayDir, '');
+const goneFiles = readLaidFiles().filter(
+  (file) => !overlayFiles.includes(file),
+);
+
+const staleRemoved = [...platform.staleFiles, ...goneFiles].filter((file) => {
   const path = join(genDir, file);
   if (!existsSync(path)) return false;
 
@@ -124,6 +146,8 @@ const staleRemoved = platform.staleFiles.filter((file) => {
 
   return true;
 });
+
+writeFileSync(overlayListPath, JSON.stringify(overlayFiles));
 
 if (platform.projectFile !== undefined) {
   const projectMissing = !existsSync(join(genDir, platform.projectFile));

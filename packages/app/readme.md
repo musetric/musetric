@@ -33,6 +33,9 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   when it is complete.
 - `src-tauri/gen` is generated and untracked: edit only its overlay `native`,
   which `scripts/initNative.ts` copies over it before a mobile `dev` or `build`.
+  It lists the files it laid in `overlay-files.json` of the platform directory
+  and removes from there each file the overlay no longer has, so a file moved
+  or deleted in `native` leaves nothing behind for the build to compile.
 - A mobile build is a development build, `com.musetric.client.dev` named
   Musetric Dev; only a release build with `MUSETRIC_PUBLISH=true` is
   `com.musetric.client` named Musetric. The `prepare` job of `appBuild.yml`
@@ -90,7 +93,7 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   draws the taskbar logos unplated, which `makepri` indexes in
   `resources.pri`: a plated logo shows the plate in its transparent corners.
 - Delete the platform directory under `src-tauri/gen` after an interrupted
-  generator run, a Tauri CLI update or a branch with extra overlay files.
+  generator run or a Tauri CLI update.
 - Both windows load from the embedded host over the loopback address
   (`WebviewUrl::External` in `src-tauri/src/lib.rs`): the page reaches Tauri
   IPC only for what a capability with `remote` grants it: the commands of the
