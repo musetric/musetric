@@ -26,6 +26,8 @@ const toSongRange = (
 
 export type LiveTakePreview = {
   songFrame: number;
+  revision: number;
+  held: boolean;
   samples: Float32Array;
 };
 
@@ -58,6 +60,8 @@ type LiveTail = {
   key: string;
   written: number;
   previewEnd: number;
+  revision: number | undefined;
+  joinAt: number | undefined;
 };
 
 export const createRecordingSource = (): RecordingSource => {
@@ -134,7 +138,13 @@ export const createRecordingSource = (): RecordingSource => {
         tail =
           next.live === undefined
             ? undefined
-            : { key: next.live, written: 0, previewEnd: 0 };
+            : {
+                key: next.live,
+                written: 0,
+                previewEnd: 0,
+                revision: undefined,
+                joinAt: undefined,
+              };
       }
       for (const take of next.takes) {
         const pages = tracks.get(take.key);
@@ -172,6 +182,18 @@ export const createRecordingSource = (): RecordingSource => {
       const placed = Math.round(
         (preview.songFrame - take.songStartFrame) / take.tempo,
       );
+      if (preview.held) {
+        tail.joinAt ??= placed;
+        return undefined;
+      }
+      if (tail.revision !== preview.revision && tail.previewEnd > 0) {
+        tail.joinAt ??= tail.previewEnd;
+      }
+      tail.revision = preview.revision;
+      if (tail.joinAt !== undefined && tail.written < tail.joinAt) {
+        return undefined;
+      }
+      tail.joinAt = undefined;
       const start =
         Math.abs(placed - tail.previewEnd) <= samples.length / 2
           ? tail.previewEnd

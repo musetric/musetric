@@ -305,8 +305,11 @@ export const createSpectrogramRuntime = async (
       if (!preview) {
         return;
       }
+      const { rate, revision } = playhead.read();
       const range = recording.previewLiveTake({
         songFrame: playhead.readFrameIndexAt(preview.capturedAt),
+        revision,
+        held: rate === 0,
         samples: preview.samples,
       });
       if (range) {

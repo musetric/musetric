@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use musetric_dsp::player::PlayerEventKind;
+use musetric_dsp::{join::FADE, player::PlayerEventKind};
 use musetric_native_engine::{
     capture::Losses,
     input::{InputRequest, Phone},
@@ -31,10 +31,15 @@ fn expect_in_place<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {
         bursts >= 1.0 && (silent - bursts * BURST as f64).abs() < 0.5,
         "the speaker played {silent} frames before the engine's first, not whole silent bursts"
     );
+    let faded = u32::try_from(FADE).expect("a fade is short");
     for chunk in held(&shelf.chunks).iter() {
-        let laid = f64::from(chunk.start_frame) + f64::from(chunk.offset);
+        let unfaded = faded.saturating_sub(chunk.offset);
+        let Some(sample) = chunk.samples.get(unfaded as usize) else {
+            continue;
+        };
+        let laid = f64::from(chunk.start_frame) + f64::from(chunk.offset + unfaded);
         let heard = first_sound + line[4] + laid - line[2];
-        let captured = f64::from(chunk.samples[0]) / f64::from(CODE);
+        let captured = f64::from(*sample) / f64::from(CODE);
         assert!(
             (captured - heard).abs() < 10.0,
             "sung at {heard}, laid from {captured}"
