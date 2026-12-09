@@ -54,7 +54,7 @@ class MainActivity : TauriActivity() {
     shareDownloads(this, webView)
     attachMediaSession(this, webView, refreshRate::follow)
     attachSettings(this, webView)
-    attachMicrophone(this, webView)
+    attachAudio(this, webView)
     attachHaptics(webView)
     attachSystemBack(this, webView)
     attachSystemGestures(webView)
