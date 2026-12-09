@@ -145,9 +145,10 @@ full scale, and the frames it played under 1, which go on while it comes back.
 ## The engine of an app
 
 `native::Native` plays the parts above through the output of a platform,
-behind the app's Cargo feature `native-engine`, which the Android and iOS apps
-always take ([#1579](https://github.com/musetric/musetric/issues/1579),
-[#1497](https://github.com/musetric/musetric/issues/1497)) and the other apps
+behind the app's Cargo feature `native-engine`, which the Android, iOS and macOS
+apps always take ([#1579](https://github.com/musetric/musetric/issues/1579),
+[#1497](https://github.com/musetric/musetric/issues/1497),
+[#1498](https://github.com/musetric/musetric/issues/1498)) and the other apps
 once the owner chooses the native engine for them
 ([#1501](https://github.com/musetric/musetric/issues/1501)),
 on three threads of its own beside the platform's audio thread:

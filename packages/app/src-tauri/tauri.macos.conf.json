@@ -1,4 +1,7 @@
 {
+  "build": {
+    "features": ["native-engine"]
+  },
   "bundle": {
     "targets": ["app", "dmg"],
     "icon": ["gen-assets/icon.png", "gen-assets/icon.icns", "gen/Assets.car"],
