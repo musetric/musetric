@@ -1,19 +1,48 @@
+import { type AudioDevice } from '@musetric/audio/recording';
 import { describe, expect, it, vi } from 'vitest';
 import { type EngineAudioSession } from '../../audioSession/engineAudioSession.js';
 import { createStore } from '../../common/store.js';
 import { initialEngineState } from '../../ownState.js';
 import { createEngineMonitoring } from '../index.js';
 import {
+  type MeasuredVoice,
   type MonitoringBridge,
   type MonitoringChange,
   type MonitoringOpening,
 } from '../protocol.js';
+import { measureVoiceLevel } from '../voiceLevel.js';
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
 
-const openStand = () => {
+const storageKey = 'musetric.monitoring.voiceLevelByInput';
+
+const sung = (loudnessDb: number, sungSeconds = 8): MeasuredVoice => ({
+  loudnessDb,
+  truePeakDb: loudnessDb + 12,
+  sungSeconds,
+  heardSeconds: 8,
+  lostFrames: 0,
+});
+
+const microphone = (deviceId: string): AudioDevice => ({
+  deviceId,
+  groupId: deviceId,
+  kind: 'audioinput',
+  label: deviceId,
+});
+
+const openStand = (stored?: string) => {
+  const storage = new Map<string, string>();
+  if (stored !== undefined) {
+    storage.set(storageKey, stored);
+  }
+  vi.stubGlobal('localStorage', {
+    getItem: storage.get.bind(storage),
+    setItem: storage.set.bind(storage),
+  });
   const store = createStore(initialEngineState);
+  let measured = sung(-36);
   const listeners = new Set<(change: MonitoringChange) => void>();
   const engineOpened = new Set<() => void>();
   const answers: PromiseWithResolvers<MonitoringOpening>[] = [];
@@ -36,6 +65,14 @@ const openStand = () => {
     setMonitorReverb: async (level) => {
       calls.push(`reverb ${level}`);
       return Promise.resolve();
+    },
+    startVoiceLoudness: async () => {
+      calls.push('listen');
+      return Promise.resolve();
+    },
+    finishVoiceLoudness: async () => {
+      calls.push('measure');
+      return Promise.resolve(measured);
     },
     listenMonitoring: (listener) => {
       listeners.add(listener);
@@ -76,7 +113,19 @@ const openStand = () => {
       listener();
     }
   };
-  return { store, monitoring, tell, answer, reopenEngine, calls };
+  const sing = (voice: MeasuredVoice) => {
+    measured = voice;
+  };
+  return {
+    store,
+    monitoring,
+    tell,
+    answer,
+    reopenEngine,
+    calls,
+    storage,
+    sing,
+  };
 };
 
 const heard: MonitoringOpening = {
@@ -212,5 +261,85 @@ describe('the voice in the headphones', () => {
       'level 0',
       'level 0.6',
     ]);
+  });
+});
+
+describe('the level of the voice', () => {
+  it('sets the voice 3 dB under a song of -14 LUFS', () => {
+    expect(measureVoiceLevel(sung(-36))).toEqual({
+      kind: 'measured',
+      level: expect.closeTo(8.91, 2),
+      wantedLevel: expect.closeTo(8.91, 2),
+    });
+  });
+
+  it('says a level over 32 rather than cutting it in silence', () => {
+    expect(measureVoiceLevel(sung(-50))).toEqual({
+      kind: 'measured',
+      level: 32,
+      wantedLevel: expect.closeTo(44.67, 2),
+    });
+  });
+
+  it('keeps nothing after less than 3 s of singing', async () => {
+    const stand = openStand();
+    stand.sing(sung(-36, 2.9));
+    await stand.monitoring.startLevelMeasure();
+    const measure = await stand.monitoring.finishLevelMeasure();
+    expect(measure).toEqual({ kind: 'short', sungSeconds: 2.9 });
+    expect(stand.calls).toEqual(['listen', 'measure']);
+    expect(stand.storage.has(storageKey)).toBe(false);
+    expect(stand.store.get().monitorCalibrated).toBe(false);
+  });
+
+  it('restores the level of each microphone when the input changes', () => {
+    const stand = openStand();
+    stand.store.update((state) => {
+      state.audioDevices = [microphone('left'), microphone('right')];
+      state.microphoneDeviceId = 'left';
+    });
+    stand.monitoring.keepLevel(5);
+    stand.store.update((state) => {
+      state.microphoneDeviceId = 'right';
+    });
+    expect(stand.store.get()).toMatchObject({
+      monitorLevel: 8,
+      monitorBalance: 8,
+      monitorCalibrated: false,
+    });
+    stand.monitoring.setLevel(3);
+    stand.store.update((state) => {
+      state.microphoneDeviceId = 'left';
+    });
+    expect(stand.store.get()).toMatchObject({
+      monitorLevel: 5,
+      monitorBalance: 5,
+      monitorCalibrated: true,
+    });
+    expect(JSON.parse(stand.storage.get(storageKey) ?? '{}')).toEqual({
+      'audioinput:left': { balance: 5, level: 5, calibrated: true },
+      'audioinput:right': { balance: 8, level: 3, calibrated: false },
+    });
+  });
+
+  it('gives a broken stored level the default of 8', () => {
+    const stand = openStand(
+      JSON.stringify({
+        'audioinput:left': { balance: 'loud', level: 2, calibrated: true },
+        'audioinput:right': { balance: 4, level: 2, calibrated: true },
+      }),
+    );
+    stand.store.update((state) => {
+      state.audioDevices = [microphone('left'), microphone('right')];
+      state.microphoneDeviceId = 'left';
+    });
+    expect(stand.store.get().monitorLevel).toBe(8);
+    stand.store.update((state) => {
+      state.microphoneDeviceId = 'right';
+    });
+    expect(stand.store.get()).toMatchObject({
+      monitorLevel: 2,
+      monitorBalance: 4,
+    });
   });
 });

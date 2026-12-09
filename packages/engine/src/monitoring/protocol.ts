@@ -13,6 +13,14 @@ export type MonitoringChange =
     }
   | { type: 'monitoringLost'; opening: number; reason: string };
 
+export type MeasuredVoice = {
+  loudnessDb: number;
+  truePeakDb: number;
+  sungSeconds: number;
+  heardSeconds: number;
+  lostFrames: number;
+};
+
 export type MonitoringBridge = {
   openMonitoring: (
     deviceId: string | undefined,
@@ -21,6 +29,8 @@ export type MonitoringBridge = {
   closeMonitoring: () => Promise<void>;
   setMonitorLevel: (level: number) => Promise<void>;
   setMonitorReverb: (level: number) => Promise<void>;
+  startVoiceLoudness: () => Promise<void>;
+  finishVoiceLoudness: () => Promise<MeasuredVoice>;
   listenMonitoring: (
     listener: (change: MonitoringChange) => void,
   ) => () => void;

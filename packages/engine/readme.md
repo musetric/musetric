@@ -78,6 +78,18 @@ its worker or worklet.
   the last. It opens the voice again in an engine opened again, and in the
   microphone the user chose, once no take or calibration runs. It plays the voice
   at level zero while a calibration runs.
+- **The level of the voice** (`monitoring/voiceLevel.ts`) is one constant gain for
+  each microphone, so the singing keeps its own dynamics: `localStorage`
+  `musetric.monitoring.voiceLevelByInput` keeps, by the input's key, the gain the
+  step of the page found (`monitorBalance`), the level the user set against it
+  (`monitorLevel`, from 0 to 32) and whether the step ran (`monitorCalibrated`). A
+  microphone never measured, or one whose entry is broken, gets 8; a change of the
+  input restores its own. `startLevelMeasure` and `finishLevelMeasure` measure the
+  voice from the microphone, before its level and its reverb, by the meter that
+  sets every song to -14 LUFS, and answer the level that puts the voice 3 dB under
+  the song. Less than 3 s of singing is refused and keeps nothing; a level over 32
+  is answered as wanted beside the 32 that is given, never cut in silence.
+  `keepLevel` keeps it as the microphone's balance.
 
 ## The protocol
 

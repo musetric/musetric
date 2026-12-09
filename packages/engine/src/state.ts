@@ -148,6 +148,8 @@ export type EngineState = {
   recordingGain: number;
   monitoring: MonitoringState;
   monitorLevel: number;
+  monitorBalance: number;
+  monitorCalibrated: boolean;
   monitorReverb: number;
   trackVolumes: Record<StemType, number> & {
     recording: number;

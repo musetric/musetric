@@ -1,3 +1,7 @@
+import {
+  getAudioDeviceKey,
+  resolveAudioInputDevice,
+} from '@musetric/audio/recording';
 import { reportMicrophoneFailure } from '../audioSession/access.js';
 import { type EngineAudioSession } from '../audioSession/engineAudioSession.js';
 import { type Store } from '../common/store.js';
@@ -8,6 +12,12 @@ import {
   type MonitoringUnavailable,
 } from '../state.js';
 import { type MonitoringBridge, type MonitoringChange } from './protocol.js';
+import {
+  createVoiceLevelStore,
+  measureVoiceLevel,
+  type VoiceLevel,
+  type VoiceLevelMeasure,
+} from './voiceLevel.js';
 
 const isOpen = (monitoring: MonitoringState) =>
   monitoring.status === 'opening' ||
@@ -16,6 +26,15 @@ const isOpen = (monitoring: MonitoringState) =>
 
 const isBusy = (state: EngineStoreState) =>
   isRecording(state) || state.calibrating;
+
+const routeOf = (state: EngineStoreState) => {
+  const device = resolveAudioInputDevice(state.audioDevices, {
+    explicitDeviceId: state.microphoneDeviceId,
+  });
+  return device ? getAudioDeviceKey(device) : 'audioinput:unknown';
+};
+
+const unmeasured = 'The voice is measured only by the native engine';
 
 const report = (error: unknown) => {
   console.error('The native engine did not take a change of the voice', error);
@@ -26,6 +45,9 @@ export type EngineMonitoring = {
   close: () => void;
   setLevel: (level: number) => void;
   setReverb: (level: number) => void;
+  startLevelMeasure: () => Promise<void>;
+  finishLevelMeasure: () => Promise<VoiceLevelMeasure>;
+  keepLevel: (level: number) => void;
 };
 
 export type CreateEngineMonitoringOptions = {
@@ -58,6 +80,36 @@ export const createEngineMonitoring = (
   if (typeof part === 'string') {
     setMonitoring({ status: 'unavailable', reason: part });
   }
+
+  const voiceLevels = createVoiceLevelStore();
+
+  const showLevel = (voiceLevel: VoiceLevel) => {
+    store.update((state) => {
+      state.monitorLevel = voiceLevel.level;
+      state.monitorBalance = voiceLevel.balance;
+      state.monitorCalibrated = voiceLevel.calibrated;
+    });
+  };
+
+  const sendLevel = (level: number) => {
+    if (!store.get().calibrating) {
+      bridge?.setMonitorLevel(level).catch(report);
+    }
+  };
+
+  const keepLevel = (voiceLevel: VoiceLevel) => {
+    showLevel(voiceLevel);
+    voiceLevels.set(routeOf(store.get()), voiceLevel);
+    sendLevel(voiceLevel.level);
+  };
+
+  const restoreLevel = () => {
+    const voiceLevel = voiceLevels.find(routeOf(store.get()));
+    showLevel(voiceLevel);
+    if (isOpen(store.get().monitoring)) {
+      sendLevel(voiceLevel.level);
+    }
+  };
 
   const follow = (change: MonitoringChange) => {
     if (change.opening !== opening) {
@@ -177,6 +229,8 @@ export const createEngineMonitoring = (
       void start(bridge);
     }
   });
+  restoreLevel();
+  store.subscribe(routeOf, restoreLevel);
   store.subscribe((state) => state.microphoneDeviceId, followMicrophone);
   store.subscribe(isBusy, followMicrophone);
   store.subscribe(
@@ -192,18 +246,33 @@ export const createEngineMonitoring = (
     open,
     close,
     setLevel: (level) => {
-      store.update((state) => {
-        state.monitorLevel = level;
+      const { monitorBalance, monitorCalibrated } = store.get();
+      keepLevel({
+        balance: monitorBalance,
+        level,
+        calibrated: monitorCalibrated,
       });
-      if (!store.get().calibrating) {
-        bridge?.setMonitorLevel(level).catch(report);
-      }
     },
     setReverb: (level) => {
       store.update((state) => {
         state.monitorReverb = level;
       });
       bridge?.setMonitorReverb(level).catch(report);
+    },
+    startLevelMeasure: async () => {
+      if (!bridge) {
+        throw new Error(unmeasured);
+      }
+      await bridge.startVoiceLoudness();
+    },
+    finishLevelMeasure: async () => {
+      if (!bridge) {
+        throw new Error(unmeasured);
+      }
+      return measureVoiceLevel(await bridge.finishVoiceLoudness());
+    },
+    keepLevel: (level) => {
+      keepLevel({ balance: level, level, calibrated: true });
     },
   };
 };

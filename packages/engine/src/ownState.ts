@@ -8,6 +8,7 @@ import {
   type PlayerMotion,
   readTransport,
 } from '@musetric/transport';
+import { uncalibratedVoiceLevel } from './monitoring/voiceLevel.js';
 import {
   defaultFrequencyRanges,
   type EngineRangeRepeat,
@@ -80,7 +81,9 @@ export const initialEngineState: EngineStoreState = {
   inputLevel: 0,
   recordingGain: 1,
   monitoring: { status: 'off' },
-  monitorLevel: 1,
+  monitorLevel: uncalibratedVoiceLevel.level,
+  monitorBalance: uncalibratedVoiceLevel.balance,
+  monitorCalibrated: uncalibratedVoiceLevel.calibrated,
   monitorReverb: 1,
   sourceGainDb: 0,
   leadSpectrogramGainDb: defaultSpectrogramConfig.lanes.lead.gainDb,
