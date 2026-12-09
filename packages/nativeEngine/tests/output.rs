@@ -193,6 +193,7 @@ mod tests {
                 attempt,
                 granted: Granted {
                     path: "fake".to_owned(),
+                    device_id: None,
                     burst_frames: BURST,
                     buffer_frames: 2 * BURST,
                     capacity_frames: CAPACITY,
@@ -286,7 +287,7 @@ mod tests {
 
         fn input_level(&self, _level: f64) {}
 
-        fn calibrated(&self, _notice: &Notice) {}
+        fn calibrated(&self, _notice: &Notice, _: Option<f64>) {}
 
         fn closed(&self, reason: &str) {
             locked(&self.closures).push(reason.to_owned());

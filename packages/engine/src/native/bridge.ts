@@ -84,8 +84,9 @@ const calibrationSchema = z.object({
       kind: z.literal('done'),
       verdicts: z.array(verdictSchema),
       outcome: outcomeSchema,
+      roundTripFrameCount: z.number().optional(),
     }),
-    z.object({ kind: z.literal('failed') }),
+    z.object({ kind: z.literal('failed'), reason: z.string() }),
   ]),
 });
 
@@ -96,6 +97,16 @@ const eventSchema = z.union([
   z.object({ type: z.literal('closed'), reason: z.string() }),
   z.object({ type: z.literal('ask'), number: z.number() }),
   z.object({ type: z.literal('inputLevel'), level: z.number() }),
+  z.object({
+    type: z.literal('roundTrip'),
+    microphone: z.number(),
+    latencyFrames: z.number(),
+  }),
+  z.object({
+    type: z.literal('microphoneLost'),
+    microphone: z.number(),
+    reason: z.string(),
+  }),
   calibrationSchema,
   takeEndedSchema,
   loopTryEndedSchema,
@@ -103,6 +114,7 @@ const eventSchema = z.union([
 ]);
 
 const openedInputSchema = z.object({
+  microphone: z.number(),
   deviceId: z.string(),
   latencyFrames: z.number(),
 });
@@ -229,7 +241,7 @@ export type NativeBridge = {
     deviceId: string | undefined,
     phone: NativePhone,
   ) => Promise<NativeOpenedInput>;
-  closeMicrophone: () => Promise<void>;
+  closeMicrophone: (microphone: number) => Promise<void>;
   setInputGain: (gain: number) => Promise<void>;
   startTake: (words: number[], take: NativeTakeStart) => Promise<void>;
   startLoopTry: (
@@ -250,7 +262,8 @@ export const createNativeBridge = (): NativeBridge => {
   const request = createRequest();
   const requestInput = createRequest();
   const listeners = new Set<(event: NativeEvent) => void>();
-  let measureGain: number | undefined = undefined;
+  let measureGain: number | undefined =
+    import.meta.env.frontendMeasure === 'true' ? 1 : undefined;
   return {
     open: async () => {
       const channel = new Channel<unknown>();
@@ -309,8 +322,8 @@ export const createNativeBridge = (): NativeBridge => {
       openedInputSchema.parse(
         await requestInput('open_microphone', { deviceId, phone }),
       ),
-    closeMicrophone: async () => {
-      await requestInput('close_microphone');
+    closeMicrophone: async (microphone) => {
+      await requestInput('close_microphone', { microphone });
     },
     setInputGain: async (gain) => {
       await requestInput('set_input_gain', { gain });

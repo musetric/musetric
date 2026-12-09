@@ -12,8 +12,8 @@ use musetric_native_engine::{
 };
 
 use crate::fake::{
-    BURST, CODE, MARGIN, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, UNPLUGGED, frame_at, held,
-    wait_for,
+    BURST, CODE, MARGIN, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, UNPLUGGED, frame_at,
+    held, wait_for,
 };
 
 fn expect_in_place<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {
@@ -186,7 +186,7 @@ fn closes_at_once_while_it_opens() {
         STAGE[6].log().contains(&"microphone opened").then_some(())
     });
     let asked = Instant::now();
-    microphone.close().expect("it closes");
+    microphone.close(MICROPHONE).expect("it closes");
     assert!(asked.elapsed() < Duration::from_secs(1));
     assert_eq!(
         opening.join().expect("the opening ends"),
@@ -213,13 +213,41 @@ fn closes_one_microphone_before_it_opens_the_next() {
 }
 
 #[test]
+fn closes_only_the_microphone_of_the_number_it_is_given() {
+    let studio = Studio::<52>::open();
+    let microphone = studio.native.microphone();
+    studio.listen().expect("the first opens");
+    microphone
+        .open::<Plug<52>>(InputRequest {
+            number: MICROPHONE + 1,
+            ..studio.request()
+        })
+        .expect("the second opens");
+    microphone.close(MICROPHONE).expect("it closes");
+    assert!(microphone.is_open(), "the second is still heard");
+    microphone.close(MICROPHONE + 1).expect("it closes");
+    assert!(!microphone.is_open());
+    assert_eq!(
+        STAGE[52].log(),
+        [
+            "microphone opened",
+            "reader freed",
+            "microphone closed",
+            "microphone opened",
+            "reader freed",
+            "microphone closed"
+        ]
+    );
+}
+
+#[test]
 fn opens_the_next_microphone_once_the_one_closed_is_back() {
     let studio = Studio::<29>::open();
     studio.listen().expect("the first opens");
     STAGE[29].standing.store(true, SeqCst);
     let microphone = studio.native.microphone();
     let closed_by = Arc::clone(&microphone);
-    let closing = thread::spawn(move || closed_by.close());
+    let closing = thread::spawn(move || closed_by.close(MICROPHONE));
     thread::sleep(Duration::from_millis(100));
     let opened_by = Arc::clone(&microphone);
     let request = studio.request();

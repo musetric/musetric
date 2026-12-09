@@ -26,6 +26,18 @@ A worker that rests between its uses holds the timer of
 `common/awakeWorker.worker.ts` while it is in use
 ([#1534](https://github.com/musetric/musetric/issues/1534)).
 
+The output clock of the browser engine hears the output by the timestamp it
+reports. On Apple's WebKit, which its `GestureEvent` tells, it hears it one
+render quantum behind `currentTime`, since WebKit's timestamp leaves the
+output's latency out and stands still in some processes, and `outputLatency`
+of macOS falls short and stays behind a change of the output
+([#1657](https://github.com/musetric/musetric/issues/1657)). The calibration
+of a device pair carries the rest of the delay, and a calibration taken on
+another basis moves onto the quantum when it is restored. Only the estimate of
+a pair with no calibration takes `outputLatency + baseLatency`, as a floor.
+WebKitGTK of the Linux build has no `GestureEvent` and keeps the timestamp; it
+was not measured.
+
 `engine.ts` builds the parts and connects their ports, and `view.ts` holds the
 commands of the picture. The store keeps two parts of one state: `state.ts`
 holds `EngineState`, the part the frontend reads, with the readings derived
@@ -114,6 +126,14 @@ The native engine opens its microphone itself, and the system's session only nam
 it: on iOS `audioSession/engineDevices.ts`, over the browser's session, takes the
 inputs, the output of the route, their changes, the permission and the settings from
 the app and names a device by its port's UID, so the page never opens one through `getUserMedia` there.
+A microphone that the engine loses is told by the bridge's `microphoneLost`. The
+calibration's preview opens one again, as it does when the device or the output changes.
+When the microphone it opened again is lost within 10 s, it shows its error instead, since
+a device that keeps failing would be opened over and over; 10 s is longer than the 3 s the
+engine waits on a device that gives no sound. One that worked longer is opened again as the
+first was. A calibration whose microphone is lost ends at once, as one whose microphone
+could not be used, unless its output changed too, as when Bluetooth headphones are turned
+off: then it says that the output changed, as its notice asks to calibrate again for it.
 
 A try of a loop stays with the page in the browser, in the memory of the project's
 worker. The native engine sings it into the memory of the app's process and plays it

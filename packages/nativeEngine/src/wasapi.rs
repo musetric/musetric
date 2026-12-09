@@ -1,3 +1,4 @@
+mod failure;
 mod microphone;
 
 use std::{
@@ -23,6 +24,7 @@ use windows::{
     core::HRESULT,
 };
 
+use failure::{describe_any, describe_code, describe_error};
 pub use microphone::WasapiInput;
 
 use crate::{
@@ -141,11 +143,9 @@ impl Output for Wasapi {
 }
 
 fn describe(stream: &str, code: NonZeroI32) -> String {
-    let result = HRESULT(code.get());
     format!(
-        "the {stream}'s stream failed: {} ({:#010x})",
-        result.message(),
-        result.0
+        "the {stream}'s stream failed: {}",
+        describe_code(HRESULT(code.get()))
     )
 }
 
@@ -166,7 +166,10 @@ fn raw_or_usual<T>(
         Ok(opened) => Ok((opened, true)),
         Err(refusal) => {
             let opened = open(false)?;
-            log::warn!("the {stream} opens without its raw mode: {refusal}");
+            log::warn!(
+                "the {stream} opens without its raw mode: {}",
+                describe_error(&refusal)
+            );
             Ok((opened, false))
         }
     }
@@ -225,7 +228,7 @@ fn play(
             stream
         }
         Err(error) => {
-            report.send(Err(error.to_string())).ok();
+            report.send(Err(describe_any(error.as_ref()))).ok();
             return;
         }
     };
@@ -292,7 +295,12 @@ impl Stream {
         let devices = DeviceEnumerator::new()?;
         let opened = Arc::new(OnceLock::new());
         let watch = watch_default(&devices, Arc::clone(&opened), failure)
-            .inspect_err(|error| log::warn!("the output does not follow the default: {error}"))
+            .inspect_err(|error| {
+                log::warn!(
+                    "the output does not follow the default: {}",
+                    describe_error(error)
+                );
+            })
             .ok();
         let device = devices.get_default_device(Direction::Render)?;
         opened.set(device.get_id()?).ok();
@@ -346,6 +354,7 @@ impl Stream {
         let mode = mode_of(raw);
         let granted = Granted {
             path: format!("WASAPI shared {mode}, {way}{priority}"),
+            device_id: None,
             burst_frames: period.cast_signed(),
             buffer_frames: kept.cast_signed(),
             capacity_frames: (buffer / period * period).cast_signed(),

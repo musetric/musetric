@@ -8,9 +8,10 @@ mod calibration;
 mod devices;
 mod loop_tries;
 mod microphone;
+mod monitoring;
 mod take;
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, atomic::AtomicU64};
 
 use musetric_native_engine::{
     System,
@@ -93,6 +94,23 @@ impl PageChannel {
             Err(error) => log::error!("could not write a message to the page: {error}"),
         }
     }
+
+    fn round_trip(&self, microphone: u64, latency_frames: f64) {
+        self.post(&json!({
+            "type": "roundTrip",
+            "microphone": microphone,
+            "latencyFrames": latency_frames,
+        }));
+    }
+
+    fn microphone_lost(&self, microphone: u64, reason: &str) {
+        log::warn!("the native engine lost the microphone {microphone}: {reason}");
+        self.post(&json!({
+            "type": "microphoneLost",
+            "microphone": microphone,
+            "reason": reason,
+        }));
+    }
 }
 
 impl Page for PageChannel {
@@ -102,6 +120,7 @@ impl Page for PageChannel {
     }
 
     fn failed(&self, reason: &str) {
+        log::error!("the native engine failed: {reason}");
         self.post(&json!({ "type": "failed", "reason": reason }));
     }
 
@@ -113,8 +132,8 @@ impl Page for PageChannel {
         self.post(&json!({ "type": "inputLevel", "level": level }));
     }
 
-    fn calibrated(&self, notice: &Notice) {
-        self.post(&calibration::notice_message(notice));
+    fn calibrated(&self, notice: &Notice, latency_frames: Option<f64>) {
+        self.post(&calibration::notice_message(notice, latency_frames));
     }
 
     fn clock(&self, clock: &Clock) {
@@ -131,10 +150,12 @@ impl Page for PageChannel {
     }
 
     fn reopened(&self, report: &str) {
+        log::info!("the native output opened again: {report}");
         self.post(&json!({ "type": "reopened", "report": report }));
     }
 
     fn closed(&self, reason: &str) {
+        log::warn!("the native output closed: {reason}");
         self.post(&json!({ "type": "closed", "reason": reason }));
     }
 
@@ -160,6 +181,7 @@ struct Open {
 struct Engine {
     open: Mutex<Option<Open>>,
     opening: Mutex<()>,
+    microphones: AtomicU64,
     loop_tries: Arc<LoopTries>,
     #[cfg(target_os = "ios")]
     interruptions: Mutex<Option<Interruptions>>,
@@ -521,6 +543,13 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             microphone::open_microphone,
             microphone::close_microphone,
             microphone::set_input_gain,
+            monitoring::open_monitoring,
+            monitoring::close_monitoring,
+            monitoring::set_monitor_level,
+            monitoring::set_monitor_reverb,
+            monitoring::monitoring_state,
+            #[cfg(feature = "measure")]
+            monitoring::monitoring_levels,
             calibration::watch_input_level,
             calibration::calibrate,
             calibration::stop_calibration,
@@ -538,8 +567,9 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             #[cfg(target_os = "ios")]
             devices::open_microphone_settings
         ])
-        .setup(|app, _| {
+        .setup(|app, api| {
             app.manage(Engine::default());
+            monitoring::follow_routes(app, &api)?;
             #[cfg(target_os = "ios")]
             app.manage(devices::Watched::default());
             #[cfg(target_vendor = "apple")]

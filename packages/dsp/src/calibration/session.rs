@@ -5,6 +5,7 @@ use super::{
 };
 
 const NOTICES_RESERVE: usize = 64;
+const NOT_FINITE: &str = "the input of the calibration is not finite";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Notice {
@@ -27,7 +28,9 @@ pub enum Notice {
         verdicts: Vec<Verdict>,
         outcome: Outcome,
     },
-    Failed,
+    Failed {
+        reason: &'static str,
+    },
 }
 
 fn notice(event: &Event, peaks: &[Peak], search_offset: f64, sample_rate: f64) -> Notice {
@@ -64,7 +67,7 @@ fn notice(event: &Event, peaks: &[Peak], search_offset: f64, sample_rate: f64) -
                 outcome: outcome(&played, sample_rate),
             }
         }
-        Event::Failed => Notice::Failed,
+        Event::Failed => Notice::Failed { reason: NOT_FINITE },
     }
 }
 

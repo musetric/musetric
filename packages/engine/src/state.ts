@@ -15,6 +15,8 @@ export type PortStatus = 'pending' | 'success' | 'error';
 export type CalibrationErrorCode =
   | 'preview'
   | 'output'
+  | 'outputChanged'
+  | 'outputLagGrew'
   | 'calibration'
   | 'noisy'
   | 'quiet'
@@ -109,6 +111,7 @@ export type EngineState = {
   outputClosed: boolean;
   outputLatencyFrameCount: number;
   outputLatencyFloorFrameCount: number;
+  reportedOutputLatencyFrameCount?: number;
   latencyCorrectionFrameCount: number;
   outputCorrectionFrameCount?: number;
   inputLatencyFrameCount: number;
@@ -143,6 +146,7 @@ type LatencyState = Pick<
   EngineState,
   | 'outputLatencyFrameCount'
   | 'outputLatencyFloorFrameCount'
+  | 'reportedOutputLatencyFrameCount'
   | 'latencyCorrectionFrameCount'
   | 'outputCorrectionFrameCount'
   | 'inputLatencyFrameCount'
@@ -152,16 +156,23 @@ type LatencyState = Pick<
 const getEstimatedOutputLatencyFrameCount = (
   state: Pick<
     LatencyState,
-    'outputLatencyFrameCount' | 'outputLatencyFloorFrameCount'
+    | 'outputLatencyFrameCount'
+    | 'outputLatencyFloorFrameCount'
+    | 'reportedOutputLatencyFrameCount'
   >,
 ): number =>
-  Math.max(state.outputLatencyFrameCount, state.outputLatencyFloorFrameCount);
+  Math.max(
+    state.outputLatencyFrameCount,
+    state.outputLatencyFloorFrameCount,
+    state.reportedOutputLatencyFrameCount ?? 0,
+  );
 
 export const getOutputLatencyFrameCount = (
   state: Pick<
     LatencyState,
     | 'outputLatencyFrameCount'
     | 'outputLatencyFloorFrameCount'
+    | 'reportedOutputLatencyFrameCount'
     | 'outputCorrectionFrameCount'
   >,
 ): number =>

@@ -65,6 +65,7 @@ pub struct Losses {
 
 #[derive(Default)]
 struct Shared {
+    latency_frames: AtomicU64,
     ready: AtomicBool,
     sounding: AtomicBool,
     lost_frames: AtomicU64,
@@ -81,7 +82,10 @@ pub struct CaptureOptions {
 
 #[must_use]
 pub fn capture(options: CaptureOptions) -> (Box<Capture>, CaptureClock) {
-    let shared = Arc::new(Shared::default());
+    let shared = Arc::new(Shared {
+        latency_frames: AtomicU64::new(options.latency_frames.to_bits()),
+        ..Shared::default()
+    });
     let mut sections = VecDeque::with_capacity(SECTIONS);
     sections.push_back(Box::new(Section::new(options.run)));
     let (clock, link) = CaptureClock::open(options.run, Arc::clone(&shared));
@@ -89,7 +93,6 @@ pub fn capture(options: CaptureOptions) -> (Box<Capture>, CaptureClock) {
         reader: options.reader,
         phone: options.phone,
         shared,
-        latency_frames: options.latency_frames,
         link,
         sections,
         waiting: None,
@@ -126,7 +129,6 @@ pub struct Capture {
     reader: Box<dyn Reader>,
     phone: Option<AndroidBuiltInMicrophone>,
     shared: Arc<Shared>,
-    latency_frames: f64,
     link: Link,
     sections: VecDeque<Box<Section>>,
     waiting: Option<Read>,
@@ -153,7 +155,8 @@ impl Capture {
         listening: Option<&mut Listening>,
     ) -> Input<'_> {
         self.listen();
-        let heard = at - self.latency_frames;
+        let latency_frames = f64::from_bits(self.shared.latency_frames.load(Ordering::Acquire));
+        let heard = at - latency_frames;
         self.take_places(heard);
         if let Some(oldest) = self.sections.front_mut() {
             self.jumps += u64::from(oldest.leave_far(heard));
@@ -168,7 +171,7 @@ impl Capture {
             if let Some(listener) = listening {
                 #[cfg(feature = "measure")]
                 listener.tap(heard, None);
-                listener.hear(at, None);
+                listener.hear(at, Some(latency_frames), None);
             }
             return Input::missing(QUANTUM);
         }
@@ -179,7 +182,7 @@ impl Capture {
             #[cfg(feature = "measure")]
             listener.tap(heard, Some(&self.quantum));
             self.process_phone();
-            listener.hear(at, Some(&self.quantum));
+            listener.hear(at, Some(latency_frames), Some(&self.quantum));
         } else {
             self.process_phone();
         }
@@ -364,7 +367,7 @@ fn tell(count: &AtomicU64, frames: f64) {
     count.store(frames.round() as u64, Ordering::Relaxed);
 }
 
-const fn is_sound(sample: f32) -> bool {
+pub(crate) const fn is_sound(sample: f32) -> bool {
     sample.abs() <= LOUDEST
 }
 

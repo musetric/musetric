@@ -5,7 +5,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, RecvTimeoutError, Sender},
     },
-    thread::{self, JoinHandle},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -17,11 +17,11 @@ use crate::{
     output::{Failure, SAMPLE_RATE},
     pages::Data,
     take::{Cut, END_LIMIT, TakeOrder},
+    worker::{self, Report, Worker},
 };
 
 const PERIOD: Duration = Duration::from_millis(20);
 const PATIENCE: Duration = Duration::from_secs(3);
-const RETURN_WAIT: Duration = Duration::from_millis(500);
 const RETURN_POLL: Duration = Duration::from_millis(5);
 const ROUND_TRIP_MARGIN_FRAMES: f64 = 7_200.0;
 const INPUT_LATENCY_FRAMES: f64 = 960.0;
@@ -70,8 +70,10 @@ impl Phone {
 }
 
 pub struct InputRequest {
+    pub number: u64,
     pub device_id: Option<String>,
     pub phone: Option<Phone>,
+    pub moved: Box<dyn FnMut(f64) + Send>,
     pub lost: Box<dyn FnOnce(&str) + Send>,
 }
 
@@ -87,25 +89,12 @@ pub struct InputCounts {
     pub overruns: i32,
 }
 
-struct Held {
-    closing: Arc<AtomicBool>,
-    thread: JoinHandle<()>,
-}
-
-impl Held {
-    fn close(self) {
-        self.closing.store(true, Ordering::Release);
-        self.thread.thread().unpark();
-        self.thread.join().ok();
-    }
-}
-
 pub struct Microphone {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
     takes: Sender<TakeOrder>,
     counts: Arc<Mutex<InputCounts>>,
-    held: Mutex<Option<Held>>,
+    worker: Worker<u64>,
 }
 
 impl Microphone {
@@ -119,50 +108,40 @@ impl Microphone {
             shared,
             takes,
             counts: Arc::default(),
-            held: Mutex::new(None),
+            worker: Worker::default(),
         }
     }
 
     pub fn open<I: Input>(&self, request: InputRequest) -> Result<OpenedInput, String> {
-        let (report, opened) = mpsc::channel();
-        let mut held = self.held.lock().map_err(|_| POISONED)?;
-        if let Some(before) = held.take() {
-            before.close();
-        }
-        let closing = Arc::new(AtomicBool::new(false));
-        let thread = InputThread {
-            data: Arc::clone(&self.data),
-            shared: Arc::clone(&self.shared),
-            takes: self.takes.clone(),
-            counts: Arc::clone(&self.counts),
-            closing: Arc::clone(&closing),
-            report,
-        };
-        let spawned = thread::Builder::new()
-            .name("musetric-input".to_owned())
-            .spawn(move || thread.run::<I>(request))
-            .map_err(|error| error.to_string())?;
-        *held = Some(Held {
-            closing,
-            thread: spawned,
-        });
-        drop(held);
-        opened.recv().map_err(|error| error.to_string())?
+        let data = Arc::clone(&self.data);
+        let shared = Arc::clone(&self.shared);
+        let takes = self.takes.clone();
+        let counts = Arc::clone(&self.counts);
+        self.worker
+            .start(request.number, "musetric-input", move |closing, report| {
+                let thread = InputThread {
+                    data,
+                    shared,
+                    takes,
+                    counts,
+                    closing,
+                    report,
+                };
+                thread.run::<I>(request);
+            })
     }
 
-    pub fn close(&self) -> Result<(), String> {
-        let mut held = self.held.lock().map_err(|_| POISONED)?;
-        if let Some(open) = held.take() {
-            open.close();
-        }
-        Ok(())
+    pub fn close(&self, number: u64) -> Result<(), String> {
+        self.worker.stop_numbered(number)
+    }
+
+    pub(crate) fn close_any(&self) -> Result<(), String> {
+        self.worker.stop()
     }
 
     #[must_use]
     pub fn is_open(&self) -> bool {
-        self.held.try_lock().map_or(true, |held| {
-            held.as_ref().is_some_and(|open| !open.thread.is_finished())
-        })
+        self.worker.is_running()
     }
 
     pub fn counts(&self) -> Result<InputCounts, String> {
@@ -184,6 +163,7 @@ struct Listening<I> {
     failure: Failure,
     clock: CaptureClock,
     latency_frames: f64,
+    moved: Option<Box<dyn FnMut(f64) + Send>>,
     stood: Stood,
     outrun: u32,
 }
@@ -232,10 +212,11 @@ impl<I: Input> Listening<I> {
         if let Some(code) = self.failure.code() {
             return Some(Cut::Microphone(I::describe_failure(code)));
         }
-        if self.stood.since.elapsed() >= PATIENCE {
-            return Some(Cut::Microphone(self.describe_silence()));
-        }
-        (self.outrun >= OUTRUN_READINGS).then_some(Cut::Output)
+        (self.stood.since.elapsed() >= PATIENCE).then(|| Cut::Microphone(self.describe_silence()))
+    }
+
+    const fn is_outrun(&self) -> bool {
+        self.outrun >= OUTRUN_READINGS
     }
 
     fn is_ending(&self) -> bool {
@@ -269,7 +250,7 @@ struct InputThread {
     takes: Sender<TakeOrder>,
     counts: Arc<Mutex<InputCounts>>,
     closing: Arc<AtomicBool>,
-    report: Sender<Result<OpenedInput, String>>,
+    report: Report<OpenedInput>,
 }
 
 impl InputThread {
@@ -280,27 +261,34 @@ impl InputThread {
     }
 
     fn hear<I: Input>(&self, request: InputRequest) {
-        let mut listening =
-            match self.listen::<I>(request.device_id.as_deref(), request.phone.as_ref()) {
-                Ok(found) => found,
-                Err(reason) => {
-                    self.report.send(Err(reason)).ok();
-                    return;
-                }
-            };
+        let InputRequest {
+            device_id,
+            phone,
+            moved,
+            lost,
+            ..
+        } = request;
+        let mut listening = match self.listen::<I>(device_id.as_deref(), phone.as_ref()) {
+            Ok(found) => found,
+            Err(reason) => {
+                self.report.send(Err(reason)).ok();
+                return;
+            }
+        };
         if let Err(reason) = self.wait_ready(&mut listening) {
             self.take_back(listening);
             self.report.send(Err(reason)).ok();
             return;
         }
         self.report.send(Ok(listening.opened())).ok();
-        let lost = self.follow(&mut listening);
-        if let Some(loss) = &lost {
+        listening.moved = Some(moved);
+        let ended = self.follow(&mut listening);
+        if let Some(loss) = &ended {
             self.cut(loss.clone());
         }
         self.take_back(listening);
-        if let Some(loss) = lost {
-            (request.lost)(reason_of(&loss));
+        if let Some(loss) = ended {
+            lost(reason_of(&loss));
         }
     }
 
@@ -335,7 +323,7 @@ impl InputThread {
         let output = self.wait_output()?;
         let failure = Failure::of_this_thread();
         let (input, reader) = I::open(device_id, failure.clone())?;
-        let latency_frames = output_frames(&output) + ROUND_TRIP_MARGIN_FRAMES;
+        let latency_frames = round_trip(&output);
         let run = Run::first(input.granted().sample_rate);
         let (heard, clock) = capture(CaptureOptions {
             reader: Box::new(reader),
@@ -353,6 +341,7 @@ impl InputThread {
             failure,
             clock,
             latency_frames,
+            moved: None,
             stood: Stood {
                 run,
                 frame: f64::NEG_INFINITY,
@@ -386,11 +375,38 @@ impl InputThread {
         if let Some(reason) = listening.loss() {
             return Err(End::Lost(reason));
         }
+        if listening.is_outrun() && !self.move_round_trip(listening) {
+            return Err(End::Lost(Cut::Output));
+        }
         listening.follow(self.heard());
         if let Ok(mut counts) = self.counts.lock() {
             *counts = listening.counts();
         }
         Ok(())
+    }
+
+    fn move_round_trip<I: Input>(&self, listening: &mut Listening<I>) -> bool {
+        let Some(output) = self.heard() else {
+            return false;
+        };
+        let latency_frames = round_trip(&output);
+        let Ok(mut data) = self.data.lock() else {
+            return false;
+        };
+        if !data.control.move_round_trip(listening.moved.is_some()) {
+            return false;
+        }
+        if let Some(moved) = &mut listening.moved {
+            moved(latency_frames);
+        }
+        listening.clock.move_round_trip(latency_frames);
+        drop(data);
+        log::info!(
+            "the output became slower than the round trip of the microphone, which hears {latency_frames} frames behind the song now"
+        );
+        listening.latency_frames = latency_frames;
+        listening.outrun = 0;
+        true
     }
 
     fn wait_ready<I: Input>(&self, listening: &mut Listening<I>) -> Result<(), String> {
@@ -427,33 +443,25 @@ impl InputThread {
         }
     }
 
-    fn ask_back(&self, asked: bool) -> bool {
-        let Ok(mut data) = self.data.lock() else {
-            return asked;
-        };
-        if asked {
-            data.control.collect();
-            return true;
-        }
-        data.control.set_capture(None).is_ok()
-    }
-
     fn take_back<I: Input>(&self, listening: Listening<I>) {
-        let began = Instant::now();
-        let mut asked = false;
-        while !listening.clock.is_freed() && began.elapsed() < RETURN_WAIT {
-            asked = self.ask_back(asked);
-            thread::sleep(RETURN_POLL);
-        }
+        worker::take_back(
+            &self.data,
+            || listening.clock.is_freed(),
+            |data| data.control.set_capture(None).is_ok(),
+        );
         drop(listening);
     }
+}
+
+fn round_trip(output: &Clock) -> f64 {
+    output_frames(output) + ROUND_TRIP_MARGIN_FRAMES
 }
 
 #[expect(
     clippy::cast_precision_loss,
     reason = "a position is read within seconds of the moment it tells"
 )]
-fn output_frames(clock: &Clock) -> f64 {
+pub(crate) fn output_frames(clock: &Clock) -> f64 {
     let passed = (clock.read_nanos - clock.nanos) as f64 * FRAMES_PER_NANO;
     clock.written - clock.frame - passed
 }

@@ -62,6 +62,7 @@ export type RecordingLatencyCalibrationClickPeak = {
 export type RecordingLatencyCalibrationDone = {
   verdicts: RecordingLatencyCalibrationClickVerdict[];
   outcome: RecordingLatencyCalibrationOutcome;
+  roundTripFrameCount?: number;
 };
 
 export type RecordingLatencyCalibrationInboundMethods = {

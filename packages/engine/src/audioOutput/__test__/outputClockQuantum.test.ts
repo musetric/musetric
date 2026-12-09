@@ -1,0 +1,159 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEngineOutputClock } from '../outputClock.js';
+import { createFakeContext, expectHeard } from './fakeOutputContext.js';
+
+beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: [
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+      'performance',
+    ],
+  });
+  vi.advanceTimersByTime(1000);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const quantum = 128 / 48_000;
+const baseLatency = 0.02;
+const speakers = 0.0158;
+const headphones = 0.002;
+
+const createWebKitContext = (
+  readHeardTime = (renderedTime: number) => renderedTime - 0.001,
+) => {
+  const fakeContext = createFakeContext();
+  fakeContext.report(readHeardTime);
+  fakeContext.setOutputLatency(speakers);
+  return fakeContext;
+};
+
+describe('engine output clock by the render quantum', () => {
+  it('hears the output one render quantum behind currentTime with its timestamp moving', () => {
+    const fakeContext = createWebKitContext();
+    const clock = createEngineOutputClock(fakeContext.context, 'quantum');
+    vi.advanceTimersByTime(3000);
+
+    expectHeard(fakeContext, clock.read(), quantum);
+  });
+
+  it('hears the output the same way with its timestamp standing at currentTime', () => {
+    const fakeContext = createWebKitContext((renderedTime) => renderedTime);
+    const clock = createEngineOutputClock(fakeContext.context, 'quantum');
+    vi.advanceTimersByTime(3000);
+
+    expectHeard(fakeContext, clock.read(), quantum);
+  });
+
+  it('keeps the heard time when the output tells another latency, and reports that latency apart', () => {
+    const fakeContext = createWebKitContext();
+    const clock = createEngineOutputClock(fakeContext.context, 'quantum');
+    vi.advanceTimersByTime(3000);
+    expect(clock.read()?.reportedLatency).toBeCloseTo(
+      speakers + baseLatency,
+      6,
+    );
+
+    fakeContext.setOutputLatency(headphones);
+    vi.advanceTimersByTime(1000);
+    expectHeard(fakeContext, clock.read(), quantum);
+    expect(clock.read()?.reportedLatency).toBeCloseTo(
+      headphones + baseLatency,
+      6,
+    );
+  });
+
+  it('reports no latency before the output tells one, and keeps the last one through a zero', () => {
+    const fakeContext = createWebKitContext();
+    fakeContext.setOutputLatency(0);
+    const clock = createEngineOutputClock(fakeContext.context, 'quantum');
+    vi.advanceTimersByTime(500);
+    expectHeard(fakeContext, clock.read(), quantum);
+    expect(clock.read()?.reportedLatency).toBeUndefined();
+
+    fakeContext.setOutputLatency(speakers);
+    vi.advanceTimersByTime(500);
+    fakeContext.setOutputLatency(0);
+    vi.advanceTimersByTime(500);
+    expect(clock.read()?.reportedLatency).toBeCloseTo(
+      speakers + baseLatency,
+      6,
+    );
+  });
+
+  it('hears by the quantum within 100 ms of a resume, with nothing held from before it', () => {
+    const fakeContext = createWebKitContext();
+    const clock = createEngineOutputClock(fakeContext.context, 'quantum');
+    vi.advanceTimersByTime(3000);
+    fakeContext.suspend();
+    vi.advanceTimersByTime(4500);
+    fakeContext.setOutputLatency(headphones);
+    fakeContext.resume();
+    vi.advanceTimersByTime(100);
+
+    expectHeard(fakeContext, clock.read(), quantum);
+  });
+
+  it('follows a jump of currentTime by 140 ms back within 150 ms', () => {
+    const fakeContext = createWebKitContext();
+    const clock = createEngineOutputClock(fakeContext.context, 'quantum');
+    vi.advanceTimersByTime(3000);
+    fakeContext.lose(0.14);
+    vi.advanceTimersByTime(150);
+
+    expectHeard(fakeContext, clock.read(), quantum);
+  });
+
+  it('follows a jump of currentTime right after a resume within 150 ms', () => {
+    const fakeContext = createWebKitContext();
+    const clock = createEngineOutputClock(fakeContext.context, 'quantum');
+    vi.advanceTimersByTime(3000);
+    fakeContext.suspend();
+    vi.advanceTimersByTime(4500);
+    fakeContext.resume();
+    vi.advanceTimersByTime(300);
+    fakeContext.lose(0.14);
+    vi.advanceTimersByTime(150);
+
+    expectHeard(fakeContext, clock.read(), quantum);
+  });
+
+  it('keeps every offset it publishes within 30 ms when currentTime moves by 85 ms', () => {
+    const fakeContext = createFakeContext(4096 / 48_000);
+    fakeContext.setOutputLatency(speakers);
+    const clock = createEngineOutputClock(fakeContext.context, 'quantum');
+    vi.advanceTimersByTime(10_000);
+    const shifts: number[] = [];
+    clock.subscribe((reading) => {
+      shifts.push(reading.clockOffset - fakeContext.heardClockOffset(quantum));
+    });
+    vi.advanceTimersByTime(20_000);
+
+    expect(shifts.length).toBeGreaterThan(0);
+    expect(Math.max(...shifts) - Math.min(...shifts)).toBeLessThan(0.03);
+  });
+});
+
+describe('engine output clock by the timestamp', () => {
+  it('hears an output with no timestamp by its latency and reports no latency apart, as Chromium of Android', () => {
+    const fakeContext = createWebKitContext((renderedTime) => renderedTime);
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+    vi.advanceTimersByTime(3000);
+
+    expectHeard(fakeContext, clock.read(), speakers + baseLatency);
+    expect(clock.read()?.reportedLatency).toBeUndefined();
+  });
+
+  it('hears an output with a moving timestamp by the timestamp', () => {
+    const fakeContext = createWebKitContext();
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+    vi.advanceTimersByTime(3000);
+
+    expectHeard(fakeContext, clock.read(), 0.001);
+  });
+});

@@ -167,6 +167,7 @@ export const createEngine = (): Engine => {
     microphoneAccess: createEngineMicrophoneAccess({ store, audioSession }),
     calibration: createEngineCalibration({
       engine: parts.kind,
+      outputClockBasis: parts.outputClockBasis,
       sampleRate,
       audio: features.recording
         ? parts.createCalibration(audioOutput)
@@ -263,9 +264,18 @@ export const createEngine = (): Engine => {
 
   outputClock.subscribe((reading) => {
     const frameCount = Math.round(reading.renderAhead * sampleRate);
-    if (frameCount !== store.get().outputLatencyFrameCount) {
+    const reportedFrameCount =
+      reading.reportedLatency === undefined
+        ? undefined
+        : Math.round(reading.reportedLatency * sampleRate);
+    const current = store.get();
+    if (
+      frameCount !== current.outputLatencyFrameCount ||
+      reportedFrameCount !== current.reportedOutputLatencyFrameCount
+    ) {
       store.update((state) => {
         state.outputLatencyFrameCount = frameCount;
+        state.reportedOutputLatencyFrameCount = reportedFrameCount;
       });
       ref.player.sendLatency();
     }

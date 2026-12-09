@@ -17,6 +17,7 @@ import { type CalibrationAudio } from './audio.js';
 import { applyInputLatencyEstimate } from './estimate.js';
 
 const meterScale = 8;
+const reopenTrialMs = 10_000;
 
 export type CalibrationPreviewOptions = {
   audio: CalibrationAudio;
@@ -43,14 +44,17 @@ export const createCalibrationPreview = (
   const open = () => {
     const lifecycle = { cancelled: false, generation: 0 };
     let unwatchLevel: (() => void) | undefined = undefined;
+    let unwatchRoundTrip: (() => void) | undefined = undefined;
 
-    const stopMeter = () => {
+    const stopWatching = () => {
       unwatchLevel?.();
       unwatchLevel = undefined;
+      unwatchRoundTrip?.();
+      unwatchRoundTrip = undefined;
     };
 
     const teardown = () => {
-      stopMeter();
+      stopWatching();
       if (activeMicrophone) {
         audioSession.closeMicrophone(activeMicrophone);
         activeMicrophone = undefined;
@@ -79,11 +83,11 @@ export const createCalibrationPreview = (
       });
     };
 
-    const openInput = async () => {
+    const openInput = async (afterLoss?: boolean) => {
       const current = ++lifecycle.generation;
       const isStale = (): boolean =>
         lifecycle.cancelled || current !== lifecycle.generation;
-      stopMeter();
+      stopWatching();
       if (activeMicrophone) {
         audioSession.closeMicrophone(activeMicrophone);
         activeMicrophone = undefined;
@@ -142,22 +146,40 @@ export const createCalibrationPreview = (
           activeMicrophone = previewMicrophone;
         }
 
-        applyInputLatencyEstimate(store, {
-          sampleRate,
-          microphone: previewMicrophone,
-          sendLatency: options.sendLatency,
-        });
+        const estimate = () => {
+          applyInputLatencyEstimate(store, {
+            sampleRate,
+            microphone: previewMicrophone,
+            sendLatency: options.sendLatency,
+          });
+        };
+        estimate();
         void previewMicrophone.whenInputLatencyMeasured().then(() => {
           if (!isStale()) {
-            applyInputLatencyEstimate(store, {
-              sampleRate,
-              microphone: previewMicrophone,
-              sendLatency: options.sendLatency,
-            });
+            estimate();
           }
         });
 
+        unwatchRoundTrip = previewMicrophone.subscribeRoundTrip?.(estimate);
         unwatchLevel = audio.watchLevel(previewMicrophone, showLevel);
+        const openedAt = performance.now();
+        void previewMicrophone.whenLost?.().then((reason) => {
+          if (isStale()) {
+            return;
+          }
+          console.error(
+            'The engine lost the microphone of the preview',
+            reason,
+          );
+          if (!afterLoss || performance.now() - openedAt >= reopenTrialMs) {
+            void openInput(true);
+            return;
+          }
+          teardown();
+          failInput(
+            new Error(`The microphone opened again is lost: ${reason}`),
+          );
+        });
       } catch (error) {
         failInput(error);
       }

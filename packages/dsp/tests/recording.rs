@@ -4,7 +4,7 @@ mod tests {
 
     use musetric_dsp::{
         player::{
-            Command, Event, Input, Latency, Loop, PlayRange, Player, Remote, Roll, Transport,
+            Command, Event, Input, Latency, Loop, PlayRange, Player, Remote, Roll, Shape, Transport,
         },
         render::QUANTUM,
     };
@@ -49,6 +49,7 @@ mod tests {
         lift: f32,
         passes_begun: usize,
         passes_ended: Vec<bool>,
+        cursor: f64,
     }
 
     impl Singer {
@@ -80,6 +81,7 @@ mod tests {
                 lift: 0.0,
                 passes_begun: 0,
                 passes_ended: Vec::new(),
+                cursor: 0.0,
             }
         }
 
@@ -198,6 +200,7 @@ mod tests {
                 flushed,
                 passes_begun,
                 passes_ended,
+                cursor,
                 ..
             } = self;
             player.drain_events(|event, samples| match *event {
@@ -219,6 +222,7 @@ mod tests {
                 Event::RecordingFlushed { .. } => *flushed = true,
                 Event::RecordingPassStarted => *passes_begun += 1,
                 Event::RecordingPassEnded { complete } => passes_ended.push(complete),
+                Event::Playhead(line) if line.shape == Shape::Held => *cursor = line.frame,
                 _ => {}
             });
         }
@@ -305,7 +309,7 @@ mod tests {
         singer.stop();
         singer.flush();
         singer.pass(40);
-        singer.expect_all_in_place(first..singer.played.len() - pending(0.0));
+        singer.expect_all_in_place(first..singer.played.len());
     }
 
     #[test]
@@ -382,11 +386,11 @@ mod tests {
         let played = singer.played.len();
         singer.seek(0.0);
         singer.pass(40);
-        singer.expect_all_in_place(0..played - pending(0.0));
+        singer.expect_all_in_place(0..played);
     }
 
     #[test]
-    fn ends_a_take_where_the_song_stopped_however_late_it_is_flushed() {
+    fn ends_a_take_where_the_cursor_stops_however_late_it_is_flushed() {
         for late in [1, 10, 100] {
             let mut singer = Singer::new();
             singer.pass(200);
@@ -394,8 +398,36 @@ mod tests {
             singer.pass(FADE_QUANTA + late);
             singer.flush();
             singer.pass(40);
-            singer.expect_all_in_place(0..singer.played.len() - pending(0.0));
+            singer.expect_all_in_place(0..singer.played.len());
+            let end = singer
+                .runs
+                .last()
+                .map(|run| run.from + to_frames(run.sung.len()));
+            assert_eq!(
+                end,
+                Some(singer.cursor),
+                "the take ends where the cursor stops"
+            );
         }
+    }
+
+    #[test]
+    fn ends_a_take_flushed_while_the_song_goes_on_where_the_cursor_is() {
+        let mut singer = Singer::new();
+        singer.pass(200);
+        let heard = to_frames(singer.played.len() - pending(0.0));
+        singer.flush();
+        singer.pass(40);
+        assert!(singer.flushed, "the take has ended");
+        let end = singer
+            .runs
+            .last()
+            .map_or(0.0, |run| run.from + to_frames(run.sung.len()));
+        let drained = heard..heard + to_frames(QUANTUM);
+        assert!(
+            drained.contains(&end),
+            "the take ends at {end}, the cursor stood at {heard}"
+        );
     }
 
     #[test]
@@ -499,7 +531,7 @@ mod tests {
             singer.stop();
             singer.flush();
             singer.pass(40);
-            singer.expect_all_in_place(0..singer.played.len() - pending(later));
+            singer.expect_all_in_place(0..singer.played.len());
             assert_eq!(singer.runs.len(), 1);
         }
     }
@@ -522,8 +554,8 @@ mod tests {
                 singer.stop();
                 singer.flush();
                 singer.pass(40);
-                let end = singer.played.len() - pending(0.0);
-                singer.expect_in_place(&[0..stopped - pending(0.0), stopped..end]);
+                let end = singer.played.len();
+                singer.expect_in_place(&[0..stopped, stopped..end]);
                 assert_eq!(singer.runs.len(), 2, "the Play begins a run");
             }
         }

@@ -384,7 +384,7 @@ impl Links {
     }
 
     fn close_microphone(&self) {
-        if let Err(reason) = self.microphone.close() {
+        if let Err(reason) = self.microphone.close_any() {
             self.page.failed(&reason);
         }
     }

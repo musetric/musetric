@@ -26,6 +26,7 @@ use crate::{
     calibration::{ListenOrder, Listener, Plan},
     input::Microphone,
     messenger::{Messenger, Page, Shared},
+    monitoring::Monitoring,
     open,
     output::{AudioThread, Output, SAMPLE_RATE, Started},
     pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Sound, Track},
@@ -76,6 +77,7 @@ pub struct Native {
     shared: Arc<Shared>,
     threads: Vec<JoinHandle<()>>,
     microphone: Arc<Microphone>,
+    monitoring: Arc<Monitoring>,
     takes: Sender<TakeOrder>,
     listening: Sender<ListenOrder>,
     started_takes: AtomicU32,
@@ -163,6 +165,7 @@ impl Native {
             Arc::clone(&shared),
             takes.clone(),
         ));
+        let monitoring = Arc::new(Monitoring::new(Arc::clone(&data), Arc::clone(&shared)));
         let links = Links {
             data: Arc::clone(&data),
             shared: Arc::clone(&shared),
@@ -189,6 +192,7 @@ impl Native {
         ];
         Ok(Self {
             microphone,
+            monitoring,
             takes,
             listening,
             started_takes: AtomicU32::new(0),
@@ -225,6 +229,11 @@ impl Native {
         Arc::clone(&self.microphone)
     }
 
+    #[must_use]
+    pub fn monitoring(&self) -> Arc<Monitoring> {
+        Arc::clone(&self.monitoring)
+    }
+
     pub fn command(&self, words: &[f64]) -> Result<(), String> {
         let command = words::command(words).ok_or_else(|| Refused::Unknown.to_string())?;
         if matches!(
@@ -251,7 +260,7 @@ impl Native {
         else {
             return Err(NO_TAKE.to_owned());
         };
-        self.data(|control| control.require_microphone())?;
+        self.data(|control| control.require_take())?;
         let take = f64::from(self.started_takes.fetch_add(1, Ordering::Relaxed));
         self.order_take(TakeOrder::Start {
             take,
@@ -467,7 +476,8 @@ impl Drop for Native {
         if self.takes.send(TakeOrder::Cut(Cut::Closing, ended)).is_ok() {
             told.recv_timeout(END_LIMIT).ok();
         }
-        self.microphone.close().ok();
+        self.microphone.close_any().ok();
+        self.monitoring.close().ok();
         self.shared.quit.store(true, Ordering::Release);
         if let Ok(orders) = self.orders.lock() {
             drop(orders.send(Order::Quit));

@@ -40,7 +40,7 @@ fn outcome_message(outcome: &Outcome) -> Value {
     }
 }
 
-pub(super) fn notice_message(notice: &Notice) -> Value {
+pub(super) fn notice_message(notice: &Notice, latency_frames: Option<f64>) -> Value {
     let message = match notice {
         Notice::Level {
             click_index,
@@ -62,12 +62,18 @@ pub(super) fn notice_message(notice: &Notice) -> Value {
             peak,
             verdict,
         } => click_message("closed", *click_index, (peak, *verdict)),
-        Notice::Done { verdicts, outcome } => json!({
-            "kind": "done",
-            "verdicts": verdicts.iter().copied().map(name_verdict).collect::<Vec<_>>(),
-            "outcome": outcome_message(outcome),
-        }),
-        Notice::Failed => json!({ "kind": "failed" }),
+        Notice::Done { verdicts, outcome } => {
+            let mut done = json!({
+                "kind": "done",
+                "verdicts": verdicts.iter().copied().map(name_verdict).collect::<Vec<_>>(),
+                "outcome": outcome_message(outcome),
+            });
+            if let Some(frames) = latency_frames {
+                done["roundTripFrameCount"] = json!(frames);
+            }
+            done
+        }
+        Notice::Failed { reason } => json!({ "kind": "failed", "reason": reason }),
     };
     json!({ "type": "calibration", "notice": message })
 }
