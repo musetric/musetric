@@ -1,6 +1,8 @@
 #[cfg(feature = "measure")]
 use musetric_native_engine::monitor::{Loudness, MonitorCounts, VoiceLevels};
-use musetric_native_engine::monitoring::{Monitoring, MonitoringState, OpenedMonitoring};
+use musetric_native_engine::monitoring::{
+    Monitoring, MonitoringState, OpenedMonitoring, VoiceLoudness,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, plugin::PluginApi};
 
@@ -24,6 +26,16 @@ pub(super) struct VoiceState {
     delay_ms: Option<f64>,
     muted: Option<String>,
     reopenings: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct MeasuredVoice {
+    loudness_db: f64,
+    true_peak_db: f64,
+    sung_seconds: f64,
+    heard_seconds: f64,
+    lost_frames: u64,
 }
 
 #[cfg(target_os = "android")]
@@ -201,6 +213,34 @@ pub(super) fn monitoring_state<R: Runtime>(app: AppHandle<R>) -> Result<VoiceSta
     })
 }
 
+#[tauri::command]
+pub(super) fn start_voice_loudness<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    app.state::<Engine>()
+        .with(|native| native.monitoring().start_listening())
+}
+
+#[tauri::command]
+pub(super) fn finish_voice_loudness<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<MeasuredVoice, String> {
+    let VoiceLoudness {
+        loudness_db,
+        true_peak_db,
+        sung_seconds,
+        heard_seconds,
+        lost_frames,
+    } = app
+        .state::<Engine>()
+        .with(|native| native.monitoring().finish_listening())?;
+    Ok(MeasuredVoice {
+        loudness_db,
+        true_peak_db,
+        sung_seconds,
+        heard_seconds,
+        lost_frames,
+    })
+}
+
 #[cfg(feature = "measure")]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -228,6 +268,8 @@ pub(super) struct VoiceMeasure {
     input: HeardLevel,
     mixed: HeardLevel,
     lowest_ceiling: f32,
+    limited_frames: u64,
+    cut_frames: u64,
     played_frames: u64,
     held_frames: u64,
     gaps: u64,
@@ -248,6 +290,8 @@ pub(super) fn monitoring_levels<R: Runtime>(app: AppHandle<R>) -> Result<VoiceMe
         input: levels.input.into(),
         mixed: levels.mixed.into(),
         lowest_ceiling: levels.lowest_ceiling,
+        limited_frames: levels.limited_frames,
+        cut_frames: levels.cut_frames,
         played_frames: counts.played_frames,
         held_frames: counts.held_frames,
         gaps: counts.gaps,

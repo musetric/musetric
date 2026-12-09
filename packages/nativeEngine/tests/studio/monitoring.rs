@@ -376,3 +376,34 @@ fn tells_a_microphone_that_cannot_come_back() {
         .expect("the loss is told");
     assert!(reason.contains("taken"), "{reason}");
 }
+
+#[test]
+fn measures_the_voice_it_hears_and_takes_a_level_up_to_32() {
+    let studio = Studio::<53>::open();
+    let monitoring = studio.native.monitoring();
+    let unheard = monitoring
+        .start_listening()
+        .expect_err("no voice is heard yet");
+    assert!(unheard.contains("not heard"), "{unheard}");
+    monitor(&studio, 2_000.0).expect("monitoring opens");
+    monitoring.set_level(32.0).expect("a level of 32 is taken");
+    let refused = monitoring
+        .set_level(33.0)
+        .expect_err("a level of 33 is refused");
+    assert!(refused.contains("outside 0 to 32"), "{refused}");
+    monitoring.start_listening().expect("the measuring begins");
+    let from = STAGE[53].played_frames();
+    wait_for("half a second of the voice", || {
+        (STAGE[53].played_frames() >= from + 24_000).then_some(())
+    });
+    let measured = monitoring
+        .finish_listening()
+        .expect("the voice is measured");
+    assert!(measured.heard_seconds > 0.3, "{measured:?}");
+    assert_eq!(measured.lost_frames, 0);
+    assert!(measured.loudness_db.is_finite(), "{measured:?}");
+    let unasked = monitoring
+        .finish_listening()
+        .expect_err("the measuring ended");
+    assert!(unasked.contains("no measuring"), "{unasked}");
+}
