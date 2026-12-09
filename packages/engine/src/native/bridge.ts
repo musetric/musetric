@@ -262,7 +262,8 @@ export const createNativeBridge = (): NativeBridge => {
   const request = createRequest();
   const requestInput = createRequest();
   const listeners = new Set<(event: NativeEvent) => void>();
-  let measureGain: number | undefined = undefined;
+  let measureGain: number | undefined =
+    import.meta.env.frontendMeasure === 'true' ? 1 : undefined;
   return {
     open: async () => {
       const channel = new Channel<unknown>();
