@@ -36,6 +36,7 @@ pub struct VoiceLevels {
     pub input: Loudness,
     pub mixed: Loudness,
     pub lowest_ceiling: f32,
+    pub limited_frames: u64,
 }
 
 impl Default for VoiceLevels {
@@ -44,6 +45,7 @@ impl Default for VoiceLevels {
             input: Loudness::default(),
             mixed: Loudness::default(),
             lowest_ceiling: FULL_SCALE,
+            limited_frames: 0,
         }
     }
 }
@@ -53,6 +55,7 @@ impl VoiceLevels {
         self.input.join(other.input);
         self.mixed.join(other.mixed);
         self.lowest_ceiling = self.lowest_ceiling.min(other.lowest_ceiling);
+        self.limited_frames += other.limited_frames;
     }
 }
 
@@ -62,6 +65,7 @@ pub(super) struct Heard {
     squares: f64,
     frames: usize,
     lowest_ceiling: Option<f32>,
+    limited: usize,
 }
 
 impl Heard {
@@ -73,6 +77,7 @@ impl Heard {
 
     pub(super) fn limit(&mut self, ceiling: f32) {
         self.lowest_ceiling = Some(self.lowest_ceiling.map_or(ceiling, |low| low.min(ceiling)));
+        self.limited += usize::from(ceiling < FULL_SCALE);
     }
 }
 
@@ -114,6 +119,7 @@ pub(super) struct Meters {
     input: Meter,
     mixed: Meter,
     lowest_ceiling: AtomicU32,
+    limited_frames: AtomicU64,
 }
 
 impl Default for Meters {
@@ -122,6 +128,7 @@ impl Default for Meters {
             input: Meter::default(),
             mixed: Meter::default(),
             lowest_ceiling: AtomicU32::new(FULL_SCALE.to_bits()),
+            limited_frames: AtomicU64::new(0),
         }
     }
 }
@@ -133,6 +140,8 @@ impl Meters {
 
     pub(super) fn hear_mixed(&self, heard: &Heard) {
         self.mixed.add(heard);
+        self.limited_frames
+            .fetch_add(heard.limited as u64, Ordering::Relaxed);
         if let Some(ceiling) = heard.lowest_ceiling {
             self.lowest_ceiling
                 .fetch_min(ceiling.to_bits(), Ordering::Relaxed);
@@ -147,6 +156,7 @@ impl Meters {
                 self.lowest_ceiling
                     .swap(FULL_SCALE.to_bits(), Ordering::Relaxed),
             ),
+            limited_frames: self.limited_frames.swap(0, Ordering::Relaxed),
         }
     }
 }

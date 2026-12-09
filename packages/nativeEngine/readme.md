@@ -113,9 +113,13 @@ the capture's, so the take reads what it read without it:
   takes a `reverb::Level` of dsp and adds the reverb of
   [#1496](https://github.com/musetric/musetric/issues/1496) to the voice before its
   level, also reached over one call: dry by default and at 0, and its tail rings on
-  after the voice. The voice, its reverb with it, is held under full scale beside the
-  song: a frame where they would pass it lowers the voice at once, and the voice
-  comes back over 50 ms. The song is never changed.
+  after the voice. A frame where the song and the voice, its reverb with it, would
+  pass full scale together lowers both at once by one gain, so the voice keeps its
+  level against the song, and both come back over 50 ms; under full scale nothing
+  changes, the song alone included.
+- While `MonitorWatch::listen` is on, each sample the monitor stores, before its
+  level and its reverb, also goes to a ring of 0.5 s that `take_listened` empties,
+  and those that found no room are counted.
 - A reader that panics, or gives more frames than it was asked for, ends the
   monitor alone: the callback gives it back, `counts().failed` says so, and the song
   and the take go on.
@@ -126,7 +130,9 @@ each quantum the microphone gave before a phone's processing, by the frame of
 the output it lies on, and `times`, how many calls of `fill` took how
 long since the engine opened, in steps of a hundredth of a millisecond. A step
 is named by its lower edge, and the last one, 49.99 ms, holds all that took
-longer.
+longer. It also meters the monitor (`MonitorWatch::take_levels`): the peak and
+the squares of the voice from the microphone and of the voice in the output, the
+lowest gain of the guard of full scale and the frames it played under 1.
 
 ## The engine of an app
 
@@ -623,9 +629,16 @@ Then it follows the voice every 20 ms:
   is told once to `request.lost`, and monitoring ends.
 - A thread of monitoring that panics still mutes the voice, gives its monitor back,
   so its input closes, and tells `request.lost`.
-- `set_level` takes a level from 0 to 1 and refuses any other, `set_reverb` the level
-  of the reverb, refused the same way, and `close` takes the monitor back and closes
-  its input. An output that rests stays open while monitoring runs.
+- `set_level` takes a level from 0 to 32 (+30 dB) and refuses any other, since a
+  phone's microphone hears normal singing 30 to 42 dB under full scale,
+  `set_reverb` the level of the reverb, from 0 to 1, and `close` takes the monitor
+  back and closes its input. An output that rests stays open while monitoring runs.
+- `start_listening`, refused while no monitoring runs, begins to measure the voice
+  from the microphone, before its level and its reverb, and `finish_listening`
+  answers a `VoiceLoudness`: its integrated loudness and true peak by the meter of
+  dsp that sets every song to -14 LUFS, the voice on both channels as it is heard,
+  the seconds heard, those of 100 ms blocks over -50 dBFS, which count as sung, and
+  the frames the ring had no room for. The thread empties the ring every 20 ms.
 
 A platform implements `monitoring::FastInput` for it, which `lib.rs` names
 `SystemFastInput`: on Android an AAudio input of low latency, exclusive if the
@@ -682,8 +695,10 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   and the callback never allocates; the take is the same bit for bit while a monitor
   reads a second input of the same microphone. `tests/monitor.rs` holds the monitor's
   against a simulated microphone: it is heard one call and the cushion late at calls
-  of 96 to 5664 frames, at its level on both channels and under full scale beside a
-  song it leaves as it was, rings on after the voice at a reverb of 1 and not at 0,
+  of 96 to 5664 frames, at its level on both channels, beside a song as both are
+  while they fit under full scale, and with the song under full scale at the voice's
+  own level against it when they do not, hands what it hears to the meter of a song's
+  loudness unchanged, rings on after the voice at a reverb of 1 and not at 0,
   silent and drained at a call too long for its ring, drops what
   a faster microphone heaps up, at once past 50 ms and after a stall, fades over the
   gaps of a slower one, over a break, a change of its level and its removal,

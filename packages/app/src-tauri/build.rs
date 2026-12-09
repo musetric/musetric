@@ -29,6 +29,8 @@ const ENGINE_COMMANDS: &[&str] = &[
     "set_monitor_reverb",
     "monitoring_state",
     "monitoring_levels",
+    "start_voice_loudness",
+    "finish_voice_loudness",
     "watch_input_level",
     "calibrate",
     "stop_calibration",

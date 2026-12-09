@@ -11,6 +11,7 @@ use musetric_dsp::{
     reverb::{Level, Reverb},
     seam::Seam,
 };
+use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::{
     capture::{Reader, Run, is_sound},
@@ -33,6 +34,8 @@ const PATIENCE_FRAMES: usize = 4_800;
 const MOST_EXCESS_FRAMES: usize = 2_400;
 const FULL_SCALE: f32 = 1.0;
 const RELEASE: f32 = 1.0 / 2_400.0;
+const SETTLED: f32 = 1.0e-4;
+const LISTENED_FRAMES: usize = 24_000;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct MonitorCounts {
@@ -60,10 +63,13 @@ struct Shared {
     failed: AtomicBool,
     #[cfg(feature = "measure")]
     meters: levels::Meters,
+    listening: AtomicBool,
+    unheard_frames: AtomicU64,
 }
 
 pub struct MonitorWatch {
     shared: Arc<Shared>,
+    heard: Consumer<f32>,
 }
 
 impl MonitorWatch {
@@ -87,6 +93,21 @@ impl MonitorWatch {
     #[must_use]
     pub fn take_levels(&self) -> VoiceLevels {
         self.shared.meters.take()
+    }
+
+    pub fn listen(&self, listening: bool) {
+        self.shared.listening.store(listening, Ordering::Release);
+    }
+
+    pub fn take_listened(&mut self, mut hear: impl FnMut(&[f32])) -> u64 {
+        let slots = self.heard.slots();
+        if let Ok(chunk) = self.heard.read_chunk(slots) {
+            let (first, second) = chunk.as_slices();
+            hear(first);
+            hear(second);
+            chunk.commit_all();
+        }
+        self.shared.unheard_frames.swap(0, Ordering::Relaxed)
     }
 
     pub(crate) fn is_freed(&self) -> bool {
@@ -155,6 +176,7 @@ pub fn monitor(options: MonitorOptions) -> Result<(Box<Monitor>, MonitorWatch), 
     let shared = Arc::new(Shared::default());
     let refused = options.run.rate != SAMPLE_RATE;
     shared.refused.store(refused, Ordering::Relaxed);
+    let (listener, heard) = RingBuffer::new(LISTENED_FRAMES);
     let monitor = Monitor {
         reader: options.reader,
         gate: options.gate,
@@ -175,9 +197,10 @@ pub fn monitor(options: MonitorOptions) -> Result<(Box<Monitor>, MonitorWatch), 
         ceiling: FULL_SCALE,
         scratch: vec![0.0; READ_FRAMES],
         mono: vec![0.0; MONO_FRAMES],
+        listener,
         shared: Arc::clone(&shared),
     };
-    Ok((Box::new(monitor), MonitorWatch { shared }))
+    Ok((Box::new(monitor), MonitorWatch { shared, heard }))
 }
 
 pub struct Monitor {
@@ -200,6 +223,7 @@ pub struct Monitor {
     ceiling: f32,
     scratch: Vec<f32>,
     mono: Vec<f32>,
+    listener: Producer<f32>,
     shared: Arc<Shared>,
 }
 
@@ -264,9 +288,11 @@ impl Monitor {
     }
 
     fn store(&mut self, count: usize) {
+        let listening = self.shared.listening.load(Ordering::Acquire);
         let mut broken = 0;
         #[cfg(feature = "measure")]
         let mut input = levels::Heard::default();
+        let mut unheard = 0;
         for &sample in &self.scratch[..count] {
             let sound = if is_sound(sample) {
                 sample
@@ -278,10 +304,16 @@ impl Monitor {
             input.hear(sound);
             self.ring[ring_index(self.written)] = sound;
             self.written += 1;
+            if listening && self.listener.push(sound).is_err() {
+                unheard += 1;
+            }
         }
         self.shared
             .broken_frames
             .fetch_add(broken, Ordering::Relaxed);
+        self.shared
+            .unheard_frames
+            .fetch_add(unheard, Ordering::Relaxed);
         #[cfg(feature = "measure")]
         self.shared.meters.hear_input(&input);
     }
@@ -408,21 +440,22 @@ impl Monitor {
             let heard = sample * gain;
             let loudest = frame
                 .iter()
-                .fold(0.0_f32, |loudest, song| loudest.max(song.abs()));
-            let room = (FULL_SCALE - loudest).max(0.0);
-            if heard.abs() * self.ceiling > room {
-                self.ceiling = room / heard.abs();
+                .fold(0.0_f32, |loudest, song| loudest.max((song + heard).abs()));
+            if loudest * self.ceiling > FULL_SCALE {
+                self.ceiling = FULL_SCALE / loudest;
             }
-            let limited = heard * self.ceiling;
             #[cfg(feature = "measure")]
             {
-                mixed.hear(limited);
+                mixed.hear(heard * self.ceiling);
                 mixed.limit(self.ceiling);
             }
             for channel in frame {
-                *channel += limited;
+                *channel = (*channel + heard) * self.ceiling;
             }
             self.ceiling += (FULL_SCALE - self.ceiling) * RELEASE;
+            if FULL_SCALE - self.ceiling < SETTLED {
+                self.ceiling = FULL_SCALE;
+            }
         }
         #[cfg(feature = "measure")]
         self.shared.meters.hear_mixed(&mixed);

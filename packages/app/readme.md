@@ -129,8 +129,10 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   (`src-tauri/src/engine/monitoring.rs`,
   [#1496](https://github.com/musetric/musetric/issues/1496)): `open_monitoring`
   opens it with a rule of 20 ms and answers how late the voice comes,
-  `set_monitor_level` and `set_monitor_reverb` set its level and the level of its
-  reverb, from 0 to 1, `monitoring_state` tells whether it is muted and why, and
+  `set_monitor_level` sets its level, from 0 to 32, and `set_monitor_reverb` the
+  level of its reverb, from 0 to 1, `monitoring_state` tells whether it is muted and
+  why, `start_voice_loudness` and `finish_voice_loudness` measure how loud the voice
+  comes from the microphone over a phrase, and
   `AudioRoutePlugin.kt` tells the engine the kind of the output's device, within 1 s
   or the output counts as unknown; a USB accessory, often a dock or a car with
   speakers, counts as an output of another kind. Other systems refuse it.
