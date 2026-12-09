@@ -70,12 +70,8 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
     onClose();
   };
 
-  const sing = async () => {
-    cancelledRef.current = false;
-    setStep({ kind: 'singing', left: phraseSeconds });
+  const singAlong = async (started: boolean) => {
     try {
-      await engine.monitoring.startLevelMeasure();
-      const started = !engine.store.get().transport.playing;
       if (started) {
         await engine.player.play();
       }
@@ -83,12 +79,29 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
         setStep({ kind: 'singing', left });
         await waitSecond();
       }
+    } finally {
       if (started) {
         await engine.player.stop();
       }
+    }
+  };
+
+  const sing = async () => {
+    cancelledRef.current = false;
+    setStep({ kind: 'singing', left: phraseSeconds });
+    try {
+      await engine.monitoring.startLevelMeasure();
+      const started = !engine.store.get().transport.playing;
+      const sung = await singAlong(started).then(
+        () => true,
+        (error: unknown) => {
+          console.error('The song did not play for the measure', error);
+          return false;
+        },
+      );
       const measure = await engine.monitoring.finishLevelMeasure();
       if (!isCancelled()) {
-        setStep({ kind: 'measured', measure });
+        setStep(sung ? { kind: 'measured', measure } : { kind: 'failed' });
       }
     } catch (error) {
       console.error('The voice was not measured', error);
