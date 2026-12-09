@@ -79,7 +79,8 @@ its worker or worklet.
   microphone the user chose, once no take or calibration runs. It plays the voice
   at level zero while a calibration runs. It tells the engine the phone that the
   native input prepares, so the voice of a phone's built-in microphone passes the
-  curve of its model, as its take does.
+  curve of its model, as its take does. Its reverb starts off, for the singer to
+  turn on.
 - **The level of the voice** (`monitoring/voiceLevel.ts`) is one constant gain for
   each microphone, so the singing keeps its own dynamics: `localStorage`
   `musetric.monitoring.voiceLevelByInput` keeps, by the input's key, the gain the

@@ -171,6 +171,15 @@ describe('the voice in the headphones', () => {
     expect(stand.phones).toEqual([{ model: 'SM-S928B', builtInIds: ['22'] }]);
   });
 
+  it('starts with the reverb off', async () => {
+    const stand = openStand();
+    expect(stand.store.get().monitorReverb).toBe(0);
+    const opened = stand.monitoring.open();
+    await stand.answer(0, heard);
+    await opened;
+    expect(stand.calls).toContain('reverb 0');
+  });
+
   it('keeps a change told before the answer of its opening', async () => {
     const stand = openStand();
     const opened = stand.monitoring.open();

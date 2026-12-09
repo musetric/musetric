@@ -84,7 +84,7 @@ export const initialEngineState: EngineStoreState = {
   monitorLevel: uncalibratedVoiceLevel.level,
   monitorBalance: uncalibratedVoiceLevel.balance,
   monitorCalibrated: uncalibratedVoiceLevel.calibrated,
-  monitorReverb: 1,
+  monitorReverb: 0,
   sourceGainDb: 0,
   leadSpectrogramGainDb: defaultSpectrogramConfig.lanes.lead.gainDb,
   trackVolumes: {
