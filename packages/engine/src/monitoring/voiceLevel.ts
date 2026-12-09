@@ -5,7 +5,7 @@ export const mostVoiceLevel = 32;
 export const defaultVoiceLevel = 8;
 export const leastSungSeconds = 3;
 export const songLoudnessDb = -14;
-export const voiceOverSongDb = 6;
+export const voiceOverSongDb = 9;
 
 const storageKey = 'musetric.monitoring.voiceLevelByInput';
 

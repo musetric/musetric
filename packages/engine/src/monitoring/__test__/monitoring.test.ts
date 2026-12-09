@@ -45,7 +45,7 @@ const openStand = (stored?: string) => {
     setItem: storage.set.bind(storage),
   });
   const store = createStore(initialEngineState);
-  let measured = sung(-36);
+  let measured = sung(-33);
   const listeners = new Set<(change: MonitoringChange) => void>();
   const engineOpened = new Set<() => void>();
   const answers: PromiseWithResolvers<MonitoringOpening>[] = [];
@@ -288,8 +288,8 @@ describe('the voice in the headphones', () => {
 });
 
 describe('the level of the voice', () => {
-  it('sets the voice 6 dB over a song of -14 LUFS', () => {
-    expect(measureVoiceLevel(sung(-36))).toEqual({
+  it('sets the voice 9 dB over a song of -14 LUFS', () => {
+    expect(measureVoiceLevel(sung(-33))).toEqual({
       kind: 'measured',
       level: expect.closeTo(25.12, 2),
       wantedLevel: expect.closeTo(25.12, 2),
@@ -300,13 +300,13 @@ describe('the level of the voice', () => {
     expect(measureVoiceLevel(sung(-50))).toEqual({
       kind: 'measured',
       level: 32,
-      wantedLevel: expect.closeTo(125.89, 2),
+      wantedLevel: expect.closeTo(177.83, 2),
     });
   });
 
   it('keeps nothing after less than 3 s of singing', async () => {
     const stand = openStand();
-    stand.sing(sung(-36, 2.9));
+    stand.sing(sung(-33, 2.9));
     await stand.monitoring.startLevelMeasure();
     const measure = await stand.monitoring.finishLevelMeasure();
     expect(measure).toEqual({ kind: 'short', sungSeconds: 2.9 });

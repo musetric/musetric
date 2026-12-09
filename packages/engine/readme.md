@@ -90,7 +90,7 @@ its worker or worklet.
   input restores its own. `startLevelMeasure` and `finishLevelMeasure` measure the
   voice from the microphone, after the curve of a phone's built-in microphone and
   before its level and its reverb, by the meter that
-  sets every song to -14 LUFS, and answer the level that puts the voice 6 dB over
+  sets every song to -14 LUFS, and answer the level that puts the voice 9 dB over
   the song. Less than 3 s of singing is refused and keeps nothing; a level over 32
   is answered as wanted beside the 32 that is given, never cut in silence.
   `keepLevel` keeps it as the microphone's balance.
