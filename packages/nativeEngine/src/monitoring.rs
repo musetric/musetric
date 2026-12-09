@@ -295,6 +295,13 @@ struct Followed {
 }
 
 impl Followed {
+    fn muted_by_route(&self) -> Option<Started> {
+        match (&self.routed, &self.started) {
+            (Some((_, Err(refusal))), Some(now)) if refusal.waits_for_output() => Some(now.clone()),
+            _ => None,
+        }
+    }
+
     fn reopens_too_often(&mut self) -> bool {
         let now = Instant::now();
         self.reopened
@@ -302,6 +309,11 @@ impl Followed {
         self.reopened.push_back(now);
         self.reopened.len() > MOST_REOPENINGS
     }
+}
+
+enum Parted {
+    Ended(Option<String>),
+    Muted(Started),
 }
 
 struct MonitorThread {
@@ -381,17 +393,17 @@ impl MonitorThread {
         let mut answered = false;
         loop {
             match self.begin::<F>(ask, &started) {
-                Ok((voice, latency_frames)) if answered => {
-                    self.tell_heard(ask, Some(latency_frames), None);
-                    return self.follow(voice, ask, started);
-                }
                 Ok((voice, latency_frames)) => {
-                    let opened = OpenedMonitoring::Heard {
+                    let heard = OpenedMonitoring::Heard {
                         granted: voice.input.granted().clone(),
                         latency_frames,
                     };
-                    self.report.send(Ok(Ok(opened))).ok();
-                    return self.follow(voice, ask, started);
+                    self.tell_opened(ask, heard, answered);
+                    answered = true;
+                    match self.follow(voice, ask, started) {
+                        Parted::Ended(reason) => return reason,
+                        Parted::Muted(now) => started = now,
+                    }
                 }
                 Err(_) if answered && self.is_closing() => return None,
                 Err(Refusal::Failed(reason)) if answered => return Some(reason),
@@ -409,6 +421,17 @@ impl MonitorThread {
                 }
             }
             started = self.wait_new_output(&started)?;
+        }
+    }
+
+    fn tell_opened(&self, ask: &Ask, opened: OpenedMonitoring, answered: bool) {
+        match opened {
+            OpenedMonitoring::Heard { latency_frames, .. } if answered => {
+                self.tell_heard(ask, Some(latency_frames), None);
+            }
+            _ => {
+                self.report.send(Ok(Ok(opened))).ok();
+            }
         }
     }
 
@@ -590,7 +613,7 @@ impl MonitorThread {
         Ok(found)
     }
 
-    fn follow<F: FastInput>(&self, first: Voice<F>, ask: &Ask, started: Started) -> Option<String> {
+    fn follow<F: FastInput>(&self, first: Voice<F>, ask: &Ask, started: Started) -> Parted {
         let mut voice = first;
         let mut followed = Followed {
             routed: Some((started.opening, Ok(()))),
@@ -605,7 +628,7 @@ impl MonitorThread {
             self.listen(&mut voice.watch);
             if self.is_closing() {
                 self.take_back(voice);
-                return None;
+                return Parted::Ended(None);
             }
             self.note(|state| {
                 state.counts = voice.watch.counts();
@@ -613,6 +636,10 @@ impl MonitorThread {
                 state.levels.join(voice.watch.take_levels());
             });
             self.follow_output(&voice, ask, &mut followed);
+            if let Some(now) = followed.muted_by_route() {
+                self.take_back(voice);
+                return Parted::Muted(now);
+            }
             if !followed.heard {
                 self.judge(&voice, ask, &mut followed);
             }
@@ -623,14 +650,14 @@ impl MonitorThread {
             followed.heard = false;
             self.take_back(voice);
             if followed.reopens_too_often() {
-                return Some(format!(
+                return Parted::Ended(Some(format!(
                     "the microphone had to be opened again more than {MOST_REOPENINGS} times in a minute"
-                ));
+                )));
             }
             self.note(|state| state.reopenings += 1);
             match self.open_settled::<F>(ask) {
                 Ok(next) => voice = next,
-                Err(reason) => return Some(reason),
+                Err(reason) => return Parted::Ended(Some(reason)),
             }
             self.judge(&voice, ask, &mut followed);
         }

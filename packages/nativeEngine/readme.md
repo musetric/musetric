@@ -629,10 +629,12 @@ Then it follows the voice every 20 ms:
 - Each opening of the output has a number (`Started::opening`), counted before the
   stream starts. The monitor plays only while the output's opening is the one whose
   route was checked, and starts each new opening at level zero, so a new output
-  hears no voice until its route is known; a route that is refused, or a delay that
-  grew past the rule after a wider buffer, keeps it muted, with the reason in
-  `state()`. While it is muted, its delay is checked again every 20 ms, so a delay
-  that was unknown for a moment, or came back under the rule, unmutes it.
+  hears no voice until its route is known. A route that is refused mutes it and
+  closes its input, so no microphone stays open that nothing hears, and it waits as
+  at the opening: the next headphones open the input again and tell its delay. A
+  delay that grew past the rule after a wider buffer keeps it muted, with the reason
+  in `state()`; while it is muted so, its delay is checked again every 20 ms, so a
+  delay that was unknown for a moment, or came back under the rule, unmutes it.
 - `request.changed` is told the state when the voice is muted or heard again, when
   the kind of its refusal changes, and when a new opening of the output brings a new
   delay; a check that only finds the same refusal again tells nothing.
@@ -735,10 +737,10 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   its rule or of an unknown delay is refused unheard and its input closed, an input
   that stands behind is opened again, a new
   output that is the speaker is silent from its first call until headphones come
-  back, with each new kind of refusal told once, a route that cannot be asked mutes
-  it, an input a call of the output and 4 bursts behind is no lag, an input opened
+  back, with its input closed meanwhile and opened again by the headphones, with
+  each new kind of refusal told once, a route that cannot be asked mutes it, an input a call of the output and 4 bursts behind is no lag, an input opened
   again is muted until its delay is known and heard once it is, one opened again
   more than 10 times in a minute ends monitoring, a thread that panics mutes the
   voice and tells it, an input that cannot come back is told once, the tail of the
-  reverb is muted with the voice on a new output, and a level or a reverb outside 0
-  to 1 is refused.
+  reverb is muted with the voice on a new output, and a level outside 0 to 32 or a
+  reverb outside 0 to 1 is refused.

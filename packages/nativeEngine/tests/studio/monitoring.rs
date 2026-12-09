@@ -168,6 +168,12 @@ fn wait_for_sound<const N: usize>() {
     wait_for("the voice", || sounds::<N>(from).then_some(()));
 }
 
+fn mouths<const N: usize>() -> (usize, usize) {
+    let log = STAGE[N].log();
+    let count = |note: &str| log.iter().filter(|line| **line == note).count();
+    (count("mouth opened"), count("mouth closed"))
+}
+
 fn reopen_output<const N: usize>(studio: &Studio<N>, device: &str) -> usize {
     let before = held(&STAGE[N].openings).len();
     STAGE[N]
@@ -329,6 +335,9 @@ fn mutes_a_new_output_until_its_route_is_known() {
     assert!(!sounds::<47>(opened), "the speaker played the voice");
     let state = studio.native.monitoring().state().expect("it tells");
     assert_eq!(state.muted, Some(Refusal::Output(OutputKind::Speaker)));
+    wait_for("the microphone closed on the speaker", || {
+        (mouths::<47>() == (1, 1)).then_some(())
+    });
     reopen_output(&studio, "5");
     wait_for("the voice muted on Bluetooth", || {
         let now = studio.native.monitoring().state().ok()?.muted?;
@@ -346,12 +355,18 @@ fn mutes_a_new_output_until_its_route_is_known() {
         !sounds::<47>(unasked),
         "an output of no known kind played the voice"
     );
+    assert_eq!(
+        mouths::<47>(),
+        (1, 1),
+        "a refused output opened the microphone"
+    );
     reopen_output(&studio, HEADPHONES);
     wait_for_sound::<47>();
     wait_for("the voice unmuted", || {
         let now = studio.native.monitoring().state().ok()?;
         now.muted.is_none().then_some(())
     });
+    assert_eq!(mouths::<47>(), (2, 1));
     let heard: Vec<Heard> = told.try_iter().collect();
     assert!(
         matches!(
