@@ -116,6 +116,7 @@ impl Join {
 struct Gather {
     run: Run,
     join: Join,
+    ahead: f64,
 }
 
 pub(super) struct Recording {
@@ -137,6 +138,7 @@ pub(super) struct Recording {
     held: Option<Held>,
     gather: Option<Gather>,
     rising: usize,
+    ahead: f64,
 }
 
 #[expect(
@@ -153,6 +155,22 @@ const fn frames_to_f64(frames: usize) -> f64 {
 )]
 const fn to_sample(value: f64) -> f32 {
     value as f32
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a run lies within half a period of where it was sung"
+)]
+fn to_shift(frames: f64) -> isize {
+    js_round(frames) as isize
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a shift lasts a few hundred frames"
+)]
+const fn shift_to_f64(shift: isize) -> f64 {
+    shift as f64
 }
 
 pub(super) fn round_trip(input_latency: f64, pending_output: f64) -> f64 {
@@ -201,6 +219,7 @@ impl Recording {
             held: None,
             gather: None,
             rising: 0,
+            ahead: 0.0,
         }
     }
 
@@ -284,21 +303,31 @@ impl Recording {
             self.begin_run(run);
             return;
         }
-        let join = match held {
-            None => Join::Rolled,
-            Some(Held { stop, .. }) if (run.place(0.0) - stop).abs() <= 1.0 => Join::Held,
+        self.gather = Some(match held {
+            None => Gather {
+                run,
+                join: Join::Rolled,
+                ahead: 0.0,
+            },
+            Some(Held { stop, .. }) if (run.place(0.0) + self.ahead - stop).abs() <= 1.0 => {
+                let start_frame = js_round(stop);
+                Gather {
+                    run: Run { start_frame, ..run },
+                    join: Join::Held,
+                    ahead: start_frame - run.start_frame,
+                }
+            }
             Some(_) => {
                 self.write_tail(outbox);
                 self.tail.clear();
                 self.move_on(run, outbox);
                 return;
             }
-        };
-        self.gather = Some(Gather { run, join });
+        });
     }
 
     fn settle(&mut self, outbox: &mut Outbox) {
-        let Some(Gather { run, join }) = self.gather.take() else {
+        let Some(Gather { run, join, ahead }) = self.gather.take() else {
             return;
         };
         match join {
@@ -308,11 +337,12 @@ impl Recording {
                 self.write_head(outbox);
             }
             Join::Held if !self.head.is_empty() && !self.tail.is_empty() => {
-                self.cross_into(run, outbox);
+                self.cross_into(run, ahead, outbox);
             }
             Join::Held => {
                 self.write_tail(outbox);
                 self.move_on(run, outbox);
+                self.ahead = ahead;
                 self.write_head(outbox);
             }
         }
@@ -320,13 +350,15 @@ impl Recording {
         self.tail.clear();
     }
 
-    fn cross_into(&mut self, run: Run, outbox: &mut Outbox) {
+    fn cross_into(&mut self, run: Run, ahead: f64, outbox: &mut Outbox) {
         self.emit_all(outbox);
         self.begin_run(run);
         self.rising = FADE;
         let tail = mem::take(&mut self.tail);
         let head = mem::take(&mut self.head);
-        let lag = join::find_lag(&tail, &head, &mut self.scores);
+        let wanted = -to_shift(ahead / run.tempo);
+        let lag = join::find_lag(&tail, &head, wanted, &mut self.scores);
+        self.ahead = ahead + shift_to_f64(lag.shift()) * run.tempo;
         for sample in join::blend(&tail, &head, lag) {
             self.write(sample, outbox);
         }
@@ -356,6 +388,7 @@ impl Recording {
 
     fn begin_run(&mut self, run: Run) {
         self.run = run;
+        self.ahead = 0.0;
         self.write_offset = 0.0;
         self.chunk_offset = 0.0;
         self.seam.break_off();

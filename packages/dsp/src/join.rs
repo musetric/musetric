@@ -1,8 +1,8 @@
 use crate::{gap::fade, page_mix::FADE_FRAMES};
 
 pub const FADE: usize = to_frames(FADE_FRAMES);
-pub const REACH: usize = 384;
-pub const TAIL_FRAMES: usize = REACH + FADE;
+pub const REACH: usize = 480;
+pub const TAIL_FRAMES: usize = 2 * REACH + FADE;
 pub const SCORES: usize = 2 * REACH + 1;
 const LANES: usize = 8;
 const LIKENESS: f32 = 0.5;
@@ -64,61 +64,89 @@ fn is_peak(scores: &[f32], index: usize, floor: f32) -> bool {
         && after.is_none_or(|near| score >= *near)
 }
 
-fn pick(scores: &[f32], earlier: usize) -> Lag {
+fn pick(scores: &[f32], wanted: usize) -> Option<usize> {
     let best = scores.iter().copied().fold(f32::MIN, f32::max);
     if best < LIKENESS {
-        return Lag::default();
+        return None;
     }
     let floor = best * NEAR_BEST;
-    let nearest = (0..scores.len())
+    (0..scores.len())
         .filter(|index| is_peak(scores, *index, floor))
         .min_by(|first, second| {
-            let distance = first.abs_diff(earlier).cmp(&second.abs_diff(earlier));
+            let distance = first.abs_diff(wanted).cmp(&second.abs_diff(wanted));
             distance.then(scores[*second].total_cmp(&scores[*first]))
-        });
-    match nearest {
-        Some(index) if index < earlier => Lag {
-            tail: 0,
-            head: earlier - index,
-        },
-        Some(index) => Lag {
-            tail: index - earlier,
-            head: 0,
-        },
-        None => Lag::default(),
+        })
+}
+
+impl Lag {
+    fn of(shift: isize) -> Self {
+        Self {
+            tail: shift.max(0).unsigned_abs(),
+            head: shift.min(0).unsigned_abs(),
+        }
+    }
+
+    #[must_use]
+    pub const fn shift(self) -> isize {
+        to_shift(self.tail) - to_shift(self.head)
     }
 }
 
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "a tail and a head last a few thousand frames"
+)]
+const fn to_shift(frames: usize) -> isize {
+    frames as isize
+}
+
 #[must_use]
-pub fn find_lag(tail: &[f32], head: &[f32], scores: &mut Vec<f32>) -> Lag {
+pub fn find_lag(tail: &[f32], head: &[f32], wanted: isize, scores: &mut Vec<f32>) -> Lag {
     let width = FADE.min(tail.len()).min(head.len());
     scores.clear();
     if width == 0 {
         return Lag::default();
     }
-    let later = REACH.min(tail.len() - width);
-    let earlier = REACH.min(head.len() - width);
+    let latest = to_shift(tail.len() - width);
+    let earliest = -to_shift(head.len() - width);
+    let centre = wanted.clamp(earliest, latest);
+    let reach = to_shift(REACH);
+    let first = earliest.max(centre - reach);
+    let last = latest.min(centre + reach);
     let fixed_tail = &tail[..width];
     let fixed_head = &head[..width];
     let tail_power = power(fixed_tail);
     let head_power = power(fixed_head);
-    let mut moved_head_power = power(&head[earlier..earlier + width]);
-    for shift in (1..=earlier).rev() {
-        let moved_head = &head[shift..shift + width];
-        let cross_power = cross(fixed_tail, moved_head);
-        scores.push(likeness(cross_power, tail_power, moved_head_power));
-        moved_head_power = slide(moved_head_power, head[shift + width - 1], head[shift - 1]);
-    }
-    let mut moved_tail_power = tail_power;
-    for shift in 0..=later {
-        let moved_tail = &tail[shift..shift + width];
-        let cross_power = cross(moved_tail, fixed_head);
-        scores.push(likeness(cross_power, moved_tail_power, head_power));
-        if shift < later {
-            moved_tail_power = slide(moved_tail_power, tail[shift], tail[shift + width]);
+    if first < 0 {
+        let from = first.unsigned_abs();
+        let to = last.min(-1).unsigned_abs();
+        let mut moved_head_power = power(&head[from..from + width]);
+        for moved in (to..=from).rev() {
+            let moved_head = &head[moved..moved + width];
+            let cross_power = cross(fixed_tail, moved_head);
+            scores.push(likeness(cross_power, tail_power, moved_head_power));
+            if moved > to {
+                moved_head_power =
+                    slide(moved_head_power, head[moved + width - 1], head[moved - 1]);
+            }
         }
     }
-    pick(scores, earlier)
+    if last >= 0 {
+        let from = first.max(0).unsigned_abs();
+        let to = last.unsigned_abs();
+        let mut moved_tail_power = power(&tail[from..from + width]);
+        for moved in from..=to {
+            let moved_tail = &tail[moved..moved + width];
+            let cross_power = cross(moved_tail, fixed_head);
+            scores.push(likeness(cross_power, moved_tail_power, head_power));
+            if moved < to {
+                moved_tail_power = slide(moved_tail_power, tail[moved], tail[moved + width]);
+            }
+        }
+    }
+    let wanted_index = (centre - first).unsigned_abs();
+    let picked = pick(scores, wanted_index).map_or(centre, |index| first + to_shift(index));
+    Lag::of(picked)
 }
 
 #[expect(
@@ -193,7 +221,26 @@ mod tests {
     fn finds_no_lag_where_the_voice_goes_on_in_phase() {
         let tail = tone(100.0, 0.0, TAIL_FRAMES);
         let mut scores = Vec::with_capacity(SCORES);
-        assert_eq!(find_lag(&tail, &tail, &mut scores), Lag::default());
+        assert_eq!(find_lag(&tail, &tail, 0, &mut scores), Lag::default());
+    }
+
+    #[test]
+    fn finds_the_period_nearest_to_the_shift_it_wants() {
+        let tail = tone(100.0, 0.0, TAIL_FRAMES);
+        let mut scores = Vec::with_capacity(SCORES);
+        let lag = find_lag(&tail, &tail, -130, &mut scores);
+        assert_eq!(lag.shift(), -100);
+        assert!(scores.len() <= SCORES);
+        let lag = find_lag(&tail, &tail, 160, &mut scores);
+        assert_eq!(lag.shift(), 200);
+    }
+
+    #[test]
+    fn takes_the_shift_it_wants_in_a_voice_unlike_the_tail() {
+        let tail = vec![-0.5; TAIL_FRAMES];
+        let head = vec![0.5; TAIL_FRAMES];
+        let mut scores = Vec::with_capacity(SCORES);
+        assert_eq!(find_lag(&tail, &head, -70, &mut scores).shift(), -70);
     }
 
     #[test]
@@ -201,7 +248,7 @@ mod tests {
         let tail = tone(100.0, 0.0, TAIL_FRAMES);
         let head = tone(100.0, PI, TAIL_FRAMES);
         let mut scores = Vec::with_capacity(SCORES);
-        let lag = find_lag(&tail, &head, &mut scores);
+        let lag = find_lag(&tail, &head, 0, &mut scores);
         assert_eq!(lag.tail.max(lag.head), 50);
         assert!(scores.len() <= SCORES);
     }
@@ -214,7 +261,7 @@ mod tests {
             .map(|sample| 0.25 + 0.01 * sample)
             .collect();
         let mut scores = Vec::with_capacity(SCORES);
-        assert_eq!(find_lag(&tail, &head, &mut scores), Lag::default());
+        assert_eq!(find_lag(&tail, &head, 0, &mut scores), Lag::default());
     }
 
     #[test]

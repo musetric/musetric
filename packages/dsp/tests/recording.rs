@@ -511,6 +511,11 @@ mod tests {
         singer.expect_all_in_place(first..singer.played.len());
     }
 
+    fn ending(singer: &Singer) -> f64 {
+        let written = singer.runs.last().map_or(0.0, Run::end);
+        written - to_frames(singer.played.len())
+    }
+
     fn expect_gone_on(singer: &Singer, why: &str) {
         assert_eq!(singer.runs.len(), 2, "{why}");
         assert!(singer.runs[0].goes_on_into(&singer.runs[1]), "{why}");
@@ -542,8 +547,11 @@ mod tests {
     }
 
     fn expect_smooth_join(singer: &Singer, tone: &Tone) {
+        expect_smooth_join_at(singer, tone, singer.runs[0].sung.len());
+    }
+
+    fn expect_smooth_join_at(singer: &Singer, tone: &Tone, join: usize) {
         let voice = singer.voice();
-        let join = singer.runs[0].sung.len();
         let near = &voice[around(join)];
         let step = steepest_step(near);
         let bend = steepest_bend(near);
@@ -916,6 +924,46 @@ mod tests {
         for sought in [true, false] {
             let singer = press_and_go_on(LOW_NOTE, true, sought);
             expect_smooth_join(&singer, &Tone::steady(LOW_NOTE));
+        }
+    }
+
+    #[test]
+    fn joins_press_after_press_where_each_stopped_without_moving_the_voice() {
+        for hertz in [NOTE, LOW_NOTE] {
+            let tone = Tone::steady(hertz);
+            let mut singer = Singer::singing(tone);
+            singer.pass(200);
+            let presses = [0.13, 0.3, 0.21, 0.37, 0.17, 0.26];
+            for seconds in presses {
+                singer.freeze(true);
+                singer.pass(quanta_of(seconds));
+                singer.freeze(false);
+                singer.pass(150);
+            }
+            singer.end_take();
+            assert_eq!(
+                singer.runs.len(),
+                presses.len() + 1,
+                "each release begins a run"
+            );
+            let mut join = 0;
+            for pair in singer.runs.windows(2) {
+                assert!(
+                    pair[0].goes_on_into(&pair[1]),
+                    "a release goes on where its press stopped"
+                );
+                join += pair[0].sung.len();
+                expect_smooth_join_at(&singer, &tone, join);
+            }
+            let mut still = Singer::singing(tone);
+            still.pass(200 + 150 * presses.len());
+            still.end_take();
+            let moved = ending(&singer) - ending(&still);
+            let half = to_frames(tone.period()) / 2.0;
+            assert!(
+                moved.abs() <= half + 1.0,
+                "the voice moved {moved} frames from where it was sung, past half a period"
+            );
         }
     }
 
