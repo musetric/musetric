@@ -531,7 +531,7 @@ mod tests {
         assert!(db(levels.mixed.rms()).abs() < 0.05, "{levels:?}");
         assert!(db(played_rms).abs() < 0.05, "the output has {played_rms}");
         assert_eq!(levels.lowest_ceiling.to_bits(), 1.0_f32.to_bits());
-        assert_eq!(levels.limited_frames, 0);
+        assert_eq!((levels.limited_frames, levels.cut_frames), (0, 0));
         assert_eq!(levels.mixed.frames, played.len() as u64);
         let taken = stand.watch.take_levels();
         assert_eq!((taken.input.frames, taken.mixed.frames), (0, 0));
@@ -630,6 +630,10 @@ mod tests {
         assert!(levels.lowest_ceiling < 0.3, "{levels:?}");
         assert!(
             (140_000..144_000).contains(&levels.limited_frames),
+            "{levels:?}"
+        );
+        assert!(
+            (100..levels.limited_frames / 2).contains(&levels.cut_frames),
             "{levels:?}"
         );
     }

@@ -115,7 +115,8 @@ the capture's, so the take reads what it read without it:
   level, also reached over one call: dry by default and at 0, and its tail rings on
   after the voice. A frame where the song and the voice, its reverb with it, would
   pass full scale together lowers both at once by one gain, so the voice keeps its
-  level against the song, and both come back over 50 ms; under full scale nothing
+  level against the song, and both come back with a time constant of 50 ms, within
+  0.1 dB some 200 ms after a cut of 6 dB; under full scale nothing
   changes, the song alone included.
 - While `MonitorWatch::listen` is on, each sample the monitor stores, before its
   level and its reverb, also goes to a ring of 0.5 s that `take_listened` empties,
@@ -132,7 +133,8 @@ long since the engine opened, in steps of a hundredth of a millisecond. A step
 is named by its lower edge, and the last one, 49.99 ms, holds all that took
 longer. It also meters the monitor (`MonitorWatch::take_levels`): the peak and
 the squares of the voice from the microphone and of the voice in the output, the
-lowest gain of the guard of full scale and the frames it played under 1.
+lowest gain of the guard of full scale, the frames where it cut, as the sum reached
+full scale, and the frames it played under 1, which go on while it comes back.
 
 ## The engine of an app
 

@@ -37,6 +37,7 @@ pub struct VoiceLevels {
     pub mixed: Loudness,
     pub lowest_ceiling: f32,
     pub limited_frames: u64,
+    pub cut_frames: u64,
 }
 
 impl Default for VoiceLevels {
@@ -46,6 +47,7 @@ impl Default for VoiceLevels {
             mixed: Loudness::default(),
             lowest_ceiling: FULL_SCALE,
             limited_frames: 0,
+            cut_frames: 0,
         }
     }
 }
@@ -56,6 +58,7 @@ impl VoiceLevels {
         self.mixed.join(other.mixed);
         self.lowest_ceiling = self.lowest_ceiling.min(other.lowest_ceiling);
         self.limited_frames += other.limited_frames;
+        self.cut_frames += other.cut_frames;
     }
 }
 
@@ -66,6 +69,7 @@ pub(super) struct Heard {
     frames: usize,
     lowest_ceiling: Option<f32>,
     limited: usize,
+    cuts: usize,
 }
 
 impl Heard {
@@ -75,9 +79,10 @@ impl Heard {
         self.frames += 1;
     }
 
-    pub(super) fn limit(&mut self, ceiling: f32) {
+    pub(super) fn limit(&mut self, ceiling: f32, cut: bool) {
         self.lowest_ceiling = Some(self.lowest_ceiling.map_or(ceiling, |low| low.min(ceiling)));
         self.limited += usize::from(ceiling < FULL_SCALE);
+        self.cuts += usize::from(cut);
     }
 }
 
@@ -120,6 +125,7 @@ pub(super) struct Meters {
     mixed: Meter,
     lowest_ceiling: AtomicU32,
     limited_frames: AtomicU64,
+    cut_frames: AtomicU64,
 }
 
 impl Default for Meters {
@@ -129,6 +135,7 @@ impl Default for Meters {
             mixed: Meter::default(),
             lowest_ceiling: AtomicU32::new(FULL_SCALE.to_bits()),
             limited_frames: AtomicU64::new(0),
+            cut_frames: AtomicU64::new(0),
         }
     }
 }
@@ -142,6 +149,8 @@ impl Meters {
         self.mixed.add(heard);
         self.limited_frames
             .fetch_add(heard.limited as u64, Ordering::Relaxed);
+        self.cut_frames
+            .fetch_add(heard.cuts as u64, Ordering::Relaxed);
         if let Some(ceiling) = heard.lowest_ceiling {
             self.lowest_ceiling
                 .fetch_min(ceiling.to_bits(), Ordering::Relaxed);
@@ -157,6 +166,7 @@ impl Meters {
                     .swap(FULL_SCALE.to_bits(), Ordering::Relaxed),
             ),
             limited_frames: self.limited_frames.swap(0, Ordering::Relaxed),
+            cut_frames: self.cut_frames.swap(0, Ordering::Relaxed),
         }
     }
 }

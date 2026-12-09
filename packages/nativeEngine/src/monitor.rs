@@ -441,13 +441,14 @@ impl Monitor {
             let loudest = frame
                 .iter()
                 .fold(0.0_f32, |loudest, song| loudest.max((song + heard).abs()));
-            if loudest * self.ceiling > FULL_SCALE {
+            let cut = loudest * self.ceiling > FULL_SCALE;
+            if cut {
                 self.ceiling = FULL_SCALE / loudest;
             }
             #[cfg(feature = "measure")]
             {
                 mixed.hear(heard * self.ceiling);
-                mixed.limit(self.ceiling);
+                mixed.limit(self.ceiling, cut);
             }
             for channel in frame {
                 *channel = (*channel + heard) * self.ceiling;
