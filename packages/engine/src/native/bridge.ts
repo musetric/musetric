@@ -284,7 +284,8 @@ export const createNativeBridge = (): NativeBridge => {
       openedListeners.delete(listener);
     };
   };
-  let measureGain: number | undefined = undefined;
+  let measureGain: number | undefined =
+    import.meta.env.frontendMeasure === 'true' ? 1 : undefined;
   return {
     ...createMonitoringBridge(requestMonitoring, listen, listenOpened),
     open: async () => {

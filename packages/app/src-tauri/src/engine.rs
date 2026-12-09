@@ -548,6 +548,10 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             monitoring::set_monitor_level,
             monitoring::set_monitor_reverb,
             monitoring::monitoring_state,
+            monitoring::start_voice_loudness,
+            monitoring::finish_voice_loudness,
+            #[cfg(feature = "measure")]
+            monitoring::monitoring_levels,
             calibration::watch_input_level,
             calibration::calibrate,
             calibration::stop_calibration,

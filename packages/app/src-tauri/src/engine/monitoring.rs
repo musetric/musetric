@@ -1,5 +1,7 @@
+#[cfg(feature = "measure")]
+use musetric_native_engine::monitor::{Loudness, MonitorCounts, VoiceLevels};
 use musetric_native_engine::monitoring::{
-    Monitoring, MonitoringState, OpenedMonitoring, OutputKind, Refusal,
+    Monitoring, MonitoringState, OpenedMonitoring, OutputKind, Refusal, VoiceLoudness,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, plugin::PluginApi};
@@ -122,6 +124,16 @@ enum MonitoringNotice<'reason> {
         opening: u32,
         reason: &'reason str,
     },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct MeasuredVoice {
+    loudness_db: f64,
+    true_peak_db: f64,
+    sung_seconds: f64,
+    heard_seconds: f64,
+    lost_frames: u64,
 }
 
 #[cfg(target_os = "android")]
@@ -330,4 +342,93 @@ pub(super) fn monitoring_state<R: Runtime>(
         .state::<Engine>()
         .with(|native| native.monitoring().state())?;
     Ok((&state).into())
+}
+
+#[tauri::command]
+pub(super) fn start_voice_loudness<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    app.state::<Engine>()
+        .with(|native| native.monitoring().start_listening())
+}
+
+#[tauri::command]
+pub(super) fn finish_voice_loudness<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<MeasuredVoice, String> {
+    let VoiceLoudness {
+        loudness_db,
+        true_peak_db,
+        sung_seconds,
+        heard_seconds,
+        lost_frames,
+    } = app
+        .state::<Engine>()
+        .with(|native| native.monitoring().finish_listening())?;
+    Ok(MeasuredVoice {
+        loudness_db,
+        true_peak_db,
+        sung_seconds,
+        heard_seconds,
+        lost_frames,
+    })
+}
+
+#[cfg(feature = "measure")]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct HeardLevel {
+    peak: f32,
+    rms: f64,
+    frames: u64,
+}
+
+#[cfg(feature = "measure")]
+impl From<Loudness> for HeardLevel {
+    fn from(loudness: Loudness) -> Self {
+        Self {
+            peak: loudness.peak,
+            rms: loudness.rms(),
+            frames: loudness.frames,
+        }
+    }
+}
+
+#[cfg(feature = "measure")]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct VoiceMeasure {
+    input: HeardLevel,
+    mixed: HeardLevel,
+    lowest_ceiling: f32,
+    limited_frames: u64,
+    cut_frames: u64,
+    played_frames: u64,
+    held_frames: u64,
+    gaps: u64,
+    drops: u64,
+    dropped_frames: u64,
+    broken_frames: u64,
+    long_calls: u64,
+}
+
+#[cfg(feature = "measure")]
+#[tauri::command]
+pub(super) fn monitoring_levels<R: Runtime>(app: AppHandle<R>) -> Result<VoiceMeasure, String> {
+    let (levels, counts): (VoiceLevels, MonitorCounts) = app.state::<Engine>().with(|native| {
+        let monitoring = native.monitoring();
+        Ok((monitoring.take_levels()?, monitoring.state()?.counts))
+    })?;
+    Ok(VoiceMeasure {
+        input: levels.input.into(),
+        mixed: levels.mixed.into(),
+        lowest_ceiling: levels.lowest_ceiling,
+        limited_frames: levels.limited_frames,
+        cut_frames: levels.cut_frames,
+        played_frames: counts.played_frames,
+        held_frames: counts.held_frames,
+        gaps: counts.gaps,
+        drops: counts.drops,
+        dropped_frames: counts.dropped_frames,
+        broken_frames: counts.broken_frames,
+        long_calls: counts.long_calls,
+    })
 }
