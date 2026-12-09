@@ -86,7 +86,7 @@ its worker or worklet.
   microphone never measured, or one whose entry is broken, gets 8; a change of the
   input restores its own. `startLevelMeasure` and `finishLevelMeasure` measure the
   voice from the microphone, before its level and its reverb, by the meter that
-  sets every song to -14 LUFS, and answer the level that puts the voice 3 dB under
+  sets every song to -14 LUFS, and answer the level that puts the voice 6 dB over
   the song. Less than 3 s of singing is refused and keeps nothing; a level over 32
   is answered as wanted beside the 32 that is given, never cut in silence.
   `keepLevel` keeps it as the microphone's balance.

@@ -12,7 +12,7 @@ import {
   leastSungSeconds,
   mostVoiceLevel,
   type VoiceLevelMeasure,
-  voiceUnderSongDb,
+  voiceOverSongDb,
 } from '@musetric/engine';
 import { type FC, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -40,7 +40,7 @@ const useMeasureText = () => {
       });
     }
     return t('pages.project.audioSettings.monitoring.calibrate.measured', {
-      value: voiceUnderSongDb,
+      value: voiceOverSongDb,
     });
   };
 };

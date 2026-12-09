@@ -46,7 +46,7 @@
   "pages.project.audioSettings.monitoring.calibrate.cancel": "Cancel",
   "pages.project.audioSettings.monitoring.calibrate.failed": "Your voice could not be measured. Nothing was changed.",
   "pages.project.audioSettings.monitoring.calibrate.keep": "Keep",
-  "pages.project.audioSettings.monitoring.calibrate.measured": "Your voice will sit {{value}} dB under the song.",
+  "pages.project.audioSettings.monitoring.calibrate.measured": "Your voice will sit {{value}} dB over the song.",
   "pages.project.audioSettings.monitoring.calibrate.open": "Set your voice level",
   "pages.project.audioSettings.monitoring.calibrate.quiet": "Your microphone is quiet: even at its loudest, your voice sits {{value}} dB lower than it should against the song.",
   "pages.project.audioSettings.monitoring.calibrate.ready": "The song plays from the cursor. Sing along as you usually sing, for {{seconds}} seconds.",

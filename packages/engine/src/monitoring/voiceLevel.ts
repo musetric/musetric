@@ -5,7 +5,7 @@ export const mostVoiceLevel = 32;
 export const defaultVoiceLevel = 8;
 export const leastSungSeconds = 3;
 export const songLoudnessDb = -14;
-export const voiceUnderSongDb = 3;
+export const voiceOverSongDb = 6;
 
 const storageKey = 'musetric.monitoring.voiceLevelByInput';
 
@@ -32,7 +32,7 @@ export const measureVoiceLevel = (voice: MeasuredVoice): VoiceLevelMeasure => {
     return { kind: 'short', sungSeconds: voice.sungSeconds };
   }
   const wantedLevel =
-    10 ** ((songLoudnessDb - voiceUnderSongDb - voice.loudnessDb) / 20);
+    10 ** ((songLoudnessDb + voiceOverSongDb - voice.loudnessDb) / 20);
   return {
     kind: 'measured',
     level: Math.min(wantedLevel, mostVoiceLevel),

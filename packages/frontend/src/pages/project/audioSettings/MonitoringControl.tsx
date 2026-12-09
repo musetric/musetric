@@ -31,8 +31,7 @@ import {
 } from './headphonesAnswer.js';
 import { VoiceLevelDialog } from './VoiceLevelDialog.js';
 
-const quietestDb = -20;
-const loudestDb = 10;
+const knobDb = 12;
 
 const useRefusalText = () => {
   const { t } = useTranslation();
@@ -110,7 +109,7 @@ export const MonitoringControl: FC = () => {
     monitoring.status === 'muted';
   const levelDb = Math.round(decibelsOfLevel(balance, level));
   const mostDb = Math.min(
-    loudestDb,
+    knobDb,
     Math.floor(decibelsOfLevel(balance, mostVoiceLevel)),
   );
   const reverbPercent = Math.round(reverb * 100);
@@ -182,7 +181,7 @@ export const MonitoringControl: FC = () => {
           </Typography>
           <Slider
             aria-labelledby='monitoring-level'
-            min={quietestDb}
+            min={-knobDb}
             max={mostDb}
             step={1}
             marks={[{ value: 0 }]}

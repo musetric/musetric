@@ -265,11 +265,11 @@ describe('the voice in the headphones', () => {
 });
 
 describe('the level of the voice', () => {
-  it('sets the voice 3 dB under a song of -14 LUFS', () => {
+  it('sets the voice 6 dB over a song of -14 LUFS', () => {
     expect(measureVoiceLevel(sung(-36))).toEqual({
       kind: 'measured',
-      level: expect.closeTo(8.91, 2),
-      wantedLevel: expect.closeTo(8.91, 2),
+      level: expect.closeTo(25.12, 2),
+      wantedLevel: expect.closeTo(25.12, 2),
     });
   });
 
@@ -277,7 +277,7 @@ describe('the level of the voice', () => {
     expect(measureVoiceLevel(sung(-50))).toEqual({
       kind: 'measured',
       level: 32,
-      wantedLevel: expect.closeTo(44.67, 2),
+      wantedLevel: expect.closeTo(125.89, 2),
     });
   });
 
