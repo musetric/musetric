@@ -13,7 +13,36 @@ const asJson = (words: (number | string)[]): unknown =>
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
+
+const measuredGains = () => {
+  const gains: unknown[] = [];
+  const answers = new Map<string, unknown>([
+    ['plugin:engine|open', { output: 'fake' }],
+    ['plugin:engine|clock', 0],
+    [
+      'plugin:engine|measure',
+      {
+        output: 'fake',
+        underruns: 0,
+        allocations: 0,
+        callbackTimes: [],
+        takeFramesSent: 0,
+      },
+    ],
+  ]);
+  const invoke = async (command: string, args?: unknown) => {
+    if (command === 'plugin:engine|measure') {
+      gains.push(args);
+    }
+    return Promise.resolve(answers.get(command));
+  };
+  vi.stubGlobal('window', {
+    __TAURI_INTERNALS__: { invoke, transformCallback: () => 1 },
+  });
+  return gains;
+};
 
 describe('the engine of the page', () => {
   it('is the native one only where the app marks the page', () => {
@@ -272,30 +301,7 @@ describe('what the page sends the native engine', () => {
   });
 
   it('gives an engine opened again the gain of a measure build', async () => {
-    const gains: unknown[] = [];
-    const answers = new Map<string, unknown>([
-      ['plugin:engine|open', { output: 'fake' }],
-      ['plugin:engine|clock', 0],
-      [
-        'plugin:engine|measure',
-        {
-          output: 'fake',
-          underruns: 0,
-          allocations: 0,
-          callbackTimes: [],
-          takeFramesSent: 0,
-        },
-      ],
-    ]);
-    const invoke = async (command: string, args?: unknown) => {
-      if (command === 'plugin:engine|measure') {
-        gains.push(args);
-      }
-      return Promise.resolve(answers.get(command));
-    };
-    vi.stubGlobal('window', {
-      __TAURI_INTERNALS__: { invoke, transformCallback: () => 1 },
-    });
+    const gains = measuredGains();
     const bridge = createNativeBridge();
     await bridge.open();
     expect(gains).toEqual([]);
@@ -307,5 +313,16 @@ describe('what the page sends the native engine', () => {
     await bridge.open();
 
     expect(gains).toEqual([{ gain: 0.000_001, fault: false }]);
+  });
+
+  it('opens the engine of a measure build at full gain, whatever the page before left', async () => {
+    vi.stubEnv('frontendMeasure', 'true');
+    const gains = measuredGains();
+    await createNativeBridge().measure(0.000_001, false);
+    gains.length = 0;
+
+    await createNativeBridge().open();
+
+    expect(gains).toEqual([{ gain: 1, fault: false }]);
   });
 });
