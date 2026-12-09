@@ -17,7 +17,10 @@ export const createHostedTakes = (
 
   return {
     follow: (start) => {
-      followed = { start, pages: createTakePages(start.sampleRate) };
+      followed = {
+        start,
+        pages: createTakePages(start.sampleRate, start.tempo),
+      };
     },
     receive: (takeId, chunk) => {
       if (followed?.start.takeId !== takeId) {

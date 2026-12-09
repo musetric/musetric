@@ -712,6 +712,7 @@ mod tests {
     use tower::ServiceExt;
 
     use musetric_db::{OpenOptions, RecordingLayer, RecordingPiece, open_database};
+    use musetric_dsp::join::fall;
 
     use super::{
         HostedTake, InsertedTake, Rooms, TakeInsert, TakeStart, TakeState,
@@ -1554,6 +1555,56 @@ mod tests {
             [QUARTER, QUARTER, 0, 0, HALF, HALF, HALF, HALF]
         );
         assert!(!recording_area(&storage.work_path, 1).exists());
+    }
+
+    #[tokio::test]
+    async fn fades_a_run_out_where_a_later_run_of_the_take_lands_on_it() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let mut take = open_left_take(&storage).await;
+        for (start_frame, samples) in [(0, &[0.5; 8][..]), (4, &[0.25; 4][..]), (4, &[0.25; 4][..])]
+        {
+            take.write_chunk(start_frame, 0, samples)
+                .await
+                .expect("the chunk should reach the disk");
+        }
+        drop(take);
+
+        recover_takes(&storage).await;
+
+        let mut fallen = [f32::from(HALF); 4];
+        fall(&mut fallen);
+        let laid = composite(&storage).await;
+        assert!(
+            laid[..4]
+                .iter()
+                .zip(fallen)
+                .all(|(sample, faded)| (f32::from(*sample) - faded).abs() <= 0.5),
+            "the run falls once to where the later one lands: {laid:?}"
+        );
+        assert_eq!(laid[4..], [QUARTER; 4]);
+    }
+
+    #[tokio::test]
+    async fn keeps_a_run_whole_where_a_later_run_goes_on_from_its_end() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let mut take = open_left_take(&storage).await;
+        for (start_frame, samples) in [(0, [0.5; 4]), (4, [0.25; 4])] {
+            take.write_chunk(start_frame, 0, &samples)
+                .await
+                .expect("the chunk should reach the disk");
+        }
+        drop(take);
+
+        recover_takes(&storage).await;
+
+        assert_eq!(
+            composite(&storage).await,
+            [HALF, HALF, HALF, HALF, QUARTER, QUARTER, QUARTER, QUARTER]
+        );
     }
 
     #[tokio::test]

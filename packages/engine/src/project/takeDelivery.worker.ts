@@ -183,7 +183,7 @@ export const createTakeDelivery = (
   return {
     begin: (start, onChunk) => {
       const { port: streamPort, ...format } = start;
-      const pages = createTakePages(start.sampleRate);
+      const pages = createTakePages(start.sampleRate, start.tempo);
       takes.push({
         start: format,
         pages,

@@ -6,10 +6,14 @@ use std::{
 };
 
 use musetric_db::{BoxedError, RecordingAudio, RecordingLayer, RecordingPiece, blob_path};
-use musetric_dsp::{gap::Gap, peaks::WAVE_PEAK_COUNT};
+use musetric_dsp::{
+    gap::Gap,
+    join::{FADE, fall},
+    peaks::WAVE_PEAK_COUNT,
+};
 use tokio::{
     fs::{File, OpenOptions},
-    io::{AsyncSeekExt, AsyncWriteExt},
+    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
 };
 
 use crate::{
@@ -42,9 +46,49 @@ struct Run {
     blob: StagedBlob,
     audio: File,
     end: RunEnd,
+    fallen: Vec<i64>,
 }
 
 impl Run {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        reason = "frame positions stay far below 2^53"
+    )]
+    fn recorded_at(&self, song_frame: i64, tempo: f64) -> Option<i64> {
+        let at = ((song_frame - self.start_frame) as f64 / tempo).round() as i64;
+        (at > 0 && at < self.end.frame_count).then_some(at)
+    }
+
+    async fn fall_before(&mut self, at: i64) -> Result<(), BoxedError> {
+        if self.fallen.contains(&at) {
+            return Ok(());
+        }
+        self.fallen.push(at);
+        let from = (at - i64::try_from(FADE)?).max(0);
+        let mut bytes = vec![0_u8; usize::try_from(at - from)? * usize::from(BYTES_PER_SAMPLE)];
+        let mut written = File::open(self.blob.path()).await?;
+        written.seek(SeekFrom::Start(frame_offset(from)?)).await?;
+        written.read_exact(&mut bytes).await?;
+        let mut samples: Vec<f32> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| f32::from(i16::from_le_bytes(*pair)))
+            .collect();
+        fall(&mut samples);
+        let faded: Vec<u8> = samples
+            .iter()
+            .flat_map(|sample| to_whole_pcm(*sample).to_le_bytes())
+            .collect();
+        self.audio
+            .seek(SeekFrom::Start(frame_offset(from)?))
+            .await?;
+        self.audio.write_all(&faded).await?;
+        self.audio.flush().await?;
+        Ok(())
+    }
+
     async fn write(&mut self, offset: i64, samples: &[f32]) -> Result<(), BoxedError> {
         let mut chunk = Vec::with_capacity(samples.len() * usize::from(BYTES_PER_SAMPLE));
         for sample in samples {
@@ -180,7 +224,20 @@ impl Session {
             blob,
             audio,
             end: RunEnd::default(),
+            fallen: Vec::new(),
         })
+    }
+
+    async fn fall_under(&mut self, landing: i64) -> Result<(), BoxedError> {
+        let tempo = self.tempo;
+        let cut = self.runs.iter_mut().rev().find_map(|run| {
+            let at = run.recorded_at(landing, tempo)?;
+            Some((run, at))
+        });
+        match cut {
+            Some((run, at)) => run.fall_before(at).await,
+            None => Ok(()),
+        }
     }
 
     pub(crate) async fn write_chunk(
@@ -203,6 +260,7 @@ impl Session {
             .filter(|run| run_offset > 0 && run.start_frame == run_start)
             .map(|run| run.end);
         if continued.is_none() {
+            self.fall_under(run_start).await?;
             let run = self.open_run(run_start).await?;
             self.runs.push(run);
         }
@@ -429,6 +487,14 @@ fn frame_offset(frame_index: i64) -> Result<u64, BoxedError> {
         .checked_add(audio_length)
         .ok_or("The recording is too large.")?;
     Ok(u64::try_from(offset)?)
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a faded sample stays within the one it was"
+)]
+fn to_whole_pcm(sample: f32) -> i16 {
+    sample.round() as i16
 }
 
 #[expect(

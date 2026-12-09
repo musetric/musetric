@@ -6,6 +6,12 @@ import { createRecordingPacket } from './recordingStream.worker.js';
 
 const pageSeconds = 2;
 const packetSeconds = 0.05;
+const fadeFrames = 256;
+
+const fall = (frame: number, reach: number): number => {
+  const left = 1 - (frame + 1) / (reach + 1);
+  return left * left * (3 - 2 * left);
+};
 
 export const takePageFrameCount = (sampleRate: number): number =>
   Math.round(sampleRate * pageSeconds);
@@ -23,6 +29,7 @@ export type HeldTake = LiveTakeStart & {
 type PagedRun = HeldRun & {
   sentFrameCount: number;
   pages: Float32Array<ArrayBuffer>[];
+  fallen: Set<number>;
 };
 
 type PageSpan = (
@@ -40,7 +47,10 @@ export type TakePages = {
   read: (run: number, from: number, to: number) => Float32Array<ArrayBuffer>;
 };
 
-export const createTakePages = (sampleRate: number): TakePages => {
+export const createTakePages = (
+  sampleRate: number,
+  tempo: number,
+): TakePages => {
   const pageFrameCount = takePageFrameCount(sampleRate);
   const packetFrameCount = Math.round(sampleRate * packetSeconds);
   const runs: PagedRun[] = [];
@@ -72,16 +82,50 @@ export const createTakePages = (sampleRate: number): TakePages => {
     return samples;
   };
 
+  const recordedAt = (run: PagedRun, songFrame: number) => {
+    const at = Math.round((songFrame - run.startFrame) / tempo);
+    return at > 0 && at < run.frameCount ? at : undefined;
+  };
+
+  const fallUnder = (landing: number) => {
+    for (const run of runs.toReversed()) {
+      const at = recordedAt(run, landing);
+      if (at !== undefined) {
+        run.fallen.add(at);
+        return;
+      }
+    }
+  };
+
+  const fade = (
+    run: PagedRun,
+    from: number,
+    samples: Float32Array<ArrayBuffer>,
+  ) => {
+    for (const at of run.fallen) {
+      const reach = Math.min(fadeFrames, at);
+      const start = at - reach;
+      const first = Math.max(start, from);
+      const last = Math.min(at, from + samples.length);
+      for (let frame = first; frame < last; frame += 1) {
+        samples[frame - from] *= fall(frame - start, reach);
+      }
+    }
+    return samples;
+  };
+
   const findRun = (chunk: LiveTakeChunk): PagedRun => {
     const last = runs.at(-1);
     if (last && chunk.offset > 0 && last.startFrame === chunk.startFrame) {
       return last;
     }
+    fallUnder(chunk.startFrame);
     const run: PagedRun = {
       startFrame: chunk.startFrame,
       frameCount: 0,
       sentFrameCount: 0,
       pages: [],
+      fallen: new Set(),
     };
     runs.push(run);
     return run;
@@ -135,10 +179,14 @@ export const createTakePages = (sampleRate: number): TakePages => {
         frameCount: run.frameCount,
       })),
     read: (run, from, to) =>
-      copy(
+      fade(
         runs[run],
         from,
-        Math.max(0, Math.min(to, runs[run].frameCount) - from),
+        copy(
+          runs[run],
+          from,
+          Math.max(0, Math.min(to, runs[run].frameCount) - from),
+        ),
       ),
   };
 };
