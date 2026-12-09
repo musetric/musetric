@@ -49,7 +49,7 @@ const resolveInputDevice = (
   return resolveDefaultAudioInputDevice(devices);
 };
 
-const getDeviceKey = (device: AudioDevice) =>
+export const getAudioDeviceKey = (device: AudioDevice) =>
   `${device.kind}:${device.label || device.deviceId}`;
 
 export const getRecordingLatencyDevicePairKey = (
@@ -57,10 +57,10 @@ export const getRecordingLatencyDevicePairKey = (
   outputDevice: AudioDevice | undefined,
 ) => {
   const inputKey = inputDevice
-    ? getDeviceKey(inputDevice)
+    ? getAudioDeviceKey(inputDevice)
     : 'audioinput:unknown';
   const outputKey = outputDevice
-    ? getDeviceKey(outputDevice)
+    ? getAudioDeviceKey(outputDevice)
     : 'audiooutput:unknown';
   return `${inputKey}|${outputKey}`;
 };

@@ -33,6 +33,9 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   when it is complete.
 - `src-tauri/gen` is generated and untracked: edit only its overlay `native`,
   which `scripts/initNative.ts` copies over it before a mobile `dev` or `build`.
+  It lists the files it laid in `overlay-files.json` of the platform directory
+  and removes from there each file the overlay no longer has, so a file moved
+  or deleted in `native` leaves nothing behind for the build to compile.
 - A mobile build is a development build, `com.musetric.client.dev` named
   Musetric Dev; only a release build with `MUSETRIC_PUBLISH=true` is
   `com.musetric.client` named Musetric. The `prepare` job of `appBuild.yml`
@@ -90,7 +93,7 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   draws the taskbar logos unplated, which `makepri` indexes in
   `resources.pri`: a plated logo shows the plate in its transparent corners.
 - Delete the platform directory under `src-tauri/gen` after an interrupted
-  generator run, a Tauri CLI update or a branch with extra overlay files.
+  generator run or a Tauri CLI update.
 - Both windows load from the embedded host over the loopback address
   (`WebviewUrl::External` in `src-tauri/src/lib.rs`): the page reaches Tauri
   IPC only for what a capability with `remote` grants it: the commands of the
@@ -131,7 +134,12 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
 - On Android the `engine` plugin also plays the user's own voice in headphones
   (`src-tauri/src/engine/monitoring.rs`,
   [#1496](https://github.com/musetric/musetric/issues/1496)): `open_monitoring`
-  opens it with a rule of 20 ms and answers how late the voice comes,
+  opens it with the phone a take is opened with and a rule of 20 ms and answers `heard` with how late the voice comes,
+  `muted` while it waits for headphones, or `refused`, each with a kind the page
+  puts in its own words: an output that is not headphones, one of no known kind, a
+  delay over the rule, a delay that is unknown, or a failure. It tells the page
+  `monitoring` when the voice is muted or heard again and `monitoring lost` when
+  monitoring ends on its own, both with the number of the opening the page gave.
   `set_monitor_level` sets its level, from 0 to 32, and `set_monitor_reverb` the
   level of its reverb, from 0 to 1, `monitoring_state` tells whether it is muted and
   why, `start_voice_loudness` and `finish_voice_loudness` measure how loud the voice
