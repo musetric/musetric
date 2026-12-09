@@ -14,6 +14,7 @@ import { type EngineAudioSession } from './audioSession/engineAudioSession.js';
 import { type CalibrationAudio } from './calibration/audio.js';
 import { createWorkletCalibration } from './calibration/worklet.js';
 import { type CapturedTap } from './measure/capturedTap.js';
+import { type MonitoringBridge } from './monitoring/protocol.js';
 import {
   createWorkletAudioThread,
   type OpenAudioThread,
@@ -21,6 +22,7 @@ import {
 import { type PlayerWindow } from './player/protocol.cross.js';
 import { type CompileStretch } from './player/stretchModule.js';
 import { type EngineCard, type EngineKind } from './protocol.cross.js';
+import { type MonitoringUnavailable } from './state.js';
 
 export type EngineKindParts = {
   kind: EngineKind;
@@ -38,6 +40,7 @@ export type EngineKindParts = {
     system: EngineAudioSession,
     tap?: CapturedTap,
   ) => EngineAudioSession;
+  monitoring: MonitoringBridge | MonitoringUnavailable;
 };
 
 export const createBrowserEngineParts = (
@@ -55,5 +58,6 @@ export const createBrowserEngineParts = (
       createWorkletAudioThread({ getContext, audioOutput, compileStretch }),
     createCalibration: (audioOutput) =>
       createWorkletCalibration({ getContext, audioOutput }),
+    monitoring: 'needsAndroidApp',
   };
 };

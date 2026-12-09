@@ -18,6 +18,7 @@ mod tests {
         page_mix::PageShape,
         player::{Command, PlayerCommandKind, PlayerEventKind, words},
         render::{CHANNELS, QUANTUM, STEM_COUNT},
+        reverb::Level,
     };
     use musetric_native_engine::{
         Callback, Engine, Refused,
@@ -487,12 +488,17 @@ mod tests {
                 run,
                 cushion_frames: CALLBACK_FRAMES,
                 gate: None,
+                curve: None,
             })
             .expect("the cushion fits");
             self.engine
                 .control
                 .set_monitor(Some(heard))
                 .expect("the monitor is sent");
+            self.engine
+                .control
+                .set_monitor_reverb(Level::new(1.0).expect("the level is between 0 and 1"))
+                .expect("the reverb is sent");
         }
 
         fn take_capture_back(&mut self) {

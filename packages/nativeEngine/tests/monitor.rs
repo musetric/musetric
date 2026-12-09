@@ -19,6 +19,7 @@ mod tests {
 
     use musetric_dsp::{
         loudness::LoudnessMeter,
+        microphone::{AndroidBuiltInMicrophone, MicrophoneCurve},
         page_mix::PageShape,
         player::{Command, PlayerCommandKind},
         render::{CHANNELS, STEM_COUNT},
@@ -47,12 +48,17 @@ mod tests {
     const SONG_TONES: [(f64, f64); CHANNELS] = [(330.0, 0.9), (523.0, 0.6)];
     const LATENCY: i64 = 288;
     const SETTLED_FROM: usize = 48_000;
+    const MODEL: &str = "SM-S928B";
+    const TAKE_GAIN: f32 = 17.8;
+    const BRIGHT_TONES: [f64; 3] = [220.0, 5_966.0, 9_473.0];
+    const BRIGHT_LEVEL: f64 = 0.001;
 
     #[derive(Clone, Copy)]
     enum Sound {
         Ramp,
         Sine,
         Loud,
+        Bright,
     }
 
     impl Sound {
@@ -62,6 +68,10 @@ mod tests {
                 Self::Ramp => (frame.rem_euclid(PERIOD) + 1) as f32 * STEP,
                 Self::Sine => (SINE_LEVEL * sine) as f32,
                 Self::Loud => (LOUD_LEVEL * sine) as f32,
+                Self::Bright => BRIGHT_TONES
+                    .iter()
+                    .map(|hz| BRIGHT_LEVEL * libm::sin(TAU * hz * frame as f64 / f64::from(RATE)))
+                    .sum::<f64>() as f32,
             }
         }
     }
@@ -77,6 +87,7 @@ mod tests {
         flood: Option<(usize, i64)>,
         broken: Range<i64>,
         loud: Range<i64>,
+        model: Option<&'static str>,
     }
 
     impl Weather {
@@ -91,6 +102,7 @@ mod tests {
                 flood: None,
                 broken: 0..0,
                 loud: 0..0,
+                model: None,
             }
         }
 
@@ -290,6 +302,7 @@ mod tests {
             run: Run::first(RATE),
             cushion_frames,
             gate: None,
+            curve: None,
         })
         .expect("the cushion fits");
         quiet
@@ -319,6 +332,7 @@ mod tests {
         ) -> Self {
             let mut engine = open(RATE);
             let run = weather.run(0);
+            let curve = weather.model.map(MicrophoneCurve::new);
             let device = Arc::new(Mutex::new(Device {
                 weather,
                 produced: 0,
@@ -334,6 +348,7 @@ mod tests {
                 run,
                 cushion_frames,
                 gate: None,
+                curve,
             })
             .expect("the cushion fits");
             engine
@@ -676,6 +691,61 @@ mod tests {
     }
 
     #[test]
+    fn plays_and_measures_a_built_in_microphone_through_the_curve_of_its_take() {
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Bright,
+                model: Some(MODEL),
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.set_level(TAKE_GAIN);
+        stand.set_reverb(0.0);
+        stand.watch.listen(true);
+        let mut listened = Vec::new();
+        for step in 1..=20 {
+            stand.play(f64::from(step) * 0.1);
+            let lost = stand
+                .watch
+                .take_listened(|samples| listened.extend_from_slice(samples));
+            assert_eq!(lost, 0);
+        }
+        let raw: Vec<f32> = (0..listened.len())
+            .map(|frame| Sound::Bright.at(frame as i64))
+            .collect();
+        let mut take = raw.clone();
+        AndroidBuiltInMicrophone::new(MODEL).process(&mut take);
+        for (heard, recorded) in zip(&listened, &take) {
+            assert!(
+                (heard * TAKE_GAIN - recorded).abs() < 1e-6,
+                "{heard} against {recorded}"
+            );
+        }
+        let first = stand.first_sound();
+        let played: Vec<(usize, f32)> = stand
+            .left()
+            .enumerate()
+            .filter(|(frame, _)| stand.settled(*frame, first))
+            .collect();
+        assert!(played.len() > 80_000);
+        for (frame, sample) in played {
+            let recorded = take[frame - LATENCY as usize];
+            assert!(
+                (sample - recorded).abs() < 1e-6,
+                "{sample} against {recorded} at {frame}"
+            );
+        }
+        let power = |samples: &[f32]| samples.iter().map(|sample| sample * sample).sum::<f32>();
+        let raised: Vec<f32> = raw.iter().map(|sample| sample * TAKE_GAIN).collect();
+        assert!(
+            power(&take) < 0.5 * power(&raised),
+            "the curve cuts the bright tones"
+        );
+    }
+
+    #[test]
     fn hands_nothing_while_not_listened_and_counts_what_found_no_room() {
         let mut stand = Stand::open(Weather::fair(96), 192, 96);
         stand.play(0.5);
@@ -721,6 +791,30 @@ mod tests {
                 "the tail at a reverb of {level} is {tail}"
             );
         }
+    }
+
+    #[test]
+    fn keeps_a_reverb_set_while_the_engine_failed() {
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Sine,
+                broken: 120_000..i64::MAX,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.play(1.0);
+        stand.fail_until(1.01);
+        stand.set_reverb(1.0);
+        stand.pass(1.05, false);
+        stand.engine.control.restart().expect("the restart is sent");
+        stand.play(3.0);
+        let tail = loudest(&stand.output[CHANNELS * 122_000..CHANNELS * 132_000]);
+        assert!(
+            tail > 0.0,
+            "the reverb set while the engine failed was lost"
+        );
     }
 
     #[test]
@@ -1012,6 +1106,7 @@ mod tests {
             run: Run::first(RATE),
             cushion_frames: 96,
             gate: None,
+            curve: None,
         })
         .expect("the cushion fits");
         stand
@@ -1036,6 +1131,7 @@ mod tests {
             run: Run::first(RATE),
             cushion_frames: 96,
             gate: None,
+            curve: None,
         })
         .expect("the cushion fits");
         stand

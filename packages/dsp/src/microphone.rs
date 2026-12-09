@@ -237,8 +237,27 @@ impl Limiter {
     }
 }
 
+pub struct MicrophoneCurve {
+    bands: Vec<Biquad>,
+}
+
+impl MicrophoneCurve {
+    #[must_use]
+    pub fn new(model: &str) -> Self {
+        Self {
+            bands: curve_of(model).iter().map(Biquad::of).collect(),
+        }
+    }
+
+    pub fn process(&mut self, sample: f32) -> f32 {
+        self.bands
+            .iter_mut()
+            .fold(sample, |value, biquad| biquad.process(value))
+    }
+}
+
 pub struct AndroidBuiltInMicrophone {
-    curve: Vec<Biquad>,
+    curve: MicrophoneCurve,
     compressor: Compressor,
     leveler: Compressor,
     limiter: Limiter,
@@ -248,7 +267,7 @@ impl AndroidBuiltInMicrophone {
     #[must_use]
     pub fn new(model: &str) -> Self {
         Self {
-            curve: curve_of(model).iter().map(Biquad::of).collect(),
+            curve: MicrophoneCurve::new(model),
             compressor: Compressor::new(&COMPRESSOR),
             leveler: Compressor::new(&LEVELER),
             limiter: Limiter::new(),
@@ -257,11 +276,7 @@ impl AndroidBuiltInMicrophone {
 
     pub fn process(&mut self, samples: &mut [f32]) {
         for sample in samples {
-            let corrected = self
-                .curve
-                .iter_mut()
-                .fold(*sample, |value, biquad| biquad.process(value));
-            let compressed = self.compressor.process(corrected * GAIN);
+            let compressed = self.compressor.process(self.curve.process(*sample) * GAIN);
             *sample = self.limiter.process(self.leveler.process(compressed));
         }
     }
