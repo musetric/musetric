@@ -18,6 +18,12 @@ use crate::{
     output::SAMPLE_RATE,
 };
 
+#[cfg(feature = "measure")]
+mod levels;
+
+#[cfg(feature = "measure")]
+pub use levels::{Loudness, VoiceLevels};
+
 const RING_FRAMES: usize = 8_192;
 const MOST_CUSHION_FRAMES: usize = RING_FRAMES / 4;
 const READ_FRAMES: usize = 1_024;
@@ -52,6 +58,8 @@ struct Shared {
     long_calls: AtomicU64,
     refused: AtomicBool,
     failed: AtomicBool,
+    #[cfg(feature = "measure")]
+    meters: levels::Meters,
 }
 
 pub struct MonitorWatch {
@@ -73,6 +81,12 @@ impl MonitorWatch {
             refused: shared.refused.load(Ordering::Relaxed),
             failed: shared.failed.load(Ordering::Relaxed),
         }
+    }
+
+    #[cfg(feature = "measure")]
+    #[must_use]
+    pub fn take_levels(&self) -> VoiceLevels {
+        self.shared.meters.take()
     }
 
     pub(crate) fn is_freed(&self) -> bool {
@@ -251,6 +265,8 @@ impl Monitor {
 
     fn store(&mut self, count: usize) {
         let mut broken = 0;
+        #[cfg(feature = "measure")]
+        let mut input = levels::Heard::default();
         for &sample in &self.scratch[..count] {
             let sound = if is_sound(sample) {
                 sample
@@ -258,12 +274,16 @@ impl Monitor {
                 broken += 1;
                 0.0
             };
+            #[cfg(feature = "measure")]
+            input.hear(sound);
             self.ring[ring_index(self.written)] = sound;
             self.written += 1;
         }
         self.shared
             .broken_frames
             .fetch_add(broken, Ordering::Relaxed);
+        #[cfg(feature = "measure")]
+        self.shared.meters.hear_input(&input);
     }
 
     fn break_off(&mut self) {
@@ -380,6 +400,8 @@ impl Monitor {
 
     fn add(&mut self, part: &mut [f32], from: f32, step: f32) -> f32 {
         let mut gain = from;
+        #[cfg(feature = "measure")]
+        let mut mixed = levels::Heard::default();
         let (whole, _) = part.as_chunks_mut::<CHANNELS>();
         for (frame, sample) in whole.iter_mut().zip(&self.mono) {
             gain += step;
@@ -392,11 +414,18 @@ impl Monitor {
                 self.ceiling = room / heard.abs();
             }
             let limited = heard * self.ceiling;
+            #[cfg(feature = "measure")]
+            {
+                mixed.hear(limited);
+                mixed.limit(self.ceiling);
+            }
             for channel in frame {
                 *channel += limited;
             }
             self.ceiling += (FULL_SCALE - self.ceiling) * RELEASE;
         }
+        #[cfg(feature = "measure")]
+        self.shared.meters.hear_mixed(&mixed);
         gain
     }
 

@@ -22,6 +22,13 @@ use crate::{
     worker::{self, Report, Worker},
 };
 
+#[cfg(feature = "measure")]
+use crate::monitor::VoiceLevels;
+
+#[cfg(feature = "measure")]
+const MOST_LEVEL: f32 = 32.0;
+#[cfg(not(feature = "measure"))]
+const MOST_LEVEL: f32 = 1.0;
 const PERIOD: Duration = Duration::from_millis(20);
 const PATIENCE: Duration = Duration::from_secs(3);
 const SETTLE: Duration = Duration::from_millis(150);
@@ -100,6 +107,8 @@ pub struct MonitoringState {
     pub muted: Option<String>,
     pub reopenings: u32,
     pub counts: MonitorCounts,
+    #[cfg(feature = "measure")]
+    pub levels: VoiceLevels,
 }
 
 pub struct Monitoring {
@@ -145,8 +154,8 @@ impl Monitoring {
     }
 
     pub fn set_level(&self, level: f32) -> Result<(), String> {
-        if !(0.0..=1.0).contains(&level) {
-            return Err(format!("a level of {level} is outside 0 to 1"));
+        if !(0.0..=MOST_LEVEL).contains(&level) {
+            return Err(format!("a level of {level} is outside 0 to {MOST_LEVEL}"));
         }
         let mut data = self.data.lock().map_err(|_| POISONED)?;
         data.control
@@ -166,6 +175,14 @@ impl Monitoring {
         self.state
             .lock()
             .map(|state| state.clone())
+            .map_err(|_| POISONED.to_owned())
+    }
+
+    #[cfg(feature = "measure")]
+    pub fn take_levels(&self) -> Result<VoiceLevels, String> {
+        self.state
+            .lock()
+            .map(|mut state| std::mem::take(&mut state.levels))
             .map_err(|_| POISONED.to_owned())
     }
 }
@@ -468,7 +485,11 @@ impl MonitorThread {
                 self.take_back(voice);
                 return None;
             }
-            self.note(|state| state.counts = voice.watch.counts());
+            self.note(|state| {
+                state.counts = voice.watch.counts();
+                #[cfg(feature = "measure")]
+                state.levels.join(voice.watch.take_levels());
+            });
             self.follow_output(&voice, ask, &mut followed);
             if !followed.heard {
                 self.judge(&voice, ask, &mut followed);
