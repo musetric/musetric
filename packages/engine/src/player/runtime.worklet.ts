@@ -4,10 +4,12 @@ import { createPlayerCore } from './playerCore.worklet.js';
 import {
   ackWordCount,
   commandWords,
+  loopTurnWordCount,
   playheadWordCount,
   readAck,
   readLine,
   readLoop,
+  readLoopTurn,
   type TrackVolumes,
   windowWordCount,
 } from './playerWords.cross.js';
@@ -149,6 +151,12 @@ export const createPlayerRuntime = (
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a pass ends
     port.methods.recordingPassEnded({ complete: words[at + 1] === 1 });
     return at + 2;
+  };
+
+  readers[PlayerEventKind.LoopTurned] = (words, at) => {
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once per turn of a loop
+    port.methods.loopTurned(readLoopTurn(words, at));
+    return at + loopTurnWordCount;
   };
 
   const post = () => {

@@ -68,6 +68,9 @@ const createStage = async () => {
       recordingPassEnded: (pass) => {
         told.push(pass.complete ? 'pass ended' : 'pass broken');
       },
+      loopTurned: (turn) => {
+        told.push(`turned ${String(turn.revision)} ${String(turn.fromFrame)}-${String(turn.toFrame)} at ${String(turn.outputFrame)}`);
+      },
       mounted: () => undefined,
       outputClosed: () => undefined,
       failed: (failure) => {
@@ -132,6 +135,29 @@ describe('the native engine behind the ports of the player', () => {
         'pass started',
         'pass broken',
         'flushed 7',
+      ]);
+    });
+    close();
+  });
+
+  it('tells each turn of the loop with the output frame it was heard at', async () => {
+    const { post, told, close } = await createStage();
+    post([
+      PlayerEventKind.LoopTurned,
+      3,
+      4_800,
+      14_400,
+      96_000,
+      PlayerEventKind.LoopTurned,
+      3,
+      4_800,
+      14_400,
+      105_600,
+    ]);
+    await vi.waitFor(() => {
+      expect(told).toEqual([
+        'turned 3 4800-14400 at 96000',
+        'turned 3 4800-14400 at 105600',
       ]);
     });
     close();

@@ -72,6 +72,7 @@ export const playerChannel = createSyncMessageChannel<
       'recordingFlushed',
       'recordingPassStarted',
       'recordingPassEnded',
+      'loopTurned',
       'mounted',
       'failed',
       'outputClosed',

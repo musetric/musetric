@@ -149,7 +149,10 @@ const formatValues = (
   return `${formatSigned(middle, digits)}${unit} (${formatSigned(sorted[0], digits)}…${formatSigned(sorted[sorted.length - 1], digits)}), ${values.length} times`;
 };
 
-export const formatCursorTable = (result: CursorResult) => {
+export const formatCursorTable = (
+  result: CursorResult,
+  toldTurns: number | undefined,
+) => {
   const { run, stop, seek, playSeek, drag, loop, store, buffering } = result;
   const { play, spectrogram, apart } = result;
   const ms = (value: number) => `${Math.round(value)} ms`;
@@ -170,7 +173,7 @@ export const formatCursorTable = (result: CursorResult) => {
     `| The spectrogram apart from the ruler while playing | median ${apart.medianMs.toFixed(1)} ms, the largest ${apart.largestMs.toFixed(1)} ms, of ${apart.count} frames |`,
     `| The spectrogram behind the finger at the release | ${formatValues(spectrogram.behindMs, 0, ' ms')} |`,
     `| The spectrogram ahead of the sound after Play, the largest | ${formatValues(spectrogram.leadMs, 0, ' ms')} |`,
-    `| Loop: turns, steps back, the furthest past its end | ${loop.turns}, ${loop.stepsBack}, ${ms(loop.overshootMs)} |`,
+    `| Loop: turns shown, turns the engine told, steps back, the furthest past its end | ${loop.turns}, ${toldTurns ?? 'none'}, ${loop.stepsBack}, ${ms(loop.overshootMs)} |`,
     `| Changes of the store a second while playing | ${formatValues(store.changesPerSecond, 1, '')} |`,
     `| The cursor waiting for missing pages | ${formatValues(buffering.heldMs, 0, ' ms')} |`,
     '',

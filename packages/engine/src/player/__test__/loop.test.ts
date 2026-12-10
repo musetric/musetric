@@ -1,6 +1,9 @@
 import { type PlayerRangeRepeat } from '@musetric/transport';
 import { describe, expect, it } from 'vitest';
-import { type EngineRange } from '../../protocol.cross.js';
+import {
+  type EngineLoopTurn,
+  type EngineRange,
+} from '../../protocol.cross.js';
 import {
   blockSize,
   burstCenters,
@@ -43,6 +46,7 @@ type PassEvent = 'started' | 'complete' | 'cancelled';
 const listenToPasses = (
   harness: Harness,
   stops: number[] = [],
+  turns: EngineLoopTurn[] = [],
 ): PassEvent[] => {
   const events: PassEvent[] = [];
   harness.player.bindHandlers({
@@ -61,6 +65,9 @@ const listenToPasses = (
     },
     recordingPassEnded: (message) => {
       events.push(message.complete ? 'complete' : 'cancelled');
+    },
+    loopTurned: (message) => {
+      turns.push(message);
     },
     failed: () => undefined,
   });
@@ -86,7 +93,8 @@ const playLoop = async (
 ) => {
   const harness = await createHarness([]);
   const stops: number[] = [];
-  listenToPasses(harness, stops);
+  const turns: EngineLoopTurn[] = [];
+  listenToPasses(harness, stops, turns);
   harness.player.methods.setTempoRatio({ tempoRatio: tempo });
   harness.player.methods.setRange({
     command: 0,
@@ -114,7 +122,7 @@ const playLoop = async (
     played.push(...harness.process(new Float32Array(blockSize)));
   }
   await settle();
-  return { centers: burstCenters(Float32Array.from(played)), stops };
+  return { centers: burstCenters(Float32Array.from(played)), stops, turns };
 };
 
 type PassLoopback = {
@@ -195,6 +203,23 @@ describe('player loop', () => {
         expect(
           Math.abs(center - centers[0] - (expected[index] - expected[0])),
         ).toBeLessThan(timingTolerance);
+      }
+    },
+  );
+
+  it.each([1, 0.8, 1.25])(
+    'tells each turn of the loop once, a loop apart at tempo %f',
+    async (tempo) => {
+      const { turns } = await playLoop(tempo, 3.5);
+      expect(turns).toHaveLength(3);
+      for (const turn of turns) {
+        expect(turn).toMatchObject({ revision: 1, ...loop });
+      }
+      for (const [index, turn] of turns.slice(1).entries()) {
+        const apart = turn.outputFrame - turns[index].outputFrame;
+        expect(Math.abs(apart - loopLength / tempo)).toBeLessThan(
+          timingTolerance,
+        );
       }
     },
   );
