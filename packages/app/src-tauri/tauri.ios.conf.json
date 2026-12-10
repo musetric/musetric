@@ -1,4 +1,7 @@
 {
+  "build": {
+    "features": ["native-engine"]
+  },
   "bundle": {
     "iOS": {
       "minimumSystemVersion": "26.0"
