@@ -26,9 +26,10 @@ When the output changes, playback stops for an output that is gone and follows
 one that took over, and a take stops with it either way
 ([player.md](https://github.com/musetric/headquarters/blob/main/player.md),
 [#1683](https://github.com/musetric/musetric/issues/1683)). The native engine
-decides that itself and the page only follows it, and a take it stops ends with
-the reason `output`; for the browser engine the page decides when it reads the
-devices again (`calibration/index.ts`), and tells a lost output by the one it
+decides that itself, as [its readme](../nativeEngine/readme.md#the-engine-of-an-app)
+says, and the page only follows it: a take it stops ends with the reason
+`output`. For the browser engine the page decides when it reads the devices
+again (`calibration/index.ts`), and tells an output that is gone by the one it
 resolved before missing from the list.
 
 A worker that rests between its uses holds the timer of

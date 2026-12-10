@@ -92,7 +92,7 @@ const resetLostDevices = async (
   });
 };
 
-export type OutputChange = 'lost' | 'takenOver';
+export type OutputChange = 'gone' | 'takenOver';
 
 const readOutputChange = (
   previousOutputDeviceId: string | undefined,
@@ -101,7 +101,7 @@ const readOutputChange = (
   const stays = getRealAudioOutputDevices(devices).some(
     (device) => device.deviceId === previousOutputDeviceId,
   );
-  return previousOutputDeviceId === undefined || stays ? 'takenOver' : 'lost';
+  return previousOutputDeviceId === undefined || stays ? 'takenOver' : 'gone';
 };
 
 export type CalibrationDevicesOptions = {

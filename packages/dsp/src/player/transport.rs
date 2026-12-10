@@ -157,7 +157,7 @@ impl Player {
     }
 
     fn halt(&mut self, frame: f64) {
-        let sound_end = if self.playing && !self.held.frozen {
+        let sound_end = if self.playing && !self.held.any() {
             let started = self.glide.start(
                 self.heard(),
                 self.timeline.render_frame(),

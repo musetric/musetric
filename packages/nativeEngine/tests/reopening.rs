@@ -21,7 +21,7 @@ mod tests {
         calibration::Notice,
         messenger::{Clock, Page},
         native::{Mount, Native, Piece, StemLayout, Take},
-        output::{AudioThread, Failure, Granted, Output, Position},
+        output::{AudioThread, Failure, Granted, Output, OutputChange, Position},
         pages::{Blob, Masters, Sound},
     };
 
@@ -117,6 +117,7 @@ mod tests {
         script: Mutex<VecDeque<Kind>>,
         rest: Mutex<Kind>,
         delay: Mutex<f64>,
+        change: Mutex<OutputChange>,
         failure: Mutex<Option<Failure>>,
         streams: Mutex<Vec<Arc<Mutex<Heard>>>>,
     }
@@ -127,6 +128,7 @@ mod tests {
                 script: Mutex::new(VecDeque::new()),
                 rest: Mutex::new(Kind::Placed),
                 delay: Mutex::new(DELAY),
+                change: Mutex::new(OutputChange::Unknown),
                 failure: Mutex::new(None),
                 streams: Mutex::new(Vec::new()),
             }
@@ -262,6 +264,10 @@ mod tests {
 
         fn describe_failure(code: NonZeroI32) -> String {
             format!("lost with {code}")
+        }
+
+        fn change(&self, _: NonZeroI32) -> OutputChange {
+            *locked(&S::stage().change)
         }
 
         fn granted(&self) -> &Granted {
@@ -595,6 +601,14 @@ mod tests {
         assert!(silent > 500.0, "the first attempt waits for a position");
     }
 
+    scene!(Switched);
+
+    #[test]
+    fn keeps_the_cursor_with_the_sound_on_an_output_that_took_over() {
+        *locked(&Switched::stage().change) = OutputChange::TakenOver;
+        follow_the_cursor::<Switched>(DELAY, DELAY);
+    }
+
     scene!(Later);
 
     #[test]
@@ -694,6 +708,65 @@ mod tests {
         for stream in &locked(&stage.streams)[opened..] {
             assert!(locked(stream).samples.iter().all(|sample| *sample == 0.0));
         }
+    }
+
+    fn within_a_turn(passed: f64) -> f64 {
+        passed - (passed / frames(TURN)).round() * frames(TURN)
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the stream was heard for a few seconds"
+    )]
+    fn last_heard(heard: &Heard) -> f32 {
+        let frame = (heard.lost - heard.opened) * FRAMES_PER_MS - heard.delay;
+        heard.samples[frame as usize - 1]
+    }
+
+    scene!(Unplugged);
+
+    #[test]
+    fn stops_where_it_was_heard_for_an_output_that_is_gone_and_plays_on_from_there() {
+        let stage = Unplugged::stage();
+        *locked(&stage.change) = OutputChange::Gone;
+        let (native, seen) = start::<Unplugged>(9.0 * DELAY);
+        let opened = stage.opened();
+        stage.lose();
+        seen.wait_reopened();
+        thread::sleep(Duration::from_millis(300));
+        let streams = locked(&stage.streams).clone();
+        for stream in &streams[opened..] {
+            assert!(locked(stream).samples.iter().all(|sample| *sample == 0.0));
+        }
+        let heard = last_heard(&locked(&streams[opened - 1]));
+        let line = locked(&seen.lines).last().map(|(_, line)| *line);
+        let stood = line.expect("the page sees the playhead");
+        assert!(stood.rate == 0.0, "the playhead stands");
+        let place = nearest_turn(heard, stood.frame);
+        assert!(
+            (stood.frame - place).abs() < CLOSE,
+            "heard to {place}, stood at {}",
+            stood.frame
+        );
+        assert!(locked(&seen.closures).is_empty());
+        assert!(locked(&seen.failures).is_empty());
+
+        native.remote().play().expect("the play is sent");
+        stage.wait_sound();
+        thread::sleep(Duration::from_millis(100));
+        drop(native);
+        let next = locked(streams.last().expect("an output is open"));
+        let sounds = |sample: &f32| *sample != 0.0;
+        let first = next
+            .samples
+            .iter()
+            .position(sounds)
+            .expect("the song sounds")
+            + FADE;
+        let passed = f64::from(next.samples[first] - heard) * 32_768.0 - frames(FADE);
+        let apart = within_a_turn(passed);
+        assert!(apart.abs() < CLOSE, "{apart} frames apart");
     }
 
     fn frames_between(old: &[f32], new: &[f32]) -> f64 {

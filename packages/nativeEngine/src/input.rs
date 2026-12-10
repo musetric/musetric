@@ -314,7 +314,7 @@ impl InputThread {
 
     fn cut(&self, loss: Cut) {
         let (ended, told) = mpsc::channel();
-        self.takes.send(TakeOrder::Cut(loss, ended)).ok();
+        self.takes.send(TakeOrder::Cut(loss, Some(ended))).ok();
         let began = Instant::now();
         while !self.is_closing() && began.elapsed() < END_LIMIT {
             if told.recv_timeout(PERIOD) == Err(RecvTimeoutError::Disconnected) {

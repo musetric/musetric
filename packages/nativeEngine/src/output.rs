@@ -89,6 +89,13 @@ impl Started {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputChange {
+    Gone,
+    TakenOver,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Position {
     pub frame: i64,
     pub nanos: i64,
@@ -163,6 +170,10 @@ impl AudioThread {
 
     pub(crate) fn pause(&self) {
         self.held_callback().pause();
+    }
+
+    pub(crate) fn records(&self) -> bool {
+        self.held_callback().records()
     }
 
     pub(crate) fn take_changes(&self) {
@@ -277,6 +288,11 @@ pub trait Output: Sized {
     #[must_use]
     fn reopens(_code: NonZeroI32) -> bool {
         false
+    }
+
+    #[must_use]
+    fn change(&self, _code: NonZeroI32) -> OutputChange {
+        OutputChange::Unknown
     }
 
     fn granted(&self) -> &Granted;

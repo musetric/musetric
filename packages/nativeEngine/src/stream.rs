@@ -1,6 +1,6 @@
 use std::{
     num::NonZeroI32,
-    sync::{Arc, atomic::Ordering},
+    sync::{Arc, atomic::Ordering, mpsc::Sender},
     thread,
     time::{Duration, Instant},
 };
@@ -10,9 +10,10 @@ use musetric_dsp::player::Load;
 use crate::{
     messenger::{Clock, Page, Shared},
     output::{
-        AudioThread, Failure, Output, Position, SAMPLE_RATE, Started, frames_to_f64,
+        AudioThread, Failure, Output, OutputChange, Position, SAMPLE_RATE, Started, frames_to_f64,
         nanos_to_frames,
     },
+    take::{Cut, TakeOrder},
 };
 
 const PERIOD: Duration = Duration::from_millis(20);
@@ -49,6 +50,7 @@ struct Loss {
     told: Option<Instant>,
     brief_streams: u32,
     tried: bool,
+    stopped: bool,
 }
 
 impl Loss {
@@ -60,6 +62,14 @@ impl Loss {
             told: None,
             brief_streams: 0,
             tried: false,
+            stopped: false,
+        }
+    }
+
+    fn stopping(self, stopped: bool) -> Self {
+        Self {
+            stopped: self.stopped || stopped,
+            ..self
         }
     }
 
@@ -238,6 +248,7 @@ pub(crate) struct OutputThread {
     pub(crate) audio: AudioThread,
     pub(crate) shared: Arc<Shared>,
     pub(crate) page: Arc<dyn Page>,
+    pub(crate) takes: Sender<TakeOrder>,
 }
 
 impl OutputThread {
@@ -400,11 +411,13 @@ impl OutputThread {
             heard: stream.heard,
             underruns: stream.all_underruns(),
         };
+        let failed = reason.is_some();
         let loss = reason.filter(|_| !silent).map(|found| match stream.lost {
             Some(before) => before.again(found),
             None => Loss::now(found),
         });
         stream.audio.leave_turn();
+        let stopped = failed && self.meet_change(&stream.output, stream.failure.code());
         drop(stream.output);
         let Some(found) = loss else {
             if let Ok(mut held) = self.shared.started.lock() {
@@ -412,7 +425,20 @@ impl OutputThread {
             }
             return self.open_for_play(closed);
         };
-        self.open_again(closed, found)
+        self.open_again(closed, found.stopping(stopped))
+    }
+
+    fn meet_change<O: Output>(&self, output: &O, code: Option<NonZeroI32>) -> bool {
+        let change = code.map_or(OutputChange::Unknown, |found| output.change(found));
+        let records = self.audio.records();
+        let stops = (records || change == OutputChange::Gone) && self.audio.plays();
+        if stops {
+            self.audio.pause();
+        }
+        if records {
+            self.takes.send(TakeOrder::Cut(Cut::Output, None)).ok();
+        }
+        stops
     }
 
     fn open_for_play<O: Output>(&self, closed: Closed) -> Option<Stream<O>> {
@@ -490,8 +516,13 @@ impl OutputThread {
         } else {
             ""
         };
+        let back = if lost.stopped {
+            "so the song stopped, and the output opened again"
+        } else {
+            "and the sound came back"
+        };
         self.page.reopened(&format!(
-            "{}, and the sound came back in {} ms{in_all} through {}",
+            "{}, {back} in {} ms{in_all} through {}",
             lost.reason,
             stream.sounds.duration_since(lost.at).as_millis(),
             stream.started().describe()
