@@ -17,6 +17,7 @@ port.bindBoot((message) => {
       stretchModule: message.stretchModule,
       captureModule: message.captureModule,
       sampleRate: message.sampleRate,
+      keepAwake: message.keepAwake,
       port,
       spectrogramPort: spectrogramDataChannel.outbound(message.spectrogramPort),
     });

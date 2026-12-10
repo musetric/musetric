@@ -33,7 +33,7 @@ const createReaders = () => {
     });
     return port1;
   });
-  return createStemPageReaders();
+  return createStemPageReaders(false);
 };
 
 afterEach(() => {

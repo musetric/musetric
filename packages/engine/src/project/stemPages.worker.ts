@@ -1,6 +1,9 @@
 import { type MasterPages, openMasterPages } from '@musetric/audio/decoder';
 import { getMasterAudioRange } from '../audioRequest/audioRequest.worker.js';
-import { createAwakeWorker } from '../common/awakeWorker.worker.js';
+import {
+  type AwakeWorker,
+  createAwakeWorker,
+} from '../common/awakeWorker.worker.js';
 import { stemPagesChannel, type StemPagesOpen } from './stemPages.cross.js';
 
 const describe = (error: unknown): string =>
@@ -13,7 +16,7 @@ type QueuedRead = {
 
 const serveStemPages = (): void => {
   const port = stemPagesChannel.inbound(self);
-  const awakeWorker = createAwakeWorker();
+  let awakeWorker: AwakeWorker | undefined = undefined;
   let opened: MasterPages | undefined = undefined;
   const requests = new Map<number, AbortController>();
   const queue: QueuedRead[] = [];
@@ -71,11 +74,12 @@ const serveStemPages = (): void => {
 
   port.bindHandlers({
     open: (message) => {
+      awakeWorker ??= createAwakeWorker(message.keepAwake);
       awakeWorker.setActive(true);
       void openMaster(message);
     },
     close: () => {
-      awakeWorker.setActive(false);
+      awakeWorker?.setActive(false);
       opened?.free();
       opened = undefined;
     },

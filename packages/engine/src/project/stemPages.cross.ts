@@ -6,6 +6,7 @@ export type StemPagesOpen = {
   projectId: number;
   stem: StemType;
   sampleRate: number;
+  keepAwake: boolean;
 };
 
 export type StemPagesInfo = {

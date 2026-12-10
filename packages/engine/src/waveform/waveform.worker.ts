@@ -19,9 +19,10 @@ self.addEventListener('error', reportError);
 self.addEventListener('unhandledrejection', reportError);
 self.addEventListener('messageerror', reportError);
 
-port.bindBoot(() => {
+port.bindBoot((message) => {
   createWaveformRuntime({
     port,
+    keepAwake: message.keepAwake,
   });
   port.methods.booted();
 });

@@ -34,6 +34,7 @@ export type CreateProjectAudioOptions = {
     typeof spectrogramDataChannel.outbound<MessagePort>
   >;
   livePreview: Pick<LivePreview, 'show' | 'place' | 'clear'>;
+  keepAwake: boolean;
 };
 
 export type ProjectAudio = {
@@ -68,7 +69,7 @@ type Reload = {
 export const createProjectAudio = (
   options: CreateProjectAudioOptions,
 ): ProjectAudio => {
-  const { spectrogramPort, livePreview } = options;
+  const { spectrogramPort, livePreview, keepAwake } = options;
   let playerPort: PlayerPort | undefined = undefined;
   let playerOwnsPages = false;
   let readers: StemPageReaders | undefined = undefined;
@@ -244,7 +245,7 @@ export const createProjectAudio = (
     mount: async (message, signal) => {
       const { projectId, sampleRate } = message;
       const recordingId = activeRecordingId;
-      readers ??= createStemPageReaders();
+      readers ??= createStemPageReaders(keepAwake);
       const current = readers;
       pageReads?.close();
       pageReads = undefined;

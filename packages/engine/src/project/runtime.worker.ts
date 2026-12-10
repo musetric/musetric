@@ -30,6 +30,7 @@ export type CreateProjectWorkerRuntimeOptions = {
   stretchModule: WebAssembly.Module;
   captureModule: WebAssembly.Module;
   sampleRate: number;
+  keepAwake: boolean;
   port: ReturnType<typeof engineProjectChannel.inbound<MessagePortLike>>;
   spectrogramPort: ReturnType<
     typeof spectrogramDataChannel.outbound<MessagePort>
@@ -39,10 +40,10 @@ export type CreateProjectWorkerRuntimeOptions = {
 export const createProjectWorkerRuntime = (
   options: CreateProjectWorkerRuntimeOptions,
 ): void => {
-  const { port, spectrogramPort, sampleRate } = options;
+  const { port, spectrogramPort, sampleRate, keepAwake } = options;
   initSync({ module: options.stretchModule });
 
-  const awakeWorker = createAwakeWorker();
+  const awakeWorker = createAwakeWorker(keepAwake);
 
   const playhead = createPlayhead(sampleRate);
   const livePreview = createLivePreview({
@@ -56,7 +57,11 @@ export const createProjectWorkerRuntime = (
     },
   });
 
-  const audio = createProjectAudio({ spectrogramPort, livePreview });
+  const audio = createProjectAudio({
+    spectrogramPort,
+    livePreview,
+    keepAwake,
+  });
 
   const recordingList = createRecordingList({ port, audio });
 
