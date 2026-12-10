@@ -1,11 +1,14 @@
 import { type EngineAudioOutput } from '../audioOutput/index.js';
+import { type EngineAudioSession } from '../audioSession/engineAudioSession.js';
 import { type NativeBridge } from './bridge.js';
 
 const measure = import.meta.env.frontendMeasure === 'true';
 
 export const createNativeAudioOutput = (
   bridge: NativeBridge,
+  findNativeOutput: EngineAudioSession['findNativeOutput'],
 ): EngineAudioOutput => {
+  let deviceId: string | undefined = undefined;
   let gainDb = 0;
   return {
     getOutputNode: () => {
@@ -22,10 +25,15 @@ export const createNativeAudioOutput = (
           readDb: () => gainDb,
         }
       : undefined,
-    supportsDeviceSelection: false,
+    supportsDeviceSelection: findNativeOutput !== undefined,
     decidesOutputChanges: true,
-    getDeviceId: () => undefined,
-    setDeviceId: async () => Promise.resolve(),
+    getDeviceId: () => deviceId,
+    setDeviceId: async (next) => {
+      await bridge.chooseOutput(
+        next === undefined ? undefined : await findNativeOutput?.(next),
+      );
+      deviceId = next;
+    },
     play: async () => Promise.resolve(),
     attach: async () => Promise.resolve(),
   };

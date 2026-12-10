@@ -267,7 +267,12 @@ impl Output for AAudio {
         now.tv_sec * 1_000_000_000 + now.tv_nsec
     }
 
-    fn open(attempt: Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String> {
+    fn open(
+        attempt: Attempt,
+        _device_id: Option<&str>,
+        audio: AudioThread,
+        failure: Failure,
+    ) -> Result<Self, String> {
         let driven = Driven::kept_for_good(audio, failure);
         let stream = unsafe { open_stream(attempt, driven) }.map_err(|error| {
             driven.silence();

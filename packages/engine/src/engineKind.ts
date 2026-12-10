@@ -30,7 +30,7 @@ export type EngineKindParts = {
   card: EngineCard;
   outputClock: EngineOutputClock;
   outputClockBasis?: OutputClockBasis;
-  createAudioOutput: (routesOutputBySystem: boolean) => EngineAudioOutput;
+  createAudioOutput: (audioSession: EngineAudioSession) => EngineAudioOutput;
   createAudioThread: (
     audioOutput: EngineAudioOutput,
     compileStretch: CompileStretch,
@@ -57,8 +57,11 @@ export const createBrowserEngineParts = (
     card: 'page',
     outputClock,
     outputClockBasis,
-    createAudioOutput: (routesOutputBySystem) =>
-      createEngineAudioOutput(getContext(), routesOutputBySystem),
+    createAudioOutput: (audioSession) =>
+      createEngineAudioOutput(
+        getContext(),
+        audioSession.routesOutputBySystem === true,
+      ),
     createAudioThread: (audioOutput, compileStretch) =>
       createWorkletAudioThread({ getContext, audioOutput, compileStretch }),
     createCalibration: (audioOutput) =>

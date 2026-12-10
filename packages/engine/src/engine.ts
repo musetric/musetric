@@ -144,9 +144,7 @@ export const createEngine = (): Engine => {
   );
   const audioSession =
     parts.hearThroughEngine?.(systemSession, capturedTap) ?? systemSession;
-  const audioOutput = parts.createAudioOutput(
-    audioSession.routesOutputBySystem === true,
-  );
+  const audioOutput = parts.createAudioOutput(audioSession);
   const features: Record<EngineFeature, boolean> = {
     monitoring: typeof parts.monitoring !== 'string',
     outputChoice: audioOutput.supportsDeviceSelection,

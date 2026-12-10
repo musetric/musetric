@@ -26,7 +26,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 69;
+const STAGES: usize = 74;
 pub(crate) const MICROPHONE: u64 = 1;
 pub(crate) const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
@@ -227,7 +227,7 @@ impl<const N: usize> Output for Speaker<N> {
         nanos_at(STAGE[N].written.load(SeqCst))
     }
 
-    fn open((): (), audio: AudioThread, failure: Failure) -> Result<Self, String> {
+    fn open((): (), _: Option<&str>, audio: AudioThread, failure: Failure) -> Result<Self, String> {
         *held(&STAGE[N].output_failure) = Some(failure.clone());
         held(&STAGE[N].openings).push(STAGE[N].played_frames());
         while STAGE[N].opening_held.load(SeqCst) {
@@ -536,7 +536,7 @@ impl<const N: usize> Studio<N> {
     pub(crate) fn open() -> Self {
         let page = Arc::new(Listener::default());
         let posted = Arc::clone(&page) as Arc<dyn Page>;
-        let native = Native::start::<Speaker<N>>(Arc::new(Silence), posted, None)
+        let native = Native::start::<Speaker<N>>(Arc::new(Silence), posted, None, None)
             .expect("the speaker opens");
         let (losing, lost) = mpsc::channel();
         let (moving, moved) = mpsc::channel();

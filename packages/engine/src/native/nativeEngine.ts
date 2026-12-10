@@ -20,7 +20,8 @@ export const createNativeEngineParts = (
         ? 'page'
         : 'engine',
     outputClock,
-    createAudioOutput: () => createNativeAudioOutput(bridge),
+    createAudioOutput: (audioSession) =>
+      createNativeAudioOutput(bridge, audioSession.findNativeOutput),
     createAudioThread: () =>
       createNativeAudioThread({ bridge, outputClock, sampleRate }),
     hearThroughEngine: (system, tap) =>

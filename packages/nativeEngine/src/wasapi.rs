@@ -14,10 +14,10 @@ use std::{
 
 use musetric_dsp::BoxedError;
 use wasapi::{
-    AudioClient, AudioClientProperties, AudioClock, AudioRenderClient, DeviceEnumerator,
-    DeviceEventCallbacks, DeviceEventRegistration, Direction, Handle, Role, SampleType,
-    StreamCategory, StreamMode, StreamOption, TimingMode, WasapiError, WaveFormat, deinitialize,
-    initialize_mta,
+    AudioClient, AudioClientProperties, AudioClock, AudioRenderClient, Device, DeviceEnumerator,
+    DeviceEventCallbacks, DeviceEventRegistration, DeviceState, Direction, Handle, Role,
+    SampleType, StreamCategory, StreamMode, StreamOption, TimingMode, WasapiError, WaveFormat,
+    deinitialize, initialize_mta,
 };
 use windows::{
     Win32::Foundation::{E_FAIL, S_FALSE},
@@ -86,15 +86,22 @@ impl Output for Wasapi {
         counter_nanos()
     }
 
-    fn open(attempt: Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String> {
+    fn open(
+        attempt: Attempt,
+        device_id: Option<&str>,
+        audio: AudioThread,
+        failure: Failure,
+    ) -> Result<Self, String> {
         let shared = Arc::new(Shared::default());
         let held = Arc::clone(&shared);
+        let chosen = device_id.map(str::to_owned);
         let (report, opened) = mpsc::channel();
         let thread = thread::Builder::new()
             .name(AUDIO_THREAD.to_owned())
             .spawn(move || {
                 let _apartment = Apartment::enter();
-                let stream = Stream::open(attempt, held, audio, &failure);
+                let stream = Endpoint::find(chosen.as_deref(), &failure)
+                    .and_then(|endpoint| Stream::open(attempt, endpoint, held, audio));
                 play(stream, &report, &failure);
             })
             .map_err(|error| error.to_string())?;
@@ -110,6 +117,14 @@ impl Output for Wasapi {
                 Err(reason)
             }
         }
+    }
+
+    fn has_device(device_id: &str) -> bool {
+        let _apartment = Apartment::enter();
+        DeviceEnumerator::new()
+            .and_then(|devices| devices.get_device(device_id))
+            .and_then(|device| device.get_state())
+            .is_ok_and(|state| state == DeviceState::Active)
     }
 
     fn describe_failure(code: NonZeroI32) -> String {
@@ -285,25 +300,42 @@ fn initialize(attempt: Attempt, client: &mut AudioClient) -> Result<Option<u32>,
     }
 }
 
+struct Endpoint {
+    device: Device,
+    watch: Option<DeviceEventRegistration>,
+}
+
+impl Endpoint {
+    fn find(chosen: Option<&str>, failure: &Failure) -> Result<Self, BoxedError> {
+        let devices = DeviceEnumerator::new()?;
+        let opened = Arc::new(OnceLock::new());
+        let (device, watch) = if let Some(id) = chosen {
+            (devices.get_device(id)?, None)
+        } else {
+            let watch = watch_default(&devices, Arc::clone(&opened), failure)
+                .inspect_err(|error| {
+                    log::warn!(
+                        "the output does not follow the default: {}",
+                        describe_error(error)
+                    );
+                })
+                .ok();
+            (devices.get_default_device(Direction::Render)?, watch)
+        };
+        opened.set(device.get_id()?).ok();
+        Ok(Self { device, watch })
+    }
+}
+
 impl Stream {
     fn open(
         attempt: Attempt,
+        endpoint: Endpoint,
         shared: Arc<Shared>,
         audio: AudioThread,
-        failure: &Failure,
     ) -> Result<(Self, Granted), BoxedError> {
-        let devices = DeviceEnumerator::new()?;
-        let opened = Arc::new(OnceLock::new());
-        let watch = watch_default(&devices, Arc::clone(&opened), failure)
-            .inspect_err(|error| {
-                log::warn!(
-                    "the output does not follow the default: {}",
-                    describe_error(error)
-                );
-            })
-            .ok();
-        let device = devices.get_default_device(Direction::Render)?;
-        opened.set(device.get_id()?).ok();
+        let Endpoint { device, watch } = endpoint;
+        let name = device.get_friendlyname()?;
         let ((client, given), raw) = raw_or_usual("output", |raw| {
             let mut client = device.get_iaudioclient()?;
             client.set_properties(properties(raw))?;
@@ -353,8 +385,8 @@ impl Stream {
         };
         let mode = mode_of(raw);
         let granted = Granted {
-            path: format!("WASAPI shared {mode}, {way}{priority}"),
-            device_id: None,
+            path: format!("WASAPI shared {mode}, {way}{priority}, on {name}"),
+            device_id: Some(device.get_id()?),
             burst_frames: period.cast_signed(),
             buffer_frames: kept.cast_signed(),
             capacity_frames: (buffer / period * period).cast_signed(),

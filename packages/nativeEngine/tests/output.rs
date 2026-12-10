@@ -55,6 +55,8 @@ mod tests {
         loud: AtomicBool,
         refusing: AtomicBool,
         placeless: AtomicBool,
+        listed: AtomicBool,
+        devices: Mutex<Vec<Option<String>>>,
         now: AtomicI64,
         rests: AtomicI32,
         opening_held: AtomicBool,
@@ -72,6 +74,8 @@ mod tests {
                 loud: AtomicBool::new(false),
                 refusing: AtomicBool::new(false),
                 placeless: AtomicBool::new(false),
+                listed: AtomicBool::new(true),
+                devices: Mutex::new(Vec::new()),
                 now: AtomicI64::new(0),
                 rests: AtomicI32::new(0),
                 opening_held: AtomicBool::new(false),
@@ -84,6 +88,10 @@ mod tests {
 
         fn log(&self) -> Vec<&'static str> {
             locked(&self.log).clone()
+        }
+
+        fn devices(&self) -> Vec<Option<String>> {
+            locked(&self.devices).clone()
         }
 
         fn lose(&self) {
@@ -185,9 +193,15 @@ mod tests {
             S::stage().now.load(Ordering::SeqCst)
         }
 
-        fn open(attempt: Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String> {
+        fn open(
+            attempt: Attempt,
+            device_id: Option<&str>,
+            audio: AudioThread,
+            failure: Failure,
+        ) -> Result<Self, String> {
             let stage = S::stage();
             stage.note("open");
+            locked(&stage.devices).push(device_id.map(str::to_owned));
             while stage.opening_held.load(Ordering::SeqCst) {
                 thread::sleep(Duration::from_millis(1));
             }
@@ -222,6 +236,10 @@ mod tests {
                 player: Some(thread::spawn(move || player.run())),
                 scene: PhantomData,
             })
+        }
+
+        fn has_device(_device_id: &str) -> bool {
+            S::stage().listed.load(Ordering::SeqCst)
         }
 
         fn describe_failure(code: NonZeroI32) -> String {
@@ -395,11 +413,20 @@ mod tests {
     }
 
     fn start<S: Scene>() -> (Native, Arc<Seen>) {
+        start_on::<S>(None)
+    }
+
+    fn start_on<S: Scene>(device_id: Option<&str>) -> (Native, Arc<Seen>) {
         let seen = Arc::new(Seen::default());
         let page = Arc::clone(&seen) as Arc<dyn Page>;
         let card = Arc::clone(&seen) as Arc<dyn Card>;
-        let native = Native::start::<Fake<S>>(Arc::new(NoMasters), page, Some(card))
-            .expect("an attempt plays");
+        let native = Native::start::<Fake<S>>(
+            Arc::new(NoMasters),
+            page,
+            Some(card),
+            device_id.map(str::to_owned),
+        )
+        .expect("an attempt plays");
         (native, seen)
     }
 
@@ -759,6 +786,129 @@ mod tests {
         assert!(!stage.sounds_for(ONCE), "nothing plays by itself");
         remote.play().expect("the play is sent");
         stage.wait_sound();
+        assert_eq!(seen.failures(), Vec::<String>::new());
+        drop(native);
+    }
+
+    fn choose(native: &Native, device_id: Option<&str>) -> Result<(), String> {
+        native
+            .choose_output(device_id.map(str::to_owned))
+            .expect("the choice is sent")
+            .recv_timeout(PATIENCE)
+            .expect("the output thread answers")
+    }
+
+    fn named(devices: &[Option<&str>]) -> Vec<Option<String>> {
+        devices
+            .iter()
+            .map(|device| device.map(str::to_owned))
+            .collect()
+    }
+
+    scene!(Chosen, &[Attempt::Played]);
+
+    #[test]
+    fn plays_on_the_chosen_output_and_on_the_default_without_one() {
+        let stage = Chosen::stage();
+        let (native, seen) = start_on::<Chosen>(Some("headset"));
+        mount_clicks(&native);
+        play(&native, 1.0);
+        stage.wait_sound();
+
+        assert_eq!(choose(&native, Some("speakers")), Ok(()));
+        seen.wait_reopened(1);
+        stage.wait_sound();
+        let report = seen.reopened().concat();
+        assert!(
+            report.starts_with("another output was chosen, and the sound came back in "),
+            "{report}"
+        );
+        assert_eq!(choose(&native, Some("speakers")), Ok(()));
+        assert_eq!(choose(&native, None), Ok(()));
+        seen.wait_reopened(2);
+        stage.wait_sound();
+
+        assert_eq!(
+            stage.devices(),
+            named(&[Some("headset"), Some("speakers"), None]),
+            "the same choice again opens nothing"
+        );
+        assert_eq!(stage.log(), ["open", "close", "open", "close", "open"]);
+        assert_eq!(seen.failures(), Vec::<String>::new());
+        drop(native);
+    }
+
+    scene!(Unlisted, &[Attempt::Played]);
+
+    #[test]
+    fn plays_on_the_default_while_the_chosen_output_is_gone() {
+        let stage = Unlisted::stage();
+        let (native, seen) = start_on::<Unlisted>(Some("headset"));
+        mount_clicks(&native);
+        play(&native, 1.0);
+        stage.wait_sound();
+
+        stage.listed.store(false, Ordering::SeqCst);
+        stage.lose();
+        seen.wait_reopened(1);
+        stage.wait_sound();
+        stage.listed.store(true, Ordering::SeqCst);
+        stage.lose();
+        seen.wait_reopened(2);
+        stage.wait_sound();
+
+        assert_eq!(
+            stage.devices(),
+            named(&[Some("headset"), None, Some("headset")]),
+            "each opening takes the chosen output while the system has it"
+        );
+        assert_eq!(seen.closures(), Vec::<String>::new());
+        assert_eq!(seen.failures(), Vec::<String>::new());
+        drop(native);
+    }
+
+    scene!(Unopened, &[Attempt::Played]);
+
+    #[test]
+    fn goes_back_to_the_output_before_when_the_chosen_one_does_not_open() {
+        let stage = Unopened::stage();
+        let (native, seen) = start::<Unopened>();
+        mount_clicks(&native);
+        play(&native, 1.0);
+        stage.wait_sound();
+
+        stage.refusing.store(true, Ordering::SeqCst);
+        assert_eq!(choose(&native, Some("broken")), Err("refused".to_owned()));
+        stage.refusing.store(false, Ordering::SeqCst);
+        seen.wait_reopened(1);
+        stage.wait_sound();
+
+        let devices = stage.devices();
+        assert_eq!(devices[..2], named(&[None, Some("broken")]));
+        assert!(
+            devices[2..].iter().all(Option::is_none),
+            "the output before is opened again: {devices:?}"
+        );
+        assert_eq!(seen.failures(), Vec::<String>::new());
+        drop(native);
+    }
+
+    scene!(Kept, &[Attempt::Played], Some(REST));
+
+    #[test]
+    fn keeps_a_choice_made_at_rest_for_the_next_play() {
+        let stage = Kept::stage();
+        let (native, seen) = start::<Kept>();
+        wait_until("the output is closed", || stage.log() == ["open", "close"]);
+
+        assert_eq!(choose(&native, Some("headset")), Ok(()));
+        thread::sleep(ONCE);
+        assert_eq!(stage.log().len(), 2, "a choice at rest opens nothing");
+        mount_clicks(&native);
+        play(&native, 1.0);
+        stage.wait_sound();
+
+        assert_eq!(stage.devices(), named(&[None, Some("headset")]));
         assert_eq!(seen.failures(), Vec::<String>::new());
         drop(native);
     }
