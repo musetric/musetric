@@ -199,6 +199,9 @@ impl Player {
             Command::SetOutputOffset(offset) => self.output_offset = Some(offset),
             Command::Mount { frame_count } => self.mount(frame_count),
             Command::Unmount => self.unmount(),
+            Command::MoveRun { run, shift } => {
+                self.recording.move_run(run, shift);
+            }
         }
     }
 
@@ -298,6 +301,10 @@ impl Player {
 
     fn follow_recording(&mut self, rolls: bool) {
         let latency = round_trip(self.input_latency, self.output_latency);
+        if rolls && !self.recording.rolls() {
+            let placement = self.placement();
+            self.recording.resume(placement.frame, &placement);
+        }
         self.recording.follow(rolls, latency);
     }
 

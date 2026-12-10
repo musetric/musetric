@@ -1,6 +1,6 @@
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import { nativeEngineChosen } from '../native/bridge.js';
-import { createAndroidAudioSession, readAndroidMicrophone } from './android.js';
+import { createAndroidAudioSession, readAndroidAudio } from './android.js';
 import { createDesktopAudioSession, hasDesktopMicrophone } from './desktop.js';
 import { type EngineAudioSession } from './engineAudioSession.js';
 import { createEngineDevices } from './engineDevices.js';
@@ -17,14 +17,9 @@ export const createEngineAudioSession = (
   listeners: CapturedListeners,
 ): EngineAudioSession => {
   const { onCaptured } = listeners;
-  const android = readAndroidMicrophone();
+  const android = readAndroidAudio();
   if (android) {
-    return createAndroidAudioSession(
-      getContext,
-      outputClock,
-      android,
-      listeners,
-    );
+    return createAndroidAudioSession(android);
   }
   const handler = readNativeMicrophoneHandler();
   if (handler) {

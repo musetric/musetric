@@ -7,8 +7,14 @@ import {
   recordingLatencyCalibrationClickVerdicts,
   recordingLatencyCalibrationOutcomeKinds,
 } from '../calibration/protocol.cross.js';
+import { type MonitoringBridge } from '../monitoring/protocol.js';
 import { type HostedTakeStart } from '../project/protocol.cross.js';
 import { type EngineRange } from '../protocol.cross.js';
+import {
+  createMonitoringBridge,
+  monitoringLostSchema,
+  monitoringSchema,
+} from './monitoringBridge.js';
 
 const openedSchema = z.object({
   output: z.string(),
@@ -84,8 +90,9 @@ const calibrationSchema = z.object({
       kind: z.literal('done'),
       verdicts: z.array(verdictSchema),
       outcome: outcomeSchema,
+      roundTripFrameCount: z.number().optional(),
     }),
-    z.object({ kind: z.literal('failed') }),
+    z.object({ kind: z.literal('failed'), reason: z.string() }),
   ]),
 });
 
@@ -96,6 +103,18 @@ const eventSchema = z.union([
   z.object({ type: z.literal('closed'), reason: z.string() }),
   z.object({ type: z.literal('ask'), number: z.number() }),
   z.object({ type: z.literal('inputLevel'), level: z.number() }),
+  z.object({
+    type: z.literal('roundTrip'),
+    microphone: z.number(),
+    latencyFrames: z.number(),
+  }),
+  z.object({
+    type: z.literal('microphoneLost'),
+    microphone: z.number(),
+    reason: z.string(),
+  }),
+  monitoringSchema,
+  monitoringLostSchema,
   calibrationSchema,
   takeEndedSchema,
   loopTryEndedSchema,
@@ -103,6 +122,7 @@ const eventSchema = z.union([
 ]);
 
 const openedInputSchema = z.object({
+  microphone: z.number(),
   deviceId: z.string(),
   latencyFrames: z.number(),
 });
@@ -211,7 +231,7 @@ export type NativeTakeStart = HostedTakeStart & {
   frameCount: number;
 };
 
-export type NativeBridge = {
+export type NativeBridge = MonitoringBridge & {
   open: () => Promise<NativeOpened>;
   close: () => Promise<void>;
   listen: (listener: (event: NativeEvent) => void) => () => void;
@@ -229,7 +249,7 @@ export type NativeBridge = {
     deviceId: string | undefined,
     phone: NativePhone,
   ) => Promise<NativeOpenedInput>;
-  closeMicrophone: () => Promise<void>;
+  closeMicrophone: (microphone: number) => Promise<void>;
   setInputGain: (gain: number) => Promise<void>;
   startTake: (words: number[], take: NativeTakeStart) => Promise<void>;
   startLoopTry: (
@@ -249,9 +269,25 @@ export type NativeBridge = {
 export const createNativeBridge = (): NativeBridge => {
   const request = createRequest();
   const requestInput = createRequest();
+  const requestMonitoring = createRequest();
   const listeners = new Set<(event: NativeEvent) => void>();
-  let measureGain: number | undefined = undefined;
+  const listen = (listener: (event: NativeEvent) => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+  const openedListeners = new Set<() => void>();
+  const listenOpened = (listener: () => void) => {
+    openedListeners.add(listener);
+    return () => {
+      openedListeners.delete(listener);
+    };
+  };
+  let measureGain: number | undefined =
+    import.meta.env.frontendMeasure === 'true' ? 1 : undefined;
   return {
+    ...createMonitoringBridge(requestMonitoring, listen, listenOpened),
     open: async () => {
       const channel = new Channel<unknown>();
       channel.onmessage = (message) => {
@@ -267,6 +303,9 @@ export const createNativeBridge = (): NativeBridge => {
       const opened = openedSchema.parse(
         await request('open', { onEvent: channel }),
       );
+      for (const listener of openedListeners) {
+        listener();
+      }
       if (measureGain !== undefined) {
         await request('measure', { gain: measureGain, fault: false });
       }
@@ -275,12 +314,7 @@ export const createNativeBridge = (): NativeBridge => {
     close: async () => {
       await request('close');
     },
-    listen: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    listen,
     command: async (words) => {
       await request('command', { words });
     },
@@ -309,8 +343,8 @@ export const createNativeBridge = (): NativeBridge => {
       openedInputSchema.parse(
         await requestInput('open_microphone', { deviceId, phone }),
       ),
-    closeMicrophone: async () => {
-      await requestInput('close_microphone');
+    closeMicrophone: async (microphone) => {
+      await requestInput('close_microphone', { microphone });
     },
     setInputGain: async (gain) => {
       await requestInput('set_input_gain', { gain });

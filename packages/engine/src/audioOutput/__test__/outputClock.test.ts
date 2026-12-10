@@ -1,116 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEngineOutputClock } from '../outputClock.js';
-
-const heardDelay = 0.07;
-
-// eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-const fake = <Type>(value: object): Type => value as Type;
-
-type ReportContextTime = (currentTime: number, nowMs: number) => number;
-
-const createFakeContext = (quantum = 0) => {
-  const listeners = new Map<string, (() => void)[]>();
-  let state: AudioContextState = 'running';
-  let frozenTime = 10;
-  let runStartMs = performance.now();
-  let reportContextTime: ReportContextTime | undefined = undefined;
-  let reporting = true;
-  let standing: { elapsed: number; timestamp: AudioTimestamp } | undefined =
-    undefined;
-  const readElapsed = () => {
-    if (state !== 'running') {
-      return 0;
-    }
-    return standing
-      ? standing.elapsed
-      : (performance.now() - runStartMs) / 1000;
-  };
-  const readRenderedTime = () => frozenTime + readElapsed();
-  const readCurrentTime = () =>
-    quantum > 0
-      ? frozenTime + Math.ceil(readElapsed() / quantum) * quantum
-      : readRenderedTime();
-  const emit = (type: string) => {
-    for (const listener of listeners.get(type) ?? []) {
-      listener();
-    }
-  };
-  const readTimestamp = (): AudioTimestamp =>
-    reporting
-      ? {
-          contextTime: reportContextTime
-            ? reportContextTime(readRenderedTime(), performance.now())
-            : readRenderedTime() - heardDelay,
-          performanceTime: performance.now(),
-        }
-      : { contextTime: 0, performanceTime: 0 };
-  const context = fake<AudioContext>({
-    get state() {
-      return state;
-    },
-    get currentTime() {
-      return readCurrentTime();
-    },
-    get outputLatency() {
-      return reporting ? 0.05 : 0;
-    },
-    baseLatency: 0.02,
-    getOutputTimestamp: () => standing?.timestamp ?? readTimestamp(),
-    addEventListener: (type: string, listener: () => void) => {
-      listeners.set(type, [...(listeners.get(type) ?? []), listener]);
-    },
-  });
-  return {
-    context,
-    suspend: () => {
-      frozenTime = readCurrentTime();
-      state = 'suspended';
-      emit('statechange');
-    },
-    resume: () => {
-      runStartMs = performance.now();
-      state = 'running';
-      emit('statechange');
-    },
-    report: (next: ReportContextTime) => {
-      reportContextTime = next;
-    },
-    setReporting: (next: boolean) => {
-      reporting = next;
-    },
-    changeSink: () => {
-      emit('sinkchange');
-    },
-    lose: (seconds: number) => {
-      frozenTime -= seconds;
-    },
-    stand: () => {
-      standing = { elapsed: readElapsed(), timestamp: readTimestamp() };
-    },
-    move: () => {
-      if (standing) {
-        runStartMs = performance.now() - standing.elapsed * 1000;
-        standing = undefined;
-      }
-    },
-    heardClockOffset: (delay: number) =>
-      readRenderedTime() -
-      delay -
-      (performance.timeOrigin + performance.now()) / 1000,
-  };
-};
-
-const expectHeard = (
-  fakeContext: ReturnType<typeof createFakeContext>,
-  reading: { renderAhead: number; clockOffset: number } | undefined,
-  delay: number,
-) => {
-  expect(reading?.renderAhead).toBeCloseTo(delay, 3);
-  expect(reading?.clockOffset).toBeCloseTo(
-    fakeContext.heardClockOffset(delay),
-    3,
-  );
-};
+import {
+  createFakeContext,
+  expectHeard,
+  heardDelay,
+} from './fakeOutputContext.js';
 
 beforeEach(() => {
   vi.useFakeTimers({
@@ -133,7 +27,7 @@ describe('engine output clock', () => {
   it('rests with the delay the output tells after its start, not with the first one', () => {
     const fakeContext = createFakeContext();
     fakeContext.suspend();
-    const clock = createEngineOutputClock(fakeContext.context);
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
     clock.setActive(false);
     fakeContext.setReporting(false);
     fakeContext.resume();
@@ -146,7 +40,7 @@ describe('engine output clock', () => {
 
   it('keeps the delay from before a suspend while the timestamp after the resume is short', () => {
     const fakeContext = createFakeContext();
-    const clock = createEngineOutputClock(fakeContext.context);
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
     vi.advanceTimersByTime(3000);
     expectHeard(fakeContext, clock.read(), heardDelay);
 
@@ -161,7 +55,7 @@ describe('engine output clock', () => {
 
   it('follows the timestamp again once it agrees with the delay it keeps', () => {
     const fakeContext = createFakeContext();
-    const clock = createEngineOutputClock(fakeContext.context);
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
     vi.advanceTimersByTime(3000);
     fakeContext.suspend();
     vi.advanceTimersByTime(4500);
@@ -183,7 +77,7 @@ describe('engine output clock', () => {
 
   it('keeps the delay when the timestamp after the resume comes near it only for a moment', () => {
     const fakeContext = createFakeContext();
-    const clock = createEngineOutputClock(fakeContext.context);
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
     vi.advanceTimersByTime(3000);
     fakeContext.suspend();
     vi.advanceTimersByTime(4500);
@@ -200,7 +94,7 @@ describe('engine output clock', () => {
 
   it('follows a resume whose timestamp is right', () => {
     const fakeContext = createFakeContext();
-    const clock = createEngineOutputClock(fakeContext.context);
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
     vi.advanceTimersByTime(3000);
     fakeContext.suspend();
     vi.advanceTimersByTime(4500);
@@ -212,7 +106,7 @@ describe('engine output clock', () => {
 
   it('follows a new output while it keeps the delay', () => {
     const fakeContext = createFakeContext();
-    const clock = createEngineOutputClock(fakeContext.context);
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
     vi.advanceTimersByTime(3000);
     fakeContext.suspend();
     vi.advanceTimersByTime(4500);
@@ -230,7 +124,7 @@ describe('engine output clock', () => {
 
   it('keeps the heard position within 2 ms once its window refills when currentTime moves by render quanta', () => {
     const fakeContext = createFakeContext(1024 / 48000);
-    const clock = createEngineOutputClock(fakeContext.context);
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
     vi.advanceTimersByTime(3000);
     const before = clock.read();
     expect(before?.clockOffset).toBeCloseTo(
@@ -262,7 +156,7 @@ describe('engine output clock', () => {
     for (let phase = 0; phase < 8; phase += 1) {
       const fakeContext = createFakeContext(quantum);
       fakeContext.report((renderedTime) => renderedTime + quantum);
-      const clock = createEngineOutputClock(fakeContext.context);
+      const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
       vi.advanceTimersByTime(3000 + Math.round((phase * quantum * 1000) / 8));
       for (const lost of [0, 0.005, 0.01, 0.015, 0.02, 0.03]) {
         clock.setActive(false);
@@ -283,7 +177,7 @@ describe('engine output clock', () => {
   it('reads the output within 20 ms of it moving again after it stood at a Play', () => {
     for (let stoodMs = 600; stoodMs < 700; stoodMs += 10) {
       const fakeContext = createFakeContext();
-      const clock = createEngineOutputClock(fakeContext.context);
+      const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
       vi.advanceTimersByTime(3000);
       clock.setActive(false);
       vi.advanceTimersByTime(25000);

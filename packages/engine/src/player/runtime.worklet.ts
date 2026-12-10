@@ -234,6 +234,9 @@ export const createPlayerRuntime = (
     flushRecording: () => {
       apply(commandWords.flushRecording());
     },
+    moveRun: (message) => {
+      apply(commandWords.moveRun(message));
+    },
     measure: (message) => {
       options.measure?.(message);
     },

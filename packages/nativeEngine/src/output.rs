@@ -51,6 +51,7 @@ pub(crate) fn nanos_to_frames(nanos: i64) -> f64 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Granted {
     pub path: String,
+    pub device_id: Option<String>,
     pub burst_frames: i32,
     pub buffer_frames: i32,
     pub capacity_frames: i32,
@@ -67,6 +68,7 @@ impl Granted {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Started {
     pub granted: Granted,
+    pub opening: u64,
     pub passed: Vec<String>,
 }
 

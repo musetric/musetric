@@ -7,6 +7,7 @@ import { AudioSettingsError } from './AudioSettingsError.js';
 import { AudioSettingsHeader } from './AudioSettingsHeader.js';
 import { AudioSettingsLifecycle } from './AudioSettingsLifecycle.js';
 import { InputLevelMeter } from './InputLevelMeter.js';
+import { MonitoringControl } from './MonitoringControl.js';
 import { RecordingGainControl } from './RecordingGainControl.js';
 import { TimingRow } from './TimingRow.js';
 
@@ -44,6 +45,8 @@ export const AudioSettings: FC = () => {
             <AudioInputSelect />
             <InputLevelMeter />
             <RecordingGainControl />
+            <Divider />
+            <MonitoringControl />
             <Divider />
             <TimingRow />
           </Stack>

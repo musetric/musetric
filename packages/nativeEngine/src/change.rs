@@ -1,8 +1,9 @@
-use crate::{calibration::Listening, capture::Capture};
+use crate::{calibration::Listening, capture::Capture, monitor::Monitor};
 use musetric_dsp::{
     page_mix::{PageShape, Room, Track},
     player::{Beats, Command, Player},
     render::LaidPieces,
+    reverb::Level,
 };
 
 pub(crate) enum Change {
@@ -29,6 +30,9 @@ pub(crate) enum Change {
     Capture(Option<Box<Capture>>),
     InputGain(f32),
     Listening(Option<Box<Listening>>),
+    Monitor(Option<Box<Monitor>>),
+    MonitorLevel(f32),
+    MonitorReverb(Level),
     #[cfg(feature = "measure")]
     Gain(f32),
     #[cfg(feature = "measure")]
@@ -59,5 +63,6 @@ pub(crate) enum Returned {
     Beats(Beats),
     Capture(Option<Box<Capture>>),
     Listening(Option<Box<Listening>>),
+    Monitor(Option<Box<Monitor>>),
     Player(Box<Player>),
 }

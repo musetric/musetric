@@ -8,6 +8,7 @@ import { MicrophoneAccessDialog } from './audioSettings/MicrophoneAccessDialog.j
 import { TempoPicker } from './buttons/TempoPicker.js';
 import { TransposePicker } from './buttons/TransposePicker.js';
 import { CalibrationDialog } from './calibration/CalibrationDialog.js';
+import { CalibrationOutputChangeNotice } from './calibration/CalibrationOutputChangeNotice.js';
 import { subscribeLoopBack } from './loop/subscribeLoopBack.js';
 import { MediaSessionSync } from './mediaSession/MediaSessionSync.js';
 import { MixPopover } from './mix/MixPopover.js';
@@ -28,6 +29,7 @@ import { ProjectSettings } from './settings/field/ProjectSettings.js';
 import { subscribeSettingsStore } from './settings/store.js';
 import { ProjectShortcuts } from './shortcuts/ProjectShortcuts.js';
 import { VoiceRangeSync } from './spectrogram/VoiceRangeSync.js';
+import { useProjectStore } from './store.js';
 
 export type ProjectAppProps = {
   project: api.project.Item;
@@ -41,6 +43,9 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
     (state) => state.takeRefusal !== undefined,
   );
   const takeLost = useEngineStore((state) => state.takeLostSeconds > 0);
+  const calibrationOutputChange = useProjectStore(
+    (state) => state.calibrationOutputChange,
+  );
 
   useEffect(() => subscribeSettingsStore(), []);
   useEffect(() => subscribeTakeInterruptions(), []);
@@ -56,6 +61,8 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
   useEffect(() => engine.project.mount(project.id), [project.id]);
 
   useEffect(() => engine.microphoneAccess.release, []);
+
+  useEffect(() => engine.monitoring.close, []);
 
   return (
     <ProjectLayout framed>
@@ -79,6 +86,9 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
           {takeLost && <TakeLostNotice />}
           <UnsavedTakes />
           {playerFailed && <PlayerFailedNotice />}
+          {calibrationOutputChange && (
+            <CalibrationOutputChangeNotice change={calibrationOutputChange} />
+          )}
         </Stack>
       </Snackbar>
       <RhythmMetronomeSync projectId={project.id} />

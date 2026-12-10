@@ -25,6 +25,7 @@ use crate::{
 const PERIOD: Duration = Duration::from_millis(5);
 const CLOCK_PERIOD: Duration = Duration::from_millis(100);
 const WORDS_RESERVE: usize = 4_096;
+pub(crate) const AUDIO_THREAD_FAILED: &str = "the native engine's audio thread failed";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Clock {
@@ -65,7 +66,7 @@ pub trait Page: Send + Sync {
     fn closed(&self, reason: &str);
     fn ask(&self, number: u64);
     fn input_level(&self, level: f64);
-    fn calibrated(&self, notice: &Notice);
+    fn calibrated(&self, notice: &Notice, latency_frames: Option<f64>);
     #[cfg(feature = "measure")]
     fn heard(&self, _chunk: &[u8]) {}
 }
@@ -94,7 +95,7 @@ impl Page for Noted {
 
     fn input_level(&self, _: f64) {}
 
-    fn calibrated(&self, notice: &Notice) {
+    fn calibrated(&self, notice: &Notice, _: Option<f64>) {
         self.notices
             .lock()
             .expect("nothing panicked")
@@ -116,6 +117,8 @@ pub struct Shared {
     pub started: Mutex<Option<Started>>,
     pub quit: AtomicBool,
     pub listening: AtomicBool,
+    pub monitoring: AtomicBool,
+    pub openings: AtomicU64,
     pub answered: AtomicU64,
     pub take_frames: AtomicU64,
 }
@@ -193,10 +196,10 @@ impl Messenger {
         }
         let lost = self.events.lost_words();
         if lost == 0 {
-            self.page.failed("the native engine's audio thread failed");
+            self.page.failed(AUDIO_THREAD_FAILED);
         } else {
             self.page.failed(&format!(
-                "the native engine's audio thread failed, and {lost} words of its events were lost"
+                "{AUDIO_THREAD_FAILED}, and {lost} words of its events were lost"
             ));
         }
     }

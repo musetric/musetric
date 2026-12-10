@@ -1,0 +1,550 @@
+use std::{
+    num::NonZeroI32,
+    sync::{atomic::Ordering::SeqCst, mpsc},
+    thread,
+    time::Duration,
+};
+
+use musetric_native_engine::{
+    capture::{Read, Reader, Run},
+    input::GrantedInput,
+    monitoring::{FastInput, MonitoringRequest, OpenedMonitoring, OutputKind, Refusal},
+    output::Failure,
+};
+
+use crate::fake::{OUTPUT_LAG, STAGE, Studio, UNPLUGGED, held, wait_for};
+
+const FAST_BURST: i64 = 96;
+const FAST_LATENCY: f64 = 192.0;
+const NUMBER: f64 = FAST_LATENCY + FAST_BURST as f64 + OUTPUT_LAG as f64;
+const HEADPHONES: &str = "3";
+const SPEAKER: &str = "4";
+
+struct Lips<const N: usize> {
+    next: i64,
+}
+
+impl<const N: usize> Reader for Lips<N> {
+    fn read(&mut self, samples: &mut [f32]) -> Read {
+        let from = self.next;
+        let frames = STAGE[N].captured() - from;
+        let count = samples
+            .iter_mut()
+            .zip(0..frames)
+            .map(|(sample, offset)| *sample = STAGE[N].sound(from + offset))
+            .count();
+        self.next += count as i64;
+        Read {
+            run: Run::first(48_000),
+            frame: from,
+            count,
+        }
+    }
+}
+
+impl<const N: usize> Drop for Lips<N> {
+    fn drop(&mut self) {
+        STAGE[N].note("lips freed");
+    }
+}
+
+struct Mouth<const N: usize> {
+    granted: GrantedInput,
+    behind: bool,
+}
+
+impl<const N: usize> FastInput for Mouth<N> {
+    type Reader = Lips<N>;
+
+    fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, Lips<N>), String> {
+        if STAGE[N].fast_refused.load(SeqCst) {
+            return Err("the fast microphone is taken".to_owned());
+        }
+        STAGE[N].note("mouth opened");
+        *held(&STAGE[N].fast_failure) = Some(failure);
+        let behind = STAGE[N].behind_opens.fetch_sub(1, SeqCst) > 0;
+        let mouth = Self {
+            granted: GrantedInput {
+                path: "mouth".to_owned(),
+                device_id: device_id.unwrap_or("default").to_owned(),
+                sample_rate: 48_000,
+                burst_frames: FAST_BURST as i32,
+                capacity_frames: 3_072,
+            },
+            behind,
+        };
+        let lips = Lips {
+            next: STAGE[N].captured(),
+        };
+        Ok((mouth, lips))
+    }
+
+    fn describe_failure(code: NonZeroI32) -> String {
+        format!("the fast microphone is gone with {code}")
+    }
+
+    fn granted(&self) -> &GrantedInput {
+        &self.granted
+    }
+
+    fn behind_frames(&self) -> i64 {
+        assert!(
+            !STAGE[N].fast_panics.load(SeqCst),
+            "the fast microphone broke"
+        );
+        if self.behind {
+            return 3_072;
+        }
+        STAGE[N].fast_behind.load(SeqCst)
+    }
+
+    fn latency_frames(&self) -> Option<f64> {
+        (!STAGE[N].untimed.load(SeqCst)).then_some(FAST_LATENCY)
+    }
+}
+
+impl<const N: usize> Drop for Mouth<N> {
+    fn drop(&mut self) {
+        STAGE[N].note("mouth closed");
+    }
+}
+
+fn kind_of(device_id: &str) -> Option<OutputKind> {
+    match device_id {
+        HEADPHONES => Some(OutputKind::Usb),
+        SPEAKER => Some(OutputKind::Speaker),
+        "5" => Some(OutputKind::Bluetooth),
+        "6" => Some(OutputKind::Wired),
+        "7" => panic!("the plugin of the routes broke"),
+        _ => None,
+    }
+}
+
+type Heard = Result<f64, Refusal>;
+
+fn request(
+    most_frames: f64,
+    lost: mpsc::Sender<String>,
+    changed: mpsc::Sender<Heard>,
+) -> MonitoringRequest {
+    MonitoringRequest {
+        device_id: None,
+        phone: None,
+        route: Box::new(kind_of),
+        most_frames,
+        output_correction_frames: None,
+        lost: Box::new(move |reason| {
+            lost.send(reason.to_owned()).ok();
+        }),
+        changed: Box::new(move |state| {
+            let heard = state
+                .muted
+                .clone()
+                .map_or_else(|| Ok(state.latency_frames.unwrap_or_default()), Err);
+            changed.send(heard).ok();
+        }),
+    }
+}
+
+fn monitor<const N: usize>(
+    studio: &Studio<N>,
+    most_frames: f64,
+) -> Result<OpenedMonitoring, Refusal> {
+    let (lost, _) = mpsc::channel();
+    let (changed, _) = mpsc::channel();
+    studio
+        .native
+        .monitoring()
+        .open::<Mouth<N>>(request(most_frames, lost, changed))
+}
+
+fn sounds<const N: usize>(from: usize) -> bool {
+    STAGE[N]
+        .played_since(from)
+        .iter()
+        .any(|sample| *sample != 0.0)
+}
+
+fn wait_for_sound<const N: usize>() {
+    let from = STAGE[N].played_frames();
+    wait_for("the voice", || sounds::<N>(from).then_some(()));
+}
+
+fn mouths<const N: usize>() -> (usize, usize) {
+    let log = STAGE[N].log();
+    let count = |note: &str| log.iter().filter(|line| **line == note).count();
+    (count("mouth opened"), count("mouth closed"))
+}
+
+fn reopen_output<const N: usize>(studio: &Studio<N>, device: &str) -> usize {
+    let before = held(&STAGE[N].openings).len();
+    STAGE[N]
+        .output_device
+        .store(device.parse().expect("a number"), SeqCst);
+    STAGE[N].lose_output();
+    wait_for("the new output", || {
+        let started = studio.native.started()?;
+        (started.granted.device_id.as_deref() == Some(device)).then_some(())
+    });
+    held(&STAGE[N].openings)[before]
+}
+
+#[test]
+fn plays_the_voice_in_headphones_and_tells_its_delay() {
+    let studio = Studio::<43>::open();
+    let Ok(OpenedMonitoring::Heard {
+        granted,
+        latency_frames,
+    }) = monitor(&studio, 2_000.0)
+    else {
+        panic!("monitoring is not heard");
+    };
+    assert_eq!(granted.path, "mouth");
+    assert!(
+        (latency_frames - NUMBER).abs() < 1.0,
+        "the voice comes {latency_frames} frames late"
+    );
+    wait_for_sound::<43>();
+    let state = studio.native.monitoring().state().expect("it tells");
+    assert_eq!(state.muted, None);
+    assert_eq!(state.reopenings, 0);
+    studio.native.monitoring().close().expect("it closes");
+    let log = STAGE[43].log();
+    assert!(log.contains(&"mouth closed"), "{log:?}");
+    wait_for("the freed reader", || {
+        STAGE[43].log().contains(&"lips freed").then_some(())
+    });
+}
+
+#[test]
+fn waits_for_headphones_to_open_the_voice() {
+    let studio = Studio::<44>::open();
+    reopen_output(&studio, SPEAKER);
+    let (lost, gone) = mpsc::channel();
+    let (changed, told) = mpsc::channel();
+    let opened = studio
+        .native
+        .monitoring()
+        .open::<Mouth<44>>(request(2_000.0, lost, changed));
+    assert_eq!(
+        opened,
+        Ok(OpenedMonitoring::Muted(Refusal::Output(
+            OutputKind::Speaker
+        )))
+    );
+    for device in ["5", "9"] {
+        reopen_output(&studio, device);
+    }
+    let unknown = wait_for("the output of no known kind", || {
+        let now = told.try_iter().last()?;
+        matches!(now, Err(Refusal::UnknownOutput(_))).then_some(now)
+    });
+    assert_eq!(
+        unknown,
+        Err(Refusal::UnknownOutput(
+            "the output 9 is of no known kind".to_owned()
+        ))
+    );
+    assert!(!STAGE[44].log().contains(&"mouth opened"));
+    reopen_output(&studio, "6");
+    wait_for_sound::<44>();
+    let heard = told.recv_timeout(Duration::from_secs(5));
+    assert!(
+        matches!(heard, Ok(Ok(found)) if (found - NUMBER).abs() < 1.0),
+        "{heard:?}"
+    );
+    studio.native.monitoring().close().expect("it closes");
+    reopen_output(&studio, SPEAKER);
+    let (lost_again, gone_again) = mpsc::channel();
+    studio
+        .native
+        .monitoring()
+        .open::<Mouth<44>>(request(2_000.0, lost_again, mpsc::channel().0))
+        .expect("monitoring waits");
+    STAGE[44].fast_refused.store(true, SeqCst);
+    reopen_output(&studio, HEADPHONES);
+    let reason = gone_again
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the loss is told");
+    assert!(reason.contains("taken"), "{reason}");
+    assert!(gone.try_recv().is_err(), "a closed voice told a loss");
+}
+
+#[test]
+fn refuses_a_voice_later_than_its_rule() {
+    let studio = Studio::<45>::open();
+    let refused = monitor(&studio, 1_000.0).expect_err("monitoring is refused");
+    assert!(
+        refused
+            .to_string()
+            .contains("36.0 ms late, more than 20.8 ms"),
+        "{refused}"
+    );
+    let mut corrected = request(2_000.0, mpsc::channel().0, mpsc::channel().0);
+    corrected.output_correction_frames = Some(480.0);
+    let late = studio
+        .native
+        .monitoring()
+        .open::<Mouth<45>>(corrected)
+        .expect_err("monitoring is refused");
+    assert!(
+        late.to_string().contains("46.0 ms late, more than 41.7 ms"),
+        "{late}"
+    );
+    STAGE[45].untimed.store(true, SeqCst);
+    let untimed = monitor(&studio, 2_000.0).expect_err("monitoring is refused");
+    assert_eq!(untimed, Refusal::Untimed);
+    let log = STAGE[45].log();
+    let opened = log.iter().filter(|line| **line == "mouth opened").count();
+    let closed = log.iter().filter(|line| **line == "mouth closed").count();
+    assert_eq!((opened, closed), (3, 3));
+    assert!(!sounds::<45>(0), "a refused voice played");
+}
+
+#[test]
+fn opens_again_a_microphone_that_stands_behind() {
+    let studio = Studio::<46>::open();
+    STAGE[46].behind_opens.store(1, SeqCst);
+    monitor(&studio, 2_000.0).expect("the second opening holds");
+    STAGE[46].fast_behind.store(450, SeqCst);
+    thread::sleep(Duration::from_millis(400));
+    let steady = studio.native.monitoring().state().expect("it tells");
+    assert_eq!(
+        steady.reopenings, 0,
+        "a call of the output and 4 bursts behind is no lag"
+    );
+    STAGE[46].fast_behind.store(10_000, SeqCst);
+    wait_for("a reopening", || {
+        let state = studio.native.monitoring().state().ok()?;
+        (state.reopenings > 0).then_some(())
+    });
+    STAGE[46].fast_behind.store(0, SeqCst);
+    wait_for_sound::<46>();
+    STAGE[46].behind_opens.store(3, SeqCst);
+    let refused = monitor(&studio, 2_000.0).expect_err("monitoring is refused");
+    assert_eq!(
+        refused
+            .to_string()
+            .matches("stood 3072 frames behind")
+            .count(),
+        3,
+        "{refused}"
+    );
+}
+
+#[test]
+fn mutes_a_new_output_until_its_route_is_known() {
+    let studio = Studio::<47>::open();
+    let (lost, _) = mpsc::channel();
+    let (changed, told) = mpsc::channel();
+    studio
+        .native
+        .monitoring()
+        .open::<Mouth<47>>(request(2_000.0, lost, changed))
+        .expect("monitoring opens");
+    wait_for_sound::<47>();
+    let opened = reopen_output(&studio, SPEAKER);
+    thread::sleep(Duration::from_millis(300));
+    assert!(!sounds::<47>(opened), "the speaker played the voice");
+    let state = studio.native.monitoring().state().expect("it tells");
+    assert_eq!(state.muted, Some(Refusal::Output(OutputKind::Speaker)));
+    wait_for("the microphone closed on the speaker", || {
+        (mouths::<47>() == (1, 1)).then_some(())
+    });
+    reopen_output(&studio, "5");
+    wait_for("the voice muted on Bluetooth", || {
+        let now = studio.native.monitoring().state().ok()?.muted?;
+        (now == Refusal::Output(OutputKind::Bluetooth)).then_some(())
+    });
+    let unasked = reopen_output(&studio, "7");
+    let refused = wait_for("the route that cannot be asked", || {
+        let now = studio.native.monitoring().state().ok()?.muted?;
+        now.to_string()
+            .contains("could not be asked")
+            .then_some(now)
+    });
+    assert!(refused.to_string().contains("output 7"), "{refused}");
+    assert!(
+        !sounds::<47>(unasked),
+        "an output of no known kind played the voice"
+    );
+    assert_eq!(
+        mouths::<47>(),
+        (1, 1),
+        "a refused output opened the microphone"
+    );
+    reopen_output(&studio, HEADPHONES);
+    wait_for_sound::<47>();
+    wait_for("the voice unmuted", || {
+        let now = studio.native.monitoring().state().ok()?;
+        now.muted.is_none().then_some(())
+    });
+    assert_eq!(mouths::<47>(), (2, 1));
+    let heard: Vec<Heard> = told.try_iter().collect();
+    assert!(
+        matches!(
+            heard.as_slice(),
+            [
+                Err(Refusal::Output(OutputKind::Speaker)),
+                Err(Refusal::Output(OutputKind::Bluetooth)),
+                Err(Refusal::UnknownOutput(_)),
+                Ok(_)
+            ]
+        ),
+        "{heard:?}"
+    );
+}
+
+#[test]
+fn mutes_a_microphone_opened_again_until_its_delay_is_known() {
+    let studio = Studio::<49>::open();
+    monitor(&studio, 2_000.0).expect("monitoring opens");
+    wait_for_sound::<49>();
+    STAGE[49].untimed.store(true, SeqCst);
+    if let Some(failure) = held(&STAGE[49].fast_failure).as_ref() {
+        failure.report(UNPLUGGED);
+    }
+    wait_for("a reopening", || {
+        let state = studio.native.monitoring().state().ok()?;
+        (state.reopenings > 0).then_some(())
+    });
+    let reopened = STAGE[49].played_frames();
+    let muted = wait_for("the voice muted", || {
+        studio.native.monitoring().state().ok()?.muted
+    });
+    assert_eq!(muted, Refusal::Untimed);
+    thread::sleep(Duration::from_millis(300));
+    assert!(
+        !sounds::<49>(reopened),
+        "the microphone played before its delay was known"
+    );
+    STAGE[49].untimed.store(false, SeqCst);
+    wait_for_sound::<49>();
+    let state = studio.native.monitoring().state().expect("it tells");
+    assert_eq!((state.muted, state.reopenings), (None, 1));
+}
+
+#[test]
+fn ends_a_microphone_opened_again_too_often() {
+    let studio = Studio::<50>::open();
+    let (lost, told) = mpsc::channel();
+    studio
+        .native
+        .monitoring()
+        .open::<Mouth<50>>(request(2_000.0, lost, mpsc::channel().0))
+        .expect("monitoring opens");
+    let reason = (0..400)
+        .find_map(|_| {
+            if let Some(failure) = held(&STAGE[50].fast_failure).as_ref() {
+                failure.report(UNPLUGGED);
+            }
+            told.recv_timeout(Duration::from_millis(25)).ok()
+        })
+        .expect("the loss is told");
+    assert!(
+        reason.contains("more than 10 times in a minute"),
+        "{reason}"
+    );
+    let state = studio.native.monitoring().state().expect("it tells");
+    assert_eq!(state.reopenings, 10);
+}
+
+#[test]
+fn mutes_and_tells_a_thread_of_monitoring_that_panics() {
+    let studio = Studio::<51>::open();
+    let (lost, told) = mpsc::channel();
+    studio
+        .native
+        .monitoring()
+        .open::<Mouth<51>>(request(2_000.0, lost, mpsc::channel().0))
+        .expect("monitoring opens");
+    wait_for_sound::<51>();
+    STAGE[51].fast_panics.store(true, SeqCst);
+    let reason = told
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the loss is told");
+    assert!(reason.contains("failed"), "{reason}");
+    wait_for("the freed reader", || {
+        STAGE[51].log().contains(&"lips freed").then_some(())
+    });
+    let ended = STAGE[51].played_frames();
+    thread::sleep(Duration::from_millis(200));
+    assert!(!sounds::<51>(ended), "the voice plays on");
+}
+
+#[test]
+fn tells_a_microphone_that_cannot_come_back() {
+    let studio = Studio::<48>::open();
+    let (lost, told) = mpsc::channel();
+    studio
+        .native
+        .monitoring()
+        .open::<Mouth<48>>(request(2_000.0, lost, mpsc::channel().0))
+        .expect("monitoring opens");
+    STAGE[48].fast_refused.store(true, SeqCst);
+    if let Some(failure) = held(&STAGE[48].fast_failure).as_ref() {
+        failure.report(UNPLUGGED);
+    }
+    let reason = told
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the loss is told");
+    assert!(reason.contains("taken"), "{reason}");
+}
+
+#[test]
+fn cuts_the_reverb_of_a_voice_muted_on_a_new_output() {
+    let studio = Studio::<53>::open();
+    let monitoring = studio.native.monitoring();
+    for refused in [-0.1, 1.1, f32::NAN] {
+        assert!(
+            monitoring.set_reverb(refused).is_err(),
+            "a reverb of {refused}"
+        );
+    }
+    for refused in [-0.1, 64.1, f32::NAN] {
+        assert!(
+            monitoring.set_level(refused).is_err(),
+            "a level of {refused}"
+        );
+    }
+    monitoring.set_reverb(1.0).expect("the reverb is set");
+    monitor(&studio, 2_000.0).expect("monitoring opens");
+    wait_for_sound::<53>();
+    let opened = reopen_output(&studio, SPEAKER);
+    thread::sleep(Duration::from_millis(300));
+    assert!(
+        !sounds::<53>(opened),
+        "the speaker played the voice's reverb"
+    );
+}
+
+#[test]
+fn measures_the_voice_it_hears_and_takes_a_level_up_to_64() {
+    let studio = Studio::<54>::open();
+    let monitoring = studio.native.monitoring();
+    let unheard = monitoring
+        .start_listening()
+        .expect_err("no voice is heard yet");
+    assert!(unheard.contains("not heard"), "{unheard}");
+    monitor(&studio, 2_000.0).expect("monitoring opens");
+    monitoring.set_level(64.0).expect("a level of 64 is taken");
+    let refused = monitoring
+        .set_level(65.0)
+        .expect_err("a level of 65 is refused");
+    assert!(refused.contains("outside 0 to 64"), "{refused}");
+    monitoring.start_listening().expect("the measuring begins");
+    let from = STAGE[54].played_frames();
+    wait_for("half a second of the voice", || {
+        (STAGE[54].played_frames() >= from + 24_000).then_some(())
+    });
+    let measured = monitoring
+        .finish_listening()
+        .expect("the voice is measured");
+    assert!(measured.heard_seconds > 0.3, "{measured:?}");
+    assert_eq!(measured.lost_frames, 0);
+    assert!(measured.loudness_db.is_finite(), "{measured:?}");
+    let unasked = monitoring
+        .finish_listening()
+        .expect_err("the measuring ended");
+    assert!(unasked.contains("no measuring"), "{unasked}");
+}

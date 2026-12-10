@@ -26,7 +26,8 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 40;
+const STAGES: usize = 57;
+pub(crate) const MICROPHONE: u64 = 1;
 pub(crate) const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
 const INPUT_LAG: i64 = 576;
@@ -56,6 +57,15 @@ pub(crate) struct Stage {
     pub(crate) skipped: AtomicI64,
     pub(crate) echo: AtomicI64,
     played: Mutex<Vec<f32>>,
+    pub(crate) output_failure: Mutex<Option<Failure>>,
+    pub(crate) output_device: AtomicI64,
+    pub(crate) openings: Mutex<Vec<usize>>,
+    pub(crate) fast_failure: Mutex<Option<Failure>>,
+    pub(crate) fast_refused: AtomicBool,
+    pub(crate) fast_behind: AtomicI64,
+    pub(crate) behind_opens: AtomicI64,
+    pub(crate) untimed: AtomicBool,
+    pub(crate) fast_panics: AtomicBool,
 }
 
 pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
@@ -77,10 +87,19 @@ impl Stage {
             skipped: AtomicI64::new(0),
             echo: AtomicI64::new(-1),
             played: Mutex::new(Vec::new()),
+            output_failure: Mutex::new(None),
+            output_device: AtomicI64::new(3),
+            openings: Mutex::new(Vec::new()),
+            fast_failure: Mutex::new(None),
+            fast_refused: AtomicBool::new(false),
+            fast_behind: AtomicI64::new(0),
+            behind_opens: AtomicI64::new(0),
+            untimed: AtomicBool::new(false),
+            fast_panics: AtomicBool::new(false),
         }
     }
 
-    fn note(&self, what: &'static str) {
+    pub(crate) fn note(&self, what: &'static str) {
         held(&self.log).push(what);
     }
 
@@ -105,12 +124,13 @@ impl Stage {
         }
     }
 
-    fn sound(&self, frame: i64) -> f32 {
+    pub(crate) fn sound(&self, frame: i64) -> f32 {
         let echo = self.echo.load(SeqCst);
         if echo < 0 {
             return frame as f32 * CODE;
         }
-        let played = usize::try_from(frame - OUTPUT_LAG - echo).ok();
+        let lag = OUTPUT_LAG + self.slower.load(SeqCst);
+        let played = usize::try_from(frame - lag - echo).ok();
         let heard = played.and_then(|at| held(&self.played).get(at).copied());
         heard.unwrap_or(0.0) / 4.0
     }
@@ -122,6 +142,16 @@ impl Stage {
 
     pub(crate) fn played_frames(&self) -> usize {
         held(&self.played).len()
+    }
+
+    pub(crate) fn played_since(&self, frame: usize) -> Vec<f32> {
+        held(&self.played)[frame..].to_vec()
+    }
+
+    pub(crate) fn lose_output(&self) {
+        if let Some(failure) = held(&self.output_failure).as_ref() {
+            failure.report(UNPLUGGED);
+        }
     }
 
     pub(crate) fn unplug(&self) -> i64 {
@@ -187,7 +217,9 @@ impl<const N: usize> Output for Speaker<N> {
         nanos_at(STAGE[N].written.load(SeqCst))
     }
 
-    fn open((): (), audio: AudioThread, _: Failure) -> Result<Self, String> {
+    fn open((): (), audio: AudioThread, failure: Failure) -> Result<Self, String> {
+        *held(&STAGE[N].output_failure) = Some(failure);
+        held(&STAGE[N].openings).push(STAGE[N].played_frames());
         sound_burst(&STAGE[N], &audio);
         let stopped = Arc::new(AtomicBool::new(false));
         let stops = Arc::clone(&stopped);
@@ -195,6 +227,7 @@ impl<const N: usize> Output for Speaker<N> {
         Ok(Self {
             granted: Granted {
                 path: "speaker".to_owned(),
+                device_id: Some(STAGE[N].output_device.load(SeqCst).to_string()),
                 burst_frames: BURST as i32,
                 buffer_frames: BURST as i32,
                 capacity_frames: BURST as i32,
@@ -355,6 +388,7 @@ pub(crate) struct Listener {
     pub(crate) failures: Mutex<Vec<String>>,
     pub(crate) levels: Mutex<Vec<f64>>,
     pub(crate) notices: Mutex<Vec<Notice>>,
+    pub(crate) heard_through: Mutex<Option<f64>>,
     pub(crate) clock: Mutex<Option<Clock>>,
 }
 
@@ -383,8 +417,9 @@ impl Page for Listener {
         held(&self.levels).push(level);
     }
 
-    fn calibrated(&self, notice: &Notice) {
+    fn calibrated(&self, notice: &Notice, latency_frames: Option<f64>) {
         held(&self.notices).push(notice.clone());
+        *held(&self.heard_through) = latency_frames;
     }
 }
 
@@ -463,6 +498,8 @@ pub(crate) struct Studio<const N: usize> {
     pub(crate) page: Arc<Listener>,
     pub(crate) lost: mpsc::Receiver<String>,
     losing: mpsc::Sender<String>,
+    pub(crate) moved: mpsc::Receiver<f64>,
+    moving: mpsc::Sender<f64>,
 }
 
 impl<const N: usize> Studio<N> {
@@ -472,19 +509,27 @@ impl<const N: usize> Studio<N> {
         let native = Native::start::<Speaker<N>>(Arc::new(Silence), posted, None)
             .expect("the speaker opens");
         let (losing, lost) = mpsc::channel();
+        let (moving, moved) = mpsc::channel();
         Self {
             native,
             page,
             lost,
             losing,
+            moved,
+            moving,
         }
     }
 
     pub(crate) fn request(&self) -> InputRequest {
         let losing = self.losing.clone();
+        let moving = self.moving.clone();
         InputRequest {
+            number: MICROPHONE,
             device_id: Some("7".to_owned()),
             phone: None,
+            moved: Box::new(move |latency_frames| {
+                moving.send(latency_frames).ok();
+            }),
             lost: Box::new(move |reason| {
                 STAGE[N].note("told");
                 losing.send(reason.to_owned()).ok();

@@ -96,6 +96,7 @@ export const playerChannel = createSyncMessageChannel<
       'setRange',
       'startRecording',
       'flushRecording',
+      'moveRun',
       'measure',
     ],
     transfers: {

@@ -46,6 +46,7 @@ const createStage = (clickCount = 5, refusal?: Error) => {
     }),
   );
   const heard: unknown[] = [];
+  const stop = Promise.withResolvers<void>();
   return {
     audio,
     asked,
@@ -64,7 +65,11 @@ const createStage = (clickCount = 5, refusal?: Error) => {
         onLevel: (message) => heard.push(['level', message.level]),
         onHeard: (message) => heard.push(['heard', message.verdict]),
         onClosed: (message) => heard.push(['closed', message.verdict]),
+        stop: stop.promise,
       }),
+    stop: () => {
+      stop.resolve();
+    },
   };
 };
 
@@ -106,12 +111,23 @@ describe('a calibration through the native engine', () => {
       verdicts: ['clear'],
       latencyFrameCount: 5232,
       measuredLatencyFrameCounts: [5232],
+      roundTripFrameCount: 4800,
     });
     expect(stage.heard).toEqual([
       ['level', 0.5],
       ['heard', 'clear'],
       ['closed', 'clear'],
     ]);
+    expect(stage.asked.at(-1)).toEqual(['stopCalibration', undefined]);
+    expect(stage.listening()).toBe(0);
+  });
+
+  it('stops its clicks at once when it is stopped', async () => {
+    const stage = createStage();
+    const measuring = stage.measure();
+    await vi.advanceTimersByTimeAsync(1000);
+    stage.stop();
+    await expect(measuring).resolves.toEqual({ kind: 'stopped', verdicts: [] });
     expect(stage.asked.at(-1)).toEqual(['stopCalibration', undefined]);
     expect(stage.listening()).toBe(0);
   });
@@ -124,16 +140,6 @@ describe('a calibration through the native engine', () => {
     await vi.advanceTimersByTimeAsync(200);
     await expect(measuring).resolves.toEqual({ kind: 'silent', verdicts: [] });
     expect(stage.asked.at(-1)).toEqual(['stopCalibration', undefined]);
-  });
-
-  it('fails when the engine lost a part of the input', async () => {
-    const stage = createStage();
-    const measuring = stage.measure();
-    const failed = expect(measuring).rejects.toThrow('lost a part');
-    await vi.advanceTimersByTimeAsync(1);
-    stage.post({ type: 'calibration', notice: { kind: 'failed' } });
-    await failed;
-    expect(stage.listening()).toBe(0);
   });
 
   it('leaves nothing behind when the engine refuses it', async () => {

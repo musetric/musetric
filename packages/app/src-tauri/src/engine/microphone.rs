@@ -1,3 +1,5 @@
+use std::sync::{Arc, atomic::Ordering};
+
 use musetric_native_engine::input::{Microphone, OpenedInput};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
@@ -21,9 +23,40 @@ pub(super) struct PhoneMessage {
     built_in_ids: Vec<String>,
 }
 
+#[cfg(any(
+    target_os = "android",
+    target_os = "ios",
+    target_os = "macos",
+    target_os = "windows"
+))]
+impl From<PhoneMessage> for musetric_native_engine::input::Phone {
+    fn from(phone: PhoneMessage) -> Self {
+        Self {
+            model: phone.model,
+            built_in_ids: phone.built_in_ids,
+        }
+    }
+}
+
+#[cfg_attr(
+    not(any(
+        target_os = "android",
+        target_os = "ios",
+        target_os = "macos",
+        target_os = "windows"
+    )),
+    expect(dead_code, reason = "no microphone of the native engine here yet")
+)]
+struct Told {
+    number: u64,
+    moved: Box<dyn FnMut(f64) + Send>,
+    lost: Box<dyn FnOnce(&str) + Send>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct OpenedMicrophone {
+    microphone: u64,
     device_id: String,
     latency_frames: f64,
 }
@@ -36,23 +69,20 @@ pub(super) struct OpenedMicrophone {
 ))]
 fn open(
     microphone: &Microphone,
+    told: Told,
     device_id: Option<String>,
     phone: PhoneMessage,
 ) -> Result<OpenedInput, String> {
-    use musetric_native_engine::{
-        SystemInput,
-        input::{InputRequest, Phone},
-    };
+    use musetric_native_engine::{SystemInput, input::InputRequest};
 
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     crate::ask_microphone_permission()?;
     microphone.open::<SystemInput>(InputRequest {
+        number: told.number,
         device_id,
-        phone: cfg!(target_os = "android").then(|| Phone {
-            model: phone.model,
-            built_in_ids: phone.built_in_ids,
-        }),
-        lost: Box::new(|reason| log::error!("the microphone is lost: {reason}")),
+        phone: cfg!(target_os = "android").then(|| phone.into()),
+        moved: told.moved,
+        lost: told.lost,
     })
 }
 
@@ -62,7 +92,12 @@ fn open(
     target_os = "macos",
     target_os = "windows"
 )))]
-fn open(_: &Microphone, _: Option<String>, _: PhoneMessage) -> Result<OpenedInput, String> {
+fn open(
+    _: &Microphone,
+    _: Told,
+    _: Option<String>,
+    _: PhoneMessage,
+) -> Result<OpenedInput, String> {
     Err("the native engine hears no microphone on this system yet".to_owned())
 }
 
@@ -73,13 +108,20 @@ pub(super) async fn open_microphone<R: Runtime>(
     phone: PhoneMessage,
 ) -> Result<OpenedMicrophone, String> {
     blocking(move || {
-        let microphone = app
-            .state::<Engine>()
-            .with(|native| Ok(native.microphone()))?;
+        let engine = app.state::<Engine>();
+        let microphone = engine.with(|native| Ok(native.microphone()))?;
+        let page = engine.page()?;
+        let number = engine.microphones.fetch_add(1, Ordering::Relaxed) + 1;
+        let moving = Arc::clone(&page);
+        let told = Told {
+            number,
+            moved: Box::new(move |latency_frames| moving.round_trip(number, latency_frames)),
+            lost: Box::new(move |reason| page.microphone_lost(number, reason)),
+        };
         let OpenedInput {
             granted,
             latency_frames,
-        } = open(&microphone, device_id, phone)?;
+        } = open(&microphone, told, device_id, phone)?;
         log::info!(
             "the native engine hears the device {} at {} Hz by {}, {latency_frames} frames behind the song",
             granted.device_id,
@@ -87,6 +129,7 @@ pub(super) async fn open_microphone<R: Runtime>(
             granted.path
         );
         Ok(OpenedMicrophone {
+            microphone: number,
             device_id: granted.device_id,
             latency_frames,
         })
@@ -95,11 +138,14 @@ pub(super) async fn open_microphone<R: Runtime>(
 }
 
 #[tauri::command]
-pub(super) async fn close_microphone<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+pub(super) async fn close_microphone<R: Runtime>(
+    app: AppHandle<R>,
+    microphone: u64,
+) -> Result<(), String> {
     blocking(move || {
         app.state::<Engine>()
             .with(|native| Ok(native.microphone()))?
-            .close()
+            .close(microphone)
     })
     .await
 }

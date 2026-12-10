@@ -1,0 +1,452 @@
+#[cfg(feature = "measure")]
+use musetric_native_engine::monitor::{Loudness, MonitorCounts, VoiceLevels};
+use musetric_native_engine::monitoring::{
+    Monitoring, MonitoringState, OpenedMonitoring, OutputKind, Refusal, VoiceLoudness,
+};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, Runtime, plugin::PluginApi};
+
+use super::{Engine, microphone::PhoneMessage};
+use crate::blocking::blocking;
+
+#[cfg(target_os = "android")]
+const MOST_DELAY_MS: f64 = 30.0;
+const FRAMES_PER_MS: f64 = 48.0;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum Output {
+    Speaker,
+    Wired,
+    Usb,
+    Bluetooth,
+    Hdmi,
+    Other,
+}
+
+impl From<OutputKind> for Output {
+    fn from(kind: OutputKind) -> Self {
+        match kind {
+            OutputKind::Speaker => Self::Speaker,
+            OutputKind::Wired => Self::Wired,
+            OutputKind::Usb => Self::Usb,
+            OutputKind::Bluetooth => Self::Bluetooth,
+            OutputKind::Hdmi => Self::Hdmi,
+            OutputKind::Other => Self::Other,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub(super) enum PageRefusal {
+    Output { output: Output },
+    UnknownOutput,
+    Late { delay_ms: f64, most_ms: f64 },
+    Untimed,
+    Failed { reason: String },
+}
+
+impl From<&Refusal> for PageRefusal {
+    fn from(refusal: &Refusal) -> Self {
+        match refusal {
+            Refusal::Output(kind) => Self::Output {
+                output: (*kind).into(),
+            },
+            Refusal::UnknownOutput(_) => Self::UnknownOutput,
+            Refusal::Late {
+                latency_frames,
+                most_frames,
+            } => Self::Late {
+                delay_ms: delay_ms(*latency_frames),
+                most_ms: delay_ms(*most_frames),
+            },
+            Refusal::Untimed => Self::Untimed,
+            Refusal::Failed(reason) => Self::Failed {
+                reason: reason.clone(),
+            },
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub(super) enum MonitoringOpening {
+    Heard { device_id: String, delay_ms: f64 },
+    Muted { refusal: PageRefusal },
+    Refused { refusal: PageRefusal },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PageMonitoringState {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    delay_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    muted: Option<PageRefusal>,
+    reopenings: u32,
+}
+
+impl From<&MonitoringState> for PageMonitoringState {
+    fn from(state: &MonitoringState) -> Self {
+        Self {
+            delay_ms: state.latency_frames.map(delay_ms),
+            muted: state.muted.as_ref().map(PageRefusal::from),
+            reopenings: state.reopenings,
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+#[derive(Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum MonitoringNotice<'reason> {
+    Monitoring {
+        opening: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        delay_ms: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        muted: Option<PageRefusal>,
+    },
+    MonitoringLost {
+        opening: u32,
+        reason: &'reason str,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct MeasuredVoice {
+    loudness_db: f64,
+    true_peak_db: f64,
+    sung_seconds: f64,
+    heard_seconds: f64,
+    lost_frames: u64,
+}
+
+#[cfg(target_os = "android")]
+mod route {
+    use std::time::Duration;
+
+    use musetric_native_engine::monitoring::OutputKind;
+    use serde::Deserialize;
+    use serde_json::json;
+    use tauri::{AppHandle, Manager, Runtime, async_runtime, plugin::PluginHandle};
+
+    pub(super) const PLUGIN_PACKAGE: &str = "com.musetric.client";
+    pub(super) const PLUGIN_CLASS: &str = "AudioRoutePlugin";
+    const PATIENCE: Duration = Duration::from_secs(1);
+
+    pub(super) struct AudioRoute<R: Runtime>(pub(super) PluginHandle<R>);
+
+    #[derive(Deserialize)]
+    struct Answer {
+        kind: Option<String>,
+    }
+
+    fn kind_of(name: &str) -> Option<OutputKind> {
+        match name {
+            "speaker" => Some(OutputKind::Speaker),
+            "wired" => Some(OutputKind::Wired),
+            "usb" => Some(OutputKind::Usb),
+            "bluetooth" => Some(OutputKind::Bluetooth),
+            "hdmi" => Some(OutputKind::Hdmi),
+            "other" => Some(OutputKind::Other),
+            _ => None,
+        }
+    }
+
+    pub(super) fn output_kind<R: Runtime>(
+        app: &AppHandle<R>,
+        device_id: &str,
+    ) -> Option<OutputKind> {
+        let id: i32 = device_id.parse().ok()?;
+        let plugin = &app.state::<AudioRoute<R>>().0;
+        let asked = async_runtime::block_on(async {
+            let answer =
+                plugin.run_mobile_plugin_async::<Answer>("outputKind", json!({ "deviceId": id }));
+            tokio::time::timeout(PATIENCE, answer).await
+        });
+        match asked {
+            Ok(Ok(Answer { kind })) => kind.as_deref().and_then(kind_of),
+            Ok(Err(error)) => {
+                log::error!("the kind of the output {device_id} is unknown: {error}");
+                None
+            }
+            Err(_) => {
+                log::error!("the kind of the output {device_id} did not come in {PATIENCE:?}");
+                None
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+pub(super) fn follow_routes<R: Runtime>(
+    app: &AppHandle<R>,
+    api: &PluginApi<R, ()>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let handle = api.register_android_plugin(route::PLUGIN_PACKAGE, route::PLUGIN_CLASS)?;
+    app.manage(route::AudioRoute(handle));
+    Ok(())
+}
+
+#[cfg(not(target_os = "android"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "Android registers the plugin of the routes here, which may fail"
+)]
+pub(super) fn follow_routes<R: Runtime>(
+    _: &AppHandle<R>,
+    _: &PluginApi<R, ()>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(
+    not(target_os = "android"),
+    expect(dead_code, reason = "only Android plays the voice")
+)]
+pub(super) struct VoiceRequest {
+    device_id: Option<String>,
+    phone: PhoneMessage,
+    opening: u32,
+    output_correction_frames: Option<f64>,
+}
+
+#[cfg(target_os = "android")]
+fn open<R: Runtime>(
+    app: &AppHandle<R>,
+    monitoring: &Monitoring,
+    request: VoiceRequest,
+) -> Result<OpenedMonitoring, Refusal> {
+    use std::sync::Arc;
+
+    use musetric_native_engine::{SystemFastInput, monitoring::MonitoringRequest};
+
+    let VoiceRequest {
+        device_id,
+        phone,
+        opening,
+        output_correction_frames,
+    } = request;
+    let page = app.state::<Engine>().page().map_err(Refusal::Failed)?;
+    let routes = app.clone();
+    let lost = Arc::clone(&page);
+    let changed = page;
+    monitoring.open::<SystemFastInput>(MonitoringRequest {
+        device_id,
+        phone: Some(phone.into()),
+        route: Box::new(move |device| route::output_kind(&routes, device)),
+        most_frames: MOST_DELAY_MS * FRAMES_PER_MS,
+        output_correction_frames,
+        lost: Box::new(move |reason| {
+            log::error!("monitoring is lost: {reason}");
+            lost.tell(&MonitoringNotice::MonitoringLost { opening, reason });
+        }),
+        changed: Box::new(move |state| {
+            if let Some(refusal) = &state.muted {
+                log::info!("the voice is muted: {refusal}");
+            }
+            let PageMonitoringState {
+                delay_ms, muted, ..
+            } = state.into();
+            changed.tell(&MonitoringNotice::Monitoring {
+                opening,
+                delay_ms,
+                muted,
+            });
+        }),
+    })
+}
+
+#[cfg(not(target_os = "android"))]
+fn open<R: Runtime>(
+    _: &AppHandle<R>,
+    _: &Monitoring,
+    _: VoiceRequest,
+) -> Result<OpenedMonitoring, Refusal> {
+    Err(Refusal::Failed(
+        "the native engine monitors no voice on this system yet".to_owned(),
+    ))
+}
+
+fn delay_ms(frames: f64) -> f64 {
+    frames / FRAMES_PER_MS
+}
+
+#[tauri::command]
+pub(super) async fn open_monitoring<R: Runtime>(
+    app: AppHandle<R>,
+    voice: VoiceRequest,
+) -> Result<MonitoringOpening, String> {
+    blocking(move || {
+        let engine = app.state::<Engine>();
+        let monitoring = engine.with(|native| Ok(native.monitoring()))?;
+        match open(&app, &monitoring, voice) {
+            Ok(OpenedMonitoring::Heard {
+                granted,
+                latency_frames,
+            }) => {
+                log::info!(
+                    "the native engine plays the voice of the device {} by {}, {:.1} ms late",
+                    granted.device_id,
+                    granted.path,
+                    delay_ms(latency_frames)
+                );
+                Ok(MonitoringOpening::Heard {
+                    device_id: granted.device_id,
+                    delay_ms: delay_ms(latency_frames),
+                })
+            }
+            Ok(OpenedMonitoring::Muted(refusal)) => {
+                log::info!("the native engine waits for headphones to play the voice: {refusal}");
+                Ok(MonitoringOpening::Muted {
+                    refusal: (&refusal).into(),
+                })
+            }
+            Err(refusal) => {
+                log::info!("the native engine plays no voice: {refusal}");
+                Ok(MonitoringOpening::Refused {
+                    refusal: (&refusal).into(),
+                })
+            }
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub(super) async fn close_monitoring<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    blocking(move || {
+        app.state::<Engine>()
+            .with(|native| Ok(native.monitoring()))?
+            .close()
+    })
+    .await
+}
+
+#[tauri::command]
+pub(super) fn set_monitor_level<R: Runtime>(app: AppHandle<R>, level: f32) -> Result<(), String> {
+    app.state::<Engine>()
+        .with(|native| native.monitoring().set_level(level))
+}
+
+#[tauri::command]
+pub(super) fn set_monitor_reverb<R: Runtime>(app: AppHandle<R>, level: f32) -> Result<(), String> {
+    app.state::<Engine>()
+        .with(|native| native.monitoring().set_reverb(level))
+}
+
+#[tauri::command]
+pub(super) fn monitoring_state<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<PageMonitoringState, String> {
+    let state = app
+        .state::<Engine>()
+        .with(|native| native.monitoring().state())?;
+    Ok((&state).into())
+}
+
+#[tauri::command]
+pub(super) fn start_voice_loudness<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    app.state::<Engine>()
+        .with(|native| native.monitoring().start_listening())
+}
+
+#[tauri::command]
+pub(super) fn finish_voice_loudness<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<MeasuredVoice, String> {
+    let VoiceLoudness {
+        loudness_db,
+        true_peak_db,
+        sung_seconds,
+        heard_seconds,
+        lost_frames,
+    } = app
+        .state::<Engine>()
+        .with(|native| native.monitoring().finish_listening())?;
+    Ok(MeasuredVoice {
+        loudness_db,
+        true_peak_db,
+        sung_seconds,
+        heard_seconds,
+        lost_frames,
+    })
+}
+
+#[cfg(feature = "measure")]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct HeardLevel {
+    peak: f32,
+    rms: f64,
+    frames: u64,
+}
+
+#[cfg(feature = "measure")]
+impl From<Loudness> for HeardLevel {
+    fn from(loudness: Loudness) -> Self {
+        Self {
+            peak: loudness.peak,
+            rms: loudness.rms(),
+            frames: loudness.frames,
+        }
+    }
+}
+
+#[cfg(feature = "measure")]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct VoiceMeasure {
+    input: HeardLevel,
+    mixed: HeardLevel,
+    lowest_ceiling: f32,
+    limited_frames: u64,
+    cut_frames: u64,
+    played_frames: u64,
+    held_frames: u64,
+    gaps: u64,
+    drops: u64,
+    dropped_frames: u64,
+    broken_frames: u64,
+    long_calls: u64,
+}
+
+#[cfg(feature = "measure")]
+#[tauri::command]
+pub(super) fn monitoring_levels<R: Runtime>(app: AppHandle<R>) -> Result<VoiceMeasure, String> {
+    let (levels, counts): (VoiceLevels, MonitorCounts) = app.state::<Engine>().with(|native| {
+        let monitoring = native.monitoring();
+        Ok((monitoring.take_levels()?, monitoring.state()?.counts))
+    })?;
+    Ok(VoiceMeasure {
+        input: levels.input.into(),
+        mixed: levels.mixed.into(),
+        lowest_ceiling: levels.lowest_ceiling,
+        limited_frames: levels.limited_frames,
+        cut_frames: levels.cut_frames,
+        played_frames: counts.played_frames,
+        held_frames: counts.held_frames,
+        gaps: counts.gaps,
+        drops: counts.drops,
+        dropped_frames: counts.dropped_frames,
+        broken_frames: counts.broken_frames,
+        long_calls: counts.long_calls,
+    })
+}

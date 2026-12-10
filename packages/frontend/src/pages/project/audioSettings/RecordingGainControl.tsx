@@ -11,12 +11,13 @@ export const RecordingGainControl: FC = () => {
 
   return (
     <Stack sx={{ gap: 1 }}>
-      <Typography variant='body2'>
+      <Typography id='recording-gain' variant='body2'>
         {t('pages.project.audioSettings.gain', {
           value: Math.round(recordingGain * 100),
         })}
       </Typography>
       <Slider
+        aria-labelledby='recording-gain'
         min={0}
         max={200}
         step={5}

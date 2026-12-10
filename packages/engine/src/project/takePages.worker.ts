@@ -13,7 +13,18 @@ export const takePageFrameCount = (sampleRate: number): number =>
 export type HeldRun = {
   startFrame: number;
   frameCount: number;
+  shift: number;
 };
+
+export const laidStart = (run: HeldRun): number => run.startFrame + run.shift;
+
+const goesOn = (
+  earlier: HeldRun,
+  later: Pick<HeldRun, 'startFrame'>,
+  tempo: number,
+): boolean =>
+  Math.abs(earlier.startFrame + earlier.frameCount * tempo - later.startFrame) <
+  1;
 
 export type HeldTake = LiveTakeStart & {
   runs: HeldRun[];
@@ -35,12 +46,16 @@ type PageSpan = (
 export type TakePages = {
   push: (chunk: LiveTakeChunk) => void;
   hold: (held: readonly HeldRun[]) => void;
+  move: (run: number, startFrame: number, shift: number) => boolean;
   cut: (whole: boolean) => ArrayBuffer | undefined;
   runs: () => HeldRun[];
   read: (run: number, from: number, to: number) => Float32Array<ArrayBuffer>;
 };
 
-export const createTakePages = (sampleRate: number): TakePages => {
+export const createTakePages = (
+  sampleRate: number,
+  tempo: number,
+): TakePages => {
   const pageFrameCount = takePageFrameCount(sampleRate);
   const packetFrameCount = Math.round(sampleRate * packetSeconds);
   const runs: PagedRun[] = [];
@@ -80,6 +95,7 @@ export const createTakePages = (sampleRate: number): TakePages => {
     const run: PagedRun = {
       startFrame: chunk.startFrame,
       frameCount: 0,
+      shift: last && goesOn(last, chunk, tempo) ? last.shift : 0,
       sentFrameCount: 0,
       pages: [],
     };
@@ -98,15 +114,38 @@ export const createTakePages = (sampleRate: number): TakePages => {
     },
     hold: (held) => {
       let next = 0;
-      for (const run of runs) {
+      for (const [index, run] of runs.entries()) {
         const match = held.at(next);
+        const before = index > 0 ? runs[index - 1] : undefined;
         if (match?.startFrame === run.startFrame) {
           run.sentFrameCount = match.frameCount;
+          run.shift = match.shift;
           next += 1;
         } else {
           run.sentFrameCount = 0;
+          if (before && goesOn(before, run, tempo)) {
+            run.shift = before.shift;
+          }
         }
       }
+    },
+    move: (index, startFrame, shift) => {
+      const moved = runs.at(index);
+      if (
+        index < 0 ||
+        moved?.startFrame !== startFrame ||
+        moved.shift === shift
+      ) {
+        return false;
+      }
+      moved.shift = shift;
+      for (let later = index + 1; later < runs.length; later += 1) {
+        if (!goesOn(runs[later - 1], runs[later], tempo)) {
+          break;
+        }
+        runs[later].shift = shift;
+      }
+      return true;
     },
     cut: (whole) => {
       const index = runs.findIndex(
@@ -133,6 +172,7 @@ export const createTakePages = (sampleRate: number): TakePages => {
       runs.map((run) => ({
         startFrame: run.startFrame,
         frameCount: run.frameCount,
+        shift: run.shift,
       })),
     read: (run, from, to) =>
       copy(

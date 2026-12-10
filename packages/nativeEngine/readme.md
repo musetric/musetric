@@ -84,13 +84,63 @@ without it.
 A capture set in the middle of a take goes on with it at its own `latency_frames`,
 and what was not heard between the two is missing.
 
+`monitor::monitor(options)` gives a `Monitor`, the user's own voice in the output
+([#1496](https://github.com/musetric/musetric/issues/1496)), which
+`control.set_monitor` sends to the callback, and a `MonitorWatch` of its counts, or
+refuses a `cushion_frames` outside 1 to 2048. It needs a `Reader` of its own, never
+the capture's, so the take reads what it read without it:
+
+- Each call of `fill` reads all that the reader holds, whatever the level and also
+  beside a failed engine, since an input of AAudio's MMAP that is not read for 80 ms
+  runs over and stays a whole buffer behind. It adds the newest frames to both
+  channels of what the call plays, after the song and not in its quantum, which would
+  hold them up to 128 frames more: the voice is heard one call and
+  `cushion_frames` after the frame was captured, at any size of a call. The caller
+  gives a cushion of at least the microphone's burst; a smaller one leaves gaps.
+- It plays once it holds a call and the cushion, and from then on keeps the cushion:
+  what a faster microphone heaps up beyond another cushion for 0.1 s, or beyond 50 ms
+  at once, is dropped, also after a stall that ran over its ring of 8192 frames. A
+  call longer than the ring holds beside the cushion and those 50 ms stays silent,
+  drains the microphone and is counted in `counts().long_calls`. A slower microphone
+  that leaves the voice short, a break in the frames, and a new run are gaps, after
+  which it waits for the cushion again. Each change of the frames joins through the
+  seam of the take, and a monitor taken back or replaced fades out over one more
+  call, so nothing clicks; while the output calls no `fill`, it waits in the callback
+  with its reader until the next call.
+- A run of another rate than 48 kHz is refused until a run of 48 kHz comes, and
+  samples no microphone gives are silent. `control.set_monitor_level` sets its level,
+  reached over one call; a failed engine plays it at zero. `control.set_monitor_reverb`
+  takes a `reverb::Level` of dsp and adds the reverb of
+  [#1496](https://github.com/musetric/musetric/issues/1496) to the voice before its
+  level, reached over one call, or over its first 1024 frames in a longer one, since
+  the reverb runs in pieces of 1024 frames: dry by default and at 0, kept when it
+  comes while the engine is failed, and its tail rings on after the voice and is cut
+  with it when the voice is muted. A frame where the song and the voice, its reverb
+  with it, would pass full scale together lowers both at once by one gain, so the
+  voice keeps its level against the song, and both come back with a time constant of
+  50 ms, within 0.1 dB some 200 ms after a cut of 6 dB; under full scale nothing
+  changes, the song alone included.
+- `MonitorOptions::curve` takes a `microphone::MicrophoneCurve` of dsp, the curve
+  of a phone's model that the take of its built-in microphone passes, and none of
+  that take's gain or dynamics: the monitor runs it on each sample it stores, so the
+  voice is heard and measured through it.
+- While `MonitorWatch::listen` is on, each sample the monitor stores, after its
+  curve and before its level and its reverb, also goes to a ring of 0.5 s that `take_listened` empties,
+  and those that found no room are counted.
+- A reader that panics, or gives more frames than it was asked for, ends the
+  monitor alone: the callback gives it back, `counts().failed` says so, and the song
+  and the take go on.
+
 The feature `measure` adds the measure build's gain of the output, a fault
 injected into the audio thread, the tap of the input, which hands the page
 each quantum the microphone gave before a phone's processing, by the frame of
 the output it lies on, and `times`, how many calls of `fill` took how
 long since the engine opened, in steps of a hundredth of a millisecond. A step
 is named by its lower edge, and the last one, 49.99 ms, holds all that took
-longer.
+longer. It also meters the monitor (`MonitorWatch::take_levels`): the peak and
+the squares of the voice from the microphone and of the voice in the output, the
+lowest gain of the guard of full scale, the frames where it cut, as the sum reached
+full scale, and the frames it played under 1, which go on while it comes back.
 
 ## The engine of an app
 
@@ -182,6 +232,18 @@ app, from the start of the engine to its end, whether a stream is open or not:
   plays on.
 - Headphones that are gone stop the song, which would go on aloud otherwise.
 
+On macOS `apple/sleep.rs` gives the first a Pause for the Mac's sleep, and ends a take
+at once through `Microphone::lose`, as an interruption fails the input on iOS:
+
+- The Mac that goes to sleep stops the song.
+- A closed lid stops the input and the output of the built-in device at once, while
+  the Mac sleeps only seconds later, so a lid that closes stops the song too when the
+  Mac is to sleep for it, as the root domain of IOKit's power management tells. A lid
+  closed on a Mac that stays awake, as on an external display and power or with sleep
+  turned off, which the root domain's `SleepDisabled` tells, and screens that sleep
+  after a while without input stop nothing.
+- The wake starts nothing: only Play or Record goes on.
+
 On macOS and iOS `apple/card.rs` is both, for the card that the system shows in its
 Control Center and on the lock screen, and the page has no part in it:
 
@@ -222,9 +284,9 @@ it takes the last state and sends nothing back:
 take on a fourth thread and needs no hold on the `Native` while it waits:
 
 - `open` answers once the callback hears sound that has its place, about 0.5 s on
-  a phone, with the device the system gave and `latency_frames`, the round trip of
-  the take: the latency of the output at that moment and 150 ms, the margin
-  measured on both phones
+  a phone, with the device the system gave and `latency_frames`, the round trip
+  through which it hears the song: the latency of the output at that moment and
+  150 ms, the margin measured on both phones
   ([#1495](https://github.com/musetric/musetric/issues/1495)). It refuses an output
   without a position, beside which a take would have no place, and gives up on a
   microphone that is silent for 3 s.
@@ -236,15 +298,38 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
   Stop, or at once if the song stands.
 - The thread ties the two streams 50 times a second by their positions. When the
   stream fails, it lets the callback read what was captured to the end; when the
-  position stands for 3 s it does not wait for that. Then it cuts the take, gives
-  the capture back once the take has ended or after 2 s, closes the microphone,
-  and only then says why through the request's `lost`. `lost` runs on this
-  thread and only passes the word on: a `close` or an `open` inside it would wait
-  for the thread it runs on, forever.
+  position stands for 3 s it does not wait for that, nor when `lose` says that the
+  system took the microphone, which also fails an opening that waits for the
+  output. Then it cuts the take, gives the capture back once the take has ended or
+  after 2 s, closes the microphone, and only then says why through the request's
+  `lost`, which the app tells the page with the number of the microphone. `lost`
+  runs on this thread and only passes the word on: a `close` or an `open` inside it
+  would wait for the thread it runs on, forever.
+- An output that stays slower than the round trip for half a second, as when the
+  system names a slower default output while the microphone is open, would leave
+  the microphone deaf: each of its frames would come too late. A take holds the
+  round trip of its microphone from its start until the microphone closes, even
+  after the take ended. While it is held, a slower output closes the microphone
+  and cuts the take if it still runs (`Cut::Output`). Before the first take, the
+  round trip moves to the latency of the output and the margin, and the capture
+  hears through it from then, so the level and the calibration hear the song
+  again. The request's `moved` tells the page the new `latency_frames` on this
+  thread before the capture hears through it, while the engine's state is held, so
+  the page hears of the move before any notice heard through the new round trip;
+  like `lost`, it only passes the word on. A take on a microphone whose round trip
+  moved after `open` answered is refused (`Refused::MicrophoneMoved`), since the
+  page has timed it by the old one. The page shows nothing for it and nothing
+  retries it: the user presses Record again, which opens a new microphone. A move
+  before the answer is in the answer.
 - `close` and the next `open` return when the device is released, and interrupt an
   opening that waits. An `open` asked while a `close` waits begins after it, so one
   microphone never takes back the capture of the next. The reader comes back from
   the callback before the stream closes, so the audio thread never closes one.
+- The request's `number` names the microphone, and `close` takes the number of the
+  one to close: it closes it only if it is still the one open, under the lock in
+  which `open` replaces it, so a close that waited behind a newer opening leaves
+  the newer one. The engine's own closes, as of a microphone that an absent page
+  left open, close whichever is open.
 - Beside an output that is lost and does not come back, no callback gives the
   reader back. `close` returns after 0.5 s then, and the device stays open until
   the engine closes. The reason told there names the microphone, which gave no
@@ -298,7 +383,16 @@ messenger does the rest:
   that is heard. The latency it measures is the whole way of the take, the round trip
   of the microphone and what the positions of the streams do not know, so it takes
   the place of both. A quantum that did not reach the messenger fails it, since a
-  click could have been in it.
+  click could have been in it, and so does a round trip that moved during it, since
+  its clicks would be measured through two; the page, told of the move first, says
+  that the output plays later. A `Failed` names which of these, or a failed audio
+  thread, or an input that is not finite, and the page logs that reason. Each
+  `Notice` goes with the round trip through which it heard, and the page saves the
+  latency against that one: a round trip that moves after the last quantum of a
+  calibration can reach the page before its `Done`, which was still measured
+  through the old one. A `Done` that measured nothing through a later round trip
+  than the one the page searched behind also says that the output plays later,
+  since the move came before its clicks; a move after them leaves their verdict.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`, and on macOS and iOS those of the microphone's callback in the
@@ -368,7 +462,9 @@ default when it opens, at the smallest period `IAudioClient3` gives, then, where
 the device mixes at another rate or another count of channels, with the system's
 own conversion. Each attempt asks for the raw mode, which leaves out the effects of
 the device's driver; where the device refuses it, the attempt opens the usual
-stream and says so in the log, and the path it reports names the mode. Its audio
+stream and says so in the log, and the path it reports names the mode. Windows has
+no words for the codes of the audio client, so the reason of a failure names the
+code and says what it means (`wasapi/failure.rs`). Its audio
 thread runs as "Pro Audio" of the multimedia scheduler, wakes once a period and
 keeps written the fewest whole periods that hold 256 frames. WASAPI counts no
 underruns, so the thread takes one when the stream's clock falls behind the
@@ -515,6 +611,83 @@ engine's category, each named by its port with " (Bluetooth)" after a Bluetooth
 one, as a Mac names its devices; `apple/permission.rs` asks for the permission to
 record once, when it is undetermined, and opens the app's settings.
 
+## Monitoring
+
+`native.monitoring()` gives the `monitoring::Monitoring` of the engine, which plays
+the user's own voice in the output through a `Monitor` of the callback
+([#1496](https://github.com/musetric/musetric/issues/1496)), from a microphone of
+its own, never the take's. `open::<F>(request)` closes what it played before and
+starts a thread that answers once: `OpenedMonitoring::Heard` with the voice's
+delay, `OpenedMonitoring::Muted` while it waits for headphones, or a
+`monitoring::Refusal`. A refusal is the kind of an output that is not headphones,
+an output of no known kind, a delay later than the rule, a delay that is unknown, or
+any other failure with its reason, so that the page can say each in its own words:
+
+- It waits up to 3 s for an output that plays, and asks `request.route` the kind of
+  the output's device (`Granted::device_id`). Only wired and USB headphones pass: the
+  speaker, Bluetooth, HDMI, an output of another kind, one that does not tell its
+  device and one whose kind cannot be asked, as when `request.route` panics, answer
+  `Muted` with the reason, open no input and wait for the next opening of the
+  output. Each new output is asked again: a new kind of refusal is told to
+  `request.changed`, headphones open the voice as below and tell its delay, and any
+  other failure then is told to `request.lost`.
+- The request's `phone` is a take's: the voice of one of its built-in microphones
+  passes the curve of its model, the one its take passes, and a headset's passes
+  none.
+- It opens the fast input `F` only then, under a running output, and hands its
+  reader to the callback at once, with a cushion of the input's burst: an MMAP input
+  of AAudio started before the output runs, or not read for 80 ms, runs over and
+  stays its whole buffer behind. After 150 ms, an input behind by more than a call of
+  the output and 4 of its bursts is closed and opened again, up to 3 times.
+- Its number is the input's delay by its timestamps, the cushion, the output's
+  delay by its position and `request.output_correction_frames`, the part of the
+  output a calibration of the route measured beyond its position: a USB headset
+  holds more than its position shows. A route with no calibration has none, and
+  its number is then a floor. A voice later than `request.most_frames`, or one whose
+  delay is unknown, is refused, and its input closed: the voice is heard only once
+  its delay passed.
+
+Then it follows the voice every 20 ms:
+
+- Each opening of the output has a number (`Started::opening`), counted before the
+  stream starts. The monitor plays only while the output's opening is the one whose
+  route was checked, and starts each new opening at level zero, so a new output
+  hears no voice until its route is known. A route that is refused mutes it and
+  closes its input, so no microphone stays open that nothing hears, and it waits as
+  at the opening: the next headphones open the input again and tell its delay. A
+  delay that grew past the rule after a wider buffer keeps it muted, with the reason
+  in `state()`; while it is muted so, its delay is checked again every 20 ms, so a
+  delay that was unknown for a moment, or came back under the rule, unmutes it.
+- `request.changed` is told the state when the voice is muted or heard again, when
+  the kind of its refusal changes, and when a new opening of the output brings a new
+  delay; a check that only finds the same refusal again tells nothing.
+- An input that fails, or that stands behind for 150 ms while the output plays, is
+  muted, opened again and heard only once its delay passed again: a delay that
+  another device or a shared path made too long keeps it muted with the reason. One
+  that cannot be opened again, or was opened again more than 10 times in a minute,
+  is told once to `request.lost`, and monitoring ends.
+- A thread of monitoring that panics still mutes the voice, gives its monitor back,
+  so its input closes, and tells `request.lost`.
+- `set_level` takes a level from 0 to 64 (+36 dB) and refuses any other, since a
+  phone's microphone hears normal singing 30 to 42 dB under full scale and the
+  singer may set the voice up to twice the level of 32 a measure gives at most,
+  `set_reverb` the level of the reverb, from 0 to 1, and `close` takes the monitor
+  back and closes its input. An output that rests stays open while monitoring runs.
+- `start_listening`, refused while no monitoring runs, begins to measure the voice
+  from the microphone, after the curve of its phone and before its level and its
+  reverb, and `finish_listening`
+  answers a `VoiceLoudness`: its integrated loudness and true peak by the meter of
+  dsp that sets every song to -14 LUFS, the voice on both channels as it is heard,
+  the seconds heard, those of 100 ms blocks over -50 dBFS, which count as sung, and
+  the frames the ring had no room for. The thread empties the ring every 20 ms.
+
+A platform implements `monitoring::FastInput` for it, which `lib.rs` names
+`SystemFastInput`: on Android an AAudio input of low latency, exclusive if the
+platform gives it and shared if not, with `VOICE_PERFORMANCE`, one channel of
+floats at 48 kHz and a buffer of 2 bursts. Its `behind_frames` is what the device
+wrote less what was read, and its `latency_frames` comes from its timestamp. The
+Android app asks the kind of an output from `AudioManager` by the device's id.
+
 ## Rules
 
 - The callback allocates, locks and posts nothing: whatever changes the
@@ -536,8 +709,9 @@ record once, when it is undetermined, and opens the app's settings.
   `Losses::late_frames` counts those that the device did give, but too late:
   `latency_frames` is chosen so that it stays zero. Both count frames at 48 kHz,
   and no frame twice.
-- `control` refuses to start a take while no capture is set or before it is ready,
-  and a take whose capture is taken back ends with what it holds.
+- `control` refuses to start a take while no capture is set, before it is ready or
+  once its round trip moved, and a take whose capture is taken back ends with what
+  it holds.
 - A panic in the callback is caught at its edge: the engine goes silent,
   `events` reports the failure after the words posted before it, counting
   those that found no room, and only a restart, which brings a new player,
@@ -559,11 +733,41 @@ record once, when it is undetermined, and opens the app's settings.
   take's, through a simulated microphone and clock: a voice lies where it was sung
   at every rate of the device and over a change of it, under a drift and noisy
   positions, over lost and late frames, broken samples and an output that stalled,
-  and the callback never allocates. `tests/studio` holds the input thread's against
-  a fake microphone and output: a take lies by the positions of both, a lost
-  microphone keeps its sound to the last frames and is told once it is closed, and
+  and the callback never allocates; the take is the same bit for bit while a monitor
+  reads a second input of the same microphone at a reverb of 1. `tests/monitor.rs` holds the monitor's
+  against a simulated microphone: it is heard one call and the cushion late at calls
+  of 96 to 5664 frames, at its level on both channels, beside a song as both are
+  while they fit under full scale, and with the song under full scale at the voice's
+  own level against it when they do not, hands what it hears to the meter of a song's
+  loudness unchanged, plays and measures a phone's built-in microphone through the
+  curve of its take, the very samples of a quiet take that its dynamics leave alone,
+  rings on after the voice at a reverb of 1, also one set while
+  the engine failed, and not at 0,
+  silent and drained at a call too long for its ring, drops what
+  a faster microphone heaps up, at once past 50 ms and after a stall, fades over the
+  gaps of a slower one, over a break, a change of its level and its removal,
+  silences broken samples, refuses another rate until 48 kHz comes back, drains its
+  microphone at level zero and beside a failed engine but no more once taken back,
+  and a reader that panics ends it alone.
+  `tests/studio` holds the input thread's against a fake microphone and output: a
+  take lies by the positions of both, a lost microphone keeps its sound to the last
+  frames and is told once it is closed, and
   one that is refused, silent or closed while it opens leaves nothing open. There too:
   each end of a take above, the places of lost and late frames, nothing of a take
   on the page, a try of a loop that is whole, plays from memory and goes when the page
   lists it no more, and a calibration that finds how far behind the song the microphone
-  hears it.
+  hears it, also once an output became slower while no take ran, and one that fails
+  when that happens during it. Monitoring there, against a fake fast input:
+  headphones play the voice and tell its delay, a voice opened on any other output
+  waits muted with no input open, tells each new kind of output and is heard once
+  headphones come, and an input that cannot open then is told, a voice later than
+  its rule or of an unknown delay is refused unheard and its input closed, an input
+  that stands behind is opened again, a new
+  output that is the speaker is silent from its first call until headphones come
+  back, with its input closed meanwhile and opened again by the headphones, with
+  each new kind of refusal told once, a route that cannot be asked mutes it, an input a call of the output and 4 bursts behind is no lag, an input opened
+  again is muted until its delay is known and heard once it is, one opened again
+  more than 10 times in a minute ends monitoring, a thread that panics mutes the
+  voice and tells it, an input that cannot come back is told once, the tail of the
+  reverb is muted with the voice on a new output, and a level outside 0 to 64 or a
+  reverb outside 0 to 1 is refused.

@@ -26,6 +26,18 @@ A worker that rests between its uses holds the timer of
 `common/awakeWorker.worker.ts` while it is in use
 ([#1534](https://github.com/musetric/musetric/issues/1534)).
 
+The output clock of the browser engine hears the output by the timestamp it
+reports. On Apple's WebKit, which its `GestureEvent` tells, it hears it one
+render quantum behind `currentTime`, since WebKit's timestamp leaves the
+output's latency out and stands still in some processes, and `outputLatency`
+of macOS falls short and stays behind a change of the output
+([#1657](https://github.com/musetric/musetric/issues/1657)). The calibration
+of a device pair carries the rest of the delay, and a calibration taken on
+another basis moves onto the quantum when it is restored. Only the estimate of
+a pair with no calibration takes `outputLatency + baseLatency`, as a floor.
+WebKitGTK of the Linux build has no `GestureEvent` and keeps the timestamp; it
+was not measured.
+
 `engine.ts` builds the parts and connects their ports, and `view.ts` holds the
 commands of the picture. The store keeps two parts of one state: `state.ts`
 holds `EngineState`, the part the frontend reads, with the readings derived
@@ -53,6 +65,39 @@ its worker or worklet.
   the engine on iOS. `engine.supports(feature)` answers whether the engine can
   monitor, choose the output, open a duplex stream or record. The frontend asks
   these, never the platform, and reads no object of the browser.
+- **The voice in the headphones**: `engine.monitoring` opens and closes the
+  user's own voice, sets its level and the level of its reverb, and keeps
+  `monitoring` of `EngineState` (unavailable with its reason, off, opening, heard
+  with its delay, muted or refused with the kind of the refusal, lost),
+  `monitorLevel` and `monitorReverb`. Only the native engine on Android monitors
+  ([#1496](https://github.com/musetric/musetric/issues/1496)); another engine
+  answers `supports('monitoring')` with no, and its `monitoring` says why: the
+  voice needs the Android app, or the native engine of this system has none yet.
+  It asks for the microphone first, as a take does, and drops an opening the page
+  closed at each step. It numbers each opening and follows only the changes of
+  the last. It sends the output's correction that the calibration of the route
+  measured with each opening, so the voice's delay counts it, and opens the voice
+  again in an engine opened again, in the microphone the user chose, and with a
+  new correction, once no take or calibration runs. It plays the voice
+  at level zero while a calibration runs. It tells the engine the phone that the
+  native input prepares, so the voice of a phone's built-in microphone passes the
+  curve of its model, as its take does. Its reverb starts off, for the singer to
+  turn on.
+- **The level of the voice** (`monitoring/voiceLevel.ts`) is one constant gain for
+  each microphone, so the singing keeps its own dynamics: `localStorage`
+  `musetric.monitoring.voiceLevelByInput` keeps, by the input's key, the gain the
+  step of the page found (`monitorBalance`), the level the user set against it
+  (`monitorLevel`, from 0 to twice the balance, which `mostVoicePercent` of 200
+  keeps) and whether the step ran (`monitorCalibrated`). A
+  microphone never measured, or one whose entry is broken, gets 8; a change of the
+  input restores its own. `startLevelMeasure` and `finishLevelMeasure` measure the
+  voice from the microphone, after the curve of a phone's built-in microphone and
+  before its level and its reverb, by the meter that
+  sets every song to -14 LUFS, and answer the level that puts the voice 9 dB over
+  the song. Less than 3 s of singing is refused and keeps nothing; a level over 32
+  is answered as wanted beside the 32 that is given, never cut in silence.
+  `keepLevel` keeps it as the microphone's balance. `isMonitoring` tells whether
+  the voice is on: opening, heard or muted.
 
 ## The protocol
 
@@ -114,6 +159,14 @@ The native engine opens its microphone itself, and the system's session only nam
 it: on iOS `audioSession/engineDevices.ts`, over the browser's session, takes the
 inputs, the output of the route, their changes, the permission and the settings from
 the app and names a device by its port's UID, so the page never opens one through `getUserMedia` there.
+A microphone that the engine loses is told by the bridge's `microphoneLost`. The
+calibration's preview opens one again, as it does when the device or the output changes.
+When the microphone it opened again is lost within 10 s, it shows its error instead, since
+a device that keeps failing would be opened over and over; 10 s is longer than the 3 s the
+engine waits on a device that gives no sound. One that worked longer is opened again as the
+first was. A calibration whose microphone is lost ends at once, as one whose microphone
+could not be used, unless its output changed too, as when Bluetooth headphones are turned
+off: then it says that the output changed, as its notice asks to calibrate again for it.
 
 A try of a loop stays with the page in the browser, in the memory of the project's
 worker. The native engine sings it into the memory of the app's process and plays it

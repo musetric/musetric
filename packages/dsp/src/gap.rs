@@ -20,6 +20,15 @@ impl Gap {
     reason = "a fade lasts a few hundred frames"
 )]
 #[must_use]
+pub fn silent_frames(frames: f64) -> f64 {
+    (frames - 2.0 * FADE_FRAMES as f64).max(0.0)
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a fade lasts a few hundred frames"
+)]
+#[must_use]
 pub fn fade(frame: i64, reach: i64) -> f32 {
     if frame >= reach {
         return 0.0;

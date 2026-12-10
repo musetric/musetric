@@ -11,7 +11,8 @@ use std::{
 };
 
 use musetric_dsp::{
-    microphone::AndroidBuiltInMicrophone, player::Input, render::QUANTUM, seam::Seam,
+    gap::silent_frames, microphone::AndroidBuiltInMicrophone, player::Input, render::QUANTUM,
+    seam::Seam,
 };
 
 pub use self::clock::{CaptureClock, Captured, Moment};
@@ -59,15 +60,18 @@ pub trait Reader: Send {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Losses {
     pub lost_frames: u64,
+    pub silent_frames: u64,
     pub late_frames: u64,
     pub jumps: u64,
 }
 
 #[derive(Default)]
 struct Shared {
+    latency_frames: AtomicU64,
     ready: AtomicBool,
     sounding: AtomicBool,
     lost_frames: AtomicU64,
+    silent_frames: AtomicU64,
     late_frames: AtomicU64,
     jumps: AtomicU64,
 }
@@ -81,7 +85,10 @@ pub struct CaptureOptions {
 
 #[must_use]
 pub fn capture(options: CaptureOptions) -> (Box<Capture>, CaptureClock) {
-    let shared = Arc::new(Shared::default());
+    let shared = Arc::new(Shared {
+        latency_frames: AtomicU64::new(options.latency_frames.to_bits()),
+        ..Shared::default()
+    });
     let mut sections = VecDeque::with_capacity(SECTIONS);
     sections.push_back(Box::new(Section::new(options.run)));
     let (clock, link) = CaptureClock::open(options.run, Arc::clone(&shared));
@@ -89,13 +96,13 @@ pub fn capture(options: CaptureOptions) -> (Box<Capture>, CaptureClock) {
         reader: options.reader,
         phone: options.phone,
         shared,
-        latency_frames: options.latency_frames,
         link,
         sections,
         waiting: None,
         ended: None,
         passed: 0.0,
         lost: 0.0,
+        silent: 0.0,
         late: 0.0,
         jumps: 0,
         seam: Seam::default(),
@@ -126,13 +133,13 @@ pub struct Capture {
     reader: Box<dyn Reader>,
     phone: Option<AndroidBuiltInMicrophone>,
     shared: Arc<Shared>,
-    latency_frames: f64,
     link: Link,
     sections: VecDeque<Box<Section>>,
     waiting: Option<Read>,
     ended: Option<f64>,
     passed: f64,
     lost: f64,
+    silent: f64,
     late: f64,
     jumps: u64,
     seam: Seam,
@@ -153,7 +160,8 @@ impl Capture {
         listening: Option<&mut Listening>,
     ) -> Input<'_> {
         self.listen();
-        let heard = at - self.latency_frames;
+        let latency_frames = f64::from_bits(self.shared.latency_frames.load(Ordering::Acquire));
+        let heard = at - latency_frames;
         self.take_places(heard);
         if let Some(oldest) = self.sections.front_mut() {
             self.jumps += u64::from(oldest.leave_far(heard));
@@ -161,6 +169,7 @@ impl Capture {
         let sounding = self.sound(heard);
         self.shared.sounding.store(sounding > 0, Ordering::Relaxed);
         tell(&self.shared.lost_frames, self.lost);
+        tell(&self.shared.silent_frames, self.silent);
         tell(&self.shared.late_frames, self.late);
         self.shared.jumps.store(self.jumps, Ordering::Relaxed);
         if sounding == 0 {
@@ -168,7 +177,7 @@ impl Capture {
             if let Some(listener) = listening {
                 #[cfg(feature = "measure")]
                 listener.tap(heard, None);
-                listener.hear(at, None);
+                listener.hear(at, Some(latency_frames), None);
             }
             return Input::missing(QUANTUM);
         }
@@ -179,7 +188,7 @@ impl Capture {
             #[cfg(feature = "measure")]
             listener.tap(heard, Some(&self.quantum));
             self.process_phone();
-            listener.hear(at, Some(&self.quantum));
+            listener.hear(at, Some(latency_frames), Some(&self.quantum));
         } else {
             self.process_phone();
         }
@@ -247,6 +256,7 @@ impl Capture {
         for heard in self.read[..read.count].split(|sample| !is_sound(*sample)) {
             let stored = section.store(frame, heard);
             self.lost += stored.lost;
+            self.silent += stored.silent;
             self.late += stored.late;
             self.jumps += u64::from(stored.restarted);
             frame += frames_of(heard) + 1;
@@ -349,8 +359,10 @@ impl Capture {
         };
         let silence = (from - ended).max(0.0);
         let late = (passed + (from - begins).floor()).clamp(0.0, silence);
+        let lost = silence - late;
         self.late += late;
-        self.lost += silence - late;
+        self.lost += lost;
+        self.silent += silent_frames(lost);
         self.jumps += u64::from(ended - begins > DOUBT_FRAMES);
     }
 }
@@ -364,7 +376,7 @@ fn tell(count: &AtomicU64, frames: f64) {
     count.store(frames.round() as u64, Ordering::Relaxed);
 }
 
-const fn is_sound(sample: f32) -> bool {
+pub(crate) const fn is_sound(sample: f32) -> bool {
     sample.abs() <= LOUDEST
 }
 

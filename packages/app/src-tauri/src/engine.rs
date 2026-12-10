@@ -8,9 +8,10 @@ mod calibration;
 mod devices;
 mod loop_tries;
 mod microphone;
+mod monitoring;
 mod take;
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, atomic::AtomicU64};
 
 use musetric_native_engine::{
     System,
@@ -40,7 +41,9 @@ use crate::now_playing;
 #[cfg(target_os = "android")]
 use crate::remote;
 #[cfg(target_os = "ios")]
-use musetric_native_engine::apple::interruptions::Interruptions;
+use musetric_native_engine::apple::interruptions::Interruptions as SystemWatch;
+#[cfg(target_os = "macos")]
+use musetric_native_engine::apple::sleep::Sleep as SystemWatch;
 
 const PLUGIN_NAME: &str = "engine";
 const PAGE_MARK: &str = "window.musetricNativeEngine = true;";
@@ -93,6 +96,23 @@ impl PageChannel {
             Err(error) => log::error!("could not write a message to the page: {error}"),
         }
     }
+
+    fn round_trip(&self, microphone: u64, latency_frames: f64) {
+        self.post(&json!({
+            "type": "roundTrip",
+            "microphone": microphone,
+            "latencyFrames": latency_frames,
+        }));
+    }
+
+    fn microphone_lost(&self, microphone: u64, reason: &str) {
+        log::warn!("the native engine lost the microphone {microphone}: {reason}");
+        self.post(&json!({
+            "type": "microphoneLost",
+            "microphone": microphone,
+            "reason": reason,
+        }));
+    }
 }
 
 impl Page for PageChannel {
@@ -102,6 +122,7 @@ impl Page for PageChannel {
     }
 
     fn failed(&self, reason: &str) {
+        log::error!("the native engine failed: {reason}");
         self.post(&json!({ "type": "failed", "reason": reason }));
     }
 
@@ -113,8 +134,8 @@ impl Page for PageChannel {
         self.post(&json!({ "type": "inputLevel", "level": level }));
     }
 
-    fn calibrated(&self, notice: &Notice) {
-        self.post(&calibration::notice_message(notice));
+    fn calibrated(&self, notice: &Notice, latency_frames: Option<f64>) {
+        self.post(&calibration::notice_message(notice, latency_frames));
     }
 
     fn clock(&self, clock: &Clock) {
@@ -131,10 +152,12 @@ impl Page for PageChannel {
     }
 
     fn reopened(&self, report: &str) {
+        log::info!("the native output opened again: {report}");
         self.post(&json!({ "type": "reopened", "report": report }));
     }
 
     fn closed(&self, reason: &str) {
+        log::warn!("the native output closed: {reason}");
         self.post(&json!({ "type": "closed", "reason": reason }));
     }
 
@@ -160,9 +183,10 @@ struct Open {
 struct Engine {
     open: Mutex<Option<Open>>,
     opening: Mutex<()>,
+    microphones: AtomicU64,
     loop_tries: Arc<LoopTries>,
-    #[cfg(target_os = "ios")]
-    interruptions: Mutex<Option<Interruptions>>,
+    #[cfg(target_vendor = "apple")]
+    watch: Mutex<Option<SystemWatch>>,
 }
 
 impl Engine {
@@ -176,10 +200,10 @@ impl Engine {
         Ok(Arc::clone(&open.page))
     }
 
-    #[cfg(target_os = "ios")]
-    fn follow(&self, interruptions: Option<Interruptions>) -> Result<(), String> {
-        let mut held = self.interruptions.lock().map_err(|_| POISONED)?;
-        *held = interruptions;
+    #[cfg(target_vendor = "apple")]
+    fn follow(&self, watch: Option<SystemWatch>) -> Result<(), String> {
+        let mut held = self.watch.lock().map_err(|_| POISONED)?;
+        *held = watch;
         Ok(())
     }
 
@@ -320,7 +344,7 @@ fn close_engine<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     if let Err(error) = remote::release(app) {
         log::warn!("could not release the media session: {error}");
     }
-    #[cfg(target_os = "ios")]
+    #[cfg(target_vendor = "apple")]
     app.state::<Engine>().follow(None)?;
     #[cfg(target_vendor = "apple")]
     now_playing::forget(app);
@@ -354,7 +378,12 @@ fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Resu
     #[cfg(target_os = "android")]
     remote::follow(app, native.remote())?;
     #[cfg(target_os = "ios")]
-    engine.follow(Some(Interruptions::follow(&native.remote())))?;
+    engine.follow(Some(SystemWatch::follow(&native.remote())))?;
+    #[cfg(target_os = "macos")]
+    engine.follow(Some(SystemWatch::follow(
+        &native.remote(),
+        &native.microphone(),
+    )))?;
     #[cfg(target_vendor = "apple")]
     now_playing::follow(app, native.remote());
     *engine.open()? = Some(Open { native, page });
@@ -521,6 +550,15 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             microphone::open_microphone,
             microphone::close_microphone,
             microphone::set_input_gain,
+            monitoring::open_monitoring,
+            monitoring::close_monitoring,
+            monitoring::set_monitor_level,
+            monitoring::set_monitor_reverb,
+            monitoring::monitoring_state,
+            monitoring::start_voice_loudness,
+            monitoring::finish_voice_loudness,
+            #[cfg(feature = "measure")]
+            monitoring::monitoring_levels,
             calibration::watch_input_level,
             calibration::calibrate,
             calibration::stop_calibration,
@@ -538,8 +576,9 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             #[cfg(target_os = "ios")]
             devices::open_microphone_settings
         ])
-        .setup(|app, _| {
+        .setup(|app, api| {
             app.manage(Engine::default());
+            monitoring::follow_routes(app, &api)?;
             #[cfg(target_os = "ios")]
             app.manage(devices::Watched::default());
             #[cfg(target_vendor = "apple")]

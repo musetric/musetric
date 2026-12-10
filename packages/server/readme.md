@@ -26,7 +26,11 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
   `src/recording/store.rs` and `src/recording/plan.rs`.
 - The host (`write_chunk` in `src/realtime/session.rs`) and the engine
   (`findRun` in `packages/engine/src/project/takePages.worker.ts`) split a
-  take into runs by the same rule: a change to one is a change to both.
+  take into runs by the same rule: a change to one is a change to both. Both
+  fade a run out over the 256 frames before the place where a later run of the
+  take lands on it, as a seek back does, so the later run, which rises from
+  silence, does not cut the earlier voice at full level: the host in the run's
+  stored audio, the engine as it reads the take it holds.
 - A take comes from the socket of a page or, in an app, from a thread of its own
   process through `EmbeddedServer::start_take` (`src/realtime/hosted.rs`). Both
   are opened, stored and saved by the same functions of `src/realtime.rs`. The
