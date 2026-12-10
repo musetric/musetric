@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use musetric_dsp::capture::CaptureRing;
+use musetric_dsp::{capture::CaptureRing, gap::silent_frames};
 
 use super::{Run, frames_of};
 use crate::place::Place;
@@ -11,6 +11,7 @@ const STEERED_SECONDS: f64 = 0.005;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Stored {
     pub(super) lost: f64,
+    pub(super) silent: f64,
     pub(super) late: f64,
     pub(super) restarted: bool,
 }
@@ -96,13 +97,14 @@ impl Section {
             self.leave();
         }
         let known = self.ring.held().end;
-        let missing = self.ring.write(frame, samples);
+        let missing = frames_to_f64(self.ring.write(frame, samples));
         let given = frames_to_f64(frame.max(known))..frames_to_f64(self.ring.held().end);
         let late = self.unheard.as_ref().map_or(0.0, |unheard| {
             given.end.min(unheard.end) - given.start.max(unheard.start)
         });
         Stored {
-            lost: frames_to_f64(missing) / self.run.step(),
+            lost: missing / self.run.step(),
+            silent: silent_frames(missing) / self.run.step(),
             late: late.max(0.0) / self.run.step(),
             restarted,
         }

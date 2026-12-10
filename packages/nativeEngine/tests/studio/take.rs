@@ -259,6 +259,22 @@ fn names_the_place_of_the_frames_that_came_too_late() {
 }
 
 #[test]
+fn tells_only_the_silence_that_the_take_holds() {
+    let session = record::<56>();
+    STAGE[56].skipped.store(228, SeqCst);
+    session.shelf.wait_for_frames(60_000);
+    STAGE[56].skipped.store(4_800, SeqCst);
+    session.shelf.wait_for_frames(12_000);
+    let flush = session.studio.send(PlayerCommandKind::FlushRecording, &[]);
+    flush.expect("the take ends");
+    let report = session.shelf.report();
+    let silent: Vec<u64> = report.gaps.iter().map(|gap| gap.silent_frames).collect();
+    assert_eq!(silent, [0, 4_288], "{report:?}");
+    let seconds = report.lost_seconds();
+    assert!((seconds - 4_288.0 / 48_000.0).abs() < 1e-9, "{seconds} s");
+}
+
+#[test]
 fn asks_for_no_store_without_a_microphone() {
     let studio = Studio::<28>::open();
     let start = f64::from(PlayerCommandKind::StartRecording as u8);

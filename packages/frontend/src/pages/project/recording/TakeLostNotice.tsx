@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 
 export const TakeLostNotice: FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [closed, setClosed] = useState(false);
   const seconds = useEngineStore((state) => state.takeLostSeconds);
 
@@ -18,7 +18,14 @@ export const TakeLostNotice: FC = () => {
         setClosed(true);
       }}
     >
-      {t('pages.project.take.lost', { seconds: seconds.toFixed(2) })}
+      {t('pages.project.take.lost', {
+        seconds: new Intl.NumberFormat(i18n.language, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+          maximumSignificantDigits: 2,
+          roundingPriority: 'morePrecision',
+        }).format(seconds),
+      })}
     </Alert>
   );
 };

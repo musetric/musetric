@@ -8,7 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use musetric_dsp::player::{Command, Remote, Transport, words::Recorded};
+use musetric_dsp::{
+    gap::silent_frames,
+    player::{Command, Remote, Transport, words::Recorded},
+};
 
 use crate::{
     input::Microphone,
@@ -40,12 +43,21 @@ pub struct Gap {
     pub start_frame: u32,
     pub offset: u32,
     pub frames: u64,
+    pub silent_frames: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TakeReport {
     pub cut: Option<Cut>,
     pub gaps: Vec<Gap>,
+}
+
+impl TakeReport {
+    #[must_use]
+    pub fn lost_seconds(&self) -> f64 {
+        let silent = self.gaps.iter().map(|gap| gap.silent_frames).sum();
+        seconds_of(silent)
+    }
 }
 
 pub trait TakeStore: Send {
@@ -86,9 +98,36 @@ impl Chunk {
 }
 
 #[derive(Clone, Copy, Default)]
+struct Unheard {
+    frames: u64,
+    silent: u64,
+}
+
+impl Unheard {
+    fn absent(frames: u32) -> Self {
+        Self {
+            frames: u64::from(frames),
+            silent: whole(silent_frames(f64::from(frames))).map_or(0, u64::from),
+        }
+    }
+
+    const fn since(self, before: Self) -> Self {
+        Self {
+            frames: self.frames.saturating_sub(before.frames),
+            silent: self.silent.saturating_sub(before.silent),
+        }
+    }
+
+    const fn add(&mut self, more: Self) {
+        self.frames += more.frames;
+        self.silent += more.silent;
+    }
+}
+
+#[derive(Clone, Copy, Default)]
 struct Silence {
-    absent: u64,
-    lost: u64,
+    absent: Unheard,
+    lost: Unheard,
 }
 
 struct Running {
@@ -96,14 +135,14 @@ struct Running {
     store: Box<dyn TakeStore>,
     started: bool,
     run: (u32, u32),
-    lost_frames: u64,
+    lost: Unheard,
     silence: Silence,
     report: TakeReport,
     cut_at: Option<Instant>,
 }
 
 impl Running {
-    fn write(&mut self, chunk: Chunk, lost_frames: u64) {
+    fn write(&mut self, chunk: Chunk, lost: Unheard) {
         let Chunk {
             start_frame,
             offset,
@@ -112,10 +151,10 @@ impl Running {
         let (run, written) = self.run;
         let reached = if run == start_frame { written } else { 0 };
         let silence = Silence {
-            absent: u64::from(offset.saturating_sub(reached)),
-            lost: lost_frames.saturating_sub(mem::replace(&mut self.lost_frames, lost_frames)),
+            absent: Unheard::absent(offset.saturating_sub(reached)),
+            lost: lost.since(mem::replace(&mut self.lost, lost)),
         };
-        if silence.absent > 0 || silence.lost > 0 {
+        if silence.absent.frames > 0 || silence.lost.frames > 0 {
             self.note((start_frame, offset.min(reached)), silence);
         }
         let count = u32::try_from(samples.len()).unwrap_or(u32::MAX);
@@ -134,12 +173,15 @@ impl Running {
                 start_frame,
                 offset,
                 frames: 0,
+                silent_frames: 0,
             });
         }
-        self.silence.absent += silence.absent;
-        self.silence.lost += silence.lost;
+        let Silence { absent, lost } = &mut self.silence;
+        absent.add(silence.absent);
+        lost.add(silence.lost);
         if let Some(last) = gaps.last_mut() {
-            last.frames = self.silence.absent.max(self.silence.lost);
+            last.frames = absent.frames.max(lost.frames);
+            last.silent_frames = absent.silent.max(lost.silent);
         }
     }
 }
@@ -242,22 +284,23 @@ impl Recorder {
     }
 
     fn write(&mut self, chunk: Chunk) {
-        let lost_frames = self.lost_frames();
+        let lost = self.lost();
         if let Some(running) = self.takes.iter_mut().find(|running| running.started) {
             let count = chunk.samples.len() as u64;
             self.links
                 .shared
                 .take_frames
                 .fetch_add(count, Ordering::Relaxed);
-            running.write(chunk, lost_frames);
+            running.write(chunk, lost);
         }
     }
 
-    fn lost_frames(&self) -> u64 {
-        self.links
-            .microphone
-            .counts()
-            .map_or(0, |counts| counts.losses.lost_frames)
+    fn lost(&self) -> Unheard {
+        let counts = self.links.microphone.counts().unwrap_or_default();
+        Unheard {
+            frames: counts.losses.lost_frames,
+            silent: counts.losses.silent_frames,
+        }
     }
 
     fn finish(&mut self, over: impl Fn(&Running) -> bool) {
@@ -322,7 +365,7 @@ impl Recorder {
             store,
             started: false,
             run: (0, 0),
-            lost_frames: self.lost_frames(),
+            lost: self.lost(),
             silence: Silence::default(),
             report: TakeReport::default(),
             cut_at: None,
@@ -408,9 +451,17 @@ const fn to_sample(word: f64) -> f32 {
     word as f32
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a take lasts hours at most, which an f64 counts exactly in frames"
+)]
+fn seconds_of(frames: u64) -> f64 {
+    frames as f64 / f64::from(SAMPLE_RATE)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Chunk, Gap, Running, Silence, TakeReport, TakeStore};
+    use super::{Chunk, Gap, Running, Silence, TakeReport, TakeStore, Unheard};
 
     struct Nowhere;
 
@@ -435,7 +486,7 @@ mod tests {
             store: Box::new(Nowhere),
             started: true,
             run: (0, 0),
-            lost_frames: 0,
+            lost: Unheard::default(),
             silence: Silence::default(),
             report: TakeReport::default(),
             cut_at: None,
@@ -448,18 +499,24 @@ mod tests {
                 offset,
                 samples: vec![0.0; 100],
             };
-            running.write(chunk, lost_frames);
+            let lost = Unheard {
+                frames: lost_frames,
+                silent: 0,
+            };
+            running.write(chunk, lost);
         }
         let told = [
             Gap {
                 start_frame: 7,
                 offset: 100,
                 frames: 480,
+                silent_frames: 0,
             },
             Gap {
                 start_frame: 8,
                 offset: 0,
                 frames: 40,
+                silent_frames: 0,
             },
         ];
         assert_eq!(running.report.gaps, told);

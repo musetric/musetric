@@ -762,6 +762,7 @@ mod tests {
             studio.clock.losses(),
             Losses {
                 lost_frames: 9_600,
+                silent_frames: 9_088,
                 ..Losses::default()
             }
         );
@@ -783,6 +784,7 @@ mod tests {
         studio.sing();
         let losses = studio.clock.losses();
         assert_eq!(losses.lost_frames, 480);
+        assert_eq!(losses.silent_frames, 224);
         assert_eq!(losses.jumps, 0);
         expect_late(&studio, &studio.take());
     }

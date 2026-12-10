@@ -1,9 +1,6 @@
 use std::{sync::Arc, thread, time::Duration};
 
-use musetric_native_engine::{
-    output::SAMPLE_RATE,
-    take::{Cut, TakeReport, TakeStore},
-};
+use musetric_native_engine::take::{Cut, TakeReport, TakeStore};
 use musetric_server::{
     EmbeddedServer, HostedTake, TakeEnd, TakeFormat, TakeKept, TakeRefusal, TakeStart, TakeState,
 };
@@ -64,10 +61,6 @@ struct TakeEnded {
     lost_seconds: f64,
 }
 
-pub(super) fn lost_seconds(report: &TakeReport) -> f64 {
-    seconds_of(report.gaps.iter().map(|gap| gap.frames).sum())
-}
-
 const fn name_kept(kept: TakeKept) -> &'static str {
     match kept {
         TakeKept::Recording => "recording",
@@ -92,14 +85,6 @@ pub(super) const fn name_cut(cut: &Cut) -> Refusal {
         Cut::Microphone(_) => Refusal::Microphone,
         _ => Refusal::Ended,
     }
-}
-
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a take lasts hours at most, which an f64 counts exactly in frames"
-)]
-fn seconds_of(frames: u64) -> f64 {
-    frames as f64 / f64::from(SAMPLE_RATE)
 }
 
 struct HostStore {
@@ -129,7 +114,7 @@ impl HostStore {
             take_id: self.take_id,
             kept: ended.map_or("nothing", |end| name_kept(end.kept)),
             refusal: refusal_of(ended, cut),
-            lost_seconds: lost_seconds(report),
+            lost_seconds: report.lost_seconds(),
         });
     }
 }

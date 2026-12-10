@@ -106,6 +106,7 @@ impl CaptureClock {
     pub fn losses(&self) -> Losses {
         Losses {
             lost_frames: self.shared.lost_frames.load(Ordering::Relaxed),
+            silent_frames: self.shared.silent_frames.load(Ordering::Relaxed),
             late_frames: self.shared.late_frames.load(Ordering::Relaxed),
             jumps: self.shared.jumps.load(Ordering::Relaxed),
         }
