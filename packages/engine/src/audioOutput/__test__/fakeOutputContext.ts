@@ -19,8 +19,8 @@ export const createFakeContext = (quantum = 0) => {
   let outputLatency = 0.05;
   let lateStateEvents = false;
   let standing:
-    | { elapsed: number; timestamp: AudioTimestamp | undefined }
-    | undefined = undefined;
+    { elapsed: number; timestamp: AudioTimestamp | undefined } | undefined =
+    undefined;
   const readElapsed = () => {
     if (state !== 'running') {
       return 0;
