@@ -95,6 +95,9 @@ impl CoreAudio {
         });
         let granted = Granted {
             path: PATH.to_owned(),
+            #[cfg(target_os = "ios")]
+            device_id: Some(route.device_id.clone()),
+            #[cfg(target_os = "macos")]
             device_id: None,
             burst_frames: buffer_frames,
             buffer_frames,

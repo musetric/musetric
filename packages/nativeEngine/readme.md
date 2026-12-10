@@ -677,8 +677,9 @@ before the listener hears of it stay in the old run.
 On iOS it is `apple/remote_input.rs`: bus 1 of the output's own RemoteIO unit, with
 no voice processing, so that both directions run on one IO cycle and one sample
 clock. It refuses to open without the permission to record, so the engine never
-asks for it. Opening puts the ring into a slot of `apple/session.rs`, which every
-opening of the unit reads: bus 1 can be enabled only on a unit that is not
+asks for it. Opening puts the ring into one of the two places of a slot of
+`apple/session.rs`, one for a take's microphone and one for the voice of
+monitoring, which every opening of the unit reads and each cycle passes to both: bus 1 can be enabled only on a unit that is not
 initialized, so an output that plays without it fails with a code that reopens it
 at once with the same buffer, and one that opens later hears from the start. The
 unit's input callback pulls one channel at 48 kHz into a buffer allocated at the
@@ -686,7 +687,7 @@ opening, with the input's own stamp, and passes it to the ring as on a Mac, less
 latency of the session's input, which every opening of the unit reads anew with the
 session active. Every opening of the unit begins a new run. A cycle that the unit
 does not render, or that finds the slot taken, counts as an overrun. Closing the
-input empties the slot, and the bus stays enabled until the unit closes at the next
+input empties its place, and the bus stays enabled until the unit closes at the next
 Stop. The request's device is the UID of one of the session's available inputs, made
 the preferred one, or the system's choice; Bluetooth microphones are not among them,
 since the session leaves out HFP, which would take the song down to its rate. An
@@ -774,7 +775,15 @@ A platform implements `monitoring::FastInput` for it, which `lib.rs` names
 platform gives it and shared if not, with `VOICE_PERFORMANCE`, one channel of
 floats at 48 kHz and a buffer of 2 bursts. Its `behind_frames` is what the device
 wrote less what was read, and its `latency_frames` comes from its timestamp. The
-Android app asks the kind of an output from `AudioManager` by the device's id.
+Android app asks the kind of an output from `AudioManager` by the device's id. On
+iOS it is the input of a take, bus 1 of the output's RemoteIO unit, with a ring of
+its own ([#1497](https://github.com/musetric/musetric/issues/1497)): its
+`behind_frames` is what the ring holds, and its `latency_frames` the latency of the
+session's input. The output tells the UID of the route's port as its device, and
+`apple::session_ports::output_kind` reads the type of that port in the current
+route: `Headphones` as wired headphones, `USBAudio` as USB, `Speaker` and
+`Receiver` as the speaker, the Bluetooth ports as Bluetooth, `HDMI` as HDMI, and
+any other as another kind.
 
 ## Rules
 

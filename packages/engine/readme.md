@@ -83,10 +83,12 @@ its worker or worklet.
   user's own voice, sets its level and the level of its reverb, and keeps
   `monitoring` of `EngineState` (unavailable with its reason, off, opening, heard
   with its delay, muted or refused with the kind of the refusal, lost),
-  `monitorLevel` and `monitorReverb`. Only the native engine on Android monitors
-  ([#1496](https://github.com/musetric/musetric/issues/1496)); another engine
+  `monitorLevel` and `monitorReverb`. Only the native engine on Android and iOS
+  monitors ([#1496](https://github.com/musetric/musetric/issues/1496),
+  [#1497](https://github.com/musetric/musetric/issues/1497)); another engine
   answers `supports('monitoring')` with no, and its `monitoring` says why: the
-  voice needs the Android app, or the native engine of this system has none yet.
+  voice needs the Android or iOS app, or the native engine of this system has
+  none yet.
   It asks for the microphone first, as a take does, and drops an opening the page
   closed at each step. It numbers each opening and follows only the changes of
   the last. It sends the output's correction that the calibration of the route

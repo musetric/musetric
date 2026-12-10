@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::{Engine, microphone::PhoneMessage};
 use crate::blocking::blocking;
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 const MOST_DELAY_MS: f64 = 30.0;
 const FRAMES_PER_MS: f64 = 48.0;
 
@@ -105,7 +105,7 @@ impl From<&MonitoringState> for PageMonitoringState {
     }
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 #[derive(Serialize)]
 #[serde(
     tag = "type",
@@ -220,8 +220,8 @@ pub(super) fn follow_outputs<R: Runtime>(app: &AppHandle<R>) {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(
-    not(target_os = "android"),
-    expect(dead_code, reason = "only Android plays the voice")
+    not(any(target_os = "android", target_os = "ios")),
+    expect(dead_code, reason = "only Android and iOS play the voice")
 )]
 pub(super) struct VoiceRequest {
     device_id: Option<String>,
@@ -231,6 +231,17 @@ pub(super) struct VoiceRequest {
 }
 
 #[cfg(target_os = "android")]
+fn output_route<R: Runtime>(app: &AppHandle<R>) -> musetric_native_engine::monitoring::Route {
+    let routes = app.clone();
+    Box::new(move |device| route::output_kind(&routes, device))
+}
+
+#[cfg(target_os = "ios")]
+fn output_route<R: Runtime>(_: &AppHandle<R>) -> musetric_native_engine::monitoring::Route {
+    Box::new(musetric_native_engine::apple::session_ports::output_kind)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
 fn open<R: Runtime>(
     app: &AppHandle<R>,
     monitoring: &Monitoring,
@@ -247,13 +258,12 @@ fn open<R: Runtime>(
         output_correction_frames,
     } = request;
     let page = app.state::<Engine>().page().map_err(Refusal::Failed)?;
-    let routes = app.clone();
     let lost = Arc::clone(&page);
     let changed = page;
     monitoring.open::<SystemFastInput>(MonitoringRequest {
         device_id,
-        phone: Some(phone.into()),
-        route: Box::new(move |device| route::output_kind(&routes, device)),
+        phone: cfg!(target_os = "android").then(|| phone.into()),
+        route: output_route(app),
         most_frames: MOST_DELAY_MS * FRAMES_PER_MS,
         output_correction_frames,
         lost: Box::new(move |reason| {
@@ -276,7 +286,7 @@ fn open<R: Runtime>(
     })
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn open<R: Runtime>(
     _: &AppHandle<R>,
     _: &Monitoring,
@@ -297,6 +307,8 @@ pub(super) async fn open_monitoring<R: Runtime>(
     voice: VoiceRequest,
 ) -> Result<MonitoringOpening, String> {
     blocking(move || {
+        #[cfg(target_os = "ios")]
+        crate::ask_microphone_permission()?;
         let engine = app.state::<Engine>();
         let monitoring = engine.with(|native| Ok(native.monitoring()))?;
         match open(&app, &monitoring, voice) {

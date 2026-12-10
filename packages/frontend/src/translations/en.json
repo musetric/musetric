@@ -70,7 +70,7 @@
   "pages.project.audioSettings.monitoring.question.title": "Are your headphones on?",
   "pages.project.audioSettings.monitoring.reverb": "Reverb: {{value}}%",
   "pages.project.audioSettings.monitoring.title": "Hear yourself",
-  "pages.project.audioSettings.monitoring.unavailable.needsAndroidApp": "Hearing yourself needs the Android app.",
+  "pages.project.audioSettings.monitoring.unavailable.needsApp": "Hearing yourself needs the Android or iOS app.",
   "pages.project.audioSettings.monitoring.unavailable.notOnThisDevice": "Not available on this device yet.",
   "pages.project.audioSettings.monitoring.untimed": "This phone does not tell its delay, so your voice stays off.",
   "pages.project.audioSettings.output": "Headphones",

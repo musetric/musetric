@@ -9,18 +9,20 @@ use super::{
 use crate::{
     capture::Captured,
     input::{GrantedInput, Input},
+    monitoring::FastInput,
     output::{Failure, SAMPLE_RATE},
 };
 
 const NOT_GRANTED: &str = "the app has no permission to record";
+const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
 
-pub struct RemoteIoInput {
+struct SessionInput {
     listener: Listener,
-    _route: InputRoute,
+    route: InputRoute,
     granted: GrantedInput,
 }
 
-impl RemoteIoInput {
+impl SessionInput {
     fn start(
         device_id: Option<&str>,
         failure: Failure,
@@ -43,18 +45,22 @@ impl RemoteIoInput {
         }
         let input = Self {
             listener,
-            _route: route,
+            route,
             granted,
         };
         Ok((input, reader))
     }
 }
 
+pub struct RemoteIoInput(SessionInput);
+
 impl Input for RemoteIoInput {
     type Reader = CoreAudioReader;
 
     fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, CoreAudioReader), String> {
-        Self::start(device_id, failure).map_err(|error| error.to_string())
+        let (input, reader) =
+            SessionInput::start(device_id, failure).map_err(|error| error.to_string())?;
+        Ok((Self(input), reader))
     }
 
     fn describe_failure(code: NonZeroI32) -> String {
@@ -62,14 +68,46 @@ impl Input for RemoteIoInput {
     }
 
     fn granted(&self) -> &GrantedInput {
-        &self.granted
+        &self.0.granted
     }
 
     fn position(&self) -> Option<Captured> {
-        self.listener.position()
+        self.0.listener.position()
     }
 
     fn overruns(&self) -> i32 {
-        self.listener.overruns()
+        self.0.listener.overruns()
+    }
+}
+
+pub struct RemoteIoVoice(SessionInput);
+
+impl FastInput for RemoteIoVoice {
+    type Reader = CoreAudioReader;
+
+    fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, CoreAudioReader), String> {
+        let (input, reader) =
+            SessionInput::start(device_id, failure).map_err(|error| error.to_string())?;
+        Ok((Self(input), reader))
+    }
+
+    fn describe_failure(code: NonZeroI32) -> String {
+        describe_input_loss(code).to_owned()
+    }
+
+    fn granted(&self) -> &GrantedInput {
+        &self.0.granted
+    }
+
+    fn behind_frames(&self) -> i64 {
+        self.0.listener.held_frames()
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the latency of a microphone is milliseconds, far below the f64 mantissa"
+    )]
+    fn latency_frames(&self) -> Option<f64> {
+        Some(self.0.route.latency_nanos as f64 * f64::from(SAMPLE_RATE) / NANOS_PER_SECOND)
     }
 }
