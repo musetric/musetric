@@ -123,7 +123,7 @@ export const createEngine = (): Engine => {
     getContext,
     outputClock,
     createCapturedListeners((chunk) => {
-      spectrogram.previewLiveTake(chunk);
+      ref.project.previewLiveTake(chunk);
     }, capturedTap),
   );
   const audioSession =
@@ -247,11 +247,13 @@ export const createEngine = (): Engine => {
       seeks,
       connect: async () => {
         const data = new MessageChannel();
-        const playhead = new MessageChannel();
-        spectrogram.connectPlayhead(playhead.port2);
+        const spectrogramPlayhead = new MessageChannel();
+        const projectPlayhead = new MessageChannel();
+        spectrogram.connectPlayhead(spectrogramPlayhead.port2);
+        ref.project.connectPlayhead(projectPlayhead.port2);
         return {
           dataPort: data.port2,
-          playheadPort: playhead.port1,
+          playheadPorts: [spectrogramPlayhead.port1, projectPlayhead.port1],
           mounted: await ref.project.connectPlayer(data.port1),
         };
       },

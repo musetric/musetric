@@ -76,13 +76,6 @@ const taperEdges =
     });
   };
 
-export type LiveTakePreview = {
-  songFrame: number;
-  revision: number;
-  held: boolean;
-  samples: Float32Array;
-};
-
 export type TakePagesRequest = {
   key: string;
   indices: number[];
@@ -99,7 +92,6 @@ export type RecordingSource = {
     offset: number,
     samples: Float32Array,
   ) => SongRange | undefined;
-  previewLiveTake: (preview: LiveTakePreview) => SongRange | undefined;
   liveEnd: () => number | undefined;
   prepare: (span: ViewSpan | undefined) => void;
   get: (songLength: number) => SpectrogramSource | undefined;
@@ -111,9 +103,6 @@ export type RecordingSource = {
 type LiveTail = {
   key: string;
   written: number;
-  previewEnd: number;
-  revision: number | undefined;
-  joinAt: number | undefined;
 };
 
 export const createRecordingSource = (): RecordingSource => {
@@ -160,8 +149,6 @@ export const createRecordingSource = (): RecordingSource => {
     return ready;
   };
 
-  const liveRawEnd = () => tail && Math.max(tail.written, tail.previewEnd);
-
   const buildSource = (songLength: number): SpectrogramSource => {
     const segments = toRecordingSegments(drawn);
     return createMappedSource(
@@ -196,7 +183,7 @@ export const createRecordingSource = (): RecordingSource => {
             transpose: piece.transpose + 12 * piece.octave,
             forEachRun: taperEdges(pages.forEachRun, () => ({
               start,
-              end: live ? liveRawEnd() : end,
+              end: live ? tail?.written : end,
             })),
           },
         ];
@@ -213,13 +200,7 @@ export const createRecordingSource = (): RecordingSource => {
         tail =
           next.live === undefined
             ? undefined
-            : {
-                key: next.live,
-                written: 0,
-                previewEnd: 0,
-                revision: undefined,
-                joinAt: undefined,
-              };
+            : { key: next.live, written: 0 };
       }
       for (const take of next.takes) {
         const pages = tracks.get(take.key);
@@ -247,47 +228,12 @@ export const createRecordingSource = (): RecordingSource => {
       tail.written = Math.max(tail.written, pages.write(offset, samples));
       return toLiveRange(take, offset, samples.length);
     },
-    previewLiveTake: (preview) => {
-      const take = liveTake();
-      const pages = tail && tracks.get(tail.key);
-      if (!tail || !take || !pages) {
-        return undefined;
-      }
-      const { samples } = preview;
-      const placed = Math.round(
-        (preview.songFrame - take.songStartFrame) / take.tempo,
-      );
-      if (preview.held) {
-        tail.joinAt ??= placed;
-        return undefined;
-      }
-      if (tail.revision !== preview.revision && tail.previewEnd > 0) {
-        tail.joinAt ??= tail.previewEnd;
-      }
-      tail.revision = preview.revision;
-      if (tail.joinAt !== undefined && tail.written < tail.joinAt) {
-        return undefined;
-      }
-      tail.joinAt = undefined;
-      const start =
-        Math.abs(placed - tail.previewEnd) <= samples.length / 2
-          ? tail.previewEnd
-          : placed;
-      const offset = Math.max(start, tail.written);
-      if (offset >= Math.min(take.frameCount, start + samples.length)) {
-        return undefined;
-      }
-      const end = pages.write(offset, samples.subarray(offset - start));
-      tail.previewEnd = start + samples.length;
-      return toLiveRange(take, offset, end - offset);
-    },
     liveEnd: () => {
       const take = liveTake();
       if (!tail || !take) {
         return undefined;
       }
-      const end = Math.max(tail.written, tail.previewEnd);
-      return Math.floor(take.songStartFrame + end * take.tempo);
+      return Math.floor(take.songStartFrame + tail.written * take.tempo);
     },
     prepare: (span) => {
       if (!changed || (span && !isReady(span))) {

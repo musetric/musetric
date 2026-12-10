@@ -4,7 +4,6 @@ import {
   type PlayerStemLayout,
   type PlayerTakeTrack,
 } from '../player/protocol.cross.js';
-import { type CapturedPreview } from './livePreview.cross.js';
 
 export type SpectrogramViewWindow = {
   startFrame: number;
@@ -15,7 +14,6 @@ export type SpectrogramOutboundMethods = {
   boot: (message: {
     dataPort: MessagePort;
     sampleRate: number;
-    captureModule: WebAssembly.Module;
   }) => void;
   connectPlayhead: (message: { playheadPort: MessagePort }) => void;
   mount: (message: {
@@ -31,7 +29,6 @@ export type SpectrogramOutboundMethods = {
   setPlaying: (message: { playing: boolean }) => void;
   updateConfig: (message: { patch: Partial<SpectrogramConfig> }) => void;
   setViewWindow: (message: { window?: SpectrogramViewWindow }) => void;
-  previewLiveTake: (message: CapturedPreview) => void;
 };
 
 export type SpectrogramInboundMethods = {
@@ -57,12 +54,10 @@ export const spectrogramChannel = createMessageChannel<
       'setPlaying',
       'updateConfig',
       'setViewWindow',
-      'previewLiveTake',
     ],
     transfers: {
       boot: (message) => [message.dataPort],
       connectPlayhead: (message) => [message.playheadPort],
-      previewLiveTake: (message) => [message.samples.buffer],
       mount: (message) =>
         message.config.canvas ? [message.config.canvas] : [],
     },

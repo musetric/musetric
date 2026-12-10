@@ -130,16 +130,29 @@ follow those of
   per screen frame: the motion through the session machine, `statuses.player`,
   the latencies, `outputRunning`, `outputClosed`, `audioDevices` and
   `inputLevel`.
+- **The take in progress** as the engine placed it: one stream, `writeLiveTake`
+  of the spectrogram's data channel, from which the spectrogram and the pitch
+  line draw the live take. The project's worker writes it from the placed
+  chunks of either engine: the worklet's take port in the browser, the host's
+  realtime socket natively. The worklet places the voice only once it has
+  waited out the timed microphone's margin, which left the drawn take 59 to
+  115 ms behind the playhead
+  ([#1074](https://github.com/musetric/musetric/pull/1074)), so the browser
+  engine also writes ahead of it what the microphone captured, placed by the
+  playhead at the time of its capture (`project/livePreview.worker.ts`). The
+  take's own samples overwrite that preview and are never overwritten by it,
+  and after a press or a seek the preview waits until the take reaches where it
+  stopped. The native engine has no preview, so its drawn take is as late as
+  the host's socket.
 
 The browser engine answers it with the messages of its worklet
 (`player/protocol.cross.ts`), which add only what a worklet needs: the ports
 and the module at boot, the output clock, the latencies sent with Play and
-Record, and the port of the take. Two parts of the protocol wait for the logic
+Record, and the port of the take. One part of the protocol waits for the logic
 of the audio thread in `packages/dsp`
 ([#1493](https://github.com/musetric/musetric/issues/1493)): a loop's turn as
-an event of its own, which the page reads today from the playhead's `loop`,
-and one stream of the take in progress in place of the spectrogram's two
-previews. A resolved `addModule` proves nothing of the worklet, so one that has
+an event of its own, which the page reads today from the playhead's `loop`.
+A resolved `addModule` proves nothing of the worklet, so one that has
 not answered its boot after 5 s of a running output fails with `failed`, as if
 it had sent it (`player/workletStart.ts`). The 5 s count only while the
 context runs and start again whenever it resumes, so a page waiting for a

@@ -3,7 +3,6 @@ import { type SpectrogramTake } from '../protocol.cross.js';
 import {
   createRecordingSource,
   type RecordingSource,
-  type SongRange,
   taperFrames,
 } from '../recordingSource.worker.js';
 
@@ -25,20 +24,8 @@ const openLiveTake = () => {
   return source;
 };
 
-type Heard = {
-  held?: boolean;
-  revision?: number;
-};
-
-const sing = (songFrame: number, heard: Heard = {}) => ({
-  songFrame,
-  revision: heard.revision ?? 1,
-  held: heard.held ?? false,
-  samples: new Float32Array(chunkFrames).fill(0.5),
-});
-
-const drawnTo = (range: SongRange | undefined) =>
-  range && range.frameIndex + range.frameCount - 1;
+const sing = (offset: number) =>
+  [offset, new Float32Array(chunkFrames).fill(0.5)] as const;
 
 const readDrawn = (source: RecordingSource, songLength: number) => {
   source.prepare(undefined);
@@ -53,72 +40,14 @@ const readDrawn = (source: RecordingSource, songLength: number) => {
   return drawn;
 };
 
-describe('the live preview of a take', () => {
-  it('draws the voice where the song plays', () => {
-    const source = openLiveTake();
-    expect(drawnTo(source.previewLiveTake(sing(0)))).toBe(chunkFrames);
-    expect(drawnTo(source.previewLiveTake(sing(chunkFrames)))).toBe(
-      2 * chunkFrames,
-    );
-  });
-
-  it('draws on where the song frame wavers within a take', () => {
-    const source = openLiveTake();
-    source.previewLiveTake(sing(0));
-    const wavered = 3 * chunkFrames;
-    expect(drawnTo(source.previewLiveTake(sing(wavered)))).toBe(
-      wavered + chunkFrames,
-    );
-  });
-
-  it('draws nothing while a press holds the song', () => {
-    const source = openLiveTake();
-    source.previewLiveTake(sing(0));
-    const pressed = chunkFrames;
-    for (let chunk = 0; chunk < 4; chunk += 1) {
-      expect(
-        source.previewLiveTake(sing(pressed, { held: true })),
-      ).toBeUndefined();
-    }
-    expect(source.liveEnd()).toBe(pressed);
-  });
-
-  it('draws nothing past the press until the take covers it', () => {
-    const source = openLiveTake();
-    source.previewLiveTake(sing(0));
-    const pressed = chunkFrames;
-    source.previewLiveTake(sing(pressed, { held: true }));
-    expect(source.previewLiveTake(sing(pressed))).toBeUndefined();
-    expect(source.previewLiveTake(sing(pressed + chunkFrames))).toBeUndefined();
-    source.writeLiveTake(0, new Float32Array(pressed + chunkFrames));
-    const later = pressed + 3 * chunkFrames;
-    expect(drawnTo(source.previewLiveTake(sing(later)))).toBe(
-      later + chunkFrames,
-    );
-  });
-
-  it('draws nothing past a seek until the take covers it', () => {
-    const source = openLiveTake();
-    source.previewLiveTake(sing(0));
-    const sought = 4_800;
-    expect(
-      source.previewLiveTake(sing(sought, { revision: 2 })),
-    ).toBeUndefined();
-    source.writeLiveTake(0, new Float32Array(chunkFrames));
-    const later = sought + chunkFrames;
-    expect(drawnTo(source.previewLiveTake(sing(later, { revision: 2 })))).toBe(
-      later + chunkFrames,
-    );
-  });
-
+describe('the live take', () => {
   it('redraws the taper behind the end it moves on from', () => {
     const source = openLiveTake();
-    source.previewLiveTake(sing(0));
-    for (let chunk = 1; chunk < 16; chunk += 1) {
-      source.previewLiveTake(sing(chunk * chunkFrames));
+    for (let chunk = 0; chunk < 16; chunk += 1) {
+      source.writeLiveTake(...sing(chunk * chunkFrames));
     }
     const end = 16 * chunkFrames;
-    expect(source.previewLiveTake(sing(end))?.frameIndex).toBe(
+    expect(source.writeLiveTake(...sing(end))?.frameIndex).toBe(
       end - taperFrames,
     );
   });
@@ -126,7 +55,7 @@ describe('the live preview of a take', () => {
   it('tapers the voice it draws to the live end', () => {
     const source = openLiveTake();
     for (let chunk = 0; chunk < 32; chunk += 1) {
-      source.previewLiveTake(sing(chunk * chunkFrames));
+      source.writeLiveTake(...sing(chunk * chunkFrames));
     }
     const end = 32 * chunkFrames;
 
