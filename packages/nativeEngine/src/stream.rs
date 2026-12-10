@@ -507,7 +507,7 @@ impl OutputThread {
         stream.underruns = stream.output.underruns();
     }
 
-    fn tell_reopened<O: Output>(&self, stream: &mut Stream<O>) -> bool {
+    fn tell_reopened<O: Output>(&self, stream: &mut Stream<O>, plays: bool) -> bool {
         let Some(mut lost) = stream.lost.take_if(|lost| lost.told.is_none()) else {
             return false;
         };
@@ -518,8 +518,10 @@ impl OutputThread {
         };
         let back = if lost.stopped {
             "so the song stopped, and the output opened again"
-        } else {
+        } else if plays {
             "and the sound came back"
+        } else {
+            "and the output opened again"
         };
         self.page.reopened(&format!(
             "{}, {back} in {} ms{in_all} through {}",
@@ -560,7 +562,7 @@ impl OutputThread {
             buffer_frames: granted.buffer_frames,
             burst_frames: granted.burst_frames,
         };
-        let reopened = self.tell_reopened(stream);
+        let reopened = self.tell_reopened(stream, plays);
         if let Ok(mut slot) = self.shared.clock.lock() {
             *slot = Some(clock);
         }

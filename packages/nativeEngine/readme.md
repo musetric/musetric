@@ -178,8 +178,8 @@ on three threads of its own beside the platform's audio thread:
   and the commands are taken except while the platform opens a stream. An
   attempt plays silence until it is kept. Then the song starts a new line of the
   playhead from where it waited, by the new output's delay. The page hears which
-  path the sound came back through and after how long, or for a song that
-  stopped, that the output opened again, and then the output's clock at once,
+  path the sound came back through and after how long, or for a song that does
+  not play, that the output opened again, and then the output's clock at once,
   since the report makes it forget what it read of the old one.
   If none sounded, a song that was playing is paused at its place and the page
   is told; nothing is opened then until the next Play, the page's or the
