@@ -3,6 +3,7 @@ import { createEngineOutputClock } from '../outputClock.js';
 import {
   createFakeContext,
   expectHeard,
+  heardDelay,
   resumeMs,
   suspendMs,
 } from './fakeOutputContext.js';
@@ -27,6 +28,7 @@ afterEach(() => {
 const standMs = 900;
 const caughtUpSeconds = 0.87;
 const timestampDelay = 0.03;
+const renderedAheadSeconds = 0.056;
 
 const resumeStanding = async () => {
   const fakeContext = createFakeContext();
@@ -82,6 +84,27 @@ describe('engine output clock right after a rest resumes', () => {
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(20);
     expect(settled).toBe(true);
+  });
+
+  it('hears within a millisecond once its output plays after a rest, though currentTime ran 56 ms ahead of the wall and stood before that', async () => {
+    const fakeContext = createFakeContext();
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+    await vi.advanceTimersByTimeAsync(3000);
+    clock.setActive(false);
+    await vi.advanceTimersByTimeAsync(30000 + suspendMs);
+    expect(fakeContext.context.state).toBe('suspended');
+    clock.setActive(true);
+    const waking = clock.wake();
+    await vi.advanceTimersByTimeAsync(resumeMs);
+    await waking;
+    fakeContext.lose(-renderedAheadSeconds);
+    fakeContext.stand();
+    await vi.advanceTimersByTimeAsync(renderedAheadSeconds * 1000);
+    fakeContext.move();
+    for (let step = 0; step < 12; step += 1) {
+      await vi.advanceTimersByTimeAsync(250);
+      expectHeard(fakeContext, clock.read(), heardDelay);
+    }
   });
 
   it('does not suspend and resume again when a Play wakes it twice before the state event, while its time stands where it was last seen', async () => {

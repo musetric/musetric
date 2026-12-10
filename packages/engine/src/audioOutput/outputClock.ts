@@ -1,9 +1,4 @@
-import {
-  isWithinSpread,
-  median,
-  pushWithin,
-  trimmedMean,
-} from './clockReadings.es.js';
+import { isWithinSpread, median, pushWithin } from './clockReadings.es.js';
 import { createClockStall } from './clockStall.cross.js';
 import {
   type Heard,
@@ -11,6 +6,7 @@ import {
   type OutputClockBasis,
   reportedLatencyReaders,
 } from './outputClockBasis.js';
+import { createOutputContextOffset } from './outputContextOffset.js';
 import { createOutputHold } from './outputHold.js';
 import { createOutputRender } from './outputRender.js';
 import { createOutputRest, resumeLimitMs } from './outputRest.js';
@@ -21,7 +17,6 @@ const refillIntervalMs = 20;
 const refillCount = 6;
 const restObserveMs = 500;
 const sampleWindow = 15;
-const contextOffsetWindow = 30;
 const startupSampleSpacingMs = 3;
 const startupSampleDelaysMs = Array.from(
   { length: sampleWindow },
@@ -61,7 +56,7 @@ export const createEngineOutputClock = (
   let context = initialContext;
   const renderAheads: number[] = [];
   const clockOffsets: number[] = [];
-  const contextOffsets: number[] = [];
+  const contextOffset = createOutputContextOffset();
   const listeners = new Set<(reading: OutputClockReading) => void>();
   let published: OutputClockReading | undefined = undefined;
   let reportedLatency: number | undefined = undefined;
@@ -88,7 +83,7 @@ export const createEngineOutputClock = (
   const followRender = (nowMs: number) => {
     const state = render.observe(context.currentTime, nowMs);
     if (state === 'starts') {
-      contextOffsets.length = 0;
+      contextOffset.restart();
     }
     return state !== 'stands';
   };
@@ -178,12 +173,11 @@ export const createEngineOutputClock = (
     if (!followRender(nowMs)) {
       return;
     }
-    pushWithin(
-      contextOffsets,
-      context.currentTime - (performance.timeOrigin + nowMs) / 1000,
-      contextOffsetWindow,
-    );
     const heard = readHeard(context, nowMs);
+    contextOffset.push(
+      heard,
+      context.currentTime - (performance.timeOrigin + nowMs) / 1000,
+    );
     reportedLatency = readReportedLatency(context) ?? reportedLatency;
     standing = heard.standing;
     if (heard.reported !== reported) {
@@ -214,7 +208,7 @@ export const createEngineOutputClock = (
     publish({
       renderAhead: delay,
       clockOffset: held
-        ? trimmedMean(contextOffsets) - held.renderAhead
+        ? contextOffset.read() - held.renderAhead
         : median(clockOffsets),
       reportedLatency,
     });
@@ -222,7 +216,7 @@ export const createEngineOutputClock = (
 
   const readBurst = () => {
     clockOffsets.length = 0;
-    contextOffsets.length = 0;
+    contextOffset.clear();
     for (const delay of startupSampleDelaysMs) {
       setTimeout(sample, delay);
     }
@@ -304,7 +298,7 @@ export const createEngineOutputClock = (
       releaseHeld();
       hold.resume();
     }
-    contextOffsets.length = 0;
+    contextOffset.clear();
     render.restart(context.currentTime);
     if (!running) {
       render.release();
