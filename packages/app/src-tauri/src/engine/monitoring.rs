@@ -154,17 +154,47 @@ mod route {
     use std::time::Duration;
 
     use musetric_native_engine::monitoring::OutputKind;
-    use serde::Deserialize;
+    use serde::{Deserialize, de::DeserializeOwned};
     use serde_json::json;
     use tauri::{AppHandle, Manager, Runtime, async_runtime};
 
     use crate::engine::AndroidPlugin;
 
     const PATIENCE: Duration = Duration::from_secs(1);
+    const LOSS_PATIENCE: Duration = Duration::from_millis(300);
 
     #[derive(Deserialize)]
-    struct Answer {
+    struct Kind {
         kind: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    struct Stay {
+        stays: bool,
+    }
+
+    fn ask<R: Runtime, A: DeserializeOwned>(
+        app: &AppHandle<R>,
+        question: &str,
+        id: i32,
+        patience: Duration,
+    ) -> Option<A> {
+        let plugin = &app.state::<AndroidPlugin<R>>().0;
+        let asked = async_runtime::block_on(async {
+            let answer = plugin.run_mobile_plugin_async::<A>(question, json!({ "deviceId": id }));
+            tokio::time::timeout(patience, answer).await
+        });
+        match asked {
+            Ok(Ok(answer)) => Some(answer),
+            Ok(Err(error)) => {
+                log::error!("{question} of the output {id} is unknown: {error}");
+                None
+            }
+            Err(_) => {
+                log::error!("{question} of the output {id} did not come in {patience:?}");
+                None
+            }
+        }
     }
 
     pub(super) fn output_kind<R: Runtime>(
@@ -172,24 +202,19 @@ mod route {
         device_id: &str,
     ) -> Option<OutputKind> {
         let id: i32 = device_id.parse().ok()?;
-        let plugin = &app.state::<AndroidPlugin<R>>().0;
-        let asked = async_runtime::block_on(async {
-            let answer =
-                plugin.run_mobile_plugin_async::<Answer>("outputKind", json!({ "deviceId": id }));
-            tokio::time::timeout(PATIENCE, answer).await
-        });
-        match asked {
-            Ok(Ok(Answer { kind })) => kind.as_deref().and_then(super::output_kind_named),
-            Ok(Err(error)) => {
-                log::error!("the kind of the output {device_id} is unknown: {error}");
-                None
-            }
-            Err(_) => {
-                log::error!("the kind of the output {device_id} did not come in {PATIENCE:?}");
-                None
-            }
-        }
+        let told: Kind = ask(app, "outputKind", id, PATIENCE)?;
+        told.kind.as_deref().and_then(super::output_kind_named)
     }
+
+    pub(super) fn output_stays<R: Runtime>(app: &AppHandle<R>, id: i32) -> Option<bool> {
+        ask(app, "outputStays", id, LOSS_PATIENCE).map(|told: Stay| told.stays)
+    }
+}
+
+#[cfg(target_os = "android")]
+pub(super) fn follow_outputs<R: Runtime>(app: &AppHandle<R>) {
+    let asked = app.clone();
+    musetric_native_engine::follow_outputs(move |id| route::output_stays(&asked, id));
 }
 
 #[derive(Deserialize)]
