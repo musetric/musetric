@@ -77,4 +77,5 @@ pub enum Command {
     SetOutputOffset(f64),
     Mount { frame_count: f64 },
     Unmount,
+    MoveRun { run: f64, shift: f64 },
 }

@@ -30,10 +30,16 @@ const sungRun = (from: number, frames: number) => {
   });
 };
 
-type Sung = { startFrame: number; samples: Float32Array };
+type Sung = { startFrame: number; shift?: number; samples: Float32Array };
 const sing = (from: number, frames: number): Sung => ({
   startFrame: from,
   samples: sungRun(from, frames),
+});
+
+const singLate = (from: number, frames: number, delay: number): Sung => ({
+  startFrame: from,
+  shift: -delay,
+  samples: sungRun(from - delay, frames),
 });
 
 const holdTake = (runs: Sung[]): HeldTake => ({
@@ -44,6 +50,7 @@ const holdTake = (runs: Sung[]): HeldTake => ({
   runs: runs.map((run) => ({
     startFrame: run.startFrame,
     frameCount: run.samples.length,
+    shift: run.shift ?? 0,
   })),
   read: (run, from, to) =>
     Float32Array.from(
@@ -77,7 +84,7 @@ const lay = async (runs: Sung[], pieces: StoredPiece[] = []) => {
       to: run.frameCount,
       signal: new AbortController().signal,
     });
-    laid.set(samples, run.startFrame);
+    laid.set(samples, run.startFrame + run.shift);
   }
   return laid;
 };
@@ -129,6 +136,49 @@ it('keeps the level of a note through a landing on an earlier take', async () =>
   for (const join of [6000, 12000]) {
     expectNoteThrough(laid, join);
   }
+});
+
+const phases = Array.from({ length: 16 }, (_, phase) =>
+  Math.round((phase * period) / 16),
+);
+
+it.each(phases)(
+  'keeps the level of a note through a landing the host moved by %d frames on the take',
+  async (delay) => {
+    const laid = await lay([sing(2000, 10000), singLate(8000, 12000, delay)]);
+
+    expectNoteThrough(laid, 8000 - delay);
+  },
+);
+
+it.each(phases)(
+  'keeps the level of a note through a landing the host moved by %d frames on an earlier take',
+  async (delay) => {
+    const laid = await lay(
+      [singLate(6000, 6000, delay)],
+      [store(sing(2000, 18000))],
+    );
+
+    expectNoteThrough(laid, 6000 - delay);
+  },
+);
+
+it('keeps a run whole where a moved run lies on its end, as the host does', async () => {
+  const first = { startFrame: 0, samples: new Float32Array(400).fill(0.5) };
+  const moved = {
+    startFrame: 406,
+    shift: -6,
+    samples: new Float32Array(400).fill(0.25),
+  };
+  const stored = store({
+    startFrame: 0,
+    samples: new Float32Array(800).fill(0.75),
+  });
+
+  const laid = await lay([first, moved], [stored]);
+
+  expect(laid[399]).toBeCloseTo(0.5, 2);
+  expect(laid[400]).toBeCloseTo(0.25, 2);
 });
 
 it('keeps a run whole where the next run goes on from its end', async () => {

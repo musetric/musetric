@@ -217,6 +217,9 @@ export const createEngine = (): Engine => {
           void ref.player.stopRecording();
         }
       },
+      onRunMoved: (run, shift) => {
+        ref.player.moveRun(run, shift);
+      },
       onRealtimeLost: () => {
         void ref.player.stop();
       },

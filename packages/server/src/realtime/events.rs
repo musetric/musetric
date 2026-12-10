@@ -2,7 +2,10 @@ use axum::extract::ws::{CloseFrame, Message, Utf8Bytes};
 use serde_json::{Value, json};
 
 use crate::{
-    realtime::{TakeStart, session::HeldRun},
+    realtime::{
+        TakeStart,
+        session::{HeldRun, MovedRun},
+    },
     recording::RecordingSummary,
 };
 
@@ -31,13 +34,29 @@ pub(crate) fn recording_started(start: &TakeStart) -> Value {
 pub(crate) fn recording_resumed(session_id: &str, recording_id: i64, runs: &[HeldRun]) -> Value {
     let held: Vec<Value> = runs
         .iter()
-        .map(|run| json!({ "startFrame": run.start_frame, "frameCount": run.frame_count }))
+        .map(|run| {
+            json!({
+                "startFrame": run.start_frame,
+                "frameCount": run.frame_count,
+                "shift": run.shift,
+            })
+        })
         .collect();
     json!({
         "type": "recording.resumed",
         "sessionId": session_id,
         "recordingId": recording_id,
         "runs": held,
+    })
+}
+
+pub(crate) fn run_moved(session_id: &str, moved: MovedRun) -> Value {
+    json!({
+        "type": "recording.runMoved",
+        "sessionId": session_id,
+        "run": moved.run,
+        "startFrame": moved.start_frame,
+        "shift": moved.shift,
     })
 }
 

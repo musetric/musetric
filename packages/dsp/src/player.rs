@@ -199,6 +199,9 @@ impl Player {
             Command::SetOutputOffset(offset) => self.output_offset = Some(offset),
             Command::Mount { frame_count } => self.mount(frame_count),
             Command::Unmount => self.unmount(),
+            Command::MoveRun { run, shift } => {
+                self.recording.move_run(run, shift);
+            }
         }
     }
 
