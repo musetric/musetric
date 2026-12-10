@@ -17,6 +17,8 @@ the open project, deletes it afterwards and writes the runs and `report.md` to
 | `pnpm --filter @musetric/measure measure:seek`    | silent | Seeks to far frames while playing: the time to the first sound and the range requests of the stems ([#1364](https://github.com/musetric/musetric/issues/1364))                                                                                                  |
 | `pnpm --filter @musetric/measure measure:frame`   | silent | The spectrogram's frames while playing and in a swipe of the progress bar, its screens against the ruler ([#1426](https://github.com/musetric/musetric/issues/1426))                                                                                            |
 | `pnpm --filter @musetric/measure measure:tries`   | silent | Tries of a loop through its buttons, the first kept in the recording during play: the notice the page shows, Play after Stop, the pieces on the host, the project opened again ([#1604](https://github.com/musetric/musetric/issues/1604))                      |
+| `pnpm --filter @musetric/measure measure:plays`   | silent | Play tapped at gaps after the last Stop: the time from the tap to the cursor's first move, the first frame heard ([#1497](https://github.com/musetric/musetric/issues/1497))                                                                                    |
+| `pnpm --filter @musetric/measure measure:answers` | silent | The page's stored answers to its first-time questions; `--forget` lets the page ask about headphones again ([#1497](https://github.com/musetric/musetric/issues/1497))                                                                                          |
 
 A measure build of an app hears through the app's own capture of the
 microphone, its chunks timed by the app's monotonic clock, straight into the
@@ -49,6 +51,14 @@ calibration, it skips it as the Skip of the page's prompt does, so it plays
 nothing aloud, and undoes the skip once the last try ends. Last it taps the
 home button and the project, reads the player and the notice of the project
 opened again, and taps Play.
+
+`measure:plays` stops the song, seeks to `--start`, waits each gap of
+`--gaps` after the last Stop and taps Play, then plays 2 s and stops again;
+`--cycles` repeats the gaps, each cycle in another order. The time to the sound
+is the time from the tap's click to the first frame the cursor moves past where
+it stood: the cursor shows the frame heard, so its first move is the first
+frame heard. The first Play after the page opened is not counted, since its gap
+is unknown.
 
 A command that plays aloud measures with the calibration stored for the setup
 and stops before it plays when there is none, unless the engine has no microphone;

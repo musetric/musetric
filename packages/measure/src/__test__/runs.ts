@@ -217,6 +217,21 @@ export const triesRunSchema = z.object({
 
 export type TriesRun = z.infer<typeof triesRunSchema>;
 
+export const playsRunSchema = z.object({
+  sampleRate: z.number(),
+  plays: z.array(
+    z.object({
+      gapMs: z.number(),
+      clickedAt: z.number().optional(),
+      playingAt: z.number().optional(),
+      movedAt: z.number().optional(),
+    }),
+  ),
+  protocol: protocolSchema,
+});
+
+export type PlaysRun = z.infer<typeof playsRunSchema>;
+
 export const recoveryRunSchema = z.object({
   player: z.string(),
   sampleRate: z.number(),

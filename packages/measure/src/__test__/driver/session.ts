@@ -32,7 +32,9 @@ export type MeasureCommand =
   | 'failure'
   | 'seek'
   | 'frame'
-  | 'tries';
+  | 'tries'
+  | 'plays'
+  | 'answers';
 
 export type MeasureRequest = {
   command: MeasureCommand;
@@ -48,6 +50,8 @@ export type MeasureRequest = {
   seed: number;
   doubleMs: number;
   tempos: number[];
+  gaps: number[];
+  forget: boolean;
   startSeconds: number;
   takeSeconds: number;
   loopSeconds: number;
