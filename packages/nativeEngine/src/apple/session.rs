@@ -467,17 +467,16 @@ fn spoil_on_route(opened: Port, spoiled: &Arc<AtomicBool>) -> Observer {
 }
 
 fn release_after_rest(turn: u64) {
-    let left = RESTED
-        .lock()
-        .ok()
-        .and_then(|mut held| held.take_if(|rested| rested.turn == turn));
-    if left.is_some() {
+    let Ok(mut held) = RESTED.lock() else {
+        return;
+    };
+    if let Some(rested) = held.take_if(|rested| rested.turn == turn) {
         log::info!(
             "the output rested {} s, so its audio session goes",
             RESTING.as_secs()
         );
+        drop(rested);
     }
-    drop(left);
 }
 
 fn rest(unit: RestingUnit, port: Port, buffer_frames: u32) {
