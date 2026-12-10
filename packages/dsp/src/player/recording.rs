@@ -139,7 +139,9 @@ pub(super) struct Recording {
     gather: Option<Gather>,
     rising: usize,
     ahead: f64,
-    chain: f64,
+    sent_runs: f64,
+    sent_start: f64,
+    chain_run: Option<f64>,
     moved: f64,
 }
 
@@ -222,7 +224,9 @@ impl Recording {
             gather: None,
             rising: 0,
             ahead: 0.0,
-            chain: 0.0,
+            sent_runs: 0.0,
+            sent_start: f64::NAN,
+            chain_run: None,
             moved: 0.0,
         }
     }
@@ -394,7 +398,7 @@ impl Recording {
         let ended = self.run.place(self.write_offset);
         let begins = run.place(0.0);
         if self.write_offset <= 0.0 || (begins - ended).abs() >= 1.0 {
-            self.chain = begins;
+            self.chain_run = None;
             self.moved = 0.0;
         }
         self.run = run;
@@ -413,9 +417,15 @@ impl Recording {
     fn emit(&mut self, frames: usize, outbox: &mut Outbox) {
         self.sequence += 1.0;
         if self.active {
+            let start_frame = self.run.start_frame - self.run.shift;
+            if self.chunk_offset <= 0.0 || start_frame.to_bits() != self.sent_start.to_bits() {
+                self.chain_run.get_or_insert(self.sent_runs);
+                self.sent_runs += 1.0;
+                self.sent_start = start_frame;
+            }
             let place = ChunkPlace {
                 sequence: self.sequence,
-                start_frame: self.run.start_frame - self.run.shift,
+                start_frame,
                 offset: self.chunk_offset,
             };
             outbox.push_chunk(place, &self.kept[..frames]);
@@ -584,6 +594,8 @@ impl Recording {
         self.active = true;
         outbox.push(Event::RecordingStarted { take });
         self.sequence = 0.0;
+        self.sent_runs = 0.0;
+        self.sent_start = f64::NAN;
         self.write_offset = 0.0;
         self.rising = 0;
         self.turns.restart();
@@ -625,8 +637,12 @@ impl Recording {
         }
     }
 
-    pub(super) fn move_run(&mut self, start_frame: f64, shift: f64) {
-        if self.active && (start_frame - self.chain).abs() < 0.5 {
+    pub(super) fn move_run(&mut self, run: f64, shift: f64) {
+        if self.active
+            && self
+                .chain_run
+                .is_some_and(|chain| (run - chain).abs() < 0.5)
+        {
             self.moved = shift;
         }
     }

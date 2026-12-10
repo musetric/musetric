@@ -969,6 +969,8 @@ mod tests {
         }
     }
 
+    const LANDING_RUN: f64 = 1.0;
+
     fn land(singer: &mut Singer) -> f64 {
         singer.pass(200);
         singer.freeze(true);
@@ -977,13 +979,13 @@ mod tests {
         singer.freeze(false);
         singer.pass(80);
         assert_eq!(singer.runs.len(), 2, "the drag back begins a run");
-        singer.runs[1].from
+        LANDING_RUN
     }
 
-    fn move_run(singer: &mut Singer, start_frame: f64, shift: f64) {
+    fn move_run(singer: &mut Singer, run: f64, shift: f64) {
         singer
             .player
-            .apply(singer.at, Command::MoveRun { start_frame, shift });
+            .apply(singer.at, Command::MoveRun { run, shift });
     }
 
     fn press_in_place(singer: &mut Singer, seconds: f64) {
@@ -1059,19 +1061,22 @@ mod tests {
     fn ignores_a_shift_for_a_run_that_no_longer_begins_the_take_s_chain() {
         let tone = Tone::steady(NOTE);
         let mut singer = Singer::singing(tone);
-        let root = land(&mut singer);
         let mut moved = Singer::singing(tone);
-        let moved_root = land(&mut moved);
+        let root = land(&mut moved);
+        land(&mut singer);
         for run in [&mut singer, &mut moved] {
             run.freeze(true);
             run.pass(quanta_of(PRESS_SECONDS));
-            run.seek(LANDING + 96_000.0);
+            run.seek(LANDING);
             run.freeze(false);
             run.pass(80);
+            assert_eq!(
+                run.runs[2].from, run.runs[1].from,
+                "the second drag back lands where the first did"
+            );
         }
-        let shift = (0.45 * to_frames(tone.period())).round();
-        move_run(&mut moved, moved_root, shift);
-        assert_eq!(root, moved_root, "both land alike");
+        let shift = (0.9 * to_frames(tone.period())).round();
+        move_run(&mut moved, root, shift);
         for run in [&mut singer, &mut moved] {
             for seconds in PRESSES {
                 press_in_place(run, seconds);

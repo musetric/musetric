@@ -67,7 +67,7 @@ export type CreateEngineProjectOptions = {
   onRecordingsChanged: (recordings: api.recording.Item[]) => void;
   onRecordingContentChanged: (recordingId: number) => void;
   onTakeRefused: (reason: TakeRefusal, streaming: boolean) => void;
-  onRunMoved: (startFrame: number, shift: number) => void;
+  onRunMoved: (run: number, shift: number) => void;
   onRealtimeLost: () => void;
   onUnmounted: () => void;
 };
@@ -182,7 +182,7 @@ export const createEngineProject = (
     },
     runMoved: (message) => {
       if (message.takeId === streamingTakeId) {
-        onRunMoved(message.startFrame, message.shift);
+        onRunMoved(message.run, message.shift);
       }
     },
     recordingPeaksChanged: onRecordingPeaksChanged,

@@ -240,7 +240,7 @@ export const createTakeDelivery = (
           (item) => item.start.takeId === event.sessionId,
         );
         if (
-          moved?.pages.move(event.startFrame, event.shift) &&
+          moved?.pages.move(event.run, event.startFrame, event.shift) &&
           moved.finishing &&
           takes.findLast((item) => item.finishing) === moved
         ) {

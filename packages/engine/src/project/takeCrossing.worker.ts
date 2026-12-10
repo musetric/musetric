@@ -1,4 +1,4 @@
-import { goesOn, type HeldTake, laidStart } from './takePages.worker.js';
+import { type HeldRun, type HeldTake, laidStart } from './takePages.worker.js';
 
 const fadeFrames = 256;
 
@@ -11,6 +11,10 @@ const fade = (frame: number, reach: number): number => {
 };
 
 const rise = (frame: number): number => 1 - fade(frame, fadeFrames);
+
+const liesOn = (earlier: HeldRun, later: HeldRun, tempo: number): boolean =>
+  Math.abs(laidStart(earlier) + earlier.frameCount * tempo - laidStart(later)) <
+  1;
 
 export type UnderPiece = {
   songStartFrame: number;
@@ -138,8 +142,8 @@ export const readCrossed = async <Piece extends UnderPiece>(
   const run = take.runs[runIndex];
   const previous = runIndex > 0 ? take.runs[runIndex - 1] : undefined;
   const next = take.runs.at(runIndex + 1);
-  const rose = !previous || !goesOn(previous, run, take.tempo);
-  const falls = !next || !goesOn(run, next, take.tempo);
+  const rose = !previous || !liesOn(previous, run, take.tempo);
+  const falls = !next || !liesOn(run, next, take.tempo);
   const length = run.frameCount;
   const reach = Math.min(fadeFrames, length);
   const headEnd = rose ? reach : 0;

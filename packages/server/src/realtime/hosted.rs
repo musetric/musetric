@@ -745,6 +745,7 @@ mod tests {
             [serde_json::json!({
                 "type": "recording.runMoved",
                 "sessionId": "take",
+                "run": 1,
                 "startFrame": 4_000,
                 "shift": -100,
             })],

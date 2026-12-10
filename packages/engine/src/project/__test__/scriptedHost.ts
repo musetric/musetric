@@ -42,7 +42,7 @@ export type ScriptedHost = {
   refuseNextStart: () => void;
   leaveNextTake: () => void;
   saveLeftTakes: () => void;
-  moveRun: (startFrame: number, shift: number) => void;
+  moveRun: (run: number, shift: number) => void;
 };
 
 export const createScriptedHost = (
@@ -157,10 +157,10 @@ export const createScriptedHost = (
       type: 'recording.resumed',
       sessionId,
       recordingId: recording.id,
-      runs: open.runs.map((run) => ({
+      runs: open.runs.map((run, index) => ({
         startFrame: run.startFrame,
         frameCount: run.samples.length,
-        shift: open?.shifts.get(run.startFrame) ?? 0,
+        shift: open?.shifts.get(index) ?? 0,
       })),
     });
   };
@@ -243,16 +243,18 @@ export const createScriptedHost = (
     leaveNextTake: () => {
       failures += 1;
     },
-    moveRun: (startFrame, shift) => {
-      if (!open) {
-        faults.push('a run moved with no take open');
+    moveRun: (run, shift) => {
+      const moved = open?.runs.at(run);
+      if (!open || !moved) {
+        faults.push('a run that the host does not hold moved');
         return;
       }
-      open.shifts.set(startFrame, shift);
+      open.shifts.set(run, shift);
       outbox.push({
         type: 'recording.runMoved',
         sessionId: open.id,
-        startFrame,
+        run,
+        startFrame: moved.startFrame,
         shift,
       });
     },

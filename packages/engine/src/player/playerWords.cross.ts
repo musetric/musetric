@@ -149,7 +149,7 @@ export const commandWords = {
   flushRecording: () => [PlayerCommandKind.FlushRecording],
   moveRun: (message: Command<'moveRun'>) => [
     PlayerCommandKind.MoveRun,
-    message.startFrame,
+    message.run,
     message.shift,
   ],
   mount: (frameCount: number) => [PlayerCommandKind.Mount, frameCount],

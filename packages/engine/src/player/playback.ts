@@ -35,7 +35,7 @@ export type EnginePlayback = PlaybackSettings &
     readHeardFrame: () => number;
     setFrozen: (frozen: boolean) => void;
     seek: (frameIndex: number) => void;
-    moveRun: (startFrame: number, shift: number) => void;
+    moveRun: (run: number, shift: number) => void;
     measure: (
       command: Parameters<PlayerOutboundMethods['measure']>[0],
     ) => Promise<EngineWorkletMeasured>;
@@ -367,8 +367,8 @@ export const createEnginePlayback = (
       port.methods.flushRecording();
       return (await unlessHalted(currentPromise.promise)) ?? 0;
     },
-    moveRun: (startFrame, shift) => {
-      port.methods.moveRun({ startFrame, shift });
+    moveRun: (run, shift) => {
+      port.methods.moveRun({ run, shift });
     },
     measure: async (command) =>
       workletMeasure.request(failed, () => {

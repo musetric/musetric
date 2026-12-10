@@ -133,6 +133,7 @@ pub(crate) struct HeldRun {
 
 #[derive(Clone, Copy)]
 pub(crate) struct MovedRun {
+    pub(crate) run: usize,
     pub(crate) start_frame: i64,
     pub(crate) shift: i64,
 }
@@ -212,10 +213,11 @@ impl Session {
             .await?;
         let previous = self.runs.last();
         let goes_on = previous.is_some_and(|run| run.goes_on_into(start_frame, self.tempo));
+        let lands = !goes_on && self.take_id.is_some();
         Ok(Run {
             start_frame,
             shift: previous.filter(|_| goes_on).map_or(0, |run| run.shift),
-            head: (!goes_on).then(|| vec![0.0; HEAD_FRAMES]),
+            head: lands.then(|| vec![0.0; HEAD_FRAMES]),
             blob,
             audio,
             end: RunEnd::default(),
@@ -242,7 +244,7 @@ impl Session {
             .filter(|run| run_offset > 0 && run.start_frame == run_start)
             .map(|run| run.end);
         if continued.is_none() {
-            self.settle_landing(true).await;
+            self.settle_landing(true).await?;
             let run = self.open_run(run_start).await?;
             self.runs.push(run);
         }
@@ -251,7 +253,7 @@ impl Session {
             self.take_back(continued);
         }
         written?;
-        self.settle_landing(false).await;
+        self.settle_landing(false).await?;
         Ok(frame_length)
     }
 
@@ -300,19 +302,19 @@ impl Session {
         clippy::cast_precision_loss,
         reason = "frame positions stay far below 2^53"
     )]
-    async fn settle_landing(&mut self, ended: bool) {
+    async fn settle_landing(&mut self, ended: bool) -> Result<(), BoxedError> {
         let Some(index) = self.runs.len().checked_sub(1) else {
-            return;
+            return Ok(());
         };
         let landing = &self.runs[index];
         let Some(kept) = landing.head.as_ref() else {
-            return;
+            return Ok(());
         };
         let filled = usize::try_from(landing.end.frame_count)
             .unwrap_or(0)
             .min(HEAD_FRAMES);
         if !ended && filled < HEAD_FRAMES {
-            return;
+            return Ok(());
         }
         let start_frame = landing.start_frame;
         let place = (start_frame as f64, self.tempo);
@@ -325,9 +327,18 @@ impl Session {
         let settled = &mut self.runs[index];
         settled.head = None;
         settled.shift = shift;
-        if shift != 0 {
-            self.moved.push(MovedRun { start_frame, shift });
+        if shift == 0 {
+            return Ok(());
         }
+        self.moved.push(MovedRun {
+            run: index,
+            start_frame,
+            shift,
+        });
+        if let Some(manifest) = self.manifest() {
+            write_manifest(self.area.path(), &manifest).await?;
+        }
+        Ok(())
     }
 
     pub(crate) fn take_moved(&mut self) -> Vec<MovedRun> {
@@ -335,7 +346,7 @@ impl Session {
     }
 
     pub(crate) async fn settle(&mut self) -> Vec<MovedRun> {
-        self.settle_landing(true).await;
+        let _ = self.settle_landing(true).await;
         self.take_moved()
     }
 
@@ -444,7 +455,7 @@ impl Session {
         mut self,
         storage: &Arc<Storage>,
     ) -> Result<Option<History>, BoxedError> {
-        self.settle_landing(true).await;
+        let _ = self.settle_landing(true).await;
         let manifest = self.manifest();
         let is_kept = manifest.is_some();
         let owner = (self.project_id, self.recording_id);

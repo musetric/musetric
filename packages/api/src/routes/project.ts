@@ -196,6 +196,7 @@ export namespace realtime {
     | {
         type: 'recording.runMoved';
         sessionId: string;
+        run: number;
         startFrame: number;
         shift: number;
       }

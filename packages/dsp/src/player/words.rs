@@ -157,9 +157,7 @@ pub fn command(words: &[f64]) -> Option<Command> {
         (PlayerCommandKind::SetOutputOffset, &[offset]) => Command::SetOutputOffset(offset),
         (PlayerCommandKind::Mount, &[frame_count]) => Command::Mount { frame_count },
         (PlayerCommandKind::Unmount, &[]) => Command::Unmount,
-        (PlayerCommandKind::MoveRun, &[start_frame, shift]) => {
-            Command::MoveRun { start_frame, shift }
-        }
+        (PlayerCommandKind::MoveRun, &[run, shift]) => Command::MoveRun { run, shift },
         _ => Command::Transport(transport(kind, fields)?),
     };
     Some(decoded)

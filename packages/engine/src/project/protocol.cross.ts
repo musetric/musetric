@@ -102,11 +102,7 @@ export type EngineProjectInboundMethods = {
   unmounted: () => void;
   recordingStreamFinished: (message: { takeId: string }) => void;
   takeRefused: (message: { takeId: string; reason: TakeRefusal }) => void;
-  runMoved: (message: {
-    takeId: string;
-    startFrame: number;
-    shift: number;
-  }) => void;
+  runMoved: (message: { takeId: string; run: number; shift: number }) => void;
   recordingPeaksChanged: (message: {
     recordingId: number;
     startPeakIndex: number;

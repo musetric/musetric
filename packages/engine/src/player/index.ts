@@ -42,7 +42,7 @@ export type EnginePlayer = EnginePlayerLoop &
     measure?: (command: EngineMeasure) => Promise<EngineMeasured>;
     record: (projectId: number) => Promise<void>;
     stopRecording: () => Promise<void>;
-    moveRun: (startFrame: number, shift: number) => void;
+    moveRun: (run: number, shift: number) => void;
   };
 
 export type EnginePlayerPorts = {
@@ -317,8 +317,8 @@ export const createEnginePlayer = (
           throw error;
         }
       }),
-    moveRun: (startFrame, shift) => {
-      enginePlayback.moveRun(startFrame, shift);
+    moveRun: (run, shift) => {
+      enginePlayback.moveRun(run, shift);
     },
     stopRecording: async () =>
       queue.run(async () => {

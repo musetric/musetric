@@ -1729,7 +1729,7 @@ mod tests {
 
     async fn sing_late_note(
         owner: &mut ClientSocket,
-        from: usize,
+        (run, from): (usize, usize),
         frames: usize,
         delay: usize,
     ) -> i64 {
@@ -1740,6 +1740,7 @@ mod tests {
         }
         let moved = receive_json(owner).await;
         assert_eq!(moved["type"], "recording.runMoved");
+        assert_eq!(moved["run"], json!(run));
         assert_eq!(moved["startFrame"], json!(from));
         moved["shift"]
             .as_i64()
@@ -1777,7 +1778,7 @@ mod tests {
             let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
             let (mut owner, mut listener) = start_recording_room_for(&base, NOTE_SONG).await;
             sing_note(&mut owner, 2_000, 10_000).await;
-            let shift = sing_late_note(&mut owner, 8_000, 12_000, delay).await;
+            let shift = sing_late_note(&mut owner, (1, 8_000), 12_000, delay).await;
             commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
 
             expect_in_phase(shift, delay);
@@ -1798,7 +1799,7 @@ mod tests {
             sing_note(&mut owner, 2_000, 8_000).await;
             commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
             restart_take(&mut owner, SECOND_TAKE).await;
-            let shift = sing_late_note(&mut owner, 6_000, 12_000, delay).await;
+            let shift = sing_late_note(&mut owner, (0, 6_000), 12_000, delay).await;
             commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
 
             expect_in_phase(shift, delay);
@@ -1817,7 +1818,7 @@ mod tests {
         sing_note(&mut owner, 0, 8_000).await;
         commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
         restart_take(&mut owner, SECOND_TAKE).await;
-        let shift = sing_late_note(&mut owner, 40, 6_000, 90).await;
+        let shift = sing_late_note(&mut owner, (0, 40), 6_000, 90).await;
         commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
 
         assert_eq!(shift, -40, "the run moves no further back than the song");
@@ -1832,6 +1833,72 @@ mod tests {
                 .all(|piece| piece.song_start_frame >= 0),
             "every piece starts inside the song"
         );
+    }
+
+    fn note_format() -> TakeFormat {
+        TakeFormat {
+            frame_count: i64::try_from(NOTE_SONG).expect("the song is short"),
+            ..song_format()
+        }
+    }
+
+    #[tokio::test]
+    async fn keeps_where_a_run_moved_in_a_take_left_on_the_disk() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let mut take =
+            Session::create(&storage, (1, 1), note_format(), Some(OWNER_TAKE.to_owned()))
+                .await
+                .expect("the take should open");
+        for (from, frames, delay) in [(2_000, 10_000, 0), (8_000, 12_000, 50)] {
+            let start = u32::try_from(from).expect("a run starts inside the song");
+            take.write_chunk(start, 0, &sung_late_run(from, frames, delay))
+                .await
+                .expect("the run should reach the disk");
+        }
+        assert_eq!(take.held_runs()[1].shift, -50, "the landing moves");
+        drop(take);
+
+        recover_takes(&storage).await;
+
+        expect_note_through(&composite_of(&storage, NOTE_SONG).await, 7_950);
+    }
+
+    #[tokio::test]
+    async fn lays_a_loop_try_where_it_was_sung_over_earlier_audio() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let mut take =
+            Session::create(&storage, (1, 1), note_format(), Some(OWNER_TAKE.to_owned()))
+                .await
+                .expect("the take should open");
+        take.write_chunk(2_000, 0, &sung_run(2_000, 10_000))
+            .await
+            .expect("the run should reach the disk");
+        take.finish(&storage)
+            .await
+            .expect("the take should be saved");
+        let rooms = Rooms::create();
+        let sung = sung_late_run(8_000, 3_000, 50);
+        let inserted = InsertedTake {
+            format: note_format(),
+            start_frame: 8_000,
+            samples: sung.clone(),
+        };
+
+        let outcome = insert_take(&rooms, &storage, (1, 1), inserted).await;
+
+        assert_eq!(outcome.ok(), Some(TakeInsert::Inserted));
+        let laid = composite_of(&storage, NOTE_SONG).await;
+        for frame in 1_000..1_400 {
+            let stored = f64::from(laid[8_000 + frame]) / 32768.0;
+            assert!(
+                (stored - f64::from(sung[frame])).abs() < 2.0 / 32768.0,
+                "the try lies where it was sung at {frame}"
+            );
+        }
     }
 
     #[tokio::test]

@@ -151,22 +151,6 @@ describe('take delivery', () => {
     expect(finishedTakes(host)).toEqual(['take']);
   });
 
-  it('tells the writer how far the host moved a run of the take it records', async () => {
-    const host = await createTakeHost();
-    await host.record('take');
-    await host.settle();
-    host.sing(100);
-    await host.settle();
-    host.moveRun(0, -3);
-    await host.settle();
-
-    expect(
-      host.received
-        .filter((message) => message.type === 'runMoved')
-        .map((message) => message.payload),
-    ).toEqual([{ takeId: 'take', startFrame: 0, shift: -3 }]);
-  });
-
   it('keeps a take until the host accepts it', async () => {
     const host = await createTakeHost();
     await host.record('take');

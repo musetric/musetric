@@ -54,6 +54,7 @@ pub(crate) fn run_moved(session_id: &str, moved: MovedRun) -> Value {
     json!({
         "type": "recording.runMoved",
         "sessionId": session_id,
+        "run": moved.run,
         "startFrame": moved.start_frame,
         "shift": moved.shift,
     })

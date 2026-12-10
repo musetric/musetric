@@ -163,6 +163,24 @@ it.each(phases)(
   },
 );
 
+it('keeps a run whole where a moved run lies on its end, as the host does', async () => {
+  const first = { startFrame: 0, samples: new Float32Array(400).fill(0.5) };
+  const moved = {
+    startFrame: 406,
+    shift: -6,
+    samples: new Float32Array(400).fill(0.25),
+  };
+  const stored = store({
+    startFrame: 0,
+    samples: new Float32Array(800).fill(0.75),
+  });
+
+  const laid = await lay([first, moved], [stored]);
+
+  expect(laid[399]).toBeCloseTo(0.5, 2);
+  expect(laid[400]).toBeCloseTo(0.25, 2);
+});
+
 it('keeps a run whole where the next run goes on from its end', async () => {
   const first = { startFrame: 0, samples: new Float32Array(400).fill(0.5) };
   const next = { startFrame: 400, samples: new Float32Array(400).fill(0.25) };

@@ -72,9 +72,20 @@ export const createProjectWorkerRuntime = (
         return;
       }
       if (event.type === 'recording.runMoved') {
-        const { sessionId: takeId, startFrame, shift } = event;
-        hostedTakes.move(takeId, startFrame, shift);
-        port.methods.runMoved({ takeId, startFrame, shift });
+        const { sessionId: takeId, run, startFrame, shift } = event;
+        hostedTakes.move({ takeId, run, startFrame, shift });
+        port.methods.runMoved({ takeId, run, shift });
+      }
+      if (event.type === 'recording.resumed') {
+        for (const [run, held] of event.runs.entries()) {
+          if (held.shift !== 0) {
+            port.methods.runMoved({
+              takeId: event.sessionId,
+              run,
+              shift: held.shift,
+            });
+          }
+        }
       }
       if (event.type === 'recording.finished' && !event.unsaved) {
         showSavedTake(event.sessionId);

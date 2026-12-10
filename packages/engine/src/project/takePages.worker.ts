@@ -18,7 +18,7 @@ export type HeldRun = {
 
 export const laidStart = (run: HeldRun): number => run.startFrame + run.shift;
 
-export const goesOn = (
+const goesOn = (
   earlier: HeldRun,
   later: Pick<HeldRun, 'startFrame'>,
   tempo: number,
@@ -46,7 +46,7 @@ type PageSpan = (
 export type TakePages = {
   push: (chunk: LiveTakeChunk) => void;
   hold: (held: readonly HeldRun[]) => void;
-  move: (startFrame: number, shift: number) => boolean;
+  move: (run: number, startFrame: number, shift: number) => boolean;
   cut: (whole: boolean) => ArrayBuffer | undefined;
   runs: () => HeldRun[];
   read: (run: number, from: number, to: number) => Float32Array<ArrayBuffer>;
@@ -114,23 +114,31 @@ export const createTakePages = (
     },
     hold: (held) => {
       let next = 0;
-      for (const run of runs) {
+      for (const [index, run] of runs.entries()) {
         const match = held.at(next);
+        const before = index > 0 ? runs[index - 1] : undefined;
         if (match?.startFrame === run.startFrame) {
           run.sentFrameCount = match.frameCount;
           run.shift = match.shift;
           next += 1;
         } else {
           run.sentFrameCount = 0;
+          if (before && goesOn(before, run, tempo)) {
+            run.shift = before.shift;
+          }
         }
       }
     },
-    move: (startFrame, shift) => {
-      const index = runs.findIndex((run) => run.startFrame === startFrame);
-      if (index === -1 || runs[index].shift === shift) {
+    move: (index, startFrame, shift) => {
+      const moved = runs.at(index);
+      if (
+        index < 0 ||
+        moved?.startFrame !== startFrame ||
+        moved.shift === shift
+      ) {
         return false;
       }
-      runs[index].shift = shift;
+      moved.shift = shift;
       for (let later = index + 1; later < runs.length; later += 1) {
         if (!goesOn(runs[later - 1], runs[later], tempo)) {
           break;
