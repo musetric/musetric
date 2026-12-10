@@ -426,9 +426,6 @@ impl Drop for ActiveSession {
     }
 }
 
-/// The unit of an output closed at a rest, stopped but still initialized, and its
-/// session still active, for `RESTING`: a Play within it only starts the unit again.
-/// What changes the session meanwhile spoils it, and an output opens anew.
 struct Rested {
     unit: Option<RestingUnit>,
     port: Port,
@@ -525,7 +522,6 @@ fn take_rested(buffer_frames: u32) -> Option<Rested> {
     kept.then_some(rested)
 }
 
-/// The unit an output plays through: a new one, or the one kept from a rest.
 pub(super) enum OutputUnit {
     New(Unit),
     Rested(RestingUnit),
@@ -594,9 +590,6 @@ impl Route {
         Ok((route, unit))
     }
 
-    /// Closes the route of an output at a rest, keeping its session and its stopped
-    /// unit for a Play within `RESTING`. One that hears the microphone or has failed
-    /// closes as a lost one does.
     pub(super) fn rest<H>(self, unit: PlayingUnit<H>) {
         if self.joined.hearing.is_some() || self.session.failure.code().is_some() {
             drop(unit);

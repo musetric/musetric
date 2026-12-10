@@ -162,12 +162,9 @@ pub(super) struct PlayingUnit<H: 'static> {
     _unit: InitializedUnit,
 }
 
-/// A unit that played and was stopped, still initialized, so that it plays again
-/// without being made anew.
 #[cfg(target_os = "ios")]
 pub(super) struct RestingUnit(InitializedUnit);
 
-// An audio unit's handle is only a reference to the audio server's unit, used from any thread.
 #[cfg(target_os = "ios")]
 unsafe impl Send for RestingUnit {}
 
