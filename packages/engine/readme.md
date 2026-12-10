@@ -30,7 +30,10 @@ decides that itself, as [its readme](../nativeEngine/readme.md#the-engine-of-an-
 says, and the page only follows it: a take it stops ends with the reason
 `output`. For the browser engine the page decides when it reads the devices
 again (`calibration/index.ts`), and tells an output that is gone by the one it
-resolved before missing from the list.
+resolved before missing from the list. A browser hides the devices until the
+page is granted the microphone, with empty ids or none listed, and reveals them
+after the grant (`calibration/devices.ts`): that changes no device, so the first
+take of a session goes on, and only the latency of the revealed pair is restored.
 
 A worker that rests between its uses holds the timer of
 `common/awakeWorker.worker.ts` while it is in use

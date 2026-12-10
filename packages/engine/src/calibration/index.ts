@@ -115,7 +115,7 @@ export const createEngineCalibration = (
     store,
     audioOutput,
     audioSession,
-    onInitialDevicePair: restore,
+    onDevicePairShown: restore,
     onDeviceLost: restore,
     onActiveDeviceChanged: (devicePairKey, outputChange) => {
       if (outputChange === undefined) {
