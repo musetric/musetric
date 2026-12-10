@@ -214,6 +214,7 @@ export const createEnginePlayer = (
     session,
     queue,
     revive,
+    outputClock,
     getEnginePlayback: () => enginePlayback,
   });
 
