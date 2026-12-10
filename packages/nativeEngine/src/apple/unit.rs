@@ -146,17 +146,70 @@ impl Drop for InitializedUnit {
     }
 }
 
-pub(super) struct PlayingUnit<H: 'static> {
-    _handler: Gated<H>,
-    unit: InitializedUnit,
-}
+struct Started(*mut c_void);
 
-impl<H> Drop for PlayingUnit<H> {
+impl Drop for Started {
     fn drop(&mut self) {
         report(check_call("AudioOutputUnitStop", unsafe {
-            AudioOutputUnitStop(self.unit.0.0)
+            AudioOutputUnitStop(self.0)
         }));
     }
+}
+
+pub(super) struct PlayingUnit<H: 'static> {
+    _started: Started,
+    _handler: Gated<H>,
+    _unit: InitializedUnit,
+}
+
+/// A unit that played and was stopped, still initialized, so that it plays again
+/// without being made anew.
+#[cfg(target_os = "ios")]
+pub(super) struct RestingUnit(InitializedUnit);
+
+// An audio unit's handle is only a reference to the audio server's unit, used from any thread.
+#[cfg(target_os = "ios")]
+unsafe impl Send for RestingUnit {}
+
+#[cfg(target_os = "ios")]
+impl<H> PlayingUnit<H> {
+    pub(super) fn rest(self) -> RestingUnit {
+        let Self {
+            _started: started,
+            _handler: handler,
+            _unit: unit,
+        } = self;
+        drop(started);
+        drop(handler);
+        RestingUnit(unit)
+    }
+}
+
+#[cfg(target_os = "ios")]
+impl RestingUnit {
+    pub(super) const fn unit(&self) -> &Unit {
+        &self.0.0
+    }
+
+    pub(super) fn play<H>(self, handler: H) -> Result<PlayingUnit<H>, AudioError>
+    where
+        H: Fn(&AudioTimeStamp, &mut [f32]) + Send + Sync + 'static,
+    {
+        let gated = Gated::new(handler);
+        self.0.0.call_back(&gated)?;
+        start(self.0, gated)
+    }
+}
+
+fn start<H>(unit: InitializedUnit, handler: Gated<H>) -> Result<PlayingUnit<H>, AudioError> {
+    check_call("AudioOutputUnitStart", unsafe {
+        AudioOutputUnitStart(unit.0.0)
+    })?;
+    Ok(PlayingUnit {
+        _started: Started(unit.0.0),
+        _handler: handler,
+        _unit: unit,
+    })
 }
 
 impl Unit {
@@ -196,6 +249,17 @@ impl Unit {
         self.set(property, GLOBAL_SCOPE, &value)
     }
 
+    fn call_back<H>(&self, handler: &Gated<H>) -> Result<(), AudioError>
+    where
+        H: Fn(&AudioTimeStamp, &mut [f32]) + Send + Sync + 'static,
+    {
+        let callback = RenderCallback {
+            render: render::<H>,
+            context: handler.context(),
+        };
+        self.set(SET_RENDER_CALLBACK, INPUT_SCOPE, &callback)
+    }
+
     pub(super) fn play<H>(self, handler: H) -> Result<PlayingUnit<H>, AudioError>
     where
         H: Fn(&AudioTimeStamp, &mut [f32]) + Send + Sync + 'static,
@@ -203,19 +267,8 @@ impl Unit {
         let gated = Gated::new(handler);
         self.set(STREAM_FORMAT, INPUT_SCOPE, &FORMAT)?;
         self.set_number(MAXIMUM_FRAMES_PER_SLICE, WIDEST_SLICE)?;
-        let callback = RenderCallback {
-            render: render::<H>,
-            context: gated.context(),
-        };
-        self.set(SET_RENDER_CALLBACK, INPUT_SCOPE, &callback)?;
-        let playing = PlayingUnit {
-            _handler: gated,
-            unit: InitializedUnit::new(self)?,
-        };
-        check_call("AudioOutputUnitStart", unsafe {
-            AudioOutputUnitStart(playing.unit.0.0)
-        })?;
-        Ok(playing)
+        self.call_back(&gated)?;
+        start(InitializedUnit::new(self)?, gated)
     }
 }
 

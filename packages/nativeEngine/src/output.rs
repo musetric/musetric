@@ -326,4 +326,8 @@ pub trait Output: Sized {
     fn widen(&mut self) -> Result<(), String>;
 
     fn keep_fast(&mut self, _load: Load) {}
+
+    /// Closes the stream at a rest, as dropping it does, where a platform may keep
+    /// what makes the next opening quicker.
+    fn rest(self) {}
 }
