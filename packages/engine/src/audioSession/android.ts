@@ -1,23 +1,15 @@
 import { z } from 'zod';
-import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import {
   type EngineAudioSession,
   microphoneAccessDenied,
 } from './engineAudioSession.js';
-import { createMeasureCapture } from './measureCapture.js';
 import {
   createNativeDeviceChanges,
-  createNativeMicrophones,
-  type NativeCapture,
-  type NativeCaptureRequest,
   nativePortSchema,
-  nativeStartSchema,
   toNativeAudioDevices,
 } from './nativeCapture.js';
-import { type CapturedListeners } from './timedMicrophone.js';
 
 const clockProbeCount = 9;
-const measure = import.meta.env.frontendMeasure === 'true';
 
 const devicesSchema = z.object({
   inputs: z.array(nativePortSchema),
@@ -32,7 +24,7 @@ const messageSchema = z.union([
   z.object({ type: z.literal('devicechange') }),
 ]);
 
-type AndroidMicrophoneBridge = {
+export type AndroidAudio = {
   postMessage: (message: string) => void;
   addEventListener: (
     type: 'message',
@@ -44,21 +36,14 @@ type AndroidClock = {
   now: () => number;
 };
 
-type AndroidMicrophoneWindow = Window & {
-  MusetricMicrophone?: AndroidMicrophoneBridge;
+type AndroidAudioWindow = Window & {
+  MusetricAudio?: AndroidAudio;
   MusetricClock?: AndroidClock;
 };
 
-export type AndroidMicrophone = {
-  bridge: AndroidMicrophoneBridge;
-  clock: AndroidClock;
-};
-
-export const readAndroidMicrophone = (): AndroidMicrophone | undefined => {
-  const target: AndroidMicrophoneWindow = window;
-  const bridge = target.MusetricMicrophone;
-  const clock = target.MusetricClock;
-  return bridge && clock ? { bridge, clock } : undefined;
+export const readAndroidAudio = (): AndroidAudio | undefined => {
+  const target: AndroidAudioWindow = window;
+  return target.MusetricAudio;
 };
 
 const measureClockOffset = (clock: AndroidClock) => {
@@ -77,7 +62,7 @@ const measureClockOffset = (clock: AndroidClock) => {
 };
 
 export const readAndroidClockOffset = (): number | undefined => {
-  const target: AndroidMicrophoneWindow = window;
+  const target: AndroidAudioWindow = window;
   const clock = target.MusetricClock;
   return clock ? measureClockOffset(clock) : undefined;
 };
@@ -96,14 +81,12 @@ const volumeSchema = z.object({
   steps: z.number(),
 });
 
-type AndroidMicrophoneCommand =
+type AndroidAudioCommand =
   | { type: 'devices' }
   | { type: 'access' }
   | { type: 'prepareNativeInput' }
   | { type: 'volume' }
   | { type: 'setVolume'; volume: number }
-  | ({ type: 'start' } & NativeCaptureRequest)
-  | { type: 'stop' }
   | { type: 'openSettings' };
 
 type PendingRequest = {
@@ -112,50 +95,21 @@ type PendingRequest = {
 };
 
 export const createAndroidAudioSession = (
-  getContext: () => AudioContext,
-  outputClock: EngineOutputClock,
-  android: AndroidMicrophone,
-  listeners: CapturedListeners,
+  android: AndroidAudio,
 ): EngineAudioSession => {
-  const { onCaptured, onMeasured } = listeners;
-  const { bridge, clock } = android;
   const pending = new Map<number, PendingRequest>();
   const deviceChanges = createNativeDeviceChanges();
   let nextRequestId = 0;
 
-  const request = async (command: AndroidMicrophoneCommand) =>
+  const request = async (command: AndroidAudioCommand) =>
     new Promise<unknown>((resolve, reject) => {
       nextRequestId += 1;
       pending.set(nextRequestId, { resolve, reject });
-      bridge.postMessage(JSON.stringify({ ...command, id: nextRequestId }));
+      android.postMessage(JSON.stringify({ ...command, id: nextRequestId }));
     });
 
-  const capture: NativeCapture = {
-    readClockOffset: () => measureClockOffset(clock),
-    start: async (captureRequest) =>
-      nativeStartSchema.parse(
-        await request({ type: 'start', ...captureRequest }),
-      ),
-    stop: async () => request({ type: 'stop' }),
-  };
-  const microphones = createNativeMicrophones({
-    getContext,
-    outputClock,
-    onCaptured,
-    capture,
-  });
-  const measureCapture =
-    measure && onMeasured
-      ? createMeasureCapture(capture, onMeasured)
-      : undefined;
-
-  bridge.addEventListener('message', (event) => {
+  android.addEventListener('message', (event) => {
     const { data } = event;
-    if (data instanceof ArrayBuffer) {
-      microphones.receive(data);
-      measureCapture?.receive(data);
-      return;
-    }
     if (typeof data !== 'string') {
       return;
     }
@@ -174,9 +128,11 @@ export const createAndroidAudioSession = (
   });
 
   return {
-    openMicrophone: microphones.open,
-    closeMicrophone: microphones.close,
-    ...(measureCapture && { openMeasureCapture: measureCapture.open }),
+    openMicrophone: async () =>
+      Promise.reject(
+        new Error('The Android app hears its microphone through the engine'),
+      ),
+    closeMicrophone: () => undefined,
     routesOutputBySystem: true,
     enumerateDevices: async () => {
       const reply = devicesSchema.parse(await request({ type: 'devices' }));

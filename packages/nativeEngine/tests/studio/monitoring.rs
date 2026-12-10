@@ -8,7 +8,7 @@ use std::{
 use musetric_native_engine::{
     capture::{Read, Reader, Run},
     input::GrantedInput,
-    monitoring::{FastInput, MonitoringRequest, OpenedMonitoring, OutputKind},
+    monitoring::{FastInput, MonitoringRequest, OpenedMonitoring, OutputKind, Refusal},
     output::Failure,
 };
 
@@ -120,13 +120,28 @@ fn kind_of(device_id: &str) -> Option<OutputKind> {
     }
 }
 
-fn request(most_frames: f64, lost: mpsc::Sender<String>) -> MonitoringRequest {
+type Heard = Result<f64, Refusal>;
+
+fn request(
+    most_frames: f64,
+    lost: mpsc::Sender<String>,
+    changed: mpsc::Sender<Heard>,
+) -> MonitoringRequest {
     MonitoringRequest {
         device_id: None,
+        phone: None,
         route: Box::new(kind_of),
         most_frames,
+        output_correction_frames: None,
         lost: Box::new(move |reason| {
             lost.send(reason.to_owned()).ok();
+        }),
+        changed: Box::new(move |state| {
+            let heard = state
+                .muted
+                .clone()
+                .map_or_else(|| Ok(state.latency_frames.unwrap_or_default()), Err);
+            changed.send(heard).ok();
         }),
     }
 }
@@ -134,12 +149,13 @@ fn request(most_frames: f64, lost: mpsc::Sender<String>) -> MonitoringRequest {
 fn monitor<const N: usize>(
     studio: &Studio<N>,
     most_frames: f64,
-) -> Result<OpenedMonitoring, String> {
+) -> Result<OpenedMonitoring, Refusal> {
     let (lost, _) = mpsc::channel();
+    let (changed, _) = mpsc::channel();
     studio
         .native
         .monitoring()
-        .open::<Mouth<N>>(request(most_frames, lost))
+        .open::<Mouth<N>>(request(most_frames, lost, changed))
 }
 
 fn sounds<const N: usize>(from: usize) -> bool {
@@ -152,6 +168,12 @@ fn sounds<const N: usize>(from: usize) -> bool {
 fn wait_for_sound<const N: usize>() {
     let from = STAGE[N].played_frames();
     wait_for("the voice", || sounds::<N>(from).then_some(()));
+}
+
+fn mouths<const N: usize>() -> (usize, usize) {
+    let log = STAGE[N].log();
+    let count = |note: &str| log.iter().filter(|line| **line == note).count();
+    (count("mouth opened"), count("mouth closed"))
 }
 
 fn reopen_output<const N: usize>(studio: &Studio<N>, device: &str) -> usize {
@@ -170,12 +192,17 @@ fn reopen_output<const N: usize>(studio: &Studio<N>, device: &str) -> usize {
 #[test]
 fn plays_the_voice_in_headphones_and_tells_its_delay() {
     let studio = Studio::<43>::open();
-    let opened = monitor(&studio, 2_000.0).expect("monitoring opens");
-    assert_eq!(opened.granted.path, "mouth");
+    let Ok(OpenedMonitoring::Heard {
+        granted,
+        latency_frames,
+    }) = monitor(&studio, 2_000.0)
+    else {
+        panic!("monitoring is not heard");
+    };
+    assert_eq!(granted.path, "mouth");
     assert!(
-        (opened.latency_frames - NUMBER).abs() < 1.0,
-        "the voice comes {} frames late",
-        opened.latency_frames
+        (latency_frames - NUMBER).abs() < 1.0,
+        "the voice comes {latency_frames} frames late"
     );
     wait_for_sound::<43>();
     let state = studio.native.monitoring().state().expect("it tells");
@@ -190,20 +217,57 @@ fn plays_the_voice_in_headphones_and_tells_its_delay() {
 }
 
 #[test]
-fn refuses_every_output_but_headphones() {
+fn waits_for_headphones_to_open_the_voice() {
     let studio = Studio::<44>::open();
-    for (device, refusal) in [
-        (SPEAKER, "the speaker"),
-        ("5", "Bluetooth"),
-        ("9", "of no known kind"),
-    ] {
+    reopen_output(&studio, SPEAKER);
+    let (lost, gone) = mpsc::channel();
+    let (changed, told) = mpsc::channel();
+    let opened = studio
+        .native
+        .monitoring()
+        .open::<Mouth<44>>(request(2_000.0, lost, changed));
+    assert_eq!(
+        opened,
+        Ok(OpenedMonitoring::Muted(Refusal::Output(
+            OutputKind::Speaker
+        )))
+    );
+    for device in ["5", "9"] {
         reopen_output(&studio, device);
-        let refused = monitor(&studio, 2_000.0).expect_err("monitoring is refused");
-        assert!(refused.contains(refusal), "{refused}");
     }
+    let unknown = wait_for("the output of no known kind", || {
+        let now = told.try_iter().last()?;
+        matches!(now, Err(Refusal::UnknownOutput(_))).then_some(now)
+    });
+    assert_eq!(
+        unknown,
+        Err(Refusal::UnknownOutput(
+            "the output 9 is of no known kind".to_owned()
+        ))
+    );
     assert!(!STAGE[44].log().contains(&"mouth opened"));
     reopen_output(&studio, "6");
-    monitor(&studio, 2_000.0).expect("wired headphones are heard");
+    wait_for_sound::<44>();
+    let heard = told.recv_timeout(Duration::from_secs(5));
+    assert!(
+        matches!(heard, Ok(Ok(found)) if (found - NUMBER).abs() < 1.0),
+        "{heard:?}"
+    );
+    studio.native.monitoring().close().expect("it closes");
+    reopen_output(&studio, SPEAKER);
+    let (lost_again, gone_again) = mpsc::channel();
+    studio
+        .native
+        .monitoring()
+        .open::<Mouth<44>>(request(2_000.0, lost_again, mpsc::channel().0))
+        .expect("monitoring waits");
+    STAGE[44].fast_refused.store(true, SeqCst);
+    reopen_output(&studio, HEADPHONES);
+    let reason = gone_again
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the loss is told");
+    assert!(reason.contains("taken"), "{reason}");
+    assert!(gone.try_recv().is_err(), "a closed voice told a loss");
 }
 
 #[test]
@@ -211,16 +275,29 @@ fn refuses_a_voice_later_than_its_rule() {
     let studio = Studio::<45>::open();
     let refused = monitor(&studio, 1_000.0).expect_err("monitoring is refused");
     assert!(
-        refused.contains("36.0 ms late, more than 20.8 ms"),
+        refused
+            .to_string()
+            .contains("36.0 ms late, more than 20.8 ms"),
         "{refused}"
+    );
+    let mut corrected = request(2_000.0, mpsc::channel().0, mpsc::channel().0);
+    corrected.output_correction_frames = Some(480.0);
+    let late = studio
+        .native
+        .monitoring()
+        .open::<Mouth<45>>(corrected)
+        .expect_err("monitoring is refused");
+    assert!(
+        late.to_string().contains("46.0 ms late, more than 41.7 ms"),
+        "{late}"
     );
     STAGE[45].untimed.store(true, SeqCst);
     let untimed = monitor(&studio, 2_000.0).expect_err("monitoring is refused");
-    assert!(untimed.contains("no timestamps"), "{untimed}");
+    assert_eq!(untimed, Refusal::Untimed);
     let log = STAGE[45].log();
     let opened = log.iter().filter(|line| **line == "mouth opened").count();
     let closed = log.iter().filter(|line| **line == "mouth closed").count();
-    assert_eq!((opened, closed), (2, 2));
+    assert_eq!((opened, closed), (3, 3));
     assert!(!sounds::<45>(0), "a refused voice played");
 }
 
@@ -246,7 +323,10 @@ fn opens_again_a_microphone_that_stands_behind() {
     STAGE[46].behind_opens.store(3, SeqCst);
     let refused = monitor(&studio, 2_000.0).expect_err("monitoring is refused");
     assert_eq!(
-        refused.matches("stood 3072 frames behind").count(),
+        refused
+            .to_string()
+            .matches("stood 3072 frames behind")
+            .count(),
         3,
         "{refused}"
     );
@@ -255,23 +335,43 @@ fn opens_again_a_microphone_that_stands_behind() {
 #[test]
 fn mutes_a_new_output_until_its_route_is_known() {
     let studio = Studio::<47>::open();
-    monitor(&studio, 2_000.0).expect("monitoring opens");
+    let (lost, _) = mpsc::channel();
+    let (changed, told) = mpsc::channel();
+    studio
+        .native
+        .monitoring()
+        .open::<Mouth<47>>(request(2_000.0, lost, changed))
+        .expect("monitoring opens");
     wait_for_sound::<47>();
     let opened = reopen_output(&studio, SPEAKER);
     thread::sleep(Duration::from_millis(300));
     assert!(!sounds::<47>(opened), "the speaker played the voice");
     let state = studio.native.monitoring().state().expect("it tells");
-    let muted = state.muted.expect("the voice is muted");
-    assert!(muted.contains("the speaker"), "{muted}");
+    assert_eq!(state.muted, Some(Refusal::Output(OutputKind::Speaker)));
+    wait_for("the microphone closed on the speaker", || {
+        (mouths::<47>() == (1, 1)).then_some(())
+    });
+    reopen_output(&studio, "5");
+    wait_for("the voice muted on Bluetooth", || {
+        let now = studio.native.monitoring().state().ok()?.muted?;
+        (now == Refusal::Output(OutputKind::Bluetooth)).then_some(())
+    });
     let unasked = reopen_output(&studio, "7");
     let refused = wait_for("the route that cannot be asked", || {
         let now = studio.native.monitoring().state().ok()?.muted?;
-        now.contains("could not be asked").then_some(now)
+        now.to_string()
+            .contains("could not be asked")
+            .then_some(now)
     });
-    assert!(refused.contains("output 7"), "{refused}");
+    assert!(refused.to_string().contains("output 7"), "{refused}");
     assert!(
         !sounds::<47>(unasked),
         "an output of no known kind played the voice"
+    );
+    assert_eq!(
+        mouths::<47>(),
+        (1, 1),
+        "a refused output opened the microphone"
     );
     reopen_output(&studio, HEADPHONES);
     wait_for_sound::<47>();
@@ -279,6 +379,20 @@ fn mutes_a_new_output_until_its_route_is_known() {
         let now = studio.native.monitoring().state().ok()?;
         now.muted.is_none().then_some(())
     });
+    assert_eq!(mouths::<47>(), (2, 1));
+    let heard: Vec<Heard> = told.try_iter().collect();
+    assert!(
+        matches!(
+            heard.as_slice(),
+            [
+                Err(Refusal::Output(OutputKind::Speaker)),
+                Err(Refusal::Output(OutputKind::Bluetooth)),
+                Err(Refusal::UnknownOutput(_)),
+                Ok(_)
+            ]
+        ),
+        "{heard:?}"
+    );
 }
 
 #[test]
@@ -298,7 +412,7 @@ fn mutes_a_microphone_opened_again_until_its_delay_is_known() {
     let muted = wait_for("the voice muted", || {
         studio.native.monitoring().state().ok()?.muted
     });
-    assert!(muted.contains("no timestamps"), "{muted}");
+    assert_eq!(muted, Refusal::Untimed);
     thread::sleep(Duration::from_millis(300));
     assert!(
         !sounds::<49>(reopened),
@@ -317,7 +431,7 @@ fn ends_a_microphone_opened_again_too_often() {
     studio
         .native
         .monitoring()
-        .open::<Mouth<50>>(request(2_000.0, lost))
+        .open::<Mouth<50>>(request(2_000.0, lost, mpsc::channel().0))
         .expect("monitoring opens");
     let reason = (0..400)
         .find_map(|_| {
@@ -342,7 +456,7 @@ fn mutes_and_tells_a_thread_of_monitoring_that_panics() {
     studio
         .native
         .monitoring()
-        .open::<Mouth<51>>(request(2_000.0, lost))
+        .open::<Mouth<51>>(request(2_000.0, lost, mpsc::channel().0))
         .expect("monitoring opens");
     wait_for_sound::<51>();
     STAGE[51].fast_panics.store(true, SeqCst);
@@ -365,7 +479,7 @@ fn tells_a_microphone_that_cannot_come_back() {
     studio
         .native
         .monitoring()
-        .open::<Mouth<48>>(request(2_000.0, lost))
+        .open::<Mouth<48>>(request(2_000.0, lost, mpsc::channel().0))
         .expect("monitoring opens");
     STAGE[48].fast_refused.store(true, SeqCst);
     if let Some(failure) = held(&STAGE[48].fast_failure).as_ref() {
@@ -378,23 +492,50 @@ fn tells_a_microphone_that_cannot_come_back() {
 }
 
 #[test]
-fn measures_the_voice_it_hears_and_takes_a_level_up_to_32() {
+fn cuts_the_reverb_of_a_voice_muted_on_a_new_output() {
     let studio = Studio::<53>::open();
+    let monitoring = studio.native.monitoring();
+    for refused in [-0.1, 1.1, f32::NAN] {
+        assert!(
+            monitoring.set_reverb(refused).is_err(),
+            "a reverb of {refused}"
+        );
+    }
+    for refused in [-0.1, 64.1, f32::NAN] {
+        assert!(
+            monitoring.set_level(refused).is_err(),
+            "a level of {refused}"
+        );
+    }
+    monitoring.set_reverb(1.0).expect("the reverb is set");
+    monitor(&studio, 2_000.0).expect("monitoring opens");
+    wait_for_sound::<53>();
+    let opened = reopen_output(&studio, SPEAKER);
+    thread::sleep(Duration::from_millis(300));
+    assert!(
+        !sounds::<53>(opened),
+        "the speaker played the voice's reverb"
+    );
+}
+
+#[test]
+fn measures_the_voice_it_hears_and_takes_a_level_up_to_64() {
+    let studio = Studio::<54>::open();
     let monitoring = studio.native.monitoring();
     let unheard = monitoring
         .start_listening()
         .expect_err("no voice is heard yet");
     assert!(unheard.contains("not heard"), "{unheard}");
     monitor(&studio, 2_000.0).expect("monitoring opens");
-    monitoring.set_level(32.0).expect("a level of 32 is taken");
+    monitoring.set_level(64.0).expect("a level of 64 is taken");
     let refused = monitoring
-        .set_level(33.0)
-        .expect_err("a level of 33 is refused");
-    assert!(refused.contains("outside 0 to 32"), "{refused}");
+        .set_level(65.0)
+        .expect_err("a level of 65 is refused");
+    assert!(refused.contains("outside 0 to 64"), "{refused}");
     monitoring.start_listening().expect("the measuring begins");
-    let from = STAGE[53].played_frames();
+    let from = STAGE[54].played_frames();
     wait_for("half a second of the voice", || {
-        (STAGE[53].played_frames() >= from + 24_000).then_some(())
+        (STAGE[54].played_frames() >= from + 24_000).then_some(())
     });
     let measured = monitoring
         .finish_listening()

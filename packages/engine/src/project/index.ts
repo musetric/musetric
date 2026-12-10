@@ -67,6 +67,7 @@ export type CreateEngineProjectOptions = {
   onRecordingsChanged: (recordings: api.recording.Item[]) => void;
   onRecordingContentChanged: (recordingId: number) => void;
   onTakeRefused: (reason: TakeRefusal, streaming: boolean) => void;
+  onRunMoved: (run: number, shift: number) => void;
   onRealtimeLost: () => void;
   onUnmounted: () => void;
 };
@@ -81,6 +82,7 @@ export const createEngineProject = (
     onRecordingsChanged,
     onRecordingContentChanged,
     onTakeRefused,
+    onRunMoved,
     onRealtimeLost,
     onUnmounted,
   } = options;
@@ -177,6 +179,11 @@ export const createEngineProject = (
     takeRefused: (message) => {
       console.error('The host refused the take', message.reason);
       onTakeRefused(message.reason, message.takeId === streamingTakeId);
+    },
+    runMoved: (message) => {
+      if (message.takeId === streamingTakeId) {
+        onRunMoved(message.run, message.shift);
+      }
     },
     recordingPeaksChanged: onRecordingPeaksChanged,
     recordingsChanged: (message) => {

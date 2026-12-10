@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use musetric_dsp::microphone::AndroidBuiltInMicrophone;
+use musetric_dsp::microphone::{AndroidBuiltInMicrophone, MicrophoneCurve};
 
 use crate::{
     capture::{CaptureClock, CaptureOptions, Captured, Losses, Moment, Reader, Run, capture},
@@ -62,10 +62,18 @@ pub struct Phone {
 }
 
 impl Phone {
+    fn built_in(&self, granted: &GrantedInput) -> bool {
+        self.built_in_ids.contains(&granted.device_id)
+    }
+
     fn processing_of(&self, granted: &GrantedInput) -> Option<AndroidBuiltInMicrophone> {
-        self.built_in_ids
-            .contains(&granted.device_id)
+        self.built_in(granted)
             .then(|| AndroidBuiltInMicrophone::new(&self.model))
+    }
+
+    pub(crate) fn curve_of(&self, granted: &GrantedInput) -> Option<MicrophoneCurve> {
+        self.built_in(granted)
+            .then(|| MicrophoneCurve::new(&self.model))
     }
 }
 

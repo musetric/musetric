@@ -62,6 +62,8 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
 
   useEffect(() => engine.microphoneAccess.release, []);
 
+  useEffect(() => engine.monitoring.close, []);
+
   return (
     <ProjectLayout framed>
       <Stack sx={{ width: '100%', flexGrow: 1, minHeight: 0, gap: 2 }}>

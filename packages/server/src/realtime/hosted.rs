@@ -297,6 +297,10 @@ impl Recorder {
         self.progress.enter(TakeState::Recording);
         let stored = self.store(&mut take).await;
         self.intake.incoming.close();
+        for moved in take.session.settle().await {
+            let event = events::run_moved(&take.id, moved);
+            self.rooms.broadcast_event(self.owner.0, &event);
+        }
         self.progress.enter(TakeState::Saving);
         #[cfg(test)]
         drop(self.progress.save_gate.read().await);
@@ -322,6 +326,10 @@ impl Recorder {
     async fn store(&mut self, take: &mut Take) -> Result<(), BoxedError> {
         while let Some(chunk) = self.intake.next().await {
             let written = self.write(take, &chunk).await?;
+            for moved in take.session.take_moved() {
+                let event = events::run_moved(&take.id, moved);
+                self.rooms.broadcast_event(self.owner.0, &event);
+            }
             self.progress
                 .unstored
                 .fetch_sub(chunk.samples.len() as u64, Ordering::Relaxed);
@@ -433,6 +441,7 @@ mod tests {
 
     use axum::extract::ws::Message;
     use musetric_db::{RecordingLayer, RecordingPiece, blob_path};
+    use musetric_dsp::join::FADE;
     use serde_json::Value;
     use tokio::{
         runtime::Handle,
@@ -706,6 +715,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn tells_the_room_how_far_a_run_that_lands_on_the_take_moves() {
+        let host = Host::create();
+        let (_, mut page) = host.rooms.join(1);
+        let mut take = host.start("take");
+
+        sing(&take, 0..10_000);
+        let late = voice(3_900..7_900);
+        for offset in (0..late.len()).step_by(PACKET_FRAMES) {
+            let end = (offset + PACKET_FRAMES).min(late.len());
+            take.write(
+                4_000,
+                u32::try_from(offset).expect("the offset should fit"),
+                late[offset..end].to_vec(),
+            );
+        }
+        let state = settle(&mut take).await;
+
+        assert_eq!(state, SAVED);
+        let moved: Vec<Value> = std::iter::from_fn(|| page.try_recv().ok())
+            .filter_map(|outgoing| match outgoing.message {
+                Message::Text(text) => serde_json::from_str::<Value>(&text).ok(),
+                _ => None,
+            })
+            .filter(|event| event["type"] == "recording.runMoved")
+            .collect();
+        assert_eq!(
+            moved,
+            [serde_json::json!({
+                "type": "recording.runMoved",
+                "sessionId": "take",
+                "run": 1,
+                "startFrame": 4_000,
+                "shift": -100,
+            })],
+            "the room hears once how far the run moved"
+        );
+        let heard = host.heard();
+        let sample_at = |song: usize, (start, samples): &(i64, Vec<i16>)| {
+            let offset = song.checked_sub(usize::try_from(*start).ok()?)?;
+            samples.get(offset).copied()
+        };
+        let at = |song: usize| heard.iter().rev().find_map(|piece| sample_at(song, piece));
+        let past_the_fade: Vec<Option<i16>> = (5_000..5_400).map(at).collect();
+        let sung: Vec<Option<i16>> = stored(&late[1_100..1_500]).into_iter().map(Some).collect();
+        assert_eq!(
+            past_the_fade, sung,
+            "the run sung 100 frames late lies where its voice meets the take"
+        );
+    }
+
+    #[tokio::test]
     async fn tells_a_page_that_joins_of_the_take_only_while_it_runs() {
         let host = Host::create();
         let mut take = host.start("take");
@@ -736,8 +796,10 @@ mod tests {
         assert_eq!(heard.len(), 1, "the take should stay one piece");
         let (start, samples) = &heard[0];
         assert_eq!(*start, 0);
-        assert_eq!(samples[..5000], stored(&voice(0..5000)));
-        assert_eq!(samples[resumed..], stored(&voice(resumed..15_000)));
+        assert_eq!(samples.len(), 15_000);
+        assert_eq!(samples[FADE..5000], stored(&voice(FADE..5000)));
+        let fading = 15_000 - FADE;
+        assert_eq!(samples[resumed..fading], stored(&voice(resumed..fading)));
         let step = samples[4999..=resumed]
             .windows(2)
             .map(|pair| pair[0].abs_diff(pair[1]))
@@ -824,7 +886,15 @@ mod tests {
 
         let states: Vec<TakeState> = takes.iter().map(HostedTake::state).collect();
         assert_eq!(states, [SAVED; TAKES]);
-        assert_eq!(host.heard(), [(0, stored(&voice(0..1000 + TAKES - 1)))]);
+        let heard = host.heard();
+        let last = 1000 + TAKES - 1;
+        assert_eq!(heard.len(), 1, "the last take should lie whole on top");
+        let (start, samples) = &heard[0];
+        assert_eq!((*start, samples.len()), (0, last));
+        assert_eq!(
+            samples[FADE..last - FADE],
+            stored(&voice(FADE..last - FADE))
+        );
         let names: Vec<String> = (0..TAKES).map(|index| index.to_string()).collect();
         expect_one_after_another(&read_shown(&mut page), &names);
     }
@@ -864,7 +934,11 @@ mod tests {
         wait_for(&first, SAVED).await;
         wait_for(&second, SAVED).await;
 
-        assert_eq!(host.heard(), [(0, stored(&[0.5; 1000]))]);
+        let heard = host.heard();
+        assert_eq!(heard.len(), 1, "the later take should lie whole on top");
+        let (start, samples) = &heard[0];
+        assert_eq!((*start, samples.len()), (0, 1000));
+        assert_eq!(samples[FADE..1000 - FADE], stored(&[0.5; 1000 - 2 * FADE]));
         expect_one_after_another(
             &read_shown(&mut page),
             &["first".to_owned(), "second".to_owned()],

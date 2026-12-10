@@ -9,6 +9,7 @@ import {
   createTakeDelivery,
   type TakeDelivery,
 } from './takeDelivery.worker.js';
+import { type HeldTake } from './takePages.worker.js';
 
 const missingProjectCloseCode = 1008;
 
@@ -25,6 +26,7 @@ export type ProjectRoomsOptions = {
   onClose: (droppedAt: number) => void;
   onRestored: (cut: boolean) => void;
   onTakeRefused: (takeId: string, reason: TakeRefusal) => void;
+  onTakeMoved: (take: HeldTake) => void;
 };
 
 export type ProjectRooms = {
@@ -37,8 +39,15 @@ export type ProjectRooms = {
 export const createProjectRooms = (
   options: ProjectRoomsOptions,
 ): ProjectRooms => {
-  const { onOpen, onEvent, onPacket, onClose, onRestored, onTakeRefused } =
-    options;
+  const {
+    onOpen,
+    onEvent,
+    onPacket,
+    onClose,
+    onRestored,
+    onTakeRefused,
+    onTakeMoved,
+  } = options;
   const rooms = new Map<number, ProjectRoom>();
   const untold = new Map<number, () => void>();
   let shown: ProjectRoom | undefined = undefined;
@@ -106,6 +115,11 @@ export const createProjectRooms = (
       onRestored: (cut) => {
         if (isShown()) {
           onRestored(cut);
+        }
+      },
+      onMoved: (take) => {
+        if (isShown()) {
+          onTakeMoved(take);
         }
       },
     });

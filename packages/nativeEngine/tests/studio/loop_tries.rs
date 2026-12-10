@@ -8,6 +8,7 @@ use std::{
 };
 
 use musetric_dsp::{
+    join::FADE,
     player::{PlayerCommandKind, PlayerEventKind},
     render::STEM_COUNT,
 };
@@ -103,8 +104,9 @@ fn holds_a_whole_pass_of_the_loop_and_plays_it() {
     } = sung.expect("the try has a sound");
     assert_eq!((start_frame, samples.len()), (4_800, FRAMES));
     assert_eq!(session.told.shown.load(SeqCst), FRAMES);
-    let rise = (samples[FRAMES - 1] - samples[0]) / CODE;
-    assert!((rise - 9_599.0).abs() < 2.0, "it rose by {rise} frames");
+    let rise = (samples[FRAMES - 1 - FADE] - samples[FADE]) / CODE;
+    let unfaded = f32::from(u16::try_from(FRAMES - 1 - 2 * FADE).expect("a pass is short"));
+    assert!((rise - unfaded).abs() < 2.0, "it rose by {rise} frames");
     let found = session.tries.find("first").expect("the try is held");
     assert!(Arc::ptr_eq(&found.samples, &samples));
 
@@ -138,7 +140,7 @@ fn holds_a_whole_pass_of_the_loop_and_plays_it() {
         let loudest = STAGE[37].loudest_since(before);
         (loudest > samples[7_200]).then_some(loudest)
     });
-    let loudest = samples[FRAMES - 1] * 1.01;
+    let loudest = samples.iter().copied().fold(0.0, f32::max) * 1.01;
     assert!(played <= loudest, "{played} is louder than it was sung");
     assert!(held(&session.studio.page.failures).is_empty());
 }
