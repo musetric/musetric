@@ -260,10 +260,10 @@ fn names_the_place_of_the_frames_that_came_too_late() {
 
 #[test]
 fn tells_only_the_silence_that_the_take_holds() {
-    let session = record::<55>();
-    STAGE[55].skipped.store(228, SeqCst);
+    let session = record::<56>();
+    STAGE[56].skipped.store(228, SeqCst);
     session.shelf.wait_for_frames(60_000);
-    STAGE[55].skipped.store(4_800, SeqCst);
+    STAGE[56].skipped.store(4_800, SeqCst);
     session.shelf.wait_for_frames(12_000);
     let flush = session.studio.send(PlayerCommandKind::FlushRecording, &[]);
     flush.expect("the take ends");
