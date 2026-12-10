@@ -499,7 +499,12 @@ output know neither:
 
 - `apple/device.rs` on a Mac: the HAL's device that is the default one when the stream
   opens, its latency, its buffer and its listeners. The buffer, this process's own, is
-  all that the engine sets of it.
+  all that the engine sets of it. A device that dies is gone, and so is one that the
+  system leaves as its default when it is dead by the time the engine asks, as it is
+  when a plug is pulled; a default that moves while the device is still alive, chosen by
+  hand or by the system for headphones that come, took over. A listener of a device
+  that is gone goes with it, so the HAL's answer that the device is no more,
+  `kAudioHardwareBadObjectError`, is no failure to stop listening.
 - `apple/session.rs` on an iPhone: the app's audio session, which the engine alone
   configures and which is active while the stream is open. `category` is the one place
   that names what the session is for: to play and record from the output's first

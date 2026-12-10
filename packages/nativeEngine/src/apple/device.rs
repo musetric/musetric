@@ -20,7 +20,7 @@ use super::{
     error::{AudioError, Code},
     unit::Unit,
 };
-use crate::output::{DEFAULT_OUTPUT_CHANGED, Failure, SAMPLE_RATE};
+use crate::output::{DEFAULT_OUTPUT_CHANGED, Failure, OutputChange, SAMPLE_RATE};
 
 pub(super) const PATH: &str = "AUHAL";
 pub(super) const BUFFERS: &[u32] = &[256, 512];
@@ -244,6 +244,18 @@ impl Route {
         let unit = Unit::new(SUBTYPE)?;
         unit.set_number(CURRENT_DEVICE, device)?;
         Ok((route, unit))
+    }
+
+    pub(super) fn change(&self, code: NonZeroI32) -> OutputChange {
+        let device = self.device;
+        match code {
+            OTHER_RATE => OutputChange::Unknown,
+            DEFAULT_CHANGED if is_alive(device).unwrap_or(false) => {
+                log::info!("the device {device} is still there, so another output took over");
+                OutputChange::TakenOver
+            }
+            _ => OutputChange::Gone,
+        }
     }
 
     pub(super) fn buffer_frames(&self) -> Result<u32, AudioError> {
