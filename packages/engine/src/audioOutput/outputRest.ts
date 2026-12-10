@@ -1,16 +1,10 @@
-import { isTauri } from '@tauri-apps/api/core';
+import { isWebKit } from './outputClockBasis.js';
 
 const restMs = 30_000;
 const readLeadMs = 1000;
 export const resumeLimitMs = 5000;
 
-export const readOutputRests = (): boolean => {
-  const { userAgent, maxTouchPoints } = navigator;
-  const iosDevice =
-    /iPhone|iPad/.test(userAgent) ||
-    (userAgent.includes('Macintosh') && maxTouchPoints > 1);
-  return !(isTauri() && iosDevice);
-};
+export const readOutputRests = (): boolean => !isWebKit();
 
 const resumeWithin = async (context: AudioContext) => {
   let timer: ReturnType<typeof setTimeout> | undefined = undefined;

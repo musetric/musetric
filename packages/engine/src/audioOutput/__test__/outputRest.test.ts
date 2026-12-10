@@ -238,36 +238,18 @@ describe('output rest', () => {
   });
 });
 
-const iPhone =
-  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
-const mac =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)';
-const windows =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0';
-const android =
-  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
-
-const readOn = (userAgent: string, maxTouchPoints: number, app: boolean) => {
-  vi.stubGlobal('navigator', { userAgent, maxTouchPoints });
-  vi.stubGlobal('isTauri', app);
-  return readOutputRests();
-};
-
 describe('where the output rests', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('keeps the output running in the iOS app, on an iPhone and on an iPad', () => {
-    expect(readOn(iPhone, 5, true)).toBe(false);
-    expect(readOn(mac, 5, true)).toBe(false);
+  it('keeps the output running on WebKit, in the apps of iOS and the Mac and in Safari', () => {
+    vi.stubGlobal('window', { GestureEvent: () => undefined });
+    expect(readOutputRests()).toBe(false);
   });
 
-  it('rests in the apps of Windows, Android and the Mac, and on every website', () => {
-    expect(readOn(windows, 0, true)).toBe(true);
-    expect(readOn(android, 5, true)).toBe(true);
-    expect(readOn(mac, 0, true)).toBe(true);
-    expect(readOn(iPhone, 5, false)).toBe(true);
-    expect(readOn(mac, 0, false)).toBe(true);
+  it('rests on an engine without WebKit gesture events, as Chromium of Windows and Android', () => {
+    vi.stubGlobal('window', {});
+    expect(readOutputRests()).toBe(true);
   });
 });
