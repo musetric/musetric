@@ -2,7 +2,7 @@ use std::{
     num::NonZeroI32,
     sync::{atomic::Ordering::SeqCst, mpsc},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use musetric_native_engine::{
@@ -23,14 +23,18 @@ const TIMED_NUMBER: f64 = TIMED_LATENCY + TIMED_BURST as f64 + OUTPUT_LAG as f64
 const HEADPHONES: &str = "3";
 const SPEAKER: &str = "4";
 
+const STALLED_FRAMES: i64 = 3_120;
+
 struct Lips<const N: usize> {
     next: i64,
+    mouth: i64,
 }
 
 impl<const N: usize> Reader for Lips<N> {
     fn read(&mut self, samples: &mut [f32]) -> Read {
         let from = self.next;
-        let frames = STAGE[N].captured() - from;
+        let held = STAGE[N].held_mouth.load(SeqCst) == self.mouth;
+        let frames = if held { 0 } else { STAGE[N].captured() - from };
         let count = samples
             .iter_mut()
             .zip(0..frames)
@@ -55,6 +59,7 @@ struct Mouth<const N: usize> {
     granted: GrantedInput,
     behind: bool,
     mode: InputMode,
+    number: i64,
 }
 
 impl<const N: usize> FastInput for Mouth<N> {
@@ -78,7 +83,9 @@ impl<const N: usize> FastInput for Mouth<N> {
             InputMode::LowLatency => ("mouth", FAST_BURST),
             InputMode::Timed => ("timed mouth", TIMED_BURST),
         };
+        let number = STAGE[N].mouths.fetch_add(1, SeqCst) + 1;
         let mouth = Self {
+            number,
             granted: GrantedInput {
                 path: path.to_owned(),
                 device_id: device_id.unwrap_or("default").to_owned(),
@@ -91,6 +98,7 @@ impl<const N: usize> FastInput for Mouth<N> {
         };
         let lips = Lips {
             next: STAGE[N].captured(),
+            mouth: number,
         };
         Ok((mouth, lips))
     }
@@ -110,6 +118,9 @@ impl<const N: usize> FastInput for Mouth<N> {
         );
         if self.behind {
             return 3_072;
+        }
+        if STAGE[N].held_mouth.load(SeqCst) == self.number {
+            return STALLED_FRAMES;
         }
         STAGE[N].fast_behind.load(SeqCst)
     }
@@ -635,7 +646,7 @@ fn takes_a_simulated_route_and_a_stalled_input_in_a_measure_build() {
     wait_for_sound::<68>();
     wait_for("the silence of the reopening", || {
         let state = monitoring.state().ok()?;
-        (state.longest_silence >= Duration::from_millis(150)).then_some(())
+        (state.longest_silence >= Duration::from_millis(20)).then_some(())
     });
     monitoring.close().expect("it closes");
     monitoring
@@ -697,4 +708,24 @@ fn takes_the_delay_from_a_timed_input_where_the_fast_one_has_none() {
         late.to_string().contains("60.0 ms late, more than 41.7 ms"),
         "{late}"
     );
+}
+
+#[test]
+fn opens_again_at_once_an_input_that_holds_its_frames_back() {
+    let studio = Studio::<69>::open();
+    monitor(&studio, 2_000.0).expect("monitoring opens");
+    wait_for_sound::<69>();
+    let stalled = Instant::now();
+    STAGE[69].held_mouth.store(1, SeqCst);
+    wait_for("a new microphone", || {
+        (mouths::<69>() == (2, 1)).then_some(())
+    });
+    wait_for_sound::<69>();
+    let silent = stalled.elapsed();
+    assert!(
+        silent < Duration::from_millis(300),
+        "the voice was silent for {silent:?}"
+    );
+    let state = studio.native.monitoring().state().expect("it tells");
+    assert_eq!((state.muted, state.reopenings), (None, 1));
 }

@@ -74,6 +74,8 @@ pub(crate) struct Stage {
     pub(crate) untimed: AtomicBool,
     pub(crate) fast_untimed: AtomicBool,
     pub(crate) fast_panics: AtomicBool,
+    pub(crate) mouths: AtomicI64,
+    pub(crate) held_mouth: AtomicI64,
 }
 
 pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
@@ -109,6 +111,8 @@ impl Stage {
             untimed: AtomicBool::new(false),
             fast_untimed: AtomicBool::new(false),
             fast_panics: AtomicBool::new(false),
+            mouths: AtomicI64::new(0),
+            held_mouth: AtomicI64::new(0),
         }
     }
 
