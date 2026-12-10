@@ -134,7 +134,8 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
 - On Android the `engine` plugin also plays the user's own voice in headphones
   (`src-tauri/src/engine/monitoring.rs`,
   [#1496](https://github.com/musetric/musetric/issues/1496)): `open_monitoring`
-  opens it with the phone a take is opened with and a rule of 20 ms and answers `heard` with how late the voice comes,
+  opens it with the phone a take is opened with, the output's correction the calibration of the route measured, and a
+  rule of 30 ms, and answers `heard` with how late the voice comes,
   `muted` while it waits for headphones, or `refused`, each with a kind the page
   puts in its own words: an output that is not headphones, one of no known kind, a
   delay over the rule, a delay that is unknown, or a failure. It tells the page

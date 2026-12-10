@@ -75,8 +75,10 @@ its worker or worklet.
   voice needs the Android app, or the native engine of this system has none yet.
   It asks for the microphone first, as a take does, and drops an opening the page
   closed at each step. It numbers each opening and follows only the changes of
-  the last. It opens the voice again in an engine opened again, and in the
-  microphone the user chose, once no take or calibration runs. It plays the voice
+  the last. It sends the output's correction that the calibration of the route
+  measured with each opening, so the voice's delay counts it, and opens the voice
+  again in an engine opened again, in the microphone the user chose, and with a
+  new correction, once no take or calibration runs. It plays the voice
   at level zero while a calibration runs. It tells the engine the phone that the
   native input prepares, so the voice of a phone's built-in microphone passes the
   curve of its model, as its take does. Its reverb starts off, for the singer to

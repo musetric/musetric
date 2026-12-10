@@ -147,6 +147,7 @@ pub struct MonitoringRequest {
     pub phone: Option<Phone>,
     pub route: Route,
     pub most_frames: f64,
+    pub output_correction_frames: Option<f64>,
     pub lost: Lost,
     pub changed: Changed,
 }
@@ -284,6 +285,7 @@ struct Ask {
     phone: Option<Phone>,
     route: Route,
     most_frames: f64,
+    output_correction_frames: Option<f64>,
     changed: Changed,
 }
 
@@ -367,6 +369,7 @@ impl MonitorThread {
             phone,
             route,
             most_frames,
+            output_correction_frames,
             lost,
             changed,
         } = request;
@@ -379,6 +382,7 @@ impl MonitorThread {
             phone,
             route,
             most_frames,
+            output_correction_frames,
             changed,
         };
         if let Some(reason) = self.hear::<F>(&ask) {
@@ -608,7 +612,8 @@ impl MonitorThread {
     fn latency_of<F: FastInput>(&self, voice: &Voice<F>, ask: &Ask) -> Result<f64, Refusal> {
         let input = voice.input.latency_frames().ok_or(Refusal::Untimed)?;
         let clock = self.clock().ok_or(Refusal::Untimed)?;
-        let found = input + voice.cushion_frames as f64 + output_frames(&clock);
+        let output = output_frames(&clock) + ask.output_correction_frames.unwrap_or(0.0);
+        let found = input + voice.cushion_frames as f64 + output;
         if found > ask.most_frames {
             return Err(Refusal::Late {
                 latency_frames: found,
