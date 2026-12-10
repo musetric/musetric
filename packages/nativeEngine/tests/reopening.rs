@@ -366,12 +366,18 @@ mod tests {
         }
     }
 
+    fn is_stop(event: &[f64]) -> bool {
+        let ack = f64::from(PlayerEventKind::Ack as u8);
+        matches!(event, [kind, _, playing, ..] if kind.total_cmp(&ack).is_eq() && *playing == 0.0)
+    }
+
     #[derive(Default)]
     struct Seen {
         failures: Mutex<Vec<String>>,
         reports: Mutex<Vec<f64>>,
         closures: Mutex<Vec<String>>,
         lines: Mutex<Vec<(f64, Line)>>,
+        stops: Mutex<Vec<f64>>,
         clocks: Mutex<Vec<(f64, Clock)>>,
     }
 
@@ -382,6 +388,7 @@ mod tests {
                 let (event, rest) = left.split_at(length);
                 let line = Line::read(event).map(|line| (now_ms(), line));
                 locked(&self.lines).extend(line);
+                locked(&self.stops).extend(is_stop(event).then(now_ms));
                 left = rest;
             }
         }
@@ -767,6 +774,28 @@ mod tests {
         let passed = f64::from(next.samples[first] - heard) * 32_768.0 - frames(FADE);
         let apart = within_a_turn(passed);
         assert!(apart.abs() < CLOSE, "{apart} frames apart");
+    }
+
+    scene!(Pulled);
+
+    #[test]
+    fn tells_the_page_of_the_stop_before_another_output_opens() {
+        let stage = Pulled::stage();
+        *locked(&stage.change) = OutputChange::Gone;
+        let (native, seen) = start::<Pulled>(DELAY);
+        let opened = stage.opened();
+        let lost = now_ms();
+        stage.lose();
+        seen.wait_reopened();
+        drop(native);
+        let next = locked(&locked(&stage.streams)[opened]).opened;
+        let stops = locked(&seen.stops);
+        let after = stops.iter().copied().find(|at| *at > lost);
+        let told = after.expect("the page hears of the stop");
+        assert!(
+            told < next,
+            "told at {told} ms, the next output at {next} ms"
+        );
     }
 
     fn frames_between(old: &[f32], new: &[f32]) -> f64 {

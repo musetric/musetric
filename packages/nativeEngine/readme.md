@@ -168,7 +168,8 @@ on three threads of its own beside the platform's audio thread:
   [player.md](https://github.com/musetric/headquarters/blob/main/player.md)
   wants ([#1683](https://github.com/musetric/musetric/issues/1683)): for an
   output that is gone, a song that plays stops where it was heard, so none of it
-  reaches the output that comes next, and the next Play goes to that one. A take
+  reaches the output that comes next, the page hears of the stop at once, before
+  another output opens, and the next Play goes to that one. A take
   that runs stops the song for any loss and is cut (`Cut::Output`), since it was
   timed through the old output. Otherwise the song follows the output that took
   over, or the one the platform could not tell about.

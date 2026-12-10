@@ -169,7 +169,9 @@ impl AudioThread {
     }
 
     pub(crate) fn pause(&self) {
-        self.held_callback().pause();
+        let mut callback = self.held_callback();
+        callback.pause();
+        callback.take_changes();
     }
 
     pub(crate) fn records(&self) -> bool {
