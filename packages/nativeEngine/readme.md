@@ -112,14 +112,20 @@ the capture's, so the take reads what it read without it:
   reached over one call; a failed engine plays it at zero. `control.set_monitor_reverb`
   takes a `reverb::Level` of dsp and adds the reverb of
   [#1496](https://github.com/musetric/musetric/issues/1496) to the voice before its
-  level, also reached over one call: dry by default and at 0, and its tail rings on
-  after the voice. A frame where the song and the voice, its reverb with it, would
-  pass full scale together lowers both at once by one gain, so the voice keeps its
-  level against the song, and both come back with a time constant of 50 ms, within
-  0.1 dB some 200 ms after a cut of 6 dB; under full scale nothing
+  level, reached over one call, or over its first 1024 frames in a longer one, since
+  the reverb runs in pieces of 1024 frames: dry by default and at 0, kept when it
+  comes while the engine is failed, and its tail rings on after the voice and is cut
+  with it when the voice is muted. A frame where the song and the voice, its reverb
+  with it, would pass full scale together lowers both at once by one gain, so the
+  voice keeps its level against the song, and both come back with a time constant of
+  50 ms, within 0.1 dB some 200 ms after a cut of 6 dB; under full scale nothing
   changes, the song alone included.
-- While `MonitorWatch::listen` is on, each sample the monitor stores, before its
-  level and its reverb, also goes to a ring of 0.5 s that `take_listened` empties,
+- `MonitorOptions::curve` takes a `microphone::MicrophoneCurve` of dsp, the curve
+  of a phone's model that the take of its built-in microphone passes, and none of
+  that take's gain or dynamics: the monitor runs it on each sample it stores, so the
+  voice is heard and measured through it.
+- While `MonitorWatch::listen` is on, each sample the monitor stores, after its
+  curve and before its level and its reverb, also goes to a ring of 0.5 s that `take_listened` empties,
   and those that found no room are counted.
 - A reader that panics, or gives more frames than it was asked for, ends the
   monitor alone: the callback gives it back, `counts().failed` says so, and the song
@@ -598,13 +604,23 @@ record once, when it is undetermined, and opens the app's settings.
 the user's own voice in the output through a `Monitor` of the callback
 ([#1496](https://github.com/musetric/musetric/issues/1496)), from a microphone of
 its own, never the take's. `open::<F>(request)` closes what it played before and
-starts a thread that answers once:
+starts a thread that answers once: `OpenedMonitoring::Heard` with the voice's
+delay, `OpenedMonitoring::Muted` while it waits for headphones, or a
+`monitoring::Refusal`. A refusal is the kind of an output that is not headphones,
+an output of no known kind, a delay later than the rule, a delay that is unknown, or
+any other failure with its reason, so that the page can say each in its own words:
 
 - It waits up to 3 s for an output that plays, and asks `request.route` the kind of
   the output's device (`Granted::device_id`). Only wired and USB headphones pass: the
   speaker, Bluetooth, HDMI, an output of another kind, one that does not tell its
-  device and one whose kind cannot be asked, as when `request.route` panics, are
-  refused with the reason.
+  device and one whose kind cannot be asked, as when `request.route` panics, answer
+  `Muted` with the reason, open no input and wait for the next opening of the
+  output. Each new output is asked again: a new kind of refusal is told to
+  `request.changed`, headphones open the voice as below and tell its delay, and any
+  other failure then is told to `request.lost`.
+- The request's `phone` is a take's: the voice of one of its built-in microphones
+  passes the curve of its model, the one its take passes, and a headset's passes
+  none.
 - It opens the fast input `F` only then, under a running output, and hands its
   reader to the callback at once, with a cushion of the input's burst: an MMAP input
   of AAudio started before the output runs, or not read for 80 ms, runs over and
@@ -620,10 +636,15 @@ Then it follows the voice every 20 ms:
 - Each opening of the output has a number (`Started::opening`), counted before the
   stream starts. The monitor plays only while the output's opening is the one whose
   route was checked, and starts each new opening at level zero, so a new output
-  hears no voice until its route is known; a route that is refused, or a delay that
-  grew past the rule after a wider buffer, keeps it muted, with the reason in
-  `state()`. While it is muted, its delay is checked again every 20 ms, so a delay
-  that was unknown for a moment, or came back under the rule, unmutes it.
+  hears no voice until its route is known. A route that is refused mutes it and
+  closes its input, so no microphone stays open that nothing hears, and it waits as
+  at the opening: the next headphones open the input again and tell its delay. A
+  delay that grew past the rule after a wider buffer keeps it muted, with the reason
+  in `state()`; while it is muted so, its delay is checked again every 20 ms, so a
+  delay that was unknown for a moment, or came back under the rule, unmutes it.
+- `request.changed` is told the state when the voice is muted or heard again, when
+  the kind of its refusal changes, and when a new opening of the output brings a new
+  delay; a check that only finds the same refusal again tells nothing.
 - An input that fails, or that stands behind for 150 ms while the output plays, is
   muted, opened again and heard only once its delay passed again: a delay that
   another device or a shared path made too long keeps it muted with the reason. One
@@ -631,12 +652,14 @@ Then it follows the voice every 20 ms:
   is told once to `request.lost`, and monitoring ends.
 - A thread of monitoring that panics still mutes the voice, gives its monitor back,
   so its input closes, and tells `request.lost`.
-- `set_level` takes a level from 0 to 32 (+30 dB) and refuses any other, since a
-  phone's microphone hears normal singing 30 to 42 dB under full scale,
+- `set_level` takes a level from 0 to 64 (+36 dB) and refuses any other, since a
+  phone's microphone hears normal singing 30 to 42 dB under full scale and the
+  singer may set the voice up to twice the level of 32 a measure gives at most,
   `set_reverb` the level of the reverb, from 0 to 1, and `close` takes the monitor
   back and closes its input. An output that rests stays open while monitoring runs.
 - `start_listening`, refused while no monitoring runs, begins to measure the voice
-  from the microphone, before its level and its reverb, and `finish_listening`
+  from the microphone, after the curve of its phone and before its level and its
+  reverb, and `finish_listening`
   answers a `VoiceLoudness`: its integrated loudness and true peak by the meter of
   dsp that sets every song to -14 LUFS, the voice on both channels as it is heard,
   the seconds heard, those of 100 ms blocks over -50 dBFS, which count as sung, and
@@ -695,12 +718,15 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   at every rate of the device and over a change of it, under a drift and noisy
   positions, over lost and late frames, broken samples and an output that stalled,
   and the callback never allocates; the take is the same bit for bit while a monitor
-  reads a second input of the same microphone. `tests/monitor.rs` holds the monitor's
+  reads a second input of the same microphone at a reverb of 1. `tests/monitor.rs` holds the monitor's
   against a simulated microphone: it is heard one call and the cushion late at calls
   of 96 to 5664 frames, at its level on both channels, beside a song as both are
   while they fit under full scale, and with the song under full scale at the voice's
   own level against it when they do not, hands what it hears to the meter of a song's
-  loudness unchanged, rings on after the voice at a reverb of 1 and not at 0,
+  loudness unchanged, plays and measures a phone's built-in microphone through the
+  curve of its take, the very samples of a quiet take that its dynamics leave alone,
+  rings on after the voice at a reverb of 1, also one set while
+  the engine failed, and not at 0,
   silent and drained at a call too long for its ring, drops what
   a faster microphone heaps up, at once past 50 ms and after a stall, fades over the
   gaps of a slower one, over a break, a change of its level and its removal,
@@ -716,12 +742,16 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   lists it no more, and a calibration that finds how far behind the song the microphone
   hears it, also once an output became slower while no take ran, and one that fails
   when that happens during it. Monitoring there, against a fake fast input:
-  headphones play the voice and tell its delay, every other output is refused before
-  an input opens, a voice later than its rule or of an unknown delay is refused
-  unheard and its input closed, an input that stands behind is opened again, a new
+  headphones play the voice and tell its delay, a voice opened on any other output
+  waits muted with no input open, tells each new kind of output and is heard once
+  headphones come, and an input that cannot open then is told, a voice later than
+  its rule or of an unknown delay is refused unheard and its input closed, an input
+  that stands behind is opened again, a new
   output that is the speaker is silent from its first call until headphones come
-  back, a route that cannot be asked mutes it, an input a call of the output and 4
-  bursts behind is no lag, an input opened again is muted until its delay is known
-  and heard once it is, one opened again more than 10 times in a minute ends
-  monitoring, a thread that panics mutes the voice and tells it, and an input that
-  cannot come back is told once.
+  back, with its input closed meanwhile and opened again by the headphones, with
+  each new kind of refusal told once, a route that cannot be asked mutes it, an input a call of the output and 4 bursts behind is no lag, an input opened
+  again is muted until its delay is known and heard once it is, one opened again
+  more than 10 times in a minute ends monitoring, a thread that panics mutes the
+  voice and tells it, an input that cannot come back is told once, the tail of the
+  reverb is muted with the voice on a new output, and a level outside 0 to 64 or a
+  reverb outside 0 to 1 is refused.

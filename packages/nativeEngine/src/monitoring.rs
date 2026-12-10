@@ -1,5 +1,6 @@
 use std::{
     collections::VecDeque,
+    fmt, mem,
     num::NonZeroI32,
     panic::{self, AssertUnwindSafe},
     sync::{
@@ -16,7 +17,7 @@ use musetric_dsp::reverb::Level;
 
 use crate::{
     capture::{Reader, Run},
-    input::{GrantedInput, output_frames},
+    input::{GrantedInput, Phone, output_frames},
     messenger::{Clock, Shared},
     monitor::{Gate, MonitorCounts, MonitorOptions, MonitorWatch, monitor},
     output::{Failure, SAMPLE_RATE, Started},
@@ -30,7 +31,7 @@ use crate::monitor::VoiceLevels;
 pub use loudness::{Listening, VoiceLoudness};
 
 const PERIOD: Duration = Duration::from_millis(20);
-const MOST_LEVEL: f32 = 32.0;
+const MOST_LEVEL: f32 = 64.0;
 const PATIENCE: Duration = Duration::from_secs(3);
 const SETTLE: Duration = Duration::from_millis(150);
 const TRIES: usize = 3;
@@ -73,6 +74,54 @@ impl OutputKind {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum Refusal {
+    Output(OutputKind),
+    UnknownOutput(String),
+    Late {
+        latency_frames: f64,
+        most_frames: f64,
+    },
+    Untimed,
+    Failed(String),
+}
+
+impl Refusal {
+    const fn waits_for_output(&self) -> bool {
+        matches!(self, Self::Output(_) | Self::UnknownOutput(_))
+    }
+
+    fn is_like(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Output(mine), Self::Output(theirs)) => mine == theirs,
+            _ => mem::discriminant(self) == mem::discriminant(other),
+        }
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Output(kind) => write!(
+                formatter,
+                "the song plays to {}, and the voice is heard only in wired or USB headphones",
+                kind.describe()
+            ),
+            Self::UnknownOutput(reason) | Self::Failed(reason) => formatter.write_str(reason),
+            Self::Late {
+                latency_frames,
+                most_frames,
+            } => write!(
+                formatter,
+                "the voice would come {:.1} ms late, more than {:.1} ms",
+                milliseconds(*latency_frames),
+                milliseconds(*most_frames)
+            ),
+            Self::Untimed => formatter.write_str(UNTIMED),
+        }
+    }
+}
+
 pub trait FastInput: Sized {
     type Reader: Reader + 'static;
 
@@ -91,23 +140,30 @@ pub type Route = Box<dyn Fn(&str) -> Option<OutputKind> + Send>;
 
 pub type Lost = Box<dyn FnOnce(&str) + Send>;
 
+pub type Changed = Box<dyn Fn(&MonitoringState) + Send>;
+
 pub struct MonitoringRequest {
     pub device_id: Option<String>,
+    pub phone: Option<Phone>,
     pub route: Route,
     pub most_frames: f64,
     pub lost: Lost,
+    pub changed: Changed,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct OpenedMonitoring {
-    pub granted: GrantedInput,
-    pub latency_frames: f64,
+pub enum OpenedMonitoring {
+    Heard {
+        granted: GrantedInput,
+        latency_frames: f64,
+    },
+    Muted(Refusal),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MonitoringState {
     pub latency_frames: Option<f64>,
-    pub muted: Option<String>,
+    pub muted: Option<Refusal>,
     pub reopenings: u32,
     pub counts: MonitorCounts,
     #[cfg(feature = "measure")]
@@ -136,7 +192,7 @@ impl Monitoring {
     pub fn open<F: FastInput>(
         &self,
         request: MonitoringRequest,
-    ) -> Result<OpenedMonitoring, String> {
+    ) -> Result<OpenedMonitoring, Refusal> {
         let data = Arc::clone(&self.data);
         let shared = Arc::clone(&self.shared);
         let state = Arc::clone(&self.state);
@@ -154,6 +210,7 @@ impl Monitoring {
                 };
                 thread.run::<F>(request);
             })
+            .map_err(Refusal::Failed)?
     }
 
     pub fn close(&self) -> Result<(), String> {
@@ -224,13 +281,15 @@ impl<F: FastInput> Voice<F> {
 
 struct Ask {
     device_id: Option<String>,
+    phone: Option<Phone>,
     route: Route,
     most_frames: f64,
+    changed: Changed,
 }
 
 struct Followed {
     started: Option<Started>,
-    routed: Option<(u64, Result<(), String>)>,
+    routed: Option<(u64, Result<(), Refusal>)>,
     written: f64,
     behind_since: Option<Instant>,
     reopened: VecDeque<Instant>,
@@ -238,6 +297,13 @@ struct Followed {
 }
 
 impl Followed {
+    fn muted_by_route(&self) -> Option<Started> {
+        match (&self.routed, &self.started) {
+            (Some((_, Err(refusal))), Some(now)) if refusal.waits_for_output() => Some(now.clone()),
+            _ => None,
+        }
+    }
+
     fn reopens_too_often(&mut self) -> bool {
         let now = Instant::now();
         self.reopened
@@ -247,6 +313,11 @@ impl Followed {
     }
 }
 
+enum Parted {
+    Ended(Option<String>),
+    Muted(Started),
+}
+
 struct MonitorThread {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
@@ -254,7 +325,7 @@ struct MonitorThread {
     listening: Arc<Mutex<Option<Listening>>>,
     gate: Arc<Gate>,
     closing: Arc<AtomicBool>,
-    report: Report<OpenedMonitoring>,
+    report: Report<Result<OpenedMonitoring, Refusal>>,
 }
 
 struct Ending<'thread> {
@@ -293,9 +364,11 @@ impl MonitorThread {
         self.shared.monitoring.store(true, Ordering::Release);
         let MonitoringRequest {
             device_id,
+            phone,
             route,
             most_frames,
             lost,
+            changed,
         } = request;
         let mut ending = Ending {
             monitor: &self,
@@ -303,8 +376,10 @@ impl MonitorThread {
         };
         let ask = Ask {
             device_id,
+            phone,
             route,
             most_frames,
+            changed,
         };
         if let Some(reason) = self.hear::<F>(&ask) {
             ending.tell(&reason);
@@ -312,18 +387,71 @@ impl MonitorThread {
     }
 
     fn hear<F: FastInput>(&self, ask: &Ask) -> Option<String> {
-        let begun = self.begin::<F>(ask);
-        let (voice, started) = match begun {
-            Ok((voice, opened, started)) => {
-                self.report.send(Ok(opened)).ok();
-                (voice, started)
-            }
+        let mut started = match self.wait_output() {
+            Ok(found) => found,
             Err(reason) => {
-                self.report.send(Err(reason)).ok();
+                self.report.send(Ok(Err(Refusal::Failed(reason)))).ok();
                 return None;
             }
         };
-        self.follow(voice, ask, started)
+        let mut answered = false;
+        loop {
+            match self.begin::<F>(ask, &started) {
+                Ok((voice, latency_frames)) => {
+                    let heard = OpenedMonitoring::Heard {
+                        granted: voice.input.granted().clone(),
+                        latency_frames,
+                    };
+                    self.tell_opened(ask, heard, answered);
+                    answered = true;
+                    match self.follow(voice, ask, started) {
+                        Parted::Ended(reason) => return reason,
+                        Parted::Muted(now) => started = now,
+                    }
+                }
+                Err(_) if answered && self.is_closing() => return None,
+                Err(Refusal::Failed(reason)) if answered => return Some(reason),
+                Err(refusal) if answered => self.tell_heard(ask, None, Some(refusal)),
+                Err(refusal) if refusal.waits_for_output() => {
+                    self.note(|state| state.muted = Some(refusal.clone()));
+                    self.report
+                        .send(Ok(Ok(OpenedMonitoring::Muted(refusal))))
+                        .ok();
+                    answered = true;
+                }
+                Err(refusal) => {
+                    self.report.send(Ok(Err(refusal))).ok();
+                    return None;
+                }
+            }
+            started = self.wait_new_output(&started)?;
+        }
+    }
+
+    fn tell_opened(&self, ask: &Ask, opened: OpenedMonitoring, answered: bool) {
+        match opened {
+            OpenedMonitoring::Heard { latency_frames, .. } if answered => {
+                self.tell_heard(ask, Some(latency_frames), None);
+            }
+            _ => {
+                self.report.send(Ok(Ok(opened))).ok();
+            }
+        }
+    }
+
+    fn wait_new_output(&self, before: &Started) -> Option<Started> {
+        loop {
+            thread::park_timeout(PERIOD);
+            if self.is_closing() {
+                return None;
+            }
+            if let Some(now) = self.started()
+                && now != *before
+                && self.clock().is_some()
+            {
+                return Some(now);
+            }
+        }
     }
 
     fn is_closing(&self) -> bool {
@@ -400,10 +528,10 @@ impl MonitorThread {
     fn begin<F: FastInput>(
         &self,
         ask: &Ask,
-    ) -> Result<(Voice<F>, OpenedMonitoring, Started), String> {
-        let started = self.wait_output()?;
-        route_of(ask, &started)?;
-        let voice = self.open_settled::<F>(ask)?;
+        started: &Started,
+    ) -> Result<(Voice<F>, f64), Refusal> {
+        route_of(ask, started)?;
+        let voice = self.open_settled::<F>(ask).map_err(Refusal::Failed)?;
         let latency_frames = match self.latency_of(&voice, ask) {
             Ok(found) => found,
             Err(reason) => {
@@ -413,11 +541,7 @@ impl MonitorThread {
         };
         self.gate.open_for(started.opening);
         self.note(|state| state.latency_frames = Some(latency_frames));
-        let opened = OpenedMonitoring {
-            granted: voice.input.granted().clone(),
-            latency_frames,
-        };
-        Ok((voice, opened, started))
+        Ok((voice, latency_frames))
     }
 
     fn open_settled<F: FastInput>(&self, ask: &Ask) -> Result<Voice<F>, String> {
@@ -461,6 +585,7 @@ impl MonitorThread {
             run: Run::first(granted.sample_rate),
             cushion_frames,
             gate: Some(Arc::clone(&self.gate)),
+            curve: ask.phone.as_ref().and_then(|phone| phone.curve_of(granted)),
         })
         .map_err(|error| error.to_string())?;
         let mut data = self.data.lock().map_err(|_| POISONED)?;
@@ -480,21 +605,20 @@ impl MonitorThread {
         clippy::cast_precision_loss,
         reason = "a cushion is a few bursts, far below the f64 mantissa"
     )]
-    fn latency_of<F: FastInput>(&self, voice: &Voice<F>, ask: &Ask) -> Result<f64, String> {
-        let input = voice.input.latency_frames().ok_or(UNTIMED)?;
-        let clock = self.clock().ok_or(UNTIMED)?;
+    fn latency_of<F: FastInput>(&self, voice: &Voice<F>, ask: &Ask) -> Result<f64, Refusal> {
+        let input = voice.input.latency_frames().ok_or(Refusal::Untimed)?;
+        let clock = self.clock().ok_or(Refusal::Untimed)?;
         let found = input + voice.cushion_frames as f64 + output_frames(&clock);
         if found > ask.most_frames {
-            return Err(format!(
-                "the voice would come {:.1} ms late, more than {:.1} ms",
-                milliseconds(found),
-                milliseconds(ask.most_frames)
-            ));
+            return Err(Refusal::Late {
+                latency_frames: found,
+                most_frames: ask.most_frames,
+            });
         }
         Ok(found)
     }
 
-    fn follow<F: FastInput>(&self, first: Voice<F>, ask: &Ask, started: Started) -> Option<String> {
+    fn follow<F: FastInput>(&self, first: Voice<F>, ask: &Ask, started: Started) -> Parted {
         let mut voice = first;
         let mut followed = Followed {
             routed: Some((started.opening, Ok(()))),
@@ -509,7 +633,7 @@ impl MonitorThread {
             self.listen(&mut voice.watch);
             if self.is_closing() {
                 self.take_back(voice);
-                return None;
+                return Parted::Ended(None);
             }
             self.note(|state| {
                 state.counts = voice.watch.counts();
@@ -517,6 +641,10 @@ impl MonitorThread {
                 state.levels.join(voice.watch.take_levels());
             });
             self.follow_output(&voice, ask, &mut followed);
+            if let Some(now) = followed.muted_by_route() {
+                self.take_back(voice);
+                return Parted::Muted(now);
+            }
             if !followed.heard {
                 self.judge(&voice, ask, &mut followed);
             }
@@ -527,14 +655,14 @@ impl MonitorThread {
             followed.heard = false;
             self.take_back(voice);
             if followed.reopens_too_often() {
-                return Some(format!(
+                return Parted::Ended(Some(format!(
                     "the microphone had to be opened again more than {MOST_REOPENINGS} times in a minute"
-                ));
+                )));
             }
             self.note(|state| state.reopenings += 1);
             match self.open_settled::<F>(ask) {
                 Ok(next) => voice = next,
-                Err(reason) => return Some(reason),
+                Err(reason) => return Parted::Ended(Some(reason)),
             }
             self.judge(&voice, ask, &mut followed);
         }
@@ -596,15 +724,32 @@ impl MonitorThread {
         match verdict {
             Ok(latency_frames) => {
                 self.gate.open_for(now.opening);
-                self.note(|state| {
-                    state.latency_frames = Some(latency_frames);
-                    state.muted = None;
-                });
+                self.tell_heard(ask, Some(latency_frames), None);
             }
-            Err(reason) => {
+            Err(refusal) => {
                 self.gate.close();
-                self.note(|state| state.muted = Some(reason));
+                self.tell_heard(ask, None, Some(refusal));
             }
+        }
+    }
+
+    fn tell_heard(&self, ask: &Ask, latency_frames: Option<f64>, muted: Option<Refusal>) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        let changed = match (&state.muted, &muted) {
+            (None, None) => state.latency_frames != latency_frames,
+            (Some(before), Some(now)) => !before.is_like(now),
+            _ => true,
+        };
+        if let Some(found) = latency_frames {
+            state.latency_frames = Some(found);
+        }
+        state.muted = muted;
+        let news = changed.then(|| state.clone());
+        drop(state);
+        if let Some(told) = news {
+            (ask.changed)(&told);
         }
     }
 
@@ -618,22 +763,24 @@ impl MonitorThread {
     }
 }
 
-fn route_of(ask: &Ask, started: &Started) -> Result<(), String> {
+fn route_of(ask: &Ask, started: &Started) -> Result<(), Refusal> {
     let path = &started.granted.path;
     let device_id = started
         .granted
         .device_id
         .as_deref()
-        .ok_or_else(|| format!("{path} does not tell its device"))?;
-    let asked = panic::catch_unwind(AssertUnwindSafe(|| (ask.route)(device_id)))
-        .map_err(|_| format!("the kind of the output {device_id} could not be asked"))?;
+        .ok_or_else(|| Refusal::UnknownOutput(format!("{path} does not tell its device")))?;
+    let asked = panic::catch_unwind(AssertUnwindSafe(|| (ask.route)(device_id))).map_err(|_| {
+        Refusal::UnknownOutput(format!(
+            "the kind of the output {device_id} could not be asked"
+        ))
+    })?;
     match asked {
         Some(kind) if kind.is_headphones() => Ok(()),
-        Some(kind) => Err(format!(
-            "the song plays to {}, and the voice is heard only in wired or USB headphones",
-            kind.describe()
-        )),
-        None => Err(format!("the output {device_id} is of no known kind")),
+        Some(kind) => Err(Refusal::Output(kind)),
+        None => Err(Refusal::UnknownOutput(format!(
+            "the output {device_id} is of no known kind"
+        ))),
     }
 }
 

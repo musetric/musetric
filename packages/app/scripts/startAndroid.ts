@@ -10,7 +10,8 @@ const usage = `usage: pnpm start:android <serial> [--install] [--port <n>] [--ev
   <serial>             the phone, as adb devices lists it
   --install            installs the APK of pnpm build:android first, keeping the app's data
   --port <n>           the local port of the WebView's DevTools (default: 9333)
-  --eval <expression>  evaluates the expression in the page, prints its value and removes the port`;
+  --eval <expression>  evaluates the expression in the page, of the app that runs without starting it again,
+                       prints its value and removes the port`;
 
 const packageName = 'com.musetric.client.dev';
 const apk = join(
@@ -38,16 +39,17 @@ const adb = (...args: string[]) =>
 
 const readPid = () => adb('shell', `pidof ${packageName} || true`);
 
+const hasSocket = (pid: string) =>
+  pid !== '' &&
+  adb('shell', 'cat', '/proc/net/unix').includes(
+    `@webview_devtools_remote_${pid}`,
+  );
+
 const waitForSocket = async () => {
   for (let tries = 0; tries < 30; tries++) {
     await setTimeout(500);
     const pid = readPid();
-    if (
-      pid !== '' &&
-      adb('shell', 'cat', '/proc/net/unix').includes(
-        `@webview_devtools_remote_${pid}`,
-      )
-    ) {
+    if (hasSocket(pid)) {
       return pid;
     }
   }
@@ -73,6 +75,15 @@ const readPages = async (pid: string) => {
   } catch {
     return [];
   }
+};
+
+const findRunning = async () => {
+  const pid = readPid();
+  if (!hasSocket(pid)) {
+    return undefined;
+  }
+  const pages = await readPages(pid);
+  return pages.some((page) => page.title === 'Musetric') ? pages : undefined;
 };
 
 const start = async () => {
@@ -138,7 +149,10 @@ if (values.install) {
   adb('install', '-r', apk);
   console.log(`Installed ${apk} in ${(Date.now() - started) / 1000} s`);
 }
-const pages = await start();
+const pages =
+  values.eval === undefined
+    ? await start()
+    : ((await findRunning()) ?? (await start()));
 for (const page of pages) {
   console.log(`${page.title} ${page.url} ${page.webSocketDebuggerUrl}`);
 }

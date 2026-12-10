@@ -7,6 +7,7 @@ use std::{
 };
 
 use musetric_dsp::{
+    microphone::MicrophoneCurve,
     render::CHANNELS,
     reverb::{Level, Reverb},
     seam::Seam,
@@ -148,6 +149,7 @@ pub struct MonitorOptions {
     pub run: Run,
     pub cushion_frames: usize,
     pub gate: Option<Arc<Gate>>,
+    pub curve: Option<MicrophoneCurve>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -180,6 +182,7 @@ pub fn monitor(options: MonitorOptions) -> Result<(Box<Monitor>, MonitorWatch), 
     let monitor = Monitor {
         reader: options.reader,
         gate: options.gate,
+        curve: options.curve,
         run: options.run,
         refused,
         cushion,
@@ -206,6 +209,7 @@ pub fn monitor(options: MonitorOptions) -> Result<(Box<Monitor>, MonitorWatch), 
 pub struct Monitor {
     reader: Box<dyn Reader>,
     gate: Option<Arc<Gate>>,
+    curve: Option<MicrophoneCurve>,
     run: Run,
     refused: bool,
     cushion: usize,
@@ -302,9 +306,13 @@ impl Monitor {
             };
             #[cfg(feature = "measure")]
             input.hear(sound);
-            self.ring[ring_index(self.written)] = sound;
+            let voice = self
+                .curve
+                .as_mut()
+                .map_or(sound, |curve| curve.process(sound));
+            self.ring[ring_index(self.written)] = voice;
             self.written += 1;
-            if listening && self.listener.push(sound).is_err() {
+            if listening && self.listener.push(voice).is_err() {
                 unheard += 1;
             }
         }

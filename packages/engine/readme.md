@@ -65,6 +65,37 @@ its worker or worklet.
   the engine on iOS. `engine.supports(feature)` answers whether the engine can
   monitor, choose the output, open a duplex stream or record. The frontend asks
   these, never the platform, and reads no object of the browser.
+- **The voice in the headphones**: `engine.monitoring` opens and closes the
+  user's own voice, sets its level and the level of its reverb, and keeps
+  `monitoring` of `EngineState` (unavailable with its reason, off, opening, heard
+  with its delay, muted or refused with the kind of the refusal, lost),
+  `monitorLevel` and `monitorReverb`. Only the native engine on Android monitors
+  ([#1496](https://github.com/musetric/musetric/issues/1496)); another engine
+  answers `supports('monitoring')` with no, and its `monitoring` says why: the
+  voice needs the Android app, or the native engine of this system has none yet.
+  It asks for the microphone first, as a take does, and drops an opening the page
+  closed at each step. It numbers each opening and follows only the changes of
+  the last. It opens the voice again in an engine opened again, and in the
+  microphone the user chose, once no take or calibration runs. It plays the voice
+  at level zero while a calibration runs. It tells the engine the phone that the
+  native input prepares, so the voice of a phone's built-in microphone passes the
+  curve of its model, as its take does. Its reverb starts off, for the singer to
+  turn on.
+- **The level of the voice** (`monitoring/voiceLevel.ts`) is one constant gain for
+  each microphone, so the singing keeps its own dynamics: `localStorage`
+  `musetric.monitoring.voiceLevelByInput` keeps, by the input's key, the gain the
+  step of the page found (`monitorBalance`), the level the user set against it
+  (`monitorLevel`, from 0 to twice the balance, which `mostVoicePercent` of 200
+  keeps) and whether the step ran (`monitorCalibrated`). A
+  microphone never measured, or one whose entry is broken, gets 8; a change of the
+  input restores its own. `startLevelMeasure` and `finishLevelMeasure` measure the
+  voice from the microphone, after the curve of a phone's built-in microphone and
+  before its level and its reverb, by the meter that
+  sets every song to -14 LUFS, and answer the level that puts the voice 9 dB over
+  the song. Less than 3 s of singing is refused and keeps nothing; a level over 32
+  is answered as wanted beside the 32 that is given, never cut in silence.
+  `keepLevel` keeps it as the microphone's balance. `isMonitoring` tells whether
+  the voice is on: opening, heard or muted.
 
 ## The protocol
 

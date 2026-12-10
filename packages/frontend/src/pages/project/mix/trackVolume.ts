@@ -10,7 +10,6 @@ const dragLockDistance = 8;
 export const volumeFullPercent = 100;
 export const volumeTickEvery = 10;
 const volumeMajorTickEvery = 50;
-export const volumeMajorNotchIndex = volumeMajorTickEvery / volumeTickEvery - 1;
 
 export const playVolumeTick = (from: number, to: number) => {
   playCrossedTick(
@@ -35,6 +34,10 @@ export const getTrackKey = (target: TrackVolumeTarget) =>
 
 export const setTrackVolume = (target: TrackVolumeTarget, value: number) => {
   engine.player.setTrackVolume(getTrackKey(target), value);
+};
+
+export const rememberTrackVolume = (target: TrackVolumeTarget) => {
+  engine.player.rememberTrackVolume(getTrackKey(target));
 };
 
 export const toggleTrackMute = (target: TrackVolumeTarget) => {

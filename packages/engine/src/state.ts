@@ -82,6 +82,24 @@ export type FrequencyRange = {
   maxFrequency: number;
 };
 
+export type MonitoringOutput =
+  'speaker' | 'wired' | 'usb' | 'bluetooth' | 'hdmi' | 'other';
+
+export type MonitoringRefusal =
+  | { kind: 'output'; output: MonitoringOutput }
+  | { kind: 'unknownOutput' }
+  | { kind: 'late'; delayMs: number; mostMs: number }
+  | { kind: 'untimed' }
+  | { kind: 'failed'; reason: string };
+
+export type MonitoringUnavailable = 'needsAndroidApp' | 'notOnThisDevice';
+
+export type MonitoringState =
+  | { status: 'unavailable'; reason: MonitoringUnavailable }
+  | { status: 'off' | 'opening' | 'lost' }
+  | { status: 'heard'; delayMs: number }
+  | { status: 'muted' | 'refused'; refusal: MonitoringRefusal };
+
 export type RealtimeNotice =
   'unsteady' | 'lost' | 'restoring' | 'restored' | 'cut';
 
@@ -128,6 +146,11 @@ export type EngineState = {
   microphoneDenialOpen: boolean;
   inputLevel: number;
   recordingGain: number;
+  monitoring: MonitoringState;
+  monitorLevel: number;
+  monitorBalance: number;
+  monitorCalibrated: boolean;
+  monitorReverb: number;
   trackVolumes: Record<StemType, number> & {
     recording: number;
   };
@@ -282,6 +305,11 @@ export const isPlaying = (state: Pick<EngineState, 'transport'>): boolean =>
 
 export const isRecording = (state: Pick<EngineState, 'transport'>): boolean =>
   state.transport.recording;
+
+export const isMonitoring = (state: Pick<EngineState, 'monitoring'>): boolean =>
+  state.monitoring.status === 'opening' ||
+  state.monitoring.status === 'heard' ||
+  state.monitoring.status === 'muted';
 
 export const isTransportBusy = (
   state: Pick<EngineState, 'transport'>,
