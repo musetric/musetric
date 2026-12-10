@@ -8,7 +8,7 @@ use std::{
 use musetric_native_engine::{
     capture::{Read, Reader, Run},
     input::GrantedInput,
-    monitoring::{FastInput, MonitoringRequest, OpenedMonitoring, OutputKind, Refusal},
+    monitoring::{FastInput, InputMode, MonitoringRequest, OpenedMonitoring, OutputKind, Refusal},
     output::Failure,
 };
 
@@ -17,6 +17,9 @@ use crate::fake::{OUTPUT_LAG, STAGE, Studio, UNPLUGGED, held, wait_for};
 const FAST_BURST: i64 = 96;
 const FAST_LATENCY: f64 = 192.0;
 const NUMBER: f64 = FAST_LATENCY + FAST_BURST as f64 + OUTPUT_LAG as f64;
+const TIMED_BURST: i64 = 480;
+const TIMED_LATENCY: f64 = 960.0;
+const TIMED_NUMBER: f64 = TIMED_LATENCY + TIMED_BURST as f64 + OUTPUT_LAG as f64;
 const HEADPHONES: &str = "3";
 const SPEAKER: &str = "4";
 
@@ -51,27 +54,40 @@ impl<const N: usize> Drop for Lips<N> {
 struct Mouth<const N: usize> {
     granted: GrantedInput,
     behind: bool,
+    mode: InputMode,
 }
 
 impl<const N: usize> FastInput for Mouth<N> {
     type Reader = Lips<N>;
 
-    fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, Lips<N>), String> {
+    fn open(
+        device_id: Option<&str>,
+        mode: InputMode,
+        failure: Failure,
+    ) -> Result<(Self, Lips<N>), String> {
         if STAGE[N].fast_refused.load(SeqCst) {
             return Err("the fast microphone is taken".to_owned());
         }
-        STAGE[N].note("mouth opened");
+        STAGE[N].note(match mode {
+            InputMode::LowLatency => "mouth opened",
+            InputMode::Timed => "timed mouth opened",
+        });
         *held(&STAGE[N].fast_failure) = Some(failure);
         let behind = STAGE[N].behind_opens.fetch_sub(1, SeqCst) > 0;
+        let (path, burst) = match mode {
+            InputMode::LowLatency => ("mouth", FAST_BURST),
+            InputMode::Timed => ("timed mouth", TIMED_BURST),
+        };
         let mouth = Self {
             granted: GrantedInput {
-                path: "mouth".to_owned(),
+                path: path.to_owned(),
                 device_id: device_id.unwrap_or("default").to_owned(),
                 sample_rate: 48_000,
-                burst_frames: FAST_BURST as i32,
+                burst_frames: burst as i32,
                 capacity_frames: 3_072,
             },
             behind,
+            mode,
         };
         let lips = Lips {
             next: STAGE[N].captured(),
@@ -99,7 +115,13 @@ impl<const N: usize> FastInput for Mouth<N> {
     }
 
     fn latency_frames(&self) -> Option<f64> {
-        (!STAGE[N].untimed.load(SeqCst)).then_some(FAST_LATENCY)
+        if STAGE[N].untimed.load(SeqCst) {
+            return None;
+        }
+        match self.mode {
+            InputMode::LowLatency => (!STAGE[N].fast_untimed.load(SeqCst)).then_some(FAST_LATENCY),
+            InputMode::Timed => Some(TIMED_LATENCY),
+        }
     }
 }
 
@@ -295,9 +317,15 @@ fn refuses_a_voice_later_than_its_rule() {
     let untimed = monitor(&studio, 2_000.0).expect_err("monitoring is refused");
     assert_eq!(untimed, Refusal::Untimed);
     let log = STAGE[45].log();
-    let opened = log.iter().filter(|line| **line == "mouth opened").count();
-    let closed = log.iter().filter(|line| **line == "mouth closed").count();
-    assert_eq!((opened, closed), (3, 3));
+    let count = |note: &str| log.iter().filter(|line| **line == note).count();
+    assert_eq!(
+        (
+            count("mouth opened"),
+            count("timed mouth opened"),
+            count("mouth closed")
+        ),
+        (3, 1, 4)
+    );
     assert!(!sounds::<45>(0), "a refused voice played");
 }
 
@@ -596,5 +624,45 @@ fn takes_a_simulated_route_and_a_stalled_input_in_a_measure_build() {
         Ok(OpenedMonitoring::Muted(Refusal::Output(
             OutputKind::Speaker
         )))
+    );
+}
+
+#[test]
+fn takes_the_delay_from_a_timed_input_where_the_fast_one_has_none() {
+    let studio = Studio::<70>::open();
+    STAGE[70].fast_untimed.store(true, SeqCst);
+    let Ok(OpenedMonitoring::Heard {
+        granted,
+        latency_frames,
+    }) = monitor(&studio, 4_000.0)
+    else {
+        panic!("monitoring is not heard");
+    };
+    assert_eq!(granted.path, "timed mouth");
+    assert!(
+        (latency_frames - TIMED_NUMBER).abs() < 1.0,
+        "the voice comes {latency_frames} frames late"
+    );
+    wait_for_sound::<70>();
+    if let Some(failure) = held(&STAGE[70].fast_failure).as_ref() {
+        failure.report(UNPLUGGED);
+    }
+    wait_for("a reopening", || {
+        let state = studio.native.monitoring().state().ok()?;
+        (state.reopenings > 0).then_some(())
+    });
+    wait_for_sound::<70>();
+    let log = STAGE[70].log();
+    let count = |note: &str| log.iter().filter(|line| **line == note).count();
+    assert_eq!(
+        (count("mouth opened"), count("timed mouth opened")),
+        (1, 2),
+        "a reopening tried the fast input again"
+    );
+    studio.native.monitoring().close().expect("it closes");
+    let late = monitor(&studio, 2_000.0).expect_err("monitoring is refused");
+    assert!(
+        late.to_string().contains("60.0 ms late, more than 41.7 ms"),
+        "{late}"
     );
 }

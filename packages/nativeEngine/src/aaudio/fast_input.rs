@@ -12,13 +12,18 @@ use super::{
 use crate::{
     capture::Run,
     input::GrantedInput,
-    monitoring::FastInput,
+    monitoring::{FastInput, InputMode},
     output::{Failure, Output},
 };
 
 const BUFFER_BURSTS: i32 = 2;
 const NANOS_PER_SECOND: f64 = 1e9;
-const WAYS: [Way; 2] = [
+const TIMED_WAYS: [Way; 1] = [Way {
+    sharing: Sharing::Shared,
+    low_latency: false,
+    capacity_frames: None,
+}];
+const FAST_WAYS: [Way; 2] = [
     Way {
         sharing: Sharing::Exclusive,
         low_latency: true,
@@ -42,9 +47,17 @@ impl Drop for AAudioFastInput {
     }
 }
 
-fn open_any(device: Option<i32>, failure: &'static Failure) -> Result<Arc<Stream>, String> {
+fn open_any(
+    device: Option<i32>,
+    mode: InputMode,
+    failure: &'static Failure,
+) -> Result<Arc<Stream>, String> {
+    let ways: &[Way] = match mode {
+        InputMode::LowLatency => &FAST_WAYS,
+        InputMode::Timed => &TIMED_WAYS,
+    };
     let mut passed = Vec::new();
-    for way in WAYS {
+    for &way in ways {
         match unsafe { open_stream(device, way, failure) } {
             Ok(raw) => return Ok(Arc::new(Stream(raw))),
             Err(error) => passed.push(error.to_string()),
@@ -56,9 +69,13 @@ fn open_any(device: Option<i32>, failure: &'static Failure) -> Result<Arc<Stream
 impl FastInput for AAudioFastInput {
     type Reader = AAudioReader;
 
-    fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, AAudioReader), String> {
+    fn open(
+        device_id: Option<&str>,
+        mode: InputMode,
+        failure: Failure,
+    ) -> Result<(Self, AAudioReader), String> {
         let device = device_of(device_id)?;
-        let stream = open_any(device, keep_for_good(&failure))?;
+        let stream = open_any(device, mode, keep_for_good(&failure))?;
         unsafe { refuse_format(stream.0) }?;
         let burst = unsafe { sys::AAudioStream_getFramesPerBurst(stream.0) };
         let sized =
