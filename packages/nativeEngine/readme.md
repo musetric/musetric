@@ -232,6 +232,18 @@ app, from the start of the engine to its end, whether a stream is open or not:
   plays on.
 - Headphones that are gone stop the song, which would go on aloud otherwise.
 
+On macOS `apple/sleep.rs` gives the first a Pause for the Mac's sleep, and ends a take
+at once through `Microphone::lose`, as an interruption fails the input on iOS:
+
+- The Mac that goes to sleep stops the song.
+- A closed lid stops the input and the output of the built-in device at once, while
+  the Mac sleeps only seconds later, so a lid that closes stops the song too when the
+  Mac is to sleep for it, as the root domain of IOKit's power management tells. A lid
+  closed on a Mac that stays awake, as on an external display and power or with sleep
+  turned off, which the root domain's `SleepDisabled` tells, and screens that sleep
+  after a while without input stop nothing.
+- The wake starts nothing: only Play or Record goes on.
+
 On macOS and iOS `apple/card.rs` is both, for the card that the system shows in its
 Control Center and on the lock screen, and the page has no part in it:
 
@@ -286,12 +298,13 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
   Stop, or at once if the song stands.
 - The thread ties the two streams 50 times a second by their positions. When the
   stream fails, it lets the callback read what was captured to the end; when the
-  position stands for 3 s it does not wait for that. Then it cuts the take, gives
-  the capture back once the take has ended or after 2 s, closes the microphone,
-  and only then says why through the request's `lost`, which the app tells the page
-  with the number of the microphone. `lost` runs on this thread and only passes the
-  word on: a `close` or an `open` inside it would wait for the thread it runs on,
-  forever.
+  position stands for 3 s it does not wait for that, nor when `lose` says that the
+  system took the microphone, which also fails an opening that waits for the
+  output. Then it cuts the take, gives the capture back once the take has ended or
+  after 2 s, closes the microphone, and only then says why through the request's
+  `lost`, which the app tells the page with the number of the microphone. `lost`
+  runs on this thread and only passes the word on: a `close` or an `open` inside it
+  would wait for the thread it runs on, forever.
 - An output that stays slower than the round trip for half a second, as when the
   system names a slower default output while the microphone is open, would leave
   the microphone deaf: each of its frames would come too late. A take holds the

@@ -7,6 +7,7 @@ use std::ptr::NonNull;
 
 use block2::RcBlock;
 use objc2::{
+    Message,
     rc::Retained,
     runtime::{NSObjectProtocol, ProtocolObject},
 };
@@ -17,6 +18,7 @@ use super::gate::Gated;
 type Handler = Box<dyn Fn(&NSNotification) + Send + Sync>;
 
 pub(super) struct Observer {
+    center: Retained<NSNotificationCenter>,
     token: Retained<ProtocolObject<dyn NSObjectProtocol>>,
     _handler: Gated<Handler>,
 }
@@ -24,7 +26,16 @@ pub(super) struct Observer {
 unsafe impl Send for Observer {}
 
 impl Observer {
+    #[cfg(target_os = "ios")]
     pub(super) fn listen(
+        name: Option<&NSNotificationName>,
+        handler: impl Fn(&NSNotification) + Send + Sync + 'static,
+    ) -> Self {
+        Self::listen_on(&NSNotificationCenter::defaultCenter(), name, handler)
+    }
+
+    pub(super) fn listen_on(
+        center: &NSNotificationCenter,
         name: Option<&NSNotificationName>,
         handler: impl Fn(&NSNotification) + Send + Sync + 'static,
     ) -> Self {
@@ -34,9 +45,9 @@ impl Observer {
             unsafe { Gated::<Handler>::enter(context, |notify| notify(notice.as_ref())) };
         });
         Self {
+            center: center.retain(),
             token: unsafe {
-                NSNotificationCenter::defaultCenter()
-                    .addObserverForName_object_queue_usingBlock(name, None, None, &notice)
+                center.addObserverForName_object_queue_usingBlock(name, None, None, &notice)
             },
             _handler: gated,
         }
@@ -45,6 +56,6 @@ impl Observer {
 
 impl Drop for Observer {
     fn drop(&mut self) {
-        unsafe { NSNotificationCenter::defaultCenter().removeObserver(self.token.as_ref()) };
+        unsafe { self.center.removeObserver(self.token.as_ref()) };
     }
 }

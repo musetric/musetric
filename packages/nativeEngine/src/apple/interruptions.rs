@@ -12,7 +12,7 @@ use objc2_foundation::{NSArray, NSBundle, NSNotification, NSNumber, NSString, ns
 use objc2_ui_kit::UIApplicationDidEnterBackgroundNotification;
 
 use super::observer::Observer;
-use crate::{Refused, remote::Remote};
+use crate::remote::Remote;
 
 fn number(notice: &NSNotification, key: Option<&'static NSString>) -> Option<usize> {
     let value = notice.userInfo()?.objectForKey(key?)?;
@@ -31,19 +31,12 @@ fn plays_in_the_background() -> bool {
         .is_some_and(|modes| modes.containsObject(ns_string!("audio")))
 }
 
-fn pause(remote: &Remote) {
-    match remote.pause() {
-        Ok(()) | Err(Refused::Unmounted | Refused::Closed) => (),
-        Err(refused) => log::error!("the song did not stop for the system: {refused}"),
-    }
-}
-
 fn watch_interruptions(remote: Remote) -> Observer {
     let name = unsafe { AVAudioSessionInterruptionNotification };
     Observer::listen(name, move |notice| match interruption_of(notice) {
         Some(AVAudioSessionInterruptionType::Began) => {
             log::info!("the system took the sound");
-            pause(&remote);
+            remote.pause_for_the_system();
         }
         Some(AVAudioSessionInterruptionType::Ended) => {
             log::info!("the system gave the sound back");
@@ -58,7 +51,7 @@ fn watch_route(remote: Remote) -> Observer {
         let reason = number(notice, unsafe { AVAudioSessionRouteChangeReasonKey });
         log::info!("the route of the audio session changed for the reason {reason:?}");
         if reason == Some(AVAudioSessionRouteChangeReason::OldDeviceUnavailable.0) {
-            pause(&remote);
+            remote.pause_for_the_system();
         }
     })
 }
@@ -67,7 +60,7 @@ fn watch_background(remote: Remote) -> Observer {
     let name = unsafe { UIApplicationDidEnterBackgroundNotification };
     Observer::listen(Some(name), move |_| {
         log::info!("the app left the screen, where it may not play");
-        pause(&remote);
+        remote.pause_for_the_system();
     })
 }
 
