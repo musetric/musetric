@@ -1,7 +1,6 @@
 use std::num::NonZeroI32;
 
 use super::{
-    error::AudioError,
     permission::{Permission, record_permission},
     ring::{CoreAudioReader, Heard},
     session::{InputRoute, Listener, PATH, describe_input_loss},
@@ -23,15 +22,17 @@ struct SessionInput {
 }
 
 impl SessionInput {
-    fn start(
+    fn start<Wrapped>(
         device_id: Option<&str>,
         failure: Failure,
-    ) -> Result<(Self, CoreAudioReader), AudioError> {
+        wrap: fn(Self) -> Wrapped,
+    ) -> Result<(Wrapped, CoreAudioReader), String> {
         if !matches!(record_permission(), Permission::Granted) {
-            return Err(AudioError::Unexpected(NOT_GRANTED));
+            return Err(NOT_GRANTED.to_owned());
         }
-        let route = InputRoute::open(device_id, failure)?;
-        let (heard, reader) = Heard::open(SAMPLE_RATE, route.latency_nanos)?;
+        let route = InputRoute::open(device_id, failure).map_err(|error| error.to_string())?;
+        let (heard, reader) =
+            Heard::open(SAMPLE_RATE, route.latency_nanos).map_err(|error| error.to_string())?;
         let mut granted = GrantedInput {
             path: PATH.to_owned(),
             device_id: route.id.clone(),
@@ -39,7 +40,7 @@ impl SessionInput {
             burst_frames: route.buffer_frames.cast_signed(),
             capacity_frames: heard.capacity_frames(),
         };
-        let listener = Listener::join(heard)?;
+        let listener = Listener::join(heard).map_err(|error| error.to_string())?;
         if let Some(frames) = listener.buffer_frames {
             granted.burst_frames = frames.cast_signed();
         }
@@ -48,7 +49,7 @@ impl SessionInput {
             route,
             granted,
         };
-        Ok((input, reader))
+        Ok((wrap(input), reader))
     }
 }
 
@@ -58,9 +59,7 @@ impl Input for RemoteIoInput {
     type Reader = CoreAudioReader;
 
     fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, CoreAudioReader), String> {
-        let (input, reader) =
-            SessionInput::start(device_id, failure).map_err(|error| error.to_string())?;
-        Ok((Self(input), reader))
+        SessionInput::start(device_id, failure, Self)
     }
 
     fn describe_failure(code: NonZeroI32) -> String {
@@ -85,20 +84,6 @@ pub struct RemoteIoVoice(SessionInput);
 impl FastInput for RemoteIoVoice {
     type Reader = CoreAudioReader;
 
-    fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, CoreAudioReader), String> {
-        let (input, reader) =
-            SessionInput::start(device_id, failure).map_err(|error| error.to_string())?;
-        Ok((Self(input), reader))
-    }
-
-    fn describe_failure(code: NonZeroI32) -> String {
-        describe_input_loss(code).to_owned()
-    }
-
-    fn granted(&self) -> &GrantedInput {
-        &self.0.granted
-    }
-
     fn behind_frames(&self) -> i64 {
         self.0.listener.held_frames()
     }
@@ -109,5 +94,17 @@ impl FastInput for RemoteIoVoice {
     )]
     fn latency_frames(&self) -> Option<f64> {
         Some(self.0.route.latency_nanos as f64 * f64::from(SAMPLE_RATE) / NANOS_PER_SECOND)
+    }
+
+    fn granted(&self) -> &GrantedInput {
+        &self.0.granted
+    }
+
+    fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, CoreAudioReader), String> {
+        SessionInput::start(device_id, failure, Self)
+    }
+
+    fn describe_failure(code: NonZeroI32) -> String {
+        describe_input_loss(code).to_owned()
     }
 }
