@@ -83,7 +83,7 @@ type PreviewTail = {
 
 export type LivePreview = {
   show: (take: LivePreviewTake | undefined) => void;
-  cover: (end: number) => void;
+  place: (offset: number, samples: Float32Array<ArrayBuffer>) => void;
   capture: (chunk: CapturedPreview) => void;
   clear: () => void;
 };
@@ -118,9 +118,10 @@ export const createLivePreview = (
         joinAt: undefined,
       };
     },
-    cover: (end) => {
+    place: (offset, samples) => {
+      write(offset, samples);
       if (tail) {
-        tail.written = Math.max(tail.written, end);
+        tail.written = Math.max(tail.written, offset + samples.length);
       }
     },
     capture: (chunk) => {

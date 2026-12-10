@@ -198,9 +198,7 @@ export const createRecordingSource = (): RecordingSource => {
       changed = true;
       if (tail?.key !== next.live) {
         tail =
-          next.live === undefined
-            ? undefined
-            : { key: next.live, written: 0 };
+          next.live === undefined ? undefined : { key: next.live, written: 0 };
       }
       for (const take of next.takes) {
         const pages = tracks.get(take.key);

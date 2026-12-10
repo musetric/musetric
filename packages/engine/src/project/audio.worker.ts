@@ -33,7 +33,7 @@ export type CreateProjectAudioOptions = {
   spectrogramPort: ReturnType<
     typeof spectrogramDataChannel.outbound<MessagePort>
   >;
-  livePreview: Pick<LivePreview, 'show' | 'cover' | 'clear'>;
+  livePreview: Pick<LivePreview, 'show' | 'place' | 'clear'>;
 };
 
 export type ProjectAudio = {
@@ -318,11 +318,7 @@ export const createProjectAudio = (
         live = take;
         showSpectrogramTakes();
       }
-      spectrogramPort.methods.writeLiveTake({
-        offset: chunk.offset,
-        samples: chunk.samples.slice(),
-      });
-      livePreview.cover(chunk.offset + chunk.samples.length);
+      livePreview.place(chunk.offset, chunk.samples.slice());
     },
     holdTake: (take) => {
       held = take;

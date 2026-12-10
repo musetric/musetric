@@ -11,10 +11,7 @@ export type SpectrogramViewWindow = {
 };
 
 export type SpectrogramOutboundMethods = {
-  boot: (message: {
-    dataPort: MessagePort;
-    sampleRate: number;
-  }) => void;
+  boot: (message: { dataPort: MessagePort; sampleRate: number }) => void;
   connectPlayhead: (message: { playheadPort: MessagePort }) => void;
   mount: (message: {
     config: Partial<SpectrogramConfig>;

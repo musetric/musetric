@@ -1,4 +1,7 @@
-import { createHeldPlayheadValue, type PlayheadValue } from '@musetric/transport';
+import {
+  createHeldPlayheadValue,
+  type PlayheadValue,
+} from '@musetric/transport';
 import { describe, expect, it } from 'vitest';
 import {
   createLivePreview,
@@ -52,13 +55,19 @@ const openLiveTake = () => {
     });
     return writes.at(0);
   };
-  return { preview, sing };
+  return { preview, sing, writes };
 };
 
 const drawnTo = (written: Written | undefined) =>
   written && written.offset + written.frameCount;
 
 describe('the live preview of a take', () => {
+  it('passes on what the take placed, where it placed it', () => {
+    const { preview, writes } = openLiveTake();
+    preview.place(4_800, new Float32Array(chunkFrames));
+    expect(writes).toEqual([{ offset: 4_800, frameCount: chunkFrames }]);
+  });
+
   it('draws the voice where the song plays', () => {
     const { sing } = openLiveTake();
     expect(drawnTo(sing(0))).toBe(chunkFrames);
@@ -88,7 +97,7 @@ describe('the live preview of a take', () => {
     sing(pressed, { held: true });
     expect(sing(pressed)).toBeUndefined();
     expect(sing(pressed + chunkFrames)).toBeUndefined();
-    preview.cover(pressed + chunkFrames);
+    preview.place(0, new Float32Array(pressed + chunkFrames));
     const later = pressed + 3 * chunkFrames;
     expect(drawnTo(sing(later))).toBe(later + chunkFrames);
   });
@@ -98,14 +107,14 @@ describe('the live preview of a take', () => {
     sing(0);
     const sought = 4_800;
     expect(sing(sought, { revision: 2 })).toBeUndefined();
-    preview.cover(chunkFrames);
+    preview.place(0, new Float32Array(chunkFrames));
     const later = sought + chunkFrames;
     expect(drawnTo(sing(later, { revision: 2 }))).toBe(later + chunkFrames);
   });
 
   it('never draws over what the take placed', () => {
     const { preview, sing } = openLiveTake();
-    preview.cover(chunkFrames + chunkFrames / 2);
+    preview.place(0, new Float32Array(chunkFrames + chunkFrames / 2));
     expect(sing(chunkFrames)).toEqual({
       offset: chunkFrames + chunkFrames / 2,
       frameCount: chunkFrames / 2,
