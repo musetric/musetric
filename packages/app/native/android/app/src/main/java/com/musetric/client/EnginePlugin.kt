@@ -3,12 +3,15 @@ package com.musetric.client
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -109,7 +112,14 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun openMicrophoneSettings(invoke: Invoke) {
-    showAppSettings(activity)
+    activity.runOnUiThread {
+      activity.startActivity(
+        Intent(
+          Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+          Uri.fromParts("package", activity.packageName, null),
+        ),
+      )
+    }
     invoke.resolve()
   }
 

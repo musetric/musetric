@@ -5,19 +5,6 @@ const windowsSettings = 'ms-settings:privacy-microphone';
 const macSettings =
   'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone';
 
-type AndroidSettings = {
-  openAppSettings: () => void;
-};
-
-type SettingsWindow = Window & {
-  MusetricSettings?: AndroidSettings;
-};
-
-const readAndroidSettings = (): AndroidSettings | undefined => {
-  const target: SettingsWindow = window;
-  return target.MusetricSettings;
-};
-
 const systemSettings: Record<DesktopSystem, string> = {
   windows: windowsSettings,
   macos: macSettings,
@@ -34,22 +21,13 @@ export const readWebMicrophoneDenial = (
   if (!(error instanceof DOMException) || error.name !== 'NotAllowedError') {
     return undefined;
   }
-  if (readAndroidSettings()) {
-    return 'app';
-  }
   return error.message.toLowerCase().includes('system') ? 'system' : 'page';
 };
 
 export const canOpenWebMicrophoneSettings = (denial: MicrophoneDenial) =>
-  denial === 'app'
-    ? readAndroidSettings() !== undefined
-    : denial === 'system' && readSystemSettings() !== undefined;
+  denial === 'system' && readSystemSettings() !== undefined;
 
 export const openWebMicrophoneSettings = (denial: MicrophoneDenial) => {
-  if (denial === 'app') {
-    readAndroidSettings()?.openAppSettings();
-    return;
-  }
   const settings = readSystemSettings();
   if (denial === 'system' && settings) {
     window.location.assign(settings);

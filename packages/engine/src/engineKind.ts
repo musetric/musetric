@@ -62,12 +62,8 @@ export const createBrowserEngineParts = (
     card: 'page',
     outputClock,
     outputClockBasis,
-    createAudioOutput: (audioSession, outputSwitch) =>
-      createEngineAudioOutput(
-        getContext(),
-        audioSession.routesOutputBySystem === true,
-        outputSwitch,
-      ),
+    createAudioOutput: (_audioSession, outputSwitch) =>
+      createEngineAudioOutput(getContext(), outputSwitch),
     createAudioThread: (audioOutput, compileStretch) =>
       createWorkletAudioThread({
         getContext,
