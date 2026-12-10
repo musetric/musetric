@@ -7,6 +7,7 @@ pub mod flac;
 pub mod flac_feed;
 pub mod flac_pages;
 pub mod gap;
+pub mod join;
 pub mod loudness;
 pub mod m4a;
 pub mod microphone;

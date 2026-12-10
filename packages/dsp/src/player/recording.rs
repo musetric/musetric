@@ -6,10 +6,15 @@ use super::{
     range::Loop,
     turns::{Turn, Turns},
 };
-use crate::{render::js_round, seam::Seam};
+use crate::{
+    join::{self, FADE, SCORES, TAIL_FRAMES},
+    render::js_round,
+    seam::Seam,
+};
 
 pub const CHUNK_FRAMES: usize = 256;
 pub const INPUT_CHANNELS: usize = 2;
+const KEPT_FRAMES: usize = CHUNK_FRAMES + FADE;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum PassState {
@@ -77,11 +82,48 @@ struct Run {
     lead_in: f64,
     end_offset: f64,
     shift: f64,
+    tempo: f64,
+}
+
+impl Run {
+    fn place(&self, offset: f64) -> f64 {
+        self.start_frame - self.shift + offset * self.tempo
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Held {
+    stop: f64,
+    catching: bool,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Join {
+    Held,
+    Rolled,
+}
+
+impl Join {
+    const fn frames(self) -> usize {
+        match self {
+            Self::Held => TAIL_FRAMES,
+            Self::Rolled => FADE,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Gather {
+    run: Run,
+    join: Join,
+    ahead: f64,
 }
 
 pub(super) struct Recording {
-    chunk: [f32; CHUNK_FRAMES],
-    offset: usize,
+    kept: Vec<f32>,
+    tail: Vec<f32>,
+    head: Vec<f32>,
+    scores: Vec<f32>,
     run: Run,
     write_offset: f64,
     chunk_offset: f64,
@@ -93,6 +135,10 @@ pub(super) struct Recording {
     pass: bool,
     pass_state: PassState,
     drain_left: Option<f64>,
+    held: Option<Held>,
+    gather: Option<Gather>,
+    rising: usize,
+    ahead: f64,
 }
 
 #[expect(
@@ -109,6 +155,22 @@ const fn frames_to_f64(frames: usize) -> f64 {
 )]
 const fn to_sample(value: f64) -> f32 {
     value as f32
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a run lies within half a period of where it was sung"
+)]
+fn to_shift(frames: f64) -> isize {
+    js_round(frames) as isize
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a shift lasts a few hundred frames"
+)]
+const fn shift_to_f64(shift: isize) -> f64 {
+    shift as f64
 }
 
 pub(super) fn round_trip(input_latency: f64, pending_output: f64) -> f64 {
@@ -139,8 +201,10 @@ fn find_pass(loop_span: Option<Loop>, frame: f64) -> Option<Pass> {
 impl Recording {
     pub(super) fn new() -> Self {
         Self {
-            chunk: [0.0; CHUNK_FRAMES],
-            offset: 0,
+            kept: Vec::with_capacity(KEPT_FRAMES),
+            tail: Vec::with_capacity(TAIL_FRAMES),
+            head: Vec::with_capacity(TAIL_FRAMES),
+            scores: Vec::with_capacity(SCORES),
             run: Run::default(),
             write_offset: 0.0,
             chunk_offset: 0.0,
@@ -152,6 +216,10 @@ impl Recording {
             pass: false,
             pass_state: PassState::Waiting,
             drain_left: None,
+            held: None,
+            gather: None,
+            rising: 0,
+            ahead: 0.0,
         }
     }
 
@@ -198,24 +266,141 @@ impl Recording {
                 ((found.to - start_frame) / tempo).floor().max(0.0)
             }),
             shift: target.as_ref().map_or(0.0, |found| found.shift),
+            tempo,
         }
     }
 
     fn turn(&mut self, turn: Turn<Run>, outbox: &mut Outbox) {
-        self.flush_chunk(outbox);
-        self.joins = true;
-        if let Turn::Go(Some(run)) = turn {
-            self.run = run;
-            self.write_offset = 0.0;
-            self.chunk_offset = 0.0;
-            self.seam.break_off();
+        self.settle(outbox);
+        match turn {
+            Turn::Hold => self.hold(),
+            Turn::Go(None) => {
+                self.forget_tail();
+                self.joins = true;
+            }
+            Turn::Go(Some(run)) => self.go(run, outbox),
         }
     }
 
-    fn flush_chunk(&mut self, outbox: &mut Outbox) -> f64 {
-        if self.offset == 0 {
-            return self.sequence;
+    fn hold(&mut self) {
+        self.tail.clear();
+        self.held = (self.write_offset > 0.0 && !self.pass).then(|| Held {
+            stop: self.run.place(self.write_offset),
+            catching: true,
+        });
+    }
+
+    fn forget_tail(&mut self) {
+        self.held = None;
+        self.tail.clear();
+    }
+
+    fn go(&mut self, run: Run, outbox: &mut Outbox) {
+        let held = self.held.take();
+        if self.write_offset <= 0.0 || self.pass {
+            self.tail.clear();
+            self.close_run(outbox);
+            self.begin_run(run);
+            return;
         }
+        self.gather = Some(match held {
+            None => Gather {
+                run,
+                join: Join::Rolled,
+                ahead: 0.0,
+            },
+            Some(Held { stop, .. }) if (run.place(0.0) + self.ahead - stop).abs() <= 1.0 => {
+                let start_frame = js_round(stop);
+                Gather {
+                    run: Run { start_frame, ..run },
+                    join: Join::Held,
+                    ahead: start_frame - run.start_frame,
+                }
+            }
+            Some(_) => {
+                self.write_tail(outbox);
+                self.tail.clear();
+                self.move_on(run, outbox);
+                return;
+            }
+        });
+    }
+
+    fn settle(&mut self, outbox: &mut Outbox) {
+        let Some(Gather { run, join, ahead }) = self.gather.take() else {
+            return;
+        };
+        match join {
+            Join::Rolled => {
+                self.write_head(outbox);
+                self.move_on(run, outbox);
+                self.write_head(outbox);
+            }
+            Join::Held if !self.head.is_empty() && !self.tail.is_empty() => {
+                self.cross_into(run, ahead, outbox);
+            }
+            Join::Held => {
+                self.write_tail(outbox);
+                self.move_on(run, outbox);
+                self.ahead = ahead;
+                self.write_head(outbox);
+            }
+        }
+        self.head.clear();
+        self.tail.clear();
+    }
+
+    fn cross_into(&mut self, run: Run, ahead: f64, outbox: &mut Outbox) {
+        self.emit_all(outbox);
+        self.begin_run(run);
+        self.rising = FADE;
+        let tail = mem::take(&mut self.tail);
+        let head = mem::take(&mut self.head);
+        let wanted = -to_shift(ahead / run.tempo);
+        let lag = join::find_lag(&tail, &head, wanted, &mut self.scores);
+        self.ahead = ahead + shift_to_f64(lag.shift()) * run.tempo;
+        for sample in join::blend(&tail, &head, lag) {
+            self.write(sample, outbox);
+        }
+        self.tail = tail;
+        self.head = head;
+    }
+
+    fn write_tail(&mut self, outbox: &mut Outbox) {
+        for index in 0..self.tail.len().min(FADE) {
+            let sample = self.tail[index];
+            self.write(sample, outbox);
+        }
+    }
+
+    fn write_head(&mut self, outbox: &mut Outbox) {
+        for index in 0..self.head.len() {
+            let sample = self.head[index];
+            self.write(sample, outbox);
+        }
+    }
+
+    fn move_on(&mut self, run: Run, outbox: &mut Outbox) {
+        self.close_run(outbox);
+        self.begin_run(run);
+        self.rising = 0;
+    }
+
+    fn begin_run(&mut self, run: Run) {
+        self.run = run;
+        self.ahead = 0.0;
+        self.write_offset = 0.0;
+        self.chunk_offset = 0.0;
+        self.seam.break_off();
+    }
+
+    fn close_run(&mut self, outbox: &mut Outbox) {
+        let start = self.kept.len().saturating_sub(FADE);
+        join::fall(&mut self.kept[start..]);
+        self.emit_all(outbox);
+    }
+
+    fn emit(&mut self, frames: usize, outbox: &mut Outbox) {
         self.sequence += 1.0;
         if self.active {
             let place = ChunkPlace {
@@ -223,11 +408,16 @@ impl Recording {
                 start_frame: self.run.start_frame - self.run.shift,
                 offset: self.chunk_offset,
             };
-            outbox.push_chunk(place, &self.chunk[..self.offset]);
+            outbox.push_chunk(place, &self.kept[..frames]);
         }
-        self.offset = 0;
-        self.chunk_offset = self.write_offset;
-        self.sequence
+        self.kept.drain(..frames);
+        self.chunk_offset += frames_to_f64(frames);
+    }
+
+    fn emit_all(&mut self, outbox: &mut Outbox) {
+        while !self.kept.is_empty() {
+            self.emit(self.kept.len().min(CHUNK_FRAMES), outbox);
+        }
     }
 
     fn end_pass(&mut self, complete: bool, outbox: &mut Outbox) {
@@ -235,7 +425,7 @@ impl Recording {
             return;
         }
         self.pass_state = PassState::Ended;
-        self.flush_chunk(outbox);
+        self.close_run(outbox);
         outbox.push(Event::RecordingPassEnded { complete });
     }
 
@@ -263,9 +453,13 @@ impl Recording {
 
     fn skip_sample(&mut self, outbox: &mut Outbox) {
         if !self.enters_take(outbox) {
+            if let Some(held) = &mut self.held {
+                held.catching = false;
+            }
             return;
         }
-        self.flush_chunk(outbox);
+        self.settle(outbox);
+        self.emit_all(outbox);
         self.seam.break_off();
         self.write_offset += 1.0;
         self.chunk_offset = self.write_offset;
@@ -278,25 +472,45 @@ impl Recording {
         self.turns.hear()
     }
 
-    fn push_sample(&mut self, sample: f64, outbox: &mut Outbox) {
-        if !self.enters_take(outbox) {
-            return;
+    fn catch(&mut self, sample: f32) {
+        let catching = self.held.is_some_and(|held| held.catching);
+        if catching && self.tail.len() < TAIL_FRAMES {
+            self.tail.push(sample);
         }
-        let mut written = to_sample(sample.clamp(-1.0, 1.0));
+    }
+
+    fn write(&mut self, sample: f32, outbox: &mut Outbox) {
+        let mut written = sample * join::rise(self.rising);
+        self.rising = (self.rising + 1).min(FADE);
         if mem::take(&mut self.joins) {
             self.seam.cross(slice::from_mut(&mut written));
         } else {
             self.seam.go_on(slice::from_mut(&mut written));
         }
-        self.chunk[self.offset] = written.clamp(-1.0, 1.0);
-        self.offset += 1;
+        self.kept.push(written.clamp(-1.0, 1.0));
         self.write_offset += 1.0;
-        if self.offset == CHUNK_FRAMES {
-            self.flush_chunk(outbox);
+        if self.kept.len() == KEPT_FRAMES {
+            self.emit(CHUNK_FRAMES, outbox);
         }
     }
 
-    fn write(&mut self, input: Option<Input<'_>>, outbox: &mut Outbox) {
+    fn push_sample(&mut self, sample: f64, outbox: &mut Outbox) {
+        let heard = to_sample(sample.clamp(-1.0, 1.0));
+        if !self.enters_take(outbox) {
+            self.catch(heard);
+            return;
+        }
+        let Some(gather) = self.gather else {
+            self.write(heard, outbox);
+            return;
+        };
+        self.head.push(heard);
+        if self.head.len() >= gather.join.frames() {
+            self.settle(outbox);
+        }
+    }
+
+    fn listen(&mut self, input: Option<Input<'_>>, outbox: &mut Outbox) {
         match input.map(|given| given.0) {
             Some(Heard::Mono(samples)) => {
                 for value in samples {
@@ -318,11 +532,13 @@ impl Recording {
     }
 
     fn flush(&mut self, outbox: &mut Outbox) {
-        let sequence = self.flush_chunk(outbox) + 1.0;
+        self.settle(outbox);
+        self.close_run(outbox);
+        self.forget_tail();
+        let sequence = self.sequence + 1.0;
         self.sequence = sequence;
         let active = self.active;
         self.active = false;
-        self.offset = 0;
         self.pass = false;
         self.drain_left = None;
         outbox.push(Event::RecordingFlushed { sequence, active });
@@ -343,7 +559,7 @@ impl Recording {
         if !self.active {
             return;
         }
-        self.write(input, outbox);
+        self.listen(input, outbox);
         self.count_drain(frames, outbox);
     }
 
@@ -352,11 +568,14 @@ impl Recording {
         if self.drain_left.is_some() {
             self.flush(outbox);
         }
-        self.flush_chunk(outbox);
+        self.settle(outbox);
+        self.close_run(outbox);
+        self.forget_tail();
         self.active = true;
         outbox.push(Event::RecordingStarted { take });
-        self.offset = 0;
         self.sequence = 0.0;
+        self.write_offset = 0.0;
+        self.rising = 0;
         self.turns.restart();
         self.pass = pass;
         self.pass_state = PassState::Waiting;
@@ -388,6 +607,12 @@ impl Recording {
             return;
         }
         self.begin(frame, placement);
+    }
+
+    pub(super) fn resume(&mut self, frame: f64, placement: &Placement) {
+        if self.active && !self.pass && self.drain_left.is_none() && !self.turns.waits() {
+            self.begin(frame, placement);
+        }
     }
 
     pub(super) fn go_on(&mut self, frame: f64, placement: &Placement, outbox: &mut Outbox) {

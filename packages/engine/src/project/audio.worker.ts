@@ -81,7 +81,7 @@ export const createProjectAudio = (
 
   const sources = (audio: MountedAudio): TakeSource[] => [
     ...storedSources(audio),
-    ...(held ? heldSources(held, audio.sampleRate) : []),
+    ...(held ? heldSources(held, audio) : []),
   ];
 
   const spectrogramTakes = (audio: MountedAudio): SpectrogramTakes => {

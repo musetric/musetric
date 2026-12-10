@@ -4,6 +4,7 @@ import {
   getRecordingPieces,
 } from '../audioRequest/audioRequest.worker.js';
 import { blobTakeKey, heldTakeKey } from '../player/takeKey.cross.js';
+import { readCrossed } from './takeCrossing.worker.js';
 import { type HeldTake, takePageFrameCount } from './takePages.worker.js';
 import { type TakeSource } from './takeTracks.worker.js';
 
@@ -129,7 +130,18 @@ export const storedSources = (place: StoredPlace): TakeSource[] =>
     ),
   );
 
-export const heldSources = (take: HeldTake, sampleRate: number): TakeSource[] =>
+type RunRead = (
+  runIndex: number,
+  from: number,
+  to: number,
+  signal: AbortSignal,
+) => Promise<Float32Array<ArrayBuffer>>;
+
+const runSources = (
+  take: HeldTake,
+  sampleRate: number,
+  read: RunRead,
+): TakeSource[] =>
   take.runs.map((run, runIndex) =>
     pagedSource(
       {
@@ -141,7 +153,21 @@ export const heldSources = (take: HeldTake, sampleRate: number): TakeSource[] =>
         frameCount: run.frameCount,
       },
       sampleRate,
-      async (from, to) => Promise.resolve(take.read(runIndex, from, to)),
+      async (from, to, signal) => read(runIndex, from, to, signal),
+    ),
+  );
+
+export const heldSources = (take: HeldTake, place: StoredPlace): TakeSource[] =>
+  runSources(take, place.sampleRate, async (runIndex, from, to, signal) =>
+    readCrossed(
+      take,
+      {
+        pieces: place.pieces,
+        read: async (piece, first, last, reading) =>
+          readStored(place, piece, { from: first, to: last, signal: reading }),
+      },
+      runIndex,
+      { from, to, signal },
     ),
   );
 
@@ -151,7 +177,7 @@ type LivePlace = Pick<RecordingPlace, 'sampleRate'> & {
 
 export const liveSources = (take: HeldTake, place: LivePlace): TakeSource[] => {
   const last = take.runs.length - 1;
-  return heldSources(
+  return runSources(
     {
       ...take,
       runs: take.runs.map((run, index) =>
@@ -167,5 +193,7 @@ export const liveSources = (take: HeldTake, place: LivePlace): TakeSource[] => {
       ),
     },
     place.sampleRate,
+    async (runIndex, from, to) =>
+      Promise.resolve(take.read(runIndex, from, to)),
   );
 };

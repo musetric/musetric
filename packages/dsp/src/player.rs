@@ -298,6 +298,10 @@ impl Player {
 
     fn follow_recording(&mut self, rolls: bool) {
         let latency = round_trip(self.input_latency, self.output_latency);
+        if rolls && !self.recording.rolls() {
+            let placement = self.placement();
+            self.recording.resume(placement.frame, &placement);
+        }
         self.recording.follow(rolls, latency);
     }
 

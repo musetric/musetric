@@ -433,6 +433,7 @@ mod tests {
 
     use axum::extract::ws::Message;
     use musetric_db::{RecordingLayer, RecordingPiece, blob_path};
+    use musetric_dsp::join::FADE;
     use serde_json::Value;
     use tokio::{
         runtime::Handle,
@@ -736,8 +737,10 @@ mod tests {
         assert_eq!(heard.len(), 1, "the take should stay one piece");
         let (start, samples) = &heard[0];
         assert_eq!(*start, 0);
-        assert_eq!(samples[..5000], stored(&voice(0..5000)));
-        assert_eq!(samples[resumed..], stored(&voice(resumed..15_000)));
+        assert_eq!(samples.len(), 15_000);
+        assert_eq!(samples[FADE..5000], stored(&voice(FADE..5000)));
+        let fading = 15_000 - FADE;
+        assert_eq!(samples[resumed..fading], stored(&voice(resumed..fading)));
         let step = samples[4999..=resumed]
             .windows(2)
             .map(|pair| pair[0].abs_diff(pair[1]))
@@ -824,7 +827,15 @@ mod tests {
 
         let states: Vec<TakeState> = takes.iter().map(HostedTake::state).collect();
         assert_eq!(states, [SAVED; TAKES]);
-        assert_eq!(host.heard(), [(0, stored(&voice(0..1000 + TAKES - 1)))]);
+        let heard = host.heard();
+        let last = 1000 + TAKES - 1;
+        assert_eq!(heard.len(), 1, "the last take should lie whole on top");
+        let (start, samples) = &heard[0];
+        assert_eq!((*start, samples.len()), (0, last));
+        assert_eq!(
+            samples[FADE..last - FADE],
+            stored(&voice(FADE..last - FADE))
+        );
         let names: Vec<String> = (0..TAKES).map(|index| index.to_string()).collect();
         expect_one_after_another(&read_shown(&mut page), &names);
     }
@@ -864,7 +875,11 @@ mod tests {
         wait_for(&first, SAVED).await;
         wait_for(&second, SAVED).await;
 
-        assert_eq!(host.heard(), [(0, stored(&[0.5; 1000]))]);
+        let heard = host.heard();
+        assert_eq!(heard.len(), 1, "the later take should lie whole on top");
+        let (start, samples) = &heard[0];
+        assert_eq!((*start, samples.len()), (0, 1000));
+        assert_eq!(samples[FADE..1000 - FADE], stored(&[0.5; 1000 - 2 * FADE]));
         expect_one_after_another(
             &read_shown(&mut page),
             &["first".to_owned(), "second".to_owned()],
