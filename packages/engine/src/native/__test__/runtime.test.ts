@@ -69,7 +69,9 @@ const createStage = async () => {
         told.push(pass.complete ? 'pass ended' : 'pass broken');
       },
       loopTurned: (turn) => {
-        told.push(`turned ${String(turn.revision)} ${String(turn.fromFrame)}-${String(turn.toFrame)} at ${String(turn.outputFrame)}`);
+        told.push(
+          `turned ${String(turn.revision)} ${String(turn.fromFrame)}-${String(turn.toFrame)} at ${String(turn.outputFrame)}`,
+        );
       },
       mounted: () => undefined,
       outputClosed: () => undefined,

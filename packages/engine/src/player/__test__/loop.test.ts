@@ -1,9 +1,6 @@
 import { type PlayerRangeRepeat } from '@musetric/transport';
 import { describe, expect, it } from 'vitest';
-import {
-  type EngineLoopTurn,
-  type EngineRange,
-} from '../../protocol.cross.js';
+import { type EngineLoopTurn, type EngineRange } from '../../protocol.cross.js';
 import {
   blockSize,
   burstCenters,
