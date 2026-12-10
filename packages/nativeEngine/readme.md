@@ -626,8 +626,11 @@ any other failure with its reason, so that the page can say each in its own word
   of AAudio started before the output runs, or not read for 80 ms, runs over and
   stays its whole buffer behind. After 150 ms, an input behind by more than a call of
   the output and 4 of its bursts is closed and opened again, up to 3 times.
-- Its number is the input's delay by its timestamps, the cushion and the output's
-  delay by its position. A voice later than `request.most_frames`, or one whose
+- Its number is the input's delay by its timestamps, the cushion, the output's
+  delay by its position and `request.output_correction_frames`, the part of the
+  output a calibration of the route measured beyond its position: a USB headset
+  holds more than its position shows. A route with no calibration has none, and
+  its number is then a floor. A voice later than `request.most_frames`, or one whose
   delay is unknown, is refused, and its input closed: the voice is heard only once
   its delay passed.
 
