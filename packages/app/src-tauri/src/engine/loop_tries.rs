@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager, Runtime, ipc::Response};
 
 use super::{
     Engine, NO_HOST, PageChannel,
-    take::{Refusal, lost_seconds, name_cut},
+    take::{Refusal, name_cut},
 };
 use crate::blocking::blocking;
 
@@ -46,7 +46,7 @@ impl LoopTryPage for Shown {
             take_id: self.take_id,
             start_frame: held.map(|sung| sung.start_frame),
             refusal: report.cut.as_ref().map(name_cut),
-            lost_seconds: lost_seconds(&report),
+            lost_seconds: report.lost_seconds(),
         });
     }
 }
