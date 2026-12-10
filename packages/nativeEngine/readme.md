@@ -257,7 +257,6 @@ app, from the start of the engine to its end, whether a stream is open or not:
   fades it out, tells it of no interruption and plays on from there when the app is
   back, so the song stops at the notice that the app left the screen. With the mode it
   plays on.
-- Headphones that are gone stop the song, which would go on aloud otherwise.
 
 On macOS `apple/sleep.rs` gives the first a Pause for the Mac's sleep, and ends a take
 at once through `Microphone::lose`, as an interruption fails the input on iOS:
@@ -583,6 +582,10 @@ output know neither:
   stream keeps the latency and the channels of the one it opened on. So after each
   notice of the route `apple/port.rs` compares the two: another output, rate, latency
   or count of channels is a loss, and another category on the same output is none.
+  The notice's reason tells what became of the output it left: an old device that is
+  no longer available, or no route left for the category, is gone, so headphones that
+  are pulled out stop the song; a new device, or an override of the output, took over;
+  any other reason, another category among them, is unknown.
 
 What both keep:
 

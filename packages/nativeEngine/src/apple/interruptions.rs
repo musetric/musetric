@@ -5,8 +5,8 @@
 
 use objc2_avf_audio::{
     AVAudioSessionInterruptionNotification, AVAudioSessionInterruptionType,
-    AVAudioSessionInterruptionTypeKey, AVAudioSessionRouteChangeNotification,
-    AVAudioSessionRouteChangeReason, AVAudioSessionRouteChangeReasonKey,
+    AVAudioSessionInterruptionTypeKey, AVAudioSessionRouteChangeReason,
+    AVAudioSessionRouteChangeReasonKey,
 };
 use objc2_foundation::{NSArray, NSBundle, NSNotification, NSNumber, NSString, ns_string};
 use objc2_ui_kit::UIApplicationDidEnterBackgroundNotification;
@@ -22,6 +22,11 @@ fn number(notice: &NSNotification, key: Option<&'static NSString>) -> Option<usi
 pub(super) fn interruption_of(notice: &NSNotification) -> Option<AVAudioSessionInterruptionType> {
     let kind = number(notice, unsafe { AVAudioSessionInterruptionTypeKey })?;
     Some(AVAudioSessionInterruptionType(kind))
+}
+
+pub(super) fn route_change_of(notice: &NSNotification) -> Option<AVAudioSessionRouteChangeReason> {
+    let reason = number(notice, unsafe { AVAudioSessionRouteChangeReasonKey })?;
+    Some(AVAudioSessionRouteChangeReason(reason))
 }
 
 fn plays_in_the_background() -> bool {
@@ -45,17 +50,6 @@ fn watch_interruptions(remote: Remote) -> Observer {
     })
 }
 
-fn watch_route(remote: Remote) -> Observer {
-    let name = unsafe { AVAudioSessionRouteChangeNotification };
-    Observer::listen(name, move |notice| {
-        let reason = number(notice, unsafe { AVAudioSessionRouteChangeReasonKey });
-        log::info!("the route of the audio session changed for the reason {reason:?}");
-        if reason == Some(AVAudioSessionRouteChangeReason::OldDeviceUnavailable.0) {
-            remote.pause_for_the_system();
-        }
-    })
-}
-
 fn watch_background(remote: Remote) -> Observer {
     let name = unsafe { UIApplicationDidEnterBackgroundNotification };
     Observer::listen(Some(name), move |_| {
@@ -66,7 +60,6 @@ fn watch_background(remote: Remote) -> Observer {
 
 pub struct Interruptions {
     _taken: Observer,
-    _rerouted: Observer,
     _hidden: Option<Observer>,
 }
 
@@ -75,7 +68,6 @@ impl Interruptions {
     pub fn follow(remote: &Remote) -> Self {
         Self {
             _taken: watch_interruptions(remote.clone()),
-            _rerouted: watch_route(remote.clone()),
             _hidden: (!plays_in_the_background()).then(|| watch_background(remote.clone())),
         }
     }
