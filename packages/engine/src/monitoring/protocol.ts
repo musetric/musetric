@@ -27,6 +27,7 @@ export type MonitoringBridge = {
     deviceId: string | undefined,
     phone: NativePhone,
     opening: number,
+    outputCorrectionFrames: number | undefined,
   ) => Promise<MonitoringOpening>;
   closeMonitoring: () => Promise<void>;
   setMonitorLevel: (level: number) => Promise<void>;

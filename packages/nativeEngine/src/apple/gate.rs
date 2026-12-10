@@ -83,7 +83,7 @@ impl<T> Drop for Gated<T> {
             drop(unsafe { Box::from_raw(self.gate.data) });
         } else {
             log::error!(
-                "a call from CoreAudio still ran {} ms after its handler was removed, so the handler's data stays in memory",
+                "a call from the system still ran {} ms after its handler was removed, so the handler's data stays in memory",
                 CLOSE_WAIT.as_millis()
             );
         }

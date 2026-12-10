@@ -116,10 +116,7 @@ pub(super) async fn open_microphone<R: Runtime>(
         let told = Told {
             number,
             moved: Box::new(move |latency_frames| moving.round_trip(number, latency_frames)),
-            lost: Box::new(move |reason| {
-                log::error!("the microphone is lost: {reason}");
-                page.microphone_lost(number, reason);
-            }),
+            lost: Box::new(move |reason| page.microphone_lost(number, reason)),
         };
         let OpenedInput {
             granted,

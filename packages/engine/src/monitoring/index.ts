@@ -62,6 +62,7 @@ export const createEngineMonitoring = (
   const bridge = typeof part === 'string' ? undefined : part;
   let opening = 0;
   let openedDeviceId: string | undefined = undefined;
+  let openedCorrection: number | undefined = undefined;
   let early: MonitoringChange | undefined = undefined;
 
   const takeEarly = (): MonitoringChange | undefined => {
@@ -167,8 +168,15 @@ export const createEngineMonitoring = (
       if (stale()) {
         return;
       }
-      openedDeviceId = store.get().microphoneDeviceId;
-      const answer = await voice.openMonitoring(openedDeviceId, phone, mine);
+      const { microphoneDeviceId, outputCorrectionFrameCount } = store.get();
+      openedDeviceId = microphoneDeviceId;
+      openedCorrection = outputCorrectionFrameCount;
+      const answer = await voice.openMonitoring(
+        openedDeviceId,
+        phone,
+        mine,
+        openedCorrection,
+      );
       if (stale()) {
         return;
       }
@@ -217,12 +225,13 @@ export const createEngineMonitoring = (
     await start(bridge);
   };
 
-  const followMicrophone = () => {
+  const followRoute = () => {
     const state = store.get();
     if (
       !isMonitoring(state) ||
       isBusy(state) ||
-      state.microphoneDeviceId === openedDeviceId
+      (state.microphoneDeviceId === openedDeviceId &&
+        state.outputCorrectionFrameCount === openedCorrection)
     ) {
       return;
     }
@@ -238,8 +247,9 @@ export const createEngineMonitoring = (
   });
   restoreLevel();
   store.subscribe(routeOf, restoreLevel);
-  store.subscribe((state) => state.microphoneDeviceId, followMicrophone);
-  store.subscribe(isBusy, followMicrophone);
+  store.subscribe((state) => state.microphoneDeviceId, followRoute);
+  store.subscribe((state) => state.outputCorrectionFrameCount, followRoute);
+  store.subscribe(isBusy, followRoute);
   store.subscribe(
     (state) => state.calibrating,
     (calibrating) => {
