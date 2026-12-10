@@ -32,6 +32,8 @@ mod tests {
     const LOW_NOTE: f64 = 110.0;
     const PRESS_SECONDS: f64 = 0.3;
     const AROUND: usize = 2_048;
+    const LANDING: f64 = 48_000.0;
+    const PRESSES: [f64; 5] = [0.13, 0.3, 0.21, 0.37, 0.17];
 
     #[derive(Clone, Copy)]
     struct Rejoin {
@@ -965,6 +967,121 @@ mod tests {
                 "the voice moved {moved} frames from where it was sung, past half a period"
             );
         }
+    }
+
+    fn land(singer: &mut Singer) -> f64 {
+        singer.pass(200);
+        singer.freeze(true);
+        singer.pass(quanta_of(PRESS_SECONDS));
+        singer.seek(LANDING);
+        singer.freeze(false);
+        singer.pass(80);
+        assert_eq!(singer.runs.len(), 2, "the drag back begins a run");
+        singer.runs[1].from
+    }
+
+    fn move_run(singer: &mut Singer, start_frame: f64, shift: f64) {
+        singer
+            .player
+            .apply(singer.at, Command::MoveRun { start_frame, shift });
+    }
+
+    fn press_in_place(singer: &mut Singer, seconds: f64) {
+        singer.freeze(true);
+        singer.pass(quanta_of(seconds));
+        singer.freeze(false);
+        singer.pass(150);
+    }
+
+    fn lies_after_landing(tone: Tone, shift: f64, late: usize) -> f64 {
+        let mut singer = Singer::singing(tone);
+        let root = land(&mut singer);
+        for seconds in &PRESSES[..late] {
+            press_in_place(&mut singer, *seconds);
+        }
+        move_run(&mut singer, root, shift);
+        for seconds in &PRESSES[late..] {
+            press_in_place(&mut singer, *seconds);
+        }
+        singer.end_take();
+        assert_eq!(
+            singer.runs.len(),
+            PRESSES.len() + 2,
+            "each release begins a run"
+        );
+        for pair in singer.runs[1..].windows(2) {
+            assert!(
+                pair[0].goes_on_into(&pair[1]),
+                "a release goes on where its press stopped"
+            );
+        }
+        let mut still = Singer::singing(tone);
+        let still_root = land(&mut still);
+        move_run(&mut still, still_root, shift);
+        still.pass(150 * PRESSES.len());
+        still.end_take();
+        ending(&singer) - ending(&still) + shift
+    }
+
+    #[test]
+    fn keeps_the_voice_within_half_a_period_after_releases_that_follow_a_moved_landing() {
+        for hertz in [NOTE, LOW_NOTE] {
+            let tone = Tone::steady(hertz);
+            let half = to_frames(tone.period()) / 2.0;
+            for share in [-0.45, 0.45] {
+                let shift = (share * to_frames(tone.period())).round();
+                let lies = lies_after_landing(tone, shift, 0);
+                assert!(
+                    lies.abs() <= half + 1.0,
+                    "at {hertz} Hz moved by {shift}, the voice lies {lies} frames from where it was sung, past half a period"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn brings_the_voice_back_within_half_a_period_at_the_release_after_a_late_shift() {
+        for hertz in [NOTE, LOW_NOTE] {
+            let tone = Tone::steady(hertz);
+            let half = to_frames(tone.period()) / 2.0;
+            for share in [-0.45, 0.45] {
+                let shift = (share * to_frames(tone.period())).round();
+                let lies = lies_after_landing(tone, shift, 1);
+                assert!(
+                    lies.abs() <= half + 1.0,
+                    "at {hertz} Hz moved by {shift} after a release, the voice lies {lies} frames from where it was sung"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ignores_a_shift_for_a_run_that_no_longer_begins_the_take_s_chain() {
+        let tone = Tone::steady(NOTE);
+        let mut singer = Singer::singing(tone);
+        let root = land(&mut singer);
+        let mut moved = Singer::singing(tone);
+        let moved_root = land(&mut moved);
+        for run in [&mut singer, &mut moved] {
+            run.freeze(true);
+            run.pass(quanta_of(PRESS_SECONDS));
+            run.seek(LANDING + 96_000.0);
+            run.freeze(false);
+            run.pass(80);
+        }
+        let shift = (0.45 * to_frames(tone.period())).round();
+        move_run(&mut moved, moved_root, shift);
+        assert_eq!(root, moved_root, "both land alike");
+        for run in [&mut singer, &mut moved] {
+            for seconds in PRESSES {
+                press_in_place(run, seconds);
+            }
+            run.end_take();
+        }
+        assert!(
+            (ending(&singer) - ending(&moved)).abs() < 0.5,
+            "a shift of a run the writer has left moves nothing"
+        );
     }
 
     #[test]

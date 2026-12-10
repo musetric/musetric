@@ -85,6 +85,7 @@ export type EngineCommandMethods = {
     pass?: boolean;
   }) => void;
   flushRecording: () => void;
+  moveRun: (message: { startFrame: number; shift: number }) => void;
   measure: (message: EngineMeasure) => void;
 };
 

@@ -92,6 +92,8 @@ export type EngineMessage = {
     loopTry?: { id: string };
     status?: string;
     cut?: boolean;
+    startFrame?: number;
+    shift?: number;
   };
 };
 
@@ -121,6 +123,7 @@ export type TakeHost = {
   refuseNextStart: () => void;
   leaveNextTake: () => void;
   saveLeftTakes: () => void;
+  moveRun: (startFrame: number, shift: number) => void;
   sent: () => string[];
   sung: (takeId: string) => TakeRun[];
 };
@@ -337,6 +340,9 @@ export const createTakeHost = async (): Promise<TakeHost> => {
     },
     saveLeftTakes: () => {
       rooms.get(projectId)?.saveLeftTakes();
+    },
+    moveRun: (startFrame, shift) => {
+      rooms.get(projectId)?.moveRun(startFrame, shift);
     },
     sent: () =>
       sockets

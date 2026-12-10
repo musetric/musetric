@@ -467,8 +467,8 @@ async fn handle_packet(
     }
     let Some(Take {
         session,
+        id,
         recording_id,
-        ..
     }) = connection.take.as_mut()
     else {
         channel
@@ -488,6 +488,13 @@ async fn handle_packet(
             connection.project_id,
             connection.member,
             &events::peaks_changed(*recording_id, patch.start_peak_index, &patch.peaks),
+        );
+    }
+    for moved in session.take_moved() {
+        rooms.send_to(
+            connection.project_id,
+            connection.member,
+            &events::run_moved(id, moved),
         );
     }
     true
@@ -511,10 +518,13 @@ async fn write_packet(
 }
 
 async fn finish_session(channel: &mut Channel, rooms: &Rooms, connection: &mut Connection) {
-    let Some(take) = connection.take.take() else {
+    let Some(mut take) = connection.take.take() else {
         return;
     };
     let owner = (connection.project_id, connection.member);
+    for moved in take.session.settle().await {
+        rooms.send_to(owner.0, owner.1, &events::run_moved(&take.id, moved));
+    }
     let saved = save_take(rooms, &connection.storage, owner, take).await;
     channel.flush().await;
     settle_take(rooms, &connection.storage, owner, &saved).await;
@@ -1217,7 +1227,7 @@ mod tests {
                 "type": "recording.resumed",
                 "sessionId": OWNER_TAKE,
                 "recordingId": 1,
-                "runs": [{ "startFrame": 0, "frameCount": 4 }],
+                "runs": [{ "startFrame": 0, "frameCount": 4, "shift": 0 }],
             })
         );
         sing_packet(&mut resumed, chunk_at(0, 2, &[0.25; 2])).await;
@@ -1249,7 +1259,7 @@ mod tests {
             send_json(&mut singing, resume).await;
             let resumed = receive_json(&mut singing).await;
             assert_eq!(resumed["type"], "recording.resumed", "{resumed}");
-            let held = json!([{ "startFrame": 0, "frameCount": sung }]);
+            let held = json!([{ "startFrame": 0, "frameCount": sung, "shift": 0 }]);
             assert_eq!(resumed["runs"], held);
             sing_packet(&mut singing, chunk_at(0, sung, &[sample; 2])).await;
         }
@@ -1585,12 +1595,20 @@ mod tests {
         clippy::cast_precision_loss,
         reason = "a test note lasts half a second"
     )]
-    fn note_at(song_frame: usize) -> f32 {
+    fn note_at(song_frame: i64) -> f32 {
         let phase = std::f64::consts::TAU * NOTE_HERTZ * song_frame as f64 / NOTE_RATE;
         (NOTE_LEVEL * libm::sin(phase)) as f32
     }
 
+    fn frame_at(frame: usize) -> i64 {
+        i64::try_from(frame).expect("a test note lasts half a second")
+    }
+
     fn sung_run(from: usize, frames: usize) -> Vec<f32> {
+        sung_late_run(from, frames, 0)
+    }
+
+    fn sung_late_run(from: usize, frames: usize, delay: usize) -> Vec<f32> {
         let reach = frames.min(FADE);
         let closing = frames - reach;
         (0..frames)
@@ -1601,7 +1619,7 @@ mod tests {
                         i64::try_from(reach).expect("a fade is short"),
                     )
                 });
-                note_at(from + frame) * rise(frame) * falling
+                note_at(frame_at(from + frame) - frame_at(delay)) * rise(frame) * falling
             })
             .collect()
     }
@@ -1705,6 +1723,115 @@ mod tests {
         for join in [6_000, 12_000] {
             expect_note_through(&laid, join);
         }
+    }
+
+    const PHASES: usize = 16;
+
+    async fn sing_late_note(
+        owner: &mut ClientSocket,
+        from: usize,
+        frames: usize,
+        delay: usize,
+    ) -> i64 {
+        let start = u32::try_from(from).expect("a run starts inside the song");
+        sing(owner, start, &sung_late_run(from, frames, delay)).await;
+        if delay.is_multiple_of(NOTE_PERIOD) {
+            return 0;
+        }
+        let moved = receive_json(owner).await;
+        assert_eq!(moved["type"], "recording.runMoved");
+        assert_eq!(moved["startFrame"], json!(from));
+        moved["shift"]
+            .as_i64()
+            .expect("a shift is a whole number of frames")
+    }
+
+    fn expect_in_phase(shift: i64, delay: usize) {
+        let period = i64::try_from(NOTE_PERIOD).expect("a period is short");
+        let late = i64::try_from(delay).expect("a delay is short");
+        assert!(
+            shift.abs() <= period / 2 + 1,
+            "a run sung {delay} frames late moved {shift}, past half a period"
+        );
+        assert_eq!(
+            (shift + late)
+                .rem_euclid(period)
+                .min((-shift - late).rem_euclid(period)),
+            0,
+            "a run sung {delay} frames late moved {shift}, out of phase"
+        );
+    }
+
+    fn landed_at(from: usize, shift: i64) -> usize {
+        usize::try_from(i64::try_from(from).expect("a run starts inside the song") + shift)
+            .expect("a moved run starts inside the song")
+    }
+
+    #[tokio::test]
+    async fn moves_a_run_into_phase_with_the_take_it_lands_on() {
+        for phase in 0..PHASES {
+            let delay = phase * NOTE_PERIOD / PHASES;
+            let workspace = Workspace::new();
+            workspace.seed(PROJECT);
+            let storage = workspace.create_storage();
+            let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+            let (mut owner, mut listener) = start_recording_room_for(&base, NOTE_SONG).await;
+            sing_note(&mut owner, 2_000, 10_000).await;
+            let shift = sing_late_note(&mut owner, 8_000, 12_000, delay).await;
+            commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
+
+            expect_in_phase(shift, delay);
+            let laid = composite_of(&storage, NOTE_SONG).await;
+            expect_note_through(&laid, landed_at(8_000, shift));
+        }
+    }
+
+    #[tokio::test]
+    async fn moves_a_run_into_phase_with_an_earlier_take_it_lands_on() {
+        for phase in 0..PHASES {
+            let delay = phase * NOTE_PERIOD / PHASES;
+            let workspace = Workspace::new();
+            workspace.seed(PROJECT);
+            let storage = workspace.create_storage();
+            let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+            let (mut owner, mut listener) = start_recording_room_for(&base, NOTE_SONG).await;
+            sing_note(&mut owner, 2_000, 8_000).await;
+            commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
+            restart_take(&mut owner, SECOND_TAKE).await;
+            let shift = sing_late_note(&mut owner, 6_000, 12_000, delay).await;
+            commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
+
+            expect_in_phase(shift, delay);
+            let laid = composite_of(&storage, NOTE_SONG).await;
+            expect_note_through(&laid, landed_at(6_000, shift));
+        }
+    }
+
+    #[tokio::test]
+    async fn keeps_a_run_that_lands_near_the_start_of_the_song_inside_it() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, NOTE_SONG).await;
+        sing_note(&mut owner, 0, 8_000).await;
+        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
+        restart_take(&mut owner, SECOND_TAKE).await;
+        let shift = sing_late_note(&mut owner, 40, 6_000, 90).await;
+        commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
+
+        assert_eq!(shift, -40, "the run moves no further back than the song");
+        let sounding = read_sounding(&storage, 1, 1)
+            .await
+            .expect("the sounding pieces should be readable")
+            .expect("the recording should exist");
+        assert!(
+            sounding
+                .pieces
+                .iter()
+                .all(|piece| piece.song_start_frame >= 0),
+            "every piece starts inside the song"
+        );
     }
 
     #[tokio::test]

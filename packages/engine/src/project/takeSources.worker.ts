@@ -5,7 +5,11 @@ import {
 } from '../audioRequest/audioRequest.worker.js';
 import { blobTakeKey, heldTakeKey } from '../player/takeKey.cross.js';
 import { readCrossed } from './takeCrossing.worker.js';
-import { type HeldTake, takePageFrameCount } from './takePages.worker.js';
+import {
+  type HeldTake,
+  laidStart,
+  takePageFrameCount,
+} from './takePages.worker.js';
 import { type TakeSource } from './takeTracks.worker.js';
 
 const wavHeaderByteLength = 44;
@@ -146,7 +150,7 @@ const runSources = (
     pagedSource(
       {
         key: heldTakeKey(take.takeId, runIndex),
-        songStartFrame: run.startFrame,
+        songStartFrame: laidStart(run),
         tempo: take.tempo,
         transpose: take.transpose,
         octave: take.octave,
@@ -186,7 +190,7 @@ export const liveSources = (take: HeldTake, place: LivePlace): TakeSource[] => {
               ...run,
               frameCount: Math.max(
                 run.frameCount,
-                Math.ceil((place.frameCount - run.startFrame) / take.tempo),
+                Math.ceil((place.frameCount - laidStart(run)) / take.tempo),
               ),
             }
           : run,

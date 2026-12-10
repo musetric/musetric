@@ -49,6 +49,7 @@ describe('a try of a loop that the host sings into its own memory', () => {
     expect(readAll(live[1])).toEqual({
       startFrame: 200,
       frameCount: 3,
+      shift: 0,
       samples: [0.25, 0, 0.5],
     });
 

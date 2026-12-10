@@ -139,6 +139,8 @@ pub(super) struct Recording {
     gather: Option<Gather>,
     rising: usize,
     ahead: f64,
+    chain: f64,
+    moved: f64,
 }
 
 #[expect(
@@ -220,6 +222,8 @@ impl Recording {
             gather: None,
             rising: 0,
             ahead: 0.0,
+            chain: 0.0,
+            moved: 0.0,
         }
     }
 
@@ -356,7 +360,7 @@ impl Recording {
         self.rising = FADE;
         let tail = mem::take(&mut self.tail);
         let head = mem::take(&mut self.head);
-        let wanted = -to_shift(ahead / run.tempo);
+        let wanted = -to_shift((ahead + self.moved) / run.tempo);
         let lag = join::find_lag(&tail, &head, wanted, &mut self.scores);
         self.ahead = ahead + shift_to_f64(lag.shift()) * run.tempo;
         for sample in join::blend(&tail, &head, lag) {
@@ -387,6 +391,12 @@ impl Recording {
     }
 
     fn begin_run(&mut self, run: Run) {
+        let ended = self.run.place(self.write_offset);
+        let begins = run.place(0.0);
+        if self.write_offset <= 0.0 || (begins - ended).abs() >= 1.0 {
+            self.chain = begins;
+            self.moved = 0.0;
+        }
         self.run = run;
         self.ahead = 0.0;
         self.write_offset = 0.0;
@@ -612,6 +622,12 @@ impl Recording {
     pub(super) fn resume(&mut self, frame: f64, placement: &Placement) {
         if self.active && !self.pass && self.drain_left.is_none() && !self.turns.waits() {
             self.begin(frame, placement);
+        }
+    }
+
+    pub(super) fn move_run(&mut self, start_frame: f64, shift: f64) {
+        if self.active && (start_frame - self.chain).abs() < 0.5 {
+            self.moved = shift;
         }
     }
 

@@ -1,4 +1,4 @@
-import { type HeldRun, type HeldTake } from './takePages.worker.js';
+import { goesOn, type HeldTake, laidStart } from './takePages.worker.js';
 
 const fadeFrames = 256;
 
@@ -25,10 +25,6 @@ const recordedAt = (
   const at = Math.round((songFrame - piece.songStartFrame) / piece.tempo);
   return at >= 0 && at < piece.frameCount ? at : undefined;
 };
-
-const goesOn = (earlier: HeldRun, later: HeldRun, tempo: number): boolean =>
-  Math.abs(earlier.startFrame + earlier.frameCount * tempo - later.startFrame) <
-  1;
 
 export type TakeUnder<Piece extends UnderPiece> = {
   pieces: Piece[];
@@ -68,7 +64,7 @@ const soundUnder = async <Piece extends UnderPiece>(
       const run = take.runs[index];
       const at = recordedAt(
         {
-          songStartFrame: run.startFrame,
+          songStartFrame: laidStart(run),
           tempo: take.tempo,
           frameCount: run.frameCount,
         },
@@ -168,7 +164,7 @@ export const readCrossed = async <Piece extends UnderPiece>(
     }
     const songFrames = Array.from(
       { length: last - first },
-      (_, index) => run.startFrame + (first + index) * take.tempo,
+      (_, index) => laidStart(run) + (first + index) * take.tempo,
     );
     const sounding = await soundUnder(below, songFrames);
     for (let frame = first; frame < last; frame += 1) {

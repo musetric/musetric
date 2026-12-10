@@ -218,6 +218,9 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
       flushRecording: () => {
         send(commandWords.flushRecording());
       },
+      moveRun: (message) => {
+        send(commandWords.moveRun(message));
+      },
       measure: (message) => {
         bridge
           .measure(undefined, message.fault !== undefined)

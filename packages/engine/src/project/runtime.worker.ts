@@ -71,6 +71,11 @@ export const createProjectWorkerRuntime = (
         recordingList.applyEvent(event, finishedTakeId);
         return;
       }
+      if (event.type === 'recording.runMoved') {
+        const { sessionId: takeId, startFrame, shift } = event;
+        hostedTakes.move(takeId, startFrame, shift);
+        port.methods.runMoved({ takeId, startFrame, shift });
+      }
       if (event.type === 'recording.finished' && !event.unsaved) {
         showSavedTake(event.sessionId);
       }
@@ -88,6 +93,9 @@ export const createProjectWorkerRuntime = (
     },
     onTakeRefused: (takeId, reason) => {
       port.methods.takeRefused({ takeId, reason });
+    },
+    onTakeMoved: (take) => {
+      audio.holdTake(take);
     },
   });
 

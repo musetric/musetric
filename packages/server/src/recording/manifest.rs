@@ -44,6 +44,8 @@ pub(crate) struct TakeManifest {
 pub(crate) struct ManifestRun {
     pub(crate) blob_id: String,
     pub(crate) start_frame: i64,
+    #[serde(default)]
+    pub(crate) shift: i64,
     pub(crate) frame_count: i64,
 }
 
@@ -280,7 +282,7 @@ async fn recover_take(
             piece: RecordingPiece {
                 blob_id: run.blob_id.clone(),
                 layer: RecordingLayer::Fresh,
-                song_start_frame: run.start_frame,
+                song_start_frame: run.start_frame + run.shift,
                 frame_count,
                 tempo: manifest.tempo,
                 transpose: manifest.transpose,

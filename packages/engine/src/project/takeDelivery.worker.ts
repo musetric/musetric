@@ -53,6 +53,7 @@ export type TakeEvent = Extract<
     type:
       | 'recording.started'
       | 'recording.resumed'
+      | 'recording.runMoved'
       | 'recording.finished'
       | 'error';
   }
@@ -78,12 +79,13 @@ export type TakeDeliveryOptions = {
   onRefused: (takeId: string, reason: TakeRefusal) => void;
   onDelivered: () => void;
   onRestored: (cut: boolean) => void;
+  onMoved: (take: HeldTake) => void;
 };
 
 export const createTakeDelivery = (
   options: TakeDeliveryOptions,
 ): TakeDelivery => {
-  const { realtime, onRefused, onDelivered, onRestored } = options;
+  const { realtime, onRefused, onDelivered, onRestored, onMoved } = options;
   let takes: Take[] = [];
   let restoring: { cut: boolean } | undefined = undefined;
 
@@ -183,7 +185,7 @@ export const createTakeDelivery = (
   return {
     begin: (start, onChunk) => {
       const { port: streamPort, ...format } = start;
-      const pages = createTakePages(start.sampleRate);
+      const pages = createTakePages(start.sampleRate, start.tempo);
       takes.push({
         start: format,
         pages,
@@ -233,6 +235,19 @@ export const createTakeDelivery = (
       }
     },
     apply: (event) => {
+      if (event.type === 'recording.runMoved') {
+        const moved = takes.find(
+          (item) => item.start.takeId === event.sessionId,
+        );
+        if (
+          moved?.pages.move(event.startFrame, event.shift) &&
+          moved.finishing &&
+          takes.findLast((item) => item.finishing) === moved
+        ) {
+          onMoved(toHeldTake(moved));
+        }
+        return;
+      }
       const take = takes.at(0);
       if (!take) {
         return;
