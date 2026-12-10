@@ -11,7 +11,8 @@ use std::{
 };
 
 use musetric_dsp::{
-    microphone::AndroidBuiltInMicrophone, player::Input, render::QUANTUM, seam::Seam,
+    gap::silent_frames, microphone::AndroidBuiltInMicrophone, player::Input, render::QUANTUM,
+    seam::Seam,
 };
 
 pub use self::clock::{CaptureClock, Captured, Moment};
@@ -59,6 +60,7 @@ pub trait Reader: Send {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Losses {
     pub lost_frames: u64,
+    pub silent_frames: u64,
     pub late_frames: u64,
     pub jumps: u64,
 }
@@ -69,6 +71,7 @@ struct Shared {
     ready: AtomicBool,
     sounding: AtomicBool,
     lost_frames: AtomicU64,
+    silent_frames: AtomicU64,
     late_frames: AtomicU64,
     jumps: AtomicU64,
 }
@@ -99,6 +102,7 @@ pub fn capture(options: CaptureOptions) -> (Box<Capture>, CaptureClock) {
         ended: None,
         passed: 0.0,
         lost: 0.0,
+        silent: 0.0,
         late: 0.0,
         jumps: 0,
         seam: Seam::default(),
@@ -135,6 +139,7 @@ pub struct Capture {
     ended: Option<f64>,
     passed: f64,
     lost: f64,
+    silent: f64,
     late: f64,
     jumps: u64,
     seam: Seam,
@@ -164,6 +169,7 @@ impl Capture {
         let sounding = self.sound(heard);
         self.shared.sounding.store(sounding > 0, Ordering::Relaxed);
         tell(&self.shared.lost_frames, self.lost);
+        tell(&self.shared.silent_frames, self.silent);
         tell(&self.shared.late_frames, self.late);
         self.shared.jumps.store(self.jumps, Ordering::Relaxed);
         if sounding == 0 {
@@ -250,6 +256,7 @@ impl Capture {
         for heard in self.read[..read.count].split(|sample| !is_sound(*sample)) {
             let stored = section.store(frame, heard);
             self.lost += stored.lost;
+            self.silent += stored.silent;
             self.late += stored.late;
             self.jumps += u64::from(stored.restarted);
             frame += frames_of(heard) + 1;
@@ -352,8 +359,10 @@ impl Capture {
         };
         let silence = (from - ended).max(0.0);
         let late = (passed + (from - begins).floor()).clamp(0.0, silence);
+        let lost = silence - late;
         self.late += late;
-        self.lost += silence - late;
+        self.lost += lost;
+        self.silent += silent_frames(lost);
         self.jumps += u64::from(ended - begins > DOUBT_FRAMES);
     }
 }
