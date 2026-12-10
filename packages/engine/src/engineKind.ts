@@ -10,6 +10,7 @@ import {
   type OutputClockBasis,
   readOutputClockBasis,
 } from './audioOutput/outputClockBasis.js';
+import { readOutputRests } from './audioOutput/outputRest.js';
 import { type EngineAudioSession } from './audioSession/engineAudioSession.js';
 import { type CalibrationAudio } from './calibration/audio.js';
 import { createWorkletCalibration } from './calibration/worklet.js';
@@ -44,10 +45,14 @@ export const createBrowserEngineParts = (
   getContext: () => AudioContext,
 ): EngineKindParts => {
   const outputClockBasis = readOutputClockBasis();
+  const outputClock = createEngineOutputClock(getContext(), outputClockBasis);
+  if (!readOutputRests()) {
+    outputClock.keepRunning();
+  }
   return {
     kind: 'browser',
     card: 'page',
-    outputClock: createEngineOutputClock(getContext(), outputClockBasis),
+    outputClock,
     outputClockBasis,
     createAudioOutput: (routesOutputBySystem) =>
       createEngineAudioOutput(getContext(), routesOutputBySystem),
