@@ -1,44 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { type Heard } from '../outputClockBasis.js';
 import { createOutputContextOffset } from '../outputContextOffset.js';
 
-const heardAt = (performanceMs: number, reported = true): Heard => ({
-  contextTime: 1,
-  performanceMs,
-  reported,
-  standing: false,
-});
-
 describe('offset of currentTime to the wall', () => {
-  it('drops what it read before the timestamp of the output first moves after a start', () => {
+  it('keeps every reading while currentTime renders, though it falls 40 ms', () => {
     const contextOffset = createOutputContextOffset();
-    contextOffset.restart();
-    contextOffset.push(heardAt(100), 0.056);
-    contextOffset.push(heardAt(100), 0.03);
-    expect(contextOffset.read()).toBeCloseTo(0.043, 6);
-    contextOffset.push(heardAt(180), 0);
-    contextOffset.push(heardAt(260), 0.002);
-    expect(contextOffset.read()).toBeCloseTo(0.001, 6);
+    contextOffset.push(1, 0);
+    contextOffset.push(1.08, 0.1);
+    contextOffset.push(1.16, 0.2);
+    expect(contextOffset.read()).toBeCloseTo(0.98, 6);
   });
 
-  it('keeps what it read when the output tells no timestamp', () => {
+  it('starts again from a reading 60 ms below the highest, since currentTime stood between them', () => {
     const contextOffset = createOutputContextOffset();
-    contextOffset.restart();
-    contextOffset.push(heardAt(100, false), 0.01);
-    contextOffset.push(heardAt(200, false), 0.02);
-    contextOffset.push(heardAt(300, false), 0.03);
-    expect(contextOffset.read()).toBeCloseTo(0.02, 6);
+    contextOffset.push(1, 0);
+    contextOffset.push(1.1, 0.1);
+    contextOffset.push(1.14, 0.2);
+    contextOffset.push(1.25, 0.3);
+    expect(contextOffset.read()).toBeCloseTo(0.945, 6);
   });
 
-  it('waits for the timestamp to move again after the next start', () => {
+  it('keeps only the last reading while currentTime stands 50 ms or more, and starts again once it renders', () => {
     const contextOffset = createOutputContextOffset();
-    contextOffset.restart();
-    contextOffset.push(heardAt(100), 0.01);
-    contextOffset.push(heardAt(200), 0.01);
-    contextOffset.restart();
-    contextOffset.push(heardAt(300), 0.05);
-    contextOffset.push(heardAt(300), 0.03);
-    contextOffset.push(heardAt(400), 0.02);
-    expect(contextOffset.read()).toBeCloseTo(0.02, 6);
+    contextOffset.push(1.1, 0);
+    contextOffset.push(1.1, 0.03);
+    contextOffset.push(1.1, 0.06);
+    contextOffset.push(1.1, 0.08);
+    expect(contextOffset.read()).toBeCloseTo(1.02, 6);
+    contextOffset.push(1.12, 0.09);
+    contextOffset.push(1.22, 0.19);
+    expect(contextOffset.read()).toBeCloseTo(1.03, 6);
   });
 });

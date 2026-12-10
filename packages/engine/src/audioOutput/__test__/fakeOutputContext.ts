@@ -18,8 +18,9 @@ export const createFakeContext = (quantum = 0) => {
   let reporting = true;
   let outputLatency = 0.05;
   let lateStateEvents = false;
-  let standing: { elapsed: number; timestamp: AudioTimestamp } | undefined =
-    undefined;
+  let standing:
+    | { elapsed: number; timestamp: AudioTimestamp | undefined }
+    | undefined = undefined;
   const readElapsed = () => {
     if (state !== 'running') {
       return 0;
@@ -120,8 +121,11 @@ export const createFakeContext = (quantum = 0) => {
     lose: (seconds: number) => {
       frozenTime -= seconds;
     },
-    stand: () => {
-      standing = { elapsed: readElapsed(), timestamp: readTimestamp() };
+    stand: (timestamp: 'stands' | 'moves' = 'stands') => {
+      standing = {
+        elapsed: readElapsed(),
+        timestamp: timestamp === 'stands' ? readTimestamp() : undefined,
+      };
     },
     move: () => {
       if (standing) {

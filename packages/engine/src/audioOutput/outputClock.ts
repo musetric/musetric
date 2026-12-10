@@ -83,7 +83,7 @@ export const createEngineOutputClock = (
   const followRender = (nowMs: number) => {
     const state = render.observe(context.currentTime, nowMs);
     if (state === 'starts') {
-      contextOffset.restart();
+      contextOffset.clear();
     }
     return state !== 'stands';
   };
@@ -173,11 +173,11 @@ export const createEngineOutputClock = (
     if (!followRender(nowMs)) {
       return;
     }
-    const heard = readHeard(context, nowMs);
     contextOffset.push(
-      heard,
-      context.currentTime - (performance.timeOrigin + nowMs) / 1000,
+      context.currentTime,
+      (performance.timeOrigin + nowMs) / 1000,
     );
+    const heard = readHeard(context, nowMs);
     reportedLatency = readReportedLatency(context) ?? reportedLatency;
     standing = heard.standing;
     if (heard.reported !== reported) {

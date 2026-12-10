@@ -28,7 +28,7 @@ afterEach(() => {
 const standMs = 900;
 const caughtUpSeconds = 0.87;
 const timestampDelay = 0.03;
-const renderedAheadSeconds = 0.056;
+const renderedAheadSeconds = 0.1;
 
 const resumeStanding = async () => {
   const fakeContext = createFakeContext();
@@ -86,7 +86,7 @@ describe('engine output clock right after a rest resumes', () => {
     expect(settled).toBe(true);
   });
 
-  it('hears within a millisecond once its output plays after a rest, though currentTime ran 56 ms ahead of the wall and stood before that', async () => {
+  it('hears within a millisecond once its output plays after a rest, though currentTime ran 100 ms ahead of the wall and stood while its timestamps moved', async () => {
     const fakeContext = createFakeContext();
     const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
     await vi.advanceTimersByTimeAsync(3000);
@@ -98,7 +98,7 @@ describe('engine output clock right after a rest resumes', () => {
     await vi.advanceTimersByTimeAsync(resumeMs);
     await waking;
     fakeContext.lose(-renderedAheadSeconds);
-    fakeContext.stand();
+    fakeContext.stand('moves');
     await vi.advanceTimersByTimeAsync(renderedAheadSeconds * 1000);
     fakeContext.move();
     for (let step = 0; step < 12; step += 1) {
