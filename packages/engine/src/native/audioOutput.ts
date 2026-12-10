@@ -23,6 +23,7 @@ export const createNativeAudioOutput = (
         }
       : undefined,
     supportsDeviceSelection: false,
+    decidesOutputChanges: true,
     getDeviceId: () => undefined,
     setDeviceId: async () => Promise.resolve(),
     play: async () => Promise.resolve(),

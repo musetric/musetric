@@ -22,6 +22,15 @@ from the frontend. What the player must do for the user is in headquarters'
 | `measure`      | The taps of the measure build, behind `frontendMeasure`: what crosses the protocol, and the raw capture                                                                                                |
 | `native`       | The native engine of the apps, in an app that marks the page with it: the bridge to it over Tauri, the runtime that answers the player as the worklet does, its microphone and takes, its output clock |
 
+When the output changes, playback stops for an output that is gone and follows
+one that took over, and a take stops with it either way
+([player.md](https://github.com/musetric/headquarters/blob/main/player.md),
+[#1683](https://github.com/musetric/musetric/issues/1683)). The native engine
+decides that itself and the page only follows it, and a take it stops ends with
+the reason `output`; for the browser engine the page decides when it reads the
+devices again (`calibration/index.ts`), and tells a lost output by the one it
+resolved before missing from the list.
+
 A worker that rests between its uses holds the timer of
 `common/awakeWorker.worker.ts` while it is in use
 ([#1534](https://github.com/musetric/musetric/issues/1534)).

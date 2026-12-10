@@ -92,13 +92,28 @@ const resetLostDevices = async (
   });
 };
 
+export type OutputChange = 'lost' | 'takenOver';
+
+const readOutputChange = (
+  previousOutputDeviceId: string | undefined,
+  devices: AudioDevice[],
+): OutputChange => {
+  const stays = getRealAudioOutputDevices(devices).some(
+    (device) => device.deviceId === previousOutputDeviceId,
+  );
+  return previousOutputDeviceId === undefined || stays ? 'takenOver' : 'lost';
+};
+
 export type CalibrationDevicesOptions = {
   store: Store<EngineState>;
   audioOutput: EngineAudioOutput;
   audioSession: EngineAudioSession;
   onInitialDevicePair: (devicePairKey: string) => void;
   onDeviceLost: (devicePairKey: string) => void;
-  onActiveDeviceChanged: (devicePairKey: string) => void;
+  onActiveDeviceChanged: (
+    devicePairKey: string,
+    outputChange: OutputChange | undefined,
+  ) => void;
 };
 
 export type CalibrationDevices = {
@@ -139,10 +154,12 @@ export const createCalibrationDevices = (
       nextOutputDevice,
     );
     const isInitial = !initialized;
-    const activeDeviceChanged =
-      initialized &&
-      (previousInputDeviceId !== nextInputDevice?.deviceId ||
-        previousOutputDeviceId !== nextOutputDevice?.deviceId);
+    const inputChanged =
+      initialized && previousInputDeviceId !== nextInputDevice?.deviceId;
+    const outputChange =
+      initialized && previousOutputDeviceId !== nextOutputDevice?.deviceId
+        ? readOutputChange(previousOutputDeviceId, devices)
+        : undefined;
 
     store.update((draft) => {
       draft.audioDevices = devices;
@@ -152,8 +169,8 @@ export const createCalibrationDevices = (
       onInitialDevicePair(nextDevicePairKey);
     }
 
-    if (activeDeviceChanged) {
-      onActiveDeviceChanged(nextDevicePairKey);
+    if (inputChanged || outputChange) {
+      onActiveDeviceChanged(nextDevicePairKey, outputChange);
     }
 
     const deviceLost =

@@ -49,6 +49,7 @@ pub(super) enum Refusal {
     Failed,
     Ended,
     Microphone,
+    Output,
 }
 
 #[derive(Serialize)]
@@ -83,6 +84,7 @@ fn refusal_of(ended: Result<TakeEnd, TakeRefusal>, cut: Option<&Cut>) -> Option<
 pub(super) const fn name_cut(cut: &Cut) -> Refusal {
     match cut {
         Cut::Microphone(_) => Refusal::Microphone,
+        Cut::Output => Refusal::Output,
         _ => Refusal::Ended,
     }
 }
