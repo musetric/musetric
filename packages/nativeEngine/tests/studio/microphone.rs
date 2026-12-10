@@ -115,12 +115,12 @@ fn keeps_the_sound_of_a_lost_microphone_to_its_last_frames() {
 
 #[test]
 fn ends_a_take_at_once_when_the_system_takes_the_microphone() {
-    let studio = Studio::<54>::open();
+    let studio = Studio::<55>::open();
     studio.native.microphone().lose("nothing is open");
     let opened = studio.listen().expect("the microphone opens");
     let shelf = studio.record(opened.latency_frames).expect("a take starts");
     shelf.wait_for_frames(1_000);
-    let sung = STAGE[54].unplug();
+    let sung = STAGE[55].unplug();
     let asked = Instant::now();
     studio.native.microphone().lose("the Mac goes to sleep");
     let lost = studio.lost.recv_timeout(Duration::from_secs(2));
