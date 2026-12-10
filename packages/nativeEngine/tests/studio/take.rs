@@ -33,7 +33,7 @@ fn record<const N: usize>() -> Session<N> {
 fn cut_by(cut: Cut) -> TakeReport {
     TakeReport {
         cut: Some(cut),
-        gaps: Vec::new(),
+        ..TakeReport::default()
     }
 }
 
@@ -210,7 +210,7 @@ fn names_the_place_of_the_frames_a_device_lost() {
     session.shelf.wait_for_frames(12_000);
     let flush = session.studio.send(PlayerCommandKind::FlushRecording, &[]);
     flush.expect("the take ends");
-    let TakeReport { cut, gaps } = session.shelf.report();
+    let TakeReport { cut, gaps, .. } = session.shelf.report();
     assert_eq!(cut, None);
     let [gap] = gaps[..] else {
         panic!("one place, not {gaps:?}");
@@ -236,7 +236,7 @@ fn names_the_place_of_the_frames_that_came_too_late() {
     session.shelf.wait_for_frames(4_000);
     let flush = session.studio.send(PlayerCommandKind::FlushRecording, &[]);
     flush.expect("the take ends");
-    let TakeReport { cut, gaps } = session.shelf.report();
+    let TakeReport { cut, gaps, .. } = session.shelf.report();
     assert_eq!(cut, None);
     let [Gap { offset, frames, .. }] = gaps[..] else {
         panic!("one place, not {gaps:?}");

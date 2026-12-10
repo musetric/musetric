@@ -14,6 +14,7 @@ use musetric_dsp::{
 };
 
 use crate::{
+    capture::Losses,
     input::Microphone,
     messenger::{Page, Shared},
     output::SAMPLE_RATE,
@@ -50,6 +51,8 @@ pub struct Gap {
 pub struct TakeReport {
     pub cut: Option<Cut>,
     pub gaps: Vec<Gap>,
+    pub clamped_frames: u64,
+    pub broken_frames: u64,
 }
 
 impl TakeReport {
@@ -104,6 +107,13 @@ struct Unheard {
 }
 
 impl Unheard {
+    const fn lost(losses: Losses) -> Self {
+        Self {
+            frames: losses.lost_frames,
+            silent: losses.silent_frames,
+        }
+    }
+
     fn absent(frames: u32) -> Self {
         Self {
             frames: u64::from(frames),
@@ -135,14 +145,14 @@ struct Running {
     store: Box<dyn TakeStore>,
     started: bool,
     run: (u32, u32),
-    lost: Unheard,
+    losses: Losses,
     silence: Silence,
     report: TakeReport,
     cut_at: Option<Instant>,
 }
 
 impl Running {
-    fn write(&mut self, chunk: Chunk, lost: Unheard) {
+    fn write(&mut self, chunk: Chunk, losses: Losses) {
         let Chunk {
             start_frame,
             offset,
@@ -150,10 +160,14 @@ impl Running {
         } = chunk;
         let (run, written) = self.run;
         let reached = if run == start_frame { written } else { 0 };
+        let before = mem::replace(&mut self.losses, losses);
         let silence = Silence {
             absent: Unheard::absent(offset.saturating_sub(reached)),
-            lost: lost.since(mem::replace(&mut self.lost, lost)),
+            lost: Unheard::lost(losses).since(Unheard::lost(before)),
         };
+        let report = &mut self.report;
+        report.clamped_frames += losses.clamped_frames.saturating_sub(before.clamped_frames);
+        report.broken_frames += losses.broken_frames.saturating_sub(before.broken_frames);
         if silence.absent.frames > 0 || silence.lost.frames > 0 {
             self.note((start_frame, offset.min(reached)), silence);
         }
@@ -284,23 +298,19 @@ impl Recorder {
     }
 
     fn write(&mut self, chunk: Chunk) {
-        let lost = self.lost();
+        let losses = self.losses();
         if let Some(running) = self.takes.iter_mut().find(|running| running.started) {
             let count = chunk.samples.len() as u64;
             self.links
                 .shared
                 .take_frames
                 .fetch_add(count, Ordering::Relaxed);
-            running.write(chunk, lost);
+            running.write(chunk, losses);
         }
     }
 
-    fn lost(&self) -> Unheard {
-        let counts = self.links.microphone.counts().unwrap_or_default();
-        Unheard {
-            frames: counts.losses.lost_frames,
-            silent: counts.losses.silent_frames,
-        }
+    fn losses(&self) -> Losses {
+        self.links.microphone.counts().unwrap_or_default().losses
     }
 
     fn finish(&mut self, over: impl Fn(&Running) -> bool) {
@@ -365,7 +375,7 @@ impl Recorder {
             store,
             started: false,
             run: (0, 0),
-            lost: self.lost(),
+            losses: self.losses(),
             silence: Silence::default(),
             report: TakeReport::default(),
             cut_at: None,
@@ -461,7 +471,8 @@ fn seconds_of(frames: u64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Chunk, Gap, Running, Silence, TakeReport, TakeStore, Unheard};
+    use super::{Chunk, Gap, Running, Silence, TakeReport, TakeStore};
+    use crate::capture::Losses;
 
     struct Nowhere;
 
@@ -479,18 +490,22 @@ mod tests {
         fn finish(self: Box<Self>, _: TakeReport) {}
     }
 
-    #[test]
-    fn tells_a_silence_once_whether_it_is_lost_or_absent_or_both() {
-        let mut running = Running {
+    fn running(losses: Losses) -> Running {
+        Running {
             take: 1.0,
             store: Box::new(Nowhere),
             started: true,
             run: (0, 0),
-            lost: Unheard::default(),
+            losses,
             silence: Silence::default(),
             report: TakeReport::default(),
             cut_at: None,
-        };
+        }
+    }
+
+    #[test]
+    fn tells_a_silence_once_whether_it_is_lost_or_absent_or_both() {
+        let mut running = running(Losses::default());
         for (start_frame, offset, lost_frames) in
             [(7, 0, 0), (7, 150, 0), (7, 250, 480), (8, 40, 490)]
         {
@@ -499,11 +514,11 @@ mod tests {
                 offset,
                 samples: vec![0.0; 100],
             };
-            let lost = Unheard {
-                frames: lost_frames,
-                silent: 0,
+            let losses = Losses {
+                lost_frames,
+                ..Losses::default()
             };
-            running.write(chunk, lost);
+            running.write(chunk, losses);
         }
         let told = [
             Gap {
@@ -520,5 +535,31 @@ mod tests {
             },
         ];
         assert_eq!(running.report.gaps, told);
+    }
+
+    #[test]
+    fn counts_the_samples_the_capture_clamped_or_silenced_during_the_take() {
+        let before = Losses {
+            clamped_frames: 3,
+            broken_frames: 1,
+            ..Losses::default()
+        };
+        let mut running = running(before);
+        for (offset, clamped_frames, broken_frames) in [(0, 3, 1), (100, 5, 1), (200, 5, 4)] {
+            let chunk = Chunk {
+                start_frame: 7,
+                offset,
+                samples: vec![0.0; 100],
+            };
+            let losses = Losses {
+                clamped_frames,
+                broken_frames,
+                ..Losses::default()
+            };
+            running.write(chunk, losses);
+        }
+        let report = running.report;
+        assert_eq!((report.clamped_frames, report.broken_frames), (2, 3));
+        assert_eq!(report.gaps, []);
     }
 }
