@@ -6,6 +6,8 @@
 mod calibration;
 #[cfg(target_os = "ios")]
 mod devices;
+#[cfg(not(target_os = "android"))]
+mod inputs;
 mod loop_tries;
 mod microphone;
 mod monitoring;
@@ -28,13 +30,15 @@ use serde_json::{Value, json};
 use tauri::{
     AppHandle, Manager, RunEvent, Runtime, WindowEvent,
     ipc::Channel,
-    plugin::{Builder, TauriPlugin},
+    plugin::{Builder, PluginApi, TauriPlugin},
 };
 
 use crate::{MAIN_WINDOW, blocking::blocking};
 
 #[cfg(feature = "measure")]
 use tauri::ipc::InvokeResponseBody;
+#[cfg(target_os = "android")]
+use tauri::plugin::PluginHandle;
 
 #[cfg(target_vendor = "apple")]
 use crate::now_playing;
@@ -46,6 +50,10 @@ use musetric_native_engine::apple::interruptions::Interruptions as SystemWatch;
 use musetric_native_engine::apple::sleep::Sleep as SystemWatch;
 
 const PLUGIN_NAME: &str = "engine";
+#[cfg(target_os = "android")]
+const ANDROID_PACKAGE: &str = "com.musetric.client";
+#[cfg(target_os = "android")]
+const ANDROID_PLUGIN: &str = "EnginePlugin";
 const PAGE_MARK: &str = "window.musetricNativeEngine = true;";
 const NANOS_PER_MS: f64 = 1_000_000.0;
 const POISONED: &str = "the native engine's state is poisoned";
@@ -56,6 +64,9 @@ const STEM_MASTERS: [MasterType; 3] = [
     MasterType::Backing,
     MasterType::Instrumental,
 ];
+
+#[cfg(target_os = "android")]
+struct AndroidPlugin<R: Runtime>(PluginHandle<R>);
 
 struct Host<R: Runtime>(AppHandle<R>);
 
@@ -531,6 +542,28 @@ fn close_with_the_page<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
     }
 }
 
+#[cfg(target_os = "android")]
+fn register_android_plugin<R: Runtime>(
+    app: &AppHandle<R>,
+    api: &PluginApi<R, ()>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let handle = api.register_android_plugin(ANDROID_PACKAGE, ANDROID_PLUGIN)?;
+    app.manage(AndroidPlugin(handle));
+    Ok(())
+}
+
+#[cfg(not(target_os = "android"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "Android registers the plugin that answers the system's inputs here, which may fail"
+)]
+const fn register_android_plugin<R: Runtime>(
+    _: &AppHandle<R>,
+    _: &PluginApi<R, ()>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    Ok(())
+}
+
 pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new(PLUGIN_NAME)
         .js_init_script(PAGE_MARK)
@@ -574,11 +607,15 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             #[cfg(target_os = "ios")]
             devices::microphone_access,
             #[cfg(target_os = "ios")]
-            devices::open_microphone_settings
+            devices::open_microphone_settings,
+            #[cfg(not(target_os = "android"))]
+            inputs::prepare_input,
+            #[cfg(not(target_os = "android"))]
+            inputs::output_volume
         ])
         .setup(|app, api| {
             app.manage(Engine::default());
-            monitoring::follow_routes(app, &api)?;
+            register_android_plugin(app, &api)?;
             #[cfg(target_os = "ios")]
             app.manage(devices::Watched::default());
             #[cfg(target_vendor = "apple")]

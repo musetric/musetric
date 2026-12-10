@@ -16,9 +16,20 @@ const devicesSchema = z.object({
   inputs: z.array(nativePortSchema),
   defaultInput: z.string().optional(),
   outputs: z.array(nativePortSchema),
+  defaultOutput: z.string().optional(),
 });
 
 const accessSchema = z.boolean();
+
+const phoneSchema = z.object({
+  model: z.string(),
+  builtInIds: z.array(z.string()),
+});
+
+const volumeSchema = z.object({
+  volume: z.number(),
+  steps: z.number(),
+});
 
 export const createEngineDevices = (
   web: EngineAudioSession,
@@ -26,7 +37,7 @@ export const createEngineDevices = (
   const deviceChanges = createNativeDeviceChanges();
   let lastListedOutputs: NativePort[] = [];
   void call('watch_devices', {
-    onChange: new Channel<null>(deviceChanges.notify),
+    onChange: new Channel<unknown>(deviceChanges.notify),
   }).catch((error: unknown) => {
     console.error('Failed to watch the audio devices', error);
   });
@@ -36,9 +47,8 @@ export const createEngineDevices = (
     openMicrophone: async () =>
       Promise.reject(new Error('The native engine opens the microphone')),
     enumerateDevices: async () => {
-      const { inputs, defaultInput, outputs } = devicesSchema.parse(
-        await call('audio_devices'),
-      );
+      const { inputs, defaultInput, outputs, defaultOutput } =
+        devicesSchema.parse(await call('audio_devices'));
       if (outputs.length > 0) {
         lastListedOutputs = outputs;
       }
@@ -47,7 +57,7 @@ export const createEngineDevices = (
         ...toNativeAudioDevices(
           'audiooutput',
           lastListedOutputs,
-          lastListedOutputs[0]?.id,
+          defaultOutput ?? lastListedOutputs[0]?.id,
         ),
       ];
     },
@@ -55,7 +65,11 @@ export const createEngineDevices = (
     checkMicrophoneAccess: async () =>
       accessSchema.parse(await call('microphone_access')),
     prepareNativeInput: async () =>
-      Promise.resolve({ model: '', builtInIds: [] }),
+      phoneSchema.parse(await call('prepare_input')),
+    readOutputVolume: async () =>
+      volumeSchema.nullable().parse(await call('output_volume')) ?? undefined,
+    writeOutputVolume: async (volume) =>
+      volumeSchema.parse(await call('set_output_volume', { volume })),
     readMicrophoneDenial: (error) =>
       error instanceof Error && error.message === microphoneAccessDenied
         ? 'app'
