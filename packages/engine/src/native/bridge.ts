@@ -7,8 +7,14 @@ import {
   recordingLatencyCalibrationClickVerdicts,
   recordingLatencyCalibrationOutcomeKinds,
 } from '../calibration/protocol.cross.js';
+import { type MonitoringBridge } from '../monitoring/protocol.js';
 import { type HostedTakeStart } from '../project/protocol.cross.js';
 import { type EngineRange } from '../protocol.cross.js';
+import {
+  createMonitoringBridge,
+  monitoringLostSchema,
+  monitoringSchema,
+} from './monitoringBridge.js';
 
 const openedSchema = z.object({
   output: z.string(),
@@ -107,6 +113,8 @@ const eventSchema = z.union([
     microphone: z.number(),
     reason: z.string(),
   }),
+  monitoringSchema,
+  monitoringLostSchema,
   calibrationSchema,
   takeEndedSchema,
   loopTryEndedSchema,
@@ -223,7 +231,7 @@ export type NativeTakeStart = HostedTakeStart & {
   frameCount: number;
 };
 
-export type NativeBridge = {
+export type NativeBridge = MonitoringBridge & {
   open: () => Promise<NativeOpened>;
   close: () => Promise<void>;
   listen: (listener: (event: NativeEvent) => void) => () => void;
@@ -261,9 +269,25 @@ export type NativeBridge = {
 export const createNativeBridge = (): NativeBridge => {
   const request = createRequest();
   const requestInput = createRequest();
+  const requestMonitoring = createRequest();
   const listeners = new Set<(event: NativeEvent) => void>();
-  let measureGain: number | undefined = undefined;
+  const listen = (listener: (event: NativeEvent) => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+  const openedListeners = new Set<() => void>();
+  const listenOpened = (listener: () => void) => {
+    openedListeners.add(listener);
+    return () => {
+      openedListeners.delete(listener);
+    };
+  };
+  let measureGain: number | undefined =
+    import.meta.env.frontendMeasure === 'true' ? 1 : undefined;
   return {
+    ...createMonitoringBridge(requestMonitoring, listen, listenOpened),
     open: async () => {
       const channel = new Channel<unknown>();
       channel.onmessage = (message) => {
@@ -279,6 +303,9 @@ export const createNativeBridge = (): NativeBridge => {
       const opened = openedSchema.parse(
         await request('open', { onEvent: channel }),
       );
+      for (const listener of openedListeners) {
+        listener();
+      }
       if (measureGain !== undefined) {
         await request('measure', { gain: measureGain, fault: false });
       }
@@ -287,12 +314,7 @@ export const createNativeBridge = (): NativeBridge => {
     close: async () => {
       await request('close');
     },
-    listen: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    listen,
     command: async (words) => {
       await request('command', { words });
     },

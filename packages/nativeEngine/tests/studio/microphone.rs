@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use musetric_dsp::player::PlayerEventKind;
+use musetric_dsp::{join::FADE, player::PlayerEventKind};
 use musetric_native_engine::{
     capture::Losses,
     input::{InputRequest, Phone},
@@ -31,10 +31,15 @@ fn expect_in_place<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {
         bursts >= 1.0 && (silent - bursts * BURST as f64).abs() < 0.5,
         "the speaker played {silent} frames before the engine's first, not whole silent bursts"
     );
+    let faded = u32::try_from(FADE).expect("a fade is short");
     for chunk in held(&shelf.chunks).iter() {
-        let laid = f64::from(chunk.start_frame) + f64::from(chunk.offset);
+        let unfaded = faded.saturating_sub(chunk.offset);
+        let Some(sample) = chunk.samples.get(unfaded as usize) else {
+            continue;
+        };
+        let laid = f64::from(chunk.start_frame) + f64::from(chunk.offset + unfaded);
         let heard = first_sound + line[4] + laid - line[2];
-        let captured = f64::from(chunk.samples[0]) / f64::from(CODE);
+        let captured = f64::from(*sample) / f64::from(CODE);
         assert!(
             (captured - heard).abs() < 10.0,
             "sung at {heard}, laid from {captured}"
@@ -103,6 +108,32 @@ fn keeps_the_sound_of_a_lost_microphone_to_its_last_frames() {
     assert!(
         (last as f64 - kept).abs() < 10.0,
         "sung to {last}, kept to {kept}"
+    );
+    let again = studio.record(opened.latency_frames).map(|_| ());
+    assert_eq!(again, Err("no microphone is open".to_owned()));
+}
+
+#[test]
+fn ends_a_take_at_once_when_the_system_takes_the_microphone() {
+    let studio = Studio::<55>::open();
+    studio.native.microphone().lose("nothing is open");
+    let opened = studio.listen().expect("the microphone opens");
+    let shelf = studio.record(opened.latency_frames).expect("a take starts");
+    shelf.wait_for_frames(1_000);
+    let sung = STAGE[55].unplug();
+    let asked = Instant::now();
+    studio.native.microphone().lose("the Mac goes to sleep");
+    let lost = studio.lost.recv_timeout(Duration::from_secs(2));
+    assert_eq!(lost.as_deref(), Ok("the Mac goes to sleep"));
+    assert!(asked.elapsed() < Duration::from_millis(1_500));
+    assert_eq!(
+        shelf.report().cut,
+        Some(Cut::Microphone("the Mac goes to sleep".to_owned()))
+    );
+    let kept = shelf.last_captured();
+    assert!(
+        (sung as f64 - kept).abs() < 10.0,
+        "sung to {sung}, kept to {kept}"
     );
     let again = studio.record(opened.latency_frames).map(|_| ());
     assert_eq!(again, Err("no microphone is open".to_owned()));

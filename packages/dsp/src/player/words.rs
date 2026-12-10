@@ -9,7 +9,7 @@ const TEMPO: RangeInclusive<f64> = 0.2..=2.0;
 const TRANSPOSE: RangeInclusive<i32> = -6..=6;
 const OCTAVE: RangeInclusive<i32> = -1..=1;
 
-const COMMAND_KINDS: [PlayerCommandKind; 16] = [
+const COMMAND_KINDS: [PlayerCommandKind; 17] = [
     PlayerCommandKind::Play,
     PlayerCommandKind::Stop,
     PlayerCommandKind::SetFrozen,
@@ -26,6 +26,7 @@ const COMMAND_KINDS: [PlayerCommandKind; 16] = [
     PlayerCommandKind::SetVoice,
     PlayerCommandKind::SetVolumes,
     PlayerCommandKind::SetRecordingVolume,
+    PlayerCommandKind::MoveRun,
 ];
 
 fn command_kind(word: f64) -> Option<PlayerCommandKind> {
@@ -156,6 +157,7 @@ pub fn command(words: &[f64]) -> Option<Command> {
         (PlayerCommandKind::SetOutputOffset, &[offset]) => Command::SetOutputOffset(offset),
         (PlayerCommandKind::Mount, &[frame_count]) => Command::Mount { frame_count },
         (PlayerCommandKind::Unmount, &[]) => Command::Unmount,
+        (PlayerCommandKind::MoveRun, &[run, shift]) => Command::MoveRun { run, shift },
         _ => Command::Transport(transport(kind, fields)?),
     };
     Some(decoded)

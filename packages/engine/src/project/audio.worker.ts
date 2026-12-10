@@ -81,7 +81,7 @@ export const createProjectAudio = (
 
   const sources = (audio: MountedAudio): TakeSource[] => [
     ...storedSources(audio),
-    ...(held ? heldSources(held, audio.sampleRate) : []),
+    ...(held ? heldSources(held, audio) : []),
   ];
 
   const spectrogramTakes = (audio: MountedAudio): SpectrogramTakes => {
@@ -309,7 +309,8 @@ export const createProjectAudio = (
     patchLiveTake: (chunk, take) => {
       if (
         live?.takeId !== take.takeId ||
-        live.runs.length !== take.runs.length
+        live.runs.length !== take.runs.length ||
+        live.runs.some((run, index) => run.shift !== take.runs[index].shift)
       ) {
         live = take;
         showSpectrogramTakes();

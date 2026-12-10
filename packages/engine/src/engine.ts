@@ -16,6 +16,10 @@ import { createStore, type ReadonlyStore } from './common/store.js';
 import { createBrowserEngineParts } from './engineKind.js';
 import { type CapturedTap, createCapturedTap } from './measure/capturedTap.js';
 import { createProtocolTap } from './measure/protocolTap.js';
+import {
+  createEngineMonitoring,
+  type EngineMonitoring,
+} from './monitoring/index.js';
 import { nativeEngineChosen } from './native/bridge.js';
 import { createNativeEngineParts } from './native/nativeEngine.js';
 import { type EngineStoreState, initialEngineState } from './ownState.js';
@@ -80,6 +84,7 @@ export type Engine = {
   store: ReadonlyStore<EngineState>;
   calibration: EngineCalibration;
   microphoneAccess: EngineMicrophoneAccess;
+  monitoring: EngineMonitoring;
   project: EngineProject;
   spectrogram: EngineSpectrogram;
   waveform: EngineWaveform;
@@ -127,7 +132,7 @@ export const createEngine = (): Engine => {
     audioSession.routesOutputBySystem === true,
   );
   const features: Record<EngineFeature, boolean> = {
-    monitoring: false,
+    monitoring: typeof parts.monitoring !== 'string',
     outputChoice: audioOutput.supportsDeviceSelection,
     duplex: false,
     recording: !native || systemSession.prepareNativeInput !== undefined,
@@ -173,6 +178,11 @@ export const createEngine = (): Engine => {
         : undefined,
     store,
     microphoneAccess: createEngineMicrophoneAccess({ store, audioSession }),
+    monitoring: createEngineMonitoring({
+      store,
+      audioSession,
+      monitoring: parts.monitoring,
+    }),
     calibration: createEngineCalibration({
       engine: parts.kind,
       outputClockBasis: parts.outputClockBasis,
@@ -214,6 +224,9 @@ export const createEngine = (): Engine => {
         if (streaming) {
           void ref.player.stopRecording();
         }
+      },
+      onRunMoved: (run, shift) => {
+        ref.player.moveRun(run, shift);
       },
       onRealtimeLost: () => {
         void ref.player.stop();

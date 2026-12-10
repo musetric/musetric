@@ -6,6 +6,12 @@ import { createTakePages, type TakePages } from './takePages.worker.js';
 export type HostedTakes = {
   follow: (start: HostedTakeStart) => void;
   receive: (takeId: string, chunk: LiveTakeChunk) => void;
+  move: (take: {
+    takeId: string;
+    run: number;
+    startFrame: number;
+    shift: number;
+  }) => void;
   clear: () => void;
 };
 
@@ -17,7 +23,10 @@ export const createHostedTakes = (
 
   return {
     follow: (start) => {
-      followed = { start, pages: createTakePages(start.sampleRate) };
+      followed = {
+        start,
+        pages: createTakePages(start.sampleRate, start.tempo),
+      };
     },
     receive: (takeId, chunk) => {
       if (followed?.start.takeId !== takeId) {
@@ -33,6 +42,11 @@ export const createHostedTakes = (
         runs: pages.runs(),
         read: pages.read,
       });
+    },
+    move: (moved) => {
+      if (followed?.start.takeId === moved.takeId) {
+        followed.pages.move(moved.run, moved.startFrame, moved.shift);
+      }
     },
     clear: () => {
       followed = undefined;

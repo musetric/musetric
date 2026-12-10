@@ -23,6 +23,21 @@ pub(super) struct PhoneMessage {
     built_in_ids: Vec<String>,
 }
 
+#[cfg(any(
+    target_os = "android",
+    target_os = "ios",
+    target_os = "macos",
+    target_os = "windows"
+))]
+impl From<PhoneMessage> for musetric_native_engine::input::Phone {
+    fn from(phone: PhoneMessage) -> Self {
+        Self {
+            model: phone.model,
+            built_in_ids: phone.built_in_ids,
+        }
+    }
+}
+
 #[cfg_attr(
     not(any(
         target_os = "android",
@@ -58,20 +73,14 @@ fn open(
     device_id: Option<String>,
     phone: PhoneMessage,
 ) -> Result<OpenedInput, String> {
-    use musetric_native_engine::{
-        SystemInput,
-        input::{InputRequest, Phone},
-    };
+    use musetric_native_engine::{SystemInput, input::InputRequest};
 
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     crate::ask_microphone_permission()?;
     microphone.open::<SystemInput>(InputRequest {
         number: told.number,
         device_id,
-        phone: cfg!(target_os = "android").then(|| Phone {
-            model: phone.model,
-            built_in_ids: phone.built_in_ids,
-        }),
+        phone: cfg!(target_os = "android").then(|| phone.into()),
         moved: told.moved,
         lost: told.lost,
     })
@@ -107,10 +116,7 @@ pub(super) async fn open_microphone<R: Runtime>(
         let told = Told {
             number,
             moved: Box::new(move |latency_frames| moving.round_trip(number, latency_frames)),
-            lost: Box::new(move |reason| {
-                log::error!("the microphone is lost: {reason}");
-                page.microphone_lost(number, reason);
-            }),
+            lost: Box::new(move |reason| page.microphone_lost(number, reason)),
         };
         let OpenedInput {
             granted,

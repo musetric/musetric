@@ -18,6 +18,8 @@ mod tests {
     };
 
     use musetric_dsp::{
+        loudness::LoudnessMeter,
+        microphone::{AndroidBuiltInMicrophone, MicrophoneCurve},
         page_mix::PageShape,
         player::{Command, PlayerCommandKind},
         render::{CHANNELS, STEM_COUNT},
@@ -27,6 +29,7 @@ mod tests {
         Callback, Engine,
         capture::{Read, Reader, Run},
         monitor::{Monitor, MonitorCounts, MonitorOptions, MonitorWatch, monitor},
+        monitoring::Listening,
         open,
     };
 
@@ -43,12 +46,19 @@ mod tests {
     const STEEPEST: f32 = 0.02;
     const SONG_FRAMES: usize = 4 * 48_000;
     const SONG_TONES: [(f64, f64); CHANNELS] = [(330.0, 0.9), (523.0, 0.6)];
+    const LATENCY: i64 = 288;
+    const SETTLED_FROM: usize = 48_000;
+    const MODEL: &str = "SM-S928B";
+    const TAKE_GAIN: f32 = 17.8;
+    const BRIGHT_TONES: [f64; 3] = [220.0, 5_966.0, 9_473.0];
+    const BRIGHT_LEVEL: f64 = 0.001;
 
     #[derive(Clone, Copy)]
     enum Sound {
         Ramp,
         Sine,
         Loud,
+        Bright,
     }
 
     impl Sound {
@@ -58,6 +68,10 @@ mod tests {
                 Self::Ramp => (frame.rem_euclid(PERIOD) + 1) as f32 * STEP,
                 Self::Sine => (SINE_LEVEL * sine) as f32,
                 Self::Loud => (LOUD_LEVEL * sine) as f32,
+                Self::Bright => BRIGHT_TONES
+                    .iter()
+                    .map(|hz| BRIGHT_LEVEL * libm::sin(TAU * hz * frame as f64 / f64::from(RATE)))
+                    .sum::<f64>() as f32,
             }
         }
     }
@@ -73,6 +87,7 @@ mod tests {
         flood: Option<(usize, i64)>,
         broken: Range<i64>,
         loud: Range<i64>,
+        model: Option<&'static str>,
     }
 
     impl Weather {
@@ -87,6 +102,7 @@ mod tests {
                 flood: None,
                 broken: 0..0,
                 loud: 0..0,
+                model: None,
             }
         }
 
@@ -252,6 +268,28 @@ mod tests {
         control.send_words(&play).expect("the play is sent");
     }
 
+    fn song_of(callbacks: usize, callback_frames: usize) -> Vec<f32> {
+        let mut alone = open(RATE);
+        mount_song(&mut alone);
+        let mut call = vec![0.0; CHANNELS * callback_frames];
+        let mut song = Vec::new();
+        for _ in 0..callbacks {
+            alone.callback.fill(&mut call);
+            song.extend_from_slice(&call);
+        }
+        song
+    }
+
+    fn loudness_of(samples: impl Iterator<Item = f32>) -> f64 {
+        let mut meter = LoudnessMeter::create(RATE).expect("the meter opens");
+        let pairs: Vec<f32> = samples.flat_map(|sample| [sample, sample]).collect();
+        meter.push(&pairs);
+        meter
+            .finish()
+            .expect("the sound is measured")
+            .integrated_loudness_db
+    }
+
     fn loudest(samples: &[f32]) -> f32 {
         samples
             .iter()
@@ -264,6 +302,7 @@ mod tests {
             run: Run::first(RATE),
             cushion_frames,
             gate: None,
+            curve: None,
         })
         .expect("the cushion fits");
         quiet
@@ -293,6 +332,7 @@ mod tests {
         ) -> Self {
             let mut engine = open(RATE);
             let run = weather.run(0);
+            let curve = weather.model.map(MicrophoneCurve::new);
             let device = Arc::new(Mutex::new(Device {
                 weather,
                 produced: 0,
@@ -308,6 +348,7 @@ mod tests {
                 run,
                 cushion_frames,
                 gate: None,
+                curve,
             })
             .expect("the cushion fits");
             engine
@@ -480,7 +521,89 @@ mod tests {
     }
 
     #[test]
-    fn holds_a_loud_voice_under_full_scale_and_leaves_the_song_as_it_was() {
+    fn plays_the_voice_as_loud_as_it_hears_it_at_full_level() {
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Sine,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.set_level(1.0);
+        stand.play(2.0);
+        let levels = stand.watch.take_levels();
+        let sine_rms = SINE_LEVEL / 2.0_f64.sqrt();
+        let played: Vec<f32> = stand.left().collect();
+        let played_rms = (played
+            .iter()
+            .map(|sample| f64::from(*sample).powi(2))
+            .sum::<f64>()
+            / played.len() as f64)
+            .sqrt();
+        let db = |rms: f64| 20.0 * libm::log10(rms / sine_rms);
+        assert!(db(levels.input.rms()).abs() < 0.01, "{levels:?}");
+        assert!(db(levels.mixed.rms()).abs() < 0.05, "{levels:?}");
+        assert!(db(played_rms).abs() < 0.05, "the output has {played_rms}");
+        assert_eq!(levels.lowest_ceiling.to_bits(), 1.0_f32.to_bits());
+        assert_eq!((levels.limited_frames, levels.cut_frames), (0, 0));
+        assert_eq!(levels.mixed.frames, played.len() as u64);
+        let taken = stand.watch.take_levels();
+        assert_eq!((taken.input.frames, taken.mixed.frames), (0, 0));
+    }
+
+    #[test]
+    fn plays_a_voice_that_fits_under_the_song_at_its_level() {
+        let level = 0.2;
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Sine,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        mount_song(&mut stand.engine);
+        stand.set_level(level);
+        stand.play(2.0);
+        let levels = stand.watch.take_levels();
+        let wanted = levels.input.rms() * f64::from(level);
+        let db = 20.0 * libm::log10(levels.mixed.rms() / wanted);
+        assert!(db.abs() < 0.1, "the voice is {db} dB off: {levels:?}");
+    }
+
+    #[test]
+    fn adds_a_voice_that_fits_under_full_scale_beside_the_song_as_it_is() {
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Sine,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.set_level(0.15);
+        mount_song(&mut stand.engine);
+        stand.play(3.0);
+        let song = song_of(stand.callbacks, stand.callback_frames);
+        let frames = zip(
+            stand.output.as_chunks::<CHANNELS>().0,
+            song.as_chunks::<CHANNELS>().0,
+        );
+        for (index, (frame, played)) in frames.enumerate().skip(SETTLED_FROM) {
+            let voice = Sound::Sine.at(index as i64 - LATENCY) * 0.15;
+            for channel in 0..CHANNELS {
+                let added = frame[channel] - played[channel];
+                assert!(
+                    (added - voice).abs() < 1e-6,
+                    "at {index} the voice came as {added}, not {voice}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn holds_a_loud_voice_and_the_song_under_full_scale_together() {
         let mut stand = Stand::open(
             Weather {
                 sound: Sound::Loud,
@@ -490,31 +613,150 @@ mod tests {
             96,
         );
         mount_song(&mut stand.engine);
-        let mut alone = open(RATE);
-        mount_song(&mut alone);
         stand.play(3.0);
-        let mut call = vec![0.0; CHANNELS * stand.callback_frames];
-        let mut song = Vec::new();
-        for _ in 0..stand.callbacks {
-            alone.callback.fill(&mut call);
-            song.extend_from_slice(&call);
-        }
+        let song = song_of(stand.callbacks, stand.callback_frames);
         assert!(loudest(&song) > 0.5, "the song is silent");
         let heard = loudest(&stand.output);
         assert!(
             (0.99..=1.0).contains(&heard),
             "the loudest sample is {heard}"
         );
-        let mut voice = 0.0_f32;
-        for (frame, played) in zip(
+        let mut lowered = 0;
+        let frames = zip(
             stand.output.as_chunks::<CHANNELS>().0,
             song.as_chunks::<CHANNELS>().0,
-        ) {
-            let added = [frame[0] - played[0], frame[1] - played[1]];
-            assert!((added[0] - added[1]).abs() < 1e-6, "the song changed");
-            voice = voice.max(added[0].abs());
+        );
+        for (index, (frame, played)) in frames.enumerate().skip(SETTLED_FROM) {
+            let apart = played[0] - played[1];
+            if apart.abs() < 0.2 {
+                continue;
+            }
+            let gain = (frame[0] - frame[1]) / apart;
+            lowered += usize::from(gain < 0.9);
+            let voice = frame[0] / gain - played[0];
+            let expected = Sound::Loud.at(index as i64 - LATENCY);
+            assert!(
+                (voice - expected).abs() < 1e-3,
+                "at {index} the voice came as {voice} against the song, not {expected}"
+            );
         }
-        assert!(voice > 0.1, "the voice is silent");
+        assert!(lowered > 1_000, "the sum was lowered at {lowered} frames");
+        let levels = stand.watch.take_levels();
+        assert!(levels.lowest_ceiling < 0.3, "{levels:?}");
+        assert!(
+            (140_000..144_000).contains(&levels.limited_frames),
+            "{levels:?}"
+        );
+        assert!(
+            (100..levels.limited_frames / 2).contains(&levels.cut_frames),
+            "{levels:?}"
+        );
+    }
+
+    #[test]
+    fn hands_what_it_hears_to_the_meter_of_a_songs_loudness() {
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Sine,
+                broken: 96_000..i64::MAX,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        let mut listening = Listening::new().expect("the meter opens");
+        stand.watch.listen(true);
+        for step in 1..=30 {
+            stand.play(f64::from(step) * 0.1);
+            let lost = stand.watch.take_listened(|samples| listening.hear(samples));
+            listening.lose(lost);
+        }
+        let measured = listening.finish().expect("the voice is measured");
+        let heard = (measured.heard_seconds * f64::from(RATE)).round() as i64;
+        let expected = loudness_of((0..heard).map(|frame| {
+            if frame < 96_000 {
+                Sound::Sine.at(frame)
+            } else {
+                0.0
+            }
+        }));
+        assert!(
+            (measured.loudness_db - expected).abs() < 1e-6,
+            "the voice measured {} LUFS, not {expected}",
+            measured.loudness_db
+        );
+        assert!((measured.sung_seconds - 2.0).abs() < 1e-9, "{measured:?}");
+        assert!((measured.heard_seconds - 3.0).abs() < 0.01, "{measured:?}");
+        assert_eq!(measured.lost_frames, 0);
+    }
+
+    #[test]
+    fn plays_and_measures_a_built_in_microphone_through_the_curve_of_its_take() {
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Bright,
+                model: Some(MODEL),
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.set_level(TAKE_GAIN);
+        stand.set_reverb(0.0);
+        stand.watch.listen(true);
+        let mut listened = Vec::new();
+        for step in 1..=20 {
+            stand.play(f64::from(step) * 0.1);
+            let lost = stand
+                .watch
+                .take_listened(|samples| listened.extend_from_slice(samples));
+            assert_eq!(lost, 0);
+        }
+        let raw: Vec<f32> = (0..listened.len())
+            .map(|frame| Sound::Bright.at(frame as i64))
+            .collect();
+        let mut take = raw.clone();
+        AndroidBuiltInMicrophone::new(MODEL).process(&mut take);
+        for (heard, recorded) in zip(&listened, &take) {
+            assert!(
+                (heard * TAKE_GAIN - recorded).abs() < 1e-6,
+                "{heard} against {recorded}"
+            );
+        }
+        let first = stand.first_sound();
+        let played: Vec<(usize, f32)> = stand
+            .left()
+            .enumerate()
+            .filter(|(frame, _)| stand.settled(*frame, first))
+            .collect();
+        assert!(played.len() > 80_000);
+        for (frame, sample) in played {
+            let recorded = take[frame - LATENCY as usize];
+            assert!(
+                (sample - recorded).abs() < 1e-6,
+                "{sample} against {recorded} at {frame}"
+            );
+        }
+        let power = |samples: &[f32]| samples.iter().map(|sample| sample * sample).sum::<f32>();
+        let raised: Vec<f32> = raw.iter().map(|sample| sample * TAKE_GAIN).collect();
+        assert!(
+            power(&take) < 0.5 * power(&raised),
+            "the curve cuts the bright tones"
+        );
+    }
+
+    #[test]
+    fn hands_nothing_while_not_listened_and_counts_what_found_no_room() {
+        let mut stand = Stand::open(Weather::fair(96), 192, 96);
+        stand.play(0.5);
+        let mut handed = 0;
+        let unlistened = stand.watch.take_listened(|samples| handed += samples.len());
+        assert_eq!((handed, unlistened), (0, 0));
+        stand.watch.listen(true);
+        stand.play(1.5);
+        let lost = stand.watch.take_listened(|samples| handed += samples.len());
+        assert_eq!(handed, 24_000);
+        assert!((23_000..=25_000).contains(&lost), "{lost} frames were lost");
     }
 
     #[test]
@@ -549,6 +791,30 @@ mod tests {
                 "the tail at a reverb of {level} is {tail}"
             );
         }
+    }
+
+    #[test]
+    fn keeps_a_reverb_set_while_the_engine_failed() {
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Sine,
+                broken: 120_000..i64::MAX,
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.play(1.0);
+        stand.fail_until(1.01);
+        stand.set_reverb(1.0);
+        stand.pass(1.05, false);
+        stand.engine.control.restart().expect("the restart is sent");
+        stand.play(3.0);
+        let tail = loudest(&stand.output[CHANNELS * 122_000..CHANNELS * 132_000]);
+        assert!(
+            tail > 0.0,
+            "the reverb set while the engine failed was lost"
+        );
     }
 
     #[test]
@@ -840,6 +1106,7 @@ mod tests {
             run: Run::first(RATE),
             cushion_frames: 96,
             gate: None,
+            curve: None,
         })
         .expect("the cushion fits");
         stand
@@ -864,6 +1131,7 @@ mod tests {
             run: Run::first(RATE),
             cushion_frames: 96,
             gate: None,
+            curve: None,
         })
         .expect("the cushion fits");
         stand

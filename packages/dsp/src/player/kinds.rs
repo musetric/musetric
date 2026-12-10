@@ -28,6 +28,7 @@ pub enum PlayerCommandKind {
     SetVoice = 14,
     SetVolumes = 15,
     SetRecordingVolume = 16,
+    MoveRun = 17,
 }
 
 #[cfg_attr(all(target_arch = "wasm32", feature = "web-stretch"), wasm_bindgen)]

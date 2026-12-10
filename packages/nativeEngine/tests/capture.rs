@@ -14,10 +14,12 @@ mod tests {
     };
 
     use musetric_dsp::{
+        join::FADE,
         microphone::AndroidBuiltInMicrophone,
         page_mix::PageShape,
         player::{Command, PlayerCommandKind, PlayerEventKind, words},
         render::{CHANNELS, QUANTUM, STEM_COUNT},
+        reverb::Level,
     };
     use musetric_native_engine::{
         Callback, Engine, Refused,
@@ -487,12 +489,17 @@ mod tests {
                 run,
                 cushion_frames: CALLBACK_FRAMES,
                 gate: None,
+                curve: None,
             })
             .expect("the cushion fits");
             self.engine
                 .control
                 .set_monitor(Some(heard))
                 .expect("the monitor is sent");
+            self.engine
+                .control
+                .set_monitor_reverb(Level::new(1.0).expect("the level is between 0 and 1"))
+                .expect("the reverb is sent");
         }
 
         fn take_capture_back(&mut self) {
@@ -600,7 +607,9 @@ mod tests {
     }
 
     fn expect_span_in_place(studio: &Studio, take: &Take, span: Range<usize>, cap_seconds: f64) {
-        for from in (span.start..span.end - 4_800).step_by(4_800) {
+        let start = span.start.max(FADE);
+        let end = span.end.min(take.samples.len() - FADE);
+        for from in (start..end - 4_800).step_by(4_800) {
             let late = late_seconds(studio, take, from..from + 4_800);
             assert!(
                 late.abs() < cap_seconds,
@@ -672,7 +681,8 @@ mod tests {
         let mut expected = plain.clone();
         AndroidBuiltInMicrophone::new(MODEL).process(&mut expected);
         assert_ne!(plain, processed);
-        assert_eq!(expected, processed);
+        let unfaded = expected.len() - FADE;
+        assert_eq!(expected[..unfaded], processed[..unfaded]);
     }
 
     fn steepest(samples: &[Option<f64>]) -> f64 {
@@ -725,11 +735,11 @@ mod tests {
         assert_eq!(take.missing(), 0);
         assert!((take.samples.len() as f64 / RATE - SUNG_SECONDS).abs() < 0.11);
         assert!(steepest(&take.samples) < 1.1 * VOICE_LEVEL * TAU * VOICE_HZ / RATE);
-        let silent = take
-            .samples
-            .windows(100)
-            .position(|window| window.iter().flatten().all(|sample| sample.abs() < 0.2))
-            .expect("the lost frames should be nearly silent");
+        let silent = FADE
+            + take.samples[FADE..]
+                .windows(100)
+                .position(|window| window.iter().flatten().all(|sample| sample.abs() < 0.2))
+                .expect("the lost frames should be nearly silent");
         expect_span_in_place(&studio, &take, 0..silent - 400, 2e-5);
         expect_span_in_place(&studio, &take, silent + 600..take.samples.len(), 2e-5);
     }

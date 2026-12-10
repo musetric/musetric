@@ -26,7 +26,9 @@ const heldTry = (draft: LoopTryDraft): HeldTake => ({
   tempo: draft.tempo,
   transpose: draft.transpose,
   octave: draft.octave,
-  runs: [{ startFrame: draft.startFrame, frameCount: draft.frameCount }],
+  runs: [
+    { startFrame: draft.startFrame, frameCount: draft.frameCount, shift: 0 },
+  ],
   read: (_run, from, to) => draft.samples.slice(from, to),
 });
 

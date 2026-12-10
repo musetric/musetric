@@ -147,6 +147,11 @@ export const commandWords = {
     message.pass === true ? 1 : 0,
   ],
   flushRecording: () => [PlayerCommandKind.FlushRecording],
+  moveRun: (message: Command<'moveRun'>) => [
+    PlayerCommandKind.MoveRun,
+    message.run,
+    message.shift,
+  ],
   mount: (frameCount: number) => [PlayerCommandKind.Mount, frameCount],
   unmount: () => [PlayerCommandKind.Unmount],
 };

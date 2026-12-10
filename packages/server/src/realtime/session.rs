@@ -15,9 +15,9 @@ use tokio::{
 use crate::{
     blobs::{StagedBlob, stage_blob},
     recording::{
-        FinishedTake, History, ManifestRun, TakeArea, TakeFormat, TakeManifest, TakeRun,
-        commit_take, ensure_recording, frames_per_peak, peak_index, require_earlier_takes,
-        sample_value, write_manifest,
+        FinishedTake, HEAD_FRAMES, History, Layer, ManifestRun, TakeArea, TakeFormat, TakeManifest,
+        TakeRun, commit_take, ensure_recording, find_shift, frames_per_peak, peak_index,
+        read_sounding, require_earlier_takes, sample_value, write_manifest,
     },
     storage::{Storage, read_database},
     wav::{BYTES_PER_SAMPLE, HEADER_BYTE_LENGTH, create_header},
@@ -39,13 +39,37 @@ struct RunEnd {
 
 struct Run {
     start_frame: i64,
+    shift: i64,
+    head: Option<Vec<f32>>,
     blob: StagedBlob,
     audio: File,
     end: RunEnd,
 }
 
 impl Run {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "frame positions stay far below 2^53"
+    )]
+    fn goes_on_into(&self, start_frame: i64, tempo: f64) -> bool {
+        let end = self.start_frame as f64 + self.end.frame_count as f64 * tempo;
+        (end - start_frame as f64).abs() < 1.0
+    }
+
+    fn keep_head(&mut self, offset: i64, samples: &[f32]) {
+        let Some(head) = self.head.as_mut() else {
+            return;
+        };
+        let Ok(first) = usize::try_from(offset) else {
+            return;
+        };
+        for (at, sample) in (first..HEAD_FRAMES).zip(samples) {
+            head[at] = *sample;
+        }
+    }
+
     async fn write(&mut self, offset: i64, samples: &[f32]) -> Result<(), BoxedError> {
+        self.keep_head(offset, samples);
         let mut chunk = Vec::with_capacity(samples.len() * usize::from(BYTES_PER_SAMPLE));
         for sample in samples {
             chunk.extend_from_slice(&to_pcm(*sample).to_le_bytes());
@@ -104,6 +128,14 @@ impl LivePeak {
 pub(crate) struct HeldRun {
     pub(crate) start_frame: i64,
     pub(crate) frame_count: i64,
+    pub(crate) shift: i64,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct MovedRun {
+    pub(crate) run: usize,
+    pub(crate) start_frame: i64,
+    pub(crate) shift: i64,
 }
 
 pub(crate) struct Session {
@@ -116,8 +148,10 @@ pub(crate) struct Session {
     transpose: i64,
     octave: i64,
     area: TakeArea,
+    storage: Arc<Storage>,
     blobs_path: PathBuf,
     runs: Vec<Run>,
+    moved: Vec<MovedRun>,
     wave: File,
     live_peaks: BTreeMap<usize, LivePeak>,
 }
@@ -153,8 +187,10 @@ impl Session {
             transpose: format.transpose,
             octave: format.octave,
             area,
+            storage: Arc::clone(storage),
             blobs_path: storage.blobs_path.clone(),
             runs: Vec::new(),
+            moved: Vec::new(),
             wave,
             live_peaks: BTreeMap::new(),
         })
@@ -175,8 +211,13 @@ impl Session {
         audio
             .write_all(&create_header(0, u32::try_from(self.sample_rate)?))
             .await?;
+        let previous = self.runs.last();
+        let goes_on = previous.is_some_and(|run| run.goes_on_into(start_frame, self.tempo));
+        let lands = !goes_on && self.take_id.is_some();
         Ok(Run {
             start_frame,
+            shift: previous.filter(|_| goes_on).map_or(0, |run| run.shift),
+            head: lands.then(|| vec![0.0; HEAD_FRAMES]),
             blob,
             audio,
             end: RunEnd::default(),
@@ -203,6 +244,7 @@ impl Session {
             .filter(|run| run_offset > 0 && run.start_frame == run_start)
             .map(|run| run.end);
         if continued.is_none() {
+            self.settle_landing(true).await?;
             let run = self.open_run(run_start).await?;
             self.runs.push(run);
         }
@@ -211,6 +253,7 @@ impl Session {
             self.take_back(continued);
         }
         written?;
+        self.settle_landing(false).await?;
         Ok(frame_length)
     }
 
@@ -234,12 +277,86 @@ impl Session {
         Ok(())
     }
 
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "frame positions stay far below 2^53"
+    )]
+    async fn layers_under(&self, index: usize) -> Vec<Layer> {
+        let below = read_sounding(&self.storage, self.project_id, self.recording_id).await;
+        let pieces = below.ok().flatten().map(|sounding| sounding.pieces);
+        let mut layers: Vec<Layer> = pieces
+            .iter()
+            .flatten()
+            .map(|piece| Layer::of_piece(&self.blobs_path, piece))
+            .collect();
+        layers.extend(self.runs[..index].iter().map(|run| Layer {
+            path: run.blob.path().to_owned(),
+            song_start_frame: (run.start_frame + run.shift) as f64,
+            frame_count: run.end.frame_count,
+            tempo: self.tempo,
+        }));
+        layers
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "frame positions stay far below 2^53"
+    )]
+    async fn settle_landing(&mut self, ended: bool) -> Result<(), BoxedError> {
+        let Some(index) = self.runs.len().checked_sub(1) else {
+            return Ok(());
+        };
+        let landing = &self.runs[index];
+        let Some(kept) = landing.head.as_ref() else {
+            return Ok(());
+        };
+        let filled = usize::try_from(landing.end.frame_count)
+            .unwrap_or(0)
+            .min(HEAD_FRAMES);
+        if !ended && filled < HEAD_FRAMES {
+            return Ok(());
+        }
+        let start_frame = landing.start_frame;
+        let place = (start_frame as f64, self.tempo);
+        let head = kept[..filled].to_vec();
+        let layers = self.layers_under(index).await;
+        let shift = find_shift(&head, place, &layers)
+            .await
+            .unwrap_or(0)
+            .max(-start_frame);
+        let settled = &mut self.runs[index];
+        settled.head = None;
+        settled.shift = shift;
+        if shift == 0 {
+            return Ok(());
+        }
+        self.moved.push(MovedRun {
+            run: index,
+            start_frame,
+            shift,
+        });
+        if let Some(manifest) = self.manifest() {
+            write_manifest(self.area.path(), &manifest).await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn take_moved(&mut self) -> Vec<MovedRun> {
+        std::mem::take(&mut self.moved)
+    }
+
+    pub(crate) async fn settle(&mut self) -> Vec<MovedRun> {
+        let _ = self.settle_landing(true).await;
+        self.take_moved()
+    }
+
     pub(crate) fn held_runs(&self) -> Vec<HeldRun> {
         self.runs
             .iter()
             .map(|run| HeldRun {
                 start_frame: run.start_frame,
                 frame_count: run.end.frame_count,
+                shift: run.shift,
             })
             .collect()
     }
@@ -258,6 +375,7 @@ impl Session {
                 .map(|run| ManifestRun {
                     blob_id: run.blob.blob_id().to_owned(),
                     start_frame: run.start_frame,
+                    shift: run.shift,
                     frame_count: run.end.frame_count,
                 })
                 .collect(),
@@ -337,6 +455,7 @@ impl Session {
         mut self,
         storage: &Arc<Storage>,
     ) -> Result<Option<History>, BoxedError> {
+        let _ = self.settle_landing(true).await;
         let manifest = self.manifest();
         let is_kept = manifest.is_some();
         let owner = (self.project_id, self.recording_id);
@@ -379,7 +498,7 @@ impl Session {
                 piece: RecordingPiece {
                     blob_id: run.blob.blob_id().to_owned(),
                     layer: RecordingLayer::Fresh,
-                    song_start_frame: run.start_frame,
+                    song_start_frame: run.start_frame + run.shift,
                     frame_count: run.end.frame_count,
                     tempo: self.tempo,
                     transpose: self.transpose,
