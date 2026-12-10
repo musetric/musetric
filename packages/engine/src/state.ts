@@ -1,6 +1,9 @@
 import { type api } from '@musetric/api';
 import { type StemType } from '@musetric/audio';
-import { type AudioDevice } from '@musetric/audio/recording';
+import {
+  type AudioDevice,
+  resolveAudioOutputDevice,
+} from '@musetric/audio/recording';
 import {
   defaultSpectrogramConfig,
   type SpectrogramExpandedLane,
@@ -229,6 +232,13 @@ export const getCalibrationNeeded = (
   state.latencySource === 'estimated' &&
   (state.latencyDevicePairKey === undefined ||
     !state.calibrationSkippedPairKeys.includes(state.latencyDevicePairKey));
+
+export const getOutputDeviceId = (
+  state: Pick<EngineState, 'audioDevices' | 'audioOutputDeviceId'>,
+): string | undefined =>
+  resolveAudioOutputDevice(state.audioDevices, {
+    explicitDeviceId: state.audioOutputDeviceId,
+  })?.deviceId;
 
 export const getActiveRecording = (
   state: Pick<EngineState, 'recordings'>,

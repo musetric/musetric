@@ -5,10 +5,14 @@ export const median = (values: readonly number[]) => {
   return sorted[Math.floor(sorted.length / 2)];
 };
 
-export const trimmedMean = (values: readonly number[]) => {
+export const trimmed = (values: readonly number[]) => {
   const sorted = values.toSorted((left, right) => left - right);
   const cut = Math.floor(sorted.length * trimmedShare);
-  const kept = sorted.slice(cut, sorted.length - cut);
+  return sorted.slice(cut, sorted.length - cut);
+};
+
+export const trimmedMean = (values: readonly number[]) => {
+  const kept = trimmed(values);
   return kept.reduce((sum, value) => sum + value, 0) / kept.length;
 };
 

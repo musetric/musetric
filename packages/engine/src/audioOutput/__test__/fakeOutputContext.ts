@@ -1,6 +1,8 @@
 import { expect } from 'vitest';
 
 export const heardDelay = 0.07;
+export const suspendMs = 5;
+export const resumeMs = 40;
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
@@ -15,7 +17,9 @@ export const createFakeContext = (quantum = 0) => {
   let reportContextTime: ReportContextTime | undefined = undefined;
   let reporting = true;
   let outputLatency = 0.05;
-  let standing: { elapsed: number; timestamp: AudioTimestamp } | undefined =
+  let lateStateEvents = false;
+  let standing:
+    { elapsed: number; timestamp: AudioTimestamp | undefined } | undefined =
     undefined;
   const readElapsed = () => {
     if (state !== 'running') {
@@ -34,6 +38,28 @@ export const createFakeContext = (quantum = 0) => {
     for (const listener of listeners.get(type) ?? []) {
       listener();
     }
+  };
+  const emitState = () => {
+    if (lateStateEvents) {
+      setTimeout(() => {
+        emit('statechange');
+      }, 0);
+    } else {
+      emit('statechange');
+    }
+  };
+  const suspendNow = () => {
+    frozenTime = readCurrentTime();
+    if (standing) {
+      standing = { ...standing, elapsed: 0 };
+    }
+    state = 'suspended';
+    emitState();
+  };
+  const resumeNow = () => {
+    runStartMs = performance.now();
+    state = 'running';
+    emitState();
   };
   const readTimestamp = (): AudioTimestamp =>
     reporting
@@ -60,21 +86,28 @@ export const createFakeContext = (quantum = 0) => {
     addEventListener: (type: string, listener: () => void) => {
       listeners.set(type, [...(listeners.get(type) ?? []), listener]);
     },
+    suspend: async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, suspendMs);
+      });
+      suspendNow();
+    },
+    resume: async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, resumeMs);
+      });
+      resumeNow();
+    },
   });
   return {
     context,
-    suspend: () => {
-      frozenTime = readCurrentTime();
-      state = 'suspended';
-      emit('statechange');
-    },
-    resume: () => {
-      runStartMs = performance.now();
-      state = 'running';
-      emit('statechange');
-    },
+    suspend: suspendNow,
+    resume: resumeNow,
     report: (next: ReportContextTime) => {
       reportContextTime = next;
+    },
+    deferStateEvents: () => {
+      lateStateEvents = true;
     },
     setReporting: (next: boolean) => {
       reporting = next;
@@ -88,8 +121,11 @@ export const createFakeContext = (quantum = 0) => {
     lose: (seconds: number) => {
       frozenTime -= seconds;
     },
-    stand: () => {
-      standing = { elapsed: readElapsed(), timestamp: readTimestamp() };
+    stand: (timestamp: 'stands' | 'moves' = 'stands') => {
+      standing = {
+        elapsed: readElapsed(),
+        timestamp: timestamp === 'stands' ? readTimestamp() : undefined,
+      };
     },
     move: () => {
       if (standing) {

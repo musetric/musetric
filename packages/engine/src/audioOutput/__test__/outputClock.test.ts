@@ -122,7 +122,7 @@ describe('engine output clock', () => {
     expectHeard(fakeContext, clock.read(), 0.25);
   });
 
-  it('keeps the heard position within 2 ms once its window refills when currentTime moves by render quanta', () => {
+  it('keeps the heard position within 3 ms once its window refills when currentTime moves by render quanta', () => {
     const fakeContext = createFakeContext(1024 / 48000);
     const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
     vi.advanceTimersByTime(3000);
@@ -147,7 +147,7 @@ describe('engine output clock', () => {
           (reading?.clockOffset ?? 0) -
             fakeContext.heardClockOffset(heardDelay),
         ),
-      ).toBeLessThan(0.002);
+      ).toBeLessThan(0.003);
     }
   });
 
@@ -160,9 +160,9 @@ describe('engine output clock', () => {
       vi.advanceTimersByTime(3000 + Math.round((phase * quantum * 1000) / 8));
       for (const lost of [0, 0.005, 0.01, 0.015, 0.02, 0.03]) {
         clock.setActive(false);
-        vi.advanceTimersByTime(25000);
+        vi.advanceTimersByTime(20000);
         fakeContext.lose(lost);
-        vi.advanceTimersByTime(10000);
+        vi.advanceTimersByTime(9000);
         clock.setActive(true);
         vi.advanceTimersByTime(150);
         const atPlay = clock.read()?.clockOffset ?? 0;

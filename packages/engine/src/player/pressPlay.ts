@@ -1,7 +1,9 @@
 import { type EngineSessionMachine } from '@musetric/transport';
+import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import { type Store } from '../common/store.js';
 import { type EngineState, isPlaying } from '../state.js';
 import { type EngineCommandQueue } from './commandQueue.js';
+import { wakeOutput } from './outputWake.js';
 import { type EnginePlayback } from './playback.js';
 
 export type Press = {
@@ -42,14 +44,16 @@ export type CreatePressPlayOptions = {
   session: EngineSessionMachine;
   queue: EngineCommandQueue;
   revive: () => Promise<boolean>;
+  outputClock: Pick<EngineOutputClock, 'wake'>;
   getEnginePlayback: () => EnginePlayback;
 };
 
 export const createPressPlay = (options: CreatePressPlayOptions): PressPlay => {
-  const { store, session, queue, revive, getEnginePlayback } = options;
+  const { store, session, queue, revive, outputClock, getEnginePlayback } =
+    options;
 
   const play = async (press: Press) => {
-    if (!(await revive())) {
+    if (!(await revive()) || !(await wakeOutput(store, outputClock))) {
       return false;
     }
     return playPressed(press, getEnginePlayback());

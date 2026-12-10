@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { microphoneAccessDenied } from '../../audioSession/engineAudioSession.js';
 import { isPlaying } from '../../state.js';
 import { rate } from './player.fixtures.js';
@@ -32,6 +32,39 @@ describe('the commands of the player', () => {
     const moved = seam.position.read() - from;
     expect(moved).toBeGreaterThan(0.4 * rate);
     expect(moved).toBeLessThan(0.6 * rate);
+  });
+
+  it('fails a Play whose output does not wake and says the sound stopped', async () => {
+    const seam = await open();
+    const errors = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    onTestFinished(() => {
+      errors.mockRestore();
+    });
+    seam.failWake(new Error('The output did not resume in 5000 ms'));
+    await seam.player.play();
+    expect(errors).toHaveBeenCalledOnce();
+    expect(seam.store.get().session).toBe('idle');
+    expect(seam.store.get().outputClosed).toBe(true);
+    expect(isPlaying(seam.store.get())).toBe(false);
+  });
+
+  it('fails a take whose output does not wake and says the sound stopped', async () => {
+    const seam = await open();
+    const errors = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    onTestFinished(() => {
+      errors.mockRestore();
+    });
+    seam.failWake(new Error('The output did not resume in 5000 ms'));
+    await seam.player.record(1);
+    expect(errors).toHaveBeenCalledOnce();
+    expect(seam.host).toEqual([]);
+    expect(seam.store.get().session).toBe('idle');
+    expect(seam.store.get().take).toBe('none');
+    expect(seam.store.get().outputClosed).toBe(true);
   });
 
   it('keeps a take playing when the ack of an earlier seek comes after it began', async () => {

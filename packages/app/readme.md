@@ -104,11 +104,16 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   `pnpm build:app --features native-engine`, registers the `engine` plugin,
   which marks the page before its first script, and the page plays through the
   native engine by that mark alone. An app without the feature has neither, and
-  its page, like the website's, plays through the browser. The Android app takes
-  the feature in every build, from `build.features` of
-  `src-tauri/tauri.android.conf.json`, the other apps only when it is asked for
-  ([#1579](https://github.com/musetric/musetric/issues/1579)); an Android build
-  without it has no microphone. Kotlin gives the Android page no sound: its
+  its page, like the website's, plays through the browser. The Android and iOS
+  apps take the feature in every build, from `build.features` of
+  `src-tauri/tauri.android.conf.json` and `src-tauri/tauri.ios.conf.json`, the
+  other apps only when it is asked for
+  ([#1579](https://github.com/musetric/musetric/issues/1579),
+  [#1497](https://github.com/musetric/musetric/issues/1497)); an Android build
+  without it has no microphone, and an iOS build with
+  `--config '{"build":{"features":[]}}'` goes without it, the way back, and
+  plays and records through WebKit and the `microphone` plugin. Kotlin gives the
+  Android page no sound: its
   `MusetricAudio` answers the permission to record, the devices and their changes,
   the volume and which inputs are built in (`AudioBridge.kt`), and
   `MusetricClock` the clock by which the page reads the engine's time. On iOS

@@ -119,10 +119,11 @@ before the [app's commands](../app/readme.md#commands).
   its window in front, then `--device mac`. With the native engine the command
   takes `--features native-engine,measure` too, with the same limits as on
   Android.
-- iPhone: `frontendMeasure=true pnpm build:ios --debug --export-method debugging`
+- iPhone: `frontendMeasure=true pnpm build:ios --debug --export-method debugging --features measure`
   installed over Musetric Dev, and `pymobiledevice3 webinspector cdp --port 9333`
-  serving the phone's Web Inspector, then `--device iphone`. The native engine
-  takes the same features as on the Mac.
+  serving the phone's Web Inspector, then `--device iphone`. The app is Musetric
+  Dev with the native engine, and the feature `measure` gives the engine its gain
+  and its fault.
 
 The page answers over the binding of `Runtime.addBinding` on Android, in Chrome
 and in the desktop app, and over a socket to port 9336 on the Mac, whose WebView
