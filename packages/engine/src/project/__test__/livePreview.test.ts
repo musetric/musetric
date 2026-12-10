@@ -27,7 +27,7 @@ type Written = {
 
 const openLiveTake = () => {
   let heard: PlayheadValue = createHeldPlayheadValue(0, 1);
-  let written: Written | undefined = undefined;
+  const writes: Written[] = [];
   const preview = createLivePreview({
     convert: (chunk) => chunk,
     playhead: {
@@ -35,7 +35,7 @@ const openLiveTake = () => {
       readFrameIndexAt: () => heard.frameIndex,
     },
     write: (offset, samples) => {
-      written = { offset, frameCount: samples.length };
+      writes.push({ offset, frameCount: samples.length });
     },
   });
   preview.show(take);
@@ -44,13 +44,13 @@ const openLiveTake = () => {
       ...createHeldPlayheadValue(songFrame, options.revision ?? 1),
       rate: options.held ? 0 : 1,
     };
-    written = undefined;
+    writes.length = 0;
     preview.capture({
       capturedAt: 0,
       sampleRate,
       samples: new Float32Array(chunkFrames).fill(0.5),
     });
-    return written;
+    return writes.at(0);
   };
   return { preview, sing };
 };
