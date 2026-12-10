@@ -132,6 +132,7 @@ fn request(
         phone: None,
         route: Box::new(kind_of),
         most_frames,
+        output_correction_frames: None,
         lost: Box::new(move |reason| {
             lost.send(reason.to_owned()).ok();
         }),
@@ -279,13 +280,24 @@ fn refuses_a_voice_later_than_its_rule() {
             .contains("36.0 ms late, more than 20.8 ms"),
         "{refused}"
     );
+    let mut corrected = request(2_000.0, mpsc::channel().0, mpsc::channel().0);
+    corrected.output_correction_frames = Some(480.0);
+    let late = studio
+        .native
+        .monitoring()
+        .open::<Mouth<45>>(corrected)
+        .expect_err("monitoring is refused");
+    assert!(
+        late.to_string().contains("46.0 ms late, more than 41.7 ms"),
+        "{late}"
+    );
     STAGE[45].untimed.store(true, SeqCst);
     let untimed = monitor(&studio, 2_000.0).expect_err("monitoring is refused");
     assert_eq!(untimed, Refusal::Untimed);
     let log = STAGE[45].log();
     let opened = log.iter().filter(|line| **line == "mouth opened").count();
     let closed = log.iter().filter(|line| **line == "mouth closed").count();
-    assert_eq!((opened, closed), (2, 2));
+    assert_eq!((opened, closed), (3, 3));
     assert!(!sounds::<45>(0), "a refused voice played");
 }
 
