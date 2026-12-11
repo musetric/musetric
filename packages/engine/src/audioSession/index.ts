@@ -3,6 +3,7 @@ import { nativeEngineChosen } from '../native/bridge.js';
 import { createDesktopAudioSession, hasDesktopMicrophone } from './desktop.js';
 import { type EngineAudioSession } from './engineAudioSession.js';
 import { createEngineDevices } from './engineDevices.js';
+import { keepOutputWhileListening } from './listeningOutput.js';
 import {
   createNativeAudioSession,
   readNativeMicrophoneHandler,
@@ -10,7 +11,7 @@ import {
 import { type CapturedListeners } from './timedMicrophone.js';
 import { createWebAudioSession } from './web.js';
 
-export const createEngineAudioSession = (
+const openEngineAudioSession = (
   getContext: () => AudioContext,
   outputClock: EngineOutputClock,
   listeners: CapturedListeners,
@@ -26,3 +27,13 @@ export const createEngineAudioSession = (
   const web = createWebAudioSession(getContext, outputClock, onCaptured);
   return nativeEngineChosen() ? createEngineDevices(web) : web;
 };
+
+export const createEngineAudioSession = (
+  getContext: () => AudioContext,
+  outputClock: EngineOutputClock,
+  listeners: CapturedListeners,
+): EngineAudioSession =>
+  keepOutputWhileListening(
+    openEngineAudioSession(getContext, outputClock, listeners),
+    outputClock,
+  );

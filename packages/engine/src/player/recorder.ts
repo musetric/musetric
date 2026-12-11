@@ -23,6 +23,7 @@ import {
   openKnownMicrophone,
   resolvePreferredMicrophone,
 } from './microphone.js';
+import { wakeOutput } from './outputWake.js';
 import { type EnginePlayback } from './playback.js';
 import { type EnginePosition } from './position.js';
 import { playPressed, type Press } from './pressPlay.js';
@@ -212,8 +213,7 @@ export const createEngineRecorder = (
 
   const initializeSession = async (session: RecordingSession) => {
     try {
-      await outputClock.wake();
-      if (isStopRequested(session)) {
+      if (!(await wakeOutput(store, outputClock)) || isStopRequested(session)) {
         return;
       }
 

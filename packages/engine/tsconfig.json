@@ -1,6 +1,7 @@
 {
   "files": [],
   "references": [
+    { "path": "./tsconfig.es.json" },
     { "path": "./tsconfig.cross.json" },
     { "path": "./tsconfig.src.json" },
     { "path": "./tsconfig.worker.json" },
