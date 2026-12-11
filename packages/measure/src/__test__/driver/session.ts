@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { type MonitoringOutput } from '../calls.js';
 import { formatLatency } from '../report.js';
 import { calibrationSchema, type PageLatency } from '../runs.js';
 import { type MeasureDevice } from './device.js';
@@ -35,7 +36,8 @@ export type MeasureCommand =
   | 'tries'
   | 'plays'
   | 'load'
-  | 'answers';
+    | 'answers'
+  | 'monitor';
 
 export type MeasureRequest = {
   command: MeasureCommand;
@@ -64,6 +66,10 @@ export type MeasureRequest = {
   takes: number;
   volumeDb: number;
   signal?: string;
+  level: number;
+  route?: MonitoringOutput;
+  stallSeconds?: number;
+  stallMs: number;
 };
 
 export const openCalibratedPage = async (request: MeasureRequest) => {

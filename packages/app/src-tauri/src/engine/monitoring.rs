@@ -1,5 +1,5 @@
 #[cfg(feature = "measure")]
-use musetric_native_engine::monitor::{Loudness, MonitorCounts, VoiceLevels};
+use musetric_native_engine::monitor::Loudness;
 use musetric_native_engine::monitoring::{
     Monitoring, MonitoringState, OpenedMonitoring, OutputKind, Refusal, VoiceLoudness,
 };
@@ -136,6 +136,19 @@ pub(super) struct MeasuredVoice {
     lost_frames: u64,
 }
 
+#[cfg(any(target_os = "android", feature = "measure"))]
+fn output_kind_named(name: &str) -> Option<OutputKind> {
+    match name {
+        "speaker" => Some(OutputKind::Speaker),
+        "wired" => Some(OutputKind::Wired),
+        "usb" => Some(OutputKind::Usb),
+        "bluetooth" => Some(OutputKind::Bluetooth),
+        "hdmi" => Some(OutputKind::Hdmi),
+        "other" => Some(OutputKind::Other),
+        _ => None,
+    }
+}
+
 #[cfg(target_os = "android")]
 mod route {
     use std::time::Duration;
@@ -154,18 +167,6 @@ mod route {
         kind: Option<String>,
     }
 
-    fn kind_of(name: &str) -> Option<OutputKind> {
-        match name {
-            "speaker" => Some(OutputKind::Speaker),
-            "wired" => Some(OutputKind::Wired),
-            "usb" => Some(OutputKind::Usb),
-            "bluetooth" => Some(OutputKind::Bluetooth),
-            "hdmi" => Some(OutputKind::Hdmi),
-            "other" => Some(OutputKind::Other),
-            _ => None,
-        }
-    }
-
     pub(super) fn output_kind<R: Runtime>(
         app: &AppHandle<R>,
         device_id: &str,
@@ -178,7 +179,7 @@ mod route {
             tokio::time::timeout(PATIENCE, answer).await
         });
         match asked {
-            Ok(Ok(Answer { kind })) => kind.as_deref().and_then(kind_of),
+            Ok(Ok(Answer { kind })) => kind.as_deref().and_then(super::output_kind_named),
             Ok(Err(error)) => {
                 log::error!("the kind of the output {device_id} is unknown: {error}");
                 None
@@ -390,6 +391,13 @@ impl From<Loudness> for HeardLevel {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct VoiceMeasure {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    delay_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    muted: Option<PageRefusal>,
+    reopenings: u32,
+    silences: u32,
+    longest_silence_ms: f64,
     input: HeardLevel,
     mixed: HeardLevel,
     lowest_ceiling: f32,
@@ -407,11 +415,17 @@ pub(super) struct VoiceMeasure {
 #[cfg(feature = "measure")]
 #[tauri::command]
 pub(super) fn monitoring_levels<R: Runtime>(app: AppHandle<R>) -> Result<VoiceMeasure, String> {
-    let (levels, counts): (VoiceLevels, MonitorCounts) = app.state::<Engine>().with(|native| {
+    let (levels, state) = app.state::<Engine>().with(|native| {
         let monitoring = native.monitoring();
-        Ok((monitoring.take_levels()?, monitoring.state()?.counts))
+        Ok((monitoring.take_levels()?, monitoring.state()?))
     })?;
+    let counts = state.counts;
     Ok(VoiceMeasure {
+        delay_ms: state.latency_frames.map(delay_ms),
+        muted: state.muted.as_ref().map(PageRefusal::from),
+        reopenings: state.reopenings,
+        silences: state.silences,
+        longest_silence_ms: state.longest_silence.as_secs_f64() * 1_000.0,
         input: levels.input.into(),
         mixed: levels.mixed.into(),
         lowest_ceiling: levels.lowest_ceiling,
@@ -425,4 +439,27 @@ pub(super) fn monitoring_levels<R: Runtime>(app: AppHandle<R>) -> Result<VoiceMe
         broken_frames: counts.broken_frames,
         long_calls: counts.long_calls,
     })
+}
+
+#[cfg(feature = "measure")]
+#[tauri::command]
+pub(super) fn simulate_monitoring_route<R: Runtime>(
+    app: AppHandle<R>,
+    kind: Option<String>,
+) -> Result<(), String> {
+    let simulated = kind
+        .map(|name| output_kind_named(&name).ok_or(format!("{name} is no kind of output")))
+        .transpose()?;
+    app.state::<Engine>()
+        .with(|native| native.monitoring().simulate_route(simulated))
+}
+
+#[cfg(feature = "measure")]
+#[tauri::command]
+pub(super) fn stall_voice_input<R: Runtime>(
+    app: AppHandle<R>,
+    lag_frames: u64,
+) -> Result<(), String> {
+    app.state::<Engine>()
+        .with(|native| native.monitoring().stall_input(lag_frames))
 }
