@@ -31,6 +31,7 @@ type MeasureRequest = {
   reanalyze: boolean;
   calibrate: boolean;
   takeOnly: boolean;
+  noSignal: boolean;
   unheard: boolean;
   seconds: number;
   cycles: number;
@@ -91,7 +92,8 @@ options
   --take-only                        sound: only the take with the song, without the file comparison
   --unheard                          timing: leave the measure capture closed during a native take, to compare the take without it
   --volume <dB>                      gain of the file the PC plays (default: 0)
-  --signal <wav>                     a file to play instead of the generated one`;
+  --signal <wav>                     a file to play instead of the generated one
+  --no-signal                        delay: play no file, so that only the newest audio and the microphone's chunks are measured, silently`;
 
 const commands: readonly MeasureCommand[] = [
   'timing',
@@ -137,6 +139,7 @@ const parseOptions = (argv: string[]) => {
         reanalyze: { type: 'boolean', default: false },
         calibrate: { type: 'boolean', default: false },
         'take-only': { type: 'boolean', default: false },
+        'no-signal': { type: 'boolean', default: false },
         unheard: { type: 'boolean', default: false },
         seconds: { type: 'string', default: '20' },
         cycles: { type: 'string', default: '3' },
@@ -197,6 +200,7 @@ const readRequest = (argv: string[]): MeasureRequest => {
     reanalyze: values.reanalyze,
     calibrate: values.calibrate,
     takeOnly: values['take-only'],
+    noSignal: values['no-signal'],
     unheard: values.unheard,
     seconds: Number(values.seconds),
     cycles: Number(values.cycles),

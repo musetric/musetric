@@ -43,6 +43,7 @@ export type MeasureRequest = {
   reanalyze: boolean;
   calibrate: boolean;
   takeOnly: boolean;
+  noSignal: boolean;
   unheard: boolean;
   seconds: number;
   cycles: number;
