@@ -30,14 +30,12 @@ const device = (
   groupId = deviceId,
 ): AudioDevice => ({ deviceId, groupId, kind, label });
 
-// What WebKit lists before the page is granted the microphone, and after it.
 const webKitHidden = [device('audioinput', '', '')];
 const webKitRevealed = [
   device('audioinput', '8e9c98', 'Mock audio device 1'),
   device('audioinput', '8e28a8', 'Mock audio device 2'),
 ];
 
-// What Chromium lists before the grant, and after it.
 const chromiumHidden = [
   device('audioinput', '', ''),
   device('audiooutput', '', ''),
