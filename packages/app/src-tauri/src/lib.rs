@@ -77,7 +77,7 @@ mod tray;
 mod update;
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "ios"))]
-const MICROPHONE_ACCESS_DENIED: &str = "microphone-access-denied";
+use musetric_native_engine::input::MICROPHONE_ACCESS_DENIED;
 const STARTUP_FAILURE: &str = "musetric could not start: ";
 const EXECUTOR_PREFIX: &str = "executor/";
 const MAIN_WINDOW: &str = "main";
