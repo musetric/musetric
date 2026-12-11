@@ -2,7 +2,7 @@ import {
   type MonitoringStatus,
   type MonitorRun,
   monitorRunSchema,
-} from '../runs.js';
+} from '../monitorRun.js';
 import { openMeasurePage } from './page.js';
 import { createOutput, type MeasureRequest } from './session.js';
 

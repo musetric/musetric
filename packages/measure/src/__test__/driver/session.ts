@@ -36,7 +36,7 @@ export type MeasureCommand =
   | 'tries'
   | 'plays'
   | 'load'
-    | 'answers'
+  | 'answers'
   | 'monitor';
 
 export type MeasureRequest = {

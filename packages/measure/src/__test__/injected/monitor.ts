@@ -1,5 +1,6 @@
 import { isPlaying } from '@musetric/engine';
 import { type MeasureCalls } from '../calls.js';
+import { type MonitorRun } from '../monitorRun.js';
 import { type PageHooks } from './hooks.js';
 import { setOutput } from './output.js';
 import { epochNow, wait } from './samples.js';
@@ -15,7 +16,7 @@ type MonitoringMeasure = NonNullable<PageHooks['monitoring']>;
 export const measureMonitor = async (
   hooks: PageHooks,
   call: MeasureCalls['monitor'],
-) => {
+): Promise<MonitorRun> => {
   const { engine, monitoring } = hooks;
   if (!monitoring) {
     throw new Error(unmonitored);

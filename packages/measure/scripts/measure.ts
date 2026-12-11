@@ -18,7 +18,7 @@ type MeasureCommand =
   | 'tries'
   | 'plays'
   | 'load'
-    | 'answers'
+  | 'answers'
   | 'monitor';
 
 type MonitoringOutput =
@@ -224,13 +224,10 @@ const readRoute = (command: MeasureCommand, values: MeasureOptions) => {
   return route;
 };
 
-const readRequest = (argv: string[]): MeasureRequest => {
-  const { values, positionals } = parseOptions(argv);
-  const command = commands.find((candidate) => candidate === positionals[0]);
-  const kind = devices.find((candidate) => candidate === values.device);
-  if (!command || !kind) {
-    throw new Error(usage);
-  }
+const checkCommandOptions = (
+  command: MeasureCommand,
+  values: MeasureOptions,
+) => {
   if (values.calibrate && !aloud.includes(command)) {
     throw new Error(
       `measure:${command} plays nothing aloud and uses no calibration: --calibrate is for timing, delay and sound`,
@@ -244,6 +241,16 @@ const readRequest = (argv: string[]): MeasureRequest => {
   if (values.forget && command !== 'answers') {
     throw new Error('--forget is for answers');
   }
+};
+
+const readRequest = (argv: string[]): MeasureRequest => {
+  const { values, positionals } = parseOptions(argv);
+  const command = commands.find((candidate) => candidate === positionals[0]);
+  const kind = devices.find((candidate) => candidate === values.device);
+  if (!command || !kind) {
+    throw new Error(usage);
+  }
+  checkCommandOptions(command, values);
   const route = readRoute(command, values);
   if (kind === 'mac' && values.port !== undefined) {
     throw new Error(
