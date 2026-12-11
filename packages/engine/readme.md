@@ -130,16 +130,29 @@ follow those of
   per screen frame: the motion through the session machine, `statuses.player`,
   the latencies, `outputRunning`, `outputClosed`, `audioDevices` and
   `inputLevel`.
+- **The take in progress** as the engine placed it: one stream, `writeLiveTake`
+  of the spectrogram's data channel, from which the spectrogram and the pitch
+  line draw the live take. The project's worker writes it from the placed
+  chunks of either engine: the worklet's take port in the browser, the host's
+  realtime socket natively. The worklet places the voice only once it has
+  waited out the timed microphone's margin, which left the drawn take 59 to
+  115 ms behind the playhead
+  ([#1074](https://github.com/musetric/musetric/pull/1074)), so the browser
+  engine also writes ahead of it what the microphone captured, placed by the
+  playhead at the time of its capture (`project/livePreview.worker.ts`). The
+  take's own samples overwrite that preview and are never overwritten by it,
+  and after a press or a seek the preview waits until the take reaches where it
+  stopped. The native engine has no preview, so its drawn take is as late as
+  the host's socket.
 
 The browser engine answers it with the messages of its worklet
 (`player/protocol.cross.ts`), which add only what a worklet needs: the ports
 and the module at boot, the output clock, the latencies sent with Play and
-Record, and the port of the take. Two parts of the protocol wait for the logic
+Record, and the port of the take. One part of the protocol waits for the logic
 of the audio thread in `packages/dsp`
 ([#1493](https://github.com/musetric/musetric/issues/1493)): a loop's turn as
-an event of its own, which the page reads today from the playhead's `loop`,
-and one stream of the take in progress in place of the spectrogram's two
-previews. A resolved `addModule` proves nothing of the worklet, so one that has
+an event of its own, which the page reads today from the playhead's `loop`.
+A resolved `addModule` proves nothing of the worklet, so one that has
 not answered its boot after 5 s of a running output fails with `failed`, as if
 it had sent it (`player/workletStart.ts`). The 5 s count only while the
 context runs and start again whenever it resumes, so a page waiting for a
@@ -156,9 +169,12 @@ lost, and answers the engine's `ask` once a second. After 10 s without an answer
 engine ends the take and keeps it.
 
 The native engine opens its microphone itself, and the system's session only names
-it: on iOS `audioSession/engineDevices.ts`, over the browser's session, takes the
-inputs, the output of the route, their changes, the permission and the settings from
-the app and names a device by its port's UID, so the page never opens one through `getUserMedia` there.
+it: on Android and iOS `audioSession/engineDevices.ts`, over the browser's session,
+takes from the engine's plugin the inputs, the outputs, their changes, the
+permission, the phone, the volume of the system and the settings, so the page never
+opens a microphone through `getUserMedia` there. On Android the phone is its model
+and its built-in inputs, given once the permission is granted; on iOS a device is
+named by its port's UID, the phone is none and the volume is the system's alone.
 A microphone that the engine loses is told by the bridge's `microphoneLost`. The
 calibration's preview opens one again, as it does when the device or the output changes.
 When the microphone it opened again is lost within 10 s, it shows its error instead, since

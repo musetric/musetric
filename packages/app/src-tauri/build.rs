@@ -43,6 +43,9 @@ const ENGINE_COMMANDS: &[&str] = &[
     "watch_devices",
     "microphone_access",
     "open_microphone_settings",
+    "prepare_input",
+    "output_volume",
+    "set_output_volume",
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {
