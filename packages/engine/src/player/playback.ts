@@ -234,6 +234,7 @@ export const createEnginePlayback = (
     recordingPassEnded: (message) => {
       onRecordingPassEnded?.(message.complete);
     },
+    loopTurned: () => undefined,
     measured: workletMeasure.receive,
     setPlaying: (message) => {
       systemOrders.followPlace(message);

@@ -4,6 +4,7 @@ import {
   type EngineCommandMethods,
   type EngineEventMethods,
   type EngineLatency,
+  type EngineLoopTurn,
   type EnginePlayheadMethods,
   type EngineRange,
 } from '../protocol.cross.js';
@@ -19,6 +20,7 @@ motions[PlayerMotionKind.Buffering] = 'buffering';
 export const ackWordCount = 9;
 export const playheadWordCount = 13;
 export const windowWordCount = 5;
+export const loopTurnWordCount = 5;
 
 export const readLoop = (
   words: Float64Array,
@@ -37,6 +39,16 @@ export const readAck = (words: Float64Array, at: number): PlayingMessage => ({
   positionJump: words[at + 6] === 1 ? true : undefined,
   glide: words[at + 7] === 1 ? true : undefined,
   pauses: words[at + 8],
+});
+
+export const readLoopTurn = (
+  words: Float64Array,
+  at: number,
+): EngineLoopTurn => ({
+  revision: words[at + 1],
+  fromFrame: words[at + 2],
+  toFrame: words[at + 3],
+  outputFrame: words[at + 4],
 });
 
 type PlayheadValue = Parameters<EnginePlayheadMethods['publish']>[0];

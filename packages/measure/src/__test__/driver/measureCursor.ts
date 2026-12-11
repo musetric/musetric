@@ -43,7 +43,7 @@ export const runCursor = async (request: MeasureRequest) => {
     JSON.parse(output.read(latencyName)),
   );
   const report = [
-    formatCursorTable(analyzeCursor(run)),
+    formatCursorTable(analyzeCursor(run), run.protocol.loopTurns),
     '',
     formatSetup(latency),
     formatProtocol([run.protocol]),

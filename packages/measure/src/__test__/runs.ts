@@ -33,6 +33,7 @@ const protocolSchema = z.object({
   commands: z.number(),
   events: z.number(),
   playheadLines: z.number(),
+  loopTurns: z.number().optional(),
   underruns: z.number(),
   allocations: z.number().optional(),
   output: z.string().optional(),

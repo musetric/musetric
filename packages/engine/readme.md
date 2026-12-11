@@ -119,8 +119,14 @@ follow those of
   latency and the take are applied in order and not acked. The player sends
   every command itself, never through a subscription.
 - **Events** (`EngineEventMethods`): the acks, the song mounted, the start and
-  end of a loop's try, a take drained, a failure, and a song paused because the
-  system gave no output.
+  end of a loop's try, each turn of a loop, a take drained, a failure, and a song
+  paused because the system gave no output. The core of `packages/dsp` tells a
+  loop's turn, `loopTurned`, when its heard position goes back to the loop's
+  start within one revision, with the loop and the frame of the output at which
+  the turn is heard, so two turns between two screen frames stay two. The page
+  draws the turn from the playhead's `loop` and needs no more; the event is for
+  whoever counts the turns, such as `measure:cursor`, which reports the turns the
+  engine told beside those the cursor showed.
 - **The playhead** (`EnginePlayheadMethods`): `PlayheadValue` of
   [`@musetric/transport`](../transport/readme.md), sent at each change of its
   line and in a pulse of 15 Hz. `outputFrame` counts the frames of the output,
@@ -148,15 +154,12 @@ follow those of
 The browser engine answers it with the messages of its worklet
 (`player/protocol.cross.ts`), which add only what a worklet needs: the ports
 and the module at boot, the output clock, the latencies sent with Play and
-Record, and the port of the take. One part of the protocol waits for the logic
-of the audio thread in `packages/dsp`
-([#1493](https://github.com/musetric/musetric/issues/1493)): a loop's turn as
-an event of its own, which the page reads today from the playhead's `loop`.
-A resolved `addModule` proves nothing of the worklet, so one that has
-not answered its boot after 5 s of a running output fails with `failed`, as if
-it had sent it (`player/workletStart.ts`). The 5 s count only while the
-context runs and start again whenever it resumes, so a page waiting for a
-gesture does not fail; the next Play starts the player again.
+Record, and the port of the take. A resolved `addModule` proves nothing of the
+worklet, so one that has not answered its boot after 5 s of a running output
+fails with `failed`, as if it had sent it (`player/workletStart.ts`). The 5 s
+count only while the context runs and start again whenever it resumes, so a
+page waiting for a gesture does not fail; the next Play starts the player
+again.
 
 The two engines keep a take in different ways, behind `AudioThreadInput` of
 `player/input.ts`. The worklet streams it to the project's worker, which sends it to
