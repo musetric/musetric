@@ -156,9 +156,12 @@ lost, and answers the engine's `ask` once a second. After 10 s without an answer
 engine ends the take and keeps it.
 
 The native engine opens its microphone itself, and the system's session only names
-it: on iOS `audioSession/engineDevices.ts`, over the browser's session, takes the
-inputs, the output of the route, their changes, the permission and the settings from
-the app and names a device by its port's UID, so the page never opens one through `getUserMedia` there.
+it: on Android and iOS `audioSession/engineDevices.ts`, over the browser's session,
+takes from the engine's plugin the inputs, the outputs, their changes, the
+permission, the phone, the volume of the system and the settings, so the page never
+opens a microphone through `getUserMedia` there. On Android the phone is its model
+and its built-in inputs, given once the permission is granted; on iOS a device is
+named by its port's UID, the phone is none and the volume is the system's alone.
 A microphone that the engine loses is told by the bridge's `microphoneLost`. The
 calibration's preview opens one again, as it does when the device or the output changes.
 When the microphone it opened again is lost within 10 s, it shows its error instead, since
