@@ -59,16 +59,22 @@ const createAudioContext = () =>
       : 'interactive',
   });
 
-const createCapturedListeners = (
-  previewLiveTake: CapturedChunkListener,
-  capturedTap: CapturedTap | undefined,
-): CapturedListeners => ({
-  onCaptured: (chunk) => {
-    previewLiveTake(chunk);
-    capturedTap?.push(chunk);
-  },
-  onMeasured: capturedTap?.push,
-});
+const createCapturedListeners = (capturedTap: CapturedTap | undefined) => {
+  let previewLiveTake: CapturedChunkListener | undefined = undefined;
+  const listeners: CapturedListeners = {
+    onCaptured: (chunk) => {
+      previewLiveTake?.(chunk);
+      capturedTap?.push(chunk);
+    },
+    onMeasured: capturedTap?.push,
+  };
+  return {
+    listeners,
+    previewInto: (listener: CapturedChunkListener) => {
+      previewLiveTake = listener;
+    },
+  };
+};
 
 export type EngineMeasurePoints = {
   listenProtocol: (listener: EngineTapListener) => () => void;
@@ -119,12 +125,11 @@ export const createEngine = (): Engine => {
   });
   const capturedTap = measure ? createCapturedTap() : undefined;
   const protocolTap = measure ? createProtocolTap() : undefined;
+  const captured = createCapturedListeners(capturedTap);
   const systemSession = createEngineAudioSession(
     getContext,
     outputClock,
-    createCapturedListeners((chunk) => {
-      spectrogram.previewLiveTake(chunk);
-    }, capturedTap),
+    captured.listeners,
   );
   const audioSession =
     parts.hearThroughEngine?.(systemSession, capturedTap) ?? systemSession;
@@ -247,11 +252,13 @@ export const createEngine = (): Engine => {
       seeks,
       connect: async () => {
         const data = new MessageChannel();
-        const playhead = new MessageChannel();
-        spectrogram.connectPlayhead(playhead.port2);
+        const spectrogramPlayhead = new MessageChannel();
+        const projectPlayhead = new MessageChannel();
+        spectrogram.connectPlayhead(spectrogramPlayhead.port2);
+        ref.project.connectPlayhead(projectPlayhead.port2);
         return {
           dataPort: data.port2,
-          playheadPort: playhead.port1,
+          playheadPorts: [spectrogramPlayhead.port1, projectPlayhead.port1],
           mounted: await ref.project.connectPlayer(data.port1),
         };
       },
@@ -282,6 +289,8 @@ export const createEngine = (): Engine => {
       ]);
     },
   };
+
+  captured.previewInto(ref.project.previewLiveTake);
 
   outputClock.subscribe((reading) => {
     const frameCount = Math.round(reading.renderAhead * sampleRate);

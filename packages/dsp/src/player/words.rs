@@ -270,10 +270,24 @@ pub fn event(words: &mut Vec<f64>, event: &Event, samples: &[f32]) {
                 bit(*complete),
             ]);
         }
+        Event::LoopTurned {
+            revision,
+            from,
+            to,
+            output_frame,
+        } => {
+            words.extend_from_slice(&[
+                event_kind(PlayerEventKind::LoopTurned),
+                *revision,
+                *from,
+                *to,
+                *output_frame,
+            ]);
+        }
     }
 }
 
-const EVENT_KINDS: [PlayerEventKind; 9] = [
+const EVENT_KINDS: [PlayerEventKind; 10] = [
     PlayerEventKind::Ack,
     PlayerEventKind::Mounted,
     PlayerEventKind::Playhead,
@@ -283,6 +297,7 @@ const EVENT_KINDS: [PlayerEventKind; 9] = [
     PlayerEventKind::RecordingFlushed,
     PlayerEventKind::RecordingPassStarted,
     PlayerEventKind::RecordingPassEnded,
+    PlayerEventKind::LoopTurned,
 ];
 
 fn kind_of_event(word: f64) -> Option<PlayerEventKind> {
@@ -298,7 +313,7 @@ pub fn event_length(words: &[f64]) -> Option<usize> {
         PlayerEventKind::Ack => 9,
         PlayerEventKind::Mounted | PlayerEventKind::RecordingPassStarted => 1,
         PlayerEventKind::Playhead => 13,
-        PlayerEventKind::RequestWindow => 5,
+        PlayerEventKind::RequestWindow | PlayerEventKind::LoopTurned => 5,
         PlayerEventKind::RecordingStarted | PlayerEventKind::RecordingPassEnded => 2,
         PlayerEventKind::RecordingFlushed => 3,
         PlayerEventKind::RecordingChunk => 5 + usize::try_from(whole(*fields.get(3)?)?).ok()?,

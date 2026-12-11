@@ -20,7 +20,7 @@ use musetric_native_engine::{
     calibration::Notice,
     loop_tries::LoopTries,
     messenger::{Clock, Page, non_finite_name},
-    native::{Loop, Mount, Native, Piece, StemLayout, Take, Window},
+    native::{Loop, Measured, Mount, Native, Piece, StemLayout, Take, Window},
     output::Output,
     pages::{Blob, Masters, Sound},
 };
@@ -504,14 +504,24 @@ fn measure<R: Runtime>(app: AppHandle<R>, gain: Option<f32>, fault: bool) -> Res
         return Err("only the measure build sets the gain or a fault".to_owned());
     }
     let measured = engine.with(Native::measured)?;
-    Ok(json!({
+    let mut answer = json!({
         "output": measured.output,
         "underruns": measured.underruns,
         "allocations": measured.allocations,
         "callbackTimes": measured.callback_times,
         "takeFramesSent": measured.take_frames,
-    }))
+    });
+    add_longest_callback(&mut answer, &measured);
+    Ok(answer)
 }
+
+#[cfg(feature = "measure")]
+fn add_longest_callback(answer: &mut Value, measured: &Measured) {
+    answer["longestCallbackMicros"] = json!(measured.longest_callback_micros);
+}
+
+#[cfg(not(feature = "measure"))]
+const fn add_longest_callback(_: &mut Value, _: &Measured) {}
 
 #[cfg(feature = "measure")]
 #[tauri::command]

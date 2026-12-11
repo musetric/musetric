@@ -2,9 +2,11 @@ import { PlayerEventKind } from '@musetric/dsp/stretch';
 import {
   ackWordCount,
   commandWords,
+  loopTurnWordCount,
   playheadWordCount,
   readAck,
   readLine,
+  readLoopTurn,
   type TrackVolumes,
   windowWordCount,
 } from '../player/playerWords.cross.js';
@@ -49,6 +51,7 @@ eventLengths[PlayerEventKind.RequestWindow] = windowWordCount;
 eventLengths[PlayerEventKind.RecordingFlushed] = 3;
 eventLengths[PlayerEventKind.RecordingPassStarted] = 1;
 eventLengths[PlayerEventKind.RecordingPassEnded] = 2;
+eventLengths[PlayerEventKind.LoopTurned] = loopTurnWordCount;
 
 export type NativeRuntimeOptions = {
   bridge: NativeBridge;
@@ -108,6 +111,8 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
         port.methods.recordingPassStarted();
       } else if (kind === PlayerEventKind.RecordingPassEnded) {
         port.methods.recordingPassEnded({ complete: words[at + 1] === 1 });
+      } else if (kind === PlayerEventKind.LoopTurned) {
+        port.methods.loopTurned(readLoopTurn(words, at));
       }
       at += length;
     }

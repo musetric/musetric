@@ -15,6 +15,8 @@ port.bindBoot((message) => {
   try {
     createProjectWorkerRuntime({
       stretchModule: message.stretchModule,
+      captureModule: message.captureModule,
+      sampleRate: message.sampleRate,
       port,
       spectrogramPort: spectrogramDataChannel.outbound(message.spectrogramPort),
     });

@@ -10,10 +10,6 @@ import { createThrottleTime } from '@musetric/utils/cross/throttleTime';
 import { createAwakeWorker } from '../common/awakeWorker.worker.js';
 import { type Playhead } from '../player/playhead.cross.js';
 import {
-  type CapturedPreview,
-  type ContextPreview,
-} from './livePreview.cross.js';
-import {
   type spectrogramChannel,
   type spectrogramDataChannel,
   spectrogramLeadKey,
@@ -33,7 +29,6 @@ export type CreateSpectrogramRuntimeOptions = {
   >;
   dataPort: ReturnType<typeof spectrogramDataChannel.inbound<MessagePort>>;
   playhead: Playhead;
-  convertPreview: (preview: CapturedPreview) => ContextPreview | undefined;
   profiling?: boolean;
   onRendered?: RenderListener;
 };
@@ -41,8 +36,7 @@ export type CreateSpectrogramRuntimeOptions = {
 export const createSpectrogramRuntime = async (
   options: CreateSpectrogramRuntimeOptions,
 ) => {
-  const { port, dataPort, playhead, convertPreview, profiling, onRendered } =
-    options;
+  const { port, dataPort, playhead, profiling, onRendered } = options;
 
   let lastStatus: 'pending' | 'error' | 'success' | undefined = undefined;
   const setStatus = (status: 'pending' | 'error' | 'success') => {
@@ -298,22 +292,6 @@ export const createSpectrogramRuntime = async (
       }
       if (!playing) {
         renderPaused();
-      }
-    },
-    previewLiveTake: (message) => {
-      const preview = convertPreview(message);
-      if (!preview) {
-        return;
-      }
-      const { rate, revision } = playhead.read();
-      const range = recording.previewLiveTake({
-        songFrame: playhead.readFrameIndexAt(preview.capturedAt),
-        revision,
-        held: rate === 0,
-        samples: preview.samples,
-      });
-      if (range) {
-        processor.invalidateSamples([{ trackKey: 'recording', ...range }]);
       }
     },
   });

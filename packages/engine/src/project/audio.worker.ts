@@ -10,6 +10,7 @@ import {
   spectrogramLeadKey,
   type SpectrogramTakes,
 } from '../spectrogram/protocol.cross.js';
+import { type LivePreview } from './livePreview.worker.js';
 import { createPageReads, type PageReads } from './pageReads.worker.js';
 import {
   createStemPageReaders,
@@ -32,6 +33,7 @@ export type CreateProjectAudioOptions = {
   spectrogramPort: ReturnType<
     typeof spectrogramDataChannel.outbound<MessagePort>
   >;
+  livePreview: Pick<LivePreview, 'show' | 'place' | 'clear'>;
 };
 
 export type ProjectAudio = {
@@ -66,7 +68,7 @@ type Reload = {
 export const createProjectAudio = (
   options: CreateProjectAudioOptions,
 ): ProjectAudio => {
-  const { spectrogramPort } = options;
+  const { spectrogramPort, livePreview } = options;
   let playerPort: PlayerPort | undefined = undefined;
   let playerOwnsPages = false;
   let readers: StemPageReaders | undefined = undefined;
@@ -87,18 +89,18 @@ export const createProjectAudio = (
   const spectrogramTakes = (audio: MountedAudio): SpectrogramTakes => {
     const liveRuns = live ? liveSources(live, audio) : [];
     spectrogramSources = [...sources(audio), ...liveRuns];
-    return {
-      takes: spectrogramSources.map((source) => ({
-        key: source.key,
-        songStartFrame: source.songStartFrame,
-        tempo: source.tempo,
-        transpose: source.transpose,
-        octave: source.octave,
-        frameCount: source.frameCount,
-        pageStarts: source.pageStarts,
-      })),
-      live: liveRuns.at(-1)?.key,
-    };
+    const takes = spectrogramSources.map((source) => ({
+      key: source.key,
+      songStartFrame: source.songStartFrame,
+      tempo: source.tempo,
+      transpose: source.transpose,
+      octave: source.octave,
+      frameCount: source.frameCount,
+      pageStarts: source.pageStarts,
+    }));
+    const liveKey = liveRuns.at(-1)?.key;
+    livePreview.show(takes.find((take) => take.key === liveKey));
+    return { takes, live: liveKey };
   };
 
   const showSpectrogramTakes = () => {
@@ -284,6 +286,7 @@ export const createProjectAudio = (
       if (playerOwnsPages) {
         pageReads.leavePlayer();
       }
+      livePreview.clear();
       spectrogramPort.methods.mount({
         lead: audio.layouts.lead,
         ...spectrogramTakes(audio),
@@ -315,10 +318,7 @@ export const createProjectAudio = (
         live = take;
         showSpectrogramTakes();
       }
-      spectrogramPort.methods.writeLiveTake({
-        offset: chunk.offset,
-        samples: chunk.samples.slice(),
-      });
+      livePreview.place(chunk.offset, chunk.samples.slice());
     },
     holdTake: (take) => {
       held = take;
@@ -358,6 +358,7 @@ export const createProjectAudio = (
       reloadOnMount = undefined;
       activeRecordingId = undefined;
       playerPort?.methods.unmount();
+      livePreview.clear();
       spectrogramPort.methods.unmount();
     },
   };

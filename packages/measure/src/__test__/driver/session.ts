@@ -34,6 +34,7 @@ export type MeasureCommand =
   | 'frame'
   | 'tries'
   | 'plays'
+  | 'load'
   | 'answers';
 
 export type MeasureRequest = {
@@ -57,6 +58,10 @@ export type MeasureRequest = {
   startSeconds: number;
   takeSeconds: number;
   loopSeconds: number;
+  turns: number;
+  semitones: number;
+  octave: number;
+  takes: number;
   volumeDb: number;
   signal?: string;
 };
