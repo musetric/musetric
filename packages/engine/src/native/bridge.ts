@@ -137,6 +137,7 @@ const measuredSchema = z.object({
   underruns: z.number(),
   allocations: z.number(),
   callbackTimes: z.array(z.tuple([z.number(), z.number()])),
+  longestCallbackMicros: z.number().optional(),
   takeFramesSent: z.number(),
 });
 
