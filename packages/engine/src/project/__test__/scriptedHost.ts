@@ -5,11 +5,17 @@ type HostMessage = {
   type: string;
   sessionId?: string;
   recordingId?: number;
+  tap?: unknown;
 };
 
 export const readMessageType = (message: string): string => {
   const event: HostMessage = JSON.parse(message);
   return event.type;
+};
+
+export const readFinishTap = (message: string): unknown[] => {
+  const event: HostMessage = JSON.parse(message);
+  return event.type === 'recording.finish' ? [event.tap] : [];
 };
 
 export type TakeRun = {

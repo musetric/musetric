@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { vi } from 'vitest';
-import { recordingStreamChannel } from '../../player/recordingStream.cross.js';
+import {
+  recordingStreamChannel,
+  type RecordingTap,
+} from '../../player/recordingStream.cross.js';
 import { spectrogramDataChannel } from '../../spectrogram/protocol.cross.js';
 import { engineProjectChannel } from '../protocol.cross.js';
 import { createProjectWorkerRuntime } from '../runtime.worker.js';
@@ -9,6 +12,7 @@ import { type FakeSocket, stubSockets } from './fakeSocket.js';
 import {
   createScriptedHost,
   type HostStorage,
+  readFinishTap,
   readMessageType,
   type ScriptedHost,
   type TakeRun,
@@ -104,7 +108,7 @@ export type TakeHost = {
   record: (takeId: string) => Promise<void>;
   sing: (frameCount: number) => void;
   seek: (startFrame: number) => void;
-  stop: () => Promise<void>;
+  stop: (tap?: RecordingTap) => Promise<void>;
   finish: () => Promise<void>;
   serve: (count?: number) => void;
   answer: (count?: number) => Promise<void>;
@@ -125,6 +129,7 @@ export type TakeHost = {
   saveLeftTakes: () => void;
   moveRun: (run: number, shift: number) => void;
   sent: () => string[];
+  finishTaps: () => unknown[];
   sung: (takeId: string) => TakeRun[];
 };
 
@@ -271,13 +276,13 @@ export const createTakeHost = async (): Promise<TakeHost> => {
         singer.nextStart = startFrame;
       }
     },
-    stop: async () => {
+    stop: async (tap) => {
       const current = endSinging();
       if (!current) {
         return;
       }
       current.sequence += 1;
-      current.worklet.methods.flush({ sequence: current.sequence });
+      current.worklet.methods.flush({ sequence: current.sequence, tap });
       engine.methods.finishRecordingStream({
         takeId: current.takeId,
         sequence: current.sequence,
@@ -357,6 +362,11 @@ export const createTakeHost = async (): Promise<TakeHost> => {
         .map((message) =>
           typeof message === 'string' ? readMessageType(message) : 'packet',
         ),
+    finishTaps: () =>
+      sockets
+        .flatMap((socket) => socket.sent)
+        .filter((message) => typeof message === 'string')
+        .flatMap(readFinishTap),
     sung: (takeId) => sung.get(takeId) ?? [],
   };
 };

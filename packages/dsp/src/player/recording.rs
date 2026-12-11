@@ -2,7 +2,7 @@ use std::{mem, slice};
 
 use super::{
     Event,
-    event::{ChunkPlace, Outbox},
+    event::{ChunkPlace, Outbox, Tap},
     range::Loop,
     turns::{Turn, Turns},
 };
@@ -143,6 +143,8 @@ pub(super) struct Recording {
     sent_start: f64,
     chain_run: Option<f64>,
     moved: f64,
+    tap_due: Option<f64>,
+    tap: Option<Tap>,
 }
 
 #[expect(
@@ -228,6 +230,8 @@ impl Recording {
             sent_start: f64::NAN,
             chain_run: None,
             moved: 0.0,
+            tap_due: None,
+            tap: None,
         }
     }
 
@@ -489,7 +493,27 @@ impl Recording {
         while let Some(turn) = self.turns.take() {
             self.turn(turn, outbox);
         }
+        if self.tap_due.is_some_and(|due| self.turns.heard() >= due) {
+            self.tap_due = None;
+            let gathered = self.gather.map_or(0, |_| self.head.len());
+            self.tap = Some(Tap {
+                start_frame: self.run.start_frame - self.run.shift,
+                offset: self.write_offset + frames_to_f64(gathered),
+            });
+        }
         self.turns.hear()
+    }
+
+    pub(super) fn tap(&mut self, input_latency: f64) {
+        if self.active
+            && !self.pass
+            && self.drain_left.is_none()
+            && self.turns.rolls()
+            && self.tap_due.is_none()
+            && self.tap.is_none()
+        {
+            self.tap_due = Some(self.turns.heard() + input_latency.floor());
+        }
     }
 
     fn catch(&mut self, sample: f32) {
@@ -561,7 +585,13 @@ impl Recording {
         self.active = false;
         self.pass = false;
         self.drain_left = None;
-        outbox.push(Event::RecordingFlushed { sequence, active });
+        self.tap_due = None;
+        let tap = self.tap.take();
+        outbox.push(Event::RecordingFlushed {
+            sequence,
+            active,
+            tap,
+        });
     }
 
     fn count_drain(&mut self, frames: usize, outbox: &mut Outbox) {
@@ -598,6 +628,8 @@ impl Recording {
         self.sent_start = f64::NAN;
         self.write_offset = 0.0;
         self.rising = 0;
+        self.tap_due = None;
+        self.tap = None;
         self.turns.restart();
         self.pass = pass;
         self.pass_state = PassState::Waiting;

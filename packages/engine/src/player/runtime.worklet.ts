@@ -134,13 +134,17 @@ export const createPlayerRuntime = (
         // eslint-disable-next-line musetric/no-audio-thread-allocations -- never, a flush without its take stops the player
         throw new Error('The player flushed no take');
       }
+      const offset = words[at + 4];
       // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a take ends
-      stream.methods.flush({ sequence });
+      stream.methods.flush({
+        sequence,
+        tap: offset >= 0 ? { startFrame: words[at + 3], offset } : undefined,
+      });
     }
     stream = undefined;
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a take ends
     port.methods.recordingFlushed({ sequence });
-    return at + 3;
+    return at + 5;
   };
   readers[PlayerEventKind.RecordingPassStarted] = (_words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when a pass starts

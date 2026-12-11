@@ -175,6 +175,8 @@ describe('the native engine behind the ports of the player', () => {
       PlayerEventKind.RecordingFlushed,
       7,
       0,
+      0,
+      -1,
     ]);
     await vi.waitFor(() => {
       expect(told).toEqual([

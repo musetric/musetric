@@ -39,6 +39,7 @@ type MeasureRequest = {
   noSignal: boolean;
   estimate: boolean;
   unheard: boolean;
+  over: boolean;
   seconds: number;
   cycles: number;
   seeks: number;
@@ -112,6 +113,7 @@ options
   --take-seconds <n>                 the sound take with the song (default: 60)
   --take-only                        sound: only the take with the song, without the file comparison
   --unheard                          timing: leave the measure capture closed during a native take, to compare the take without it
+  --over                             timing: lay the take over an earlier take of the same span, for the take's end over earlier audio
   --volume <dB>                      gain of the file the PC plays (default: 0)
   --signal <wav>                     a file to play instead of the generated one
   --no-signal                        delay: play no file, so that only the newest audio and the microphone's chunks are measured, silently
@@ -179,6 +181,7 @@ const parseOptions = (argv: string[]) => {
         'no-signal': { type: 'boolean', default: false },
         estimate: { type: 'boolean', default: false },
         unheard: { type: 'boolean', default: false },
+        over: { type: 'boolean', default: false },
         seconds: { type: 'string', default: '20' },
         cycles: { type: 'string', default: '3' },
         seeks: { type: 'string', default: '20' },
@@ -238,6 +241,11 @@ const checkCommandOptions = (
       `measure:${command} plays nothing aloud and uses no calibration: --calibrate is for timing, delay and sound`,
     );
   }
+  if (values.over && command !== 'timing') {
+    throw new Error(
+      '--over is for timing, the only command that ends a take at Stop',
+    );
+  }
   if (values.unheard && command !== 'timing') {
     throw new Error(
       '--unheard is for timing, the only command that hears a take',
@@ -278,6 +286,7 @@ const readRequest = (argv: string[]): MeasureRequest => {
     noSignal: values['no-signal'],
     estimate: values.estimate,
     unheard: values.unheard,
+    over: values.over,
     seconds: Number(values.seconds),
     cycles: Number(values.cycles),
     seeks: Number(values.seeks),

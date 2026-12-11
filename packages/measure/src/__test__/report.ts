@@ -117,7 +117,7 @@ export const formatTimingTable = (results: readonly TimingResult[]) =>
         result.unheard === undefined
           ? `${result.heardClickCount}`
           : `${result.heardClickCount}, unheard: ${result.unheard}`;
-      return `| ${result.tempo} | ${heard} | ${formatSignedSpread(result.playhead)}, ${result.playhead.count} matched | ${formatRenderToSound(result)} | ${take} | ${formatTakeEnd(result.takeEnd)} | ${formatStopToSilence(result.stopToSilence)} |`;
+      return `| ${result.tempo} | ${heard} | ${formatSignedSpread(result.playhead)}, ${result.playhead.count} matched | ${formatRenderToSound(result)} | ${take} | ${result.over ? 'over an earlier take: ' : ''}${formatTakeEnd(result.takeEnd)} | ${formatStopToSilence(result.stopToSilence)} |`;
     }),
   ].join('\n');
 

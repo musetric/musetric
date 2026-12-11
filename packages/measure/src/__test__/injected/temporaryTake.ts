@@ -21,6 +21,8 @@ const seekSettleMs = 300;
 const streamSettleMs = 2500;
 const sliceLeadSeconds = 0.5;
 const sliceTailSeconds = 1;
+const underLeadSeconds = 0.5;
+const underTailSeconds = 3;
 
 export type TakePiece = {
   blobId: string;
@@ -47,9 +49,14 @@ export const readTakePieces = async (
   }));
 };
 
+type PieceSpan = {
+  start: number;
+  end: number;
+};
+
 type LaidPieces = {
   hostFrameCount: number;
-  endFrame?: number;
+  spans: PieceSpan[];
 };
 
 const layPieces = async (
@@ -61,7 +68,7 @@ const layPieces = async (
   const pieces = await readTakePieces(projectId, recordingId, sampleRate);
   const decoder = createAudioDecoder();
   let hostFrameCount = 0;
-  let endFrame: number | undefined = undefined;
+  const spans: PieceSpan[] = [];
   for (const piece of pieces) {
     const content = await requestWithAxios(
       axios,
@@ -76,12 +83,22 @@ const layPieces = async (
     const { songStartFrame, tempo } = piece;
     layTakePiece(take, { songStartFrame, tempo, samples: channels[0] });
     hostFrameCount += channels[0].length;
-    endFrame = Math.max(
-      endFrame ?? songStartFrame,
-      songStartFrame + channels[0].length * tempo,
-    );
+    const end = songStartFrame + channels[0].length * tempo;
+    spans.push({ start: songStartFrame, end });
   }
-  return { hostFrameCount, endFrame };
+  return { hostFrameCount, spans };
+};
+
+const takeEnd = (
+  spans: readonly PieceSpan[],
+  top: number | undefined,
+): number | undefined => {
+  if (top !== undefined) {
+    return spans.findLast((span) => span.start <= top && top < span.end)?.end;
+  }
+  return spans.length > 0
+    ? Math.max(...spans.map((span) => span.end))
+    : undefined;
 };
 
 type SavedSettings = Pick<
@@ -161,8 +178,6 @@ export const withTemporaryRecording = async <Result>(
   }
 };
 
-export type TakeProbe = () => () => void;
-
 export type TemporaryTakeSettings = {
   projectId: number;
   startFrame: number;
@@ -172,7 +187,29 @@ export type TemporaryTakeSettings = {
   metronome: boolean;
   output: OutputMode;
   view?: SpectrogramViewMode;
+  under?: boolean;
 };
+
+const recordUnder = async (
+  hooks: PageHooks,
+  settings: TemporaryTakeSettings,
+) => {
+  const { engine } = hooks;
+  const { sampleRate } = engine.opened;
+  const lead = Math.round(underLeadSeconds * sampleRate * settings.tempo);
+  engine.player.seek(Math.max(0, settings.startFrame - lead), 'player');
+  await wait(seekSettleMs);
+  try {
+    await setOutput(hooks, settings.output);
+    await engine.player.record(settings.projectId);
+    await wait((settings.seconds + underTailSeconds) * 1000);
+  } finally {
+    await engine.player.stop();
+  }
+  await wait(streamSettleMs);
+};
+
+export type TakeProbe = () => () => void;
 
 export type CursorAtStop = {
   epochMs: number;
@@ -213,6 +250,9 @@ export const recordTemporaryTake = async (
         tempoRatio: settings.tempo,
         spectrogramView: settings.view ?? saved.spectrogramView,
       });
+      if (settings.under) {
+        await recordUnder(hooks, settings);
+      }
       engine.player.seek(settings.startFrame, 'player');
       await wait(seekSettleMs);
       let stopProbe: (() => void) | undefined = undefined;
@@ -250,7 +290,11 @@ export const recordTemporaryTake = async (
         Math.min(frameCount, lastFrame),
         settings.tempo,
       );
-      const { hostFrameCount, endFrame } = await layPieces(
+      const middle = Math.round(
+        settings.startFrame +
+          (settings.seconds * settings.tempo * sampleRate) / 2,
+      );
+      const { hostFrameCount, spans } = await layPieces(
         projectId,
         recordingId,
         sampleRate,
@@ -260,7 +304,7 @@ export const recordTemporaryTake = async (
         firstFrame,
         samples: take.samples,
         hostFrameCount,
-        endFrame,
+        endFrame: takeEnd(spans, settings.under ? middle : undefined),
         cursorAtStop,
       };
     } finally {

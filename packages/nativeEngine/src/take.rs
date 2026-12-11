@@ -47,12 +47,19 @@ pub struct Gap {
     pub silent_frames: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tap {
+    pub start_frame: u32,
+    pub offset: u32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TakeReport {
     pub cut: Option<Cut>,
     pub gaps: Vec<Gap>,
     pub clamped_frames: u64,
     pub broken_frames: u64,
+    pub tap: Option<Tap>,
 }
 
 impl TakeReport {
@@ -281,7 +288,20 @@ impl Recorder {
                 self.write(chunk);
                 true
             }
-            Recorded::Flushed => {
+            Recorded::Flushed { tap } => {
+                let tapped = tap.and_then(|found| {
+                    Some(Tap {
+                        start_frame: whole(found.start_frame)?,
+                        offset: whole(found.offset)?,
+                    })
+                });
+                let stopped_by_the_singer = self
+                    .takes
+                    .iter_mut()
+                    .filter(|running| running.started && running.report.cut.is_none());
+                for running in stopped_by_the_singer {
+                    running.report.tap = tapped;
+                }
                 self.finish(|running| running.started);
                 true
             }

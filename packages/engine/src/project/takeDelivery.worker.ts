@@ -137,7 +137,7 @@ export const createTakeDelivery = (
     if (take.finishing) {
       take.link = 'closing';
       take.asked = true;
-      realtime.sendJson({ type: 'recording.finish' });
+      realtime.sendJson({ type: 'recording.finish', tap: take.stream.tap() });
     }
   };
 

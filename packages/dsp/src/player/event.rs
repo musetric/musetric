@@ -37,6 +37,7 @@ pub enum Event {
     RecordingFlushed {
         sequence: f64,
         active: bool,
+        tap: Option<Tap>,
     },
     RecordingPassStarted,
     RecordingPassEnded {
@@ -48,6 +49,12 @@ pub enum Event {
         to: f64,
         output_frame: f64,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tap {
+    pub start_frame: f64,
+    pub offset: f64,
 }
 
 #[derive(Clone, Copy)]

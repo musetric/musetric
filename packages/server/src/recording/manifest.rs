@@ -37,6 +37,15 @@ pub(crate) struct TakeManifest {
     pub(crate) octave: i64,
     pub(crate) runs: Vec<ManifestRun>,
     pub(crate) published: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tap: Option<RunTap>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RunTap {
+    pub(crate) blob_id: String,
+    pub(crate) offset: i64,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -297,6 +306,7 @@ async fn recover_take(
     let take = FinishedTake {
         area,
         runs,
+        tap: manifest.tap.clone(),
         manifest: Some(manifest),
     };
     let committed = commit_take(storage, recording_id, take).await?;

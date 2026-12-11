@@ -183,6 +183,7 @@ export type TimingRun = {
   playhead: [epochMs: number, frameIndex: number, playing: number][];
   captured: CapturedAudio;
   unheard?: string;
+  over?: boolean;
   take?: {
     firstFrame: number;
     samples: string;
@@ -247,6 +248,7 @@ export const measureTimingTake = async (
           songVolume: 0,
           metronome: true,
           output: 'aloud',
+          under: options.over,
         },
         probe,
       );
@@ -277,6 +279,7 @@ export const measureTimingTake = async (
     playhead,
     captured,
     unheard: heardTake?.unheard,
+    over: options.over,
     take: take && {
       firstFrame: take.firstFrame,
       samples: encodeSamples(take.samples),
