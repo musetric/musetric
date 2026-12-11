@@ -65,6 +65,9 @@ is unknown.
 voice's `--octave`, plays a loop of `--loop` seconds from `--start` and reads
 the native engine's longest callback since the reading before at each turn and
 in the middle of each pass, for `--turns` turns, then puts the settings back.
+With `--takes` it first puts one or two takes of a quiet tone into a temporary
+recording, one from 1 s before the loop to its middle and one from its last
+quarter to 1 s past its end, and removes that recording after.
 A reading at a turn holds the turn's callback: the engine renders the turn
 before the cursor, which shows the frame heard, gets there.
 

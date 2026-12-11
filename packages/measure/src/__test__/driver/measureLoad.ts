@@ -31,6 +31,7 @@ const recordRun = async (
         tempo,
         semitones: request.semitones,
         voiceOctave: request.octave,
+        takes: request.takes,
       }),
     );
   } finally {
@@ -85,6 +86,21 @@ const formatTimes = (run: LoadRun) => {
   return `Callbacks from the first reading to the last: ${total}; the median under ${toMs(readPercentile(steps, 50))} ms, the 99th percentile under ${toMs(readPercentile(steps, 99))} ms, the 99.9th under ${toMs(readPercentile(steps, 99.9))} ms.`;
 };
 
+const formatTakes = (run: LoadRun) => {
+  const { sampleRate, seededFrames, takesInLoop } = run;
+  const parts = [String(takesInLoop.length)];
+  parts.push(
+    ...takesInLoop.map(
+      (take) =>
+        `from ${(take.songStartFrame / sampleRate).toFixed(2)} s, ${take.frameCount} frames kept`,
+    ),
+  );
+  if (seededFrames.length > 0) {
+    parts.push(`seeded ${seededFrames.join(' and ')} frames`);
+  }
+  return parts.join('; ');
+};
+
 const formatReport = (run: LoadRun) => {
   const { readings, sampleRate } = run;
   const turns = readings.filter((reading) => reading.kind === 'turn');
@@ -97,7 +113,7 @@ const formatReport = (run: LoadRun) => {
   const underruns =
     (readings.at(-1)?.underruns ?? 0) - (readings[0]?.underruns ?? 0);
   return [
-    `A loop of ${((run.toFrame - run.fromFrame) / sampleRate).toFixed(2)} s from ${(run.fromFrame / sampleRate).toFixed(2)} s, ${turns.length} turns, at tempo ${run.tempo}, ${run.semitones} semitones, voice octave ${run.voiceOctave}, silent at -120 dB; takes in the loop: ${run.takesInLoop}, at volume ${run.recordingVolume}.`,
+    `A loop of ${((run.toFrame - run.fromFrame) / sampleRate).toFixed(2)} s from ${(run.fromFrame / sampleRate).toFixed(2)} s, ${turns.length} turns, at tempo ${run.tempo}, ${run.semitones} semitones, voice octave ${run.voiceOctave}, silent at -120 dB; takes in the loop: ${formatTakes(run)}, at volume ${run.recordingVolume}.`,
     '',
     '| The longest callback since the reading before, ms | Readings | Median | Least | Most |',
     '| --- | --- | --- | --- | --- |',

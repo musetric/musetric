@@ -61,6 +61,7 @@ export type MeasureRequest = {
   turns: number;
   semitones: number;
   octave: number;
+  takes: number;
   volumeDb: number;
   signal?: string;
 };

@@ -79,6 +79,7 @@ export const measureCallSchema = z.discriminatedUnion('name', [
     tempo: z.number(),
     semitones: z.number(),
     voiceOctave: z.int(),
+    takes: z.int(),
   }),
   z.strictObject({
     name: z.literal('plays'),

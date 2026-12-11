@@ -241,7 +241,10 @@ export const loadRunSchema = z.object({
   tempo: z.number(),
   semitones: z.number(),
   voiceOctave: z.number(),
-  takesInLoop: z.number(),
+  seededFrames: z.array(z.number()),
+  takesInLoop: z.array(
+    z.object({ songStartFrame: z.number(), frameCount: z.number() }),
+  ),
   recordingVolume: z.number(),
   readings: z.array(
     z.object({

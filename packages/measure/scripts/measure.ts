@@ -49,6 +49,7 @@ type MeasureRequest = {
   turns: number;
   semitones: number;
   octave: number;
+  takes: number;
   volumeDb: number;
   signal?: string;
 };
@@ -94,6 +95,7 @@ options
   --turns <n>                        load: how many turns of the loop (default: 15)
   --semitones <n>                    load: the key's shift (default: 0)
   --octave <-1|0|1>                  load: the voice's octave (default: 0)
+  --takes <0|1|2>                    load: synthetic takes put into a temporary recording, one sounding at the loop's start, one across its end (default: 0)
   --seeks <n>                        seek: how many far seeks (default: 20)
   --seed <n>                         seek: the seed of the targets, the same seed seeks to the same frames (default: 1)
   --double <ms>                      seek: first seek to another far frame this many ms before each seek (default: 0, none)
@@ -167,6 +169,7 @@ const parseOptions = (argv: string[]) => {
         turns: { type: 'string', default: '15' },
         semitones: { type: 'string', default: '0' },
         octave: { type: 'string', default: '0' },
+        takes: { type: 'string', default: '0' },
         volume: { type: 'string', default: '0' },
         signal: { type: 'string' },
       },
@@ -232,6 +235,7 @@ const readRequest = (argv: string[]): MeasureRequest => {
     turns: Number(values.turns),
     semitones: Number(values.semitones),
     octave: Number(values.octave),
+    takes: Number(values.takes),
     volumeDb: Number(values.volume),
     signal: values.signal === undefined ? undefined : resolve(values.signal),
   };
