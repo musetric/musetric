@@ -44,6 +44,7 @@ export type MeasureRequest = {
   calibrate: boolean;
   takeOnly: boolean;
   noSignal: boolean;
+  estimate: boolean;
   unheard: boolean;
   seconds: number;
   cycles: number;
@@ -82,8 +83,13 @@ export const openCalibratedPage = async (request: MeasureRequest) => {
       JSON.parse(await page.callText({ name: 'latency' })),
     );
     if (latency.latencySource !== 'calibrated' && latency.calibrates) {
-      throw new Error(
-        'This setup has no stored calibration: run the command once with --calibrate, which plays aloud',
+      if (!request.estimate) {
+        throw new Error(
+          'This setup has no stored calibration: run the command once with --calibrate, which plays aloud',
+        );
+      }
+      console.log(
+        `No stored calibration: every delay below rests on the latency ${latency.latencySource}`,
       );
     }
     console.log(formatLatency(latency));
