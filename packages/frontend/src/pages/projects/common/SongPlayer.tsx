@@ -9,46 +9,48 @@ export type SongPlayerProps = {
 };
 export const SongPlayer: FC<SongPlayerProps> = (props) => {
   const { url } = props;
-  const audioRef = useRef<HTMLAudioElement>(undefined);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
 
   useEffect(() => {
-    const audio = new Audio(url);
-    audioRef.current = audio;
-
-    const onTimeUpdate = () => {
-      setCurrentTime(audio.currentTime);
-    };
-    const onLoadedMetadata = () => {
-      const rawDuration = audio.duration;
-      setDuration(Number.isFinite(rawDuration) ? rawDuration : 0);
-    };
-    const onEnded = () => {
-      setPlaying(false);
-    };
-
-    audio.addEventListener('timeupdate', onTimeUpdate);
-    audio.addEventListener('loadedmetadata', onLoadedMetadata);
-    audio.addEventListener('ended', onEnded);
+    const audio = audioRef.current;
     return () => {
+      if (!audio) return;
       audio.pause();
-      audio.removeEventListener('timeupdate', onTimeUpdate);
-      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
-      audio.removeEventListener('ended', onEnded);
+      audio.removeAttribute('src');
+      audio.load();
     };
-  }, [url]);
+  }, []);
 
   return (
     <Stack direction='row' sx={{ alignItems: 'center', gap: 2 }}>
+      <audio
+        ref={audioRef}
+        src={url}
+        preload='metadata'
+        onTimeUpdate={(event) => {
+          setCurrentTime(event.currentTarget.currentTime);
+        }}
+        onLoadedMetadata={(event) => {
+          const rawDuration = event.currentTarget.duration;
+          setDuration(Number.isFinite(rawDuration) ? rawDuration : 0);
+        }}
+        onPlay={() => {
+          setPlaying(true);
+        }}
+        onPause={() => {
+          setPlaying(false);
+        }}
+      />
       <IconButton
         size='small'
         onClick={() => {
-          if (!audioRef.current) return;
-          if (playing) audioRef.current.pause();
-          else void audioRef.current.play();
-          setPlaying(!playing);
+          const audio = audioRef.current;
+          if (!audio) return;
+          if (audio.paused) void audio.play();
+          else audio.pause();
         }}
       >
         {playing ? <PauseRoundedIcon /> : <PlayArrowRoundedIcon />}
