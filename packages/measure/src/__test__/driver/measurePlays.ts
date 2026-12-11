@@ -11,8 +11,7 @@ import {
 
 const runName = 'plays.json';
 const playSeconds = 2;
-// Other native outputs rest this long after the last sound before they close (#1644).
-const restSeconds = 30;
+const outputRestSeconds = 30;
 
 const rotate = (gaps: readonly number[], by: number) =>
   gaps.map((_, index) => gaps[(index + by) % gaps.length]);
@@ -82,12 +81,12 @@ const formatReport = (runs: readonly PlaysRun[]) => {
     '| --- | --- | --- | --- | --- |',
     ...byGap,
     formatPlays(
-      `under ${restSeconds} s`,
-      plays.filter((play) => play.gapMs < restSeconds * 1000),
+      `under ${outputRestSeconds} s`,
+      plays.filter((play) => play.gapMs < outputRestSeconds * 1000),
     ),
     formatPlays(
-      `${restSeconds} s or more`,
-      plays.filter((play) => play.gapMs >= restSeconds * 1000),
+      `${outputRestSeconds} s or more`,
+      plays.filter((play) => play.gapMs >= outputRestSeconds * 1000),
     ),
     formatPlays('all', plays),
     '',

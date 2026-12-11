@@ -61,8 +61,7 @@ export const createPlayRuns = (
   hooks: PageHooks,
   input: InputBridge['send'],
 ) => {
-  // The last Stop of this page, so that the first Play of the next call knows its gap.
-  let lastStopAt: number | undefined = undefined;
+  let pageLastStopAt: number | undefined = undefined;
   return async (options: MeasureCalls['plays']): Promise<PlaysRun> => {
     const { engine } = hooks;
     const { player, store } = engine;
@@ -73,7 +72,7 @@ export const createPlayRuns = (
     const plays: PlayMoment[] = [];
     const stop = async () => {
       await player.stop();
-      lastStopAt = epochNow();
+      pageLastStopAt = epochNow();
     };
     const playFor = async (ms: number) => {
       await input(tapAt(findPlayButton()));
@@ -85,14 +84,14 @@ export const createPlayRuns = (
       if (isPlaying(store.get())) {
         await stop();
       }
-      if (lastStopAt === undefined) {
+      if (pageLastStopAt === undefined) {
         player.seek(startFrame, 'player');
         await playFor(options.playSeconds * 1000);
       }
       for (const gapSeconds of options.gapsSeconds) {
         await setOutput(hooks, 'silent');
         player.seek(startFrame, 'player');
-        const stoppedAt = lastStopAt ?? epochNow();
+        const stoppedAt = pageLastStopAt ?? epochNow();
         await wait(Math.max(0, stoppedAt + gapSeconds * 1000 - epochNow()));
         const from = readPosition();
         const moment: PlayMoment = { gapMs: epochNow() - stoppedAt };
