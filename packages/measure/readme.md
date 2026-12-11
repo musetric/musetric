@@ -63,6 +63,8 @@ is unknown.
 A command that plays aloud measures with the calibration stored for the setup
 and stops before it plays when there is none, unless the engine has no microphone;
 `--calibrate` runs the app's calibration first, which plays its clicks aloud.
+`--estimate` goes on with the app's estimate instead, and every delay then
+rests on it.
 A silent command needs no
 calibration and refuses `--calibrate`: before every Play and take it turns the
 output gain of the measure build down to -120 dB, checks in the page that the
@@ -78,6 +80,9 @@ tempo t lies on the song at the piece's start plus k × t, so at every tempo the
 take's distance from the beats is in milliseconds as heard, like the playhead's.
 `measure:delay` and `measure:sound` play their file from this computer with
 `ffplay`, which must be on `PATH`: put the speaker next to the microphone.
+`measure:delay --no-signal` plays nothing and runs silently: the newest audio
+and the microphone's chunks need no signal, the voice line then stays empty and
+the spectrogram follows the room's own noise.
 `measure:frame` swipes the progress bar with `adb shell input swipe`, captures
 the screen during the swipe and then the stopped picture at each capture's
 place, and compares the shift of the picture with the shift of the ruler; the
