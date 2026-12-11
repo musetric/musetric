@@ -29,10 +29,12 @@ const prepareSignal = (request: MeasureRequest, output: MeasureOutput) => {
 
 const recordRuns = async (request: MeasureRequest, output: MeasureOutput) => {
   const page = await openCalibratedPage(request);
-  const playback = playFile(prepareSignal(request, output), {
-    loop: true,
-    volumeDb: request.volumeDb,
-  });
+  const playback = request.noSignal
+    ? undefined
+    : playFile(prepareSignal(request, output), {
+        loop: true,
+        volumeDb: request.volumeDb,
+      });
   try {
     for (const view of views) {
       console.log(`Recording a ${request.seconds} s take in the ${view} view`);
@@ -48,7 +50,7 @@ const recordRuns = async (request: MeasureRequest, output: MeasureOutput) => {
       );
     }
   } finally {
-    playback.stop();
+    playback?.stop();
     page.close();
   }
 };

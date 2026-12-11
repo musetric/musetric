@@ -1,10 +1,16 @@
 import { initSync } from '@musetric/dsp/stretch';
 import { type MessagePortLike } from '@musetric/utils/cross/messagePort';
+import { loadCapture } from '../audioSession/sampleRing.cross.js';
 import { createAwakeWorker } from '../common/awakeWorker.worker.js';
+import { createPlayhead } from '../player/playhead.cross.js';
 import { playerDataChannel } from '../player/protocol.cross.js';
 import { type spectrogramDataChannel } from '../spectrogram/protocol.cross.js';
 import { createProjectAudio } from './audio.worker.js';
 import { createHostedTakes } from './hostedTakes.worker.js';
+import {
+  createLivePreview,
+  createPreviewConverter,
+} from './livePreview.worker.js';
 import { createLoopTries } from './loopTries.worker.js';
 import { type engineProjectChannel } from './protocol.cross.js';
 import {
@@ -22,6 +28,8 @@ const measure = import.meta.env.frontendMeasure === 'true';
 
 export type CreateProjectWorkerRuntimeOptions = {
   stretchModule: WebAssembly.Module;
+  captureModule: WebAssembly.Module;
+  sampleRate: number;
   port: ReturnType<typeof engineProjectChannel.inbound<MessagePortLike>>;
   spectrogramPort: ReturnType<
     typeof spectrogramDataChannel.outbound<MessagePort>
@@ -31,12 +39,24 @@ export type CreateProjectWorkerRuntimeOptions = {
 export const createProjectWorkerRuntime = (
   options: CreateProjectWorkerRuntimeOptions,
 ): void => {
-  const { port, spectrogramPort } = options;
+  const { port, spectrogramPort, sampleRate } = options;
   initSync({ module: options.stretchModule });
 
   const awakeWorker = createAwakeWorker();
 
-  const audio = createProjectAudio({ spectrogramPort });
+  const playhead = createPlayhead(sampleRate);
+  const livePreview = createLivePreview({
+    convert: createPreviewConverter(
+      loadCapture(options.captureModule),
+      sampleRate,
+    ),
+    playhead,
+    write: (offset, samples) => {
+      spectrogramPort.methods.writeLiveTake({ offset, samples });
+    },
+  });
+
+  const audio = createProjectAudio({ spectrogramPort, livePreview });
 
   const recordingList = createRecordingList({ port, audio });
 
@@ -157,6 +177,12 @@ export const createProjectWorkerRuntime = (
   }
 
   port.bindHandlers({
+    connectPlayhead: (message) => {
+      playhead.connect(message.playheadPort);
+    },
+    previewLiveTake: (message) => {
+      livePreview.capture(message);
+    },
     connectPlayer: (message) => {
       port.methods.playerConnected({
         mounted: audio.connectPlayer(

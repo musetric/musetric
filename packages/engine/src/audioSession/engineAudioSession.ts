@@ -45,7 +45,7 @@ export type EngineAudioSession = {
   subscribeDevices: (listener: () => void) => () => void;
   checkMicrophoneAccess?: () => Promise<boolean>;
   prepareNativeInput?: () => Promise<NativeInputAccess>;
-  readOutputVolume?: () => Promise<EngineOutputVolume>;
+  readOutputVolume?: () => Promise<EngineOutputVolume | undefined>;
   writeOutputVolume?: (volume: number) => Promise<EngineOutputVolume>;
   readMicrophoneDenial: (error: unknown) => MicrophoneDenial | undefined;
   canOpenMicrophoneSettings: (denial: MicrophoneDenial) => boolean;

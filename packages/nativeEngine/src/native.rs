@@ -60,6 +60,8 @@ pub struct Measured {
     pub underruns: i32,
     pub allocations: u32,
     pub callback_times: Vec<(u32, u32)>,
+    #[cfg(feature = "measure")]
+    pub longest_callback_micros: u32,
     pub take_frames: u64,
 }
 
@@ -457,6 +459,8 @@ impl Native {
             take_frames: self.shared.take_frames.load(Ordering::Relaxed),
             #[cfg(feature = "measure")]
             callback_times: self.times.read(),
+            #[cfg(feature = "measure")]
+            longest_callback_micros: self.times.take_longest(),
             #[cfg(not(feature = "measure"))]
             callback_times: Vec::new(),
         })

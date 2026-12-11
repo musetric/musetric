@@ -110,13 +110,18 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   other apps only when it is asked for
   ([#1579](https://github.com/musetric/musetric/issues/1579),
   [#1497](https://github.com/musetric/musetric/issues/1497)); an Android build
-  without it has no microphone, and an iOS build with
+  without it plays and records through the browser engine, its microphone through
+  the WebView's `getUserMedia`, which was not checked, and an iOS build with
   `--config '{"build":{"features":[]}}'` goes without it, the way back, and
   plays and records through WebKit and the `microphone` plugin. Kotlin gives the
-  Android page no sound: its
-  `MusetricAudio` answers the permission to record, the devices and their changes,
-  the volume and which inputs are built in (`AudioBridge.kt`), and
-  `MusetricClock` the clock by which the page reads the engine's time. On iOS
+  Android page no sound: the Kotlin half of the `engine` plugin (`EnginePlugin.kt`)
+  answers the commands of the system's inputs that Rust leaves to it, so the page
+  asks them of the engine as on iOS: the devices and their changes
+  (`AudioDevices.kt`), the permission to record, the phone's model and which inputs
+  are built in, which `prepare_input` gives once the permission is granted, the
+  volume and the app's settings. `MusetricClock` (`EngineClock.kt`) is the clock by
+  which the page reads the engine's time. Elsewhere Rust answers `prepare_input`
+  with no phone and `output_volume` with none (`src-tauri/src/engine/inputs.rs`). On iOS
   the app with the feature has no `microphone` plugin: its Swift code sets the
   audio session, which belongs to the engine. There the `engine` plugin lists the
   inputs and the outputs of the route by their port's UID, tells their changes,
@@ -150,7 +155,7 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   level of its reverb, from 0 to 1, `monitoring_state` tells whether it is muted and
   why, `start_voice_loudness` and `finish_voice_loudness` measure how loud the voice
   comes from the microphone over a phrase, and
-  `AudioRoutePlugin.kt` tells the engine the kind of the output's device, within 1 s
+  `EnginePlugin.kt` tells the engine the kind of the output's device, within 1 s
   or the output counts as unknown; a USB accessory, often a dock or a car with
   speakers, counts as an output of another kind. Other systems refuse it.
 - The native engine closes with the main window, and on macOS and iOS also when the

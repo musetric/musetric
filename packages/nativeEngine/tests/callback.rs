@@ -23,11 +23,12 @@ mod tests {
     const SLOTS: usize = STEM_COUNT * PAGE_STARTS.len() + 2 * TAKE_PAGE_STARTS.len();
     const RING_WORDS: usize = 1 << 17;
     const HELD_WORDS: usize = 1 << 15;
-    const EVENT_LENGTHS: [(PlayerEventKind, usize); 4] = [
+    const EVENT_LENGTHS: [(PlayerEventKind, usize); 5] = [
         (PlayerEventKind::Ack, 9),
         (PlayerEventKind::Mounted, 1),
         (PlayerEventKind::Playhead, 13),
         (PlayerEventKind::RequestWindow, 5),
+        (PlayerEventKind::LoopTurned, 5),
     ];
 
     fn noise(length: usize, seed: u32) -> Vec<f32> {

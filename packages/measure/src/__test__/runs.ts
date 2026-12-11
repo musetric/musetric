@@ -33,6 +33,7 @@ const protocolSchema = z.object({
   commands: z.number(),
   events: z.number(),
   playheadLines: z.number(),
+  loopTurns: z.number().optional(),
   underruns: z.number(),
   allocations: z.number().optional(),
   output: z.string().optional(),
@@ -216,6 +217,51 @@ export const triesRunSchema = z.object({
 });
 
 export type TriesRun = z.infer<typeof triesRunSchema>;
+
+export const playsRunSchema = z.object({
+  sampleRate: z.number(),
+  plays: z.array(
+    z.object({
+      gapMs: z.number(),
+      clickedAt: z.number().optional(),
+      playingAt: z.number().optional(),
+      movedAt: z.number().optional(),
+    }),
+  ),
+  protocol: protocolSchema,
+});
+
+export type PlaysRun = z.infer<typeof playsRunSchema>;
+
+const callbackTimesSchema = z.array(z.tuple([z.number(), z.number()]));
+
+export const loadRunSchema = z.object({
+  sampleRate: z.number(),
+  fromFrame: z.number(),
+  toFrame: z.number(),
+  tempo: z.number(),
+  semitones: z.number(),
+  voiceOctave: z.number(),
+  seededFrames: z.array(z.number()),
+  takesInLoop: z.array(
+    z.object({ songStartFrame: z.number(), frameCount: z.number() }),
+  ),
+  recordingVolume: z.number(),
+  readings: z.array(
+    z.object({
+      kind: z.enum(['start', 'middle', 'turn']),
+      at: z.number(),
+      position: z.number(),
+      longestCallbackMicros: z.number(),
+      underruns: z.number(),
+    }),
+  ),
+  callbackTimesFirst: callbackTimesSchema,
+  callbackTimesLast: callbackTimesSchema,
+  protocol: protocolSchema,
+});
+
+export type LoadRun = z.infer<typeof loadRunSchema>;
 
 export const recoveryRunSchema = z.object({
   player: z.string(),

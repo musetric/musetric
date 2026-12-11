@@ -47,7 +47,7 @@ export type EnginePlayer = EnginePlayerLoop &
 
 export type EnginePlayerPorts = {
   dataPort: MessagePort;
-  playheadPort: MessagePort;
+  playheadPorts: MessagePort[];
   mounted: boolean;
 };
 

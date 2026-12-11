@@ -25,7 +25,7 @@ use crate::output::{DEFAULT_OUTPUT_CHANGED, Failure, SAMPLE_RATE};
 pub(super) const PATH: &str = "AUHAL";
 pub(super) const BUFFERS: &[u32] = &[256, 512];
 pub(super) const MAKES_UP_CYCLES: bool = false;
-pub(super) const REST: Option<Duration> = None;
+pub(super) const REST: Option<Duration> = Some(Duration::from_secs(30));
 const SUBTYPE: u32 = u32::from_be_bytes(*b"ahal");
 const CURRENT_DEVICE: u32 = 2_000;
 const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
