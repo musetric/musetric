@@ -15,7 +15,9 @@ type MeasureCommand =
   | 'failure'
   | 'seek'
   | 'frame'
-  | 'tries';
+  | 'tries'
+  | 'plays'
+  | 'answers';
 
 type MeasureRequest = {
   command: MeasureCommand;
@@ -29,6 +31,8 @@ type MeasureRequest = {
   reanalyze: boolean;
   calibrate: boolean;
   takeOnly: boolean;
+  noSignal: boolean;
+  estimate: boolean;
   unheard: boolean;
   seconds: number;
   cycles: number;
@@ -36,6 +40,8 @@ type MeasureRequest = {
   seed: number;
   doubleMs: number;
   tempos: number[];
+  gaps: number[];
+  forget: boolean;
   startSeconds: number;
   takeSeconds: number;
   loopSeconds: number;
@@ -50,7 +56,7 @@ declare module 'vitest' {
   }
 }
 
-const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|sound|cursor|failure|seek|frame|tries> [options]
+const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|sound|cursor|failure|seek|frame|tries|plays|answers> [options]
 
   measure:timing   the playhead against the heard metronome click, and the take against the beats
   measure:delay    how far the voice line, the spectrogram and the newest audio trail the playhead
@@ -60,6 +66,8 @@ const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|soun
   measure:seek     seeks to far frames while playing: the time to the first sound and the range requests of the stems
   measure:frame    the spectrogram's frames while playing and during a swipe of the progress bar, and the swipe's screens against the ruler
   measure:tries    tries of a loop through its buttons, the first kept in the recording during play: the notice the page shows, Play after Stop, the pieces on the host
+  measure:plays    Play tapped at gaps after the last Stop: the time from the tap to the cursor's first move, the first frame heard
+  measure:answers  the page's stored answers to its first-time questions; with --forget, the question about headphones is asked again
 
   timing, delay and sound play aloud; the others turn the page's output down to -120 dB, never 0, before every Play and take, and stop if it is not there
 
@@ -73,8 +81,10 @@ options
   --calibrate                        timing, delay and sound: calibrate first, which plays aloud, instead of using the stored calibration
   --seconds <n>                      take length for timing and delay, the time to the fault for failure (default: 20)
   --tempos <a,b>                     timing tempos (default: 1)
+  --gaps <a,b>                       plays: the gaps in seconds after the last Stop, each tapped once a cycle (default: 1,3,10,20,35,45)
+  --forget                           answers: forget the answer about headphones
   --start <seconds>                  where delay, sound and failure takes, the cursor events, the seeks, the frames and the loop start in the song (default: 30)
-  --cycles <n>                       cursor and frame: how many times the events repeat; tries: how many tries (default: 3)
+  --cycles <n>                       cursor, frame and plays: how many times the events repeat; tries: how many tries (default: 3)
   --loop <seconds>                   tries: the loop's length (default: 4)
   --seeks <n>                        seek: how many far seeks (default: 20)
   --seed <n>                         seek: the seed of the targets, the same seed seeks to the same frames (default: 1)
@@ -83,7 +93,9 @@ options
   --take-only                        sound: only the take with the song, without the file comparison
   --unheard                          timing: leave the measure capture closed during a native take, to compare the take without it
   --volume <dB>                      gain of the file the PC plays (default: 0)
-  --signal <wav>                     a file to play instead of the generated one`;
+  --signal <wav>                     a file to play instead of the generated one
+  --no-signal                        delay: play no file, so that only the newest audio and the microphone's chunks are measured, silently
+  --estimate                         timing, delay and sound: go on with the app's estimate of the latency where no calibration is stored`;
 
 const commands: readonly MeasureCommand[] = [
   'timing',
@@ -94,6 +106,8 @@ const commands: readonly MeasureCommand[] = [
   'seek',
   'frame',
   'tries',
+  'plays',
+  'answers',
 ];
 const aloud: readonly MeasureCommand[] = ['timing', 'delay', 'sound'];
 const devices: readonly DeviceKind[] = [
@@ -127,6 +141,8 @@ const parseOptions = (argv: string[]) => {
         reanalyze: { type: 'boolean', default: false },
         calibrate: { type: 'boolean', default: false },
         'take-only': { type: 'boolean', default: false },
+        'no-signal': { type: 'boolean', default: false },
+        estimate: { type: 'boolean', default: false },
         unheard: { type: 'boolean', default: false },
         seconds: { type: 'string', default: '20' },
         cycles: { type: 'string', default: '3' },
@@ -134,6 +150,8 @@ const parseOptions = (argv: string[]) => {
         seed: { type: 'string', default: '1' },
         double: { type: 'string', default: '0' },
         tempos: { type: 'string', default: '1' },
+        gaps: { type: 'string', default: '1,3,10,20,35,45' },
+        forget: { type: 'boolean', default: false },
         start: { type: 'string', default: '30' },
         'take-seconds': { type: 'string', default: '60' },
         loop: { type: 'string', default: '4' },
@@ -164,6 +182,9 @@ const readRequest = (argv: string[]): MeasureRequest => {
       '--unheard is for timing, the only command that hears a take',
     );
   }
+  if (values.forget && command !== 'answers') {
+    throw new Error('--forget is for answers');
+  }
   if (kind === 'mac' && values.port !== undefined) {
     throw new Error(
       '--device mac takes no --port: the page of its measure build connects to 9336',
@@ -182,6 +203,8 @@ const readRequest = (argv: string[]): MeasureRequest => {
     reanalyze: values.reanalyze,
     calibrate: values.calibrate,
     takeOnly: values['take-only'],
+    noSignal: values['no-signal'],
+    estimate: values.estimate,
     unheard: values.unheard,
     seconds: Number(values.seconds),
     cycles: Number(values.cycles),
@@ -189,6 +212,8 @@ const readRequest = (argv: string[]): MeasureRequest => {
     seed: Number(values.seed),
     doubleMs: Number(values.double),
     tempos: values.tempos.split(',').map(Number),
+    gaps: values.gaps.split(',').map(Number),
+    forget: values.forget,
     startSeconds: Number(values.start),
     takeSeconds: Number(values['take-seconds']),
     loopSeconds: Number(values.loop),
