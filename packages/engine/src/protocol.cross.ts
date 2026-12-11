@@ -41,6 +41,7 @@ export type EngineMeasured = {
   takeFramesSent: number;
   allocations?: number;
   callbackTimes?: [fromMicroseconds: number, callbacks: number][];
+  longestCallbackMicros?: number;
   output?: string;
 };
 

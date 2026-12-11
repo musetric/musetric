@@ -8,6 +8,7 @@ import { createFrameRuns } from './frame.js';
 import { type PageHooks } from './hooks.js';
 import { type InputBridge } from './input.js';
 import { calibrate, readMeasureLatency } from './latency.js';
+import { measureLoopLoad } from './loopLoad.js';
 import { createPlayRuns } from './plays.js';
 import { openProject } from './project.js';
 import { epochNow } from './samples.js';
@@ -46,6 +47,7 @@ export const createProcedures = (
     browserCapture: async (call) => captureBrowserMicrophone(hooks, call),
     take: async (call) => recordSoundTake(hooks, call),
     tries: async (call) => measureLoopTries(hooks, call, input.send),
+    loopLoad: async (call) => measureLoopLoad(hooks, call),
     plays: playRuns,
     answers: (call) => readAnswers(call.forget),
     inputDone: (call) => {

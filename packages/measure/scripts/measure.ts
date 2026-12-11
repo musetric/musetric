@@ -17,6 +17,7 @@ type MeasureCommand =
   | 'frame'
   | 'tries'
   | 'plays'
+  | 'load'
   | 'answers';
 
 type MeasureRequest = {
@@ -45,6 +46,9 @@ type MeasureRequest = {
   startSeconds: number;
   takeSeconds: number;
   loopSeconds: number;
+  turns: number;
+  semitones: number;
+  octave: number;
   volumeDb: number;
   signal?: string;
 };
@@ -56,7 +60,7 @@ declare module 'vitest' {
   }
 }
 
-const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|sound|cursor|failure|seek|frame|tries|plays|answers> [options]
+const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|sound|cursor|failure|seek|frame|tries|plays|load|answers> [options]
 
   measure:timing   the playhead against the heard metronome click, and the take against the beats
   measure:delay    how far the voice line, the spectrogram and the newest audio trail the playhead
@@ -67,6 +71,7 @@ const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|soun
   measure:frame    the spectrogram's frames while playing and during a swipe of the progress bar, and the swipe's screens against the ruler
   measure:tries    tries of a loop through its buttons, the first kept in the recording during play: the notice the page shows, Play after Stop, the pieces on the host
   measure:plays    Play tapped at gaps after the last Stop: the time from the tap to the cursor's first move, the first frame heard
+  measure:load     a loop played for --turns turns: the longest callback of the native engine at each turn and in the middle of each pass
   measure:answers  the page's stored answers to its first-time questions; with --forget, the question about headphones is asked again
 
   timing, delay and sound play aloud; the others turn the page's output down to -120 dB, never 0, before every Play and take, and stop if it is not there
@@ -80,12 +85,15 @@ options
   --reanalyze                        analyze the runs already in --out, without a device
   --calibrate                        timing, delay and sound: calibrate first, which plays aloud, instead of using the stored calibration
   --seconds <n>                      take length for timing and delay, the time to the fault for failure (default: 20)
-  --tempos <a,b>                     timing tempos (default: 1)
+  --tempos <a,b>                     timing tempos; load: its one tempo (default: 1)
   --gaps <a,b>                       plays: the gaps in seconds after the last Stop, each tapped once a cycle (default: 1,3,10,20,35,45)
   --forget                           answers: forget the answer about headphones
   --start <seconds>                  where delay, sound and failure takes, the cursor events, the seeks, the frames and the loop start in the song (default: 30)
   --cycles <n>                       cursor, frame and plays: how many times the events repeat; tries: how many tries (default: 3)
-  --loop <seconds>                   tries: the loop's length (default: 4)
+  --loop <seconds>                   tries and load: the loop's length (default: 4)
+  --turns <n>                        load: how many turns of the loop (default: 15)
+  --semitones <n>                    load: the key's shift (default: 0)
+  --octave <-1|0|1>                  load: the voice's octave (default: 0)
   --seeks <n>                        seek: how many far seeks (default: 20)
   --seed <n>                         seek: the seed of the targets, the same seed seeks to the same frames (default: 1)
   --double <ms>                      seek: first seek to another far frame this many ms before each seek (default: 0, none)
@@ -107,6 +115,7 @@ const commands: readonly MeasureCommand[] = [
   'frame',
   'tries',
   'plays',
+  'load',
   'answers',
 ];
 const aloud: readonly MeasureCommand[] = ['timing', 'delay', 'sound'];
@@ -155,6 +164,9 @@ const parseOptions = (argv: string[]) => {
         start: { type: 'string', default: '30' },
         'take-seconds': { type: 'string', default: '60' },
         loop: { type: 'string', default: '4' },
+        turns: { type: 'string', default: '15' },
+        semitones: { type: 'string', default: '0' },
+        octave: { type: 'string', default: '0' },
         volume: { type: 'string', default: '0' },
         signal: { type: 'string' },
       },
@@ -217,6 +229,9 @@ const readRequest = (argv: string[]): MeasureRequest => {
     startSeconds: Number(values.start),
     takeSeconds: Number(values['take-seconds']),
     loopSeconds: Number(values.loop),
+    turns: Number(values.turns),
+    semitones: Number(values.semitones),
+    octave: Number(values.octave),
     volumeDb: Number(values.volume),
     signal: values.signal === undefined ? undefined : resolve(values.signal),
   };
