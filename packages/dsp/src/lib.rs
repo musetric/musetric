@@ -3,6 +3,7 @@ pub mod calibration;
 pub mod capture;
 pub mod decode;
 mod dither;
+pub mod feedback;
 pub mod flac;
 pub mod flac_feed;
 pub mod flac_pages;

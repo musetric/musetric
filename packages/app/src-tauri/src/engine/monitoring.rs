@@ -19,6 +19,7 @@ pub(super) enum Output {
     Speaker,
     Wired,
     Usb,
+    UsbHeadset,
     Bluetooth,
     Hdmi,
     Other,
@@ -30,6 +31,7 @@ impl From<OutputKind> for Output {
             OutputKind::Speaker => Self::Speaker,
             OutputKind::Wired => Self::Wired,
             OutputKind::Usb => Self::Usb,
+            OutputKind::UsbHeadset => Self::UsbHeadset,
             OutputKind::Bluetooth => Self::Bluetooth,
             OutputKind::Hdmi => Self::Hdmi,
             OutputKind::Other => Self::Other,
@@ -48,6 +50,9 @@ pub(super) enum PageRefusal {
     UnknownOutput,
     Late { delay_ms: f64, most_ms: f64 },
     Untimed,
+    Feedback { coupling_db: f64, most_level: f64 },
+    Noise { most_level: f64 },
+    Take,
     Failed { reason: String },
 }
 
@@ -66,6 +71,17 @@ impl From<&Refusal> for PageRefusal {
                 most_ms: delay_ms(*most_frames),
             },
             Refusal::Untimed => Self::Untimed,
+            Refusal::Feedback {
+                coupling_db,
+                most_level,
+            } => Self::Feedback {
+                coupling_db: f64::from(*coupling_db),
+                most_level: f64::from(*most_level),
+            },
+            Refusal::Noise { most_level } => Self::Noise {
+                most_level: f64::from(*most_level),
+            },
+            Refusal::Take => Self::Take,
             Refusal::Failed(reason) => Self::Failed {
                 reason: reason.clone(),
             },
@@ -142,6 +158,7 @@ fn output_kind_named(name: &str) -> Option<OutputKind> {
         "speaker" => Some(OutputKind::Speaker),
         "wired" => Some(OutputKind::Wired),
         "usb" => Some(OutputKind::Usb),
+        "usbHeadset" => Some(OutputKind::UsbHeadset),
         "bluetooth" => Some(OutputKind::Bluetooth),
         "hdmi" => Some(OutputKind::Hdmi),
         "other" => Some(OutputKind::Other),

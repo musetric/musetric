@@ -32,6 +32,7 @@ import { VoiceLevelDialog } from './VoiceLevelDialog.js';
 
 const useRefusalText = () => {
   const { t } = useTranslation();
+  const balance = useEngineStore((state) => state.monitorBalance);
   const outputs: Record<MonitoringOutput, () => string> = {
     speaker: () => t('pages.project.audioSettings.monitoring.output.speaker'),
     bluetooth: () =>
@@ -39,6 +40,7 @@ const useRefusalText = () => {
     hdmi: () => t('pages.project.audioSettings.monitoring.output.hdmi'),
     wired: () => t('pages.project.audioSettings.monitoring.output.other'),
     usb: () => t('pages.project.audioSettings.monitoring.output.other'),
+    usbHeadset: () => t('pages.project.audioSettings.monitoring.output.other'),
     other: () => t('pages.project.audioSettings.monitoring.output.other'),
   };
   return (refusal: MonitoringRefusal) => {
@@ -57,6 +59,21 @@ const useRefusalText = () => {
     if (refusal.kind === 'untimed') {
       return t('pages.project.audioSettings.monitoring.untimed');
     }
+    if (refusal.kind === 'feedback') {
+      const most = Math.floor((refusal.mostLevel / balance) * 100);
+      return most < 1
+        ? t('pages.project.audioSettings.monitoring.feedback.always')
+        : t('pages.project.audioSettings.monitoring.feedback.above', { most });
+    }
+    if (refusal.kind === 'noise') {
+      const most = Math.floor((refusal.mostLevel / balance) * 100);
+      return most < 1
+        ? t('pages.project.audioSettings.monitoring.noise.always')
+        : t('pages.project.audioSettings.monitoring.noise.above', { most });
+    }
+    if (refusal.kind === 'take') {
+      return t('pages.project.audioSettings.monitoring.take');
+    }
     return t('pages.project.audioSettings.monitoring.failed');
   };
 };
@@ -72,6 +89,9 @@ const useStatusText = (monitoring: MonitoringState): string | undefined => {
   };
   if (monitoring.status === 'unavailable') {
     return unavailable[monitoring.reason]();
+  }
+  if (monitoring.status === 'opening') {
+    return t('pages.project.audioSettings.monitoring.opening');
   }
   if (monitoring.status === 'heard') {
     return t('pages.project.audioSettings.monitoring.delay', {
@@ -136,6 +156,7 @@ export const MonitoringControl: FC = () => {
           variant='body2'
           sx={{
             color:
+              monitoring.status === 'opening' ||
               monitoring.status === 'heard' ||
               monitoring.status === 'unavailable'
                 ? 'text.secondary'
