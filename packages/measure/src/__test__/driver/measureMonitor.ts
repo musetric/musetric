@@ -19,13 +19,20 @@ const describeStatus = (status: MonitoringStatus) => {
   if (!refusal) {
     return status.status;
   }
-  const detail =
-    refusal.output ??
-    refusal.reason ??
-    (refusal.delayMs === undefined
+  const details = [
+    refusal.output,
+    refusal.reason,
+    refusal.delayMs === undefined
       ? undefined
-      : `${refusal.delayMs.toFixed(1)} ms`);
-  const told = detail === undefined ? '' : ` (${detail})`;
+      : `${refusal.delayMs.toFixed(1)} ms`,
+    refusal.couplingDb === undefined
+      ? undefined
+      : `${refusal.couplingDb.toFixed(1)} dB`,
+    refusal.mostLevel === undefined
+      ? undefined
+      : `at most ${refusal.mostLevel.toFixed(2)}`,
+  ].filter((detail) => detail !== undefined);
+  const told = details.length === 0 ? '' : ` (${details.join(', ')})`;
   return `${status.status}: ${refusal.kind}${told}`;
 };
 

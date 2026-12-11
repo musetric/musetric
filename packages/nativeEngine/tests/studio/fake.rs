@@ -1,9 +1,10 @@
 use std::{
+    f32::consts::TAU,
     iter,
     num::NonZeroI32,
     sync::{
-        Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering::SeqCst},
+        Arc, LazyLock, Mutex, MutexGuard,
+        atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::SeqCst},
         mpsc,
     },
     thread::{self, JoinHandle},
@@ -26,7 +27,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 93;
+const STAGES: usize = 98;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
@@ -51,6 +52,8 @@ const NEXT_RUN: Run = Run {
 const SONG_FRAMES: f64 = 4_800_000.0;
 const STANDSTILL: Duration = Duration::from_mins(2);
 pub(crate) const CODE: f32 = 1.0 / 8_388_608.0;
+const SUNG: f32 = 0.01;
+const ROOM_FRAMES: i64 = 240_000;
 pub(crate) const UNPLUGGED: NonZeroI32 = NonZeroI32::new(-899).unwrap();
 pub(crate) const GONE: NonZeroI32 = NonZeroI32::new(-900).unwrap();
 pub(crate) const TAKEN_OVER: NonZeroI32 = NonZeroI32::new(-901).unwrap();
@@ -71,6 +74,10 @@ pub(crate) struct Stage {
     pub(crate) slower: AtomicI64,
     pub(crate) skipped: AtomicI64,
     pub(crate) echo: AtomicI64,
+    pub(crate) sung: AtomicBool,
+    pub(crate) coupling: AtomicU32,
+    room: AtomicU32,
+    pub(crate) hiss: AtomicU32,
     played: Mutex<Vec<f32>>,
     pub(crate) output_failure: Mutex<Option<Failure>>,
     pub(crate) output_device: AtomicI64,
@@ -111,6 +118,10 @@ impl Stage {
             slower: AtomicI64::new(0),
             skipped: AtomicI64::new(0),
             echo: AtomicI64::new(-1),
+            sung: AtomicBool::new(false),
+            coupling: AtomicU32::new(0.25_f32.to_bits()),
+            room: AtomicU32::new(0),
+            hiss: AtomicU32::new(0),
             played: Mutex::new(Vec::new()),
             output_failure: Mutex::new(None),
             output_device: AtomicI64::new(3),
@@ -165,7 +176,25 @@ impl Stage {
         let lag = OUTPUT_LAG + self.slower.load(SeqCst);
         let played = usize::try_from(frame - lag - echo).ok();
         let heard = played.and_then(|at| held(&self.played).get(at).copied());
-        heard.unwrap_or(0.0) / 4.0
+        let sung = if self.sung.load(SeqCst) {
+            SUNG * libm::sinf(TAU * 440.0 * (frame % 48_000) as f32 / 48_000.0)
+        } else {
+            0.0
+        };
+        let caught = heard.unwrap_or(0.0) * f32::from_bits(self.coupling.load(SeqCst));
+        let loudness = f32::from_bits(self.room.load(SeqCst));
+        let room = if loudness > 0.0 {
+            loudness * RUMBLE[frame.rem_euclid(ROOM_FRAMES) as usize]
+        } else {
+            0.0
+        };
+        let hiss = f32::from_bits(self.hiss.load(SeqCst)) * noise_at(frame);
+        caught + sung + room + hiss
+    }
+
+    pub(crate) fn rumble(&self, loudness: f32) {
+        LazyLock::force(&RUMBLE);
+        self.room.store(loudness.to_bits(), SeqCst);
     }
 
     pub(crate) fn loudest_since(&self, frame: usize) -> f32 {
@@ -202,6 +231,28 @@ pub(crate) fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock()
         .expect("nothing panicked while it held the lock")
 }
+
+fn noise_at(frame: i64) -> f32 {
+    let mixed = (frame.unsigned_abs() + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let scattered = (mixed ^ (mixed >> 29)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    f32::from((scattered >> 48) as u16) / 32_768.0 - 1.0
+}
+
+static RUMBLE: LazyLock<Vec<f32>> = LazyLock::new(|| {
+    let mut slow = [0.0_f32; 4];
+    let noise: Vec<f32> = (0..ROOM_FRAMES)
+        .map(|frame| {
+            let white = noise_at(frame);
+            slow[0] = 0.997_65 * slow[0] + white * 0.099_046;
+            slow[1] = 0.963 * slow[1] + white * 0.296_516_4;
+            slow[2] = 0.57 * slow[2] + white * 1.052_691_3;
+            slow[3] = 0.995 * slow[3] + white * 0.2;
+            slow.iter().sum::<f32>() + white * 0.184_8
+        })
+        .collect();
+    let power = noise.iter().map(|sample| sample * sample).sum::<f32>() / ROOM_FRAMES as f32;
+    noise.iter().map(|sample| sample / power.sqrt()).collect()
+});
 
 fn nanos_at(frame: i64) -> i64 {
     1_000_000_000 + frame * 1_000_000 / 48

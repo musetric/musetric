@@ -7,6 +7,7 @@ use std::{
 };
 
 use musetric_dsp::{
+    feedback::LONG_PROBE_FRAMES,
     microphone::MicrophoneCurve,
     render::CHANNELS,
     reverb::{Level, Reverb},
@@ -68,11 +69,14 @@ struct Shared {
     meters: levels::Meters,
     listening: AtomicBool,
     unheard_frames: AtomicU64,
+    taking: AtomicBool,
+    probe_cut: AtomicBool,
 }
 
 pub struct MonitorWatch {
     shared: Arc<Shared>,
     heard: Consumer<f32>,
+    probe: Producer<f32>,
 }
 
 impl MonitorWatch {
@@ -112,6 +116,36 @@ impl MonitorWatch {
             chunk.commit_all();
         }
         self.shared.unheard_frames.swap(0, Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn probe(&mut self, samples: &[f32]) -> usize {
+        self.shared.probe_cut.store(false, Ordering::Release);
+        let count = self.probe.slots().min(samples.len());
+        let Ok(mut chunk) = self.probe.write_chunk(count) else {
+            return 0;
+        };
+        let (first, second) = chunk.as_mut_slices();
+        let split = first.len();
+        first.copy_from_slice(&samples[..split]);
+        second.copy_from_slice(&samples[split..count]);
+        chunk.commit_all();
+        count
+    }
+
+    #[must_use]
+    pub fn probes(&self) -> bool {
+        self.probe.slots() < self.probe.buffer().capacity()
+    }
+
+    #[must_use]
+    pub fn is_taking(&self) -> bool {
+        self.shared.taking.load(Ordering::Acquire)
+    }
+
+    #[must_use]
+    pub fn is_probe_cut(&self) -> bool {
+        self.shared.probe_cut.load(Ordering::Acquire)
     }
 
     pub(crate) fn is_freed(&self) -> bool {
@@ -182,6 +216,7 @@ pub fn monitor(options: MonitorOptions) -> Result<(Box<Monitor>, MonitorWatch), 
     let refused = options.run.rate != SAMPLE_RATE;
     shared.refused.store(refused, Ordering::Relaxed);
     let (listener, heard) = RingBuffer::new(LISTENED_FRAMES);
+    let (probe, probed) = RingBuffer::new(LONG_PROBE_FRAMES);
     let monitor = Monitor {
         reader: options.reader,
         gate: options.gate,
@@ -204,9 +239,17 @@ pub fn monitor(options: MonitorOptions) -> Result<(Box<Monitor>, MonitorWatch), 
         scratch: vec![0.0; READ_FRAMES],
         mono: vec![0.0; MONO_FRAMES],
         listener,
+        probed,
         shared: Arc::clone(&shared),
     };
-    Ok((Box::new(monitor), MonitorWatch { shared, heard }))
+    Ok((
+        Box::new(monitor),
+        MonitorWatch {
+            shared,
+            heard,
+            probe,
+        },
+    ))
 }
 
 pub struct Monitor {
@@ -231,6 +274,7 @@ pub struct Monitor {
     scratch: Vec<f32>,
     mono: Vec<f32>,
     listener: Producer<f32>,
+    probed: Consumer<f32>,
     shared: Arc<Shared>,
 }
 
@@ -265,6 +309,34 @@ impl Monitor {
         self.shared
             .held_frames
             .store(self.held(), Ordering::Relaxed);
+    }
+
+    pub(crate) fn follow_take(&mut self, takes: bool) {
+        self.shared.taking.store(takes, Ordering::Release);
+        let queued = self.probed.slots();
+        if !takes || queued == 0 {
+            return;
+        }
+        if let Ok(chunk) = self.probed.read_chunk(queued) {
+            self.shared.probe_cut.store(true, Ordering::Release);
+            chunk.commit_all();
+        }
+    }
+
+    pub(crate) fn play_probe(&mut self, output: &mut [f32], loudness: f32) {
+        let frames = output.len() / CHANNELS;
+        let count = self.probed.slots().min(frames);
+        let Ok(chunk) = self.probed.read_chunk(count) else {
+            return;
+        };
+        let (first, second) = chunk.as_slices();
+        let (whole, _) = output.as_chunks_mut::<CHANNELS>();
+        for (frame, sample) in whole.iter_mut().zip(first.iter().chain(second)) {
+            for channel in frame {
+                *channel += sample * loudness;
+            }
+        }
+        chunk.commit_all();
     }
 
     pub(crate) fn fail(&self) {

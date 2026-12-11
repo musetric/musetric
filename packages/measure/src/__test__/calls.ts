@@ -10,6 +10,7 @@ export const monitoringOutputSchema = z.enum([
   'speaker',
   'wired',
   'usb',
+  'usbHeadset',
   'bluetooth',
   'hdmi',
   'other',

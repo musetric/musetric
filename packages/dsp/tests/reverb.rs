@@ -2,7 +2,8 @@
 mod tests {
     use std::{f32::consts::TAU, iter::zip};
 
-    use musetric_dsp::reverb::{Level, Reverb};
+    use musetric_dsp::reverb::{LOUDEST_WET, Level, Reverb};
+    use rustfft::{FftPlannerScalar, num_complex::Complex32};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
@@ -217,6 +218,26 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn adds_no_more_than_its_loudest_wet_gain_at_any_frequency() {
+        let size = 1 << 17;
+        let mut spectrum: Vec<Complex32> = impulse(size)
+            .into_iter()
+            .map(|sample| Complex32::new(sample, 0.0))
+            .collect();
+        FftPlannerScalar::new()
+            .plan_fft_forward(size)
+            .process(&mut spectrum);
+        let loudest = spectrum[..size / 2]
+            .iter()
+            .map(|bin| libm::sqrtf(bin.norm_sqr()))
+            .fold(0.0, f32::max);
+        assert!(
+            loudest <= LOUDEST_WET && loudest > 0.9 * LOUDEST_WET,
+            "{loudest}"
+        );
     }
 
     #[test]

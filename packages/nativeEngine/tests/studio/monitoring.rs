@@ -1,10 +1,11 @@
 use std::{
     num::NonZeroI32,
-    sync::{atomic::Ordering::SeqCst, mpsc},
+    sync::{Arc, atomic::Ordering::SeqCst, mpsc},
     thread,
     time::{Duration, Instant},
 };
 
+use musetric_dsp::player::PlayerCommandKind;
 use musetric_native_engine::{
     capture::{Read, Reader, Run},
     input::GrantedInput,
@@ -12,7 +13,7 @@ use musetric_native_engine::{
     output::Failure,
 };
 
-use crate::fake::{OUTPUT_LAG, STAGE, Studio, UNPLUGGED, held, wait_for};
+use crate::fake::{OUTPUT_LAG, STAGE, Shelf, Stage, Studio, UNPLUGGED, held, wait_for};
 
 const FAST_BURST: i64 = 96;
 const FAST_LATENCY: f64 = 192.0;
@@ -22,6 +23,12 @@ const TIMED_LATENCY: f64 = 960.0;
 const TIMED_NUMBER: f64 = TIMED_LATENCY + TIMED_BURST as f64 + OUTPUT_LAG as f64;
 const HEADPHONES: &str = "3";
 const SPEAKER: &str = "4";
+const INTERFACE: &str = "8";
+const LOOP: i64 = 480;
+const EARBUDS: f32 = 0.003_16;
+const LOUD_ROOM: f32 = 0.001_41;
+const DEFAULT_LEVEL: f32 = 8.0;
+const PHONE_LEVEL: f32 = 28.0;
 
 const STALLED_FRAMES: i64 = 3_120;
 
@@ -144,7 +151,8 @@ impl<const N: usize> Drop for Mouth<N> {
 
 fn kind_of(device_id: &str) -> Option<OutputKind> {
     match device_id {
-        HEADPHONES => Some(OutputKind::Usb),
+        HEADPHONES => Some(OutputKind::UsbHeadset),
+        INTERFACE => Some(OutputKind::Usb),
         SPEAKER => Some(OutputKind::Speaker),
         "5" => Some(OutputKind::Bluetooth),
         "6" => Some(OutputKind::Wired),
@@ -728,4 +736,216 @@ fn opens_again_at_once_an_input_that_holds_its_frames_back() {
     );
     let state = studio.native.monitoring().state().expect("it tells");
     assert_eq!((state.muted, state.reopenings), (None, 1));
+}
+
+#[test]
+fn keeps_the_voice_off_above_the_level_at_which_its_loop_through_speakers_would_howl() {
+    STAGE[71]
+        .output_device
+        .store(INTERFACE.parse().expect("a number"), SeqCst);
+    STAGE[71].echo.store(LOOP, SeqCst);
+    let studio = Studio::<71>::open();
+    let monitoring = studio.native.monitoring();
+    monitoring.set_level(8.0).expect("a level");
+    let (lost, _) = mpsc::channel();
+    let (changed, told) = mpsc::channel();
+    let opened = monitoring.open::<Mouth<71>>(request(2_000.0, lost, changed));
+    let Ok(OpenedMonitoring::Muted(Refusal::Feedback {
+        coupling_db,
+        most_level,
+    })) = opened
+    else {
+        panic!("a voice of a loop gain of 2 opened: {opened:?}");
+    };
+    assert!((coupling_db + 12.0).abs() < 1.0, "{coupling_db}");
+    assert!((most_level - 2.0).abs() < 0.25, "{most_level}");
+    let quiet_from = STAGE[71].played_frames();
+    STAGE[71].sung.store(true, SeqCst);
+    thread::sleep(Duration::from_millis(300));
+    assert!(
+        STAGE[71].loudest_since(quiet_from) <= 0.0,
+        "the voice played over its loop"
+    );
+    monitoring.set_level(1.0).expect("a level");
+    let heard_from = STAGE[71].played_frames();
+    wait_for("the voice under its loop", || {
+        told.try_iter().last()?.ok().map(|_| ())
+    });
+    wait_for_sound::<71>();
+    thread::sleep(Duration::from_millis(300));
+    let loudest = STAGE[71].loudest_since(heard_from);
+    assert!(loudest > 0.005 && loudest < 0.02, "{loudest}");
+    monitoring.set_level(8.0).expect("a level");
+    wait_for("the voice off again", || {
+        matches!(told.try_iter().last()?, Err(Refusal::Feedback { .. })).then_some(())
+    });
+    thread::sleep(Duration::from_millis(100));
+    let off_from = STAGE[71].played_frames();
+    thread::sleep(Duration::from_millis(300));
+    assert!(
+        STAGE[71].loudest_since(off_from) <= 0.0,
+        "the voice played over its loop"
+    );
+    let state = monitoring.state().expect("it tells");
+    assert_eq!(state.reopenings, 0);
+    assert!(state.coupling.is_some_and(|found| found.delay_frames > 0));
+    monitoring.close().expect("it closes");
+}
+
+fn interface_with_headphones(stage: &Stage) {
+    stage
+        .output_device
+        .store(INTERFACE.parse().expect("a number"), SeqCst);
+    stage.echo.store(LOOP, SeqCst);
+    stage.coupling.store(EARBUDS.to_bits(), SeqCst);
+}
+
+fn opens_at_both_levels<const N: usize>(studio: &Studio<N>) {
+    for level in [DEFAULT_LEVEL, PHONE_LEVEL] {
+        studio
+            .native
+            .monitoring()
+            .set_level(level)
+            .expect("a level");
+        let opened = monitor(studio, 2_000.0);
+        assert!(
+            matches!(opened, Ok(OpenedMonitoring::Heard { .. })),
+            "at {level}: {opened:?}"
+        );
+        studio.native.monitoring().close().expect("it closes");
+    }
+}
+
+#[test]
+fn plays_the_voice_in_headphones_in_the_loud_room_of_a_phone() {
+    interface_with_headphones(&STAGE[93]);
+    STAGE[93].rumble(LOUD_ROOM);
+    opens_at_both_levels(&Studio::<93>::open());
+}
+
+#[test]
+fn plays_the_voice_in_headphones_in_a_hissing_room() {
+    interface_with_headphones(&STAGE[94]);
+    STAGE[94]
+        .hiss
+        .store((LOUD_ROOM * 3.0_f32.sqrt()).to_bits(), SeqCst);
+    opens_at_both_levels(&Studio::<94>::open());
+}
+
+#[test]
+fn keeps_the_voice_off_while_one_sings_over_the_probe_and_plays_it_after() {
+    interface_with_headphones(&STAGE[95]);
+    STAGE[95].rumble(LOUD_ROOM);
+    STAGE[95].sung.store(true, SeqCst);
+    let studio = Studio::<95>::open();
+    let monitoring = studio.native.monitoring();
+    monitoring.set_level(PHONE_LEVEL).expect("a level");
+    let (lost, _) = mpsc::channel();
+    let (changed, told) = mpsc::channel();
+    let opened = monitoring.open::<Mouth<95>>(request(2_000.0, lost, changed));
+    let Ok(OpenedMonitoring::Muted(Refusal::Noise { most_level })) = opened else {
+        panic!("a voice over a probe no one heard opened: {opened:?}");
+    };
+    assert!(most_level < PHONE_LEVEL, "{most_level}");
+    let quiet_from = STAGE[95].played_frames();
+    thread::sleep(Duration::from_millis(300));
+    assert!(
+        STAGE[95].loudest_since(quiet_from) <= 0.0,
+        "the voice played though its loop is unknown"
+    );
+    STAGE[95].sung.store(false, SeqCst);
+    wait_for("the voice after the song", || {
+        told.try_iter().last()?.ok().map(|_| ())
+    });
+    monitoring.close().expect("it closes");
+}
+
+fn end_the_take<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {
+    let flush = studio.send(PlayerCommandKind::FlushRecording, &[]);
+    flush.expect("the take ends");
+    shelf.report();
+}
+
+#[test]
+fn plays_no_probe_into_a_take_and_lets_the_voice_in_after_it() {
+    interface_with_headphones(&STAGE[96]);
+    STAGE[96].sung.store(true, SeqCst);
+    let studio = Studio::<96>::open();
+    let microphone = studio.listen().expect("the microphone opens");
+    let monitoring = studio.native.monitoring();
+    monitoring.set_level(PHONE_LEVEL).expect("a level");
+    let (lost, _) = mpsc::channel();
+    let (changed, told) = mpsc::channel();
+    let opened = monitoring.open::<Mouth<96>>(request(2_000.0, lost, changed));
+    assert!(
+        matches!(opened, Ok(OpenedMonitoring::Muted(Refusal::Noise { .. }))),
+        "{opened:?}"
+    );
+    let shelf = studio
+        .record(microphone.latency_frames)
+        .expect("a take starts");
+    STAGE[96].sung.store(false, SeqCst);
+    let taken_from = STAGE[96].played_frames();
+    shelf.wait_for_frames(5 * 48_000);
+    assert!(
+        STAGE[96].loudest_since(taken_from) <= 0.0,
+        "a probe sounded into the take"
+    );
+    end_the_take(&studio, &shelf);
+    wait_for("the voice after the take", || {
+        told.try_iter().last()?.ok().map(|_| ())
+    });
+    monitoring.close().expect("it closes");
+}
+
+#[test]
+fn cuts_a_probe_off_when_a_take_starts() {
+    interface_with_headphones(&STAGE[97]);
+    let studio = Studio::<97>::open();
+    let microphone = studio.listen().expect("the microphone opens");
+    let monitoring = studio.native.monitoring();
+    let (lost, _) = mpsc::channel();
+    let (changed, told) = mpsc::channel();
+    let opened_by = Arc::clone(&monitoring);
+    let opening =
+        thread::spawn(move || opened_by.open::<Mouth<97>>(request(2_000.0, lost, changed)));
+    wait_for("the probe", || {
+        (STAGE[97].loudest_since(0) > 0.0).then_some(())
+    });
+    let shelf = studio
+        .record(microphone.latency_frames)
+        .expect("a take starts");
+    shelf.wait_for_frames(1);
+    let taken_from = STAGE[97].played_frames();
+    let opened = opening.join().expect("the opening ends");
+    assert!(
+        matches!(opened, Ok(OpenedMonitoring::Muted(Refusal::Take))),
+        "{opened:?}"
+    );
+    shelf.wait_for_frames(48_000);
+    assert!(
+        STAGE[97].loudest_since(taken_from) <= 0.0,
+        "the probe went on into the take"
+    );
+    end_the_take(&studio, &shelf);
+    wait_for("the voice after the take", || {
+        told.try_iter().last()?.ok().map(|_| ())
+    });
+    monitoring.close().expect("it closes");
+}
+
+#[test]
+fn plays_the_voice_in_usb_headphones_without_a_probe_at_any_level() {
+    STAGE[72].echo.store(LOOP, SeqCst);
+    let studio = Studio::<72>::open();
+    studio.native.monitoring().set_level(8.0).expect("a level");
+    let opened = monitor(&studio, 2_000.0);
+    assert!(
+        matches!(opened, Ok(OpenedMonitoring::Heard { .. })),
+        "{opened:?}"
+    );
+    let state = studio.native.monitoring().state().expect("it tells");
+    assert_eq!(state.coupling, None);
+    assert_eq!(state.muted, None);
+    studio.native.monitoring().close().expect("it closes");
 }
