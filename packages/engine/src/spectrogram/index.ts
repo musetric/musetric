@@ -7,8 +7,6 @@ import {
   createControlledPromise,
 } from '@musetric/utils';
 import { getCanvasSize, subscribeResizeObserver } from '@musetric/utils/dom';
-import { compileCapture } from '../audioSession/captureModule.js';
-import { type CapturedChunk } from '../audioSession/timedChunkPusher.cross.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EnginePosition } from '../player/position.js';
@@ -34,7 +32,6 @@ export type EngineSpectrogram = {
     config: Partial<SpectrogramConfig>,
   ) => Unmount;
   setConfig: (patch: Partial<SpectrogramConfig>) => void;
-  previewLiveTake: (chunk: CapturedChunk) => void;
 };
 
 export type CreateEngineSpectrogramOptions = {
@@ -119,7 +116,6 @@ export const createEngineSpectrogram = (
       port.methods.boot({
         dataPort: projectPort,
         sampleRate,
-        captureModule: await compileCapture(),
       });
 
       await bootPromise.promise;
@@ -210,16 +206,6 @@ export const createEngineSpectrogram = (
     setConfig: (patch) => {
       port.methods.updateConfig({
         patch,
-      });
-    },
-    previewLiveTake: (chunk) => {
-      if (!isRecording(store.get())) {
-        return;
-      }
-      port.methods.previewLiveTake({
-        capturedAt: performance.timeOrigin + chunk.startMs,
-        sampleRate: chunk.sampleRate,
-        samples: chunk.samples.slice(),
       });
     },
   };

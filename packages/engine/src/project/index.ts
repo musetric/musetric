@@ -4,10 +4,13 @@ import {
   createControlledPromise,
 } from '@musetric/utils';
 import { createLazyMount } from '@musetric/utils/cross/lazyMount';
+import { compileCapture } from '../audioSession/captureModule.js';
+import { type CapturedChunk } from '../audioSession/timedChunkPusher.cross.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type PlayerWindow } from '../player/protocol.cross.js';
 import { type CompileStretch } from '../player/stretchModule.js';
+import { isRecording } from '../state.js';
 import projectWorkerUrl from './project.worker.ts?worker&url';
 import {
   engineProjectChannel,
@@ -26,6 +29,8 @@ export type EngineProject = {
   port: ReturnType<typeof engineProjectChannel.outbound<Worker>>;
   boot: () => Promise<void>;
   connectPlayer: (playerPort: MessagePort) => Promise<boolean>;
+  connectPlayhead: (playheadPort: MessagePort) => void;
+  previewLiveTake: (chunk: CapturedChunk) => void;
   mount: (projectId: number) => Unmount;
   requestTarget: (window: PlayerWindow) => void;
   startRecordingStream: (options: {
@@ -205,9 +210,15 @@ export const createEngineProject = (
   return {
     port,
     boot: async () => {
+      const [stretchModule, captureModule] = await Promise.all([
+        options.compileStretch(),
+        compileCapture(),
+      ]);
       port.methods.boot({
         spectrogramPort,
-        stretchModule: await options.compileStretch(),
+        stretchModule,
+        captureModule,
+        sampleRate: runtimeSampleRate,
       });
 
       return bootPromise.promise;
@@ -218,6 +229,21 @@ export const createEngineProject = (
       const { promise } = playerPromise;
       port.methods.connectPlayer({ playerPort });
       return await promise;
+    },
+    connectPlayhead: (playheadPort) => {
+      void bootPromise.promise.then(() => {
+        port.methods.connectPlayhead({ playheadPort });
+      });
+    },
+    previewLiveTake: (chunk) => {
+      if (!isRecording(store.get())) {
+        return;
+      }
+      port.methods.previewLiveTake({
+        capturedAt: performance.timeOrigin + chunk.startMs,
+        sampleRate: chunk.sampleRate,
+        samples: chunk.samples.slice(),
+      });
     },
     mount: createLazyMount((projectId: number) => {
       mountPromise = createControlledPromise<void>();

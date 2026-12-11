@@ -34,6 +34,12 @@ export const createProject = () => {
         createRequire(import.meta.url).resolve('@musetric/dsp/stretch.wasm'),
       ),
     ),
+    captureModule: new WebAssembly.Module(
+      readFileSync(
+        createRequire(import.meta.url).resolve('@musetric/dsp/capture.wasm'),
+      ),
+    ),
+    sampleRate: 48_000,
     port: engineProjectChannel.inbound(control.port1),
     spectrogramPort: spectrogramDataChannel.outbound(spectrogram.port1),
   });
