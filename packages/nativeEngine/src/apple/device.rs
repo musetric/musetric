@@ -15,7 +15,7 @@ use super::{
     coreaudio::{
         Device, InputFormat, PropertyListener, SYSTEM, Scope, buffer_frames, buffer_range,
         channels, input_format, is_alive, output_latency_frames, sample_rate, set_buffer_frames,
-        system_device, transport,
+        system_device, transport, uid,
     },
     error::{AudioError, Code},
     unit::Unit,
@@ -226,6 +226,7 @@ pub(super) struct Route {
     device: Device,
     rate: f64,
     buffers: RangeInclusive<u32>,
+    pub(super) device_id: Option<String>,
     pub(super) latency_nanos: i64,
     pub(super) is_mono: bool,
     pub(super) widest_buffer: u32,
@@ -269,6 +270,7 @@ impl Route {
         let widest_buffer = stream_frames(*buffers.end(), rate);
         let route = Self {
             device,
+            device_id: uid(device).ok(),
             rate,
             buffers,
             latency_nanos: frames_to_nanos(latency_frames, rate),

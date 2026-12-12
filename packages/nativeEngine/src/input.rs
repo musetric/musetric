@@ -301,6 +301,9 @@ impl InputThread {
             self.report.send(Err(reason)).ok();
             return;
         }
+        if let Ok(mut data) = self.data.lock() {
+            data.control.pair_microphone();
+        }
         self.report.send(Ok(listening.opened())).ok();
         listening.moved = Some(moved);
         let ended = self.follow(&mut listening);

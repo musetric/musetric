@@ -227,8 +227,7 @@ fn start_frames(burst: i32) -> i32 {
 
 impl AAudio {
     fn opened_device(&self) -> Option<i32> {
-        let device = self.granted.device_id.as_deref()?.parse().ok()?;
-        (device != sys::AAUDIO_UNSPECIFIED.cast_signed()).then_some(device)
+        self.granted.device_id.as_deref()?.parse().ok()
     }
 
     fn ask_change(&self) -> OutputChange {
@@ -469,10 +468,12 @@ unsafe fn describe_path(stream: *mut sys::AAudioStream) -> String {
 }
 
 unsafe fn granted(stream: *mut sys::AAudioStream) -> Granted {
+    let device = unsafe { sys::AAudioStream_getDeviceId(stream) };
     unsafe {
         Granted {
             path: describe_path(stream),
-            device_id: Some(sys::AAudioStream_getDeviceId(stream).to_string()),
+            device_id: (device != sys::AAUDIO_UNSPECIFIED.cast_signed())
+                .then(|| device.to_string()),
             burst_frames: sys::AAudioStream_getFramesPerBurst(stream),
             buffer_frames: sys::AAudioStream_getBufferSizeInFrames(stream),
             capacity_frames: sys::AAudioStream_getBufferCapacityInFrames(stream),
