@@ -86,7 +86,7 @@ mod tests {
         change: Option<i64>,
         flood: Option<(usize, i64)>,
         broken: Range<i64>,
-        loud: Range<i64>,
+        odd: Range<i64>,
         model: Option<&'static str>,
     }
 
@@ -101,7 +101,7 @@ mod tests {
                 change: None,
                 flood: None,
                 broken: 0..0,
-                loud: 0..0,
+                odd: 0..0,
                 model: None,
             }
         }
@@ -139,8 +139,9 @@ mod tests {
             if self.weather.broken.contains(&index) {
                 return f32::NAN;
             }
-            if self.weather.loud.contains(&index) {
-                return 50.0;
+            if self.weather.odd.contains(&index) {
+                let odd = [5.0, -6.0, f32::NAN, f32::INFINITY];
+                return odd[(index - self.weather.odd.start) as usize % odd.len()];
             }
             self.weather.sound.at(index)
         }
@@ -954,23 +955,31 @@ mod tests {
     }
 
     #[test]
-    fn silences_samples_no_microphone_gives() {
+    fn clamps_or_silences_samples_no_microphone_gives_and_counts_them() {
         let mut stand = Stand::open(
             Weather {
-                broken: 48_000..48_010,
-                loud: 60_000..60_005,
+                odd: 48_000..48_004,
                 ..Weather::fair(96)
             },
             192,
             96,
         );
         stand.play(2.0);
-        assert_eq!(stand.counts().broken_frames, 15);
+        let counts = stand.counts();
+        assert_eq!(
+            (
+                counts.gaps,
+                counts.drops,
+                counts.clamped_frames,
+                counts.broken_frames
+            ),
+            (0, 0, 2, 2)
+        );
+        assert!(stand.output.iter().all(|sample| sample.is_finite()));
+        let loudest = loudest(&stand.output);
         assert!(
-            stand
-                .output
-                .iter()
-                .all(|sample| sample.is_finite() && sample.abs() <= PERIOD as f32 * STEP)
+            loudest > PERIOD as f32 * STEP,
+            "the clamped samples are gone: {loudest}"
         );
     }
 

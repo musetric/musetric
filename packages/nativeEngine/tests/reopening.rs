@@ -82,6 +82,7 @@ mod tests {
         delay: f64,
         opened: f64,
         lost: f64,
+        rested: bool,
         samples: Vec<f32>,
         written: Vec<f64>,
     }
@@ -241,6 +242,7 @@ mod tests {
                 delay: *locked(&stage.delay),
                 opened: now_ms(),
                 lost: f64::INFINITY,
+                rested: false,
                 samples: Vec::new(),
                 written: Vec::new(),
             }));
@@ -330,6 +332,10 @@ mod tests {
 
         fn widen(&mut self) -> Result<(), String> {
             Ok(())
+        }
+
+        fn rest(self) {
+            locked(&self.heard).rested = true;
         }
     }
 
@@ -680,6 +686,7 @@ mod tests {
         drop(native);
 
         let held = locked(&first);
+        assert!(held.rested, "the output closed as a lost one");
         let last = held.samples.iter().rposition(|sample| *sample != 0.0);
         let sounded = frames(last.expect("the song sounded")) + delay;
         assert!(held.opened + sounded / FRAMES_PER_MS < held.lost, "cut off");
@@ -742,6 +749,11 @@ mod tests {
         seen.wait_reopened();
         thread::sleep(Duration::from_millis(100));
         drop(native);
+        let lost = Arc::clone(&locked(&stage.streams)[opened - 1]);
+        assert!(
+            !locked(&lost).rested,
+            "a lost output closed as a rested one"
+        );
         for stream in &locked(&stage.streams)[opened..] {
             assert!(locked(stream).samples.iter().all(|sample| *sample == 0.0));
         }
