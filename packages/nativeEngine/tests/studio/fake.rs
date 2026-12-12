@@ -3,7 +3,7 @@ use std::{
     num::NonZeroI32,
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::SeqCst},
         mpsc,
     },
     thread::{self, JoinHandle},
@@ -50,6 +50,7 @@ const NEXT_RUN: Run = Run {
 };
 const SONG_FRAMES: f64 = 4_800_000.0;
 const STANDSTILL: Duration = Duration::from_mins(2);
+const ROUND: Duration = Duration::from_millis(20);
 pub(crate) const CODE: f32 = 1.0 / 8_388_608.0;
 pub(crate) const UNPLUGGED: NonZeroI32 = NonZeroI32::new(-899).unwrap();
 pub(crate) const GONE: NonZeroI32 = NonZeroI32::new(-900).unwrap();
@@ -89,6 +90,7 @@ pub(crate) struct Stage {
     pub(crate) fast_panics: AtomicBool,
     pub(crate) mouths: AtomicI64,
     pub(crate) held_mouth: AtomicI64,
+    pub(crate) looks: AtomicU32,
 }
 
 pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
@@ -129,6 +131,7 @@ impl Stage {
             fast_panics: AtomicBool::new(false),
             mouths: AtomicI64::new(0),
             held_mouth: AtomicI64::new(0),
+            looks: AtomicU32::new(0),
         }
     }
 
@@ -242,6 +245,27 @@ fn wait_while<T>(what: &str, waits: impl Fn() -> bool, find: impl Fn() -> Option
     .unwrap_or_else(|| panic!("{what} never came"))
 }
 
+pub(crate) struct Rounds(Arc<AtomicU32>);
+
+impl Rounds {
+    pub(crate) fn start() -> Self {
+        let rounds = Arc::new(AtomicU32::new(0));
+        let counted = Arc::downgrade(&rounds);
+        thread::spawn(move || {
+            iter::repeat_with(|| thread::sleep(ROUND))
+                .map_while(|()| counted.upgrade())
+                .for_each(|found| {
+                    found.fetch_add(1, SeqCst);
+                });
+        });
+        Self(rounds)
+    }
+
+    pub(crate) fn passed(&self) -> u32 {
+        self.0.load(SeqCst)
+    }
+}
+
 fn sound_burst(stage: &Stage, audio: &AudioThread) {
     let mut samples = [0.0; 2 * BURST as usize];
     audio.render(&mut samples);
@@ -261,6 +285,7 @@ fn play(stage: &Stage, audio: &AudioThread, stopped: &AtomicBool) {
 
 struct Speaker<const N: usize> {
     granted: Granted,
+    origin: i64,
     stopped: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -293,6 +318,7 @@ impl<const N: usize> Output for Speaker<N> {
         for code in held(&STAGE[N].opening_losses).drain(..) {
             failure.report(code);
         }
+        let origin = STAGE[N].written.load(SeqCst);
         sound_burst(&STAGE[N], &audio);
         let stopped = Arc::new(AtomicBool::new(false));
         let stops = Arc::clone(&stopped);
@@ -306,6 +332,7 @@ impl<const N: usize> Output for Speaker<N> {
                 buffer_frames: BURST as i32,
                 capacity_frames: BURST as i32,
             },
+            origin,
             stopped,
             thread: Some(thread),
         })
@@ -331,9 +358,9 @@ impl<const N: usize> Output for Speaker<N> {
         let written = STAGE[N].written.load(SeqCst);
         let lag = OUTPUT_LAG + STAGE[N].slower.load(SeqCst);
         (!STAGE[N].silent_output.load(SeqCst)).then(|| Position {
-            frame: written - BURST,
+            frame: written - BURST - self.origin,
             nanos: nanos_at(written - BURST + lag),
-            written,
+            written: written - self.origin,
             written_nanos: nanos_at(written),
         })
     }
@@ -436,6 +463,7 @@ impl<const N: usize> Input for Plug<N> {
     }
 
     fn position(&self) -> Option<Captured> {
+        STAGE[N].looks.fetch_add(1, SeqCst);
         let captured = STAGE[N].captured();
         let (run, frame) = STAGE[N].number(captured, self.origin);
         (!STAGE[N].unplaced.load(SeqCst)).then(|| Captured {

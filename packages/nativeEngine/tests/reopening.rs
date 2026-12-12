@@ -606,15 +606,16 @@ mod tests {
                 .map(|(time, pair)| (time, pair[0] - pair[1]))
                 .filter(|(_, size)| *size > BACK)
                 .max_by(|(_, one), (_, other)| one.total_cmp(other));
-            (back.is_some() || away.is_some()).then(|| {
-                let after = |time: f64| format!("{:.0} ms after the loss", time - self.lost);
-                let far = back.map(|(time, size)| {
-                    format!("{:.1} ms back {}", size / FRAMES_PER_MS, after(time))
-                });
-                let into = away.map(|(time, _)| after(time));
-                let sound = after(self.back);
-                format!("jumps: {far:?}, leaves the sound: {into:?}, which is back {sound}")
-            })
+            (back.is_some() || away.is_some()).then(|| self.describe(back, away.map(|(at, _)| at)))
+        }
+
+        fn describe(&self, back: Option<(f64, f64)>, away: Option<f64>) -> String {
+            let after = |time: f64| format!("{:.0} ms after the loss", time - self.lost);
+            let far = back
+                .map(|(time, size)| format!("{:.1} ms back {}", size / FRAMES_PER_MS, after(time)));
+            let into = away.map(after);
+            let sound = after(self.back);
+            format!("jumps: {far:?}, leaves the sound: {into:?}, which is back {sound}")
         }
     }
 

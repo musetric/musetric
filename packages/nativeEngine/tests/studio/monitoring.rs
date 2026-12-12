@@ -2,7 +2,7 @@ use std::{
     num::NonZeroI32,
     sync::{atomic::Ordering::SeqCst, mpsc},
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use musetric_native_engine::{
@@ -12,7 +12,7 @@ use musetric_native_engine::{
     output::Failure,
 };
 
-use crate::fake::{OUTPUT_LAG, STAGE, Studio, UNPLUGGED, held, wait_for};
+use crate::fake::{OUTPUT_LAG, Rounds, STAGE, Studio, UNPLUGGED, held, wait_for};
 
 const FAST_BURST: i64 = 96;
 const FAST_LATENCY: f64 = 192.0;
@@ -715,17 +715,14 @@ fn opens_again_at_once_an_input_that_holds_its_frames_back() {
     let studio = Studio::<69>::open();
     monitor(&studio, 2_000.0).expect("monitoring opens");
     wait_for_sound::<69>();
-    let stalled = Instant::now();
+    let stalled = Rounds::start();
     STAGE[69].held_mouth.store(1, SeqCst);
     wait_for("a new microphone", || {
         (mouths::<69>() == (2, 1)).then_some(())
     });
     wait_for_sound::<69>();
-    let silent = stalled.elapsed();
-    assert!(
-        silent < Duration::from_millis(300),
-        "the voice was silent for {silent:?}"
-    );
+    let silent = stalled.passed();
+    assert!(silent < 15, "the voice was silent for {silent} rounds");
     let state = studio.native.monitoring().state().expect("it tells");
     assert_eq!((state.muted, state.reopenings), (None, 1));
 }

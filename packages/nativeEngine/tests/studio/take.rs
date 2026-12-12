@@ -12,8 +12,8 @@ use musetric_dsp::player::{PlayerCommandKind, PlayerEventKind};
 use musetric_native_engine::take::{Cut, Gap, TakeReport};
 
 use crate::fake::{
-    CODE, GONE, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, TAKEN_OVER, UNPLUGGED, held,
-    wait_for,
+    CODE, GONE, MICROPHONE, OUTPUT_LAG, Plug, Rounds, STAGE, Shelf, Studio, TAKEN_OVER, UNPLUGGED,
+    held, wait_for,
 };
 
 struct Session<const N: usize> {
@@ -527,17 +527,21 @@ fn takes_a_record_before_any_play_and_after_a_stop_where_the_output_rests_at_onc
     goes_on(&record_as_a_rest_ends_on(&studio, 5));
 }
 
-fn listen_while_no_output_opens<const N: usize>(studio: &Studio<N>) -> f64 {
+fn refuse_outputs<const N: usize>() {
     let stage = &STAGE[N];
     stage.opening_refused.store(true, SeqCst);
     stage.lose_output_by(TAKEN_OVER);
     wait_for("openings that fail", || {
         (held(&stage.openings).len() > 2).then_some(())
     });
-    let asked = Instant::now();
+}
+
+fn listen_while_no_output_opens<const N: usize>(studio: &Studio<N>) -> f64 {
+    refuse_outputs::<N>();
+    let asked = Rounds::start();
     let heard = studio.listen().expect("the microphone opens");
-    let waited = asked.elapsed();
-    assert!(waited < Duration::from_secs(1), "answered after {waited:?}");
+    let waited = asked.passed();
+    assert!(waited < 50, "answered after {waited} rounds");
     heard.latency_frames
 }
 
@@ -556,12 +560,20 @@ fn takes_a_record_whose_microphone_opened_while_no_output_did() {
 fn refuses_a_take_once_the_output_left_the_first_device_its_microphone_met() {
     let studio = Studio::<92>::open();
     studio.mount().expect("the song is mounted");
-    let latency_frames = listen_while_no_output_opens(&studio);
+    refuse_outputs::<92>();
+    let microphone = studio.native.microphone();
+    let request = studio.request();
+    let listening = thread::spawn(move || microphone.open::<Plug<92>>(request));
+    wait_for("a look at the microphone", || {
+        (STAGE[92].looks.load(SeqCst) > 0).then_some(())
+    });
     STAGE[92].output_device.store(4, SeqCst);
     STAGE[92].opening_refused.store(false, SeqCst);
     wait_for("the next output", || {
         (!held(&studio.page.reports).is_empty()).then_some(())
     });
+    let heard = listening.join().expect("the microphone's thread ends");
+    let latency_frames = heard.expect("the microphone opens").latency_frames;
     move_the_output_by::<92>(TAKEN_OVER, 5);
     let shelf = record_soon(&studio, latency_frames);
     assert_eq!(shelf.report(), cut_by(Cut::Output));
