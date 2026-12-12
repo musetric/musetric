@@ -29,6 +29,7 @@ export const measureMonitor = async (
   }
   engine.monitoring.close();
   await monitoring.simulateRoute(call.route);
+  await monitoring.limitDelay(call.mostDelayMs);
   const windows: (Awaited<ReturnType<MonitoringMeasure['levels']>> & {
     atMs: number;
   })[] = [];
@@ -71,6 +72,7 @@ export const measureMonitor = async (
   } finally {
     engine.monitoring.close();
     await monitoring.simulateRoute(undefined);
+    await monitoring.limitDelay(undefined);
     if (isPlaying(store.get())) {
       await player.stop();
     }

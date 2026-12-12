@@ -68,6 +68,7 @@ export type MeasureRequest = {
   signal?: string;
   level: number;
   route?: MonitoringOutput;
+  mostDelayMs?: number;
   stallSeconds?: number;
   stallMs: number;
 };

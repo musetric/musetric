@@ -55,12 +55,14 @@ before the -120 dB of the page. A silence runs from the last 20 ms in which the
 voice sounded to the first in which it sounded again, so it is known to about
 20 ms. `--route <kind>` makes the engine answer that kind for every output
 instead of asking the phone, so a phone with no headphones plugged in opens the
-voice, still at -120 dB. `--stall <seconds>` makes the voice's input read
-`--stall-ms` later from then on and stand that far behind, as AAudio's input
-does after a stall of the phone's DSP raises the lateness its clock model
-allows for. Both exist only in a measure build, and the command takes the route
-back when it ends. Set the phone's media volume to 0 before it, so that the
-voice plays to nothing even where the route is simulated.
+voice, still at -120 dB. `--most-delay <ms>` hears a voice up to that late, where
+the app refuses it past 30 ms, so a slower phone runs its real streams too.
+`--stall <seconds>` makes the voice's input read `--stall-ms` later from then on
+and stand that far behind, as AAudio's input does after a stall of the phone's
+DSP raises the lateness its clock model allows for. All three exist only in a
+measure build, and the command takes the route and the limit back when it ends.
+Set the phone's media volume to 0 before it, so that the voice plays to nothing
+even where the route is simulated.
 
 `measure:tries` opens the loop through the engine at tempo 1, then taps Record
 for each try, the first try and the button that keeps it, as the user does, and

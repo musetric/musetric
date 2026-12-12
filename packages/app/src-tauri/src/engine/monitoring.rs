@@ -495,6 +495,17 @@ pub(super) fn simulate_monitoring_route<R: Runtime>(
 
 #[cfg(feature = "measure")]
 #[tauri::command]
+pub(super) fn limit_monitoring_delay<R: Runtime>(
+    app: AppHandle<R>,
+    most_ms: Option<f64>,
+) -> Result<(), String> {
+    let most_frames = most_ms.map(|most| most * FRAMES_PER_MS);
+    app.state::<Engine>()
+        .with(|native| native.monitoring().limit_delay(most_frames))
+}
+
+#[cfg(feature = "measure")]
+#[tauri::command]
 pub(super) fn stall_voice_input<R: Runtime>(
     app: AppHandle<R>,
     lag_frames: u64,

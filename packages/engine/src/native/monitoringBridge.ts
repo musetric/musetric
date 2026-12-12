@@ -102,6 +102,9 @@ const createMonitoringMeasure = (request: Request): MonitoringMeasure => ({
   simulateRoute: async (output) => {
     await request('simulate_monitoring_route', { kind: output });
   },
+  limitDelay: async (mostMs) => {
+    await request('limit_monitoring_delay', { mostMs });
+  },
   stallInput: async (lagFrames) => {
     await request('stall_voice_input', { lagFrames });
   },

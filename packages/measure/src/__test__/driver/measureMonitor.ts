@@ -114,8 +114,12 @@ const formatStall = (run: MonitorRun) => {
 export const runMonitor = async (request: MeasureRequest) => {
   const output = createOutput(request.outDir);
   if (!request.reanalyze) {
+    const limit =
+      request.mostDelayMs === undefined
+        ? ''
+        : `, up to ${request.mostDelayMs} ms late`;
     console.log(
-      `Playing the song from ${request.startSeconds} s at -120 dB and hearing the voice for ${request.seconds} s at the level ${request.level}`,
+      `Playing the song from ${request.startSeconds} s at -120 dB and hearing the voice for ${request.seconds} s at the level ${request.level}${limit}`,
     );
     const page = await openMeasurePage(request.device);
     try {
@@ -127,6 +131,7 @@ export const runMonitor = async (request: MeasureRequest) => {
           startSeconds: request.startSeconds,
           level: request.level,
           route: request.route,
+          mostDelayMs: request.mostDelayMs,
           stallSeconds: request.stallSeconds,
           stallFrames: stallFrames(request),
         }),

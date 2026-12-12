@@ -51,6 +51,7 @@ export type VoiceMeasure = {
 export type MonitoringMeasure = {
   levels: () => Promise<VoiceMeasure>;
   simulateRoute: (output: MonitoringOutput | undefined) => Promise<void>;
+  limitDelay: (mostMs: number | undefined) => Promise<void>;
   stallInput: (lagFrames: number) => Promise<void>;
   setLevel: (level: number) => Promise<void>;
 };

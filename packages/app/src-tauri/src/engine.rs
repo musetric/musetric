@@ -635,6 +635,8 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             #[cfg(feature = "measure")]
             monitoring::simulate_monitoring_route,
             #[cfg(feature = "measure")]
+            monitoring::limit_monitoring_delay,
+            #[cfg(feature = "measure")]
             monitoring::stall_voice_input,
             calibration::watch_input_level,
             calibration::calibrate,
