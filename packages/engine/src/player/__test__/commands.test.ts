@@ -209,6 +209,7 @@ describe('the commands of the player', () => {
     await recording;
     expect(seam.store.get().session).toBe('idle');
     expect(seam.store.get().take).toBe('none');
+    expect(seam.store.get().takeRefusal).toBe('stopped');
     expect(seam.host).toEqual(['recording.start', 'recording.finish']);
   });
 

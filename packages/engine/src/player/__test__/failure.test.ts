@@ -296,6 +296,7 @@ describe('a failure of the player while a command waits for the worklet', () => 
     await recording;
     await seam.run(2);
     expect(seam.host).toEqual(['recording.start', 'recording.finish']);
+    expect(seam.store.get().takeRefusal).toBeUndefined();
     await expectSettled(seam);
   });
 

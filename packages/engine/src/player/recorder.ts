@@ -28,6 +28,7 @@ import { type EnginePlayback } from './playback.js';
 import { type EnginePosition } from './position.js';
 import { playPressed, type Press } from './pressPlay.js';
 import { type EngineSeeks } from './seeks.js';
+import { tellStoppedTake } from './stoppedTake.js';
 
 type TakeRequest = {
   projectId: number;
@@ -282,6 +283,7 @@ export const createEngineRecorder = (
       }
       if (!getEnginePlayback().readPlaying()) {
         await finishTake(session);
+        tellStoppedTake(store);
         await settleTry(session);
         session.started = false;
       }

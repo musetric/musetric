@@ -20,6 +20,7 @@ import { createPlayhead, readEpochMs } from './playhead.cross.js';
 import { type EnginePositionWriter } from './position.js';
 import { playerChannel, type PlayerOutboundMethods } from './protocol.cross.js';
 import { type EngineSeeksWriter } from './seeks.js';
+import { hideStoppedTake } from './stoppedTake.js';
 import { createSystemOrders, type PlayingReply } from './systemOrders.js';
 import {
   createWorkletMeasure,
@@ -181,6 +182,7 @@ export const createEnginePlayback = (
     mountPromise.resolve();
     store.update((state) => {
       state.statuses.player = 'error';
+      hideStoppedTake(state);
     });
     seeks.push(frameIndex, 'playbackEnd');
     if (booted) {
@@ -225,6 +227,7 @@ export const createEnginePlayback = (
     outputClosed: () => {
       store.update((state) => {
         state.outputClosed = true;
+        hideStoppedTake(state);
       });
     },
     recordingFlushed: (message) => {
