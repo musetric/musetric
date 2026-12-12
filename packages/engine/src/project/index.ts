@@ -241,10 +241,11 @@ export const createEngineProject = (
       if (!isRecording(store.get())) {
         return;
       }
+      const { recordingGain } = store.get();
       port.methods.previewLiveTake({
         capturedAt: performance.timeOrigin + chunk.startMs,
         sampleRate: chunk.sampleRate,
-        samples: chunk.samples.slice(),
+        samples: chunk.samples.map((sample) => sample * recordingGain),
       });
     },
     mount: createLazyMount((projectId: number) => {

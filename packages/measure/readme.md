@@ -10,7 +10,7 @@ the open project, deletes it afterwards and writes the runs and `report.md` to
 | Command                                           | Output | What it measures                                                                                                                                                                                                                                                                                         |
 | ------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm --filter @musetric/measure measure:timing`  | aloud  | The playhead against the click the microphone hears, the render to the sound, the take against the beats, and on Android Stop to silence ([#1072](https://github.com/musetric/musetric/issues/1072), [#1494](https://github.com/musetric/musetric/issues/1494))                                          |
-| `pnpm --filter @musetric/measure measure:delay`   | aloud  | How far the voice line, the spectrogram and the newest audio trail the playhead ([#1072](https://github.com/musetric/musetric/issues/1072))                                                                                                                                                              |
+| `pnpm --filter @musetric/measure measure:delay`   | aloud  | How far the voice line, the spectrogram and the newest audio trail the playhead, and how long the microphone's chunks take from their capture to the page ([#1072](https://github.com/musetric/musetric/issues/1072))                                                                                    |
 | `pnpm --filter @musetric/measure measure:sound`   | aloud  | A synthetic file through the browser path and through a take, gaps in a long take ([#1072](https://github.com/musetric/musetric/issues/1072))                                                                                                                                                            |
 | `pnpm --filter @musetric/measure measure:cursor`  | silent | The shown cursor through Play, Stop, seeks, a drag and a loop: steps back, stalls and jumps ([#1368](https://github.com/musetric/musetric/issues/1368))                                                                                                                                                  |
 | `pnpm --filter @musetric/measure measure:failure` | silent | A fault thrown in the player during a take: the notice, the stop, the take on the host, and play after a reload ([#1365](https://github.com/musetric/musetric/issues/1365))                                                                                                                              |
@@ -24,16 +24,21 @@ the open project, deletes it afterwards and writes the runs and `report.md` to
 
 A measure build of an app hears through the app's own capture of the
 microphone, its chunks timed by the app's monotonic clock, straight into the
-stream of the raw capture, with no `AudioContext`. With the native engine
-that capture is the engine's own input: in a take, and opened for the
-measurement where there is none, its quanta come to the page as the engine
-places them on the output's frames, before the processing of a phone's
-built-in microphone, timed by the output's clock. `measure:timing` plays the
-song 3 s aloud there, stops it and takes Stop to silence as the time from the
-call of Stop to the first 50 ms whose 10 ms windows all stay 40 dB below the
-last second of playing. The render to the sound is the output delay the
-playhead assumed, as reported plus the calibration, and the playhead's error
-against the heard click.
+stream of the raw capture, with no `AudioContext`. With the native engine that
+capture is the engine's own input: in a take, and opened for the measurement
+where there is none, what the microphone gave comes to the page at the
+microphone's own rate as the engine stores it, before the margin a take waits
+out, after the processing of a phone's built-in microphone, timed by the
+output's clock. So "Microphone chunks to the page" of `measure:delay` is the time
+from the capture to the page and holds nothing of a take's round trip. Its
+spectrogram run also compares each column as first drawn whole, from the preview
+of the take, with the same column once the take's own samples have replaced the
+preview: near 0 dB, nothing in the picture changes there.
+`measure:timing` plays the song 3 s aloud there, stops it and takes Stop to
+silence as the time from the call of Stop to the first 50 ms whose 10 ms
+windows all stay 40 dB below the last second of playing. The render to the
+sound is the output delay the playhead assumed, as reported plus the
+calibration, and the playhead's error against the heard click.
 
 `measure:timing` also gives the take's end against the cursor at Stop
 ([#1602](https://github.com/musetric/musetric/issues/1602)): the end is the

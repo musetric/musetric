@@ -1,3 +1,5 @@
+import { type NewestColumns } from '../analysis/edges.js';
+
 export type DrawnFrame = [
   startedAt: number,
   playheadFrame: number,
@@ -21,6 +23,7 @@ export type EdgeLog = {
   energyEdge: number;
   writtenEnd: number;
   level: number;
+  newest?: NewestColumns;
 };
 
 export type SpectrogramLog = {

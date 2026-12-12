@@ -12,16 +12,8 @@ import { createEngineCalibration } from '../index.js';
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
 
-const tick = async () =>
-  new Promise((done) => {
-    setTimeout(done, 0);
-  });
-
-const settle = async () => {
-  for (let ticks = 0; ticks < 20; ticks += 1) {
-    await tick();
-  }
-};
+const settle = async () => vi.advanceTimersByTimeAsync(20);
+const settleList = async () => vi.advanceTimersByTimeAsync(300);
 
 const device = (
   kind: AudioDevice['kind'],
@@ -124,9 +116,11 @@ const createStage = async (before: AudioDevice[]) => {
 
 describe('the devices of a browser', () => {
   beforeEach(() => {
+    vi.useFakeTimers();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -212,6 +206,7 @@ describe('the devices of a browser', () => {
     stage.play('none');
     const followed = stage.breakOutput();
     stage.replace(withDefaultOutput('headphones'));
+    await settleList();
     await followed;
     expect(stage.orders).toEqual(['unmute']);
   });
@@ -221,6 +216,7 @@ describe('the devices of a browser', () => {
     stage.play('none');
     const followed = stage.breakOutput();
     stage.replace(withDefaultOutput('speakers'));
+    await settleList();
     await followed;
     expect(stage.stops()).toBeGreaterThan(0);
     expect(stage.orders).not.toContain('unmute');
@@ -243,6 +239,7 @@ describe('the devices of a browser', () => {
     ]);
     expect(stage.stops()).toBe(0);
     stage.replace(withDefaultOutput('speakers'));
+    await settleList();
     await followed;
     expect(stage.orders).toEqual(['stop']);
   });

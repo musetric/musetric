@@ -121,6 +121,16 @@ describe('the live preview of a take', () => {
     });
   });
 
+  it('keeps what the take placed where the capture clock jumps back', () => {
+    const { preview, sing } = openLiveTake();
+    sing(0);
+    const placed = 4 * chunkFrames;
+    preview.place(0, new Float32Array(placed));
+    expect(sing(chunkFrames)).toBeUndefined();
+    expect(sing(placed - chunkFrames)).toBeUndefined();
+    expect(sing(placed)).toEqual({ offset: placed, frameCount: chunkFrames });
+  });
+
   it('starts anew for each run of the take', () => {
     const { preview, sing } = openLiveTake();
     sing(0);

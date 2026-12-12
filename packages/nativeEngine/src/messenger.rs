@@ -73,7 +73,6 @@ pub trait Page: Send + Sync {
     fn ask(&self, number: u64);
     fn input_level(&self, level: f64);
     fn calibrated(&self, notice: &Notice, latency_frames: Option<f64>);
-    #[cfg(feature = "measure")]
     fn heard(&self, _chunk: &[u8]) {}
 }
 
@@ -81,7 +80,6 @@ pub trait Page: Send + Sync {
 #[derive(Default)]
 pub(crate) struct Noted {
     pub(crate) notices: Mutex<Vec<Notice>>,
-    #[cfg(feature = "measure")]
     pub(crate) chunks: Mutex<Vec<Vec<u8>>>,
 }
 
@@ -108,7 +106,6 @@ impl Page for Noted {
             .push(notice.clone());
     }
 
-    #[cfg(feature = "measure")]
     fn heard(&self, chunk: &[u8]) {
         self.chunks
             .lock()
@@ -184,7 +181,6 @@ impl Messenger {
             }
             self.recorder.step();
             self.listener.step();
-            #[cfg(feature = "measure")]
             self.listener.step_tap(self.shared.clock().as_ref());
             if due {
                 clocked = Instant::now();

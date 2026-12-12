@@ -3,7 +3,7 @@ import {
   type SpectrogramProcessorMetrics,
 } from '@musetric/spectrogram/gpu';
 import { defaultSampleRate } from '@musetric/utils';
-import { findDrawnEdges } from '../analysis/edges.js';
+import { findDrawnEdges, pickNewestColumns } from '../analysis/edges.js';
 import { openWorkerChannel, type SpectrogramLog } from './workerChannel.js';
 
 const probeEvery = 3;
@@ -48,12 +48,14 @@ const createEdgeProbe = (
       'recording',
       energyFrequency,
     );
+    const { startedAt, playheadFrame, writtenEnd } = frame;
     edges.push({
-      ...findDrawnEdges(line, energy, frame.playheadFrame, sampleRate),
-      startedAt: frame.startedAt,
-      playheadFrame: frame.playheadFrame,
+      ...findDrawnEdges(line, energy, playheadFrame, sampleRate),
+      startedAt,
+      playheadFrame,
       renderedAt,
-      writtenEnd: frame.writtenEnd,
+      writtenEnd,
+      newest: energy && pickNewestColumns(energy, writtenEnd, sampleRate),
     });
   };
 };

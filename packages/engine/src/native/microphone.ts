@@ -4,9 +4,9 @@ import {
   type EngineMicrophone,
   type EngineMicrophoneRequest,
 } from '../audioSession/engineAudioSession.js';
-import { type CapturedChunkListener } from '../audioSession/timedMicrophone.js';
+import { type CapturedListeners } from '../audioSession/timedMicrophone.js';
 import { type NativeBridge } from './bridge.js';
-import { tapNativeInput } from './tap.js';
+import { createNativeInputTap } from './tap.js';
 
 const measure = import.meta.env.frontendMeasure === 'true';
 
@@ -23,8 +23,9 @@ export const createNativeEngineAudioSession = (
   system: EngineAudioSession,
   bridge: NativeBridge,
   sampleRate: number,
-  onTapped?: CapturedChunkListener,
+  listeners: CapturedListeners,
 ): EngineAudioSession => {
+  const tap = createNativeInputTap(bridge, listeners.onCaptured);
   let opened: OpenedMicrophone | undefined = undefined;
   const unanswered = new Map<number, Told>();
   bridge.listen((event) => {
@@ -54,8 +55,8 @@ export const createNativeEngineAudioSession = (
       'The system prepares no input for the native engine',
     );
     const { model, builtInIds, ids } = await prepare();
-    if (measure && onTapped) {
-      await tapNativeInput(onTapped);
+    if (measure && listeners.onMeasured) {
+      await tap.hold('measure', true);
     }
     const input = await bridge.openMicrophone(
       ids ? ids.toNative(request.deviceId) : request.deviceId,
@@ -123,8 +124,13 @@ export const createNativeEngineAudioSession = (
     ...system,
     openMicrophone,
     closeMicrophone,
+    previewTake: (recording) => {
+      tap.hold('take', recording).catch((error: unknown) => {
+        console.error('The native engine did not turn its input tap', error);
+      });
+    },
     ...(measure &&
-      onTapped && {
+      listeners.onMeasured && {
         openMeasureCapture: async () => {
           if (opened) {
             return () => undefined;

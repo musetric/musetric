@@ -26,7 +26,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 93;
+const STAGES: usize = 99;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
@@ -71,6 +71,7 @@ pub(crate) struct Stage {
     pub(crate) slower: AtomicI64,
     pub(crate) skipped: AtomicI64,
     pub(crate) echo: AtomicI64,
+    pub(crate) sung: AtomicBool,
     played: Mutex<Vec<f32>>,
     pub(crate) output_failure: Mutex<Option<Failure>>,
     pub(crate) output_device: AtomicI64,
@@ -111,6 +112,7 @@ impl Stage {
             slower: AtomicI64::new(0),
             skipped: AtomicI64::new(0),
             echo: AtomicI64::new(-1),
+            sung: AtomicBool::new(false),
             played: Mutex::new(Vec::new()),
             output_failure: Mutex::new(None),
             output_device: AtomicI64::new(3),
@@ -158,6 +160,10 @@ impl Stage {
     }
 
     pub(crate) fn sound(&self, frame: i64) -> f32 {
+        if self.sung.load(SeqCst) {
+            let level = if frame / 12_000 % 2 == 0 { 0.04 } else { 0.004 };
+            return (level * libm::sin(frame as f64 * 0.043)) as f32;
+        }
         let echo = self.echo.load(SeqCst);
         if echo < 0 {
             return frame as f32 * CODE;
@@ -477,6 +483,7 @@ pub(crate) struct Listener {
     pub(crate) notices: Mutex<Vec<Notice>>,
     pub(crate) heard_through: Mutex<Option<f64>>,
     pub(crate) clock: Mutex<Option<Clock>>,
+    pub(crate) tapped_input: Mutex<Vec<Vec<u8>>>,
 }
 
 impl Page for Listener {
@@ -511,6 +518,10 @@ impl Page for Listener {
     fn calibrated(&self, notice: &Notice, latency_frames: Option<f64>) {
         held(&self.notices).push(notice.clone());
         *held(&self.heard_through) = latency_frames;
+    }
+
+    fn heard(&self, chunk: &[u8]) {
+        held(&self.tapped_input).push(chunk.to_vec());
     }
 }
 
@@ -581,6 +592,23 @@ impl TakeStore for Kept {
     fn finish(self: Box<Self>, report: TakeReport) {
         let before = held(&self.0.report).replace(report);
         assert!(before.is_none(), "a take ends once");
+    }
+}
+
+pub(crate) struct TappedInput {
+    pub(crate) stamped: f64,
+    pub(crate) samples: Vec<f32>,
+}
+
+impl TappedInput {
+    fn of(chunk: &[u8]) -> Self {
+        let (header, sound) = chunk.split_at(32);
+        let captured_ms = f64::from_le_bytes(header.as_chunks::<8>().0[1]);
+        let samples = sound.as_chunks::<4>().0;
+        Self {
+            stamped: frame_at((captured_ms * 1e6).round() as i64),
+            samples: samples.iter().copied().map(f32::from_le_bytes).collect(),
+        }
     }
 }
 
@@ -688,6 +716,38 @@ impl<const N: usize> Studio<N> {
         let store = Arc::new(Shelf::default());
         self.start(latency_frames, &store)?;
         Ok(store)
+    }
+
+    pub(crate) fn newest_tapped_input(&self) -> Option<TappedInput> {
+        held(&self.page.tapped_input)
+            .last()
+            .map(|chunk| TappedInput::of(chunk))
+    }
+
+    pub(crate) fn tapped_input(&self) -> (f64, Vec<f32>) {
+        let chunks = held(&self.page.tapped_input);
+        let mut tapped = chunks.iter().map(|chunk| TappedInput::of(chunk));
+        let TappedInput {
+            stamped,
+            mut samples,
+        } = tapped.next().expect("the input tap sent a chunk");
+        for next in tapped {
+            let goes_on = stamped + samples.len() as f64;
+            assert!(
+                (next.stamped - goes_on).abs() < 10.0,
+                "the input tap has a hole"
+            );
+            samples.extend(next.samples);
+        }
+        (stamped, samples)
+    }
+
+    pub(crate) fn expect_no_tapped_input(&self) {
+        let count = || held(&self.page.tapped_input).len();
+        thread::sleep(Duration::from_millis(50));
+        let before = count();
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(count(), before, "a closed input tap sends nothing");
     }
 
     pub(crate) fn events(&self, kind: PlayerEventKind) -> Vec<Vec<f64>> {

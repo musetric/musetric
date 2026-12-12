@@ -10,6 +10,7 @@ import { type MonitoringBridge } from '../monitoring/protocol.js';
 import { type HostedTakeStart } from '../project/protocol.cross.js';
 import { type EngineRange } from '../protocol.cross.js';
 import { readEngineClockOffset } from './engineClock.js';
+import { createListeners } from './listeners.js';
 import {
   createMonitoringBridge,
   monitoringLostSchema,
@@ -249,6 +250,8 @@ export type NativeBridge = MonitoringBridge & {
   close: () => Promise<void>;
   chooseOutput: (deviceId: string | undefined) => Promise<void>;
   listen: (listener: (event: NativeEvent) => void) => () => void;
+  listenHeard: (listener: (chunk: ArrayBuffer) => void) => () => void;
+  tapInput: (tapped: boolean) => Promise<void>;
   command: (words: number[]) => Promise<void>;
   mount: (mount: NativeMount) => Promise<void>;
   setTakes: (takes: NativeTake[], residentPageLimit: number) => Promise<void>;
@@ -284,25 +287,18 @@ export const createNativeBridge = (): NativeBridge => {
   const request = createRequest();
   const requestInput = createRequest();
   const requestMonitoring = createRequest();
-  const listeners = new Set<(event: NativeEvent) => void>();
-  const listen = (listener: (event: NativeEvent) => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  };
+  const events = createListeners<[event: NativeEvent]>();
+  const heard = createListeners<[chunk: ArrayBuffer]>();
+  const openings = createListeners<[]>();
   let output: string | undefined = undefined;
-  const openedListeners = new Set<() => void>();
-  const listenOpened = (listener: () => void) => {
-    openedListeners.add(listener);
-    return () => {
-      openedListeners.delete(listener);
-    };
-  };
   let measureGain: number | undefined =
     import.meta.env.frontendMeasure === 'true' ? 1 : undefined;
   return {
-    ...createMonitoringBridge(requestMonitoring, listen, listenOpened),
+    ...createMonitoringBridge(
+      requestMonitoring,
+      events.listen,
+      openings.listen,
+    ),
     open: async () => {
       const channel = new Channel<unknown>();
       channel.onmessage = (message) => {
@@ -311,16 +307,18 @@ export const createNativeBridge = (): NativeBridge => {
           answerEngine(event.number);
           return;
         }
-        for (const listener of listeners) {
-          listener(event);
-        }
+        events.tell(event);
       };
+      const heardChannel = new Channel<ArrayBuffer>();
+      heardChannel.onmessage = heard.tell;
       const opened = openedSchema.parse(
-        await request('open', { onEvent: channel, output }),
+        await request('open', {
+          onEvent: channel,
+          onHeard: heardChannel,
+          output,
+        }),
       );
-      for (const listener of openedListeners) {
-        listener();
-      }
+      openings.tell();
       if (measureGain !== undefined) {
         await request('measure', { gain: measureGain, fault: false });
       }
@@ -333,7 +331,11 @@ export const createNativeBridge = (): NativeBridge => {
       await request('choose_output', { output: deviceId });
       output = deviceId;
     },
-    listen,
+    listen: events.listen,
+    listenHeard: heard.listen,
+    tapInput: async (tapped) => {
+      await call('tap_input', { tapped });
+    },
     command: async (words) => {
       await request('command', { words });
     },

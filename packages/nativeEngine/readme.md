@@ -132,9 +132,7 @@ the capture's, so the take reads what it read without it:
   and the take go on.
 
 The feature `measure` adds the measure build's gain of the output, a fault
-injected into the audio thread, the tap of the input, which hands the page
-each quantum the microphone gave before a phone's processing, by the frame of
-the output it lies on, and `times`, how many calls of `fill` took how
+injected into the audio thread, and `times`, how many calls of `fill` took how
 long since the engine opened, in steps of a hundredth of a millisecond. A step
 is named by its lower edge, and the last one, 49.99 ms, holds all that took
 longer. It also meters the monitor (`MonitorWatch::take_levels`): the peak and
@@ -439,6 +437,25 @@ messenger does the rest:
   through the old one. A `Done` that measured nothing through a later round trip
   than the one the page searched behind also says that the output plays later,
   since the move came before its clicks; a move after them leaves their verdict.
+
+The tap of the input hands the page what the microphone gave, at its own rate,
+while the page asks for it with `Native::tap_input`: the page opens it while a take
+records, to draw the take in progress before the host's socket places it, and a
+measure build keeps it open to time the microphone.
+
+- The callback taps each read as it stores it, before the margin that the take
+  waits out, so a sample reaches the page as late as the device gives it. It copies
+  the read with its place in the output's frames into a ring of 65,536 frames, as
+  many as one quantum can read, and never waits: a read that finds no room is
+  dropped and counted, and the messenger logs how many frames. A read that has no
+  place yet is not tapped.
+- The messenger sends what came once it lasts 10 ms, or once a step brings no more,
+  so nothing waits for the next microphone. It runs the processing of a phone's own
+  microphone over them, with a state of its own, so that they sound as the take
+  does; the callback is spared it, since after a stall one quantum can bring a
+  second of samples. Each chunk carries the time of the output's clock at its first
+  frame, and another begins after a gap or at another run of the device.
+- A device whose clock moved is followed as late as the take follows it.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`, and on macOS and iOS those of the microphone's callback in the

@@ -13,6 +13,8 @@ import {
 } from '../bridge.js';
 import { createNativeEngineAudioSession } from '../microphone.js';
 
+const unpreviewed = { onCaptured: () => undefined };
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -103,6 +105,8 @@ const openMicrophoneTold = async (told: Told[]) => {
   };
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   const bridge = {
+    listenHeard: () => () => undefined,
+    listenEngineOpened: () => () => undefined,
     listen: (listener: (event: NativeEvent) => void) => {
       listeners.add(listener);
       return () => {
@@ -118,7 +122,12 @@ const openMicrophoneTold = async (told: Told[]) => {
       });
     },
   } as unknown as NativeBridge;
-  const audioSession = createNativeEngineAudioSession(system, bridge, 48_000);
+  const audioSession = createNativeEngineAudioSession(
+    system,
+    bridge,
+    48_000,
+    unpreviewed,
+  );
   return { microphone: await audioSession.openMicrophone({}), tell };
 };
 
@@ -129,6 +138,7 @@ describe('a microphone of the native engine', () => {
       system,
       createNativeBridge(),
       48_000,
+      unpreviewed,
     );
 
     const preview = await audioSession.openMicrophone({});
@@ -155,6 +165,7 @@ describe('a microphone of the native engine', () => {
       systemPreparing(waiting(30)),
       createNativeBridge(),
       48_000,
+      unpreviewed,
     );
 
     const preview = audioSession.openMicrophone({});
@@ -176,6 +187,7 @@ describe('a microphone of the native engine', () => {
       ),
       createNativeBridge(),
       48_000,
+      unpreviewed,
     );
 
     const failed = audioSession.openMicrophone({});
@@ -209,6 +221,7 @@ describe('a microphone of the native engine', () => {
       desktop,
       createNativeBridge(),
       48_000,
+      unpreviewed,
     );
 
     const hung = audioSession.openMicrophone({});

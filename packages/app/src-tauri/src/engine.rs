@@ -35,7 +35,6 @@ use tauri::{
 
 use crate::{MAIN_WINDOW, blocking::blocking};
 
-#[cfg(feature = "measure")]
 use tauri::ipc::InvokeResponseBody;
 #[cfg(target_os = "android")]
 use tauri::plugin::PluginHandle;
@@ -86,8 +85,7 @@ impl<R: Runtime> Masters for Host<R> {
 
 struct PageChannel {
     events: Channel<Value>,
-    #[cfg(feature = "measure")]
-    heard: Mutex<Option<Channel>>,
+    heard: Channel,
 }
 
 fn word_value(word: f64) -> Value {
@@ -172,14 +170,9 @@ impl Page for PageChannel {
         self.post(&json!({ "type": "closed", "reason": reason }));
     }
 
-    #[cfg(feature = "measure")]
     fn heard(&self, chunk: &[u8]) {
-        let Ok(heard) = self.heard.lock() else {
-            return;
-        };
-        if let Some(channel) = heard.as_ref()
-            && let Err(error) = channel.send(InvokeResponseBody::Raw(chunk.to_vec()))
-        {
+        let body = InvokeResponseBody::Raw(chunk.to_vec());
+        if let Err(error) = self.heard.send(body) {
             log::error!("could not post what the microphone heard: {error}");
         }
     }
@@ -367,6 +360,7 @@ fn close_engine<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 fn open_engine<R: Runtime>(
     app: &AppHandle<R>,
     on_event: Channel<Value>,
+    on_heard: Channel,
     chosen: Option<String>,
 ) -> Result<Opened, String> {
     let engine = app.state::<Engine>();
@@ -380,8 +374,7 @@ fn open_engine<R: Runtime>(
     let card = None;
     let page = Arc::new(PageChannel {
         events: on_event,
-        #[cfg(feature = "measure")]
-        heard: Mutex::default(),
+        heard: on_heard,
     });
     let native = Native::start::<System>(
         Arc::new(Host(app.clone())),
@@ -410,9 +403,10 @@ fn open_engine<R: Runtime>(
 async fn open<R: Runtime>(
     app: AppHandle<R>,
     on_event: Channel<Value>,
+    on_heard: Channel,
     output: Option<String>,
 ) -> Result<Opened, String> {
-    blocking(move || open_engine(&app, on_event, output)).await
+    blocking(move || open_engine(&app, on_event, on_heard, output)).await
 }
 
 #[tauri::command]
@@ -551,12 +545,10 @@ fn add_longest_callback(answer: &mut Value, measured: &Measured) {
 #[cfg(not(feature = "measure"))]
 const fn add_longest_callback(_: &mut Value, _: &Measured) {}
 
-#[cfg(feature = "measure")]
 #[tauri::command]
-fn measure_tap<R: Runtime>(app: AppHandle<R>, on_heard: Channel) -> Result<(), String> {
-    let engine = app.state::<Engine>();
-    *engine.page()?.heard.lock().map_err(|_| POISONED)? = Some(on_heard);
-    engine.with(Native::tap)
+fn tap_input<R: Runtime>(app: AppHandle<R>, tapped: bool) -> Result<(), String> {
+    app.state::<Engine>()
+        .with(|native| native.tap_input(tapped))
 }
 
 pub(crate) async fn close_without_page<R: Runtime>(app: AppHandle<R>) {
@@ -618,8 +610,7 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             metronome,
             target,
             measure,
-            #[cfg(feature = "measure")]
-            measure_tap,
+            tap_input,
             microphone::open_microphone,
             microphone::close_microphone,
             microphone::set_input_gain,
