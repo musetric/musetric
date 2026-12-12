@@ -10,6 +10,7 @@ describe('engine recorder', () => {
     vi.useFakeTimers();
     const harness = createRecorderHarness({
       flushRecording: async () => new Promise(() => undefined),
+      readPlaying: () => true,
     });
     await harness.recorder.record({
       projectId: 1,
