@@ -483,7 +483,7 @@ pub(crate) struct Listener {
     pub(crate) notices: Mutex<Vec<Notice>>,
     pub(crate) heard_through: Mutex<Option<f64>>,
     pub(crate) clock: Mutex<Option<Clock>>,
-    pub(crate) tapped: Mutex<Vec<Vec<u8>>>,
+    pub(crate) tapped_input: Mutex<Vec<Vec<u8>>>,
 }
 
 impl Page for Listener {
@@ -521,7 +521,7 @@ impl Page for Listener {
     }
 
     fn heard(&self, chunk: &[u8]) {
-        held(&self.tapped).push(chunk.to_vec());
+        held(&self.tapped_input).push(chunk.to_vec());
     }
 }
 
@@ -595,12 +595,12 @@ impl TakeStore for Kept {
     }
 }
 
-pub(crate) struct Tapped {
+pub(crate) struct TappedInput {
     pub(crate) stamped: f64,
     pub(crate) samples: Vec<f32>,
 }
 
-impl Tapped {
+impl TappedInput {
     fn of(chunk: &[u8]) -> Self {
         let (header, sound) = chunk.split_at(32);
         let captured_ms = f64::from_le_bytes(header.as_chunks::<8>().0[1]);
@@ -718,33 +718,36 @@ impl<const N: usize> Studio<N> {
         Ok(store)
     }
 
-    pub(crate) fn newest_tapped(&self) -> Option<Tapped> {
-        held(&self.page.tapped)
+    pub(crate) fn newest_tapped_input(&self) -> Option<TappedInput> {
+        held(&self.page.tapped_input)
             .last()
-            .map(|chunk| Tapped::of(chunk))
+            .map(|chunk| TappedInput::of(chunk))
     }
 
-    pub(crate) fn tapped(&self) -> (f64, Vec<f32>) {
-        let chunks = held(&self.page.tapped);
-        let mut tapped = chunks.iter().map(|chunk| Tapped::of(chunk));
-        let Tapped {
+    pub(crate) fn tapped_input(&self) -> (f64, Vec<f32>) {
+        let chunks = held(&self.page.tapped_input);
+        let mut tapped = chunks.iter().map(|chunk| TappedInput::of(chunk));
+        let TappedInput {
             stamped,
             mut samples,
-        } = tapped.next().expect("the tap sent a chunk");
+        } = tapped.next().expect("the input tap sent a chunk");
         for next in tapped {
             let goes_on = stamped + samples.len() as f64;
-            assert!((next.stamped - goes_on).abs() < 10.0, "the tap has a hole");
+            assert!(
+                (next.stamped - goes_on).abs() < 10.0,
+                "the input tap has a hole"
+            );
             samples.extend(next.samples);
         }
         (stamped, samples)
     }
 
-    pub(crate) fn expect_nothing_tapped(&self) {
-        let count = || held(&self.page.tapped).len();
+    pub(crate) fn expect_no_tapped_input(&self) {
+        let count = || held(&self.page.tapped_input).len();
         thread::sleep(Duration::from_millis(50));
         let before = count();
         thread::sleep(Duration::from_millis(100));
-        assert_eq!(count(), before, "a closed tap sends nothing");
+        assert_eq!(count(), before, "a closed input tap sends nothing");
     }
 
     pub(crate) fn events(&self, kind: PlayerEventKind) -> Vec<Vec<f64>> {

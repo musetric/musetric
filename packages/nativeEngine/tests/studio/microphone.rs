@@ -362,10 +362,10 @@ fn leaves_a_headset_of_a_phone_as_it_is() {
 fn taps_the_newest_input_only_while_the_page_asks() {
     let studio = Studio::<77>::open();
     let _opened = studio.listen().expect("the microphone opens");
-    studio.native.tap(true).expect("the engine runs");
+    studio.native.tap_input(true).expect("the engine runs");
     let (sung, stamped) = wait_for("a chunk before the margin of the take", || {
         let now = STAGE[77].captured() as f64;
-        let newest = studio.newest_tapped()?;
+        let newest = studio.newest_tapped_input()?;
         let sung = |sample: f32| f64::from(sample / CODE);
         (now - sung(*newest.samples.last()?) < (MARGIN / 2) as f64)
             .then_some((sung(newest.samples[0]), newest.stamped))
@@ -374,8 +374,8 @@ fn taps_the_newest_input_only_while_the_page_asks() {
         (sung - stamped).abs() < 10.0,
         "sung at {sung}, stamped with {stamped}"
     );
-    studio.native.tap(false).expect("the engine runs");
-    studio.expect_nothing_tapped();
+    studio.native.tap_input(false).expect("the engine runs");
+    studio.expect_no_tapped_input();
 }
 
 fn difference(take: &[(f64, f32)], preview: &[f32], shift: f64) -> f64 {
@@ -391,14 +391,14 @@ fn difference(take: &[(f64, f32)], preview: &[f32], shift: f64) -> f64 {
 }
 
 #[test]
-fn taps_a_phone_as_its_take_hears_it() {
+fn taps_the_input_of_a_phone_as_its_take_hears_it() {
     let studio = Studio::<98>::open();
     STAGE[98].sung.store(true, SeqCst);
     let opened = listen_on_a_phone(&studio, "7");
-    studio.native.tap(true).expect("the engine runs");
+    studio.native.tap_input(true).expect("the engine runs");
     let shelf = studio.record(opened.latency_frames).expect("a take starts");
     shelf.wait_for_frames(72_000);
-    let (tapped_from, preview) = studio.tapped();
+    let (tapped_from, preview) = studio.tapped_input();
     let song = first_heard(&studio) - tapped_from;
     let mut take = Vec::new();
     for chunk in held(&shelf.chunks).iter() {

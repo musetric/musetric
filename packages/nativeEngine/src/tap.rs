@@ -42,7 +42,7 @@ impl Tapping {
     }
 }
 
-pub(crate) struct Tap {
+pub(crate) struct InputTap {
     samples: Consumer<f32>,
     tapped: Consumer<Tapped>,
     dropped: Arc<AtomicUsize>,
@@ -51,7 +51,7 @@ pub(crate) struct Tap {
     waiting: Vec<f32>,
 }
 
-impl Tap {
+impl InputTap {
     pub(crate) fn open() -> (Self, Tapping) {
         let (given, samples) = RingBuffer::new(TAPPED_FRAMES);
         let (sender, tapped) = RingBuffer::new(TAPPED_READS);
@@ -147,7 +147,7 @@ impl Tap {
 mod tests {
     use std::sync::mpsc::{self, Receiver};
 
-    use super::{CHUNKS_PER_SECOND, HEADER, TAPPED_FRAMES, TAPPED_READS, Tap};
+    use super::{CHUNKS_PER_SECOND, HEADER, InputTap, TAPPED_FRAMES, TAPPED_READS};
     use crate::{
         calibration::Listening,
         capture::{CaptureOptions, Captured, Moment, Read, Reader, Run, capture},
@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn sends_ten_milliseconds_at_the_rate_and_the_time_of_the_microphone() {
         let page = Noted::default();
-        let (mut tap, mut tapping) = Tap::open();
+        let (mut tap, mut tapping) = InputTap::open();
         tapping.tap(read(900, 200), 24_000.0, &[0.25; 200]);
         tap.step(Some(&CLOCK), None, &page);
         tapping.tap(read(1_100, 300), 24_217.7, &[0.25; 300]);
@@ -215,7 +215,7 @@ mod tests {
     #[test]
     fn begins_another_chunk_after_a_gap_or_at_another_run() {
         let page = Noted::default();
-        let (mut tap, mut tapping) = Tap::open();
+        let (mut tap, mut tapping) = InputTap::open();
         tapping.tap(read(0, 100), 0.0, &[0.0; 100]);
         tapping.tap(read(150, 100), 0.0, &[0.0; 100]);
         let next = Read {
@@ -236,7 +236,7 @@ mod tests {
     #[test]
     fn sends_what_is_left_once_the_microphone_gives_no_more() {
         let page = Noted::default();
-        let (mut tap, mut tapping) = Tap::open();
+        let (mut tap, mut tapping) = InputTap::open();
         tapping.tap(read(0, CHUNK + 10), 0.0, &[0.0; CHUNK + 10]);
         tapping.tap(read(451, 10), 0.0, &[0.0; 10]);
         tap.step(Some(&CLOCK), None, &page);
@@ -249,7 +249,7 @@ mod tests {
     #[test]
     fn drops_and_counts_what_a_full_ring_cannot_take() {
         let page = Noted::default();
-        let (mut tap, mut tapping) = Tap::open();
+        let (mut tap, mut tapping) = InputTap::open();
         for _ in 0..TAPPED_FRAMES / 1_024 {
             tapping.tap(read(0, 1_024), 0.0, &[0.0; 1_024]);
         }
@@ -278,7 +278,7 @@ mod tests {
     #[test]
     fn hears_the_microphone_before_the_margin_of_the_take() {
         let page = Noted::default();
-        let (mut tap, tapping) = Tap::open();
+        let (mut tap, tapping) = InputTap::open();
         let (mut listening, _heard) = Listening::new(None, Some(tapping));
         let (given, newest) = mpsc::channel();
         let (mut heard, mut clock) = capture(CaptureOptions {

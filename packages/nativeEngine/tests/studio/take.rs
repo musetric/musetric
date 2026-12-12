@@ -207,15 +207,15 @@ fn hear_of_pauses<const N: usize>(studio: &Studio<N>, count: f64) -> f64 {
 }
 
 #[test]
-fn taps_the_next_take_after_one_cut_by_a_lost_output() {
+fn taps_the_input_of_the_take_after_one_cut_by_a_lost_output() {
     let Session {
         studio,
         latency_frames,
         shelf: cut,
     } = record::<78>();
-    studio.native.tap(true).expect("the engine runs");
+    studio.native.tap_input(true).expect("the engine runs");
     let since = |frame: f64| {
-        let newest = studio.newest_tapped()?;
+        let newest = studio.newest_tapped_input()?;
         (newest.stamped > frame).then_some(())
     };
     wait_for("a chunk of the take", || since(0.0));
@@ -225,10 +225,10 @@ fn taps_the_next_take_after_one_cut_by_a_lost_output() {
     let opening = held(&STAGE[78].openings)[1] as f64;
     wait_for("a chunk over the next output", || since(opening));
 
-    studio.native.tap(false).expect("the engine runs");
-    studio.expect_nothing_tapped();
+    studio.native.tap_input(false).expect("the engine runs");
+    studio.expect_no_tapped_input();
 
-    studio.native.tap(true).expect("the engine runs");
+    studio.native.tap_input(true).expect("the engine runs");
     let closed = STAGE[78].captured() as f64;
     let next = Arc::new(Shelf::default());
     let started = studio.start(latency_frames, &next);

@@ -547,7 +547,8 @@ const fn add_longest_callback(_: &mut Value, _: &Measured) {}
 
 #[tauri::command]
 fn tap_input<R: Runtime>(app: AppHandle<R>, tapped: bool) -> Result<(), String> {
-    app.state::<Engine>().with(|native| native.tap(tapped))
+    app.state::<Engine>()
+        .with(|native| native.tap_input(tapped))
 }
 
 pub(crate) async fn close_without_page<R: Runtime>(app: AppHandle<R>) {

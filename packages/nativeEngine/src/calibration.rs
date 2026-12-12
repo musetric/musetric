@@ -17,7 +17,7 @@ use crate::{
     messenger::{AUDIO_THREAD_FAILED, Clock, Page},
     output::SAMPLE_RATE,
     pages::Data,
-    tap::{Tap, Tapping},
+    tap::{InputTap, Tapping},
 };
 
 const HEARD_QUANTA: usize = 512;
@@ -120,7 +120,7 @@ pub(crate) enum ListenOrder {
     Level(bool),
     Calibrate { search_offset: f64 },
     Stop,
-    Tap(bool),
+    TapInput(bool),
     Microphone { phone: Option<String> },
 }
 
@@ -198,7 +198,7 @@ pub(crate) struct Listener {
     level: Option<Level>,
     calibrating: Option<Calibrating>,
     tapped: bool,
-    tap: Option<Tap>,
+    tap: Option<InputTap>,
     phone: Option<String>,
     processing: Option<AndroidBuiltInMicrophone>,
 }
@@ -266,7 +266,7 @@ impl Listener {
                 self.listen();
             }
             ListenOrder::Stop => self.stop(),
-            ListenOrder::Tap(tapped) => {
+            ListenOrder::TapInput(tapped) => {
                 self.tapped = tapped;
                 self.begin_processing();
                 if self.calibrating.is_none() {
@@ -304,7 +304,7 @@ impl Listener {
     fn open_tap(&mut self) -> Option<Tapping> {
         self.tap = None;
         self.tapped.then(|| {
-            let (tap, tapping) = Tap::open();
+            let (tap, tapping) = InputTap::open();
             self.tap = Some(tap);
             tapping
         })

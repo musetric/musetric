@@ -436,7 +436,7 @@ messenger does the rest:
   since the move came before its clicks; a move after them leaves their verdict.
 
 The tap of the input hands the page what the microphone gave, at its own rate,
-while the page asks for it with `Native::tap`: the page opens it while a take
+while the page asks for it with `Native::tap_input`: the page opens it while a take
 records, to draw the take in progress before the host's socket places it, and a
 measure build keeps it open to time the microphone.
 

@@ -349,8 +349,8 @@ impl Native {
         self.order_listening(ListenOrder::Stop)
     }
 
-    pub fn tap(&self, tapped: bool) -> Result<(), String> {
-        self.order_listening(ListenOrder::Tap(tapped))
+    pub fn tap_input(&self, tapped: bool) -> Result<(), String> {
+        self.order_listening(ListenOrder::TapInput(tapped))
     }
 
     fn order_listening(&self, order: ListenOrder) -> Result<(), String> {
