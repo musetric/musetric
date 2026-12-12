@@ -11,12 +11,15 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use musetric_dsp::{BoxedError, player::PlayerCommandKind};
+    use musetric_dsp::{
+        BoxedError,
+        player::{PlayerCommandKind, PlayerEventKind, words},
+    };
     use musetric_native_engine::{
         calibration::Notice,
         messenger::{Clock, Page},
         native::{Mount, Native, StemLayout},
-        output::{AudioThread, Failure, Granted, Output, Position},
+        output::{AudioThread, Failure, Granted, Output, OutputChange, Position},
         pages::{Blob, Masters},
         remote::{Card, NowPlaying},
     };
@@ -29,6 +32,7 @@ mod tests {
     const ONCE: Duration = Duration::from_millis(250);
     const REST: Duration = Duration::from_millis(200);
     const LOST: NonZeroI32 = NonZeroI32::MIN;
+    const GONE: NonZeroI32 = NonZeroI32::new(-900).unwrap();
     const SONG_FRAMES: i32 = 48_000 * 60;
     const BEAT_FRAMES: usize = 2_400;
     const ALL_PAUSES: f64 = 1_000.0;
@@ -52,6 +56,8 @@ mod tests {
         refusing: AtomicBool,
         placeless: AtomicBool,
         now: AtomicI64,
+        rests: AtomicI32,
+        opening_held: AtomicBool,
     }
 
     impl Stage {
@@ -67,6 +73,8 @@ mod tests {
                 refusing: AtomicBool::new(false),
                 placeless: AtomicBool::new(false),
                 now: AtomicI64::new(0),
+                rests: AtomicI32::new(0),
+                opening_held: AtomicBool::new(false),
             }
         }
 
@@ -79,8 +87,16 @@ mod tests {
         }
 
         fn lose(&self) {
+            self.lose_by(LOST);
+        }
+
+        fn lose_by(&self, code: NonZeroI32) {
             let failure = locked(&self.failure);
-            failure.as_ref().expect("an output is open").report(LOST);
+            failure.as_ref().expect("an output is open").report(code);
+        }
+
+        fn rests(&self) -> i32 {
+            self.rests.load(Ordering::SeqCst)
         }
 
         fn sounds_for(&self, time: Duration) -> bool {
@@ -172,6 +188,9 @@ mod tests {
         fn open(attempt: Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String> {
             let stage = S::stage();
             stage.note("open");
+            while stage.opening_held.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(1));
+            }
             if attempt == Attempt::Refused || stage.refusing.load(Ordering::SeqCst) {
                 return Err("refused".to_owned());
             }
@@ -207,6 +226,18 @@ mod tests {
 
         fn describe_failure(code: NonZeroI32) -> String {
             format!("lost with {code}")
+        }
+
+        fn change(&self, code: NonZeroI32) -> OutputChange {
+            if code == GONE {
+                OutputChange::Gone
+            } else {
+                OutputChange::Unknown
+            }
+        }
+
+        fn rest(self) {
+            S::stage().rests.fetch_add(1, Ordering::SeqCst);
         }
 
         fn granted(&self) -> &Granted {
@@ -261,6 +292,7 @@ mod tests {
 
     #[derive(Default)]
     struct Seen {
+        words: Mutex<Vec<f64>>,
         failures: Mutex<Vec<String>>,
         clock: Mutex<Option<Clock>>,
         reports: Mutex<Vec<String>>,
@@ -269,7 +301,9 @@ mod tests {
     }
 
     impl Page for Seen {
-        fn events(&self, _words: &[f64]) {}
+        fn events(&self, posted: &[f64]) {
+            locked(&self.words).extend_from_slice(posted);
+        }
 
         fn failed(&self, reason: &str) {
             locked(&self.failures).push(reason.to_owned());
@@ -305,6 +339,29 @@ mod tests {
     }
 
     impl Seen {
+        fn acks(&self) -> Vec<Vec<f64>> {
+            let posted = locked(&self.words).clone();
+            let mut rest = &posted[..];
+            let mut found: Vec<Vec<f64>> = Vec::new();
+            while let Some(length) = words::event_length(rest) {
+                let (event, after) = rest.split_at(length);
+                found.push(event.to_vec());
+                rest = after;
+            }
+            found.retain(|event| {
+                event[0]
+                    .total_cmp(&f64::from(PlayerEventKind::Ack as u8))
+                    .is_eq()
+            });
+            found
+        }
+
+        fn wait_pauses(&self, count: f64) {
+            wait_until("the page hears of the pause", || {
+                let acks = self.acks();
+                acks.last().is_some_and(|ack| at(ack[8] - count, 0))
+            });
+        }
         fn clock_is(&self, wanted: impl Fn(&Clock) -> bool) -> bool {
             locked(&self.clock).as_ref().is_some_and(wanted)
         }
@@ -915,6 +972,134 @@ mod tests {
             "the audio thread waits for nobody: {short_took:?} of {long_took:?}"
         );
         assert!(short.iter().all(|sample| *sample == 0.0), "silence plays");
+        drop(native);
+    }
+
+    fn press(native: &Native, command: f64, pauses: f64) {
+        let kind = f64::from(PlayerCommandKind::Play as u8);
+        native
+            .command(&[kind, command, 0.0, 0.0, 0.0, pauses])
+            .expect("the play is sent");
+    }
+
+    fn come_to_rest<S: Scene>(native: &Native, seen: &Seen) -> Vec<f64> {
+        let stage = S::stage();
+        mount_clicks(native);
+        press(native, 1.0, 0.0);
+        stage.wait_sound();
+        stop(native, 2.0);
+        wait_until("the output rests", || stage.log() == ["open", "close"]);
+        assert_eq!(stage.rests(), 1, "a pause lets the output rest");
+        thread::sleep(ONCE);
+        seen.acks()
+            .last()
+            .expect("the page hears of the stop")
+            .clone()
+    }
+
+    fn plays_only_for_a_press_that_knows_of_the_pause(
+        native: &Native,
+        stage: &Stage,
+        seen: &Seen,
+        log: &[&'static str],
+    ) {
+        press(native, 3.0, 0.0);
+        assert!(
+            !stage.sounds_for(ONCE),
+            "an older Play sounds on the next output"
+        );
+        assert_eq!(stage.log(), log, "nothing opens for an older Play");
+        press(native, 4.0, 1.0);
+        stage.wait_sound();
+        assert_eq!(stage.log(), [log, &["open"]].concat(), "one opening");
+        assert_eq!(seen.closures(), Vec::<String>::new());
+        assert_eq!(seen.failures(), Vec::<String>::new());
+    }
+
+    scene!(GoneAtRest, &[Attempt::Played], Some(Duration::ZERO));
+
+    #[test]
+    fn counts_a_pause_for_an_output_that_goes_while_it_rests() {
+        let stage = GoneAtRest::stage();
+        let (native, seen) = start::<GoneAtRest>();
+        let stood = come_to_rest::<GoneAtRest>(&native, &seen);
+        let reports = seen.reopened();
+        let before = seen.acks().len();
+        native.remote().pause_for_the_system();
+        seen.wait_pauses(1.0);
+        thread::sleep(ONCE);
+        for ack in &seen.acks()[before..] {
+            assert_eq!(ack[..6], stood[..6], "the page sees no change");
+        }
+        assert_eq!(seen.reopened(), reports, "nothing is told of the output");
+        plays_only_for_a_press_that_knows_of_the_pause(&native, stage, &seen, &["open", "close"]);
+        assert_eq!(stage.rests(), 1);
+        drop(native);
+    }
+
+    scene!(KnownPauses, &[Attempt::Played], Some(Duration::ZERO));
+
+    #[test]
+    fn plays_from_a_rest_for_a_press_that_knows_of_every_pause() {
+        let stage = KnownPauses::stage();
+        let (native, seen) = start::<KnownPauses>();
+        come_to_rest::<KnownPauses>(&native, &seen);
+        press(&native, 3.0, 0.0);
+        stage.wait_sound();
+        assert_eq!(stage.log(), ["open", "close", "open"]);
+        drop(native);
+    }
+
+    scene!(GoneInOpening, &[Attempt::Played], Some(Duration::ZERO));
+
+    #[test]
+    fn stands_for_an_output_that_goes_while_the_play_opens_from_the_rest() {
+        let stage = GoneInOpening::stage();
+        let (native, seen) = start::<GoneInOpening>();
+        come_to_rest::<GoneInOpening>(&native, &seen);
+        stage.opening_held.store(true, Ordering::SeqCst);
+        press(&native, 3.0, 0.0);
+        wait_until("the opening", || stage.log() == ["open", "close", "open"]);
+        native.remote().pause_for_the_system();
+        stage.loud.store(false, Ordering::SeqCst);
+        stage.opening_held.store(false, Ordering::SeqCst);
+        seen.wait_pauses(1.0);
+        wait_until("the output is let go", || stage.log().len() == 4);
+        assert!(
+            !stage.loud.load(Ordering::SeqCst),
+            "the song sounded on the next output"
+        );
+        assert!(!stage.sounds_for(ONCE), "nothing plays by itself");
+        press(&native, 4.0, 1.0);
+        stage.wait_sound();
+        assert_eq!(seen.closures(), Vec::<String>::new());
+        drop(native);
+    }
+
+    scene!(GoneBeforeRest, &[Attempt::Played], Some(Duration::ZERO));
+
+    #[test]
+    fn counts_a_pause_for_an_output_that_goes_before_it_rests_and_keeps_none_of_it() {
+        let stage = GoneBeforeRest::stage();
+        let (native, seen) = start::<GoneBeforeRest>();
+        mount_clicks(&native);
+        press(&native, 1.0, 0.0);
+        stage.wait_sound();
+        stage.paused.store(true, Ordering::SeqCst);
+        stop(&native, 2.0);
+        stage.lose_by(GONE);
+        seen.wait_pauses(1.0);
+        wait_until("the output is closed", || {
+            stage.log().last() == Some(&"close")
+        });
+        thread::sleep(ONCE);
+        let log = stage.log();
+        assert_eq!(
+            stage.rests(),
+            0,
+            "a gone output is kept for the next Play: {log:?}"
+        );
+        plays_only_for_a_press_that_knows_of_the_pause(&native, stage, &seen, &log);
         drop(native);
     }
 }
