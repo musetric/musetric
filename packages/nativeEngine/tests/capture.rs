@@ -47,6 +47,7 @@ mod tests {
     const SUNG_SECONDS: f64 = 6.0;
     const ULTRASOUND_HZ: f64 = 30_000.0;
     const MODEL: &str = "SM-S928B";
+    const ODD_SAMPLES: [f32; 4] = [5.0, -6.0, f32::NAN, f32::INFINITY];
 
     fn voice(seconds: f64) -> f64 {
         VOICE_LEVEL * libm::sin(TAU * VOICE_HZ * seconds)
@@ -125,8 +126,8 @@ mod tests {
 
         fn hear(&self, seconds: f64) -> f32 {
             if self.broken.contains(&seconds) {
-                let part = (seconds - self.broken.start) / (self.broken.end - self.broken.start);
-                return [f32::NAN, f32::INFINITY, -1e6][(3.0 * part) as usize];
+                let index = (seconds - self.broken.start) * f64::from(self.device_rate);
+                return ODD_SAMPLES[index.round() as usize % ODD_SAMPLES.len()];
             }
             if seconds < self.silent_until {
                 return 0.0;
@@ -789,9 +790,9 @@ mod tests {
         expect_late(&studio, &studio.take());
     }
 
-    fn cross_broken_samples(read_to: f64) {
+    fn keep_odd_samples(read_to: f64) {
         let mut studio = Studio::open(Weather {
-            broken: 4.0..4.01,
+            broken: 4.0..4.0 + (ODD_SAMPLES.len() as f64 - 0.5) / RATE,
             read_to,
             ..Weather::fair()
         });
@@ -800,34 +801,37 @@ mod tests {
         assert_eq!(
             studio.clock.losses(),
             Losses {
-                lost_frames: 480,
+                clamped_frames: 2,
+                broken_frames: 2,
                 ..Losses::default()
             }
         );
         assert_eq!(take.missing(), 0);
+        let samples: Vec<f64> = take.samples.iter().flatten().copied().collect();
+        assert!(samples.iter().all(|sample| sample.is_finite()));
+        let loudest = samples
+            .iter()
+            .fold(0.0_f64, |loudest, sample| loudest.max(sample.abs()));
         assert!(
-            take.samples
-                .iter()
-                .flatten()
-                .all(|sample| sample.abs() <= VOICE_LEVEL)
+            loudest > 1.5 * VOICE_LEVEL,
+            "the clamped samples are gone: {loudest}"
         );
-        assert!(steepest(&take.samples) < 1.1 * VOICE_LEVEL * TAU * VOICE_HZ / RATE);
-        expect_span_in_place(
-            &studio,
-            &take,
-            take.samples.len() - 48_000..take.samples.len(),
-            2e-5,
-        );
+        let odd = samples
+            .iter()
+            .position(|sample| sample.abs() > 1.5 * VOICE_LEVEL)
+            .expect("the take holds the clamped samples");
+        expect_span_in_place(&studio, &take, 0..odd - 4_800, 2e-5);
+        expect_span_in_place(&studio, &take, odd + 4_800..take.samples.len(), 2e-5);
     }
 
     #[test]
-    fn crosses_samples_no_microphone_gives_as_frames_the_device_lost() {
-        cross_broken_samples(f64::INFINITY);
+    fn clamps_or_silences_samples_no_microphone_gives_and_counts_them() {
+        keep_odd_samples(f64::INFINITY);
     }
 
     #[test]
-    fn crosses_a_read_that_begins_with_such_samples() {
-        cross_broken_samples(4.0);
+    fn keeps_in_place_a_read_that_begins_with_such_samples() {
+        keep_odd_samples(4.0);
     }
 
     #[test]

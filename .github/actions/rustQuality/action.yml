@@ -3,7 +3,7 @@ description: Rust ast, format, clippy and test checks, natively, for WebAssembly
 
 inputs:
   part:
-    description: native (ast, format, clippy and tests of the workspace), wasm (clippy and tests of musetric-dsp for WebAssembly), android (clippy of the native engine and the app for Android) or notices (the notices of the crates each build compiles)
+    description: native (ast, format, clippy and tests of the workspace, and clippy of the app with the measure feature), wasm (clippy and tests of musetric-dsp for WebAssembly), android (clippy of the native engine and the app for Android, without and with the measure feature) or notices (the notices of the crates each build compiles)
     required: true
 
 runs:
@@ -83,6 +83,9 @@ runs:
       shell: bash
     - if: inputs.part == 'native'
       run: pnpm --filter @musetric/server check:rust:clippy
+      shell: bash
+    - if: inputs.part == 'native'
+      run: pnpm --filter @musetric/server check:rust:clippy:measure
       shell: bash
     - if: inputs.part == 'native'
       run: pnpm --filter @musetric/server check:rust:test
