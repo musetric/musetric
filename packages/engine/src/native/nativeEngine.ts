@@ -24,8 +24,8 @@ export const createNativeEngineParts = (
       createNativeAudioOutput(bridge, audioSession.findNativeOutput),
     createAudioThread: () =>
       createNativeAudioThread({ bridge, outputClock, sampleRate }),
-    hearThroughEngine: (system, tap) =>
-      createNativeEngineAudioSession(system, bridge, sampleRate, tap?.push),
+    hearThroughEngine: (system, listeners) =>
+      createNativeEngineAudioSession(system, bridge, sampleRate, listeners),
     createCalibration: () => createNativeCalibration(bridge),
     monitoring: readDesktopSystem() === undefined ? bridge : 'notOnThisDevice',
     requestTarget: (target) => {

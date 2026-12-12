@@ -8,6 +8,8 @@ import {
 } from '../bridge.js';
 import { createNativeEngineAudioSession } from '../microphone.js';
 
+const unpreviewed = { onCaptured: () => undefined };
+
 const asJson = (words: (number | string)[]): unknown =>
   JSON.parse(JSON.stringify({ type: 'events', words }));
 
@@ -144,6 +146,7 @@ describe('what the page sends the native engine', () => {
       system,
       createNativeBridge(),
       48_000,
+      unpreviewed,
     );
     const microphone = await audioSession.openMicrophone({});
     arrived.length = 0;
@@ -197,6 +200,7 @@ describe('what the page sends the native engine', () => {
       system,
       createNativeBridge(),
       48_000,
+      unpreviewed,
     );
 
     const microphone = await audioSession.openMicrophone({ deviceId: 'mic' });

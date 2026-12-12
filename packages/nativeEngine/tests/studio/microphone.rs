@@ -349,3 +349,22 @@ fn processes_the_microphone_built_into_a_phone() {
 fn leaves_a_headset_of_a_phone_as_it_is() {
     assert!(raised_by_a_phone::<9>("1") <= 1.0, "no gain is applied");
 }
+
+#[test]
+fn taps_the_newest_input_only_while_the_page_asks() {
+    let studio = Studio::<77>::open();
+    let _opened = studio.listen().expect("the microphone opens");
+    studio.native.tap(true).expect("the engine runs");
+    let (sung, stamped) = wait_for("a chunk before the margin of the take", || {
+        let now = STAGE[77].captured() as f64;
+        let newest = studio.newest_tapped()?;
+        (now - newest.last_sung < (MARGIN / 2) as f64)
+            .then_some((newest.first_sung, newest.stamped))
+    });
+    assert!(
+        (sung - stamped).abs() < 10.0,
+        "sung at {sung}, stamped with {stamped}"
+    );
+    studio.native.tap(false).expect("the engine runs");
+    studio.expect_nothing_tapped();
+}

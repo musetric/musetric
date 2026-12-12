@@ -163,9 +163,9 @@ impl Capture {
         &mut self,
         at: f64,
         gain: f32,
-        listening: Option<&mut Listening>,
+        mut listening: Option<&mut Listening>,
     ) -> Input<'_> {
-        self.listen();
+        self.listen(listening.as_deref_mut());
         let latency_frames = f64::from_bits(self.shared.latency_frames.load(Ordering::Acquire));
         let heard = at - latency_frames;
         self.take_places(heard);
@@ -184,8 +184,6 @@ impl Capture {
         if sounding == 0 {
             self.seam.break_off();
             if let Some(listener) = listening {
-                #[cfg(feature = "measure")]
-                listener.tap(heard, None);
                 listener.hear(at, Some(latency_frames), None);
             }
             return Input::missing(QUANTUM);
@@ -193,13 +191,9 @@ impl Capture {
         if sounding == QUANTUM {
             self.shared.ready.store(true, Ordering::Release);
         }
+        self.process_phone();
         if let Some(listener) = listening {
-            #[cfg(feature = "measure")]
-            listener.tap(heard, Some(&self.quantum));
-            self.process_phone();
             listener.hear(at, Some(latency_frames), Some(&self.quantum));
-        } else {
-            self.process_phone();
         }
         self.raise_to(gain);
         Input::mono(&self.quantum)
@@ -211,7 +205,7 @@ impl Capture {
         }
     }
 
-    fn listen(&mut self) {
+    fn listen(&mut self, mut listening: Option<&mut Listening>) {
         for _ in 0..READS_PER_QUANTUM {
             let waiting = self.waiting.take();
             let read = waiting.unwrap_or_else(|| self.reader.read(&mut self.read));
@@ -219,7 +213,7 @@ impl Capture {
                 return;
             }
             match self.reach(read.run) {
-                Reach::Here => self.store(read),
+                Reach::Here => self.store(read, listening.as_deref_mut()),
                 Reach::Never => self.passed += count_to_f64(read.count) / read.run.step(),
                 Reach::NotYet => {
                     self.waiting = Some(read);
@@ -257,13 +251,18 @@ impl Capture {
         self.sections.push_back(section);
     }
 
-    fn store(&mut self, read: Read) {
+    fn store(&mut self, read: Read, listening: Option<&mut Listening>) {
         let Some(section) = self.sections.back_mut() else {
             return;
         };
         let heard = &mut self.read[..read.count];
         for sample in &mut *heard {
             *sample = self.tamed.tame(*sample);
+        }
+        if let Some(listener) = listening
+            && let Some(at) = section.lies_at(read.frame)
+        {
+            listener.tap(read, at, heard);
         }
         let stored = section.store(read.frame, heard);
         self.lost += stored.lost;
@@ -405,7 +404,10 @@ impl Tamed {
     }
 }
 
-#[expect(clippy::cast_possible_wrap, reason = "a read is 1024 frames at most")]
-const fn frames_of(samples: &[f32]) -> i64 {
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "samples held in memory are far fewer than i64::MAX"
+)]
+pub(crate) const fn frames_of(samples: &[f32]) -> i64 {
     samples.len() as i64
 }

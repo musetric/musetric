@@ -168,8 +168,10 @@ follow those of
   playhead at the time of its capture (`project/livePreview.worker.ts`). The
   take's own samples overwrite that preview and are never overwritten by it,
   and after a press or a seek the preview waits until the take reaches where it
-  stopped. The native engine has no preview, so its drawn take is as late as
-  the host's socket.
+  stopped. The native engine writes the same preview from the tap of its input
+  (`native/tap.ts`), which the page opens while a take records: what the
+  microphone gave, before the margin that the take waits out, at the time of its
+  capture.
 
 The browser engine answers it with the messages of its worklet
 (`player/protocol.cross.ts`), which add only what a worklet needs: the ports

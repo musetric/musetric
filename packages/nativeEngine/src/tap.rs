@@ -1,94 +1,129 @@
-use std::mem;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
-use musetric_dsp::render::QUANTUM;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::{
+    capture::{Read, frames_of},
     messenger::{Clock, Page},
     output::{SAMPLE_RATE, frames_to_f64},
 };
 
-const TAPPED_QUANTA: usize = 512;
-const CHUNK_FRAMES: usize = 8 * QUANTUM;
+const TAPPED_FRAMES: usize = 65_536;
+const TAPPED_READS: usize = 1_024;
+const CHUNKS_PER_SECOND: usize = 100;
 const HEADER: usize = 4;
 const SESSION: f64 = 0.0;
-const RATE: f64 = SAMPLE_RATE as f64;
-const NANOS_PER_FRAME: f64 = 1e9 / RATE;
+const NANOS_PER_FRAME: f64 = 1e9 / SAMPLE_RATE as f64;
 const NANOS_PER_MS: f64 = 1e6;
-const SKIP_FRAMES: f64 = 0.5;
 
-type Samples = [f32; QUANTUM];
-
+#[derive(Clone, Copy)]
 struct Tapped {
-    frame: f64,
-    samples: Option<Samples>,
+    read: Read,
+    at: f64,
 }
 
-pub(crate) struct Tapping(Producer<Tapped>);
+pub(crate) struct Tapping {
+    samples: Producer<f32>,
+    tapped: Producer<Tapped>,
+    dropped: Arc<AtomicUsize>,
+}
 
 impl Tapping {
-    pub(crate) fn tap(&mut self, frame: f64, samples: Option<&Samples>) {
-        let tapped = Tapped {
-            frame,
-            samples: samples.copied(),
-        };
-        self.0.push(tapped).ok();
+    pub(crate) fn tap(&mut self, read: Read, at: f64, samples: &[f32]) {
+        if self.tapped.is_full() || self.samples.push_entire_slice(samples).is_err() {
+            self.dropped.fetch_add(samples.len(), Ordering::Relaxed);
+            return;
+        }
+        self.tapped.push(Tapped { read, at }).ok();
     }
 }
 
 pub(crate) struct Tap {
+    samples: Consumer<f32>,
     tapped: Consumer<Tapped>,
-    first: Option<f64>,
-    samples: Vec<f32>,
+    dropped: Arc<AtomicUsize>,
+    told: usize,
+    first: Option<Tapped>,
+    waiting: Vec<f32>,
 }
 
 impl Tap {
     pub(crate) fn open() -> (Self, Tapping) {
-        let (sender, receiver) = RingBuffer::new(TAPPED_QUANTA);
+        let (given, samples) = RingBuffer::new(TAPPED_FRAMES);
+        let (sender, tapped) = RingBuffer::new(TAPPED_READS);
+        let dropped = Arc::new(AtomicUsize::new(0));
         let tap = Self {
-            tapped: receiver,
+            samples,
+            tapped,
+            dropped: Arc::clone(&dropped),
+            told: 0,
             first: None,
-            samples: Vec::with_capacity(CHUNK_FRAMES),
+            waiting: Vec::new(),
         };
-        (tap, Tapping(sender))
+        let tapping = Tapping {
+            samples: given,
+            tapped: sender,
+            dropped,
+        };
+        (tap, tapping)
+    }
+
+    pub(crate) fn dropped(&self) -> usize {
+        self.dropped.load(Ordering::Relaxed)
     }
 
     pub(crate) fn step(&mut self, clock: Option<&Clock>, page: &dyn Page) {
+        let dropped = self.dropped();
+        if dropped > self.told {
+            log::warn!(
+                "the input tap dropped {} frames that the messenger did not take in time",
+                dropped - self.told
+            );
+            self.told = dropped;
+        }
+        let mut is_fed = false;
         while let Ok(tapped) = self.tapped.pop() {
-            let Some(samples) = tapped.samples else {
-                self.send(clock, page);
-                continue;
-            };
-            if self
-                .next()
-                .is_some_and(|next| (next - tapped.frame).abs() > SKIP_FRAMES)
-            {
+            is_fed = true;
+            if !self.goes_on(tapped.read) {
                 self.send(clock, page);
             }
-            self.first.get_or_insert(tapped.frame);
-            self.samples.extend_from_slice(&samples);
-            if self.samples.len() >= CHUNK_FRAMES {
+            self.first.get_or_insert(tapped);
+            if let Ok(samples) = self.samples.read_chunk(tapped.read.count) {
+                self.waiting.extend(samples);
+            }
+            if self.waiting.len() * CHUNKS_PER_SECOND >= tapped.read.run.rate as usize {
                 self.send(clock, page);
             }
         }
+        if !is_fed {
+            self.send(clock, page);
+        }
     }
 
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a chunk is a few thousand frames, far below the f64 mantissa"
-    )]
-    fn next(&self) -> Option<f64> {
-        self.first.map(|first| first + self.samples.len() as f64)
+    fn goes_on(&self, next: Read) -> bool {
+        self.first.is_none_or(|Tapped { read, .. }| {
+            read.run == next.run && read.frame + frames_of(&self.waiting) == next.frame
+        })
     }
 
     fn send(&mut self, clock: Option<&Clock>, page: &dyn Page) {
-        let samples = mem::replace(&mut self.samples, Vec::with_capacity(CHUNK_FRAMES));
-        let (Some(first), Some(output)) = (self.first.take(), clock) else {
+        let first = self.first.take();
+        let samples = self.waiting.drain(..);
+        let (Some(Tapped { read, at }), Some(output)) = (first, clock) else {
             return;
         };
-        let nanos = frames_to_f64(output.nanos) + (first - output.frame) * NANOS_PER_FRAME;
+        let nanos = frames_to_f64(output.nanos) + (at - output.frame) * NANOS_PER_FRAME;
+        let rate = f64::from(read.run.rate);
         let mut chunk = Vec::with_capacity(HEADER * 8 + samples.len() * 4);
-        for value in [SESSION, nanos / NANOS_PER_MS, RATE, first] {
+        for value in [
+            SESSION,
+            nanos / NANOS_PER_MS,
+            rate,
+            frames_to_f64(read.frame),
+        ] {
             chunk.extend_from_slice(&value.to_le_bytes());
         }
         for sample in samples {
@@ -100,10 +135,14 @@ impl Tap {
 
 #[cfg(test)]
 mod tests {
-    use musetric_dsp::render::QUANTUM;
+    use std::sync::mpsc::{self, Receiver};
 
-    use super::{CHUNK_FRAMES, HEADER, Tap};
-    use crate::messenger::{Clock, Noted};
+    use super::{CHUNKS_PER_SECOND, HEADER, TAPPED_FRAMES, TAPPED_READS, Tap};
+    use crate::{
+        calibration::Listening,
+        capture::{CaptureOptions, Captured, Moment, Read, Reader, Run, capture},
+        messenger::{Clock, Noted},
+    };
 
     const CLOCK: Clock = Clock {
         frame: 48_000.0,
@@ -115,6 +154,16 @@ mod tests {
         buffer_frames: 0,
         burst_frames: 0,
     };
+    const RUN: Run = Run::first(44_100);
+    const CHUNK: usize = RUN.rate as usize / CHUNKS_PER_SECOND;
+
+    const fn read(frame: i64, count: usize) -> Read {
+        Read {
+            run: RUN,
+            frame,
+            count,
+        }
+    }
 
     fn header(chunk: &[u8]) -> [f64; HEADER] {
         let mut values = [0.0; HEADER];
@@ -124,46 +173,136 @@ mod tests {
         values
     }
 
-    #[test]
-    fn sends_a_run_of_quanta_as_one_chunk_timed_by_the_output() {
-        let page = Noted::default();
-        let (mut tap, mut tapping) = Tap::open();
-        let mut frame = 24_000.0;
-        for _ in 0..CHUNK_FRAMES / QUANTUM {
-            tapping.tap(frame, Some(&[0.25; QUANTUM]));
-            frame += 128.0;
-        }
-        tap.step(Some(&CLOCK), &page);
-        let sent = page.chunks.into_inner().expect("nothing panicked");
-        assert_eq!(sent.len(), 1);
-        let [session, at_ms, rate, first] = header(&sent[0]);
-        assert!(session.abs() < 1e-9 && (at_ms - 1_500.0).abs() < 1e-6);
-        assert!((rate - 48_000.0).abs() < 1e-9 && (first - 24_000.0).abs() < 1e-9);
-        assert_eq!(sent[0].len(), HEADER * 8 + CHUNK_FRAMES * 4);
-        let sample = &sent[0][HEADER * 8..][..4];
-        assert_eq!(sample, 0.25_f32.to_le_bytes());
-    }
-
-    #[test]
-    fn begins_another_chunk_after_a_silence_or_a_skip() {
-        let page = Noted::default();
-        let (mut tap, mut tapping) = Tap::open();
-        tapping.tap(0.0, Some(&[0.0; QUANTUM]));
-        tapping.tap(128.0, None);
-        tapping.tap(256.0, Some(&[0.0; QUANTUM]));
-        tapping.tap(1_000.0, Some(&[0.0; QUANTUM]));
-        tap.step(Some(&CLOCK), &page);
-        tap.step(None, &page);
-        tapping.tap(1_128.0, Some(&[0.0; QUANTUM]));
-        tapping.tap(1_256.0, None);
-        tap.step(Some(&CLOCK), &page);
-        let firsts: Vec<String> = page
-            .chunks
+    fn sent(page: Noted) -> Vec<(String, usize)> {
+        page.chunks
             .into_inner()
             .expect("nothing panicked")
             .iter()
-            .map(|chunk| header(chunk)[3].to_string())
-            .collect();
-        assert_eq!(firsts, ["0", "256", "1000"]);
+            .map(|chunk| {
+                let first = header(chunk)[3].to_string();
+                (first, (chunk.len() - HEADER * 8) / 4)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sends_ten_milliseconds_at_the_rate_and_the_time_of_the_microphone() {
+        let page = Noted::default();
+        let (mut tap, mut tapping) = Tap::open();
+        tapping.tap(read(900, 200), 24_000.0, &[0.25; 200]);
+        tap.step(Some(&CLOCK), &page);
+        tapping.tap(read(1_100, 300), 24_217.7, &[0.25; 300]);
+        tap.step(Some(&CLOCK), &page);
+        let chunks = page.chunks.into_inner().expect("nothing panicked");
+        assert_eq!(chunks.len(), 1);
+        let [session, at_ms, rate, first] = header(&chunks[0]);
+        assert!(session.abs() < 1e-9 && (at_ms - 1_500.0).abs() < 1e-6);
+        assert!((rate - 44_100.0).abs() < 1e-9 && (first - 900.0).abs() < 1e-9);
+        assert_eq!(chunks[0].len(), HEADER * 8 + 500 * 4);
+        assert_eq!(chunks[0][HEADER * 8..][..4], 0.25_f32.to_le_bytes());
+    }
+
+    #[test]
+    fn begins_another_chunk_after_a_gap_or_at_another_run() {
+        let page = Noted::default();
+        let (mut tap, mut tapping) = Tap::open();
+        tapping.tap(read(0, 100), 0.0, &[0.0; 100]);
+        tapping.tap(read(150, 100), 0.0, &[0.0; 100]);
+        let next = Read {
+            run: Run {
+                number: 1,
+                rate: 48_000,
+            },
+            frame: 250,
+            count: 100,
+        };
+        tapping.tap(next, 0.0, &[0.0; 100]);
+        tap.step(Some(&CLOCK), &page);
+        tap.step(Some(&CLOCK), &page);
+        let each = ["0", "150", "250"].map(|first| (first.to_owned(), 100));
+        assert_eq!(sent(page), each);
+    }
+
+    #[test]
+    fn sends_what_is_left_once_the_microphone_gives_no_more() {
+        let page = Noted::default();
+        let (mut tap, mut tapping) = Tap::open();
+        tapping.tap(read(0, CHUNK + 10), 0.0, &[0.0; CHUNK + 10]);
+        tapping.tap(read(451, 10), 0.0, &[0.0; 10]);
+        tap.step(Some(&CLOCK), &page);
+        tap.step(Some(&CLOCK), &page);
+        tap.step(Some(&CLOCK), &page);
+        let each = [("0".to_owned(), CHUNK + 10), ("451".to_owned(), 10)];
+        assert_eq!(sent(page), each);
+    }
+
+    #[test]
+    fn drops_and_counts_what_a_full_ring_cannot_take() {
+        let page = Noted::default();
+        let (mut tap, mut tapping) = Tap::open();
+        for _ in 0..TAPPED_FRAMES / 1_024 {
+            tapping.tap(read(0, 1_024), 0.0, &[0.0; 1_024]);
+        }
+        assert_eq!(tap.dropped(), 0);
+        tapping.tap(read(0, 300), 0.0, &[0.0; 300]);
+        assert_eq!(tap.dropped(), 300);
+        tap.step(Some(&CLOCK), &page);
+        for _ in 0..=TAPPED_READS {
+            tapping.tap(read(0, 1), 0.0, &[0.0]);
+        }
+        assert_eq!(tap.dropped(), 301);
+    }
+
+    struct Newest(Receiver<i64>);
+
+    impl Reader for Newest {
+        fn read(&mut self, samples: &mut [f32]) -> Read {
+            let Ok(frame) = self.0.try_recv() else {
+                return read(0, 0);
+            };
+            samples[..CHUNK].fill(0.5);
+            read(frame, CHUNK)
+        }
+    }
+
+    #[test]
+    fn hears_the_microphone_before_the_margin_of_the_take() {
+        let page = Noted::default();
+        let (mut tap, tapping) = Tap::open();
+        let (mut listening, _heard) = Listening::new(None, Some(tapping));
+        let (given, newest) = mpsc::channel();
+        let (mut heard, mut clock) = capture(CaptureOptions {
+            reader: Box::new(Newest(newest)),
+            run: RUN,
+            latency_frames: 8_640.0,
+            phone: None,
+        });
+        for reading in 0..15 {
+            let frame = f64::from(reading);
+            clock.follow(
+                Moment {
+                    frame: 38_400.0 + frame * 480.0,
+                    nanos: i64::from(reading) * 10_000_000,
+                },
+                Captured {
+                    run: RUN,
+                    moment: Moment {
+                        frame: frame * 441.0,
+                        nanos: i64::from(reading) * 10_000_000,
+                    },
+                },
+            );
+        }
+        heard.hear(48_000.0, 1.0, Some(&mut listening));
+        tap.step(Some(&CLOCK), &page);
+        assert!(page.chunks.lock().expect("nothing panicked").is_empty());
+        given.send(8_379).expect("the capture reads");
+        heard.hear(48_128.0, 1.0, Some(&mut listening));
+        tap.step(Some(&CLOCK), &page);
+        let chunks = page.chunks.into_inner().expect("nothing panicked");
+        assert_eq!(chunks.len(), 1, "a read waits for no margin");
+        let [_, at_ms, rate, first] = header(&chunks[0]);
+        assert!((first - 8_379.0).abs() < 1e-9 && (rate - 44_100.0).abs() < 1e-9);
+        assert!((at_ms - 1_990.0).abs() < 0.01, "captured at {at_ms} ms");
     }
 }

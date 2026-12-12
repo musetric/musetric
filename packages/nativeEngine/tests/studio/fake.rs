@@ -477,6 +477,7 @@ pub(crate) struct Listener {
     pub(crate) notices: Mutex<Vec<Notice>>,
     pub(crate) heard_through: Mutex<Option<f64>>,
     pub(crate) clock: Mutex<Option<Clock>>,
+    pub(crate) tapped: Mutex<Vec<Vec<u8>>>,
 }
 
 impl Page for Listener {
@@ -511,6 +512,10 @@ impl Page for Listener {
     fn calibrated(&self, notice: &Notice, latency_frames: Option<f64>) {
         held(&self.notices).push(notice.clone());
         *held(&self.heard_through) = latency_frames;
+    }
+
+    fn heard(&self, chunk: &[u8]) {
+        held(&self.tapped).push(chunk.to_vec());
     }
 }
 
@@ -582,6 +587,12 @@ impl TakeStore for Kept {
         let before = held(&self.0.report).replace(report);
         assert!(before.is_none(), "a take ends once");
     }
+}
+
+pub(crate) struct Tapped {
+    pub(crate) stamped: f64,
+    pub(crate) first_sung: f64,
+    pub(crate) last_sung: f64,
 }
 
 pub(crate) struct Studio<const N: usize> {
@@ -688,6 +699,27 @@ impl<const N: usize> Studio<N> {
         let store = Arc::new(Shelf::default());
         self.start(latency_frames, &store)?;
         Ok(store)
+    }
+
+    pub(crate) fn newest_tapped(&self) -> Option<Tapped> {
+        let tapped = held(&self.page.tapped);
+        let (header, chunk) = tapped.last()?.split_at(32);
+        let captured_ms = f64::from_le_bytes(*header.as_chunks::<8>().0.get(1)?);
+        let (samples, _) = chunk.as_chunks::<4>();
+        let sung = |sample: &[u8; 4]| f64::from(f32::from_le_bytes(*sample) / CODE);
+        Some(Tapped {
+            stamped: frame_at((captured_ms * 1e6).round() as i64),
+            first_sung: sung(samples.first()?),
+            last_sung: sung(samples.last()?),
+        })
+    }
+
+    pub(crate) fn expect_nothing_tapped(&self) {
+        let count = || held(&self.page.tapped).len();
+        thread::sleep(Duration::from_millis(50));
+        let before = count();
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(count(), before, "a closed tap sends nothing");
     }
 
     pub(crate) fn events(&self, kind: PlayerEventKind) -> Vec<Vec<f64>> {

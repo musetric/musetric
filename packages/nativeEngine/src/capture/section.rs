@@ -53,8 +53,11 @@ impl Section {
     }
 
     pub(super) fn begins(&self) -> Option<f64> {
-        let first = frames_to_f64(self.ring.held().start);
-        Some(self.place?.start + first / self.run.step())
+        self.lies_at(self.ring.held().start)
+    }
+
+    pub(super) fn lies_at(&self, frame: i64) -> Option<f64> {
+        Some(self.place?.start + frames_to_f64(frame) / self.run.step())
     }
 
     pub(super) fn ended(&self, heard: f64) -> Option<f64> {

@@ -20,7 +20,7 @@ const ENGINE_COMMANDS: &[&str] = &[
     "metronome",
     "target",
     "measure",
-    "measure_tap",
+    "tap_input",
     "open_microphone",
     "close_microphone",
     "set_input_gain",
