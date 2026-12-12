@@ -16,6 +16,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.SystemClock
+import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.appcompat.app.AppCompatActivity
@@ -25,6 +26,7 @@ import androidx.lifecycle.LifecycleOwner
 import org.json.JSONObject
 
 private const val BRIDGE_NAME = "MusetricMedia"
+private const val LOG_TAG = "MusetricMedia"
 private const val EVENT_NAME = "musetric:media"
 private const val CHANNEL_ID = "playback"
 private const val COMMAND_ACTION = "com.musetric.client.MEDIA_COMMAND"
@@ -77,11 +79,9 @@ internal class MediaSessionBridge(
           .build(),
       )
       .setOnAudioFocusChangeListener { change ->
-        if (
-          change == AudioManager.AUDIOFOCUS_LOSS ||
-            change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-        ) {
-          pause()
+        when (change) {
+          AudioManager.AUDIOFOCUS_LOSS -> pause("the audio focus was lost")
+          AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> pause("the audio focus was lost for a while")
         }
       }
       .build()
@@ -95,7 +95,7 @@ internal class MediaSessionBridge(
         }
         when (intent.getStringExtra(COMMAND_EXTRA)) {
           PLAY_COMMAND -> play()
-          PAUSE_COMMAND -> pause()
+          PAUSE_COMMAND -> pause("the notification's pause")
         }
       }
     }
@@ -142,7 +142,7 @@ internal class MediaSessionBridge(
       return
     }
     if (!takeAudioFocus()) {
-      pause()
+      pause("the audio focus was refused when playing started")
     }
   }
 
@@ -210,9 +210,9 @@ internal class MediaSessionBridge(
       object : MediaSession.Callback() {
         override fun onPlay() = play()
 
-        override fun onPause() = pause()
+        override fun onPause() = pause("the media session's pause")
 
-        override fun onStop() = pause()
+        override fun onStop() = pause("the media session's stop")
 
         override fun onSeekTo(pos: Long) = send(SEEK_COMMAND, pos)
       },
@@ -228,16 +228,23 @@ internal class MediaSessionBridge(
     }
   }
 
-  private fun pause() = send(PAUSE_COMMAND)
+  private fun pause(reason: String) {
+    logPause(reason)
+    send(PAUSE_COMMAND)
+  }
+
+  private fun logPause(reason: String) = Log.i(LOG_TAG, "Paused: $reason")
 
   private fun stopForGoneOutput() {
     if (shown?.playing != true) {
       return
     }
+    val reason = "the output is becoming noisy"
     if (NativeEngine.open) {
+      logPause(reason)
       NativeEngine.loseOutput()
     } else {
-      pause()
+      pause(reason)
     }
   }
 
