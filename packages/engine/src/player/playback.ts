@@ -12,6 +12,7 @@ import { type EngineStoreState } from '../ownState.js';
 import { getOutputLatencyFrameCount, isPlaying } from '../state.js';
 import { type PlayerAudioThread } from './audioThread.js';
 import { type TakePlayback } from './input.js';
+import { createOutputDelay } from './outputDelay.js';
 import {
   createPlaybackSettings,
   type PlaybackSettings,
@@ -272,29 +273,13 @@ export const createEnginePlayback = (
     },
   });
 
-  const readAddedLatency = () => {
-    const state = store.get();
-    return (
-      (getOutputLatencyFrameCount(state) - state.outputLatencyFrameCount) /
-      sampleRate
-    );
-  };
+  const outputDelay = createOutputDelay({ outputClock, store, sampleRate });
 
   const publishOutputClock = () => {
-    const reading = outputClock.read();
-    if (!reading) {
-      return;
+    const outputOffset = outputDelay.readOutputOffset();
+    if (outputOffset !== undefined) {
+      port.methods.setOutputClock({ outputOffset });
     }
-    port.methods.setOutputClock({
-      outputOffset: reading.clockOffset - readAddedLatency(),
-    });
-  };
-
-  const readSoundingUntilMs = () => {
-    const { renderAhead = 0, leastAhead = renderAhead } =
-      outputClock.read() ?? {};
-    const ahead = Math.max(0, leastAhead + readAddedLatency());
-    return readEpochMs() + ahead * 1000;
   };
 
   unsubscribes.push(
@@ -358,7 +343,8 @@ export const createEnginePlayback = (
         : position.read();
       const command = nextCommand();
       const playingPromise = createPlayingPromise(command);
-      const sent = { command, soundingUntilMs: readSoundingUntilMs() };
+      const soundingUntilMs = outputDelay.readSoundingUntilMs();
+      const sent = { command, soundingUntilMs };
       playhead.awaitStop(sent);
       options.onStopSent(sent);
       port.methods.stop({ command, revision, frameIndex });

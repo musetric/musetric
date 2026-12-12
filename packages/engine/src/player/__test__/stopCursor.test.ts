@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   createCursorStage,
-  type CursorEngine,
   type CursorStage,
   type DrawnCursor,
 } from './cursor.fixtures.js';
 import { blockSize, rate } from './player.fixtures.js';
+import { type StageEngineKind } from './stageEngine.fixtures.js';
 
 const latencyFrames = 1024;
 const framesPerMs = rate / 1000;
@@ -13,7 +13,7 @@ const loop = { fromFrame: rate, toFrame: 2 * rate };
 const loopLength = loop.toFrame - loop.fromFrame;
 const readLimitMs = 3000;
 
-type Output = { engine: CursorEngine; burstFrames: number };
+type Output = { engine: StageEngineKind; burstFrames: number };
 
 const outputs: Output[] = [
   { engine: 'browser', burstFrames: 128 },
@@ -36,7 +36,7 @@ const readLast = (drawn: DrawnCursor[]): number =>
 
 describe.each(outputs)(
   'the cursor after a Stop in the $engine engine, $burstFrames frames a burst',
-  ({ engine, burstFrames }) => {
+  (output) => {
     let opened: CursorStage | undefined = undefined;
 
     afterEach(() => {
@@ -45,8 +45,11 @@ describe.each(outputs)(
     });
 
     const openStage = async (tempo = 1): Promise<CursorStage> => {
-      const options = { engine, latencyFrames, burstFrames, tempo };
-      const stage = await createCursorStage(options);
+      const stage = await createCursorStage({
+        ...output,
+        latencyFrames,
+        tempo,
+      });
       opened = stage;
       return stage;
     };

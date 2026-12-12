@@ -1,10 +1,10 @@
 import { type SpectrogramConfig } from '@musetric/spectrogram';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
+import { type SentStop } from '../player/playhead.cross.js';
 import {
   type PlayerStemLayout,
   type PlayerTakeTrack,
 } from '../player/protocol.cross.js';
-import { type SentStop } from '../player/playhead.cross.js';
 import { type CrossedEdges } from '../player/recordingPieces.cross.js';
 
 export type SpectrogramViewWindow = {

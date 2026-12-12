@@ -28,11 +28,25 @@ mod tests {
         frame as f64
     }
 
+    #[derive(Default)]
+    struct Told {
+        line: Option<PlayheadLine>,
+        command: Option<f64>,
+    }
+
+    impl Told {
+        const fn follow(&mut self, event: &Event) {
+            if let Event::Playhead { line, command } = event {
+                self.line = Some(*line);
+                self.command = Some(*command);
+            }
+        }
+    }
+
     struct Stage {
         player: Player,
         at: f64,
-        line: Option<PlayheadLine>,
-        told: Option<f64>,
+        told: Told,
         places: Vec<f64>,
     }
 
@@ -75,35 +89,27 @@ mod tests {
             Self {
                 player,
                 at: 0.0,
-                line: None,
-                told: None,
+                told: Told::default(),
                 places: Vec::new(),
             }
         }
 
+        fn step(&mut self) {
+            if let Some(roll) = self.player.begin_quantum(self.at, QUANTUM, None) {
+                self.player.end_quantum(roll);
+                self.player.work(Queued::default());
+            }
+            self.at += real(QUANTUM);
+            let told = &mut self.told;
+            self.player.drain_events(|event, _| told.follow(event));
+            let heard = self.at - LATENCY;
+            let place = self.told.line.map(|line| line.heard_at(heard));
+            self.places.extend(place);
+        }
+
         fn run(&mut self, quanta: usize) {
             for _ in 0..quanta {
-                if let Some(roll) = self.player.begin_quantum(self.at, QUANTUM, None) {
-                    self.player.end_quantum(roll);
-                    self.player.work(Queued::default());
-                }
-                self.at += real(QUANTUM);
-                let Self {
-                    player, line, told, ..
-                } = self;
-                player.drain_events(|event, _| {
-                    if let Event::Playhead {
-                        line: next,
-                        command,
-                    } = event
-                    {
-                        *line = Some(*next);
-                        *told = Some(*command);
-                    }
-                });
-                let heard = self.at - LATENCY;
-                let place = self.line.map(|line| line.heard_at(heard));
-                self.places.extend(place);
+                self.step();
             }
         }
 
@@ -137,7 +143,7 @@ mod tests {
         stage.run(QUANTA_AFTER);
         let back = farthest_back(&stage.places);
         assert!(back.abs() < 1.0, "{back} frames back after {quanta} quanta");
-        stage.line.expect("the player told a line").frame
+        stage.told.line.expect("the player told a line").frame
     }
 
     #[test]
@@ -169,14 +175,14 @@ mod tests {
     fn tells_the_command_a_line_knows() {
         let mut stage = Stage::play(None);
         stage.run(40);
-        assert_eq!(stage.told, Some(3.0));
+        assert_eq!(stage.told.command, Some(3.0));
         stage.stop();
         stage.run(1);
-        assert_eq!(stage.told, Some(3.0), "the sound has not faded out");
+        assert_eq!(stage.told.command, Some(3.0), "the sound has not faded out");
         stage.run(2);
-        assert_eq!(stage.told, Some(4.0));
+        assert_eq!(stage.told.command, Some(4.0));
         assert_eq!(
-            stage.line.map(|line| line.end_frame),
+            stage.told.line.map(|line| line.end_frame),
             Some(START + real(40 * QUANTUM) + FADE)
         );
     }
