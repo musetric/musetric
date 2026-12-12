@@ -408,6 +408,7 @@ pub(super) struct VoiceMeasure {
     gaps: u64,
     drops: u64,
     dropped_frames: u64,
+    clamped_frames: u64,
     broken_frames: u64,
     long_calls: u64,
 }
@@ -436,6 +437,7 @@ pub(super) fn monitoring_levels<R: Runtime>(app: AppHandle<R>) -> Result<VoiceMe
         gaps: counts.gaps,
         drops: counts.drops,
         dropped_frames: counts.dropped_frames,
+        clamped_frames: counts.clamped_frames,
         broken_frames: counts.broken_frames,
         long_calls: counts.long_calls,
     })
