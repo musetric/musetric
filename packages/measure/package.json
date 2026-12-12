@@ -25,7 +25,8 @@
     "measure:tries": "node ./scripts/measure.ts tries",
     "measure:plays": "node ./scripts/measure.ts plays",
     "measure:load": "node ./scripts/measure.ts load",
-    "measure:answers": "node ./scripts/measure.ts answers"
+    "measure:answers": "node ./scripts/measure.ts answers",
+    "measure:monitor": "node ./scripts/measure.ts monitor"
   },
   "devDependencies": {
     "@musetric/api": "workspace:*",

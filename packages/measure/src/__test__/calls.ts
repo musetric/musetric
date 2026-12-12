@@ -6,6 +6,17 @@ const viewSchema = z.enum(['notes', 'spectrum']);
 
 export const pagePointerSchema = z.enum(['mouse', 'touch']);
 
+export const monitoringOutputSchema = z.enum([
+  'speaker',
+  'wired',
+  'usb',
+  'bluetooth',
+  'hdmi',
+  'other',
+]);
+
+export type MonitoringOutput = z.infer<typeof monitoringOutputSchema>;
+
 export type PagePointerType = z.infer<typeof pagePointerSchema>;
 
 export const measureCallSchema = z.discriminatedUnion('name', [
@@ -88,6 +99,15 @@ export const measureCallSchema = z.discriminatedUnion('name', [
     playSeconds: z.number(),
   }),
   z.strictObject({ name: z.literal('answers'), forget: z.boolean() }),
+  z.strictObject({
+    name: z.literal('monitor'),
+    seconds: z.number(),
+    startSeconds: z.number(),
+    level: z.number(),
+    route: monitoringOutputSchema.optional(),
+    stallSeconds: z.number().optional(),
+    stallFrames: z.int(),
+  }),
   z.strictObject({ name: z.literal('inputDone'), id: idSchema }),
   z.strictObject({
     name: z.literal('dispatch'),
