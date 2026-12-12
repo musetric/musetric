@@ -1,0 +1,110 @@
+diff --git a/packages/nativeEngine/src/stream.rs b/packages/nativeEngine/src/stream.rs
+index 1469e481..7f7e1b8b 100644
+--- a/packages/nativeEngine/src/stream.rs
++++ b/packages/nativeEngine/src/stream.rs
+@@ -245,10 +245,15 @@ fn take_over<O: Output>(output: &O, audio: &AudioThread, heard: Option<Heard>) -
+     });
+     let later = delay.map_or(0.0, |found| found - last.delay);
+     let known = delay.unwrap_or(0.0);
+-    Taken {
+-        base: audio.take_turn(last.at(now) + known, later),
+-        delay: known,
+-    }
++    let base = audio.take_turn(last.at(now) + known, later);
++    let after = audio.silent();
++    let took = nanos_to_frames(O::clock_nanos() - now);
++    eprintln!(
++        "told at the turn: the song waits for {:.0} frames, {silent:.0} silent before and {after:.0} after, {:.0} more in {took:.0} frames of the clock",
++        last.at(now) + known,
++        after - silent
++    );
++    Taken { base, delay: known }
+ }
+ 
+ struct Opened<O> {
+diff --git a/packages/nativeEngine/tests/reopening.rs b/packages/nativeEngine/tests/reopening.rs
+index 175f76c6..3e00aac4 100644
+--- a/packages/nativeEngine/tests/reopening.rs
++++ b/packages/nativeEngine/tests/reopening.rs
+@@ -617,6 +617,37 @@ mod tests {
+             let sound = after(self.back);
+             format!("jumps: {far:?}, leaves the sound: {into:?}, which is back {sound}")
+         }
++
++        fn tell(&self) {
++            tell(&self.seen, self.lost, self.back);
++        }
++    }
++
++    fn tell(seen: &Seen, lost: f64, back: f64) {
++        let near = |at: f64| at > lost - 150.0 && at < back + 200.0;
++        for at in locked(&seen.reports).iter() {
++            eprintln!("told at {:.1}: the return", at - lost);
++        }
++        for (at, line) in locked(&seen.lines).iter().filter(|(at, _)| near(*at)) {
++            eprintln!(
++                "told at {:.1}: line {:.0}, output {:.0}, start {:.0}, rate {}, end {:.0}",
++                at - lost,
++                line.frame,
++                line.output_frame,
++                line.start_output_frame,
++                line.rate,
++                line.end_frame
++            );
++        }
++        for (at, clock) in locked(&seen.clocks).iter().filter(|(at, _)| near(*at)) {
++            eprintln!(
++                "told at {:.1}: clock {:.0}, read at {:.1}, written {:.0}",
++                at - lost,
++                clock.frame,
++                float(clock.nanos) / 1_000_000.0 - lost,
++                clock.written
++            );
++        }
+     }
+ 
+     fn milliseconds(from: f64, until: f64) -> impl Iterator<Item = f64> {
+@@ -648,6 +679,9 @@ mod tests {
+             until,
+         };
+         let judged = MESSAGES_LATE.map(|late| found.follow(late));
++        if !judged.contains(&None) {
++            found.tell();
++        }
+         assert!(judged.contains(&None), "{judged:?}");
+         back - lost
+     }
+@@ -730,6 +764,33 @@ mod tests {
+                     let missing = cursor.is_nan() && time > back + 20.0;
+                     missing || (sample != 0.0 && settled(time) && !cursor.is_nan() && !near)
+                 });
++            if late < 1.0 && (backward || away) {
++                let jumps = milliseconds(from + 1.0, until)
++                    .zip(cursors.windows(2))
++                    .filter(|(_, pair)| pair[0] - pair[1] > BACK);
++                for (time, pair) in jumps {
++                    let size = (pair[0] - pair[1]) / FRAMES_PER_MS;
++                    eprintln!("told at {:.1}: {size:.1} ms back", time - back);
++                }
++                let gone = milliseconds(from, until)
++                    .zip(&cursors)
++                    .filter(|(time, cursor)| {
++                        let sample = stage.at(*time);
++                        let off = (*cursor - nearest_turn(sample, **cursor)).abs() >= CLOSE;
++                        (cursor.is_nan() && *time > back + 20.0)
++                            || (sample != 0.0 && settled(*time) && !cursor.is_nan() && off)
++                    });
++                let times: Vec<f64> = gone.map(|(time, _)| time - back).collect();
++                eprintln!(
++                    "told at the end: backward {backward}, away {away}, {} ms away from {:.1} to {:.1}, began {:.1}, paused {:.1}, all from the sound's return",
++                    times.len(),
++                    times.first().copied().unwrap_or(f64::NAN),
++                    times.last().copied().unwrap_or(f64::NAN),
++                    began - back,
++                    paused - back
++                );
++                tell(&seen, back, back + 400.0);
++            }
+             !backward && !away
+         };
+         assert!(

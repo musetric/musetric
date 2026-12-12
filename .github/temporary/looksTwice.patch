@@ -1,0 +1,56 @@
+diff --git a/packages/nativeEngine/src/output.rs b/packages/nativeEngine/src/output.rs
+index 04dcfff9..d15b0959 100644
+--- a/packages/nativeEngine/src/output.rs
++++ b/packages/nativeEngine/src/output.rs
+@@ -135,9 +135,10 @@ impl AudioThread {
+         }
+     }
+ 
+-    pub(crate) fn take_turn(&self, until: f64, later: f64) -> f64 {
++    pub(crate) fn take_turn(&self, until: impl Fn() -> f64, later: f64) -> f64 {
+         let mut callback = self.held_callback();
+-        pass_until(&mut callback, until);
++        pass_until(&mut callback, until());
++        pass_until(&mut callback, until());
+         callback.take_output(later);
+         self.load.store(callback.load() as u8, Ordering::Relaxed);
+         self.turn.taken.store(true, Ordering::Release);
+diff --git a/packages/nativeEngine/src/stream.rs b/packages/nativeEngine/src/stream.rs
+index 7f7e1b8b..2a574500 100644
+--- a/packages/nativeEngine/src/stream.rs
++++ b/packages/nativeEngine/src/stream.rs
+@@ -233,7 +233,7 @@ struct Taken {
+ fn take_over<O: Output>(output: &O, audio: &AudioThread, heard: Option<Heard>) -> Taken {
+     let Some(last) = heard else {
+         return Taken {
+-            base: audio.take_turn(0.0, 0.0),
++            base: audio.take_turn(|| 0.0, 0.0),
+             delay: 0.0,
+         };
+     };
+@@ -245,8 +245,24 @@ fn take_over<O: Output>(output: &O, audio: &AudioThread, heard: Option<Heard>) -
+     });
+     let later = delay.map_or(0.0, |found| found - last.delay);
+     let known = delay.unwrap_or(0.0);
+-    let base = audio.take_turn(last.at(now) + known, later);
++    let looked = std::cell::Cell::new(0.0);
++    let until = || {
++        let position = output.position();
++        let now = O::clock_nanos();
++        let silent = audio.silent();
++        looked.set(silent);
++        let delay = position.map_or(0.0, |found| {
++            let sounds = frames_to_f64(found.frame) + nanos_to_frames(now - found.nanos);
++            (silent - sounds).max(0.0)
++        });
++        last.at(now) + delay
++    };
++    let base = audio.take_turn(until, later);
+     let after = audio.silent();
++    eprintln!(
++        "told at the turn: {:.0} missed after the last look",
++        after - looked.get()
++    );
+     let took = nanos_to_frames(O::clock_nanos() - now);
+     eprintln!(
+         "told at the turn: the song waits for {:.0} frames, {silent:.0} silent before and {after:.0} after, {:.0} more in {took:.0} frames of the clock",
