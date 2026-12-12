@@ -191,6 +191,7 @@ pub struct MonitoringState {
 #[derive(Clone, Default)]
 struct Simulated {
     route: Arc<Mutex<Option<OutputKind>>>,
+    most_frames: Arc<Mutex<Option<f64>>>,
     stall: Arc<Mutex<Option<u64>>>,
 }
 
@@ -220,6 +221,12 @@ impl Monitoring {
     #[cfg(feature = "measure")]
     pub fn simulate_route(&self, kind: Option<OutputKind>) -> Result<(), String> {
         *self.simulated.route.lock().map_err(|_| POISONED)? = kind;
+        Ok(())
+    }
+
+    #[cfg(feature = "measure")]
+    pub fn limit_delay(&self, most_frames: Option<f64>) -> Result<(), String> {
+        *self.simulated.most_frames.lock().map_err(|_| POISONED)? = most_frames;
         Ok(())
     }
 
@@ -475,6 +482,13 @@ impl MonitorThread {
             lost,
             changed,
         } = request;
+        #[cfg(feature = "measure")]
+        let simulated_limit = self
+            .simulated
+            .most_frames
+            .lock()
+            .ok()
+            .and_then(|held| *held);
         let mut ending = Ending {
             monitor: &self,
             lost: Some(lost),
@@ -483,6 +497,9 @@ impl MonitorThread {
             device_id,
             phone,
             route,
+            #[cfg(feature = "measure")]
+            most_frames: simulated_limit.unwrap_or(most_frames),
+            #[cfg(not(feature = "measure"))]
             most_frames,
             output_correction_frames,
             changed,

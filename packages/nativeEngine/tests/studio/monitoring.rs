@@ -578,6 +578,24 @@ fn measures_the_voice_it_hears_and_takes_a_level_up_to_64() {
 }
 
 #[test]
+fn hears_a_voice_later_than_its_rule_in_a_measure_build_that_lets_it() {
+    let studio = Studio::<79>::open();
+    let monitoring = studio.native.monitoring();
+    monitoring
+        .limit_delay(Some(2_000.0))
+        .expect("the limit is set");
+    let heard = monitor(&studio, 1_000.0).expect("the limit of the measurement holds");
+    assert!(matches!(heard, OpenedMonitoring::Heard { .. }), "{heard:?}");
+    wait_for_sound::<79>();
+    monitoring.close().expect("it closes");
+    monitoring
+        .limit_delay(None)
+        .expect("the limit is the app's");
+    let refused = monitor(&studio, 1_000.0).expect_err("monitoring is refused");
+    assert!(matches!(refused, Refusal::Late { .. }), "{refused}");
+}
+
+#[test]
 fn takes_a_simulated_route_and_a_stalled_input_in_a_measure_build() {
     let studio = Studio::<68>::open();
     let monitoring = studio.native.monitoring();

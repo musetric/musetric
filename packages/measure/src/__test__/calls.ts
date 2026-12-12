@@ -105,6 +105,7 @@ export const measureCallSchema = z.discriminatedUnion('name', [
     startSeconds: z.number(),
     level: z.number(),
     route: monitoringOutputSchema.optional(),
+    mostDelayMs: z.number().optional(),
     stallSeconds: z.number().optional(),
     stallFrames: z.int(),
   }),

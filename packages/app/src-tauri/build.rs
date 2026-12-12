@@ -31,6 +31,7 @@ const ENGINE_COMMANDS: &[&str] = &[
     "monitoring_state",
     "monitoring_levels",
     "simulate_monitoring_route",
+    "limit_monitoring_delay",
     "stall_voice_input",
     "start_voice_loudness",
     "finish_voice_loudness",

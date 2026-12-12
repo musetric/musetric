@@ -58,6 +58,7 @@ type MeasureRequest = {
   signal?: string;
   level: number;
   route?: MonitoringOutput;
+  mostDelayMs?: number;
   stallSeconds?: number;
   stallMs: number;
 };
@@ -117,6 +118,7 @@ options
   --estimate                         timing, delay and sound: go on with the app's estimate of the latency where no calibration is stored
   --level <n>                        monitor: the level of the voice, 0 to 64 (default: 1)
   --route <kind>                     monitor: answer this kind for every output instead of the phone, one of speaker, wired, usb, bluetooth, hdmi, other
+  --most-delay <ms>                  monitor: hear a voice up to this late instead of the app's 30 ms, for a phone whose voice the app refuses as late
   --stall <seconds>                  monitor: make the voice's input read late this many seconds after it opens, as a stall of the phone's DSP does
   --stall-ms <ms>                    monitor: how late the stalled input reads from then on (default: 65)`;
 
@@ -196,6 +198,7 @@ const parseOptions = (argv: string[]) => {
         signal: { type: 'string' },
         level: { type: 'string', default: '1' },
         route: { type: 'string' },
+        'most-delay': { type: 'string' },
         stall: { type: 'string' },
         'stall-ms': { type: 'string', default: '65' },
       },
@@ -217,9 +220,11 @@ const readRoute = (command: MeasureCommand, values: MeasureOptions) => {
   }
   if (
     command !== 'monitor' &&
-    (values.route !== undefined || values.stall !== undefined)
+    (values.route !== undefined ||
+      values['most-delay'] !== undefined ||
+      values.stall !== undefined)
   ) {
-    throw new Error('--route and --stall are for monitor');
+    throw new Error('--route, --most-delay and --stall are for monitor');
   }
   return route;
 };
@@ -292,6 +297,10 @@ const readRequest = (argv: string[]): MeasureRequest => {
     signal: values.signal === undefined ? undefined : resolve(values.signal),
     level: Number(values.level),
     route,
+    mostDelayMs:
+      values['most-delay'] === undefined
+        ? undefined
+        : Number(values['most-delay']),
     stallSeconds: values.stall === undefined ? undefined : Number(values.stall),
     stallMs: Number(values['stall-ms']),
   };
