@@ -1,4 +1,5 @@
 import { assertDefined, defaultSampleRate } from '@musetric/utils';
+import { createOutputHalt } from './audioOutput/outputHalt.js';
 import {
   createEngineMicrophoneAccess,
   type EngineMicrophoneAccess,
@@ -162,6 +163,7 @@ export const createEngine = (): Engine => {
   };
   followOutputState();
   context?.addEventListener('statechange', followOutputState);
+  const outputHalt = createOutputHalt(context);
   const isClockNeeded = (state: EngineStoreState) =>
     state.session !== 'idle' || state.take !== 'none' || state.calibrating;
   outputClock.setActive(isClockNeeded(store.get()));
@@ -283,8 +285,16 @@ export const createEngine = (): Engine => {
         context.addEventListener('statechange', followOutputState);
         followOutputState();
         outputClock.attach(context);
+        outputHalt.attach(context);
         await audioOutput.attach(context);
         await previous.close();
+      },
+      onOutputBroke: (sinceMs) => {
+        if (outputHalt.haltedSince(sinceMs)) {
+          ref.player.unmute();
+        } else {
+          void ref.calibration.followOutputBreak();
+        }
       },
       tap: protocolTap,
     }),

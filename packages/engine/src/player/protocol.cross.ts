@@ -31,6 +31,7 @@ type BrowserCommandMethods = {
     dataPort: MessagePort;
     playheadPorts: PlayerPort[];
     stretchModule?: WebAssembly.Module;
+    outputBreakMs?: number;
   }) => void;
   play: (
     message: Parameters<EngineCommandMethods['play']>[0] & EngineLatency,
@@ -40,6 +41,7 @@ type BrowserCommandMethods = {
     message: Parameters<EngineCommandMethods['startRecording']>[0] &
       EngineLatency & { notificationPort: MessagePort },
   ) => void;
+  unmute: () => void;
   measure: (message: { fault?: EngineFault }) => void;
 };
 
@@ -51,6 +53,7 @@ export type PlayerOutboundMethods = Omit<
 
 type BrowserEventMethods = {
   booted: () => void;
+  outputBroke: (message: { sinceMs: number }) => void;
   recordingFlushed: (message: { sequence: number }) => void;
   measured: (message: Omit<EngineMeasured, 'outputGainDb'>) => void;
 };
@@ -76,6 +79,7 @@ export const playerChannel = createSyncMessageChannel<
       'mounted',
       'failed',
       'outputClosed',
+      'outputBroke',
       'measured',
     ],
   },
@@ -98,6 +102,7 @@ export const playerChannel = createSyncMessageChannel<
       'startRecording',
       'flushRecording',
       'moveRun',
+      'unmute',
       'measure',
     ],
     transfers: {

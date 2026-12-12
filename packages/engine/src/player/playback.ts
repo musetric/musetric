@@ -38,6 +38,7 @@ export type EnginePlayback = PlaybackSettings &
     setFrozen: (frozen: boolean) => void;
     seek: (frameIndex: number) => void;
     moveRun: (run: number, shift: number) => void;
+    unmute: () => void;
     measure: (
       command: Parameters<PlayerOutboundMethods['measure']>[0],
     ) => Promise<EngineWorkletMeasured>;
@@ -58,6 +59,7 @@ export type CreateEnginePlaybackOptions = {
   applyMotion: (motion: PlayerMotion) => void;
   onRecordingPassStarted?: () => void;
   onRecordingPassEnded?: (complete: boolean) => void;
+  onOutputBroke?: (sinceMs: number) => void;
   onFailed: () => void;
   tap?: ProtocolTap;
 };
@@ -230,6 +232,9 @@ export const createEnginePlayback = (
         hideStoppedTake(state);
       });
     },
+    outputBroke: (message) => {
+      options.onOutputBroke?.(message.sinceMs);
+    },
     recordingFlushed: (message) => {
       recordingFlushPromise?.resolve(message.sequence);
       recordingFlushPromise = undefined;
@@ -292,6 +297,7 @@ export const createEnginePlayback = (
         dataPort: options.dataPort,
         playheadPorts: [playheadChannel.port1, ...options.playheadPorts],
         stretchModule: audioThread.stretchModule,
+        outputBreakMs: audioThread.outputBreakMs,
       });
       await bootPromise.promise;
       if (options.mounted) {
@@ -378,6 +384,9 @@ export const createEnginePlayback = (
     },
     moveRun: (run, shift) => {
       port.methods.moveRun({ run, shift });
+    },
+    unmute: () => {
+      port.methods.unmute();
     },
     measure: async (command) =>
       workletMeasure.request(failed, () => {

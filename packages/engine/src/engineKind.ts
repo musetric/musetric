@@ -2,6 +2,7 @@ import {
   createEngineAudioOutput,
   type EngineAudioOutput,
 } from './audioOutput/index.js';
+import { readOutputBreakMs } from './audioOutput/outputBreakLimit.js';
 import {
   createEngineOutputClock,
   type EngineOutputClock,
@@ -63,7 +64,12 @@ export const createBrowserEngineParts = (
         audioSession.routesOutputBySystem === true,
       ),
     createAudioThread: (audioOutput, compileStretch) =>
-      createWorkletAudioThread({ getContext, audioOutput, compileStretch }),
+      createWorkletAudioThread({
+        getContext,
+        audioOutput,
+        compileStretch,
+        outputBreakMs: readOutputBreakMs(),
+      }),
     createCalibration: (audioOutput) =>
       createWorkletCalibration({ getContext, audioOutput }),
     monitoring: 'needsApp',

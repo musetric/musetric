@@ -59,14 +59,14 @@ const withDefaultOutput = (deviceId: string): AudioDevice[] => [
 const createStage = async (before: AudioDevice[]) => {
   let devices = before;
   const listeners = new Set<() => void>();
-  let stops = 0;
+  const orders: string[] = [];
   const storage = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: storage.get.bind(storage),
     setItem: storage.set.bind(storage),
   });
   const store = createStore(initialEngineState);
-  createEngineCalibration({
+  const calibration = createEngineCalibration({
     engine: 'browser',
     sampleRate: 48_000,
     audioOutput: fake<EngineAudioOutput>({
@@ -87,15 +87,20 @@ const createStage = async (before: AudioDevice[]) => {
       fake<EnginePlayer>({
         sendLatency: () => undefined,
         stop: async () => {
-          stops += 1;
+          orders.push('stop');
           return Promise.resolve();
+        },
+        unmute: () => {
+          orders.push('unmute');
         },
       }),
   });
   await settle();
   return {
     store,
-    stops: () => stops,
+    orders,
+    stops: () => orders.filter((order) => order === 'stop').length,
+    breakOutput: calibration.followOutputBreak,
     play: (take: 'none' | 'arming') => {
       store.update((draft) => {
         draft.session = take === 'none' ? 'playing' : 'taking';
@@ -103,6 +108,9 @@ const createStage = async (before: AudioDevice[]) => {
         draft.motion = 'rolling';
         draft.transport = readTransport(draft);
       });
+    },
+    replace: (next: AudioDevice[]) => {
+      devices = next;
     },
     list: async (next: AudioDevice[]) => {
       devices = next;
@@ -172,5 +180,70 @@ describe('the devices of a browser', () => {
     await stage.list(withDefaultOutput('headphones'));
     expect(stage.stops()).toBe(0);
     expect(stage.store.get().takeRefusal).toBeUndefined();
+  });
+
+  it.each([
+    ['Chromium', chromiumHidden],
+    ['WebKit', webKitHidden],
+  ])(
+    'stop the song at a break of the output when %s hides them',
+    async (_browser, hidden) => {
+      const stage = await createStage(hidden);
+      stage.play('none');
+      await stage.breakOutput();
+      expect(stage.orders).toEqual(['stop']);
+      expect(stage.store.get().takeRefusal).toBeUndefined();
+    },
+  );
+
+  it('go on with a take after a break when its browser hides the outputs', async () => {
+    const stage = await createStage(webKitRevealed);
+    stage.play('arming');
+    await stage.breakOutput();
+    expect(stage.orders).toEqual(['unmute']);
+    expect(stage.store.get().takeRefusal).toBeUndefined();
+  });
+
+  it('let the song sound again after a break when its output is still there', async () => {
+    const stage = await createStage([
+      ...withDefaultOutput('speakers'),
+      device('audiooutput', 'headphones', 'headphones'),
+    ]);
+    stage.play('none');
+    const followed = stage.breakOutput();
+    stage.replace(withDefaultOutput('headphones'));
+    await followed;
+    expect(stage.orders).toEqual(['unmute']);
+  });
+
+  it('leave the song silent after a break when its output is gone', async () => {
+    const stage = await createStage(withDefaultOutput('headphones'));
+    stage.play('none');
+    const followed = stage.breakOutput();
+    stage.replace(withDefaultOutput('speakers'));
+    await followed;
+    expect(stage.stops()).toBeGreaterThan(0);
+    expect(stage.orders).not.toContain('unmute');
+  });
+
+  it('stop the song when another output takes over first and its own goes next', async () => {
+    const both = [
+      device('audiooutput', 'headphones', 'headphones'),
+      device('audiooutput', 'speakers', 'speakers'),
+    ];
+    const stage = await createStage([
+      device('audiooutput', 'default', 'Default', 'headphones'),
+      ...both,
+    ]);
+    stage.play('none');
+    const followed = stage.breakOutput();
+    await stage.list([
+      device('audiooutput', 'default', 'Default', 'speakers'),
+      ...both,
+    ]);
+    expect(stage.stops()).toBe(0);
+    stage.replace(withDefaultOutput('speakers'));
+    await followed;
+    expect(stage.orders).toEqual(['stop']);
   });
 });

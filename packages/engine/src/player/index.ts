@@ -43,6 +43,7 @@ export type EnginePlayer = EnginePlayerLoop &
     record: (projectId: number) => Promise<void>;
     stopRecording: () => Promise<void>;
     moveRun: (run: number, shift: number) => void;
+    unmute: () => void;
   };
 
 export type EnginePlayerPorts = {
@@ -63,6 +64,7 @@ export type CreateEnginePlayerOptions = {
   connect: () => Promise<EnginePlayerPorts>;
   requestTarget?: (window: PlayerWindow) => void;
   rebuildOutput: () => Promise<void>;
+  onOutputBroke: (sinceMs: number) => void;
   tap?: ProtocolTap;
 };
 
@@ -134,6 +136,7 @@ export const createEnginePlayer = (
       tap: options.tap,
       applyMotion: session.applyMotion,
       onSystemSeek: requestTarget,
+      onOutputBroke: options.onOutputBroke,
       onRecordingPassStarted: () => {
         engineRecorder?.handlePassStarted();
       },
@@ -320,6 +323,9 @@ export const createEnginePlayer = (
       }),
     moveRun: (run, shift) => {
       enginePlayback.moveRun(run, shift);
+    },
+    unmute: () => {
+      enginePlayback.unmute();
     },
     stopRecording: async () =>
       queue.run(async () => {

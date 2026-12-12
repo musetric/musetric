@@ -107,6 +107,8 @@ const readOutputChange = (
   return stays ? 'takenOver' : 'gone';
 };
 
+const listSettleMs = 300;
+
 type ShownDevices = {
   inputDeviceId: string | undefined;
   outputDeviceId: string | undefined;
@@ -150,6 +152,7 @@ export type CalibrationDevicesOptions = {
 
 export type CalibrationDevices = {
   refresh: () => Promise<AudioDevice[]>;
+  readOutputBreak: () => Promise<OutputChange | 'hidden'>;
   start: () => () => void;
 };
 
@@ -219,14 +222,26 @@ export const createCalibrationDevices = (
     return devices;
   };
 
+  const refresh = async (): Promise<AudioDevice[]> => {
+    try {
+      return await apply();
+    } catch (error) {
+      console.error('Failed to enumerate audio devices', error);
+      return store.get().audioDevices;
+    }
+  };
+
   return {
-    refresh: async () => {
-      try {
-        return await apply();
-      } catch (error) {
-        console.error('Failed to enumerate audio devices', error);
-        return store.get().audioDevices;
+    refresh,
+    readOutputBreak: async () => {
+      const outputDeviceId = shown?.outputDeviceId;
+      if (!isShownDeviceId(outputDeviceId)) {
+        return 'hidden';
       }
+      await new Promise((resolve) => {
+        setTimeout(resolve, listSettleMs);
+      });
+      return readOutputChange(outputDeviceId, await refresh());
     },
     start: () => {
       const listener = () => {

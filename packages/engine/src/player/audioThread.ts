@@ -14,6 +14,7 @@ export type PlayerAudioThread = {
   port: PlayerPort;
   createChannel: () => PlayerPortChannel;
   stretchModule?: WebAssembly.Module;
+  outputBreakMs?: number;
   running: () => boolean;
   watchRunning: (listener: () => void) => () => void;
   onError: (listener: (message: string) => void) => void;
@@ -27,6 +28,7 @@ export type WorkletAudioThreadOptions = {
   getContext: () => AudioContext;
   audioOutput: EngineAudioOutput;
   compileStretch: CompileStretch;
+  outputBreakMs: number;
 };
 
 export const createWorkletAudioThread =
@@ -55,6 +57,7 @@ export const createWorkletAudioThread =
       port,
       createChannel: () => new MessageChannel(),
       stretchModule,
+      outputBreakMs: options.outputBreakMs,
       running,
       watchRunning,
       onError: (listener) => {

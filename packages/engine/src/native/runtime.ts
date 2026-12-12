@@ -238,6 +238,9 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
       moveRun: (message) => {
         send(commandWords.moveRun(message));
       },
+      unmute: () => {
+        fail('The native engine mutes nothing at a break of its output');
+      },
       measure: (message) => {
         bridge
           .measure(undefined, message.fault !== undefined)

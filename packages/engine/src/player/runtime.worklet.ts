@@ -1,5 +1,6 @@
 import { type InitOutput, PlayerEventKind } from '@musetric/dsp/stretch';
 import { type PortDispatch } from '@musetric/utils/cross/messagePort';
+import { type ObserveOutputBreak } from './outputBreak.worklet.js';
 import { createPlayerCore } from './playerCore.worklet.js';
 import {
   ackWordCount,
@@ -33,6 +34,7 @@ export type CreatePlayerRuntimeOptions = {
   sampleRate: number;
   stretch: InitOutput;
   getCurrentFrame: () => number;
+  observeOutputBreak?: ObserveOutputBreak;
   measure?: PlayerOutboundMethods['measure'];
   countTakeFrames?: (frameCount: number) => void;
 };
@@ -57,6 +59,8 @@ export const createPlayerRuntime = (
   let lastTake = 0;
   const chunkPool: Float32Array<ArrayBuffer>[] = [];
   let stream: RecordingStream | undefined = undefined;
+  let sounding = false;
+  let muted = false;
 
   type ReadEvent = (words: Float64Array, at: number) => number;
   const readers: ReadEvent[] = [];
@@ -249,6 +253,9 @@ export const createPlayerRuntime = (
     moveRun: (message) => {
       apply(commandWords.moveRun(message));
     },
+    unmute: () => {
+      muted = false;
+    },
     measure: (message) => {
       options.measure?.(message);
     },
@@ -261,6 +268,12 @@ export const createPlayerRuntime = (
         outputs[channel].fill(0);
       }
       const frameCount = outputs[0].length;
+      const brokeAtMs = options.observeOutputBreak?.(frameCount);
+      if (brokeAtMs !== undefined && sounding) {
+        muted = true;
+        // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the output stood while the song played
+        port.methods.outputBroke({ sinceMs: brokeAtMs });
+      }
       const channels = core.input(inputs[0], frameCount);
       const rolling = core.begin(
         options.getCurrentFrame(),
@@ -268,10 +281,17 @@ export const createPlayerRuntime = (
         channels,
       );
       post();
+      sounding = rolling;
+      muted &&= rolling;
       if (rolling) {
         core.end();
         core.play(outputs, frameCount);
         post();
+      }
+      if (muted) {
+        for (let channel = 0; channel < outputs.length; channel += 1) {
+          outputs[channel].fill(0);
+        }
       }
     },
   };

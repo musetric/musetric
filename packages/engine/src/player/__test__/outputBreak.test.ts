@@ -1,0 +1,207 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createOutputBreak } from '../outputBreak.worklet.js';
+import {
+  blockSize,
+  createHarness,
+  noise,
+  rate,
+  settle,
+} from './player.fixtures.js';
+
+const quantumMs = (1000 * blockSize) / rate;
+
+describe('a break of the output', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const createCalls = (breakMs = 150) => {
+    const observe = createOutputBreak(rate, breakMs);
+    let clockMs = Date.now();
+    const pass = (ms: number) => {
+      clockMs += ms;
+      vi.setSystemTime(clockMs);
+    };
+    const call = (count: number, stepMs: number) => {
+      let breaks = 0;
+      for (let index = 0; index < count; index += 1) {
+        breaks += Number(observe(blockSize) !== undefined);
+        pass(stepMs);
+      }
+      return breaks;
+    };
+    return { call, pass, observe: () => observe(blockSize) };
+  };
+
+  it('is told once, at the first call after the output stood', () => {
+    const calls = createCalls();
+    expect(calls.call(1000, quantumMs)).toBe(0);
+    expect(calls.observe()).toBeUndefined();
+    const lastMs = Date.now();
+    calls.pass(160);
+    expect(calls.observe()).toBe(lastMs);
+    expect(calls.call(1000, quantumMs)).toBe(0);
+  });
+
+  it('is not a short wait, as a late call or another output that was ready', () => {
+    const calls = createCalls();
+    calls.call(1000, quantumMs);
+    calls.pass(120);
+    expect(calls.call(1000, quantumMs)).toBe(0);
+  });
+
+  it('is told after a shorter wait where the limit is lower', () => {
+    const calls = createCalls(40);
+    calls.call(1000, quantumMs);
+    calls.pass(34);
+    expect(calls.call(1000, quantumMs)).toBe(0);
+    calls.pass(47);
+    expect(calls.call(1000, quantumMs)).toBe(1);
+  });
+
+  it('is not the first call, nor the first one after the computer slept', () => {
+    const calls = createCalls();
+    expect(calls.call(1000, quantumMs)).toBe(0);
+    calls.pass(60_000);
+    expect(calls.call(1000, quantumMs)).toBe(0);
+  });
+
+  it('is not a large buffer, which asks for its frames at once', () => {
+    const calls = createCalls();
+    for (let buffer = 0; buffer < 50; buffer += 1) {
+      expect(calls.call(64, 0)).toBe(0);
+      calls.pass(64 * quantumMs);
+    }
+  });
+
+  it('is told after an hour of an output that runs faster than the clock', () => {
+    const calls = createCalls();
+    calls.call((3600 * rate) / blockSize, quantumMs * 0.9999);
+    calls.pass(260);
+    expect(calls.call(1, quantumMs)).toBe(1);
+  });
+});
+
+describe('the player at a break of its output', () => {
+  const songStart = 2 * rate;
+  const brokeAtMs = 1_000_000;
+
+  const open = async () => {
+    let broke = false;
+    const harness = await createHarness(
+      [
+        {
+          songStartFrame: songStart,
+          tempo: 1,
+          transpose: 0,
+          octave: 0,
+          samples: noise(4 * rate),
+        },
+      ],
+      [],
+      () => {
+        const told = broke;
+        broke = false;
+        return told ? brokeAtMs : undefined;
+      },
+    );
+    const breaks: number[] = [];
+    harness.player.bindHandlers({
+      booted: () => undefined,
+      outputBroke: (message) => {
+        breaks.push(message.sinceMs);
+      },
+      recordingFlushed: () => undefined,
+      measured: () => undefined,
+      setPlaying: () => undefined,
+      recordingPassStarted: () => undefined,
+      recordingPassEnded: () => undefined,
+      loopTurned: () => undefined,
+      mounted: () => undefined,
+      failed: () => undefined,
+      outputClosed: () => undefined,
+    });
+    harness.player.methods.seek({
+      command: 0,
+      frameIndex: songStart,
+      revision: 1,
+    });
+    await settle();
+    const silence = new Float32Array(blockSize);
+    const loudest = (quanta: number) => {
+      let peak = 0;
+      for (let index = 0; index < quanta; index += 1) {
+        for (const sample of harness.process(silence)) {
+          peak = Math.max(peak, Math.abs(sample));
+        }
+      }
+      return peak;
+    };
+    return {
+      breaks,
+      breakOutput: () => {
+        broke = true;
+      },
+      loudest,
+      play: async (command: number) => {
+        harness.player.methods.play({
+          command,
+          revision: 1,
+          pauses: 0,
+          latencyFrameCount: 0,
+          inputLatencyFrameCount: 0,
+        });
+        await settle();
+      },
+      stop: async (command: number) => {
+        harness.player.methods.stop({
+          command,
+          revision: 1,
+          frameIndex: songStart,
+        });
+        await settle();
+      },
+      unmute: async () => {
+        harness.player.methods.unmute();
+        await settle();
+      },
+    };
+  };
+
+  it('is silent from the first frame after it and sounds again once told to', async () => {
+    const player = await open();
+    await player.play(1);
+    expect(player.loudest(100)).toBeGreaterThan(0.1);
+    player.breakOutput();
+    expect(player.loudest(50)).toBe(0);
+    await settle();
+    expect(player.breaks).toEqual([brokeAtMs]);
+    await player.unmute();
+    expect(player.loudest(50)).toBeGreaterThan(0.1);
+  });
+
+  it('is silent to the end of a stop and sounds at the next Play', async () => {
+    const player = await open();
+    await player.play(1);
+    player.loudest(100);
+    player.breakOutput();
+    player.loudest(1);
+    await player.stop(2);
+    expect(player.loudest(100)).toBe(0);
+    await player.play(3);
+    expect(player.loudest(100)).toBeGreaterThan(0.1);
+  });
+
+  it('tells nothing of an output that stood before the song played', async () => {
+    const player = await open();
+    player.loudest(10);
+    player.breakOutput();
+    player.loudest(1);
+    await player.play(1);
+    expect(player.loudest(100)).toBeGreaterThan(0.1);
+    expect(player.breaks).toEqual([]);
+  });
+});
