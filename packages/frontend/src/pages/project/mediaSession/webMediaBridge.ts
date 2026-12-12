@@ -1,4 +1,3 @@
-import { encodeMonoWav } from '@musetric/engine';
 import { noop } from '@tanstack/react-query';
 import {
   type MediaAction,
@@ -6,17 +5,11 @@ import {
   mediaEventName,
   type MediaState,
 } from './mediaBridge.js';
+import { createSilentTrackUrl } from './silentTrack.js';
 
 const artist = 'Musetric';
 const defaultArtworkUrl = '/media-artwork.png';
-const silenceSampleRate = 8000;
 const positionToleranceSeconds = 0.25;
-
-const createSilence = (durationMs: number): string => {
-  const frameCount = Math.ceil((durationMs / 1000) * silenceSampleRate);
-  const wav = encodeMonoWav(new Float32Array(frameCount), silenceSampleRate);
-  return URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
-};
 
 const sendAction = (detail: MediaAction) => {
   window.dispatchEvent(new CustomEvent(mediaEventName, { detail }));
@@ -24,7 +17,6 @@ const sendAction = (detail: MediaAction) => {
 
 export const createWebMediaBridge = (session: MediaSession): MediaBridge => {
   const silence = new Audio();
-  let silenceUrl: string | undefined = undefined;
   let presented = false;
 
   const setHandlers = () => {
@@ -67,9 +59,8 @@ export const createWebMediaBridge = (session: MediaSession): MediaBridge => {
         silence.pause();
         return;
       }
-      if (!silenceUrl) {
-        silenceUrl = createSilence(state.durationMs);
-        silence.src = silenceUrl;
+      if (!silence.src) {
+        silence.src = createSilentTrackUrl(state.durationMs);
       } else if (silence.error) {
         silence.load();
       }
@@ -89,10 +80,6 @@ export const createWebMediaBridge = (session: MediaSession): MediaBridge => {
       silence.pause();
       silence.removeAttribute('src');
       silence.load();
-      if (silenceUrl) {
-        URL.revokeObjectURL(silenceUrl);
-        silenceUrl = undefined;
-      }
       // eslint-disable-next-line musetric/no-null-literal
       session.metadata = null;
       session.playbackState = 'none';
