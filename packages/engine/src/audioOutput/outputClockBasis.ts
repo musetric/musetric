@@ -1,15 +1,8 @@
+import { isWebKit } from '../common/webKit.js';
+
 const staleTimestampMs = 100;
 
 export const renderQuantumFrameCount = 128;
-
-type WebKitWindow = Window & {
-  GestureEvent?: unknown;
-};
-
-export const isWebKit = (): boolean => {
-  const target: WebKitWindow = window;
-  return target.GestureEvent !== undefined;
-};
 
 export type OutputClockBasis = 'timestamp' | 'quantum';
 

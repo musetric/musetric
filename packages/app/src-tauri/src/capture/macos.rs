@@ -303,7 +303,7 @@ fn read_devices() -> Result<Devices, AudioError> {
     Ok(Devices {
         inputs,
         default_input: default_uid(kAudioHardwarePropertyDefaultInputDevice),
-        outputs: Some(outputs),
+        outputs,
         default_output: default_uid(kAudioHardwarePropertyDefaultOutputDevice),
     })
 }

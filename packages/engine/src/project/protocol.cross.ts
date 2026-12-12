@@ -53,6 +53,7 @@ export type EngineProjectOutboundMethods = {
     stretchModule: WebAssembly.Module;
     captureModule: WebAssembly.Module;
     sampleRate: number;
+    keepAwake: boolean;
   }) => void;
   connectPlayer: (message: { playerPort: MessagePort }) => void;
   connectPlayhead: (message: { playheadPort: MessagePort }) => void;

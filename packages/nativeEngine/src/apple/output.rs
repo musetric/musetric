@@ -95,13 +95,21 @@ impl CoreAudio {
         });
         let granted = Granted {
             path: PATH.to_owned(),
-            device_id: None,
+            #[cfg(target_os = "ios")]
+            device_id: Some(route.device_id.clone()),
+            #[cfg(target_os = "macos")]
+            device_id: route.device_id.clone(),
             burst_frames: buffer_frames,
             buffer_frames,
             capacity_frames: route.widest_buffer.min(WIDEST_BUFFER).cast_signed(),
         };
+        let playing = unit.play(handler);
+        #[cfg(target_os = "macos")]
+        if playing.is_err() {
+            route.report_gone();
+        }
         Ok(Self {
-            _unit: unit.play(handler)?,
+            _unit: playing?,
             route,
             timeline,
             granted,
@@ -150,7 +158,12 @@ impl Output for CoreAudio {
         now_nanos()
     }
 
-    fn open(attempt: u32, audio: AudioThread, failure: Failure) -> Result<Self, String> {
+    fn open(
+        attempt: u32,
+        _device_id: Option<&str>,
+        audio: AudioThread,
+        failure: Failure,
+    ) -> Result<Self, String> {
         Self::start(attempt, audio, failure).map_err(|error| error.to_string())
     }
 
@@ -168,6 +181,11 @@ impl Output for CoreAudio {
         self.route.change(code)
     }
 
+    #[cfg(target_os = "macos")]
+    fn change_unopened(code: NonZeroI32) -> OutputChange {
+        route::change_unopened(code)
+    }
+
     fn granted(&self) -> &Granted {
         &self.granted
     }
@@ -178,6 +196,14 @@ impl Output for CoreAudio {
 
     fn underruns(&self) -> i32 {
         self.timeline.gaps() - self.resize_gaps
+    }
+
+    #[cfg(target_os = "ios")]
+    fn rest(self) {
+        let Self {
+            _unit: unit, route, ..
+        } = self;
+        route.rest(unit);
     }
 
     fn widen(&mut self) -> Result<(), String> {

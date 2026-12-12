@@ -7,7 +7,7 @@ use std::{
     num::NonZeroI32,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicI32, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -22,7 +22,7 @@ use objc2_avf_audio::{
     AVAudioSessionRouteChangeNotification,
 };
 use objc2_core_audio_types::AudioTimeStamp;
-use objc2_foundation::NSError;
+use objc2_foundation::{NSError, NSNotificationName};
 
 use super::{
     error::AudioError,
@@ -31,7 +31,7 @@ use super::{
     port::Port,
     ring::Heard,
     session_ports,
-    unit::{Hearing, Unit, WIDEST_SLICE},
+    unit::{Hearing, PlayingUnit, RestingUnit, Unit, WIDEST_SLICE},
 };
 use crate::{
     capture::Captured,
@@ -47,6 +47,7 @@ const TAKEN: NonZeroI32 = NonZeroI32::new(2).unwrap();
 const REROUTED: NonZeroI32 = NonZeroI32::new(3).unwrap();
 const HEARS: NonZeroI32 = NonZeroI32::new(4).unwrap();
 const SUBTYPE: u32 = u32::from_be_bytes(*b"rioc");
+const RESTING: Duration = Duration::from_secs(30);
 const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
 const NO_CATEGORY: &str = "the system has no such category of the audio session";
 const NO_MODE: &str = "the system has no such mode of the audio session";
@@ -59,6 +60,8 @@ const INPUT_GONE: &str = "the microphone is not connected";
 const NOT_MOVED: &str = "the audio session did not move to the microphone";
 const NO_BUFFER: &str = "the audio session grants no buffer";
 const POISONED: &str = "the input of the audio session is poisoned";
+const NO_ROOM: &str = "the input of the audio session already has a take and a voice";
+const LISTENERS: usize = 2;
 
 type Category = (
     Option<&'static AVAudioSessionCategory>,
@@ -249,12 +252,18 @@ struct Opened {
 }
 
 struct Slot {
-    heard: Option<Arc<Heard>>,
+    heard: [Option<Arc<Heard>>; LISTENERS],
     opened: Option<Opened>,
 }
 
+impl Slot {
+    fn hears(&self) -> bool {
+        self.heard.iter().any(Option::is_some)
+    }
+}
+
 static SLOT: Mutex<Slot> = Mutex::new(Slot {
-    heard: None,
+    heard: [None, None],
     opened: None,
 });
 
@@ -263,7 +272,7 @@ static MISSED: AtomicI32 = AtomicI32::new(0);
 fn receive(time: &AudioTimeStamp, samples: Option<&[f32]>, channels: usize) {
     hear_counted(|| match SLOT.try_lock() {
         Ok(slot) => {
-            if let Some(heard) = &slot.heard {
+            for heard in slot.heard.iter().flatten() {
                 heard.receive(time, samples, channels);
             }
         }
@@ -274,7 +283,7 @@ fn receive(time: &AudioTimeStamp, samples: Option<&[f32]>, channels: usize) {
 }
 
 struct Joined {
-    _hearing: Option<Hearing>,
+    hearing: Option<Hearing>,
 }
 
 impl Joined {
@@ -282,12 +291,13 @@ impl Joined {
         let latency_nanos = nanos(unsafe { session.inputLatency() });
         let buffer_frames = buffer_frames(unsafe { session.IOBufferDuration() });
         let mut slot = SLOT.lock().map_err(|_| AudioError::Unexpected(POISONED))?;
-        let hearing = match &slot.heard {
-            Some(heard) => {
+        let hearing = if slot.hears() {
+            for heard in slot.heard.iter().flatten() {
                 heard.restart(latency_nanos);
-                Some(unit.hear(receive)?)
             }
-            None => None,
+            Some(unit.hear(receive)?)
+        } else {
+            None
         };
         slot.opened = Some(Opened {
             failure,
@@ -295,7 +305,7 @@ impl Joined {
             latency_nanos,
             buffer_frames,
         });
-        Ok(Self { _hearing: hearing })
+        Ok(Self { hearing })
     }
 }
 
@@ -316,7 +326,12 @@ pub(super) struct Listener {
 impl Listener {
     pub(super) fn join(heard: Arc<Heard>) -> Result<Self, AudioError> {
         let mut slot = SLOT.lock().map_err(|_| AudioError::Unexpected(POISONED))?;
-        slot.heard = Some(Arc::clone(&heard));
+        let room = slot
+            .heard
+            .iter_mut()
+            .find(|place| place.is_none())
+            .ok_or(AudioError::Unexpected(NO_ROOM))?;
+        *room = Some(Arc::clone(&heard));
         let buffer_frames = slot.opened.as_ref().map(|opened| {
             heard.restart(opened.latency_nanos);
             if !opened.hears {
@@ -339,14 +354,24 @@ impl Listener {
     pub(super) fn overruns(&self) -> i32 {
         self.heard.overruns() + MISSED.load(Ordering::Relaxed) - self.missed
     }
+
+    pub(super) fn held_frames(&self) -> i64 {
+        self.heard.held_frames()
+    }
 }
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        let left = SLOT
-            .lock()
-            .ok()
-            .and_then(|mut slot| slot.heard.take_if(|held| Arc::ptr_eq(held, &self.heard)));
+        let left = SLOT.lock().ok().and_then(|mut slot| {
+            slot.heard
+                .iter_mut()
+                .find(|place| {
+                    place
+                        .as_ref()
+                        .is_some_and(|held| Arc::ptr_eq(held, &self.heard))
+                })?
+                .take()
+        });
         drop(left);
     }
 }
@@ -374,12 +399,20 @@ pub(super) fn keep_category(session: &AVAudioSession) -> Result<(), AudioError> 
     if kept { Ok(()) } else { set_category(session) }
 }
 
-struct ActiveSession(Retained<AVAudioSession>, Failure);
+struct ActiveSession {
+    session: Retained<AVAudioSession>,
+    failure: Failure,
+    rests: bool,
+}
 
 impl ActiveSession {
     fn activate(buffer_frames: u32, failure: Failure) -> Result<Self, AudioError> {
-        let active = Self(unsafe { AVAudioSession::sharedInstance() }, failure);
-        let session = &active.0;
+        let active = Self {
+            session: unsafe { AVAudioSession::sharedInstance() },
+            failure,
+            rests: false,
+        };
+        let session = &active.session;
         keep_category(session)?;
         prefer("setPreferredSampleRate", unsafe {
             session.setPreferredSampleRate_error(f64::from(SAMPLE_RATE))
@@ -396,48 +429,216 @@ impl ActiveSession {
     }
 }
 
+fn release_session() {
+    let session = unsafe { AVAudioSession::sharedInstance() };
+    let released = check("setActive", unsafe { session.setActive_error(false) });
+    if let Err(error) = released {
+        log::error!("could not let the audio session go: {error}");
+    }
+}
+
 impl Drop for ActiveSession {
     fn drop(&mut self) {
-        let Self(session, failure) = self;
-        if failure.code().is_some_and(reopens) {
+        if self.rests {
+            return;
+        }
+        if self.failure.code().is_some_and(reopens) {
             log::info!("the audio session stays active for the output that opens again");
             return;
         }
-        let released = check("setActive", unsafe { session.setActive_error(false) });
-        if let Err(error) = released {
-            log::error!("could not let the audio session go: {error}");
+        release_session();
+    }
+}
+
+struct Rested {
+    unit: Option<RestingUnit>,
+    port: Port,
+    buffer_frames: u32,
+    turn: u64,
+    spoiled: Arc<AtomicBool>,
+    keeps_session: bool,
+    _watched: [Observer; 3],
+}
+
+impl Drop for Rested {
+    fn drop(&mut self) {
+        if !self.keeps_session {
+            release_session();
+        }
+    }
+}
+
+static RESTED: Mutex<Option<Rested>> = Mutex::new(None);
+static RESTS: AtomicU64 = AtomicU64::new(0);
+
+fn spoil_on(name: Option<&NSNotificationName>, spoiled: &Arc<AtomicBool>) -> Observer {
+    let spoils = Arc::clone(spoiled);
+    Observer::listen(name, move |_| spoils.store(true, Ordering::Release))
+}
+
+fn spoil_on_route(opened: Port, spoiled: &Arc<AtomicBool>) -> Observer {
+    let spoils = Arc::clone(spoiled);
+    let name = unsafe { AVAudioSessionRouteChangeNotification };
+    Observer::listen(name, move |_| {
+        let session = unsafe { AVAudioSession::sharedInstance() };
+        if !(OUTPUT.keeps)(&opened, (OUTPUT.port)(&session).as_ref()) {
+            spoils.store(true, Ordering::Release);
+        }
+    })
+}
+
+fn release_after_rest(turn: u64) {
+    let Ok(mut held) = RESTED.lock() else {
+        return;
+    };
+    if let Some(rested) = held.take_if(|rested| rested.turn == turn) {
+        log::info!(
+            "the output rested {} s, so its audio session goes",
+            RESTING.as_secs()
+        );
+        drop(rested);
+    }
+}
+
+fn rest(unit: RestingUnit, port: Port, buffer_frames: u32) {
+    let spoiled = Arc::new(AtomicBool::new(false));
+    let turn = RESTS.fetch_add(1, Ordering::AcqRel) + 1;
+    let rested = Rested {
+        unit: Some(unit),
+        port: port.clone(),
+        buffer_frames,
+        turn,
+        _watched: [
+            spoil_on(unsafe { AVAudioSessionInterruptionNotification }, &spoiled),
+            spoil_on(
+                unsafe { AVAudioSessionMediaServicesWereResetNotification },
+                &spoiled,
+            ),
+            spoil_on_route(port, &spoiled),
+        ],
+        spoiled,
+        keeps_session: false,
+    };
+    let Ok(mut held) = RESTED.lock() else {
+        return;
+    };
+    if let Some(mut earlier) = held.replace(rested) {
+        earlier.keeps_session = true;
+    }
+    drop(held);
+    let released = thread::Builder::new()
+        .name("musetric-output-rest".to_owned())
+        .spawn(move || {
+            thread::sleep(RESTING);
+            release_after_rest(turn);
+        });
+    if let Err(error) = released {
+        log::error!("the output's session stays until the next Play: {error}");
+    }
+}
+
+fn take_rested(buffer_frames: u32) -> Option<Rested> {
+    let mut rested = RESTED.lock().ok()?.take()?;
+    rested.keeps_session = true;
+    let hears = SLOT.lock().map_or(true, |slot| slot.hears());
+    let kept =
+        rested.buffer_frames == buffer_frames && !hears && !rested.spoiled.load(Ordering::Acquire);
+    kept.then_some(rested)
+}
+
+pub(super) enum OutputUnit {
+    New(Unit),
+    Rested(RestingUnit),
+}
+
+impl OutputUnit {
+    const fn unit(&self) -> &Unit {
+        match self {
+            Self::New(unit) => unit,
+            Self::Rested(rested) => rested.unit(),
+        }
+    }
+
+    pub(super) fn play<H>(self, handler: H) -> Result<PlayingUnit<H>, AudioError>
+    where
+        H: Fn(&AudioTimeStamp, &mut [f32]) + Send + Sync + 'static,
+    {
+        match self {
+            Self::New(unit) => unit.play(handler),
+            Self::Rested(rested) => rested.play(handler),
         }
     }
 }
 
 pub(super) struct Route {
+    pub(super) device_id: String,
     pub(super) latency_nanos: i64,
     pub(super) is_mono: bool,
     pub(super) widest_buffer: u32,
-    _joined: Joined,
-    _watched: Watched,
+    port: Port,
+    asked_frames: u32,
+    joined: Joined,
+    watched: Watched,
     session: ActiveSession,
 }
 
 impl Route {
-    pub(super) fn open(buffer_frames: u32, failure: Failure) -> Result<(Self, Unit), AudioError> {
+    pub(super) fn open(
+        buffer_frames: u32,
+        failure: Failure,
+    ) -> Result<(Self, OutputUnit), AudioError> {
+        let rested = take_rested(buffer_frames);
         let session = ActiveSession::activate(buffer_frames, failure.clone())?;
-        let port = OUTPUT.now(&session.0)?;
+        let port = OUTPUT.now(&session.session)?;
+        let unit = match rested {
+            Some(mut kept) if kept.port.stays(Some(&port)) => kept.unit.take(),
+            _ => None,
+        }
+        .map_or_else(
+            || Unit::new(SUBTYPE).map(OutputUnit::New),
+            |unit| {
+                log::info!("the output plays on the unit it rested with");
+                Ok(OutputUnit::Rested(unit))
+            },
+        )?;
         log::info!("the output is {port}");
-        let unit = Unit::new(SUBTYPE)?;
         let route = Self {
+            device_id: port.id.clone(),
             latency_nanos: nanos(port.latency),
             is_mono: port.channels == 1,
             widest_buffer: WIDEST_SLICE,
-            _joined: Joined::open(&unit, &session.0, failure.clone())?,
-            _watched: Watched::new(OUTPUT, port, failure),
+            port: port.clone(),
+            asked_frames: buffer_frames,
+            joined: Joined::open(unit.unit(), &session.session, failure.clone())?,
+            watched: Watched::new(OUTPUT, port, failure),
             session,
         };
         Ok((route, unit))
     }
 
+    pub(super) fn rest<H>(self, unit: PlayingUnit<H>) {
+        if self.joined.hearing.is_some() || self.session.failure.code().is_some() {
+            drop(unit);
+            return;
+        }
+        let resting = unit.rest();
+        let Self {
+            port,
+            asked_frames,
+            joined,
+            watched,
+            mut session,
+            ..
+        } = self;
+        drop(joined);
+        drop(watched);
+        session.rests = true;
+        drop(session);
+        rest(resting, port, asked_frames);
+    }
+
     pub(super) fn buffer_frames(&self) -> Result<u32, AudioError> {
-        match buffer_frames(unsafe { self.session.0.IOBufferDuration() }) {
+        match buffer_frames(unsafe { self.session.session.IOBufferDuration() }) {
             0 => Err(AudioError::Unexpected(NO_BUFFER)),
             granted => Ok(granted),
         }
@@ -446,7 +647,7 @@ impl Route {
     pub(super) fn set_buffer_frames(&self, frames: u32) -> Result<(), AudioError> {
         check("setPreferredIOBufferDuration", unsafe {
             self.session
-                .0
+                .session
                 .setPreferredIOBufferDuration_error(buffer_seconds(frames))
         })
     }

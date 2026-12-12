@@ -4,6 +4,7 @@ import {
   type PlayerStemLayout,
   type PlayerTakeTrack,
 } from '../player/protocol.cross.js';
+import { type CrossedEdges } from '../player/recordingPieces.cross.js';
 
 export type SpectrogramViewWindow = {
   startFrame: number;
@@ -11,7 +12,11 @@ export type SpectrogramViewWindow = {
 };
 
 export type SpectrogramOutboundMethods = {
-  boot: (message: { dataPort: MessagePort; sampleRate: number }) => void;
+  boot: (message: {
+    dataPort: MessagePort;
+    sampleRate: number;
+    keepAwake: boolean;
+  }) => void;
   connectPlayhead: (message: { playheadPort: MessagePort }) => void;
   mount: (message: {
     config: Partial<SpectrogramConfig>;
@@ -65,6 +70,7 @@ export const spectrogramLeadKey = 'lead';
 
 export type SpectrogramTake = Omit<PlayerTakeTrack, 'track' | 'sounding'> & {
   key: string;
+  crossing?: CrossedEdges;
 };
 
 export type SpectrogramTakes = {

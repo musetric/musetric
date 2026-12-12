@@ -20,6 +20,10 @@ import {
   createEngineMonitoring,
   type EngineMonitoring,
 } from './monitoring/index.js';
+import {
+  type MonitoringBridge,
+  type MonitoringMeasure,
+} from './monitoring/protocol.js';
 import { nativeEngineChosen } from './native/bridge.js';
 import { createNativeEngineParts } from './native/nativeEngine.js';
 import { type EngineStoreState, initialEngineState } from './ownState.js';
@@ -44,6 +48,7 @@ import {
   type EngineState,
   getActiveRecording,
   getOutputDeviceId,
+  type MonitoringUnavailable,
 } from './state.js';
 import { createEngineView, type EngineView } from './view.js';
 import { createEngineWaveform, type EngineWaveform } from './waveform/index.js';
@@ -76,7 +81,13 @@ const createCapturedListeners = (capturedTap: CapturedTap | undefined) => {
   };
 };
 
+const measureOf = (
+  monitoring: MonitoringBridge | MonitoringUnavailable,
+): MonitoringMeasure | undefined =>
+  typeof monitoring === 'string' ? undefined : monitoring.voiceMeasure;
+
 export type EngineMeasurePoints = {
+  monitoring?: MonitoringMeasure;
   listenProtocol: (listener: EngineTapListener) => () => void;
   listenCaptured: (listener: CapturedChunkListener) => () => void;
   openCapture?: (sampleRate: number) => Promise<() => void>;
@@ -133,9 +144,7 @@ export const createEngine = (): Engine => {
   );
   const audioSession =
     parts.hearThroughEngine?.(systemSession, capturedTap) ?? systemSession;
-  const audioOutput = parts.createAudioOutput(
-    audioSession.routesOutputBySystem === true,
-  );
+  const audioOutput = parts.createAudioOutput(audioSession);
   const features: Record<EngineFeature, boolean> = {
     monitoring: typeof parts.monitoring !== 'string',
     outputChoice: audioOutput.supportsDeviceSelection,
@@ -167,6 +176,7 @@ export const createEngine = (): Engine => {
     measurePoints:
       capturedTap && protocolTap
         ? {
+            monitoring: measureOf(parts.monitoring),
             listenProtocol: protocolTap.listen,
             listenCaptured: capturedTap.listen,
             openCapture: audioSession.openMeasureCapture,

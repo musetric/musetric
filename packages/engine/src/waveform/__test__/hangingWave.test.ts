@@ -57,7 +57,10 @@ const serveHost = (hangs: (url: string) => boolean, heedsAbort = true) => {
 
 const openWaveform = () => {
   const { port1, port2 } = new MessageChannel();
-  createWaveformRuntime({ port: waveformChannel.inbound(port1) });
+  createWaveformRuntime({
+    port: waveformChannel.inbound(port1),
+    keepAwake: false,
+  });
   const states: string[] = [];
   waveformChannel.outbound(port2).bindHandlers({
     booted: () => undefined,

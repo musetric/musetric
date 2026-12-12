@@ -60,8 +60,6 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
 
   useEffect(() => engine.project.mount(project.id), [project.id]);
 
-  useEffect(() => engine.microphoneAccess.release, []);
-
   useEffect(() => engine.monitoring.close, []);
 
   return (

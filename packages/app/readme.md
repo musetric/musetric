@@ -104,16 +104,20 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   `pnpm build:app --features native-engine`, registers the `engine` plugin,
   which marks the page before its first script, and the page plays through the
   native engine by that mark alone. An app without the feature has neither, and
-  its page, like the website's, plays through the browser. The Android and iOS
-  apps take the feature in every build, from `build.features` of
-  `src-tauri/tauri.android.conf.json` and `src-tauri/tauri.ios.conf.json`, the
+  its page, like the website's, plays through the browser. The Android, iOS and
+  macOS apps, the Mac App Store's among them, take the feature in every build,
+  from `build.features` of `src-tauri/tauri.android.conf.json`,
+  `src-tauri/tauri.ios.conf.json` and `src-tauri/tauri.macos.conf.json`, the
   other apps only when it is asked for
   ([#1579](https://github.com/musetric/musetric/issues/1579),
-  [#1497](https://github.com/musetric/musetric/issues/1497)); an Android build
+  [#1497](https://github.com/musetric/musetric/issues/1497),
+  [#1498](https://github.com/musetric/musetric/issues/1498)); an Android build
   without it plays and records through the browser engine, its microphone through
-  the WebView's `getUserMedia`, which was not checked, and an iOS build with
-  `--config '{"build":{"features":[]}}'` goes without it, the way back, and
-  plays and records through WebKit and the `microphone` plugin. Kotlin gives the
+  the WebView's `getUserMedia`, and an iOS build with
+  `--config '{"build":{"features":[]}}'` goes without it the same way, its
+  microphone through WebKit's `getUserMedia`; neither was checked. A macOS build
+  with the same `--config` plays through WebKit and hears the microphone through
+  the `microphone` plugin. Kotlin gives the
   Android page no sound: the Kotlin half of the `engine` plugin (`EnginePlugin.kt`)
   answers the commands of the system's inputs that Rust leaves to it, so the page
   asks them of the engine as on iOS: the devices and their changes
@@ -122,8 +126,8 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   volume and the app's settings. `MusetricClock` (`EngineClock.kt`) is the clock by
   which the page reads the engine's time. Elsewhere Rust answers `prepare_input`
   with no phone and `output_volume` with none (`src-tauri/src/engine/inputs.rs`). On iOS
-  the app with the feature has no `microphone` plugin: its Swift code sets the
-  audio session, which belongs to the engine. There the `engine` plugin lists the
+  the app has no `microphone` plugin: the audio session belongs to the engine.
+  There the `engine` plugin lists the
   inputs and the outputs of the route by their port's UID, tells their changes,
   reads the permission to record and opens the app's settings
   (`src-tauri/src/engine/devices.rs`), and `open_microphone` asks for the
@@ -131,7 +135,12 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   macOS the app with the feature hears the microphone through the engine itself
   (`src-tauri/src/engine/microphone.rs`); on Windows and macOS the `microphone`
   plugin still lists the devices and their changes, and the page gives the engine
-  the system's id of the device it chose. On macOS `open_microphone` asks for the
+  the system's id of the device it chose. On Windows the plugin lists the outputs
+  by their endpoint's id too: the page gives the native engine the output the
+  user chose, at `open` and through `choose_output`, while the browser engine
+  keeps WebView2's outputs, which `setSinkId` takes. When the chosen output leaves
+  the list, the page goes back to the default, as with the browser engine, and
+  stays there when it comes back. On macOS `open_microphone` asks for the
   permission to record as the plugin does. `open_microphone` numbers each
   microphone it opens, and `close_microphone` closes only the one whose number the
   page names: a close that waited behind a newer opening leaves the newer one. The

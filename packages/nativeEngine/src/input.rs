@@ -20,6 +20,7 @@ use crate::{
     worker::{self, Report, Worker},
 };
 
+pub const MICROPHONE_ACCESS_DENIED: &str = "microphone-access-denied";
 const PERIOD: Duration = Duration::from_millis(20);
 const PATIENCE: Duration = Duration::from_secs(3);
 const RETURN_POLL: Duration = Duration::from_millis(5);
@@ -299,6 +300,9 @@ impl InputThread {
             self.take_back(listening);
             self.report.send(Err(reason)).ok();
             return;
+        }
+        if let Ok(mut data) = self.data.lock() {
+            data.control.pair_microphone();
         }
         self.report.send(Ok(listening.opened())).ok();
         listening.moved = Some(moved);

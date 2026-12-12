@@ -20,15 +20,14 @@ export const createNativeEngineParts = (
         ? 'page'
         : 'engine',
     outputClock,
-    createAudioOutput: () => createNativeAudioOutput(bridge),
+    createAudioOutput: (audioSession) =>
+      createNativeAudioOutput(bridge, audioSession.findNativeOutput),
     createAudioThread: () =>
       createNativeAudioThread({ bridge, outputClock, sampleRate }),
     hearThroughEngine: (system, tap) =>
       createNativeEngineAudioSession(system, bridge, sampleRate, tap?.push),
     createCalibration: () => createNativeCalibration(bridge),
-    monitoring: navigator.userAgent.includes('Android')
-      ? bridge
-      : 'notOnThisDevice',
+    monitoring: readDesktopSystem() === undefined ? bridge : 'notOnThisDevice',
     requestTarget: (target) => {
       bridge.target(target.frameIndex, target.loop).catch((error: unknown) => {
         console.error('The native engine did not take the target', error);

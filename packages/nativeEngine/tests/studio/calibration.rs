@@ -10,7 +10,7 @@ use musetric_native_engine::{
 };
 
 use crate::fake::{
-    CODE, MARGIN, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, held, wait_for,
+    CODE, MARGIN, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, held, wait_for, wait_in_song,
 };
 
 const ROOM: i64 = 432;
@@ -18,9 +18,23 @@ const SLOWER: i64 = 8_000;
 const SEARCH_LEAD: f64 = 2_400.0;
 const HALF_MILLISECOND: f64 = 24.0;
 const SLOW_PAGE: Duration = Duration::from_millis(200);
+const CALIBRATION: usize = 480_000;
+const MOVE: usize = 144_000;
+
+fn wait_as_page<const N: usize, T>(
+    studio: &Studio<N>,
+    frames: usize,
+    what: &str,
+    find: impl Fn() -> Option<T>,
+) -> T {
+    wait_in_song(&STAGE[N], frames, what, || {
+        studio.native.answer(studio.page.asked.load(SeqCst));
+        find()
+    })
+}
 
 fn wait_for_end<const N: usize>(studio: &Studio<N>) -> Notice {
-    wait_for("the end of the calibration", || {
+    wait_as_page(studio, CALIBRATION, "the end of the calibration", || {
         let notices = held(&studio.page.notices);
         let end = notices
             .iter()
@@ -91,10 +105,11 @@ fn keeps_a_microphone_without_a_take_beside_an_output_that_became_slower() {
 
     STAGE[40].slower.store(SLOWER, SeqCst);
 
-    let moved = studio.moved.recv_timeout(Duration::from_millis(1_500));
+    let latency_frames = wait_as_page(&studio, MOVE, "the move of the round trip", || {
+        studio.moved.try_recv().ok()
+    });
     let lost = studio.lost.try_recv();
     assert!(lost.is_err(), "{lost:?}");
-    let latency_frames = moved.expect("the round trip moves");
     let expected = (OUTPUT_LAG + SLOWER + MARGIN) as f64;
     assert!((latency_frames - expected).abs() < 1.0, "{latency_frames}");
     let plan = studio
@@ -176,7 +191,7 @@ fn fails_a_calibration_whose_round_trip_moved() {
         .native
         .calibrate(opened.latency_frames - SEARCH_LEAD)
         .expect("the microphone hears");
-    wait_for("the third click", || {
+    wait_as_page(&studio, CALIBRATION, "the third click", || {
         let notices = held(&studio.page.notices);
         let heard = notices
             .iter()
@@ -186,8 +201,9 @@ fn fails_a_calibration_whose_round_trip_moved() {
 
     STAGE[41].slower.store(SLOWER, SeqCst);
 
-    let moved = told.recv_timeout(Duration::from_millis(2_000));
-    let failed = moved.expect("the round trip moves");
+    let failed = wait_as_page(&studio, MOVE, "the move of the round trip", || {
+        told.try_recv().ok()
+    });
     assert!(!failed, "the page hears of the failure before the move");
     let reason = "the microphone hears farther behind the song than when the calibration began";
     assert_eq!(wait_for_end(&studio), Notice::Failed { reason });

@@ -16,6 +16,7 @@ import {
   createStemPageReaders,
   type StemPageReaders,
 } from './stemPageReaders.worker.js';
+import { crossedEdges } from './takeCrossing.worker.js';
 import { type HeldTake } from './takePages.worker.js';
 import {
   heldSources,
@@ -34,6 +35,7 @@ export type CreateProjectAudioOptions = {
     typeof spectrogramDataChannel.outbound<MessagePort>
   >;
   livePreview: Pick<LivePreview, 'show' | 'place' | 'clear'>;
+  keepAwake: boolean;
 };
 
 export type ProjectAudio = {
@@ -68,7 +70,7 @@ type Reload = {
 export const createProjectAudio = (
   options: CreateProjectAudioOptions,
 ): ProjectAudio => {
-  const { spectrogramPort, livePreview } = options;
+  const { spectrogramPort, livePreview, keepAwake } = options;
   let playerPort: PlayerPort | undefined = undefined;
   let playerOwnsPages = false;
   let readers: StemPageReaders | undefined = undefined;
@@ -88,16 +90,25 @@ export const createProjectAudio = (
 
   const spectrogramTakes = (audio: MountedAudio): SpectrogramTakes => {
     const liveRuns = live ? liveSources(live, audio) : [];
-    spectrogramSources = [...sources(audio), ...liveRuns];
-    const takes = spectrogramSources.map((source) => ({
-      key: source.key,
-      songStartFrame: source.songStartFrame,
-      tempo: source.tempo,
-      transpose: source.transpose,
-      octave: source.octave,
-      frameCount: source.frameCount,
-      pageStarts: source.pageStarts,
-    }));
+    const laid = sources(audio);
+    spectrogramSources = [...laid, ...liveRuns];
+    const takes = spectrogramSources.map((source, index) => {
+      const run = index - laid.length;
+      const edges = live && run >= 0 ? crossedEdges(live, run) : undefined;
+      return {
+        key: source.key,
+        songStartFrame: source.songStartFrame,
+        tempo: source.tempo,
+        transpose: source.transpose,
+        octave: source.octave,
+        frameCount: source.frameCount,
+        pageStarts: source.pageStarts,
+        crossing: edges && {
+          rose: edges.rose,
+          falls: edges.falls && run < liveRuns.length - 1,
+        },
+      };
+    });
     const liveKey = liveRuns.at(-1)?.key;
     livePreview.show(takes.find((take) => take.key === liveKey));
     return { takes, live: liveKey };
@@ -244,7 +255,7 @@ export const createProjectAudio = (
     mount: async (message, signal) => {
       const { projectId, sampleRate } = message;
       const recordingId = activeRecordingId;
-      readers ??= createStemPageReaders();
+      readers ??= createStemPageReaders(keepAwake);
       const current = readers;
       pageReads?.close();
       pageReads = undefined;

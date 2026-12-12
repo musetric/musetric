@@ -19,6 +19,7 @@ use crate::{
     output::{Started, nanos_to_frames},
     pages::{Data, Order},
     remote::{Follower, Heard},
+    stream::Choice,
     take::Recorder,
 };
 
@@ -113,6 +114,7 @@ impl Page for Noted {
 
 #[derive(Default)]
 pub struct Shared {
+    pub(crate) choice: Mutex<Option<Choice>>,
     pub clock: Mutex<Option<Clock>>,
     pub started: Mutex<Option<Started>>,
     pub quit: AtomicBool,

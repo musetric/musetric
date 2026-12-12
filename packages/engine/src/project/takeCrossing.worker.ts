@@ -1,36 +1,30 @@
+import {
+  type CrossedEdges,
+  crossedSpans,
+  recordedAt,
+  type RecordingPiece,
+  underWeight,
+} from '../player/recordingPieces.cross.js';
 import { type HeldRun, type HeldTake, laidStart } from './takePages.worker.js';
-
-const fadeFrames = 256;
-
-const fade = (frame: number, reach: number): number => {
-  if (frame >= reach) {
-    return 0;
-  }
-  const left = 1 - (frame + 1) / (reach + 1);
-  return left * left * (3 - 2 * left);
-};
-
-const rise = (frame: number): number => 1 - fade(frame, fadeFrames);
 
 const liesOn = (earlier: HeldRun, later: HeldRun, tempo: number): boolean =>
   Math.abs(laidStart(earlier) + earlier.frameCount * tempo - laidStart(later)) <
   1;
 
-export type UnderPiece = {
-  songStartFrame: number;
-  tempo: number;
-  frameCount: number;
+export const crossedEdges = (
+  take: Pick<HeldTake, 'runs' | 'tempo'>,
+  runIndex: number,
+): CrossedEdges => {
+  const run = take.runs[runIndex];
+  const previous = runIndex > 0 ? take.runs[runIndex - 1] : undefined;
+  const next = take.runs.at(runIndex + 1);
+  return {
+    rose: !previous || !liesOn(previous, run, take.tempo),
+    falls: !next || !liesOn(run, next, take.tempo),
+  };
 };
 
-const recordedAt = (
-  piece: UnderPiece,
-  songFrame: number,
-): number | undefined => {
-  const at = Math.round((songFrame - piece.songStartFrame) / piece.tempo);
-  return at >= 0 && at < piece.frameCount ? at : undefined;
-};
-
-export type TakeUnder<Piece extends UnderPiece> = {
+export type TakeUnder<Piece extends RecordingPiece> = {
   pieces: Piece[];
   read: (
     piece: Piece,
@@ -46,7 +40,7 @@ type Found = {
   read: (from: number, to: number) => Promise<Float32Array | undefined>;
 };
 
-type Below<Piece extends UnderPiece> = {
+type Below<Piece extends RecordingPiece> = {
   take: HeldTake;
   under: TakeUnder<Piece>;
   runIndex: number;
@@ -58,7 +52,7 @@ type Below<Piece extends UnderPiece> = {
   signal: AbortSignal;
 };
 
-const soundUnder = async <Piece extends UnderPiece>(
+const soundUnder = async <Piece extends RecordingPiece>(
   below: Below<Piece>,
   songFrames: number[],
 ): Promise<Float32Array> => {
@@ -131,7 +125,7 @@ type CrossedFrames = {
   signal: AbortSignal;
 };
 
-export const readCrossed = async <Piece extends UnderPiece>(
+export const readCrossed = async <Piece extends RecordingPiece>(
   take: HeldTake,
   under: TakeUnder<Piece>,
   runIndex: number,
@@ -140,14 +134,8 @@ export const readCrossed = async <Piece extends UnderPiece>(
   const { from, to, signal } = frames;
   const samples = take.read(runIndex, from, to);
   const run = take.runs[runIndex];
-  const previous = runIndex > 0 ? take.runs[runIndex - 1] : undefined;
-  const next = take.runs.at(runIndex + 1);
-  const rose = !previous || !liesOn(previous, run, take.tempo);
-  const falls = !next || !liesOn(run, next, take.tempo);
+  const edges = crossedEdges(take, runIndex);
   const length = run.frameCount;
-  const reach = Math.min(fadeFrames, length);
-  const headEnd = rose ? reach : 0;
-  const tailStart = Math.max(headEnd, falls ? length - reach : length);
   const end = from + samples.length;
   const below: Below<Piece> = {
     take,
@@ -157,10 +145,7 @@ export const readCrossed = async <Piece extends UnderPiece>(
       readCrossed(take, under, index, { from: first, to: last, signal }),
     signal,
   };
-  for (const [start, stop] of [
-    [0, headEnd],
-    [tailStart, length],
-  ]) {
+  for (const [start, stop] of crossedSpans(length, edges)) {
     const first = Math.max(start, from);
     const last = Math.min(stop, end);
     if (first >= last) {
@@ -172,12 +157,8 @@ export const readCrossed = async <Piece extends UnderPiece>(
     );
     const sounding = await soundUnder(below, songFrames);
     for (let frame = first; frame < last; frame += 1) {
-      const rising = rose ? rise(frame) : 1;
-      const falling =
-        falls && frame >= length - reach
-          ? fade(frame - (length - reach), reach)
-          : 1;
-      samples[frame - from] += sounding[frame - first] * (1 - rising * falling);
+      samples[frame - from] +=
+        sounding[frame - first] * underWeight(frame, length, edges);
     }
   }
   return samples;

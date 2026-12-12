@@ -1,4 +1,4 @@
-import { isWebKit } from './outputClockBasis.js';
+import { isWebKit } from '../common/webKit.js';
 
 const restMs = 30_000;
 const readLeadMs = 1000;

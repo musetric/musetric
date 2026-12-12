@@ -1,15 +1,16 @@
 use std::{
+    cell::RefCell,
     sync::{
         Arc, Mutex,
         atomic::{AtomicU32, Ordering},
-        mpsc::{self, Sender},
+        mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
 };
 
 use musetric_dsp::{
     page_window::Placement,
-    player::{Command, Transport, words},
+    player::{self, Command, Transport, words},
     render::STEM_COUNT,
 };
 
@@ -31,7 +32,7 @@ use crate::{
     output::{AudioThread, Output, SAMPLE_RATE, Started},
     pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Sound, Track},
     remote::{Card, Follower, Remote},
-    stream::OutputThread,
+    stream::{Choice, OutputThread},
     take::{Cut, END_LIMIT, Links, Recorder, TakeOrder, TakeStore},
 };
 
@@ -123,11 +124,24 @@ const fn frame_count_of(layout: &StemLayout) -> f64 {
     layout.frame_count as f64
 }
 
+fn begin_take(control: &mut Control, start: Transport) -> Result<bool, Refused> {
+    if !control.plays_elsewhere() {
+        return control.apply(Command::Transport(start)).map(|()| true);
+    }
+    log::info!("another output plays than the microphone opened with, so no take starts");
+    let pause = Command::Transport(Transport::Remote(player::Remote::Pause));
+    match control.apply(pause) {
+        Ok(()) | Err(Refused::Unmounted) => Ok(false),
+        Err(refused) => Err(refused),
+    }
+}
+
 impl Native {
     pub fn start<O: Output>(
         masters: Arc<dyn Masters>,
         page: Arc<dyn Page>,
         card: Option<Arc<dyn Card>>,
+        device_id: Option<String>,
     ) -> Result<Self, String> {
         let engine = open(SAMPLE_RATE);
         let data = Arc::new(Mutex::new(Data {
@@ -143,6 +157,8 @@ impl Native {
             shared: Arc::clone(&shared),
             page: Arc::clone(&page),
             takes: takes.clone(),
+            data: Arc::clone(&data),
+            device_id: RefCell::new(device_id),
         };
         let output = thread::Builder::new()
             .name("musetric-output".to_owned())
@@ -211,7 +227,7 @@ impl Native {
 
     #[must_use]
     pub fn remote(&self) -> Remote {
-        Remote::new(&self.data)
+        Remote::new(&self.data, self.takes.clone())
     }
 
     #[must_use]
@@ -235,6 +251,26 @@ impl Native {
     #[must_use]
     pub fn monitoring(&self) -> Arc<Monitoring> {
         Arc::clone(&self.monitoring)
+    }
+
+    pub fn choose_output(
+        &self,
+        device_id: Option<String>,
+    ) -> Result<Receiver<Result<(), String>>, String> {
+        let (answer, answered) = mpsc::channel();
+        let earlier = self
+            .shared
+            .choice
+            .lock()
+            .map_err(|_| POISONED)?
+            .replace(Choice { device_id, answer });
+        if let Some(replaced) = earlier {
+            replaced.answer.send(Ok(())).ok();
+        }
+        if let Some(output) = self.threads.first() {
+            output.thread().unpark();
+        }
+        Ok(answered)
     }
 
     pub fn command(&self, words: &[f64]) -> Result<(), String> {
@@ -276,10 +312,14 @@ impl Native {
             frame,
             pass,
         };
-        self.data(|control| control.apply(Command::Transport(start)))
-            .inspect_err(|_| {
-                self.order_take(TakeOrder::Refused { take }).ok();
-            })
+        let began = self.data(|control| begin_take(control, start));
+        let reason = match &began {
+            Ok(true) => return Ok(()),
+            Ok(false) => Cut::Output,
+            Err(_) => Cut::Engine,
+        };
+        self.order_take(TakeOrder::Refused { take, reason })?;
+        began.map(|_| ())
     }
 
     fn order_take(&self, order: TakeOrder) -> Result<(), String> {

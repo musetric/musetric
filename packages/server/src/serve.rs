@@ -22,6 +22,7 @@ use crate::{
     analysis::{
         AnalysisContext, AnalysisRunner,
         models::{ModelPins, remove_unpinned},
+        spawn_stems_sum,
     },
     blobs::clear_upload_area,
     executor_browser::{ExecutorBrowser, ExecutorBrowserOptions, find_browser},
@@ -356,6 +357,7 @@ fn create_storage(
         takes: TakeAreas::default(),
     });
     spawn_collector(Arc::clone(&storage));
+    spawn_stems_sum(Arc::clone(&storage));
     Ok(storage)
 }
 

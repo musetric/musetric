@@ -22,6 +22,7 @@ import {
 
 export type CreateWaveformRuntimeOptions = {
   port: ReturnType<typeof waveformChannel.inbound<MessagePortLike>>;
+  keepAwake: boolean;
 };
 
 type RecordingPeakPatch = Parameters<
@@ -42,8 +43,8 @@ type WaveformItem = {
 export const createWaveformRuntime = (
   options: CreateWaveformRuntimeOptions,
 ) => {
-  const { port } = options;
-  const awakeWorker = createAwakeWorker();
+  const { port, keepAwake } = options;
+  const awakeWorker = createAwakeWorker(keepAwake);
 
   const stemWaveformItems: Partial<Record<StemType, WaveformItem>> = {};
   let recordingWaveformItem: WaveformItem | undefined = undefined;

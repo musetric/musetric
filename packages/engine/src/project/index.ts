@@ -7,6 +7,7 @@ import { createLazyMount } from '@musetric/utils/cross/lazyMount';
 import { compileCapture } from '../audioSession/captureModule.js';
 import { type CapturedChunk } from '../audioSession/timedChunkPusher.cross.js';
 import { type Store } from '../common/store.js';
+import { isWebKit } from '../common/webKit.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type PlayerWindow } from '../player/protocol.cross.js';
 import { type CompileStretch } from '../player/stretchModule.js';
@@ -219,6 +220,7 @@ export const createEngineProject = (
         stretchModule,
         captureModule,
         sampleRate: runtimeSampleRate,
+        keepAwake: isWebKit(),
       });
 
       return bootPromise.promise;

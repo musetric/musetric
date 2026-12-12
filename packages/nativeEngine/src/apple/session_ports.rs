@@ -11,9 +11,14 @@ use objc2_avf_audio::{
 };
 use objc2_foundation::{NSNotificationCenter, NSString};
 
-use super::{error::AudioError, observer::Observer, session::keep_category};
+use super::{
+    error::AudioError,
+    observer::Observer,
+    port::{BLUETOOTH_KINDS, kind_of_output},
+    session::keep_category,
+};
+use crate::monitoring::OutputKind;
 
-const BLUETOOTH_PORTS: [&str; 3] = ["BluetoothA2DPOutput", "BluetoothHFP", "BluetoothLE"];
 const BLUETOOTH_SUFFIX: &str = " (Bluetooth)";
 const ACTIVATED: &str = "MusetricAudioSessionActivated";
 
@@ -33,7 +38,7 @@ fn port_of(port: &AVAudioSessionPortDescription) -> SessionPort {
     let kind = unsafe { port.portType() }.to_string();
     SessionPort {
         id: unsafe { port.UID() }.to_string(),
-        label: if BLUETOOTH_PORTS.contains(&kind.as_str()) {
+        label: if BLUETOOTH_KINDS.contains(&kind.as_str()) {
             format!("{name}{BLUETOOTH_SUFFIX}")
         } else {
             name
@@ -63,6 +68,17 @@ pub fn list() -> Result<Ports, AudioError> {
         current_input,
         outputs,
     })
+}
+
+#[must_use]
+pub fn output_kind(id: &str) -> Option<OutputKind> {
+    let session = unsafe { AVAudioSession::sharedInstance() };
+    let route = unsafe { session.currentRoute() };
+    unsafe { route.outputs() }
+        .to_vec()
+        .iter()
+        .find(|port| unsafe { port.UID() }.to_string() == id)
+        .map(|port| kind_of_output(&unsafe { port.portType() }.to_string()))
 }
 
 fn activated() -> Retained<NSString> {

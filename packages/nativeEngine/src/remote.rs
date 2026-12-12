@@ -1,5 +1,5 @@
 use std::{
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex, Weak, mpsc::Sender},
     time::Instant,
 };
 
@@ -8,21 +8,32 @@ use musetric_dsp::player::{
     words::{self, Place},
 };
 
-use crate::{Refused, output::SAMPLE_RATE, pages::Data};
+use crate::{
+    Refused,
+    output::SAMPLE_RATE,
+    pages::Data,
+    take::{Cut, TakeOrder},
+};
 
 const DRIFT_SECONDS: f64 = 0.2;
 const SPEED_STEP: f64 = 0.02;
 
 #[derive(Clone)]
-pub struct Remote(Weak<Mutex<Data>>);
+pub struct Remote {
+    data: Weak<Mutex<Data>>,
+    takes: Sender<TakeOrder>,
+}
 
 impl Remote {
-    pub(crate) fn new(data: &Arc<Mutex<Data>>) -> Self {
-        Self(Arc::downgrade(data))
+    pub(crate) fn new(data: &Arc<Mutex<Data>>, takes: Sender<TakeOrder>) -> Self {
+        Self {
+            data: Arc::downgrade(data),
+            takes,
+        }
     }
 
     fn order(&self, order: player::Remote) -> Result<(), Refused> {
-        let held = self.0.upgrade().ok_or(Refused::Closed)?;
+        let held = self.data.upgrade().ok_or(Refused::Closed)?;
         let mut data = held.lock().map_err(|_| Refused::Closed)?;
         data.control
             .apply(Command::Transport(Transport::Remote(order)))
@@ -41,6 +52,13 @@ impl Remote {
             Ok(()) | Err(Refused::Unmounted | Refused::Closed) => (),
             Err(refused) => log::error!("the song did not stop for the system: {refused}"),
         }
+    }
+
+    pub fn lose_output(&self) -> Result<(), Refused> {
+        self.pause()?;
+        self.takes
+            .send(TakeOrder::Cut(Cut::Output, None))
+            .map_err(|_| Refused::Closed)
     }
 
     pub fn toggle(&self) -> Result<(), Refused> {
