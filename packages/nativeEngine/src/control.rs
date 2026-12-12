@@ -72,6 +72,8 @@ pub struct Control {
     sample_rate: u32,
     microphone: Option<Readiness>,
     round_trip: RoundTrip,
+    output: Option<String>,
+    microphone_output: Option<String>,
     spare: Vec<Vec<f32>>,
     refusals: Vec<Refusal>,
     lost_refusals: usize,
@@ -90,6 +92,8 @@ impl Control {
             sample_rate,
             microphone: None,
             round_trip: RoundTrip::Free,
+            output: None,
+            microphone_output: None,
             spare: Vec::new(),
             refusals: Vec::new(),
             lost_refusals: 0,
@@ -221,11 +225,28 @@ impl Control {
         true
     }
 
+    pub(crate) fn set_output(&mut self, device_id: Option<String>) {
+        if self.microphone_output.is_none() {
+            self.microphone_output.clone_from(&device_id);
+        }
+        self.output = device_id;
+    }
+
+    pub(crate) fn pair_microphone(&mut self) {
+        self.microphone_output.clone_from(&self.output);
+    }
+
+    pub(crate) fn plays_elsewhere(&self) -> bool {
+        let paired = self.microphone_output.as_ref().zip(self.output.as_ref());
+        self.microphone.is_some() && paired.is_some_and(|(before, now)| before != now)
+    }
+
     pub fn set_capture(&mut self, capture: Option<Box<Capture>>) -> Result<(), Refused> {
         let microphone = capture.as_ref().map(|opened| opened.readiness());
         self.send(Change::Capture(capture))?;
         self.microphone = microphone;
         self.round_trip = RoundTrip::Free;
+        self.microphone_output = None;
         Ok(())
     }
 

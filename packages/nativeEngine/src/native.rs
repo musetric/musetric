@@ -10,7 +10,7 @@ use std::{
 
 use musetric_dsp::{
     page_window::Placement,
-    player::{Command, Transport, words},
+    player::{self, Command, Transport, words},
     render::STEM_COUNT,
 };
 
@@ -124,6 +124,18 @@ const fn frame_count_of(layout: &StemLayout) -> f64 {
     layout.frame_count as f64
 }
 
+fn begin_take(control: &mut Control, start: Transport) -> Result<bool, Refused> {
+    if !control.plays_elsewhere() {
+        return control.apply(Command::Transport(start)).map(|()| true);
+    }
+    log::info!("another output plays than the microphone opened with, so no take starts");
+    let pause = Command::Transport(Transport::Remote(player::Remote::Pause));
+    match control.apply(pause) {
+        Ok(()) | Err(Refused::Unmounted) => Ok(false),
+        Err(refused) => Err(refused),
+    }
+}
+
 impl Native {
     pub fn start<O: Output>(
         masters: Arc<dyn Masters>,
@@ -145,6 +157,7 @@ impl Native {
             shared: Arc::clone(&shared),
             page: Arc::clone(&page),
             takes: takes.clone(),
+            data: Arc::clone(&data),
             device_id: RefCell::new(device_id),
         };
         let output = thread::Builder::new()
@@ -299,10 +312,14 @@ impl Native {
             frame,
             pass,
         };
-        self.data(|control| control.apply(Command::Transport(start)))
-            .inspect_err(|_| {
-                self.order_take(TakeOrder::Refused { take }).ok();
-            })
+        let began = self.data(|control| begin_take(control, start));
+        let reason = match &began {
+            Ok(true) => return Ok(()),
+            Ok(false) => Cut::Output,
+            Err(_) => Cut::Engine,
+        };
+        self.order_take(TakeOrder::Refused { take, reason })?;
+        began.map(|_| ())
     }
 
     fn order_take(&self, order: TakeOrder) -> Result<(), String> {

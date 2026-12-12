@@ -183,7 +183,7 @@ export const createEngineRecorder = (
   const openSessionMicrophone = async (session: RecordingSession) => {
     const { microphoneDeviceId } = store.get();
     try {
-      let microphone = await openKnownMicrophone(
+      const microphone = await openKnownMicrophone(
         audioSession,
         microphoneDeviceId,
       );
@@ -194,15 +194,22 @@ export const createEngineRecorder = (
       }
 
       const devices = await audioSession.enumerateDevices();
-      if (microphoneDeviceId === undefined) {
-        microphone = await resolvePreferredMicrophone({
-          audioSession,
-          microphone,
-          devices,
-        });
-        session.microphone = microphone;
+      if (microphoneDeviceId !== undefined) {
+        return { microphone, devices };
       }
-      return { microphone, devices };
+      const preferred = await resolvePreferredMicrophone({
+        audioSession,
+        microphone,
+        devices,
+      });
+      session.microphone = preferred;
+      return {
+        microphone: preferred,
+        devices:
+          preferred === microphone
+            ? devices
+            : await audioSession.enumerateDevices(),
+      };
     } catch (error) {
       if (reportMicrophoneFailure(store, audioSession, error)) {
         return undefined;

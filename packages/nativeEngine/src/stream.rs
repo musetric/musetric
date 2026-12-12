@@ -1,7 +1,7 @@
 use std::{
     cell::RefCell,
     num::NonZeroI32,
-    sync::{Arc, atomic::Ordering, mpsc::Sender},
+    sync::{Arc, Mutex, atomic::Ordering, mpsc::Sender},
     thread,
     time::{Duration, Instant},
 };
@@ -11,9 +11,10 @@ use musetric_dsp::player::Load;
 use crate::{
     messenger::{Clock, Page, Shared},
     output::{
-        AudioThread, Failure, Output, OutputChange, Position, SAMPLE_RATE, Started, frames_to_f64,
-        nanos_to_frames,
+        AudioThread, Failure, Granted, Output, OutputChange, Position, SAMPLE_RATE, Started,
+        frames_to_f64, nanos_to_frames,
     },
+    pages::Data,
     take::{Cut, TakeOrder},
 };
 
@@ -250,6 +251,41 @@ fn take_over<O: Output>(output: &O, audio: &AudioThread, heard: Option<Heard>) -
     }
 }
 
+struct Opened<O> {
+    output: O,
+    opening: u64,
+    audio: AudioThread,
+    failure: Failure,
+}
+
+impl<O: Output> Opened<O> {
+    fn start(self, heard: Option<Heard>, passed: Vec<String>) -> Stream<O> {
+        let Self {
+            output,
+            opening,
+            audio,
+            failure,
+        } = self;
+        let Taken { base, delay } = take_over(&output, &audio, heard);
+        Stream {
+            output,
+            opening,
+            audio,
+            failure,
+            progress: Progress::new(),
+            sounds: Instant::now() + Duration::from_secs_f64(delay / f64::from(SAMPLE_RATE)),
+            base,
+            heard,
+            earlier_underruns: 0,
+            underruns: 0,
+            keeps_buffer: false,
+            passed,
+            lost: None,
+            silence: None,
+        }
+    }
+}
+
 struct Told {
     code: NonZeroI32,
     change: OutputChange,
@@ -279,6 +315,7 @@ pub(crate) struct OutputThread {
     pub(crate) shared: Arc<Shared>,
     pub(crate) page: Arc<dyn Page>,
     pub(crate) takes: Sender<TakeOrder>,
+    pub(crate) data: Arc<Mutex<Data>>,
     pub(crate) device_id: RefCell<Option<String>>,
 }
 
@@ -341,8 +378,11 @@ impl OutputThread {
             && !self.quits()
             && !self.rests::<O>()
         {
-            let failed = match self.open_attempt(*attempt, heard, rest.is_empty()) {
-                Ok(found) => return Ok(Stream { passed, ..found }),
+            let failed = match self.open_attempt::<O>(*attempt, heard, rest.is_empty()) {
+                Ok(opened) => {
+                    loss.stopped |= self.meet_output(opened.output.granted());
+                    return Ok(opened.start(heard, passed));
+                }
                 Err(failed) => failed,
             };
             if !failed.reopens {
@@ -379,7 +419,7 @@ impl OutputThread {
         attempt: O::Attempt,
         heard: Option<Heard>,
         last: bool,
-    ) -> Result<Stream<O>, Failed> {
+    ) -> Result<Opened<O>, Failed> {
         let audio = self.audio.next_turn();
         let failure = Failure::of_this_thread();
         let opening = self.shared.openings.fetch_add(1, Ordering::AcqRel) + 1;
@@ -422,22 +462,11 @@ impl OutputThread {
                 Ok(()) | Err(Waited::Late(_)) => {}
             }
         }
-        let Taken { base, delay } = take_over(&output, &audio, heard);
-        Ok(Stream {
+        Ok(Opened {
             output,
             opening,
             audio,
             failure,
-            progress: Progress::new(),
-            sounds: Instant::now() + Duration::from_secs_f64(delay / f64::from(SAMPLE_RATE)),
-            base,
-            heard,
-            earlier_underruns: 0,
-            underruns: 0,
-            keeps_buffer: false,
-            passed: Vec::new(),
-            lost: None,
-            silence: None,
         })
     }
 
@@ -486,7 +515,7 @@ impl OutputThread {
             Some(before) => before.again(found),
             None => Loss::now(found),
         });
-        stream.audio.leave_turn();
+        self.leave(&stream.audio);
         let change = told.map_or(OutputChange::Unknown, |found| found.change);
         let stopped = failed && self.meet_change(change);
         let Some(found) = loss else {
@@ -498,6 +527,21 @@ impl OutputThread {
         };
         drop(stream.output);
         self.open_again(closed, found.stopping(stopped))
+    }
+
+    fn leave(&self, audio: &AudioThread) {
+        audio.leave_turn();
+        if let Ok(mut data) = self.data.lock() {
+            data.control.set_output(None);
+        }
+    }
+
+    fn meet_output(&self, granted: &Granted) -> bool {
+        let elsewhere = self.data.lock().is_ok_and(|mut data| {
+            data.control.set_output(granted.device_id.clone());
+            data.control.plays_elsewhere()
+        });
+        elsewhere && self.meet_opening(OutputChange::TakenOver)
     }
 
     fn meet_opening(&self, change: OutputChange) -> bool {
@@ -545,7 +589,7 @@ impl OutputThread {
             heard: stream.heard,
             underruns: stream.all_underruns(),
         };
-        stream.audio.leave_turn();
+        self.leave(&stream.audio);
         let stopped = self.meet_change(OutputChange::TakenOver);
         drop(stream.output);
         if self.rests::<O>() {

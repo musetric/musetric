@@ -3,8 +3,8 @@ import {
   type EngineAudioSession,
   type EngineMicrophone,
 } from '../../audioSession/engineAudioSession.js';
-import { createStore } from '../../common/store.js';
-import { initialEngineState } from '../../ownState.js';
+import { createStore, type Store } from '../../common/store.js';
+import { type EngineStoreState, initialEngineState } from '../../ownState.js';
 import { type EngineProject } from '../../project/index.js';
 import { createWorkletInput } from '../input.js';
 import { type EnginePlayback } from '../playback.js';
@@ -24,10 +24,16 @@ export type RecorderHarness = {
   recorder: EngineRecorder;
   finished: number[];
   started: () => number;
+  store: Store<EngineStoreState>;
 };
+
+export type HarnessSession = (
+  microphone: EngineMicrophone,
+) => Partial<EngineAudioSession>;
 
 export const createRecorderHarness = (
   playback: Partial<EnginePlayback>,
+  createSession: HarnessSession = () => ({}),
 ): RecorderHarness => {
   const microphone: EngineMicrophone = {
     getSettings: () => ({}),
@@ -43,6 +49,7 @@ export const createRecorderHarness = (
     readMicrophoneDenial: () => undefined,
     canOpenMicrophoneSettings: () => false,
     openMicrophoneSettings: noop,
+    ...createSession(microphone),
   };
   const outputClock: EngineOutputClock = {
     read: () => undefined,
@@ -66,6 +73,7 @@ export const createRecorderHarness = (
       return Promise.resolve();
     },
   });
+  const store = createStore<EngineStoreState>(initialEngineState);
   const position = createEnginePosition();
   const enginePlayback = {
     ...createEngineStubPlayback(position),
@@ -85,12 +93,12 @@ export const createRecorderHarness = (
     sampleRate: 48000,
     outputClock,
     audioSession,
-    store: createStore(initialEngineState),
+    store,
     position,
     seeks: createEngineSeeks(),
     endTake: noop,
     getProject: () => project,
     getEnginePlayback: () => enginePlayback,
   });
-  return { recorder, finished, started: () => started };
+  return { recorder, finished, started: () => started, store };
 };
