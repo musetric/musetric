@@ -94,7 +94,7 @@ pub(super) fn reopens(code: NonZeroI32) -> bool {
     code == HEARS
 }
 
-pub(super) const fn change(code: NonZeroI32) -> OutputChange {
+pub(super) const fn change_unopened(code: NonZeroI32) -> OutputChange {
     match code {
         GONE => OutputChange::Gone,
         TAKEN_OVER => OutputChange::TakenOver,
@@ -250,9 +250,7 @@ fn watch_port(side: Side, opened: Port, failure: Failure) -> Observer {
                 "the {} was {opened}, and now: {next}, for the reason {reason:?}",
                 side.name
             );
-            if failure.code() != Some(GONE) {
-                failure.report((side.loss)(reason));
-            }
+            failure.report((side.loss)(reason));
         }
     };
     let name = unsafe { AVAudioSessionRouteChangeNotification };
