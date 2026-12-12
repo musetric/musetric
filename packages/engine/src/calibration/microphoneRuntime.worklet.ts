@@ -1,5 +1,6 @@
 import {
   calibrationClickCount,
+  CalibrationEventKind,
   calibrationEvents,
   calibrationInput,
   calibrationNames,
@@ -21,12 +22,6 @@ import {
   type RecordingLatencyCalibrationPeak,
   type RecordingLatencyCalibrationStart,
 } from './protocol.cross.js';
-
-const level = 1;
-const heard = 2;
-const closed = 3;
-const done = 4;
-const failed = 5;
 
 const readNames = <Name extends string>(
   text: string,
@@ -135,7 +130,7 @@ export const createMicrophoneCalibrationRuntime = (
 
   type ReadEvent = (words: Float64Array, at: number) => number;
   const readers: ReadEvent[] = [];
-  readers[level] = (words, at) => {
+  readers[CalibrationEventKind.Level] = (words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- the level meter, every 10 ms while calibrating
     port.methods.level({
       clickIndex: words[at + 1],
@@ -144,7 +139,7 @@ export const createMicrophoneCalibrationRuntime = (
     });
     return at + 4;
   };
-  readers[heard] = (words, at) => {
+  readers[CalibrationEventKind.Heard] = (words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once per click, when it is heard
     port.methods.heard({
       clickIndex: words[at + 1],
@@ -153,7 +148,7 @@ export const createMicrophoneCalibrationRuntime = (
     });
     return at + 7;
   };
-  readers[closed] = (words, at) => {
+  readers[CalibrationEventKind.Closed] = (words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once per click, when its window closes
     port.methods.closed({
       clickIndex: words[at + 1],
@@ -162,7 +157,7 @@ export const createMicrophoneCalibrationRuntime = (
     });
     return at + 7;
   };
-  readers[done] = (words, at) => {
+  readers[CalibrationEventKind.Done] = (words, at) => {
     const count = words[at + 1];
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the calibration ends
     const { outcome, end } = readOutcome(words, at + 2 + count);
@@ -174,7 +169,7 @@ export const createMicrophoneCalibrationRuntime = (
     release();
     return end;
   };
-  readers[failed] = (_words, at) => {
+  readers[CalibrationEventKind.Failed] = (_words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the calibration fails
     port.methods.failed({
       message: 'The input of the calibration is not finite',
