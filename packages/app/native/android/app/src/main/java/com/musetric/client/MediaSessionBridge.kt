@@ -90,7 +90,7 @@ internal class MediaSessionBridge(
     object : BroadcastReceiver() {
       override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
-          pauseBeforeSpeaker()
+          stopForGoneOutput()
           return
         }
         when (intent.getStringExtra(COMMAND_EXTRA)) {
@@ -230,8 +230,13 @@ internal class MediaSessionBridge(
 
   private fun pause() = send(PAUSE_COMMAND)
 
-  private fun pauseBeforeSpeaker() {
-    if (shown?.playing == true) {
+  private fun stopForGoneOutput() {
+    if (shown?.playing != true) {
+      return
+    }
+    if (NativeEngine.open) {
+      NativeEngine.loseOutput()
+    } else {
       pause()
     }
   }

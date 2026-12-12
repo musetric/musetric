@@ -45,6 +45,7 @@ use rtrb::RingBuffer;
 #[cfg(target_os = "android")]
 pub use aaudio::{
     AAudio as System, AAudioFastInput as SystemFastInput, AAudioInput as SystemInput,
+    follow_outputs,
 };
 #[cfg(target_os = "macos")]
 pub use apple::microphone::CoreAudioInput as SystemInput;

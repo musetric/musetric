@@ -214,7 +214,7 @@ impl Native {
 
     #[must_use]
     pub fn remote(&self) -> Remote {
-        Remote::new(&self.data)
+        Remote::new(&self.data, self.takes.clone())
     }
 
     #[must_use]
