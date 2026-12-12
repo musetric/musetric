@@ -79,6 +79,16 @@ fn kind_of(device: Device) -> String {
     )
 }
 
+fn is_gone(device: Device) -> bool {
+    !is_alive(device).unwrap_or(false)
+}
+
+fn report_gone(device: Device, failure: &Failure) {
+    if is_gone(device) {
+        failure.report(GONE);
+    }
+}
+
 fn find_loss(device: Device, opened_rate: f64) -> Option<NonZeroI32> {
     match (is_alive(device), sample_rate(device)) {
         (Ok(true), Ok(rate)) if (rate - opened_rate).abs() < SAME_RATE => None,
@@ -220,6 +230,7 @@ pub(super) struct Route {
     pub(super) is_mono: bool,
     pub(super) widest_buffer: u32,
     _listeners: [PropertyListener<Handler>; 2],
+    failure: Failure,
 }
 
 impl Route {
@@ -229,6 +240,26 @@ impl Route {
         if rate <= 0.0 {
             return Err(AudioError::Unexpected(NO_RATE));
         }
+        Self::open_device(device, rate, buffer_frames, failure)
+    }
+
+    fn open_device(
+        device: Device,
+        rate: f64,
+        buffer_frames: u32,
+        failure: Failure,
+    ) -> Result<(Self, Unit), AudioError> {
+        let opening = failure.clone();
+        Self::set_up(device, rate, buffer_frames, failure)
+            .inspect_err(|_| report_gone(device, &opening))
+    }
+
+    fn set_up(
+        device: Device,
+        rate: f64,
+        buffer_frames: u32,
+        failure: Failure,
+    ) -> Result<(Self, Unit), AudioError> {
         let latency_frames = output_latency_frames(device)?;
         log::info!(
             "the output device {device} of the kind {} runs at {rate} Hz and is heard {latency_frames} frames after the stamp",
@@ -245,8 +276,9 @@ impl Route {
             widest_buffer,
             _listeners: [
                 watch_loss(device, rate, failure.clone())?,
-                watch_default(device, failure)?,
+                watch_default(device, failure.clone())?,
             ],
+            failure,
         };
         route.set_buffer_frames(buffer_frames)?;
         let unit = Unit::new(SUBTYPE)?;
@@ -260,15 +292,20 @@ impl Route {
         if change != OutputChange::TakenOver {
             return change;
         }
-        if !is_alive(device).unwrap_or(false) {
+        if is_gone(device) {
             return OutputChange::Gone;
         }
         log::info!("the device {device} is still there, so another output took over");
         change
     }
 
+    pub(super) fn report_gone(&self) {
+        report_gone(self.device, &self.failure);
+    }
+
     pub(super) fn buffer_frames(&self) -> Result<u32, AudioError> {
-        Ok(stream_frames(buffer_frames(self.device)?, self.rate))
+        let frames = buffer_frames(self.device).inspect_err(|_| self.report_gone())?;
+        Ok(stream_frames(frames, self.rate))
     }
 
     pub(super) fn set_buffer_frames(&self, stream_frames: u32) -> Result<(), AudioError> {
@@ -277,5 +314,38 @@ impl Route {
             self.device,
             whole_frames(frames).clamp(*self.buffers.start(), *self.buffers.end()),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::apple::coreaudio::system_devices;
+
+    const NO_LONGER_THERE: Device = Device::MAX;
+
+    #[test]
+    fn an_opening_that_fails_on_a_dead_device_tells_that_it_is_gone() {
+        let failure = Failure::of_this_thread();
+
+        let opened = Route::open_device(NO_LONGER_THERE, 48_000.0, 256, failure.clone());
+
+        assert!(opened.is_err());
+        assert_eq!(
+            failure.code().map(change_unopened),
+            Some(OutputChange::Gone)
+        );
+    }
+
+    #[test]
+    fn a_device_that_is_still_there_is_not_told_as_gone() {
+        let failure = Failure::of_this_thread();
+
+        let devices = system_devices().ok().expect("the HAL lists its devices");
+        for device in devices {
+            report_gone(device, &failure);
+        }
+
+        assert_eq!(failure.code(), None);
     }
 }

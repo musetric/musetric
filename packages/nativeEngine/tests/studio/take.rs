@@ -362,6 +362,14 @@ fn stops_with_the_song_for_another_output_chosen_and_keeps_the_microphone() {
 }
 
 #[test]
+fn stops_with_the_song_when_the_system_says_its_output_is_gone() {
+    let session = record::<74>();
+    let remote = session.studio.native.remote();
+    remote.lose_output().expect("the order is taken");
+    session.stops_with_the_song_and_keeps_the_microphone();
+}
+
+#[test]
 fn stops_for_a_page_that_is_silent_for_ten_seconds() {
     let opened = Instant::now();
     let session = record::<19>();

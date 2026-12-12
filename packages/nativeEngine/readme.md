@@ -238,8 +238,11 @@ full queue.
 - `clear` is called when the song is closed or another one is, and when the engine
   closes, as it does with its window, or is opened anew.
 
-On Android the app gives the first the media session's orders, the losses of the
-audio focus and a Pause when headphones go, before the sound turns to the speaker.
+On Android the app gives the first the media session's orders and the losses of the
+audio focus. When the system says that the sound is about to turn to the speaker
+(`ACTION_AUDIO_BECOMING_NOISY`, as headphones go), the app stops the song through
+`Remote::lose_output` before it turns, and a take that runs is cut with
+`Cut::Output`, as for an output that is gone.
 The second goes to the media session and its notification, whose title comes from
 the page.
 
@@ -455,6 +458,8 @@ call into the platform's interface, and `lib.rs` names it `System`:
   code alone when `open` failed, so that no output is there to ask. Where the code
   leaves open which of the first two it was, as a Mac's changed default does, the
   answer is `TakenOver`: a take stops for both.
+  Only what was reported by the time `open` returns counts, so a platform whose
+  calls can fail before its notice of the loss comes asks for itself and reports it.
 - A `Position` says which frame of the stream is heard at which moment of the
   platform's monotonic clock, the one `clock_nanos` reads, and how many frames were
   written by when. It goes on while only silence is rendered, and every frame it
@@ -491,6 +496,21 @@ Ultra wakes its audio thread up to 5.5 ms late now and then, which the two
 bursts of 2 ms of its MMAP stream did not cover.
 Since a data callback can come after `AAudioStream_close` returned, what it reads
 is never freed and gives silence from then on.
+AAudio disconnects a stream both when its device goes and when another output takes
+over, as when headphones are plugged in, so `change` asks the app whether the
+device the stream opened on stays among the system's outputs (`follow_outputs`):
+`Gone` when it does not, `TakenOver` when it does, and `Unknown` for any other loss
+or when the app does not answer in 300 ms. The device is the one read at the open:
+after the disconnect a Legacy stream, as on the OnePlus 9RT, already names the
+device that took over. The system can take a pulled device off its list only after
+the disconnect, about 20 ms later on the 9RT, and the app does not wait for it. It
+also takes a device for gone when `ACTION_AUDIO_BECOMING_NOISY` came before the
+disconnect, and for one that stays when another output was added within the last
+second. A device it took for one that stays and that then leaves the list stops the
+song through `Remote::lose_output` before the new output is open.
+A stream that opened and does not start asks the same before it is closed, and when
+its device is gone reports the module's own code, which `change_unopened` knows.
+One that does not open at all names no device.
 `cores.rs` keeps its audio thread on the cores with at least half the capacity
 of the fastest one, and while the player stretches the song on the fastest
 alone: on the others the Galaxy S24 Ultra keeps too low a clock for it, and on
@@ -517,10 +537,15 @@ underruns, so the thread takes one when the stream's clock falls behind the
 performance counter by more than half a period between two groups of 8 readings.
 A stream on the default is lost when the system names another default output, so
 that the next one opens there, as `apple/device.rs` does on a Mac; a stream on a
-chosen output does not follow the default, and is lost with its device. The
-arithmetic of its periods, `periods.rs`, builds and is tested on every system. The
-output's thread, which a lost stream has to wake, is parked, so there it reads the
-position 32 times a second.
+chosen output does not follow the default, and is lost with its device. What became
+of the output is its state in Windows: one that is unplugged, disabled or removed is
+gone, and one that is still active when the default moved was taken over. An output
+that is still active when its stream fails, as after a change of its format, stays
+`Unknown`. An opening that fails leaves no output to ask, so the audio thread asks
+before it returns and reports an output that is gone by a code of its own.
+The arithmetic of its periods, `periods.rs`, builds and is tested on every system.
+The output's thread, which a lost stream has to wake, is parked, so there it reads
+the position 32 times a second.
 
 On macOS and iOS it is `apple/output.rs`, over the system's output unit, which takes
 48 kHz and converts to the rate of the device. What only one of them has is in a
@@ -532,8 +557,11 @@ output know neither:
   all that the engine sets of it. A device that dies is gone, and so is one that the
   system leaves as its default when it is dead by the time the engine asks, as it is
   when a plug is pulled; a default that moves while the device is still alive, chosen by
-  hand or by the system for headphones that come, took over. A listener of a device
-  that is gone goes with it, so the HAL's answer that the device is no more,
+  hand or by the system for headphones that come, took over. A device can die while
+  it is being set up, and a call can then fail before the HAL's notice comes, so
+  every opening that fails asks whether its device is still alive, by the id it
+  began with: the default may already be the next one. A listener of a device that
+  is gone goes with it, so the HAL's answer that the device is no more,
   `kAudioHardwareBadObjectError`, is no failure to stop listening.
 - `apple/session.rs` on an iPhone: the app's audio session, which the engine alone
   configures and which is active while the stream is open. `category` is the one place
@@ -644,7 +672,9 @@ there, and the next cycle begins a run at that rate, which the capture converts 
 it converts the first. What it cannot read it reads again for 40 ms, less than a
 listener being closed waits for: a rate or a latency it still cannot read fails the
 input, as does a device found gone meanwhile. Cycles of the new rate that come
-before the listener hears of it stay in the old run.
+before the listener hears of it stay in the old run. The HAL's answer that a device
+is no more, `kAudioHardwareBadDeviceError`, is no failure to stop or release the
+microphone.
 
 On iOS it is `apple/remote_input.rs`: bus 1 of the output's own RemoteIO unit, with
 no voice processing, so that both directions run on one IO cycle and one sample

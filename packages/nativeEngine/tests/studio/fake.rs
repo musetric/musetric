@@ -26,7 +26,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 74;
+const STAGES: usize = 75;
 pub(crate) const MICROPHONE: u64 = 1;
 pub(crate) const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
@@ -39,12 +39,14 @@ const NEXT_RUN: Run = Run {
     ..FIRST_RUN
 };
 const SONG_FRAMES: f64 = 4_800_000.0;
+const STANDSTILL: Duration = Duration::from_mins(2);
 pub(crate) const CODE: f32 = 1.0 / 8_388_608.0;
 pub(crate) const UNPLUGGED: NonZeroI32 = NonZeroI32::new(-899).unwrap();
 pub(crate) const GONE: NonZeroI32 = NonZeroI32::new(-900).unwrap();
 pub(crate) const TAKEN_OVER: NonZeroI32 = NonZeroI32::new(-901).unwrap();
 
 pub(crate) struct Stage {
+    taken: AtomicBool,
     log: Mutex<Vec<&'static str>>,
     pub(crate) failure: Mutex<Option<Failure>>,
     written: AtomicI64,
@@ -77,6 +79,7 @@ pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
 impl Stage {
     const fn new() -> Self {
         Self {
+            taken: AtomicBool::new(false),
             log: Mutex::new(Vec::new()),
             failure: Mutex::new(None),
             written: AtomicI64::new(0),
@@ -186,13 +189,32 @@ pub(crate) fn frame_at(nanos: i64) -> f64 {
 
 pub(crate) fn wait_for<T>(what: &str, find: impl Fn() -> Option<T>) -> T {
     let deadline = Instant::now() + Duration::from_secs(10);
+    wait_while(what, || Instant::now() < deadline, find)
+}
+
+pub(crate) fn wait_in_song<T>(
+    stage: &Stage,
+    frames: usize,
+    what: &str,
+    find: impl Fn() -> Option<T>,
+) -> T {
+    let last = stage.played_frames() + frames;
+    let standstill = Instant::now() + STANDSTILL;
+    wait_while(
+        what,
+        || stage.played_frames() < last && Instant::now() < standstill,
+        find,
+    )
+}
+
+fn wait_while<T>(what: &str, waits: impl Fn() -> bool, find: impl Fn() -> Option<T>) -> T {
     iter::repeat_with(|| {
         thread::sleep(Duration::from_millis(1));
-        find()
+        let on = waits();
+        (on, find())
     })
-    .take_while(|_| Instant::now() < deadline)
-    .flatten()
-    .next()
+    .take_while(|(on, found)| *on || found.is_some())
+    .find_map(|(_, found)| found)
     .unwrap_or_else(|| panic!("{what} never came"))
 }
 
@@ -534,6 +556,10 @@ pub(crate) struct Studio<const N: usize> {
 
 impl<const N: usize> Studio<N> {
     pub(crate) fn open() -> Self {
+        assert!(
+            !STAGE[N].taken.swap(true, SeqCst),
+            "another test took stage {N}: give this one a stage of its own"
+        );
         let page = Arc::new(Listener::default());
         let posted = Arc::clone(&page) as Arc<dyn Page>;
         let native = Native::start::<Speaker<N>>(Arc::new(Silence), posted, None, None)
