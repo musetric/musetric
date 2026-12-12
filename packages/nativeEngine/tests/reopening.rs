@@ -122,6 +122,7 @@ mod tests {
         script: Mutex<VecDeque<Kind>>,
         rest: Mutex<Kind>,
         delay: Mutex<f64>,
+        early: Mutex<f64>,
         change: Mutex<OutputChange>,
         failure: Mutex<Option<Failure>>,
         streams: Mutex<Vec<Arc<Mutex<Heard>>>>,
@@ -133,6 +134,7 @@ mod tests {
                 script: Mutex::new(VecDeque::new()),
                 rest: Mutex::new(Kind::Placed),
                 delay: Mutex::new(DELAY),
+                early: Mutex::new(0.0),
                 change: Mutex::new(OutputChange::Unknown),
                 failure: Mutex::new(None),
                 streams: Mutex::new(Vec::new()),
@@ -321,7 +323,8 @@ mod tests {
             let ahead = S::REST.map_or(0.0, |_| heard.delay / FRAMES_PER_MS * 1_000_000.0);
             let nanos = now + ahead as i64;
             let opened = heard.opened * 1_000_000.0;
-            let frame = (float(nanos) - opened) / 1_000_000.0 * FRAMES_PER_MS - heard.delay;
+            let early = *locked(&S::stage().early) - heard.delay;
+            let frame = (float(nanos) - opened) / 1_000_000.0 * FRAMES_PER_MS + early;
             let written = i64::try_from(heard.samples.len()).ok()?;
             let placed = matches!(heard.kind, Kind::Placed | Kind::Brief);
             (placed && frame >= 0.0).then_some(Position {
@@ -701,6 +704,32 @@ mod tests {
         thread::sleep(Duration::from_millis(300));
         drop(native);
         seen.hears_of_the_return_first(stage);
+    }
+
+    scene!(Stepping);
+
+    #[test]
+    fn tells_the_page_at_once_of_a_clock_that_left_its_line() {
+        let stage = Stepping::stage();
+        let (native, seen) = start::<Stepping>(DELAY);
+        let line = || {
+            let clock = last_before(&locked(&seen.clocks), now_ms()).expect("a clock is told");
+            clock.frame - float(clock.nanos) / 1_000_000.0 * FRAMES_PER_MS
+        };
+        let start = line();
+        let mut waited = 0.0;
+        for early in [960.0, 0.0].repeat(6) {
+            *locked(&stage.early) = early;
+            let left = now_ms();
+            wait_until("the page has the clock", || {
+                (line() - start - early).abs() < FRAMES_PER_MS
+            });
+            waited += now_ms() - left;
+            thread::sleep(Duration::from_millis(130));
+        }
+        drop(native);
+        let mean = waited / 12.0;
+        assert!(mean < 35.0, "the page waits {mean} ms for a clock");
     }
 
     fn rest_and_play<S: Scene>(delay: f64) {

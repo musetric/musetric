@@ -12,6 +12,7 @@ use std::{
     num::NonZeroI32,
     ptr,
     sync::{Mutex, OnceLock, PoisonError},
+    time::Duration,
 };
 
 use musetric_dsp::player::Load;
@@ -28,6 +29,7 @@ use crate::{
     scheduler::{self, Kernel},
 };
 
+const REST: Duration = Duration::from_secs(30);
 const START_BURSTS: i32 = 2;
 const START_FRAMES: i32 = 288;
 const SET_CHANNEL_MASK: &CStr = c"AAudioStreamBuilder_setChannelMask";
@@ -180,6 +182,7 @@ pub struct AAudio {
     driven: &'static Driven,
     granted: Granted,
     cores: Option<FastCores>,
+    started_nanos: i64,
 }
 
 struct Builder(*mut sys::AAudioStreamBuilder);
@@ -288,6 +291,8 @@ impl Output for AAudio {
         },
     ];
 
+    const REST: Option<Duration> = Some(REST);
+
     fn clock_nanos() -> i64 {
         let mut now = sys::timespec {
             tv_sec: 0,
@@ -313,6 +318,7 @@ impl Output for AAudio {
             driven,
             granted: unsafe { granted(stream) },
             cores: scheduler::cores().and_then(|cores| FastCores::among(&cores)),
+            started_nanos: Self::clock_nanos(),
         };
         if let Err(reason) = output.start() {
             if output.ask_change() == OutputChange::Gone {
@@ -353,6 +359,9 @@ impl Output for AAudio {
 
     fn position(&self) -> Option<Position> {
         let (frame, nanos) = unsafe { timestamp(self.stream) }?;
+        if nanos < self.started_nanos {
+            return None;
+        }
         Some(Position {
             frame,
             nanos,

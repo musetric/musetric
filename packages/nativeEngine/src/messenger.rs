@@ -25,6 +25,7 @@ use crate::{
 
 const PERIOD: Duration = Duration::from_millis(5);
 const CLOCK_PERIOD: Duration = Duration::from_millis(100);
+const MOVED_FRAMES: f64 = 240.0;
 const WORDS_RESERVE: usize = 4_096;
 pub(crate) const AUDIO_THREAD_FAILED: &str = "the native engine's audio thread failed";
 
@@ -43,6 +44,10 @@ pub struct Clock {
 impl Clock {
     fn heard_at(&self, nanos: i64) -> f64 {
         self.frame + nanos_to_frames(nanos - self.nanos)
+    }
+
+    fn has_left(&self, before: &Self) -> bool {
+        (self.frame - before.heard_at(self.nanos)).abs() > MOVED_FRAMES
     }
 }
 
@@ -151,13 +156,14 @@ impl Messenger {
         let mut read = Vec::with_capacity(WORDS_RESERVE);
         let mut posted = Vec::with_capacity(WORDS_RESERVE);
         let mut clocked = Instant::now();
+        let mut last_clock = None;
         let mut lost_refusals = 0;
         while !self.shared.quit.load(Ordering::Acquire) {
             thread::sleep(PERIOD);
             read.clear();
             let failed = self.events.read(&mut read);
             let due = clocked.elapsed() >= CLOCK_PERIOD;
-            self.post_clock(due);
+            self.post_clock(due, &mut last_clock);
             if due || !read.is_empty() {
                 self.tell_card(&read);
             }
@@ -236,7 +242,7 @@ impl Messenger {
             .failed(&format!("the native engine refused {}", named.join(", ")));
     }
 
-    fn post_clock(&self, due: bool) {
+    fn post_clock(&self, due: bool, last: &mut Option<Clock>) {
         let Ok(mut told) = self.shared.told.lock() else {
             return;
         };
@@ -246,8 +252,10 @@ impl Messenger {
         if let Some(found) = &report {
             self.page.reopened(found);
         }
-        if let Some(found) = clock.filter(|_| due || report.is_some()) {
+        let left = |found: &Clock| last.is_some_and(|before| found.has_left(&before));
+        if let Some(found) = clock.filter(|found| due || report.is_some() || left(found)) {
             self.page.clock(&found);
+            *last = Some(found);
         }
     }
 
