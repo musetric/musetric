@@ -91,14 +91,14 @@ const formatRun = (run: MonitorRun) => {
   ].join('\n');
 };
 
-const formatTake = ({ take }: MonitorRun) =>
-  take
+const formatTake = (run: MonitorRun) =>
+  run.take
     ? [
         '',
         '',
         'The take in progress, recorded with the voice on:',
         '',
-        formatNewestAudioTable(analyzeNewestAudio(take)),
+        formatNewestAudioTable(analyzeNewestAudio(run.take)),
       ].join('\n')
     : '';
 
