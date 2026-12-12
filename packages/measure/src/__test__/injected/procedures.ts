@@ -9,6 +9,7 @@ import { type PageHooks } from './hooks.js';
 import { type InputBridge } from './input.js';
 import { calibrate, readMeasureLatency } from './latency.js';
 import { measureLoopLoad } from './loopLoad.js';
+import { measureMonitor } from './monitor.js';
 import { createPlayRuns } from './plays.js';
 import { openProject } from './project.js';
 import { epochNow } from './samples.js';
@@ -50,6 +51,7 @@ export const createProcedures = (
     loopLoad: async (call) => measureLoopLoad(hooks, call),
     plays: playRuns,
     answers: (call) => readAnswers(call.forget),
+    monitor: async (call) => measureMonitor(hooks, call),
     inputDone: (call) => {
       input.finish(call.id);
     },

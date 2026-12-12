@@ -1,4 +1,7 @@
-import { toAudioDevices } from '@musetric/audio/recording';
+import {
+  type AudioDeviceKind,
+  toAudioDevices,
+} from '@musetric/audio/recording';
 import { waitWithTimeout } from '@musetric/utils/cross/waitWithTimeout';
 import {
   Channel,
@@ -8,12 +11,14 @@ import {
 } from '@tauri-apps/api/core';
 import { z } from 'zod';
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
+import { nativeEngineChosen } from '../native/bridge.js';
 import { probeClockOffset } from './clockOffset.js';
 import {
-  matchDesktopInputs,
-  toNativeInputId,
-  toPageInputId,
-} from './desktopInputs.js';
+  type DesktopDevice,
+  matchDesktopDevices,
+  toNativeDeviceId,
+  toPageDeviceId,
+} from './desktopDevices.js';
 import { type DesktopSystem, readDesktopSystem } from './desktopSystem.js';
 import {
   type EngineAudioSession,
@@ -46,7 +51,7 @@ const hearsNativeInput: Record<DesktopSystem, boolean> = {
 const devicesSchema = z.object({
   inputs: z.array(nativePortSchema),
   defaultInput: z.string().optional(),
-  outputs: z.array(nativePortSchema).optional(),
+  outputs: z.array(nativePortSchema),
   defaultOutput: z.string().optional(),
 });
 
@@ -65,21 +70,36 @@ const request = async (command: DesktopMicrophoneCommand, args?: InvokeArgs) =>
 export const hasDesktopMicrophone = () =>
   isTauri() && readDesktopSystem() !== undefined;
 
+const listsPageOutputs = () =>
+  readDesktopSystem() === 'windows' && !nativeEngineChosen();
+
 const readDevices = async () => {
   const [reply, devices] = await Promise.all([
     request('devices'),
     navigator.mediaDevices.enumerateDevices().then(toAudioDevices),
   ]);
-  const { inputs, defaultInput, outputs, defaultOutput } =
-    devicesSchema.parse(reply);
+  const { inputs, outputs, ...defaults } = devicesSchema.parse(reply);
   return {
-    inputs: matchDesktopInputs(inputs, devices),
-    defaultInput,
-    outputs: outputs
-      ? toNativeAudioDevices('audiooutput', outputs, defaultOutput)
-      : devices.filter((device) => device.kind === 'audiooutput'),
+    ...defaults,
+    inputs: matchDesktopDevices('audioinput', inputs, devices),
+    outputs:
+      readDesktopSystem() === 'windows'
+        ? matchDesktopDevices('audiooutput', outputs, devices)
+        : outputs.map((port) => ({ nativeId: port.id, port })),
+    pageOutputs: devices.filter((device) => device.kind === 'audiooutput'),
   };
 };
+
+const listDevices = (
+  kind: AudioDeviceKind,
+  devices: DesktopDevice[],
+  defaultId: string | undefined,
+) =>
+  toNativeAudioDevices(
+    kind,
+    devices.map((device) => device.port),
+    defaultId && toPageDeviceId(devices, defaultId),
+  );
 
 const capture: NativeCapture = {
   readClockOffset: async () =>
@@ -89,12 +109,12 @@ const capture: NativeCapture = {
     const { inputs } = await readDevices();
     const reply = nativeStartSchema.parse(
       await request('start', {
-        deviceId: toNativeInputId(inputs, deviceId),
+        deviceId: toNativeDeviceId(inputs, deviceId),
         sampleRate,
         onChunk: new Channel<ArrayBuffer>(receive),
       }),
     );
-    return { ...reply, deviceId: toPageInputId(inputs, reply.deviceId) };
+    return { ...reply, deviceId: toPageDeviceId(inputs, reply.deviceId) };
   },
   stop: async () => request('stop'),
 };
@@ -130,16 +150,18 @@ export const createDesktopAudioSession = (
     closeMicrophone: microphones.close,
     ...(measureCapture && { openMeasureCapture: measureCapture.open }),
     enumerateDevices: async () => {
-      const { inputs, defaultInput, outputs } = await readDevices();
+      const found = await readDevices();
       return [
-        ...toNativeAudioDevices(
-          'audioinput',
-          inputs.map((input) => input.port),
-          defaultInput && toPageInputId(inputs, defaultInput),
-        ),
-        ...outputs,
+        ...listDevices('audioinput', found.inputs, found.defaultInput),
+        ...(listsPageOutputs()
+          ? found.pageOutputs
+          : listDevices('audiooutput', found.outputs, found.defaultOutput)),
       ];
     },
+    ...(system === 'windows' && {
+      findNativeOutput: async (deviceId: string) =>
+        toNativeDeviceId((await readDevices()).outputs, deviceId),
+    }),
     subscribeDevices: deviceChanges.subscribe,
     ...(system &&
       hearsNativeInput[system] && {
@@ -158,8 +180,8 @@ export const createDesktopAudioSession = (
             model: '',
             builtInIds: [],
             ids: {
-              toNative: (pageId) => toNativeInputId(inputs, pageId),
-              toPage: (nativeId) => toPageInputId(inputs, nativeId),
+              toNative: (pageId) => toNativeDeviceId(inputs, pageId),
+              toPage: (nativeId) => toPageDeviceId(inputs, nativeId),
             },
           };
         },

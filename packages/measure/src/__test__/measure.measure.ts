@@ -5,6 +5,7 @@ import { runDelay } from './driver/measureDelay.js';
 import { runFailure } from './driver/measureFailure.js';
 import { runFrame } from './driver/measureFrame.js';
 import { runLoad } from './driver/measureLoad.js';
+import { runMonitor } from './driver/measureMonitor.js';
 import { runPlays } from './driver/measurePlays.js';
 import { runSeek } from './driver/measureSeek.js';
 import { runSound } from './driver/measureSound.js';
@@ -34,6 +35,7 @@ const commands: Record<
   plays: runPlays,
   load: runLoad,
   answers: runAnswers,
+  monitor: runMonitor,
 };
 
 it('runs the measure command', async () => {

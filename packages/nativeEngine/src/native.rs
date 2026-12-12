@@ -1,8 +1,9 @@
 use std::{
+    cell::RefCell,
     sync::{
         Arc, Mutex,
         atomic::{AtomicU32, Ordering},
-        mpsc::{self, Sender},
+        mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
 };
@@ -31,7 +32,7 @@ use crate::{
     output::{AudioThread, Output, SAMPLE_RATE, Started},
     pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Sound, Track},
     remote::{Card, Follower, Remote},
-    stream::OutputThread,
+    stream::{Choice, OutputThread},
     take::{Cut, END_LIMIT, Links, Recorder, TakeOrder, TakeStore},
 };
 
@@ -128,6 +129,7 @@ impl Native {
         masters: Arc<dyn Masters>,
         page: Arc<dyn Page>,
         card: Option<Arc<dyn Card>>,
+        device_id: Option<String>,
     ) -> Result<Self, String> {
         let engine = open(SAMPLE_RATE);
         let data = Arc::new(Mutex::new(Data {
@@ -143,6 +145,7 @@ impl Native {
             shared: Arc::clone(&shared),
             page: Arc::clone(&page),
             takes: takes.clone(),
+            device_id: RefCell::new(device_id),
         };
         let output = thread::Builder::new()
             .name("musetric-output".to_owned())
@@ -211,7 +214,7 @@ impl Native {
 
     #[must_use]
     pub fn remote(&self) -> Remote {
-        Remote::new(&self.data)
+        Remote::new(&self.data, self.takes.clone())
     }
 
     #[must_use]
@@ -235,6 +238,26 @@ impl Native {
     #[must_use]
     pub fn monitoring(&self) -> Arc<Monitoring> {
         Arc::clone(&self.monitoring)
+    }
+
+    pub fn choose_output(
+        &self,
+        device_id: Option<String>,
+    ) -> Result<Receiver<Result<(), String>>, String> {
+        let (answer, answered) = mpsc::channel();
+        let earlier = self
+            .shared
+            .choice
+            .lock()
+            .map_err(|_| POISONED)?
+            .replace(Choice { device_id, answer });
+        if let Some(replaced) = earlier {
+            replaced.answer.send(Ok(())).ok();
+        }
+        if let Some(output) = self.threads.first() {
+            output.thread().unpark();
+        }
+        Ok(answered)
     }
 
     pub fn command(&self, words: &[f64]) -> Result<(), String> {

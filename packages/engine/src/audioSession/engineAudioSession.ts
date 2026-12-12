@@ -39,9 +39,9 @@ export type EngineAudioSession = {
   ) => Promise<EngineMicrophone>;
   closeMicrophone: (microphone: EngineMicrophone) => void;
   openMeasureCapture?: (sampleRate: number) => Promise<() => void>;
-  releaseMicrophone?: () => void;
   enumerateDevices: () => Promise<AudioDevice[]>;
   routesOutputBySystem?: true;
+  findNativeOutput?: (deviceId: string) => Promise<string | undefined>;
   subscribeDevices: (listener: () => void) => () => void;
   checkMicrophoneAccess?: () => Promise<boolean>;
   prepareNativeInput?: () => Promise<NativeInputAccess>;

@@ -80,16 +80,19 @@ its worker or worklet.
   the page, or the engine itself, as the native one does on macOS and iOS. There
   the page makes no media session and no silent `<audio>`, which would interrupt
   the engine on iOS. `engine.supports(feature)` answers whether the engine can
-  monitor, choose the output, open a duplex stream or record. The frontend asks
+  monitor, choose the output, open a duplex stream or record; of the native
+  engines only the one on Windows chooses the output. The frontend asks
   these, never the platform, and reads no object of the browser.
 - **The voice in the headphones**: `engine.monitoring` opens and closes the
   user's own voice, sets its level and the level of its reverb, and keeps
   `monitoring` of `EngineState` (unavailable with its reason, off, opening, heard
   with its delay, muted or refused with the kind of the refusal, lost),
-  `monitorLevel` and `monitorReverb`. Only the native engine on Android monitors
-  ([#1496](https://github.com/musetric/musetric/issues/1496)); another engine
+  `monitorLevel` and `monitorReverb`. Only the native engine on Android and iOS
+  monitors ([#1496](https://github.com/musetric/musetric/issues/1496),
+  [#1497](https://github.com/musetric/musetric/issues/1497)); another engine
   answers `supports('monitoring')` with no, and its `monitoring` says why: the
-  voice needs the Android app, or the native engine of this system has none yet.
+  voice needs the Android or iOS app, or the native engine of this system has
+  none yet.
   It asks for the microphone first, as a take does, and drops an opening the page
   closed at each step. It numbers each opening and follows only the changes of
   the last. It sends the output's correction that the calibration of the route

@@ -20,6 +20,7 @@ the open project, deletes it afterwards and writes the runs and `report.md` to
 | `pnpm --filter @musetric/measure measure:plays`   | silent | Play tapped at gaps after the last Stop: the time from the tap to the cursor's first move, the first frame heard ([#1497](https://github.com/musetric/musetric/issues/1497))                                                                                                                             |
 | `pnpm --filter @musetric/measure measure:load`    | silent | A loop played for `--turns` turns: the native engine's longest callback since the reading before, read at each turn and in the middle of each pass, and the callbacks' percentiles over the run, in a build with the cargo feature `measure` ([#1596](https://github.com/musetric/musetric/issues/1596)) |
 | `pnpm --filter @musetric/measure measure:answers` | silent | The page's stored answers to its first-time questions; `--forget` lets the page ask about headphones again ([#1497](https://github.com/musetric/musetric/issues/1497))                                                                                                                                   |
+| `pnpm --filter @musetric/measure measure:monitor` | silent | The voice in the headphones while the song plays: its delay, the reopenings of its input, its silences, gaps and levels, read from the native engine ([#1430](https://github.com/musetric/musetric/issues/1430))                                                                                         |
 
 A measure build of an app hears through the app's own capture of the
 microphone, its chunks timed by the app's monotonic clock, straight into the
@@ -44,6 +45,22 @@ Android and Mac apps, and closes it at Stop; the iPhone has none and hears only
 through the take. The capture feeds only the measurements, never the take or
 its spectrogram, and `--unheard` leaves it closed to compare the take without
 it.
+
+`measure:monitor` plays the song at -120 dB from `--start`, turns the voice on
+as the page does, sets its level to `--level` and reads the native engine every
+500 ms for `--seconds`: the voice's delay or why it is muted, how often its
+input was opened again, its silences and the longest of them, the gaps and
+drops of its monitor, and the levels it heard and added, the added one given
+before the -120 dB of the page. A silence runs from the last 20 ms in which the
+voice sounded to the first in which it sounded again, so it is known to about
+20 ms. `--route <kind>` makes the engine answer that kind for every output
+instead of asking the phone, so a phone with no headphones plugged in opens the
+voice, still at -120 dB. `--stall <seconds>` makes the voice's input read
+`--stall-ms` later from then on and stand that far behind, as AAudio's input
+does after a stall of the phone's DSP raises the lateness its clock model
+allows for. Both exist only in a measure build, and the command takes the route
+back when it ends. Set the phone's media volume to 0 before it, so that the
+voice plays to nothing even where the route is simulated.
 
 `measure:tries` opens the loop through the engine at tempo 1, then taps Record
 for each try, the first try and the button that keeps it, as the user does, and
@@ -139,12 +156,12 @@ before the [app's commands](../app/readme.md#commands).
   started in the same way. The take and `--calibrate` go through the
   engine's input ([#1590](https://github.com/musetric/musetric/pull/1590)),
   which the page hears as the measure capture above says.
-- Mac app: `frontendMeasure=true pnpm exec tauri build --debug --bundles app`
+- Mac app: `frontendMeasure=true pnpm exec tauri build --debug --bundles app --features measure`
   in `packages/app`, with `--config` setting `identifier` to
   `com.musetric.client.dev` and `productName` to `Musetric Dev`, started with
-  its window in front, then `--device mac`. With the native engine the command
-  takes `--features native-engine,measure` too, with the same limits as on
-  Android.
+  its window in front, then `--device mac`. The app is Musetric Dev with the
+  native engine, and the feature `measure` gives the engine its gain and its
+  fault.
 - iPhone: `frontendMeasure=true pnpm build:ios --debug --export-method debugging --features measure`
   installed over Musetric Dev, and `pymobiledevice3 webinspector cdp --port 9333`
   serving the phone's Web Inspector, then `--device iphone`. The app is Musetric

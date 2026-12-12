@@ -25,7 +25,7 @@ private const val PERMISSION_KEY = "musetric.microphone"
 private const val ACCESS_DENIED = "microphone-access-denied"
 
 @InvokeArg
-class OutputKindArgs {
+class OutputArgs {
   var deviceId: Int = 0
 }
 
@@ -44,6 +44,7 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
   private val audioManager = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
   private val devices = AudioDevices(audioManager)
   private val mainHandler = Handler(Looper.getMainLooper())
+  private val losses = OutputLosses(activity, devices)
   private val waitingForAccess = mutableListOf<Invoke>()
   private var changes: Channel? = null
   private val permission: ActivityResultLauncher<String> =
@@ -57,20 +58,24 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
   private val deviceCallback =
     object : AudioDeviceCallback() {
       override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+        losses.meetAdded(addedDevices.filter { it.isSink }.map { it.id }.toSet())
         changes?.send(JSObject())
       }
 
       override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+        losses.meetRemoved()
         changes?.send(JSObject())
       }
     }
 
   init {
     audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
+    losses.follow()
   }
 
   override fun onDestroy(activity: AppCompatActivity) {
     audioManager.unregisterAudioDeviceCallback(deviceCallback)
+    losses.release()
     permission.unregister()
   }
 
@@ -123,10 +128,16 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun outputKind(invoke: Invoke) {
-    val args = invoke.parseArgs(OutputKindArgs::class.java)
+    val args = invoke.parseArgs(OutputArgs::class.java)
     val answer = JSObject()
     devices.kindOf(args.deviceId)?.let { answer.put("kind", it) }
     invoke.resolve(answer)
+  }
+
+  @Command
+  fun outputStays(invoke: Invoke) {
+    val args = invoke.parseArgs(OutputArgs::class.java)
+    invoke.resolve(JSObject().put("stays", losses.stays(args.deviceId)))
   }
 
   private fun hasAccess() =

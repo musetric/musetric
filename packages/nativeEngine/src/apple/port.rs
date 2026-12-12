@@ -1,7 +1,27 @@
 use std::fmt;
 
+use crate::monitoring::OutputKind;
+
+pub(super) const BLUETOOTH_KINDS: [&str; 3] =
+    ["BluetoothA2DPOutput", "BluetoothHFP", "BluetoothLE"];
+const SPEAKER_KINDS: [&str; 2] = ["Speaker", "Receiver"];
 const SAME_RATE: f64 = 0.5;
 const SAME_LATENCY: f64 = 0.001;
+
+pub(super) fn kind_of_output(kind: &str) -> OutputKind {
+    if SPEAKER_KINDS.contains(&kind) {
+        return OutputKind::Speaker;
+    }
+    if BLUETOOTH_KINDS.contains(&kind) {
+        return OutputKind::Bluetooth;
+    }
+    match kind {
+        "Headphones" => OutputKind::Wired,
+        "USBAudio" => OutputKind::Usb,
+        "HDMI" => OutputKind::Hdmi,
+        _ => OutputKind::Other,
+    }
+}
 
 #[derive(Clone, Debug)]
 pub(super) struct Port {
@@ -35,7 +55,28 @@ impl fmt::Display for Port {
 
 #[cfg(test)]
 mod tests {
-    use super::Port;
+    use super::{Port, kind_of_output};
+    use crate::monitoring::OutputKind;
+
+    #[test]
+    fn knows_headphones_by_the_kind_of_their_port() {
+        let kinds = [
+            ("Speaker", OutputKind::Speaker),
+            ("Receiver", OutputKind::Speaker),
+            ("Headphones", OutputKind::Wired),
+            ("USBAudio", OutputKind::Usb),
+            ("BluetoothA2DPOutput", OutputKind::Bluetooth),
+            ("BluetoothHFP", OutputKind::Bluetooth),
+            ("BluetoothLE", OutputKind::Bluetooth),
+            ("HDMI", OutputKind::Hdmi),
+            ("AirPlay", OutputKind::Other),
+            ("LineOut", OutputKind::Other),
+            ("CarAudio", OutputKind::Other),
+        ];
+        for (kind, expected) in kinds {
+            assert_eq!(kind_of_output(kind), expected, "{kind}");
+        }
+    }
 
     fn speaker() -> Port {
         Port {

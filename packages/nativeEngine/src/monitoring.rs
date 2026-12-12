@@ -12,6 +12,8 @@ use std::{
 };
 
 mod loudness;
+#[cfg(feature = "measure")]
+mod stall;
 
 use musetric_dsp::reverb::Level;
 
@@ -169,6 +171,17 @@ pub struct MonitoringState {
     pub counts: MonitorCounts,
     #[cfg(feature = "measure")]
     pub levels: VoiceLevels,
+    #[cfg(feature = "measure")]
+    pub silences: u32,
+    #[cfg(feature = "measure")]
+    pub longest_silence: Duration,
+}
+
+#[cfg(feature = "measure")]
+#[derive(Clone, Default)]
+struct Simulated {
+    route: Arc<Mutex<Option<OutputKind>>>,
+    stall: Arc<Mutex<Option<u64>>>,
 }
 
 pub struct Monitoring {
@@ -177,6 +190,8 @@ pub struct Monitoring {
     state: Arc<Mutex<MonitoringState>>,
     listening: Arc<Mutex<Option<Listening>>>,
     worker: Worker,
+    #[cfg(feature = "measure")]
+    simulated: Simulated,
 }
 
 impl Monitoring {
@@ -187,7 +202,24 @@ impl Monitoring {
             state: Arc::default(),
             listening: Arc::default(),
             worker: Worker::default(),
+            #[cfg(feature = "measure")]
+            simulated: Simulated::default(),
         }
+    }
+
+    #[cfg(feature = "measure")]
+    pub fn simulate_route(&self, kind: Option<OutputKind>) -> Result<(), String> {
+        *self.simulated.route.lock().map_err(|_| POISONED)? = kind;
+        Ok(())
+    }
+
+    #[cfg(feature = "measure")]
+    pub fn stall_input(&self, lag_frames: u64) -> Result<(), String> {
+        if !self.shared.monitoring.load(Ordering::Acquire) {
+            return Err(UNHEARD.to_owned());
+        }
+        *self.simulated.stall.lock().map_err(|_| POISONED)? = Some(lag_frames);
+        Ok(())
     }
 
     pub fn open<F: FastInput>(
@@ -198,6 +230,8 @@ impl Monitoring {
         let shared = Arc::clone(&self.shared);
         let state = Arc::clone(&self.state);
         let listening = Arc::clone(&self.listening);
+        #[cfg(feature = "measure")]
+        let simulated = self.simulated.clone();
         self.worker
             .start((), "musetric-monitor", move |closing, report| {
                 let thread = MonitorThread {
@@ -208,6 +242,8 @@ impl Monitoring {
                     listening,
                     closing,
                     report,
+                    #[cfg(feature = "measure")]
+                    simulated,
                 };
                 thread.run::<F>(request);
             })
@@ -271,12 +307,26 @@ struct Voice<F> {
     failure: Failure,
     watch: MonitorWatch,
     cushion_frames: usize,
+    #[cfg(feature = "measure")]
+    stall: stall::Stall,
 }
 
 impl<F: FastInput> Voice<F> {
     fn is_behind(&self, call_frames: i64) -> bool {
         let bursts = BEHIND_BURSTS * i64::from(self.input.granted().burst_frames);
-        self.input.behind_frames() > call_frames + bursts
+        self.behind_frames() > call_frames + bursts
+    }
+
+    #[cfg(not(feature = "measure"))]
+    fn behind_frames(&self) -> i64 {
+        self.input.behind_frames()
+    }
+
+    #[cfg(feature = "measure")]
+    fn behind_frames(&self) -> i64 {
+        self.input
+            .behind_frames()
+            .saturating_add(self.stall.held_frames())
     }
 }
 
@@ -287,6 +337,8 @@ struct Ask {
     most_frames: f64,
     output_correction_frames: Option<f64>,
     changed: Changed,
+    #[cfg(feature = "measure")]
+    simulated_route: Arc<Mutex<Option<OutputKind>>>,
 }
 
 struct Followed {
@@ -296,6 +348,43 @@ struct Followed {
     behind_since: Option<Instant>,
     reopened: VecDeque<Instant>,
     heard: bool,
+    #[cfg(feature = "measure")]
+    silence: Silence,
+}
+
+#[cfg(feature = "measure")]
+#[derive(Default)]
+struct Silence {
+    played: u64,
+    sounded_at: Option<Instant>,
+    since: Option<Instant>,
+}
+
+#[cfg(feature = "measure")]
+impl Silence {
+    fn hear(&mut self, played: u64, heard: bool, state: &mut MonitoringState) {
+        let now = Instant::now();
+        let sounding = heard && played > self.played;
+        self.played = played;
+        if !sounding {
+            if self.since.is_none() {
+                self.since = self.sounded_at;
+            }
+            return;
+        }
+        if let Some(since) = self.since.take() {
+            state.silences += 1;
+            state.longest_silence = state.longest_silence.max(now.duration_since(since));
+        }
+        self.sounded_at = Some(now);
+    }
+
+    fn break_off(&mut self) {
+        if self.since.is_none() {
+            self.since = self.sounded_at;
+        }
+        self.played = 0;
+    }
 }
 
 impl Followed {
@@ -328,6 +417,8 @@ struct MonitorThread {
     gate: Arc<Gate>,
     closing: Arc<AtomicBool>,
     report: Report<Result<OpenedMonitoring, Refusal>>,
+    #[cfg(feature = "measure")]
+    simulated: Simulated,
 }
 
 struct Ending<'thread> {
@@ -384,6 +475,8 @@ impl MonitorThread {
             most_frames,
             output_correction_frames,
             changed,
+            #[cfg(feature = "measure")]
+            simulated_route: Arc::clone(&self.simulated.route),
         };
         if let Some(reason) = self.hear::<F>(&ask) {
             ending.tell(&reason);
@@ -563,7 +656,7 @@ impl MonitorThread {
             passed.push(format!(
                 "{} stood {} frames behind",
                 voice.input.granted().path,
-                voice.input.behind_frames()
+                voice.behind_frames()
             ));
             self.take_back(voice);
         }
@@ -572,7 +665,7 @@ impl MonitorThread {
 
     fn open_voice<F: FastInput>(&self, ask: &Ask) -> Result<Voice<F>, String> {
         let failure = Failure::of_this_thread();
-        let (input, reader) = F::open(ask.device_id.as_deref(), failure.clone())?;
+        let (input, opened) = F::open(ask.device_id.as_deref(), failure.clone())?;
         let granted = input.granted();
         if granted.sample_rate != SAMPLE_RATE {
             return Err(format!(
@@ -584,8 +677,13 @@ impl MonitorThread {
             .ok()
             .filter(|frames| *frames > 0)
             .ok_or_else(|| format!("{} gives a burst of {}", granted.path, granted.burst_frames))?;
+        let boxed: Box<dyn Reader> = Box::new(opened);
+        #[cfg(feature = "measure")]
+        let (reader, stall) = stall::stalled(boxed);
+        #[cfg(not(feature = "measure"))]
+        let reader = boxed;
         let (heard, watch) = monitor(MonitorOptions {
-            reader: Box::new(reader),
+            reader,
             run: Run::first(granted.sample_rate),
             cushion_frames,
             gate: Some(Arc::clone(&self.gate)),
@@ -602,6 +700,8 @@ impl MonitorThread {
             failure,
             watch,
             cushion_frames,
+            #[cfg(feature = "measure")]
+            stall,
         })
     }
 
@@ -632,6 +732,8 @@ impl MonitorThread {
             behind_since: None,
             reopened: VecDeque::with_capacity(MOST_REOPENINGS + 1),
             heard: true,
+            #[cfg(feature = "measure")]
+            silence: Silence::default(),
         };
         loop {
             thread::park_timeout(PERIOD);
@@ -644,7 +746,13 @@ impl MonitorThread {
                 state.counts = voice.watch.counts();
                 #[cfg(feature = "measure")]
                 state.levels.join(voice.watch.take_levels());
+                #[cfg(feature = "measure")]
+                followed
+                    .silence
+                    .hear(state.counts.played_frames, followed.heard, state);
             });
+            #[cfg(feature = "measure")]
+            self.stall(&voice);
             self.follow_output(&voice, ask, &mut followed);
             if let Some(now) = followed.muted_by_route() {
                 self.take_back(voice);
@@ -658,6 +766,8 @@ impl MonitorThread {
             }
             self.gate.close();
             followed.heard = false;
+            #[cfg(feature = "measure")]
+            followed.silence.break_off();
             self.take_back(voice);
             if followed.reopens_too_often() {
                 return Parted::Ended(Some(format!(
@@ -670,6 +780,19 @@ impl MonitorThread {
                 Err(reason) => return Parted::Ended(Some(reason)),
             }
             self.judge(&voice, ask, &mut followed);
+        }
+    }
+
+    #[cfg(feature = "measure")]
+    fn stall<F: FastInput>(&self, voice: &Voice<F>) {
+        let asked = self
+            .simulated
+            .stall
+            .lock()
+            .ok()
+            .and_then(|mut asked| asked.take());
+        if let Some(lag_frames) = asked {
+            voice.stall.lag(lag_frames);
         }
     }
 
@@ -769,6 +892,14 @@ impl MonitorThread {
 }
 
 fn route_of(ask: &Ask, started: &Started) -> Result<(), Refusal> {
+    #[cfg(feature = "measure")]
+    if let Some(kind) = ask.simulated_route.lock().ok().and_then(|held| *held) {
+        return if kind.is_headphones() {
+            Ok(())
+        } else {
+            Err(Refusal::Output(kind))
+        };
+    }
     let path = &started.granted.path;
     let device_id = started
         .granted

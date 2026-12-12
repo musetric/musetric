@@ -11,7 +11,7 @@ use std::{
     fmt, mem,
     num::NonZeroI32,
     ptr,
-    sync::{Mutex, PoisonError},
+    sync::{Mutex, OnceLock, PoisonError},
 };
 
 use musetric_dsp::player::Load;
@@ -22,7 +22,9 @@ pub use microphone::AAudioInput;
 
 use crate::{
     cores::{FastCores, Place},
-    output::{AudioThread, CHANNELS, Failure, Granted, Output, Position, SAMPLE_RATE},
+    output::{
+        AudioThread, CHANNELS, Failure, Granted, Output, OutputChange, Position, SAMPLE_RATE,
+    },
     scheduler::{self, Kernel},
 };
 
@@ -30,6 +32,17 @@ const START_BURSTS: i32 = 2;
 const START_FRAMES: i32 = 288;
 const SET_CHANNEL_MASK: &CStr = c"AAudioStreamBuilder_setChannelMask";
 const IS_MMAP_USED: &CStr = c"AAudioStream_isMMapUsed";
+const GONE: NonZeroI32 = NonZeroI32::MAX;
+
+type Stays = Box<dyn Fn(i32) -> Option<bool> + Send + Sync>;
+
+static OUTPUTS: OnceLock<Stays> = OnceLock::new();
+
+pub fn follow_outputs(stays: impl Fn(i32) -> Option<bool> + Send + Sync + 'static) {
+    if OUTPUTS.set(Box::new(stays)).is_err() {
+        log::warn!("the outputs of the system are followed already");
+    }
+}
 
 type SetChannelMask =
     unsafe extern "C" fn(*mut sys::AAudioStreamBuilder, sys::aaudio_channel_mask_t);
@@ -213,6 +226,24 @@ fn start_frames(burst: i32) -> i32 {
 }
 
 impl AAudio {
+    fn opened_device(&self) -> Option<i32> {
+        let device = self.granted.device_id.as_deref()?.parse().ok()?;
+        (device != sys::AAUDIO_UNSPECIFIED.cast_signed()).then_some(device)
+    }
+
+    fn ask_change(&self) -> OutputChange {
+        let Some(device) = self.opened_device() else {
+            return OutputChange::Unknown;
+        };
+        let change = match OUTPUTS.get().and_then(|stays| stays(device)) {
+            Some(true) => OutputChange::TakenOver,
+            Some(false) => OutputChange::Gone,
+            None => OutputChange::Unknown,
+        };
+        log::info!("what became of the output {device}: {change:?}");
+        change
+    }
+
     fn set_buffer_frames(&mut self, frames: i32) -> Result<(), AudioError> {
         let granted = unsafe { sys::AAudioStream_setBufferSizeInFrames(self.stream, frames) };
         if granted < 0 {
@@ -267,7 +298,12 @@ impl Output for AAudio {
         now.tv_sec * 1_000_000_000 + now.tv_nsec
     }
 
-    fn open(attempt: Attempt, audio: AudioThread, failure: Failure) -> Result<Self, String> {
+    fn open(
+        attempt: Attempt,
+        _device_id: Option<&str>,
+        audio: AudioThread,
+        failure: Failure,
+    ) -> Result<Self, String> {
         let driven = Driven::kept_for_good(audio, failure);
         let stream = unsafe { open_stream(attempt, driven) }.map_err(|error| {
             driven.silence();
@@ -279,7 +315,12 @@ impl Output for AAudio {
             granted: unsafe { granted(stream) },
             cores: scheduler::cores().and_then(|cores| FastCores::among(&cores)),
         };
-        output.start()?;
+        if let Err(reason) = output.start() {
+            if output.ask_change() == OutputChange::Gone {
+                driven.failure.report(GONE);
+            }
+            return Err(reason);
+        }
         Ok(output)
     }
 
@@ -289,6 +330,22 @@ impl Output for AAudio {
             code: code.get(),
         }
         .to_string()
+    }
+
+    fn change(&self, code: NonZeroI32) -> OutputChange {
+        if code.get() == sys::AAUDIO_ERROR_DISCONNECTED {
+            self.ask_change()
+        } else {
+            OutputChange::Unknown
+        }
+    }
+
+    fn change_unopened(code: NonZeroI32) -> OutputChange {
+        if code == GONE {
+            OutputChange::Gone
+        } else {
+            OutputChange::Unknown
+        }
     }
 
     fn granted(&self) -> &Granted {

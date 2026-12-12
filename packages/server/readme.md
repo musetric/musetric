@@ -63,6 +63,10 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
   `src/analysis/gains.rs` plays the stems at the target, as the tests
   `plays_stems_stored_under_the_song_at_14_lufs` and
   `keeps_stems_stored_under_the_song_at_a_true_peak_of_minus_1_dbtp` check.
+- Once per storage the host measures the source row of every separated project
+  on the sum of its stems as they are stored, which is what plays
+  (`src/analysis/stems_sum.rs`): the stems of older projects are stored at
+  scales of their own.
 - A silent stem goes to the absolute gate of BS.1770 instead of failing, as
   the test `puts_silence_on_the_absolute_gate_instead_of_failing` of
   `packages/dsp/src/loudness.rs` checks.
@@ -94,7 +98,8 @@ The host keeps a project's files in two folders.
   step, `<project id>/recording/` a folder for each take that is not saved yet,
   `cutTakes.json` the ids of the last 64 takes the host closed without their page
   (`src/realtime/cut.rs`), so a page that comes back for one hears that it was cut,
-  also after a restart, `mixdown/` the exports of the last hour, and
+  also after a restart, `stemsSum`, which says that the source rows were
+  measured on the stems once, `mixdown/` the exports of the last hour, and
   `executor-browser/` the profile of the executor's browser. A step removes its area when it finishes and keeps
   it after a failure or a pause, to resume from it.
 

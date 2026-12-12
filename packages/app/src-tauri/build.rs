@@ -11,6 +11,7 @@ const ENGINE_PLUGIN: &str = "engine";
 const ENGINE_COMMANDS: &[&str] = &[
     "clock",
     "open",
+    "choose_output",
     "close",
     "command",
     "mount",
@@ -29,6 +30,8 @@ const ENGINE_COMMANDS: &[&str] = &[
     "set_monitor_reverb",
     "monitoring_state",
     "monitoring_levels",
+    "simulate_monitoring_route",
+    "stall_voice_input",
     "start_voice_loudness",
     "finish_voice_loudness",
     "watch_input_level",

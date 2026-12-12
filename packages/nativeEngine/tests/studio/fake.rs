@@ -21,12 +21,12 @@ use musetric_native_engine::{
     input::{GrantedInput, Input, InputRequest, OpenedInput},
     messenger::{Clock, Page},
     native::{Mount, Native, StemLayout},
-    output::{AudioThread, Failure, Granted, Output, Position},
+    output::{AudioThread, Failure, Granted, Output, OutputChange, Position},
     pages::{Blob, Masters},
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 58;
+const STAGES: usize = 75;
 pub(crate) const MICROPHONE: u64 = 1;
 pub(crate) const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
@@ -39,10 +39,14 @@ const NEXT_RUN: Run = Run {
     ..FIRST_RUN
 };
 const SONG_FRAMES: f64 = 4_800_000.0;
+const STANDSTILL: Duration = Duration::from_mins(2);
 pub(crate) const CODE: f32 = 1.0 / 8_388_608.0;
 pub(crate) const UNPLUGGED: NonZeroI32 = NonZeroI32::new(-899).unwrap();
+pub(crate) const GONE: NonZeroI32 = NonZeroI32::new(-900).unwrap();
+pub(crate) const TAKEN_OVER: NonZeroI32 = NonZeroI32::new(-901).unwrap();
 
 pub(crate) struct Stage {
+    taken: AtomicBool,
     log: Mutex<Vec<&'static str>>,
     pub(crate) failure: Mutex<Option<Failure>>,
     written: AtomicI64,
@@ -60,6 +64,8 @@ pub(crate) struct Stage {
     pub(crate) output_failure: Mutex<Option<Failure>>,
     pub(crate) output_device: AtomicI64,
     pub(crate) openings: Mutex<Vec<usize>>,
+    pub(crate) opening_losses: Mutex<Vec<NonZeroI32>>,
+    pub(crate) opening_held: AtomicBool,
     pub(crate) fast_failure: Mutex<Option<Failure>>,
     pub(crate) fast_refused: AtomicBool,
     pub(crate) fast_behind: AtomicI64,
@@ -73,6 +79,7 @@ pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
 impl Stage {
     const fn new() -> Self {
         Self {
+            taken: AtomicBool::new(false),
             log: Mutex::new(Vec::new()),
             failure: Mutex::new(None),
             written: AtomicI64::new(0),
@@ -90,6 +97,8 @@ impl Stage {
             output_failure: Mutex::new(None),
             output_device: AtomicI64::new(3),
             openings: Mutex::new(Vec::new()),
+            opening_losses: Mutex::new(Vec::new()),
+            opening_held: AtomicBool::new(false),
             fast_failure: Mutex::new(None),
             fast_refused: AtomicBool::new(false),
             fast_behind: AtomicI64::new(0),
@@ -149,8 +158,12 @@ impl Stage {
     }
 
     pub(crate) fn lose_output(&self) {
+        self.lose_output_by(UNPLUGGED);
+    }
+
+    pub(crate) fn lose_output_by(&self, code: NonZeroI32) {
         if let Some(failure) = held(&self.output_failure).as_ref() {
-            failure.report(UNPLUGGED);
+            failure.report(code);
         }
     }
 
@@ -176,13 +189,32 @@ pub(crate) fn frame_at(nanos: i64) -> f64 {
 
 pub(crate) fn wait_for<T>(what: &str, find: impl Fn() -> Option<T>) -> T {
     let deadline = Instant::now() + Duration::from_secs(10);
+    wait_while(what, || Instant::now() < deadline, find)
+}
+
+pub(crate) fn wait_in_song<T>(
+    stage: &Stage,
+    frames: usize,
+    what: &str,
+    find: impl Fn() -> Option<T>,
+) -> T {
+    let last = stage.played_frames() + frames;
+    let standstill = Instant::now() + STANDSTILL;
+    wait_while(
+        what,
+        || stage.played_frames() < last && Instant::now() < standstill,
+        find,
+    )
+}
+
+fn wait_while<T>(what: &str, waits: impl Fn() -> bool, find: impl Fn() -> Option<T>) -> T {
     iter::repeat_with(|| {
         thread::sleep(Duration::from_millis(1));
-        find()
+        let on = waits();
+        (on, find())
     })
-    .take_while(|_| Instant::now() < deadline)
-    .flatten()
-    .next()
+    .take_while(|(on, found)| *on || found.is_some())
+    .find_map(|(_, found)| found)
     .unwrap_or_else(|| panic!("{what} never came"))
 }
 
@@ -217,9 +249,15 @@ impl<const N: usize> Output for Speaker<N> {
         nanos_at(STAGE[N].written.load(SeqCst))
     }
 
-    fn open((): (), audio: AudioThread, failure: Failure) -> Result<Self, String> {
-        *held(&STAGE[N].output_failure) = Some(failure);
+    fn open((): (), _: Option<&str>, audio: AudioThread, failure: Failure) -> Result<Self, String> {
+        *held(&STAGE[N].output_failure) = Some(failure.clone());
         held(&STAGE[N].openings).push(STAGE[N].played_frames());
+        while STAGE[N].opening_held.load(SeqCst) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        for code in held(&STAGE[N].opening_losses).drain(..) {
+            failure.report(code);
+        }
         sound_burst(&STAGE[N], &audio);
         let stopped = Arc::new(AtomicBool::new(false));
         let stops = Arc::clone(&stopped);
@@ -239,6 +277,14 @@ impl<const N: usize> Output for Speaker<N> {
 
     fn describe_failure(code: NonZeroI32) -> String {
         format!("the speaker failed with {code}")
+    }
+
+    fn change(&self, code: NonZeroI32) -> OutputChange {
+        match code {
+            GONE => OutputChange::Gone,
+            TAKEN_OVER => OutputChange::TakenOver,
+            _ => OutputChange::Unknown,
+        }
     }
 
     fn granted(&self) -> &Granted {
@@ -386,6 +432,8 @@ pub(crate) struct Listener {
     words: Mutex<Vec<f64>>,
     pub(crate) asked: AtomicU64,
     pub(crate) failures: Mutex<Vec<String>>,
+    pub(crate) reports: Mutex<Vec<String>>,
+    pub(crate) closures: Mutex<Vec<String>>,
     pub(crate) levels: Mutex<Vec<f64>>,
     pub(crate) notices: Mutex<Vec<Notice>>,
     pub(crate) heard_through: Mutex<Option<f64>>,
@@ -405,9 +453,13 @@ impl Page for Listener {
         *held(&self.clock) = Some(*clock);
     }
 
-    fn reopened(&self, _: &str) {}
+    fn reopened(&self, report: &str) {
+        held(&self.reports).push(report.to_owned());
+    }
 
-    fn closed(&self, _: &str) {}
+    fn closed(&self, reason: &str) {
+        held(&self.closures).push(reason.to_owned());
+    }
 
     fn ask(&self, number: u64) {
         self.asked.store(number, SeqCst);
@@ -504,9 +556,13 @@ pub(crate) struct Studio<const N: usize> {
 
 impl<const N: usize> Studio<N> {
     pub(crate) fn open() -> Self {
+        assert!(
+            !STAGE[N].taken.swap(true, SeqCst),
+            "another test took stage {N}: give this one a stage of its own"
+        );
         let page = Arc::new(Listener::default());
         let posted = Arc::clone(&page) as Arc<dyn Page>;
-        let native = Native::start::<Speaker<N>>(Arc::new(Silence), posted, None)
+        let native = Native::start::<Speaker<N>>(Arc::new(Silence), posted, None, None)
             .expect("the speaker opens");
         let (losing, lost) = mpsc::channel();
         let (moving, moved) = mpsc::channel();
@@ -563,7 +619,7 @@ impl<const N: usize> Studio<N> {
         self.native.start_take(&words, || Ok(store))
     }
 
-    pub(crate) fn play(&self, latency_frames: f64) -> Result<(), String> {
+    pub(crate) fn mount(&self) -> Result<(), String> {
         let empty = StemLayout {
             frame_count: 0,
             page_starts: Vec::new(),
@@ -574,15 +630,18 @@ impl<const N: usize> Studio<N> {
             stems: vec![empty; STEM_COUNT],
             takes: Vec::new(),
             resident_pages: 0,
-        })?;
-        let play = [
-            1.0,
-            1.0,
-            latency_frames,
-            latency_frames - OUTPUT_LAG as f64,
-            0.0,
-        ];
+        })
+    }
+
+    pub(crate) fn press_play(&self, latency_frames: f64, pauses: f64) -> Result<(), String> {
+        let input = latency_frames - OUTPUT_LAG as f64;
+        let play = [1.0, 1.0, latency_frames, input, pauses];
         self.send(PlayerCommandKind::Play, &play)
+    }
+
+    pub(crate) fn play(&self, latency_frames: f64) -> Result<(), String> {
+        self.mount()?;
+        self.press_play(latency_frames, 0.0)
     }
 
     pub(crate) fn record(&self, latency_frames: f64) -> Result<Arc<Shelf>, String> {

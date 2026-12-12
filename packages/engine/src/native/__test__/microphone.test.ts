@@ -53,7 +53,7 @@ const openApp = (listings: Promise<unknown>[] = []) => {
     });
     answered.push(command);
     if (command === 'plugin:microphone|devices') {
-      return listings.shift() ?? { inputs: [] };
+      return listings.shift() ?? { inputs: [], outputs: [] };
     }
     if (command === 'plugin:engine|open_microphone') {
       given += 1;

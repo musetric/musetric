@@ -66,6 +66,7 @@ pub(super) struct Heard {
     latency_nanos: AtomicI64,
     rate: AtomicU32,
     capacity_frames: i32,
+    held: Arc<AtomicI64>,
 }
 
 #[expect(
@@ -84,6 +85,7 @@ impl Heard {
         let capacity_frames = i32::try_from(rate).map_err(|_| AudioError::Unexpected(TOO_WIDE))?;
         let samples = RingBuffer::new(rate as usize);
         let marks = RingBuffer::new(MARKS);
+        let held = Arc::new(AtomicI64::new(0));
         let heard = Arc::new(Self {
             writer: lock::allocated(Writer {
                 samples: samples.0,
@@ -96,12 +98,14 @@ impl Heard {
             latency_nanos: AtomicI64::new(latency_nanos),
             rate: AtomicU32::new(rate),
             capacity_frames,
+            held: Arc::clone(&held),
         });
         let reader = CoreAudioReader {
             samples: samples.1,
             marks: marks.1,
             left: None,
             run: Run::first(rate),
+            held,
         };
         Ok((heard, reader))
     }
@@ -137,7 +141,9 @@ impl Heard {
                 },
             });
         }
-        if !writer.write(samples, channels, Mark { run, frame, count }) {
+        if writer.write(samples, channels, Mark { run, frame, count }) {
+            self.held.fetch_add(i64::from(count), Ordering::Release);
+        } else {
             self.overruns.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -163,6 +169,11 @@ impl Heard {
     pub(super) fn overruns(&self) -> i32 {
         self.overruns.load(Ordering::Relaxed)
     }
+
+    #[cfg(target_os = "ios")]
+    pub(super) fn held_frames(&self) -> i64 {
+        self.held.load(Ordering::Acquire)
+    }
 }
 
 pub struct CoreAudioReader {
@@ -170,6 +181,7 @@ pub struct CoreAudioReader {
     marks: Consumer<Mark>,
     left: Option<Mark>,
     run: Run,
+    held: Arc<AtomicI64>,
 }
 
 impl Reader for CoreAudioReader {
@@ -190,6 +202,7 @@ impl Reader for CoreAudioReader {
         if self.samples.pop_entire_slice(read).is_err() {
             return nothing;
         }
+        self.held.fetch_sub(i64::from(count), Ordering::Release);
         if count < mark.count {
             self.left = Some(Mark {
                 run: mark.run,

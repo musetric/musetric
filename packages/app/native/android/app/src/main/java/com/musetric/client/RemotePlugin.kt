@@ -10,6 +10,8 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 
+private const val OUTPUT_GONE_ORDER = "outputGone"
+
 internal class NowPlaying(
   val playing: Boolean,
   val speed: Float,
@@ -51,6 +53,8 @@ internal object NativeEngine {
     }
     orders?.send(order)
   }
+
+  fun loseOutput() = order(OUTPUT_GONE_ORDER)
 }
 
 private fun milliseconds(seconds: Double): Long = (seconds * 1000).toLong()

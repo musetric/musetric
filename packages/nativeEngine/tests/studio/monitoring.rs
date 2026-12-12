@@ -548,3 +548,53 @@ fn measures_the_voice_it_hears_and_takes_a_level_up_to_64() {
         .expect_err("the measuring ended");
     assert!(unasked.contains("no measuring"), "{unasked}");
 }
+
+#[test]
+fn takes_a_simulated_route_and_a_stalled_input_in_a_measure_build() {
+    let studio = Studio::<68>::open();
+    let monitoring = studio.native.monitoring();
+    reopen_output(&studio, SPEAKER);
+    assert!(
+        monitoring.stall_input(3_120).is_err(),
+        "a stall needs a voice"
+    );
+    monitoring
+        .simulate_route(Some(OutputKind::Usb))
+        .expect("the route is simulated");
+    monitor(&studio, 2_000.0).expect("the speaker counts as USB");
+    wait_for_sound::<68>();
+    monitoring.stall_input(3_120).expect("the input stalls");
+    wait_for("a reopening", || {
+        let state = monitoring.state().ok()?;
+        (state.reopenings > 0).then_some(())
+    });
+    wait_for_sound::<68>();
+    let state = wait_for("the silence", || {
+        let state = monitoring.state().ok()?;
+        (state.silences > 0).then_some(state)
+    });
+    assert!(
+        state.longest_silence >= Duration::from_millis(60),
+        "{state:?}"
+    );
+    monitoring.close().expect("it closes");
+    monitoring
+        .simulate_route(Some(OutputKind::Bluetooth))
+        .expect("the route is simulated");
+    assert_eq!(
+        monitor(&studio, 2_000.0),
+        Ok(OpenedMonitoring::Muted(Refusal::Output(
+            OutputKind::Bluetooth
+        )))
+    );
+    monitoring.close().expect("it closes");
+    monitoring
+        .simulate_route(None)
+        .expect("the route is the phone's");
+    assert_eq!(
+        monitor(&studio, 2_000.0),
+        Ok(OpenedMonitoring::Muted(Refusal::Output(
+            OutputKind::Speaker
+        )))
+    );
+}

@@ -43,3 +43,56 @@ export const toRecordingSegments = <Piece extends RecordingPiece>(
   }
   return segments;
 };
+
+export const recordedAt = (
+  piece: RecordingPiece,
+  songFrame: number,
+): number | undefined => {
+  const at = Math.round((songFrame - piece.songStartFrame) / piece.tempo);
+  return at >= 0 && at < piece.frameCount ? at : undefined;
+};
+
+export const crossFrames = 256;
+
+const fade = (frame: number, reach: number): number => {
+  if (frame >= reach) {
+    return 0;
+  }
+  const left = 1 - (frame + 1) / (reach + 1);
+  return left * left * (3 - 2 * left);
+};
+
+export type CrossedEdges = {
+  rose: boolean;
+  falls: boolean;
+};
+
+export const crossedSpans = (
+  frameCount: number,
+  edges: CrossedEdges,
+): [number, number][] => {
+  const reach = Math.min(crossFrames, frameCount);
+  const headEnd = edges.rose ? reach : 0;
+  const tailStart = Math.max(
+    headEnd,
+    edges.falls ? frameCount - reach : frameCount,
+  );
+  return [
+    [0, headEnd],
+    [tailStart, frameCount],
+  ];
+};
+
+export const underWeight = (
+  frame: number,
+  frameCount: number,
+  edges: CrossedEdges,
+): number => {
+  const reach = Math.min(crossFrames, frameCount);
+  const rising = edges.rose ? 1 - fade(frame, crossFrames) : 1;
+  const falling =
+    edges.falls && frame >= frameCount - reach
+      ? fade(frame - (frameCount - reach), reach)
+      : 1;
+  return 1 - rising * falling;
+};
