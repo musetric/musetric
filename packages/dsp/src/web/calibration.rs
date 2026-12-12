@@ -2,15 +2,12 @@ use std::cell::RefCell;
 
 use wasm_bindgen::prelude::wasm_bindgen;
 
+mod kinds;
+
+use self::kinds::CalibrationEventKind;
 use crate::calibration::{
     CLICK_COUNT, Notice, Outcome, Peak, Session, Verdict, frames::to_f64, seconds,
 };
-
-const LEVEL: f64 = 1.0;
-const HEARD: f64 = 2.0;
-const CLOSED: f64 = 3.0;
-const DONE: f64 = 4.0;
-const FAILED: f64 = 5.0;
 
 #[derive(Default)]
 struct Calibration {
@@ -28,6 +25,10 @@ fn with_calibration<Value>(handle: usize, act: impl FnOnce(&mut Calibration) -> 
     CALIBRATIONS.with_borrow_mut(|calibrations| act(&mut calibrations[handle]))
 }
 
+fn event_kind(kind: CalibrationEventKind) -> f64 {
+    f64::from(kind as u8)
+}
+
 fn push_peak(words: &mut Vec<f64>, peak: &Peak) {
     words.extend_from_slice(&[
         peak.click_frame,
@@ -37,15 +38,18 @@ fn push_peak(words: &mut Vec<f64>, peak: &Peak) {
     ]);
 }
 
-fn push_click(words: &mut Vec<f64>, kind: f64, click: (usize, &Peak, Verdict)) {
+fn push_click(words: &mut Vec<f64>, kind: CalibrationEventKind, click: (usize, &Peak, Verdict)) {
     let (click_index, peak, verdict) = click;
-    words.extend_from_slice(&[kind, to_f64(click_index)]);
+    words.extend_from_slice(&[event_kind(kind), to_f64(click_index)]);
     push_peak(words, peak);
     words.push(to_f64(verdict.code()));
 }
 
 fn push_done(words: &mut Vec<f64>, verdicts: &[Verdict], outcome: &Outcome) {
-    words.extend_from_slice(&[DONE, to_f64(verdicts.len())]);
+    words.extend_from_slice(&[
+        event_kind(CalibrationEventKind::Done),
+        to_f64(verdicts.len()),
+    ]);
     words.extend(verdicts.iter().map(|verdict| to_f64(verdict.code())));
     words.push(to_f64(outcome.code()));
     if let Outcome::Measured {
@@ -64,19 +68,32 @@ fn push_notice(words: &mut Vec<f64>, notice: &Notice) {
             click_index,
             level,
             quiet,
-        } => words.extend_from_slice(&[LEVEL, click_index.map_or(-1.0, to_f64), *level, *quiet]),
+        } => words.extend_from_slice(&[
+            event_kind(CalibrationEventKind::Level),
+            click_index.map_or(-1.0, to_f64),
+            *level,
+            *quiet,
+        ]),
         Notice::Heard {
             click_index,
             peak,
             verdict,
-        } => push_click(words, HEARD, (*click_index, peak, *verdict)),
+        } => push_click(
+            words,
+            CalibrationEventKind::Heard,
+            (*click_index, peak, *verdict),
+        ),
         Notice::Closed {
             click_index,
             peak,
             verdict,
-        } => push_click(words, CLOSED, (*click_index, peak, *verdict)),
+        } => push_click(
+            words,
+            CalibrationEventKind::Closed,
+            (*click_index, peak, *verdict),
+        ),
         Notice::Done { verdicts, outcome } => push_done(words, verdicts, outcome),
-        Notice::Failed { .. } => words.push(FAILED),
+        Notice::Failed { .. } => words.push(event_kind(CalibrationEventKind::Failed)),
     }
 }
 
