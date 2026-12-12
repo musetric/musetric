@@ -1,5 +1,6 @@
 import { assertDefined } from '@musetric/utils';
 import { createAwakeOutput } from './awakeOutput.js';
+import { type OutputSwitch } from './outputSwitch.js';
 
 const measure = import.meta.env.frontendMeasure === 'true';
 
@@ -47,6 +48,7 @@ export type EngineAudioOutput = {
 export const createEngineAudioOutput = (
   initialContext: AudioContext,
   routedBySystem: boolean,
+  outputSwitch: OutputSwitch,
 ): EngineAudioOutput => {
   let context = initialContext;
   let deviceId: string | undefined = undefined;
@@ -60,7 +62,7 @@ export const createEngineAudioOutput = (
     if (!setSinkId) {
       return;
     }
-    await setSinkId(nextDeviceId ?? '');
+    await outputSwitch.run(context, async () => setSinkId(nextDeviceId ?? ''));
     deviceId = nextDeviceId;
   };
 
