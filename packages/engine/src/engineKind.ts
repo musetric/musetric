@@ -66,6 +66,6 @@ export const createBrowserEngineParts = (
       createWorkletAudioThread({ getContext, audioOutput, compileStretch }),
     createCalibration: (audioOutput) =>
       createWorkletCalibration({ getContext, audioOutput }),
-    monitoring: 'needsAndroidApp',
+    monitoring: 'needsApp',
   };
 };

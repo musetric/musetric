@@ -60,6 +60,8 @@ const INPUT_GONE: &str = "the microphone is not connected";
 const NOT_MOVED: &str = "the audio session did not move to the microphone";
 const NO_BUFFER: &str = "the audio session grants no buffer";
 const POISONED: &str = "the input of the audio session is poisoned";
+const NO_ROOM: &str = "the input of the audio session already has a take and a voice";
+const LISTENERS: usize = 2;
 
 type Category = (
     Option<&'static AVAudioSessionCategory>,
@@ -250,12 +252,18 @@ struct Opened {
 }
 
 struct Slot {
-    heard: Option<Arc<Heard>>,
+    heard: [Option<Arc<Heard>>; LISTENERS],
     opened: Option<Opened>,
 }
 
+impl Slot {
+    fn hears(&self) -> bool {
+        self.heard.iter().any(Option::is_some)
+    }
+}
+
 static SLOT: Mutex<Slot> = Mutex::new(Slot {
-    heard: None,
+    heard: [None, None],
     opened: None,
 });
 
@@ -264,7 +272,7 @@ static MISSED: AtomicI32 = AtomicI32::new(0);
 fn receive(time: &AudioTimeStamp, samples: Option<&[f32]>, channels: usize) {
     hear_counted(|| match SLOT.try_lock() {
         Ok(slot) => {
-            if let Some(heard) = &slot.heard {
+            for heard in slot.heard.iter().flatten() {
                 heard.receive(time, samples, channels);
             }
         }
@@ -283,12 +291,13 @@ impl Joined {
         let latency_nanos = nanos(unsafe { session.inputLatency() });
         let buffer_frames = buffer_frames(unsafe { session.IOBufferDuration() });
         let mut slot = SLOT.lock().map_err(|_| AudioError::Unexpected(POISONED))?;
-        let hearing = match &slot.heard {
-            Some(heard) => {
+        let hearing = if slot.hears() {
+            for heard in slot.heard.iter().flatten() {
                 heard.restart(latency_nanos);
-                Some(unit.hear(receive)?)
             }
-            None => None,
+            Some(unit.hear(receive)?)
+        } else {
+            None
         };
         slot.opened = Some(Opened {
             failure,
@@ -317,7 +326,12 @@ pub(super) struct Listener {
 impl Listener {
     pub(super) fn join(heard: Arc<Heard>) -> Result<Self, AudioError> {
         let mut slot = SLOT.lock().map_err(|_| AudioError::Unexpected(POISONED))?;
-        slot.heard = Some(Arc::clone(&heard));
+        let room = slot
+            .heard
+            .iter_mut()
+            .find(|place| place.is_none())
+            .ok_or(AudioError::Unexpected(NO_ROOM))?;
+        *room = Some(Arc::clone(&heard));
         let buffer_frames = slot.opened.as_ref().map(|opened| {
             heard.restart(opened.latency_nanos);
             if !opened.hears {
@@ -340,14 +354,24 @@ impl Listener {
     pub(super) fn overruns(&self) -> i32 {
         self.heard.overruns() + MISSED.load(Ordering::Relaxed) - self.missed
     }
+
+    pub(super) fn held_frames(&self) -> i64 {
+        self.heard.held_frames()
+    }
 }
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        let left = SLOT
-            .lock()
-            .ok()
-            .and_then(|mut slot| slot.heard.take_if(|held| Arc::ptr_eq(held, &self.heard)));
+        let left = SLOT.lock().ok().and_then(|mut slot| {
+            slot.heard
+                .iter_mut()
+                .find(|place| {
+                    place
+                        .as_ref()
+                        .is_some_and(|held| Arc::ptr_eq(held, &self.heard))
+                })?
+                .take()
+        });
         drop(left);
     }
 }
@@ -516,7 +540,7 @@ fn rest(unit: RestingUnit, port: Port, buffer_frames: u32) {
 fn take_rested(buffer_frames: u32) -> Option<Rested> {
     let mut rested = RESTED.lock().ok()?.take()?;
     rested.keeps_session = true;
-    let hears = SLOT.lock().map_or(true, |slot| slot.heard.is_some());
+    let hears = SLOT.lock().map_or(true, |slot| slot.hears());
     let kept =
         rested.buffer_frames == buffer_frames && !hears && !rested.spoiled.load(Ordering::Acquire);
     kept.then_some(rested)
@@ -547,6 +571,7 @@ impl OutputUnit {
 }
 
 pub(super) struct Route {
+    pub(super) device_id: String,
     pub(super) latency_nanos: i64,
     pub(super) is_mono: bool,
     pub(super) widest_buffer: u32,
@@ -578,6 +603,7 @@ impl Route {
         )?;
         log::info!("the output is {port}");
         let route = Self {
+            device_id: port.id.clone(),
             latency_nanos: nanos(port.latency),
             is_mono: port.channels == 1,
             widest_buffer: WIDEST_SLICE,

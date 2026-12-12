@@ -65,8 +65,8 @@ const useStatusText = (monitoring: MonitoringState): string | undefined => {
   const { t } = useTranslation();
   const describeRefusal = useRefusalText();
   const unavailable: Record<MonitoringUnavailable, () => string> = {
-    needsAndroidApp: () =>
-      t('pages.project.audioSettings.monitoring.unavailable.needsAndroidApp'),
+    needsApp: () =>
+      t('pages.project.audioSettings.monitoring.unavailable.needsApp'),
     notOnThisDevice: () =>
       t('pages.project.audioSettings.monitoring.unavailable.notOnThisDevice'),
   };
