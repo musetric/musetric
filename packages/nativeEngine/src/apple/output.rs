@@ -181,14 +181,13 @@ impl Output for CoreAudio {
         self.route.change(code)
     }
 
-    #[cfg(target_os = "macos")]
-    fn change_unopened(code: NonZeroI32) -> OutputChange {
+    #[cfg(target_os = "ios")]
+    fn change(&self, code: NonZeroI32) -> OutputChange {
         route::change_unopened(code)
     }
 
-    #[cfg(target_os = "ios")]
-    fn change(&self, code: NonZeroI32) -> OutputChange {
-        route::change(code)
+    fn change_unopened(code: NonZeroI32) -> OutputChange {
+        route::change_unopened(code)
     }
 
     fn granted(&self) -> &Granted {

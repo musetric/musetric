@@ -257,11 +257,12 @@ app, from the start of the engine to its end, whether a stream is open or not:
   fades it out, tells it of no interruption and plays on from there when the app is
   back, so the song stops at the notice that the app left the screen. With the mode it
   plays on.
-- The output in use is gone while no stream has the song: from a Play or a loss until
-  the stream that opens takes the song over, which would then start on the speaker. The
-  notice's previous route tells what was in use, so headphones that played nothing stop
-  nothing. A stream that has the song tells of its own loss instead, so the song stops
-  once, and a take is cut for the output.
+- The output in use is gone while no stream has the song: from a Play, a loss or a
+  stream that closes to open again with the microphone, until the next one takes the
+  song over, which would then start on the speaker. The notice's previous route tells
+  what was in use, so headphones that played nothing stop nothing. A stream that has
+  the song tells of its own loss instead, so the song stops once, and a take is cut for
+  the output.
 
 On macOS `apple/sleep.rs` gives the first a Pause for the Mac's sleep, and ends a take
 at once through `Microphone::lose`, as an interruption fails the input on iOS:
@@ -590,8 +591,7 @@ output know neither:
   The notice's reason tells what became of the output it left: an old device that is
   no longer available, or no route left for the category, is gone, so headphones that
   are pulled out stop the song; a new device, or an override of the output, took over;
-  any other reason, another category among them, is unknown. A notice that follows does
-  not take back that the output is gone.
+  any other reason, another category among them, is unknown.
 
 What both keep:
 
