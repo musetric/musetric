@@ -36,6 +36,7 @@ const PERIOD: Duration = Duration::from_millis(20);
 const MOST_LEVEL: f32 = 64.0;
 const PATIENCE: Duration = Duration::from_secs(3);
 const SETTLE: Duration = Duration::from_millis(150);
+const STANDSTILL: Duration = Duration::from_millis(100);
 const TRIES: usize = 3;
 const BEHIND_BURSTS: i64 = 4;
 const MOST_REOPENINGS: usize = 10;
@@ -363,6 +364,7 @@ struct Followed {
     started: Option<Started>,
     routed: Option<(u64, Result<(), Refusal>)>,
     written: f64,
+    moved_at: Instant,
     behind_since: Option<Instant>,
     reopened: VecDeque<Instant>,
     heard: bool,
@@ -767,6 +769,7 @@ impl MonitorThread {
             routed: Some((started.opening, Ok(()))),
             started: Some(started),
             written: self.written(),
+            moved_at: Instant::now(),
             behind_since: None,
             reopened: VecDeque::with_capacity(MOST_REOPENINGS + 1),
             heard: true,
@@ -854,8 +857,11 @@ impl MonitorThread {
             return true;
         }
         let written = self.written();
-        let running = written > followed.written;
+        if written > followed.written {
+            followed.moved_at = Instant::now();
+        }
         followed.written = written;
+        let running = followed.moved_at.elapsed() < STANDSTILL;
         if !running || !voice.is_behind(self.call_frames()) {
             followed.behind_since = None;
             return false;

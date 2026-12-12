@@ -361,6 +361,24 @@ fn opens_again_a_microphone_that_stands_behind() {
 }
 
 #[test]
+fn opens_again_a_late_microphone_beside_an_output_that_tells_its_frames_seldom() {
+    let studio = Studio::<75>::open();
+    monitor(&studio, 2_000.0).expect("monitoring opens");
+    STAGE[75].standing.store(true, SeqCst);
+    thread::sleep(Duration::from_millis(120));
+    STAGE[75].fast_behind.store(10_000, SeqCst);
+    thread::sleep(Duration::from_millis(230));
+    let still = studio.native.monitoring().state().expect("it tells");
+    assert_eq!(still.reopenings, 0, "no frame was due: {still:?}");
+    STAGE[75].turn_bursts.store(40, SeqCst);
+    STAGE[75].standing.store(false, SeqCst);
+    wait_for("a reopening", || {
+        let state = studio.native.monitoring().state().ok()?;
+        (state.reopenings > 0).then_some(())
+    });
+}
+
+#[test]
 fn mutes_a_new_output_until_its_route_is_known() {
     let studio = Studio::<47>::open();
     let (lost, _) = mpsc::channel();
@@ -615,14 +633,10 @@ fn takes_a_simulated_route_and_a_stalled_input_in_a_measure_build() {
         (state.reopenings > 0).then_some(())
     });
     wait_for_sound::<68>();
-    let state = wait_for("the silence", || {
+    wait_for("the silence of the reopening", || {
         let state = monitoring.state().ok()?;
-        (state.silences > 0).then_some(state)
+        (state.longest_silence >= Duration::from_millis(150)).then_some(())
     });
-    assert!(
-        state.longest_silence >= Duration::from_millis(60),
-        "{state:?}"
-    );
     monitoring.close().expect("it closes");
     monitoring
         .simulate_route(Some(OutputKind::Bluetooth))
