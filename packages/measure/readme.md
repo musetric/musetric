@@ -159,13 +159,11 @@ before the [app's commands](../app/readme.md#commands).
   with `adb`, and the feature `measure` gives the engine its gain and its fault.
 - Chrome: the frontend run with `frontendMeasure=true` and Chrome with
   `--remote-debugging-port=9334`, then `--device chrome`.
-- Desktop app: `frontendMeasure=true pnpm build:app`, started with
-  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9335`, then
-  `--device desktop`. The take comes from the app's native capture.
-- Desktop app on Windows with the native engine:
-  `frontendMeasure=true pnpm build:app --features native-engine,measure`,
-  started in the same way. The take and `--calibrate` go through the
-  engine's input ([#1590](https://github.com/musetric/musetric/pull/1590)),
+- Windows app: `frontendMeasure=true pnpm build:app --features measure`, started
+  with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9335`, then
+  `--device desktop`. The app has the native engine, and the feature `measure`
+  gives the engine its gain and its fault. The take and `--calibrate` go through
+  the engine's input ([#1590](https://github.com/musetric/musetric/pull/1590)),
   which the page hears as the measure capture above says.
 - Mac app: `frontendMeasure=true pnpm exec tauri build --debug --bundles app --features measure`
   in `packages/app`, with `--config` setting `identifier` to

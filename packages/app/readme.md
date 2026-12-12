@@ -100,25 +100,25 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   `microphone` plugin on Windows and macOS
   (`src-tauri/capabilities/microphone.json`) and those of the `engine` plugin
   everywhere but on Linux (`src-tauri/capabilities/engine.json`).
-- An app built with `--features native-engine`, such as
-  `pnpm build:app --features native-engine`, registers the `engine` plugin,
-  which marks the page before its first script, and the page plays through the
-  native engine by that mark alone. An app without the feature has neither, and
-  its page, like the website's, plays through the browser. The Android, iOS and
-  macOS apps, the Mac App Store's among them, take the feature in every build,
-  from `build.features` of `src-tauri/tauri.android.conf.json`,
-  `src-tauri/tauri.ios.conf.json` and `src-tauri/tauri.macos.conf.json`, the
-  other apps only when it is asked for
+- An app built with the Cargo feature `native-engine` registers the `engine`
+  plugin, which marks the page before its first script, and the page plays through
+  the native engine by that mark alone. An app without the feature has neither, and
+  its page, like the website's, plays through the browser. Every app but the Linux
+  one, which has no native engine, takes the feature in every build, those of the
+  stores among them, from `build.features` of
+  `src-tauri/tauri.android.conf.json`, `src-tauri/tauri.ios.conf.json`,
+  `src-tauri/tauri.macos.conf.json` and `src-tauri/tauri.windows.conf.json`
   ([#1579](https://github.com/musetric/musetric/issues/1579),
   [#1497](https://github.com/musetric/musetric/issues/1497),
-  [#1498](https://github.com/musetric/musetric/issues/1498)); an Android build
+  [#1498](https://github.com/musetric/musetric/issues/1498),
+  [#1499](https://github.com/musetric/musetric/issues/1499)); an Android build
   without it plays and records through the browser engine, its microphone through
   the WebView's `getUserMedia`, and an iOS build with
   `--config '{"build":{"features":[]}}'` goes without it the same way, its
   microphone through WebKit's `getUserMedia`; neither was checked. A macOS build
-  with the same `--config` plays through WebKit and hears the microphone through
-  the `microphone` plugin. Kotlin gives the
-  Android page no sound: the Kotlin half of the `engine` plugin (`EnginePlugin.kt`)
+  with the same `--config` plays through WebKit, and a Windows build through
+  WebView2, and both hear the microphone through the `microphone` plugin. Kotlin
+  gives the Android page no sound: the Kotlin half of the `engine` plugin (`EnginePlugin.kt`)
   answers the commands of the system's inputs that Rust leaves to it, so the page
   asks them of the engine as on iOS: the devices and their changes
   (`AudioDevices.kt`), the permission to record, the phone's model and which inputs
@@ -171,9 +171,9 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   system tells that the page's process died, since no page is left to stop the song.
   iOS then loads the page again; macOS leaves the window blank. Tauri has this hook
   only for these two, so on Windows a song plays on until the window closes.
-- On Windows and macOS the app captures the microphone natively
-  (`src-tauri/src/capture`); on Linux, which has no capture system, the page
-  captures through `getUserMedia`, as in a browser. Windows captures through
+- On Windows and macOS an app with the browser engine captures the microphone
+  natively (`src-tauri/src/capture`); on Linux, which has no capture system, the
+  page captures through `getUserMedia`, as in a browser. Windows captures through
   WASAPI in its raw mode where the device offers it; macOS through an IO
   procedure of CoreAudio's HAL on the device itself, with no voice processing,
   at the device's own sample rate, which the page converts. A system joins by

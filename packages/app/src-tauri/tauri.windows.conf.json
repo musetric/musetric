@@ -1,4 +1,7 @@
 {
+  "build": {
+    "features": ["native-engine"]
+  },
   "bundle": {
     "targets": ["nsis"],
     "windows": {
