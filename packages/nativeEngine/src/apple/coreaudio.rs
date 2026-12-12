@@ -20,12 +20,12 @@ use objc2_core_audio::{
     kAudioDevicePropertyBufferFrameSize, kAudioDevicePropertyBufferFrameSizeRange,
     kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency,
     kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyStreamConfiguration,
-    kAudioDevicePropertyStreams, kAudioDevicePropertyTransportType, kAudioHardwareBadObjectError,
-    kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices,
-    kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain,
-    kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
-    kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject, kAudioObjectUnknown,
-    kAudioStreamPropertyLatency, kAudioStreamPropertyVirtualFormat,
+    kAudioDevicePropertyStreams, kAudioDevicePropertyTransportType, kAudioHardwareBadDeviceError,
+    kAudioHardwareBadObjectError, kAudioHardwarePropertyDefaultInputDevice,
+    kAudioHardwarePropertyDevices, kAudioHardwarePropertyTranslateUIDToDevice,
+    kAudioObjectPropertyElementMain, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
+    kAudioObjectPropertyScopeInput, kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject,
+    kAudioObjectUnknown, kAudioStreamPropertyLatency, kAudioStreamPropertyVirtualFormat,
 };
 use objc2_core_audio_types::{
     AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp, AudioValueRange,
@@ -36,6 +36,7 @@ use objc2_core_foundation::{CFRetained, CFString};
 use super::{error::AudioError, gate::Gated};
 
 const NO_ERROR: i32 = 0;
+const GONE_DEVICE: i32 = kAudioHardwareBadDeviceError;
 const GONE_OBJECT: i32 = kAudioHardwareBadObjectError;
 const FLOAT_BITS: u32 = 32;
 pub const SYSTEM: AudioObjectID = kAudioObjectSystemObject.cast_unsigned();
@@ -55,6 +56,13 @@ fn check(status: i32) -> Result<(), AudioError> {
         Ok(())
     } else {
         Err(AudioError::Status(status))
+    }
+}
+
+fn log_unless_gone(result: Result<(), AudioError>, failure: &str) {
+    match result {
+        Ok(()) | Err(AudioError::Status(GONE_DEVICE | GONE_OBJECT)) => {}
+        Err(error) => log::error!("{failure}: {error}"),
     }
 }
 
@@ -448,12 +456,14 @@ impl<H: Fn(&Input<'_>) + Send + Sync> InputProc<H> {
 
 impl<H> Drop for InputProc<H> {
     fn drop(&mut self) {
-        if let Err(error) = check(unsafe { AudioDeviceStop(self.device, self.id) }) {
-            log::error!("could not stop the microphone: {error}");
-        }
-        if let Err(error) = check(unsafe { AudioDeviceDestroyIOProcID(self.device, self.id) }) {
-            log::error!("could not release the microphone: {error}");
-        }
+        log_unless_gone(
+            check(unsafe { AudioDeviceStop(self.device, self.id) }),
+            "could not stop the microphone",
+        );
+        log_unless_gone(
+            check(unsafe { AudioDeviceDestroyIOProcID(self.device, self.id) }),
+            "could not release the microphone",
+        );
     }
 }
 
@@ -513,10 +523,7 @@ impl<H> Drop for PropertyListener<H> {
                     self.handler.context(),
                 )
             });
-            match removed {
-                Ok(()) | Err(AudioError::Status(GONE_OBJECT)) => {}
-                Err(error) => log::error!("could not stop watching the audio devices: {error}"),
-            }
+            log_unless_gone(removed, "could not stop watching the audio devices");
         }
     }
 }
