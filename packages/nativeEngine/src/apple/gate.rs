@@ -95,12 +95,12 @@ mod tests {
     use std::{
         ffi::c_void,
         ptr,
-        sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering},
+        sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering},
         thread::{self, JoinHandle},
         time::{Duration, Instant},
     };
 
-    use super::{CLOSE_WAIT, Gated};
+    use super::{CLOSE_POLL, CLOSE_WAIT, Gated};
 
     const CALLERS: usize = 4;
     const ROUNDS: usize = 500;
@@ -111,6 +111,7 @@ mod tests {
     struct Seen {
         freed: &'static AtomicBool,
         calls: &'static AtomicU32,
+        longest_nanos: &'static AtomicU64,
     }
 
     impl Seen {
@@ -118,6 +119,7 @@ mod tests {
             Self {
                 freed: Box::leak(Box::default()),
                 calls: Box::leak(Box::default()),
+                longest_nanos: Box::leak(Box::default()),
             }
         }
 
@@ -130,6 +132,15 @@ mod tests {
             while inside() {
                 assert!(!self.freed(), "freed under a call");
             }
+        }
+
+        fn note_call(self, lasted: Duration) {
+            let nanos = u64::try_from(lasted.as_nanos()).expect("a call of a test is short");
+            self.longest_nanos.fetch_max(nanos, Ordering::SeqCst);
+        }
+
+        fn longest_call(self) -> Duration {
+            Duration::from_nanos(self.longest_nanos.load(Ordering::SeqCst))
         }
 
         fn wait_call(self) {
@@ -164,8 +175,16 @@ mod tests {
 
         fn call(&self, act: impl Fn(Seen)) {
             let context = self.context.load(Ordering::SeqCst);
-            if !context.is_null() {
-                unsafe { Gated::<Data>::enter(context, |data| act(data.0)) };
+            if context.is_null() {
+                return;
+            }
+            let began = Instant::now();
+            let call = |data: &Data| {
+                act(data.0);
+                data.0
+            };
+            if let Some(seen) = unsafe { Gated::enter(context, call) } {
+                seen.note_call(began.elapsed());
             }
         }
 
@@ -182,17 +201,27 @@ mod tests {
         let caller = Caller::new();
         let threads: [JoinHandle<()>; CALLERS] =
             std::array::from_fn(|_| thread::spawn(|| caller.call_until_done()));
+        let mut left = Vec::new();
         for _ in 0..ROUNDS {
             let seen = Seen::new();
             let gated = Gated::new(Data(seen));
             caller.context.store(gated.context(), Ordering::SeqCst);
             seen.wait_call();
             drop(gated);
-            assert!(seen.freed(), "left in memory");
+            if !seen.freed() {
+                left.push(seen);
+            }
         }
         caller.done.store(true, Ordering::SeqCst);
         for thread in threads {
             thread.join().expect("no data is freed under a call");
+        }
+        for seen in left {
+            let longest = seen.longest_call();
+            assert!(
+                longest + CLOSE_POLL >= CLOSE_WAIT,
+                "left in memory after a call of {longest:?}"
+            );
         }
     }
 
