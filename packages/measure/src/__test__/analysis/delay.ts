@@ -37,7 +37,8 @@ const getRedrawnDecibels = (
   sampleRate: number,
 ): number[] => {
   const firstDrawn = new Map<number, number>();
-  return edges.flatMap(({ newest, writtenEnd }) => {
+  return edges.flatMap((edge) => {
+    const { newest, writtenEnd } = edge;
     if (!newest) {
       return [];
     }

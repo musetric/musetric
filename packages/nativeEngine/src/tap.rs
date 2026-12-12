@@ -97,19 +97,24 @@ impl InputTap {
                 self.send(clock, page);
             }
             self.first.get_or_insert(tapped);
-            if let Ok(samples) = self.samples.read_chunk(tapped.read.count) {
-                let from = self.waiting.len();
-                self.waiting.extend(samples);
-                if let Some(processing) = &mut phone {
-                    processing.process(&mut self.waiting[from..]);
-                }
-            }
+            self.take(tapped.read.count, phone.as_deref_mut());
             if self.waiting.len() * CHUNKS_PER_SECOND >= tapped.read.run.rate as usize {
                 self.send(clock, page);
             }
         }
         if !is_fed {
             self.send(clock, page);
+        }
+    }
+
+    fn take(&mut self, count: usize, phone: Option<&mut AndroidBuiltInMicrophone>) {
+        let Ok(samples) = self.samples.read_chunk(count) else {
+            return;
+        };
+        let from = self.waiting.len();
+        self.waiting.extend(samples);
+        if let Some(processing) = phone {
+            processing.process(&mut self.waiting[from..]);
         }
     }
 

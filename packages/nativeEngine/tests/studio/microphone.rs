@@ -382,7 +382,8 @@ fn difference(take: &[(f64, f32)], preview: &[f32], shift: f64) -> f64 {
     let (mut apart, mut whole) = (0.0, 0.0);
     for (at, sample) in take {
         let place = at + shift;
-        let pair = &preview[place as usize..][..2];
+        let from = usize::try_from(place as i64).expect("the preview began before the take");
+        let pair = &preview[from..][..2];
         let drawn = f64::from(pair[0]) + f64::from(pair[1] - pair[0]) * place.fract();
         apart += (f64::from(*sample) - drawn).powi(2);
         whole += f64::from(*sample).powi(2);

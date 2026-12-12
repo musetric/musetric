@@ -162,7 +162,7 @@ impl Stage {
     pub(crate) fn sound(&self, frame: i64) -> f32 {
         if self.sung.load(SeqCst) {
             let level = if frame / 12_000 % 2 == 0 { 0.04 } else { 0.004 };
-            return (level * (frame as f64 * 0.043).sin()) as f32;
+            return (level * libm::sin(frame as f64 * 0.043)) as f32;
         }
         let echo = self.echo.load(SeqCst);
         if echo < 0 {
