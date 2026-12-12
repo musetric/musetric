@@ -3,6 +3,7 @@ import {
   type SpectrogramSource,
 } from '@musetric/spectrogram';
 import { toRecordingSegments } from '../player/recordingPieces.cross.js';
+import { crossRuns } from './crossedRuns.worker.js';
 import {
   type SpectrogramTake,
   type SpectrogramTakes,
@@ -151,11 +152,12 @@ export const createRecordingSource = (): RecordingSource => {
 
   const buildSource = (songLength: number): SpectrogramSource => {
     const segments = toRecordingSegments(drawn);
+    const runs = crossRuns(drawn, tracks);
     return createMappedSource(
       segments.flatMap((segment, index) => {
         const { piece } = segment;
-        const pages = tracks.get(piece.key);
-        if (!pages) {
+        const forEachRun = runs[drawn.indexOf(piece)];
+        if (!forEachRun) {
           return [];
         }
         const before = index > 0 ? segments[index - 1] : undefined;
@@ -181,7 +183,7 @@ export const createRecordingSource = (): RecordingSource => {
             rawStartFrame,
             tempo: piece.tempo,
             transpose: piece.transpose + 12 * piece.octave,
-            forEachRun: taperEdges(pages.forEachRun, () => ({
+            forEachRun: taperEdges(forEachRun, () => ({
               start,
               end: live ? tail?.written : end,
             })),

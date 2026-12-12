@@ -4,6 +4,7 @@ import {
   type PlayerStemLayout,
   type PlayerTakeTrack,
 } from '../player/protocol.cross.js';
+import { type CrossedEdges } from '../player/recordingPieces.cross.js';
 
 export type SpectrogramViewWindow = {
   startFrame: number;
@@ -65,6 +66,7 @@ export const spectrogramLeadKey = 'lead';
 
 export type SpectrogramTake = Omit<PlayerTakeTrack, 'track' | 'sounding'> & {
   key: string;
+  crossing?: CrossedEdges;
 };
 
 export type SpectrogramTakes = {
