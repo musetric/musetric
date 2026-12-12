@@ -1,6 +1,5 @@
 import { Channel, invoke, type InvokeArgs } from '@tauri-apps/api/core';
 import { z } from 'zod';
-import { readAndroidClockOffset } from '../audioSession/android.js';
 import { probeClockOffset } from '../audioSession/clockOffset.js';
 import { type NativePhone } from '../audioSession/engineAudioSession.js';
 import {
@@ -10,6 +9,7 @@ import {
 import { type MonitoringBridge } from '../monitoring/protocol.js';
 import { type HostedTakeStart } from '../project/protocol.cross.js';
 import { type EngineRange } from '../protocol.cross.js';
+import { readEngineClockOffset } from './engineClock.js';
 import {
   createMonitoringBridge,
   monitoringLostSchema,
@@ -39,7 +39,9 @@ const takeEndedSchema = z.object({
   type: z.literal('takeEnded'),
   takeId: z.string(),
   kept: z.enum(['recording', 'unsaved', 'nothing']),
-  refusal: z.enum(['busy', 'failed', 'ended', 'microphone']).optional(),
+  refusal: z
+    .enum(['busy', 'failed', 'ended', 'microphone', 'output'])
+    .optional(),
   lostSeconds: z.number(),
 });
 
@@ -47,7 +49,7 @@ const loopTryEndedSchema = z.object({
   type: z.literal('loopTryEnded'),
   takeId: z.string(),
   startFrame: z.number().optional(),
-  refusal: z.enum(['ended', 'microphone']).optional(),
+  refusal: z.enum(['ended', 'microphone', 'output']).optional(),
   lostSeconds: z.number(),
 });
 
@@ -137,6 +139,7 @@ const measuredSchema = z.object({
   underruns: z.number(),
   allocations: z.number(),
   callbackTimes: z.array(z.tuple([z.number(), z.number()])),
+  longestCallbackMicros: z.number().optional(),
   takeFramesSent: z.number(),
 });
 
@@ -149,13 +152,23 @@ export const nativeEngineChosen = (): boolean => {
   return target.musetricNativeEngine === true;
 };
 
+const androidRefusalSchema = z.object({ message: z.string() });
+
+const toError = (error: unknown) => {
+  if (typeof error === 'string') {
+    return new Error(error);
+  }
+  const refusal = androidRefusalSchema.safeParse(error);
+  return refusal.success ? new Error(refusal.data.message) : error;
+};
+
 export const call = async (command: string, args?: InvokeArgs) =>
   invoke<unknown>(`plugin:engine|${command}`, args).catch((error: unknown) => {
-    throw typeof error === 'string' ? new Error(error) : error;
+    throw toError(error);
   });
 
 export const readClockOffsetMs = async () =>
-  readAndroidClockOffset() ??
+  readEngineClockOffset() ??
   (await probeClockOffset(async () => z.number().parse(await call('clock'))));
 
 const answerEngine = (number: number) => {

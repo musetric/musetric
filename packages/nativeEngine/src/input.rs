@@ -20,6 +20,7 @@ use crate::{
     worker::{self, Report, Worker},
 };
 
+pub const MICROPHONE_ACCESS_DENIED: &str = "microphone-access-denied";
 const PERIOD: Duration = Duration::from_millis(20);
 const PATIENCE: Duration = Duration::from_secs(3);
 const RETURN_POLL: Duration = Duration::from_millis(5);
@@ -314,7 +315,7 @@ impl InputThread {
 
     fn cut(&self, loss: Cut) {
         let (ended, told) = mpsc::channel();
-        self.takes.send(TakeOrder::Cut(loss, ended)).ok();
+        self.takes.send(TakeOrder::Cut(loss, Some(ended))).ok();
         let began = Instant::now();
         while !self.is_closing() && began.elapsed() < END_LIMIT {
             if told.recv_timeout(PERIOD) == Err(RecvTimeoutError::Disconnected) {

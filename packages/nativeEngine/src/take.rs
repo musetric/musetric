@@ -81,7 +81,7 @@ pub(crate) enum TakeOrder {
     Refused {
         take: f64,
     },
-    Cut(Cut, Sender<()>),
+    Cut(Cut, Option<Sender<()>>),
 }
 
 struct Chunk {
@@ -382,10 +382,10 @@ impl Recorder {
         });
     }
 
-    fn end(&mut self, reason: Cut, ended: Sender<()>) {
+    fn end(&mut self, reason: Cut, ended: Option<Sender<()>>) {
         self.cut(reason);
         if !self.takes.is_empty() {
-            self.ending.push(ended);
+            self.ending.extend(ended);
         }
     }
 

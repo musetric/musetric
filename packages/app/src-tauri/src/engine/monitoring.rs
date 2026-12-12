@@ -4,7 +4,7 @@ use musetric_native_engine::monitoring::{
     Monitoring, MonitoringState, OpenedMonitoring, OutputKind, Refusal, VoiceLoudness,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, Runtime, plugin::PluginApi};
+use tauri::{AppHandle, Manager, Runtime};
 
 use super::{Engine, microphone::PhoneMessage};
 use crate::blocking::blocking;
@@ -143,13 +143,11 @@ mod route {
     use musetric_native_engine::monitoring::OutputKind;
     use serde::Deserialize;
     use serde_json::json;
-    use tauri::{AppHandle, Manager, Runtime, async_runtime, plugin::PluginHandle};
+    use tauri::{AppHandle, Manager, Runtime, async_runtime};
 
-    pub(super) const PLUGIN_PACKAGE: &str = "com.musetric.client";
-    pub(super) const PLUGIN_CLASS: &str = "AudioRoutePlugin";
+    use crate::engine::AndroidPlugin;
+
     const PATIENCE: Duration = Duration::from_secs(1);
-
-    pub(super) struct AudioRoute<R: Runtime>(pub(super) PluginHandle<R>);
 
     #[derive(Deserialize)]
     struct Answer {
@@ -173,7 +171,7 @@ mod route {
         device_id: &str,
     ) -> Option<OutputKind> {
         let id: i32 = device_id.parse().ok()?;
-        let plugin = &app.state::<AudioRoute<R>>().0;
+        let plugin = &app.state::<AndroidPlugin<R>>().0;
         let asked = async_runtime::block_on(async {
             let answer =
                 plugin.run_mobile_plugin_async::<Answer>("outputKind", json!({ "deviceId": id }));
@@ -191,28 +189,6 @@ mod route {
             }
         }
     }
-}
-
-#[cfg(target_os = "android")]
-pub(super) fn follow_routes<R: Runtime>(
-    app: &AppHandle<R>,
-    api: &PluginApi<R, ()>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let handle = api.register_android_plugin(route::PLUGIN_PACKAGE, route::PLUGIN_CLASS)?;
-    app.manage(route::AudioRoute(handle));
-    Ok(())
-}
-
-#[cfg(not(target_os = "android"))]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "Android registers the plugin of the routes here, which may fail"
-)]
-pub(super) fn follow_routes<R: Runtime>(
-    _: &AppHandle<R>,
-    _: &PluginApi<R, ()>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    Ok(())
 }
 
 #[derive(Deserialize)]

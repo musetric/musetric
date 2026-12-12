@@ -37,6 +37,7 @@ export type EngineAudioOutput = {
   getOutputNode: () => AudioNode;
   measureGain?: EngineMeasureGain;
   supportsDeviceSelection: boolean;
+  decidesOutputChanges: boolean;
   getDeviceId: () => string | undefined;
   setDeviceId: (deviceId: string | undefined) => Promise<void>;
   play: () => Promise<void>;
@@ -75,6 +76,7 @@ export const createEngineAudioOutput = (
       : undefined,
     supportsDeviceSelection:
       !routedBySystem && getAudioContextSetSinkId(context) !== undefined,
+    decidesOutputChanges: false,
     getDeviceId: () => deviceId,
     setDeviceId: applyDeviceId,
     play: async () => Promise.resolve(),

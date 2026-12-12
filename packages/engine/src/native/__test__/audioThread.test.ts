@@ -45,6 +45,9 @@ it('answers a command without a task of the event loop, which a frozen page does
       whenSettled: silent,
       wake: silent,
       setActive: () => undefined,
+      keepRunning: () => () => undefined,
+      rests: () => false,
+      changeOutput: () => undefined,
       attach: () => undefined,
       open: () => undefined,
       update: () => undefined,
@@ -67,6 +70,7 @@ it('answers a command without a task of the event loop, which a frozen page does
     recordingFlushed: () => undefined,
     recordingPassStarted: () => undefined,
     recordingPassEnded: () => undefined,
+    loopTurned: () => undefined,
     measured: () => undefined,
     setPlaying: (message) => {
       acked.push(message.command);

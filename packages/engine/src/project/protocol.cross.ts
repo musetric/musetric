@@ -5,7 +5,13 @@ import {
   type PlayerWindow,
 } from '../player/protocol.cross.js';
 
-export type TakeRefusal = 'busy' | 'failed' | 'ended' | 'microphone';
+export type CapturedPreview = {
+  capturedAt: number;
+  sampleRate: number;
+  samples: Float32Array<ArrayBuffer>;
+};
+
+export type TakeRefusal = 'busy' | 'failed' | 'ended' | 'microphone' | 'output';
 
 export type HostedTakeStart = LiveTakeStart & {
   projectId: number;
@@ -45,8 +51,12 @@ export type EngineProjectOutboundMethods = {
   boot: (message: {
     spectrogramPort: MessagePort;
     stretchModule: WebAssembly.Module;
+    captureModule: WebAssembly.Module;
+    sampleRate: number;
   }) => void;
   connectPlayer: (message: { playerPort: MessagePort }) => void;
+  connectPlayhead: (message: { playheadPort: MessagePort }) => void;
+  previewLiveTake: (message: CapturedPreview) => void;
   mount: (message: { projectId: number; sampleRate: number }) => void;
   unmount: () => void;
   reconnectRealtime: () => void;
@@ -142,6 +152,8 @@ export const engineProjectChannel = createMessageChannel<
     keys: [
       'boot',
       'connectPlayer',
+      'connectPlayhead',
+      'previewLiveTake',
       'mount',
       'unmount',
       'reconnectRealtime',
@@ -163,6 +175,8 @@ export const engineProjectChannel = createMessageChannel<
     transfers: {
       boot: (message) => [message.spectrogramPort],
       connectPlayer: (message) => [message.playerPort],
+      connectPlayhead: (message) => [message.playheadPort],
+      previewLiveTake: (message) => [message.samples.buffer],
       startRecordingStream: (message) => [message.port],
       endHostedLoopTry: (message) =>
         message.sung ? [message.sung.samples.buffer] : [],

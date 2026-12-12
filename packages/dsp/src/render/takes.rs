@@ -6,7 +6,7 @@ use super::{
     time_pitch::{Block, Start, TimePitch, frame_to_f64, frames_to_f64, js_round, whole_to_i64},
 };
 use crate::{
-    page_mix::PageMixer,
+    page_mix::{LoopRange, PageMixer},
     stretch::{Queued, StretchStream},
 };
 
@@ -38,6 +38,7 @@ pub struct TakeMix {
     pub target: Target,
     pub pace: Pace,
     pub volume: f32,
+    pub looped: Option<LoopRange>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -407,6 +408,49 @@ impl Takes {
             })
     }
 
+    fn lead_ins_past_the_turn(&self, mix: TakeMix, frames: usize) -> impl Iterator<Item = Part> {
+        let TakeMix {
+            song_frame,
+            target,
+            looped,
+            ..
+        } = mix;
+        let tempo = target.tempo;
+        let length = frames_to_f64(frames);
+        let span = frames_to_f64(self.lead) * tempo;
+        let reach = song_frame + length * tempo + span;
+        let (from, to) = looped.map_or((0.0, 0.0), |bounds| {
+            (frame_to_f64(bounds.from), frame_to_f64(bounds.to))
+        });
+        let turn = to - from;
+        let near = if to > from && reach > to {
+            &self.segments[first_ending_after(&self.segments, from)..]
+        } else {
+            &[]
+        };
+        near.iter()
+            .map(move |segment| Segment {
+                start: segment.start.max(from),
+                ..*segment
+            })
+            .take_while(move |segment| segment.start < to && segment.start + turn < reach)
+            .filter(move |segment| self.stretched(segment.piece, target))
+            .filter_map(move |segment| {
+                let start = ((segment.start + turn - span - song_frame) / tempo)
+                    .ceil()
+                    .max(0.0);
+                (start < length).then(|| Part {
+                    from: to_index(start),
+                    to: frames,
+                    segment,
+                    song_frame: song_frame + start * tempo - turn,
+                    stretched: true,
+                    sounding: false,
+                    goes_on: true,
+                })
+            })
+    }
+
     fn route(&self, parts: &[Part], target: Target, planned: &mut Vec<Step>) {
         let mut taken = Taken {
             last: self.lanes.each_ref().map(|lane| lane.previous),
@@ -501,6 +545,7 @@ impl Takes {
         parts.clear();
         parts.extend(self.sounding_parts(song_frame, target, frames));
         let written = !parts.is_empty();
+        parts.extend(self.lead_ins_past_the_turn(mix, frames));
         parts.extend(self.lead_ins(song_frame, target, frames));
         parts.sort_by_key(|part| part.from);
         let mut plan = std::mem::take(&mut self.plan);

@@ -145,9 +145,10 @@ full scale, and the frames it played under 1, which go on while it comes back.
 ## The engine of an app
 
 `native::Native` plays the parts above through the output of a platform,
-behind the app's Cargo feature `native-engine`, which the Android app always
-takes ([#1579](https://github.com/musetric/musetric/issues/1579)) and the other
-apps once the owner chooses the native engine for them
+behind the app's Cargo feature `native-engine`, which the Android and iOS apps
+always take ([#1579](https://github.com/musetric/musetric/issues/1579),
+[#1497](https://github.com/musetric/musetric/issues/1497)) and the other apps
+once the owner chooses the native engine for them
 ([#1501](https://github.com/musetric/musetric/issues/1501)),
 on three threads of its own beside the platform's audio thread:
 
@@ -162,13 +163,35 @@ on three threads of its own beside the platform's audio thread:
   again by the same attempts, until one sounds; after 2 s without sound it
   begins no other. A stream that sounds for less than 2 s does not start them
   anew, but after the first such one in a row it tries once in any case.
+  Before it opens another, it asks the platform what became of the output
+  (`Output::change`), as
+  [player.md](https://github.com/musetric/headquarters/blob/main/player.md)
+  wants ([#1683](https://github.com/musetric/musetric/issues/1683)): for an
+  output that is gone, a song that plays stops where it was heard, so none of it
+  reaches the output that comes next, the page hears of the stop at once, before
+  another output opens, and the next Play goes to that one. A take
+  that runs stops the song for any loss and is cut (`Cut::Output`), since it was
+  timed through the old output. Otherwise the song follows the output that took
+  over, or the one the platform could not tell about. An output that is gone
+  while nothing plays counts as a pause too: the page sees no change, but a Play
+  or a Record pressed before the page heard of it starts nothing on the output
+  that comes next, and the next press plays there.
+  An output that is gone while it opens is met the same way: the song stops and
+  starts nowhere until the next Play, and a take that the opening was for is
+  cut. So a Play that waits for an opening, after a `REST` or a loss, never
+  sounds on the output that comes next instead. Such a take is cut with the song
+  for an output that takes over meanwhile too, but goes on through a change the
+  platform cannot tell about: on iOS that may be its own microphone joining the
+  unit. A Record asks for its take before its Play, and a take that ended first
+  counts as a pause, so that Play starts nothing either.
   Meanwhile it plays the player to nobody: the song waits where it was rendered
   to, so what the old stream still held is not heard, the output's time goes on,
   and the commands are taken except while the platform opens a stream. An
   attempt plays silence until it is kept. Then the song starts a new line of the
   playhead from where it waited, by the new output's delay. The page hears which
-  path the sound came back through and after how long, and then the output's
-  clock at once, since the report makes it forget what it read of the old one.
+  path the sound came back through and after how long, or for a song that does
+  not play, that the output opened again, and then the output's clock at once,
+  since the report makes it forget what it read of the old one.
   If none sounded, a song that was playing is paused at its place and the page
   is told; nothing is opened then until the next Play, the page's or the
   system's, which has 2 s of its own. A platform that has a `REST` gets there
@@ -352,13 +375,12 @@ gap, and how many of its samples the capture clamped or silenced. The take is wh
   is its answer. An absent page's microphone without a take is closed;
 - a store that shut (`Cut::Host`) or has more than 10 s waiting (`Cut::Store`);
 - an output that became slower than the round trip of the take for half a second
-  (`Cut::Output`), since the take would miss its end;
+  (`Cut::Output`), since the take would miss its end, and one that is lost while
+  the take runs, at once and before another opens;
 - a fault of the engine (`Cut::Engine`), and an engine that closes
   (`Cut::Closing`), which waits up to 2 s for its take.
 
-A cut stops the song too, and the store has what was sung until then. An output
-that is lost and does not come back cuts nothing: its take ends at the next Play
-or when the engine closes. The gain of
+A cut stops the song too, and the store has what was sung until then. The gain of
 the recording, `Native::set_input_gain`, stands after the phone's processing and
 moves to its new value within a quantum.
 
@@ -409,9 +431,18 @@ call into the platform's interface, and `lib.rs` names it `System`:
   with any number of frames. The callback is behind a lock that the audio thread
   tries and never waits for: the output's thread takes it only between two
   streams. `Failure::report` says from any thread that the stream is lost, by
-  the platform's code or one of the module's own, never 0. A code that `reopens`
-  names, as when the iPhone's microphone joins its unit, opens the same attempt
-  again rather than the next.
+  the platform's code or one of the module's own, never 0. Every code told is
+  weighed, so a later one does not hide that the output is gone or that another
+  took over. A code that `reopens` names, as when the iPhone's microphone joins
+  its unit, opens the same attempt again rather than the next.
+- `change` tells by the code of a loss what became of the output:
+  `OutputChange::Gone` when it is no more, `TakenOver` when another took its
+  place while it is still there, as when the user or the system chose another,
+  and `Unknown`, which every platform answers until it tells more. The song stops
+  for the first and follows the others. `change_unopened` tells the same by the
+  code alone when `open` failed, so that no output is there to ask. Where the code
+  leaves open which of the first two it was, as a Mac's changed default does, the
+  answer is `TakenOver`: a take stops for both.
 - A `Position` says which frame of the stream is heard at which moment of the
   platform's monotonic clock, the one `clock_nanos` reads, and how many frames were
   written by when. It goes on while only silence is rendered, and every frame it
@@ -422,9 +453,10 @@ call into the platform's interface, and `lib.rs` names it `System`:
   another. One that the platform refuses is the last of its stream: the old
   buffer plays on, and only the log is told.
 - `REST` is how long after the last frame was heard the stream is closed until the
-  next Play, and `None`, which Android and macOS have, keeps it open. Windows has
+  next Play, and `None`, which Android has, keeps it open. Windows and macOS have
   30 s: an open stream keeps the laptop awake, and opening one takes 70 to 500 ms
-  there, which a Play after a shorter pause does not pay. iOS has
+  on Windows and 60 to 110 ms on a Mac, which a Play after a shorter pause does
+  not pay. iOS has
   `Duration::ZERO`, since an open stream takes the sound from the other apps there: the
   engine starts without one, a stream that is lost while nothing plays is not opened
   again before a Play, and a pause ends the attempts to open one. The player goes on
@@ -482,7 +514,12 @@ output know neither:
 
 - `apple/device.rs` on a Mac: the HAL's device that is the default one when the stream
   opens, its latency, its buffer and its listeners. The buffer, this process's own, is
-  all that the engine sets of it.
+  all that the engine sets of it. A device that dies is gone, and so is one that the
+  system leaves as its default when it is dead by the time the engine asks, as it is
+  when a plug is pulled; a default that moves while the device is still alive, chosen by
+  hand or by the system for headphones that come, took over. A listener of a device
+  that is gone goes with it, so the HAL's answer that the device is no more,
+  `kAudioHardwareBadObjectError`, is no failure to stop listening.
 - `apple/session.rs` on an iPhone: the app's audio session, which the engine alone
   configures and which is active while the stream is open. `category` is the one place
   that names what the session is for: to play and record from the output's first
@@ -563,7 +600,10 @@ on the performance counter, the clock of the output's positions; the callback
 leaves the last pair in a `latest::Latest`, which the input's thread reads as its
 position without a lock. A packet that the system marks as a break after the first
 one counts as an overrun. The COM interfaces of the stream go to the output's
-thread: both threads are in the multithreaded apartment.
+thread: both threads are in the multithreaded apartment. A stream that Windows
+refuses with `E_ACCESSDENIED`, as it does while its privacy settings keep the
+microphone from desktop apps, fails the opening with `input::MICROPHONE_ACCESS_DENIED`,
+the name the page reads as a microphone the app may not hear.
 
 On macOS it is `apple/microphone.rs`: an IO procedure of CoreAudio's HAL on the
 device itself, as the app's own capture runs one, with no voice processing and at

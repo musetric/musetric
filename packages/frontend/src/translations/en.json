@@ -359,6 +359,7 @@
   "pages.project.take.refused.ended": "The host ended the take and kept what reached it.",
   "pages.project.take.refused.failed": "The take was not recorded: the host could not start it.",
   "pages.project.take.refused.microphone": "The microphone stopped, so the take ended there. What you sang until then is kept.",
+  "pages.project.take.refused.output": "The sound output changed, so the take ended there. What you sang until then is kept.",
   "pages.project.take.unsaved.damaged": "A take in “{{name}}” is damaged, so it cannot be put into the recording or into an export. What is left of it stays on the disk until you delete the recording.",
   "pages.project.take.unsaved.diskFull": "The disk is full, so a take in “{{name}}” is not saved yet. It is kept, but it is not in the recording or in an export, and Undo waits for it. Free some space, then open the song again.",
   "pages.project.take.unsaved.failed": "A take in “{{name}}” is not saved yet. It is kept, but it is not in the recording or in an export, and Undo waits for it. Open the song again to try once more.",

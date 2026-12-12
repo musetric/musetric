@@ -19,6 +19,7 @@ pub const CHANNELS: u32 = 2;
 
 const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
 const MOST_LOST_FRAMES: f64 = 60.0 * 48_000.0;
+const MOST_CODES: usize = 8;
 const LOADS: [Load; 3] = [Load::Idle, Load::Plain, Load::Stretched];
 
 static INPUT_ALLOCATIONS: AtomicU32 = AtomicU32::new(0);
@@ -86,6 +87,13 @@ impl Started {
             granted.path, granted.burst_frames, granted.buffer_frames, granted.capacity_frames
         )
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum OutputChange {
+    Gone,
+    TakenOver,
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,7 +170,13 @@ impl AudioThread {
     }
 
     pub(crate) fn pause(&self) {
-        self.held_callback().pause();
+        let mut callback = self.held_callback();
+        callback.pause();
+        callback.take_changes();
+    }
+
+    pub(crate) fn records(&self) -> bool {
+        self.held_callback().records()
     }
 
     pub(crate) fn take_changes(&self) {
@@ -239,24 +253,38 @@ fn pass_until(callback: &mut Callback, until: f64) {
 
 #[derive(Clone)]
 pub struct Failure {
-    code: Arc<AtomicI32>,
+    codes: Arc<[AtomicI32; MOST_CODES]>,
     control: Thread,
 }
 
 impl Failure {
     pub(crate) fn of_this_thread() -> Self {
         Self {
-            code: Arc::default(),
+            codes: Arc::default(),
             control: thread::current(),
         }
     }
 
+    pub(crate) fn last_first(&self) -> impl Iterator<Item = NonZeroI32> {
+        let slots = self.codes.iter().rev();
+        slots.filter_map(|slot| NonZeroI32::new(slot.load(Ordering::Acquire)))
+    }
+
     pub(crate) fn code(&self) -> Option<NonZeroI32> {
-        NonZeroI32::new(self.code.load(Ordering::Acquire))
+        self.last_first().next()
+    }
+
+    fn keep(&self, code: i32) {
+        for slot in self.codes.iter() {
+            let kept = slot.compare_exchange(0, code, Ordering::AcqRel, Ordering::Acquire);
+            if kept.map_or_else(|before| before == code, |_| true) {
+                return;
+            }
+        }
     }
 
     pub fn report(&self, code: NonZeroI32) {
-        self.code.store(code.get(), Ordering::Release);
+        self.keep(code.get());
         self.control.unpark();
     }
 }
@@ -277,6 +305,16 @@ pub trait Output: Sized {
     #[must_use]
     fn reopens(_code: NonZeroI32) -> bool {
         false
+    }
+
+    #[must_use]
+    fn change(&self, _code: NonZeroI32) -> OutputChange {
+        OutputChange::Unknown
+    }
+
+    #[must_use]
+    fn change_unopened(_code: NonZeroI32) -> OutputChange {
+        OutputChange::Unknown
     }
 
     fn granted(&self) -> &Granted;

@@ -202,6 +202,9 @@ export const createSeam = async (
     wake: async () =>
       wakeFailure ? Promise.reject(wakeFailure) : Promise.resolve(),
     setActive: noop,
+    keepRunning: () => noop,
+    rests: () => false,
+    changeOutput: noop,
     attach: noop,
   };
   const startRecordingStream: EngineProject['startRecordingStream'] = (
@@ -256,7 +259,7 @@ export const createSeam = async (
       );
       return Promise.resolve({
         dataPort: data.port1,
-        playheadPort: playhead.port1,
+        playheadPorts: [playhead.port1],
         mounted: true,
       });
     },

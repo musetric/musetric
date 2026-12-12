@@ -47,7 +47,7 @@ export type EnginePlayer = EnginePlayerLoop &
 
 export type EnginePlayerPorts = {
   dataPort: MessagePort;
-  playheadPort: MessagePort;
+  playheadPorts: MessagePort[];
   mounted: boolean;
 };
 
@@ -214,6 +214,7 @@ export const createEnginePlayer = (
     session,
     queue,
     revive,
+    outputClock,
     getEnginePlayback: () => enginePlayback,
   });
 

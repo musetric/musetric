@@ -14,13 +14,26 @@ from the frontend. What the player must do for the user is in headquarters'
 | `player`       | Play, Stop, seeks, holds, the range, the loop and its tries, takes, tempo, key and volumes: the commands on the main thread, and the worklet that renders and plays the song                           |
 | `project`      | The worker of the open project: the pages of the stems and takes it reads from the host, its socket and the takes sent over it, also once it was left, the recordings, the tries                       |
 | `audioSession` | The microphone of each platform: `getUserMedia` in the browser, the native capture of the apps                                                                                                         |
-| `audioOutput`  | The output device, the idle node that keeps it on the device while the page is visible, and the output clock that reads how far the sound sent runs ahead of the sound heard                           |
+| `audioOutput`  | The output device, its rest after 30 s unused, the idle node that keeps it on the device while the page is visible, the output clock that reads how far the sound sent runs ahead of the sound heard   |
 | `calibration`  | The latency calibration by clicks, and the latency kept for each pair of devices                                                                                                                       |
 | `spectrogram`  | The worker that draws the spectrogram of the song and the takes on WebGPU with `@musetric/spectrogram`                                                                                                 |
 | `waveform`     | The worker that draws the waves of the stems and the recording                                                                                                                                         |
 | `audioRequest` | The workers' requests to the host's HTTP API                                                                                                                                                           |
 | `measure`      | The taps of the measure build, behind `frontendMeasure`: what crosses the protocol, and the raw capture                                                                                                |
 | `native`       | The native engine of the apps, in an app that marks the page with it: the bridge to it over Tauri, the runtime that answers the player as the worklet does, its microphone and takes, its output clock |
+
+When the output changes, playback stops for an output that is gone and follows
+one that took over, and a take stops with it either way
+([player.md](https://github.com/musetric/headquarters/blob/main/player.md),
+[#1683](https://github.com/musetric/musetric/issues/1683)). The native engine
+decides that itself, as [its readme](../nativeEngine/readme.md#the-engine-of-an-app)
+says, and the page only follows it: a take it stops ends with the reason
+`output`. For the browser engine the page decides when it reads the devices
+again (`calibration/index.ts`), and tells an output that is gone by the one it
+resolved before missing from the list. A browser hides the devices until the
+page is granted the microphone, with empty ids or none listed, and reveals them
+after the grant (`calibration/devices.ts`): that changes no device, so the first
+take of a session goes on, and only the latency of the revealed pair is restored.
 
 A worker that rests between its uses holds the timer of
 `common/awakeWorker.worker.ts` while it is in use
@@ -119,8 +132,14 @@ follow those of
   latency and the take are applied in order and not acked. The player sends
   every command itself, never through a subscription.
 - **Events** (`EngineEventMethods`): the acks, the song mounted, the start and
-  end of a loop's try, a take drained, a failure, and a song paused because the
-  system gave no output.
+  end of a loop's try, each turn of a loop, a take drained, a failure, and a song
+  paused because the system gave no output. The core of `packages/dsp` tells a
+  loop's turn, `loopTurned`, when its heard position goes back to the loop's
+  start within one revision, with the loop and the frame of the output at which
+  the turn is heard, so two turns between two screen frames stay two. The page
+  draws the turn from the playhead's `loop` and needs no more; the event is for
+  whoever counts the turns, such as `measure:cursor`, which reports the turns the
+  engine told beside those the cursor showed.
 - **The playhead** (`EnginePlayheadMethods`): `PlayheadValue` of
   [`@musetric/transport`](../transport/readme.md), sent at each change of its
   line and in a pulse of 15 Hz. `outputFrame` counts the frames of the output,
@@ -130,20 +149,30 @@ follow those of
   per screen frame: the motion through the session machine, `statuses.player`,
   the latencies, `outputRunning`, `outputClosed`, `audioDevices` and
   `inputLevel`.
+- **The take in progress** as the engine placed it: one stream, `writeLiveTake`
+  of the spectrogram's data channel, from which the spectrogram and the pitch
+  line draw the live take. The project's worker writes it from the placed
+  chunks of either engine: the worklet's take port in the browser, the host's
+  realtime socket natively. The worklet places the voice only once it has
+  waited out the timed microphone's margin, which left the drawn take 59 to
+  115 ms behind the playhead
+  ([#1074](https://github.com/musetric/musetric/pull/1074)), so the browser
+  engine also writes ahead of it what the microphone captured, placed by the
+  playhead at the time of its capture (`project/livePreview.worker.ts`). The
+  take's own samples overwrite that preview and are never overwritten by it,
+  and after a press or a seek the preview waits until the take reaches where it
+  stopped. The native engine has no preview, so its drawn take is as late as
+  the host's socket.
 
 The browser engine answers it with the messages of its worklet
 (`player/protocol.cross.ts`), which add only what a worklet needs: the ports
 and the module at boot, the output clock, the latencies sent with Play and
-Record, and the port of the take. Two parts of the protocol wait for the logic
-of the audio thread in `packages/dsp`
-([#1493](https://github.com/musetric/musetric/issues/1493)): a loop's turn as
-an event of its own, which the page reads today from the playhead's `loop`,
-and one stream of the take in progress in place of the spectrogram's two
-previews. A resolved `addModule` proves nothing of the worklet, so one that has
-not answered its boot after 5 s of a running output fails with `failed`, as if
-it had sent it (`player/workletStart.ts`). The 5 s count only while the
-context runs and start again whenever it resumes, so a page waiting for a
-gesture does not fail; the next Play starts the player again.
+Record, and the port of the take. A resolved `addModule` proves nothing of the
+worklet, so one that has not answered its boot after 5 s of a running output
+fails with `failed`, as if it had sent it (`player/workletStart.ts`). The 5 s
+count only while the context runs and start again whenever it resumes, so a
+page waiting for a gesture does not fail; the next Play starts the player
+again.
 
 The two engines keep a take in different ways, behind `AudioThreadInput` of
 `player/input.ts`. The worklet streams it to the project's worker, which sends it to
@@ -156,9 +185,12 @@ lost, and answers the engine's `ask` once a second. After 10 s without an answer
 engine ends the take and keeps it.
 
 The native engine opens its microphone itself, and the system's session only names
-it: on iOS `audioSession/engineDevices.ts`, over the browser's session, takes the
-inputs, the output of the route, their changes, the permission and the settings from
-the app and names a device by its port's UID, so the page never opens one through `getUserMedia` there.
+it: on Android and iOS `audioSession/engineDevices.ts`, over the browser's session,
+takes from the engine's plugin the inputs, the outputs, their changes, the
+permission, the phone, the volume of the system and the settings, so the page never
+opens a microphone through `getUserMedia` there. On Android the phone is its model
+and its built-in inputs, given once the permission is granted; on iOS a device is
+named by its port's UID, the phone is none and the volume is the system's alone.
 A microphone that the engine loses is told by the bridge's `microphoneLost`. The
 calibration's preview opens one again, as it does when the device or the output changes.
 When the microphone it opened again is lost within 10 s, it shows its error instead, since

@@ -18,6 +18,8 @@ use super::{
     timeline::{Call, Stamp, Timeline, WIDEST_BUFFER, same_size},
     unit::PlayingUnit,
 };
+#[cfg(target_os = "macos")]
+use crate::output::OutputChange;
 use crate::output::{AudioThread, CHANNELS, Failure, Granted, Output, Position};
 use route::{BUFFERS, MAKES_UP_CYCLES, PATH, REST, Route, describe_loss};
 
@@ -159,6 +161,16 @@ impl Output for CoreAudio {
     #[cfg(target_os = "ios")]
     fn reopens(code: NonZeroI32) -> bool {
         route::reopens(code)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn change(&self, code: NonZeroI32) -> OutputChange {
+        self.route.change(code)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn change_unopened(code: NonZeroI32) -> OutputChange {
+        route::change_unopened(code)
     }
 
     fn granted(&self) -> &Granted {

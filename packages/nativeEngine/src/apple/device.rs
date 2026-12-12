@@ -20,12 +20,12 @@ use super::{
     error::{AudioError, Code},
     unit::Unit,
 };
-use crate::output::{DEFAULT_OUTPUT_CHANGED, Failure, SAMPLE_RATE};
+use crate::output::{DEFAULT_OUTPUT_CHANGED, Failure, OutputChange, SAMPLE_RATE};
 
 pub(super) const PATH: &str = "AUHAL";
 pub(super) const BUFFERS: &[u32] = &[256, 512];
 pub(super) const MAKES_UP_CYCLES: bool = false;
-pub(super) const REST: Option<Duration> = None;
+pub(super) const REST: Option<Duration> = Some(Duration::from_secs(30));
 const SUBTYPE: u32 = u32::from_be_bytes(*b"ahal");
 const CURRENT_DEVICE: u32 = 2_000;
 const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
@@ -44,6 +44,14 @@ pub(super) const fn describe_loss(code: NonZeroI32) -> &'static str {
         OTHER_RATE => "the output device changed its sample rate",
         DEFAULT_CHANGED => DEFAULT_OUTPUT_CHANGED,
         _ => "the output device is gone",
+    }
+}
+
+pub(super) const fn change_unopened(code: NonZeroI32) -> OutputChange {
+    match code {
+        GONE => OutputChange::Gone,
+        DEFAULT_CHANGED => OutputChange::TakenOver,
+        _ => OutputChange::Unknown,
     }
 }
 
@@ -244,6 +252,19 @@ impl Route {
         let unit = Unit::new(SUBTYPE)?;
         unit.set_number(CURRENT_DEVICE, device)?;
         Ok((route, unit))
+    }
+
+    pub(super) fn change(&self, code: NonZeroI32) -> OutputChange {
+        let device = self.device;
+        let change = change_unopened(code);
+        if change != OutputChange::TakenOver {
+            return change;
+        }
+        if !is_alive(device).unwrap_or(false) {
+            return OutputChange::Gone;
+        }
+        log::info!("the device {device} is still there, so another output took over");
+        change
     }
 
     pub(super) fn buffer_frames(&self) -> Result<u32, AudioError> {

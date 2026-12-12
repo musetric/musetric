@@ -73,7 +73,7 @@ pub struct Renderer {
     lead_output: Vec<f32>,
     lead_shift: i32,
     voice: Option<Voice>,
-    loop_span: Option<i64>,
+    looped: Option<LoopRange>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -134,7 +134,7 @@ impl Renderer {
             lead_output: Vec::with_capacity(CHANNELS * QUANTUM),
             lead_shift: 0,
             voice: None,
-            loop_span: None,
+            looped: None,
         }
     }
 
@@ -175,9 +175,7 @@ impl Renderer {
 
     pub fn set_range(&mut self, range: Option<LoopRange>) {
         self.mixer.set_range(range);
-        self.loop_span = range
-            .filter(|bounds| bounds.cycle)
-            .map(|bounds| bounds.to - bounds.from);
+        self.looped = range.filter(|bounds| bounds.cycle);
     }
 
     pub const fn set_recording_volume(&mut self, volume: f32) {
@@ -287,7 +285,8 @@ impl Renderer {
         let frames = output.len() / CHANNELS;
         let pace = self.tempo.pass(frames);
         self.keep_pace(pace);
-        if let Some(span) = self.loop_span {
+        if let Some(bounds) = self.looped {
+            let span = bounds.to - bounds.from;
             self.song.follow_turn(frame, span);
             self.lead.follow_turn(frame, span);
         }
@@ -301,6 +300,7 @@ impl Renderer {
             target,
             recording_volume,
             lead_output,
+            looped,
             ..
         } = self;
         output.fill(0.0);
@@ -341,6 +341,7 @@ impl Renderer {
                 },
                 pace,
                 volume: *recording_volume,
+                looped: *looped,
             };
             if parts.song {
                 takes.mix_into(mixer, output, mix);

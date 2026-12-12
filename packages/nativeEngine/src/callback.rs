@@ -198,6 +198,10 @@ impl Callback {
         !self.failed && self.player.playing()
     }
 
+    pub(crate) const fn records(&self) -> bool {
+        self.player.records()
+    }
+
     pub(crate) fn pause(&mut self) {
         let order = Transport::Remote(Remote::Pause);
         self.player.apply(self.frame, Command::Transport(order));

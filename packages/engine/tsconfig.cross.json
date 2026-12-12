@@ -1,3 +1,4 @@
 {
-  "extends": "../../tsconfigs/tsconfig.cross.json"
+  "extends": "../../tsconfigs/tsconfig.cross.json",
+  "references": [{ "path": "./tsconfig.es.json" }]
 }

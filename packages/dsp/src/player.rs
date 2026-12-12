@@ -52,6 +52,13 @@ pub enum Load {
     Stretched,
 }
 
+#[derive(Clone, Copy)]
+struct Heard {
+    revision: f64,
+    span: Loop,
+    frame: f64,
+}
+
 #[derive(Clone, Copy, Default)]
 struct Held {
     frozen: bool,
@@ -90,6 +97,7 @@ pub struct Player {
     output_latency: f64,
     last_output_frame: f64,
     window: Option<f64>,
+    heard_in_loop: Option<Heard>,
     now: f64,
 }
 
@@ -144,6 +152,7 @@ impl Player {
             output_latency: 0.0,
             last_output_frame: 0.0,
             window: None,
+            heard_in_loop: None,
             now: 0.0,
         }
     }
@@ -222,6 +231,7 @@ impl Player {
         self.now = at;
         self.settle();
         if !self.mounted || !self.playing {
+            self.heard_in_loop = None;
             self.follow_recording(false);
             self.recording.hear(frames, input, &mut self.outbox);
             if let Some(step) = self.glide.advance(at) {
@@ -263,6 +273,11 @@ impl Player {
     #[must_use]
     pub const fn lost(&self) -> bool {
         self.held.lost
+    }
+
+    #[must_use]
+    pub const fn records(&self) -> bool {
+        self.recording.active()
     }
 
     pub const fn lose_output(&mut self) {
@@ -336,7 +351,39 @@ impl Player {
             self.end_playback(0.0);
             return;
         }
+        self.watch_turn();
         self.publish_playing(at);
+    }
+
+    fn watch_turn(&mut self) {
+        let line = self.heard();
+        let heard = line.loop_span.map(|span| Heard {
+            revision: line.revision,
+            span,
+            frame: line.frame,
+        });
+        let last = std::mem::replace(&mut self.heard_in_loop, heard);
+        let (Some(before), Some(now)) = (last, heard) else {
+            return;
+        };
+        let length = now.span.to - now.span.from;
+        let turned = before.revision.to_bits() == now.revision.to_bits()
+            && before.span == now.span
+            && before.frame - now.frame > length / 2.0;
+        if !turned {
+            return;
+        }
+        let since = if line.rate > 0.0 {
+            (now.frame - now.span.from) / line.rate
+        } else {
+            0.0
+        };
+        self.outbox.push(Event::LoopTurned {
+            revision: now.revision,
+            from: now.span.from,
+            to: now.span.to,
+            output_frame: line.output_frame - since,
+        });
     }
 
     fn render(&mut self, frame: f64, take_frame: Option<f64>, frames: usize) -> usize {
@@ -462,7 +509,10 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
-    use super::{CHANNELS, Command, Latency, Player, QUANTUM, Remote, Setting, Transport};
+    use super::{
+        CHANNELS, Command, Event, Latency, Loop, PlayRange, Player, QUANTUM, Remote, Setting,
+        Transport,
+    };
     use crate::{
         page_mix::PageShape,
         render::{Piece, STEM_COUNT},
@@ -531,6 +581,56 @@ mod tests {
         player.apply(0.0, Command::Transport(take));
         assert_ne!(sought, 0.0_f64.to_bits());
         assert_eq!(player.revision.to_bits(), sought);
+    }
+
+    #[test]
+    fn tells_each_turn_of_the_loop_at_the_output_frame_it_is_heard() {
+        let mut player = open();
+        let span = Loop {
+            from: 0.0,
+            to: 9_600.0,
+        };
+        let commands = [
+            Command::Mount {
+                frame_count: 96_000.0,
+            },
+            Command::Transport(Transport::SetRange {
+                command: 1.0,
+                range: PlayRange::new(span, true, None),
+            }),
+            Command::Transport(Transport::Play {
+                pauses: 0.0,
+                command: 2.0,
+                revision: 1.0,
+                latency: Latency::new(0.0, 0.0).expect("no latency is a latency"),
+            }),
+        ];
+        for command in commands {
+            player.apply(0.0, command);
+        }
+        let mut events = Vec::new();
+        let mut at = 0.0;
+        for _ in 0..QUANTA {
+            if let Some(roll) = player.begin_quantum(at, QUANTUM, None) {
+                player.end_quantum(roll);
+            }
+            player.work(Queued::default());
+            player.drain_events(|event, _| events.push(*event));
+            at += 128.0;
+        }
+        let turns: Vec<_> = events
+            .into_iter()
+            .filter(|event| matches!(event, Event::LoopTurned { .. }))
+            .collect();
+        let expected: Vec<_> = (1..=5)
+            .map(|turn| Event::LoopTurned {
+                revision: 1.0,
+                from: 0.0,
+                to: 9_600.0,
+                output_frame: f64::from(turn) * 9_600.0,
+            })
+            .collect();
+        assert_eq!(turns, expected);
     }
 
     #[test]

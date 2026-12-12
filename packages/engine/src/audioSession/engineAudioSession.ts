@@ -39,13 +39,12 @@ export type EngineAudioSession = {
   ) => Promise<EngineMicrophone>;
   closeMicrophone: (microphone: EngineMicrophone) => void;
   openMeasureCapture?: (sampleRate: number) => Promise<() => void>;
-  releaseMicrophone?: () => void;
   enumerateDevices: () => Promise<AudioDevice[]>;
   routesOutputBySystem?: true;
   subscribeDevices: (listener: () => void) => () => void;
   checkMicrophoneAccess?: () => Promise<boolean>;
   prepareNativeInput?: () => Promise<NativeInputAccess>;
-  readOutputVolume?: () => Promise<EngineOutputVolume>;
+  readOutputVolume?: () => Promise<EngineOutputVolume | undefined>;
   writeOutputVolume?: (volume: number) => Promise<EngineOutputVolume>;
   readMicrophoneDenial: (error: unknown) => MicrophoneDenial | undefined;
   canOpenMicrophoneSettings: (denial: MicrophoneDenial) => boolean;

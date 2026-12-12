@@ -47,7 +47,7 @@ export type CreateEnginePlaybackOptions = {
   outputClock: EngineOutputClock;
   store: Store<EngineStoreState>;
   dataPort: MessagePort;
-  playheadPort: MessagePort;
+  playheadPorts: MessagePort[];
   mounted: boolean;
   position: EnginePositionWriter;
   seeks: EngineSeeksWriter;
@@ -234,6 +234,7 @@ export const createEnginePlayback = (
     recordingPassEnded: (message) => {
       onRecordingPassEnded?.(message.complete);
     },
+    loopTurned: () => undefined,
     measured: workletMeasure.receive,
     setPlaying: (message) => {
       systemOrders.followPlace(message);
@@ -282,7 +283,7 @@ export const createEnginePlayback = (
     boot: async () => {
       port.methods.boot({
         dataPort: options.dataPort,
-        playheadPorts: [playheadChannel.port1, options.playheadPort],
+        playheadPorts: [playheadChannel.port1, ...options.playheadPorts],
         stretchModule: audioThread.stretchModule,
       });
       await bootPromise.promise;

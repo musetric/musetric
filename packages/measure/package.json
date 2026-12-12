@@ -22,7 +22,10 @@
     "measure:failure": "node ./scripts/measure.ts failure",
     "measure:seek": "node ./scripts/measure.ts seek",
     "measure:frame": "node ./scripts/measure.ts frame",
-    "measure:tries": "node ./scripts/measure.ts tries"
+    "measure:tries": "node ./scripts/measure.ts tries",
+    "measure:plays": "node ./scripts/measure.ts plays",
+    "measure:load": "node ./scripts/measure.ts load",
+    "measure:answers": "node ./scripts/measure.ts answers"
   },
   "devDependencies": {
     "@musetric/api": "workspace:*",

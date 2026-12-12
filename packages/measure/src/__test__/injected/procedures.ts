@@ -1,4 +1,5 @@
 import { type MeasureCalls } from '../calls.js';
+import { readAnswers } from './answers.js';
 import { measureCursor } from './cursor.js';
 import { measureDelayTake } from './delay.js';
 import { dispatchInput } from './dispatch.js';
@@ -7,6 +8,8 @@ import { createFrameRuns } from './frame.js';
 import { type PageHooks } from './hooks.js';
 import { type InputBridge } from './input.js';
 import { calibrate, readMeasureLatency } from './latency.js';
+import { measureLoopLoad } from './loopLoad.js';
+import { createPlayRuns } from './plays.js';
 import { openProject } from './project.js';
 import { epochNow } from './samples.js';
 import { measureSeek } from './seek.js';
@@ -26,6 +29,7 @@ export const createProcedures = (
 ): MeasureProcedures => {
   const { engine } = hooks;
   const frameRuns = createFrameRuns(hooks);
+  const playRuns = createPlayRuns(hooks, input.send);
   return {
     openProject: async (call) => openProject(engine, call.projectId),
     latency: () => readMeasureLatency(engine),
@@ -43,6 +47,9 @@ export const createProcedures = (
     browserCapture: async (call) => captureBrowserMicrophone(hooks, call),
     take: async (call) => recordSoundTake(hooks, call),
     tries: async (call) => measureLoopTries(hooks, call, input.send),
+    loopLoad: async (call) => measureLoopLoad(hooks, call),
+    plays: playRuns,
+    answers: (call) => readAnswers(call.forget),
     inputDone: (call) => {
       input.finish(call.id);
     },

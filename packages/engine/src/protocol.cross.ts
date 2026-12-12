@@ -28,6 +28,13 @@ export type EngineLatency = {
   inputLatencyFrameCount: number;
 };
 
+export type EngineLoopTurn = {
+  revision: number;
+  fromFrame: number;
+  toFrame: number;
+  outputFrame: number;
+};
+
 export type EngineFault = 'caught' | 'uncaught' | 'trap';
 
 export type EngineMeasure = {
@@ -41,6 +48,7 @@ export type EngineMeasured = {
   takeFramesSent: number;
   allocations?: number;
   callbackTimes?: [fromMicroseconds: number, callbacks: number][];
+  longestCallbackMicros?: number;
   output?: string;
 };
 
@@ -100,6 +108,7 @@ export type EngineEventMethods = {
     glide?: true;
     pauses: number;
   }) => void;
+  loopTurned: (message: EngineLoopTurn) => void;
   outputClosed: () => void;
   mounted: () => void;
   recordingPassStarted: () => void;

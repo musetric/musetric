@@ -42,6 +42,12 @@ pub enum Event {
     RecordingPassEnded {
         complete: bool,
     },
+    LoopTurned {
+        revision: f64,
+        from: f64,
+        to: f64,
+        output_frame: f64,
+    },
 }
 
 #[derive(Clone, Copy)]
