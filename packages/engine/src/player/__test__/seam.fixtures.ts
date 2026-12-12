@@ -227,6 +227,10 @@ export const createSeam = async (
       host.push('recording.finish');
       return Promise.resolve();
     },
+    settleLoopTry: async (keep: boolean) => {
+      host.push(keep ? 'try.keep' : 'try.drop');
+      return Promise.resolve(undefined);
+    },
   });
   const microphone = createMicrophone();
   const projectPorts: MessagePort[] = [];

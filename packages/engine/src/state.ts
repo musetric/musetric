@@ -118,7 +118,7 @@ export type EngineState = {
   duration: number;
   transport: EngineTransport;
   frozen: boolean;
-  takeRefusal?: TakeRefusal;
+  takeRefusal?: TakeRefusal | 'stopped';
   takeLostSeconds: number;
   recordings: api.recording.Item[];
   transposeSemitones: number;

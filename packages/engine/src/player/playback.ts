@@ -20,6 +20,7 @@ import { createPlayhead, readEpochMs } from './playhead.cross.js';
 import { type EnginePositionWriter } from './position.js';
 import { playerChannel, type PlayerOutboundMethods } from './protocol.cross.js';
 import { type EngineSeeksWriter } from './seeks.js';
+import { hideStoppedTake } from './stoppedTake.js';
 import { createSystemOrders, type PlayingReply } from './systemOrders.js';
 import {
   createWorkletMeasure,
@@ -30,6 +31,7 @@ export type EnginePlayback = PlaybackSettings &
   TakePlayback & {
     boot: () => Promise<boolean>;
     readPauses: () => number;
+    readPlaying: () => boolean;
     play: (pauses?: number) => Promise<boolean>;
     stop: () => Promise<number>;
     readHeardFrame: () => number;
@@ -80,6 +82,7 @@ export const createEnginePlayback = (
   playhead.connect(playheadChannel.port2);
   let booted = false;
   let failed = false;
+  let playing = false;
   const port = playerChannel.outboundSync(
     options.tap ? options.tap.tapPort(audioThread.port) : audioThread.port,
     (handler, payload) => {
@@ -158,6 +161,7 @@ export const createEnginePlayback = (
       return;
     }
     failed = true;
+    playing = false;
     console.error('The player failed on the audio thread:', reason);
     audioThread.close();
     for (const unsubscribe of unsubscribes.splice(0)) {
@@ -178,6 +182,7 @@ export const createEnginePlayback = (
     mountPromise.resolve();
     store.update((state) => {
       state.statuses.player = 'error';
+      hideStoppedTake(state);
     });
     seeks.push(frameIndex, 'playbackEnd');
     if (booted) {
@@ -222,6 +227,7 @@ export const createEnginePlayback = (
     outputClosed: () => {
       store.update((state) => {
         state.outputClosed = true;
+        hideStoppedTake(state);
       });
     },
     recordingFlushed: (message) => {
@@ -237,6 +243,7 @@ export const createEnginePlayback = (
     loopTurned: () => undefined,
     measured: workletMeasure.receive,
     setPlaying: (message) => {
+      playing = message.playing;
       systemOrders.followPlace(message);
       const currentRevision = isCurrentRevision(message.revision);
       if (message.command === sentCommand) {
@@ -300,6 +307,7 @@ export const createEnginePlayback = (
       return !failed;
     },
     readPauses: systemOrders.readPauses,
+    readPlaying: () => playing,
     play: async (pauses) => {
       await outputClock.wake();
       await audioOutput.play();

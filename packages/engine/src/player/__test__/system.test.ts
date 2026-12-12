@@ -119,6 +119,168 @@ it('plays nothing by a Play pressed before the page heard of a pause', async () 
   expect(await played).toMatchObject({ pauses: 1 });
 });
 
+const openStopped = async () => {
+  const seam = await open();
+  await seam.player.stop();
+  const sung = seam.hostFrames();
+  const refusals: unknown[] = [];
+  seam.store.subscribe(
+    (state) => state.takeRefusal,
+    (refusal) => {
+      refusals.push(refusal);
+    },
+  );
+  return {
+    ...seam,
+    refusals,
+    refuseNextPlay: async () =>
+      seam.tell({ playing: false, seconds: 1, pauses: -1 }),
+    arm: async (recording: Promise<unknown>) => {
+      await flush();
+      seam.microphone.open();
+      await seam.run(Math.round((0.5 * rate) / 128));
+      await recording;
+    },
+    sung: () => seam.hostFrames() - sung,
+    rest: () => {
+      const { session, take, motion, loopTryPhase } = seam.store.get();
+      return { session, take, motion, loopTryPhase };
+    },
+  };
+};
+
+const atRest = {
+  session: 'idle',
+  take: 'none',
+  motion: 'stopped',
+  loopTryPhase: undefined,
+};
+
+it('ends a Record whose song the system paused before it started', async () => {
+  const seam = await openStopped();
+  await seam.refuseNextPlay();
+  await seam.arm(seam.player.record(1));
+  expect(seam.refusals).toEqual(['stopped']);
+  expect(seam.toWorklet).toContain('startRecording');
+  expect(seam.rest()).toEqual(atRest);
+  expect(seam.host).toEqual(['recording.start', 'recording.finish']);
+  expect(seam.sung()).toBe(0);
+  expect(seam.microphone.closings()).toBe(1);
+});
+
+it('ends a try whose song the system paused before it started', async () => {
+  const seam = await openStopped();
+  seam.player.openLoop({ fromFrame: rate, toFrame: 3 * rate });
+  seam.player.lockLoop();
+  await seam.run(6);
+  await seam.refuseNextPlay();
+  await seam.arm(seam.player.recordTry(1));
+  await seam.run(Math.round((5 * rate) / 128));
+  expect(seam.refusals).toEqual(['stopped']);
+  expect(seam.store.get().loopStage).toBe('sing');
+  expect(seam.store.get().range).toBeDefined();
+  expect(seam.rest()).toEqual(atRest);
+  expect(seam.host).toEqual([
+    'recording.start',
+    'recording.finish',
+    'try.drop',
+  ]);
+  expect(seam.microphone.closings()).toBe(1);
+});
+
+it.each(['stop', 'stopRecording'] as const)(
+  'rests after %s follows a Record whose song the system paused',
+  async (command) => {
+    const seam = await openStopped();
+    await seam.refuseNextPlay();
+    const recording = seam.player.record(1);
+    await flush();
+    seam.microphone.open();
+    await flush();
+    const ending = seam.player[command]();
+    await seam.run(Math.round((0.5 * rate) / 128));
+    await Promise.all([recording, ending]);
+    expect(seam.rest()).toEqual(atRest);
+    expect(seam.host).toEqual(['recording.start', 'recording.finish']);
+  },
+);
+
+it('ends a Record whose song the system paused in the batch of its start', async () => {
+  const seam = await openStopped();
+  await seam.refuseNextPlay();
+  seam.onPostToWorklet('play', (payload) => {
+    if (!(payload instanceof Object) || !('command' in payload)) {
+      throw new Error('The Play carries no command');
+    }
+    const ack = {
+      command: payload.command,
+      frameIndex: rate,
+      revision: seam.seeks.read().revision,
+    };
+    void seam.deliverFromWorklet({
+      type: 'setPlaying',
+      payload: { ...ack, playing: true, motion: 'rolling', pauses: 0 },
+    });
+    void seam.deliverFromWorklet({
+      type: 'setPlaying',
+      payload: { ...ack, playing: false, motion: 'stopped', pauses: 1 },
+    });
+  });
+  const settled = seam.player.record(1).then(seam.rest);
+  await seam.arm(settled);
+  expect(await settled).toEqual(atRest);
+  expect(seam.host).toEqual(['recording.start', 'recording.finish']);
+});
+
+it('records by the Record after one whose song the system paused', async () => {
+  const seam = await openStopped();
+  await seam.refuseNextPlay();
+  await seam.arm(seam.player.record(1));
+  await seam.arm(seam.player.record(1));
+  expect(seam.refusals).toEqual(['stopped', undefined]);
+  expect(seam.rest()).toEqual({
+    ...atRest,
+    session: 'taking',
+    take: 'recording',
+    motion: 'rolling',
+  });
+  expect(seam.sung()).toBeGreaterThan(0);
+});
+
+it('leaves the notice of a take that the engine cut to its own reason', async () => {
+  const seam = await openStopped();
+  await seam.refuseNextPlay();
+  seam.onPostToWorklet('play', () => {
+    seam.store.update((state) => {
+      state.takeRefusal = 'output';
+    });
+  });
+  await seam.arm(seam.player.record(1));
+  expect(seam.rest()).toEqual(atRest);
+  expect(seam.refusals).toEqual(['output']);
+});
+
+it('tells only of the sound that stopped when the output closes before the take ends', async () => {
+  const seam = await openStopped();
+  await seam.refuseNextPlay();
+  seam.onPostToWorklet('play', () => {
+    void seam.deliverFromWorklet({ type: 'outputClosed', payload: undefined });
+  });
+  await seam.arm(seam.player.record(1));
+  expect(seam.rest()).toEqual(atRest);
+  expect(seam.store.get().outputClosed).toBe(true);
+  expect(seam.refusals).toEqual([]);
+});
+
+it('tells only of the sound that stopped when the output closes after the take ended', async () => {
+  const seam = await openStopped();
+  await seam.refuseNextPlay();
+  await seam.arm(seam.player.record(1));
+  await seam.deliverFromWorklet({ type: 'outputClosed', payload: undefined });
+  expect(seam.store.get().outputClosed).toBe(true);
+  expect(seam.refusals).toEqual(['stopped', undefined]);
+});
+
 it('plays on when the system plays while a take arms and its microphone fails', async () => {
   const seam = await open();
   await seam.tell({ playing: false, seconds: 1, pauses: 1 });

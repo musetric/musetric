@@ -28,6 +28,7 @@ import { type EnginePlayback } from './playback.js';
 import { type EnginePosition } from './position.js';
 import { playPressed, type Press } from './pressPlay.js';
 import { type EngineSeeks } from './seeks.js';
+import { tellStoppedTake } from './stoppedTake.js';
 
 type TakeRequest = {
   projectId: number;
@@ -280,11 +281,19 @@ export const createEngineRecorder = (
         connected.setGain,
       );
 
-      if (isStopRequested(session) || !session.startPlayback) {
+      if (isStopRequested(session)) {
         return;
       }
 
-      await playPressed(session.startPlayback, getEnginePlayback());
+      if (session.startPlayback) {
+        await playPressed(session.startPlayback, getEnginePlayback());
+      }
+      if (!getEnginePlayback().readPlaying()) {
+        await finishTake(session);
+        tellStoppedTake(store);
+        await settleTry(session);
+        session.started = false;
+      }
     } catch (error) {
       failSession(session);
       throw error;

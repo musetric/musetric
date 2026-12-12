@@ -12,6 +12,7 @@ const fake = <Type>(value: object): Type => value as Type;
 export type Microphone = {
   open: () => void;
   fail: (failure: Error) => void;
+  closings: () => number;
 };
 
 export const createMicrophone = (): {
@@ -20,6 +21,7 @@ export const createMicrophone = (): {
   let opened: (() => void) | undefined = undefined;
   let failed: ((failure: Error) => void) | undefined = undefined;
   let openedEarly = false;
+  let closings = 0;
   const microphone: EngineMicrophone = {
     getSettings: () => ({}),
     getMeasuredInputLatency: () => 0,
@@ -40,7 +42,9 @@ export const createMicrophone = (): {
             opened();
           }
         }),
-      closeMicrophone: noop,
+      closeMicrophone: () => {
+        closings += 1;
+      },
       enumerateDevices: async () => Promise.resolve([]),
       subscribeDevices: () => noop,
       readMicrophoneDenial: (error) =>
@@ -66,5 +70,6 @@ export const createMicrophone = (): {
       opened = undefined;
       failed = undefined;
     },
+    closings: () => closings,
   };
 };

@@ -7,6 +7,7 @@ mod tests {
         sync::{
             Arc, Mutex, MutexGuard, OnceLock,
             atomic::{AtomicBool, Ordering},
+            mpsc,
         },
         thread::{self, JoinHandle},
         time::{Duration, Instant},
@@ -419,6 +420,7 @@ mod tests {
         lines: Mutex<Vec<(f64, Line)>>,
         stops: Mutex<Vec<f64>>,
         clocks: Mutex<Vec<(f64, Clock)>>,
+        held_clock: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
     }
 
     impl Page for Seen {
@@ -438,6 +440,11 @@ mod tests {
         }
 
         fn clock(&self, clock: &Clock) {
+            let held = locked(&self.held_clock).take();
+            if let Some((holding, released)) = held {
+                holding.send(()).expect("the test waits for a clock");
+                released.recv().expect("the test lets the clock go");
+            }
             locked(&self.clocks).push((now_ms(), *clock));
         }
 
@@ -482,8 +489,11 @@ mod tests {
             let told = locked(&self.reports)[0];
             let clocks = locked(&self.clocks);
             let read = |clock: &Clock| float(clock.nanos) / 1_000_000.0;
-            let mut new = clocks.iter().filter(|(_, clock)| read(clock) > opened);
-            assert!(new.all(|(at, _)| *at > told), "a clock before its report");
+            let mut sides = clocks
+                .iter()
+                .map(|(at, clock)| (read(clock) > opened, *at >= told));
+            let parted = sides.all(|(next, later)| next == later);
+            assert!(parted, "a clock on the wrong side of the return");
         }
 
         fn wait_reopened(&self) {
@@ -670,6 +680,27 @@ mod tests {
     #[test]
     fn keeps_the_cursor_with_the_sound_on_an_output_of_a_smaller_delay() {
         follow_the_cursor::<Sooner>(9.0 * DELAY, DELAY);
+    }
+
+    scene!(Overtaken);
+
+    #[test]
+    fn tells_no_clock_of_the_old_output_after_the_return() {
+        let stage = Overtaken::stage();
+        let (native, seen) = start::<Overtaken>(9.0 * DELAY);
+        *locked(&stage.delay) = DELAY;
+        let (holding, held) = mpsc::channel();
+        let (letting, released) = mpsc::channel();
+        *locked(&seen.held_clock) = Some((holding, released));
+        let clock = held.recv_timeout(PATIENCE);
+        clock.expect("a clock of the old output is held");
+        stage.lose();
+        stage.wait_sound();
+        letting.send(()).expect("the page still holds the clock");
+        seen.wait_reopened();
+        thread::sleep(Duration::from_millis(300));
+        drop(native);
+        seen.hears_of_the_return_first(stage);
     }
 
     fn rest_and_play<S: Scene>(delay: f64) {
