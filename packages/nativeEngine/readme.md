@@ -455,6 +455,8 @@ call into the platform's interface, and `lib.rs` names it `System`:
   code alone when `open` failed, so that no output is there to ask. Where the code
   leaves open which of the first two it was, as a Mac's changed default does, the
   answer is `TakenOver`: a take stops for both.
+  Only what was reported by the time `open` returns counts, so a platform whose
+  calls can fail before its notice of the loss comes asks for itself and reports it.
 - A `Position` says which frame of the stream is heard at which moment of the
   platform's monotonic clock, the one `clock_nanos` reads, and how many frames were
   written by when. It goes on while only silence is rendered, and every frame it
@@ -532,8 +534,11 @@ output know neither:
   all that the engine sets of it. A device that dies is gone, and so is one that the
   system leaves as its default when it is dead by the time the engine asks, as it is
   when a plug is pulled; a default that moves while the device is still alive, chosen by
-  hand or by the system for headphones that come, took over. A listener of a device
-  that is gone goes with it, so the HAL's answer that the device is no more,
+  hand or by the system for headphones that come, took over. A device can die while
+  it is being set up, and a call can then fail before the HAL's notice comes, so
+  every opening that fails asks whether its device is still alive, by the id it
+  began with: the default may already be the next one. A listener of a device that
+  is gone goes with it, so the HAL's answer that the device is no more,
   `kAudioHardwareBadObjectError`, is no failure to stop listening.
 - `apple/session.rs` on an iPhone: the app's audio session, which the engine alone
   configures and which is active while the stream is open. `category` is the one place
