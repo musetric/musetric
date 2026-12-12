@@ -145,6 +145,7 @@ export const createTakeHost = async (): Promise<TakeHost> => {
       ),
     ),
     sampleRate: 48_000,
+    keepAwake: false,
     port: engineProjectChannel.inbound(control.port1),
     spectrogramPort: spectrogramDataChannel.outbound(spectrogram.port1),
   });

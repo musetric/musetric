@@ -3,7 +3,7 @@ import { type ViewSize } from '@musetric/utils';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
 
 export type WaveformOutboundMethods = {
-  boot: () => void;
+  boot: (message: { keepAwake: boolean }) => void;
   mountStem: (message: {
     projectId: number;
     stemType: StemType;

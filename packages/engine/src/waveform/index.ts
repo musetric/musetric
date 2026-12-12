@@ -10,6 +10,7 @@ import {
   subscribeResizeObserver,
 } from '@musetric/utils/dom';
 import { type Store } from '../common/store.js';
+import { isWebKit } from '../common/webKit.js';
 import { type EngineStoreState } from '../ownState.js';
 import { getActiveRecording } from '../state.js';
 import { waveformChannel } from './protocol.cross.js';
@@ -101,7 +102,7 @@ export const createEngineWaveform = (
   return {
     port,
     boot: async () => {
-      port.methods.boot();
+      port.methods.boot({ keepAwake: isWebKit() });
 
       return bootPromise.promise;
     },

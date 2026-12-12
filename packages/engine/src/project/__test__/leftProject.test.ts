@@ -310,7 +310,7 @@ it('is silent about the pieces that it read again when the project was left', as
 it('reads a page while the one that was given up hangs', async () => {
   const requests = serveHost((asked) => asked.from === 1);
   stubStemWorkers();
-  const { lead } = createStemPageReaders();
+  const { lead } = createStemPageReaders(false);
   const { signal } = new AbortController();
   await lead.open(1, rate, signal);
   const seek = new AbortController();

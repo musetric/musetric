@@ -30,13 +30,15 @@ export type CreateSpectrogramRuntimeOptions = {
   dataPort: ReturnType<typeof spectrogramDataChannel.inbound<MessagePort>>;
   playhead: Playhead;
   profiling?: boolean;
+  keepAwake: boolean;
   onRendered?: RenderListener;
 };
 
 export const createSpectrogramRuntime = async (
   options: CreateSpectrogramRuntimeOptions,
 ) => {
-  const { port, dataPort, playhead, profiling, onRendered } = options;
+  const { port, dataPort, playhead, profiling, keepAwake, onRendered } =
+    options;
 
   let lastStatus: 'pending' | 'error' | 'success' | undefined = undefined;
   const setStatus = (status: 'pending' | 'error' | 'success') => {
@@ -48,7 +50,7 @@ export const createSpectrogramRuntime = async (
   };
 
   const device = await getGpuDevice(profiling);
-  const awakeWorker = createAwakeWorker();
+  const awakeWorker = createAwakeWorker(keepAwake);
 
   const metricsBuffer: SpectrogramProcessorMetrics[] = [];
   let lastMetrics: SpectrogramProcessorMetrics | undefined = undefined;

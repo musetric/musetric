@@ -8,6 +8,7 @@ import {
 } from '@musetric/utils';
 import { getCanvasSize, subscribeResizeObserver } from '@musetric/utils/dom';
 import { type Store } from '../common/store.js';
+import { isWebKit } from '../common/webKit.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EnginePosition } from '../player/position.js';
 import { type EngineSeeks } from '../player/seeks.js';
@@ -116,6 +117,7 @@ export const createEngineSpectrogram = (
       port.methods.boot({
         dataPort: projectPort,
         sampleRate,
+        keepAwake: isWebKit(),
       });
 
       await bootPromise.promise;

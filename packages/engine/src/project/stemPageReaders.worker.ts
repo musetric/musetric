@@ -26,7 +26,10 @@ type Pending<Value> = {
   reject: (error: Error) => void;
 };
 
-const createStemPageReader = (stem: StemType): StemPageReader => {
+const createStemPageReader = (
+  stem: StemType,
+  keepAwake: boolean,
+): StemPageReader => {
   const port = stemPagesChannel.outbound(
     new Worker(stemPagesWorkerUrl, { type: 'module' }),
   );
@@ -79,7 +82,7 @@ const createStemPageReader = (stem: StemType): StemPageReader => {
   return {
     open: async (projectId, sampleRate, signal) =>
       request(openings, signal, (id) => {
-        port.methods.open({ id, projectId, stem, sampleRate });
+        port.methods.open({ id, projectId, stem, sampleRate, keepAwake });
       }),
     close: () => {
       port.methods.close();
@@ -96,8 +99,8 @@ const createStemPageReader = (stem: StemType): StemPageReader => {
 
 export type StemPageReaders = Record<StemType, StemPageReader>;
 
-export const createStemPageReaders = (): StemPageReaders => ({
-  lead: createStemPageReader('lead'),
-  backing: createStemPageReader('backing'),
-  instrumental: createStemPageReader('instrumental'),
+export const createStemPageReaders = (keepAwake: boolean): StemPageReaders => ({
+  lead: createStemPageReader('lead', keepAwake),
+  backing: createStemPageReader('backing', keepAwake),
+  instrumental: createStemPageReader('instrumental', keepAwake),
 });
