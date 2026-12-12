@@ -1,14 +1,18 @@
 name: Rust Quality
-description: Rust ast, format, clippy and test checks, natively, for WebAssembly and for Android, and the notices of the crates, one part at a time
+description: Rust ast, format, clippy and test checks, natively, for WebAssembly, for Android, for Apple and for Windows, and the notices of the crates, one part at a time
 
 inputs:
   part:
-    description: native (ast, format, clippy and tests of the workspace, and clippy of the app with the measure feature), wasm (clippy and tests of musetric-dsp for WebAssembly), android (clippy of the native engine and the app for Android, without and with the measure feature) or notices (the notices of the crates each build compiles)
+    description: native (ast, format, clippy and tests of the workspace, and clippy of the native engine and the app as they ship and with the measure feature), wasm (clippy and tests of musetric-dsp for WebAssembly), android (the same clippy of both for Android), apple (the same clippy of both on macOS, for macOS and for iOS), windows (the same clippy of both on Windows, and the tests of the native engine) or notices (the notices of the crates each build compiles)
     required: true
 
 runs:
   using: composite
   steps:
+    - if: inputs.part == 'apple'
+      name: Select Xcode 27.1
+      run: sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer && xcodebuild -version
+      shell: bash
     - uses: ./.github/actions/setupPnpm
     - run: pnpm install --frozen-lockfile
       shell: bash
@@ -37,6 +41,12 @@ runs:
       with:
         workspaces: packages/server
         shared-key: rust-android
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - if: inputs.part == 'apple' || inputs.part == 'windows'
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: packages/server
+        shared-key: rust-${{ inputs.part }}
         save-if: ${{ github.ref == 'refs/heads/main' }}
     - if: inputs.part == 'notices'
       uses: Swatinem/rust-cache@v2
@@ -85,6 +95,9 @@ runs:
       run: pnpm --filter @musetric/server check:rust:clippy
       shell: bash
     - if: inputs.part == 'native'
+      run: pnpm --filter @musetric/server check:rust:clippy:shipped
+      shell: bash
+    - if: inputs.part == 'native'
       run: pnpm --filter @musetric/server check:rust:clippy:measure
       shell: bash
     - if: inputs.part == 'native'
@@ -107,6 +120,27 @@ runs:
         pnpm check:rust:android
       shell: bash
       working-directory: packages/server
+    - if: inputs.part == 'apple' || inputs.part == 'windows'
+      run: pnpm --filter @musetric/app build:icons
+      shell: bash
+    - if: inputs.part == 'apple' || inputs.part == 'windows'
+      run: pnpm --filter @musetric/server check:rust:clippy:shipped
+      shell: bash
+    - if: inputs.part == 'apple' || inputs.part == 'windows'
+      run: pnpm --filter @musetric/server check:rust:clippy:measure
+      shell: bash
+    - if: inputs.part == 'apple'
+      name: Clippy for iOS, with the oldest version that the app runs on
+      run: |
+        IPHONEOS_DEPLOYMENT_TARGET=$(jq -er .bundle.iOS.minimumSystemVersion ../app/src-tauri/tauri.ios.conf.json)
+        export IPHONEOS_DEPLOYMENT_TARGET
+        rustup target add aarch64-apple-ios
+        pnpm check:rust:ios
+      shell: bash
+      working-directory: packages/server
+    - if: inputs.part == 'windows'
+      run: pnpm --filter @musetric/server check:rust:test:engine
+      shell: bash
     - if: inputs.part == 'notices'
       name: Install cargo-about
       shell: bash

@@ -29,11 +29,17 @@ jobs:
           echo "the parts of the JS checks: $RESULT"
           test "$RESULT" = success
   rust-quality:
+    name: rust-quality (${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
-        part: [native, wasm, android, notices]
-    runs-on: ubuntu-latest
+        part: [native, wasm, android, notices, apple, windows]
+        include:
+          - part: apple
+            os: xcode-27
+          - part: windows
+            os: windows-latest
+    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -44,6 +50,7 @@ jobs:
       - id: changes
         env:
           EVENT: ${{ github.event_name }}
+        shell: bash
         run: |
           if [ "$EVENT" != pull_request ]; then
             echo "rust=true" >> "$GITHUB_OUTPUT"
