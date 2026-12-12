@@ -26,6 +26,27 @@ export const createWebMediaBridge = (session: MediaSession): MediaBridge => {
   const silence = new Audio();
   let silenceUrl: string | undefined = undefined;
   let presented = false;
+  let silenceWanted = false;
+
+  const playSilence = () => {
+    silenceWanted = true;
+    silence.play().catch(noop);
+  };
+  const pauseSilence = () => {
+    silenceWanted = false;
+    silence.pause();
+  };
+
+  silence.addEventListener('pause', () => {
+    if (silenceWanted && silence.paused && !silence.ended) {
+      sendAction({ action: 'pause' });
+    }
+  });
+  silence.addEventListener('play', () => {
+    if (!silenceWanted) {
+      silence.pause();
+    }
+  });
 
   const setHandlers = () => {
     session.setActionHandler('play', () => {
@@ -64,7 +85,7 @@ export const createWebMediaBridge = (session: MediaSession): MediaBridge => {
         present(state);
       }
       if (state.recording) {
-        silence.pause();
+        pauseSilence();
         return;
       }
       if (!silenceUrl) {
@@ -79,14 +100,14 @@ export const createWebMediaBridge = (session: MediaSession): MediaBridge => {
       }
       silence.playbackRate = state.speed;
       if (state.playing) {
-        silence.play().catch(noop);
+        playSilence();
       } else {
-        silence.pause();
+        pauseSilence();
       }
     },
     clear: () => {
       presented = false;
-      silence.pause();
+      pauseSilence();
       silence.removeAttribute('src');
       silence.load();
       if (silenceUrl) {
