@@ -178,8 +178,8 @@ on three threads of its own beside the platform's audio thread:
   and the commands are taken except while the platform opens a stream. An
   attempt plays silence until it is kept. Then the song starts a new line of the
   playhead from where it waited, by the new output's delay. The page hears which
-  path the sound came back through and after how long, or for a song that
-  stopped, that the output opened again, and then the output's clock at once,
+  path the sound came back through and after how long, or for a song that does
+  not play, that the output opened again, and then the output's clock at once,
   since the report makes it forget what it read of the old one.
   If none sounded, a song that was playing is paused at its place and the page
   is told; nothing is opened then until the next Play, the page's or the
@@ -499,7 +499,12 @@ output know neither:
 
 - `apple/device.rs` on a Mac: the HAL's device that is the default one when the stream
   opens, its latency, its buffer and its listeners. The buffer, this process's own, is
-  all that the engine sets of it.
+  all that the engine sets of it. A device that dies is gone, and so is one that the
+  system leaves as its default when it is dead by the time the engine asks, as it is
+  when a plug is pulled; a default that moves while the device is still alive, chosen by
+  hand or by the system for headphones that come, took over. A listener of a device
+  that is gone goes with it, so the HAL's answer that the device is no more,
+  `kAudioHardwareBadObjectError`, is no failure to stop listening.
 - `apple/session.rs` on an iPhone: the app's audio session, which the engine alone
   configures and which is active while the stream is open. `category` is the one place
   that names what the session is for: to play and record from the output's first

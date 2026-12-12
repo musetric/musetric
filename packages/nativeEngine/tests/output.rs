@@ -556,6 +556,30 @@ mod tests {
         drop(native);
     }
 
+    scene!(Quiet, &[Attempt::Played]);
+
+    #[test]
+    fn says_that_the_output_opened_again_for_a_stream_lost_while_nothing_plays() {
+        let stage = Quiet::stage();
+        let (native, seen) = start::<Quiet>();
+        mount_clicks(&native);
+        play(&native, 1.0);
+        stage.wait_sound();
+        stop(&native, 2.0);
+        thread::sleep(Duration::from_millis(100));
+        stage.lose();
+        seen.wait_reopened(1);
+        let report = seen.reopened().concat();
+        assert!(
+            report.starts_with(&format!(
+                "lost with {LOST}, and the output opened again in "
+            )),
+            "{report}"
+        );
+        assert_eq!(seen.failures(), Vec::<String>::new());
+        drop(native);
+    }
+
     scene!(Still, &[Attempt::Played]);
 
     #[test]

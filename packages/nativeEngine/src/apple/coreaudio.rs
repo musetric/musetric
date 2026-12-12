@@ -20,7 +20,7 @@ use objc2_core_audio::{
     kAudioDevicePropertyBufferFrameSize, kAudioDevicePropertyBufferFrameSizeRange,
     kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency,
     kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyStreamConfiguration,
-    kAudioDevicePropertyStreams, kAudioDevicePropertyTransportType,
+    kAudioDevicePropertyStreams, kAudioDevicePropertyTransportType, kAudioHardwareBadObjectError,
     kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices,
     kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain,
     kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
@@ -36,6 +36,7 @@ use objc2_core_foundation::{CFRetained, CFString};
 use super::{error::AudioError, gate::Gated};
 
 const NO_ERROR: i32 = 0;
+const GONE_OBJECT: i32 = kAudioHardwareBadObjectError;
 const FLOAT_BITS: u32 = 32;
 pub const SYSTEM: AudioObjectID = kAudioObjectSystemObject.cast_unsigned();
 const WRONG_SIZE: &str = "CoreAudio answered with a value of another size";
@@ -512,8 +513,9 @@ impl<H> Drop for PropertyListener<H> {
                     self.handler.context(),
                 )
             });
-            if let Err(error) = removed {
-                log::error!("could not stop watching the audio devices: {error}");
+            match removed {
+                Ok(()) | Err(AudioError::Status(GONE_OBJECT)) => {}
+                Err(error) => log::error!("could not stop watching the audio devices: {error}"),
             }
         }
     }
