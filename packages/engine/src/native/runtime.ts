@@ -64,6 +64,7 @@ export type NativeRuntimeOptions = {
 export const createNativeRuntime = (options: NativeRuntimeOptions) => {
   const { bridge } = options;
   const port = playerChannel.inbound(options.port);
+  const measure = import.meta.env.frontendMeasure === 'true';
   const trackVolumes: TrackVolumes = {};
   let playheads: ReturnType<typeof playheadChannel.outbound<PlayerPort>>[] = [];
   let failed = false;
@@ -73,6 +74,15 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
       failed = true;
       port.methods.failed({ reason });
     }
+  };
+
+  const failWithCounts = async (reason: string) => {
+    try {
+      port.methods.measured(await bridge.measure(undefined, false));
+    } catch (error) {
+      console.error('The native engine told no counts at its failure:', error);
+    }
+    fail(reason);
   };
 
   const send = (words: number[]) => {
@@ -129,6 +139,8 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
     } else if (event.type === 'closed') {
       console.info('The native engine found no output:', event.reason);
       port.methods.outputClosed();
+    } else if (event.type === 'failed' && measure) {
+      void failWithCounts(event.reason);
     } else if (event.type === 'failed') {
       fail(event.reason);
     }
