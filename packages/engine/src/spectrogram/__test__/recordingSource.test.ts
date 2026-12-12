@@ -192,4 +192,113 @@ describe('the drawn recording', () => {
     expect(brightestLine(drawn, sung.songStartFrame, 1)).toBeLessThan(1.5);
     expect(brightestLine(drawn, end, -1)).toBeLessThan(1.5);
   });
+
+  const writerRise = (frame: number) => {
+    if (frame >= 256) {
+      return 1;
+    }
+    const left = 1 - (frame + 1) / 257;
+    return 1 - left * left * (3 - 2 * left);
+  };
+
+  const sungRun = (songStartFrame: number, frameCount: number) =>
+    Float32Array.from(
+      { length: frameCount },
+      (_, frame) => voiced(songStartFrame + frame) * writerRise(frame),
+    );
+
+  const liveRun = (
+    key: string,
+    songStartFrame: number,
+    frameCount: number,
+    falls = false,
+  ): SpectrogramTake => ({
+    key,
+    songStartFrame,
+    tempo: 1,
+    transpose: 0,
+    octave: 0,
+    frameCount,
+    pageStarts: [0],
+    crossing: { rose: true, falls },
+  });
+
+  const strayFrom = (drawn: Float32Array, from: number, to: number) => {
+    let stray = 0;
+    for (let frame = from; frame < to; frame += 1) {
+      stray = Math.max(stray, Math.abs(drawn[frame] - voiced(frame)));
+    }
+    return stray;
+  };
+
+  it('crosses a live take into the earlier take it lands on', () => {
+    const songLength = 96_000;
+    const earlier: SpectrogramTake = {
+      key: 'earlier',
+      songStartFrame: 0,
+      tempo: 1,
+      transpose: 0,
+      octave: 0,
+      frameCount: songLength,
+      pageStarts: [0],
+    };
+    const landing = 48_000;
+    const live = liveRun('live', landing, songLength - landing);
+    const source = createRecordingSource();
+    source.setTakes({ takes: [earlier, live], live: live.key });
+    source.put(
+      earlier.key,
+      0,
+      Float32Array.from({ length: songLength }, (_, frame) => voiced(frame)),
+    );
+    source.writeLiveTake(0, sungRun(landing, 9_600));
+
+    const drawn = readDrawn(source, songLength);
+
+    expect(strayFrom(drawn, landing - 4_800, landing + 4_800)).toBeLessThan(
+      1e-5,
+    );
+    expect(brightestLine(drawn, landing, -1)).toBeLessThan(0.5);
+  });
+
+  it('crosses a run of a live take into the run it lands back on', () => {
+    const songLength = 96_000;
+    const sungEnd = 48_000;
+    const landing = 24_000;
+    const first = liveRun('run 0', 0, sungEnd, true);
+    const second = liveRun('run 1', landing, songLength - landing);
+    const source = createRecordingSource();
+    source.setTakes({ takes: [first, second], live: second.key });
+    source.put(first.key, 0, sungRun(0, sungEnd));
+    source.writeLiveTake(0, sungRun(landing, 9_600));
+
+    const drawn = readDrawn(source, songLength);
+
+    expect(strayFrom(drawn, landing - 4_800, landing + 4_800)).toBeLessThan(
+      1e-5,
+    );
+    expect(brightestLine(drawn, landing, -1)).toBeLessThan(0.5);
+  });
+
+  it('draws a run of a live take where it moved', () => {
+    const songLength = 96_000;
+    const landing = 48_000;
+    const shift = -100;
+    const source = createRecordingSource();
+    const before = liveRun('live', landing, songLength - landing);
+    source.setTakes({ takes: [before], live: before.key });
+    source.writeLiveTake(0, sungRun(landing + shift, 9_600));
+    source.prepare(undefined);
+    const drawnBefore = source.get(songLength);
+
+    const moved = { ...before, songStartFrame: landing + shift };
+    source.setTakes({ takes: [moved], live: moved.key });
+    const drawn = readDrawn(source, songLength);
+
+    const from = landing + shift;
+    expect(source.get(songLength)).not.toBe(drawnBefore);
+    expect(
+      strayFrom(drawn, from + taperFrames, from + 9_600 - taperFrames),
+    ).toBeLessThan(1e-5);
+  });
 });

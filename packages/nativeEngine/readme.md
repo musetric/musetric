@@ -672,7 +672,9 @@ there, and the next cycle begins a run at that rate, which the capture converts 
 it converts the first. What it cannot read it reads again for 40 ms, less than a
 listener being closed waits for: a rate or a latency it still cannot read fails the
 input, as does a device found gone meanwhile. Cycles of the new rate that come
-before the listener hears of it stay in the old run.
+before the listener hears of it stay in the old run. The HAL's answer that a device
+is no more, `kAudioHardwareBadDeviceError`, is no failure to stop or release the
+microphone.
 
 On iOS it is `apple/remote_input.rs`: bus 1 of the output's own RemoteIO unit, with
 no voice processing, so that both directions run on one IO cycle and one sample

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { readCrossed, type UnderPiece } from '../takeCrossing.worker.js';
+import { type RecordingPiece } from '../../player/recordingPieces.cross.js';
+import { readCrossed } from '../takeCrossing.worker.js';
 import { type HeldTake } from '../takePages.worker.js';
 
 const rate = 48000;
@@ -58,7 +59,7 @@ const holdTake = (runs: Sung[]): HeldTake => ({
     ),
 });
 
-type StoredPiece = UnderPiece & { samples: Float32Array };
+type StoredPiece = RecordingPiece & { samples: Float32Array };
 
 const store = (sung: Sung): StoredPiece => ({
   songStartFrame: sung.startFrame,

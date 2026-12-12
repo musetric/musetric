@@ -10,7 +10,7 @@ use musetric_native_engine::{
 };
 
 use crate::fake::{
-    CODE, MARGIN, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, held, wait_for,
+    CODE, MARGIN, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, held, wait_for, wait_in_song,
 };
 
 const ROOM: i64 = 432;
@@ -18,9 +18,11 @@ const SLOWER: i64 = 8_000;
 const SEARCH_LEAD: f64 = 2_400.0;
 const HALF_MILLISECOND: f64 = 24.0;
 const SLOW_PAGE: Duration = Duration::from_millis(200);
+const CALIBRATION: usize = 480_000;
 
 fn wait_for_end<const N: usize>(studio: &Studio<N>) -> Notice {
-    wait_for("the end of the calibration", || {
+    wait_in_song(&STAGE[N], CALIBRATION, "the end of the calibration", || {
+        studio.native.answer(studio.page.asked.load(SeqCst));
         let notices = held(&studio.page.notices);
         let end = notices
             .iter()
