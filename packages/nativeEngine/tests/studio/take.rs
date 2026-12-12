@@ -233,7 +233,9 @@ fn taps_the_next_take_after_one_cut_by_a_lost_output() {
     let next = Arc::new(Shelf::default());
     let started = studio.start(latency_frames, &next);
     started.expect("the next take starts");
-    let pressed = studio.press_play(latency_frames, hear_of_pauses(&studio, 1.0));
+    let acks = studio.events(PlayerEventKind::Ack);
+    let pauses = acks.last().expect("the page hears of the song")[8];
+    let pressed = studio.press_play(latency_frames, pauses);
     pressed.expect("the play is sent");
     next.wait_for_frames(1_000);
     wait_for("a chunk of the next take", || since(closed));
