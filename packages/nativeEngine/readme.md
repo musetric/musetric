@@ -600,7 +600,10 @@ on the performance counter, the clock of the output's positions; the callback
 leaves the last pair in a `latest::Latest`, which the input's thread reads as its
 position without a lock. A packet that the system marks as a break after the first
 one counts as an overrun. The COM interfaces of the stream go to the output's
-thread: both threads are in the multithreaded apartment.
+thread: both threads are in the multithreaded apartment. A stream that Windows
+refuses with `E_ACCESSDENIED`, as it does while its privacy settings keep the
+microphone from desktop apps, fails the opening with `input::MICROPHONE_ACCESS_DENIED`,
+the name the page reads as a microphone the app may not hear.
 
 On macOS it is `apple/microphone.rs`: an IO procedure of CoreAudio's HAL on the
 device itself, as the app's own capture runs one, with no voice processing and at

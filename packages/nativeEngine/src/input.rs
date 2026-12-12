@@ -20,6 +20,7 @@ use crate::{
     worker::{self, Report, Worker},
 };
 
+pub const MICROPHONE_ACCESS_DENIED: &str = "microphone-access-denied";
 const PERIOD: Duration = Duration::from_millis(20);
 const PATIENCE: Duration = Duration::from_secs(3);
 const RETURN_POLL: Duration = Duration::from_millis(5);

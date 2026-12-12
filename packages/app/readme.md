@@ -111,9 +111,9 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   ([#1579](https://github.com/musetric/musetric/issues/1579),
   [#1497](https://github.com/musetric/musetric/issues/1497)); an Android build
   without it plays and records through the browser engine, its microphone through
-  the WebView's `getUserMedia`, which was not checked, and an iOS build with
-  `--config '{"build":{"features":[]}}'` goes without it, the way back, and
-  plays and records through WebKit and the `microphone` plugin. Kotlin gives the
+  the WebView's `getUserMedia`, and an iOS build with
+  `--config '{"build":{"features":[]}}'` goes without it the same way, its
+  microphone through WebKit's `getUserMedia`; neither was checked. Kotlin gives the
   Android page no sound: the Kotlin half of the `engine` plugin (`EnginePlugin.kt`)
   answers the commands of the system's inputs that Rust leaves to it, so the page
   asks them of the engine as on iOS: the devices and their changes
@@ -122,8 +122,8 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   volume and the app's settings. `MusetricClock` (`EngineClock.kt`) is the clock by
   which the page reads the engine's time. Elsewhere Rust answers `prepare_input`
   with no phone and `output_volume` with none (`src-tauri/src/engine/inputs.rs`). On iOS
-  the app with the feature has no `microphone` plugin: its Swift code sets the
-  audio session, which belongs to the engine. There the `engine` plugin lists the
+  the app has no `microphone` plugin: the audio session belongs to the engine.
+  There the `engine` plugin lists the
   inputs and the outputs of the route by their port's UID, tells their changes,
   reads the permission to record and opens the app's settings
   (`src-tauri/src/engine/devices.rs`), and `open_microphone` asks for the
