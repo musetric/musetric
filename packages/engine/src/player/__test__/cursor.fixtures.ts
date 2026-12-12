@@ -18,7 +18,7 @@ import {
 } from './stageEngine.fixtures.js';
 import { createThreads, flushMicrotasks } from './threads.fixtures.js';
 
-const songSeconds = 8;
+export const songSeconds = 8;
 const framesPerMs = rate / 1000;
 const pageFrameMs = 16;
 const answerLimitMs = 2000;

@@ -8,7 +8,7 @@ import { type ProtocolTap } from '../measure/protocolTap.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineMeasure, type EngineMeasured } from '../protocol.cross.js';
-import { clampToRange, isPlaying, isRecording } from '../state.js';
+import { clampToRange, clampToSong, isPlaying, isRecording } from '../state.js';
 import { type OpenAudioThread } from './audioThread.js';
 import { createEngineCommandQueue } from './commandQueue.js';
 import { createHeldLoopTries } from './heldLoopTries.js';
@@ -254,8 +254,11 @@ export const createEnginePlayer = (
     recover: async () => queue.run(async () => revive().then(() => undefined)),
     readHeardFrame: () => enginePlayback.readHeardFrame(),
     seek: (requestedFrameIndex, origin) => {
-      const { range } = store.get();
-      const frameIndex = clampToRange(requestedFrameIndex, range);
+      const { frameCount, range } = store.get();
+      const frameIndex = clampToRange(
+        clampToSong(requestedFrameIndex, frameCount),
+        range,
+      );
       position.write(frameIndex);
       seeks.push(frameIndex, origin);
       clearTimeout(heldRequest);
