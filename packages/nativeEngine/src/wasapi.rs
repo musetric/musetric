@@ -24,7 +24,7 @@ use windows::{
     core::HRESULT,
 };
 
-use failure::{describe_any, describe_code, describe_error};
+use failure::{describe_any, describe_code, describe_error, describe_refusal};
 pub use microphone::WasapiInput;
 
 use crate::{
