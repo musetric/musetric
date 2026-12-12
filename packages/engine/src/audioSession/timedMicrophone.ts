@@ -127,11 +127,6 @@ export type TimedMicrophones = {
 
 export type CapturedChunkListener = (chunk: CapturedChunk) => void;
 
-export type CapturedListeners = {
-  onCaptured: CapturedChunkListener;
-  onMeasured?: CapturedChunkListener;
-};
-
 export const createTimedMicrophones = (
   getContext: () => AudioContext,
   outputClock: EngineOutputClock,

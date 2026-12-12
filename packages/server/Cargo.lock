@@ -2978,7 +2978,6 @@ dependencies = [
  "musetric-native-engine",
  "musetric-server",
  "objc2-core-audio",
- "objc2-core-audio-types",
  "serde",
  "serde_json",
  "tauri",

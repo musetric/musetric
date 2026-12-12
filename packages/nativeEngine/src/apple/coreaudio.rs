@@ -390,7 +390,6 @@ pub fn input_format(device: Device) -> Result<InputFormat, AudioError> {
 }
 
 pub struct Input<'data> {
-    pub now: &'data AudioTimeStamp,
     pub time: &'data AudioTimeStamp,
     pub samples: &'data [f32],
     pub channels: usize,
@@ -398,7 +397,7 @@ pub struct Input<'data> {
 
 unsafe extern "C-unwind" fn receive<H: Fn(&Input<'_>) + 'static>(
     _: AudioObjectID,
-    now: NonNull<AudioTimeStamp>,
+    _: NonNull<AudioTimeStamp>,
     input: NonNull<AudioBufferList>,
     time: NonNull<AudioTimeStamp>,
     _: NonNull<AudioBufferList>,
@@ -417,7 +416,6 @@ unsafe extern "C-unwind" fn receive<H: Fn(&Input<'_>) + 'static>(
         )
     };
     let received = Input {
-        now: unsafe { now.as_ref() },
         time: unsafe { time.as_ref() },
         samples,
         channels: buffer.mNumberChannels as usize,

@@ -24,8 +24,6 @@ mod assets;
     target_os = "ios"
 ))]
 mod blocking;
-#[cfg(any(target_os = "windows", target_os = "macos", test))]
-mod capture;
 #[cfg(desktop)]
 mod download;
 #[cfg(any(
@@ -74,7 +72,7 @@ mod tray;
 #[cfg(desktop)]
 mod update;
 
-#[cfg(any(target_os = "windows", target_os = "macos", target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 use musetric_native_engine::input::MICROPHONE_ACCESS_DENIED;
 const STARTUP_FAILURE: &str = "musetric could not start: ";
 const EXECUTOR_PREFIX: &str = "executor/";
@@ -152,9 +150,9 @@ fn with_native_engine(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tau
 
 fn run_app() -> tauri::Result<()> {
     #[cfg(target_os = "windows")]
-    let builder = with_native_engine(tauri::Builder::default().plugin(capture::init()));
+    let builder = with_native_engine(tauri::Builder::default());
     #[cfg(target_os = "macos")]
-    let builder = with_native_engine(tauri::Builder::default().plugin(capture::init()))
+    let builder = with_native_engine(tauri::Builder::default())
         .on_web_content_process_terminate(follow_dead_page);
     #[cfg(all(desktop, not(any(target_os = "windows", target_os = "macos"))))]
     let builder = tauri::Builder::default();
