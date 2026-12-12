@@ -268,6 +268,7 @@ export const createSeam = async (
         mounted: true,
       });
     },
+    onStopSent: noop,
     rebuildOutput: async () => {
       rebuilds += 1;
       return Promise.resolve();

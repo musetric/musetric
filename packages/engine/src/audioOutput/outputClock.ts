@@ -30,6 +30,7 @@ const stallMs = 500;
 
 export type OutputClockReading = {
   renderAhead: number;
+  leastAhead?: number;
   clockOffset: number;
   reportedLatency?: number;
 };

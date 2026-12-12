@@ -3,7 +3,6 @@ use super::playhead::PlayheadLine;
 #[derive(Clone, Copy)]
 struct Run {
     line: PlayheadLine,
-    moving: PlayheadLine,
     stop_output_frame: f64,
 }
 
@@ -44,33 +43,27 @@ impl Glide {
         let line = PlayheadLine { end_frame, ..heard };
         self.run = Some(Run {
             line,
-            moving: line,
             stop_output_frame,
         });
         Some(line)
     }
 
     pub(super) fn advance(&mut self, output_frame: f64) -> Option<Step> {
-        let run = self.run.as_mut()?;
         let Run {
             line,
             stop_output_frame,
-            ..
-        } = *run;
-        let heard_output_frame = line.output_frame + (output_frame - stop_output_frame);
-        let frame = line.frame + (heard_output_frame - line.output_frame) * line.rate;
-        if frame >= line.end_frame {
+        } = self.run?;
+        let moved = line.moved_to(line.output_frame + (output_frame - stop_output_frame));
+        if moved.frame >= moved.end_frame {
             self.run = None;
             return Some(Step::Ended);
         }
-        run.moving.frame = frame;
-        run.moving.output_frame = heard_output_frame;
-        Some(Step::Moving(run.moving))
+        Some(Step::Moving(moved))
     }
 
     pub(super) fn seek(&mut self, frame: f64, revision: f64) {
         if self.run.is_some_and(|run| {
-            run.line.end_frame.to_bits() != frame.to_bits()
+            run.line.rest().to_bits() != frame.to_bits()
                 || run.line.revision.to_bits() != revision.to_bits()
         }) {
             self.run = None;

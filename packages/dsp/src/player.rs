@@ -420,12 +420,19 @@ impl Player {
 
     fn publish_now(&mut self, line: PlayheadLine) {
         let published = self.publisher.now(line, self.now);
-        self.outbox.push(Event::Playhead(published));
+        self.tell(published);
+    }
+
+    fn tell(&mut self, line: PlayheadLine) {
+        self.outbox.push(Event::Playhead {
+            line,
+            command: self.command,
+        });
     }
 
     fn publish(&mut self, line: PlayheadLine) {
         if let Some(published) = self.publisher.next(line, self.now) {
-            self.outbox.push(Event::Playhead(published));
+            self.tell(published);
         }
     }
 

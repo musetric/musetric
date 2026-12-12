@@ -26,7 +26,7 @@ mod tests {
     const EVENT_LENGTHS: [(PlayerEventKind, usize); 5] = [
         (PlayerEventKind::Ack, 9),
         (PlayerEventKind::Mounted, 1),
-        (PlayerEventKind::Playhead, 13),
+        (PlayerEventKind::Playhead, 14),
         (PlayerEventKind::RequestWindow, 5),
         (PlayerEventKind::LoopTurned, 5),
     ];

@@ -1,0 +1,183 @@
+#[cfg(test)]
+mod tests {
+    use musetric_dsp::{
+        page_mix::PageShape,
+        player::{Command, Event, Latency, Loop, PlayRange, Player, PlayheadLine, Transport},
+        render::{CHANNELS, QUANTUM, STEM_COUNT},
+        stretch::Queued,
+    };
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    const SONG_FRAMES: usize = 48_000;
+    const LATENCY: f64 = 1_024.0;
+    const FADE: f64 = 256.0;
+    const START: f64 = 19_200.0;
+    const LOOP: Loop = Loop {
+        from: 9_600.0,
+        to: 24_000.0,
+    };
+    const QUANTA_BEFORE: [usize; 6] = [20, 36, 38, 42, 45, 60];
+    const QUANTA_AFTER: usize = 30;
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a frame of the test is far below the f64 mantissa"
+    )]
+    const fn real(frame: usize) -> f64 {
+        frame as f64
+    }
+
+    struct Stage {
+        player: Player,
+        at: f64,
+        line: Option<PlayheadLine>,
+        told: Option<f64>,
+        places: Vec<f64>,
+    }
+
+    impl Stage {
+        fn play(range: Option<PlayRange>) -> Self {
+            let mut player = Player::new(48_000);
+            for track in 0..STEM_COUNT {
+                let mixer = player.renderer().mixer();
+                mixer.set_track(track, 48_000, &[0]).unwrap();
+                let page = mixer.page_input(PageShape {
+                    track,
+                    index: 0,
+                    frames: SONG_FRAMES,
+                    channels: CHANNELS,
+                });
+                page.unwrap().fill(0.0);
+            }
+            let orders = [
+                Transport::SetRange {
+                    command: 1.0,
+                    range,
+                },
+                Transport::Seek {
+                    command: 2.0,
+                    revision: 1.0,
+                    frame: START,
+                },
+                Transport::Play {
+                    command: 3.0,
+                    revision: 1.0,
+                    latency: Latency::new(LATENCY, 0.0).unwrap(),
+                    pauses: 0.0,
+                },
+            ];
+            let frame_count = real(SONG_FRAMES);
+            player.apply(0.0, Command::Mount { frame_count });
+            for order in orders {
+                player.apply(0.0, Command::Transport(order));
+            }
+            Self {
+                player,
+                at: 0.0,
+                line: None,
+                told: None,
+                places: Vec::new(),
+            }
+        }
+
+        fn run(&mut self, quanta: usize) {
+            for _ in 0..quanta {
+                if let Some(roll) = self.player.begin_quantum(self.at, QUANTUM, None) {
+                    self.player.end_quantum(roll);
+                    self.player.work(Queued::default());
+                }
+                self.at += real(QUANTUM);
+                let Self {
+                    player, line, told, ..
+                } = self;
+                player.drain_events(|event, _| {
+                    if let Event::Playhead {
+                        line: next,
+                        command,
+                    } = event
+                    {
+                        *line = Some(*next);
+                        *told = Some(*command);
+                    }
+                });
+                let heard = self.at - LATENCY;
+                let place = self.line.map(|line| line.heard_at(heard));
+                self.places.extend(place);
+            }
+        }
+
+        fn stop(&mut self) {
+            let order = Transport::Stop {
+                command: 4.0,
+                revision: 1.0,
+                frame: self.places.last().copied().unwrap(),
+            };
+            self.player.apply(self.at, Command::Transport(order));
+        }
+    }
+
+    fn farthest_back(places: &[f64]) -> f64 {
+        let steps = places.windows(2).map(|pair| pair[1] - pair[0]);
+        let length = LOOP.to - LOOP.from;
+        let passed = steps.map(|step| {
+            if step < -length / 2.0 {
+                step + length
+            } else {
+                step
+            }
+        });
+        passed.fold(0.0, f64::min)
+    }
+
+    fn rest_after(range: Option<PlayRange>, quanta: usize) -> f64 {
+        let mut stage = Stage::play(range);
+        stage.run(quanta);
+        stage.stop();
+        stage.run(QUANTA_AFTER);
+        let back = farthest_back(&stage.places);
+        assert!(back.abs() < 1.0, "{back} frames back after {quanta} quanta");
+        stage.line.expect("the player told a line").frame
+    }
+
+    #[test]
+    fn rests_where_the_sound_ended_across_the_turn_of_a_loop() {
+        for quanta in QUANTA_BEFORE {
+            let rest = rest_after(PlayRange::new(LOOP, true, None), quanta);
+            let sounded = START + real(quanta * QUANTUM) + FADE;
+            let ended = LOOP.wrap(sounded);
+            assert!(
+                (rest - ended).abs() < 1.0,
+                "rests at {rest} and not at {ended} after {quanta} quanta"
+            );
+        }
+    }
+
+    #[test]
+    fn rests_where_the_sound_ended_in_a_song() {
+        for quanta in QUANTA_BEFORE {
+            let rest = rest_after(None, quanta);
+            let ended = START + real(quanta * QUANTUM) + FADE;
+            assert!(
+                (rest - ended).abs() < 1.0,
+                "rests at {rest} and not at {ended} after {quanta} quanta"
+            );
+        }
+    }
+
+    #[test]
+    fn tells_the_command_a_line_knows() {
+        let mut stage = Stage::play(None);
+        stage.run(40);
+        assert_eq!(stage.told, Some(3.0));
+        stage.stop();
+        stage.run(1);
+        assert_eq!(stage.told, Some(3.0), "the sound has not faded out");
+        stage.run(2);
+        assert_eq!(stage.told, Some(4.0));
+        assert_eq!(
+            stage.line.map(|line| line.end_frame),
+            Some(START + real(40 * QUANTUM) + FADE)
+        );
+    }
+}

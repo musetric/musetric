@@ -16,7 +16,11 @@ import {
   createPlaybackSettings,
   type PlaybackSettings,
 } from './playbackSettings.js';
-import { createPlayhead, readEpochMs } from './playhead.cross.js';
+import {
+  createPlayhead,
+  readEpochMs,
+  type SentStop,
+} from './playhead.cross.js';
 import { type EnginePositionWriter } from './position.js';
 import { playerChannel, type PlayerOutboundMethods } from './protocol.cross.js';
 import { type EngineSeeksWriter } from './seeks.js';
@@ -57,6 +61,7 @@ export type CreateEnginePlaybackOptions = {
   onPlaybackEnded?: () => void;
   onSystemSeek: (frameIndex: number) => void;
   applyMotion: (motion: PlayerMotion) => void;
+  onStopSent: (stop: SentStop) => void;
   onRecordingPassStarted?: () => void;
   onRecordingPassEnded?: (complete: boolean) => void;
   onOutputBroke?: (sinceMs: number) => void;
@@ -267,17 +272,29 @@ export const createEnginePlayback = (
     },
   });
 
+  const readAddedLatency = () => {
+    const state = store.get();
+    return (
+      (getOutputLatencyFrameCount(state) - state.outputLatencyFrameCount) /
+      sampleRate
+    );
+  };
+
   const publishOutputClock = () => {
     const reading = outputClock.read();
     if (!reading) {
       return;
     }
-    const state = store.get();
-    const addedFrameCount =
-      getOutputLatencyFrameCount(state) - state.outputLatencyFrameCount;
     port.methods.setOutputClock({
-      outputOffset: reading.clockOffset - addedFrameCount / sampleRate,
+      outputOffset: reading.clockOffset - readAddedLatency(),
     });
+  };
+
+  const readSoundingUntilMs = () => {
+    const { renderAhead = 0, leastAhead = renderAhead } =
+      outputClock.read() ?? {};
+    const ahead = Math.max(0, leastAhead + readAddedLatency());
+    return readEpochMs() + ahead * 1000;
   };
 
   unsubscribes.push(
@@ -341,6 +358,9 @@ export const createEnginePlayback = (
         : position.read();
       const command = nextCommand();
       const playingPromise = createPlayingPromise(command);
+      const sent = { command, soundingUntilMs: readSoundingUntilMs() };
+      playhead.awaitStop(sent);
+      options.onStopSent(sent);
       port.methods.stop({ command, revision, frameIndex });
       const reply = await unlessHalted(playingPromise);
       if (reply) {

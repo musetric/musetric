@@ -19,7 +19,10 @@ pub struct Ack {
 pub enum Event {
     Ack(Ack),
     Mounted,
-    Playhead(PlayheadLine),
+    Playhead {
+        line: PlayheadLine,
+        command: f64,
+    },
     RequestWindow {
         frame: f64,
         loop_span: Option<Loop>,

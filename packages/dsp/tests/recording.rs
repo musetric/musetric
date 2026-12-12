@@ -325,7 +325,7 @@ mod tests {
                 }
                 Event::RecordingPassStarted => *passes_begun += 1,
                 Event::RecordingPassEnded { complete } => passes_ended.push(complete),
-                Event::Playhead(line) if line.shape == Shape::Held => *cursor = line.frame,
+                Event::Playhead { line, .. } if line.shape == Shape::Held => *cursor = line.frame,
                 _ => {}
             });
         }

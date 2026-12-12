@@ -148,10 +148,11 @@ follow those of
   whoever counts the turns, such as `measure:cursor`, which reports the turns the
   engine told beside those the cursor showed.
 - **The playhead** (`EnginePlayheadMethods`): `PlayheadValue` of
-  [`@musetric/transport`](../transport/readme.md), sent at each change of its
-  line and in a pulse of 15 Hz. `outputFrame` counts the frames of the output,
-  the context's in the browser and a stream's natively, and `outputOffset`
-  maps the page's clock onto the output's heard one.
+  [`@musetric/transport`](../transport/readme.md) with the last `command` the
+  engine had run, sent at each change of its line and in a pulse of 15 Hz.
+  `outputFrame` counts the frames of the output, the context's in the browser
+  and a stream's natively, and `outputOffset` maps the page's clock onto the
+  output's heard one.
 - **The state** the engine writes into `EngineState` and the page reads once
   per screen frame: the motion through the session machine, `statuses.player`,
   the latencies, `outputRunning`, `outputClosed`, `audioDevices` and
@@ -238,6 +239,13 @@ The audio thread's part lies in the player's core of
   the worklet posts it to the main thread and the spectrogram worker, and each
   of them shows it through one presenter (`playheadPresenter.ts`)
   ([#1369](https://github.com/musetric/musetric/issues/1369)).
+- Where a Stop ends the sound is known only from the engine's line, which can
+  come after that place was due on the screen. What the engine had rendered at
+  the press is heard whatever happens, so both readers follow the line up to
+  there, `soundingUntilMs` of `SentStop`, and wait there for a line that knows
+  the Stop, by its `command`. The cursor so reaches the sound's end from before
+  it, however late the answer or a frame is
+  ([#1743](https://github.com/musetric/musetric/issues/1743)).
 - The transport has one writer on each side: the session machine
   (`session.ts` of `@musetric/transport`) holds what the user asked for, and
   the core's motion what really sounds

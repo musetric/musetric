@@ -247,6 +247,10 @@ mod tests {
         }
     }
 
+    const fn line_told(line: PlayheadLine) -> Event {
+        Event::Playhead { line, command: 1.0 }
+    }
+
     fn last_shown(events: &[Event], output_frame: f64) -> Option<NowPlaying> {
         let seen = Arc::new(Seen::default());
         let mut follower = Follower::new(Arc::clone(&seen) as Arc<dyn Card>);
@@ -265,7 +269,7 @@ mod tests {
 
     #[test]
     fn shows_the_place_the_output_has_come_to() {
-        let half = Event::Playhead(heard(48_000.0, 0.5));
+        let half = line_told(heard(48_000.0, 0.5));
         let played = last_shown(&[told(true, 48_000.0), half], 144_000.0);
         assert_eq!(
             played,
@@ -280,7 +284,7 @@ mod tests {
 
     #[test]
     fn shows_the_start_until_it_is_heard() {
-        let line = Event::Playhead(heard(48_000.0, 1.0));
+        let line = line_told(heard(48_000.0, 1.0));
         let waiting = last_shown(&[told(true, 48_000.0), line], 86_400.0);
         assert_eq!(waiting.map(|now| now.seconds), Some(1.0));
     }
@@ -294,9 +298,9 @@ mod tests {
             }),
             ..heard(48_000.0, 1.0)
         };
-        let turned = last_shown(&[told(true, 48_000.0), Event::Playhead(circle)], 132_000.0);
+        let turned = last_shown(&[told(true, 48_000.0), line_told(circle)], 132_000.0);
         assert_eq!(turned.map(|now| now.seconds), Some(0.75));
-        let late = Event::Playhead(heard(456_000.0, 1.0));
+        let late = line_told(heard(456_000.0, 1.0));
         let ended = last_shown(&[told(true, 456_000.0), late], 192_000.0);
         assert_eq!(ended.map(|now| now.seconds), Some(10.0));
     }
