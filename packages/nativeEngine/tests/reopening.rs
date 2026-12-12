@@ -35,6 +35,7 @@ mod tests {
     const FADE: usize = 400;
     const FLOOR: usize = 5_000;
     const LOST: NonZeroI32 = NonZeroI32::MIN;
+    const GONE: NonZeroI32 = NonZeroI32::MAX;
     const PATIENCE: Duration = Duration::from_secs(9);
     const CLOSE: f64 = 15.0 * FRAMES_PER_MS;
     const BACK: f64 = 5.0 * FRAMES_PER_MS;
@@ -46,6 +47,8 @@ mod tests {
         Placeless,
         Brief,
         Dies,
+        Vanishes,
+        Fails,
     }
 
     fn locked<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -139,11 +142,18 @@ mod tests {
         }
 
         fn lose(&self) {
+            self.lose_with(&[LOST]);
+        }
+
+        fn lose_with(&self, codes: &[NonZeroI32]) {
             let last = locked(&self.streams).last().map(Arc::clone);
             let stream = last.expect("an output is open");
             locked(&stream).lost = now_ms();
-            let failure = locked(&self.failure);
-            failure.as_ref().expect("an output is open").report(LOST);
+            let held = locked(&self.failure);
+            let failure = held.as_ref().expect("an output is open");
+            for code in codes {
+                failure.report(*code);
+            }
         }
 
         fn find(&self, time: f64, read: fn(&Heard, f64) -> Option<f32>) -> f32 {
@@ -235,9 +245,17 @@ mod tests {
                 written: Vec::new(),
             }));
             locked(&stage.streams).push(Arc::clone(&heard));
-            if kind == Kind::Dies {
+            let dies_of = match kind {
+                Kind::Dies => Some(LOST),
+                Kind::Vanishes | Kind::Fails => Some(GONE),
+                Kind::Placed | Kind::Placeless | Kind::Brief => None,
+            };
+            if let Some(code) = dies_of {
                 locked(&heard).lost = 0.0;
-                failure.report(LOST);
+                failure.report(code);
+            }
+            if kind == Kind::Fails {
+                return Err("no device".to_owned());
             }
             if kind == Kind::Brief {
                 die_soon(failure.clone());
@@ -266,8 +284,19 @@ mod tests {
             format!("lost with {code}")
         }
 
-        fn change(&self, _: NonZeroI32) -> OutputChange {
+        fn change(&self, code: NonZeroI32) -> OutputChange {
+            if code == GONE {
+                return OutputChange::Gone;
+            }
             *locked(&S::stage().change)
+        }
+
+        fn change_unopened(code: NonZeroI32) -> OutputChange {
+            if code == GONE {
+                OutputChange::Gone
+            } else {
+                OutputChange::Unknown
+            }
         }
 
         fn granted(&self) -> &Granted {
@@ -496,7 +525,8 @@ mod tests {
             delay + AHEAD
         };
         let opened = S::stage().opened() - before;
-        assert_eq!(opened == 0, S::REST.is_some(), "a rest opens nothing");
+        let rests = S::REST == Some(Duration::ZERO);
+        assert_eq!(opened == 0, rests, "a rest opens nothing");
         let play = f64::from(PlayerCommandKind::Play as u8);
         native
             .command(&[play, 1.0, 1.0, latency, 0.0, 0.0])
@@ -796,6 +826,116 @@ mod tests {
             told < next,
             "told at {told} ms, the next output at {next} ms"
         );
+    }
+
+    impl Stage {
+        fn assert_silent_from(&self, opening: usize) {
+            for stream in &locked(&self.streams)[opening..] {
+                let held = locked(stream);
+                assert!(held.samples.iter().all(|sample| *sample == 0.0));
+            }
+        }
+    }
+
+    impl Seen {
+        fn stopped_since(&self, time: f64) -> bool {
+            locked(&self.stops).iter().any(|at| *at > time)
+        }
+    }
+
+    fn rest_then_play<S: Scene>(next: Kind) -> (Native, Arc<Seen>, usize) {
+        let stage = S::stage();
+        let (native, seen) = start::<S>(DELAY);
+        native.remote().pause().expect("the pause is sent");
+        let last = locked(&stage.streams).last().map(Arc::clone);
+        let stream = last.expect("an output is open");
+        wait_until("the output is closed", || locked(&stream).lost.is_finite());
+        let opened = stage.opened();
+        locked(&stage.script).push_back(next);
+        native.remote().play().expect("the play is sent");
+        wait_until("the output opens", || stage.opened() > opened);
+        (native, seen, opened)
+    }
+
+    fn play_into_a_vanishing_output<S: Scene>(next: Kind) -> usize {
+        let stage = S::stage();
+        let (native, seen, opened) = rest_then_play::<S>(next);
+        let vanished = now_ms();
+        thread::sleep(Duration::from_millis(600));
+        stage.assert_silent_from(opened);
+        assert!(seen.stopped_since(vanished - 100.0), "the page hears it");
+        let tried = stage.opened() - opened;
+        native.remote().play().expect("the play is sent");
+        stage.wait_sound();
+        drop(native);
+        tried
+    }
+
+    scene!(Vanishing, Some(Duration::ZERO));
+
+    #[test]
+    fn plays_nowhere_when_the_output_vanishes_while_a_play_opens_it() {
+        let tried = play_into_a_vanishing_output::<Vanishing>(Kind::Vanishes);
+        assert_eq!(tried, 1, "an output opens for no song");
+    }
+
+    scene!(Rested, Some(Duration::from_millis(400)));
+
+    #[test]
+    fn plays_nowhere_when_the_output_vanishes_while_a_play_after_a_rest_opens_it() {
+        play_into_a_vanishing_output::<Rested>(Kind::Vanishes);
+    }
+
+    scene!(Failing, Some(Duration::ZERO));
+
+    #[test]
+    fn plays_nowhere_when_the_output_vanishes_and_its_opening_fails() {
+        let tried = play_into_a_vanishing_output::<Failing>(Kind::Fails);
+        assert_eq!(tried, 1, "an output opens for no song");
+    }
+
+    scene!(Chosen, Some(Duration::ZERO));
+
+    #[test]
+    fn follows_an_output_that_took_over_while_a_play_opened_the_other() {
+        let stage = Chosen::stage();
+        *locked(&stage.change) = OutputChange::TakenOver;
+        let (native, _, opened) = rest_then_play::<Chosen>(Kind::Dies);
+        stage.wait_sound();
+        drop(native);
+        assert_eq!(stage.opened() - opened, 2);
+    }
+
+    scene!(Handed);
+
+    #[test]
+    fn stops_when_the_output_that_took_over_vanishes_while_it_opens() {
+        let stage = Handed::stage();
+        *locked(&stage.change) = OutputChange::TakenOver;
+        let (native, seen) = start::<Handed>(DELAY);
+        let opened = stage.opened();
+        locked(&stage.script).push_back(Kind::Vanishes);
+        stage.lose();
+        seen.wait_reopened();
+        thread::sleep(Duration::from_millis(300));
+        stage.assert_silent_from(opened);
+        native.remote().play().expect("the play is sent");
+        stage.wait_sound();
+        drop(native);
+    }
+
+    scene!(Overwritten);
+
+    #[test]
+    fn stops_for_an_output_that_is_gone_whatever_is_told_after_it() {
+        let stage = Overwritten::stage();
+        let (native, seen) = start::<Overwritten>(DELAY);
+        let opened = stage.opened();
+        stage.lose_with(&[GONE, LOST]);
+        seen.wait_reopened();
+        thread::sleep(Duration::from_millis(300));
+        drop(native);
+        stage.assert_silent_from(opened);
     }
 
     fn frames_between(old: &[f32], new: &[f32]) -> f64 {

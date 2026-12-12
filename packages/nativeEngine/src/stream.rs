@@ -198,9 +198,13 @@ impl<O: Output> Stream<O> {
         self.earlier_underruns + self.underruns
     }
 
-    fn loss(&self) -> Option<String> {
-        if let Some(code) = self.failure.code() {
-            return Some(O::describe_failure(code));
+    fn told(&self) -> Option<Told> {
+        weigh(&self.failure, |code| self.output.change(code))
+    }
+
+    fn loss(&self, told: Option<&Told>) -> Option<String> {
+        if let Some(Told { code, .. }) = told {
+            return Some(O::describe_failure(*code));
         }
         let stopped = self.progress.stopped()?;
         Some(format!("{} {stopped}", self.output.granted().path))
@@ -239,9 +243,28 @@ fn take_over<O: Output>(output: &O, audio: &AudioThread, heard: Option<Heard>) -
     }
 }
 
+struct Told {
+    code: NonZeroI32,
+    change: OutputChange,
+}
+
+fn weigh(failure: &Failure, change_of: impl Fn(NonZeroI32) -> OutputChange) -> Option<Told> {
+    let told = failure.last_first().map(|code| Told {
+        code,
+        change: change_of(code),
+    });
+    told.min_by_key(|found| found.change)
+}
+
 struct Failed {
     reason: String,
-    code: Option<NonZeroI32>,
+    reopens: bool,
+    change: OutputChange,
+}
+
+enum Waited {
+    Lost(Told),
+    Late(String),
 }
 
 pub(crate) struct OutputThread {
@@ -271,7 +294,7 @@ impl OutputThread {
                 ..stream
             })
         } else {
-            let first = self.open::<O>(None);
+            let first = self.open::<O>(None, &mut Loss::now(CLOSED));
             if let Ok(stream) = &first {
                 self.keep_started(stream);
             }
@@ -303,7 +326,7 @@ impl OutputThread {
         }
     }
 
-    fn open<O: Output>(&self, heard: Option<Heard>) -> Result<Stream<O>, String> {
+    fn open<O: Output>(&self, heard: Option<Heard>, loss: &mut Loss) -> Result<Stream<O>, String> {
         let mut passed = Vec::new();
         let mut left = O::ATTEMPTS;
         while let [attempt, rest @ ..] = left
@@ -314,8 +337,15 @@ impl OutputThread {
                 Ok(found) => return Ok(Stream { passed, ..found }),
                 Err(failed) => failed,
             };
-            if !failed.code.is_some_and(O::reopens) {
+            if !failed.reopens {
                 left = rest;
+            }
+            if self.meet_opening(failed.change) {
+                log::info!(
+                    "{}, so the song stopped while the output opened",
+                    failed.reason
+                );
+                loss.stopped = true;
             }
             passed.push(failed.reason);
         }
@@ -345,16 +375,33 @@ impl OutputThread {
         let audio = self.audio.next_turn();
         let failure = Failure::of_this_thread();
         let opening = self.shared.openings.fetch_add(1, Ordering::AcqRel) + 1;
-        let output = O::open(attempt, audio.clone(), failure.clone())
-            .map_err(|reason| Failed { reason, code: None })?;
-        if (!last || heard.is_some())
-            && let Err(reason) = self.wait_position(&output, &failure, heard)
-            && (!last || failure.code().is_some())
-        {
-            return Err(Failed {
+        let output = O::open(attempt, audio.clone(), failure.clone()).map_err(|reason| {
+            let told = weigh(&failure, O::change_unopened);
+            Failed {
                 reason,
-                code: failure.code(),
-            });
+                reopens: false,
+                change: told.map_or(OutputChange::Unknown, |found| found.change),
+            }
+        })?;
+        if !last || heard.is_some() {
+            match self.wait_position(&output, &failure, heard) {
+                Err(Waited::Lost(told)) => {
+                    let path = &output.granted().path;
+                    return Err(Failed {
+                        reason: format!("{path}: {}", O::describe_failure(told.code)),
+                        reopens: O::reopens(told.code),
+                        change: told.change,
+                    });
+                }
+                Err(Waited::Late(reason)) if !last => {
+                    return Err(Failed {
+                        reason,
+                        reopens: false,
+                        change: OutputChange::Unknown,
+                    });
+                }
+                Ok(()) | Err(Waited::Late(_)) => {}
+            }
         }
         let Taken { base, delay } = take_over(&output, &audio, heard);
         Ok(Stream {
@@ -380,12 +427,11 @@ impl OutputThread {
         output: &O,
         failure: &Failure,
         heard: Option<Heard>,
-    ) -> Result<(), String> {
-        let path = &output.granted().path;
+    ) -> Result<(), Waited> {
         let started = Instant::now();
         while !self.quits() && started.elapsed() < POSITION_WAIT {
-            if let Some(code) = failure.code() {
-                return Err(format!("{path}: {}", O::describe_failure(code)));
+            if let Some(told) = weigh(failure, |code| output.change(code)) {
+                return Err(Waited::Lost(told));
             }
             if output.position().is_some() {
                 return Ok(());
@@ -393,14 +439,16 @@ impl OutputThread {
             thread::sleep(POSITION_POLL);
             self.pass_time::<O>(heard);
         }
-        Err(format!(
-            "{path} gave no position within {} ms",
+        Err(Waited::Late(format!(
+            "{} gave no position within {} ms",
+            output.granted().path,
             POSITION_WAIT.as_millis()
-        ))
+        )))
     }
 
     fn keep_open<O: Output>(&self, stream: Stream<O>) -> Option<Stream<O>> {
-        let reason = stream.loss();
+        let told = stream.told();
+        let reason = stream.loss(told.as_ref());
         let rests =
             reason.is_none() && stream.rested() && !self.keeps_open::<O>() && stream.audio.rest();
         if reason.is_none() && !rests {
@@ -417,7 +465,8 @@ impl OutputThread {
             None => Loss::now(found),
         });
         stream.audio.leave_turn();
-        let stopped = failed && self.meet_change(&stream.output, stream.failure.code());
+        let change = told.map_or(OutputChange::Unknown, |found| found.change);
+        let stopped = failed && self.meet_change(change);
         drop(stream.output);
         let Some(found) = loss else {
             if let Ok(mut held) = self.shared.started.lock() {
@@ -428,17 +477,25 @@ impl OutputThread {
         self.open_again(closed, found.stopping(stopped))
     }
 
-    fn meet_change<O: Output>(&self, output: &O, code: Option<NonZeroI32>) -> bool {
-        let change = code.map_or(OutputChange::Unknown, |found| output.change(found));
+    fn meet_opening(&self, change: OutputChange) -> bool {
+        if change == OutputChange::Unknown {
+            return false;
+        }
+        self.audio.take_changes();
+        self.meet_change(change)
+    }
+
+    fn meet_change(&self, change: OutputChange) -> bool {
         let records = self.audio.records();
-        let stops = (records || change == OutputChange::Gone) && self.audio.plays();
+        let plays = self.audio.plays();
+        let stops = records || change == OutputChange::Gone;
         if stops {
             self.audio.pause();
         }
         if records {
             self.takes.send(TakeOrder::Cut(Cut::Output, None)).ok();
         }
-        stops
+        stops && plays
     }
 
     fn open_for_play<O: Output>(&self, closed: Closed) -> Option<Stream<O>> {
@@ -459,7 +516,7 @@ impl OutputThread {
             } else if loss.then.is_some() {
                 self.pass_pause::<O>(closed.heard);
             }
-            match self.open(closed.heard) {
+            match self.open(closed.heard, &mut loss) {
                 Ok(found) => {
                     let next = Stream {
                         earlier_underruns: closed.underruns,
