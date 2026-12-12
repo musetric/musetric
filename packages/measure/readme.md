@@ -156,12 +156,12 @@ before the [app's commands](../app/readme.md#commands).
   started in the same way. The take and `--calibrate` go through the
   engine's input ([#1590](https://github.com/musetric/musetric/pull/1590)),
   which the page hears as the measure capture above says.
-- Mac app: `frontendMeasure=true pnpm exec tauri build --debug --bundles app`
+- Mac app: `frontendMeasure=true pnpm exec tauri build --debug --bundles app --features measure`
   in `packages/app`, with `--config` setting `identifier` to
   `com.musetric.client.dev` and `productName` to `Musetric Dev`, started with
-  its window in front, then `--device mac`. With the native engine the command
-  takes `--features native-engine,measure` too, with the same limits as on
-  Android.
+  its window in front, then `--device mac`. The app is Musetric Dev with the
+  native engine, and the feature `measure` gives the engine its gain and its
+  fault.
 - iPhone: `frontendMeasure=true pnpm build:ios --debug --export-method debugging --features measure`
   installed over Musetric Dev, and `pymobiledevice3 webinspector cdp --port 9333`
   serving the phone's Web Inspector, then `--device iphone`. The app is Musetric

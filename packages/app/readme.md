@@ -104,16 +104,20 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   `pnpm build:app --features native-engine`, registers the `engine` plugin,
   which marks the page before its first script, and the page plays through the
   native engine by that mark alone. An app without the feature has neither, and
-  its page, like the website's, plays through the browser. The Android and iOS
-  apps take the feature in every build, from `build.features` of
-  `src-tauri/tauri.android.conf.json` and `src-tauri/tauri.ios.conf.json`, the
+  its page, like the website's, plays through the browser. The Android, iOS and
+  macOS apps, the Mac App Store's among them, take the feature in every build,
+  from `build.features` of `src-tauri/tauri.android.conf.json`,
+  `src-tauri/tauri.ios.conf.json` and `src-tauri/tauri.macos.conf.json`, the
   other apps only when it is asked for
   ([#1579](https://github.com/musetric/musetric/issues/1579),
-  [#1497](https://github.com/musetric/musetric/issues/1497)); an Android build
+  [#1497](https://github.com/musetric/musetric/issues/1497),
+  [#1498](https://github.com/musetric/musetric/issues/1498)); an Android build
   without it plays and records through the browser engine, its microphone through
   the WebView's `getUserMedia`, and an iOS build with
   `--config '{"build":{"features":[]}}'` goes without it the same way, its
-  microphone through WebKit's `getUserMedia`; neither was checked. Kotlin gives the
+  microphone through WebKit's `getUserMedia`; neither was checked. A macOS build
+  with the same `--config` plays through WebKit and hears the microphone through
+  the `microphone` plugin. Kotlin gives the
   Android page no sound: the Kotlin half of the `engine` plugin (`EnginePlugin.kt`)
   answers the commands of the system's inputs that Rust leaves to it, so the page
   asks them of the engine as on iOS: the devices and their changes
