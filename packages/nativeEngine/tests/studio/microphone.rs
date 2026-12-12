@@ -7,7 +7,7 @@ use std::{
 use musetric_dsp::{join::FADE, player::PlayerEventKind};
 use musetric_native_engine::{
     capture::Losses,
-    input::{InputRequest, Phone},
+    input::{InputRequest, OpenedInput, Phone},
     take::Cut,
 };
 
@@ -16,7 +16,7 @@ use crate::fake::{
     held, wait_for,
 };
 
-fn expect_in_place<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {
+fn first_heard<const N: usize>(studio: &Studio<N>) -> f64 {
     let lines = studio.events(PlayerEventKind::Playhead);
     let line = lines
         .iter()
@@ -31,6 +31,11 @@ fn expect_in_place<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {
         bursts >= 1.0 && (silent - bursts * BURST as f64).abs() < 0.5,
         "the speaker played {silent} frames before the engine's first, not whole silent bursts"
     );
+    first_sound + line[4] - line[2]
+}
+
+fn expect_in_place<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {
+    let song = first_heard(studio);
     let faded = u32::try_from(FADE).expect("a fade is short");
     for chunk in held(&shelf.chunks).iter() {
         let unfaded = faded.saturating_sub(chunk.offset);
@@ -38,7 +43,7 @@ fn expect_in_place<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {
             continue;
         };
         let laid = f64::from(chunk.start_frame) + f64::from(chunk.offset + unfaded);
-        let heard = first_sound + line[4] + laid - line[2];
+        let heard = song + laid;
         let captured = f64::from(*sample) / f64::from(CODE);
         assert!(
             (captured - heard).abs() < 10.0,
@@ -321,8 +326,7 @@ fn closes_the_microphone_before_the_speaker() {
     assert!(studio.lost.try_recv().is_err(), "a closed one is not lost");
 }
 
-fn raised_by_a_phone<const N: usize>(built_in: &str) -> f64 {
-    let studio = Studio::<N>::open();
+fn listen_on_a_phone<const N: usize>(studio: &Studio<N>, built_in: &str) -> OpenedInput {
     let request = InputRequest {
         phone: Some(Phone {
             model: "any phone".to_owned(),
@@ -330,11 +334,15 @@ fn raised_by_a_phone<const N: usize>(built_in: &str) -> f64 {
         }),
         ..studio.request()
     };
-    let opened = studio
-        .native
-        .microphone()
+    let microphone = studio.native.microphone();
+    microphone
         .open::<Plug<N>>(request)
-        .expect("the microphone opens");
+        .expect("the microphone opens")
+}
+
+fn raised_by_a_phone<const N: usize>(built_in: &str) -> f64 {
+    let studio = Studio::<N>::open();
+    let opened = listen_on_a_phone(&studio, built_in);
     let shelf = studio.record(opened.latency_frames).expect("a take starts");
     shelf.wait_for_frames(1_000);
     shelf.last_captured() / STAGE[N].captured() as f64
@@ -358,8 +366,9 @@ fn taps_the_newest_input_only_while_the_page_asks() {
     let (sung, stamped) = wait_for("a chunk before the margin of the take", || {
         let now = STAGE[77].captured() as f64;
         let newest = studio.newest_tapped()?;
-        (now - newest.last_sung < (MARGIN / 2) as f64)
-            .then_some((newest.first_sung, newest.stamped))
+        let sung = |sample: f32| f64::from(sample / CODE);
+        (now - sung(*newest.samples.last()?) < (MARGIN / 2) as f64)
+            .then_some((sung(newest.samples[0]), newest.stamped))
     });
     assert!(
         (sung - stamped).abs() < 10.0,
@@ -367,4 +376,41 @@ fn taps_the_newest_input_only_while_the_page_asks() {
     );
     studio.native.tap(false).expect("the engine runs");
     studio.expect_nothing_tapped();
+}
+
+fn difference(take: &[(f64, f32)], preview: &[f32], shift: f64) -> f64 {
+    let (mut apart, mut whole) = (0.0, 0.0);
+    for (at, sample) in take {
+        let place = at + shift;
+        let pair = &preview[place as usize..][..2];
+        let drawn = f64::from(pair[0]) + f64::from(pair[1] - pair[0]) * place.fract();
+        apart += (f64::from(*sample) - drawn).powi(2);
+        whole += f64::from(*sample).powi(2);
+    }
+    (apart / whole).sqrt()
+}
+
+#[test]
+fn taps_a_phone_as_its_take_hears_it() {
+    let studio = Studio::<98>::open();
+    STAGE[98].sung.store(true, SeqCst);
+    let opened = listen_on_a_phone(&studio, "7");
+    studio.native.tap(true).expect("the engine runs");
+    let shelf = studio.record(opened.latency_frames).expect("a take starts");
+    shelf.wait_for_frames(72_000);
+    let (tapped_from, preview) = studio.tapped();
+    let song = first_heard(&studio) - tapped_from;
+    let mut take = Vec::new();
+    for chunk in held(&shelf.chunks).iter() {
+        let laid = song + f64::from(chunk.start_frame) + f64::from(chunk.offset);
+        let samples = chunk.samples.iter().enumerate();
+        take.extend(samples.map(|(at, sample)| (laid + at as f64, *sample)));
+    }
+    let settled = &take[24_000..];
+    let loudest = settled.iter().map(|(_, sample)| sample.abs());
+    assert!(loudest.fold(0.0, f32::max) > 0.2, "the phone raises it");
+    let shifts = (-200..=200).map(|step| f64::from(step) * 0.1);
+    let apart = shifts.map(|shift| difference(settled, &preview, shift));
+    let least = apart.fold(f64::INFINITY, f64::min);
+    assert!(least < 0.02, "{least} of the take is not in its preview");
 }

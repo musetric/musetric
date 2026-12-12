@@ -111,6 +111,13 @@ const edgeSchema = z.object({
   energyEdge: z.number(),
   writtenEnd: z.number(),
   level: z.number(),
+  newest: z
+    .object({
+      firstColumn: z.number(),
+      columnStep: z.number(),
+      energies: z.array(z.number()),
+    })
+    .optional(),
 });
 
 export const delayRunSchema = z.object({

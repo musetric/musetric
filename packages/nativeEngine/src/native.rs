@@ -179,10 +179,12 @@ impl Native {
             failures: Arc::new(PageFailures(Arc::clone(&page))),
         };
         let loader = Loader::new(feed, received, SAMPLE_RATE);
+        let (listening, followed) = mpsc::channel();
         let microphone = Arc::new(Microphone::new(
             Arc::clone(&data),
             Arc::clone(&shared),
             takes.clone(),
+            listening.clone(),
         ));
         let monitoring = Arc::new(Monitoring::new(Arc::clone(&data), Arc::clone(&shared)));
         let links = Links {
@@ -191,7 +193,6 @@ impl Native {
             microphone: Arc::clone(&microphone),
             page: Arc::clone(&page),
         };
-        let (listening, followed) = mpsc::channel();
         let listener = Listener::new(followed, Arc::clone(&data), Arc::clone(&page));
         let messenger = Messenger {
             events: engine.events,

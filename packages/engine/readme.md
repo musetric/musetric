@@ -171,7 +171,9 @@ follow those of
   stopped. The native engine writes the same preview from the tap of its input
   (`native/tap.ts`), which the page opens while a take records: what the
   microphone gave, before the margin that the take waits out, at the time of its
-  capture.
+  capture and after a phone's processing. `project/index.ts` gives the preview of
+  either engine the gain the take is recorded with, so that its edge does not
+  change when the take's own samples come.
 
 The browser engine answers it with the messages of its worklet
 (`player/protocol.cross.ts`), which add only what a worklet needs: the ports

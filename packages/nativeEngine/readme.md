@@ -435,10 +435,10 @@ messenger does the rest:
   than the one the page searched behind also says that the output plays later,
   since the move came before its clicks; a move after them leaves their verdict.
 
-The tap of the input hands the page what the microphone gave, at its own rate and
-before a phone's processing, while the page asks for it with `Native::tap`: the
-page opens it while a take records, to draw the take in progress before the host's
-socket places it, and a measure build keeps it open to time the microphone.
+The tap of the input hands the page what the microphone gave, at its own rate,
+while the page asks for it with `Native::tap`: the page opens it while a take
+records, to draw the take in progress before the host's socket places it, and a
+measure build keeps it open to time the microphone.
 
 - The callback taps each read as it stores it, before the margin that the take
   waits out, so a sample reaches the page as late as the device gives it. It copies
@@ -447,9 +447,11 @@ socket places it, and a measure build keeps it open to time the microphone.
   dropped and counted, and the messenger logs how many frames. A read that has no
   place yet is not tapped.
 - The messenger sends what came once it lasts 10 ms, or once a step brings no more,
-  so nothing waits for the next microphone. Each chunk carries the time of the
-  output's clock at its first frame, and another begins after a gap or at another
-  run of the device.
+  so nothing waits for the next microphone. It runs the processing of a phone's own
+  microphone over them, with a state of its own, so that they sound as the take
+  does; the callback is spared it, since after a stall one quantum can bring a
+  second of samples. Each chunk carries the time of the output's clock at its first
+  frame, and another begins after a gap or at another run of the device.
 - A device whose clock moved is followed as late as the take follows it.
 
 The measure build counts the allocations of the callback with

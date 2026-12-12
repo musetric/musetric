@@ -28,9 +28,12 @@ stream of the raw capture, with no `AudioContext`. With the native engine that
 capture is the engine's own input: in a take, and opened for the measurement
 where there is none, what the microphone gave comes to the page at the
 microphone's own rate as the engine stores it, before the margin a take waits
-out and the processing of a phone's built-in microphone, timed by the output's
-clock. So "Microphone chunks to the page" of `measure:delay` is the time from
-the capture to the page and holds nothing of a take's round trip.
+out, after the processing of a phone's built-in microphone, timed by the
+output's clock. So "Microphone chunks to the page" of `measure:delay` is the time
+from the capture to the page and holds nothing of a take's round trip. Its
+spectrogram run also compares each column as first drawn whole, from the preview
+of the take, with the same column once the take's own samples have replaced the
+preview: near 0 dB, nothing in the picture changes there.
 `measure:timing` plays the song 3 s aloud there, stops it and takes Stop to
 silence as the time from the call of Stop to the first 50 ms whose 10 ms
 windows all stay 40 dB below the last second of playing. The render to the

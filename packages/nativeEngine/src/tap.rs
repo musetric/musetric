@@ -3,6 +3,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+use musetric_dsp::microphone::AndroidBuiltInMicrophone;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::{
@@ -75,7 +76,12 @@ impl Tap {
         self.dropped.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn step(&mut self, clock: Option<&Clock>, page: &dyn Page) {
+    pub(crate) fn step(
+        &mut self,
+        clock: Option<&Clock>,
+        mut phone: Option<&mut AndroidBuiltInMicrophone>,
+        page: &dyn Page,
+    ) {
         let dropped = self.dropped();
         if dropped > self.told {
             log::warn!(
@@ -92,7 +98,11 @@ impl Tap {
             }
             self.first.get_or_insert(tapped);
             if let Ok(samples) = self.samples.read_chunk(tapped.read.count) {
+                let from = self.waiting.len();
                 self.waiting.extend(samples);
+                if let Some(processing) = &mut phone {
+                    processing.process(&mut self.waiting[from..]);
+                }
             }
             if self.waiting.len() * CHUNKS_PER_SECOND >= tapped.read.run.rate as usize {
                 self.send(clock, page);
@@ -190,9 +200,9 @@ mod tests {
         let page = Noted::default();
         let (mut tap, mut tapping) = Tap::open();
         tapping.tap(read(900, 200), 24_000.0, &[0.25; 200]);
-        tap.step(Some(&CLOCK), &page);
+        tap.step(Some(&CLOCK), None, &page);
         tapping.tap(read(1_100, 300), 24_217.7, &[0.25; 300]);
-        tap.step(Some(&CLOCK), &page);
+        tap.step(Some(&CLOCK), None, &page);
         let chunks = page.chunks.into_inner().expect("nothing panicked");
         assert_eq!(chunks.len(), 1);
         let [session, at_ms, rate, first] = header(&chunks[0]);
@@ -217,8 +227,8 @@ mod tests {
             count: 100,
         };
         tapping.tap(next, 0.0, &[0.0; 100]);
-        tap.step(Some(&CLOCK), &page);
-        tap.step(Some(&CLOCK), &page);
+        tap.step(Some(&CLOCK), None, &page);
+        tap.step(Some(&CLOCK), None, &page);
         let each = ["0", "150", "250"].map(|first| (first.to_owned(), 100));
         assert_eq!(sent(page), each);
     }
@@ -229,9 +239,9 @@ mod tests {
         let (mut tap, mut tapping) = Tap::open();
         tapping.tap(read(0, CHUNK + 10), 0.0, &[0.0; CHUNK + 10]);
         tapping.tap(read(451, 10), 0.0, &[0.0; 10]);
-        tap.step(Some(&CLOCK), &page);
-        tap.step(Some(&CLOCK), &page);
-        tap.step(Some(&CLOCK), &page);
+        tap.step(Some(&CLOCK), None, &page);
+        tap.step(Some(&CLOCK), None, &page);
+        tap.step(Some(&CLOCK), None, &page);
         let each = [("0".to_owned(), CHUNK + 10), ("451".to_owned(), 10)];
         assert_eq!(sent(page), each);
     }
@@ -246,7 +256,7 @@ mod tests {
         assert_eq!(tap.dropped(), 0);
         tapping.tap(read(0, 300), 0.0, &[0.0; 300]);
         assert_eq!(tap.dropped(), 300);
-        tap.step(Some(&CLOCK), &page);
+        tap.step(Some(&CLOCK), None, &page);
         for _ in 0..=TAPPED_READS {
             tapping.tap(read(0, 1), 0.0, &[0.0]);
         }
@@ -294,11 +304,11 @@ mod tests {
             );
         }
         heard.hear(48_000.0, 1.0, Some(&mut listening));
-        tap.step(Some(&CLOCK), &page);
+        tap.step(Some(&CLOCK), None, &page);
         assert!(page.chunks.lock().expect("nothing panicked").is_empty());
         given.send(8_379).expect("the capture reads");
         heard.hear(48_128.0, 1.0, Some(&mut listening));
-        tap.step(Some(&CLOCK), &page);
+        tap.step(Some(&CLOCK), None, &page);
         let chunks = page.chunks.into_inner().expect("nothing panicked");
         assert_eq!(chunks.len(), 1, "a read waits for no margin");
         let [_, at_ms, rate, first] = header(&chunks[0]);

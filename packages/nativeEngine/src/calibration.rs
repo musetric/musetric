@@ -5,6 +5,7 @@ use std::{
 
 use musetric_dsp::{
     calibration::{CLICK_COUNT, Clicks, Session, seconds},
+    microphone::AndroidBuiltInMicrophone,
     render::{CHANNELS, QUANTUM},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -120,6 +121,7 @@ pub(crate) enum ListenOrder {
     Calibrate { search_offset: f64 },
     Stop,
     Tap(bool),
+    Microphone { phone: Option<String> },
 }
 
 #[derive(Default)]
@@ -197,6 +199,8 @@ pub(crate) struct Listener {
     calibrating: Option<Calibrating>,
     tapped: bool,
     tap: Option<Tap>,
+    phone: Option<String>,
+    processing: Option<AndroidBuiltInMicrophone>,
 }
 
 impl Listener {
@@ -214,18 +218,20 @@ impl Listener {
             calibrating: None,
             tapped: false,
             tap: None,
+            phone: None,
+            processing: None,
         }
     }
 
     pub(crate) fn step_tap(&mut self, clock: Option<&Clock>) {
         if let Some(tap) = &mut self.tap {
-            tap.step(clock, &*self.page);
+            tap.step(clock, self.processing.as_mut(), &*self.page);
         }
     }
 
     pub(crate) fn step(&mut self) {
         while let Ok(order) = self.orders.try_recv() {
-            self.follow(&order);
+            self.follow(order);
         }
         while let Some(heard) = self.heard.as_mut().and_then(|ring| ring.pop().ok()) {
             self.hear(&heard);
@@ -242,8 +248,8 @@ impl Listener {
         }
     }
 
-    fn follow(&mut self, order: &ListenOrder) {
-        match *order {
+    fn follow(&mut self, order: ListenOrder) {
+        match order {
             ListenOrder::Level(watched) => {
                 self.level = watched.then(Level::default);
                 if self.calibrating.is_none() {
@@ -262,11 +268,20 @@ impl Listener {
             ListenOrder::Stop => self.stop(),
             ListenOrder::Tap(tapped) => {
                 self.tapped = tapped;
+                self.begin_processing();
                 if self.calibrating.is_none() {
                     self.listen();
                 }
             }
+            ListenOrder::Microphone { phone } => {
+                self.phone = phone;
+                self.begin_processing();
+            }
         }
+    }
+
+    fn begin_processing(&mut self) {
+        self.processing = self.phone.as_deref().map(AndroidBuiltInMicrophone::new);
     }
 
     fn stop(&mut self) {
