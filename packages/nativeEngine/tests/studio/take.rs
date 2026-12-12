@@ -15,8 +15,8 @@ use musetric_dsp::{
 use musetric_native_engine::take::{Cut, Gap, TakeReport};
 
 use crate::fake::{
-    CODE, GONE, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, TAKEN_OVER, UNPLUGGED, held,
-    wait_for,
+    BURST, CODE, GONE, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, TAKEN_OVER, UNPLUGGED,
+    frame_at, held, wait_for,
 };
 
 struct Session<const N: usize> {
@@ -299,6 +299,27 @@ fn tells_of_no_stop_when_the_output_vanishes_at_rest_and_plays_at_the_next_press
     pressed.expect("the play is sent");
     assert!(plays_soon(&studio), "nothing plays");
     assert_eq!(held(&STAGE[66].openings).len(), 2, "the output was open");
+}
+
+#[test]
+fn counts_the_silence_that_an_output_plays_while_the_song_passes_a_loss() {
+    let studio = Studio::<99>::open();
+    let heard = studio.listen().expect("the microphone opens");
+    studio.play(heard.latency_frames).expect("the play is sent");
+    assert!(plays_soon(&studio), "nothing plays");
+    let place = || held(&studio.page.clock).expect("the speaker tells its place");
+    let before = place();
+    STAGE[99].plays_meanwhile.store(true, SeqCst);
+    STAGE[99].lose_output();
+    wait_for("the report", || held(&studio.page.reports).first().cloned());
+    assert!(plays_soon(&studio), "nothing plays");
+    let after = place();
+    let passed = frame_at(after.nanos) - frame_at(before.nanos);
+    let step = after.frame - before.frame - passed;
+    assert!(
+        step.abs() < 2.0 * BURST as f64,
+        "the song's clock steps by {step} frames"
+    );
 }
 
 #[test]

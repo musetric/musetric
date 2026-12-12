@@ -28,6 +28,7 @@ mod tests {
 
     const FRAMES_PER_MS: f64 = 48.0;
     const BURST: usize = 96;
+    const MEANWHILE: usize = 8;
     const DELAY: f64 = 960.0;
     const AHEAD: f64 = 192.0;
     const SONG: usize = 48_000 * 60;
@@ -116,6 +117,18 @@ mod tests {
             let due = (time - self.opened) * FRAMES_PER_MS + AHEAD;
             self.lost.is_infinite() && frames(self.samples.len()) < due
         }
+
+        fn take_burst(&mut self, audio: &AudioThread) {
+            let mut samples = [1.0; 2 * BURST];
+            audio.render(&mut samples);
+            let left = samples.chunks(2).map(|frame| frame[0]);
+            self.samples.extend(left);
+            self.written.push(now_ms());
+        }
+
+        fn is_silent(&self) -> bool {
+            self.samples.iter().all(|sample| *sample == 0.0)
+        }
     }
 
     struct Stage {
@@ -126,6 +139,7 @@ mod tests {
         change: Mutex<OutputChange>,
         failure: Mutex<Option<Failure>>,
         streams: Mutex<Vec<Arc<Mutex<Heard>>>>,
+        plays_meanwhile: AtomicBool,
     }
 
     impl Stage {
@@ -138,6 +152,7 @@ mod tests {
                 change: Mutex::new(OutputChange::Unknown),
                 failure: Mutex::new(None),
                 streams: Mutex::new(Vec::new()),
+                plays_meanwhile: AtomicBool::new(false),
             }
         }
 
@@ -196,6 +211,7 @@ mod tests {
     }
 
     struct Fake<S: Scene> {
+        audio: AudioThread,
         heard: Arc<Mutex<Heard>>,
         granted: Granted,
         stopped: Arc<AtomicBool>,
@@ -205,15 +221,15 @@ mod tests {
 
     fn play_to_the_end(audio: &AudioThread, heard: &Mutex<Heard>, stopped: &AtomicBool) {
         while !stopped.load(Ordering::SeqCst) {
-            while locked(heard).wants(now_ms()) {
-                let mut samples = [1.0; 2 * BURST];
-                audio.render(&mut samples);
-                let left = samples.chunks(2).map(|frame| frame[0]);
-                let mut held = locked(heard);
-                held.samples.extend(left);
-                held.written.push(now_ms());
+            let mut held = locked(heard);
+            let wants = held.wants(now_ms());
+            if wants {
+                held.take_burst(audio);
             }
-            thread::sleep(Duration::from_millis(1));
+            drop(held);
+            if !wants {
+                thread::sleep(Duration::from_millis(1));
+            }
         }
     }
 
@@ -273,7 +289,9 @@ mod tests {
             *locked(&stage.failure) = Some(failure);
             let stopped = Arc::new(AtomicBool::new(false));
             let (played, stop) = (Arc::clone(&heard), Arc::clone(&stopped));
+            let playing = audio.clone();
             Ok(Self {
+                audio,
                 heard,
                 granted: Granted {
                     path: "fake".to_owned(),
@@ -284,7 +302,7 @@ mod tests {
                 },
                 stopped,
                 player: Some(thread::spawn(move || {
-                    play_to_the_end(&audio, &played, &stop);
+                    play_to_the_end(&playing, &played, &stop);
                 })),
                 scene: PhantomData,
             })
@@ -318,7 +336,7 @@ mod tests {
             reason = "the frames of a test are few"
         )]
         fn position(&self) -> Option<Position> {
-            let heard = locked(&self.heard);
+            let mut heard = locked(&self.heard);
             let now = now_nanos();
             let ahead = S::REST.map_or(0.0, |_| heard.delay / FRAMES_PER_MS * 1_000_000.0);
             let nanos = now + ahead as i64;
@@ -326,8 +344,12 @@ mod tests {
             let early = *locked(&S::stage().early) - heard.delay;
             let frame = (float(nanos) - opened) / 1_000_000.0 * FRAMES_PER_MS + early;
             let written = i64::try_from(heard.samples.len()).ok()?;
-            let placed = matches!(heard.kind, Kind::Placed | Kind::Brief);
-            (placed && frame >= 0.0).then_some(Position {
+            let placed = matches!(heard.kind, Kind::Placed | Kind::Brief) && frame >= 0.0;
+            let meanwhile = S::stage().plays_meanwhile.load(Ordering::SeqCst);
+            if placed && meanwhile && heard.is_silent() {
+                (0..MEANWHILE).for_each(|_| heard.take_burst(&self.audio));
+            }
+            placed.then_some(Position {
                 frame: frame as i64,
                 nanos,
                 written,
@@ -471,11 +493,15 @@ mod tests {
         told[..count].last().map(|(_, found)| *found)
     }
 
+    fn read_ms(clock: &Clock) -> f64 {
+        float(clock.nanos) / 1_000_000.0
+    }
+
     impl Seen {
         fn cursor(&self, time: f64, late: f64) -> Option<f64> {
             let line = last_before(&locked(&self.lines), time + late)?;
             let clock = last_before(&locked(&self.clocks), time + late)?;
-            let since = time - float(clock.nanos) / 1_000_000.0;
+            let since = time - read_ms(&clock);
             let heard = clock.frame + since * FRAMES_PER_MS;
             let passed = heard.max(line.start_output_frame) - line.output_frame;
             let extrapolated = if line.output_frame > line.start_output_frame {
@@ -491,12 +517,19 @@ mod tests {
             let opened = locked(streams.last().expect("an output is open")).opened;
             let told = locked(&self.reports)[0];
             let clocks = locked(&self.clocks);
-            let read = |clock: &Clock| float(clock.nanos) / 1_000_000.0;
             let mut sides = clocks
                 .iter()
-                .map(|(at, clock)| (read(clock) > opened, *at >= told));
+                .map(|(at, clock)| (read_ms(clock) > opened, *at >= told));
             let parted = sides.all(|(next, later)| next == later);
             assert!(parted, "a clock on the wrong side of the return");
+        }
+
+        fn step_at_the_return(&self) -> f64 {
+            let told = locked(&self.reports)[0];
+            let clocks = locked(&self.clocks);
+            let next = clocks.partition_point(|(at, _)| *at < told);
+            let [old, new] = [next - 1, next].map(|index| clocks[index].1);
+            new.frame - old.frame - (read_ms(&new) - read_ms(&old)) * FRAMES_PER_MS
         }
 
         fn wait_reopened(&self) {
@@ -732,6 +765,22 @@ mod tests {
         assert!(mean < 35.0, "the page waits {mean} ms for a clock");
     }
 
+    scene!(Meanwhile);
+
+    #[test]
+    fn counts_the_silence_that_an_output_plays_while_it_is_asked_for_its_place() {
+        let stage = Meanwhile::stage();
+        let (native, seen) = start::<Meanwhile>(DELAY);
+        stage.plays_meanwhile.store(true, Ordering::SeqCst);
+        stage.lose();
+        seen.wait_reopened();
+        thread::sleep(Duration::from_millis(300));
+        drop(native);
+        seen.hears_of_the_return_first(stage);
+        let step = seen.step_at_the_return();
+        assert!(step.abs() < BACK, "the song's clock steps by {step} frames");
+    }
+
     fn rest_and_play<S: Scene>(delay: f64) {
         let stage = S::stage();
         let from = now_ms();
@@ -821,7 +870,7 @@ mod tests {
             "a lost output closed as a rested one"
         );
         for stream in &locked(&stage.streams)[opened..] {
-            assert!(locked(stream).samples.iter().all(|sample| *sample == 0.0));
+            assert!(locked(stream).is_silent());
         }
     }
 
@@ -852,7 +901,7 @@ mod tests {
         thread::sleep(Duration::from_millis(300));
         let streams = locked(&stage.streams).clone();
         for stream in &streams[opened..] {
-            assert!(locked(stream).samples.iter().all(|sample| *sample == 0.0));
+            assert!(locked(stream).is_silent());
         }
         let heard = last_heard(&locked(&streams[opened - 1]));
         let line = locked(&seen.lines).last().map(|(_, line)| *line);
@@ -909,8 +958,7 @@ mod tests {
     impl Stage {
         fn assert_silent_from(&self, opening: usize) {
             for stream in &locked(&self.streams)[opening..] {
-                let held = locked(stream);
-                assert!(held.samples.iter().all(|sample| *sample == 0.0));
+                assert!(locked(stream).is_silent());
             }
         }
     }

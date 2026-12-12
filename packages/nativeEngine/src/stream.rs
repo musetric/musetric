@@ -11,7 +11,7 @@ use musetric_dsp::player::Load;
 use crate::{
     messenger::{Clock, Page, Shared},
     output::{
-        AudioThread, Failure, Granted, Output, OutputChange, Position, SAMPLE_RATE, Started,
+        AudioThread, Entry, Failure, Granted, Output, OutputChange, Position, SAMPLE_RATE, Started,
         frames_to_f64, nanos_to_frames,
     },
     pages::Data,
@@ -225,29 +225,19 @@ impl<O: Output> Stream<O> {
     }
 }
 
-struct Taken {
-    base: f64,
-    delay: f64,
-}
-
-fn take_over<O: Output>(output: &O, audio: &AudioThread, heard: Option<Heard>) -> Taken {
-    let Some(last) = heard else {
-        return Taken {
-            base: audio.take_turn(0.0, 0.0),
-            delay: 0.0,
-        };
-    };
-    let silent = audio.silent();
+fn find_entry<O: Output>(output: &O, audio: &AudioThread, last: &Heard) -> Entry {
+    let position = output.position();
     let now = O::clock_nanos();
-    let delay = output.position().map(|position| {
-        let sounds = frames_to_f64(position.frame) + nanos_to_frames(now - position.nanos);
+    let silent = audio.silent();
+    let delay = position.map(|found| {
+        let sounds = frames_to_f64(found.frame) + nanos_to_frames(now - found.nanos);
         (silent - sounds).max(0.0)
     });
-    let later = delay.map_or(0.0, |found| found - last.delay);
     let known = delay.unwrap_or(0.0);
-    Taken {
-        base: audio.take_turn(last.at(now) + known, later),
+    Entry {
+        until: last.at(now) + known,
         delay: known,
+        later: delay.map_or(0.0, |found| found - last.delay),
     }
 }
 
@@ -266,7 +256,9 @@ impl<O: Output> Opened<O> {
             audio,
             failure,
         } = self;
-        let Taken { base, delay } = take_over(&output, &audio, heard);
+        let (base, Entry { delay, .. }) = audio.take_turn(|| {
+            heard.map_or_else(Entry::default, |last| find_entry(&output, &audio, &last))
+        });
         Stream {
             output,
             opening,

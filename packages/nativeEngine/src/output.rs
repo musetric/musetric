@@ -112,6 +112,13 @@ pub struct AudioThread {
     turn: Arc<Turn>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Entry {
+    pub(crate) until: f64,
+    pub(crate) delay: f64,
+    pub(crate) later: f64,
+}
+
 #[derive(Default)]
 struct Turn {
     taken: AtomicBool,
@@ -135,13 +142,15 @@ impl AudioThread {
         }
     }
 
-    pub(crate) fn take_turn(&self, until: f64, later: f64) -> f64 {
+    pub(crate) fn take_turn(&self, look: impl Fn() -> Entry) -> (f64, Entry) {
         let mut callback = self.held_callback();
-        pass_until(&mut callback, until);
-        callback.take_output(later);
+        pass_until(&mut callback, look().until);
+        let entry = look();
+        pass_until(&mut callback, entry.until);
+        callback.take_output(entry.later);
         self.load.store(callback.load() as u8, Ordering::Relaxed);
         self.turn.taken.store(true, Ordering::Release);
-        callback.delivered()
+        (callback.delivered(), entry)
     }
 
     pub(crate) fn leave_turn(&self) {
