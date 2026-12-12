@@ -8,7 +8,7 @@ use super::{
 use crate::{
     capture::Captured,
     input::{GrantedInput, Input},
-    monitoring::FastInput,
+    monitoring::{FastInput, InputMode},
     output::{Failure, SAMPLE_RATE},
 };
 
@@ -100,7 +100,11 @@ impl FastInput for RemoteIoVoice {
         &self.0.granted
     }
 
-    fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, CoreAudioReader), String> {
+    fn open(
+        device_id: Option<&str>,
+        _: InputMode,
+        failure: Failure,
+    ) -> Result<(Self, CoreAudioReader), String> {
         SessionInput::start(device_id, failure, Self)
     }
 

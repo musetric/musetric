@@ -71,6 +71,7 @@ pub(crate) struct Stage {
     pub(crate) fast_behind: AtomicI64,
     pub(crate) behind_opens: AtomicI64,
     pub(crate) untimed: AtomicBool,
+    pub(crate) fast_untimed: AtomicBool,
     pub(crate) fast_panics: AtomicBool,
 }
 
@@ -104,6 +105,7 @@ impl Stage {
             fast_behind: AtomicI64::new(0),
             behind_opens: AtomicI64::new(0),
             untimed: AtomicBool::new(false),
+            fast_untimed: AtomicBool::new(false),
             fast_panics: AtomicBool::new(false),
         }
     }

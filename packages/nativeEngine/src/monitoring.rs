@@ -124,10 +124,20 @@ impl fmt::Display for Refusal {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InputMode {
+    LowLatency,
+    Timed,
+}
+
 pub trait FastInput: Sized {
     type Reader: Reader + 'static;
 
-    fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, Self::Reader), String>;
+    fn open(
+        device_id: Option<&str>,
+        mode: InputMode,
+        failure: Failure,
+    ) -> Result<(Self, Self::Reader), String>;
 
     fn describe_failure(code: NonZeroI32) -> String;
 
@@ -311,6 +321,7 @@ impl Monitoring {
 
 struct Voice<F> {
     input: F,
+    mode: InputMode,
     failure: Failure,
     watch: MonitorWatch,
     cushion_frames: usize,
@@ -645,7 +656,7 @@ impl MonitorThread {
         started: &Started,
     ) -> Result<(Voice<F>, f64), Refusal> {
         route_of(ask, started)?;
-        let voice = self.open_settled::<F>(ask).map_err(Refusal::Failed)?;
+        let voice = self.open_timed::<F>(ask).map_err(Refusal::Failed)?;
         let latency_frames = match self.latency_of(&voice, ask) {
             Ok(found) => found,
             Err(reason) => {
@@ -658,11 +669,20 @@ impl MonitorThread {
         Ok((voice, latency_frames))
     }
 
-    fn open_settled<F: FastInput>(&self, ask: &Ask) -> Result<Voice<F>, String> {
+    fn open_timed<F: FastInput>(&self, ask: &Ask) -> Result<Voice<F>, String> {
+        let fast = self.open_settled::<F>(ask, InputMode::LowLatency)?;
+        if fast.input.latency_frames().is_some() {
+            return Ok(fast);
+        }
+        self.take_back(fast);
+        self.open_settled::<F>(ask, InputMode::Timed)
+    }
+
+    fn open_settled<F: FastInput>(&self, ask: &Ask, mode: InputMode) -> Result<Voice<F>, String> {
         let mut passed = Vec::new();
         for _ in 0..TRIES {
             self.wait_running()?;
-            let voice = self.open_voice::<F>(ask)?;
+            let voice = self.open_voice::<F>(ask, mode)?;
             if let Err(reason) = self.wait(SETTLE) {
                 self.take_back(voice);
                 return Err(reason);
@@ -680,9 +700,9 @@ impl MonitorThread {
         Err(passed.join("; "))
     }
 
-    fn open_voice<F: FastInput>(&self, ask: &Ask) -> Result<Voice<F>, String> {
+    fn open_voice<F: FastInput>(&self, ask: &Ask, mode: InputMode) -> Result<Voice<F>, String> {
         let failure = Failure::of_this_thread();
-        let (input, opened) = F::open(ask.device_id.as_deref(), failure.clone())?;
+        let (input, opened) = F::open(ask.device_id.as_deref(), mode, failure.clone())?;
         let granted = input.granted();
         if granted.sample_rate != SAMPLE_RATE {
             return Err(format!(
@@ -714,6 +734,7 @@ impl MonitorThread {
         drop(data);
         Ok(Voice {
             input,
+            mode,
             failure,
             watch,
             cushion_frames,
@@ -785,6 +806,7 @@ impl MonitorThread {
             followed.heard = false;
             #[cfg(feature = "measure")]
             followed.silence.break_off();
+            let mode = voice.mode;
             self.take_back(voice);
             if followed.reopens_too_often() {
                 return Parted::Ended(Some(format!(
@@ -792,7 +814,7 @@ impl MonitorThread {
                 )));
             }
             self.note(|state| state.reopenings += 1);
-            match self.open_settled::<F>(ask) {
+            match self.open_settled::<F>(ask, mode) {
                 Ok(next) => voice = next,
                 Err(reason) => return Parted::Ended(Some(reason)),
             }
