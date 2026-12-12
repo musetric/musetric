@@ -326,4 +326,6 @@ pub trait Output: Sized {
     fn widen(&mut self) -> Result<(), String>;
 
     fn keep_fast(&mut self, _load: Load) {}
+
+    fn rest(self) {}
 }

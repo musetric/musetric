@@ -467,13 +467,14 @@ impl OutputThread {
         stream.audio.leave_turn();
         let change = told.map_or(OutputChange::Unknown, |found| found.change);
         let stopped = failed && self.meet_change(change);
-        drop(stream.output);
         let Some(found) = loss else {
+            stream.output.rest();
             if let Ok(mut held) = self.shared.started.lock() {
                 *held = None;
             }
             return self.open_for_play(closed);
         };
+        drop(stream.output);
         self.open_again(closed, found.stopping(stopped))
     }
 

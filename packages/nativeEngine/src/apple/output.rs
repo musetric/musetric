@@ -185,6 +185,14 @@ impl Output for CoreAudio {
         self.timeline.gaps() - self.resize_gaps
     }
 
+    #[cfg(target_os = "ios")]
+    fn rest(self) {
+        let Self {
+            _unit: unit, route, ..
+        } = self;
+        route.rest(unit);
+    }
+
     fn widen(&mut self) -> Result<(), String> {
         if self.timeline.overloads() == self.overloads {
             return Ok(());

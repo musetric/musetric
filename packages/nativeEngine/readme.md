@@ -463,7 +463,9 @@ call into the platform's interface, and `lib.rs` names it `System`:
   meanwhile as over a loss, and over a sleep of any length its time is moved in one
   step.
 - Dropping it closes the stream. What a platform still calls after that plays
-  silence and reaches no player, and the memory it reads outlives it.
+  silence and reaches no player, and the memory it reads outlives it. `rest` closes
+  it so after its last sound, not after a loss, and a platform may keep there what
+  opens the next one sooner: iOS keeps its audio session and its stopped unit.
 - `keep_fast`, which the output's thread calls 50 times a second, keeps the audio
   thread where it renders fast, on a platform that would move it elsewhere. It
   hears the player's load: at rest, the song as it is, or the song stretched,
@@ -527,8 +529,13 @@ output know neither:
   than the receiver, with Bluetooth headphones only as an output, to AirPlay, and not
   mixed with other apps.
   The rate and the buffer are only preferred there, and the buffer in force is read
-  back. The session goes at every pause, and the other apps are not told that they may
-  play again: a player that the song interrupted would play in that pause.
+  back. At a pause the unit stops but stays initialized, and the session stays active
+  with it for 30 s: a Play within them only starts the unit again, on the same output
+  and buffer, about 70 ms sooner than a new one. The card follows the unit, not the
+  session, so it shows the pause at once. After the 30 s, or at once for an output that
+  was lost or heard the microphone, the session goes, and the other apps are not told
+  that they may play again: a player that the song interrupted would play in that
+  pause. In a suspended app it goes only once the app runs again.
   Headphones that are gone are no interruption: iOS makes one of them for the app whose
   card it shows unless the session says no, and the song would stop or not by the card.
   The unit moves to another output by itself, as to headphones that connect, but the
