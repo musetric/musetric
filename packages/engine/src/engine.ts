@@ -6,10 +6,7 @@ import {
   type EngineMicrophoneAccess,
 } from './audioSession/access.js';
 import { createEngineAudioSession } from './audioSession/index.js';
-import {
-  type CapturedChunkListener,
-  type CapturedListeners,
-} from './audioSession/timedMicrophone.js';
+import { type CapturedChunkListener } from './audioSession/timedMicrophone.js';
 import {
   createEngineCalibration,
   type EngineCalibration,
@@ -68,17 +65,14 @@ const createAudioContext = () =>
       : 'interactive',
   });
 
-const createCapturedListeners = (capturedTap: CapturedTap | undefined) => {
+const createCapturedListener = (capturedTap: CapturedTap | undefined) => {
   let previewLiveTake: CapturedChunkListener | undefined = undefined;
-  const listeners: CapturedListeners = {
-    onCaptured: (chunk) => {
-      previewLiveTake?.(chunk);
-      capturedTap?.push(chunk);
-    },
-    onMeasured: capturedTap?.push,
+  const onCaptured: CapturedChunkListener = (chunk) => {
+    previewLiveTake?.(chunk);
+    capturedTap?.push(chunk);
   };
   return {
-    listeners,
+    onCaptured,
     previewInto: (listener: CapturedChunkListener) => {
       previewLiveTake = listener;
     },
@@ -140,14 +134,14 @@ export const createEngine = (): Engine => {
   });
   const capturedTap = measure ? createCapturedTap() : undefined;
   const protocolTap = measure ? createProtocolTap() : undefined;
-  const captured = createCapturedListeners(capturedTap);
+  const captured = createCapturedListener(capturedTap);
   const systemSession = createEngineAudioSession(
     getContext,
     outputClock,
-    captured.listeners,
+    captured.onCaptured,
   );
   const audioSession =
-    parts.hearThroughEngine?.(systemSession, captured.listeners) ??
+    parts.hearThroughEngine?.(systemSession, captured.onCaptured) ??
     systemSession;
   const outputSwitch = createOutputSwitch();
   const audioOutput = parts.createAudioOutput(audioSession, outputSwitch);

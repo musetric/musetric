@@ -14,7 +14,7 @@ import {
 import { readOutputRests } from './audioOutput/outputRest.js';
 import { type OutputSwitch } from './audioOutput/outputSwitch.js';
 import { type EngineAudioSession } from './audioSession/engineAudioSession.js';
-import { type CapturedListeners } from './audioSession/timedMicrophone.js';
+import { type CapturedChunkListener } from './audioSession/timedMicrophone.js';
 import { type CalibrationAudio } from './calibration/audio.js';
 import { createWorkletCalibration } from './calibration/worklet.js';
 import { type MonitoringBridge } from './monitoring/protocol.js';
@@ -44,7 +44,7 @@ export type EngineKindParts = {
   requestTarget?: (target: PlayerWindow) => void;
   hearThroughEngine?: (
     system: EngineAudioSession,
-    listeners: CapturedListeners,
+    onCaptured: CapturedChunkListener,
   ) => EngineAudioSession;
   monitoring: MonitoringBridge | MonitoringUnavailable;
 };

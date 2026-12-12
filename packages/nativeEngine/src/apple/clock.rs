@@ -2,8 +2,6 @@
 
 use std::sync::OnceLock;
 
-const NANOS_PER_MS: f64 = 1_000_000.0;
-
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Timebase {
@@ -25,27 +23,12 @@ fn timebase() -> Timebase {
     })
 }
 
-#[must_use]
-pub fn current_host_time() -> u64 {
-    mach_absolute_time()
-}
-
-#[must_use]
-pub fn host_time_nanos(host_time: u64) -> u64 {
+pub(super) fn host_time_nanos(host_time: u64) -> u64 {
     let base = timebase();
     let (numer, denom) = (u64::from(base.numer), u64::from(base.denom));
     host_time / denom * numer + host_time % denom * numer / denom
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "host time in nanoseconds stays below 2^53 for over a hundred days of uptime"
-)]
-#[must_use]
-pub fn host_time_ms(host_time: u64) -> f64 {
-    host_time_nanos(host_time) as f64 / NANOS_PER_MS
-}
-
 pub(super) fn now_nanos() -> i64 {
-    host_time_nanos(current_host_time()).cast_signed()
+    host_time_nanos(mach_absolute_time()).cast_signed()
 }

@@ -4,7 +4,7 @@ import {
   type EngineMicrophone,
   type EngineMicrophoneRequest,
 } from '../audioSession/engineAudioSession.js';
-import { type CapturedListeners } from '../audioSession/timedMicrophone.js';
+import { type CapturedChunkListener } from '../audioSession/timedMicrophone.js';
 import { type NativeBridge } from './bridge.js';
 import { createNativeInputTap } from './tap.js';
 
@@ -23,9 +23,9 @@ export const createNativeEngineAudioSession = (
   system: EngineAudioSession,
   bridge: NativeBridge,
   sampleRate: number,
-  listeners: CapturedListeners,
+  onCaptured: CapturedChunkListener,
 ): EngineAudioSession => {
-  const tap = createNativeInputTap(bridge, listeners.onCaptured);
+  const tap = createNativeInputTap(bridge, onCaptured);
   let opened: OpenedMicrophone | undefined = undefined;
   const unanswered = new Map<number, Told>();
   bridge.listen((event) => {
@@ -54,17 +54,14 @@ export const createNativeEngineAudioSession = (
       system.prepareNativeInput,
       'The system prepares no input for the native engine',
     );
-    const { model, builtInIds, ids } = await prepare();
-    if (measure && listeners.onMeasured) {
+    const phone = await prepare();
+    if (measure) {
       await tap.hold('measure', true);
     }
-    const input = await bridge.openMicrophone(
-      ids ? ids.toNative(request.deviceId) : request.deviceId,
-      { model, builtInIds },
-    );
+    const input = await bridge.openMicrophone(request.deviceId, phone);
     const told = unanswered.get(input.microphone) ?? {};
     unanswered.clear();
-    const deviceId = ids ? ids.toPage(input.deviceId) : input.deviceId;
+    const { deviceId } = input;
     const roundTripListeners = new Set<() => void>();
     const lost = Promise.withResolvers<string>();
     const microphone: EngineMicrophone = {
@@ -129,17 +126,16 @@ export const createNativeEngineAudioSession = (
         console.error('The native engine did not turn its input tap', error);
       });
     },
-    ...(measure &&
-      listeners.onMeasured && {
-        openMeasureCapture: async () => {
-          if (opened) {
-            return () => undefined;
-          }
-          const microphone = await openMicrophone({});
-          return () => {
-            closeMicrophone(microphone);
-          };
-        },
-      }),
+    ...(measure && {
+      openMeasureCapture: async () => {
+        if (opened) {
+          return () => undefined;
+        }
+        const microphone = await openMicrophone({});
+        return () => {
+          closeMicrophone(microphone);
+        };
+      },
+    }),
   };
 };

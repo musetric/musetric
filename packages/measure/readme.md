@@ -22,11 +22,10 @@ the open project, deletes it afterwards and writes the runs and `report.md` to
 | `pnpm --filter @musetric/measure measure:answers` | silent | The page's stored answers to its first-time questions; `--forget` lets the page ask about headphones again ([#1497](https://github.com/musetric/musetric/issues/1497))                                                                                                                                   |
 | `pnpm --filter @musetric/measure measure:monitor` | silent | The voice in the headphones while the song plays: its delay, the reopenings of its input, its silences, gaps and levels, read from the native engine ([#1430](https://github.com/musetric/musetric/issues/1430))                                                                                         |
 
-A measure build of an app hears through the app's own capture of the
-microphone, its chunks timed by the app's monotonic clock, straight into the
-stream of the raw capture, with no `AudioContext`. With the native engine that
-capture is the engine's own input: in a take, and opened for the measurement
-where there is none, what the microphone gave comes to the page at the
+A measure build of an app with the native engine hears through the engine's
+own input, straight into the stream of the raw capture, with no
+`AudioContext`: in a take, and opened for the measurement where there is none,
+what the microphone gave comes to the page at the
 microphone's own rate as the engine stores it, before the margin a take waits
 out, after the processing of a phone's built-in microphone, timed by the
 output's clock. So "Microphone chunks to the page" of `measure:delay` is the time

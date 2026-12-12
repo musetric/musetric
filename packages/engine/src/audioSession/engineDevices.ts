@@ -1,21 +1,32 @@
+import {
+  type AudioDevice,
+  type AudioDeviceKind,
+  isPseudoDefaultDeviceId,
+} from '@musetric/audio/recording';
 import { Channel } from '@tauri-apps/api/core';
 import { z } from 'zod';
 import { call } from '../native/bridge.js';
+import { readDesktopSystem } from './desktopSystem.js';
 import {
   type EngineAudioSession,
   microphoneAccessDenied,
 } from './engineAudioSession.js';
 import {
-  createNativeDeviceChanges,
-  type NativePort,
-  nativePortSchema,
-  toNativeAudioDevices,
-} from './nativeCapture.js';
+  canOpenWebMicrophoneSettings,
+  openWebMicrophoneSettings,
+} from './settings.js';
+
+const deviceChangeDelayMs = 500;
+
+const portSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+});
 
 const devicesSchema = z.object({
-  inputs: z.array(nativePortSchema),
+  inputs: z.array(portSchema),
   defaultInput: z.string().optional(),
-  outputs: z.array(nativePortSchema),
+  outputs: z.array(portSchema),
   defaultOutput: z.string().optional(),
 });
 
@@ -31,11 +42,58 @@ const volumeSchema = z.object({
   steps: z.number(),
 });
 
+type Port = z.infer<typeof portSchema>;
+
+const toAudioDevice = (
+  kind: AudioDeviceKind,
+  port: Port,
+  deviceId = port.id,
+): AudioDevice => ({
+  deviceId,
+  groupId: `${kind}-${port.id}`,
+  kind,
+  label: port.label,
+});
+
+const toAudioDevices = (
+  kind: AudioDeviceKind,
+  ports: Port[],
+  defaultId: string | undefined,
+): AudioDevice[] => {
+  const defaultPort = ports.find((port) => port.id === defaultId);
+  return [
+    ...(defaultPort ? [toAudioDevice(kind, defaultPort, 'default')] : []),
+    ...ports.map((port) => toAudioDevice(kind, port)),
+  ];
+};
+
+const createDeviceChanges = () => {
+  const listeners = new Set<() => void>();
+  let timeout: number | undefined = undefined;
+  return {
+    notify: () => {
+      window.clearTimeout(timeout);
+      timeout = window.setTimeout(() => {
+        for (const listener of listeners) {
+          listener();
+        }
+      }, deviceChangeDelayMs);
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+};
+
 export const createEngineDevices = (
   web: EngineAudioSession,
 ): EngineAudioSession => {
-  const deviceChanges = createNativeDeviceChanges();
-  let lastListedOutputs: NativePort[] = [];
+  const desktop = readDesktopSystem();
+  const deviceChanges = createDeviceChanges();
+  let lastListedOutputs: Port[] = [];
   void call('watch_devices', {
     onChange: new Channel<unknown>(deviceChanges.notify),
   }).catch((error: unknown) => {
@@ -49,33 +107,51 @@ export const createEngineDevices = (
     enumerateDevices: async () => {
       const { inputs, defaultInput, outputs, defaultOutput } =
         devicesSchema.parse(await call('audio_devices'));
-      if (outputs.length > 0) {
+      if (desktop || outputs.length > 0) {
         lastListedOutputs = outputs;
       }
       return [
-        ...toNativeAudioDevices('audioinput', inputs, defaultInput),
-        ...toNativeAudioDevices(
+        ...toAudioDevices('audioinput', inputs, defaultInput),
+        ...toAudioDevices(
           'audiooutput',
           lastListedOutputs,
           defaultOutput ?? lastListedOutputs[0]?.id,
         ),
       ];
     },
+    ...(desktop === 'windows' && {
+      findNativeOutput: async (deviceId: string) =>
+        Promise.resolve(
+          isPseudoDefaultDeviceId(deviceId) ? undefined : deviceId,
+        ),
+    }),
     subscribeDevices: deviceChanges.subscribe,
-    checkMicrophoneAccess: async () =>
-      accessSchema.parse(await call('microphone_access')),
+    ...(desktop !== 'windows' && {
+      checkMicrophoneAccess: async () =>
+        accessSchema.parse(await call('microphone_access')),
+    }),
     prepareNativeInput: async () =>
       phoneSchema.parse(await call('prepare_input')),
     readOutputVolume: async () =>
       volumeSchema.nullable().parse(await call('output_volume')) ?? undefined,
     writeOutputVolume: async (volume) =>
       volumeSchema.parse(await call('set_output_volume', { volume })),
-    readMicrophoneDenial: (error) =>
-      error instanceof Error && error.message === microphoneAccessDenied
-        ? 'app'
-        : undefined,
-    canOpenMicrophoneSettings: (denial) => denial === 'app',
-    openMicrophoneSettings: () => {
+    readMicrophoneDenial: (error) => {
+      if (
+        !(error instanceof Error) ||
+        error.message !== microphoneAccessDenied
+      ) {
+        return undefined;
+      }
+      return desktop ? 'system' : 'app';
+    },
+    canOpenMicrophoneSettings: (denial) =>
+      desktop ? canOpenWebMicrophoneSettings(denial) : denial === 'app',
+    openMicrophoneSettings: (denial) => {
+      if (desktop) {
+        openWebMicrophoneSettings(denial);
+        return;
+      }
       void call('open_microphone_settings').catch((error: unknown) => {
         console.error('Failed to open the microphone settings', error);
       });

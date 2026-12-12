@@ -1,18 +1,36 @@
+#[cfg(target_os = "ios")]
+mod ios;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "windows")]
+mod windows;
+
 use std::sync::Mutex;
 
-use musetric_native_engine::apple::{
-    permission::{Permission, open_settings, record_permission},
-    session_ports,
-};
+#[cfg(target_os = "ios")]
+use musetric_native_engine::apple::permission::open_settings;
+#[cfg(target_vendor = "apple")]
+use musetric_native_engine::apple::permission::{Permission, record_permission};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, ipc::Channel};
 
+#[cfg(target_os = "ios")]
+use ios as system;
+#[cfg(target_os = "macos")]
+use macos as system;
+#[cfg(target_os = "windows")]
+use windows as system;
+
 use crate::blocking::blocking;
 
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+const BLUETOOTH_SUFFIX: &str = " (Bluetooth)";
 const POISONED: &str = "the watch of the audio devices is poisoned";
 
-#[derive(Serialize)]
-pub(super) struct Port {
+type Changed = Box<dyn Fn() + Send + Sync>;
+
+#[derive(Clone, Serialize)]
+struct Port {
     id: String,
     label: String,
 }
@@ -24,55 +42,48 @@ pub(super) struct Devices {
     #[serde(skip_serializing_if = "Option::is_none")]
     default_input: Option<String>,
     outputs: Vec<Port>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default_output: Option<String>,
 }
 
 #[derive(Default)]
-pub(super) struct Watched(Mutex<Option<session_ports::PortsWatch>>);
-
-fn listed(found: Vec<session_ports::SessionPort>) -> Vec<Port> {
-    found
-        .into_iter()
-        .map(|port| Port {
-            id: port.id,
-            label: port.label,
-        })
-        .collect()
-}
+pub(super) struct Watched(Mutex<Option<system::Watch>>);
 
 #[tauri::command]
 pub(super) async fn audio_devices() -> Result<Devices, String> {
-    blocking(|| {
-        let found = session_ports::list().map_err(|error| error.to_string())?;
-        Ok(Devices {
-            inputs: listed(found.inputs),
-            default_input: found.current_input,
-            outputs: listed(found.outputs),
-        })
-    })
-    .await
+    blocking(system::list).await
 }
 
 #[tauri::command]
-pub(super) fn watch_devices<R: Runtime>(
+pub(super) async fn watch_devices<R: Runtime>(
     app: AppHandle<R>,
     on_change: Channel<()>,
 ) -> Result<(), String> {
-    let watch = session_ports::watch(move || {
+    let changed: Changed = Box::new(move || {
         if let Err(error) = on_change.send(()) {
             log::error!("could not report a change of the audio devices: {error}");
         }
     });
-    let watched = app.state::<Watched>();
-    let mut held = watched.0.lock().map_err(|_| POISONED)?;
-    *held = Some(watch);
-    Ok(())
+    blocking(move || {
+        #[cfg(target_os = "ios")]
+        let watch = system::watch(changed);
+        #[cfg(not(target_os = "ios"))]
+        let watch = system::watch(changed)?;
+        let watched = app.state::<Watched>();
+        let mut held = watched.0.lock().map_err(|_| POISONED)?;
+        *held = Some(watch);
+        Ok(())
+    })
+    .await
 }
 
+#[cfg(target_vendor = "apple")]
 #[tauri::command]
 pub(super) fn microphone_access() -> bool {
     matches!(record_permission(), Permission::Granted)
 }
 
+#[cfg(target_os = "ios")]
 #[tauri::command]
 pub(super) fn open_microphone_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     app.run_on_main_thread(|| {

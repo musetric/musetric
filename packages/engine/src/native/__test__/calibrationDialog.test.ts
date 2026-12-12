@@ -15,7 +15,7 @@ import {
 import { createNativeCalibration } from '../calibration.js';
 import { createNativeEngineAudioSession } from '../microphone.js';
 
-const unpreviewed = { onCaptured: () => undefined };
+const unpreviewed = () => undefined;
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;

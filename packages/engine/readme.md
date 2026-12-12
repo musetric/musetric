@@ -13,7 +13,7 @@ from the frontend. What the player must do for the user is in headquarters'
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `player`       | Play, Stop, seeks, holds, the range, the loop and its tries, takes, tempo, key and volumes: the commands on the main thread, and the worklet that renders and plays the song                           |
 | `project`      | The worker of the open project: the pages of the stems and takes it reads from the host, its socket and the takes sent over it, also once it was left, the recordings, the tries                       |
-| `audioSession` | The microphone of each platform: `getUserMedia` in the browser, the native capture of the apps                                                                                                         |
+| `audioSession` | The microphone of each platform: `getUserMedia` in the browser, the system's devices the engine's plugin lists in the apps                                                                             |
 | `audioOutput`  | The output device, its rest after 30 s unused, the idle node that keeps it on the device while the page is visible, the output clock that reads how far the sound sent runs ahead of the sound heard   |
 | `calibration`  | The latency calibration by clicks, and the latency kept for each pair of devices                                                                                                                       |
 | `spectrogram`  | The worker that draws the spectrogram of the song and the takes on WebGPU with `@musetric/spectrogram`                                                                                                 |
@@ -197,12 +197,15 @@ lost, and answers the engine's `ask` once a second. After 10 s without an answer
 engine ends the take and keeps it.
 
 The native engine opens its microphone itself, and the system's session only names
-it: on Android and iOS `audioSession/engineDevices.ts`, over the browser's session,
-takes from the engine's plugin the inputs, the outputs, their changes, the
-permission, the phone, the volume of the system and the settings, so the page never
-opens a microphone through `getUserMedia` there. On Android the phone is its model
-and its built-in inputs, given once the permission is granted; on iOS a device is
-named by its port's UID, the phone is none and the volume is the system's alone.
+it: in every app with the native engine `audioSession/engineDevices.ts`, over the
+browser's session, takes from the engine's plugin the inputs, the outputs, their
+changes, the permission, the phone, the volume of the system and the settings, so the page never
+opens a microphone through `getUserMedia` there and every list holds the system's
+own ids and names. On Android the phone is its model and its built-in inputs, given
+once the permission is granted; on iOS a device is named by its port's UID, the
+phone is none and the volume is the system's alone; on Windows a device is named by
+its endpoint's id and on macOS by its UID; Windows tells no permission, so a check opens
+the microphone, and on both the page itself opens the system's privacy settings.
 A microphone that the engine loses is told by the bridge's `microphoneLost`. The
 calibration's preview opens one again, as it does when the device or the output changes.
 When the microphone it opened again is lost within 10 s, it shows its error instead, since

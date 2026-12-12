@@ -1,6 +1,6 @@
-import { decodeNativeChunk } from '../audioSession/nativeChunk.js';
 import { type CapturedChunkListener } from '../audioSession/timedMicrophone.js';
 import { type NativeBridge, readClockOffsetMs } from './bridge.js';
+import { decodeNativeChunk } from './nativeChunk.js';
 
 type NativeInputTapHolder = 'measure' | 'take';
 

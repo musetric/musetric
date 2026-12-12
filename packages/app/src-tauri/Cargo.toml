@@ -36,11 +36,10 @@ serde = { version = "=1.0.229", features = ["derive"] }
 tauri = { version = "=2.12.7", features = ["tray-icon"] }
 wasapi = "=0.27.0"
 webview2-com = "=0.39.1"
-windows = "=0.62.2"
+windows = { version = "=0.62.2", features = ["Win32_Devices_FunctionDiscovery", "Win32_Foundation", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-audio = { version = "=0.3.2", default-features = false, features = ["std", "AudioHardware"] }
-objc2-core-audio-types = { version = "=0.3.2", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
 tauri-plugin-dialog = "=2.8.4"

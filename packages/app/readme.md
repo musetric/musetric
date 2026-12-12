@@ -97,9 +97,7 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
 - Both windows load from the embedded host over the loopback address
   (`WebviewUrl::External` in `src-tauri/src/lib.rs`): the page reaches Tauri
   IPC only for what a capability with `remote` grants it: the commands of the
-  `microphone` plugin on Windows and macOS
-  (`src-tauri/capabilities/microphone.json`) and those of the `engine` plugin
-  everywhere but on Linux (`src-tauri/capabilities/engine.json`).
+  `engine` plugin everywhere but on Linux (`src-tauri/capabilities/engine.json`).
 - An app built with the Cargo feature `native-engine` registers the `engine`
   plugin, which marks the page before its first script, and the page plays through
   the native engine by that mark alone. An app without the feature has neither, and
@@ -113,12 +111,11 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   [#1498](https://github.com/musetric/musetric/issues/1498),
   [#1499](https://github.com/musetric/musetric/issues/1499)); an Android build
   without it plays and records through the browser engine, its microphone through
-  the WebView's `getUserMedia`, and an iOS build with
+  the WebView's `getUserMedia`, and an iOS, a macOS or a Windows build with
   `--config '{"build":{"features":[]}}'` goes without it the same way, its
-  microphone through WebKit's `getUserMedia`; neither was checked. A macOS build
-  with the same `--config` plays through WebKit, and a Windows build through
-  WebView2, and both hear the microphone through the `microphone` plugin. Kotlin
-  gives the Android page no sound: the Kotlin half of the `engine` plugin (`EnginePlugin.kt`)
+  microphone through `getUserMedia` of WebKit or of WebView2; none of them was
+  checked. Kotlin gives the Android page no sound: the Kotlin half of the
+  `engine` plugin (`EnginePlugin.kt`)
   answers the commands of the system's inputs that Rust leaves to it, so the page
   asks them of the engine as on iOS: the devices and their changes
   (`AudioDevices.kt`), the permission to record, the phone's model and which inputs
@@ -126,30 +123,27 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   volume and the app's settings. `MusetricClock` (`EngineClock.kt`) is the clock by
   which the page reads the engine's time. Elsewhere Rust answers `prepare_input`
   with no phone and `output_volume` with none (`src-tauri/src/engine/inputs.rs`). On iOS
-  the app has no `microphone` plugin: the audio session belongs to the engine.
-  There the `engine` plugin lists the
-  inputs and the outputs of the route by their port's UID, tells their changes,
-  reads the permission to record and opens the app's settings
-  (`src-tauri/src/engine/devices.rs`), and `open_microphone` asks for the
-  permission once before the engine opens its microphone. On Android, Windows and
+  the audio session belongs to the engine. On iOS, Windows and macOS the
+  `engine` plugin lists the inputs and the outputs by the system's own ids and
+  names and tells their changes (`src-tauri/src/engine/devices.rs`): the port's
+  UID of the route on iOS, the endpoint's id on Windows and the device's UID on
+  macOS. A Bluetooth device's name ends in ` (Bluetooth)`, as Chromium names it, by
+  which the page estimates its latency and, when the user chose no microphone,
+  takes another one first. On iOS and macOS the plugin also reads the permission to
+  record, and `open_microphone` asks for it once before the engine opens its
+  microphone; on iOS the plugin opens the app's settings too, on macOS the page
+  opens the system's. On Android, Windows and
   macOS the app with the feature hears the microphone through the engine itself
-  (`src-tauri/src/engine/microphone.rs`); on Windows and macOS the `microphone`
-  plugin still lists the devices and their changes, and the page gives the engine
-  the system's id of the device it chose. On Windows the plugin lists the outputs
-  by their endpoint's id too: the page gives the native engine the output the
-  user chose, at `open` and through `choose_output`, while the browser engine
-  keeps WebView2's outputs, which `setSinkId` takes. When the chosen output leaves
-  the list, the page goes back to the default, as with the browser engine, and
-  stays there when it comes back. On macOS `open_microphone` asks for the
-  permission to record as the plugin does. `open_microphone` numbers each
-  microphone it opens, and `close_microphone` closes only the one whose number the
-  page names: a close that waited behind a newer opening leaves the newer one. The
-  engine checks the number under the lock in which an opening replaces its
-  microphone. The page opens its microphones one whole opening after another, the
-  listing of the devices included, so a later one never overtakes an earlier one.
-  On Windows and macOS a listing that does not answer in 3 s fails its opening
-  with the reason, rather than hold up the next or open a device the user did not
-  choose.
+  (`src-tauri/src/engine/microphone.rs`), and the page gives the engine the id of
+  the device it chose from that list; on Windows also the output the user chose,
+  at `open` and through `choose_output`. When the chosen output leaves the list,
+  the page goes back to the default, as with the browser engine, and stays there
+  when it comes back. `open_microphone` numbers each microphone it opens, and
+  `close_microphone` closes only the one whose number the page names: a close
+  that waited behind a newer opening leaves the newer one. The engine checks the
+  number under the lock in which an opening replaces its microphone. The page
+  opens its microphones one whole opening after another, so a later one never
+  overtakes an earlier one.
 - On Android the `engine` plugin also plays the user's own voice in headphones
   (`src-tauri/src/engine/monitoring.rs`,
   [#1496](https://github.com/musetric/musetric/issues/1496)): `open_monitoring`
@@ -171,24 +165,14 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   system tells that the page's process died, since no page is left to stop the song.
   iOS then loads the page again; macOS leaves the window blank. Tauri has this hook
   only for these two, so on Windows a song plays on until the window closes.
-- On Windows and macOS an app with the browser engine captures the microphone
-  natively (`src-tauri/src/capture`); on Linux, which has no capture system, the
-  page captures through `getUserMedia`, as in a browser. Windows captures through
-  WASAPI in its raw mode where the device offers it; macOS through an IO
-  procedure of CoreAudio's HAL on the device itself, with no voice processing,
-  at the device's own sample rate, which the page converts. A system joins by
-  implementing `CaptureSystem` of `src-tauri/src/capture/system.rs`, whose
-  timestamps share the clock of the `clock` command and whose every packet names
-  the rate its samples came at, since a device may change it during a take.
+- An app without the native engine, on Linux always, records as a browser
+  does: the page captures through `getUserMedia` of its WebView.
 - On Windows the app grants the microphone to the embedded host's origin in
   the WebView2 profile when the main window opens
-  (`src-tauri/src/permission.rs`), so the page names its devices and outputs
-  even though the native capture never calls `getUserMedia`. WebKit names no
-  device before a capture and plays only to the system's output, so on macOS
-  the plugin lists the outputs itself, the default one marked, and adds
-  ` (Bluetooth)` to a Bluetooth device's name as Chromium does. The Mac App
-  Store build reaches the microphone from the app's own process through
-  `audio-input` of `src-tauri/macAppStore.entitlements`.
+  (`src-tauri/src/permission.rs`), so a page that records through
+  `getUserMedia` asks nothing of its own. The Mac App Store build reaches the
+  microphone from the app's own process through `audio-input` of
+  `src-tauri/macAppStore.entitlements`.
 - The workspace denies unsafe code, and the app has one module with it: `grant`
   of `permission.rs`, since WebView2 sets a permission ahead of a request only
   through its COM interface. The safe wrappers of CoreAudio and AVFAudio, which
