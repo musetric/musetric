@@ -80,6 +80,22 @@ describe('the commands of the player', () => {
     expect(isPlaying(seam.store.get())).toBe(true);
   });
 
+  it('keeps a take playing when a seek comes before the ack of its Play', async () => {
+    const seam = await open();
+    const recording = seam.player.record(1);
+    await flush();
+    seam.onPostToWorklet('play', () => {
+      seam.player.seek(rate, 'player');
+    });
+    seam.microphone.open();
+    await seam.run(quantaOfSeconds(0.5));
+    await recording;
+    await seam.run(quantaOfSeconds(0.5));
+    expect(seam.store.get().session).toBe('taking');
+    expect(seam.store.get().take).toBe('recording');
+    expect(seam.store.get().motion).toBe('rolling');
+  });
+
   it('plays when Play is pressed while a Stop waits for its ack', async () => {
     const seam = await open();
     await seam.player.play();
@@ -176,6 +192,25 @@ describe('the commands of the player', () => {
     await expect(recording).rejects.toThrow('microphone-failed');
     expect(seam.store.get().session).toBe('idle');
     expect(isPlaying(seam.store.get())).toBe(false);
+  });
+
+  it('ends a take whose song ended while it armed', async () => {
+    const seam = await open();
+    seam.player.seek(7.7 * rate, 'player');
+    await seam.player.play();
+    await seam.run(quantaOfSeconds(0.1));
+    const recording = seam.player.record(1);
+    await flush();
+    await seam.run(quantaOfSeconds(1));
+    expect(seam.store.get().take).toBe('arming');
+    expect(seam.store.get().motion).toBe('stopped');
+    seam.microphone.open();
+    await seam.run(quantaOfSeconds(0.5));
+    await recording;
+    expect(seam.store.get().session).toBe('idle');
+    expect(seam.store.get().take).toBe('none');
+    expect(seam.store.get().takeRefusal).toBe('stopped');
+    expect(seam.host).toEqual(['recording.start', 'recording.finish']);
   });
 
   it('stops a take whose playback fails after it began, with an error read as a denial', async () => {

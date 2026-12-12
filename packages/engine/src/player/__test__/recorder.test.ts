@@ -21,7 +21,8 @@ const createMovingHarness = (firstHeardId: string) => {
   const heardIds = [firstHeardId];
   const log: string[] = [];
   let output = speakers;
-  const harness = createRecorderHarness({}, (microphone) => ({
+  const playback = { readPlaying: () => true };
+  const harness = createRecorderHarness(playback, (microphone) => ({
     enumerateDevices: async () => Promise.resolve([builtIn, output]),
     openMicrophone: async () => {
       log.push('opened');
@@ -46,6 +47,7 @@ describe('engine recorder', () => {
     vi.useFakeTimers();
     const harness = createRecorderHarness({
       flushRecording: async () => new Promise(() => undefined),
+      readPlaying: () => true,
     });
     await harness.recorder.record({
       projectId: 1,
