@@ -67,6 +67,7 @@ export type MeasureRequest = {
   takes: number;
   volumeDb: number;
   signal?: string;
+  record: boolean;
   level: number;
   route?: MonitoringOutput;
   mostDelayMs?: number;

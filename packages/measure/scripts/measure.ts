@@ -57,6 +57,7 @@ type MeasureRequest = {
   takes: number;
   volumeDb: number;
   signal?: string;
+  record: boolean;
   level: number;
   route?: MonitoringOutput;
   mostDelayMs?: number;
@@ -118,6 +119,7 @@ options
   --signal <wav>                     a file to play instead of the generated one
   --no-signal                        delay: play no file, so that only the newest audio and the microphone's chunks are measured, silently
   --estimate                         timing, delay and sound: go on with the app's estimate of the latency where no calibration is stored
+  --record                           monitor: record a take while the voice is on, and report how far its newest audio trails the playhead
   --level <n>                        monitor: the level of the voice, 0 to 64 (default: 1)
   --route <kind>                     monitor: answer this kind for every output instead of the phone, one of speaker, wired, usb, bluetooth, hdmi, other
   --most-delay <ms>                  monitor: hear a voice up to this late instead of the app's 30 ms, for a phone whose voice the app refuses as late
@@ -199,6 +201,7 @@ const parseOptions = (argv: string[]) => {
         takes: { type: 'string', default: '0' },
         volume: { type: 'string', default: '0' },
         signal: { type: 'string' },
+        record: { type: 'boolean', default: false },
         level: { type: 'string', default: '1' },
         route: { type: 'string' },
         'most-delay': { type: 'string' },
@@ -225,9 +228,12 @@ const readRoute = (command: MeasureCommand, values: MeasureOptions) => {
     command !== 'monitor' &&
     (values.route !== undefined ||
       values['most-delay'] !== undefined ||
-      values.stall !== undefined)
+      values.stall !== undefined ||
+      values.record)
   ) {
-    throw new Error('--route, --most-delay and --stall are for monitor');
+    throw new Error(
+      '--route, --most-delay, --stall and --record are for monitor',
+    );
   }
   return route;
 };
@@ -304,6 +310,7 @@ const readRequest = (argv: string[]): MeasureRequest => {
     takes: Number(values.takes),
     volumeDb: Number(values.volume),
     signal: values.signal === undefined ? undefined : resolve(values.signal),
+    record: values.record,
     level: Number(values.level),
     route,
     mostDelayMs:
