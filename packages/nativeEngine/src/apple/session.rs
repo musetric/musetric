@@ -35,7 +35,7 @@ use super::{
 };
 use crate::{
     capture::Captured,
-    output::{Failure, OutputChange, SAMPLE_RATE, hear_counted},
+    output::{AudioThread, Failure, OutputChange, SAMPLE_RATE, hear_counted},
 };
 
 pub(super) const PATH: &str = "RemoteIO";
@@ -114,6 +114,10 @@ fn output_loss(reason: Option<AVAudioSessionRouteChangeReason>) -> NonZeroI32 {
         ) => TAKEN_OVER,
         _ => REROUTED,
     }
+}
+
+pub(super) fn is_gone(reason: Option<AVAudioSessionRouteChangeReason>) -> bool {
+    output_loss(reason) == GONE
 }
 
 pub(super) const fn describe_input_loss(code: NonZeroI32) -> &'static str {
@@ -246,7 +250,9 @@ fn watch_port(side: Side, opened: Port, failure: Failure) -> Observer {
                 "the {} was {opened}, and now: {next}, for the reason {reason:?}",
                 side.name
             );
-            failure.report((side.loss)(reason));
+            if failure.code() != Some(GONE) {
+                failure.report((side.loss)(reason));
+            }
         }
     };
     let name = unsafe { AVAudioSessionRouteChangeNotification };
@@ -278,6 +284,7 @@ impl Watched {
 
 struct Opened {
     failure: Failure,
+    audio: Option<AudioThread>,
     hears: bool,
     latency_nanos: i64,
     buffer_frames: u32,
@@ -333,6 +340,7 @@ impl Joined {
         };
         slot.opened = Some(Opened {
             failure,
+            audio: None,
             hears: hearing.is_some(),
             latency_nanos,
             buffer_frames,
@@ -347,6 +355,25 @@ impl Drop for Joined {
             slot.opened = None;
         }
     }
+}
+
+pub(super) fn follow_turn(audio: &AudioThread) -> Result<(), AudioError> {
+    let mut slot = SLOT.lock().map_err(|_| AudioError::Unexpected(POISONED))?;
+    if let Some(opened) = &mut slot.opened {
+        opened.audio = Some(audio.clone());
+    }
+    drop(slot);
+    Ok(())
+}
+
+pub(super) fn stream_has_turn() -> bool {
+    SLOT.lock().is_ok_and(|slot| {
+        let audio = slot
+            .opened
+            .as_ref()
+            .and_then(|opened| opened.audio.as_ref());
+        audio.is_some_and(AudioThread::has_turn)
+    })
 }
 
 pub(super) struct Listener {

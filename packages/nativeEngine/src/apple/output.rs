@@ -74,6 +74,8 @@ pub struct CoreAudio {
 impl CoreAudio {
     fn start(attempt: u32, audio: AudioThread, failure: Failure) -> Result<Self, AudioError> {
         let (route, unit) = Route::open(attempt, failure)?;
+        #[cfg(target_os = "ios")]
+        route::follow_turn(&audio)?;
         let buffer_frames = route.buffer_frames()?.cast_signed();
         let is_mono = route.is_mono;
         let timeline = Arc::new(Timeline::new(route.latency_nanos, MAKES_UP_CYCLES));
