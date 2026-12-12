@@ -549,7 +549,7 @@ impl Callback {
             event.clear();
             words::event(event, posted, samples);
             match posted {
-                Event::Playhead(line) if line.rate.abs() > 0.0 => posting.line(event),
+                Event::Playhead { line, .. } if line.rate.abs() > 0.0 => posting.line(event),
                 _ => posting.kept(event),
             }
         });

@@ -287,6 +287,9 @@ export const createEngine = (): Engine => {
         };
       },
       requestTarget: parts.requestTarget,
+      onStopSent: (stop) => {
+        spectrogram.port.methods.awaitStop(stop);
+      },
       rebuildOutput: async () => {
         const previous = context;
         if (!previous) {

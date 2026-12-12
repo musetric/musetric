@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use musetric_dsp::BoxedError;
+use musetric_dsp::{BoxedError, player::Load};
 use wasapi::{
     AudioClient, AudioClientProperties, AudioClock, AudioRenderClient, Device, DeviceEnumerator,
     DeviceEventCallbacks, DeviceEventRegistration, DeviceState, Direction, Handle, Role,
@@ -32,7 +32,7 @@ use crate::{
         AudioThread, CHANNELS, DEFAULT_OUTPUT_CHANGED, Failure, Granted, Output, OutputChange,
         Position, SAMPLE_RATE,
     },
-    periods::{Gaps, frames_of, kept_frames, nanos_of, period_of},
+    periods::{Calm, Gaps, Lead, frames_in, frames_of, kept_frames, nanos_of, period_of},
     win32::{ProAudio, counter_nanos},
 };
 
@@ -285,6 +285,11 @@ fn play(
     }
 }
 
+struct Moment {
+    frame: i64,
+    nanos: i64,
+}
+
 struct Stream {
     shared: Arc<Shared>,
     audio: AudioThread,
@@ -293,11 +298,14 @@ struct Stream {
     writer: AudioRenderClient,
     clock: AudioClock,
     ticks_per_second: u64,
-    period_nanos: i64,
+    period: u32,
     samples: Vec<f32>,
     bytes: Vec<u8>,
     written: i64,
+    restarted_at: i64,
     gaps: Gaps,
+    lead: Lead,
+    calm: Calm,
     _pro_audio: Option<ProAudio>,
     _watch: Option<DeviceEventRegistration>,
 }
@@ -397,11 +405,14 @@ impl Stream {
             clock: client.get_audioclock()?,
             client,
             ticks_per_second: 0,
-            period_nanos: nanos_of(period.into()),
+            period,
             samples: vec![0.0; room],
             bytes: vec![0; room * SAMPLE_BYTES],
             written: 0,
+            restarted_at: 0,
             gaps: Gaps::default(),
+            lead: Lead::default(),
+            calm: Calm::at_opening(),
             _pro_audio: pro_audio,
             _watch: watch,
         };
@@ -440,13 +451,21 @@ impl Stream {
             Err(error) => return Err(error),
         }
         let queued = self.client.get_current_padding()?;
+        let taken = Moment {
+            frame: self.written - i64::from(queued),
+            nanos: counter_nanos(),
+        };
         let kept = self.shared.kept_frames.load(Ordering::Relaxed);
         self.write(kept.saturating_sub(queued))?;
-        let Some(position) = self.position()? else {
+        if self.calm.heals() {
+            return self.restart(kept);
+        }
+        let Some(position) = self.position(&taken)? else {
             return Ok(());
         };
-        if self.gaps.follow(&position, self.period_nanos) {
+        if self.gaps.follow(&position, nanos_of(self.period.into())) {
             self.shared.underruns.fetch_add(1, Ordering::Relaxed);
+            self.calm.break_off();
         }
         if let Ok(mut held) = self.shared.position.try_lock() {
             *held = Some(position);
@@ -459,6 +478,9 @@ impl Stream {
         let samples = &mut self.samples[..count];
         let bytes = &mut self.bytes[..count * SAMPLE_BYTES];
         self.audio.render(samples);
+        let is_silent =
+            self.audio.load() == Load::Idle && samples.iter().all(|found| *found == 0.0);
+        self.calm.hear(frames, is_silent);
         for (target, sample) in bytes.as_chunks_mut().0.iter_mut().zip(samples) {
             *target = sample.to_le_bytes();
         }
@@ -467,14 +489,33 @@ impl Stream {
         Ok(())
     }
 
-    fn position(&self) -> Result<Option<Position>, WasapiError> {
+    fn restart(&mut self, kept: u32) -> Result<(), WasapiError> {
+        self.client.stop_stream()?;
+        self.client.reset_stream()?;
+        self.restarted_at = self.written;
+        self.gaps = Gaps::default();
+        self.lead = Lead::default();
+        self.calm = Calm::default();
+        self.write(kept)?;
+        self.client.start_stream()
+    }
+
+    fn position(&mut self, taken: &Moment) -> Result<Option<Position>, WasapiError> {
         let (ticks, counter) = self.clock.get_position()?;
-        let heard = frames_of(ticks, self.ticks_per_second).filter(|found| *found > 0);
-        Ok(heard.map(|frame| Position {
-            frame,
-            nanos: i64::try_from(counter * NANOS_PER_TICK).unwrap_or(i64::MAX),
-            written: self.written,
-            written_nanos: counter_nanos(),
+        let told = frames_of(ticks, self.ticks_per_second).filter(|found| *found > 0);
+        Ok(told.map(|frames| {
+            let frame = self.restarted_at + frames;
+            let nanos = i64::try_from(counter * NANOS_PER_TICK).unwrap_or(i64::MAX);
+            let lead = taken.frame - frame - frames_in(taken.nanos - nanos);
+            if self.lead.follow(lead, self.period) {
+                self.calm.break_off();
+            }
+            Position {
+                frame: frame + self.lead.excess(),
+                nanos,
+                written: self.written,
+                written_nanos: counter_nanos(),
+            }
         }))
     }
 }

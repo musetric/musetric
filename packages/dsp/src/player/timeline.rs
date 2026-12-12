@@ -199,11 +199,25 @@ impl Timeline {
         self.refresh(range);
     }
 
+    pub(super) fn sound_end(&self, range: Option<&PlayRange>) -> f64 {
+        let looped = range.and_then(PlayRange::looped);
+        let (Some(span), Some(_)) = (looped, self.run_start_output_frame) else {
+            return self.render_frame;
+        };
+        let ahead = (self.next_output_frame - self.heard_output_frame) * self.heard_rate;
+        let length = span.to - span.from;
+        let turns = js_round((self.frame + ahead - self.render_frame) / length);
+        self.render_frame + turns.max(0.0) * length
+    }
+
     pub(super) fn read(&self, reading: &Reading<'_>) -> PlayheadLine {
         let range = reading.range;
-        let end = range
-            .filter(|bounds| !bounds.cycle)
-            .map_or(reading.frame_count, |bounds| bounds.end);
+        let end = match range {
+            Some(bounds) if bounds.cycle => f64::INFINITY,
+            Some(bounds) => bounds.end,
+            None => reading.frame_count,
+        };
+        let sound_end = self.sound_end(range);
         PlayheadLine {
             shape: Shape::Heard,
             frame: self.frame,
@@ -213,8 +227,8 @@ impl Timeline {
                 .run_start_output_frame
                 .unwrap_or(self.heard_output_frame),
             rate: self.heard_rate,
-            end_frame: if self.holding && self.render_frame >= self.frame {
-                end.min(self.render_frame)
+            end_frame: if self.holding && sound_end >= self.frame {
+                end.min(sound_end)
             } else {
                 end
             },

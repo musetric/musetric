@@ -85,10 +85,12 @@ export const createNativeOutputClock = (
       if (aheads.length > aheadReadings) {
         aheads.shift();
       }
+      const renderAhead = Math.max(0, ...aheads);
       const reading = {
         clockOffset:
           clock.frame / sampleRate - (performance.timeOrigin + heardMs) / 1000,
-        renderAhead: Math.max(0, ...aheads),
+        renderAhead,
+        leastAhead: Math.max(0, renderAhead - clock.burstFrames / sampleRate),
       };
       const told = moved(reading, clock.burstFrames);
       readingsToRefill = Math.max(0, readingsToRefill - 1);

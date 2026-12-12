@@ -43,15 +43,33 @@ impl PlayheadLine {
         self.output_frame > self.start_output_frame
     }
 
-    fn at(&self, output_frame: f64) -> f64 {
-        let frame = self.frame + (output_frame - self.output_frame) * self.rate;
+    fn wrap(&self, frame: f64) -> f64 {
         self.loop_span.map_or(frame, |span| span.wrap(frame))
+    }
+
+    fn roll(&self, output_frame: f64) -> f64 {
+        self.frame + (output_frame - self.output_frame) * self.rate
+    }
+
+    pub(super) fn moved_to(&self, output_frame: f64) -> Self {
+        let rolled = self.roll(output_frame);
+        let frame = self.wrap(rolled);
+        Self {
+            frame,
+            output_frame,
+            end_frame: self.end_frame - (rolled - frame),
+            ..*self
+        }
+    }
+
+    pub(super) fn rest(&self) -> f64 {
+        self.wrap(self.end_frame)
     }
 
     #[must_use]
     pub fn heard_at(&self, output_frame: f64) -> f64 {
-        self.at(output_frame.max(self.start_output_frame))
-            .min(self.end_frame)
+        let rolled = self.roll(output_frame.max(self.start_output_frame));
+        self.wrap(rolled.min(self.end_frame))
     }
 
     fn continues(&self, next: &Self) -> bool {
@@ -62,7 +80,7 @@ impl PlayheadLine {
             && next.end_frame.to_bits() == self.end_frame.to_bits()
             && next.start_output_frame.to_bits() == self.start_output_frame.to_bits()
             && next.loop_span == self.loop_span
-            && (self.at(next.output_frame) - next.frame).abs() <= LINE_TOLERANCE_FRAMES
+            && (self.wrap(self.roll(next.output_frame)) - next.frame).abs() <= LINE_TOLERANCE_FRAMES
     }
 }
 
@@ -95,12 +113,7 @@ impl Publisher {
             return Some(self.now(line, at));
         };
         if line.start_heard() != published.start_heard() {
-            let moved = PlayheadLine {
-                output_frame: line.output_frame,
-                frame: published.at(line.output_frame),
-                ..published
-            };
-            return Some(self.now(moved, at));
+            return Some(self.now(published.moved_to(line.output_frame), at));
         }
         if line.rate == 0.0 || at - self.published_at < self.pulse_frames {
             return None;
