@@ -97,7 +97,7 @@ If code was changed, run the relevant repository-root scripts before finishing.
 - `pnpm check:deprecated`: uses of deprecated APIs, from TypeScript's own diagnostics through its API, in place of a lint rule.
 - `pnpm fix:translations`: update translation extraction results.
 - `pnpm fix:format`: apply repository formatting.
-- `pnpm check:rust`: Rust formatting, Clippy, and tests, and Clippy of the native engine and the app, as they ship and with the `measure` feature, when `packages/server` was touched. It reads only the code of the system it runs on, so CI runs that Clippy on macOS and Windows as well, and the tests of the native engine on Windows.
+- `pnpm check:rust`: Rust formatting, Clippy, and tests, and Clippy of the native engine and the app, as they ship and with the `measure` feature, when `packages/server` was touched. It reads only the code of the system it runs on, so CI runs that Clippy and the tests of the native engine on macOS and Windows as well.
 - `pnpm --filter @musetric/server check:rust:android`: the same Clippy for Android, when their Rust code was touched, with the target `aarch64-linux-android` added by `rustup`. The crates that build C take the clang of the NDK from `CC_aarch64_linux_android` and `AR_aarch64_linux_android`, as the step of `.github/actions/rustQuality` sets them.
 - `pnpm --filter @musetric/server check:rust:ios`, on a Mac with Xcode: the same for iOS, with the target `aarch64-apple-ios`. It takes `IPHONEOS_DEPLOYMENT_TARGET`, the `minimumSystemVersion` of `packages/app/src-tauri/tauri.ios.conf.json`, from the environment, as the step of `.github/actions/rustQuality` sets it.
 - `pnpm test`: the tests of every package.
