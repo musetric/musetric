@@ -47,7 +47,6 @@ export type EngineAudioOutput = {
 
 export const createEngineAudioOutput = (
   initialContext: AudioContext,
-  routedBySystem: boolean,
   outputSwitch: OutputSwitch,
 ): EngineAudioOutput => {
   let context = initialContext;
@@ -76,8 +75,7 @@ export const createEngineAudioOutput = (
           readDb: () => 20 * Math.log10(readMeasureGain().gain.value),
         }
       : undefined,
-    supportsDeviceSelection:
-      !routedBySystem && getAudioContextSetSinkId(context) !== undefined,
+    supportsDeviceSelection: getAudioContextSetSinkId(context) !== undefined,
     decidesOutputChanges: false,
     getDeviceId: () => deviceId,
     setDeviceId: applyDeviceId,

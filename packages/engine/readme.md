@@ -22,6 +22,17 @@ from the frontend. What the player must do for the user is in headquarters'
 | `measure`      | The taps of the measure build, behind `frontendMeasure`: what crosses the protocol, and the raw capture                                                                                                |
 | `native`       | The native engine of the apps, in an app that marks the page with it: the bridge to it over Tauri, the runtime that answers the player as the worklet does, its microphone and takes, its output clock |
 
+Two engines answer the page. The browser engine is the worklet with the audio
+code in WebAssembly, `getUserMedia` and Web Audio, and nothing else: it runs in
+a browser, in the Linux app, which has no native engine and so marks no page,
+and in an app built without the feature `native-engine`. Its microphone comes
+only from `getUserMedia` (`audioSession/web.ts`); where the track tells its
+capture time, as in Chrome, the timed microphone aligns the take by it. The
+native engine of the apps opens the microphone itself, and the session takes the
+system's devices from its plugin (`audioSession/engineDevices.ts`). Each
+workaround of a browser, such as the output clock and the alignment of the
+microphone, stays in the browser engine ([#1500](https://github.com/musetric/musetric/issues/1500)).
+
 When the output changes, playback stops for an output that is gone and follows
 one that took over, and a take stops with it either way
 ([player.md](https://github.com/musetric/headquarters/blob/main/player.md),
