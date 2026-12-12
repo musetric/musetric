@@ -5,6 +5,7 @@ import {
   type MediaAction,
   type MediaBridge,
   mediaEventName,
+  type MediaState,
 } from './mediaBridge.js';
 import { createWebMediaBridge } from './webMediaBridge.js';
 
@@ -57,6 +58,14 @@ export const subscribeMediaSession = (
   let shown = false;
   let published: PublishedPosition | undefined = undefined;
 
+  const tellBridge = (state: MediaState) => {
+    try {
+      bridge.update(state);
+    } catch (error) {
+      console.error('Failed to update the system media card', error);
+    }
+  };
+
   const publish = () => {
     const state = engine.store.get();
     if (!state.frameCount || (!shown && !isPlaying(state))) {
@@ -69,7 +78,7 @@ export const subscribeMediaSession = (
       at: performance.now(),
       speed: isPlaying(state) ? state.tempoRatio : 0,
     };
-    bridge.update({
+    tellBridge({
       title,
       coverUrl,
       durationMs: toMilliseconds(state.frameCount),
