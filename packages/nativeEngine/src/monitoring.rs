@@ -596,7 +596,7 @@ impl MonitorThread {
     }
 
     fn clock(&self) -> Option<Clock> {
-        self.shared.clock.lock().ok().and_then(|held| *held)
+        self.shared.clock()
     }
 
     fn call_frames(&self) -> i64 {

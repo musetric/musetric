@@ -192,7 +192,9 @@ on three threads of its own beside the platform's audio thread:
   playhead from where it waited, by the new output's delay. The page hears which
   path the sound came back through and after how long, or for a song that does
   not play, that the output opened again, and then the output's clock at once,
-  since the report makes it forget what it read of the old one.
+  since the report makes it forget what it read of the old one. Both wait for
+  the messenger, the only thread that posts clocks: a clock of the old output
+  that it still holds could otherwise reach the page after them.
   If none sounded, a song that was playing is paused at its place and the page
   is told; nothing is opened then until the next Play, the page's or the
   system's, which has 2 s of its own. A platform that has a `REST` gets there
@@ -210,10 +212,12 @@ on three threads of its own beside the platform's audio thread:
   layout of the tracks than the one `control` holds, after a project or the
   takes changed during the read, is never put;
 - the messenger's: `messenger::Messenger` posts the events to the page every
-  5 ms, every 100 ms the clock of the output, and a failure for a fault, for
-  words lost with it and for a track or page the engine refused. It sleeps and is
-  never parked: on Windows a park with a timeout ends on a tick of the system's
-  timer, after 16 ms, and a seek waits for two of them.
+  5 ms, the clock of the output every 100 ms and with the report of a return,
+  and a failure for a fault, for words lost with it and for a track or page the
+  engine refused. The output's thread leaves it the clock and the report under
+  one lock, so the page never reads a clock on the wrong side of a return. It
+  sleeps and is never parked: on Windows a park with a timeout ends on a tick of
+  the system's timer, after 16 ms, and a seek waits for two of them.
 
 The commands, the mount and the takes come from the page through the Tauri
 commands of `packages/app`, on the threads those run on.

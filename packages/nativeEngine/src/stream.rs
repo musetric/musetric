@@ -682,10 +682,8 @@ impl OutputThread {
         stream.underruns = stream.output.underruns();
     }
 
-    fn tell_reopened<O: Output>(&self, stream: &mut Stream<O>, plays: bool) -> bool {
-        let Some(mut lost) = stream.lost.take_if(|lost| lost.told.is_none()) else {
-            return false;
-        };
+    fn describe_return<O: Output>(stream: &mut Stream<O>, plays: bool) -> Option<String> {
+        let mut lost = stream.lost.take_if(|lost| lost.told.is_none())?;
         let in_all = if lost.brief_streams > 0 {
             " in all"
         } else {
@@ -698,15 +696,15 @@ impl OutputThread {
         } else {
             "and the output opened again"
         };
-        self.page.reopened(&format!(
+        let report = format!(
             "{}, {back} in {} ms{in_all} through {}",
             lost.reason,
             stream.sounds.duration_since(lost.at).as_millis(),
             stream.started().describe()
-        ));
+        );
         lost.told = Some(Instant::now());
         stream.lost = Some(lost);
-        true
+        Some(report)
     }
 
     fn publish<O: Output>(&self, stream: &mut Stream<O>) {
@@ -737,12 +735,10 @@ impl OutputThread {
             buffer_frames: granted.buffer_frames,
             burst_frames: granted.burst_frames,
         };
-        let reopened = self.tell_reopened(stream, plays);
-        if let Ok(mut slot) = self.shared.clock.lock() {
-            *slot = Some(clock);
-        }
-        if reopened {
-            self.page.clock(&clock);
+        let report = Self::describe_return(stream, plays);
+        if let Ok(mut told) = self.shared.told.lock() {
+            told.clock = Some(clock);
+            told.report = report.or_else(|| told.report.take());
         }
     }
 }
