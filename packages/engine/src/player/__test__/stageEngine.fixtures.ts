@@ -26,21 +26,6 @@ const silent = async (): Promise<void> => Promise.resolve();
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
 
-export type StageEngineKind = 'browser' | 'native';
-
-export type StageEngine = {
-  thread: PlayerAudioThread;
-  mountSong: (dataPort: PlayerPort) => void;
-  render: (output: Float32Array[]) => void;
-};
-
-export type CreateStageEngineOptions = {
-  threads: Threads;
-  outputClock: NativeOutputClock;
-  frameCount: number;
-  getCurrentFrame: () => number;
-};
-
 const createSong = (frameCount: number) => {
   const layout = { frameCount, pageStarts: [0] };
   const tracks = Object.values(stemTracks);
@@ -71,6 +56,19 @@ const createSongMount = (frameCount: number, ownPages: boolean) => {
       project.methods.putPage(page);
     }
   };
+};
+
+export type StageEngine = {
+  thread: PlayerAudioThread;
+  mountSong: (dataPort: PlayerPort) => void;
+  render: (output: Float32Array[]) => void;
+};
+
+export type CreateStageEngineOptions = {
+  threads: Threads;
+  outputClock: NativeOutputClock;
+  frameCount: number;
+  getCurrentFrame: () => number;
 };
 
 const createBrowserEngine = async (
@@ -169,6 +167,8 @@ const createNativeEngine = async (
     },
   };
 };
+
+export type StageEngineKind = 'browser' | 'native';
 
 export const createStageEngine: Record<
   StageEngineKind,

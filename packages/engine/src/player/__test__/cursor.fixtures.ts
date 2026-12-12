@@ -36,21 +36,6 @@ export type CreateCursorStageOptions = {
   tempo: number;
 };
 
-export type DrawnCursor = { atMs: number; frameIndex: number };
-
-export type CursorStage = {
-  player: EnginePlayer;
-  now: () => number;
-  cursor: DrawnCursor[];
-  spectrogram: DrawnCursor[];
-  soundFrames: () => number;
-  delayAnswers: (ms: number) => void;
-  blockPage: (ms: number) => void;
-  run: (ms: number) => Promise<void>;
-  settle: (command: Promise<void>) => Promise<void>;
-  close: () => void;
-};
-
 const readOutputClock = (
   options: CreateCursorStageOptions,
 ): OutputClockReading => {
@@ -64,6 +49,21 @@ const readOutputClock = (
         clockOffset,
       }
     : { renderAhead: (latencyFrames - burstFrames / 2) / rate, clockOffset };
+};
+
+export type DrawnCursor = { atMs: number; frameIndex: number };
+
+export type CursorStage = {
+  player: EnginePlayer;
+  now: () => number;
+  cursor: DrawnCursor[];
+  spectrogram: DrawnCursor[];
+  soundFrames: () => number;
+  delayAnswers: (ms: number) => void;
+  blockPage: (ms: number) => void;
+  run: (ms: number) => Promise<void>;
+  settle: (command: Promise<void>) => Promise<void>;
+  close: () => void;
 };
 
 export const createCursorStage = async (

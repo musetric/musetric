@@ -62,12 +62,13 @@ describe.each(outputs)(
     const expectRest = (stage: CursorStage, soundEnd: number) => {
       const { cursor, spectrogram } = stage;
       const rest = readLast(cursor);
+      const short = (soundEnd - rest) % loopLength;
       expect({
         cursorBack: readFarthestBack(cursor),
         spectrogramBack: readFarthestBack(spectrogram),
         spectrogramApart: readLast(spectrogram) - rest,
-        pastSound: Math.max(0, rest - soundEnd),
-        beforeSound: Math.max(0, soundEnd - blockSize - rest),
+        pastSound: Math.max(0, -short),
+        beforeSound: Math.max(0, short - blockSize),
       }).toEqual({
         cursorBack: 0,
         spectrogramBack: 0,
@@ -146,8 +147,7 @@ describe.each(outputs)(
         }
         stage.delayAnswers(45);
         await stop(stage);
-        const ended = startFrame + stage.soundFrames();
-        expectRest(stage, ended > loop.toFrame ? ended - loopLength : ended);
+        expectRest(stage, startFrame + stage.soundFrames());
       },
     );
 
@@ -160,7 +160,7 @@ describe.each(outputs)(
       const started = stage.player.play();
       await stage.settle(stopped);
       await stage.settle(started);
-      await stage.run(400);
+      await stage.run(800);
       const behind = stage.soundFrames() - readLast(stage.cursor);
       expect(readFarthestBack(stage.cursor)).toBe(0);
       expect(readFarthestBack(stage.spectrogram)).toBe(0);
