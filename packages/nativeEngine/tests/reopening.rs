@@ -600,11 +600,22 @@ mod tests {
             let away = times()
                 .zip(&cursors)
                 .find(|(time, cursor)| !self.beside(*time, **cursor));
-            let back = cursors.windows(2).any(|pair| pair[1] < pair[0] - BACK);
-            (back || away.is_some()).then(|| {
-                let into = away.map(|(time, _)| time - self.lost);
-                format!("goes back: {back}, away from the sound at {into:?} ms")
-            })
+            let back = times()
+                .skip(1)
+                .zip(cursors.windows(2))
+                .map(|(time, pair)| (time, pair[0] - pair[1]))
+                .filter(|(_, size)| *size > BACK)
+                .max_by(|(_, one), (_, other)| one.total_cmp(other));
+            (back.is_some() || away.is_some()).then(|| self.describe(back, away.map(|(at, _)| at)))
+        }
+
+        fn describe(&self, back: Option<(f64, f64)>, away: Option<f64>) -> String {
+            let after = |time: f64| format!("{:.0} ms after the loss", time - self.lost);
+            let far = back
+                .map(|(time, size)| format!("{:.1} ms back {}", size / FRAMES_PER_MS, after(time)));
+            let into = away.map(after);
+            let sound = after(self.back);
+            format!("jumps: {far:?}, leaves the sound: {into:?}, which is back {sound}")
         }
     }
 

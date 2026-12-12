@@ -1,0 +1,32 @@
+name: Temporary
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    name: repeat (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [turns, looks twice, studio]
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
+      - run: rustup toolchain install --no-self-update
+        working-directory: packages/server
+      - run: echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only" >> "$GITHUB_ENV"
+      - run: cargo test -p musetric-native-engine --locked --no-run
+        working-directory: packages/server
+      - name: The tests again and again, with what the patches tell
+        shell: bash
+        working-directory: packages/server
+        env:
+          PART: ${{ matrix.part }}
+        run: ../../.github/temporary/repeat.sh "$PART"
