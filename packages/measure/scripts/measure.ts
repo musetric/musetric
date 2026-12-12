@@ -56,6 +56,7 @@ type MeasureRequest = {
   takes: number;
   volumeDb: number;
   signal?: string;
+  record: boolean;
   level: number;
   route?: MonitoringOutput;
   stallSeconds?: number;
@@ -115,6 +116,7 @@ options
   --signal <wav>                     a file to play instead of the generated one
   --no-signal                        delay: play no file, so that only the newest audio and the microphone's chunks are measured, silently
   --estimate                         timing, delay and sound: go on with the app's estimate of the latency where no calibration is stored
+  --record                           monitor: record a take while the voice is on, and report how far its newest audio trails the playhead
   --level <n>                        monitor: the level of the voice, 0 to 64 (default: 1)
   --route <kind>                     monitor: answer this kind for every output instead of the phone, one of speaker, wired, usb, bluetooth, hdmi, other
   --stall <seconds>                  monitor: make the voice's input read late this many seconds after it opens, as a stall of the phone's DSP does
@@ -194,6 +196,7 @@ const parseOptions = (argv: string[]) => {
         takes: { type: 'string', default: '0' },
         volume: { type: 'string', default: '0' },
         signal: { type: 'string' },
+        record: { type: 'boolean', default: false },
         level: { type: 'string', default: '1' },
         route: { type: 'string' },
         stall: { type: 'string' },
@@ -217,9 +220,9 @@ const readRoute = (command: MeasureCommand, values: MeasureOptions) => {
   }
   if (
     command !== 'monitor' &&
-    (values.route !== undefined || values.stall !== undefined)
+    (values.route !== undefined || values.stall !== undefined || values.record)
   ) {
-    throw new Error('--route and --stall are for monitor');
+    throw new Error('--route, --stall and --record are for monitor');
   }
   return route;
 };
@@ -290,6 +293,7 @@ const readRequest = (argv: string[]): MeasureRequest => {
     takes: Number(values.takes),
     volumeDb: Number(values.volume),
     signal: values.signal === undefined ? undefined : resolve(values.signal),
+    record: values.record,
     level: Number(values.level),
     route,
     stallSeconds: values.stall === undefined ? undefined : Number(values.stall),

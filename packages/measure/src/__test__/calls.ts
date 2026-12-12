@@ -101,6 +101,8 @@ export const measureCallSchema = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('answers'), forget: z.boolean() }),
   z.strictObject({
     name: z.literal('monitor'),
+    projectId: idSchema,
+    record: z.boolean(),
     seconds: z.number(),
     startSeconds: z.number(),
     level: z.number(),

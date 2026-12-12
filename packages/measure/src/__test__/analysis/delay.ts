@@ -50,16 +50,26 @@ const getArrivals = (run: DelayRun): ArrivalSpread => {
   };
 };
 
+export type NewestAudio = {
+  audio: Spread;
+  arrivals: ArrivalSpread;
+};
+
+export const analyzeNewestAudio = (run: DelayRun): NewestAudio => ({
+  audio: getSpread(
+    getBehindMs(getSteadyEdges(run), run.sampleRate, (edge) => edge.writtenEnd),
+  ),
+  arrivals: getArrivals(run),
+});
+
 const toMs = (frameCount: number, sampleRate: number) =>
   (frameCount / sampleRate) * 1000;
 
-export type DelayResult = {
+export type DelayResult = NewestAudio & {
   renderCount: number;
   line: Spread;
   spectrum: Spread;
-  audio: Spread;
   renderMs: Spread;
-  arrivals: ArrivalSpread;
   roundTripMs?: number;
   reportedOutputMs: number;
   outputMs: number;
@@ -75,6 +85,7 @@ export const analyzeDelay = (
   const spectrumEdges = getSteadyEdges(spectrum);
   const roundTrip = notes.latencyDuring?.timedRoundTripFrameCount;
   return {
+    ...analyzeNewestAudio(notes),
     renderCount: noteEdges.length,
     line: getSpread(
       getBehindMs(noteEdges, sampleRate, (edge) => edge.pitchEdge),
@@ -82,13 +93,9 @@ export const analyzeDelay = (
     spectrum: getSpread(
       getBehindMs(spectrumEdges, sampleRate, (edge) => edge.energyEdge),
     ),
-    audio: getSpread(
-      getBehindMs(noteEdges, sampleRate, (edge) => edge.writtenEnd),
-    ),
     renderMs: getSpread(
       noteEdges.map((edge) => edge.renderedAt - edge.startedAt),
     ),
-    arrivals: getArrivals(notes),
     roundTripMs:
       roundTrip === undefined ? undefined : toMs(roundTrip, sampleRate),
     reportedOutputMs: toMs(latency.reportedOutputFrameCount, sampleRate),

@@ -1,8 +1,10 @@
+import { analyzeNewestAudio } from '../analysis/delay.js';
 import {
   type MonitoringStatus,
   type MonitorRun,
   monitorRunSchema,
 } from '../monitorRun.js';
+import { formatNewestAudioTable } from '../report.js';
 import { openMeasurePage } from './page.js';
 import { createOutput, type MeasureRequest } from './session.js';
 
@@ -83,11 +85,22 @@ const formatRun = (run: MonitorRun) => {
   const counts = sumCounts(run);
   const droppedMs = (counts.droppedFrames / run.sampleRate) * 1000;
   return [
-    '| Route | Level | Opened | Opening | Ended | Reopenings | Silences | Longest silence | Gaps | Drops | Dropped | Broken frames | Long calls | Voice heard, RMS | Voice added before the -120 dB of the page, RMS |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
-    `| ${run.route ?? "the phone's own"} | ${run.level} | ${describeStatus(run.opened)} | ${Math.round(run.openMs)} ms | ${describeStatus(run.ended)} | ${last?.reopenings ?? 0} | ${last?.silences ?? 0} | ${Math.round(last?.longestSilenceMs ?? 0)} ms | ${counts.gaps} | ${counts.drops} | ${Math.round(droppedMs)} ms | ${counts.brokenFrames} | ${counts.longCalls} | ${toDb(joinLevels(run.windows.map((window) => window.input)))} | ${toDb(joinLevels(run.windows.map((window) => window.mixed)), silentDb)} |`,
+    '| Route | Level | Opened | Opening | Ended | Reopenings | Silences | Longest silence | Gaps | Drops | Dropped | Broken frames | Long calls | Underruns of the output | Voice heard, RMS | Voice added before the -120 dB of the page, RMS |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    `| ${run.route ?? "the phone's own"} | ${run.level} | ${describeStatus(run.opened)} | ${Math.round(run.openMs)} ms | ${describeStatus(run.ended)} | ${last?.reopenings ?? 0} | ${last?.silences ?? 0} | ${Math.round(last?.longestSilenceMs ?? 0)} ms | ${counts.gaps} | ${counts.drops} | ${Math.round(droppedMs)} ms | ${counts.brokenFrames} | ${counts.longCalls} | ${run.underruns} | ${toDb(joinLevels(run.windows.map((window) => window.input)))} | ${toDb(joinLevels(run.windows.map((window) => window.mixed)), silentDb)} |`,
   ].join('\n');
 };
+
+const formatTake = ({ take }: MonitorRun) =>
+  take
+    ? [
+        '',
+        '',
+        'The take in progress, recorded with the voice on:',
+        '',
+        formatNewestAudioTable(analyzeNewestAudio(take)),
+      ].join('\n')
+    : '';
 
 const formatStall = (run: MonitorRun) => {
   const { stalledAtMs } = run;
@@ -114,8 +127,9 @@ const formatStall = (run: MonitorRun) => {
 export const runMonitor = async (request: MeasureRequest) => {
   const output = createOutput(request.outDir);
   if (!request.reanalyze) {
+    const song = request.record ? 'Recording a take over' : 'Playing';
     console.log(
-      `Playing the song from ${request.startSeconds} s at -120 dB and hearing the voice for ${request.seconds} s at the level ${request.level}`,
+      `${song} the song from ${request.startSeconds} s at -120 dB and hearing the voice for ${request.seconds} s at the level ${request.level}`,
     );
     const page = await openMeasurePage(request.device);
     try {
@@ -123,6 +137,8 @@ export const runMonitor = async (request: MeasureRequest) => {
         runName,
         await page.callText({
           name: 'monitor',
+          projectId: page.projectId,
+          record: request.record,
           seconds: request.seconds,
           startSeconds: request.startSeconds,
           level: request.level,
@@ -136,7 +152,7 @@ export const runMonitor = async (request: MeasureRequest) => {
     }
   }
   const run = monitorRunSchema.parse(JSON.parse(output.read(runName)));
-  const report = `${formatRun(run)}${formatStall(run)}`;
+  const report = `${formatRun(run)}${formatTake(run)}${formatStall(run)}`;
   output.write('report.md', `${report}\n`);
   console.log(report);
 };
