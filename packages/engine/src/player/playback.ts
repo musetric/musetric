@@ -273,18 +273,11 @@ export const createEnginePlayback = (
     },
   });
 
-  const outputDelay = createOutputDelay({ outputClock, store, sampleRate });
-
-  const publishOutputClock = () => {
-    const outputOffset = outputDelay.readOutputOffset();
-    if (outputOffset !== undefined) {
-      port.methods.setOutputClock({ outputOffset });
-    }
-  };
+  const outputDelay = createOutputDelay({ ...options, port, sampleRate });
 
   unsubscribes.push(
-    outputClock.subscribe(publishOutputClock),
-    store.subscribe(getOutputLatencyFrameCount, publishOutputClock),
+    outputClock.subscribe(outputDelay.publish),
+    store.subscribe(getOutputLatencyFrameCount, outputDelay.publish),
   );
 
   const createPlayingPromise = async (command: number) => {
@@ -305,7 +298,7 @@ export const createEnginePlayback = (
       if (options.mounted) {
         await mountPromise.promise;
       }
-      publishOutputClock();
+      outputDelay.publish();
       settings.sendTempoRatio();
       settings.sendTranspose();
       settings.sendVoice();
@@ -343,8 +336,7 @@ export const createEnginePlayback = (
         : position.read();
       const command = nextCommand();
       const playingPromise = createPlayingPromise(command);
-      const soundingUntilMs = outputDelay.readSoundingUntilMs();
-      const sent = { command, soundingUntilMs };
+      const sent = outputDelay.readStop(command);
       playhead.awaitStop(sent);
       options.onStopSent(sent);
       port.methods.stop({ command, revision, frameIndex });
