@@ -172,6 +172,7 @@ export type TemporaryTakeSettings = {
   metronome: boolean;
   output: OutputMode;
   view?: SpectrogramViewMode;
+  during?: () => Promise<void>;
 };
 
 export type CursorAtStop = {
@@ -222,7 +223,7 @@ export const recordTemporaryTake = async (
         await engine.player.record(projectId);
         hooks.notifyStarted();
         stopProbe = probe?.();
-        await wait(settings.seconds * 1000);
+        await (settings.during?.() ?? wait(settings.seconds * 1000));
       } finally {
         stopped.epochMs = epochNow();
         stopped.frame = engine.position.read();

@@ -1,6 +1,7 @@
 import { isPlaying } from '@musetric/engine';
 import { type MeasureCalls } from '../calls.js';
 import { type MonitorRun } from '../monitorRun.js';
+import { type DelayRun, recordDelayTake } from './delay.js';
 import { type PageHooks } from './hooks.js';
 import { setOutput } from './output.js';
 import { epochNow, wait } from './samples.js';
@@ -33,16 +34,18 @@ export const measureMonitor = async (
     atMs: number;
   })[] = [];
   let stalledAtMs: number | undefined = undefined;
-  try {
-    player.seek(Math.round(call.startSeconds * sampleRate), 'player');
-    await wait(settleMs);
-    await setOutput(hooks, 'silent');
-    await player.play();
+  const startFrame = Math.round(call.startSeconds * sampleRate);
+
+  const openVoice = async () => {
     const openedAt = epochNow();
     await engine.monitoring.open();
     const opened = store.get().monitoring;
     const openMs = epochNow() - openedAt;
     await monitoring.setLevel(call.level);
+    return { opened, openMs };
+  };
+
+  const readVoice = async () => {
     await monitoring.levels();
     const startedAt = epochNow();
     const elapsed = () => epochNow() - startedAt;
@@ -58,14 +61,45 @@ export const measureMonitor = async (
       await wait(windowMs);
       windows.push({ ...(await monitoring.levels()), atMs: elapsed() });
     }
+  };
+
+  const hearOverSong = async () => {
+    player.seek(startFrame, 'player');
+    await wait(settleMs);
+    await player.play();
+    const voice = await openVoice();
+    await readVoice();
+    return voice;
+  };
+
+  const hearOverTake = async () => {
+    const voice = await openVoice();
+    const take = await recordDelayTake(hooks, {
+      projectId: call.projectId,
+      startFrame,
+      seconds: call.seconds,
+      songVolume: 1,
+      output: 'silent',
+      view: 'notes',
+      during: readVoice,
+    });
+    return { ...voice, take };
+  };
+
+  try {
+    await setOutput(hooks, 'silent');
+    const before = await hooks.measure({});
+    const voice: { take?: DelayRun } & Awaited<ReturnType<typeof openVoice>> =
+      await (call.record ? hearOverTake() : hearOverSong());
+    const after = await hooks.measure({});
     return {
+      ...voice,
       sampleRate,
       level: call.level,
       route: call.route,
-      opened,
-      openMs,
       stalledAtMs,
       ended: store.get().monitoring,
+      underruns: after.underruns - before.underruns,
       windows,
     };
   } finally {

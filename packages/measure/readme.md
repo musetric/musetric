@@ -49,18 +49,22 @@ it.
 `measure:monitor` plays the song at -120 dB from `--start`, turns the voice on
 as the page does, sets its level to `--level` and reads the native engine every
 500 ms for `--seconds`: the voice's delay or why it is muted, how often its
-input was opened again, its silences and the longest of them, the gaps and
-drops of its monitor, and the levels it heard and added, the added one given
-before the -120 dB of the page. A silence runs from the last 20 ms in which the
-voice sounded to the first in which it sounded again, so it is known to about
-20 ms. `--route <kind>` makes the engine answer that kind for every output
-instead of asking the phone, so a phone with no headphones plugged in opens the
-voice, still at -120 dB. `--stall <seconds>` makes the voice's input read
-`--stall-ms` later from then on and stand that far behind, as AAudio's input
-does after a stall of the phone's DSP raises the lateness its clock model
-allows for. Both exist only in a measure build, and the command takes the route
-back when it ends. Set the phone's media volume to 0 before it, so that the
-voice plays to nothing even where the route is simulated.
+input was opened again, its silences and the longest of them, the gaps and drops
+of its monitor, the underruns of the output, and the levels it heard and added,
+the added one given before the -120 dB of the page. A silence runs from the last
+20 ms in which the voice sounded to the first in which it sounded again, so it
+is known to about 20 ms. `--route <kind>` makes the engine answer that kind for
+every output instead of asking the phone, so a phone with no headphones plugged
+in opens the voice, still at -120 dB. `--stall <seconds>` makes the voice's
+input read `--stall-ms` later from then on and stand that far behind, as
+AAudio's input does after a stall of the phone's DSP raises the lateness its
+clock model allows for. Both exist only in a measure build, and the command
+takes the route back when it ends. `--record` turns the voice on first and then
+records a temporary take over the song for `--seconds`, so that the voice and
+the take in progress run together, and adds to the report how far the newest
+audio of the take trails the playhead and how late the microphone's chunks reach
+the page. Set the phone's media volume to 0 before it, so that the voice plays
+to nothing even where the route is simulated.
 
 `measure:tries` opens the loop through the engine at tempo 1, then taps Record
 for each try, the first try and the button that keeps it, as the user does, and

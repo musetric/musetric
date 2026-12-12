@@ -1,6 +1,6 @@
 import { stemTypes } from '@musetric/audio/es';
 import { type CursorResult } from './analysis/cursor.js';
-import { type DelayResult } from './analysis/delay.js';
+import { type DelayResult, type NewestAudio } from './analysis/delay.js';
 import { type FramePartsResult, type ScreenResult } from './analysis/frame.js';
 import { type SeekResult } from './analysis/seek.js';
 import {
@@ -121,8 +121,19 @@ export const formatTimingTable = (results: readonly TimingResult[]) =>
     }),
   ].join('\n');
 
+const formatNewestAudio = (result: NewestAudio) => {
+  const { audio, arrivals } = result;
+  return `${formatSpread(audio)} | ${arrivals.p50.toFixed(1)} / ${arrivals.p99.toFixed(1)} / ${arrivals.max.toFixed(1)} ms`;
+};
+
+export const formatNewestAudioTable = (result: NewestAudio) =>
+  [
+    '| Newest audio behind the playhead | Microphone chunks to the page, p50 / p99 / max |',
+    '| ---: | ---: |',
+    `| ${formatNewestAudio(result)} |`,
+  ].join('\n');
+
 export const formatDelayTable = (result: DelayResult) => {
-  const { arrivals } = result;
   const roundTrip =
     result.roundTripMs === undefined
       ? 'none'
@@ -130,7 +141,7 @@ export const formatDelayTable = (result: DelayResult) => {
   return [
     '| Voice line behind the playhead | Spectrogram behind the playhead | Newest audio behind the playhead | Microphone chunks to the page, p50 / p99 / max | Round trip of the timed microphone | Output delay, reported / measured |',
     '| ---: | ---: | ---: | ---: | ---: | ---: |',
-    `| ${formatSpread(result.line)} | ${formatSpread(result.spectrum)} | ${formatSpread(result.audio)} | ${arrivals.p50.toFixed(1)} / ${arrivals.p99.toFixed(1)} / ${arrivals.max.toFixed(1)} ms | ${roundTrip} | ${Math.round(result.reportedOutputMs)} / ${Math.round(result.outputMs)} ms |`,
+    `| ${formatSpread(result.line)} | ${formatSpread(result.spectrum)} | ${formatNewestAudio(result)} | ${roundTrip} | ${Math.round(result.reportedOutputMs)} / ${Math.round(result.outputMs)} ms |`,
     '',
     `Frames with a line: ${result.line.count} of ${result.renderCount}; render ${formatSpread(result.renderMs)}; latency ${result.latencySource}.`,
   ].join('\n');
