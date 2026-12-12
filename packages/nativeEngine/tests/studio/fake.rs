@@ -26,7 +26,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 99;
+const STAGES: usize = 100;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
@@ -81,6 +81,8 @@ pub(crate) struct Stage {
     pub(crate) opening_losses: Mutex<Vec<NonZeroI32>>,
     pub(crate) opening_held: AtomicBool,
     pub(crate) opening_refused: AtomicBool,
+    pub(crate) plays_meanwhile: AtomicBool,
+    playing_meanwhile: Mutex<Option<AudioThread>>,
     pub(crate) fast_failure: Mutex<Option<Failure>>,
     pub(crate) fast_refused: AtomicBool,
     pub(crate) fast_behind: AtomicI64,
@@ -122,6 +124,8 @@ impl Stage {
             opening_losses: Mutex::new(Vec::new()),
             opening_held: AtomicBool::new(false),
             opening_refused: AtomicBool::new(false),
+            plays_meanwhile: AtomicBool::new(false),
+            playing_meanwhile: Mutex::new(None),
             fast_failure: Mutex::new(None),
             fast_refused: AtomicBool::new(false),
             fast_behind: AtomicI64::new(0),
@@ -267,6 +271,7 @@ fn play(stage: &Stage, audio: &AudioThread, stopped: &AtomicBool) {
 
 struct Speaker<const N: usize> {
     granted: Granted,
+    origin: i64,
     stopped: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -299,6 +304,11 @@ impl<const N: usize> Output for Speaker<N> {
         for code in held(&STAGE[N].opening_losses).drain(..) {
             failure.report(code);
         }
+        if STAGE[N].plays_meanwhile.swap(false, SeqCst) {
+            STAGE[N].written.fetch_add(20 * BURST, SeqCst);
+            *held(&STAGE[N].playing_meanwhile) = Some(audio.clone());
+        }
+        let origin = STAGE[N].written.load(SeqCst);
         sound_burst(&STAGE[N], &audio);
         let stopped = Arc::new(AtomicBool::new(false));
         let stops = Arc::clone(&stopped);
@@ -312,6 +322,7 @@ impl<const N: usize> Output for Speaker<N> {
                 buffer_frames: BURST as i32,
                 capacity_frames: BURST as i32,
             },
+            origin,
             stopped,
             thread: Some(thread),
         })
@@ -337,9 +348,9 @@ impl<const N: usize> Output for Speaker<N> {
         let written = STAGE[N].written.load(SeqCst);
         let lag = OUTPUT_LAG + STAGE[N].slower.load(SeqCst);
         (!STAGE[N].silent_output.load(SeqCst)).then(|| Position {
-            frame: written - BURST,
+            frame: written - BURST - self.origin,
             nanos: nanos_at(written - BURST + lag),
-            written,
+            written: written - self.origin,
             written_nanos: nanos_at(written),
         })
     }
@@ -370,6 +381,9 @@ pub(crate) struct Ear<const N: usize> {
 
 impl<const N: usize> Reader for Ear<N> {
     fn read(&mut self, samples: &mut [f32]) -> Read {
+        if let Some(audio) = held(&STAGE[N].playing_meanwhile).take() {
+            (0..4).for_each(|_| sound_burst(&STAGE[N], &audio));
+        }
         self.next += STAGE[N].skipped.swap(0, SeqCst);
         let from = self.next;
         let deaf = STAGE[N].deaf.load(SeqCst);
