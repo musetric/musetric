@@ -537,10 +537,15 @@ underruns, so the thread takes one when the stream's clock falls behind the
 performance counter by more than half a period between two groups of 8 readings.
 A stream on the default is lost when the system names another default output, so
 that the next one opens there, as `apple/device.rs` does on a Mac; a stream on a
-chosen output does not follow the default, and is lost with its device. The
-arithmetic of its periods, `periods.rs`, builds and is tested on every system. The
-output's thread, which a lost stream has to wake, is parked, so there it reads the
-position 32 times a second.
+chosen output does not follow the default, and is lost with its device. What became
+of the output is its state in Windows: one that is unplugged, disabled or removed is
+gone, and one that is still active when the default moved was taken over. An output
+that is still active when its stream fails, as after a change of its format, stays
+`Unknown`. An opening that fails leaves no output to ask, so the audio thread asks
+before it returns and reports an output that is gone by a code of its own.
+The arithmetic of its periods, `periods.rs`, builds and is tested on every system.
+The output's thread, which a lost stream has to wake, is parked, so there it reads
+the position 32 times a second.
 
 On macOS and iOS it is `apple/output.rs`, over the system's output unit, which takes
 48 kHz and converts to the rate of the device. What only one of them has is in a

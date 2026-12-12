@@ -20,7 +20,7 @@ use wasapi::{
     deinitialize, initialize_mta,
 };
 use windows::{
-    Win32::Foundation::{E_FAIL, S_FALSE},
+    Win32::Foundation::{E_FAIL, ERROR_DEVICE_NOT_CONNECTED, S_FALSE},
     core::HRESULT,
 };
 
@@ -29,8 +29,8 @@ pub use microphone::WasapiInput;
 
 use crate::{
     output::{
-        AudioThread, CHANNELS, DEFAULT_OUTPUT_CHANGED, Failure, Granted, Output, Position,
-        SAMPLE_RATE,
+        AudioThread, CHANNELS, DEFAULT_OUTPUT_CHANGED, Failure, Granted, Output, OutputChange,
+        Position, SAMPLE_RATE,
     },
     periods::{Gaps, frames_of, kept_frames, nanos_of, period_of},
     win32::{ProAudio, counter_nanos},
@@ -44,6 +44,8 @@ const WAIT_MS: u32 = 100;
 const AUDIO_THREAD: &str = "musetric-wasapi";
 const THREAD_LOST: &str = "the audio thread stopped before it opened the device";
 const DEFAULT_CHANGED: NonZeroI32 = NonZeroI32::new(S_FALSE.0).unwrap();
+const GONE: NonZeroI32 =
+    NonZeroI32::new(HRESULT::from_win32(ERROR_DEVICE_NOT_CONNECTED.0).0).unwrap();
 const REST: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy)]
@@ -100,8 +102,11 @@ impl Output for Wasapi {
             .name(AUDIO_THREAD.to_owned())
             .spawn(move || {
                 let _apartment = Apartment::enter();
-                let stream = Endpoint::find(chosen.as_deref(), &failure)
-                    .and_then(|endpoint| Stream::open(attempt, endpoint, held, audio));
+                let stream = Endpoint::find(chosen.as_deref(), &failure).and_then(|endpoint| {
+                    let id = endpoint.device.get_id()?;
+                    Stream::open(attempt, endpoint, held, audio)
+                        .inspect_err(|_| report_gone(&id, &failure))
+                });
                 play(stream, &report, &failure);
             })
             .map_err(|error| error.to_string())?;
@@ -121,10 +126,7 @@ impl Output for Wasapi {
 
     fn has_device(device_id: &str) -> bool {
         let _apartment = Apartment::enter();
-        DeviceEnumerator::new()
-            .and_then(|devices| devices.get_device(device_id))
-            .and_then(|device| device.get_state())
-            .is_ok_and(|state| state == DeviceState::Active)
+        is_active(device_id).unwrap_or(false)
     }
 
     fn describe_failure(code: NonZeroI32) -> String {
@@ -132,6 +134,22 @@ impl Output for Wasapi {
             return DEFAULT_OUTPUT_CHANGED.to_owned();
         }
         describe("output", code)
+    }
+
+    fn change(&self, code: NonZeroI32) -> OutputChange {
+        let _apartment = Apartment::enter();
+        if self.granted.device_id.as_deref().is_some_and(is_gone) {
+            return OutputChange::Gone;
+        }
+        Self::change_unopened(code)
+    }
+
+    fn change_unopened(code: NonZeroI32) -> OutputChange {
+        match code {
+            GONE => OutputChange::Gone,
+            DEFAULT_CHANGED => OutputChange::TakenOver,
+            _ => OutputChange::Unknown,
+        }
     }
 
     fn granted(&self) -> &Granted {
@@ -200,6 +218,21 @@ fn code_of(error: &WasapiError) -> NonZeroI32 {
         _ => E_FAIL,
     };
     NonZeroI32::new(code.0).unwrap_or(NonZeroI32::MIN)
+}
+
+fn is_active(device_id: &str) -> Result<bool, WasapiError> {
+    let device = DeviceEnumerator::new()?.get_device(device_id)?;
+    Ok(device.get_state()? == DeviceState::Active)
+}
+
+fn is_gone(device_id: &str) -> bool {
+    is_active(device_id).is_ok_and(|active| !active)
+}
+
+fn report_gone(device_id: &str, failure: &Failure) {
+    if is_gone(device_id) {
+        failure.report(GONE);
+    }
 }
 
 fn watch_default(
