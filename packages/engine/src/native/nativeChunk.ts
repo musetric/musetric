@@ -1,4 +1,4 @@
-import { type CapturedChunk } from './timedChunkPusher.cross.js';
+import { type CapturedChunk } from '../audioSession/timedChunkPusher.cross.js';
 
 const headerValueCount = 4;
 const headerBytes = headerValueCount * Float64Array.BYTES_PER_ELEMENT;

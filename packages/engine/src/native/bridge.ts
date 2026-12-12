@@ -1,6 +1,5 @@
 import { Channel, invoke, type InvokeArgs } from '@tauri-apps/api/core';
 import { z } from 'zod';
-import { probeClockOffset } from '../audioSession/clockOffset.js';
 import { type NativePhone } from '../audioSession/engineAudioSession.js';
 import {
   recordingLatencyCalibrationClickVerdicts,
@@ -9,7 +8,7 @@ import {
 import { type MonitoringBridge } from '../monitoring/protocol.js';
 import { type HostedTakeStart } from '../project/protocol.cross.js';
 import { type EngineRange } from '../protocol.cross.js';
-import { readEngineClockOffset } from './engineClock.js';
+import { probeClockOffset, readEngineClockOffset } from './engineClock.js';
 import { createListeners } from './listeners.js';
 import {
   createMonitoringBridge,

@@ -700,10 +700,10 @@ microphone from desktop apps, fails the opening with `input::MICROPHONE_ACCESS_D
 the name the page reads as a microphone the app may not hear.
 
 On macOS it is `apple/microphone.rs`: an IO procedure of CoreAudio's HAL on the
-device itself, as the app's own capture runs one, with no voice processing and at
-the device's own rate. The device is the one the request names by its UID, or the
+device itself, with no voice processing and at the device's own rate. The device is
+the one the request names by its UID, or the
 system's default input, read once: the engine stays on it when the default
-changes, as its output does. A cycle goes through `apple/ring.rs`, which both Apple
+changes, while its output follows the default. A cycle goes through `apple/ring.rs`, which both Apple
 systems share: it writes its first channel into a wait-free ring of one second,
 beside a mark of its run and its first frame in the device's sample time; a cycle
 that finds the ring full is dropped and counted as an overrun. A cycle whose first

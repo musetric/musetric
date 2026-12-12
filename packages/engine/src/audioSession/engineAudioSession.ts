@@ -24,15 +24,6 @@ export type NativePhone = {
   builtInIds: string[];
 };
 
-export type NativeInputIds = {
-  toNative: (pageId: string | undefined) => string | undefined;
-  toPage: (nativeId: string) => string;
-};
-
-export type NativeInputAccess = NativePhone & {
-  ids?: NativeInputIds;
-};
-
 export type EngineAudioSession = {
   openMicrophone: (
     request: EngineMicrophoneRequest,
@@ -45,7 +36,7 @@ export type EngineAudioSession = {
   findNativeOutput?: (deviceId: string) => Promise<string | undefined>;
   subscribeDevices: (listener: () => void) => () => void;
   checkMicrophoneAccess?: () => Promise<boolean>;
-  prepareNativeInput?: () => Promise<NativeInputAccess>;
+  prepareNativeInput?: () => Promise<NativePhone>;
   readOutputVolume?: () => Promise<EngineOutputVolume | undefined>;
   writeOutputVolume?: (volume: number) => Promise<EngineOutputVolume>;
   readMicrophoneDenial: (error: unknown) => MicrophoneDenial | undefined;

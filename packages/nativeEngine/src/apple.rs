@@ -1,7 +1,7 @@
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod card;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub mod clock;
+mod clock;
 #[cfg(target_os = "macos")]
 pub mod coreaudio;
 #[cfg(target_os = "macos")]

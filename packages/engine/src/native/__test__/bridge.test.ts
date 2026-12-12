@@ -8,7 +8,7 @@ import {
 } from '../bridge.js';
 import { createNativeEngineAudioSession } from '../microphone.js';
 
-const unpreviewed = { onCaptured: () => undefined };
+const unpreviewed = () => undefined;
 
 const asJson = (words: (number | string)[]): unknown =>
   JSON.parse(JSON.stringify({ type: 'events', words }));
@@ -173,7 +173,7 @@ describe('what the page sends the native engine', () => {
     ]);
   });
 
-  it('opens the microphone by the id of the system and names it by the page', async () => {
+  it('opens the microphone by the id of the system and names it as the engine answers', async () => {
     const arrived: unknown[] = [];
     const invoke = async (command: string, args?: unknown) => {
       arrived.push([command, args]);
@@ -187,14 +187,7 @@ describe('what the page sends the native engine', () => {
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
     const system = {
       prepareNativeInput: async () =>
-        Promise.resolve({
-          model: '',
-          builtInIds: [],
-          ids: {
-            toNative: (pageId: string | undefined) => `system-${pageId}`,
-            toPage: (nativeId: string) => nativeId.replace('system-', ''),
-          },
-        }),
+        Promise.resolve({ model: '', builtInIds: [] }),
     } as unknown as EngineAudioSession;
     const audioSession = createNativeEngineAudioSession(
       system,
@@ -205,11 +198,11 @@ describe('what the page sends the native engine', () => {
 
     const microphone = await audioSession.openMicrophone({ deviceId: 'mic' });
 
-    expect(microphone.getSettings()).toEqual({ deviceId: 'mic' });
+    expect(microphone.getSettings()).toEqual({ deviceId: 'system-mic' });
     expect(arrived).toEqual([
       [
         'plugin:engine|open_microphone',
-        { deviceId: 'system-mic', phone: { model: '', builtInIds: [] } },
+        { deviceId: 'mic', phone: { model: '', builtInIds: [] } },
       ],
     ]);
   });

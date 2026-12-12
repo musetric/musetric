@@ -4,7 +4,7 @@
 )]
 
 mod calibration;
-#[cfg(target_os = "ios")]
+#[cfg(not(target_os = "android"))]
 mod devices;
 #[cfg(not(target_os = "android"))]
 mod inputs;
@@ -637,11 +637,11 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             loop_tries::keep_loop_tries,
             take::start_take,
             take::answer,
-            #[cfg(target_os = "ios")]
+            #[cfg(not(target_os = "android"))]
             devices::audio_devices,
-            #[cfg(target_os = "ios")]
+            #[cfg(not(target_os = "android"))]
             devices::watch_devices,
-            #[cfg(target_os = "ios")]
+            #[cfg(target_vendor = "apple")]
             devices::microphone_access,
             #[cfg(target_os = "ios")]
             devices::open_microphone_settings,
@@ -653,7 +653,7 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
         .setup(|app, api| {
             app.manage(Engine::default());
             register_android_plugin(app, &api)?;
-            #[cfg(target_os = "ios")]
+            #[cfg(not(target_os = "android"))]
             app.manage(devices::Watched::default());
             #[cfg(target_vendor = "apple")]
             app.manage(now_playing::SharedCard::default());
