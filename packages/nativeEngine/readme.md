@@ -212,12 +212,15 @@ on three threads of its own beside the platform's audio thread:
   layout of the tracks than the one `control` holds, after a project or the
   takes changed during the read, is never put;
 - the messenger's: `messenger::Messenger` posts the events to the page every
-  5 ms, the clock of the output every 100 ms and with the report of a return,
-  and a failure for a fault, for words lost with it and for a track or page the
-  engine refused. The output's thread leaves it the clock and the report under
-  one lock, so the page never reads a clock on the wrong side of a return. It
-  sleeps and is never parked: on Windows a park with a timeout ends on a tick of
-  the system's timer, after 16 ms, and a seek waits for two of them.
+  5 ms, the clock of the output every 100 ms, with the report of a return, and at
+  once when it is over 5 ms off the line of the last one, and a failure for a
+  fault, for words lost with it and for a track or page the engine refused. A clock
+  can leave its line right after a stream starts: the OnePlus 9RT gives its first
+  position 21 ms early and stands there for 20 ms. The output's thread leaves the
+  messenger the clock and the report under one lock, so the page never reads a
+  clock on the wrong side of a return. It sleeps and is never parked: on Windows a
+  park with a timeout ends on a tick of the system's timer, after 16 ms, and a seek
+  waits for two of them.
 
 The commands, the mount and the takes come from the page through the Tauri
 commands of `packages/app`, on the threads those run on.
@@ -487,10 +490,10 @@ call into the platform's interface, and `lib.rs` names it `System`:
   another. One that the platform refuses is the last of its stream: the old
   buffer plays on, and only the log is told.
 - `REST` is how long after the last frame was heard the stream is closed until the
-  next Play, and `None`, which Android has, keeps it open. Windows and macOS have
-  30 s: an open stream keeps the laptop awake, and opening one takes 70 to 500 ms
-  on Windows and 60 to 110 ms on a Mac, which a Play after a shorter pause does
-  not pay. iOS has
+  next Play, and `None` keeps it open. Android, Windows and macOS have 30 s: an
+  open stream keeps the phone or the laptop awake, and opening one takes 100 to
+  160 ms on a phone, 70 to 500 ms on Windows and 60 to 110 ms on a Mac, which a
+  Play after a shorter pause does not pay. iOS has
   `Duration::ZERO`, since an open stream takes the sound from the other apps there: the
   engine starts without one, a stream that is lost while nothing plays is not opened
   again before a Play, and a pause ends the attempts to open one. The player goes on
@@ -511,6 +514,9 @@ shared one with a count of two channels, and last the same without low latency.
 A stream starts with at least 6 ms of buffer, at least two bursts: the Galaxy S24
 Ultra wakes its audio thread up to 5.5 ms late now and then, which the two
 bursts of 2 ms of its MMAP stream did not cover.
+A position timed before the stream started counts as none: after a silence the
+OnePlus 9RT first answers a new stream with the last time of the output from
+before its standby, seconds old.
 Since a data callback can come after `AAudioStream_close` returned, what it reads
 is never freed and gives silence from then on.
 AAudio disconnects a stream both when its device goes and when another output takes
