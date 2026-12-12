@@ -39,7 +39,9 @@ const takeEndedSchema = z.object({
   type: z.literal('takeEnded'),
   takeId: z.string(),
   kept: z.enum(['recording', 'unsaved', 'nothing']),
-  refusal: z.enum(['busy', 'failed', 'ended', 'microphone']).optional(),
+  refusal: z
+    .enum(['busy', 'failed', 'ended', 'microphone', 'output'])
+    .optional(),
   lostSeconds: z.number(),
 });
 
@@ -47,7 +49,7 @@ const loopTryEndedSchema = z.object({
   type: z.literal('loopTryEnded'),
   takeId: z.string(),
   startFrame: z.number().optional(),
-  refusal: z.enum(['ended', 'microphone']).optional(),
+  refusal: z.enum(['ended', 'microphone', 'output']).optional(),
   lostSeconds: z.number(),
 });
 

@@ -15,10 +15,11 @@ import {
   type EngineOutputVolume,
   getRecordingLatencyFrameCount,
   isPlaying,
+  isRecording,
 } from '../state.js';
 import { type CalibrationAudio } from './audio.js';
 import { createLatencyCorrection } from './correction.js';
-import { createCalibrationDevices } from './devices.js';
+import { createCalibrationDevices, type OutputChange } from './devices.js';
 import { applyInputLatencyEstimate } from './estimate.js';
 import { clampRecordingLatencyFrameCount } from './limits.js';
 import { measureRecordingLatency } from './measurement.js';
@@ -37,6 +38,23 @@ const stopActivePlayback = async (
   if (isPlaying(store.get())) {
     await player.stop();
   }
+};
+
+const followOutputChange = async (
+  store: Store<EngineStoreState>,
+  player: EnginePlayer,
+  change: OutputChange,
+) => {
+  const recording = isRecording(store.get());
+  if (change === 'takenOver' && !recording) {
+    return;
+  }
+  if (recording) {
+    store.update((draft) => {
+      draft.takeRefusal = 'output';
+    });
+  }
+  await stopActivePlayback(store, player);
 };
 
 export type EngineCalibration = {
@@ -97,10 +115,14 @@ export const createEngineCalibration = (
     store,
     audioOutput,
     audioSession,
-    onInitialDevicePair: restore,
+    onDevicePairShown: restore,
     onDeviceLost: restore,
-    onActiveDeviceChanged: (devicePairKey) => {
-      void stopActivePlayback(store, getPlayer());
+    onActiveDeviceChanged: (devicePairKey, outputChange) => {
+      if (outputChange === undefined) {
+        void stopActivePlayback(store, getPlayer());
+      } else if (!audioOutput.decidesOutputChanges) {
+        void followOutputChange(store, getPlayer(), outputChange);
+      }
       restore(devicePairKey);
     },
   });
@@ -237,7 +259,7 @@ export const createEngineCalibration = (
       store.update((draft) => {
         draft.calibrationError = undefined;
       });
-      await stopActivePlayback(store, getPlayer());
+      await followOutputChange(store, getPlayer(), 'takenOver');
       try {
         await audioOutput.setDeviceId(deviceId);
         store.update((draft) => {

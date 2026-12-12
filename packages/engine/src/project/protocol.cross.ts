@@ -11,7 +11,7 @@ export type CapturedPreview = {
   samples: Float32Array<ArrayBuffer>;
 };
 
-export type TakeRefusal = 'busy' | 'failed' | 'ended' | 'microphone';
+export type TakeRefusal = 'busy' | 'failed' | 'ended' | 'microphone' | 'output';
 
 export type HostedTakeStart = LiveTakeStart & {
   projectId: number;

@@ -137,10 +137,12 @@ impl Native {
         let shared = Arc::new(Shared::default());
         let (orders, received) = mpsc::channel();
         let (report, accepted) = mpsc::channel();
+        let (takes, ordered) = mpsc::channel();
         let control = OutputThread {
             audio: AudioThread::new(engine.callback),
             shared: Arc::clone(&shared),
             page: Arc::clone(&page),
+            takes: takes.clone(),
         };
         let output = thread::Builder::new()
             .name("musetric-output".to_owned())
@@ -161,7 +163,6 @@ impl Native {
             failures: Arc::new(PageFailures(Arc::clone(&page))),
         };
         let loader = Loader::new(feed, received, SAMPLE_RATE);
-        let (takes, ordered) = mpsc::channel();
         let microphone = Arc::new(Microphone::new(
             Arc::clone(&data),
             Arc::clone(&shared),
@@ -477,7 +478,11 @@ fn spawn(name: &str, run: impl FnOnce() + Send + 'static) -> Result<JoinHandle<(
 impl Drop for Native {
     fn drop(&mut self) {
         let (ended, told) = mpsc::channel();
-        if self.takes.send(TakeOrder::Cut(Cut::Closing, ended)).is_ok() {
+        if self
+            .takes
+            .send(TakeOrder::Cut(Cut::Closing, Some(ended)))
+            .is_ok()
+        {
             told.recv_timeout(END_LIMIT).ok();
         }
         self.microphone.close_any().ok();

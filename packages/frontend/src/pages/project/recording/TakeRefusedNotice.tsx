@@ -22,6 +22,7 @@ export const TakeRefusedNotice: FC = () => {
       {reason === 'failed' && t('pages.project.take.refused.failed')}
       {reason === 'ended' && t('pages.project.take.refused.ended')}
       {reason === 'microphone' && t('pages.project.take.refused.microphone')}
+      {reason === 'output' && t('pages.project.take.refused.output')}
     </Alert>
   );
 };

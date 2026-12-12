@@ -152,6 +152,21 @@ fn stops_for_an_output_that_became_slower_than_the_round_trip() {
 }
 
 #[test]
+fn stops_with_the_song_for_an_output_that_is_lost_and_keeps_the_microphone() {
+    let session = record::<57>();
+    STAGE[57].lose_output();
+    assert_eq!(session.shelf.report().cut, Some(Cut::Output));
+    let stopped = wait_for("the song to stop", || session.stopped_at());
+    let sung = session.sung_to();
+    assert!(
+        sung >= stopped - 128.0,
+        "stopped at {stopped}, sung to {sung}"
+    );
+    let lost = session.studio.lost.recv_timeout(Duration::from_millis(500));
+    assert!(lost.is_err(), "the microphone stays open");
+}
+
+#[test]
 fn stops_for_a_page_that_is_silent_for_ten_seconds() {
     let opened = Instant::now();
     let session = record::<19>();

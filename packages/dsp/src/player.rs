@@ -275,6 +275,11 @@ impl Player {
         self.held.lost
     }
 
+    #[must_use]
+    pub const fn records(&self) -> bool {
+        self.recording.active()
+    }
+
     pub const fn lose_output(&mut self) {
         self.held.lost = true;
         self.fade.mute();

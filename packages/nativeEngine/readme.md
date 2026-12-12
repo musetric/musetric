@@ -163,13 +163,24 @@ on three threads of its own beside the platform's audio thread:
   again by the same attempts, until one sounds; after 2 s without sound it
   begins no other. A stream that sounds for less than 2 s does not start them
   anew, but after the first such one in a row it tries once in any case.
+  Before it opens another, it asks the platform what became of the output
+  (`Output::change`), as
+  [player.md](https://github.com/musetric/headquarters/blob/main/player.md)
+  wants ([#1683](https://github.com/musetric/musetric/issues/1683)): for an
+  output that is gone, a song that plays stops where it was heard, so none of it
+  reaches the output that comes next, the page hears of the stop at once, before
+  another output opens, and the next Play goes to that one. A take
+  that runs stops the song for any loss and is cut (`Cut::Output`), since it was
+  timed through the old output. Otherwise the song follows the output that took
+  over, or the one the platform could not tell about.
   Meanwhile it plays the player to nobody: the song waits where it was rendered
   to, so what the old stream still held is not heard, the output's time goes on,
   and the commands are taken except while the platform opens a stream. An
   attempt plays silence until it is kept. Then the song starts a new line of the
   playhead from where it waited, by the new output's delay. The page hears which
-  path the sound came back through and after how long, and then the output's
-  clock at once, since the report makes it forget what it read of the old one.
+  path the sound came back through and after how long, or for a song that
+  stopped, that the output opened again, and then the output's clock at once,
+  since the report makes it forget what it read of the old one.
   If none sounded, a song that was playing is paused at its place and the page
   is told; nothing is opened then until the next Play, the page's or the
   system's, which has 2 s of its own. A platform that has a `REST` gets there
@@ -353,13 +364,12 @@ gap. The take is whole to its last frame whatever ends it:
   is its answer. An absent page's microphone without a take is closed;
 - a store that shut (`Cut::Host`) or has more than 10 s waiting (`Cut::Store`);
 - an output that became slower than the round trip of the take for half a second
-  (`Cut::Output`), since the take would miss its end;
+  (`Cut::Output`), since the take would miss its end, and one that is lost while
+  the take runs, at once and before another opens;
 - a fault of the engine (`Cut::Engine`), and an engine that closes
   (`Cut::Closing`), which waits up to 2 s for its take.
 
-A cut stops the song too, and the store has what was sung until then. An output
-that is lost and does not come back cuts nothing: its take ends at the next Play
-or when the engine closes. The gain of
+A cut stops the song too, and the store has what was sung until then. The gain of
 the recording, `Native::set_input_gain`, stands after the phone's processing and
 moves to its new value within a quantum.
 
@@ -413,6 +423,11 @@ call into the platform's interface, and `lib.rs` names it `System`:
   the platform's code or one of the module's own, never 0. A code that `reopens`
   names, as when the iPhone's microphone joins its unit, opens the same attempt
   again rather than the next.
+- `change` tells by the code of a loss what became of the output:
+  `OutputChange::Gone` when it is no more, `TakenOver` when another took its
+  place while it is still there, as when the user or the system chose another,
+  and `Unknown`, which every platform answers until it tells more. The song stops
+  for the first and follows the others.
 - A `Position` says which frame of the stream is heard at which moment of the
   platform's monotonic clock, the one `clock_nanos` reads, and how many frames were
   written by when. It goes on while only silence is rendered, and every frame it
