@@ -245,17 +245,19 @@ impl Callback {
             self.give_back(Returned::Monitor(Some(leaving)));
         }
         #[cfg(feature = "measure")]
-        let level = if self.failed {
-            0.0
-        } else {
-            self.monitor_level * self.gain
-        };
+        let loudness = if self.failed { 0.0 } else { self.gain };
         #[cfg(not(feature = "measure"))]
-        let level = if self.failed { 0.0 } else { self.monitor_level };
+        let loudness = if self.failed { 0.0 } else { 1.0 };
+        let level = self.monitor_level * loudness;
+        let takes = self.player.records();
         let Some(monitor) = &mut self.monitor else {
             return;
         };
-        let mixed = panic::catch_unwind(AssertUnwindSafe(|| monitor.mix(frames, level, reverb)));
+        let mixed = panic::catch_unwind(AssertUnwindSafe(|| {
+            monitor.follow_take(takes);
+            monitor.play_probe(frames, loudness);
+            monitor.mix(frames, level, reverb);
+        }));
         if mixed.is_err() {
             monitor.fail();
             let spent = self.monitor.take();

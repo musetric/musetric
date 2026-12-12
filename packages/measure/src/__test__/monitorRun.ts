@@ -10,6 +10,8 @@ const monitoringStatusSchema = z.object({
       output: z.string().optional(),
       delayMs: z.number().optional(),
       mostMs: z.number().optional(),
+      couplingDb: z.number().optional(),
+      mostLevel: z.number().optional(),
       reason: z.string().optional(),
     })
     .optional(),

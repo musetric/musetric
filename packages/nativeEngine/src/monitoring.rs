@@ -5,7 +5,7 @@ use std::{
     panic::{self, AssertUnwindSafe},
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -15,7 +15,10 @@ mod loudness;
 #[cfg(feature = "measure")]
 mod stall;
 
-use musetric_dsp::reverb::Level;
+use musetric_dsp::{
+    feedback::{self, Coupling, LONG_PROBE_FRAMES, MOST_DELAY_FRAMES, PROBE_FRAMES, Verdict},
+    reverb::{self, Level},
+};
 
 use crate::{
     capture::{Reader, Run},
@@ -41,6 +44,10 @@ const STANDSTILL: Duration = Duration::from_millis(100);
 const TRIES: usize = 3;
 const BEHIND_BURSTS: i64 = 4;
 const MOST_REOPENINGS: usize = 10;
+const PROBE_PAUSE: Duration = Duration::from_secs(1);
+const NOISE_PAUSE: Duration = Duration::from_secs(3);
+const MOST_NOISE_PAUSE: Duration = Duration::from_secs(30);
+const PROBE_PATIENCE: Duration = Duration::from_secs(3);
 const REOPENINGS_WINDOW: Duration = Duration::from_secs(60);
 const POISONED: &str = "the native engine's state is poisoned";
 const CLOSED: &str = "monitoring was closed while it opened";
@@ -48,6 +55,7 @@ const BROKEN: &str = "the thread of monitoring failed";
 const SILENT: &str = "the output does not play, and the voice has nowhere to go";
 const UNHEARD: &str = "the voice is not heard, so there is nothing to measure";
 const UNASKED: &str = "no measuring of the voice began";
+const UNPROBED: &str = "the output did not play the probe of the loop through the microphone";
 const UNTIMED: &str =
     "the microphone or the output gives no timestamps, and the delay of the voice is unknown";
 
@@ -56,6 +64,7 @@ pub enum OutputKind {
     Speaker,
     Wired,
     Usb,
+    UsbHeadset,
     Bluetooth,
     Hdmi,
     Other,
@@ -63,7 +72,11 @@ pub enum OutputKind {
 
 impl OutputKind {
     const fn is_headphones(self) -> bool {
-        matches!(self, Self::Wired | Self::Usb)
+        matches!(self, Self::Wired | Self::Usb | Self::UsbHeadset)
+    }
+
+    const fn is_probed(self) -> bool {
+        matches!(self, Self::Usb)
     }
 
     const fn describe(self) -> &'static str {
@@ -71,6 +84,7 @@ impl OutputKind {
             Self::Speaker => "the speaker",
             Self::Wired => "wired headphones",
             Self::Usb => "a USB device",
+            Self::UsbHeadset => "a USB headset",
             Self::Bluetooth => "Bluetooth",
             Self::Hdmi => "HDMI",
             Self::Other => "an output of another kind",
@@ -87,6 +101,14 @@ pub enum Refusal {
         most_frames: f64,
     },
     Untimed,
+    Feedback {
+        coupling_db: f32,
+        most_level: f32,
+    },
+    Noise {
+        most_level: f32,
+    },
+    Take,
     Failed(String),
 }
 
@@ -98,6 +120,17 @@ impl Refusal {
     fn is_like(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Output(mine), Self::Output(theirs)) => mine == theirs,
+            (
+                Self::Feedback {
+                    most_level: mine, ..
+                },
+                Self::Feedback {
+                    most_level: theirs, ..
+                },
+            )
+            | (Self::Noise { most_level: mine }, Self::Noise { most_level: theirs }) => {
+                mine.to_bits() == theirs.to_bits()
+            }
             _ => mem::discriminant(self) == mem::discriminant(other),
         }
     }
@@ -122,6 +155,19 @@ impl fmt::Display for Refusal {
                 milliseconds(*most_frames)
             ),
             Self::Untimed => formatter.write_str(UNTIMED),
+            Self::Feedback {
+                coupling_db,
+                most_level,
+            } => write!(
+                formatter,
+                "the microphone hears the output at {coupling_db:.1} dB, and above a level of {most_level:.2} the voice would howl"
+            ),
+            Self::Noise { most_level } => write!(
+                formatter,
+                "the microphone hears too much noise to tell whether the voice would howl above a level of {most_level:.2}"
+            ),
+            Self::Take => formatter
+                .write_str("no probe may sound into a take, so the voice waits for its end"),
         }
     }
 }
@@ -180,6 +226,7 @@ pub struct MonitoringState {
     pub latency_frames: Option<f64>,
     pub muted: Option<Refusal>,
     pub reopenings: u32,
+    pub coupling: Option<Coupling>,
     pub counts: MonitorCounts,
     #[cfg(feature = "measure")]
     pub levels: VoiceLevels,
@@ -197,9 +244,36 @@ struct Simulated {
     stall: Arc<Mutex<Option<u64>>>,
 }
 
+struct Asked {
+    level: AtomicU32,
+    reverb: AtomicU32,
+}
+
+impl Asked {
+    fn new() -> Self {
+        Self {
+            level: AtomicU32::new(1.0_f32.to_bits()),
+            reverb: AtomicU32::new(0.0_f32.to_bits()),
+        }
+    }
+
+    fn level(&self) -> f32 {
+        f32::from_bits(self.level.load(Ordering::Acquire))
+    }
+
+    fn rise(&self) -> f32 {
+        1.0 + f32::from_bits(self.reverb.load(Ordering::Acquire)) * reverb::LOUDEST_WET
+    }
+
+    fn reach(&self) -> f32 {
+        self.level() * self.rise()
+    }
+}
+
 pub struct Monitoring {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
+    asked: Arc<Asked>,
     state: Arc<Mutex<MonitoringState>>,
     listening: Arc<Mutex<Option<Listening>>>,
     worker: Worker,
@@ -212,6 +286,7 @@ impl Monitoring {
         Self {
             data,
             shared,
+            asked: Arc::new(Asked::new()),
             state: Arc::default(),
             listening: Arc::default(),
             worker: Worker::default(),
@@ -247,6 +322,7 @@ impl Monitoring {
     ) -> Result<OpenedMonitoring, Refusal> {
         let data = Arc::clone(&self.data);
         let shared = Arc::clone(&self.shared);
+        let asked = Arc::clone(&self.asked);
         let state = Arc::clone(&self.state);
         let listening = Arc::clone(&self.listening);
         #[cfg(feature = "measure")]
@@ -257,6 +333,7 @@ impl Monitoring {
                     data,
                     gate: Arc::new(Gate::new(Arc::clone(&shared))),
                     shared,
+                    asked,
                     state,
                     listening,
                     closing,
@@ -280,7 +357,9 @@ impl Monitoring {
         let mut data = self.data.lock().map_err(|_| POISONED)?;
         data.control
             .set_monitor_level(level)
-            .map_err(|refused| refused.to_string())
+            .map_err(|refused| refused.to_string())?;
+        self.asked.level.store(level.to_bits(), Ordering::Release);
+        Ok(())
     }
 
     pub fn set_reverb(&self, level: f32) -> Result<(), String> {
@@ -288,7 +367,9 @@ impl Monitoring {
         let mut data = self.data.lock().map_err(|_| POISONED)?;
         data.control
             .set_monitor_reverb(reverb)
-            .map_err(|refused| refused.to_string())
+            .map_err(|refused| refused.to_string())?;
+        self.asked.reverb.store(level.to_bits(), Ordering::Release);
+        Ok(())
     }
 
     pub fn start_listening(&self) -> Result<(), String> {
@@ -361,9 +442,36 @@ struct Ask {
     simulated_route: Arc<Mutex<Option<OutputKind>>>,
 }
 
+struct Began<F> {
+    voice: Voice<F>,
+    kind: OutputKind,
+    latency_frames: f64,
+    probed: Option<Probed>,
+    verdict: Result<(), Refusal>,
+}
+
+#[derive(Clone, Copy)]
+struct Probed {
+    opening: u64,
+    coupling: Coupling,
+    reach: f32,
+    at: Instant,
+    unsure: u32,
+}
+
+impl Probed {
+    fn pause(&self) -> Duration {
+        match self.unsure {
+            0 => PROBE_PAUSE,
+            times => MOST_NOISE_PAUSE.min(NOISE_PAUSE * 2_u32.saturating_pow(times - 1)),
+        }
+    }
+}
+
 struct Followed {
     started: Option<Started>,
-    routed: Option<(u64, Result<(), Refusal>)>,
+    routed: Option<(u64, Result<OutputKind, Refusal>)>,
+    probed: Option<Probed>,
     written: f64,
     moved_at: Instant,
     behind_since: Option<Instant>,
@@ -434,6 +542,7 @@ enum Parted {
 struct MonitorThread {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
+    asked: Arc<Asked>,
     state: Arc<Mutex<MonitoringState>>,
     listening: Arc<Mutex<Option<Listening>>>,
     gate: Arc<Gate>,
@@ -526,14 +635,17 @@ impl MonitorThread {
         let mut answered = false;
         loop {
             match self.begin::<F>(ask, &started) {
-                Ok((voice, latency_frames)) => {
-                    let heard = OpenedMonitoring::Heard {
-                        granted: voice.input.granted().clone(),
-                        latency_frames,
+                Ok(began) => {
+                    let opened = match &began.verdict {
+                        Ok(()) => OpenedMonitoring::Heard {
+                            granted: began.voice.input.granted().clone(),
+                            latency_frames: began.latency_frames,
+                        },
+                        Err(refusal) => OpenedMonitoring::Muted(refusal.clone()),
                     };
-                    self.tell_opened(ask, heard, answered);
+                    self.tell_opened(ask, opened, answered);
                     answered = true;
-                    match self.follow(voice, ask, started) {
+                    match self.follow(began, ask, started) {
                         Parted::Ended(reason) => return reason,
                         Parted::Muted(now) => started = now,
                     }
@@ -562,7 +674,16 @@ impl MonitorThread {
             OpenedMonitoring::Heard { latency_frames, .. } if answered => {
                 self.tell_heard(ask, Some(latency_frames), None);
             }
-            _ => {
+            OpenedMonitoring::Muted(refusal) if answered => {
+                self.tell_heard(ask, None, Some(refusal));
+            }
+            OpenedMonitoring::Muted(refusal) => {
+                self.note(|state| state.muted = Some(refusal.clone()));
+                self.report
+                    .send(Ok(Ok(OpenedMonitoring::Muted(refusal))))
+                    .ok();
+            }
+            OpenedMonitoring::Heard { .. } => {
                 self.report.send(Ok(Ok(opened))).ok();
             }
         }
@@ -654,13 +775,9 @@ impl MonitorThread {
         Ok(())
     }
 
-    fn begin<F: FastInput>(
-        &self,
-        ask: &Ask,
-        started: &Started,
-    ) -> Result<(Voice<F>, f64), Refusal> {
-        route_of(ask, started)?;
-        let voice = self.open_timed::<F>(ask).map_err(Refusal::Failed)?;
+    fn begin<F: FastInput>(&self, ask: &Ask, started: &Started) -> Result<Began<F>, Refusal> {
+        let kind = route_of(ask, started)?;
+        let mut voice = self.open_timed::<F>(ask).map_err(Refusal::Failed)?;
         let latency_frames = match self.latency_of(&voice, ask) {
             Ok(found) => found,
             Err(reason) => {
@@ -668,9 +785,151 @@ impl MonitorThread {
                 return Err(reason);
             }
         };
-        self.gate.open_for(started.opening);
+        let (probed, verdict) = if kind.is_probed() {
+            match self.probed_for(&mut voice, started.opening, None) {
+                Ok(found) => (Some(found), self.loop_of(&found)),
+                Err(Refusal::Take) => (None, Err(Refusal::Take)),
+                Err(reason) => {
+                    self.take_back(voice);
+                    return Err(reason);
+                }
+            }
+        } else {
+            (None, Ok(()))
+        };
+        if verdict.is_ok() {
+            self.gate.open_for(started.opening);
+        }
         self.note(|state| state.latency_frames = Some(latency_frames));
-        Ok((voice, latency_frames))
+        Ok(Began {
+            voice,
+            kind,
+            latency_frames,
+            probed,
+            verdict,
+        })
+    }
+
+    fn probe<F: FastInput>(&self, voice: &mut Voice<F>) -> Result<(Coupling, f32), Refusal> {
+        self.gate.close();
+        let reach = self.asked.reach();
+        let quiet = self.hear_loop(voice, PROBE_FRAMES, 1.0)?;
+        let coupling = match quiet.louder_for(reach) {
+            Some(loudness) => self.hear_loop(voice, LONG_PROBE_FRAMES, loudness)?,
+            None => quiet,
+        };
+        self.note(|state| state.coupling = Some(coupling));
+        Ok((coupling, reach))
+    }
+
+    fn hear_loop<F: FastInput>(
+        &self,
+        voice: &mut Voice<F>,
+        frames: usize,
+        loudness: f32,
+    ) -> Result<Coupling, Refusal> {
+        let mut played = feedback::probe(SAMPLE_RATE, frames);
+        for sample in &mut played {
+            *sample *= loudness;
+        }
+        let mut heard = Vec::with_capacity(frames + 2 * MOST_DELAY_FRAMES);
+        voice.watch.listen(true);
+        voice.watch.take_listened(|_| {});
+        let heard_all = if voice.watch.probe(&played) < played.len() {
+            Err(Refusal::Failed(UNPROBED.to_owned()))
+        } else {
+            self.hear_probe(voice, &mut heard)
+        };
+        voice.watch.listen(false);
+        heard_all?;
+        feedback::coupling(&played, &heard, SAMPLE_RATE)
+            .map_err(|error| Refusal::Failed(error.to_string()))
+    }
+
+    fn hear_probe<F: FastInput>(
+        &self,
+        voice: &mut Voice<F>,
+        heard: &mut Vec<f32>,
+    ) -> Result<(), Refusal> {
+        let began = Instant::now();
+        let mut played_at = None;
+        loop {
+            self.wait(PERIOD).map_err(Refusal::Failed)?;
+            if voice.watch.is_probe_cut() {
+                return Err(Refusal::Take);
+            }
+            voice
+                .watch
+                .take_listened(|samples| heard.extend_from_slice(samples));
+            if played_at.is_none() && !voice.watch.probes() {
+                played_at = Some(heard.len());
+            }
+            if played_at.is_some_and(|at| heard.len() >= at + MOST_DELAY_FRAMES) {
+                return Ok(());
+            }
+            if began.elapsed() >= PROBE_PATIENCE {
+                return Err(Refusal::Failed(UNPROBED.to_owned()));
+            }
+        }
+    }
+
+    fn loop_of(&self, probed: &Probed) -> Result<(), Refusal> {
+        let coupling = probed.coupling;
+        let most_level = coupling.most_reach() / self.asked.rise();
+        match coupling.verdict(self.asked.reach()) {
+            Verdict::Safe => Ok(()),
+            Verdict::Unsure => Err(Refusal::Noise { most_level }),
+            Verdict::Loop => Err(Refusal::Feedback {
+                coupling_db: feedback::decibels(coupling.bound),
+                most_level,
+            }),
+        }
+    }
+
+    fn probed_for<F: FastInput>(
+        &self,
+        voice: &mut Voice<F>,
+        opening: u64,
+        known: Option<Probed>,
+    ) -> Result<Probed, Refusal> {
+        let held = known.filter(|probed| probed.opening == opening);
+        if let Some(probed) = held.filter(|probed| !self.probes_again(probed)) {
+            return Ok(probed);
+        }
+        let found = if voice.watch.is_taking() {
+            Err(Refusal::Take)
+        } else {
+            self.probe(voice)
+        };
+        match (found, held) {
+            (Ok((coupling, reach)), _) => Ok(Probed {
+                opening,
+                coupling,
+                reach,
+                at: Instant::now(),
+                unsure: match coupling.verdict(reach) {
+                    Verdict::Unsure => held.map_or(0, |probed| probed.unsure) + 1,
+                    Verdict::Safe | Verdict::Loop => 0,
+                },
+            }),
+            (Err(Refusal::Take), Some(probed)) => Ok(probed),
+            (Err(_), Some(probed)) => Ok(Probed {
+                at: Instant::now(),
+                unsure: probed.unsure + 1,
+                ..probed
+            }),
+            (Err(reason), None) => Err(reason),
+        }
+    }
+
+    fn probes_again(&self, probed: &Probed) -> bool {
+        let reach = self.asked.reach();
+        let asks = match probed.coupling.verdict(reach) {
+            Verdict::Safe => false,
+            Verdict::Loop => reach > probed.reach,
+            Verdict::Unsure => true,
+        };
+        asks && probed.at.elapsed() >= probed.pause()
     }
 
     fn open_timed<F: FastInput>(&self, ask: &Ask) -> Result<Voice<F>, String> {
@@ -783,17 +1042,25 @@ impl MonitorThread {
         Ok(found)
     }
 
-    fn follow<F: FastInput>(&self, first: Voice<F>, ask: &Ask, started: Started) -> Parted {
+    fn follow<F: FastInput>(&self, began: Began<F>, ask: &Ask, started: Started) -> Parted {
+        let Began {
+            voice: first,
+            kind,
+            probed,
+            verdict,
+            ..
+        } = began;
         let mut voice = first;
         let mut followed = Followed {
-            routed: Some((started.opening, Ok(()))),
+            routed: Some((started.opening, Ok(kind))),
+            probed,
             started: Some(started),
             written: self.written(),
             moved_at: Instant::now(),
             behind_since: None,
             played: 0,
             reopened: VecDeque::with_capacity(MOST_REOPENINGS + 1),
-            heard: true,
+            heard: verdict.is_ok(),
             #[cfg(feature = "measure")]
             silence: Silence::default(),
         };
@@ -815,13 +1082,13 @@ impl MonitorThread {
             });
             #[cfg(feature = "measure")]
             self.stall(&voice);
-            self.follow_output(&voice, ask, &mut followed);
+            self.follow_output(&mut voice, ask, &mut followed);
             if let Some(now) = followed.muted_by_route() {
                 self.take_back(voice);
                 return Parted::Muted(now);
             }
-            if !followed.heard {
-                self.judge(&voice, ask, &mut followed);
+            if !followed.heard || self.loops(&followed) {
+                self.judge(&mut voice, ask, &mut followed);
             }
             if !self.needs_reopening(&voice, &mut followed) {
                 continue;
@@ -843,7 +1110,7 @@ impl MonitorThread {
                 Err(reason) => return Parted::Ended(Some(reason)),
             }
             followed.played = 0;
-            self.judge(&voice, ask, &mut followed);
+            self.judge(&mut voice, ask, &mut followed);
         }
     }
 
@@ -904,7 +1171,19 @@ impl MonitorThread {
         true
     }
 
-    fn follow_output<F: FastInput>(&self, voice: &Voice<F>, ask: &Ask, followed: &mut Followed) {
+    fn loops(&self, followed: &Followed) -> bool {
+        followed
+            .probed
+            .as_ref()
+            .is_some_and(|probed| self.loop_of(probed).is_err())
+    }
+
+    fn follow_output<F: FastInput>(
+        &self,
+        voice: &mut Voice<F>,
+        ask: &Ask,
+        followed: &mut Followed,
+    ) {
         let started = self.started();
         if started == followed.started {
             return;
@@ -913,16 +1192,26 @@ impl MonitorThread {
         self.judge(voice, ask, followed);
     }
 
-    fn judge<F: FastInput>(&self, voice: &Voice<F>, ask: &Ask, followed: &mut Followed) {
-        let Some(now) = followed.started.as_ref() else {
+    fn judge<F: FastInput>(&self, voice: &mut Voice<F>, ask: &Ask, followed: &mut Followed) {
+        let Some(now) = followed.started.clone() else {
             return;
         };
         let routed = match followed.routed.take() {
             Some((opening, verdict)) if opening == now.opening => verdict,
-            _ => route_of(ask, now),
+            _ => route_of(ask, &now),
         };
         followed.routed = Some((now.opening, routed.clone()));
-        let verdict = routed.and_then(|()| self.latency_of(voice, ask));
+        let verdict = routed.and_then(|kind| {
+            followed.probed = if kind.is_probed() {
+                Some(self.probed_for(voice, now.opening, followed.probed)?)
+            } else {
+                None
+            };
+            if let Some(probed) = &followed.probed {
+                self.loop_of(probed)?;
+            }
+            self.latency_of(voice, ask)
+        });
         followed.heard = verdict.is_ok();
         match verdict {
             Ok(latency_frames) => {
@@ -966,11 +1255,11 @@ impl MonitorThread {
     }
 }
 
-fn route_of(ask: &Ask, started: &Started) -> Result<(), Refusal> {
+fn route_of(ask: &Ask, started: &Started) -> Result<OutputKind, Refusal> {
     #[cfg(feature = "measure")]
     if let Some(kind) = ask.simulated_route.lock().ok().and_then(|held| *held) {
         return if kind.is_headphones() {
-            Ok(())
+            Ok(kind)
         } else {
             Err(Refusal::Output(kind))
         };
@@ -987,7 +1276,7 @@ fn route_of(ask: &Ask, started: &Started) -> Result<(), Refusal> {
         ))
     })?;
     match asked {
-        Some(kind) if kind.is_headphones() => Ok(()),
+        Some(kind) if kind.is_headphones() => Ok(kind),
         Some(kind) => Err(Refusal::Output(kind)),
         None => Err(Refusal::UnknownOutput(format!(
             "the output {device_id} is of no known kind"

@@ -22,7 +22,7 @@ type MeasureCommand =
   | 'monitor';
 
 type MonitoringOutput =
-  'speaker' | 'wired' | 'usb' | 'bluetooth' | 'hdmi' | 'other';
+  'speaker' | 'wired' | 'usb' | 'usbHeadset' | 'bluetooth' | 'hdmi' | 'other';
 
 type MeasureRequest = {
   command: MeasureCommand;
@@ -117,7 +117,7 @@ options
   --no-signal                        delay: play no file, so that only the newest audio and the microphone's chunks are measured, silently
   --estimate                         timing, delay and sound: go on with the app's estimate of the latency where no calibration is stored
   --level <n>                        monitor: the level of the voice, 0 to 64 (default: 1)
-  --route <kind>                     monitor: answer this kind for every output instead of the phone, one of speaker, wired, usb, bluetooth, hdmi, other
+  --route <kind>                     monitor: answer this kind for every output instead of the phone, one of speaker, wired, usb, usbHeadset, bluetooth, hdmi, other
   --most-delay <ms>                  monitor: hear a voice up to this late instead of the app's 30 ms, for a phone whose voice the app refuses as late
   --stall <seconds>                  monitor: make the voice's input read late this many seconds after it opens, as a stall of the phone's DSP does
   --stall-ms <ms>                    monitor: how late the stalled input reads from then on (default: 65)`;
@@ -140,6 +140,7 @@ const monitoringOutputs: readonly MonitoringOutput[] = [
   'speaker',
   'wired',
   'usb',
+  'usbHeadset',
   'bluetooth',
   'hdmi',
   'other',
