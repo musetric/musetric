@@ -49,6 +49,7 @@ export type MeasureRequest = {
   noSignal: boolean;
   estimate: boolean;
   unheard: boolean;
+  over: boolean;
   seconds: number;
   cycles: number;
   seeks: number;

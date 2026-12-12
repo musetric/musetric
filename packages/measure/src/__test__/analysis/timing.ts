@@ -169,6 +169,7 @@ export type TimingResult = {
   tempo: number;
   heardClickCount: number;
   unheard?: string;
+  over?: boolean;
   playhead: ClickErrors;
   renderToSoundMs: number;
   take?: ClickErrors;
@@ -199,6 +200,7 @@ export const analyzeTiming = (run: TimingRun): TimingResult => {
     tempo: run.tempo,
     heardClickCount: heard.length,
     unheard: run.unheard,
+    over: run.over,
     playhead,
     renderToSoundMs: outputMs + playhead.median,
     take:

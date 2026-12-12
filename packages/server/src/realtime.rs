@@ -218,6 +218,12 @@ pub struct TakeStart {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TakeTap {
+    pub start_frame: u32,
+    pub offset: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TakeRefusal {
     Invalid,
     Busy,
@@ -296,7 +302,7 @@ async fn handle_text(
             true
         }
         "recording.finish" => {
-            finish_recording(channel, rooms, connection).await;
+            finish_recording(channel, rooms, connection, read_tap(event)).await;
             true
         }
         "recording.undo" | "recording.redo" => {
@@ -444,7 +450,12 @@ fn refuse_recording(rooms: &Rooms, connection: &mut Connection, session_id: Stri
     connection.refused = Some(session_id);
 }
 
-async fn finish_recording(channel: &mut Channel, rooms: &Rooms, connection: &mut Connection) {
+async fn finish_recording(
+    channel: &mut Channel,
+    rooms: &Rooms,
+    connection: &mut Connection,
+    tap: Option<TakeTap>,
+) {
     if let Some(refused) = connection.refused.take() {
         rooms.send_to(
             connection.project_id,
@@ -453,7 +464,20 @@ async fn finish_recording(channel: &mut Channel, rooms: &Rooms, connection: &mut
         );
         return;
     }
+    if let (Some(take), Some(found)) = (connection.take.as_mut(), tap) {
+        let _ = take.session.end_at_tap(found).await;
+    }
     finish_session(channel, rooms, connection).await;
+}
+
+fn read_tap(event: &serde_json::Map<String, Value>) -> Option<TakeTap> {
+    let tap = event.get("tap")?;
+    let start_frame = u32::try_from(read_integer(tap.get("startFrame")?)?).ok()?;
+    let offset = u32::try_from(read_integer(tap.get("offset")?)?).ok()?;
+    Some(TakeTap {
+        start_frame,
+        offset,
+    })
 }
 
 async fn handle_packet(
@@ -728,7 +752,7 @@ mod tests {
     };
 
     use super::{
-        HostedTake, InsertedTake, Rooms, TakeInsert, TakeStart, TakeState,
+        HostedTake, InsertedTake, Rooms, TakeInsert, TakeStart, TakeState, TakeTap,
         channel::{HEARTBEAT, Heartbeat},
         insert_take, packet, recover_takes_as_cut,
         rooms::{Begin, TIMING, Timing},
@@ -1721,6 +1745,102 @@ mod tests {
 
         let laid = composite_of(&storage, NOTE_SONG).await;
         for join in [6_000, 12_000] {
+            expect_note_through(&laid, join);
+        }
+    }
+
+    const STOP_TAP: usize = 12_000;
+
+    fn stopped_run(from: usize, frames: usize) -> Vec<f32> {
+        let mut samples = sung_run(from, frames);
+        samples[STOP_TAP - from..].fill(0.0);
+        samples
+    }
+
+    async fn sing_stopped(owner: &mut ClientSocket, from: usize, frames: usize) {
+        let start = u32::try_from(from).expect("a run starts inside the song");
+        sing(owner, start, &stopped_run(from, frames)).await;
+    }
+
+    fn tap_of(from: usize) -> TakeTap {
+        TakeTap {
+            start_frame: u32::try_from(from).expect("a run starts inside the song"),
+            offset: u32::try_from(STOP_TAP - from).expect("the tap lies inside the run"),
+        }
+    }
+
+    async fn stop_take(
+        owner: &mut ClientSocket,
+        listener: &mut ClientSocket,
+        session_id: &str,
+        from: usize,
+    ) {
+        let tapped = json!({ "startFrame": from, "offset": STOP_TAP - from });
+        send_json(owner, json!({ "type": "recording.finish", "tap": tapped })).await;
+        assert_eq!(receive_json(owner).await, finished(session_id, false));
+        assert_eq!(receive_json(listener).await, finished(session_id, false));
+        expect_changed([owner, listener], true, false).await;
+    }
+
+    #[tokio::test]
+    async fn ends_a_take_stopped_over_earlier_audio_where_stop_was_heard() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, NOTE_SONG).await;
+        sing_note(&mut owner, 2_000, 18_000).await;
+        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
+        restart_take(&mut owner, SECOND_TAKE).await;
+        sing_stopped(&mut owner, 6_000, 9_000).await;
+        stop_take(&mut owner, &mut listener, SECOND_TAKE, 6_000).await;
+
+        let laid = composite_of(&storage, NOTE_SONG).await;
+        for join in [6_000, STOP_TAP, 13_500, 15_000] {
+            expect_note_through(&laid, join);
+        }
+    }
+
+    #[tokio::test]
+    async fn keeps_the_tail_of_a_take_stopped_over_silence_to_the_cursor() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, NOTE_SONG).await;
+        sing_stopped(&mut owner, 6_000, 9_000).await;
+        stop_take(&mut owner, &mut listener, OWNER_TAKE, 6_000).await;
+
+        assert_eq!(
+            layout(&stored_pieces(&storage)),
+            [piece(RecordingLayer::Fresh, 6_000, 9_000)]
+        );
+    }
+
+    #[tokio::test]
+    async fn ends_a_take_left_on_the_disk_where_stop_was_heard() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let mut take =
+            Session::create(&storage, (1, 1), note_format(), Some(OWNER_TAKE.to_owned()))
+                .await
+                .expect("the take should open");
+        take.write_chunk(2_000, 0, &sung_run(2_000, 18_000))
+            .await
+            .expect("the run should reach the disk");
+        take.write_chunk(6_000, 0, &stopped_run(6_000, 9_000))
+            .await
+            .expect("the run should reach the disk");
+        take.end_at_tap(tap_of(6_000))
+            .await
+            .expect("the tap should reach the disk");
+        drop(take);
+
+        recover_takes(&storage).await;
+
+        let laid = composite_of(&storage, NOTE_SONG).await;
+        for join in [STOP_TAP, 13_500, 15_000] {
             expect_note_through(&laid, join);
         }
     }

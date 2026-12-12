@@ -9,8 +9,8 @@ pub use area::StorageFault;
 pub(crate) use area::{TakeArea, TakeAreas};
 pub(crate) use landing::{HEAD_FRAMES, Layer, find_shift};
 pub(crate) use manifest::{
-    ManifestRun, TakeManifest, has_left_takes, holds_take, recover_takes, remove_left_takes,
-    require_earlier_takes, save_left_takes, write_manifest,
+    ManifestRun, RunTap, TakeManifest, has_left_takes, holds_take, recover_takes,
+    remove_left_takes, require_earlier_takes, save_left_takes, write_manifest,
 };
 pub use store::TakeFormat;
 pub(crate) use store::{

@@ -8,7 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use musetric_dsp::player::{PlayerCommandKind, PlayerEventKind};
+use musetric_dsp::{
+    page_mix::FADE_FRAMES,
+    player::{PlayerCommandKind, PlayerEventKind},
+};
 use musetric_native_engine::take::{Cut, Gap, TakeReport};
 
 use crate::fake::{
@@ -784,4 +787,28 @@ fn raises_the_voice_by_the_gain_of_the_recording() {
     let steps = voice.windows(2).map(|pair| (pair[0] - pair[1]) / pair[0]);
     let steepest = steps.skip(1).fold(0.0, f64::max);
     assert!(steepest < 0.01, "it falls by {steepest} at once");
+}
+
+#[test]
+fn tells_the_store_where_the_singer_tapped_the_stop() {
+    let session = record::<76>();
+    session.shelf.wait_for_frames(12_000);
+    let stop = session
+        .studio
+        .send(PlayerCommandKind::Stop, &[2.0, 1.0, 0.0]);
+    stop.expect("the stop is sent");
+    wait_for("the song to stop", || session.stopped_at());
+    let flush = session.studio.send(PlayerCommandKind::FlushRecording, &[]);
+    flush.expect("the take ends");
+    let report = session.shelf.report();
+    let tap = report
+        .tap
+        .expect("the store hears where the stop was tapped");
+    let tapped = f64::from(tap.start_frame) + f64::from(tap.offset);
+    let before = session.sung_to() - tapped;
+    let heard_on = OUTPUT_LAG as f64 + FADE_FRAMES as f64;
+    assert!(
+        (before - heard_on).abs() <= 128.0,
+        "tapped {before} frames before the end, heard on for {heard_on}"
+    );
 }

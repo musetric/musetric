@@ -13,8 +13,8 @@ use crate::{
     publish::publish,
     recording::{
         area::StorageFault,
-        cross::{PcmCache, cross_runs, overlaps},
-        manifest::{TakeManifest, unsaved_recordings, write_manifest},
+        cross::{PcmCache, cross_runs, end_at_tap, overlaps},
+        manifest::{RunTap, TakeManifest, unsaved_recordings, write_manifest},
         plan::{PlannedPiece, base_pieces, fresh_pieces, keep_base, merge_fresh, plan_take},
     },
     storage::{Storage, read_database, write_database},
@@ -54,6 +54,7 @@ pub(crate) struct TakeRun {
 pub(crate) struct FinishedTake<'area> {
     pub(crate) area: &'area Path,
     pub(crate) runs: Vec<TakeRun>,
+    pub(crate) tap: Option<RunTap>,
     pub(crate) manifest: Option<TakeManifest>,
 }
 
@@ -515,8 +516,7 @@ async fn assemble_take(
     sample_rate: i64,
     below: &[&RecordingPiece],
 ) -> Result<(Vec<StagedBlob>, Vec<RecordingPiece>), BoxedError> {
-    let runs: Vec<RecordingPiece> = take.runs.iter().map(|run| run.piece.clone()).collect();
-    let planned = plan_take(&runs);
+    let mut runs: Vec<RecordingPiece> = take.runs.iter().map(|run| run.piece.clone()).collect();
     let mut pcm = PcmCache::new();
     for run in &take.runs {
         if let Some(samples) = read_pcm(run.blob.path()).await? {
@@ -528,12 +528,15 @@ async fn assemble_take(
         .copied()
         .filter(|piece| overlaps(piece, &runs))
         .collect();
+    let ended = end_at_tap(&mut runs, &mut pcm, take.tap.as_ref(), &overlapping);
+    let planned = plan_take(&runs);
     let below_ids = overlapping
         .iter()
         .map(|piece| piece.blob_id.clone())
         .collect();
     let below_pcm = load_pcm(storage, below_ids).await?;
-    let crossed = cross_runs(&runs, &mut pcm, &overlapping, &below_pcm);
+    let mut crossed = cross_runs(&runs, &mut pcm, &overlapping, &below_pcm);
+    crossed.extend(ended);
     let mut unused: HashMap<String, StagedBlob> = take
         .runs
         .into_iter()

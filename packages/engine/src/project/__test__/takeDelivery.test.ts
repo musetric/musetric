@@ -151,6 +151,28 @@ describe('take delivery', () => {
     expect(finishedTakes(host)).toEqual(['take']);
   });
 
+  it('tells the host where the singer tapped the stop', async () => {
+    const host = await createTakeHost();
+    await host.record('take');
+    await host.settle();
+    host.sing(100);
+    await host.stop({ startFrame: 0, offset: 60 });
+    await host.settle();
+
+    expect(host.finishTaps()).toEqual([{ startFrame: 0, offset: 60 }]);
+  });
+
+  it('tells the host no tap for a take ended without a stop', async () => {
+    const host = await createTakeHost();
+    await host.record('take');
+    await host.settle();
+    host.sing(100);
+    await host.stop();
+    await host.settle();
+
+    expect(host.finishTaps()).toEqual([undefined]);
+  });
+
   it('keeps a take until the host accepts it', async () => {
     const host = await createTakeHost();
     await host.record('take');

@@ -5,8 +5,14 @@ export type RecordingStreamChunkMessage = LiveTakeChunk & {
   sequence: number;
 };
 
+export type RecordingTap = {
+  startFrame: number;
+  offset: number;
+};
+
 export type RecordingStreamFlushMessage = {
   sequence: number;
+  tap?: RecordingTap;
 };
 
 export type RecordingStreamInboundMethods = {

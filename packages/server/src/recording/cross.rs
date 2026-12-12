@@ -9,6 +9,8 @@ use musetric_dsp::{
     join::{FADE, rise},
 };
 
+use super::manifest::RunTap;
+
 pub(super) type PcmCache = HashMap<String, Vec<i16>>;
 
 struct Under<'take> {
@@ -39,6 +41,37 @@ pub(super) fn overlaps(piece: &RecordingPiece, runs: &[RecordingPiece]) -> bool 
         let (run_start, run_end) = song_span(run);
         start < run_end && run_start < end
     })
+}
+
+pub(super) fn end_at_tap(
+    runs: &mut [RecordingPiece],
+    pcm: &mut PcmCache,
+    heard: Option<&RunTap>,
+    below: &[&RecordingPiece],
+) -> Option<String> {
+    let tap = heard?;
+    let (last, earlier) = runs.split_last_mut()?;
+    if last.blob_id != tap.blob_id || tap.offset <= 0 || tap.offset >= last.frame_count {
+        return None;
+    }
+    let first = usize::try_from(tap.offset).ok()?;
+    let length = usize::try_from(last.frame_count).ok()?;
+    let end = (first..length).find(|frame| {
+        let at = song_frame(last, *frame);
+        earlier
+            .iter()
+            .chain(below.iter().copied())
+            .any(|piece| recorded_at(piece, at).is_some())
+    })?;
+    let samples = pcm.get_mut(&last.blob_id)?;
+    samples.truncate(end);
+    let reach = end.min(FADE);
+    let start = end - reach;
+    for (into, sample) in samples[start..].iter_mut().enumerate() {
+        *sample = scale(*sample, falling_at(start + into, end, reach));
+    }
+    last.frame_count = i64::try_from(end).ok()?;
+    Some(last.blob_id.clone())
 }
 
 pub(super) fn cross_runs(
@@ -136,14 +169,28 @@ fn goes_on(earlier: &RecordingPiece, later: &RecordingPiece) -> bool {
     clippy::cast_precision_loss,
     reason = "frame positions stay far below 2^53"
 )]
-fn sample_at(piece: &RecordingPiece, song_frame: f64, pcm: &PcmCache) -> Option<i16> {
+fn recorded_at(piece: &RecordingPiece, song_frame: f64) -> Option<usize> {
     let at = ((song_frame - piece.song_start_frame as f64) / piece.tempo).round() as i64;
     if at < 0 || at >= piece.frame_count {
         return None;
     }
+    usize::try_from(at).ok()
+}
+
+fn sample_at(piece: &RecordingPiece, song_frame: f64, pcm: &PcmCache) -> Option<i16> {
     pcm.get(&piece.blob_id)?
-        .get(usize::try_from(at).ok()?)
+        .get(recorded_at(piece, song_frame)?)
         .copied()
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the product is rounded and clamped to the range of a sample"
+)]
+fn scale(sample: i16, weight: f32) -> i16 {
+    (f32::from(sample) * weight)
+        .round()
+        .clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16
 }
 
 #[expect(

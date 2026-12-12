@@ -271,7 +271,7 @@ impl Messenger {
 
     fn route(&mut self, event: &[f64], posted: &mut Vec<f64>) -> bool {
         if let Some(recorded) = words::recorded(event) {
-            if matches!(recorded, Recorded::Flushed) {
+            if matches!(recorded, Recorded::Flushed { .. }) {
                 posted.extend_from_slice(event);
             }
             return self.recorder.hear(recorded);

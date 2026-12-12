@@ -18,7 +18,7 @@ use tokio::{
 
 use crate::{
     realtime::{
-        Rooms, SAVE_POLL, Take, TakeRefusal, TakeStart, claim_room, events, open_take,
+        Rooms, SAVE_POLL, Take, TakeRefusal, TakeStart, TakeTap, claim_room, events, open_take,
         packet::{self, MAX_FRAMES, StreamPacket},
         rooms::{Begin, MemberId, Turn},
         save_left, save_take, settle_take,
@@ -58,6 +58,7 @@ struct Progress {
     state: Mutex<TakeState>,
     unstored: AtomicU64,
     finished: AtomicBool,
+    tap: Mutex<Option<TakeTap>>,
     #[cfg(test)]
     save_gate: Arc<tokio::sync::RwLock<()>>,
 }
@@ -68,6 +69,7 @@ impl Progress {
             state: Mutex::new(TakeState::Opening),
             unstored: AtomicU64::new(0),
             finished: AtomicBool::new(false),
+            tap: Mutex::new(None),
             #[cfg(test)]
             save_gate: Arc::default(),
         }
@@ -201,6 +203,11 @@ impl HostedTake {
         }
     }
 
+    pub fn finish_at(&mut self, tap: Option<TakeTap>) {
+        *lock(&self.progress.tap) = tap;
+        self.finish();
+    }
+
     pub fn finish(&mut self) {
         self.samples = None;
         self.progress.finished.store(true, Ordering::SeqCst);
@@ -297,6 +304,10 @@ impl Recorder {
         self.progress.enter(TakeState::Recording);
         let stored = self.store(&mut take).await;
         self.intake.incoming.close();
+        let tap = *lock(&self.progress.tap);
+        if let Some(found) = tap {
+            let _ = take.session.end_at_tap(found).await;
+        }
         for moved in take.session.settle().await {
             let event = events::run_moved(&take.id, moved);
             self.rooms.broadcast_event(self.owner.0, &event);
@@ -454,11 +465,11 @@ mod tests {
         blobs::recording_area,
         garbage::collect,
         realtime::{
-            Rooms, SAVE_POLL, TakeRefusal, TakeStart,
+            Rooms, SAVE_POLL, TakeRefusal, TakeStart, TakeTap,
             rooms::{Begin, LIVE_PACKETS, Outgoing},
             session::to_pcm,
         },
-        recording::{StorageFault, TakeFormat, recover_takes},
+        recording::{StorageFault, TakeFormat, recover_takes, set_fresh_applied},
         storage::Storage,
         test_workspace::Workspace,
     };
@@ -811,6 +822,62 @@ mod tests {
     async fn crosses_a_gap_without_a_step_or_the_voice_of_an_older_take() {
         for missing in [1, 128, 6000] {
             expect_bridged(missing).await;
+        }
+    }
+
+    fn sing_from(take: &HostedTake, start_frame: u32, samples: &[f32]) {
+        for (index, packet) in samples.chunks(PACKET_FRAMES).enumerate() {
+            let offset = u32::try_from(index * PACKET_FRAMES).expect("the offset should fit");
+            take.write(start_frame, offset, packet.to_vec());
+        }
+    }
+
+    fn lay(host: &Host, frames: usize) -> Vec<i16> {
+        let mut laid = vec![0_i16; frames];
+        let pieces = host.pieces();
+        let base = pieces
+            .iter()
+            .filter(|piece| piece.layer == RecordingLayer::Base);
+        let fresh = pieces
+            .iter()
+            .filter(|piece| piece.layer == RecordingLayer::Fresh);
+        for piece in base.chain(fresh) {
+            let samples = host.read(&piece.blob_id);
+            let start = usize::try_from(piece.song_start_frame)
+                .expect("a piece should start inside the song");
+            let end = (start + samples.len()).min(frames);
+            laid[start..end].copy_from_slice(&samples[..end - start]);
+        }
+        laid
+    }
+
+    #[tokio::test]
+    async fn ends_a_take_stopped_over_an_earlier_take_where_stop_was_heard() {
+        let host = Host::create();
+        let mut first = host.start("first");
+        sing_from(&first, 0, &voice(0..4_000));
+        assert_eq!(settle(&mut first).await, SAVED);
+        set_fresh_applied(&host.storage, (1, 1), true)
+            .await
+            .expect("the first take should be applied");
+        let mut second = host.start("second");
+        let mut sung = voice(1_000..4_000);
+        sung[1_000..].fill(0.0);
+        sing_from(&second, 1_000, &sung);
+        second.finish_at(Some(TakeTap {
+            start_frame: 1_000,
+            offset: 1_000,
+        }));
+        wait_until("the take should end", || has_ended(&second)).await;
+        assert_eq!(second.state(), SAVED);
+
+        let laid = lay(&host, 4_000);
+        let earlier = stored(&voice(0..4_000));
+        for frame in 1_500..3_500 {
+            assert!(
+                laid[frame].abs_diff(earlier[frame]) <= 2,
+                "the earlier take should sound on at {frame}"
+            );
         }
     }
 

@@ -39,7 +39,11 @@ against the heard click.
 ([#1602](https://github.com/musetric/musetric/issues/1602)): the end is the
 furthest frame the take's pieces reach on the song, the cursor the frame it
 rests on after Stop, and both are given against the frame shown at the call of
-Stop too. A take of the native engine is heard by the engine alone, so the
+Stop too. With `--over` the command first records an earlier take over the
+same span into the same temporary recording, and the end is that of the take
+laid on top: over earlier audio it ends where the singer tapped Stop, one
+output latency and the fade of Stop before the cursor ([#1676](https://github.com/musetric/musetric/issues/1676)).
+A take of the native engine is heard by the engine alone, so the
 command opens the measure capture beside it where the page has one, in the
 Android and Mac apps, and closes it at Stop; the iPhone has none and hears only
 through the take. The capture feeds only the measurements, never the take or

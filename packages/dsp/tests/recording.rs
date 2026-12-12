@@ -11,7 +11,8 @@ mod tests {
         gap::fade,
         page_mix::FADE_FRAMES,
         player::{
-            Command, Event, Input, Latency, Loop, PlayRange, Player, Remote, Roll, Shape, Transport,
+            Command, Event, Input, Latency, Loop, PlayRange, Player, Remote, Roll, Shape, Tap,
+            Transport,
         },
         render::QUANTUM,
     };
@@ -120,6 +121,7 @@ mod tests {
         played: Vec<f64>,
         runs: Vec<Run>,
         flushed: bool,
+        tapped: Option<Tap>,
         lift: f32,
         tone: Option<Tone>,
         passes_begun: usize,
@@ -161,6 +163,7 @@ mod tests {
                 played: Vec::new(),
                 runs: Vec::new(),
                 flushed: false,
+                tapped: None,
                 lift: 0.0,
                 tone: None,
                 passes_begun: 0,
@@ -176,6 +179,7 @@ mod tests {
         fn arm(&mut self, pass: bool) {
             self.runs.clear();
             self.flushed = false;
+            self.tapped = None;
             self.order(Transport::StartRecording {
                 take: 1.0,
                 revision: self.revision,
@@ -293,6 +297,7 @@ mod tests {
                 song,
                 revision,
                 flushed,
+                tapped,
                 passes_begun,
                 passes_ended,
                 cursor,
@@ -314,7 +319,10 @@ mod tests {
                     let sung = samples[first_sample..first_sample + length].iter();
                     run.sung.extend(sung.map(|sample| to_song(*sample)));
                 }
-                Event::RecordingFlushed { .. } => *flushed = true,
+                Event::RecordingFlushed { tap, .. } => {
+                    *flushed = true;
+                    *tapped = tap;
+                }
                 Event::RecordingPassStarted => *passes_begun += 1,
                 Event::RecordingPassEnded { complete } => passes_ended.push(complete),
                 Event::Playhead(line) if line.shape == Shape::Held => *cursor = line.frame,
@@ -703,6 +711,53 @@ mod tests {
                 "the take ends where the cursor stops"
             );
         }
+    }
+
+    fn tapped_before_the_end(singer: &Singer) -> Option<f64> {
+        let tap = singer.tapped?;
+        let end = singer.runs.last()?.end();
+        Some(end - (tap.start_frame + tap.offset))
+    }
+
+    #[test]
+    fn tells_where_the_singer_tapped_the_stop_one_output_latency_before_the_end() {
+        let stops: [fn(&mut Singer); 3] = [
+            Singer::stop,
+            |singer| singer.remote(Remote::Pause),
+            |singer| singer.remote(Remote::Toggle),
+        ];
+        for stop in stops {
+            let mut singer = Singer::new();
+            singer.pass(200);
+            stop(&mut singer);
+            singer.pass(FADE_QUANTA + 1);
+            singer.flush();
+            singer.pass(40);
+            let before = tapped_before_the_end(&singer).expect("the stop is tapped");
+            let heard_on = ROUND_TRIP - INPUT_LATENCY + to_frames(fade_frames());
+            assert!(
+                (before - heard_on).abs() <= to_frames(QUANTUM),
+                "tapped {before} frames before the end, heard on for {heard_on}"
+            );
+        }
+    }
+
+    #[test]
+    fn tells_no_tap_for_a_take_ended_without_a_stop() {
+        let mut singer = Singer::new();
+        singer.pass(200);
+        singer.seek(300_000.0);
+        singer.pass(FADE_QUANTA + 1);
+        singer.flush();
+        singer.pass(40);
+        assert!(singer.flushed, "the take has ended");
+        assert_eq!(singer.tapped, None);
+        let mut going = Singer::new();
+        going.pass(200);
+        going.flush();
+        going.pass(40);
+        assert!(going.flushed, "the take has ended");
+        assert_eq!(going.tapped, None);
     }
 
     #[test]

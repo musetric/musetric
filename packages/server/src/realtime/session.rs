@@ -14,10 +14,11 @@ use tokio::{
 
 use crate::{
     blobs::{StagedBlob, stage_blob},
+    realtime::TakeTap,
     recording::{
-        FinishedTake, HEAD_FRAMES, History, Layer, ManifestRun, TakeArea, TakeFormat, TakeManifest,
-        TakeRun, commit_take, ensure_recording, find_shift, frames_per_peak, peak_index,
-        read_sounding, require_earlier_takes, sample_value, write_manifest,
+        FinishedTake, HEAD_FRAMES, History, Layer, ManifestRun, RunTap, TakeArea, TakeFormat,
+        TakeManifest, TakeRun, commit_take, ensure_recording, find_shift, frames_per_peak,
+        peak_index, read_sounding, require_earlier_takes, sample_value, write_manifest,
     },
     storage::{Storage, read_database},
     wav::{BYTES_PER_SAMPLE, HEADER_BYTE_LENGTH, create_header},
@@ -152,6 +153,7 @@ pub(crate) struct Session {
     blobs_path: PathBuf,
     runs: Vec<Run>,
     moved: Vec<MovedRun>,
+    tap: Option<RunTap>,
     wave: File,
     live_peaks: BTreeMap<usize, LivePeak>,
 }
@@ -191,6 +193,7 @@ impl Session {
             blobs_path: storage.blobs_path.clone(),
             runs: Vec::new(),
             moved: Vec::new(),
+            tap: None,
             wave,
             live_peaks: BTreeMap::new(),
         })
@@ -350,6 +353,24 @@ impl Session {
         self.take_moved()
     }
 
+    pub(crate) async fn end_at_tap(&mut self, tap: TakeTap) -> Result<(), BoxedError> {
+        let Some(run) = self
+            .runs
+            .last()
+            .filter(|run| run.start_frame == i64::from(tap.start_frame))
+        else {
+            return Ok(());
+        };
+        self.tap = Some(RunTap {
+            blob_id: run.blob.blob_id().to_owned(),
+            offset: i64::from(tap.offset),
+        });
+        if let Some(manifest) = self.manifest() {
+            write_manifest(self.area.path(), &manifest).await?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn held_runs(&self) -> Vec<HeldRun> {
         self.runs
             .iter()
@@ -380,6 +401,7 @@ impl Session {
                 })
                 .collect(),
             published: Vec::new(),
+            tap: self.tap.clone(),
         })
     }
 
@@ -518,6 +540,7 @@ impl Session {
         let take = FinishedTake {
             area,
             runs,
+            tap: self.tap.take(),
             manifest,
         };
         commit_take(storage, self.recording_id, take).await

@@ -3,6 +3,7 @@ use std::{sync::Arc, thread, time::Duration};
 use musetric_native_engine::take::{Cut, TakeReport, TakeStore};
 use musetric_server::{
     EmbeddedServer, HostedTake, TakeEnd, TakeFormat, TakeKept, TakeRefusal, TakeStart, TakeState,
+    TakeTap,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
@@ -135,7 +136,10 @@ impl TakeStore for HostStore {
     }
 
     fn finish(mut self: Box<Self>, report: TakeReport) {
-        self.take.finish();
+        self.take.finish_at(report.tap.map(|tap| TakeTap {
+            start_frame: tap.start_frame,
+            offset: tap.offset,
+        }));
         let spawned = thread::Builder::new()
             .name("musetric-take-end".to_owned())
             .spawn(move || self.tell_end(&report));

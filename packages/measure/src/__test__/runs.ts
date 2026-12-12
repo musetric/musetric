@@ -78,6 +78,7 @@ export const timingRunSchema = z.object({
   playhead: z.array(z.tuple([z.number(), z.number(), z.number()])),
   captured: capturedSchema,
   unheard: z.string().optional(),
+  over: z.boolean().optional(),
   take: z
     .object({
       firstFrame: z.number(),

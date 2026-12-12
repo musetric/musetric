@@ -30,6 +30,7 @@ export const measureCallSchema = z.discriminatedUnion('name', [
     seconds: z.number(),
     tempo: z.number(),
     unheard: z.boolean(),
+    over: z.boolean(),
   }),
   z.strictObject({
     name: z.literal('delay'),

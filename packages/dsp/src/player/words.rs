@@ -1,13 +1,15 @@
 use std::ops::RangeInclusive;
 
 use super::{
-    Ack, Command, Event, Latency, Loop, Motion, PlayRange, PlayheadLine, Setting, Shape, Transport,
+    Ack, Command, Event, Latency, Loop, Motion, PlayRange, PlayheadLine, Setting, Shape, Tap,
+    Transport,
     kinds::{PlayerCommandKind, PlayerEventKind, PlayerMotionKind},
 };
 
 const TEMPO: RangeInclusive<f64> = 0.2..=2.0;
 const TRANSPOSE: RangeInclusive<i32> = -6..=6;
 const OCTAVE: RangeInclusive<i32> = -1..=1;
+const NO_TAP: f64 = -1.0;
 
 const COMMAND_KINDS: [PlayerCommandKind; 17] = [
     PlayerCommandKind::Play,
@@ -254,11 +256,17 @@ pub fn event(words: &mut Vec<f64>, event: &Event, samples: &[f32]) {
                     .map(|sample| f64::from(*sample)),
             );
         }
-        Event::RecordingFlushed { sequence, active } => {
+        Event::RecordingFlushed {
+            sequence,
+            active,
+            tap,
+        } => {
             words.extend_from_slice(&[
                 event_kind(PlayerEventKind::RecordingFlushed),
                 *sequence,
                 bit(*active),
+                tap.map_or(0.0, |found| found.start_frame),
+                tap.map_or(NO_TAP, |found| found.offset),
             ]);
         }
         Event::RecordingPassStarted => {
@@ -313,9 +321,10 @@ pub fn event_length(words: &[f64]) -> Option<usize> {
         PlayerEventKind::Ack => 9,
         PlayerEventKind::Mounted | PlayerEventKind::RecordingPassStarted => 1,
         PlayerEventKind::Playhead => 13,
-        PlayerEventKind::RequestWindow | PlayerEventKind::LoopTurned => 5,
+        PlayerEventKind::RequestWindow
+        | PlayerEventKind::LoopTurned
+        | PlayerEventKind::RecordingFlushed => 5,
         PlayerEventKind::RecordingStarted | PlayerEventKind::RecordingPassEnded => 2,
-        PlayerEventKind::RecordingFlushed => 3,
         PlayerEventKind::RecordingChunk => 5 + usize::try_from(whole(*fields.get(3)?)?).ok()?,
     };
     (length <= words.len()).then_some(length)
@@ -352,7 +361,9 @@ pub enum Recorded<'words> {
         offset: f64,
         samples: &'words [f64],
     },
-    Flushed,
+    Flushed {
+        tap: Option<Tap>,
+    },
 }
 
 #[must_use]
@@ -367,7 +378,14 @@ pub fn recorded(event: &[f64]) -> Option<Recorded<'_>> {
                 samples,
             })
         }
-        (PlayerEventKind::RecordingFlushed, _) => Some(Recorded::Flushed),
+        (PlayerEventKind::RecordingFlushed, &[_, _, start_frame, offset]) => {
+            Some(Recorded::Flushed {
+                tap: (offset >= 0.0).then_some(Tap {
+                    start_frame,
+                    offset,
+                }),
+            })
+        }
         _ => None,
     }
 }

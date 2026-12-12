@@ -1,5 +1,8 @@
 import { type LiveTakeChunk } from '../player/protocol.cross.js';
-import { type recordingStreamChannel } from '../player/recordingStream.cross.js';
+import {
+  type recordingStreamChannel,
+  type RecordingTap,
+} from '../player/recordingStream.cross.js';
 
 const recordingPacketHeaderByteLength = 12;
 
@@ -96,6 +99,7 @@ export type RecordingStreamOptions = {
 
 export type RecordingStream = {
   waitForFlush: (sequence: number) => Promise<void>;
+  tap: () => RecordingTap | undefined;
   close: () => void;
 };
 
@@ -104,6 +108,7 @@ export const createRecordingStream = (
 ): RecordingStream => {
   const { port, onChunk } = options;
   let processedFlushSequence = 0;
+  let tap: RecordingTap | undefined = undefined;
   let flushWaiters: FlushWaiter[] = [];
   let closed = false;
 
@@ -121,6 +126,7 @@ export const createRecordingStream = (
 
   port.bindHandlers({
     flush: (message) => {
+      tap = message.tap;
       processedFlushSequence = Math.max(
         processedFlushSequence,
         message.sequence,
@@ -150,6 +156,7 @@ export const createRecordingStream = (
         flushWaiters.push({ sequence, resolve });
       });
     },
+    tap: () => tap,
     close,
   };
 };

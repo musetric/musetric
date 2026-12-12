@@ -39,6 +39,10 @@ impl<Run> Turns<Run> {
         self.due.clear();
     }
 
+    pub(super) const fn heard(&self) -> f64 {
+        self.heard
+    }
+
     pub(super) const fn rolls(&self) -> bool {
         self.rolls
     }

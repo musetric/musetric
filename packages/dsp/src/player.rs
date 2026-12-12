@@ -17,7 +17,7 @@ use std::collections::VecDeque;
 
 pub use command::{Command, Latency, Remote, Setting, Transport};
 pub use cut_fade::CutFade;
-pub use event::{Ack, Event};
+pub use event::{Ack, Event, Tap};
 pub use kinds::{PlayerCommandKind, PlayerEventKind, PlayerMotionKind};
 pub use metronome::{Beats, Metronome, Span};
 pub use motion::Motion;
@@ -184,6 +184,7 @@ impl Player {
         match command {
             Command::Transport(order @ Transport::Remote(Remote::Toggle)) => {
                 if self.playing {
+                    self.recording.tap(self.input_latency);
                     self.cut(order);
                 } else {
                     self.after(order);
@@ -199,8 +200,13 @@ impl Player {
                 | Transport::Remote(Remote::Play)),
             ) => self.after(order),
             Command::Transport(
-                order @ (Transport::Stop { .. }
-                | Transport::Remote(Remote::Pause | Remote::Seek { .. })
+                order @ (Transport::Stop { .. } | Transport::Remote(Remote::Pause)),
+            ) => {
+                self.recording.tap(self.input_latency);
+                self.cut(order);
+            }
+            Command::Transport(
+                order @ (Transport::Remote(Remote::Seek { .. })
                 | Transport::Seek { .. }
                 | Transport::SetFrozen { frozen: true, .. }),
             ) => self.cut(order),

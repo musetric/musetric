@@ -16,7 +16,10 @@ const recordRuns = async (request: MeasureRequest, output: MeasureOutput) => {
   const page = await openCalibratedPage(request);
   try {
     for (const tempo of request.tempos) {
-      console.log(`Recording a ${request.seconds} s take at tempo ${tempo}`);
+      const over = request.over ? ' over an earlier take' : '';
+      console.log(
+        `Recording a ${request.seconds} s take at tempo ${tempo}${over}`,
+      );
       output.write(
         getRunName(tempo),
         await page.callText({
@@ -25,6 +28,7 @@ const recordRuns = async (request: MeasureRequest, output: MeasureOutput) => {
           seconds: request.seconds,
           tempo,
           unheard: request.unheard,
+          over: request.over,
         }),
       );
     }
