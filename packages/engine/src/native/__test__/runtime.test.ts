@@ -1,5 +1,5 @@
 import { PlayerEventKind } from '@musetric/dsp/stretch';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   playerChannel,
   playerDataChannel,
@@ -32,6 +32,7 @@ const createStage = async () => {
   const listeners = new Set<(event: NativeEvent) => void>();
   const laid: NativeTake[][] = [];
   const told: string[] = [];
+  let takeFramesSent = 0;
   const commands = new MessageChannel();
   const data = new MessageChannel();
   const runtime = createNativeRuntime({
@@ -48,6 +49,7 @@ const createStage = async () => {
         laid.push(takes);
         return Promise.resolve();
       },
+      measure: async () => Promise.resolve({ takeFramesSent }),
     }),
     port: commands.port2,
     onOpened: () => undefined,
@@ -78,7 +80,9 @@ const createStage = async () => {
       failed: (failure) => {
         told.push(failure.reason);
       },
-      measured: () => undefined,
+      measured: (measured) => {
+        told.push(`sent ${String(measured.takeFramesSent)}`);
+      },
     });
   });
   page.methods.boot({ dataPort: data.port2, playheadPorts: [] });
@@ -87,9 +91,18 @@ const createStage = async () => {
     laid,
     told,
     project: playerDataChannel.outbound(data.port1),
+    measure: page.methods.measure,
     post: (words: number[]) => {
       for (const listener of listeners) {
         listener({ type: 'events', words });
+      }
+    },
+    sendTake: (frameCount: number) => {
+      takeFramesSent += frameCount;
+    },
+    failEngine: (reason: string) => {
+      for (const listener of listeners) {
+        listener({ type: 'failed', reason });
       }
     },
     close: () => {
@@ -101,6 +114,39 @@ const createStage = async () => {
 };
 
 describe('the native engine behind the ports of the player', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('tells the frames a take got after the fault was asked for, before the failure', async () => {
+    vi.stubEnv('frontendMeasure', 'true');
+    const { measure, sendTake, failEngine, told, close } = await createStage();
+    sendTake(1_024);
+    measure({ fault: 'uncaught' });
+    await vi.waitFor(() => {
+      expect(told).toEqual(['sent 1024']);
+    });
+    sendTake(256);
+    failEngine('the audio thread failed');
+    await vi.waitFor(() => {
+      expect(told).toEqual([
+        'sent 1024',
+        'sent 1280',
+        'the audio thread failed',
+      ]);
+    });
+    close();
+  });
+
+  it('tells a failure alone outside the measure build', async () => {
+    const { failEngine, told, close } = await createStage();
+    failEngine('the audio thread failed');
+    await vi.waitFor(() => {
+      expect(told).toEqual(['the audio thread failed']);
+    });
+    close();
+  });
+
   it('plays a stored take and a try that it holds itself', async () => {
     const { project, laid, close } = await createStage();
     project.methods.setTakes({
