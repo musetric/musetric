@@ -492,7 +492,7 @@ impl Native {
     }
 
     pub fn measured(&self) -> Result<Measured, String> {
-        let clock = *self.shared.clock.lock().map_err(|_| POISONED)?;
+        let clock = self.shared.told.lock().map_err(|_| POISONED)?.clock;
         Ok(Measured {
             output: self.describe_output(),
             underruns: clock.map_or(0, |found| found.xruns),

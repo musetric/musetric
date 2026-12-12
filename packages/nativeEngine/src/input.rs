@@ -336,7 +336,7 @@ impl InputThread {
     }
 
     fn heard(&self) -> Option<Clock> {
-        self.shared.clock.lock().ok().and_then(|held| *held)
+        self.shared.clock()
     }
 
     fn output_started(&self) -> bool {
