@@ -15,7 +15,7 @@ use musetric_dsp::{
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::{
-    capture::{Reader, Run, is_sound},
+    capture::{Reader, Run, Tamed},
     messenger,
     output::SAMPLE_RATE,
 };
@@ -45,6 +45,7 @@ pub struct MonitorCounts {
     pub gaps: u64,
     pub drops: u64,
     pub dropped_frames: u64,
+    pub clamped_frames: u64,
     pub broken_frames: u64,
     pub long_calls: u64,
     pub refused: bool,
@@ -58,6 +59,7 @@ struct Shared {
     gaps: AtomicU64,
     drops: AtomicU64,
     dropped_frames: AtomicU64,
+    clamped_frames: AtomicU64,
     broken_frames: AtomicU64,
     long_calls: AtomicU64,
     refused: AtomicBool,
@@ -83,6 +85,7 @@ impl MonitorWatch {
             gaps: shared.gaps.load(Ordering::Relaxed),
             drops: shared.drops.load(Ordering::Relaxed),
             dropped_frames: shared.dropped_frames.load(Ordering::Relaxed),
+            clamped_frames: shared.clamped_frames.load(Ordering::Relaxed),
             broken_frames: shared.broken_frames.load(Ordering::Relaxed),
             long_calls: shared.long_calls.load(Ordering::Relaxed),
             refused: shared.refused.load(Ordering::Relaxed),
@@ -293,17 +296,12 @@ impl Monitor {
 
     fn store(&mut self, count: usize) {
         let listening = self.shared.listening.load(Ordering::Acquire);
-        let mut broken = 0;
+        let mut tamed = Tamed::default();
         #[cfg(feature = "measure")]
         let mut input = levels::Heard::default();
         let mut unheard = 0;
         for &sample in &self.scratch[..count] {
-            let sound = if is_sound(sample) {
-                sample
-            } else {
-                broken += 1;
-                0.0
-            };
+            let sound = tamed.tame(sample);
             #[cfg(feature = "measure")]
             input.hear(sound);
             let voice = self
@@ -317,8 +315,11 @@ impl Monitor {
             }
         }
         self.shared
+            .clamped_frames
+            .fetch_add(tamed.clamped, Ordering::Relaxed);
+        self.shared
             .broken_frames
-            .fetch_add(broken, Ordering::Relaxed);
+            .fetch_add(tamed.broken, Ordering::Relaxed);
         self.shared
             .unheard_frames
             .fetch_add(unheard, Ordering::Relaxed);

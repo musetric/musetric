@@ -365,9 +365,9 @@ A take goes to the store of the host in the same process and never through the
 page. `Native::start_take` takes the words of `StartRecording` and gives the
 engine a `take::TakeStore`; `command` refuses those words. The messenger hands the
 store every chunk as it comes, and `finish` with a `TakeReport`: what cut the take,
-if the singer did not end it, and where it is silent though the singer sang: frames
+if the singer did not end it, where it is silent though the singer sang: frames
 that were lost and quanta that are missing within a second of each other are one
-gap. The take is whole to its last frame whatever ends it:
+gap, and how many of its samples the capture clamped or silenced. The take is whole to its last frame whatever ends it:
 
 - a flush, or the start of the next take;
 - a microphone that is lost (`Cut::Microphone`);
@@ -464,7 +464,9 @@ call into the platform's interface, and `lib.rs` names it `System`:
   meanwhile as over a loss, and over a sleep of any length its time is moved in one
   step.
 - Dropping it closes the stream. What a platform still calls after that plays
-  silence and reaches no player, and the memory it reads outlives it.
+  silence and reaches no player, and the memory it reads outlives it. `rest` closes
+  it so after its last sound, not after a loss, and a platform may keep there what
+  opens the next one sooner: iOS keeps its audio session and its stopped unit.
 - `keep_fast`, which the output's thread calls 50 times a second, keeps the audio
   thread where it renders fast, on a platform that would move it elsewhere. It
   hears the player's load: at rest, the song as it is, or the song stretched,
@@ -528,8 +530,13 @@ output know neither:
   than the receiver, with Bluetooth headphones only as an output, to AirPlay, and not
   mixed with other apps.
   The rate and the buffer are only preferred there, and the buffer in force is read
-  back. The session goes at every pause, and the other apps are not told that they may
-  play again: a player that the song interrupted would play in that pause.
+  back. At a pause the unit stops but stays initialized, and the session stays active
+  with it for 30 s: a Play within them only starts the unit again, on the same output
+  and buffer, about 70 ms sooner than a new one. The card follows the unit, not the
+  session, so it shows the pause at once. After the 30 s, or at once for an output that
+  was lost or heard the microphone, the session goes, and the other apps are not told
+  that they may play again: a player that the song interrupted would play in that
+  pause. In a suspended app it goes only once the app runs again.
   Headphones that are gone are no interruption: iOS makes one of them for the app whose
   card it shows unless the session says no, and the song would stop or not by the card.
   The unit moves to another output by itself, as to headphones that connect, but the
@@ -743,13 +750,16 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   line follows, and every other event keep room of their own, and the engine
   fails only when 64 Ki words of them wait unread.
 - The take keeps its length whatever the microphone does. Frames the device
-  never gave, or gave as samples no microphone gives, which are not numbers or lie
-  over four times the full scale, fade to silence and back in the ring, and
-  `Losses::lost_frames` counts them. A quantum whose frames have not come yet is
-  missing to the player, whose next chunk starts as far ahead, and
-  `Losses::late_frames` counts those that the device did give, but too late:
-  `latency_frames` is chosen so that it stays zero. Both count frames at 48 kHz,
-  and no frame twice.
+  never gave fade to silence and back in the ring, and `Losses::lost_frames`
+  counts them. A quantum whose frames have not come yet is missing to the
+  player, whose next chunk starts as far ahead, and `Losses::late_frames` counts
+  those that the device did give, but too late: `latency_frames` is chosen so
+  that it stays zero. Both count frames at 48 kHz, and no frame twice.
+- No sample of the microphone is left out. One over four times the full scale is
+  clamped to it, and one that is not a number or is infinite becomes silence:
+  `capture::Tamed` does both for the take and the monitor alike, and
+  `clamped_frames` and `broken_frames` of `Losses` and of the monitor's counts
+  count them in the device's samples.
 - `control` refuses to start a take while no capture is set, before it is ready or
   once its round trip moved, and a take whose capture is taken back ends with what
   it holds.
@@ -787,7 +797,7 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   silent and drained at a call too long for its ring, drops what
   a faster microphone heaps up, at once past 50 ms and after a stall, fades over the
   gaps of a slower one, over a break, a change of its level and its removal,
-  silences broken samples, refuses another rate until 48 kHz comes back, drains its
+  clamps or silences samples no microphone gives and counts them, refuses another rate until 48 kHz comes back, drains its
   microphone at level zero and beside a failed engine but no more once taken back,
   and a reader that panics ends it alone.
   `tests/studio` holds the input thread's against a fake microphone and output: a
