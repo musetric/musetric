@@ -3,12 +3,24 @@ import { z } from 'zod';
 import {
   type MonitoringBridge,
   type MonitoringChange,
+  type MonitoringMeasure,
 } from '../monitoring/protocol.js';
+
+const measure = import.meta.env.frontendMeasure === 'true';
+
+const outputSchema = z.enum([
+  'speaker',
+  'wired',
+  'usb',
+  'bluetooth',
+  'hdmi',
+  'other',
+]);
 
 const refusalSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('output'),
-    output: z.enum(['speaker', 'wired', 'usb', 'bluetooth', 'hdmi', 'other']),
+    output: outputSchema,
   }),
   z.object({ kind: z.literal('unknownOutput') }),
   z.object({
@@ -51,12 +63,52 @@ export const monitoringLostSchema = z.object({
   reason: z.string(),
 });
 
+const heardLevelSchema = z.object({
+  peak: z.number(),
+  rms: z.number(),
+  frames: z.number(),
+});
+
+const voiceMeasureSchema = z.object({
+  delayMs: z.number().optional(),
+  muted: refusalSchema.optional(),
+  reopenings: z.number(),
+  silences: z.number(),
+  longestSilenceMs: z.number(),
+  input: heardLevelSchema,
+  mixed: heardLevelSchema,
+  lowestCeiling: z.number(),
+  limitedFrames: z.number(),
+  cutFrames: z.number(),
+  playedFrames: z.number(),
+  heldFrames: z.number(),
+  gaps: z.number(),
+  drops: z.number(),
+  droppedFrames: z.number(),
+  brokenFrames: z.number(),
+  longCalls: z.number(),
+});
+
 type Event = { type: string };
 
 const isMonitoringChange = (event: Event): event is MonitoringChange =>
   event.type === 'monitoring' || event.type === 'monitoringLost';
 
 type Request = (command: string, args?: InvokeArgs) => Promise<unknown>;
+
+const createMonitoringMeasure = (request: Request): MonitoringMeasure => ({
+  levels: async () =>
+    voiceMeasureSchema.parse(await request('monitoring_levels')),
+  simulateRoute: async (output) => {
+    await request('simulate_monitoring_route', { kind: output });
+  },
+  stallInput: async (lagFrames) => {
+    await request('stall_voice_input', { lagFrames });
+  },
+  setLevel: async (level) => {
+    await request('set_monitor_level', { level });
+  },
+});
 
 export const createMonitoringBridge = (
   request: Request,
@@ -90,4 +142,5 @@ export const createMonitoringBridge = (
       }
     }),
   listenEngineOpened,
+  voiceMeasure: measure ? createMonitoringMeasure(request) : undefined,
 });
