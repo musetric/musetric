@@ -147,6 +147,7 @@ export const createCursorStage = async (
         spectrogramPlayhead.awaitStop(stop);
       });
     },
+    onOutputBroke: noop,
     rebuildOutput: silent,
   });
 
