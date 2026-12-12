@@ -1,5 +1,6 @@
 import { type StemType, stemTypes } from '@musetric/audio/es';
 import { createRecordingStream } from '../../project/recordingStream.worker.js';
+import { type ObserveOutputBreak } from '../outputBreak.worklet.js';
 import {
   type LiveTakeChunk,
   playerChannel,
@@ -226,6 +227,7 @@ export type Harness = TakeStream & {
 export const createHarness = async (
   recording: RecordedPiece[],
   playheadPorts: MessagePort[] = [],
+  observeOutputBreak?: ObserveOutputBreak,
 ): Promise<Harness> => {
   const control = new MessageChannel();
   let contextFrame = 0;
@@ -237,6 +239,7 @@ export const createHarness = async (
     sampleRate: rate,
     stretch: loadStretch(),
     getCurrentFrame: () => contextFrame,
+    observeOutputBreak,
   });
   const take = createTakeStream();
   const frameCount = songSeconds * rate;

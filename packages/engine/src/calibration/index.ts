@@ -61,6 +61,7 @@ export type EngineCalibration = {
   selectInputDevice: (deviceId: string | undefined) => Promise<void>;
   selectOutputDevice: (deviceId: string | undefined) => Promise<void>;
   setManualLatencyMs: (latencyMs: number) => void;
+  followOutputBreak: () => Promise<void>;
   calibrate: () => Promise<boolean>;
   skip: () => void;
   readOutputVolume: () => Promise<EngineOutputVolume | undefined>;
@@ -282,6 +283,15 @@ export const createEngineCalibration = (
         return;
       }
       correction.save(frameCount, 'manual');
+    },
+    followOutputBreak: async () => {
+      const change = await devices.readOutputBreak();
+      const songAlone = store.get().take === 'none';
+      if (change === 'gone' || (change === 'hidden' && songAlone)) {
+        await followOutputChange(store, getPlayer(), 'gone');
+      } else {
+        getPlayer().unmute();
+      }
     },
     calibrate: runCalibration,
     skip: () => {

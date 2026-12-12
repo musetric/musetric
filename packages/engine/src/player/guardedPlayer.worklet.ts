@@ -1,6 +1,7 @@
 import { initSync, playerOutput } from '@musetric/dsp/stretch';
 import { type PortDispatch } from '@musetric/utils/cross/messagePort';
 import { type EngineFault } from '../protocol.cross.js';
+import { createOutputBreak } from './outputBreak.worklet.js';
 import {
   playerChannel,
   playerDataChannel,
@@ -70,7 +71,7 @@ export const createGuardedPlayer = (
     };
   }
   port.bindBoot((message) => {
-    const { stretchModule } = message;
+    const { stretchModule, outputBreakMs } = message;
     if (!stretchModule) {
       throw new Error('The worklet boots with the module of the stretch');
     }
@@ -81,6 +82,10 @@ export const createGuardedPlayer = (
       sampleRate: options.sampleRate,
       stretch: initSync({ module: stretchModule }),
       getCurrentFrame: options.getCurrentFrame,
+      observeOutputBreak:
+        outputBreakMs === undefined
+          ? undefined
+          : createOutputBreak(options.sampleRate, outputBreakMs),
       measure:
         injectFault &&
         ((command) => {

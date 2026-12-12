@@ -77,6 +77,7 @@ const createStage = async () => {
       },
       mounted: () => undefined,
       outputClosed: () => undefined,
+      outputBroke: () => undefined,
       failed: (failure) => {
         told.push(failure.reason);
       },

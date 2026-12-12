@@ -243,6 +243,7 @@ export const createSeam = async (
       getContext: () => context,
       audioOutput,
       compileStretch: createStretchCompiler(),
+      outputBreakMs: 150,
     }),
     audioOutput,
     outputClock,
@@ -271,6 +272,7 @@ export const createSeam = async (
       rebuilds += 1;
       return Promise.resolve();
     },
+    onOutputBroke: noop,
   });
   await player.boot();
   await flush();
