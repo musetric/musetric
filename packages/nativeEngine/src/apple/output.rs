@@ -100,8 +100,13 @@ impl CoreAudio {
             buffer_frames,
             capacity_frames: route.widest_buffer.min(WIDEST_BUFFER).cast_signed(),
         };
+        let playing = unit.play(handler);
+        #[cfg(target_os = "macos")]
+        if playing.is_err() {
+            route.report_gone();
+        }
         Ok(Self {
-            _unit: unit.play(handler)?,
+            _unit: playing?,
             route,
             timeline,
             granted,
