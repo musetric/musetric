@@ -575,6 +575,13 @@ thread runs as "Pro Audio" of the multimedia scheduler, wakes once a period and
 keeps written the fewest whole periods that hold 256 frames. WASAPI counts no
 underruns, so the thread takes one when the stream's clock falls behind the
 performance counter by more than half a period between two groups of 8 readings.
+When the system's own audio engine misses periods, that clock goes wrong by some of
+them and stays so. The frames that the system took from the buffer, less the position,
+lie between the mix and the sound, and that distance can't change while a stream is
+open: `Lead` takes it from the first 8 readings, and what a later group has more or
+less is taken back from the position. The first readings can be wrong too, so the
+stream is reset in place, which puts its clock right, after its first second without
+a sound and a second after each gap, as soon as nothing sounds (`Calm`).
 A stream on the default is lost when the system names another default output, so
 that the next one opens there, as `apple/device.rs` does on a Mac; a stream on a
 chosen output does not follow the default, and is lost with its device. What became
