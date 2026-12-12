@@ -63,6 +63,8 @@ pub struct Losses {
     pub silent_frames: u64,
     pub late_frames: u64,
     pub jumps: u64,
+    pub clamped_frames: u64,
+    pub broken_frames: u64,
 }
 
 #[derive(Default)]
@@ -74,6 +76,8 @@ struct Shared {
     silent_frames: AtomicU64,
     late_frames: AtomicU64,
     jumps: AtomicU64,
+    clamped_frames: AtomicU64,
+    broken_frames: AtomicU64,
 }
 
 pub struct CaptureOptions {
@@ -105,6 +109,7 @@ pub fn capture(options: CaptureOptions) -> (Box<Capture>, CaptureClock) {
         silent: 0.0,
         late: 0.0,
         jumps: 0,
+        tamed: Tamed::default(),
         seam: Seam::default(),
         gain: None,
         read: vec![0.0; READ_FRAMES],
@@ -142,6 +147,7 @@ pub struct Capture {
     silent: f64,
     late: f64,
     jumps: u64,
+    tamed: Tamed,
     seam: Seam,
     gain: Option<f32>,
     read: Vec<f32>,
@@ -172,6 +178,9 @@ impl Capture {
         tell(&self.shared.silent_frames, self.silent);
         tell(&self.shared.late_frames, self.late);
         self.shared.jumps.store(self.jumps, Ordering::Relaxed);
+        let Tamed { clamped, broken } = self.tamed;
+        self.shared.clamped_frames.store(clamped, Ordering::Relaxed);
+        self.shared.broken_frames.store(broken, Ordering::Relaxed);
         if sounding == 0 {
             self.seam.break_off();
             if let Some(listener) = listening {
@@ -252,15 +261,15 @@ impl Capture {
         let Some(section) = self.sections.back_mut() else {
             return;
         };
-        let mut frame = read.frame;
-        for heard in self.read[..read.count].split(|sample| !is_sound(*sample)) {
-            let stored = section.store(frame, heard);
-            self.lost += stored.lost;
-            self.silent += stored.silent;
-            self.late += stored.late;
-            self.jumps += u64::from(stored.restarted);
-            frame += frames_of(heard) + 1;
+        let heard = &mut self.read[..read.count];
+        for sample in &mut *heard {
+            *sample = self.tamed.tame(*sample);
         }
+        let stored = section.store(read.frame, heard);
+        self.lost += stored.lost;
+        self.silent += stored.silent;
+        self.late += stored.late;
+        self.jumps += u64::from(stored.restarted);
     }
 
     fn take_places(&mut self, heard: f64) {
@@ -376,8 +385,24 @@ fn tell(count: &AtomicU64, frames: f64) {
     count.store(frames.round() as u64, Ordering::Relaxed);
 }
 
-pub(crate) const fn is_sound(sample: f32) -> bool {
-    sample.abs() <= LOUDEST
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Tamed {
+    pub(crate) clamped: u64,
+    pub(crate) broken: u64,
+}
+
+impl Tamed {
+    pub(crate) fn tame(&mut self, sample: f32) -> f32 {
+        if !sample.is_finite() {
+            self.broken += 1;
+            return 0.0;
+        }
+        if sample.abs() > LOUDEST {
+            self.clamped += 1;
+            return sample.clamp(-LOUDEST, LOUDEST);
+        }
+        sample
+    }
 }
 
 #[expect(clippy::cast_possible_wrap, reason = "a read is 1024 frames at most")]

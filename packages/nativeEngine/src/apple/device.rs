@@ -47,6 +47,14 @@ pub(super) const fn describe_loss(code: NonZeroI32) -> &'static str {
     }
 }
 
+pub(super) const fn change_unopened(code: NonZeroI32) -> OutputChange {
+    match code {
+        GONE => OutputChange::Gone,
+        DEFAULT_CHANGED => OutputChange::TakenOver,
+        _ => OutputChange::Unknown,
+    }
+}
+
 pub(super) const fn describe_microphone_loss(code: NonZeroI32) -> &'static str {
     match code {
         UNREAD_RATE => {
@@ -248,14 +256,15 @@ impl Route {
 
     pub(super) fn change(&self, code: NonZeroI32) -> OutputChange {
         let device = self.device;
-        match code {
-            OTHER_RATE => OutputChange::Unknown,
-            DEFAULT_CHANGED if is_alive(device).unwrap_or(false) => {
-                log::info!("the device {device} is still there, so another output took over");
-                OutputChange::TakenOver
-            }
-            _ => OutputChange::Gone,
+        let change = change_unopened(code);
+        if change != OutputChange::TakenOver {
+            return change;
         }
+        if !is_alive(device).unwrap_or(false) {
+            return OutputChange::Gone;
+        }
+        log::info!("the device {device} is still there, so another output took over");
+        change
     }
 
     pub(super) fn buffer_frames(&self) -> Result<u32, AudioError> {

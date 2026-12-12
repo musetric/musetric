@@ -109,6 +109,8 @@ impl CaptureClock {
             silent_frames: self.shared.silent_frames.load(Ordering::Relaxed),
             late_frames: self.shared.late_frames.load(Ordering::Relaxed),
             jumps: self.shared.jumps.load(Ordering::Relaxed),
+            clamped_frames: self.shared.clamped_frames.load(Ordering::Relaxed),
+            broken_frames: self.shared.broken_frames.load(Ordering::Relaxed),
         }
     }
 

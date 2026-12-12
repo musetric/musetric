@@ -39,7 +39,6 @@ export type EngineAudioSession = {
   ) => Promise<EngineMicrophone>;
   closeMicrophone: (microphone: EngineMicrophone) => void;
   openMeasureCapture?: (sampleRate: number) => Promise<() => void>;
-  releaseMicrophone?: () => void;
   enumerateDevices: () => Promise<AudioDevice[]>;
   routesOutputBySystem?: true;
   subscribeDevices: (listener: () => void) => () => void;

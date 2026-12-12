@@ -145,9 +145,10 @@ full scale, and the frames it played under 1, which go on while it comes back.
 ## The engine of an app
 
 `native::Native` plays the parts above through the output of a platform,
-behind the app's Cargo feature `native-engine`, which the Android and iOS apps
-always take ([#1579](https://github.com/musetric/musetric/issues/1579),
-[#1497](https://github.com/musetric/musetric/issues/1497)) and the other apps
+behind the app's Cargo feature `native-engine`, which the Android, iOS and macOS
+apps always take ([#1579](https://github.com/musetric/musetric/issues/1579),
+[#1497](https://github.com/musetric/musetric/issues/1497),
+[#1498](https://github.com/musetric/musetric/issues/1498)) and the other apps
 once the owner chooses the native engine for them
 ([#1501](https://github.com/musetric/musetric/issues/1501)),
 on three threads of its own beside the platform's audio thread:
@@ -172,7 +173,18 @@ on three threads of its own beside the platform's audio thread:
   another output opens, and the next Play goes to that one. A take
   that runs stops the song for any loss and is cut (`Cut::Output`), since it was
   timed through the old output. Otherwise the song follows the output that took
-  over, or the one the platform could not tell about.
+  over, or the one the platform could not tell about. An output that is gone
+  while nothing plays counts as a pause too: the page sees no change, but a Play
+  or a Record pressed before the page heard of it starts nothing on the output
+  that comes next, and the next press plays there.
+  An output that is gone while it opens is met the same way: the song stops and
+  starts nowhere until the next Play, and a take that the opening was for is
+  cut. So a Play that waits for an opening, after a `REST` or a loss, never
+  sounds on the output that comes next instead. Such a take is cut with the song
+  for an output that takes over meanwhile too, but goes on through a change the
+  platform cannot tell about: on iOS that may be its own microphone joining the
+  unit. A Record asks for its take before its Play, and a take that ended first
+  counts as a pause, so that Play starts nothing either.
   Meanwhile it plays the player to nobody: the song waits where it was rendered
   to, so what the old stream still held is not heard, the output's time goes on,
   and the commands are taken except while the platform opens a stream. An
@@ -353,9 +365,9 @@ A take goes to the store of the host in the same process and never through the
 page. `Native::start_take` takes the words of `StartRecording` and gives the
 engine a `take::TakeStore`; `command` refuses those words. The messenger hands the
 store every chunk as it comes, and `finish` with a `TakeReport`: what cut the take,
-if the singer did not end it, and where it is silent though the singer sang: frames
+if the singer did not end it, where it is silent though the singer sang: frames
 that were lost and quanta that are missing within a second of each other are one
-gap. The take is whole to its last frame whatever ends it:
+gap, and how many of its samples the capture clamped or silenced. The take is whole to its last frame whatever ends it:
 
 - a flush, or the start of the next take;
 - a microphone that is lost (`Cut::Microphone`);
@@ -420,14 +432,18 @@ call into the platform's interface, and `lib.rs` names it `System`:
   with any number of frames. The callback is behind a lock that the audio thread
   tries and never waits for: the output's thread takes it only between two
   streams. `Failure::report` says from any thread that the stream is lost, by
-  the platform's code or one of the module's own, never 0. A code that `reopens`
-  names, as when the iPhone's microphone joins its unit, opens the same attempt
-  again rather than the next.
+  the platform's code or one of the module's own, never 0. Every code told is
+  weighed, so a later one does not hide that the output is gone or that another
+  took over. A code that `reopens` names, as when the iPhone's microphone joins
+  its unit, opens the same attempt again rather than the next.
 - `change` tells by the code of a loss what became of the output:
   `OutputChange::Gone` when it is no more, `TakenOver` when another took its
   place while it is still there, as when the user or the system chose another,
   and `Unknown`, which every platform answers until it tells more. The song stops
-  for the first and follows the others.
+  for the first and follows the others. `change_unopened` tells the same by the
+  code alone when `open` failed, so that no output is there to ask. Where the code
+  leaves open which of the first two it was, as a Mac's changed default does, the
+  answer is `TakenOver`: a take stops for both.
 - A `Position` says which frame of the stream is heard at which moment of the
   platform's monotonic clock, the one `clock_nanos` reads, and how many frames were
   written by when. It goes on while only silence is rendered, and every frame it
@@ -448,7 +464,9 @@ call into the platform's interface, and `lib.rs` names it `System`:
   meanwhile as over a loss, and over a sleep of any length its time is moved in one
   step.
 - Dropping it closes the stream. What a platform still calls after that plays
-  silence and reaches no player, and the memory it reads outlives it.
+  silence and reaches no player, and the memory it reads outlives it. `rest` closes
+  it so after its last sound, not after a loss, and a platform may keep there what
+  opens the next one sooner: iOS keeps its audio session and its stopped unit.
 - `keep_fast`, which the output's thread calls 50 times a second, keeps the audio
   thread where it renders fast, on a platform that would move it elsewhere. It
   hears the player's load: at rest, the song as it is, or the song stretched,
@@ -512,8 +530,13 @@ output know neither:
   than the receiver, with Bluetooth headphones only as an output, to AirPlay, and not
   mixed with other apps.
   The rate and the buffer are only preferred there, and the buffer in force is read
-  back. The session goes at every pause, and the other apps are not told that they may
-  play again: a player that the song interrupted would play in that pause.
+  back. At a pause the unit stops but stays initialized, and the session stays active
+  with it for 30 s: a Play within them only starts the unit again, on the same output
+  and buffer, about 70 ms sooner than a new one. The card follows the unit, not the
+  session, so it shows the pause at once. After the 30 s, or at once for an output that
+  was lost or heard the microphone, the session goes, and the other apps are not told
+  that they may play again: a player that the song interrupted would play in that
+  pause. In a suspended app it goes only once the app runs again.
   Headphones that are gone are no interruption: iOS makes one of them for the app whose
   card it shows unless the session says no, and the song would stop or not by the card.
   The unit moves to another output by itself, as to headphones that connect, but the
@@ -585,7 +608,10 @@ on the performance counter, the clock of the output's positions; the callback
 leaves the last pair in a `latest::Latest`, which the input's thread reads as its
 position without a lock. A packet that the system marks as a break after the first
 one counts as an overrun. The COM interfaces of the stream go to the output's
-thread: both threads are in the multithreaded apartment.
+thread: both threads are in the multithreaded apartment. A stream that Windows
+refuses with `E_ACCESSDENIED`, as it does while its privacy settings keep the
+microphone from desktop apps, fails the opening with `input::MICROPHONE_ACCESS_DENIED`,
+the name the page reads as a microphone the app may not hear.
 
 On macOS it is `apple/microphone.rs`: an IO procedure of CoreAudio's HAL on the
 device itself, as the app's own capture runs one, with no voice processing and at
@@ -724,13 +750,16 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   line follows, and every other event keep room of their own, and the engine
   fails only when 64 Ki words of them wait unread.
 - The take keeps its length whatever the microphone does. Frames the device
-  never gave, or gave as samples no microphone gives, which are not numbers or lie
-  over four times the full scale, fade to silence and back in the ring, and
-  `Losses::lost_frames` counts them. A quantum whose frames have not come yet is
-  missing to the player, whose next chunk starts as far ahead, and
-  `Losses::late_frames` counts those that the device did give, but too late:
-  `latency_frames` is chosen so that it stays zero. Both count frames at 48 kHz,
-  and no frame twice.
+  never gave fade to silence and back in the ring, and `Losses::lost_frames`
+  counts them. A quantum whose frames have not come yet is missing to the
+  player, whose next chunk starts as far ahead, and `Losses::late_frames` counts
+  those that the device did give, but too late: `latency_frames` is chosen so
+  that it stays zero. Both count frames at 48 kHz, and no frame twice.
+- No sample of the microphone is left out. One over four times the full scale is
+  clamped to it, and one that is not a number or is infinite becomes silence:
+  `capture::Tamed` does both for the take and the monitor alike, and
+  `clamped_frames` and `broken_frames` of `Losses` and of the monitor's counts
+  count them in the device's samples.
 - `control` refuses to start a take while no capture is set, before it is ready or
   once its round trip moved, and a take whose capture is taken back ends with what
   it holds.
@@ -768,7 +797,7 @@ Android app asks the kind of an output from `AudioManager` by the device's id.
   silent and drained at a call too long for its ring, drops what
   a faster microphone heaps up, at once past 50 ms and after a stall, fades over the
   gaps of a slower one, over a break, a change of its level and its removal,
-  silences broken samples, refuses another rate until 48 kHz comes back, drains its
+  clamps or silences samples no microphone gives and counts them, refuses another rate until 48 kHz comes back, drains its
   microphone at level zero and beside a failed engine but no more once taken back,
   and a reader that panics ends it alone.
   `tests/studio` holds the input thread's against a fake microphone and output: a

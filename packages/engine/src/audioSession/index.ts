@@ -4,10 +4,6 @@ import { createDesktopAudioSession, hasDesktopMicrophone } from './desktop.js';
 import { type EngineAudioSession } from './engineAudioSession.js';
 import { createEngineDevices } from './engineDevices.js';
 import { keepOutputWhileListening } from './listeningOutput.js';
-import {
-  createNativeAudioSession,
-  readNativeMicrophoneHandler,
-} from './native.js';
 import { type CapturedListeners } from './timedMicrophone.js';
 import { createWebAudioSession } from './web.js';
 
@@ -17,10 +13,6 @@ const openEngineAudioSession = (
   listeners: CapturedListeners,
 ): EngineAudioSession => {
   const { onCaptured } = listeners;
-  const handler = readNativeMicrophoneHandler();
-  if (handler) {
-    return createNativeAudioSession(getContext, handler);
-  }
   if (hasDesktopMicrophone()) {
     return createDesktopAudioSession(getContext, outputClock, listeners);
   }

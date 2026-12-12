@@ -18,7 +18,11 @@ type MeasureCommand =
   | 'tries'
   | 'plays'
   | 'load'
-  | 'answers';
+  | 'answers'
+  | 'monitor';
+
+type MonitoringOutput =
+  'speaker' | 'wired' | 'usb' | 'bluetooth' | 'hdmi' | 'other';
 
 type MeasureRequest = {
   command: MeasureCommand;
@@ -52,6 +56,10 @@ type MeasureRequest = {
   takes: number;
   volumeDb: number;
   signal?: string;
+  level: number;
+  route?: MonitoringOutput;
+  stallSeconds?: number;
+  stallMs: number;
 };
 
 declare module 'vitest' {
@@ -61,7 +69,7 @@ declare module 'vitest' {
   }
 }
 
-const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|sound|cursor|failure|seek|frame|tries|plays|load|answers> [options]
+const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|sound|cursor|failure|seek|frame|tries|plays|load|answers|monitor> [options]
 
   measure:timing   the playhead against the heard metronome click, and the take against the beats
   measure:delay    how far the voice line, the spectrogram and the newest audio trail the playhead
@@ -74,6 +82,7 @@ const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|soun
   measure:plays    Play tapped at gaps after the last Stop: the time from the tap to the cursor's first move, the first frame heard
   measure:load     a loop played for --turns turns: the longest callback of the native engine at each turn and in the middle of each pass
   measure:answers  the page's stored answers to its first-time questions; with --forget, the question about headphones is asked again
+  measure:monitor  the voice in the headphones while the song plays: its delay, reopenings, silences, gaps and levels, read from the native engine
 
   timing, delay and sound play aloud; the others turn the page's output down to -120 dB, never 0, before every Play and take, and stop if it is not there
 
@@ -105,7 +114,11 @@ options
   --volume <dB>                      gain of the file the PC plays (default: 0)
   --signal <wav>                     a file to play instead of the generated one
   --no-signal                        delay: play no file, so that only the newest audio and the microphone's chunks are measured, silently
-  --estimate                         timing, delay and sound: go on with the app's estimate of the latency where no calibration is stored`;
+  --estimate                         timing, delay and sound: go on with the app's estimate of the latency where no calibration is stored
+  --level <n>                        monitor: the level of the voice, 0 to 64 (default: 1)
+  --route <kind>                     monitor: answer this kind for every output instead of the phone, one of speaker, wired, usb, bluetooth, hdmi, other
+  --stall <seconds>                  monitor: make the voice's input read late this many seconds after it opens, as a stall of the phone's DSP does
+  --stall-ms <ms>                    monitor: how late the stalled input reads from then on (default: 65)`;
 
 const commands: readonly MeasureCommand[] = [
   'timing',
@@ -119,6 +132,15 @@ const commands: readonly MeasureCommand[] = [
   'plays',
   'load',
   'answers',
+  'monitor',
+];
+const monitoringOutputs: readonly MonitoringOutput[] = [
+  'speaker',
+  'wired',
+  'usb',
+  'bluetooth',
+  'hdmi',
+  'other',
 ];
 const aloud: readonly MeasureCommand[] = ['timing', 'delay', 'sound'];
 const devices: readonly DeviceKind[] = [
@@ -172,6 +194,10 @@ const parseOptions = (argv: string[]) => {
         takes: { type: 'string', default: '0' },
         volume: { type: 'string', default: '0' },
         signal: { type: 'string' },
+        level: { type: 'string', default: '1' },
+        route: { type: 'string' },
+        stall: { type: 'string' },
+        'stall-ms': { type: 'string', default: '65' },
       },
     });
   } catch (error) {
@@ -180,13 +206,28 @@ const parseOptions = (argv: string[]) => {
   }
 };
 
-const readRequest = (argv: string[]): MeasureRequest => {
-  const { values, positionals } = parseOptions(argv);
-  const command = commands.find((candidate) => candidate === positionals[0]);
-  const kind = devices.find((candidate) => candidate === values.device);
-  if (!command || !kind) {
-    throw new Error(usage);
+type MeasureOptions = ReturnType<typeof parseOptions>['values'];
+
+const readRoute = (command: MeasureCommand, values: MeasureOptions) => {
+  const route = monitoringOutputs.find(
+    (candidate) => candidate === values.route,
+  );
+  if (values.route !== undefined && !route) {
+    throw new Error(`--route takes one of ${monitoringOutputs.join(', ')}`);
   }
+  if (
+    command !== 'monitor' &&
+    (values.route !== undefined || values.stall !== undefined)
+  ) {
+    throw new Error('--route and --stall are for monitor');
+  }
+  return route;
+};
+
+const checkCommandOptions = (
+  command: MeasureCommand,
+  values: MeasureOptions,
+) => {
   if (values.calibrate && !aloud.includes(command)) {
     throw new Error(
       `measure:${command} plays nothing aloud and uses no calibration: --calibrate is for timing, delay and sound`,
@@ -200,6 +241,17 @@ const readRequest = (argv: string[]): MeasureRequest => {
   if (values.forget && command !== 'answers') {
     throw new Error('--forget is for answers');
   }
+};
+
+const readRequest = (argv: string[]): MeasureRequest => {
+  const { values, positionals } = parseOptions(argv);
+  const command = commands.find((candidate) => candidate === positionals[0]);
+  const kind = devices.find((candidate) => candidate === values.device);
+  if (!command || !kind) {
+    throw new Error(usage);
+  }
+  checkCommandOptions(command, values);
+  const route = readRoute(command, values);
   if (kind === 'mac' && values.port !== undefined) {
     throw new Error(
       '--device mac takes no --port: the page of its measure build connects to 9336',
@@ -238,6 +290,10 @@ const readRequest = (argv: string[]): MeasureRequest => {
     takes: Number(values.takes),
     volumeDb: Number(values.volume),
     signal: values.signal === undefined ? undefined : resolve(values.signal),
+    level: Number(values.level),
+    route,
+    stallSeconds: values.stall === undefined ? undefined : Number(values.stall),
+    stallMs: Number(values['stall-ms']),
   };
 };
 

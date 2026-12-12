@@ -168,6 +168,11 @@ impl Output for CoreAudio {
         self.route.change(code)
     }
 
+    #[cfg(target_os = "macos")]
+    fn change_unopened(code: NonZeroI32) -> OutputChange {
+        route::change_unopened(code)
+    }
+
     fn granted(&self) -> &Granted {
         &self.granted
     }
@@ -178,6 +183,14 @@ impl Output for CoreAudio {
 
     fn underruns(&self) -> i32 {
         self.timeline.gaps() - self.resize_gaps
+    }
+
+    #[cfg(target_os = "ios")]
+    fn rest(self) {
+        let Self {
+            _unit: unit, route, ..
+        } = self;
+        route.rest(unit);
     }
 
     fn widen(&mut self) -> Result<(), String> {
