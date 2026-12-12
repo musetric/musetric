@@ -1,5 +1,6 @@
 import { assertDefined, defaultSampleRate } from '@musetric/utils';
 import { createOutputHalt } from './audioOutput/outputHalt.js';
+import { createOutputSwitch } from './audioOutput/outputSwitch.js';
 import {
   createEngineMicrophoneAccess,
   type EngineMicrophoneAccess,
@@ -28,6 +29,7 @@ import {
 import { nativeEngineChosen } from './native/bridge.js';
 import { createNativeEngineParts } from './native/nativeEngine.js';
 import { type EngineStoreState, initialEngineState } from './ownState.js';
+import { stopWhenHalted } from './player/haltedStop.js';
 import { createEnginePlayer, type EnginePlayer } from './player/index.js';
 import {
   createEnginePosition,
@@ -145,7 +147,8 @@ export const createEngine = (): Engine => {
   );
   const audioSession =
     parts.hearThroughEngine?.(systemSession, capturedTap) ?? systemSession;
-  const audioOutput = parts.createAudioOutput(audioSession);
+  const outputSwitch = createOutputSwitch();
+  const audioOutput = parts.createAudioOutput(audioSession, outputSwitch);
   const features: Record<EngineFeature, boolean> = {
     monitoring: typeof parts.monitoring !== 'string',
     outputChoice: audioOutput.supportsDeviceSelection,
@@ -154,7 +157,10 @@ export const createEngine = (): Engine => {
   };
   const followOutputState = () => {
     const running =
-      !context || context.state === 'running' || outputClock.rests();
+      !context ||
+      context.state === 'running' ||
+      outputClock.rests() ||
+      outputSwitch.switches();
     if (running !== store.get().outputRunning) {
       store.update((state) => {
         state.outputRunning = running;
@@ -164,6 +170,7 @@ export const createEngine = (): Engine => {
   followOutputState();
   context?.addEventListener('statechange', followOutputState);
   const outputHalt = createOutputHalt(context);
+  outputSwitch.onSettled(followOutputState);
   const isClockNeeded = (state: EngineStoreState) =>
     state.session !== 'idle' || state.take !== 'none' || state.calibrating;
   outputClock.setActive(isClockNeeded(store.get()));
@@ -311,6 +318,14 @@ export const createEngine = (): Engine => {
   };
 
   captured.previewInto(ref.project.previewLiveTake);
+
+  stopWhenHalted({
+    store,
+    followOutputState,
+    stop: () => {
+      void ref.player.stop();
+    },
+  });
 
   outputClock.subscribe((reading) => {
     const frameCount = Math.round(reading.renderAhead * sampleRate);
