@@ -121,8 +121,10 @@ export const formatTimingTable = (results: readonly TimingResult[]) =>
     }),
   ].join('\n');
 
-const formatNewestAudio = ({ audio, arrivals }: NewestAudio) =>
-  `${formatSpread(audio)} | ${arrivals.p50.toFixed(1)} / ${arrivals.p99.toFixed(1)} / ${arrivals.max.toFixed(1)} ms`;
+const formatNewestAudio = (result: NewestAudio) => {
+  const { audio, arrivals } = result;
+  return `${formatSpread(audio)} | ${arrivals.p50.toFixed(1)} / ${arrivals.p99.toFixed(1)} / ${arrivals.max.toFixed(1)} ms`;
+};
 
 export const formatNewestAudioTable = (result: NewestAudio) =>
   [
