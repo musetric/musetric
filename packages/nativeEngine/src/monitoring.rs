@@ -36,6 +36,7 @@ const PERIOD: Duration = Duration::from_millis(20);
 const MOST_LEVEL: f32 = 64.0;
 const PATIENCE: Duration = Duration::from_secs(3);
 const SETTLE: Duration = Duration::from_millis(150);
+const SETTLE_POLL: Duration = Duration::from_millis(5);
 const STANDSTILL: Duration = Duration::from_millis(100);
 const TRIES: usize = 3;
 const BEHIND_BURSTS: i64 = 4;
@@ -366,6 +367,7 @@ struct Followed {
     written: f64,
     moved_at: Instant,
     behind_since: Option<Instant>,
+    played: u64,
     reopened: VecDeque<Instant>,
     heard: bool,
     #[cfg(feature = "measure")]
@@ -685,11 +687,14 @@ impl MonitorThread {
         for _ in 0..TRIES {
             self.wait_running()?;
             let voice = self.open_voice::<F>(ask, mode)?;
-            if let Err(reason) = self.wait(SETTLE) {
-                self.take_back(voice);
-                return Err(reason);
-            }
-            if !voice.is_behind(self.call_frames()) {
+            let settled = match self.settle(&voice) {
+                Ok(settled) => settled,
+                Err(reason) => {
+                    self.take_back(voice);
+                    return Err(reason);
+                }
+            };
+            if settled {
                 return Ok(voice);
             }
             passed.push(format!(
@@ -700,6 +705,21 @@ impl MonitorThread {
             self.take_back(voice);
         }
         Err(passed.join("; "))
+    }
+
+    fn settle<F: FastInput>(&self, voice: &Voice<F>) -> Result<bool, String> {
+        let began = Instant::now();
+        loop {
+            let ahead = !voice.is_behind(self.call_frames());
+            if began.elapsed() >= SETTLE {
+                return Ok(ahead);
+            }
+            let flowing = voice.watch.counts().played_frames > 0;
+            if ahead && flowing && voice.input.latency_frames().is_some() {
+                return Ok(true);
+            }
+            self.wait(SETTLE_POLL)?;
+        }
     }
 
     fn open_voice<F: FastInput>(&self, ask: &Ask, mode: InputMode) -> Result<Voice<F>, String> {
@@ -771,6 +791,7 @@ impl MonitorThread {
             written: self.written(),
             moved_at: Instant::now(),
             behind_since: None,
+            played: 0,
             reopened: VecDeque::with_capacity(MOST_REOPENINGS + 1),
             heard: true,
             #[cfg(feature = "measure")]
@@ -821,6 +842,7 @@ impl MonitorThread {
                 Ok(next) => voice = next,
                 Err(reason) => return Parted::Ended(Some(reason)),
             }
+            followed.played = 0;
             self.judge(&voice, ask, &mut followed);
         }
     }
@@ -857,14 +879,22 @@ impl MonitorThread {
             return true;
         }
         let written = self.written();
-        if written > followed.written {
-            followed.moved_at = Instant::now();
-        }
+        let moved = written > followed.written;
         followed.written = written;
+        let played = voice.watch.counts().played_frames;
+        let dry = moved && played == followed.played;
+        if moved {
+            followed.moved_at = Instant::now();
+            followed.played = played;
+        }
         let running = followed.moved_at.elapsed() < STANDSTILL;
         if !running || !voice.is_behind(self.call_frames()) {
             followed.behind_since = None;
             return false;
+        }
+        if dry {
+            followed.behind_since = None;
+            return true;
         }
         let since = *followed.behind_since.get_or_insert_with(Instant::now);
         if since.elapsed() < SETTLE {
