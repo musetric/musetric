@@ -183,6 +183,10 @@ impl AudioThread {
         self.held_callback().take_changes();
     }
 
+    pub(crate) fn has_turn(&self) -> bool {
+        self.turn.taken.load(Ordering::Acquire)
+    }
+
     pub(crate) fn silent(&self) -> f64 {
         f64::from(self.turn.silent.load(Ordering::Relaxed))
     }
@@ -209,7 +213,7 @@ impl AudioThread {
     }
 
     pub fn render(&self, output: &mut [f32]) {
-        if !self.turn.taken.load(Ordering::Acquire) || !self.fill(output) {
+        if !self.has_turn() || !self.fill(output) {
             output.fill(0.0);
             let frames = u32::try_from(output.len()).unwrap_or(0) / CHANNELS;
             self.turn.silent.fetch_add(frames, Ordering::Relaxed);

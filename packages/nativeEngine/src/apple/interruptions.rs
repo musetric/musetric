@@ -4,14 +4,18 @@
 )]
 
 use objc2_avf_audio::{
-    AVAudioSessionInterruptionNotification, AVAudioSessionInterruptionType,
+    AVAudioSession, AVAudioSessionInterruptionNotification, AVAudioSessionInterruptionType,
     AVAudioSessionInterruptionTypeKey, AVAudioSessionRouteChangeNotification,
-    AVAudioSessionRouteChangeReason, AVAudioSessionRouteChangeReasonKey,
+    AVAudioSessionRouteChangePreviousRouteKey, AVAudioSessionRouteChangeReason,
+    AVAudioSessionRouteChangeReasonKey, AVAudioSessionRouteDescription,
 };
 use objc2_foundation::{NSArray, NSBundle, NSNotification, NSNumber, NSString, ns_string};
 use objc2_ui_kit::UIApplicationDidEnterBackgroundNotification;
 
-use super::observer::Observer;
+use super::{
+    observer::Observer,
+    session::{is_gone, stream_has_turn},
+};
 use crate::remote::Remote;
 
 fn number(notice: &NSNotification, key: Option<&'static NSString>) -> Option<usize> {
@@ -22,6 +26,28 @@ fn number(notice: &NSNotification, key: Option<&'static NSString>) -> Option<usi
 pub(super) fn interruption_of(notice: &NSNotification) -> Option<AVAudioSessionInterruptionType> {
     let kind = number(notice, unsafe { AVAudioSessionInterruptionTypeKey })?;
     Some(AVAudioSessionInterruptionType(kind))
+}
+
+pub(super) fn route_change_of(notice: &NSNotification) -> Option<AVAudioSessionRouteChangeReason> {
+    let reason = number(notice, unsafe { AVAudioSessionRouteChangeReasonKey })?;
+    Some(AVAudioSessionRouteChangeReason(reason))
+}
+
+fn output_of(route: &AVAudioSessionRouteDescription) -> Option<String> {
+    let output = unsafe { route.outputs() }.firstObject()?;
+    Some(unsafe { output.UID() }.to_string())
+}
+
+fn previous_output(notice: &NSNotification) -> Option<String> {
+    let key = unsafe { AVAudioSessionRouteChangePreviousRouteKey };
+    let value = notice.userInfo()?.objectForKey(key?)?;
+    output_of(value.downcast_ref::<AVAudioSessionRouteDescription>()?)
+}
+
+fn left_its_output(notice: &NSNotification) -> bool {
+    let route = unsafe { AVAudioSession::sharedInstance().currentRoute() };
+    let now = output_of(&route);
+    previous_output(notice).is_none_or(|before| now != Some(before))
 }
 
 fn plays_in_the_background() -> bool {
@@ -45,12 +71,12 @@ fn watch_interruptions(remote: Remote) -> Observer {
     })
 }
 
-fn watch_route(remote: Remote) -> Observer {
+fn watch_opening(remote: Remote) -> Observer {
     let name = unsafe { AVAudioSessionRouteChangeNotification };
     Observer::listen(name, move |notice| {
-        let reason = number(notice, unsafe { AVAudioSessionRouteChangeReasonKey });
-        log::info!("the route of the audio session changed for the reason {reason:?}");
-        if reason == Some(AVAudioSessionRouteChangeReason::OldDeviceUnavailable.0) {
+        let gone = is_gone(route_change_of(notice)) && left_its_output(notice);
+        if gone && !stream_has_turn() {
+            log::info!("the output in use went before another one sounded");
             remote.pause_for_the_system();
         }
     })
@@ -66,7 +92,7 @@ fn watch_background(remote: Remote) -> Observer {
 
 pub struct Interruptions {
     _taken: Observer,
-    _rerouted: Observer,
+    _gone: Observer,
     _hidden: Option<Observer>,
 }
 
@@ -75,7 +101,7 @@ impl Interruptions {
     pub fn follow(remote: &Remote) -> Self {
         Self {
             _taken: watch_interruptions(remote.clone()),
-            _rerouted: watch_route(remote.clone()),
+            _gone: watch_opening(remote.clone()),
             _hidden: (!plays_in_the_background()).then(|| watch_background(remote.clone())),
         }
     }
