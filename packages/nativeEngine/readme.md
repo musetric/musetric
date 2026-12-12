@@ -182,8 +182,8 @@ on three threads of its own beside the platform's audio thread:
   cut. So a Play that waits for an opening, after a `REST` or a loss, never
   sounds on the output that comes next instead. Such a take is cut with the song
   for an output that takes over meanwhile too, but goes on through a change the
-  platform cannot tell about: on iOS that may be its own microphone joining the
-  unit. A Record asks for its take before its Play, and a take that ended first
+  platform cannot tell about if the same device opens again: on iOS that may be
+  its own microphone joining the unit. A Record asks for its take before its Play, and a take that ended first
   counts as a pause, so that Play starts nothing either.
   Meanwhile it plays the player to nobody: the song waits where it was rendered
   to, so what the old stream still held is not heard, the output's time goes on,
@@ -348,6 +348,19 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
   page has timed it by the old one. The page shows nothing for it and nothing
   retries it: the user presses Record again, which opens a new microphone. A move
   before the answer is in the answer.
+- The page lays a take by the calibrated correction of its pair of output and
+  microphone, which it looks up right after `open` answered, so the engine
+  remembers the device that played at the answer (`Granted::device_id`). A take
+  that starts while another device plays records nothing, and one that started
+  ends before another device sounds, whatever the platform told of the change:
+  both end with `Cut::Output`, and the song pauses, so that the Play of the take
+  starts nothing ([#1723](https://github.com/musetric/musetric/issues/1723)).
+  A microphone that is ready while no output is open belongs to the next one that
+  opens, since the page already sees that one in its list: on iOS the microphone
+  itself makes the output open again, maybe on another route. After a `REST` the
+  microphone opens only beside the new output. The same device opened again
+  changes nothing, and an output that names no device counts as the same, such as
+  one that AAudio leaves unspecified on Android.
 - `close` and the next `open` return when the device is released, and interrupt an
   opening that waits. An `open` asked while a `close` waits begins after it, so one
   microphone never takes back the capture of the next. The reader comes back from

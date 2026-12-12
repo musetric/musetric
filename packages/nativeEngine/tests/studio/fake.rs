@@ -26,7 +26,17 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 80;
+const STAGES: usize = 93;
+const LONGEST_HOLD: Duration = Duration::from_secs(10);
+
+const fn rest_of(stage: usize) -> Option<Duration> {
+    match stage {
+        89 => Some(Duration::from_millis(200)),
+        90 => Some(Duration::ZERO),
+        _ => None,
+    }
+}
+
 pub(crate) const MICROPHONE: u64 = 1;
 pub(crate) const BURST: i64 = 96;
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
@@ -64,9 +74,12 @@ pub(crate) struct Stage {
     played: Mutex<Vec<f32>>,
     pub(crate) output_failure: Mutex<Option<Failure>>,
     pub(crate) output_device: AtomicI64,
+    pub(crate) nameless_output: AtomicBool,
+    pub(crate) reopens_output: AtomicBool,
     pub(crate) openings: Mutex<Vec<usize>>,
     pub(crate) opening_losses: Mutex<Vec<NonZeroI32>>,
     pub(crate) opening_held: AtomicBool,
+    pub(crate) opening_refused: AtomicBool,
     pub(crate) fast_failure: Mutex<Option<Failure>>,
     pub(crate) fast_refused: AtomicBool,
     pub(crate) fast_behind: AtomicI64,
@@ -99,9 +112,12 @@ impl Stage {
             played: Mutex::new(Vec::new()),
             output_failure: Mutex::new(None),
             output_device: AtomicI64::new(3),
+            nameless_output: AtomicBool::new(false),
+            reopens_output: AtomicBool::new(false),
             openings: Mutex::new(Vec::new()),
             opening_losses: Mutex::new(Vec::new()),
             opening_held: AtomicBool::new(false),
+            opening_refused: AtomicBool::new(false),
             fast_failure: Mutex::new(None),
             fast_refused: AtomicBool::new(false),
             fast_behind: AtomicI64::new(0),
@@ -250,6 +266,8 @@ impl<const N: usize> Output for Speaker<N> {
 
     const ATTEMPTS: &'static [()] = &[()];
 
+    const REST: Option<Duration> = rest_of(N);
+
     fn clock_nanos() -> i64 {
         nanos_at(STAGE[N].written.load(SeqCst))
     }
@@ -257,8 +275,16 @@ impl<const N: usize> Output for Speaker<N> {
     fn open((): (), _: Option<&str>, audio: AudioThread, failure: Failure) -> Result<Self, String> {
         *held(&STAGE[N].output_failure) = Some(failure.clone());
         held(&STAGE[N].openings).push(STAGE[N].played_frames());
-        while STAGE[N].opening_held.load(SeqCst) {
+        let held_since = Instant::now();
+        while STAGE[N].opening_held.load(SeqCst) && held_since.elapsed() < LONGEST_HOLD {
             thread::sleep(Duration::from_millis(1));
+        }
+        if STAGE[N].opening_refused.load(SeqCst) {
+            for _ in 0..20 {
+                STAGE[N].written.fetch_add(BURST, SeqCst);
+                thread::sleep(Duration::from_millis(1));
+            }
+            return Err("the speaker does not open".to_owned());
         }
         for code in held(&STAGE[N].opening_losses).drain(..) {
             failure.report(code);
@@ -270,7 +296,8 @@ impl<const N: usize> Output for Speaker<N> {
         Ok(Self {
             granted: Granted {
                 path: "speaker".to_owned(),
-                device_id: Some(STAGE[N].output_device.load(SeqCst).to_string()),
+                device_id: (!STAGE[N].nameless_output.load(SeqCst))
+                    .then(|| STAGE[N].output_device.load(SeqCst).to_string()),
                 burst_frames: BURST as i32,
                 buffer_frames: BURST as i32,
                 capacity_frames: BURST as i32,
@@ -375,6 +402,9 @@ impl<const N: usize> Input for Plug<N> {
         }
         STAGE[N].note("microphone opened");
         *held(&STAGE[N].failure) = Some(failure);
+        if STAGE[N].reopens_output.load(SeqCst) {
+            STAGE[N].lose_output();
+        }
         let origin = STAGE[N].captured();
         let plug = Self {
             granted: GrantedInput {

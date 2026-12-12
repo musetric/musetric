@@ -80,6 +80,7 @@ pub(crate) enum TakeOrder {
     },
     Refused {
         take: f64,
+        reason: Cut,
     },
     Cut(Cut, Option<Sender<()>>),
 }
@@ -323,12 +324,12 @@ impl Recorder {
     }
 
     pub(crate) fn fail(&mut self) {
-        self.break_off(|_| true);
+        self.break_off(&Cut::Engine, |_| true);
     }
 
-    fn break_off(&mut self, over: impl Fn(&Running) -> bool) {
+    fn break_off(&mut self, reason: &Cut, over: impl Fn(&Running) -> bool) {
         for running in self.takes.iter_mut().filter(|running| over(running)) {
-            running.report.cut.get_or_insert(Cut::Engine);
+            running.report.cut.get_or_insert_with(|| reason.clone());
         }
         self.finish(over);
     }
@@ -361,8 +362,8 @@ impl Recorder {
         while let Ok(order) = self.orders.try_recv() {
             match order {
                 TakeOrder::Start { take, store } => self.arm(take, store),
-                TakeOrder::Refused { take } => {
-                    self.break_off(|running| running.take.total_cmp(&take).is_eq());
+                TakeOrder::Refused { take, reason } => {
+                    self.break_off(&reason, |running| running.take.total_cmp(&take).is_eq());
                 }
                 TakeOrder::Cut(reason, ended) => self.end(reason, ended),
             }

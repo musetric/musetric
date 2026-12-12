@@ -98,7 +98,7 @@ impl CoreAudio {
             #[cfg(target_os = "ios")]
             device_id: Some(route.device_id.clone()),
             #[cfg(target_os = "macos")]
-            device_id: None,
+            device_id: route.device_id.clone(),
             burst_frames: buffer_frames,
             buffer_frames,
             capacity_frames: route.widest_buffer.min(WIDEST_BUFFER).cast_signed(),
