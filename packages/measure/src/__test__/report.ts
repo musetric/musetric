@@ -37,6 +37,11 @@ const formatSpread = (spread: Spread) =>
     ? 'none'
     : `${formatNumber(spread.median, 0)} ms (${formatNumber(spread.p10, 0)}…${formatNumber(spread.p90, 0)})`;
 
+const formatRedrawn = (spread: Spread) =>
+  spread.count === 0
+    ? 'none'
+    : `${formatSigned(spread.median, 1)} dB (${formatSigned(spread.p10, 1)}…${formatSigned(spread.p90, 1)}, at most ${formatSigned(spread.min, 1)}…${formatSigned(spread.max, 1)}) over ${spread.count} columns`;
+
 const toMs = (frameCount: number, sampleRate: number) =>
   Math.round((frameCount / sampleRate) * 1000);
 
@@ -133,6 +138,8 @@ export const formatDelayTable = (result: DelayResult) => {
     `| ${formatSpread(result.line)} | ${formatSpread(result.spectrum)} | ${formatSpread(result.audio)} | ${arrivals.p50.toFixed(1)} / ${arrivals.p99.toFixed(1)} / ${arrivals.max.toFixed(1)} ms | ${roundTrip} | ${Math.round(result.reportedOutputMs)} / ${Math.round(result.outputMs)} ms |`,
     '',
     `Frames with a line: ${result.line.count} of ${result.renderCount}; render ${formatSpread(result.renderMs)}; latency ${result.latencySource}.`,
+    '',
+    `Columns of the spectrogram at 1 kHz once the take settled, against their first complete drawing: ${formatRedrawn(result.redrawnDecibels)}.`,
   ].join('\n');
 };
 

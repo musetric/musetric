@@ -5,21 +5,19 @@ use std::{
 
 use musetric_dsp::{
     calibration::{CLICK_COUNT, Clicks, Session, seconds},
+    microphone::AndroidBuiltInMicrophone,
     render::{CHANNELS, QUANTUM},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 
 pub use musetric_dsp::calibration::{Notice, Outcome, Peak, Verdict};
 
-#[cfg(feature = "measure")]
 use crate::{
-    messenger::Clock,
-    tap::{Tap, Tapping},
-};
-use crate::{
-    messenger::{AUDIO_THREAD_FAILED, Page},
+    capture::Read,
+    messenger::{AUDIO_THREAD_FAILED, Clock, Page},
     output::SAMPLE_RATE,
     pages::Data,
+    tap::{InputTap, Tapping},
 };
 
 const HEARD_QUANTA: usize = 512;
@@ -56,7 +54,7 @@ impl Plan {
 
 type Samples = [f32; QUANTUM];
 
-struct Heard {
+pub(crate) struct Heard {
     at: f64,
     latency_frames: Option<f64>,
     samples: Option<Samples>,
@@ -67,15 +65,25 @@ pub(crate) struct Listening {
     started: bool,
     heard: Producer<Heard>,
     sound: Samples,
-    #[cfg(feature = "measure")]
     tapping: Option<Tapping>,
 }
 
 impl Listening {
-    #[cfg(feature = "measure")]
-    pub(crate) fn tap(&mut self, frame: f64, samples: Option<&Samples>) {
+    pub(crate) fn new(clicks: Option<Clicks>, tapping: Option<Tapping>) -> (Self, Consumer<Heard>) {
+        let (sender, receiver) = RingBuffer::new(HEARD_QUANTA);
+        let listening = Self {
+            clicks,
+            started: false,
+            heard: sender,
+            sound: [0.0; QUANTUM],
+            tapping,
+        };
+        (listening, receiver)
+    }
+
+    pub(crate) fn tap(&mut self, read: Read, at: f64, samples: &[f32]) {
         if let Some(tapping) = &mut self.tapping {
-            tapping.tap(frame, samples);
+            tapping.tap(read, at, samples);
         }
     }
 
@@ -110,12 +118,10 @@ impl Listening {
 
 pub(crate) enum ListenOrder {
     Level(bool),
-    Calibrate {
-        search_offset: f64,
-    },
+    Calibrate { search_offset: f64 },
     Stop,
-    #[cfg(feature = "measure")]
-    Tap,
+    TapInput(bool),
+    Microphone { phone: Option<String> },
 }
 
 #[derive(Default)]
@@ -191,10 +197,10 @@ pub(crate) struct Listener {
     heard: Option<Consumer<Heard>>,
     level: Option<Level>,
     calibrating: Option<Calibrating>,
-    #[cfg(feature = "measure")]
     tapped: bool,
-    #[cfg(feature = "measure")]
-    tap: Option<Tap>,
+    tap: Option<InputTap>,
+    phone: Option<String>,
+    processing: Option<AndroidBuiltInMicrophone>,
 }
 
 impl Listener {
@@ -210,23 +216,22 @@ impl Listener {
             heard: None,
             level: None,
             calibrating: None,
-            #[cfg(feature = "measure")]
             tapped: false,
-            #[cfg(feature = "measure")]
             tap: None,
+            phone: None,
+            processing: None,
         }
     }
 
-    #[cfg(feature = "measure")]
     pub(crate) fn step_tap(&mut self, clock: Option<&Clock>) {
         if let Some(tap) = &mut self.tap {
-            tap.step(clock, &*self.page);
+            tap.step(clock, self.processing.as_mut(), &*self.page);
         }
     }
 
     pub(crate) fn step(&mut self) {
         while let Ok(order) = self.orders.try_recv() {
-            self.follow(&order);
+            self.follow(order);
         }
         while let Some(heard) = self.heard.as_mut().and_then(|ring| ring.pop().ok()) {
             self.hear(&heard);
@@ -243,8 +248,8 @@ impl Listener {
         }
     }
 
-    fn follow(&mut self, order: &ListenOrder) {
-        match *order {
+    fn follow(&mut self, order: ListenOrder) {
+        match order {
             ListenOrder::Level(watched) => {
                 self.level = watched.then(Level::default);
                 if self.calibrating.is_none() {
@@ -261,12 +266,22 @@ impl Listener {
                 self.listen();
             }
             ListenOrder::Stop => self.stop(),
-            #[cfg(feature = "measure")]
-            ListenOrder::Tap => {
-                self.tapped = true;
-                self.listen();
+            ListenOrder::TapInput(tapped) => {
+                self.tapped = tapped;
+                self.begin_processing();
+                if self.calibrating.is_none() {
+                    self.listen();
+                }
+            }
+            ListenOrder::Microphone { phone } => {
+                self.phone = phone;
+                self.begin_processing();
             }
         }
+    }
+
+    fn begin_processing(&mut self) {
+        self.processing = self.phone.as_deref().map(AndroidBuiltInMicrophone::new);
     }
 
     fn stop(&mut self) {
@@ -286,11 +301,10 @@ impl Listener {
         }
     }
 
-    #[cfg(feature = "measure")]
     fn open_tap(&mut self) -> Option<Tapping> {
         self.tap = None;
         self.tapped.then(|| {
-            let (tap, tapping) = Tap::open();
+            let (tap, tapping) = InputTap::open();
             self.tap = Some(tap);
             tapping
         })
@@ -299,23 +313,12 @@ impl Listener {
     fn listen(&mut self) {
         let clicks = self.calibrating.is_some().then(|| Clicks::new(RATE));
         self.heard = None;
-        #[cfg(feature = "measure")]
         let tapping = self.open_tap();
-        #[cfg(feature = "measure")]
         let tapped = tapping.is_some();
-        #[cfg(not(feature = "measure"))]
-        let tapped = false;
         let listening = (self.level.is_some() || clicks.is_some() || tapped).then(|| {
-            let (sender, receiver) = RingBuffer::new(HEARD_QUANTA);
-            self.heard = Some(receiver);
-            Box::new(Listening {
-                clicks,
-                started: false,
-                heard: sender,
-                sound: [0.0; QUANTUM],
-                #[cfg(feature = "measure")]
-                tapping,
-            })
+            let (listening, heard) = Listening::new(clicks, tapping);
+            self.heard = Some(heard);
+            Box::new(listening)
         });
         let installed = self
             .data

@@ -15,6 +15,8 @@ import {
 import { createNativeCalibration } from '../calibration.js';
 import { createNativeEngineAudioSession } from '../microphone.js';
 
+const unpreviewed = { onCaptured: () => undefined };
+
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
 
@@ -39,6 +41,8 @@ const openDialog = (engine: DialogEngine = {}) => {
     }
   };
   const bridge = fake<NativeBridge>({
+    listenHeard: () => () => undefined,
+    listenEngineOpened: () => () => undefined,
     listen: (listener: (event: NativeEvent) => void) => {
       listeners.add(listener);
       return () => {
@@ -93,7 +97,12 @@ const openDialog = (engine: DialogEngine = {}) => {
       wake: async () => Promise.resolve(),
       whenSettled: async () => Promise.resolve(),
     }),
-    audioSession: createNativeEngineAudioSession(system, bridge, sampleRate),
+    audioSession: createNativeEngineAudioSession(
+      system,
+      bridge,
+      sampleRate,
+      unpreviewed,
+    ),
     store,
     getPlayer: () =>
       fake<EnginePlayer>({

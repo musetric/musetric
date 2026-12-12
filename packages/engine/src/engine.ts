@@ -51,6 +51,7 @@ import {
   type EngineState,
   getActiveRecording,
   getOutputDeviceId,
+  isRecording,
   type MonitoringUnavailable,
 } from './state.js';
 import { createEngineView, type EngineView } from './view.js';
@@ -146,7 +147,8 @@ export const createEngine = (): Engine => {
     captured.listeners,
   );
   const audioSession =
-    parts.hearThroughEngine?.(systemSession, capturedTap) ?? systemSession;
+    parts.hearThroughEngine?.(systemSession, captured.listeners) ??
+    systemSession;
   const outputSwitch = createOutputSwitch();
   const audioOutput = parts.createAudioOutput(audioSession, outputSwitch);
   const features: Record<EngineFeature, boolean> = {
@@ -177,6 +179,9 @@ export const createEngine = (): Engine => {
   store.subscribe(isClockNeeded, outputClock.setActive);
   store.subscribe(getOutputDeviceId, () => {
     outputClock.changeOutput();
+  });
+  store.subscribe(isRecording, (recording) => {
+    audioSession.previewTake?.(recording);
   });
 
   const ref: Engine = {

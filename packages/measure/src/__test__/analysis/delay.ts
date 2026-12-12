@@ -1,8 +1,15 @@
-import { getPercentile, getSpread, type Spread } from '../dsp/stats.js';
+import {
+  getPercentile,
+  getSpread,
+  type Spread,
+  toDecibels,
+} from '../dsp/stats.js';
 import { type DelayRun } from '../runs.js';
 
 const settleMs = 2000;
 const tailMs = 500;
+const completeSeconds = 0.045;
+const settledSeconds = 0.35;
 
 const getSteadyEdges = (run: DelayRun) =>
   run.edges.filter(
@@ -24,6 +31,33 @@ const getBehindMs = (
       ? []
       : [((edge.playheadFrame - frame) / sampleRate) * 1000];
   });
+
+const getRedrawnDecibels = (
+  edges: readonly EdgeLog[],
+  sampleRate: number,
+): number[] => {
+  const firstDrawn = new Map<number, number>();
+  return edges.flatMap((edge) => {
+    const { newest, writtenEnd } = edge;
+    if (!newest) {
+      return [];
+    }
+    const { firstColumn, columnStep, energies } = newest;
+    return energies.flatMap((energy, index) => {
+      const column = firstColumn + index;
+      const behind = (writtenEnd - column * columnStep) / sampleRate;
+      const first = firstDrawn.get(column);
+      if (behind >= settledSeconds) {
+        firstDrawn.delete(column);
+        return first && energy > 0 ? [toDecibels(energy / first)] : [];
+      }
+      if (behind >= completeSeconds && first === undefined) {
+        firstDrawn.set(column, energy);
+      }
+      return [];
+    });
+  });
+};
 
 export type ArrivalSpread = {
   count: number;
@@ -59,6 +93,7 @@ export type DelayResult = {
   spectrum: Spread;
   audio: Spread;
   renderMs: Spread;
+  redrawnDecibels: Spread;
   arrivals: ArrivalSpread;
   roundTripMs?: number;
   reportedOutputMs: number;
@@ -89,6 +124,7 @@ export const analyzeDelay = (
       noteEdges.map((edge) => edge.renderedAt - edge.startedAt),
     ),
     arrivals: getArrivals(notes),
+    redrawnDecibels: getSpread(getRedrawnDecibels(spectrumEdges, sampleRate)),
     roundTripMs:
       roundTrip === undefined ? undefined : toMs(roundTrip, sampleRate),
     reportedOutputMs: toMs(latency.reportedOutputFrameCount, sampleRate),

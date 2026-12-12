@@ -1,6 +1,7 @@
 const referenceStartSeconds = 1.2;
 const referenceEndSeconds = 0.4;
 const levelShare = 0.5;
+const newestSeconds = 0.45;
 
 const getMedianOrZero = (values: number[]) => {
   if (values.length === 0) {
@@ -14,6 +15,31 @@ export type ColumnValues = {
   baseColumn: number;
   columnStep: number;
   values: Float32Array;
+};
+
+export type NewestColumns = {
+  firstColumn: number;
+  columnStep: number;
+  energies: number[];
+};
+
+export const pickNewestColumns = (
+  energy: ColumnValues,
+  writtenEnd: number,
+  sampleRate: number,
+): NewestColumns => {
+  const { baseColumn, columnStep, values } = energy;
+  const columnOf = (frame: number) =>
+    Math.min(
+      values.length,
+      Math.max(0, Math.ceil(frame / columnStep) - baseColumn),
+    );
+  const from = columnOf(writtenEnd - newestSeconds * sampleRate);
+  return {
+    firstColumn: baseColumn + from,
+    columnStep,
+    energies: [...values.subarray(from, columnOf(writtenEnd))],
+  };
 };
 
 export type DrawnEdges = {

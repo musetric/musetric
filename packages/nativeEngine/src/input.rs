@@ -12,6 +12,7 @@ use std::{
 use musetric_dsp::microphone::{AndroidBuiltInMicrophone, MicrophoneCurve};
 
 use crate::{
+    calibration::ListenOrder,
     capture::{CaptureClock, CaptureOptions, Captured, Losses, Moment, Reader, Run, capture},
     messenger::{Clock, Shared},
     output::{Failure, SAMPLE_RATE},
@@ -67,9 +68,8 @@ impl Phone {
         self.built_in_ids.contains(&granted.device_id)
     }
 
-    fn processing_of(&self, granted: &GrantedInput) -> Option<AndroidBuiltInMicrophone> {
-        self.built_in(granted)
-            .then(|| AndroidBuiltInMicrophone::new(&self.model))
+    fn processed_as(&self, granted: &GrantedInput) -> Option<&str> {
+        self.built_in(granted).then_some(self.model.as_str())
     }
 
     pub(crate) fn curve_of(&self, granted: &GrantedInput) -> Option<MicrophoneCurve> {
@@ -102,6 +102,7 @@ pub struct Microphone {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
     takes: Sender<TakeOrder>,
+    listening: Sender<ListenOrder>,
     counts: Arc<Mutex<InputCounts>>,
     worker: Worker<u64>,
     lost: Arc<Mutex<Option<String>>>,
@@ -112,11 +113,13 @@ impl Microphone {
         data: Arc<Mutex<Data>>,
         shared: Arc<Shared>,
         takes: Sender<TakeOrder>,
+        listening: Sender<ListenOrder>,
     ) -> Self {
         Self {
             data,
             shared,
             takes,
+            listening,
             counts: Arc::default(),
             worker: Worker::default(),
             lost: Arc::default(),
@@ -128,6 +131,7 @@ impl Microphone {
         let data = Arc::clone(&self.data);
         let shared = Arc::clone(&self.shared);
         let takes = self.takes.clone();
+        let listening = self.listening.clone();
         let counts = Arc::clone(&self.counts);
         let lost = Arc::clone(&self.lost);
         self.worker
@@ -136,6 +140,7 @@ impl Microphone {
                     data,
                     shared,
                     takes,
+                    listening,
                     counts,
                     closing,
                     lost,
@@ -268,6 +273,7 @@ struct InputThread {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
     takes: Sender<TakeOrder>,
+    listening: Sender<ListenOrder>,
     counts: Arc<Mutex<InputCounts>>,
     closing: Arc<AtomicBool>,
     lost: Arc<Mutex<Option<String>>>,
@@ -353,11 +359,16 @@ impl InputThread {
         let (input, reader) = I::open(device_id, failure.clone())?;
         let latency_frames = round_trip(&output);
         let run = Run::first(input.granted().sample_rate);
+        let model = phone.and_then(|known| known.processed_as(input.granted()));
+        let order = ListenOrder::Microphone {
+            phone: model.map(str::to_owned),
+        };
+        self.listening.send(order).ok();
         let (heard, clock) = capture(CaptureOptions {
             reader: Box::new(reader),
             run,
             latency_frames,
-            phone: phone.and_then(|known| known.processing_of(input.granted())),
+            phone: model.map(AndroidBuiltInMicrophone::new),
         });
         let mut data = self.data.lock().map_err(|_| POISONED)?;
         data.control
