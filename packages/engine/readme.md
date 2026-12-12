@@ -76,7 +76,8 @@ its worker or worklet.
   the page, or the engine itself, as the native one does on macOS and iOS. There
   the page makes no media session and no silent `<audio>`, which would interrupt
   the engine on iOS. `engine.supports(feature)` answers whether the engine can
-  monitor, choose the output, open a duplex stream or record. The frontend asks
+  monitor, choose the output, open a duplex stream or record; of the native
+  engines only the one on Windows chooses the output. The frontend asks
   these, never the platform, and reads no object of the browser.
 - **The voice in the headphones**: `engine.monitoring` opens and closes the
   user's own voice, sets its level and the level of its reverb, and keeps

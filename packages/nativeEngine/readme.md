@@ -428,6 +428,17 @@ call into the platform's interface, and `lib.rs` names it `System`:
 
 - It gives the audio thread two channels of floats at 48 kHz, the rate of every
   master, or refuses the attempt: the engine has no resampler at its output.
+- `open` takes the system's id of the output the user chose, or none for the
+  system's default, which the stream then follows. One rule decides every
+  opening: the chosen output while `has_device` says the system has it, the
+  default otherwise. A chosen output that goes away thus leaves the song on the
+  default, and an opening after it comes back plays there again, unless the page
+  has chosen the default meanwhile, as the app's does. `Native::choose_output` opens
+  a new choice at once while a stream is open, also in the `REST` after a Pause, as
+  an output that took over, so that a take running then is cut. One made after the
+  stream closed waits for the next Play. Where the chosen output does not open, the
+  engine goes back to the one before and answers with the reason. A platform whose
+  system routes the sound, Android's and Apple's, takes no notice of the id.
 - Its audio thread calls `AudioThread::render` and nothing else of the engine,
   with any number of frames. The callback is behind a lock that the audio thread
   tries and never waits for: the output's thread takes it only between two
@@ -504,11 +515,12 @@ thread runs as "Pro Audio" of the multimedia scheduler, wakes once a period and
 keeps written the fewest whole periods that hold 256 frames. WASAPI counts no
 underruns, so the thread takes one when the stream's clock falls behind the
 performance counter by more than half a period between two groups of 8 readings.
-The stream is lost when the system names another default output, so that the next
-one opens there and the engine plays on the output that the page names, as
-`apple/device.rs` does on a Mac. The arithmetic of its periods, `periods.rs`, builds and is tested
-on every system. The output's thread, which a lost stream has to wake, is parked,
-so there it reads the position 32 times a second.
+A stream on the default is lost when the system names another default output, so
+that the next one opens there, as `apple/device.rs` does on a Mac; a stream on a
+chosen output does not follow the default, and is lost with its device. The
+arithmetic of its periods, `periods.rs`, builds and is tested on every system. The
+output's thread, which a lost stream has to wake, is parked, so there it reads the
+position 32 times a second.
 
 On macOS and iOS it is `apple/output.rs`, over the system's output unit, which takes
 48 kHz and converts to the rate of the device. What only one of them has is in a

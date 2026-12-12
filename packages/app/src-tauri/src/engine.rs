@@ -364,7 +364,11 @@ fn close_engine<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     Ok(())
 }
 
-fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Result<Opened, String> {
+fn open_engine<R: Runtime>(
+    app: &AppHandle<R>,
+    on_event: Channel<Value>,
+    chosen: Option<String>,
+) -> Result<Opened, String> {
     let engine = app.state::<Engine>();
     let _turn = engine.opening.lock().map_err(|_| POISONED)?;
     close_engine(app)?;
@@ -383,6 +387,7 @@ fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Resu
         Arc::new(Host(app.clone())),
         Arc::<PageChannel>::clone(&page),
         card,
+        chosen,
     )?;
     let output = native.describe_output();
     log::info!("the native engine opened: {output}");
@@ -402,8 +407,31 @@ fn open_engine<R: Runtime>(app: &AppHandle<R>, on_event: Channel<Value>) -> Resu
 }
 
 #[tauri::command]
-async fn open<R: Runtime>(app: AppHandle<R>, on_event: Channel<Value>) -> Result<Opened, String> {
-    blocking(move || open_engine(&app, on_event)).await
+async fn open<R: Runtime>(
+    app: AppHandle<R>,
+    on_event: Channel<Value>,
+    output: Option<String>,
+) -> Result<Opened, String> {
+    blocking(move || open_engine(&app, on_event, output)).await
+}
+
+#[tauri::command]
+async fn choose_output<R: Runtime>(
+    app: AppHandle<R>,
+    output: Option<String>,
+) -> Result<(), String> {
+    blocking(move || {
+        let asked = {
+            let engine = app.state::<Engine>();
+            let held = engine.open()?;
+            held.as_ref().map(|open| open.native.choose_output(output))
+        };
+        let Some(answered) = asked else {
+            return Ok(());
+        };
+        answered?.recv().map_err(|error| error.to_string())?
+    })
+    .await
 }
 
 #[tauri::command]
@@ -580,6 +608,7 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
         .invoke_handler(tauri::generate_handler![
             clock,
             open,
+            choose_output,
             close,
             command,
             mount,

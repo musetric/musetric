@@ -11,6 +11,7 @@ const ENGINE_PLUGIN: &str = "engine";
 const ENGINE_COMMANDS: &[&str] = &[
     "clock",
     "open",
+    "choose_output",
     "close",
     "command",
     "mount",

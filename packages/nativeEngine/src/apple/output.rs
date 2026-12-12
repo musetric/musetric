@@ -150,7 +150,12 @@ impl Output for CoreAudio {
         now_nanos()
     }
 
-    fn open(attempt: u32, audio: AudioThread, failure: Failure) -> Result<Self, String> {
+    fn open(
+        attempt: u32,
+        _device_id: Option<&str>,
+        audio: AudioThread,
+        failure: Failure,
+    ) -> Result<Self, String> {
         Self::start(attempt, audio, failure).map_err(|error| error.to_string())
     }
 

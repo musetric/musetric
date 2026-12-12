@@ -135,7 +135,12 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   macOS the app with the feature hears the microphone through the engine itself
   (`src-tauri/src/engine/microphone.rs`); on Windows and macOS the `microphone`
   plugin still lists the devices and their changes, and the page gives the engine
-  the system's id of the device it chose. On macOS `open_microphone` asks for the
+  the system's id of the device it chose. On Windows the plugin lists the outputs
+  by their endpoint's id too: the page gives the native engine the output the
+  user chose, at `open` and through `choose_output`, while the browser engine
+  keeps WebView2's outputs, which `setSinkId` takes. When the chosen output leaves
+  the list, the page goes back to the default, as with the browser engine, and
+  stays there when it comes back. On macOS `open_microphone` asks for the
   permission to record as the plugin does. `open_microphone` numbers each
   microphone it opens, and `close_microphone` closes only the one whose number the
   page names: a close that waited behind a newer opening leaves the newer one. The

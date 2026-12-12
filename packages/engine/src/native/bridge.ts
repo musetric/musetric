@@ -247,6 +247,7 @@ export type NativeTakeStart = HostedTakeStart & {
 export type NativeBridge = MonitoringBridge & {
   open: () => Promise<NativeOpened>;
   close: () => Promise<void>;
+  chooseOutput: (deviceId: string | undefined) => Promise<void>;
   listen: (listener: (event: NativeEvent) => void) => () => void;
   command: (words: number[]) => Promise<void>;
   mount: (mount: NativeMount) => Promise<void>;
@@ -290,6 +291,7 @@ export const createNativeBridge = (): NativeBridge => {
       listeners.delete(listener);
     };
   };
+  let output: string | undefined = undefined;
   const openedListeners = new Set<() => void>();
   const listenOpened = (listener: () => void) => {
     openedListeners.add(listener);
@@ -314,7 +316,7 @@ export const createNativeBridge = (): NativeBridge => {
         }
       };
       const opened = openedSchema.parse(
-        await request('open', { onEvent: channel }),
+        await request('open', { onEvent: channel, output }),
       );
       for (const listener of openedListeners) {
         listener();
@@ -326,6 +328,10 @@ export const createNativeBridge = (): NativeBridge => {
     },
     close: async () => {
       await request('close');
+    },
+    chooseOutput: async (deviceId) => {
+      await request('choose_output', { output: deviceId });
+      output = deviceId;
     },
     listen,
     command: async (words) => {

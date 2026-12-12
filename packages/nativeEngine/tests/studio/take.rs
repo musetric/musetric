@@ -65,6 +65,18 @@ impl<const N: usize> Session<N> {
             .map(|sample| f64::from(*sample) / f64::from(CODE))
             .collect()
     }
+
+    fn stops_with_the_song_and_keeps_the_microphone(&self) {
+        assert_eq!(self.shelf.report().cut, Some(Cut::Output));
+        let stopped = wait_for("the song to stop", || self.stopped_at());
+        let sung = self.sung_to();
+        assert!(
+            sung >= stopped - 128.0,
+            "stopped at {stopped}, sung to {sung}"
+        );
+        let lost = self.studio.lost.recv_timeout(Duration::from_millis(500));
+        assert!(lost.is_err(), "the microphone stays open");
+    }
 }
 
 #[test]
@@ -158,15 +170,7 @@ fn stops_for_an_output_that_became_slower_than_the_round_trip() {
 fn stops_with_the_song_for_an_output_that_is_lost_and_keeps_the_microphone() {
     let session = record::<57>();
     STAGE[57].lose_output();
-    assert_eq!(session.shelf.report().cut, Some(Cut::Output));
-    let stopped = wait_for("the song to stop", || session.stopped_at());
-    let sung = session.sung_to();
-    assert!(
-        sung >= stopped - 128.0,
-        "stopped at {stopped}, sung to {sung}"
-    );
-    let lost = session.studio.lost.recv_timeout(Duration::from_millis(500));
-    assert!(lost.is_err(), "the microphone stays open");
+    session.stops_with_the_song_and_keeps_the_microphone();
 }
 
 fn wait_for_opening<const N: usize>(count: usize) {
@@ -339,6 +343,22 @@ fn plays_nothing_for_a_record_whose_take_ended_before_its_play_came() {
     thread::sleep(Duration::from_millis(500));
     let acks = studio.events(PlayerEventKind::Ack);
     assert!(acks.iter().all(|ack| ack[2] < 1.0), "the song never played");
+}
+
+#[test]
+fn stops_with_the_song_for_another_output_chosen_and_keeps_the_microphone() {
+    let session = record::<73>();
+    let answered = session
+        .studio
+        .native
+        .choose_output(Some("headset".to_owned()))
+        .expect("the choice is sent");
+    assert_eq!(
+        answered.recv_timeout(Duration::from_secs(2)),
+        Ok(Ok(())),
+        "the chosen output opens"
+    );
+    session.stops_with_the_song_and_keeps_the_microphone();
 }
 
 #[test]
