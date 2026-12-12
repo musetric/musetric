@@ -238,8 +238,11 @@ full queue.
 - `clear` is called when the song is closed or another one is, and when the engine
   closes, as it does with its window, or is opened anew.
 
-On Android the app gives the first the media session's orders, the losses of the
-audio focus and a Pause when headphones go, before the sound turns to the speaker.
+On Android the app gives the first the media session's orders and the losses of the
+audio focus. When the system says that the sound is about to turn to the speaker
+(`ACTION_AUDIO_BECOMING_NOISY`, as headphones go), the app stops the song through
+`Remote::lose_output` before it turns, and a take that runs is cut with
+`Cut::Output`, as for an output that is gone.
 The second goes to the media session and its notification, whose title comes from
 the page.
 
@@ -493,6 +496,21 @@ Ultra wakes its audio thread up to 5.5 ms late now and then, which the two
 bursts of 2 ms of its MMAP stream did not cover.
 Since a data callback can come after `AAudioStream_close` returned, what it reads
 is never freed and gives silence from then on.
+AAudio disconnects a stream both when its device goes and when another output takes
+over, as when headphones are plugged in, so `change` asks the app whether the
+device the stream opened on stays among the system's outputs (`follow_outputs`):
+`Gone` when it does not, `TakenOver` when it does, and `Unknown` for any other loss
+or when the app does not answer in 300 ms. The device is the one read at the open:
+after the disconnect a Legacy stream, as on the OnePlus 9RT, already names the
+device that took over. The system can take a pulled device off its list only after
+the disconnect, about 20 ms later on the 9RT, and the app does not wait for it. It
+also takes a device for gone when `ACTION_AUDIO_BECOMING_NOISY` came before the
+disconnect, and for one that stays when another output was added within the last
+second. A device it took for one that stays and that then leaves the list stops the
+song through `Remote::lose_output` before the new output is open.
+A stream that opened and does not start asks the same before it is closed, and when
+its device is gone reports the module's own code, which `change_unopened` knows.
+One that does not open at all names no device.
 `cores.rs` keeps its audio thread on the cores with at least half the capacity
 of the fastest one, and while the player stretches the song on the fastest
 alone: on the others the Galaxy S24 Ultra keeps too low a clock for it, and on

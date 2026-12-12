@@ -587,6 +587,7 @@ fn register_android_plugin<R: Runtime>(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let handle = api.register_android_plugin(ANDROID_PACKAGE, ANDROID_PLUGIN)?;
     app.manage(AndroidPlugin(handle));
+    monitoring::follow_outputs(app);
     Ok(())
 }
 

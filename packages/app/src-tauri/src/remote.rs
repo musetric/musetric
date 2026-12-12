@@ -55,6 +55,7 @@ enum Order {
     Pause,
     Toggle,
     Seek { seconds: f64 },
+    OutputGone,
 }
 
 impl Order {
@@ -64,6 +65,7 @@ impl Order {
             Self::Pause => remote.pause(),
             Self::Toggle => remote.toggle(),
             Self::Seek { seconds } => remote.seek(*seconds),
+            Self::OutputGone => remote.lose_output(),
         }
     }
 }
