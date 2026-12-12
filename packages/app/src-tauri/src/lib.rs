@@ -53,8 +53,6 @@ mod executor_view;
 mod haptics;
 #[cfg(desktop)]
 mod lifecycle;
-#[cfg(target_os = "ios")]
-mod microphone;
 #[cfg(target_vendor = "apple")]
 mod now_playing;
 #[cfg(desktop)]
@@ -138,7 +136,12 @@ fn ask_microphone_permission() -> Result<(), String> {
     }
 }
 
-#[cfg(any(target_os = "android", target_os = "windows", target_os = "macos"))]
+#[cfg(any(
+    target_os = "android",
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "ios"
+))]
 fn with_native_engine(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     if cfg!(feature = "native-engine") {
         builder.plugin(engine::init())
@@ -162,18 +165,15 @@ fn run_app() -> tauri::Result<()> {
             .plugin(remote::init()),
     );
     #[cfg(target_os = "ios")]
-    let builder = tauri::Builder::default()
-        .plugin(executor_view::init())
-        .plugin(haptics::init())
-        .plugin(if cfg!(feature = "native-engine") {
-            engine::init()
-        } else {
-            microphone::init()
-        })
-        .plugin(screen_awake::init())
-        .plugin(share::init())
-        .plugin(text_interaction::init())
-        .on_web_content_process_terminate(follow_dead_page);
+    let builder = with_native_engine(
+        tauri::Builder::default()
+            .plugin(executor_view::init())
+            .plugin(haptics::init()),
+    )
+    .plugin(screen_awake::init())
+    .plugin(share::init())
+    .plugin(text_interaction::init())
+    .on_web_content_process_terminate(follow_dead_page);
     let app = builder
         .setup(|app| -> Result<(), Box<dyn std::error::Error>> {
             #[cfg(desktop)]
