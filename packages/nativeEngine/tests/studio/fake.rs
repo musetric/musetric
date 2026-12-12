@@ -57,6 +57,7 @@ pub(crate) struct Stage {
     pub(crate) deaf: AtomicBool,
     pub(crate) silent_output: AtomicBool,
     pub(crate) standing: AtomicBool,
+    pub(crate) turn_bursts: AtomicU64,
     pub(crate) slower: AtomicI64,
     pub(crate) skipped: AtomicI64,
     pub(crate) echo: AtomicI64,
@@ -91,6 +92,7 @@ impl Stage {
             deaf: AtomicBool::new(false),
             silent_output: AtomicBool::new(false),
             standing: AtomicBool::new(false),
+            turn_bursts: AtomicU64::new(1),
             slower: AtomicI64::new(0),
             skipped: AtomicI64::new(0),
             echo: AtomicI64::new(-1),
@@ -229,10 +231,11 @@ fn sound_burst(stage: &Stage, audio: &AudioThread) {
 
 fn play(stage: &Stage, audio: &AudioThread, stopped: &AtomicBool) {
     while !stopped.load(SeqCst) {
+        let bursts = stage.turn_bursts.load(SeqCst);
         if !stage.standing.load(SeqCst) {
-            sound_burst(stage, audio);
+            (0..bursts).for_each(|_| sound_burst(stage, audio));
         }
-        thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(bursts));
     }
 }
 
