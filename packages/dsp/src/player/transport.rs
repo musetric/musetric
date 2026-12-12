@@ -160,12 +160,12 @@ impl Player {
         let sound_end = if self.playing && !self.held.any() {
             let started = self.glide.start(
                 self.heard(),
-                self.timeline.render_frame(),
+                self.timeline.sound_end(self.range.as_ref()),
                 self.last_output_frame,
             );
             started.map(|line: PlayheadLine| {
                 self.publish_now(line);
-                line.end_frame
+                line.rest()
             })
         } else {
             None

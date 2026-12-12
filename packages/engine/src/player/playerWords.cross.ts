@@ -18,7 +18,7 @@ motions[PlayerMotionKind.Held] = 'held';
 motions[PlayerMotionKind.Buffering] = 'buffering';
 
 export const ackWordCount = 9;
-export const playheadWordCount = 13;
+export const playheadWordCount = 14;
 export const windowWordCount = 5;
 export const loopTurnWordCount = 5;
 
@@ -51,9 +51,9 @@ export const readLoopTurn = (
   outputFrame: words[at + 4],
 });
 
-type PlayheadValue = Parameters<EnginePlayheadMethods['publish']>[0];
+type PlayheadLine = Parameters<EnginePlayheadMethods['publish']>[0];
 
-export const readLine = (words: Float64Array, at: number): PlayheadValue => {
+export const readLine = (words: Float64Array, at: number): PlayheadLine => {
   const line = {
     frameIndex: words[at + 1],
     revision: words[at + 2],
@@ -61,6 +61,7 @@ export const readLine = (words: Float64Array, at: number): PlayheadValue => {
     startOutputFrame: words[at + 4],
     rate: words[at + 5],
     endFrame: words[at + 6],
+    command: words[at + 12],
   };
   if (words[at] !== 1) {
     return line;

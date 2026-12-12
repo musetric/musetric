@@ -208,7 +208,7 @@ fn push_ack(words: &mut Vec<f64>, ack: &Ack) {
     ]);
 }
 
-fn push_line(words: &mut Vec<f64>, line: &PlayheadLine) {
+fn push_line(words: &mut Vec<f64>, line: &PlayheadLine, command: f64) {
     words.extend_from_slice(&[
         event_kind(PlayerEventKind::Playhead),
         bit(line.shape == Shape::Heard),
@@ -222,13 +222,14 @@ fn push_line(words: &mut Vec<f64>, line: &PlayheadLine) {
         line.output_offset.unwrap_or(0.0),
     ]);
     push_loop(words, line.loop_span);
+    words.push(command);
 }
 
 pub fn event(words: &mut Vec<f64>, event: &Event, samples: &[f32]) {
     match event {
         Event::Ack(ack) => push_ack(words, ack),
         Event::Mounted => words.push(event_kind(PlayerEventKind::Mounted)),
-        Event::Playhead(line) => push_line(words, line),
+        Event::Playhead { line, command } => push_line(words, line, *command),
         Event::RequestWindow { frame, loop_span } => {
             words.extend_from_slice(&[event_kind(PlayerEventKind::RequestWindow), *frame]);
             push_loop(words, *loop_span);
@@ -320,7 +321,7 @@ pub fn event_length(words: &[f64]) -> Option<usize> {
     let length = match kind_of_event(word)? {
         PlayerEventKind::Ack => 9,
         PlayerEventKind::Mounted | PlayerEventKind::RecordingPassStarted => 1,
-        PlayerEventKind::Playhead => 13,
+        PlayerEventKind::Playhead => 14,
         PlayerEventKind::RequestWindow
         | PlayerEventKind::LoopTurned
         | PlayerEventKind::RecordingFlushed => 5,
@@ -404,6 +405,7 @@ fn line(fields: &[f64]) -> Option<PlayheadLine> {
         looped,
         from,
         to,
+        _command,
     ] = fields
     else {
         return None;

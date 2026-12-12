@@ -42,20 +42,23 @@ const readElapsed = (
   );
 };
 
+const roll = (value: PlayheadValue, epochMs: number, sampleRate: number) =>
+  Math.min(
+    value.endFrame,
+    value.frameIndex + readElapsed(value, epochMs, sampleRate) * value.rate,
+  );
+
+const placeInSong = (frameIndex: number, loop: PlayheadLoop | undefined) =>
+  Math.round(Math.max(0, wrapLoop(frameIndex, loop)));
+
 export const extrapolatePlayhead = (
   value: PlayheadValue,
   epochMs: number,
   sampleRate: number,
-): number => {
-  if (!isRolling(value)) {
-    return value.frameIndex;
-  }
-  const frameIndex = wrapLoop(
-    value.frameIndex + readElapsed(value, epochMs, sampleRate) * value.rate,
-    value.loop,
-  );
-  return Math.round(Math.min(value.endFrame, Math.max(0, frameIndex)));
-};
+): number =>
+  isRolling(value)
+    ? placeInSong(roll(value, epochMs, sampleRate), value.loop)
+    : value.frameIndex;
 
 const correctionShare = 0.1;
 const jumpSeconds = 0.2;
@@ -103,17 +106,17 @@ export const createPlayheadPresenter = (
       revision: value.revision,
       loop: value.loop,
     };
-    return Math.round(
-      Math.min(value.endFrame, Math.max(0, wrapLoop(frameIndex, value.loop))),
-    );
+    return placeInSong(frameIndex, value.loop);
   };
 
   return {
     present: (value, epochMs) => {
-      const target = extrapolatePlayhead(value, epochMs, sampleRate);
+      if (!isRolling(value)) {
+        return show(value, epochMs, value.frameIndex);
+      }
+      const target = roll(value, epochMs, sampleRate);
       if (
         !shown ||
-        !isRolling(value) ||
         shown.revision !== value.revision ||
         !sameLoop(shown.loop, value.loop)
       ) {
@@ -126,19 +129,21 @@ export const createPlayheadPresenter = (
             readElapsed(value, shown.epochMs, sampleRate),
         ) * value.rate;
       const predicted = shown.frameIndex + step;
-      const error = nearestTurn(target, predicted, value.loop) - predicted;
+      const aligned = nearestTurn(target, predicted, value.loop);
+      const error = aligned - predicted;
       if (Math.abs(error) > jumpSeconds * sampleRate) {
         return show(value, epochMs, target);
       }
+      const endFrame = value.endFrame + (aligned - target);
       if (isWaiting(value)) {
         const walked =
           shown.frameIndex +
           ((epochMs - shown.epochMs) / 1000) * sampleRate * value.rate;
-        return show(value, epochMs, Math.min(predicted + error, walked));
+        return show(value, epochMs, Math.min(endFrame, aligned, walked));
       }
       const limit = correctionShare * step;
       const corrected = predicted + Math.max(-limit, Math.min(limit, error));
-      return show(value, epochMs, corrected);
+      return show(value, epochMs, Math.min(endFrame, corrected));
     },
   };
 };

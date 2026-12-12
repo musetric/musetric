@@ -119,7 +119,7 @@ export type EngineEventMethods = {
 };
 
 export type EnginePlayheadMethods = {
-  publish: (message: PlayheadValue) => void;
+  publish: (message: PlayheadValue & { command: number }) => void;
 };
 
 export type EngineTapChannel = 'command' | 'event' | 'playhead';

@@ -67,7 +67,7 @@ mod tests {
 
     impl Heard {
         fn keep(&mut self, at: usize, event: &Event) {
-            if let Event::Playhead(line) = event {
+            if let Event::Playhead { line, .. } = event {
                 self.lines.push((at, *line));
             }
         }
