@@ -113,9 +113,15 @@ impl Page for Noted {
 }
 
 #[derive(Default)]
+pub(crate) struct Told {
+    pub(crate) clock: Option<Clock>,
+    pub(crate) report: Option<String>,
+}
+
+#[derive(Default)]
 pub struct Shared {
     pub(crate) choice: Mutex<Option<Choice>>,
-    pub clock: Mutex<Option<Clock>>,
+    pub(crate) told: Mutex<Told>,
     pub started: Mutex<Option<Started>>,
     pub quit: AtomicBool,
     pub listening: AtomicBool,
@@ -123,6 +129,12 @@ pub struct Shared {
     pub openings: AtomicU64,
     pub answered: AtomicU64,
     pub take_frames: AtomicU64,
+}
+
+impl Shared {
+    pub(crate) fn clock(&self) -> Option<Clock> {
+        self.told.lock().ok()?.clock
+    }
 }
 
 pub struct Messenger {
@@ -148,6 +160,7 @@ impl Messenger {
             read.clear();
             let failed = self.events.read(&mut read);
             let due = clocked.elapsed() >= CLOCK_PERIOD;
+            self.post_clock(due);
             if due || !read.is_empty() {
                 self.tell_card(&read);
             }
@@ -166,10 +179,9 @@ impl Messenger {
             self.recorder.step();
             self.listener.step();
             #[cfg(feature = "measure")]
-            self.listener.step_tap(self.heard().as_ref());
+            self.listener.step_tap(self.shared.clock().as_ref());
             if due {
                 clocked = Instant::now();
-                self.post_clock();
                 self.post_refusals(&mut lost_refusals);
             }
         }
@@ -180,7 +192,8 @@ impl Messenger {
             events,
             song: self.song(),
             output_frame: self
-                .heard()
+                .shared
+                .clock()
                 .map(|clock| clock.heard_at((self.clock_nanos)())),
         };
         if let Some(follower) = &mut self.follower {
@@ -227,14 +240,19 @@ impl Messenger {
             .failed(&format!("the native engine refused {}", named.join(", ")));
     }
 
-    fn post_clock(&self) {
-        if let Some(found) = self.heard() {
+    fn post_clock(&self, due: bool) {
+        let Ok(mut told) = self.shared.told.lock() else {
+            return;
+        };
+        let clock = told.clock;
+        let report = told.report.take();
+        drop(told);
+        if let Some(found) = &report {
+            self.page.reopened(found);
+        }
+        if let Some(found) = clock.filter(|_| due || report.is_some()) {
             self.page.clock(&found);
         }
-    }
-
-    fn heard(&self) -> Option<Clock> {
-        self.shared.clock.lock().ok().and_then(|found| *found)
     }
 
     fn split(&mut self, read: &[f64], posted: &mut Vec<f64>) -> bool {
