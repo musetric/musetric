@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { delayRunSchema } from './runs.js';
 
 const monitoringStatusSchema = z.object({
   status: z.string(),
@@ -31,6 +32,8 @@ export const monitorRunSchema = z.object({
   openMs: z.number(),
   stalledAtMs: z.number().optional(),
   ended: monitoringStatusSchema,
+  underruns: z.number(),
+  take: delayRunSchema.optional(),
   windows: z.array(
     z.object({
       atMs: z.number(),

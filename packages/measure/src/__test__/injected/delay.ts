@@ -3,7 +3,10 @@ import { type MeasureCalls } from '../calls.js';
 import { type PageHooks } from './hooks.js';
 import { type MeasureLatency, readMeasureLatency } from './latency.js';
 import { epochNow } from './samples.js';
-import { recordTemporaryTake } from './temporaryTake.js';
+import {
+  recordTemporaryTake,
+  type TemporaryTakeSettings,
+} from './temporaryTake.js';
 import { type EdgeLog } from './workerChannel.js';
 
 const latencyReadDelayMs = 2000;
@@ -24,9 +27,14 @@ export type DelayRun = {
   latencyDuring?: MeasureLatency;
 };
 
-export const measureDelayTake = async (
+export type DelayTakeSettings = Pick<
+  TemporaryTakeSettings,
+  'projectId' | 'startFrame' | 'seconds' | 'songVolume' | 'output' | 'during'
+> & { view: SpectrogramViewMode };
+
+export const recordDelayTake = async (
   hooks: PageHooks,
-  options: MeasureCalls['delay'],
+  settings: DelayTakeSettings,
 ): Promise<DelayRun> => {
   const { engine } = hooks;
   const { sampleRate } = engine.opened;
@@ -39,16 +47,7 @@ export const measureDelayTake = async (
   await hooks.workers.watchFrames();
   await recordTemporaryTake(
     hooks,
-    {
-      projectId: options.projectId,
-      startFrame: Math.round(options.startSeconds * sampleRate),
-      seconds: options.seconds,
-      tempo: 1,
-      songVolume: 0,
-      metronome: false,
-      output: 'aloud',
-      view: options.view,
-    },
+    { ...settings, tempo: 1, metronome: false },
     () => {
       startedAt = epochNow();
       const unsubscribe = hooks.listenCaptured((chunk) => {
@@ -74,7 +73,7 @@ export const measureDelayTake = async (
 
   return {
     sampleRate,
-    view: options.view,
+    view: settings.view,
     startedAt,
     stoppedAt,
     arrivals,
@@ -83,3 +82,18 @@ export const measureDelayTake = async (
     latencyDuring,
   };
 };
+
+export const measureDelayTake = async (
+  hooks: PageHooks,
+  options: MeasureCalls['delay'],
+): Promise<DelayRun> =>
+  recordDelayTake(hooks, {
+    projectId: options.projectId,
+    startFrame: Math.round(
+      options.startSeconds * hooks.engine.opened.sampleRate,
+    ),
+    seconds: options.seconds,
+    songVolume: 0,
+    output: 'aloud',
+    view: options.view,
+  });

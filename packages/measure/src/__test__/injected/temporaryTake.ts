@@ -188,6 +188,7 @@ export type TemporaryTakeSettings = {
   output: OutputMode;
   view?: SpectrogramViewMode;
   under?: boolean;
+  during?: () => Promise<void>;
 };
 
 const recordUnder = async (
@@ -262,7 +263,7 @@ export const recordTemporaryTake = async (
         await engine.player.record(projectId);
         hooks.notifyStarted();
         stopProbe = probe?.();
-        await wait(settings.seconds * 1000);
+        await (settings.during?.() ?? wait(settings.seconds * 1000));
       } finally {
         stopped.epochMs = epochNow();
         stopped.frame = engine.position.read();
