@@ -172,7 +172,18 @@ on three threads of its own beside the platform's audio thread:
   another output opens, and the next Play goes to that one. A take
   that runs stops the song for any loss and is cut (`Cut::Output`), since it was
   timed through the old output. Otherwise the song follows the output that took
-  over, or the one the platform could not tell about.
+  over, or the one the platform could not tell about. An output that is gone
+  while nothing plays counts as a pause too: the page sees no change, but a Play
+  or a Record pressed before the page heard of it starts nothing on the output
+  that comes next, and the next press plays there.
+  An output that is gone while it opens is met the same way: the song stops and
+  starts nowhere until the next Play, and a take that the opening was for is
+  cut. So a Play that waits for an opening, after a `REST` or a loss, never
+  sounds on the output that comes next instead. Such a take is cut with the song
+  for an output that takes over meanwhile too, but goes on through a change the
+  platform cannot tell about: on iOS that may be its own microphone joining the
+  unit. A Record asks for its take before its Play, and a take that ended first
+  counts as a pause, so that Play starts nothing either.
   Meanwhile it plays the player to nobody: the song waits where it was rendered
   to, so what the old stream still held is not heard, the output's time goes on,
   and the commands are taken except while the platform opens a stream. An
@@ -420,14 +431,18 @@ call into the platform's interface, and `lib.rs` names it `System`:
   with any number of frames. The callback is behind a lock that the audio thread
   tries and never waits for: the output's thread takes it only between two
   streams. `Failure::report` says from any thread that the stream is lost, by
-  the platform's code or one of the module's own, never 0. A code that `reopens`
-  names, as when the iPhone's microphone joins its unit, opens the same attempt
-  again rather than the next.
+  the platform's code or one of the module's own, never 0. Every code told is
+  weighed, so a later one does not hide that the output is gone or that another
+  took over. A code that `reopens` names, as when the iPhone's microphone joins
+  its unit, opens the same attempt again rather than the next.
 - `change` tells by the code of a loss what became of the output:
   `OutputChange::Gone` when it is no more, `TakenOver` when another took its
   place while it is still there, as when the user or the system chose another,
   and `Unknown`, which every platform answers until it tells more. The song stops
-  for the first and follows the others.
+  for the first and follows the others. `change_unopened` tells the same by the
+  code alone when `open` failed, so that no output is there to ask. Where the code
+  leaves open which of the first two it was, as a Mac's changed default does, the
+  answer is `TakenOver`: a take stops for both.
 - A `Position` says which frame of the stream is heard at which moment of the
   platform's monotonic clock, the one `clock_nanos` reads, and how many frames were
   written by when. It goes on while only silence is rendered, and every frame it

@@ -1,4 +1,5 @@
 use std::{
+    num::NonZeroI32,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering::SeqCst},
@@ -10,7 +11,9 @@ use std::{
 use musetric_dsp::player::{PlayerCommandKind, PlayerEventKind};
 use musetric_native_engine::take::{Cut, Gap, TakeReport};
 
-use crate::fake::{CODE, OUTPUT_LAG, STAGE, Shelf, Studio, held, wait_for};
+use crate::fake::{
+    CODE, GONE, OUTPUT_LAG, STAGE, Shelf, Studio, TAKEN_OVER, UNPLUGGED, held, wait_for,
+};
 
 struct Session<const N: usize> {
     studio: Studio<N>,
@@ -164,6 +167,178 @@ fn stops_with_the_song_for_an_output_that_is_lost_and_keeps_the_microphone() {
     );
     let lost = session.studio.lost.recv_timeout(Duration::from_millis(500));
     assert!(lost.is_err(), "the microphone stays open");
+}
+
+fn wait_for_opening<const N: usize>(count: usize) {
+    wait_for("the next opening", || {
+        (held(&STAGE[N].openings).len() == count).then_some(())
+    });
+}
+
+fn lose_the_output_at_rest<const N: usize>(code: NonZeroI32) -> (Studio<N>, f64) {
+    let studio = Studio::<N>::open();
+    let heard = studio.listen().expect("the microphone opens");
+    studio.mount().expect("the song is mounted");
+    STAGE[N].lose_output_by(code);
+    wait_for_opening::<N>(2);
+    (studio, heard.latency_frames)
+}
+
+fn plays_soon<const N: usize>(studio: &Studio<N>) -> bool {
+    thread::sleep(Duration::from_millis(300));
+    let acks = studio.events(PlayerEventKind::Ack);
+    acks.last().is_some_and(|ack| ack[2] >= 1.0)
+}
+
+fn hear_of_pauses<const N: usize>(studio: &Studio<N>, count: f64) -> f64 {
+    wait_for("the count of the pauses", || {
+        let acks = studio.events(PlayerEventKind::Ack);
+        let last = acks.last().map(|ack| ack[8]);
+        last.filter(|pauses| pauses.total_cmp(&count).is_eq())
+    })
+}
+
+fn record_over_a_loss_at_rest<const N: usize>(code: NonZeroI32) -> bool {
+    let (studio, latency_frames) = lose_the_output_at_rest::<N>(code);
+    let shelf = Arc::new(Shelf::default());
+    let started = studio.start(latency_frames, &shelf);
+    started.expect("a take starts");
+    let pressed = studio.press_play(latency_frames, 0.0);
+    pressed.expect("the play is sent");
+    plays_soon(&studio)
+}
+
+#[test]
+fn plays_nothing_for_a_record_pressed_before_the_output_vanished_at_rest() {
+    assert!(!record_over_a_loss_at_rest::<63>(GONE), "the song plays");
+}
+
+#[test]
+fn plays_for_a_record_pressed_before_a_loss_of_unknown_kind_at_rest() {
+    assert!(record_over_a_loss_at_rest::<64>(UNPLUGGED), "nothing plays");
+}
+
+#[test]
+fn plays_nothing_for_a_play_pressed_before_the_output_vanished_at_rest() {
+    let (studio, latency_frames) = lose_the_output_at_rest::<65>(GONE);
+    let pressed = studio.press_play(latency_frames, 0.0);
+    pressed.expect("the play is sent");
+    assert!(!plays_soon(&studio), "the song plays");
+}
+
+#[test]
+fn tells_of_no_stop_when_the_output_vanishes_at_rest_and_plays_at_the_next_press() {
+    let studio = Studio::<66>::open();
+    let heard = studio.listen().expect("the microphone opens");
+    studio.play(heard.latency_frames).expect("the play is sent");
+    assert!(plays_soon(&studio), "nothing plays");
+    let stopped = studio.send(PlayerCommandKind::Stop, &[2.0, 1.0, 4_800.0]);
+    stopped.expect("the stop is sent");
+    assert!(!plays_soon(&studio), "the song goes on");
+    let acks = studio.events(PlayerEventKind::Ack);
+    let stood = acks.last().expect("the page hears of the stop");
+
+    STAGE[66].lose_output_by(GONE);
+    wait_for_opening::<66>(2);
+    let pauses = hear_of_pauses(&studio, 1.0);
+    let told = studio.events(PlayerEventKind::Ack);
+    for ack in &told[acks.len()..] {
+        assert_eq!(ack[..6], stood[..6], "the song stays as it was");
+    }
+    let report = wait_for("the report", || held(&studio.page.reports).first().cloned());
+    assert!(report.contains("and the output opened again"), "{report}");
+    assert!(!report.contains("stopped"), "{report}");
+    assert!(held(&studio.page.closures).is_empty());
+    assert!(held(&studio.page.failures).is_empty());
+    assert!(studio.lost.try_recv().is_err(), "the microphone stays open");
+
+    let pressed = studio.press_play(heard.latency_frames, pauses);
+    pressed.expect("the play is sent");
+    assert!(plays_soon(&studio), "nothing plays");
+    assert_eq!(held(&STAGE[66].openings).len(), 2, "the output was open");
+}
+
+#[test]
+fn plays_a_song_that_is_mounted_after_the_output_vanished() {
+    let studio = Studio::<67>::open();
+    let heard = studio.listen().expect("the microphone opens");
+    STAGE[67].lose_output_by(GONE);
+    wait_for_opening::<67>(2);
+    studio.mount().expect("the song is mounted");
+    let pauses = hear_of_pauses(&studio, 1.0);
+    let pressed = studio.press_play(heard.latency_frames, pauses);
+    pressed.expect("the play is sent");
+    assert!(plays_soon(&studio), "nothing plays");
+}
+
+fn lose_the_next_opening<const N: usize>(codes: &[NonZeroI32]) -> (Studio<N>, f64) {
+    let studio = Studio::<N>::open();
+    let heard = studio.listen().expect("the microphone opens");
+    let stage = &STAGE[N];
+    held(&stage.opening_losses).extend(codes);
+    stage.opening_held.store(true, SeqCst);
+    stage.lose_output();
+    wait_for_opening::<N>(2);
+    (studio, heard.latency_frames)
+}
+
+fn end_with_the_song_for<const N: usize>(codes: &[NonZeroI32]) {
+    let (studio, latency_frames) = lose_the_next_opening::<N>(codes);
+    let shelf = studio.record(latency_frames).expect("a take starts");
+    STAGE[N].opening_held.store(false, SeqCst);
+    assert_eq!(shelf.report().cut, Some(Cut::Output));
+    let acks = studio.events(PlayerEventKind::Ack);
+    let last = acks.last().expect("the page hears of the song");
+    assert!(last[2] < 1.0, "the song stopped");
+}
+
+#[test]
+fn ends_with_the_song_when_the_output_vanishes_while_it_opens_for_the_take() {
+    end_with_the_song_for::<58>(&[GONE]);
+}
+
+#[test]
+fn ends_with_the_song_when_another_output_takes_over_while_one_opens_for_the_take() {
+    end_with_the_song_for::<60>(&[TAKEN_OVER, UNPLUGGED]);
+}
+
+#[test]
+fn stops_once_when_the_system_pauses_the_player_for_the_output_that_vanishes() {
+    let (studio, latency_frames) = lose_the_next_opening::<62>(&[GONE]);
+    let shelf = studio.record(latency_frames).expect("a take starts");
+    let remote = studio.native.remote();
+    remote.pause_for_the_system();
+    STAGE[62].opening_held.store(false, SeqCst);
+    assert_eq!(shelf.report(), cut_by(Cut::Output));
+    remote.pause_for_the_system();
+    thread::sleep(Duration::from_millis(300));
+    let acks = studio.events(PlayerEventKind::Ack);
+    let turns = acks.windows(2).filter(|pair| pair[1][2] < pair[0][2]);
+    assert_eq!(turns.count(), 1, "{acks:?}");
+    assert!(studio.lost.try_recv().is_err(), "the microphone stays open");
+}
+
+#[test]
+fn goes_on_through_a_loss_of_unknown_kind_while_the_output_opens_for_the_take() {
+    let (studio, latency_frames) = lose_the_next_opening::<61>(&[UNPLUGGED]);
+    let shelf = studio.record(latency_frames).expect("a take starts");
+    STAGE[61].opening_held.store(false, SeqCst);
+    shelf.wait_for_frames(4_000);
+    assert!(!shelf.is_finished(), "the take goes on");
+}
+
+#[test]
+fn plays_nothing_for_a_record_whose_take_ended_before_its_play_came() {
+    let (studio, latency_frames) = lose_the_next_opening::<59>(&[GONE]);
+    let shelf = Arc::new(Shelf::default());
+    let started = studio.start(latency_frames, &shelf);
+    started.expect("a take starts");
+    STAGE[59].opening_held.store(false, SeqCst);
+    assert_eq!(shelf.report().cut, Some(Cut::Output));
+    studio.play(latency_frames).expect("the play is sent");
+    thread::sleep(Duration::from_millis(500));
+    let acks = studio.events(PlayerEventKind::Ack);
+    assert!(acks.iter().all(|ack| ack[2] < 1.0), "the song never played");
 }
 
 #[test]
