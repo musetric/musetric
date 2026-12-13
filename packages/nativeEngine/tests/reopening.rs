@@ -160,19 +160,21 @@ mod tests {
             locked(&self.streams).len()
         }
 
-        fn lose(&self) {
-            self.lose_with(&[LOST]);
+        fn lose(&self) -> f64 {
+            self.lose_with(&[LOST])
         }
 
-        fn lose_with(&self, codes: &[NonZeroI32]) {
+        fn lose_with(&self, codes: &[NonZeroI32]) -> f64 {
             let last = locked(&self.streams).last().map(Arc::clone);
             let stream = last.expect("an output is open");
-            locked(&stream).lost = now_ms();
+            let at = now_ms();
+            locked(&stream).lost = at;
             let held = locked(&self.failure);
             let failure = held.as_ref().expect("an output is open");
             for code in codes {
                 failure.report(*code);
             }
+            at
         }
 
         fn find(&self, time: f64, read: fn(&Heard, f64) -> Option<f32>) -> f32 {
@@ -620,11 +622,9 @@ mod tests {
 
     struct Return {
         stage: &'static Stage,
-        seen: Arc<Seen>,
         delay: f64,
         lost: f64,
         back: f64,
-        until: f64,
     }
 
     impl Return {
@@ -637,20 +637,59 @@ mod tests {
             let start = nearest_turn(self.stage.meant(first), cursor) - 8.0 * FRAMES_PER_MS;
             (cursor - start).abs() < CLOSE + self.delay + AHEAD
         }
+    }
 
-        fn follow(&self, late: f64) -> Option<String> {
-            let times = || milliseconds(self.lost - 100.0, self.until);
-            let cursors: Vec<f64> = times()
-                .map(|time| self.seen.cursor(time, late).unwrap_or(f64::NAN))
-                .collect();
-            let away = times()
-                .zip(&cursors)
-                .find(|(time, cursor)| !self.beside(*time, **cursor));
-            let back = cursors.windows(2).any(|pair| pair[1] < pair[0] - BACK);
-            (back || away.is_some()).then(|| {
-                let into = away.map(|(time, _)| time - self.lost);
-                format!("goes back: {back}, away from the sound at {into:?} ms")
-            })
+    struct Cursors {
+        times: Vec<f64>,
+        late: [Vec<f64>; MESSAGES_LATE.len()],
+    }
+
+    impl Cursors {
+        fn read(seen: &Seen, from: f64, until: f64) -> Self {
+            let times: Vec<f64> = milliseconds(from, until).collect();
+            let late = MESSAGES_LATE.map(|late| {
+                let read = |time: &f64| seen.cursor(*time, late).unwrap_or(f64::NAN);
+                times.iter().map(read).collect()
+            });
+            Self { times, late }
+        }
+
+        fn judge(&self, zero: f64, beside: impl Fn(f64, f64) -> bool) -> Result<(), String> {
+            let steps = self
+                .late
+                .iter()
+                .filter_map(|cursors| self.step_back(cursors));
+            let back = steps
+                .min_by(|(_, one), (_, other)| one.total_cmp(other))
+                .filter(|(_, size)| *size > BACK)
+                .map(|(time, size)| (size / FRAMES_PER_MS, time - zero));
+            let follows = |index: usize, time: f64| {
+                let mut cursors = self.late.iter().map(|found| found[index]);
+                cursors.any(|cursor| beside(time, cursor))
+            };
+            let mut times = self.times.iter().copied().enumerate();
+            let away = times
+                .find(|(index, time)| !follows(*index, *time))
+                .map(|(_, time)| time - zero);
+            match (back, away) {
+                (None, None) => Ok(()),
+                (Some((size, at)), None) => Err(format!("{size:.1} ms back at {at:.0} ms")),
+                (None, Some(at)) => Err(format!("away from the sound at {at:.0} ms")),
+                (Some((size, at)), Some(from)) => Err(format!(
+                    "{size:.1} ms back at {at:.0} ms, away from the sound at {from:.0} ms"
+                )),
+            }
+        }
+
+        fn step_back(&self, cursors: &[f64]) -> Option<(f64, f64)> {
+            let mut highest = f64::NEG_INFINITY;
+            let told = self.times.iter().zip(cursors);
+            told.filter(|(_, cursor)| !cursor.is_nan())
+                .map(|(time, cursor)| {
+                    highest = highest.max(*cursor);
+                    (*time, highest - cursor)
+                })
+                .max_by(|(_, one), (_, other)| one.total_cmp(other))
         }
     }
 
@@ -663,8 +702,7 @@ mod tests {
         let stage = S::stage();
         let (native, seen) = start::<S>(delay);
         *locked(&stage.delay) = next_delay;
-        let lost = now_ms();
-        stage.lose();
+        let lost = stage.lose();
         seen.wait_reopened();
         thread::sleep(Duration::from_millis(500));
         let until = now_ms() - 100.0;
@@ -676,14 +714,18 @@ mod tests {
             .expect("the sound is back");
         let found = Return {
             stage,
-            seen,
             delay,
             lost,
             back,
-            until,
         };
-        let judged = MESSAGES_LATE.map(|late| found.follow(late));
-        assert!(judged.contains(&None), "{judged:?}");
+        let cursors = Cursors::read(&seen, lost - 100.0, until);
+        let judged = cursors.judge(lost, |time, cursor| found.beside(time, cursor));
+        assert_eq!(
+            judged,
+            Ok(()),
+            "the loss at 0, the sound at {}",
+            back - lost
+        );
         back - lost
     }
 
@@ -810,29 +852,21 @@ mod tests {
             .find(|time| stage.meant(*time) != 0.0)
             .expect("the song sounded");
         let settled = |time: f64| (time > began + 20.0 && time < paused) || time > back + 20.0;
-        let follows = |late: f64| {
-            let cursors: Vec<f64> = milliseconds(from, until)
-                .map(|time| seen.cursor(time, late).unwrap_or(f64::NAN))
-                .collect();
-            let mut highest = f64::NEG_INFINITY;
-            let backward = cursors.iter().any(|cursor| {
-                let behind = *cursor < highest - BACK;
-                highest = highest.max(*cursor);
-                behind
-            });
-            let away = milliseconds(from, until)
-                .zip(&cursors)
-                .any(|(time, cursor)| {
-                    let sample = stage.at(time);
-                    let near = (cursor - nearest_turn(sample, *cursor)).abs() < CLOSE;
-                    let missing = cursor.is_nan() && time > back + 20.0;
-                    missing || (sample != 0.0 && settled(time) && !cursor.is_nan() && !near)
-                });
-            !backward && !away
+        let beside = |time: f64, cursor: f64| {
+            let sample = stage.at(time);
+            if cursor.is_nan() {
+                return time <= back + 20.0;
+            }
+            let near = (cursor - nearest_turn(sample, cursor)).abs() < CLOSE;
+            near || sample == 0.0 || !settled(time)
         };
-        assert!(
-            MESSAGES_LATE.into_iter().any(follows),
-            "the cursor leaves the sound"
+        let judged = Cursors::read(&seen, from, until).judge(back, beside);
+        assert_eq!(
+            judged,
+            Ok(()),
+            "the song from {} to {}, the next from 0",
+            began - back,
+            paused - back
         );
     }
 

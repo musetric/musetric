@@ -3,7 +3,7 @@ use std::{
     num::NonZeroI32,
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::SeqCst},
         mpsc,
     },
     thread::{self, JoinHandle},
@@ -50,6 +50,7 @@ const NEXT_RUN: Run = Run {
 };
 const SONG_FRAMES: f64 = 4_800_000.0;
 const STANDSTILL: Duration = Duration::from_mins(2);
+const ROUND: Duration = Duration::from_millis(20);
 pub(crate) const CODE: f32 = 1.0 / 8_388_608.0;
 pub(crate) const UNPLUGGED: NonZeroI32 = NonZeroI32::new(-899).unwrap();
 pub(crate) const GONE: NonZeroI32 = NonZeroI32::new(-900).unwrap();
@@ -92,6 +93,7 @@ pub(crate) struct Stage {
     pub(crate) fast_panics: AtomicBool,
     pub(crate) mouths: AtomicI64,
     pub(crate) held_mouth: AtomicI64,
+    pub(crate) looks: AtomicU32,
 }
 
 pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
@@ -135,6 +137,7 @@ impl Stage {
             fast_panics: AtomicBool::new(false),
             mouths: AtomicI64::new(0),
             held_mouth: AtomicI64::new(0),
+            looks: AtomicU32::new(0),
         }
     }
 
@@ -250,6 +253,27 @@ fn wait_while<T>(what: &str, waits: impl Fn() -> bool, find: impl Fn() -> Option
     .take_while(|(on, found)| *on || found.is_some())
     .find_map(|(_, found)| found)
     .unwrap_or_else(|| panic!("{what} never came"))
+}
+
+pub(crate) struct Rounds(Arc<AtomicU32>);
+
+impl Rounds {
+    pub(crate) fn start() -> Self {
+        let rounds = Arc::new(AtomicU32::new(0));
+        let counted = Arc::downgrade(&rounds);
+        thread::spawn(move || {
+            iter::repeat_with(|| thread::sleep(ROUND))
+                .map_while(|()| counted.upgrade())
+                .for_each(|found| {
+                    found.fetch_add(1, SeqCst);
+                });
+        });
+        Self(rounds)
+    }
+
+    pub(crate) fn passed(&self) -> u32 {
+        self.0.load(SeqCst)
+    }
 }
 
 fn sound_burst(stage: &Stage, audio: &AudioThread) {
@@ -456,6 +480,7 @@ impl<const N: usize> Input for Plug<N> {
     }
 
     fn position(&self) -> Option<Captured> {
+        STAGE[N].looks.fetch_add(1, SeqCst);
         let captured = STAGE[N].captured();
         let (run, frame) = STAGE[N].number(captured, self.origin);
         (!STAGE[N].unplaced.load(SeqCst)).then(|| Captured {
