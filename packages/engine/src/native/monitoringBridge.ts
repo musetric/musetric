@@ -12,6 +12,7 @@ const outputSchema = z.enum([
   'speaker',
   'wired',
   'usb',
+  'usbHeadset',
   'bluetooth',
   'hdmi',
   'other',
@@ -29,6 +30,13 @@ const refusalSchema = z.discriminatedUnion('kind', [
     mostMs: z.number(),
   }),
   z.object({ kind: z.literal('untimed') }),
+  z.object({
+    kind: z.literal('feedback'),
+    couplingDb: z.number(),
+    mostLevel: z.number(),
+  }),
+  z.object({ kind: z.literal('noise'), mostLevel: z.number() }),
+  z.object({ kind: z.literal('take') }),
   z.object({ kind: z.literal('failed'), reason: z.string() }),
 ]);
 

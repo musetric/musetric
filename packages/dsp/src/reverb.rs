@@ -7,6 +7,7 @@ const DIFFUSION: f32 = 0.5;
 const RING_SECONDS: f32 = 0.45;
 const DAMPING: f32 = 0.25;
 const WET: f32 = 0.28;
+pub const LOUDEST_WET: f32 = 2.0;
 const QUIETEST: f32 = 1e-20;
 
 #[derive(Clone, Debug)]

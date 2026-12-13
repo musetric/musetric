@@ -36,13 +36,14 @@ export const measureMonitor = async (
   })[] = [];
   let stalledAtMs: number | undefined = undefined;
   const startFrame = Math.round(call.startSeconds * sampleRate);
+  const ownLevel = store.get().monitorLevel;
 
   const openVoice = async () => {
+    engine.monitoring.setLevel(call.level);
     const openedAt = epochNow();
     await engine.monitoring.open();
     const opened = store.get().monitoring;
     const openMs = epochNow() - openedAt;
-    await monitoring.setLevel(call.level);
     return { opened, openMs };
   };
 
@@ -105,6 +106,7 @@ export const measureMonitor = async (
     };
   } finally {
     engine.monitoring.close();
+    engine.monitoring.setLevel(ownLevel);
     await monitoring.simulateRoute(undefined);
     await monitoring.limitDelay(undefined);
     if (isPlaying(store.get())) {

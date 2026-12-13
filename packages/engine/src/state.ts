@@ -86,13 +86,16 @@ export type FrequencyRange = {
 };
 
 export type MonitoringOutput =
-  'speaker' | 'wired' | 'usb' | 'bluetooth' | 'hdmi' | 'other';
+  'speaker' | 'wired' | 'usb' | 'usbHeadset' | 'bluetooth' | 'hdmi' | 'other';
 
 export type MonitoringRefusal =
   | { kind: 'output'; output: MonitoringOutput }
   | { kind: 'unknownOutput' }
   | { kind: 'late'; delayMs: number; mostMs: number }
   | { kind: 'untimed' }
+  | { kind: 'feedback'; couplingDb: number; mostLevel: number }
+  | { kind: 'noise'; mostLevel: number }
+  | { kind: 'take' }
   | { kind: 'failed'; reason: string };
 
 export type MonitoringUnavailable = 'needsApp' | 'notOnThisDevice';
