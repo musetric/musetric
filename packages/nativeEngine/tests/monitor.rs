@@ -955,6 +955,26 @@ mod tests {
     }
 
     #[test]
+    fn counts_the_frames_the_microphone_lost_while_listened() {
+        let mut stand = Stand::open(
+            Weather {
+                jump: Some((48_000, 5_000)),
+                ..Weather::fair(96)
+            },
+            192,
+            96,
+        );
+        stand.watch.listen(true);
+        let mut lost = Vec::new();
+        for step in 1..=20 {
+            stand.play(f64::from(step) * 0.1);
+            lost.push(stand.watch.take_listened(|_| {}));
+        }
+        lost.retain(|frames| *frames > 0);
+        assert_eq!(lost, [5_000]);
+    }
+
+    #[test]
     fn clamps_or_silences_samples_no_microphone_gives_and_counts_them() {
         let mut stand = Stand::open(
             Weather {

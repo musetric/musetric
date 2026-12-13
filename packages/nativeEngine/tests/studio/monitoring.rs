@@ -13,7 +13,9 @@ use musetric_native_engine::{
     output::Failure,
 };
 
-use crate::fake::{OUTPUT_LAG, Rounds, STAGE, Shelf, Stage, Studio, UNPLUGGED, held, wait_for};
+use crate::fake::{
+    OUTPUT_LAG, Rounds, STAGE, Shelf, Stage, Studio, UNPLUGGED, held, wait_for, wait_in_song,
+};
 
 const FAST_BURST: i64 = 96;
 const FAST_LATENCY: f64 = 192.0;
@@ -29,6 +31,9 @@ const EARBUDS: f32 = 0.003_16;
 const LOUD_ROOM: f32 = 0.001_41;
 const DEFAULT_LEVEL: f32 = 8.0;
 const PHONE_LEVEL: f32 = 28.0;
+const LONGER_THAN_A_PAUSE: Duration = Duration::from_secs(4);
+const PROBES_FRAMES: usize = 960_000;
+const SETTLING_FRAMES: usize = 4_800;
 
 const STALLED_FRAMES: i64 = 3_120;
 
@@ -39,6 +44,7 @@ struct Lips<const N: usize> {
 
 impl<const N: usize> Reader for Lips<N> {
     fn read(&mut self, samples: &mut [f32]) -> Read {
+        self.next += STAGE[N].skipped.swap(0, SeqCst);
         let from = self.next;
         let held = STAGE[N].held_mouth.load(SeqCst) == self.mouth;
         let frames = if held { 0 } else { STAGE[N].captured() - from };
@@ -764,13 +770,13 @@ fn keeps_the_voice_off_above_the_level_at_which_its_loop_through_speakers_would_
         "the voice played over its loop"
     );
     monitoring.set_level(1.0).expect("a level");
-    let heard_from = STAGE[71].played_frames();
-    wait_for("the voice under its loop", || {
-        told.try_iter().last()?.ok().map(|_| ())
-    });
+    wait_for_voice::<71>(&told);
     wait_for_sound::<71>();
-    thread::sleep(Duration::from_millis(300));
-    let loudest = STAGE[71].loudest_since(heard_from);
+    let settled_from = STAGE[71].played_frames() + SETTLING_FRAMES;
+    wait_in_song(&STAGE[71], PROBES_FRAMES, "the settled voice", || {
+        (STAGE[71].played_frames() > settled_from + SETTLING_FRAMES).then_some(())
+    });
+    let loudest = STAGE[71].loudest_since(settled_from);
     assert!(loudest > 0.005 && loudest < 0.02, "{loudest}");
     monitoring.set_level(8.0).expect("a level");
     wait_for("the voice off again", || {
@@ -787,6 +793,12 @@ fn keeps_the_voice_off_above_the_level_at_which_its_loop_through_speakers_would_
     assert_eq!(state.reopenings, 0);
     assert!(state.coupling.is_some_and(|found| found.delay_frames > 0));
     monitoring.close().expect("it closes");
+}
+
+fn wait_for_voice<const N: usize>(told: &mpsc::Receiver<Heard>) {
+    wait_in_song(&STAGE[N], PROBES_FRAMES, "the voice", || {
+        told.try_iter().last()?.ok().map(|_| ())
+    });
 }
 
 fn interface_with_headphones(stage: &Stage) {
@@ -829,6 +841,40 @@ fn plays_the_voice_in_headphones_in_a_hissing_room() {
     opens_at_both_levels(&Studio::<94>::open());
 }
 
+fn probes_again_after<const N: usize>(break_sound: impl Fn(&Stage)) {
+    interface_with_headphones(&STAGE[N]);
+    let studio = Studio::<N>::open();
+    let monitoring = studio.native.monitoring();
+    let (lost, _) = mpsc::channel();
+    let (changed, _told) = mpsc::channel();
+    let opened_by = Arc::clone(&monitoring);
+    let opening =
+        thread::spawn(move || opened_by.open::<Mouth<N>>(request(2_000.0, lost, changed)));
+    wait_for("the probe", || {
+        (STAGE[N].loudest_since(0) > 0.0).then_some(())
+    });
+    break_sound(&STAGE[N]);
+    let opened = opening.join().expect("the opening ends");
+    assert!(
+        matches!(opened, Ok(OpenedMonitoring::Heard { .. })),
+        "{opened:?}"
+    );
+    let played = STAGE[N].played_since(0);
+    let probed = played.iter().filter(|sample| sample.abs() > 0.001).count();
+    assert!(probed > 60_000, "{probed} frames of one probe of 36,000");
+    monitoring.close().expect("it closes");
+}
+
+#[test]
+fn probes_again_where_the_microphone_lost_frames_under_the_probe() {
+    probes_again_after::<100>(|stage| stage.skipped.store(2_400, SeqCst));
+}
+
+#[test]
+fn probes_again_where_the_output_broke_off_under_the_probe() {
+    probes_again_after::<101>(|stage| stage.underruns.store(1, SeqCst));
+}
+
 #[test]
 fn keeps_the_voice_off_while_one_sings_over_the_probe_and_plays_it_after() {
     interface_with_headphones(&STAGE[95]);
@@ -851,9 +897,7 @@ fn keeps_the_voice_off_while_one_sings_over_the_probe_and_plays_it_after() {
         "the voice played though its loop is unknown"
     );
     STAGE[95].singer.store(false, SeqCst);
-    wait_for("the voice after the song", || {
-        told.try_iter().last()?.ok().map(|_| ())
-    });
+    wait_for_voice::<95>(&told);
     monitoring.close().expect("it closes");
 }
 
@@ -868,7 +912,6 @@ fn plays_no_probe_into_a_take_and_lets_the_voice_in_after_it() {
     interface_with_headphones(&STAGE[96]);
     STAGE[96].singer.store(true, SeqCst);
     let studio = Studio::<96>::open();
-    let microphone = studio.listen().expect("the microphone opens");
     let monitoring = studio.native.monitoring();
     monitoring.set_level(PHONE_LEVEL).expect("a level");
     let (lost, _) = mpsc::channel();
@@ -878,20 +921,21 @@ fn plays_no_probe_into_a_take_and_lets_the_voice_in_after_it() {
         matches!(opened, Ok(OpenedMonitoring::Muted(Refusal::Noise { .. }))),
         "{opened:?}"
     );
+    let microphone = studio.listen().expect("the microphone opens");
     let shelf = studio
         .record(microphone.latency_frames)
         .expect("a take starts");
     STAGE[96].singer.store(false, SeqCst);
+    shelf.wait_for_frames(1);
     let taken_from = STAGE[96].played_frames();
-    shelf.wait_for_frames(5 * 48_000);
+    thread::sleep(LONGER_THAN_A_PAUSE);
+    assert!(!shelf.is_finished(), "the take ended early");
     assert!(
         STAGE[96].loudest_since(taken_from) <= 0.0,
         "a probe sounded into the take"
     );
     end_the_take(&studio, &shelf);
-    wait_for("the voice after the take", || {
-        told.try_iter().last()?.ok().map(|_| ())
-    });
+    wait_for_voice::<96>(&told);
     monitoring.close().expect("it closes");
 }
 
@@ -925,9 +969,7 @@ fn cuts_a_probe_off_when_a_take_starts() {
         "the probe went on into the take"
     );
     end_the_take(&studio, &shelf);
-    wait_for("the voice after the take", || {
-        told.try_iter().last()?.ok().map(|_| ())
-    });
+    wait_for_voice::<97>(&told);
     monitoring.close().expect("it closes");
 }
 
