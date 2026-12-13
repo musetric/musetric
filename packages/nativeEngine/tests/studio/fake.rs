@@ -4,7 +4,7 @@ use std::{
     num::NonZeroI32,
     sync::{
         Arc, LazyLock, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Ordering::SeqCst},
         mpsc,
     },
     thread::{self, JoinHandle},
@@ -27,7 +27,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 100;
+const STAGES: usize = 102;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
@@ -74,6 +74,7 @@ pub(crate) struct Stage {
     pub(crate) turn_bursts: AtomicU64,
     pub(crate) slower: AtomicI64,
     pub(crate) skipped: AtomicI64,
+    pub(crate) underruns: AtomicI32,
     pub(crate) echo: AtomicI64,
     pub(crate) sung: AtomicBool,
     pub(crate) singer: AtomicBool,
@@ -122,6 +123,7 @@ impl Stage {
             turn_bursts: AtomicU64::new(1),
             slower: AtomicI64::new(0),
             skipped: AtomicI64::new(0),
+            underruns: AtomicI32::new(0),
             echo: AtomicI64::new(-1),
             sung: AtomicBool::new(false),
             singer: AtomicBool::new(false),
@@ -431,7 +433,7 @@ impl<const N: usize> Output for Speaker<N> {
     }
 
     fn underruns(&self) -> i32 {
-        0
+        STAGE[N].underruns.load(SeqCst)
     }
 
     fn widen(&mut self) -> Result<(), String> {

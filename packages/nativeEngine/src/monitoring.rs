@@ -51,6 +51,7 @@ const NOISE_PAUSE: Duration = Duration::from_secs(3);
 const MOST_NOISE_PAUSE: Duration = Duration::from_secs(30);
 const MOST_EVIDENCE_AGE: Duration = Duration::from_secs(60);
 const PROBE_PATIENCE: Duration = Duration::from_secs(3);
+const PROBE_TRIES: usize = 3;
 const REOPENINGS_WINDOW: Duration = Duration::from_secs(60);
 const POISONED: &str = "the native engine's state is poisoned";
 const CLOSED: &str = "monitoring was closed while it opened";
@@ -59,6 +60,7 @@ const SILENT: &str = "the output does not play, and the voice has nowhere to go"
 const UNHEARD: &str = "the voice is not heard, so there is nothing to measure";
 const UNASKED: &str = "no measuring of the voice began";
 const UNPROBED: &str = "the output did not play the probe of the loop through the microphone";
+const INTERRUPTED: &str = "the sound broke off under every probe of the loop";
 const UNTIMED: &str =
     "the microphone or the output gives no timestamps, and the delay of the voice is unknown";
 
@@ -730,6 +732,10 @@ impl MonitorThread {
         self.shared.clock()
     }
 
+    fn underruns(&self) -> i32 {
+        self.clock().map_or(0, |clock| clock.xruns)
+    }
+
     fn call_frames(&self) -> i64 {
         self.clock()
             .map_or(0, |clock| i64::from(clock.burst_frames))
@@ -860,41 +866,51 @@ impl MonitorThread {
         for sample in &mut played {
             *sample *= loudness;
         }
-        let mut heard = Vec::with_capacity(frames + 2 * MOST_DELAY_FRAMES);
-        voice.watch.listen(true);
-        voice.watch.take_listened(|_| {});
-        let heard_all = if voice.watch.probe(&played) < played.len() {
-            Err(Refusal::Failed(UNPROBED.to_owned()))
-        } else {
-            self.hear_probe(voice, &mut heard)
-        };
-        voice.watch.listen(false);
-        heard_all?;
-        Ok((played, heard))
+        for _ in 0..PROBE_TRIES {
+            voice.watch.listen(true);
+            let heard = self.hear_probe(voice, &played);
+            voice.watch.listen(false);
+            if let Some(whole) = heard? {
+                return Ok((played, whole));
+            }
+        }
+        Err(Refusal::Failed(INTERRUPTED.to_owned()))
     }
 
     fn hear_probe<F: FastInput>(
         &self,
         voice: &mut Voice<F>,
-        heard: &mut Vec<f32>,
-    ) -> Result<(), Refusal> {
-        let began = Instant::now();
+        played: &[f32],
+    ) -> Result<Option<Vec<f32>>, Refusal> {
+        let underruns = self.underruns();
+        voice.watch.take_listened(|_| {});
+        if voice.watch.probe(played) < played.len() {
+            return Err(Refusal::Failed(UNPROBED.to_owned()));
+        }
+        let mut heard = Vec::with_capacity(played.len() + 2 * MOST_DELAY_FRAMES);
+        let mut lost_frames = 0;
+        let mut stood = Instant::now();
         let mut played_at = None;
         loop {
             self.wait(PERIOD).map_err(Refusal::Failed)?;
             if voice.watch.is_probe_cut() {
                 return Err(Refusal::Take);
             }
-            voice
+            let before = heard.len();
+            lost_frames += voice
                 .watch
                 .take_listened(|samples| heard.extend_from_slice(samples));
+            if heard.len() > before {
+                stood = Instant::now();
+            }
             if played_at.is_none() && !voice.watch.probes() {
                 played_at = Some(heard.len());
             }
             if played_at.is_some_and(|at| heard.len() >= at + MOST_DELAY_FRAMES) {
-                return Ok(());
+                let whole = lost_frames == 0 && self.underruns() == underruns;
+                return Ok(whole.then_some(heard));
             }
-            if began.elapsed() >= PROBE_PATIENCE {
+            if stood.elapsed() >= PROBE_PATIENCE {
                 return Err(Refusal::Failed(UNPROBED.to_owned()));
             }
         }

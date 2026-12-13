@@ -358,7 +358,12 @@ impl Monitor {
             if self.refused {
                 continue;
             }
-            if self.next.is_some_and(|next| next != read.frame) {
+            if let Some(next) = self.next
+                && next != read.frame
+            {
+                self.shared
+                    .unheard_frames
+                    .fetch_add(read.frame.abs_diff(next), Ordering::Relaxed);
                 self.break_off();
             }
             self.store(read.count);
