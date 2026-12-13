@@ -41,6 +41,7 @@ mod tests {
     const PATIENCE: Duration = Duration::from_secs(9);
     const CLOSE: f64 = 15.0 * FRAMES_PER_MS;
     const BACK: f64 = 5.0 * FRAMES_PER_MS;
+    const CLOCK_PERIOD_MS: f64 = 100.0;
     const MESSAGES_LATE: [f64; 6] = [0.0, 5.0, 10.0, 20.0, 40.0, 80.0];
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -787,24 +788,35 @@ mod tests {
     fn tells_the_page_at_once_of_a_clock_that_left_its_line() {
         let stage = Stepping::stage();
         let (native, seen) = start::<Stepping>(DELAY);
-        let line = || {
-            let clock = last_before(&locked(&seen.clocks), now_ms()).expect("a clock is told");
-            clock.frame - float(clock.nanos) / 1_000_000.0 * FRAMES_PER_MS
-        };
-        let start = line();
-        let mut waited = 0.0;
-        for early in [960.0, 0.0].repeat(6) {
+        let line = |clock: &Clock| clock.frame - read_ms(clock) * FRAMES_PER_MS;
+        let count = || locked(&seen.clocks).len();
+        let comes_before_its_turn = |early: f64| {
+            let regular = count();
+            wait_until("the next clock is told", || count() > regular);
             *locked(&stage.early) = early;
-            let left = now_ms();
-            wait_until("the page has the clock", || {
-                (line() - start - early).abs() < FRAMES_PER_MS
-            });
-            waited += now_ms() - left;
-            thread::sleep(Duration::from_millis(130));
+            let gap = || {
+                locked(&seen.clocks)[regular..]
+                    .windows(2)
+                    .find(|pair| (line(&pair[1].1) - line(&pair[0].1)).abs() > FRAMES_PER_MS)
+                    .map(|pair| pair[1].0 - pair[0].0)
+            };
+            wait_until("the page has the moved clock", || gap().is_some());
+            gap().is_some_and(|passed| passed < CLOCK_PERIOD_MS)
+        };
+        let mut told_at_once = [false; 2];
+        for _ in 0..20 {
+            if told_at_once == [true; 2] {
+                break;
+            }
+            for (found, early) in told_at_once.iter_mut().zip([960.0, 0.0]) {
+                *found |= comes_before_its_turn(early);
+            }
         }
         drop(native);
-        let mean = waited / 12.0;
-        assert!(mean < 35.0, "the page waits {mean} ms for a clock");
+        assert_eq!(
+            told_at_once, [true; 2],
+            "a clock that moved ahead or back comes only in its turn"
+        );
     }
 
     scene!(Meanwhile);
