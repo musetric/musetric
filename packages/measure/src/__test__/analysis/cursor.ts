@@ -25,6 +25,9 @@ const toSamples = (entries: CursorRun['frames']): Sample[] =>
     return { time, frame, playing: playing === 1 };
   });
 
+const toWritten = (writes: CursorRun['writes']): Sample[] =>
+  writes.map(([time, frame]) => ({ time, frame, playing: true }));
+
 const longestStand = (samples: readonly Sample[]) => {
   let longest = 0;
   let from = 0;
@@ -210,9 +213,13 @@ const checkReleases = (trace: Trace) =>
       return before ? [trace.toMs(frame - before.frame)] : [];
     });
 
-const lineThrough = (first: Sample, last: Sample) => (time: number) =>
-  first.frame +
-  ((last.frame - first.frame) * (time - first.time)) / (last.time - first.time);
+const lineAtSongSpeed = (samples: readonly Sample[], sampleRate: number) => {
+  const framesPerMs = sampleRate / 1000;
+  const offset = median(
+    samples.map((sample) => sample.frame - sample.time * framesPerMs),
+  );
+  return (time: number) => time * framesPerMs + offset;
+};
 
 const checkPlayLeads = (trace: Trace) => {
   const leadsMs: number[] = [];
@@ -223,11 +230,10 @@ const checkPlayLeads = (trace: Trace) => {
       continue;
     }
     const steady = between(trace.samples, time + playSteadyFromMs, next[0]);
-    const [first, last] = [steady.at(0), steady.at(-1)];
-    if (!first || !last || last.time <= first.time) {
+    if (steady.length === 0) {
       continue;
     }
-    const line = lineThrough(first, last);
+    const line = lineAtSongSpeed(steady, trace.sampleRate);
     let lead = 0;
     for (const sample of between(
       trace.samples,
@@ -336,6 +342,7 @@ export const analyzeCursor = (run: CursorRun): CursorResult => {
   const seeks = checkSeeks(trace);
   const releases = checkReleases(trace);
   const drawn = toTrace(run, toSamples(run.drawn));
+  const written = toTrace(run, toWritten(run.writes));
   const drawnSteps = countStepsBack(drawn);
   return {
     screenFrameMs: trace.screenFrameMs,
@@ -349,7 +356,7 @@ export const analyzeCursor = (run: CursorRun): CursorResult => {
     seek: { count: seeks.settleMs.length + seeks.unsettled, ...seeks },
     playSeek: checkPlaySeeks(trace),
     drag: { count: releases.length, stepsBack: steps.drag, behindMs: releases },
-    play: { leadMs: checkPlayLeads(trace) },
+    play: { leadMs: checkPlayLeads(written) },
     apart: checkApart(run),
     spectrogram: {
       count: run.drawn.length,
