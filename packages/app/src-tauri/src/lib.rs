@@ -24,6 +24,8 @@ mod assets;
     target_os = "ios"
 ))]
 mod blocking;
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "ios"))]
+mod dead_page;
 #[cfg(desktop)]
 mod download;
 #[cfg(any(
@@ -153,7 +155,7 @@ fn run_app() -> tauri::Result<()> {
     let builder = with_native_engine(tauri::Builder::default());
     #[cfg(target_os = "macos")]
     let builder = with_native_engine(tauri::Builder::default())
-        .on_web_content_process_terminate(follow_dead_page);
+        .on_web_content_process_terminate(dead_page::follow);
     #[cfg(all(desktop, not(any(target_os = "windows", target_os = "macos"))))]
     let builder = tauri::Builder::default();
     #[cfg(target_os = "android")]
@@ -171,7 +173,7 @@ fn run_app() -> tauri::Result<()> {
     .plugin(screen_awake::init())
     .plugin(share::init())
     .plugin(text_interaction::init())
-    .on_web_content_process_terminate(follow_dead_page);
+    .on_web_content_process_terminate(dead_page::follow);
     let app = builder
         .setup(|app| -> Result<(), Box<dyn std::error::Error>> {
             #[cfg(desktop)]
@@ -273,7 +275,10 @@ fn finish_main_window<R: tauri::Runtime, M: Manager<R>>(
         .visible(false)
         .build()?;
     #[cfg(target_os = "windows")]
-    permission::grant_microphone(&window);
+    {
+        permission::grant_microphone(&window);
+        dead_page::watch(&window);
+    }
     window.show()?;
     Ok(())
 }
@@ -449,34 +454,5 @@ fn close_main_window(app: &tauri::AppHandle) {
 fn revive_server(app: &tauri::AppHandle) {
     if let Some(server) = app.try_state::<musetric_server::EmbeddedServer>() {
         let _ = tauri::async_runtime::block_on(server.revive());
-    }
-}
-
-#[cfg(target_vendor = "apple")]
-fn follow_dead_page(webview: &tauri::Webview) {
-    if webview.label() != MAIN_WINDOW {
-        return;
-    }
-    let main_view = webview.clone();
-    tauri::async_runtime::spawn(async move {
-        engine::close_without_page(main_view.app_handle().clone()).await;
-        #[cfg(target_os = "ios")]
-        reload_main_view(&main_view).await;
-    });
-}
-
-#[cfg(target_os = "ios")]
-async fn reload_main_view(webview: &tauri::Webview) {
-    let Some(server) = webview.try_state::<musetric_server::EmbeddedServer>() else {
-        return;
-    };
-    let _ = server.revive().await;
-    let target = webview
-        .url()
-        .ok()
-        .filter(|url| url.as_str().starts_with(server.url()))
-        .or_else(|| server.url().parse().ok());
-    if let Some(url) = target {
-        let _ = webview.navigate(url);
     }
 }

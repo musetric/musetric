@@ -163,10 +163,12 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   speakers, counts as an output of another kind. iOS plays the voice too. On macOS
   and Windows the app plays none, and the page never asks for it: it says so, and
   how late the voice would come where it knows.
-- The native engine closes with the main window, and on macOS and iOS also when the
-  system tells that the page's process died, since no page is left to stop the song.
-  iOS then loads the page again; macOS leaves the window blank. Tauri has this hook
-  only for these two, so on Windows a song plays on until the window closes.
+- The native engine closes with the main window, and on Windows, macOS and iOS also
+  when the page's process died, since no page is left to stop the song
+  (`src-tauri/src/dead_page.rs`). A take in progress is kept. Windows and iOS then
+  load the page again; macOS leaves the window blank. Tauri has the hook for it only
+  on macOS and iOS, so on Windows the app listens to `ProcessFailed` of WebView2
+  itself. A page that only doesn't answer is alive.
 - An app without the native engine, on Linux always, records as a browser
   does: the page captures through `getUserMedia` of its WebView.
 - On Windows the app grants the microphone to the embedded host's origin in
@@ -175,10 +177,12 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   `getUserMedia` asks nothing of its own. The Mac App Store build reaches the
   microphone from the app's own process through `audio-input` of
   `src-tauri/macAppStore.entitlements`.
-- The workspace denies unsafe code, and the app has one module with it: `grant`
-  of `permission.rs`, since WebView2 sets a permission ahead of a request only
-  through its COM interface. The safe wrappers of CoreAudio and AVFAudio, which
-  have only C and Objective-C interfaces, are `apple/coreaudio.rs` of
+- The workspace denies unsafe code, and the app has it only for Windows: `grant` of
+  `permission.rs` and `failure` of `dead_page.rs`, since WebView2 sets a permission
+  ahead of a request and tells of a dead page only through its COM interface, and
+  `read_bus` of `engine/devices/windows.rs`, which reads the bus of a device. The
+  safe wrappers of CoreAudio and AVFAudio, which have only C and Objective-C
+  interfaces, are `apple/coreaudio.rs` of
   [`musetric-native-engine`](../nativeEngine/readme.md).
 - Each identity has its own port of the embedded host, so that its page keeps
   one origin and with it its local storage: Musetric listens on 47206, Musetric
