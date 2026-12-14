@@ -179,6 +179,13 @@ impl Cursor {
     };
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Past {
+    Silence,
+    Copy,
+    Blocks,
+}
+
 pub(crate) trait Frames {
     fn channel(&self, channel: usize) -> &[f32];
 }
@@ -244,7 +251,7 @@ pub(crate) struct Engine {
     sample_rate: u32,
     stream: Cursor,
     since_block: usize,
-    fresh: bool,
+    past: Past,
 }
 
 #[expect(
@@ -351,7 +358,7 @@ impl Engine {
             sample_rate: settings.sample_rate,
             stream: Cursor::IDLE,
             since_block: usize::MAX,
-            fresh: true,
+            past: Past::Silence,
         }
     }
 
@@ -383,7 +390,7 @@ impl Engine {
         self.schedule.clear();
         self.stream = Cursor::IDLE;
         self.since_block = usize::MAX;
-        self.fresh = true;
+        self.past = Past::Silence;
         self.estimate_weighted = 0.0;
         self.estimate_weight = 0.0;
         self.random = Random(RANDOM_SEED);
@@ -407,6 +414,17 @@ impl Engine {
         self.stft.move_input(length);
         self.stream.seeking = true;
         self.stream.seek_time_factor = self.seek_time_factor(rate);
+    }
+
+    pub(crate) fn go_on_after_copy(&mut self, song: &Planar<'_>) {
+        self.reset();
+        self.stft.clear(1.0);
+        for channel in 0..self.channels {
+            let copy = &song.channel(channel)[..self.stft.block()];
+            self.stft.sound_on(channel, copy);
+        }
+        self.seek_window(song, 1.0);
+        self.past = Past::Copy;
     }
 
     pub(crate) fn sound_at_once(&mut self) {
@@ -562,13 +580,15 @@ impl Engine {
         let far = cursor.seeking || (input_interval - to_signed(interval)).abs() > 1;
         let spectrum = if !cursor.seeking && input_interval <= 0 {
             Spectrum::Kept
-        } else if far && !self.fresh {
+        } else if self.past == Past::Copy {
+            Spectrum::AfterCopy
+        } else if far && self.past == Past::Blocks {
             Spectrum::WithPrevious
         } else {
             Spectrum::Next
         };
         cursor.seeking = false;
-        self.fresh = false;
+        self.past = Past::Blocks;
         self.stft.capture(lead);
         self.tuning = Tuning::new(self.sample_rate, self.semitones, self.keep_formants);
         self.steps = self.plan_steps(time_factor);
@@ -624,6 +644,14 @@ impl Engine {
             Stage::AnalysePrevious { channel } => {
                 self.stft.analyse(channel, self.stft.interval());
                 self.load_spectrum(channel, |bin, value| bin.previous = value);
+            }
+            Stage::SoundPrevious { channel } => {
+                let span = channel * self.bands..(channel + 1) * self.bands;
+                let sounded = self.bins[span.clone()].iter_mut();
+                for (bin, prediction) in sounded.zip(&mut self.predictions[span]) {
+                    bin.output = bin.previous;
+                    prediction.energy = bin.previous.norm_sqr();
+                }
             }
             Stage::Analyse { channel } => {
                 self.stft.analyse(channel, 0);

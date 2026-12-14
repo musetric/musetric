@@ -148,6 +148,19 @@ impl Stft {
     }
 
     pub(crate) fn reset(&mut self, product_weight: f32) {
+        self.clear(product_weight);
+        self.move_output(self.interval);
+    }
+
+    pub(crate) fn sound_on(&mut self, channel: usize, samples: &[f32]) {
+        let ring = &mut self.output[channel * self.output_length..][..self.output_length];
+        for ((sounding, sample), product) in ring.iter_mut().zip(samples).zip(&self.window_products)
+        {
+            *sounding = sample * product;
+        }
+    }
+
+    pub(crate) fn clear(&mut self, product_weight: f32) {
         self.input_position = self.block;
         self.output_position = 0;
         self.synthesis_position = 0;
@@ -162,7 +175,6 @@ impl Stft {
         for product in &mut self.window_products {
             *product = *product * product_weight + ALMOST_ZERO;
         }
-        self.move_output(self.interval);
     }
 
     const fn input_spans(&self, offset: usize, count: usize) -> [(usize, usize); 2] {

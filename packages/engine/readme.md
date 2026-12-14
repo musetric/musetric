@@ -271,6 +271,14 @@ The audio thread's part lies in the player's core of
   the Stop, by its `command`. The cursor so reaches the sound's end from before
   it, however late the answer or a frame is
   ([#1743](https://github.com/musetric/musetric/issues/1743)).
+- In a browser the audio context stands for a moment when another output takes
+  over or the computer is busy. No sound can be heard past the context's
+  `currentTime`, so when the cursor reaches it, the page tells both readers of
+  a `SoundGap`: they wait there until the output's clock has read the output
+  again, and go on once the sound has come back to that place
+  ([#1789](https://github.com/musetric/musetric/issues/1789)). On Apple's
+  WebKit, where the clock hears the sound one render quantum behind
+  `currentTime`, it tells none.
 - The transport has one writer on each side: the session machine
   (`session.ts` of `@musetric/transport`) holds what the user asked for, and
   the core's motion what really sounds

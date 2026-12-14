@@ -15,6 +15,7 @@ const placeSchema = z.enum([
   'tracks',
   'word',
   'wordOutsideLoop',
+  'wordAtLineEnd',
   'wordsOfLine',
   'loopEnd',
 ]);

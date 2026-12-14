@@ -104,6 +104,10 @@ impl StretchStream {
         self.engine.seek_window(window, rate);
     }
 
+    pub fn go_on_after_copy(&mut self, song: &Planar<'_>) {
+        self.engine.go_on_after_copy(song);
+    }
+
     pub fn sound_at_once(&mut self) {
         self.engine.sound_at_once();
     }
