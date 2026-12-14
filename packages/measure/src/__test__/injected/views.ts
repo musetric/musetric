@@ -1,5 +1,6 @@
 import { type Engine } from '@musetric/engine';
 import { type GesturePlace, type GestureSpan } from '../gestureRun.js';
+import { type InputPoint } from '../measureInput.js';
 
 export type Box = { left: number; top: number; width: number; height: number };
 
@@ -143,13 +144,35 @@ const toSpan = (words: ShownWord[], sampleRate: number): GestureSpan => ({
   toFrame: Math.round(words[words.length - 1].end * sampleRate),
 });
 
-export type FoundPlace = { box: Box; words?: GestureSpan };
+export const readTouchedWords = (
+  engine: Engine,
+  place: GesturePlace,
+  point: InputPoint,
+): GestureSpan | undefined => {
+  const words = readWords();
+  const touched = words.find(
+    (word) =>
+      point.x >= word.box.left &&
+      point.x < word.box.left + word.box.width &&
+      point.y >= word.box.top &&
+      point.y < word.box.top + word.box.height,
+  );
+  if (!touched) {
+    return undefined;
+  }
+  return toSpan(
+    place === 'wordsOfLine'
+      ? words.filter((word) => word.line === touched.line)
+      : [touched],
+    engine.opened.sampleRate,
+  );
+};
 
-const findWord = (engine: Engine, outside: boolean): FoundPlace => {
+const findWord = (engine: Engine, outside: boolean): Box => {
   const { sampleRate } = engine.opened;
   const { range } = engine.store.get();
   const apart = otherWordSeconds * sampleRate;
-  const word = assertFound(
+  return assertFound(
     readWords().findLast(
       (shown) =>
         !outside ||
@@ -158,11 +181,10 @@ const findWord = (engine: Engine, outside: boolean): FoundPlace => {
             shown.end * sampleRate < range.fromFrame - apart)),
     ),
     outside ? 'word outside the loop' : 'word of the lyrics',
-  );
-  return { box: word.box, words: toSpan([word], sampleRate) };
+  ).box;
 };
 
-const findWordsOfLine = (engine: Engine): FoundPlace => {
+const findWordsOfLine = (): Box => {
   const words = readWords();
   const middle = words.at(Math.floor(words.length / 2));
   const line = words.filter((word) => word.line === middle?.line);
@@ -173,13 +195,10 @@ const findWordsOfLine = (engine: Engine): FoundPlace => {
   const left = first.left + first.width / 2;
   const top = first.top + first.height / 2;
   return {
-    box: {
-      left,
-      top,
-      width: last.left + last.width / 2 - left,
-      height: last.top + last.height / 2 - top,
-    },
-    words: toSpan(line, engine.opened.sampleRate),
+    left,
+    top,
+    width: last.left + last.width / 2 - left,
+    height: last.top + last.height / 2 - top,
   };
 };
 
@@ -189,21 +208,21 @@ const findLineOverPicture = () => {
   return { ...picture, left: line.left + line.width / 2 };
 };
 
-const places: Record<GesturePlace, (engine: Engine) => FoundPlace> = {
-  picture: () => ({ box: findSpectrogram() }),
-  line: () => ({ box: findLineOverPicture() }),
-  control: () => ({ box: findControl() }),
-  bar: () => ({ box: findProgressBar() }),
-  tracks: () => ({ box: toBox(assertFound(findTracks(), 'tracks')) }),
+const places: Record<GesturePlace, (engine: Engine) => Box> = {
+  picture: findSpectrogram,
+  line: findLineOverPicture,
+  control: findControl,
+  bar: findProgressBar,
+  tracks: () => toBox(assertFound(findTracks(), 'tracks')),
   word: (engine) => findWord(engine, false),
   wordOutsideLoop: (engine) => findWord(engine, true),
   wordsOfLine: findWordsOfLine,
   loopEnd: () => {
     const end = findLoopEnd();
     const picture = findSpectrogram();
-    return { box: { ...picture, left: end.left + end.width / 2 } };
+    return { ...picture, left: end.left + end.width / 2 };
   },
 };
 
-export const findPlace = (engine: Engine, place: GesturePlace): FoundPlace =>
+export const findPlace = (engine: Engine, place: GesturePlace): Box =>
   places[place](engine);

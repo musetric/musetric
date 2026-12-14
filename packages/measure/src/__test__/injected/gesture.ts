@@ -26,6 +26,7 @@ import {
   findSpectrogram,
   findTracks,
   readProgressRatio,
+  readTouchedWords,
   readTracksRatio,
   readWords,
 } from './views.js';
@@ -126,7 +127,8 @@ const watchedInputs = [
   'wheel',
 ] as const;
 
-const watchGesture = (engine: Engine) => {
+const watchGesture = (engine: Engine, place: GesturePlace) => {
+  const touched: GestureRun['words'][] = [];
   const inputs: GestureRun['inputs'] = [];
   const seeks: GestureRun['seeks'] = [];
   const frames: GestureFrame[] = [];
@@ -145,6 +147,14 @@ const watchGesture = (engine: Engine) => {
             ? { at, type, x: event.clientX, y: event.clientY }
             : { at, type, x: 0, y: 0 },
         );
+        if (event instanceof PointerEvent && lyricsPlaces.includes(place)) {
+          touched.push(
+            readTouchedWords(engine, place, {
+              x: event.clientX,
+              y: event.clientY,
+            }),
+          );
+        }
       },
       listen,
     );
@@ -177,6 +187,7 @@ const watchGesture = (engine: Engine) => {
   };
   requestAnimationFrame(read);
   return {
+    touched,
     seen: { inputs, seeks, frames, tracksWidth },
     stop: () => {
       watching = false;
@@ -224,31 +235,31 @@ const play = async (
   if (gesture.inLoop) {
     await openLoop(engine, input);
   }
-  const { box, words } = findPlace(engine, gesture.place);
-  const before = readView(engine);
-  const watch = watchGesture(engine);
+  const watch = watchGesture(engine, gesture.place);
   try {
     if (!(await waitUntil(() => watch.seen.frames.length > 0, viewMs))) {
       throw new Error('The page draws no frame: show it');
     }
+    const before = readView(engine);
+    const box = findPlace(engine, gesture.place);
     await input(toInput(gesture.action, box));
     if (!(await waitUntil(() => !store.get().frozen, releaseMs))) {
       throw new Error('The gesture still holds the song');
     }
     await wait(afterMs);
+    return {
+      ...watch.seen,
+      sampleRate: engine.opened.sampleRate,
+      frameCount,
+      place: { width: box.width, height: box.height },
+      pictureWidth: findSpectrogram().width,
+      words: watch.touched.at(0),
+      before,
+      after: readView(engine),
+    };
   } finally {
     watch.stop();
   }
-  return {
-    ...watch.seen,
-    sampleRate: engine.opened.sampleRate,
-    frameCount,
-    place: { width: box.width, height: box.height },
-    pictureWidth: findSpectrogram().width,
-    words,
-    before,
-    after: readView(engine),
-  };
 };
 
 export const measureGesture = async (

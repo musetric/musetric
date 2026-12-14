@@ -118,11 +118,15 @@ export const jumpsBy =
   };
 
 const mostWordLeadSeconds = 0.3;
+const noWordTouched = 'no word stood under the press';
 
 export const seeksBeforeWord: GestureCheck = (result) => {
   const { seeks, words, sampleRate } = result.run;
   const sought = seeks.find((seek) => seek.origin === 'subtitle');
-  if (!sought || !words) {
+  if (!words) {
+    return noWordTouched;
+  }
+  if (!sought) {
     return 'the tap on the word sought nothing';
   }
   const leadSeconds = (words.fromFrame - sought.frameIndex) / sampleRate;
@@ -182,7 +186,10 @@ export const keepsLine: GestureCheck = (result) => {
 export const setsLoopOverWords: GestureCheck = (result) => {
   const { words, after } = result.run;
   const { range } = after;
-  if (!range || !words) {
+  if (!words) {
+    return noWordTouched;
+  }
+  if (!range) {
     return 'no loop was set';
   }
   return range.fromFrame <= words.fromFrame && range.toFrame >= words.toFrame

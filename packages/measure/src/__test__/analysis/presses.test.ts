@@ -6,31 +6,44 @@ const sampleRate = 48000;
 
 const toFrame = (seconds: number) => Math.round(seconds * sampleRate);
 
-const createRun = (
-  pressed: [press: string, cursorSeconds: number, toSeconds?: number][],
-  kept: [fromSeconds: number, toSeconds: number][],
-  refusal?: string,
-): PressesRun => ({
-  sampleRate,
-  frameCount: toFrame(200),
-  pressed: pressed.map(([press, cursorSeconds, toSeconds], index) => ({
+type Step = [press: string, cursorSeconds: number, toSeconds?: number];
+type Piece = [fromSeconds: number, toSeconds: number];
+
+const createStep = (step: Step, index: number): PressesRun['pressed'][0] => {
+  const [press, cursorSeconds, toSeconds] = step;
+  return {
     at: index,
     press,
     frameIndex: toFrame(cursorSeconds),
     toFrame: toSeconds === undefined ? undefined : toFrame(toSeconds),
-  })),
-  frames: [],
-  refused: [],
-  ended: { playing: false, recording: false, player: 'success', refusal },
-  pieces: kept.map(([fromSeconds, toSeconds]) => ({
+  };
+};
+
+const createPiece = (piece: Piece): PressesRun['pieces'][0] => {
+  const [fromSeconds, toSeconds] = piece;
+  return {
     songStartFrame: toFrame(fromSeconds),
     frameCount: toFrame(toSeconds) - toFrame(fromSeconds),
     tempo: 1,
-  })),
+  };
+};
+
+const createRun = (
+  pressed: Step[],
+  kept: Piece[],
+  refusal?: string,
+): PressesRun => ({
+  sampleRate,
+  frameCount: toFrame(200),
+  pressed: pressed.map(createStep),
+  frames: [],
+  refused: [],
+  ended: { playing: false, recording: false, player: 'success', refusal },
+  pieces: kept.map(createPiece),
 });
 
 describe('keepsWhatWasSung', () => {
-  const pressed: Parameters<typeof createRun>[0] = [
+  const pressed: Step[] = [
     ['record', 30],
     ['hold', 34.473],
     ['release', 34.528],
@@ -47,7 +60,7 @@ describe('keepsWhatWasSung', () => {
       [45, 47.517],
       [60, 62.453],
     ]);
-    expect(keepsWhatWasSung(run)).toBe(undefined);
+    expect(keepsWhatWasSung(run)).toBeUndefined();
   });
 
   it('finds what was held in the take', () => {
@@ -60,12 +73,12 @@ describe('keepsWhatWasSung', () => {
   });
 
   it('takes the singing through a busy page for one piece', () => {
-    const busy: typeof pressed = [
+    const busy: Step[] = [
       ['record', 30],
       ['busy', 34.455],
       ['stopRecording', 41.472],
     ];
-    expect(keepsWhatWasSung(createRun(busy, [[30, 41.472]]))).toBe(undefined);
+    expect(keepsWhatWasSung(createRun(busy, [[30, 41.472]]))).toBeUndefined();
     expect(keepsWhatWasSung(createRun(busy, [[30, 34.455]]))).toBeTypeOf(
       'string',
     );
@@ -73,7 +86,7 @@ describe('keepsWhatWasSung', () => {
 });
 
 describe('endsWithoutPage', () => {
-  const pressed: Parameters<typeof createRun>[0] = [
+  const pressed: Step[] = [
     ['record', 30],
     ['busy', 34.46],
     ['stopRecording', 43.73],
@@ -82,7 +95,7 @@ describe('endsWithoutPage', () => {
   it('asks for the ten seconds after the page fell silent', () => {
     const ended = createRun(pressed, [[30, 44.42]], 'ended');
     const short = createRun(pressed, [[30, 40]], 'ended');
-    expect(endsWithoutPage(ended)).toBe(undefined);
+    expect(endsWithoutPage(ended)).toBeUndefined();
     expect(endsWithoutPage(short)).toBeTypeOf('string');
   });
 });

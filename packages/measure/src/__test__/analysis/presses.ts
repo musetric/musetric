@@ -4,9 +4,7 @@ const lastMs = 1000;
 const playedShare = 0.9;
 const pieceGapMs = 2;
 const spanSlackMs = 60;
-// A take keeps the voice sung over the sound already sent at a press.
 const longestGlideMs = 300;
-// A take outlives its page by 10 s, counted from the page's last word.
 const leastWithoutPageMs = 9000;
 
 type Span = { fromFrame: number; toFrame: number };
@@ -134,12 +132,11 @@ export const endsWithoutPage: PressesCheck = (run) => {
   const { sampleRate, ended } = run;
   const kept = joinSpans(readKept(run), (pieceGapMs / 1000) * sampleRate);
   const busy = run.pressed.find((step) => step.press === 'busy');
-  const [span] = kept;
-  if (!busy || !span || kept.length !== 1) {
+  if (!busy || kept.length !== 1) {
     return `the host keeps ${kept.length} pieces instead of one`;
   }
   const least = busy.frameIndex + (leastWithoutPageMs / 1000) * sampleRate;
-  if (span.toFrame < least) {
+  if (kept[0].toFrame < least) {
     return `the host keeps ${formatSpans(kept, sampleRate)} s`;
   }
   return ended.refusal === undefined || ended.refusal === 'ended'
