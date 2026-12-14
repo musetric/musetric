@@ -310,7 +310,7 @@ fn open<R: Runtime>(
     _: VoiceRequest,
 ) -> Result<OpenedMonitoring, Refusal> {
     Err(Refusal::Failed(
-        "the native engine monitors no voice on this system yet".to_owned(),
+        "the native engine monitors no voice on this system".to_owned(),
     ))
 }
 

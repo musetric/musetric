@@ -309,6 +309,8 @@ pub trait Output: Sized {
 
     const REST: Option<Duration> = None;
 
+    const SETTLES: Duration = Duration::ZERO;
+
     fn clock_nanos() -> i64;
 
     fn open(

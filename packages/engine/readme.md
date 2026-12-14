@@ -102,8 +102,13 @@ its worker or worklet.
   monitors ([#1496](https://github.com/musetric/musetric/issues/1496),
   [#1497](https://github.com/musetric/musetric/issues/1497)); another engine
   answers `supports('monitoring')` with no, and its `monitoring` says why: the
-  voice needs the Android or iOS app, or the native engine of this system has
-  none yet.
+  voice needs the Android or iOS app, or the app runs on a computer, where it
+  plays no voice ([#1775](https://github.com/musetric/musetric/issues/1775)).
+  There `getLateVoiceMs` tells how late the voice would come at least, once a
+  calibration of the route is kept: what the output reports and what the
+  calibration found beyond it, without the microphone's own delay. It tells
+  nothing up to 30 ms, the limit `MOST_DELAY_MS` sets on a phone, and asks the
+  engine nothing.
   It asks for the microphone first, as a take does, and drops an opening the page
   closed at each step. It numbers each opening and follows only the changes of
   the last. It sends the output's correction that the calibration of the route

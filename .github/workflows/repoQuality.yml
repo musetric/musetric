@@ -33,11 +33,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [native, wasm, android, notices, apple, apple-tests, windows]
+        part: [native, wasm, android, notices, apple, windows]
         include:
           - part: apple
-            os: xcode-27
-          - part: apple-tests
             os: xcode-27
           - part: windows
             os: windows-latest

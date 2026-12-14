@@ -6,8 +6,6 @@ mod clock;
 pub mod coreaudio;
 #[cfg(target_os = "macos")]
 mod device;
-#[cfg(target_os = "macos")]
-pub mod device_kind;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod error;
 mod gate;
