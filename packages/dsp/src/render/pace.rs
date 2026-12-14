@@ -74,6 +74,9 @@ impl Tempo {
     }
 
     pub(super) fn turn(&mut self, tempo: f64, latency: usize) {
+        if self.taken.to_bits() == tempo.to_bits() {
+            return;
+        }
         self.taken = tempo;
         let full = self.turns.len() == TURNS;
         match self.turns.back_mut() {

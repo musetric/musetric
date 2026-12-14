@@ -28,20 +28,12 @@ jobs:
         run: |
           echo "the parts of the JS checks: $RESULT"
           test "$RESULT" = success
-  rust-quality:
-    name: rust-quality (${{ matrix.part }})
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [native, wasm, android, notices, apple, windows]
-        include:
-          - part: apple
-            os: xcode-27
-          - part: windows
-            os: windows-latest
-    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
+  rust-changes:
+    runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      rust: ${{ steps.changes.outputs.rust }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -64,18 +56,42 @@ jobs:
             printf '%s\n' "$changed"
             echo "rust=false" >> "$GITHUB_OUTPUT"
           fi
-      - if: steps.changes.outputs.rust == 'true'
-        uses: ./.github/actions/rustQuality
+  rust-quality:
+    name: rust-quality (${{ matrix.part }})
+    needs: rust-changes
+    if: needs.rust-changes.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [native, wasm, android, notices, apple, windows]
+        include:
+          - part: apple
+            os: xcode-27
+          - part: windows
+            os: windows-latest
+    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rustQuality
         with:
           part: ${{ matrix.part }}
   check-rust-quality:
     if: always()
-    needs: rust-quality
+    needs: [rust-changes, rust-quality]
     runs-on: ubuntu-latest
     steps:
       - env:
+          RUST: ${{ needs.rust-changes.outputs.rust }}
           RESULT: ${{ needs.rust-quality.result }}
         run: |
+          if [ "$RUST" = false ]; then
+            echo "The pull request changes nothing the Rust checks read"
+            exit 0
+          fi
           echo "the parts of the Rust checks: $RESULT"
           test "$RESULT" = success
   check-base-quality:

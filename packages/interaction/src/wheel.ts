@@ -13,12 +13,16 @@ const defaultPagePixels = 400;
 
 const resolveWheelDelta = (
   event: WheelEvent,
+  axis: WheelAxis,
   linePixels: number,
   pagePixels: number,
 ): number => {
-  if (event.deltaMode === 1) return event.deltaY * linePixels;
-  if (event.deltaMode === 2) return event.deltaY * pagePixels;
-  return event.deltaY;
+  const { deltaMode, deltaX, deltaY } = event;
+  const turnedSideways = axis === 'x' && Math.abs(deltaX) > Math.abs(deltaY);
+  const delta = turnedSideways ? deltaX : deltaY;
+  if (deltaMode === 1) return delta * linePixels;
+  if (deltaMode === 2) return delta * pagePixels;
+  return delta;
 };
 
 export type CreateWheelHandlerOptions = {
@@ -53,7 +57,7 @@ export const createWheelHandler = (
     event.preventDefault();
     onWheel({
       axis,
-      delta: resolveWheelDelta(event, linePixels, pagePixels),
+      delta: resolveWheelDelta(event, axis, linePixels, pagePixels),
       clientX: event.clientX,
       clientY: event.clientY,
     });
