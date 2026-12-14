@@ -129,6 +129,12 @@ mod tests {
             self.written.push(now_ms());
         }
 
+        fn catch_up(&mut self, audio: &AudioThread) {
+            while self.wants(now_ms()) {
+                self.take_burst(audio);
+            }
+        }
+
         fn is_silent(&self) -> bool {
             self.samples.iter().all(|sample| *sample == 0.0)
         }
@@ -230,15 +236,8 @@ mod tests {
 
     fn play_to_the_end(audio: &AudioThread, heard: &Mutex<Heard>, stopped: &AtomicBool) {
         while !stopped.load(Ordering::SeqCst) {
-            let mut held = locked(heard);
-            let wants = held.wants(now_ms());
-            if wants {
-                held.take_burst(audio);
-            }
-            drop(held);
-            if !wants {
-                thread::sleep(Duration::from_millis(1));
-            }
+            locked(heard).catch_up(audio);
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -348,6 +347,7 @@ mod tests {
         )]
         fn position(&self) -> Option<Position> {
             let mut heard = locked(&self.heard);
+            heard.catch_up(&self.audio);
             let now = now_nanos();
             let ahead = S::REST.map_or(0.0, |_| heard.delay / FRAMES_PER_MS * 1_000_000.0);
             let nanos = now + ahead as i64;
