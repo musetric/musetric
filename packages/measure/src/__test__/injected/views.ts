@@ -139,6 +139,14 @@ export const readWords = (): ShownWord[] =>
     ];
   });
 
+export const readActiveLineEnd = (): number | undefined => {
+  const words = document.querySelectorAll<HTMLElement>(
+    '[data-subtitle-segment-status="active"] [data-subtitle-word-end]',
+  );
+  const end = [...words].at(-1)?.dataset.subtitleWordEnd;
+  return end === undefined ? undefined : Number(end);
+};
+
 const toSpan = (words: ShownWord[], sampleRate: number): GestureSpan => ({
   fromFrame: Math.round(words[0].start * sampleRate),
   toFrame: Math.round(words[words.length - 1].end * sampleRate),
@@ -172,14 +180,18 @@ const findWord = (engine: Engine, outside: boolean): Box => {
   const { sampleRate } = engine.opened;
   const { range } = engine.store.get();
   const apart = otherWordSeconds * sampleRate;
+  const words = readWords().filter(
+    (shown) =>
+      !outside ||
+      (range !== undefined &&
+        (shown.start * sampleRate > range.toFrame + apart ||
+          shown.end * sampleRate < range.fromFrame - apart)),
+  );
+  const withoutLength = outside
+    ? words.findLast((shown) => shown.start === shown.end)
+    : undefined;
   return assertFound(
-    readWords().findLast(
-      (shown) =>
-        !outside ||
-        (range !== undefined &&
-          (shown.start * sampleRate > range.toFrame + apart ||
-            shown.end * sampleRate < range.fromFrame - apart)),
-    ),
+    withoutLength ?? words.at(-1),
     outside ? 'word outside the loop' : 'word of the lyrics',
   ).box;
 };
@@ -216,6 +228,7 @@ const places: Record<GesturePlace, (engine: Engine) => Box> = {
   tracks: () => toBox(assertFound(findTracks(), 'tracks')),
   word: (engine) => findWord(engine, false),
   wordOutsideLoop: (engine) => findWord(engine, true),
+  wordAtLineEnd: (engine) => findWord(engine, false),
   wordsOfLine: findWordsOfLine,
   loopEnd: () => {
     const end = findLoopEnd();

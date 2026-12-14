@@ -131,12 +131,22 @@ const createBarCases = (
   ];
 };
 
+const scrollMs = 200;
+
 const createWordCases = (pointer: PointerKind): GestureCase[] => [
   {
     name: 'A tap on a word',
     gesture: on(
       'word',
       drag(pointer, { x: 0.5, y: 0.5 }, { stillMs: clickMs, stayMs: 0 }),
+    ),
+    checks: [neverHolds, seeksBeforeWord, plays],
+  },
+  {
+    name: 'A tap on a word while the lyrics scroll to the next line',
+    gesture: on(
+      'wordAtLineEnd',
+      drag(pointer, { x: 0.5, y: 0.5 }, { stillMs: scrollMs, stayMs: 0 }),
     ),
     checks: [neverHolds, seeksBeforeWord, plays],
   },
