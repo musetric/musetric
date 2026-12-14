@@ -29,11 +29,13 @@ const POISONED: &str = "the watch of the audio devices is poisoned";
 
 type Changed = Box<dyn Fn() + Send + Sync>;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 enum SourceKind {
     BuiltIn,
+    #[cfg(target_os = "windows")]
+    WiredHeadset,
     Bluetooth,
     Virtual,
     Unknown,
@@ -44,7 +46,7 @@ enum SourceKind {
 struct Port {
     id: String,
     label: String,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     #[serde(skip_serializing_if = "Option::is_none")]
     source_kind: Option<SourceKind>,
 }
