@@ -284,6 +284,9 @@ export const createEngine = (): Engine => {
       onStopSent: (stop) => {
         spectrogram.port.methods.awaitStop(stop);
       },
+      onSoundGap: (gap) => {
+        spectrogram.port.methods.followGap(gap);
+      },
       rebuildOutput: async () => {
         const previous = context;
         if (!previous) {
