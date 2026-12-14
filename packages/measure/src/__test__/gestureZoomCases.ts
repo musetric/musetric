@@ -75,6 +75,14 @@ export const mouseZoomCases: GestureCase[] = [
     ),
     checks: still,
   },
+  {
+    name: 'A drag back with Shift along time',
+    gesture: on(
+      'picture',
+      drag('mouse', picturePoint, { to: leftPoint, modifier: 'shift' }),
+    ),
+    checks: still,
+  },
 ];
 
 const pinch = (along: 'time' | 'pitch', from: number, to: number) =>

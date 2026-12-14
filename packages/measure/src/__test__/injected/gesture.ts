@@ -228,6 +228,9 @@ const play = async (
   const before = readView(engine);
   const watch = watchGesture(engine);
   try {
+    if (!(await waitUntil(() => watch.seen.frames.length > 0, viewMs))) {
+      throw new Error('The page draws no frame: show it');
+    }
     await input(toInput(gesture.action, box));
     if (!(await waitUntil(() => !store.get().frozen, releaseMs))) {
       throw new Error('The gesture still holds the song');

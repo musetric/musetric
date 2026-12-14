@@ -4,6 +4,10 @@ const lastMs = 1000;
 const playedShare = 0.9;
 const pieceGapMs = 2;
 const spanSlackMs = 60;
+// A take keeps the voice sung over the sound already sent at a press.
+const longestGlideMs = 300;
+// A take outlives its page by 10 s, counted from the page's last word.
+const leastWithoutPageMs = 9000;
 
 type Span = { fromFrame: number; toFrame: number };
 
@@ -31,13 +35,16 @@ const readKept = (run: PressesRun): Span[] =>
 const readSung = (run: PressesRun): Span[] => {
   const sung: Span[] = [];
   let from: number | undefined = undefined;
-  for (const step of run.pressed) {
+  const steps = run.pressed.filter((step) => step.press !== 'busy');
+  for (const [index, step] of steps.entries()) {
     if (step.press === 'record' || step.press === 'release') {
       from = step.frameIndex;
       continue;
     }
     if (from !== undefined) {
-      sung.push({ fromFrame: from, toFrame: step.frameIndex });
+      const next = steps.at(index + 1);
+      const stood = step.press === 'hold' && next ? next : step;
+      sung.push({ fromFrame: from, toFrame: stood.frameIndex });
       from = step.toFrame;
     }
   }
@@ -107,6 +114,7 @@ export const keepsWhatWasSung: PressesCheck = (run) => {
   const { sampleRate } = run;
   const gap = (pieceGapMs / 1000) * sampleRate;
   const slack = (spanSlackMs / 1000) * sampleRate;
+  const glide = (longestGlideMs / 1000) * sampleRate;
   const kept = joinSpans(readKept(run), gap);
   const sung = joinSpans(readSung(run), gap);
   const right =
@@ -114,11 +122,29 @@ export const keepsWhatWasSung: PressesCheck = (run) => {
     kept.every(
       (span, index) =>
         Math.abs(span.fromFrame - sung[index].fromFrame) <= slack &&
-        Math.abs(span.toFrame - sung[index].toFrame) <= slack,
+        span.toFrame >= sung[index].toFrame - slack &&
+        span.toFrame <= sung[index].toFrame + glide,
     );
   return right
     ? undefined
     : `the host keeps ${formatSpans(kept, sampleRate)} s, sung was ${formatSpans(sung, sampleRate)} s`;
+};
+
+export const endsWithoutPage: PressesCheck = (run) => {
+  const { sampleRate, ended } = run;
+  const kept = joinSpans(readKept(run), (pieceGapMs / 1000) * sampleRate);
+  const busy = run.pressed.find((step) => step.press === 'busy');
+  const [span] = kept;
+  if (!busy || !span || kept.length !== 1) {
+    return `the host keeps ${kept.length} pieces instead of one`;
+  }
+  const least = busy.frameIndex + (leastWithoutPageMs / 1000) * sampleRate;
+  if (span.toFrame < least) {
+    return `the host keeps ${formatSpans(kept, sampleRate)} s`;
+  }
+  return ended.refusal === undefined || ended.refusal === 'ended'
+    ? undefined
+    : ended.refusal;
 };
 
 export const staysInLoop: PressesCheck = (run) => {

@@ -1,6 +1,7 @@
 import {
   endsPlaying,
   endsStanding,
+  endsWithoutPage,
   keepsWhatWasSung,
   type PressesCheck,
   refusesNothing,
@@ -95,7 +96,8 @@ const createTakeCases = (startSeconds: number): PressesCase[] => [
         { press: 'stopRecording' as const, afterMs: 3000 },
       ],
     },
-    checks: [refusesNothing, keepsWhatWasSung],
+    checks:
+      seconds > 10 ? [endsWithoutPage] : [refusesNothing, keepsWhatWasSung],
   })),
 ];
 

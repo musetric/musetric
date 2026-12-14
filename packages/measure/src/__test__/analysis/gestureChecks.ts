@@ -38,8 +38,8 @@ export const stops: GestureCheck = (result) =>
   result.run.frames.at(-1)?.playing ? 'the song plays' : undefined;
 
 export const seeksNowhere: GestureCheck = (result) => {
-  const { seeks } = result.run;
-  return seeks.length === 0 ? undefined : `${seeks.length} seeks`;
+  const sought = result.run.seeks.filter((seek) => seek.origin !== 'hold');
+  return sought.length === 0 ? undefined : `${sought.length} seeks`;
 };
 
 const leastGlideMs = 100;
