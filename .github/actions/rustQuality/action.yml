@@ -3,13 +3,13 @@ description: Rust ast, format, clippy and test checks, natively, for WebAssembly
 
 inputs:
   part:
-    description: native (ast, format, clippy and tests of the workspace, and clippy of the native engine and the app as they ship and with the measure feature), wasm (clippy and tests of musetric-dsp for WebAssembly), android (the same clippy of both for Android), apple (the same clippy of both on macOS, for macOS and for iOS), apple-tests (the tests of the native engine on macOS), windows (the same clippy of both on Windows, and the tests of the native engine) or notices (the notices of the crates each build compiles)
+    description: native (ast, format, clippy and tests of the workspace, and clippy of the native engine and the app as they ship and with the measure feature), wasm (clippy and tests of musetric-dsp for WebAssembly), android (the same clippy of both for Android), apple (the same clippy of both on macOS, for macOS and for iOS, and the tests of the native engine), windows (the same clippy of both on Windows, and the tests of the native engine) or notices (the notices of the crates each build compiles)
     required: true
 
 runs:
   using: composite
   steps:
-    - if: inputs.part == 'apple' || inputs.part == 'apple-tests'
+    - if: inputs.part == 'apple'
       name: Select Xcode 27.1
       run: sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer && xcodebuild -version
       shell: bash
@@ -121,6 +121,7 @@ runs:
       shell: bash
       working-directory: packages/server
     - if: inputs.part == 'apple' || inputs.part == 'windows'
+      id: icons
       run: pnpm --filter @musetric/app build:icons
       shell: bash
     - if: inputs.part == 'apple' || inputs.part == 'windows'
@@ -138,7 +139,8 @@ runs:
         pnpm check:rust:ios
       shell: bash
       working-directory: packages/server
-    - if: inputs.part == 'apple-tests' || inputs.part == 'windows'
+    - if: steps.icons.outcome == 'success' && !cancelled()
+      name: Test the native engine, after a failed Clippy too
       run: pnpm --filter @musetric/server check:rust:test:engine
       shell: bash
     - if: inputs.part == 'notices'
