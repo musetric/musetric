@@ -1,12 +1,12 @@
 import { type GestureRun, type GestureView } from '../gestureRun.js';
 import { type GestureResult } from './gesture.js';
 
+const round = (value: number) => Math.round(value * 10) / 10;
+
 export type GestureCheck = (
   result: GestureResult,
   framesPerPixel: number,
 ) => string | undefined;
-
-const round = (value: number) => Math.round(value * 10) / 10;
 
 export const holds: GestureCheck = (result) =>
   result.heldFrames === result.pressedFrames && result.pressedFrames > 0

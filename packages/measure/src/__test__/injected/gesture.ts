@@ -8,7 +8,11 @@ import {
   type GestureRun,
   type GestureView,
 } from '../gestureRun.js';
-import { type InputKey, type MeasureInput } from '../measureInput.js';
+import {
+  type InputKey,
+  type InputPoint,
+  type MeasureInput,
+} from '../measureInput.js';
 import { type PageHooks } from './hooks.js';
 import { type InputBridge } from './input.js';
 import { setOutput } from './output.js';
@@ -97,7 +101,7 @@ const pinch = (
 };
 
 const toInput = (action: GestureAction, box: Box): MeasureInput => {
-  const at = (point: { x: number; y: number }) => ({
+  const at = (point: InputPoint) => ({
     x: box.left + box.width * point.x,
     y: box.top + box.height * point.y,
   });
