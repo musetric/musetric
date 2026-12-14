@@ -102,7 +102,10 @@ const stopAll = async (engine: Engine) => {
   if (stands()) {
     return;
   }
-  await (isRecording(store.get()) ? player.stopRecording() : player.stop());
+  if (isRecording(store.get())) {
+    await player.stopRecording();
+  }
+  await player.stop();
   if (!(await waitUntil(stands, standMs))) {
     throw new Error('The player did not stop after the presses');
   }
