@@ -89,7 +89,7 @@ impl Renderer {
         }
     }
 
-    fn start_passage(&mut self) -> Voice {
+    fn start_passage(&mut self, song_starts_over: bool) -> Voice {
         let apart = self.lead_apart();
         let song = self.song.next_block();
         let mut start = song.start;
@@ -106,7 +106,7 @@ impl Renderer {
                 length: song.len(),
                 passed: 0,
             }),
-            stretched: self.song_stretched(),
+            stretched: self.song_stretched() && !song_starts_over,
         }
     }
 
@@ -117,6 +117,7 @@ impl Renderer {
             .voice
             .is_some_and(|voice| stretched && !voice.stretched);
         let placed = match self.voice {
+            Some(voice) if voice.passage.is_some() && song_starts_over && voice.apart => voice,
             Some(voice) if voice.passage.is_some() && !song_starts_over => {
                 Voice { stretched, ..voice }
             }
@@ -124,7 +125,9 @@ impl Renderer {
                 self.lead.reset(Start::AtOnce);
                 self.settle_voice()
             }
-            Some(voice) if voice.apart != apart && !song_starts_over => self.start_passage(),
+            Some(voice) if voice.apart != apart && (apart || !song_starts_over) => {
+                self.start_passage(song_starts_over)
+            }
             _ => self.settle_voice(),
         };
         self.voice = Some(placed);

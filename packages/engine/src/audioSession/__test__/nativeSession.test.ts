@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type EngineOutputClock } from '../../audioOutput/outputClock.js';
-import { type EngineMicrophone } from '../engineAudioSession.js';
+import { openKnownMicrophone } from '../../player/microphone.js';
+import {
+  type EngineMicrophone,
+  type EngineMicrophoneRequest,
+} from '../engineAudioSession.js';
 import { createEngineAudioSession } from '../index.js';
 
 const microphone: EngineMicrophone = {
@@ -25,7 +29,7 @@ const answers: Record<string, unknown> = {
   set_output_volume: { volume: 5, steps: 15 },
 };
 
-const openApp = (userAgent: string) => {
+const openApp = (userAgent: string, devices = answers.audio_devices) => {
   const touched: PropertyKey[] = [];
   const mediaDevices = new Proxy(
     {},
@@ -42,7 +46,7 @@ const openApp = (userAgent: string) => {
   const invoke = async (command: string) => {
     const name = command.replace('plugin:engine|', '');
     asked.push(name);
-    return Promise.resolve(answers[name]);
+    return Promise.resolve(name === 'audio_devices' ? devices : answers[name]);
   };
   vi.stubGlobal('navigator', { userAgent, maxTouchPoints: 0, mediaDevices });
   vi.stubGlobal('window', {
@@ -107,6 +111,90 @@ describe('the devices with the native engine', () => {
       expect(asked).toContain('watch_devices');
       expect(asked).toContain('audio_devices');
       expect(touched).toEqual([]);
+    },
+  );
+
+  const bluetooth = {
+    id: 'bluetooth',
+    label: 'Headphones (Bluetooth)',
+    sourceKind: 'bluetooth',
+  };
+  const virtual = { id: 'virtual', label: 'Virtual', sourceKind: 'virtual' };
+  const laptop = { id: 'laptop', label: 'Laptop', sourceKind: 'builtIn' };
+  const usb = { id: 'usb', label: 'Interface', sourceKind: 'unknown' };
+  const phone = {
+    id: 'phone',
+    label: 'iPhone Microphone',
+    sourceKind: 'unknown',
+  };
+  const headset = {
+    id: 'headset',
+    label: 'USB Headset',
+    sourceKind: 'unknown',
+  };
+  const named = { id: 'named', label: 'Microphone (Audio)' };
+  const line = { id: 'line', label: 'Line' };
+
+  it.each([
+    [
+      'a virtual input that is the default',
+      [laptop, virtual],
+      virtual,
+      virtual,
+    ],
+    [
+      'the built-in one before all others',
+      [bluetooth, virtual, usb, laptop],
+      bluetooth,
+      laptop,
+    ],
+    [
+      'the built-in one before the one of a phone',
+      [bluetooth, phone, laptop],
+      bluetooth,
+      laptop,
+    ],
+    [
+      'the built-in one before a headset',
+      [headset, virtual, laptop],
+      headset,
+      laptop,
+    ],
+    [
+      'a real one before a virtual one',
+      [bluetooth, virtual, usb],
+      bluetooth,
+      usb,
+    ],
+    [
+      'the headphones before a virtual one',
+      [virtual, bluetooth],
+      bluetooth,
+      bluetooth,
+    ],
+    [
+      'the one that its name calls a microphone',
+      [line, bluetooth, named],
+      bluetooth,
+      named,
+    ],
+  ])(
+    'take %s when none is chosen',
+    async (_, inputs, systemDefault, expected) => {
+      const { session } = openApp('Macintosh', {
+        inputs,
+        defaultInput: systemDefault.id,
+        outputs: [],
+      });
+      const opened: (string | undefined)[] = [];
+      const openMicrophone = async (request: EngineMicrophoneRequest) => {
+        opened.push(request.deviceId);
+        return Promise.resolve(microphone);
+      };
+
+      await openKnownMicrophone({ ...session, openMicrophone }, undefined);
+
+      expect(opened).toEqual([expected.id]);
     },
   );
 });

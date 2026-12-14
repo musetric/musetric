@@ -14,7 +14,7 @@ import {
   getMasterWave,
   getRecordingAudioWave,
 } from '../audioRequest/audioRequest.worker.js';
-import { createAwakeWorker } from '../common/awakeWorker.worker.js';
+import { createAwakeThread } from '../common/awakeThread.cross.js';
 import {
   type waveformChannel,
   type WaveformOutboundMethods,
@@ -44,14 +44,14 @@ export const createWaveformRuntime = (
   options: CreateWaveformRuntimeOptions,
 ) => {
   const { port, keepAwake } = options;
-  const awakeWorker = createAwakeWorker(keepAwake);
+  const awakeThread = createAwakeThread(keepAwake);
 
   const stemWaveformItems: Partial<Record<StemType, WaveformItem>> = {};
   let recordingWaveformItem: WaveformItem | undefined = undefined;
   let sourceGainDb = 0;
 
   const followMounted = () => {
-    awakeWorker.setActive(
+    awakeThread.setActive(
       recordingWaveformItem !== undefined ||
         stemTypes.some((stemType) => stemWaveformItems[stemType] !== undefined),
     );

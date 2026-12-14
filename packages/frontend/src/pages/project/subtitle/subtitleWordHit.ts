@@ -72,6 +72,22 @@ export const findSubtitleWordFromTarget = (
   return segment ? findWordInSegment(segment, clientX, clientY) : undefined;
 };
 
+export const findTouchedSubtitleWord = (
+  event: MouseEvent,
+): SubtitleWordRef | undefined => {
+  const { target, clientX, clientY } = event;
+  if (!(target instanceof Element)) {
+    return undefined;
+  }
+  const touched = target.closest(edgeSelector)
+    ? document.elementsFromPoint(clientX, clientY)
+    : [target];
+  const word = touched
+    .flatMap((element) => element.closest<HTMLElement>(wordSelector) ?? [])
+    .at(0);
+  return word ? toWordRef(word) : undefined;
+};
+
 export const findSubtitleLoopEdgeFromTarget = (
   target: EventTarget | null,
 ): LoopEdge | undefined => {

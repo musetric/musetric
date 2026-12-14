@@ -28,6 +28,7 @@ const inputIconByKind: Record<AudioInputSourceKind, ReactNode> = {
   bluetooth: <BluetoothIcon fontSize='small' />,
   wiredHeadset: <HeadphonesIcon fontSize='small' />,
   builtIn: <MicIcon fontSize='small' />,
+  virtual: <MicIcon fontSize='small' />,
   unknown: <MicIcon fontSize='small' />,
 };
 

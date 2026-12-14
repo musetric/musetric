@@ -21,6 +21,9 @@ const deviceChangeDelayMs = 500;
 const portSchema = z.object({
   id: z.string(),
   label: z.string(),
+  sourceKind: z
+    .enum(['builtIn', 'wiredHeadset', 'bluetooth', 'virtual', 'unknown'])
+    .optional(),
 });
 
 const devicesSchema = z.object({
@@ -53,6 +56,7 @@ const toAudioDevice = (
   groupId: `${kind}-${port.id}`,
   kind,
   label: port.label,
+  sourceKind: port.sourceKind,
 });
 
 const toAudioDevices = (

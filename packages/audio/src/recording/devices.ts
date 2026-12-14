@@ -3,11 +3,15 @@ export type AudioDeviceKind = 'audioinput' | 'audiooutput';
 const isAudioDeviceKind = (kind: string): kind is AudioDeviceKind =>
   kind === 'audioinput' || kind === 'audiooutput';
 
+export type AudioInputSourceKind =
+  'builtIn' | 'wiredHeadset' | 'bluetooth' | 'virtual' | 'unknown';
+
 export type AudioDevice = {
   deviceId: string;
   groupId: string;
   kind: AudioDeviceKind;
   label: string;
+  sourceKind?: AudioInputSourceKind;
 };
 
 export const toAudioDevices = (devices: MediaDeviceInfo[]): AudioDevice[] =>
@@ -83,15 +87,14 @@ export const isLikelyBuiltInAudioOutputDevice = (device: AudioDevice) => {
   );
 };
 
-export type AudioInputSourceKind =
-  'builtIn' | 'wiredHeadset' | 'bluetooth' | 'unknown';
-
 export const classifyAudioInputDevice = (
   device: AudioDevice,
 ): AudioInputSourceKind => {
+  const { sourceKind } = device;
+  if (sourceKind && sourceKind !== 'unknown') return sourceKind;
   if (isLikelyBluetoothAudioDevice(device)) return 'bluetooth';
   if (isLikelyWiredHeadsetAudioDevice(device)) return 'wiredHeadset';
-  if (isLikelyBuiltInMicrophoneDevice(device)) return 'builtIn';
+  if (!sourceKind && isLikelyBuiltInMicrophoneDevice(device)) return 'builtIn';
   return 'unknown';
 };
 
@@ -166,9 +169,16 @@ export const resolveDefaultAudioOutputDevice = (
   );
 };
 
-const isLikelyHeadphoneMicrophone = (device: AudioDevice) =>
-  isLikelyBluetoothAudioDevice(device) ||
-  isLikelyWiredHeadsetAudioDevice(device);
+const isHeadphoneMicrophone = (device: AudioDevice) => {
+  const kind = classifyAudioInputDevice(device);
+  return kind === 'bluetooth' || kind === 'wiredHeadset';
+};
+
+const isBuiltInMicrophone = (device: AudioDevice) =>
+  classifyAudioInputDevice(device) === 'builtIn';
+
+const isVirtualInput = (device: AudioDevice) =>
+  classifyAudioInputDevice(device) === 'virtual';
 
 export type ResolveAudioInputDeviceOptions = {
   explicitDeviceId?: string;
@@ -190,14 +200,17 @@ export const resolveAudioInputDevice = (
   }
 
   const defaultDevice = resolveDefaultAudioInputDevice(devices);
-  if (defaultDevice && !isLikelyHeadphoneMicrophone(defaultDevice)) {
+  if (defaultDevice && !isHeadphoneMicrophone(defaultDevice)) {
     return defaultDevice;
   }
 
   return (
-    realDevices.find(isLikelyBuiltInMicrophoneDevice) ??
-    realDevices.find((device) => !isLikelyHeadphoneMicrophone(device)) ??
+    realDevices.find(isBuiltInMicrophone) ??
+    realDevices.find(
+      (device) => !isHeadphoneMicrophone(device) && !isVirtualInput(device),
+    ) ??
     defaultDevice ??
+    realDevices.find((device) => !isVirtualInput(device)) ??
     realDevices[0]
   );
 };

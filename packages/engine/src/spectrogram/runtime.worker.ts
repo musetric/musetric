@@ -7,7 +7,7 @@ import {
 } from '@musetric/spectrogram/gpu';
 import { createAnimationFrameLoop } from '@musetric/utils/cross/animationFrameLoop';
 import { createThrottleTime } from '@musetric/utils/cross/throttleTime';
-import { createAwakeWorker } from '../common/awakeWorker.worker.js';
+import { createAwakeThread } from '../common/awakeThread.cross.js';
 import { type Playhead } from '../player/playhead.cross.js';
 import {
   type spectrogramChannel,
@@ -50,7 +50,7 @@ export const createSpectrogramRuntime = async (
   };
 
   const device = await getGpuDevice(profiling);
-  const awakeWorker = createAwakeWorker(keepAwake);
+  const awakeThread = createAwakeThread(keepAwake);
 
   const metricsBuffer: SpectrogramProcessorMetrics[] = [];
   let lastMetrics: SpectrogramProcessorMetrics | undefined = undefined;
@@ -228,7 +228,7 @@ export const createSpectrogramRuntime = async (
       playhead.connect(message.playheadPort);
     },
     mount: async (message) => {
-      awakeWorker.setActive(true);
+      awakeThread.setActive(true);
       try {
         trackProgress = message.trackProgress;
         viewWindow.remember(message.config);
@@ -247,7 +247,7 @@ export const createSpectrogramRuntime = async (
       }
     },
     unmount: () => {
-      awakeWorker.setActive(false);
+      awakeThread.setActive(false);
       renderLoop.stop();
       fillLoop.stop();
       processor.dispose();
@@ -281,6 +281,7 @@ export const createSpectrogramRuntime = async (
       renderPaused();
     },
     awaitStop: playhead.awaitStop,
+    followGap: playhead.followGap,
     updateConfig: (message) => {
       viewWindow.remember(message.patch);
       processor.updateConfig(viewWindow.filter(message.patch));

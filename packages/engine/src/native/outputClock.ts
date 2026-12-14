@@ -1,7 +1,5 @@
-import {
-  type EngineOutputClock,
-  type OutputClockReading,
-} from '../audioOutput/outputClock.js';
+import { type EngineOutputClock } from '../audioOutput/outputClock.js';
+import { type OutputClockReading } from '../audioOutput/publishedReading.js';
 import { type NativeClock } from './bridge.js';
 
 const nanosPerMs = 1_000_000;
@@ -55,6 +53,7 @@ export const createNativeOutputClock = (
     keepRunning: () => () => undefined,
     rests: () => false,
     changeOutput: () => undefined,
+    readStand: () => undefined,
     attach: () => {
       published = undefined;
       aheads.length = 0;

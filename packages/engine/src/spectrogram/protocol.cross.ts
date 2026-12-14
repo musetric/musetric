@@ -1,6 +1,6 @@
 import { type SpectrogramConfig } from '@musetric/spectrogram';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
-import { type SentStop } from '../player/playhead.cross.js';
+import { type SentStop, type SoundGap } from '../player/playhead.cross.js';
 import {
   type PlayerStemLayout,
   type PlayerTakeTrack,
@@ -31,6 +31,7 @@ export type SpectrogramOutboundMethods = {
   setFrameCount: (message: { frameCount: number }) => void;
   setPlaying: (message: { playing: boolean }) => void;
   awaitStop: (message: SentStop) => void;
+  followGap: (message: SoundGap) => void;
   updateConfig: (message: { patch: Partial<SpectrogramConfig> }) => void;
   setViewWindow: (message: { window?: SpectrogramViewWindow }) => void;
 };
@@ -57,6 +58,7 @@ export const spectrogramChannel = createMessageChannel<
       'setFrameCount',
       'setPlaying',
       'awaitStop',
+      'followGap',
       'updateConfig',
       'setViewWindow',
     ],
