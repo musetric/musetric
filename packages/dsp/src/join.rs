@@ -77,14 +77,15 @@ fn find_match(
     tail: &[f32],
     head: &[f32],
     shifts: RangeInclusive<isize>,
-    wanted: isize,
+    (wanted, compared): (isize, usize),
 ) -> Option<(isize, f32)> {
     shifts
         .map(|shift| {
             let lag = Lag::of(shift);
             let before = tail.get(lag.tail..).unwrap_or_default();
             let after = head.get(lag.head..).unwrap_or_default();
-            (shift, likeness(before, after))
+            let width = compared.min(before.len()).min(after.len());
+            (shift, likeness(&before[..width], &after[..width]))
         })
         .max_by(|(first, first_score), (second, second_score)| {
             let nearer = second.abs_diff(wanted).cmp(&first.abs_diff(wanted));
@@ -130,15 +131,14 @@ pub fn find_lag(tail: &[f32], head: &[f32], wanted: isize) -> Lag {
         let first = earliest.max(sung - half);
         let last = latest.min(sung + half);
         let thin_shifts = first / step..=last / step;
-        let (rough, _) = find_match(thin_tail, thin_head, thin_shifts, sung / step)?;
+        let whole = (sung / step, THIN_FRAMES);
+        let (rough, _) = find_match(thin_tail, thin_head, thin_shifts, whole)
+            .filter(|(_, score)| *score >= LIKENESS)?;
         let near = rough * step;
         let shifts = first.max(near - step)..=last.min(near + step);
-        find_match(tail, head, shifts, sung)
+        find_match(tail, head, shifts, (sung, FADE))
     });
-    let shift = found
-        .filter(|(_, score)| *score >= LIKENESS)
-        .map_or(sung, |(shift, _)| shift);
-    Lag::of(shift)
+    Lag::of(found.map_or(sung, |(shift, _)| shift))
 }
 
 #[expect(
@@ -197,7 +197,7 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
-    use super::{FADE, Lag, TAIL_FRAMES, blend, find_lag, likeness};
+    use super::{FADE, Lag, TAIL_FRAMES, blend, fall, find_lag, likeness};
 
     #[expect(
         clippy::cast_precision_loss,
@@ -259,6 +259,16 @@ mod tests {
             expect_stays(&note, &room, "a room over a voice");
             expect_stays(&room, &note, "a voice over a room");
             expect_stays(&voice(220.0, 0.0), &voice(247.0, phase), "another note");
+        }
+    }
+
+    #[test]
+    fn leaves_a_short_take_in_place_over_the_same_sound_that_fades_out() {
+        for frames in [744, 944, 1_144] {
+            let head = tone(314.0, PI / 2.0, frames);
+            let mut tail = head.clone();
+            fall(&mut tail[frames - FADE..]);
+            expect_stays(&tail, &head, "the same sound");
         }
     }
 
