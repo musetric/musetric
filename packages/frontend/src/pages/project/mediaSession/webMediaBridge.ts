@@ -11,6 +11,8 @@ const artist = 'Musetric';
 const defaultArtworkUrl = '/media-artwork.png';
 const positionToleranceSeconds = 0.25;
 
+const isAndroid = (): boolean => navigator.userAgent.includes('Android');
+
 const sendAction = (detail: MediaAction) => {
   window.dispatchEvent(new CustomEvent(mediaEventName, { detail }));
 };
@@ -77,7 +79,7 @@ export const createWebMediaBridge = (session: MediaSession): MediaBridge => {
       if (!presented) {
         present(state);
       }
-      if (state.recording) {
+      if (state.recording && !isAndroid()) {
         pauseSilence();
         return;
       }
