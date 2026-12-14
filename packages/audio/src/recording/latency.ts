@@ -13,6 +13,7 @@ const inputLatencyPresetSecondsByKind: Record<AudioInputSourceKind, number> = {
   builtIn: 0.03,
   wiredHeadset: 0.025,
   bluetooth: 0.18,
+  virtual: 0.04,
   unknown: 0.04,
 };
 

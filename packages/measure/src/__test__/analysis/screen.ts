@@ -41,19 +41,23 @@ export const findThumbProgress = (
   rail: ScreenBox,
   thumbRadius: number,
 ): number => {
-  const row = screen.width * Math.round(rail.top + rail.height / 2);
-  const filled = screen.pixels[row + rail.left + 1];
-  const empty = screen.pixels[row + rail.left + rail.width - 2];
-  const threshold = (filled + empty) / 2;
-  const last = Math.min(screen.width - 1, rail.left + rail.width + thumbRadius);
-  let right = rail.left;
-  for (let x = last; x > rail.left; x -= 1) {
-    if (screen.pixels[row + x] > threshold) {
-      right = x;
-      break;
-    }
+  const y = Math.round(rail.top + rail.height / 2 - thumbRadius / 2);
+  const from = Math.max(0, Math.floor(rail.left - thumbRadius));
+  const to = Math.min(
+    screen.width,
+    Math.ceil(rail.left + rail.width + thumbRadius),
+  );
+  const row = screen.pixels.subarray(
+    y * screen.width + from,
+    y * screen.width + to,
+  );
+  const threshold = (Math.min(...row) + Math.max(...row)) / 2;
+  const first = row.findIndex((pixel) => pixel > threshold);
+  const last = row.findLastIndex((pixel) => pixel > threshold);
+  if (first < 0) {
+    throw new Error('The capture shows no thumb on the progress bar');
   }
-  return (right - thumbRadius - rail.left) / rail.width;
+  return (from + (first + last + 1) / 2 - rail.left) / rail.width;
 };
 
 export const findStaticPixels = (screens: readonly GrayScreen[]) => {

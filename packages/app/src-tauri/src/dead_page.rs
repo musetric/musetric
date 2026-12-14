@@ -63,19 +63,27 @@ pub(crate) fn watch<R: Runtime>(window: &tauri::WebviewWindow<R>) {
 }
 
 pub(crate) fn follow<R: Runtime>(webview: &Webview<R>) {
-    if webview.label() != MAIN_WINDOW {
-        return;
-    }
-    let main_view = webview.clone();
+    let dead_view = webview.clone();
     tauri::async_runtime::spawn(async move {
-        engine::close_without_page(main_view.app_handle().clone()).await;
+        if dead_view.label() == MAIN_WINDOW {
+            engine::close_without_page(dead_view.app_handle().clone()).await;
+        }
         #[cfg(target_os = "ios")]
-        if let Some(server) = main_view.try_state::<EmbeddedServer>() {
+        if let Some(server) = dead_view.try_state::<EmbeddedServer>() {
             let _ = server.revive().await;
         }
-        #[cfg(any(target_os = "windows", target_os = "ios"))]
-        load_again(&main_view);
+        load_again(&dead_view);
     });
+}
+
+#[cfg(target_os = "macos")]
+fn load_again<R: Runtime>(webview: &Webview<R>) {
+    if let Err(error) = webview.reload() {
+        log::error!(
+            "could not load the page of {} again: {error}",
+            webview.label()
+        );
+    }
 }
 
 #[cfg(any(target_os = "windows", target_os = "ios"))]
