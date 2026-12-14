@@ -3,6 +3,7 @@ import {
   getCalibrationNeeded,
   isPlaying,
   isRecording,
+  isTransportBusy,
 } from '@musetric/engine';
 import { type MeasureCalls } from '../calls.js';
 import { type Press, type Presses, type PressesRun } from '../pressesRun.js';
@@ -75,12 +76,12 @@ const watchFrames = (engine: Engine) => {
       return;
     }
     const state = engine.store.get();
-    frames.push([
-      epochNow(),
-      engine.position.read(),
-      isPlaying(state) ? 1 : 0,
-      isRecording(state) ? 1 : 0,
-    ]);
+    frames.push({
+      at: epochNow(),
+      frameIndex: engine.position.read(),
+      playing: isPlaying(state),
+      recording: isRecording(state),
+    });
     requestAnimationFrame(read);
   };
   requestAnimationFrame(read);
@@ -96,7 +97,7 @@ const stopAll = async (engine: Engine) => {
   const { player, store } = engine;
   const stands = () => {
     const state = store.get();
-    return !isPlaying(state) && !isRecording(state) && state.take === 'none';
+    return !isPlaying(state) && !isRecording(state) && !isTransportBusy(state);
   };
   if (stands()) {
     return;
@@ -147,7 +148,6 @@ const runPresses = async (
     ended: {
       playing: isPlaying(state),
       recording: isRecording(state),
-      take: state.take,
       player: state.statuses.player,
       refusal: state.takeRefusal,
     },
@@ -180,6 +180,7 @@ export const measurePresses = async (
     throw new Error('The project has no frame count');
   }
   const loop = readLoop(engine, options);
+  const recorded = options.presses.some((step) => step.press === 'record');
   const undoSkip = getCalibrationNeeded(store.get())
     ? hooks.skipCalibration()
     : undefined;
@@ -195,7 +196,7 @@ export const measurePresses = async (
         try {
           const run = await runPresses(engine, projectId, options.presses);
           await stopAll(engine);
-          await wait(sentMs);
+          await wait(recorded ? sentMs : 0);
           const pieces = await readTakePieces(
             projectId,
             recordingId,
@@ -206,13 +207,11 @@ export const measurePresses = async (
             sampleRate,
             frameCount,
             loop,
-            pieces: pieces.map(
-              ({ songStartFrame, frameCount: length, tempo }) => ({
-                songStartFrame,
-                frameCount: length,
-                tempo,
-              }),
-            ),
+            pieces: pieces.map((piece) => ({
+              songStartFrame: piece.songStartFrame,
+              frameCount: piece.frameCount,
+              tempo: piece.tempo,
+            })),
           };
         } finally {
           await stopAll(engine);

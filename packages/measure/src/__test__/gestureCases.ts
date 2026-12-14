@@ -5,8 +5,8 @@ import {
   jumpsBy,
   keepsLeastLoop,
   keepsLine,
+  movesByPicture,
   movesBySong,
-  movesByPixels,
   movesPitch,
   movesTo,
   neverHolds,
@@ -18,20 +18,20 @@ import {
   setsNoLoop,
   staysInLoop,
   stops,
-} from './analysis/gesture.js';
+} from './analysis/gestureChecks.js';
 import {
-  type GestureCase,
   clickMs,
-  grabMs,
-  lockPx,
-  drag,
-  on,
-  still,
-  picturePoint,
-  leftPoint,
-  zero,
-  createLineCase,
   createLineBackCase,
+  createLineCase,
+  drag,
+  type GestureCase,
+  grabMs,
+  leftPoint,
+  lockPx,
+  on,
+  picturePoint,
+  still,
+  zero,
 } from './gestureMoves.js';
 import { mouseZoomCases, pinchCases } from './gestureZoomCases.js';
 import { type PointerKind } from './measureInput.js';
@@ -45,21 +45,12 @@ const createPictureCases = (pointer: PointerKind): GestureCase[] => [
   {
     name: 'The spectrogram dragged ahead',
     gesture: on('picture', drag(pointer, picturePoint, { to: leftPoint })),
-    checks: [
-      holds,
-      movesByPixels((run) => run.place.width * 0.25, lockPx),
-      goesOn,
-      keepsLine,
-    ],
+    checks: [holds, movesByPicture(0.25, lockPx), goesOn, keepsLine],
   },
   {
     name: 'The spectrogram dragged back',
     gesture: on('picture', drag(pointer, leftPoint, { to: picturePoint })),
-    checks: [
-      holds,
-      movesByPixels((run) => run.place.width * -0.25, lockPx),
-      goesOn,
-    ],
+    checks: [holds, movesByPicture(-0.25, lockPx), goesOn],
   },
   {
     name: 'The spectrogram flicked ahead',
@@ -223,12 +214,7 @@ const fingerCases: GestureCase[] = [
       'line',
       drag('touch', { x: 0, y: 0.3 }, { to: { x: 0.2, y: 0.3 } }),
     ),
-    checks: [
-      holds,
-      movesByPixels((run) => run.place.width * -0.2, lockPx),
-      goesOn,
-      keepsLine,
-    ],
+    checks: [holds, movesByPicture(-0.2, lockPx), goesOn, keepsLine],
   },
   {
     name: 'A finger that moves at once over words',

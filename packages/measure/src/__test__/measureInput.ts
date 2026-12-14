@@ -10,15 +10,9 @@ const wait = async (ms: number) =>
 
 const pointSchema = z.strictObject({ x: z.number(), y: z.number() });
 
-export type InputPoint = z.infer<typeof pointSchema>;
-
 export const pointerKindSchema = z.enum(['mouse', 'touch']);
 
-export type PointerKind = z.infer<typeof pointerKindSchema>;
-
 export const inputModifierSchema = z.enum(['shift', 'ctrl']);
-
-export type InputModifier = z.infer<typeof inputModifierSchema>;
 
 export const inputKeySchema = z.enum([
   'Space',
@@ -28,8 +22,6 @@ export const inputKeySchema = z.enum([
   'Digit1',
   'Digit2',
 ]);
-
-export type InputKey = z.infer<typeof inputKeySchema>;
 
 const dragSchema = z.strictObject({
   kind: z.literal('drag'),
@@ -76,24 +68,6 @@ export type MeasureInput = z.infer<typeof measureInputSchema>;
 
 type DragInput = z.infer<typeof dragSchema>;
 
-export type WheelTurn = Omit<z.infer<typeof wheelSchema>, 'kind' | 'turns'>;
-
-export type InputPointer = {
-  down: (points: InputPoint[]) => unknown;
-  move: (points: InputPoint[]) => unknown;
-  up: (points: InputPoint[]) => unknown;
-};
-
-export type InputPlayer = {
-  pointer: (
-    kind: PointerKind | undefined,
-    modifier: InputModifier | undefined,
-  ) => InputPointer;
-  wheel: (turn: WheelTurn) => unknown;
-  key: (key: InputKey, repeat: boolean) => unknown;
-  keyUp: (key: InputKey) => unknown;
-};
-
 const toDrag = (
   input: Extract<MeasureInput, { kind: 'swipe' | 'tap' | 'drag' }>,
 ): DragInput => {
@@ -111,12 +85,20 @@ const toDrag = (
   return { ...drag, fingers, stillMs: 0, durationMs };
 };
 
+export type InputPoint = z.infer<typeof pointSchema>;
+
+export type InputPointer = {
+  down: (points: InputPoint[]) => unknown;
+  move: (points: InputPoint[]) => unknown;
+  up: (points: InputPoint[]) => unknown;
+};
+
 const playDrag = async (drag: DragInput, pointer: InputPointer) => {
   const { fingers, durationMs } = drag;
   const pointsAt = (ratio: number) =>
-    fingers.map(({ from, to }) => ({
-      x: from.x + (to.x - from.x) * ratio,
-      y: from.y + (to.y - from.y) * ratio,
+    fingers.map((finger) => ({
+      x: finger.from.x + (finger.to.x - finger.from.x) * ratio,
+      y: finger.from.y + (finger.to.y - finger.from.y) * ratio,
     }));
   await pointer.down(pointsAt(0));
   await wait(drag.stillMs);
@@ -132,6 +114,24 @@ const playDrag = async (drag: DragInput, pointer: InputPointer) => {
 
 const wheelTurnMs = 120;
 const keyRepeatMs = 40;
+
+export type PointerKind = z.infer<typeof pointerKindSchema>;
+
+export type InputModifier = z.infer<typeof inputModifierSchema>;
+
+export type InputKey = z.infer<typeof inputKeySchema>;
+
+export type WheelTurn = Omit<z.infer<typeof wheelSchema>, 'kind' | 'turns'>;
+
+export type InputPlayer = {
+  pointer: (
+    kind: PointerKind | undefined,
+    modifier: InputModifier | undefined,
+  ) => InputPointer;
+  wheel: (turn: WheelTurn) => unknown;
+  key: (key: InputKey, repeat: boolean) => unknown;
+  keyUp: (key: InputKey) => unknown;
+};
 
 export const playInput = async (input: MeasureInput, player: InputPlayer) => {
   if (input.kind === 'wheel') {

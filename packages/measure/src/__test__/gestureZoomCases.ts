@@ -6,16 +6,16 @@ import {
   seeksNowhere,
   zoomsPitch,
   zoomsTime,
-} from './analysis/gesture.js';
+} from './analysis/gestureChecks.js';
 import {
-  type GestureCase,
-  drag,
-  on,
-  still,
-  picturePoint,
-  leftPoint,
-  createLineCase,
   createLineBackCase,
+  createLineCase,
+  drag,
+  type GestureCase,
+  leftPoint,
+  on,
+  picturePoint,
+  still,
 } from './gestureMoves.js';
 import { type Gesture } from './gestureRun.js';
 import { type InputModifier, type PointerKind } from './measureInput.js';
@@ -48,7 +48,7 @@ const createZoomCases = (
 const wheel = (modifier: InputModifier, deltaY: number) =>
   on('picture', { kind: 'wheel', modifier, deltaY, turns: 3 });
 
-const mouseZoomCases: GestureCase[] = [
+export const mouseZoomCases: GestureCase[] = [
   ...createZoomCases(
     [
       { name: 'Shift and the wheel, closer', gesture: wheel('shift', -100) },
@@ -80,7 +80,7 @@ const mouseZoomCases: GestureCase[] = [
 const pinch = (along: 'time' | 'pitch', from: number, to: number) =>
   on('picture', { kind: 'pinch', along, from, to });
 
-const pinchCases: GestureCase[] = [
+export const pinchCases: GestureCase[] = [
   ...createZoomCases(
     [
       {

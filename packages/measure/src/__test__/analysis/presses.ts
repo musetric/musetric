@@ -9,36 +9,36 @@ type Span = { fromFrame: number; toFrame: number };
 
 const joinSpans = (spans: readonly Span[], gap: number): Span[] => {
   const joined: Span[] = [];
-  for (const { fromFrame, toFrame } of spans) {
+  for (const span of spans) {
     const last = joined.at(-1);
-    if (last && Math.abs(last.toFrame - fromFrame) <= gap) {
-      last.toFrame = toFrame;
+    if (last && Math.abs(last.toFrame - span.fromFrame) <= gap) {
+      last.toFrame = span.toFrame;
     } else {
-      joined.push({ fromFrame, toFrame });
+      joined.push({ ...span });
     }
   }
   return joined;
 };
 
-const readKept = (run: PressesRun) =>
+const readKept = (run: PressesRun): Span[] =>
   run.pieces
     .toSorted((first, second) => first.songStartFrame - second.songStartFrame)
-    .map(({ songStartFrame, frameCount, tempo }) => ({
-      fromFrame: songStartFrame,
-      toFrame: songStartFrame + frameCount * tempo,
+    .map((piece) => ({
+      fromFrame: piece.songStartFrame,
+      toFrame: piece.songStartFrame + piece.frameCount * piece.tempo,
     }));
 
 const readSung = (run: PressesRun): Span[] => {
   const sung: Span[] = [];
   let from: number | undefined = undefined;
-  for (const { press, frameIndex, toFrame } of run.pressed) {
-    if (press === 'record' || press === 'release') {
-      from = frameIndex;
+  for (const step of run.pressed) {
+    if (step.press === 'record' || step.press === 'release') {
+      from = step.frameIndex;
       continue;
     }
     if (from !== undefined) {
-      sung.push({ fromFrame: from, toFrame: frameIndex });
-      from = toFrame;
+      sung.push({ fromFrame: from, toFrame: step.frameIndex });
+      from = step.toFrame;
     }
   }
   return sung;
@@ -46,11 +46,17 @@ const readSung = (run: PressesRun): Span[] => {
 
 const getPlayedShare = (run: PressesRun) => {
   const last = run.frames.at(-1);
-  const from = last && run.frames.find(([at]) => at >= last[0] - lastMs);
-  if (!last || !from || last[0] === from[0]) {
+  const from = last && run.frames.find((frame) => frame.at >= last.at - lastMs);
+  if (!last || !from || last.at === from.at) {
     throw new Error('The page drew no frame after the presses: show it');
   }
-  return (((last[1] - from[1]) / run.sampleRate) * 1000) / (last[0] - from[0]);
+  const movedMs = ((last.frameIndex - from.frameIndex) / run.sampleRate) * 1000;
+  return movedMs / (last.at - from.at);
+};
+
+const describeEnd = (run: PressesRun) => {
+  const { playing, recording } = run.ended;
+  return `${playing ? 'plays' : 'stands'}, ${recording ? 'records' : 'records nothing'}`;
 };
 
 export type PressesCheck = (run: PressesRun) => string | undefined;
@@ -63,7 +69,7 @@ export const endsPlaying =
       return `the player is ${ended.player}`;
     }
     if (!ended.playing || ended.recording !== recording) {
-      return `${ended.playing ? 'plays' : 'stands'}, ${ended.recording ? 'records' : 'records nothing'}`;
+      return describeEnd(run);
     }
     const share = getPlayedShare(run);
     return run.loop || share >= playedShare
@@ -76,19 +82,26 @@ export const endsStanding: PressesCheck = (run) => {
   if (ended.player !== 'success') {
     return `the player is ${ended.player}`;
   }
-  if (ended.playing || ended.recording || ended.take !== 'none') {
-    return `${ended.playing ? 'plays' : 'stands'}, the take is ${ended.take}`;
+  if (ended.playing || ended.recording) {
+    return describeEnd(run);
   }
   return getPlayedShare(run) === 0 ? undefined : 'the cursor moves';
 };
 
-export const refusesNothing: PressesCheck = ({ refused, ended }) => {
-  const told = [...refused, ...(ended.refusal ? [ended.refusal] : [])];
+export const refusesNothing: PressesCheck = (run) => {
+  const { refusal } = run.ended;
+  const told = [...run.refused, ...(refusal ? [refusal] : [])];
   return told.length === 0 ? undefined : told.join(', ');
 };
 
-const formatSpan = (span: Span, sampleRate: number) =>
-  `${(span.fromFrame / sampleRate).toFixed(2)} to ${(span.toFrame / sampleRate).toFixed(2)} s`;
+const formatSpans = (spans: readonly Span[], sampleRate: number) =>
+  spans
+    .map((span) =>
+      [span.fromFrame, span.toFrame]
+        .map((frameIndex) => (frameIndex / sampleRate).toFixed(2))
+        .join(' to '),
+    )
+    .join(' s and ');
 
 export const keepsWhatWasSung: PressesCheck = (run) => {
   const { sampleRate } = run;
@@ -103,20 +116,19 @@ export const keepsWhatWasSung: PressesCheck = (run) => {
         Math.abs(span.fromFrame - sung[index].fromFrame) <= slack &&
         Math.abs(span.toFrame - sung[index].toFrame) <= slack,
     );
-  const format = (spans: Span[]) =>
-    spans.map((span) => formatSpan(span, sampleRate)).join(' and ');
   return right
     ? undefined
-    : `the host keeps ${format(kept)}, sung was ${format(sung)}`;
+    : `the host keeps ${formatSpans(kept, sampleRate)} s, sung was ${formatSpans(sung, sampleRate)} s`;
 };
 
-export const staysInLoop: PressesCheck = ({ loop, frames }) => {
+export const staysInLoop: PressesCheck = (run) => {
+  const { loop, frames } = run;
   if (!loop) {
     return 'no loop is set';
   }
   const outside = frames.filter(
-    ([, frameIndex]) =>
-      frameIndex < loop.fromFrame || frameIndex > loop.toFrame,
+    (frame) =>
+      frame.frameIndex < loop.fromFrame || frame.frameIndex > loop.toFrame,
   ).length;
   return outside === 0 ? undefined : `${outside} frames outside the loop`;
 };

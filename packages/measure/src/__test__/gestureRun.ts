@@ -74,23 +74,29 @@ const viewSchema = z.object({
 
 export type GestureView = z.infer<typeof viewSchema>;
 
-export const gestureFrameSchema = z.tuple([
-  z.number(),
-  z.number(),
-  z.number(),
-  z.number(),
-  z.number().nullable(),
-  z.number().nullable(),
-]);
+const frameSchema = z.object({
+  at: z.number(),
+  frameIndex: z.number(),
+  playing: z.boolean(),
+  held: z.boolean(),
+  bar: z.number(),
+  tracks: z.number().optional(),
+});
 
-export type GestureFrame = [
-  epochMs: number,
-  frameIndex: number,
-  playing: number,
-  held: number,
-  barRatio: number | null,
-  tracksRatio: number | null,
-];
+export type GestureFrame = z.infer<typeof frameSchema>;
+
+const inputSchema = z.object({
+  at: z.number(),
+  type: z.string(),
+  x: z.number(),
+  y: z.number(),
+});
+
+const seekSchema = z.object({
+  at: z.number(),
+  frameIndex: z.number(),
+  origin: z.string(),
+});
 
 export const gestureRunSchema = z.object({
   sampleRate: z.number(),
@@ -99,9 +105,9 @@ export const gestureRunSchema = z.object({
   pictureWidth: z.number(),
   tracksWidth: z.number().optional(),
   words: spanSchema.optional(),
-  inputs: z.array(z.tuple([z.number(), z.string(), z.number(), z.number()])),
-  seeks: z.array(z.tuple([z.number(), z.number(), z.string()])),
-  frames: z.array(gestureFrameSchema),
+  inputs: z.array(inputSchema),
+  seeks: z.array(seekSchema),
+  frames: z.array(frameSchema),
   before: viewSchema,
   after: viewSchema,
 });

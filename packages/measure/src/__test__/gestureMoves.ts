@@ -4,16 +4,15 @@ import {
   holds,
   movesLine,
   stands,
-} from './analysis/gesture.js';
+} from './analysis/gestureChecks.js';
 import { type Gesture, type GestureAction } from './gestureRun.js';
 import { type InputModifier, type PointerKind } from './measureInput.js';
 
-export type GestureCase = {
-  name: string;
-  gesture: Gesture;
-  checks: GestureCheck[];
-  scales?: boolean;
-};
+const dragMs = 500;
+const stayMs = 400;
+export const clickMs = 60;
+export const grabMs = 450;
+export const lockPx = 18;
 
 type Ratio = { x: number; y: number };
 
@@ -24,12 +23,6 @@ type DragOptions = {
   durationMs?: number;
   stayMs?: number;
 };
-
-const dragMs = 500;
-const stayMs = 400;
-export const clickMs = 60;
-export const grabMs = 450;
-export const lockPx = 18;
 
 export const drag = (
   pointer: PointerKind,
@@ -56,6 +49,13 @@ export const still = [holds, stands, goesOn];
 export const picturePoint = { x: 0.7, y: 0.35 };
 export const leftPoint = { x: 0.45, y: 0.35 };
 export const zero = { x: 0, y: 0 };
+
+export type GestureCase = {
+  name: string;
+  gesture: Gesture;
+  checks: GestureCheck[];
+  scales?: boolean;
+};
 
 export const createLineCase = (
   pointer: PointerKind,

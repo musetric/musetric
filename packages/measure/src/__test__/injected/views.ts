@@ -138,12 +138,12 @@ export const readWords = (): ShownWord[] =>
     ];
   });
 
-export type FoundPlace = { box: Box; words?: GestureSpan };
-
 const toSpan = (words: ShownWord[], sampleRate: number): GestureSpan => ({
   fromFrame: Math.round(words[0].start * sampleRate),
   toFrame: Math.round(words[words.length - 1].end * sampleRate),
 });
+
+export type FoundPlace = { box: Box; words?: GestureSpan };
 
 const findWord = (engine: Engine, outside: boolean): FoundPlace => {
   const { sampleRate } = engine.opened;
@@ -151,11 +151,11 @@ const findWord = (engine: Engine, outside: boolean): FoundPlace => {
   const apart = otherWordSeconds * sampleRate;
   const word = assertFound(
     readWords().findLast(
-      ({ start, end }) =>
+      (shown) =>
         !outside ||
         (range !== undefined &&
-          (start * sampleRate > range.toFrame + apart ||
-            end * sampleRate < range.fromFrame - apart)),
+          (shown.start * sampleRate > range.toFrame + apart ||
+            shown.end * sampleRate < range.fromFrame - apart)),
     ),
     outside ? 'word outside the loop' : 'word of the lyrics',
   );

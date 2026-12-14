@@ -19,7 +19,8 @@ const createPointer = (
 ): InputPointer => {
   let target: Element | undefined = undefined;
   let moved = false;
-  const fire = (type: string, [point]: InputPoint[], buttons: number) => {
+  const fire = (type: string, points: InputPoint[], buttons: number) => {
+    const [point] = points;
     target?.dispatchEvent(
       new PointerEvent(type, {
         bubbles: true,
@@ -95,7 +96,8 @@ export const dispatchInput = async (
 ) => {
   const player: InputPlayer = {
     pointer: (kind, modifier) => createPointer(kind ?? pointerType, modifier),
-    wheel: ({ at, modifier, deltaY }) => {
+    wheel: (turn) => {
+      const { at, modifier, deltaY } = turn;
       document.elementFromPoint(at.x, at.y)?.dispatchEvent(
         new WheelEvent('wheel', {
           bubbles: true,

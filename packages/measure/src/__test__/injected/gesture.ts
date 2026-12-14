@@ -135,17 +135,22 @@ const watchGesture = (engine: Engine) => {
     window.addEventListener(
       type,
       (event) => {
-        const { x, y } =
+        const at = epochNow();
+        inputs.push(
           event instanceof MouseEvent
-            ? { x: event.clientX, y: event.clientY }
-            : { x: 0, y: 0 };
-        inputs.push([epochNow(), type, x, y]);
+            ? { at, type, x: event.clientX, y: event.clientY }
+            : { at, type, x: 0, y: 0 },
+        );
       },
       listen,
     );
   }
   const unsubscribeSeeks = engine.seeks.subscribe((seek) => {
-    seeks.push([epochNow(), seek.frameIndex, seek.origin]);
+    seeks.push({
+      at: epochNow(),
+      frameIndex: seek.frameIndex,
+      origin: seek.origin,
+    });
   });
   let watching = true;
   const read = () => {
@@ -153,16 +158,17 @@ const watchGesture = (engine: Engine) => {
       return;
     }
     const state = engine.store.get();
-    frames.push([
-      epochNow(),
-      engine.position.read(),
-      isPlaying(state) ? 1 : 0,
-      state.frozen ? 1 : 0,
-      readProgressRatio(bar),
-      tracks && tracksWidth !== undefined
-        ? readTracksRatio(tracks, tracksWidth)
-        : null,
-    ]);
+    frames.push({
+      at: epochNow(),
+      frameIndex: engine.position.read(),
+      playing: isPlaying(state),
+      held: state.frozen,
+      bar: readProgressRatio(bar),
+      tracks:
+        tracks && tracksWidth !== undefined
+          ? readTracksRatio(tracks, tracksWidth)
+          : undefined,
+    });
     requestAnimationFrame(read);
   };
   requestAnimationFrame(read);

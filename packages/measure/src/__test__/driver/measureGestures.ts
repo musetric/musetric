@@ -1,15 +1,8 @@
-import {
-  analyzeGesture,
-  type GestureResult,
-  getFramesPerPixel,
-  viewsFollow,
-} from '../analysis/gesture.js';
+import { analyzeGesture, type GestureResult } from '../analysis/gesture.js';
+import { getFramesPerPixel, viewsFollow } from '../analysis/gestureChecks.js';
 import { getMedian } from '../dsp/stats.js';
-import {
-  createGestureCases,
-  type GestureCase,
-  type GestureDevice,
-} from '../gestureCases.js';
+import { createGestureCases, type GestureDevice } from '../gestureCases.js';
+import { type GestureCase } from '../gestureMoves.js';
 import { gestureRunSchema } from '../gestureRun.js';
 import { judgeCase, readCases, recordCases } from './cases.js';
 import { type DeviceKind } from './device.js';
@@ -50,10 +43,11 @@ const formatReport = (output: MeasureOutput, cases: readonly GestureCase[]) => {
   }));
   const scales = played
     .filter((_, index) => cases[index].scales === true)
-    .flatMap(({ runs }) => runs);
+    .flatMap((gesture) => gesture.runs);
   const framesPerPixel = getMedian(scales.map(getFramesPerPixel));
   const shownSeconds = scales.map(
-    ({ run }) => (run.pictureWidth * framesPerPixel) / run.sampleRate,
+    (result) =>
+      (result.run.pictureWidth * framesPerPixel) / result.run.sampleRate,
   );
   const rows = played.map((gesture, index) => {
     const { right, differed } = judgeCase(gesture, (result) =>
@@ -73,7 +67,7 @@ const formatReport = (output: MeasureOutput, cases: readonly GestureCase[]) => {
 };
 
 export const runGestures = async (request: MeasureRequest) => {
-  if (!(request.cycles >= 1)) {
+  if (request.cycles < 1) {
     throw new Error('--cycles takes 1 or more');
   }
   const { startSeconds, device, cycles } = request;
@@ -84,9 +78,9 @@ export const runGestures = async (request: MeasureRequest) => {
       `Playing ${cases.length} gestures ${cycles} times each, silent, from ${startSeconds} s of the song`,
     );
     await recordCases(request, output, () =>
-      cases.map(({ name, gesture }) => ({
-        name,
-        call: { name: 'gesture', startSeconds, gesture },
+      cases.map((item) => ({
+        name: item.name,
+        call: { name: 'gesture', startSeconds, gesture: item.gesture },
       })),
     );
   }

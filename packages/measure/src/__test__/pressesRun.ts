@@ -44,12 +44,18 @@ export const pressesRunSchema = z.object({
       toFrame: z.number().optional(),
     }),
   ),
-  frames: z.array(z.tuple([z.number(), z.number(), z.number(), z.number()])),
+  frames: z.array(
+    z.object({
+      at: z.number(),
+      frameIndex: z.number(),
+      playing: z.boolean(),
+      recording: z.boolean(),
+    }),
+  ),
   refused: z.array(z.string()),
   ended: z.object({
     playing: z.boolean(),
     recording: z.boolean(),
-    take: z.string(),
     player: z.string(),
     refusal: z.string().optional(),
   }),

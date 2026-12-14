@@ -1,9 +1,12 @@
 import { z } from 'zod';
 import { type MeasureCall } from '../calls.js';
-import { openMeasurePage } from './page.js';
+import { type MeasurePage, openMeasurePage } from './page.js';
 import { type MeasureOutput, type MeasureRequest } from './session.js';
 
 const runName = 'runs.json';
+
+const describe = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
 
 type PlayedCase<Run> = {
   name: string;
@@ -11,10 +14,19 @@ type PlayedCase<Run> = {
   failed: string[];
 };
 
-export type CaseCall = { name: string; call: MeasureCall };
+const playCase = async (
+  page: MeasurePage,
+  played: PlayedCase<unknown>,
+  call: MeasureCall,
+) => {
+  try {
+    played.runs.push(JSON.parse(await page.callText(call)));
+  } catch (error) {
+    played.failed.push(describe(error));
+  }
+};
 
-const describe = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+export type CaseCall = { name: string; call: MeasureCall };
 
 export const recordCases = async (
   request: MeasureRequest,
@@ -24,18 +36,14 @@ export const recordCases = async (
   const page = await openMeasurePage(request.device);
   try {
     const calls = createCalls(page.projectId);
-    const played = calls.map(({ name }): PlayedCase<unknown> => ({
-      name,
+    const played = calls.map((item): PlayedCase<unknown> => ({
+      name: item.name,
       runs: [],
       failed: [],
     }));
     for (let cycle = 1; cycle <= request.cycles; cycle += 1) {
-      for (const [index, { call }] of calls.entries()) {
-        try {
-          played[index].runs.push(JSON.parse(await page.callText(call)));
-        } catch (error) {
-          played[index].failed.push(describe(error));
-        }
+      for (const [index, item] of calls.entries()) {
+        await playCase(page, played[index], item.call);
         output.write(runName, JSON.stringify(played));
       }
       console.log(`Round ${cycle} of ${request.cycles} done`);

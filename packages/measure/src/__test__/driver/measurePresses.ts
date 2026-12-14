@@ -4,7 +4,7 @@ import { judgeCase, readCases, recordCases } from './cases.js';
 import { createOutput, type MeasureRequest } from './session.js';
 
 export const runPresses = async (request: MeasureRequest) => {
-  if (!(request.cycles >= 1)) {
+  if (request.cycles < 1) {
     throw new Error('--cycles takes 1 or more');
   }
   const cases = createPressesCases(request.startSeconds);
@@ -14,9 +14,9 @@ export const runPresses = async (request: MeasureRequest) => {
       `Making ${cases.length} rows of presses ${request.cycles} times each, silent, from ${request.startSeconds} s of the song`,
     );
     await recordCases(request, output, (projectId) =>
-      cases.map(({ name, presses }) => ({
-        name,
-        call: { name: 'presses', projectId, presses },
+      cases.map((item) => ({
+        name: item.name,
+        call: { name: 'presses', projectId, presses: item.presses },
       })),
     );
   }

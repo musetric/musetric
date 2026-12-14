@@ -8,17 +8,11 @@ import {
 } from './analysis/presses.js';
 import { type Press, type Presses } from './pressesRun.js';
 
-export type PressesCase = {
-  name: string;
-  presses: Presses;
-  checks: PressesCheck[];
-};
-
-type Button = 'play' | 'stop' | 'record';
-
 const outputRestSeconds = 34;
 const gapsMs = [0, 15, 60, 150, 400];
 const restGapMs = 40;
+
+type Button = 'play' | 'stop' | 'record';
 
 const fastCases: { name: string; buttons: Button[]; check: PressesCheck }[] = [
   { name: 'Play, Stop', buttons: ['play', 'stop'], check: endsStanding },
@@ -43,25 +37,31 @@ const fastCases: { name: string; buttons: Button[]; check: PressesCheck }[] = [
 const pressButtons = (buttons: readonly Button[], gapMs: number): Press[] =>
   buttons.map((press, index) => ({ press, afterMs: index === 0 ? 0 : gapMs }));
 
+export type PressesCase = {
+  name: string;
+  presses: Presses;
+  checks: PressesCheck[];
+};
+
 const createFastCases = (startSeconds: number): PressesCase[] =>
-  fastCases.flatMap(({ name, buttons, check }) => [
+  fastCases.flatMap((fast) => [
     ...gapsMs.map((gapMs) => ({
-      name: `${name}, ${gapMs} ms apart`,
+      name: `${fast.name}, ${gapMs} ms apart`,
       presses: {
         startSeconds,
         restSeconds: 0,
-        presses: pressButtons(buttons, gapMs),
+        presses: pressButtons(fast.buttons, gapMs),
       },
-      checks: [check],
+      checks: [fast.check],
     })),
     {
-      name: `${name}, ${restGapMs} ms apart, after ${outputRestSeconds} s of rest`,
+      name: `${fast.name}, ${restGapMs} ms apart, after ${outputRestSeconds} s of rest`,
       presses: {
         startSeconds,
         restSeconds: outputRestSeconds,
-        presses: pressButtons(buttons, restGapMs),
+        presses: pressButtons(fast.buttons, restGapMs),
       },
-      checks: [check],
+      checks: [fast.check],
     },
   ]);
 

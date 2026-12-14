@@ -12,12 +12,12 @@ import {
 import { type DeviceKind } from './device.js';
 import { type PageLink } from './link.js';
 
-type SendInput = NonNullable<PageLink['sendInput']>;
-
 const modifierBits: Record<InputModifier, number> = { ctrl: 2, shift: 8 };
 
 const toBits = (modifier: InputModifier | undefined) =>
   modifier === undefined ? 0 : modifierBits[modifier];
+
+type SendInput = NonNullable<PageLink['sendInput']>;
 
 const createTouch = (send: SendInput): InputPointer => {
   const touch = async (type: string, points: InputPoint[]) =>
@@ -33,9 +33,9 @@ const createTouch = (send: SendInput): InputPointer => {
 };
 
 const createMouse = (send: SendInput, modifiers: number): InputPointer => {
-  const mouse = async ([point]: InputPoint[], state: object) =>
+  const mouse = async (points: InputPoint[], state: object) =>
     send('Input.dispatchMouseEvent', {
-      ...point,
+      ...points[0],
       button: 'left',
       modifiers,
       ...state,
