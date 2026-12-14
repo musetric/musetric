@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import { type EngineAudioOutput } from '../../audioOutput/index.js';
-import { type OutputClockReading } from '../../audioOutput/outputClock.js';
+import { type OutputClockReading } from '../../audioOutput/publishedReading.js';
 import { type EngineAudioSession } from '../../audioSession/engineAudioSession.js';
 import { createStore } from '../../common/store.js';
 import { type NativeOutputClock } from '../../native/outputClock.js';
