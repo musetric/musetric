@@ -261,7 +261,12 @@ app, from the start of the engine to its end, whether a stream is open or not:
   fades it out, tells it of no interruption and plays on from there when the app is
   back, so the song stops at the notice that the app left the screen. With the mode it
   plays on.
-- Headphones that are gone stop the song, which would go on aloud otherwise.
+- The output in use is gone while no stream has the song: from a Play, a loss or a
+  stream that closes to open again with the microphone, until the next one takes the
+  song over, which would then start on the speaker. The notice's previous route tells
+  what was in use, so headphones that played nothing stop nothing. A stream that has
+  the song tells of its own loss instead, so the song stops once, and a take is cut for
+  the output.
 
 On macOS `apple/sleep.rs` gives the first a Pause for the Mac's sleep, and ends a take
 at once through `Microphone::lose`, as an interruption fails the input on iOS:
@@ -629,6 +634,10 @@ output know neither:
   stream keeps the latency and the channels of the one it opened on. So after each
   notice of the route `apple/port.rs` compares the two: another output, rate, latency
   or count of channels is a loss, and another category on the same output is none.
+  The notice's reason tells what became of the output it left: an old device that is
+  no longer available, or no route left for the category, is gone, so headphones that
+  are pulled out stop the song; a new device, or an override of the output, took over;
+  any other reason, another category among them, is unknown.
 
 What both keep:
 
@@ -832,6 +841,14 @@ session's input. The output tells the UID of the route's port as its device, and
 route: `Headphones` as wired headphones, `USBAudio` as USB, `Speaker` and
 `Receiver` as the speaker, the Bluetooth ports as Bluetooth, `HDMI` as HDMI, and
 any other as another kind.
+
+On macOS `apple::device_kind::output_kind` takes the UID of a device, which the
+output tells as its device, and judges by how the device is connected, its source and
+the terminal of its first stream. A built-in device is wired headphones or the speaker
+by its source, or by its terminal if it names no source. A USB device is a headset
+only if its terminal says so; any other is probed. Every other device but Bluetooth
+and HDMI is another kind, which plays no voice: an aggregate, AirPlay, and one that
+does not say how it is connected.
 
 ## Rules
 

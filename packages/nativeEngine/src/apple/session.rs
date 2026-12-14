@@ -19,14 +19,14 @@ use objc2_avf_audio::{
     AVAudioSessionCategoryPlayAndRecord, AVAudioSessionInterruptionNotification,
     AVAudioSessionInterruptionType, AVAudioSessionMediaServicesWereResetNotification,
     AVAudioSessionModeDefault, AVAudioSessionPortDescription,
-    AVAudioSessionRouteChangeNotification,
+    AVAudioSessionRouteChangeNotification, AVAudioSessionRouteChangeReason,
 };
 use objc2_core_audio_types::AudioTimeStamp;
 use objc2_foundation::{NSError, NSNotificationName};
 
 use super::{
     error::AudioError,
-    interruptions::interruption_of,
+    interruptions::{interruption_of, route_change_of},
     observer::Observer,
     port::Port,
     ring::Heard,
@@ -35,7 +35,7 @@ use super::{
 };
 use crate::{
     capture::Captured,
-    output::{Failure, SAMPLE_RATE, hear_counted},
+    output::{AudioThread, Failure, OutputChange, SAMPLE_RATE, hear_counted},
 };
 
 pub(super) const PATH: &str = "RemoteIO";
@@ -46,6 +46,8 @@ const RESET: NonZeroI32 = NonZeroI32::new(1).unwrap();
 const TAKEN: NonZeroI32 = NonZeroI32::new(2).unwrap();
 const REROUTED: NonZeroI32 = NonZeroI32::new(3).unwrap();
 const HEARS: NonZeroI32 = NonZeroI32::new(4).unwrap();
+const GONE: NonZeroI32 = NonZeroI32::new(5).unwrap();
+const TAKEN_OVER: NonZeroI32 = NonZeroI32::new(6).unwrap();
 const SUBTYPE: u32 = u32::from_be_bytes(*b"rioc");
 const RESTING: Duration = Duration::from_secs(30);
 const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
@@ -81,6 +83,8 @@ pub(super) const fn describe_loss(code: NonZeroI32) -> &'static str {
     match code {
         TAKEN => "the system took the sound",
         REROUTED => "the audio session has another output",
+        GONE => "the output in use is gone",
+        TAKEN_OVER => "another output took over",
         HEARS => "the output opens again to hear the microphone",
         _ => "the system's media services were reset",
     }
@@ -88,6 +92,32 @@ pub(super) const fn describe_loss(code: NonZeroI32) -> &'static str {
 
 pub(super) fn reopens(code: NonZeroI32) -> bool {
     code == HEARS
+}
+
+pub(super) const fn change_unopened(code: NonZeroI32) -> OutputChange {
+    match code {
+        GONE => OutputChange::Gone,
+        TAKEN_OVER => OutputChange::TakenOver,
+        _ => OutputChange::Unknown,
+    }
+}
+
+fn output_loss(reason: Option<AVAudioSessionRouteChangeReason>) -> NonZeroI32 {
+    match reason {
+        Some(
+            AVAudioSessionRouteChangeReason::OldDeviceUnavailable
+            | AVAudioSessionRouteChangeReason::NoSuitableRouteForCategory,
+        ) => GONE,
+        Some(
+            AVAudioSessionRouteChangeReason::NewDeviceAvailable
+            | AVAudioSessionRouteChangeReason::Override,
+        ) => TAKEN_OVER,
+        _ => REROUTED,
+    }
+}
+
+pub(super) fn is_gone(reason: Option<AVAudioSessionRouteChangeReason>) -> bool {
+    output_loss(reason) == GONE
 }
 
 pub(super) const fn describe_input_loss(code: NonZeroI32) -> &'static str {
@@ -185,6 +215,7 @@ struct Side {
     missing: &'static str,
     port: fn(&AVAudioSession) -> Option<Port>,
     keeps: fn(&Port, Option<&Port>) -> bool,
+    loss: fn(Option<AVAudioSessionRouteChangeReason>) -> NonZeroI32,
 }
 
 const OUTPUT: Side = Side {
@@ -192,6 +223,7 @@ const OUTPUT: Side = Side {
     missing: NO_OUTPUT,
     port: output_port,
     keeps: Port::stays,
+    loss: output_loss,
 };
 
 const INPUT: Side = Side {
@@ -199,6 +231,7 @@ const INPUT: Side = Side {
     missing: NO_INPUT,
     port: input_port,
     keeps: keeps_input,
+    loss: |_| REROUTED,
 };
 
 impl Side {
@@ -208,19 +241,22 @@ impl Side {
 }
 
 fn watch_port(side: Side, opened: Port, failure: Failure) -> Observer {
-    let report_loss = move || {
+    let report_loss = move |reason: Option<AVAudioSessionRouteChangeReason>| {
         let session = unsafe { AVAudioSession::sharedInstance() };
         let now = (side.port)(&session);
         if !(side.keeps)(&opened, now.as_ref()) {
             let next = now.map_or_else(|| side.missing.to_owned(), |port| port.to_string());
-            log::info!("the {} was {opened}, and now: {next}", side.name);
-            failure.report(REROUTED);
+            log::info!(
+                "the {} was {opened}, and now: {next}, for the reason {reason:?}",
+                side.name
+            );
+            failure.report((side.loss)(reason));
         }
     };
     let name = unsafe { AVAudioSessionRouteChangeNotification };
     let listener = report_loss.clone();
-    let observer = Observer::listen(name, move |_| listener());
-    report_loss();
+    let observer = Observer::listen(name, move |notice| listener(route_change_of(notice)));
+    report_loss(None);
     observer
 }
 
@@ -246,6 +282,7 @@ impl Watched {
 
 struct Opened {
     failure: Failure,
+    audio: Option<AudioThread>,
     hears: bool,
     latency_nanos: i64,
     buffer_frames: u32,
@@ -301,6 +338,7 @@ impl Joined {
         };
         slot.opened = Some(Opened {
             failure,
+            audio: None,
             hears: hearing.is_some(),
             latency_nanos,
             buffer_frames,
@@ -315,6 +353,25 @@ impl Drop for Joined {
             slot.opened = None;
         }
     }
+}
+
+pub(super) fn follow_turn(audio: &AudioThread) -> Result<(), AudioError> {
+    let mut slot = SLOT.lock().map_err(|_| AudioError::Unexpected(POISONED))?;
+    if let Some(opened) = &mut slot.opened {
+        opened.audio = Some(audio.clone());
+    }
+    drop(slot);
+    Ok(())
+}
+
+pub(super) fn stream_has_turn() -> bool {
+    SLOT.lock().is_ok_and(|slot| {
+        let audio = slot
+            .opened
+            .as_ref()
+            .and_then(|opened| opened.audio.as_ref());
+        audio.is_some_and(AudioThread::has_turn)
+    })
 }
 
 pub(super) struct Listener {
