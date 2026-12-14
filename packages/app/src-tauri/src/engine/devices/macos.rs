@@ -1,9 +1,8 @@
 use musetric_native_engine::apple::{
     coreaudio::{
-        Device, PropertyListener, SYSTEM, Scope, channels, name, system_device, system_devices,
-        transport, uid,
+        Device, PropertyListener, SYSTEM, Scope, channels, is_bluetooth, name, system_device,
+        system_devices, transport, uid,
     },
-    device_kind::is_bluetooth,
     error::AudioError,
 };
 use objc2_core_audio::{

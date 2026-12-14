@@ -98,7 +98,7 @@ export type MonitoringRefusal =
   | { kind: 'take' }
   | { kind: 'failed'; reason: string };
 
-export type MonitoringUnavailable = 'needsApp' | 'notOnThisDevice';
+export type MonitoringUnavailable = 'needsApp' | 'notOnComputer';
 
 export type MonitoringState =
   | { status: 'unavailable'; reason: MonitoringUnavailable }

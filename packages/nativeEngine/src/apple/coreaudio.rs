@@ -18,16 +18,16 @@ use objc2_core_audio::{
     AudioObjectPropertyListenerProc, AudioObjectPropertyScope, AudioObjectPropertySelector,
     AudioObjectRemovePropertyListener, AudioObjectSetPropertyData,
     kAudioDevicePropertyBufferFrameSize, kAudioDevicePropertyBufferFrameSizeRange,
-    kAudioDevicePropertyDataSource, kAudioDevicePropertyDeviceIsAlive,
-    kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency,
+    kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency,
     kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyStreamConfiguration,
-    kAudioDevicePropertyStreams, kAudioDevicePropertyTransportType, kAudioHardwareBadDeviceError,
-    kAudioHardwareBadObjectError, kAudioHardwarePropertyDefaultInputDevice,
-    kAudioHardwarePropertyDevices, kAudioHardwarePropertyTranslateUIDToDevice,
-    kAudioObjectPropertyElementMain, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
-    kAudioObjectPropertyScopeInput, kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject,
-    kAudioObjectUnknown, kAudioStreamPropertyLatency, kAudioStreamPropertyTerminalType,
-    kAudioStreamPropertyVirtualFormat,
+    kAudioDevicePropertyStreams, kAudioDevicePropertyTransportType,
+    kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE,
+    kAudioHardwareBadDeviceError, kAudioHardwareBadObjectError,
+    kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices,
+    kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain,
+    kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
+    kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject, kAudioObjectUnknown,
+    kAudioStreamPropertyLatency, kAudioStreamPropertyVirtualFormat,
 };
 use objc2_core_audio_types::{
     AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp, AudioValueRange,
@@ -266,6 +266,15 @@ pub fn transport(device: Device) -> Result<u32, AudioError> {
     )
 }
 
+#[must_use]
+pub fn is_bluetooth(transport: u32) -> bool {
+    [
+        kAudioDeviceTransportTypeBluetooth,
+        kAudioDeviceTransportTypeBluetoothLE,
+    ]
+    .contains(&transport)
+}
+
 pub fn channels(device: Device, scope: Scope) -> Result<u32, AudioError> {
     let property = address(kAudioDevicePropertyStreamConfiguration, scope);
     let size = read_size(device, property)?;
@@ -346,28 +355,9 @@ fn latency_frames(device: Device, stream: AudioObjectID, scope: Scope) -> Result
     Ok(of_device + of_stream)
 }
 
-fn output_stream(device: Device) -> Result<AudioObjectID, AudioError> {
-    first_stream(device, Scope::Output)?.ok_or(AudioError::Unexpected(NO_OUTPUT))
-}
-
 pub(super) fn output_latency_frames(device: Device) -> Result<u32, AudioError> {
-    latency_frames(device, output_stream(device)?, Scope::Output)
-}
-
-pub(super) fn output_source(device: Device) -> Result<u32, AudioError> {
-    read(
-        device,
-        address(kAudioDevicePropertyDataSource, Scope::Output),
-        None,
-    )
-}
-
-pub(super) fn output_terminal(device: Device) -> Result<u32, AudioError> {
-    read(
-        output_stream(device)?,
-        address(kAudioStreamPropertyTerminalType, Scope::Global),
-        None,
-    )
+    let stream = first_stream(device, Scope::Output)?.ok_or(AudioError::Unexpected(NO_OUTPUT))?;
+    latency_frames(device, stream, Scope::Output)
 }
 
 pub struct InputFormat {
