@@ -35,6 +35,7 @@ export const createNativeAudioThread =
       close: () => {
         channel.port1.close();
         runtime.close();
+        options.outputClock.close();
       },
     });
   };

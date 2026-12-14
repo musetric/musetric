@@ -100,6 +100,7 @@ export const createCursorStage = async (
     changeOutput: noop,
     attach: noop,
     open: noop,
+    close: noop,
     update: noop,
     reopen: noop,
   };

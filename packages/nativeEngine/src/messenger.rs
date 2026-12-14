@@ -252,8 +252,8 @@ impl Messenger {
         if let Some(found) = &report {
             self.page.reopened(found);
         }
-        let left = |found: &Clock| last.is_some_and(|before| found.has_left(&before));
-        if let Some(found) = clock.filter(|found| due || report.is_some() || left(found)) {
+        let news = |found: &Clock| last.is_none_or(|before| found.has_left(&before));
+        if let Some(found) = clock.filter(|found| due || report.is_some() || news(found)) {
             self.page.clock(&found);
             *last = Some(found);
         }

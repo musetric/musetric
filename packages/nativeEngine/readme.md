@@ -210,14 +210,14 @@ on three threads of its own beside the platform's audio thread:
   takes changed during the read, is never put;
 - the messenger's: `messenger::Messenger` posts the events to the page every
   5 ms, the clock of the output every 100 ms, with the report of a return, and at
-  once when it is over 5 ms off the line of the last one, and a failure for a
-  fault, for words lost with it and for a track or page the engine refused. A clock
-  can leave its line right after a stream starts, where no stream before it says that
-  its first positions are early. The output's thread leaves the
-  messenger the clock and the report under one lock, so the page never reads a
-  clock on the wrong side of a return. It sleeps and is never parked: on Windows a
-  park with a timeout ends on a tick of the system's timer, after 16 ms, and a seek
-  waits for two of them.
+  once when it is the first one or over 5 ms off the line of the last one, and a
+  failure for a fault, for words lost with it and for a track or page the engine
+  refused. A clock can leave its line right after a stream starts, where no
+  stream before it says that its first positions are early. The output's thread
+  leaves the messenger the clock and the report under one lock, so the page never
+  reads a clock on the wrong side of a return. It sleeps and is never parked: on
+  Windows a park with a timeout ends on a tick of the system's timer, after 16 ms,
+  and a seek waits for two of them.
 
 The commands, the mount and the takes come from the page through the Tauri
 commands of `packages/app`, on the threads those run on.
