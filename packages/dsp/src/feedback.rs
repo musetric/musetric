@@ -23,6 +23,7 @@ const SPARE: f32 = 1.6;
 const LOUDEST: f32 = 4.0;
 const MOST_OVER: f32 = 6.0;
 const MOST_OVER_ALONE: f32 = 2.0 * MOST_OVER;
+const NEARLY: f32 = 1.3;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Verdict {
@@ -38,6 +39,19 @@ pub struct Coupling {
     pub bound: f32,
     pub frequency: f32,
     pub delay_frames: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Turn {
+    Quiet,
+    Louder,
+    Again,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Probe {
+    turn: Turn,
+    loudness: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -134,12 +148,40 @@ impl Coupling {
     }
 }
 
-impl Heard {
+impl Probe {
+    pub const FIRST: Self = Self {
+        turn: Turn::Quiet,
+        loudness: 1.0,
+    };
+
     #[must_use]
-    pub fn louder_for(&self, reach: f32) -> Option<f32> {
-        let helps = self.gathered.verdict(reach) == Verdict::Unsure
-            && self.gathered.over(reach) <= MOST_OVER;
-        helps.then(|| (self.alone.over(reach) * SPARE).min(LOUDEST))
+    pub fn sound(&self, sample_rate: u32) -> Vec<f32> {
+        let frames = match self.turn {
+            Turn::Quiet => PROBE_FRAMES,
+            Turn::Louder | Turn::Again => LONG_PROBE_FRAMES,
+        };
+        let mut samples = probe(sample_rate, frames);
+        for sample in &mut samples {
+            *sample *= self.loudness;
+        }
+        samples
+    }
+
+    #[must_use]
+    pub fn next(&self, heard: &Heard, reach: f32) -> Option<Self> {
+        let over = heard.gathered.over(reach);
+        let unsure = heard.gathered.verdict(reach) == Verdict::Unsure;
+        match self.turn {
+            Turn::Quiet if unsure && over <= MOST_OVER => Some(Self {
+                turn: Turn::Louder,
+                loudness: (heard.alone.over(reach) * SPARE).min(LOUDEST),
+            }),
+            Turn::Louder if unsure && over <= NEARLY => Some(Self {
+                turn: Turn::Again,
+                loudness: self.loudness,
+            }),
+            Turn::Quiet | Turn::Louder | Turn::Again => None,
+        }
     }
 }
 
