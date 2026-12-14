@@ -129,10 +129,13 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   UID of the route on iOS, the endpoint's id on Windows and the device's UID on
   macOS. A Bluetooth device's name ends in ` (Bluetooth)`, as Chromium names it, by
   which the page estimates its latency and, when the user chose no microphone,
-  takes another one first. On iOS and macOS the plugin also reads the permission to
-  record, and `open_microphone` asks for it once before the engine opens its
-  microphone; on iOS the plugin opens the app's settings too, on macOS the page
-  opens the system's. On Android, Windows and
+  takes another one first. On macOS each input also has its `sourceKind`: built in,
+  Bluetooth, virtual or unknown, by its transport and, for the built-in one, also by
+  its data source, which tells it from a microphone in the headphone jack. The page
+  tells an input without a `sourceKind` by the words in its name. On iOS and macOS
+  the plugin also reads the permission to record, and `open_microphone` asks for it
+  once before the engine opens its microphone; on iOS the plugin opens the app's
+  settings too, on macOS the page opens the system's. On Android, Windows and
   macOS the app with the feature hears the microphone through the engine itself
   (`src-tauri/src/engine/microphone.rs`), and the page gives the engine the id of
   the device it chose from that list; on Windows also the output the user chose,
