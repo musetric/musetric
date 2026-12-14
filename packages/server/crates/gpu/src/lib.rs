@@ -15,6 +15,6 @@ pub use host::{
     BoxedError, ExecutorArrivals, ExecutorFailure, ExecutorHost, ExecutorSession,
     ExecutorSessionOptions, JobTicket, PhaseSink,
 };
-pub use listener::{ListenerReviver, RevivingListener};
+pub use listener::{ListenerReviver, RevivingListener, send_at_once};
 pub use protocol::{ExecutorPass, ExecutorPhase, ExecutorProgress};
 pub use units::{UnitCompleted, UnitPayload, UnitReject, UnitSession, UnitTarget, UnitWrite};
