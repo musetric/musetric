@@ -59,18 +59,24 @@ fn find_period(tail: &[f32], head: &[f32]) -> Option<usize> {
     let longest = THIN_PERIOD.min(tail.len() / 2).min(head.len() / 2);
     let mut scores = [0.0_f32; THIN_PERIOD + 1];
     let repeats = &mut scores[..=longest];
+    let mut fallen = [false; 2];
     for (period, repeat) in repeats.iter_mut().enumerate() {
-        *repeat = likeness(tail, &tail[period..]).min(likeness(head, &head[period..]));
+        let again = [tail, head].map(|side| likeness(side, &side[period..]));
+        for (fell, score) in fallen.iter_mut().zip(again) {
+            *fell |= score < LIKENESS;
+        }
+        if fallen == [true; 2] {
+            *repeat = again[0].min(again[1]);
+        }
     }
-    let fallen = repeats.iter().position(|repeat| *repeat < LIKENESS)?;
-    let best = repeats[fallen..].iter().copied().fold(0.0, f32::max);
+    let best = repeats.iter().copied().fold(0.0, f32::max);
     if best < REPEATS {
         return None;
     }
-    let peak = repeats[fallen..]
+    let peak = repeats
         .windows(3)
         .position(|near| near[1] >= best * NEAR_BEST && near[1] >= near[0] && near[1] >= near[2])?;
-    Some(fallen + peak + 1)
+    Some(peak + 1)
 }
 
 fn find_match(
@@ -259,6 +265,18 @@ mod tests {
             expect_stays(&note, &room, "a room over a voice");
             expect_stays(&room, &note, "a voice over a room");
             expect_stays(&voice(220.0, 0.0), &voice(247.0, phase), "another note");
+        }
+    }
+
+    #[test]
+    fn leaves_a_hum_in_place_over_a_sound_too_slow_to_repeat() {
+        let swell = tone(4_000.0, PI / 2.0, TAIL_FRAMES);
+        for turn in 0..16_u8 {
+            let mut hum = tone(310.0, TAU * f32::from(turn) / 16.0, TAIL_FRAMES);
+            for (sample, slow) in hum.iter_mut().zip(&swell) {
+                *sample += 0.8 * slow;
+            }
+            expect_stays(&swell, &hum, "a hum over a slow swell");
         }
     }
 
