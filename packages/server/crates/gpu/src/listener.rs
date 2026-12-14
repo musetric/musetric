@@ -77,7 +77,10 @@ impl Listener for RevivingListener {
     async fn accept(&mut self) -> (TcpStream, SocketAddr) {
         loop {
             match self.next_event().await {
-                Event::Accepted(Ok(connection)) => return connection,
+                Event::Accepted(Ok((stream, address))) => {
+                    send_at_once(&stream);
+                    return (stream, address);
+                }
                 Event::Accepted(Err(error)) if is_connection_error(&error) => {}
                 Event::Accepted(Err(_)) => sleep(ACCEPT_RETRY).await,
                 Event::Rebind(done) => self.rebind(done).await,
@@ -114,6 +117,10 @@ impl ListenerReviver {
     }
 }
 
+pub fn send_at_once(stream: &TcpStream) {
+    let _ = stream.set_nodelay(true);
+}
+
 async fn accept_on(listener: Option<&TcpListener>) -> io::Result<(TcpStream, SocketAddr)> {
     match listener {
         Some(bound) => bound.accept().await,
@@ -128,4 +135,21 @@ fn is_connection_error(error: &io::Error) -> bool {
             | io::ErrorKind::ConnectionAborted
             | io::ErrorKind::ConnectionReset
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn holds_back_no_part_of_an_answer() {
+        let bound = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("the listener should bind");
+        let (mut listener, reviver) = RevivingListener::wrap(bound).expect("the address is known");
+        let client = TcpStream::connect(reviver.address);
+        let (connected, (stream, _)) = tokio::join!(client, listener.accept());
+        connected.expect("the client should connect");
+        assert!(stream.nodelay().expect("the option should be read"));
+    }
 }

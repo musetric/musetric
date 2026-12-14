@@ -7,12 +7,14 @@ use std::{
     time::Duration,
 };
 
-use axum::Router;
-use axum_server::{Handle, tls_rustls::RustlsConfig};
+use axum::{Router, serve::ListenerExt};
+use axum_server::{Handle, accept::NoDelayAcceptor, tls_rustls::RustlsConfig};
 use musetric_db::{
     BoxedError, MigrationFailure, MigrationReport, Reader, Writer, init_database, lock_storage,
 };
-use musetric_gpu::{Bundle, ExecutorHost, ListenerReviver, RevivingListener, create_client};
+use musetric_gpu::{
+    Bundle, ExecutorHost, ListenerReviver, RevivingListener, create_client, send_at_once,
+};
 use musetric_jobs::{Queue, QueueOptions};
 use musetric_media::SymphoniaPcm;
 use rcgen::generate_simple_self_signed;
@@ -187,12 +189,13 @@ pub async fn serve(options: ServerOptions) -> Result<(), BoxedError> {
         tokio::spawn(shutdown_on_signal(handle.clone(), rooms));
         announce_ready("https", address);
         axum_server::from_tcp_rustls(socket, config)?
+            .map(|acceptor| acceptor.acceptor(NoDelayAcceptor::new()))
             .handle(handle)
             .serve(app.into_make_service())
             .await?;
         return Ok(());
     }
-    let listener = TcpListener::from_std(socket)?;
+    let listener = TcpListener::from_std(socket)?.tap_io(|stream| send_at_once(stream));
     announce_ready("http", address);
     axum::serve(listener, app)
         .with_graceful_shutdown(async move {
