@@ -23,16 +23,12 @@ const createRun = (
 ): CursorRun => ({
   sampleRate,
   frameCount: toFrames(60_000),
-  frames: noted.map(({ time, frame, playing }) => [
-    time,
-    frame,
-    playing ? 1 : 0,
-  ]),
+  frames: noted.map((one) => [one.time, one.frame, one.playing ? 1 : 0]),
   events,
   storeChanges: [],
   buffering: [],
   drawn: [],
-  writes: noted.map(({ time, frame }) => [time, frame]),
+  writes: noted.map((one) => [one.time, one.frame]),
   loop: { fromFrame: 0, toFrame: 0 },
   protocol: {
     engine: 'native',

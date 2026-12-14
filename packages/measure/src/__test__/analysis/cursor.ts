@@ -1,5 +1,7 @@
 import { type CursorRun } from '../runs.js';
 import { type ApartResult, checkApart } from './apart.js';
+import { median } from './median.js';
+import { checkPlayLeads } from './playLead.js';
 
 const startupMs = 400;
 const declaredJumpMs = 300;
@@ -7,15 +9,6 @@ const clockSkewMs = 3;
 const standingMs = 500;
 const seekReachSeconds = 0.25;
 const stopSettleMs = 700;
-const playSteadyFromMs = 1500;
-
-const median = (values: readonly number[]) => {
-  if (values.length === 0) {
-    return 0;
-  }
-  const sorted = values.toSorted((left, right) => left - right);
-  return sorted[Math.floor(sorted.length / 2)];
-};
 
 type Sample = { time: number; frame: number; playing: boolean };
 
@@ -24,9 +17,6 @@ const toSamples = (entries: CursorRun['frames']): Sample[] =>
     const [time, frame, playing] = entry;
     return { time, frame, playing: playing === 1 };
   });
-
-const toWritten = (writes: CursorRun['writes']): Sample[] =>
-  writes.map(([time, frame]) => ({ time, frame, playing: true }));
 
 const longestStand = (samples: readonly Sample[]) => {
   let longest = 0;
@@ -213,43 +203,6 @@ const checkReleases = (trace: Trace) =>
       return before ? [trace.toMs(frame - before.frame)] : [];
     });
 
-const lineAtSongSpeed = (samples: readonly Sample[], sampleRate: number) => {
-  const framesPerMs = sampleRate / 1000;
-  const offset = median(
-    samples.map((sample) => sample.frame - sample.time * framesPerMs),
-  );
-  return (time: number) => time * framesPerMs + offset;
-};
-
-const checkPlayLeads = (trace: Trace) => {
-  const leadsMs: number[] = [];
-  for (const [index, event] of trace.events.entries()) {
-    const next = trace.events.at(index + 1);
-    const [time, , startFrame] = event;
-    if (event[1] !== 'play' || next?.[1] !== 'stop') {
-      continue;
-    }
-    const steady = between(trace.samples, time + playSteadyFromMs, next[0]);
-    if (steady.length === 0) {
-      continue;
-    }
-    const line = lineAtSongSpeed(steady, trace.sampleRate);
-    let lead = 0;
-    for (const sample of between(
-      trace.samples,
-      time,
-      time + playSteadyFromMs,
-    )) {
-      lead = Math.max(
-        lead,
-        sample.frame - Math.max(startFrame, line(sample.time)),
-      );
-    }
-    leadsMs.push(trace.toMs(lead));
-  }
-  return leadsMs;
-};
-
 const checkLoopEnd = (trace: Trace) => {
   let overshootMs = 0;
   for (const [index, event] of trace.events.entries()) {
@@ -342,7 +295,6 @@ export const analyzeCursor = (run: CursorRun): CursorResult => {
   const seeks = checkSeeks(trace);
   const releases = checkReleases(trace);
   const drawn = toTrace(run, toSamples(run.drawn));
-  const written = toTrace(run, toWritten(run.writes));
   const drawnSteps = countStepsBack(drawn);
   return {
     screenFrameMs: trace.screenFrameMs,
@@ -356,14 +308,14 @@ export const analyzeCursor = (run: CursorRun): CursorResult => {
     seek: { count: seeks.settleMs.length + seeks.unsettled, ...seeks },
     playSeek: checkPlaySeeks(trace),
     drag: { count: releases.length, stepsBack: steps.drag, behindMs: releases },
-    play: { leadMs: checkPlayLeads(written) },
+    play: { leadMs: checkPlayLeads(run, run.writes) },
     apart: checkApart(run),
     spectrogram: {
       count: run.drawn.length,
       stepsBack: drawnSteps.run,
       largestStepBackMs: drawnSteps.largestRun,
       behindMs: checkReleases(drawn),
-      leadMs: checkPlayLeads(drawn),
+      leadMs: checkPlayLeads(run, run.drawn),
     },
     loop: {
       turns: steps.turns,
