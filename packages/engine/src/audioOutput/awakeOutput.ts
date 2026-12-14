@@ -1,3 +1,5 @@
+import { createAwakeThread } from '../common/awakeThread.cross.js';
+import { isWebKit } from '../common/webKit.js';
 import { awakeOutputProcessorName } from './awakeOutput.cross.js';
 import awakeOutputWorkletUrl from './awakeOutput.worklet.ts?worker&url';
 
@@ -22,8 +24,21 @@ export const createAwakeOutput = (
     }
   };
 
+  const awakeThread = createAwakeThread(isWebKit(), () => {
+    node?.port.postMessage(undefined);
+  });
+
+  const followState = () => {
+    awakeThread.setActive(
+      context.state !== 'running' && context.state !== 'closed',
+    );
+  };
+
   const attach = (next: AudioContext) => {
+    context.removeEventListener('statechange', followState);
     context = next;
+    context.addEventListener('statechange', followState);
+    followState();
     node = undefined;
     void next.audioWorklet.addModule(awakeOutputWorkletUrl).then(() => {
       if (context !== next) {
