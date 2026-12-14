@@ -169,10 +169,10 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
 - The native engine closes with the main window, and on Windows, macOS and iOS also
   when the page's process died, since no page is left to stop the song
   (`src-tauri/src/dead_page.rs`). A take in progress is kept, and the page is loaded
-  again. Tauri has the hook for it only on macOS and iOS, so on Windows the app
-  listens to `ProcessFailed` of WebView2 itself. The hook takes the place of Tauri's
-  own reload for every window, so on macOS the app reloads the hidden page that
-  processes songs too. A page that only doesn't answer is alive.
+  again. Tauri has the hook for it only on macOS and iOS, where it takes the place
+  of Tauri's own reload. On Windows the app listens to `ProcessFailed` of WebView2
+  itself. On macOS and Windows the app so loads the hidden page that processes songs
+  again too. A page that only doesn't answer is alive.
 - An app without the native engine, on Linux always, records as a browser
   does: the page captures through `getUserMedia` of its WebView.
 - On Windows the app grants the microphone to the embedded host's origin in
