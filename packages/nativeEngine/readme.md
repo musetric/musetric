@@ -212,8 +212,8 @@ on three threads of its own beside the platform's audio thread:
   5 ms, the clock of the output every 100 ms, with the report of a return, and at
   once when it is over 5 ms off the line of the last one, and a failure for a
   fault, for words lost with it and for a track or page the engine refused. A clock
-  can leave its line right after a stream starts: the OnePlus 9RT gives its first
-  position 21 ms early and stands there for 20 ms. The output's thread leaves the
+  can leave its line right after a stream starts, where no stream before it says that
+  its first positions are early. The output's thread leaves the
   messenger the clock and the report under one lock, so the page never reads a
   clock on the wrong side of a return. It sleeps and is never parked: on Windows a
   park with a timeout ends on a tick of the system's timer, after 16 ms, and a seek
@@ -538,6 +538,12 @@ bursts of 2 ms of its MMAP stream did not cover.
 A position timed before the stream started counts as none: after a silence the
 OnePlus 9RT first answers a new stream with the last time of the output from
 before its standby, seconds old.
+The first positions after that can be Android's own estimate, 21 ms early on the
+9RT's Legacy stream, and they run at the stream's rate, so no two of them give it away.
+They are not read more often: since no position goes back, each early one read holds the
+next. For `SETTLES` after an opening, a position that puts the sound over 5 ms sooner
+than the last stream of the same path and device did is not told, and the song takes its
+turn by that stream's delay.
 Since a data callback can come after `AAudioStream_close` returned, what it reads
 is never freed and gives silence from then on.
 AAudio disconnects a stream both when its device goes and when another output takes

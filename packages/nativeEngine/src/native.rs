@@ -159,6 +159,7 @@ impl Native {
             takes: takes.clone(),
             data: Arc::clone(&data),
             device_id: RefCell::new(device_id),
+            heard_through: RefCell::default(),
         };
         let output = thread::Builder::new()
             .name("musetric-output".to_owned())
