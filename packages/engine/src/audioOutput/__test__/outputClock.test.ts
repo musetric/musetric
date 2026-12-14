@@ -195,4 +195,45 @@ describe('engine output clock', () => {
       );
     }
   });
+
+  it('keeps the delay and the heard position while the output tells a delay that does not stand', () => {
+    const fakeContext = createFakeContext();
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+    vi.advanceTimersByTime(3000);
+    const { currentTime: jumpTime } = fakeContext.context;
+    fakeContext.report((currentTime) => {
+      const steps = Math.floor((currentTime - jumpTime) * 10) / 10;
+      const told = Math.max(heardDelay, 16.3 - steps);
+      return Math.max(jumpTime - 1.5, currentTime - told);
+    });
+
+    for (let passedMs = 0; passedMs < 20000; passedMs += 50) {
+      vi.advanceTimersByTime(50);
+      expectHeard(fakeContext, clock.read(), heardDelay);
+    }
+  });
+
+  it('takes a delay far from the one before once it stands', () => {
+    const fakeContext = createFakeContext();
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+    vi.advanceTimersByTime(3000);
+
+    for (const delay of [2, heardDelay]) {
+      fakeContext.report((currentTime) => currentTime - delay);
+      vi.advanceTimersByTime(1500);
+      expectHeard(fakeContext, clock.read(), delay);
+    }
+  });
+
+  it('takes no first delay that is longer than any output has', () => {
+    const fakeContext = createFakeContext();
+    fakeContext.report((currentTime) => currentTime - 9);
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+    vi.advanceTimersByTime(3000);
+    expect(clock.read()).toBeUndefined();
+
+    fakeContext.report((currentTime) => currentTime - heardDelay);
+    vi.advanceTimersByTime(1500);
+    expectHeard(fakeContext, clock.read(), heardDelay);
+  });
 });

@@ -1,5 +1,5 @@
 import { alpha, Box } from '@mui/material';
-import { type FC, useEffect, useRef } from 'react';
+import { type FC, type RefObject, useEffect, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { subscribePlayheadDrag } from './subscribePlayheadDrag.js';
 import {
@@ -10,18 +10,21 @@ import { getVisualizationView } from './visualizationView.js';
 
 export type VisualizationCursorProps = {
   mode: 'spectrogram' | 'tracks';
+  top?: number;
+  dragAreaRef?: RefObject<HTMLElement | null>;
 };
 
 export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
-  const { mode } = props;
+  const { mode, top = 0, dragAreaRef } = props;
   const ref = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const element = ref.current;
     const handle = handleRef.current;
+    const dragArea = dragAreaRef?.current;
 
-    if (!element || !handle) {
+    if (!element) {
       return;
     }
 
@@ -46,7 +49,6 @@ export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
       );
 
       element.style.transform = `translateX(${cursorX}px)`;
-      handle.style.display = mode === 'tracks' ? 'none' : '';
     };
 
     const resize = () => {
@@ -56,13 +58,12 @@ export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
 
     render();
 
-    const unsubscribeDrag = subscribePlayheadDrag(
-      handle,
-      parentElement,
-      (active) => {
-        element.toggleAttribute('data-active', active);
-      },
-    );
+    const unsubscribeDrag =
+      handle && dragArea
+        ? subscribePlayheadDrag(handle, dragArea, (active) => {
+            element.toggleAttribute('data-active', active);
+          })
+        : undefined;
     const unsubscribeRender = subscribeVisualizationRender({
       resizeTarget: parentElement,
       onResize: resize,
@@ -72,17 +73,17 @@ export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
     });
 
     return () => {
-      unsubscribeDrag();
+      unsubscribeDrag?.();
       unsubscribeRender();
     };
-  }, [mode]);
+  }, [mode, dragAreaRef]);
 
   return (
     <Box
       ref={ref}
       sx={(theme) => ({
         position: 'absolute',
-        top: 0,
+        top,
         bottom: 0,
         left: 0,
         width: '1px',
@@ -95,23 +96,22 @@ export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
         },
       })}
     >
-      <Box
-        ref={handleRef}
-        sx={{
-          position: 'absolute',
-          top: 0,
-          bottom: 0,
-          left: '50%',
-          width: { xs: '32px', md: '16px' },
-          cursor: 'ew-resize',
-          pointerEvents: 'none',
-          touchAction: 'none',
-          transform: 'translateX(-50%)',
-          '@media (pointer: fine)': {
+      {dragAreaRef && (
+        <Box
+          ref={handleRef}
+          sx={{
+            position: 'absolute',
+            top: 0,
+            bottom: 0,
+            left: '50%',
+            width: { xs: '32px', md: '16px' },
+            cursor: 'ew-resize',
             pointerEvents: 'auto',
-          },
-        }}
-      />
+            touchAction: 'none',
+            transform: 'translateX(-50%)',
+          }}
+        />
+      )}
     </Box>
   );
 };

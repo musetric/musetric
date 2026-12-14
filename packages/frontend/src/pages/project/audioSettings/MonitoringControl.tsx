@@ -11,7 +11,7 @@ import {
   Typography,
 } from '@mui/material';
 import {
-  getLateVoiceMs,
+  createLateVoiceReader,
   isMonitoring,
   isRecording,
   type MonitoringOutput,
@@ -82,9 +82,10 @@ const useRefusalText = () => {
 
 const useComputerText = () => {
   const { t } = useTranslation();
-  const lateMs = useEngineStore((state) =>
-    getLateVoiceMs(state, engine.opened.sampleRate),
+  const [readLateMs] = useState(() =>
+    createLateVoiceReader(engine.opened.sampleRate),
   );
+  const lateMs = useEngineStore(readLateMs);
   return () =>
     lateMs === undefined
       ? t('pages.project.audioSettings.monitoring.unavailable.computer')
