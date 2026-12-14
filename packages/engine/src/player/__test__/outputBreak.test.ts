@@ -77,6 +77,24 @@ describe('a break of the output', () => {
     }
   });
 
+  it('is told after an output that came a second late and caught up', () => {
+    const calls = createCalls(40);
+    calls.call(1, 1001);
+    calls.call(344, 0.1);
+    expect(calls.call(1000, quantumMs)).toBe(0);
+    calls.pass(75);
+    expect(calls.call(1000, quantumMs)).toBe(1);
+  });
+
+  it('is told two seconds after the clock was set back, and not at that', () => {
+    const calls = createCalls();
+    calls.call(1000, quantumMs);
+    calls.pass(-3_600_000);
+    expect(calls.call(Math.ceil(2100 / quantumMs), quantumMs)).toBe(0);
+    calls.pass(160);
+    expect(calls.call(1000, quantumMs)).toBe(1);
+  });
+
   it('is told after an hour of an output that runs faster than the clock', () => {
     const calls = createCalls();
     calls.call((3600 * rate) / blockSize, quantumMs * 0.9999);
