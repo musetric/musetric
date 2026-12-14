@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { measureInputSchema } from './measureInput.js';
+import { gestureSchema } from './gestureRun.js';
+import { measureInputSchema, pointerKindSchema } from './measureInput.js';
+import { pressesSchema } from './pressesRun.js';
 
 const idSchema = z.int();
 const viewSchema = z.enum(['notes', 'spectrum']);
-
-export const pagePointerSchema = z.enum(['mouse', 'touch']);
 
 export const monitoringOutputSchema = z.enum([
   'speaker',
@@ -17,8 +17,6 @@ export const monitoringOutputSchema = z.enum([
 ]);
 
 export type MonitoringOutput = z.infer<typeof monitoringOutputSchema>;
-
-export type PagePointerType = z.infer<typeof pagePointerSchema>;
 
 export const measureCallSchema = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('open') }),
@@ -113,11 +111,21 @@ export const measureCallSchema = z.discriminatedUnion('name', [
     stallSeconds: z.number().optional(),
     stallFrames: z.int(),
   }),
+  z.strictObject({
+    name: z.literal('gesture'),
+    startSeconds: z.number(),
+    gesture: gestureSchema,
+  }),
+  z.strictObject({
+    name: z.literal('presses'),
+    projectId: idSchema,
+    presses: pressesSchema,
+  }),
   z.strictObject({ name: z.literal('inputDone'), id: idSchema }),
   z.strictObject({
     name: z.literal('dispatch'),
     input: measureInputSchema,
-    pointerType: pagePointerSchema,
+    pointerType: pointerKindSchema,
   }),
   z.strictObject({ name: z.literal('reload') }),
 ]);

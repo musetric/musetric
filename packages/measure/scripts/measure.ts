@@ -15,6 +15,8 @@ type MeasureCommand =
   | 'failure'
   | 'seek'
   | 'frame'
+  | 'gestures'
+  | 'presses'
   | 'tries'
   | 'plays'
   | 'load'
@@ -72,7 +74,7 @@ declare module 'vitest' {
   }
 }
 
-const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|sound|cursor|failure|seek|frame|tries|plays|load|answers|monitor> [options]
+const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|sound|cursor|failure|seek|frame|gestures|presses|tries|plays|load|answers|monitor> [options]
 
   measure:timing   the playhead against the heard metronome click, and the take against the beats
   measure:delay    how far the voice line, the spectrogram and the newest audio trail the playhead
@@ -81,6 +83,8 @@ const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|soun
   measure:failure  a fault thrown in the player during a take: the notice, the stop and the take on the host
   measure:seek     seeks to far frames while playing: the time to the first sound and the range requests of the stems
   measure:frame    the spectrogram's frames while playing and during a swipe of the progress bar, and the swipe's screens against the ruler
+  measure:gestures presses, drags, flicks, pinches, the wheel and keys on every view: what the song and the views did against the rules of the player
+  measure:presses  Play, Stop and Record pressed fast and after a rest, a take held, moved and sought, a busy page in a take, seeks in a loop: how the player ended and what the host keeps
   measure:tries    tries of a loop through its buttons, the first kept in the recording during play: the notice the page shows, Play after Stop, the pieces on the host
   measure:plays    Play tapped at gaps after the last Stop: the time from the tap to the cursor's first move, the first frame heard
   measure:load     a loop played for --turns turns: the longest callback of the native engine at each turn and in the middle of each pass
@@ -101,8 +105,8 @@ options
   --tempos <a,b>                     timing tempos; load: its one tempo (default: 1)
   --gaps <a,b>                       plays: the gaps in seconds after the last Stop, each tapped once a cycle (default: 1,3,10,20,35,45)
   --forget                           answers: forget the answer about headphones
-  --start <seconds>                  where delay, sound and failure takes, the cursor events, the seeks, the frames and the loop start in the song (default: 30)
-  --cycles <n>                       cursor, frame and plays: how many times the events repeat; tries: how many tries (default: 3)
+  --start <seconds>                  where delay, sound and failure takes, the cursor events, the seeks, the frames, the gestures, the presses and the loop start in the song (default: 30)
+  --cycles <n>                       cursor, frame, gestures, presses and plays: how many times the events repeat; tries: how many tries (default: 3)
   --loop <seconds>                   tries and load: the loop's length (default: 4)
   --turns <n>                        load: how many turns of the loop (default: 15)
   --semitones <n>                    load: the key's shift (default: 0)
@@ -134,6 +138,8 @@ const commands: readonly MeasureCommand[] = [
   'failure',
   'seek',
   'frame',
+  'gestures',
+  'presses',
   'tries',
   'plays',
   'load',

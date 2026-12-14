@@ -1,0 +1,270 @@
+import { type Engine, isPlaying } from '@musetric/engine';
+import { type MeasureCalls } from '../calls.js';
+import {
+  type Gesture,
+  type GestureAction,
+  type GestureFrame,
+  type GesturePlace,
+  type GestureRun,
+  type GestureView,
+} from '../gestureRun.js';
+import { type InputKey, type MeasureInput } from '../measureInput.js';
+import { type PageHooks } from './hooks.js';
+import { type InputBridge } from './input.js';
+import { setOutput } from './output.js';
+import { waitForProject } from './project.js';
+import { epochNow, wait, waitUntil } from './samples.js';
+import {
+  type Box,
+  findLine,
+  findPlace,
+  findProgressInput,
+  findSpectrogram,
+  findTracks,
+  readProgressRatio,
+  readTracksRatio,
+  readWords,
+} from './views.js';
+
+const settleMs = 600;
+const playMs = 1200;
+const releaseMs = 6000;
+const afterMs = 1200;
+const viewMs = 700;
+const pinchMs = 500;
+const pinchStayMs = 300;
+
+const lyricsPlaces: readonly GesturePlace[] = [
+  'word',
+  'wordOutsideLoop',
+  'wordsOfLine',
+];
+
+const showDetails = async (place: GesturePlace, input: InputBridge['send']) => {
+  const show = async (key: InputKey, isShown: () => boolean) => {
+    if (isShown()) {
+      return;
+    }
+    await input({ kind: 'key', key, repeats: 0 });
+    if (!(await waitUntil(isShown, viewMs))) {
+      throw new Error(`The page shows no ${place}`);
+    }
+  };
+  if (lyricsPlaces.includes(place)) {
+    await show('Digit1', () => readWords().length > 0);
+  }
+  if (place === 'tracks') {
+    await show('Digit2', () => findTracks() !== undefined);
+  }
+};
+
+const readView = (engine: Engine): GestureView => {
+  const state = engine.store.get();
+  const { minFrequency, maxFrequency } =
+    state.frequencyRanges[state.spectrogramView];
+  return {
+    lineX: findLine()?.left,
+    minFrequency,
+    maxFrequency,
+    range: state.range && {
+      fromFrame: state.range.fromFrame,
+      toFrame: state.range.toFrame,
+    },
+  };
+};
+
+const pinch = (
+  action: Extract<GestureAction, { kind: 'pinch' }>,
+  box: Box,
+): MeasureInput => {
+  const x = box.left + box.width / 2;
+  const y = box.top + box.height / 2;
+  const finger = (side: number) => {
+    const at = (spread: number) =>
+      action.along === 'time'
+        ? { x: x + (side * spread * box.width) / 2, y }
+        : { x, y: y + (side * spread * box.height) / 2 };
+    return { from: at(action.from), to: at(action.to) };
+  };
+  return {
+    kind: 'drag',
+    pointer: 'touch',
+    fingers: [finger(-1), finger(1)],
+    stillMs: 0,
+    durationMs: pinchMs,
+    stayMs: pinchStayMs,
+  };
+};
+
+const toInput = (action: GestureAction, box: Box): MeasureInput => {
+  const at = (point: { x: number; y: number }) => ({
+    x: box.left + box.width * point.x,
+    y: box.top + box.height * point.y,
+  });
+  if (action.kind === 'pinch') {
+    return pinch(action, box);
+  }
+  if (action.kind === 'wheel') {
+    return { ...action, at: at({ x: 0.5, y: 0.5 }) };
+  }
+  if (action.kind === 'key') {
+    return action;
+  }
+  const { from, to, ...drag } = action;
+  return { ...drag, fingers: [{ from: at(from), to: at(to) }] };
+};
+
+const watchedInputs = [
+  'pointerdown',
+  'pointerup',
+  'pointercancel',
+  'keydown',
+  'wheel',
+] as const;
+
+const watchGesture = (engine: Engine) => {
+  const inputs: GestureRun['inputs'] = [];
+  const seeks: GestureRun['seeks'] = [];
+  const frames: GestureFrame[] = [];
+  const bar = findProgressInput();
+  const tracks = findTracks();
+  const tracksWidth = tracks?.getBoundingClientRect().width;
+  const listening = new AbortController();
+  const listen = { capture: true, signal: listening.signal };
+  for (const type of watchedInputs) {
+    window.addEventListener(
+      type,
+      (event) => {
+        const { x, y } =
+          event instanceof MouseEvent
+            ? { x: event.clientX, y: event.clientY }
+            : { x: 0, y: 0 };
+        inputs.push([epochNow(), type, x, y]);
+      },
+      listen,
+    );
+  }
+  const unsubscribeSeeks = engine.seeks.subscribe((seek) => {
+    seeks.push([epochNow(), seek.frameIndex, seek.origin]);
+  });
+  let watching = true;
+  const read = () => {
+    if (!watching) {
+      return;
+    }
+    const state = engine.store.get();
+    frames.push([
+      epochNow(),
+      engine.position.read(),
+      isPlaying(state) ? 1 : 0,
+      state.frozen ? 1 : 0,
+      readProgressRatio(bar),
+      tracks && tracksWidth !== undefined
+        ? readTracksRatio(tracks, tracksWidth)
+        : null,
+    ]);
+    requestAnimationFrame(read);
+  };
+  requestAnimationFrame(read);
+  return {
+    seen: { inputs, seeks, frames, tracksWidth },
+    stop: () => {
+      watching = false;
+      listening.abort();
+      unsubscribeSeeks();
+    },
+  };
+};
+
+const playFrom = async (hooks: PageHooks, startSeconds: number) => {
+  const { engine } = hooks;
+  await setOutput(hooks, 'silent');
+  engine.player.seek(
+    Math.round(startSeconds * engine.opened.sampleRate),
+    'player',
+  );
+  await wait(settleMs);
+  await engine.player.play();
+  await wait(playMs);
+};
+
+const openLoop = async (engine: Engine, input: InputBridge['send']) => {
+  await input({ kind: 'key', key: 'KeyL', repeats: 0 });
+  const opened = await waitUntil(
+    () => engine.store.get().range !== undefined,
+    viewMs,
+  );
+  if (!opened) {
+    throw new Error('The key of the loop opened none');
+  }
+  await wait(playMs);
+};
+
+const play = async (
+  hooks: PageHooks,
+  gesture: Gesture,
+  input: InputBridge['send'],
+): Promise<GestureRun> => {
+  const { engine } = hooks;
+  const { store } = engine;
+  const { frameCount } = store.get();
+  if (frameCount === undefined) {
+    throw new Error('The project has no frame count');
+  }
+  if (gesture.inLoop) {
+    await openLoop(engine, input);
+  }
+  const { box, words } = findPlace(engine, gesture.place);
+  const before = readView(engine);
+  const watch = watchGesture(engine);
+  try {
+    await input(toInput(gesture.action, box));
+    if (!(await waitUntil(() => !store.get().frozen, releaseMs))) {
+      throw new Error('The gesture still holds the song');
+    }
+    await wait(afterMs);
+  } finally {
+    watch.stop();
+  }
+  return {
+    ...watch.seen,
+    sampleRate: engine.opened.sampleRate,
+    frameCount,
+    place: { width: box.width, height: box.height },
+    pictureWidth: findSpectrogram().width,
+    words,
+    before,
+    after: readView(engine),
+  };
+};
+
+export const measureGesture = async (
+  hooks: PageHooks,
+  options: MeasureCalls['gesture'],
+  input: InputBridge['send'],
+): Promise<GestureRun> => {
+  const { engine } = hooks;
+  const { player, store } = engine;
+  const { gesture } = options;
+  await waitForProject(engine);
+  if (store.get().loopStage !== undefined) {
+    throw new Error(
+      'A loop is open in the page: close it first, a gesture would change it',
+    );
+  }
+  if (isPlaying(store.get())) {
+    await player.stop();
+  }
+  await showDetails(gesture.place, input);
+  try {
+    await playFrom(hooks, options.startSeconds);
+    return await play(hooks, gesture, input);
+  } finally {
+    if (store.get().loopStage !== undefined) {
+      await input({ kind: 'key', key: 'KeyL', repeats: 0 });
+    }
+    if (isPlaying(store.get())) {
+      await player.stop();
+    }
+  }
+};

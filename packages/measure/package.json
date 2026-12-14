@@ -22,6 +22,8 @@
     "measure:failure": "node ./scripts/measure.ts failure",
     "measure:seek": "node ./scripts/measure.ts seek",
     "measure:frame": "node ./scripts/measure.ts frame",
+    "measure:gestures": "node ./scripts/measure.ts gestures",
+    "measure:presses": "node ./scripts/measure.ts presses",
     "measure:tries": "node ./scripts/measure.ts tries",
     "measure:plays": "node ./scripts/measure.ts plays",
     "measure:load": "node ./scripts/measure.ts load",

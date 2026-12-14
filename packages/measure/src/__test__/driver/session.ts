@@ -33,6 +33,8 @@ export type MeasureCommand =
   | 'failure'
   | 'seek'
   | 'frame'
+  | 'gestures'
+  | 'presses'
   | 'tries'
   | 'plays'
   | 'load'

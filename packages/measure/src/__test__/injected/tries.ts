@@ -12,7 +12,7 @@ import { type InputBridge } from './input.js';
 import { setOutput } from './output.js';
 import { readProjectId, waitForProject } from './project.js';
 import { type ProtocolTraffic, watchProtocol } from './protocol.js';
-import { epochNow, wait } from './samples.js';
+import { epochNow, wait, waitUntil } from './samples.js';
 import {
   applySettings,
   readTakePieces,
@@ -35,17 +35,6 @@ const reopenSeconds = 1;
 
 const describe = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
-
-const waitUntil = async (check: () => boolean, timeoutMs: number) => {
-  const since = epochNow();
-  while (!check()) {
-    if (epochNow() - since > timeoutMs) {
-      return false;
-    }
-    await wait(pollMs);
-  }
-  return true;
-};
 
 type PlayerMoment = [
   ms: number,
