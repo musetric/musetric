@@ -47,7 +47,7 @@ pub use aaudio::{
     follow_outputs,
 };
 #[cfg(target_os = "macos")]
-pub use apple::microphone::CoreAudioInput as SystemInput;
+pub use apple::microphone::{CoreAudioInput as SystemInput, CoreAudioVoice as SystemFastInput};
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use apple::output::CoreAudio as System;
 #[cfg(target_os = "ios")]

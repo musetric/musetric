@@ -170,7 +170,6 @@ impl Heard {
         self.overruns.load(Ordering::Relaxed)
     }
 
-    #[cfg(target_os = "ios")]
     pub(super) fn held_frames(&self) -> i64 {
         self.held.load(Ordering::Acquire)
     }

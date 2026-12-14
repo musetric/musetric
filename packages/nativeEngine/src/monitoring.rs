@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod delay;
 mod loudness;
 #[cfg(feature = "measure")]
 mod stall;
@@ -35,8 +36,10 @@ use crate::{
 #[cfg(feature = "measure")]
 use crate::monitor::VoiceLevels;
 
+use delay::{Delay, cushion_of};
 pub use loudness::{Listening, VoiceLoudness};
 
+const MICROPHONE: &str = "the microphone";
 const PERIOD: Duration = Duration::from_millis(20);
 const MOST_LEVEL: f32 = 64.0;
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -183,8 +186,19 @@ pub enum InputMode {
     Timed,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InputFigures {
+    pub sample_rate: u32,
+    pub burst_frames: i32,
+    pub latency_frames: f64,
+}
+
 pub trait FastInput: Sized {
     type Reader: Reader + 'static;
+
+    fn figures(_: Option<&str>) -> Result<Option<InputFigures>, Refusal> {
+        Ok(None)
+    }
 
     fn open(
         device_id: Option<&str>,
@@ -793,6 +807,7 @@ impl MonitorThread {
 
     fn begin<F: FastInput>(&self, ask: &Ask, started: &Started) -> Result<Began<F>, Refusal> {
         let kind = route_of(ask, started)?;
+        self.foresee::<F>(ask)?;
         let mut voice = self.open_timed::<F>(ask).map_err(Refusal::Failed)?;
         let latency_frames = match self.latency_of(&voice, ask) {
             Ok(found) => found,
@@ -984,6 +999,16 @@ impl MonitorThread {
         asks && probed.at.elapsed() >= probed.pause()
     }
 
+    fn foresee<F: FastInput>(&self, ask: &Ask) -> Result<(), Refusal> {
+        let Some(figures) = F::figures(ask.device_id.as_deref())? else {
+            return Ok(());
+        };
+        let cushion = cushion_of(MICROPHONE, figures.sample_rate, figures.burst_frames)
+            .map_err(Refusal::Failed)?;
+        self.delay_of(figures.latency_frames, cushion, ask)?;
+        Ok(())
+    }
+
     fn open_timed<F: FastInput>(&self, ask: &Ask) -> Result<Voice<F>, String> {
         let fast = self.open_settled::<F>(ask, InputMode::LowLatency)?;
         if fast.input.latency_frames().is_some() {
@@ -1037,16 +1062,7 @@ impl MonitorThread {
         let failure = Failure::of_this_thread();
         let (input, opened) = F::open(ask.device_id.as_deref(), mode, failure.clone())?;
         let granted = input.granted();
-        if granted.sample_rate != SAMPLE_RATE {
-            return Err(format!(
-                "the microphone gives {} Hz, not the {SAMPLE_RATE} Hz of the output",
-                granted.sample_rate
-            ));
-        }
-        let cushion_frames = usize::try_from(granted.burst_frames)
-            .ok()
-            .filter(|frames| *frames > 0)
-            .ok_or_else(|| format!("{} gives a burst of {}", granted.path, granted.burst_frames))?;
+        let cushion_frames = cushion_of(&granted.path, granted.sample_rate, granted.burst_frames)?;
         let boxed: Box<dyn Reader> = Box::new(opened);
         #[cfg(feature = "measure")]
         let (reader, stall) = stall::stalled(boxed);
@@ -1076,22 +1092,19 @@ impl MonitorThread {
         })
     }
 
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a cushion is a few bursts, far below the f64 mantissa"
-    )]
     fn latency_of<F: FastInput>(&self, voice: &Voice<F>, ask: &Ask) -> Result<f64, Refusal> {
         let input = voice.input.latency_frames().ok_or(Refusal::Untimed)?;
+        self.delay_of(input, voice.cushion_frames, ask)
+    }
+
+    fn delay_of(&self, input: f64, cushion: usize, ask: &Ask) -> Result<f64, Refusal> {
         let clock = self.clock().ok_or(Refusal::Untimed)?;
-        let output = output_frames(&clock) + ask.output_correction_frames.unwrap_or(0.0);
-        let found = input + voice.cushion_frames as f64 + output;
-        if found > ask.most_frames {
-            return Err(Refusal::Late {
-                latency_frames: found,
-                most_frames: ask.most_frames,
-            });
+        Delay {
+            input,
+            cushion,
+            output: output_frames(&clock) + ask.output_correction_frames.unwrap_or(0.0),
         }
-        Ok(found)
+        .within(ask.most_frames)
     }
 
     fn follow<F: FastInput>(&self, began: Began<F>, ask: &Ask, started: Started) -> Parted {
@@ -1157,7 +1170,11 @@ impl MonitorThread {
                 )));
             }
             self.note(|state| state.reopenings += 1);
-            match self.open_settled::<F>(ask, mode) {
+            let opened = self
+                .foresee::<F>(ask)
+                .map_err(|refusal| refusal.to_string())
+                .and_then(|()| self.open_settled::<F>(ask, mode));
+            match opened {
                 Ok(next) => voice = next,
                 Err(reason) => return Parted::Ended(Some(reason)),
             }

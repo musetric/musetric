@@ -60,6 +60,7 @@ pub(super) const fn describe_microphone_loss(code: NonZeroI32) -> &'static str {
         UNREAD_RATE => {
             "the microphone changed its sample rate, and the new rate or its latency cannot be read"
         }
+        OTHER_RATE => "the microphone changed its sample rate",
         _ => "the microphone is gone",
     }
 }

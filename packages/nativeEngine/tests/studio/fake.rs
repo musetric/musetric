@@ -21,13 +21,14 @@ use musetric_native_engine::{
     capture::{Captured, Moment, Read, Reader, Run},
     input::{GrantedInput, Input, InputRequest, OpenedInput},
     messenger::{Clock, Page},
+    monitoring::{InputFigures, Refusal},
     native::{Mount, Native, StemLayout},
     output::{AudioThread, Failure, Granted, Output, OutputChange, Position},
     pages::{Blob, Masters},
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 102;
+const STAGES: usize = 105;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
@@ -92,6 +93,7 @@ pub(crate) struct Stage {
     pub(crate) opening_refused: AtomicBool,
     pub(crate) plays_meanwhile: AtomicBool,
     playing_meanwhile: Mutex<Option<AudioThread>>,
+    pub(crate) figures: Mutex<Option<Result<InputFigures, Refusal>>>,
     pub(crate) fast_failure: Mutex<Option<Failure>>,
     pub(crate) fast_refused: AtomicBool,
     pub(crate) fast_behind: AtomicI64,
@@ -141,6 +143,7 @@ impl Stage {
             opening_refused: AtomicBool::new(false),
             plays_meanwhile: AtomicBool::new(false),
             playing_meanwhile: Mutex::new(None),
+            figures: Mutex::new(None),
             fast_failure: Mutex::new(None),
             fast_refused: AtomicBool::new(false),
             fast_behind: AtomicI64::new(0),

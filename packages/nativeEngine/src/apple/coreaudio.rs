@@ -19,8 +19,9 @@ use objc2_core_audio::{
     AudioObjectRemovePropertyListener, AudioObjectSetPropertyData,
     kAudioDevicePropertyBufferFrameSize, kAudioDevicePropertyBufferFrameSizeRange,
     kAudioDevicePropertyDataSource, kAudioDevicePropertyDeviceIsAlive,
-    kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency,
-    kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyStreamConfiguration,
+    kAudioDevicePropertyDeviceIsRunning, kAudioDevicePropertyDeviceUID,
+    kAudioDevicePropertyLatency, kAudioDevicePropertyNominalSampleRate,
+    kAudioDevicePropertySafetyOffset, kAudioDevicePropertyStreamConfiguration,
     kAudioDevicePropertyStreams, kAudioDevicePropertyTransportType, kAudioHardwareBadDeviceError,
     kAudioHardwareBadObjectError, kAudioHardwarePropertyDefaultInputDevice,
     kAudioHardwarePropertyDevices, kAudioHardwarePropertyTranslateUIDToDevice,
@@ -293,6 +294,15 @@ pub(super) fn is_alive(device: Device) -> Result<bool, AudioError> {
     Ok(alive != 0)
 }
 
+pub(super) fn is_running(device: Device) -> Result<bool, AudioError> {
+    let running: u32 = read(
+        device,
+        address(kAudioDevicePropertyDeviceIsRunning, Scope::Global),
+        None,
+    )?;
+    Ok(running != 0)
+}
+
 pub(super) fn sample_rate(device: Device) -> Result<f64, AudioError> {
     read(
         device,
@@ -370,6 +380,22 @@ pub(super) fn output_terminal(device: Device) -> Result<u32, AudioError> {
     )
 }
 
+fn input_stream(device: Device) -> Result<AudioObjectID, AudioError> {
+    first_stream(device, Scope::Input)?.ok_or(AudioError::Unexpected(NO_INPUT))
+}
+
+pub(super) fn input_latency_frames(device: Device) -> Result<u32, AudioError> {
+    latency_frames(device, input_stream(device)?, Scope::Input)
+}
+
+pub(super) fn input_safety_frames(device: Device) -> Result<u32, AudioError> {
+    read(
+        device,
+        address(kAudioDevicePropertySafetyOffset, Scope::Input),
+        None,
+    )
+}
+
 pub struct InputFormat {
     pub sample_rate: f64,
     pub latency_frames: u32,
@@ -392,7 +418,7 @@ impl InputFormat {
 }
 
 pub fn input_format(device: Device) -> Result<InputFormat, AudioError> {
-    let stream = first_stream(device, Scope::Input)?.ok_or(AudioError::Unexpected(NO_INPUT))?;
+    let stream = input_stream(device)?;
     let format: AudioStreamBasicDescription = read(
         stream,
         address(kAudioStreamPropertyVirtualFormat, Scope::Global),

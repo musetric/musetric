@@ -731,6 +731,14 @@ before the listener hears of it stay in the old run. The HAL's answer that a dev
 is no more, `kAudioHardwareBadDeviceError`, is no failure to stop or release the
 microphone.
 
+The voice of monitoring has an IO procedure and a ring of its own there, beside the
+take's: `CoreAudioVoice`, the `SystemFastInput` of macOS. It asks for a buffer of 128
+frames, this process's own, but leaves the buffer of a device that already runs for
+this process, as for a take or for the output of an interface that has both. Its delay
+is the safety offset, the latencies of the device and of its stream and one whole
+buffer: the cycles of two devices begin at any distance from each other, so the number
+is the most it can be. A device that changes its rate is lost to the voice.
+
 On iOS it is `apple/remote_input.rs`: bus 1 of the output's own RemoteIO unit, with
 no voice processing, so that both directions run on one IO cycle and one sample
 clock. It refuses to open without the permission to record, so the engine never
@@ -780,6 +788,11 @@ any other failure with its reason, so that the page can say each in its own word
 - The request's `phone` is a take's: the voice of one of its built-in microphones
   passes the curve of its model, the one its take passes, and a headset's passes
   none.
+- A platform that knows the figures of a microphone before it opens tells them by
+  `FastInput::figures`, which macOS alone does, and they are judged first: a voice that
+  would come later than `request.most_frames`, a rate other than 48 kHz and figures
+  that are missing are refused, and the microphone stays closed. One that would take
+  the place of a lost microphone is judged so too, and its refusal ends monitoring.
 - It opens the fast input `F` only then, under a running output, and hands its
   reader to the callback at once, with a cushion of the input's burst: an MMAP input
   of AAudio started before the output runs, or not read for 80 ms, runs over and
@@ -926,7 +939,8 @@ does not say how it is connected.
   headphones play the voice and tell its delay, a voice opened on any other output
   waits muted with no input open, tells each new kind of output and is heard once
   headphones come, and an input that cannot open then is told, a voice later than
-  its rule or of an unknown delay is refused unheard and its input closed, an input
+  its rule or of an unknown delay is refused unheard and its input closed, one whose
+  figures say so before is never opened, nor in place of a lost one, an input
   that stands behind is opened again, a new
   output that is the speaker is silent from its first call until headphones come
   back, with its input closed meanwhile and opened again by the headphones, with

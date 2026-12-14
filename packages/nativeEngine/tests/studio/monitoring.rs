@@ -9,7 +9,10 @@ use musetric_dsp::player::PlayerCommandKind;
 use musetric_native_engine::{
     capture::{Read, Reader, Run},
     input::GrantedInput,
-    monitoring::{FastInput, InputMode, MonitoringRequest, OpenedMonitoring, OutputKind, Refusal},
+    monitoring::{
+        FastInput, InputFigures, InputMode, MonitoringRequest, OpenedMonitoring, OutputKind,
+        Refusal,
+    },
     output::Failure,
 };
 
@@ -77,6 +80,10 @@ struct Mouth<const N: usize> {
 
 impl<const N: usize> FastInput for Mouth<N> {
     type Reader = Lips<N>;
+
+    fn figures(_: Option<&str>) -> Result<Option<InputFigures>, Refusal> {
+        held(&STAGE[N].figures).clone().transpose()
+    }
 
     fn open(
         device_id: Option<&str>,
@@ -352,6 +359,83 @@ fn refuses_a_voice_later_than_its_rule() {
         (3, 1, 4)
     );
     assert!(!sounds::<45>(0), "a refused voice played");
+}
+
+const fn figures(latency_frames: f64) -> InputFigures {
+    InputFigures {
+        sample_rate: 48_000,
+        burst_frames: FAST_BURST as i32,
+        latency_frames,
+    }
+}
+
+#[test]
+fn opens_no_microphone_that_would_be_late() {
+    let studio = Studio::<102>::open();
+    *held(&STAGE[102].figures) = Some(Ok(figures(FAST_LATENCY)));
+    let refused = monitor(&studio, NUMBER - 2.0).expect_err("monitoring is refused");
+    assert!(
+        matches!(refused, Refusal::Late { latency_frames, .. } if (latency_frames - NUMBER).abs() < 1.0),
+        "{refused}"
+    );
+    let mut corrected = request(NUMBER + 2.0, mpsc::channel().0, mpsc::channel().0);
+    corrected.output_correction_frames = Some(480.0);
+    let late = studio
+        .native
+        .monitoring()
+        .open::<Mouth<102>>(corrected)
+        .expect_err("monitoring is refused");
+    assert!(
+        matches!(late, Refusal::Late { latency_frames, .. } if (latency_frames - NUMBER - 480.0).abs() < 1.0),
+        "{late}"
+    );
+    assert_eq!(mouths::<102>(), (0, 0), "a late microphone was opened");
+    let opened = monitor(&studio, NUMBER + 2.0).expect("monitoring opens");
+    assert!(
+        matches!(opened, OpenedMonitoring::Heard { latency_frames, .. } if (latency_frames - NUMBER).abs() < 1.0),
+        "{opened:?}"
+    );
+    wait_for_sound::<102>();
+}
+
+#[test]
+fn opens_no_microphone_whose_figures_are_missing_or_of_another_rate() {
+    let studio = Studio::<103>::open();
+    *held(&STAGE[103].figures) = Some(Err(Refusal::Untimed));
+    let untimed = monitor(&studio, 2_000.0).expect_err("monitoring is refused");
+    assert_eq!(untimed, Refusal::Untimed);
+    *held(&STAGE[103].figures) = Some(Ok(InputFigures {
+        sample_rate: 44_100,
+        ..figures(FAST_LATENCY)
+    }));
+    let refused = monitor(&studio, 2_000.0).expect_err("monitoring is refused");
+    assert!(
+        matches!(&refused, Refusal::Failed(reason) if reason.contains("44100 Hz")),
+        "{refused}"
+    );
+    assert_eq!(mouths::<103>(), (0, 0), "a refused microphone was opened");
+}
+
+#[test]
+fn opens_no_late_microphone_in_place_of_a_lost_one() {
+    let studio = Studio::<104>::open();
+    *held(&STAGE[104].figures) = Some(Ok(figures(FAST_LATENCY)));
+    let (lost, told) = mpsc::channel();
+    studio
+        .native
+        .monitoring()
+        .open::<Mouth<104>>(request(2_000.0, lost, mpsc::channel().0))
+        .expect("monitoring opens");
+    wait_for_sound::<104>();
+    *held(&STAGE[104].figures) = Some(Ok(figures(1_489.0)));
+    if let Some(failure) = held(&STAGE[104].fast_failure).as_ref() {
+        failure.report(UNPLUGGED);
+    }
+    let reason = told
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the loss is told");
+    assert!(reason.contains("more than 41.7 ms"), "{reason}");
+    assert_eq!(mouths::<104>(), (1, 1), "a late microphone was opened");
 }
 
 #[test]
