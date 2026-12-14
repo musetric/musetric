@@ -25,6 +25,7 @@ import {
   findProgressInput,
   findSpectrogram,
   findTracks,
+  readNextScroll,
   readProgressRatio,
   readTouchedWords,
   readTracksRatio,
@@ -42,6 +43,7 @@ const pinchStayMs = 300;
 const lyricsPlaces: readonly GesturePlace[] = [
   'word',
   'wordOutsideLoop',
+  'wordAtLineEnd',
   'wordsOfLine',
 ];
 
@@ -221,6 +223,23 @@ const openLoop = async (engine: Engine, input: InputBridge['send']) => {
   await wait(playMs);
 };
 
+const scrollWaitMs = 20000;
+const scrollLeadSeconds = 0.05;
+
+const waitForScroll = async (engine: Engine) => {
+  const scrolls = await waitUntil(() => {
+    const at = readNextScroll();
+    if (at === undefined) {
+      return false;
+    }
+    const left = at - engine.position.read() / engine.opened.sampleRate;
+    return left > 0 && left <= scrollLeadSeconds;
+  }, scrollWaitMs);
+  if (!scrolls) {
+    throw new Error('The lyrics scrolled to no line');
+  }
+};
+
 const play = async (
   hooks: PageHooks,
   gesture: Gesture,
@@ -241,8 +260,18 @@ const play = async (
       throw new Error('The page draws no frame: show it');
     }
     const before = readView(engine);
+    if (gesture.place === 'wordAtLineEnd') {
+      await waitForScroll(engine);
+    }
     const box = findPlace(engine, gesture.place);
     await input(toInput(gesture.action, box));
+    const [pressed, released] = watch.touched;
+    if (
+      gesture.place === 'wordAtLineEnd' &&
+      pressed?.fromFrame === released?.fromFrame
+    ) {
+      throw new Error('The lyrics did not scroll under the tap');
+    }
     if (!(await waitUntil(() => !store.get().frozen, releaseMs))) {
       throw new Error('The gesture still holds the song');
     }
