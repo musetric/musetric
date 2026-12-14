@@ -1,16 +1,21 @@
 use musetric_native_engine::apple::{
     coreaudio::{
-        Device, PropertyListener, SYSTEM, Scope, channels, is_bluetooth, name, system_device,
-        system_devices, transport, uid,
+        Device, PropertyListener, SYSTEM, Scope, channels, input_source, is_bluetooth, name,
+        system_device, system_devices, transport, uid,
     },
     error::AudioError,
 };
 use objc2_core_audio::{
-    AudioObjectPropertySelector, kAudioHardwarePropertyDefaultInputDevice,
+    AudioObjectPropertySelector, kAudioDeviceTransportTypeBuiltIn,
+    kAudioDeviceTransportTypeVirtual, kAudioHardwarePropertyDefaultInputDevice,
     kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices, kAudioObjectUnknown,
 };
 
-use super::{BLUETOOTH_SUFFIX, Changed, Devices, Port};
+use super::{BLUETOOTH_SUFFIX, Changed, Devices, Port, SourceKind};
+
+const BUILT_IN: u32 = kAudioDeviceTransportTypeBuiltIn;
+const VIRTUAL: u32 = kAudioDeviceTransportTypeVirtual;
+const INTERNAL_MICROPHONE: u32 = u32::from_be_bytes(*b"imic");
 
 const WATCHED: [AudioObjectPropertySelector; 3] = [
     kAudioHardwarePropertyDevices,
@@ -22,13 +27,23 @@ pub(super) struct Watch {
     _listener: PropertyListener<Changed>,
 }
 
-fn label(device: Device) -> Result<String, AudioError> {
-    let label = name(device)?;
-    Ok(if is_bluetooth(transport(device)?) {
-        format!("{label}{BLUETOOTH_SUFFIX}")
+fn label(name: String, transport: u32) -> String {
+    if is_bluetooth(transport) {
+        format!("{name}{BLUETOOTH_SUFFIX}")
     } else {
-        label
-    })
+        name
+    }
+}
+
+fn source_kind(device: Device, transport: u32) -> SourceKind {
+    match transport {
+        found if is_bluetooth(found) => SourceKind::Bluetooth,
+        VIRTUAL => SourceKind::Virtual,
+        BUILT_IN if input_source(device).is_ok_and(|source| source == INTERNAL_MICROPHONE) => {
+            SourceKind::BuiltIn
+        }
+        _ => SourceKind::Unknown,
+    }
 }
 
 fn default_uid(selector: AudioObjectPropertySelector) -> Option<String> {
@@ -52,12 +67,17 @@ fn read_ports(device: Device) -> Result<Ports, AudioError> {
             output: None,
         });
     }
+    let found_transport = transport(device)?;
     let port = Port {
         id: uid(device)?,
-        label: label(device)?,
+        label: label(name(device)?, found_transport),
+        source_kind: None,
     };
     Ok(Ports {
-        input: has_input.then(|| port.clone()),
+        input: has_input.then(|| Port {
+            source_kind: Some(source_kind(device, found_transport)),
+            ..port.clone()
+        }),
         output: has_output.then_some(port),
     })
 }
