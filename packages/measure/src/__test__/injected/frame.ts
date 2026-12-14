@@ -3,44 +3,25 @@ import { type MeasureCalls } from '../calls.js';
 import { type PageHooks } from './hooks.js';
 import { setOutput } from './output.js';
 import { epochNow, wait } from './samples.js';
+import { findProgressInput, findSpectrogram, toBox } from './views.js';
 
 const settleMs = 1000;
-const progressMax = 1000;
 const rulerMaxHeight = 24;
 
-type Box = { left: number; top: number; width: number; height: number };
-
-const toBox = (element: Element): Box => {
-  const rect = element.getBoundingClientRect();
-  return {
-    left: rect.left,
-    top: rect.top,
-    width: rect.width,
-    height: rect.height,
-  };
-};
-
 const findLayout = () => {
-  const canvases = [...document.querySelectorAll('canvas')].map(toBox);
-  const spectrogram = canvases
-    .toSorted(
-      (left, right) => right.width * right.height - left.width * left.height,
-    )
-    .at(0);
-  const ruler = canvases.find(
-    (box) =>
-      spectrogram !== undefined &&
-      box.height <= rulerMaxHeight &&
-      box.top >= spectrogram.top + spectrogram.height - 1,
-  );
-  const rail = document
-    .querySelector(`input[type="range"][max="${progressMax}"]`)
-    ?.closest('.MuiSlider-root')
-    ?.querySelector('.MuiSlider-rail');
-  if (!spectrogram || !ruler || !rail) {
-    throw new Error(
-      'The page shows no spectrogram, time ruler or progress bar',
+  const spectrogram = findSpectrogram();
+  const ruler = [...document.querySelectorAll('canvas')]
+    .map(toBox)
+    .find(
+      (box) =>
+        box.height <= rulerMaxHeight &&
+        box.top >= spectrogram.top + spectrogram.height - 1,
     );
+  const rail = findProgressInput()
+    .closest('.MuiSlider-root')
+    ?.querySelector('.MuiSlider-rail');
+  if (!ruler || !rail) {
+    throw new Error('The page shows no time ruler or rail of the progress bar');
   }
   return {
     pixelRatio: window.devicePixelRatio,

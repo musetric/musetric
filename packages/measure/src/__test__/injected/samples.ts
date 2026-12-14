@@ -30,3 +30,16 @@ export const wait = async (ms: number) =>
   });
 
 export const epochNow = () => performance.timeOrigin + performance.now();
+
+const waitPollMs = 10;
+
+export const waitUntil = async (check: () => boolean, timeoutMs: number) => {
+  const deadline = epochNow() + timeoutMs;
+  while (!check()) {
+    if (epochNow() > deadline) {
+      return false;
+    }
+    await wait(waitPollMs);
+  }
+  return true;
+};

@@ -5,7 +5,8 @@ import { type PageHooks } from './hooks.js';
 import { type InputBridge } from './input.js';
 import { setOutput } from './output.js';
 import { type ProtocolTraffic, watchProtocol } from './protocol.js';
-import { epochNow, wait } from './samples.js';
+import { epochNow, wait, waitUntil } from './samples.js';
+import { findSpectrogram } from './views.js';
 import { type DrawnFrame } from './workerChannel.js';
 
 const playSeconds = 2.5;
@@ -23,32 +24,6 @@ const loopOffsetSeconds = 10;
 const loopSeconds = 2;
 const loopTurns = 3.5;
 const songSecondsNeeded = 40;
-
-const area = (element: Element) => {
-  const rect = element.getBoundingClientRect();
-  return rect.width * rect.height;
-};
-
-const findSpectrogram = () => {
-  const largest = [...document.querySelectorAll('canvas')]
-    .toSorted((left, right) => area(right) - area(left))
-    .at(0);
-  if (!largest) {
-    throw new Error('The page shows no spectrogram to swipe');
-  }
-  return largest.getBoundingClientRect();
-};
-
-const waitUntil = async (check: () => boolean, timeoutMs: number) => {
-  const deadline = epochNow() + timeoutMs;
-  while (!check()) {
-    if (epochNow() > deadline) {
-      return false;
-    }
-    await wait(10);
-  }
-  return true;
-};
 
 export type CursorEventKind =
   | 'play'

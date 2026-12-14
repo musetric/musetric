@@ -5,12 +5,14 @@ import { measureDelayTake } from './delay.js';
 import { dispatchInput } from './dispatch.js';
 import { measureFailure, measureRecovery } from './failure.js';
 import { createFrameRuns } from './frame.js';
+import { measureGesture } from './gesture.js';
 import { type PageHooks } from './hooks.js';
 import { type InputBridge } from './input.js';
 import { calibrate, readMeasureLatency } from './latency.js';
 import { measureLoopLoad } from './loopLoad.js';
 import { measureMonitor } from './monitor.js';
 import { createPlayRuns } from './plays.js';
+import { measurePresses } from './presses.js';
 import { openProject } from './project.js';
 import { epochNow } from './samples.js';
 import { measureSeek } from './seek.js';
@@ -52,6 +54,8 @@ export const createProcedures = (
     plays: playRuns,
     answers: (call) => readAnswers(call.forget),
     monitor: async (call) => measureMonitor(hooks, call),
+    gesture: async (call) => measureGesture(hooks, call, input.send),
+    presses: async (call) => measurePresses(hooks, call),
     inputDone: (call) => {
       input.finish(call.id);
     },
