@@ -1,5 +1,6 @@
 import {
   isStartHeard,
+  type PlayheadBounds,
   type PlayheadLoop,
   type PlayheadValue,
 } from './playhead.js';
@@ -23,15 +24,25 @@ const isRolling = (value: PlayheadValue) =>
 const isWaiting = (value: PlayheadValue) =>
   value.outputOffset !== undefined && !isStartHeard(value);
 
+const keepWithin = (outputFrame: number, bounds: PlayheadBounds | undefined) =>
+  Math.max(
+    bounds?.fromOutputFrame ?? Number.NEGATIVE_INFINITY,
+    Math.min(bounds?.toOutputFrame ?? Number.POSITIVE_INFINITY, outputFrame),
+  );
+
 const readElapsed = (
   value: PlayheadValue,
   epochMs: number,
   sampleRate: number,
+  bounds: PlayheadBounds | undefined,
 ) => {
   if (value.outputOffset === undefined || !isStartHeard(value)) {
     return 0;
   }
-  const heardOutputFrame = (epochMs / 1000 + value.outputOffset) * sampleRate;
+  const heardOutputFrame = keepWithin(
+    (epochMs / 1000 + value.outputOffset) * sampleRate,
+    bounds,
+  );
   const limit = maxExtrapolationSeconds * sampleRate;
   return Math.max(
     -limit,
@@ -42,10 +53,16 @@ const readElapsed = (
   );
 };
 
-const roll = (value: PlayheadValue, epochMs: number, sampleRate: number) =>
+const roll = (
+  value: PlayheadValue,
+  epochMs: number,
+  sampleRate: number,
+  bounds: PlayheadBounds | undefined,
+) =>
   Math.min(
     value.endFrame,
-    value.frameIndex + readElapsed(value, epochMs, sampleRate) * value.rate,
+    value.frameIndex +
+      readElapsed(value, epochMs, sampleRate, bounds) * value.rate,
   );
 
 const placeInSong = (frameIndex: number, loop: PlayheadLoop | undefined) =>
@@ -55,9 +72,10 @@ export const extrapolatePlayhead = (
   value: PlayheadValue,
   epochMs: number,
   sampleRate: number,
+  bounds?: PlayheadBounds,
 ): number =>
   isRolling(value)
-    ? placeInSong(roll(value, epochMs, sampleRate), value.loop)
+    ? placeInSong(roll(value, epochMs, sampleRate, bounds), value.loop)
     : value.frameIndex;
 
 const correctionShare = 0.1;
@@ -91,7 +109,11 @@ type Shown = {
 };
 
 export type PlayheadPresenter = {
-  present: (value: PlayheadValue, epochMs: number) => number;
+  present: (
+    value: PlayheadValue,
+    epochMs: number,
+    bounds?: PlayheadBounds,
+  ) => number;
 };
 
 export const createPlayheadPresenter = (
@@ -110,11 +132,11 @@ export const createPlayheadPresenter = (
   };
 
   return {
-    present: (value, epochMs) => {
+    present: (value, epochMs, bounds) => {
       if (!isRolling(value)) {
         return show(value, epochMs, value.frameIndex);
       }
-      const target = roll(value, epochMs, sampleRate);
+      const target = roll(value, epochMs, sampleRate, bounds);
       if (
         !shown ||
         shown.revision !== value.revision ||
@@ -125,8 +147,8 @@ export const createPlayheadPresenter = (
       const step =
         Math.max(
           0,
-          readElapsed(value, epochMs, sampleRate) -
-            readElapsed(value, shown.epochMs, sampleRate),
+          readElapsed(value, epochMs, sampleRate, bounds) -
+            readElapsed(value, shown.epochMs, sampleRate, bounds),
         ) * value.rate;
       const predicted = shown.frameIndex + step;
       const aligned = nearestTurn(target, predicted, value.loop);

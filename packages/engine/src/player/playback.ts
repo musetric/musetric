@@ -3,7 +3,6 @@ import {
   type ControlledPromise,
   createControlledPromise,
 } from '@musetric/utils';
-import { createAnimationFrameLoop } from '@musetric/utils/cross/animationFrameLoop';
 import { type EngineAudioOutput } from '../audioOutput/index.js';
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import { type Store } from '../common/store.js';
@@ -13,6 +12,7 @@ import { getOutputLatencyFrameCount, isPlaying } from '../state.js';
 import { type PlayerAudioThread } from './audioThread.js';
 import { type TakePlayback } from './input.js';
 import { createOutputDelay } from './outputDelay.js';
+import { createOutputGap } from './outputGap.js';
 import {
   createPlaybackSettings,
   type PlaybackSettings,
@@ -21,8 +21,10 @@ import {
   createPlayhead,
   readEpochMs,
   type SentStop,
+  type SoundGap,
 } from './playhead.cross.js';
 import { type EnginePositionWriter } from './position.js';
+import { createPositionPump } from './positionPump.js';
 import { playerChannel, type PlayerOutboundMethods } from './protocol.cross.js';
 import { type EngineSeeksWriter } from './seeks.js';
 import { hideStoppedTake } from './stoppedTake.js';
@@ -63,6 +65,7 @@ export type CreateEnginePlaybackOptions = {
   onSystemSeek: (frameIndex: number) => void;
   applyMotion: (motion: PlayerMotion) => void;
   onStopSent: (stop: SentStop) => void;
+  onSoundGap: (gap: SoundGap) => void;
   onRecordingPassStarted?: () => void;
   onRecordingPassEnded?: (complete: boolean) => void;
   onOutputBroke?: (sinceMs: number) => void;
@@ -140,29 +143,19 @@ export const createEnginePlayback = (
   const isCurrentRevision = (revision: number) =>
     seeks.read().revision === revision;
 
-  let lastPumpedFrameIndex = -1;
-
-  const frameIndexPump = createAnimationFrameLoop(() => {
-    const value = playhead.read();
-    const frameIndex = playhead.readFrameIndex();
-    if (
-      isCurrentRevision(value.revision) &&
-      frameIndex !== lastPumpedFrameIndex
-    ) {
-      lastPumpedFrameIndex = frameIndex;
-      position.write(frameIndex);
-    }
-    return isPlaying(store.get()) || value.rate !== 0;
+  const outputDelay = createOutputDelay({ ...options, port, sampleRate });
+  const positionPump = createPositionPump({
+    playhead,
+    position,
+    isCurrentRevision,
+    outputGap: createOutputGap({
+      ...options,
+      outputDelay,
+      playhead,
+      sampleRate,
+    }),
+    isPlaying: () => isPlaying(store.get()),
   });
-
-  const startFrameIndexPump = () => {
-    lastPumpedFrameIndex = -1;
-    frameIndexPump.start();
-  };
-
-  const stopFrameIndexPump = () => {
-    frameIndexPump.stop();
-  };
 
   const fail = (reason: string) => {
     if (failed) {
@@ -175,7 +168,7 @@ export const createEnginePlayback = (
     for (const unsubscribe of unsubscribes.splice(0)) {
       unsubscribe();
     }
-    stopFrameIndexPump();
+    positionPump.stop();
     if (booted && isCurrentRevision(playhead.read().revision)) {
       position.write(playhead.readFrameIndex());
     }
@@ -210,9 +203,9 @@ export const createEnginePlayback = (
       seeks.push(message.frameIndex, 'playbackEnd');
     }
     if (message.playing || message.glide) {
-      startFrameIndexPump();
+      positionPump.start();
     } else {
-      stopFrameIndexPump();
+      positionPump.stop();
     }
   };
 
@@ -272,8 +265,6 @@ export const createEnginePlayback = (
       }
     },
   });
-
-  const outputDelay = createOutputDelay({ ...options, port, sampleRate });
 
   unsubscribes.push(
     outputClock.subscribe(outputDelay.publish),
@@ -344,7 +335,7 @@ export const createEnginePlayback = (
       if (reply) {
         return reply.frameIndex;
       }
-      stopFrameIndexPump();
+      positionPump.stop();
       position.write(frameIndex);
       options.applyMotion('stopped');
       return frameIndex;

@@ -281,6 +281,7 @@ export const createSpectrogramRuntime = async (
       renderPaused();
     },
     awaitStop: playhead.awaitStop,
+    followGap: playhead.followGap,
     updateConfig: (message) => {
       viewWindow.remember(message.patch);
       processor.updateConfig(viewWindow.filter(message.patch));
