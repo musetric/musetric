@@ -116,12 +116,14 @@ const checkStalls = (trace: Trace) => {
     if (event[1] !== 'play' && event[1] !== 'seek') {
       continue;
     }
-    const after = between(
-      trace.windowOf(index),
-      event[0] + startupMs,
-      Infinity,
+    const window = trace.windowOf(index);
+    const started = window.find((sample) => sample.playing);
+    if (!started) {
+      continue;
+    }
+    const stall = longestStand(
+      between(window, started.time + startupMs, Infinity),
     );
-    const stall = longestStand(after);
     if (stall >= 3 * trace.screenFrameMs) {
       stalls.count += 1;
       stalls.longestMs = Math.max(stalls.longestMs, stall);
