@@ -79,13 +79,14 @@ describe('the lead of the cursor after Play', () => {
 describe('the cursor standing while playing', () => {
   it('counts no wait for the first sound', () => {
     const playAt = 420;
+    const seekAgainAt = playAt + 80;
     const { run } = analyzeCursor(
       createRun(
         [
           [0, 'seek', 0],
-          [playAt + 40, 'playSeek', toFrames(5000)],
+          [seekAgainAt, 'playSeek', toFrames(5000)],
         ],
-        times(playAt + 40).map((time) => ({
+        times(seekAgainAt).map((time) => ({
           time,
           frame: 0,
           playing: time > playAt,
