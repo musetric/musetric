@@ -60,6 +60,7 @@ export const createRecorderHarness = (
     keepRunning: () => noop,
     rests: () => false,
     changeOutput: noop,
+    readStand: () => undefined,
     attach: noop,
   };
   const finished: number[] = [];

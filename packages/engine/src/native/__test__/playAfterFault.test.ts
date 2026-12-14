@@ -140,6 +140,7 @@ const createFaulted = async () => {
       });
     },
     onStopSent: () => undefined,
+    onSoundGap: () => undefined,
     rebuildOutput: silent,
     onOutputBroke: () => undefined,
   });

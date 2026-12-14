@@ -1,9 +1,7 @@
 import { vi } from 'vitest';
 import { type EngineAudioOutput } from '../../audioOutput/index.js';
-import { type OutputClockReading } from '../../audioOutput/outputClock.js';
 import { type EngineAudioSession } from '../../audioSession/engineAudioSession.js';
 import { createStore } from '../../common/store.js';
-import { type NativeOutputClock } from '../../native/outputClock.js';
 import { initialEngineState } from '../../ownState.js';
 import { type EngineProject } from '../../project/index.js';
 import { isPlaying } from '../../state.js';
@@ -11,11 +9,12 @@ import { createEnginePlayer, type EnginePlayer } from '../index.js';
 import { createPlayhead } from '../playhead.cross.js';
 import { createEnginePosition } from '../position.js';
 import { createEngineSeeks } from '../seeks.js';
-import { blockSize, rate } from './player.fixtures.js';
 import {
-  createStageEngine,
-  type StageEngineKind,
-} from './stageEngine.fixtures.js';
+  createStageOutputClock,
+  type StageOutput,
+} from './outputClock.fixtures.js';
+import { blockSize, rate } from './player.fixtures.js';
+import { createStageEngine } from './stageEngine.fixtures.js';
 import { createThreads, flushMicrotasks } from './threads.fixtures.js';
 
 export const songSeconds = 8;
@@ -29,27 +28,7 @@ const silent = async (): Promise<void> => Promise.resolve();
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
 
-export type CreateCursorStageOptions = {
-  engine: StageEngineKind;
-  latencyFrames: number;
-  burstFrames: number;
-  tempo: number;
-};
-
-const readOutputClock = (
-  options: CreateCursorStageOptions,
-): OutputClockReading => {
-  const { engine, latencyFrames, burstFrames } = options;
-  const clockOffset =
-    (burstFrames - latencyFrames) / rate - performance.timeOrigin / 1000;
-  return engine === 'native'
-    ? {
-        renderAhead: latencyFrames / rate,
-        leastAhead: (latencyFrames - burstFrames) / rate,
-        clockOffset,
-      }
-    : { renderAhead: (latencyFrames - burstFrames / 2) / rate, clockOffset };
-};
+export type CreateCursorStageOptions = StageOutput & { tempo: number };
 
 export type DrawnCursor = { atMs: number; frameIndex: number };
 
@@ -61,6 +40,8 @@ export type CursorStage = {
   soundFrames: () => number;
   delayAnswers: (ms: number) => void;
   blockPage: (ms: number) => void;
+  standOutput: (ms: number) => void;
+  shiftClock: (seconds: number) => void;
   run: (ms: number) => Promise<void>;
   settle: (command: Promise<void>) => Promise<void>;
   close: () => void;
@@ -88,22 +69,11 @@ export const createCursorStage = async (
   });
   vi.stubGlobal('cancelAnimationFrame', noop);
 
-  const reading = readOutputClock(options);
-  const outputClock: NativeOutputClock = {
-    read: () => reading,
-    subscribe: () => noop,
-    whenSettled: silent,
-    wake: silent,
-    setActive: noop,
-    keepRunning: () => noop,
-    rests: () => false,
-    changeOutput: noop,
-    attach: noop,
-    open: noop,
-    close: noop,
-    update: noop,
-    reopen: noop,
-  };
+  const stageOutput = createStageOutputClock(
+    options,
+    () => contextFrame / rate,
+  );
+  const outputClock = stageOutput.clock;
   const engine = await createStageEngine[options.engine]({
     threads,
     outputClock,
@@ -114,7 +84,8 @@ export const createCursorStage = async (
   const store = createStore(initialEngineState);
   store.update((state) => {
     state.frameCount = frameCount;
-    state.outputLatencyFrameCount = reading.renderAhead * rate;
+    state.outputLatencyFrameCount =
+      (outputClock.read()?.renderAhead ?? 0) * rate;
     state.tempoRatio = options.tempo;
   });
   const position = createEnginePosition();
@@ -146,6 +117,11 @@ export const createCursorStage = async (
     onStopSent: (stop) => {
       threads.post('page', 'worker', () => {
         spectrogramPlayhead.awaitStop(stop);
+      });
+    },
+    onSoundGap: (gap) => {
+      threads.post('page', 'worker', () => {
+        spectrogramPlayhead.followGap(gap);
       });
     },
     onOutputBroke: noop,
@@ -194,7 +170,9 @@ export const createCursorStage = async (
     await threads.deliver('audio');
     if (nowMs >= nextBurstMs) {
       nextBurstMs += burstFrames / framesPerMs;
-      renderBurst();
+      if (stageOutput.renders()) {
+        renderBurst();
+      }
     }
     await threads.deliver('worker');
     if (frameDue) {
@@ -248,6 +226,8 @@ export const createCursorStage = async (
     blockPage: (ms) => {
       blockedUntilMs = threads.now() + ms;
     },
+    standOutput: stageOutput.stand,
+    shiftClock: stageOutput.shift,
     run,
     settle,
     close: () => {

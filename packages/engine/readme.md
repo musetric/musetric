@@ -48,17 +48,23 @@ take of a session goes on, and only the latency of the revealed pair is restored
 
 On Apple's WebKit, which its `GestureEvent` tells (`common/webKit.ts`), a
 worker that rests between its uses holds the timer of
-`common/awakeWorker.worker.ts` while it is in use: such a worker may otherwise
+`common/awakeThread.cross.ts` while it is in use: such a worker may otherwise
 take one message after a rest and leave the next for a second
-([#1532](https://github.com/musetric/musetric/issues/1532)). Other engines hold
+([#1532](https://github.com/musetric/musetric/issues/1532)). The page holds it
+for the audio worklet, which has no timers, while the output does not run: the
+first Play may otherwise sound a second late
+([#1800](https://github.com/musetric/musetric/issues/1800)). Other engines hold
 none, and the timer goes once WebKit no longer does so
 ([#1534](https://github.com/musetric/musetric/issues/1534)).
 
 The output clock of the browser engine hears the output by the timestamp it
-reports. On Apple's WebKit, which its `GestureEvent` tells, it hears it one
-render quantum behind `currentTime`, since WebKit's timestamp leaves the
-output's latency out and stands still in some processes, and `outputLatency`
-of macOS falls short and stays behind a change of the output
+reports. A delay that jumps is taken only once it has stood for a second,
+since Chrome on Android can tell a false one of many seconds
+([#1794](https://github.com/musetric/musetric/issues/1794)). On Apple's
+WebKit, which its `GestureEvent` tells, it hears it one render quantum behind
+`currentTime`, since WebKit's timestamp leaves the output's latency out and
+stands still in some processes, and `outputLatency` of macOS falls short and
+stays behind a change of the output
 ([#1657](https://github.com/musetric/musetric/issues/1657)). The calibration
 of a device pair carries the rest of the delay, and a calibration taken on
 another basis moves onto the quantum when it is restored. Only the estimate of
@@ -265,6 +271,14 @@ The audio thread's part lies in the player's core of
   the Stop, by its `command`. The cursor so reaches the sound's end from before
   it, however late the answer or a frame is
   ([#1743](https://github.com/musetric/musetric/issues/1743)).
+- In a browser the audio context stands for a moment when another output takes
+  over or the computer is busy. No sound can be heard past the context's
+  `currentTime`, so when the cursor reaches it, the page tells both readers of
+  a `SoundGap`: they wait there until the output's clock has read the output
+  again, and go on once the sound has come back to that place
+  ([#1789](https://github.com/musetric/musetric/issues/1789)). On Apple's
+  WebKit, where the clock hears the sound one render quantum behind
+  `currentTime`, it tells none.
 - The transport has one writer on each side: the session machine
   (`session.ts` of `@musetric/transport`) holds what the user asked for, and
   the core's motion what really sounds
