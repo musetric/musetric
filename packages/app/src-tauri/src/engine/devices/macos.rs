@@ -3,11 +3,11 @@ use musetric_native_engine::apple::{
         Device, PropertyListener, SYSTEM, Scope, channels, name, system_device, system_devices,
         transport, uid,
     },
+    device_kind::is_bluetooth,
     error::AudioError,
 };
 use objc2_core_audio::{
-    AudioObjectPropertySelector, kAudioDeviceTransportTypeBluetooth,
-    kAudioDeviceTransportTypeBluetoothLE, kAudioHardwarePropertyDefaultInputDevice,
+    AudioObjectPropertySelector, kAudioHardwarePropertyDefaultInputDevice,
     kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices, kAudioObjectUnknown,
 };
 
@@ -25,12 +25,7 @@ pub(super) struct Watch {
 
 fn label(device: Device) -> Result<String, AudioError> {
     let label = name(device)?;
-    let bluetooth = [
-        kAudioDeviceTransportTypeBluetooth,
-        kAudioDeviceTransportTypeBluetoothLE,
-    ]
-    .contains(&transport(device)?);
-    Ok(if bluetooth {
+    Ok(if is_bluetooth(transport(device)?) {
         format!("{label}{BLUETOOTH_SUFFIX}")
     } else {
         label
