@@ -42,6 +42,8 @@ mod tests {
     const CLOSE: f64 = 15.0 * FRAMES_PER_MS;
     const BACK: f64 = 5.0 * FRAMES_PER_MS;
     const CLOCK_PERIOD_MS: f64 = 100.0;
+    const STARTS_EARLY_MS: f64 = 35.0;
+    const EARLY: f64 = 21.0 * FRAMES_PER_MS;
     const MESSAGES_LATE: [f64; 6] = [0.0, 5.0, 10.0, 20.0, 40.0, 80.0];
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -137,6 +139,7 @@ mod tests {
         rest: Mutex<Kind>,
         delay: Mutex<f64>,
         early: Mutex<f64>,
+        starts_early: Mutex<f64>,
         change: Mutex<OutputChange>,
         failure: Mutex<Option<Failure>>,
         streams: Mutex<Vec<Arc<Mutex<Heard>>>>,
@@ -150,6 +153,7 @@ mod tests {
                 rest: Mutex::new(Kind::Placed),
                 delay: Mutex::new(DELAY),
                 early: Mutex::new(0.0),
+                starts_early: Mutex::new(0.0),
                 change: Mutex::new(OutputChange::Unknown),
                 failure: Mutex::new(None),
                 streams: Mutex::new(Vec::new()),
@@ -210,6 +214,8 @@ mod tests {
     trait Scene: 'static {
         const REST: Option<Duration>;
 
+        const SETTLES: Duration;
+
         fn stage() -> &'static Stage;
     }
 
@@ -249,6 +255,8 @@ mod tests {
         const ATTEMPTS: &'static [usize] = &[0, 1];
 
         const REST: Option<Duration> = S::REST;
+
+        const SETTLES: Duration = S::SETTLES;
 
         fn clock_nanos() -> i64 {
             now_nanos()
@@ -344,7 +352,13 @@ mod tests {
             let ahead = S::REST.map_or(0.0, |_| heard.delay / FRAMES_PER_MS * 1_000_000.0);
             let nanos = now + ahead as i64;
             let opened = heard.opened * 1_000_000.0;
-            let early = *locked(&S::stage().early) - heard.delay;
+            let starts = now_ms() - heard.opened < STARTS_EARLY_MS;
+            let first = if starts {
+                *locked(&S::stage().starts_early)
+            } else {
+                0.0
+            };
+            let early = first + *locked(&S::stage().early) - heard.delay;
             let frame = (float(nanos) - opened) / 1_000_000.0 * FRAMES_PER_MS + early;
             let written = i64::try_from(heard.samples.len()).ok()?;
             let placed = matches!(heard.kind, Kind::Placed | Kind::Brief) && frame >= 0.0;
@@ -580,13 +594,9 @@ mod tests {
             })
             .expect("the song is mounted");
         thread::sleep(Duration::from_millis(100));
-        let latency = if S::REST.is_some() {
-            0.0
-        } else {
-            delay + AHEAD
-        };
         let opened = S::stage().opened() - before;
         let rests = S::REST == Some(Duration::ZERO);
+        let latency = if rests { 0.0 } else { delay + AHEAD };
         assert_eq!(opened == 0, rests, "a rest opens nothing");
         let play = f64::from(PlayerCommandKind::Play as u8);
         native
@@ -603,15 +613,24 @@ mod tests {
         place + ((near - place) / turn).round() * turn
     }
 
+    fn is_heard(sample: f32, cursor: f64) -> bool {
+        sample == 0.0 || (cursor - nearest_turn(sample, cursor)).abs() < CLOSE
+    }
+
     macro_rules! scene {
         ($name:ident) => {
             scene!($name, None);
         };
         ($name:ident, $rest:expr) => {
+            scene!($name, $rest, Duration::ZERO);
+        };
+        ($name:ident, $rest:expr, $settles:expr) => {
             struct $name;
 
             impl Scene for $name {
                 const REST: Option<Duration> = $rest;
+
+                const SETTLES: Duration = $settles;
 
                 fn stage() -> &'static Stage {
                     static STAGE: Stage = Stage::new();
@@ -633,7 +652,7 @@ mod tests {
             let first = self.back + 8.0;
             let sample = self.stage.at(time);
             if time <= self.lost || time >= first {
-                return sample == 0.0 || (cursor - nearest_turn(sample, cursor)).abs() < CLOSE;
+                return is_heard(sample, cursor);
             }
             let start = nearest_turn(self.stage.meant(first), cursor) - 8.0 * FRAMES_PER_MS;
             (cursor - start).abs() < CLOSE + self.delay + AHEAD
@@ -846,6 +865,7 @@ mod tests {
         wait_until("the output is closed", || locked(&first).lost.is_finite());
         thread::sleep(Duration::from_millis(300));
         assert_eq!(stage.opened(), 1);
+        let pressed = now_ms();
         remote.play().expect("the play is sent");
         wait_until("the output opens", || stage.opened() == 2);
         stage.wait_sound();
@@ -865,12 +885,10 @@ mod tests {
             .expect("the song sounded");
         let settled = |time: f64| (time > began + 20.0 && time < paused) || time > back + 20.0;
         let beside = |time: f64, cursor: f64| {
-            let sample = stage.at(time);
             if cursor.is_nan() {
                 return time <= back + 20.0;
             }
-            let near = (cursor - nearest_turn(sample, cursor)).abs() < CLOSE;
-            near || sample == 0.0 || !settled(time)
+            is_heard(stage.at(time), cursor) || !settled(time)
         };
         let judged = Cursors::read(&seen, from, until).judge(back, beside);
         assert_eq!(
@@ -879,6 +897,20 @@ mod tests {
             "the song from {} to {}, the next from 0",
             began - back,
             paused - back
+        );
+        let sounds = milliseconds(pressed, until)
+            .find(|time| stage.meant(*time) != 0.0)
+            .expect("the next song sounded");
+        let moved = |time: &f64| {
+            let places = seen.cursor(*time, 0.0).zip(seen.cursor(pressed, 0.0));
+            places.is_some_and(|(cursor, still)| cursor - still > BACK)
+        };
+        assert_eq!(
+            milliseconds(pressed, sounds)
+                .find(moved)
+                .map(|time| sounds - time),
+            None,
+            "the cursor leaves before the sound"
         );
     }
 
@@ -894,6 +926,38 @@ mod tests {
     #[test]
     fn closes_the_output_after_its_last_sound_where_it_is_heard_much_later() {
         rest_and_play::<Distant>(9.0 * DELAY);
+    }
+
+    scene!(
+        Early,
+        Some(Duration::from_secs(1)),
+        Duration::from_millis(200)
+    );
+
+    #[test]
+    fn starts_the_cursor_with_the_sound_though_the_first_positions_after_a_rest_are_early() {
+        *locked(&Early::stage().starts_early) = EARLY;
+        rest_and_play::<Early>(2.0 * DELAY);
+    }
+
+    scene!(Nearer, None, Duration::from_millis(200));
+
+    #[test]
+    fn follows_an_output_whose_positions_stay_sooner_than_those_of_the_last_one() {
+        let stage = Nearer::stage();
+        let (native, seen) = start::<Nearer>(9.0 * DELAY);
+        *locked(&stage.delay) = DELAY;
+        stage.lose();
+        seen.wait_reopened();
+        thread::sleep(Duration::from_millis(300));
+        let until = now_ms() - 100.0;
+        drop(native);
+        let from = until - 150.0;
+        let sounds = milliseconds(from, until).any(|time| stage.at(time) != 0.0);
+        assert!(sounds, "the song is silent after the return");
+        let judged = Cursors::read(&seen, from, until)
+            .judge(until, |time, cursor| is_heard(stage.at(time), cursor));
+        assert_eq!(judged, Ok(()), "the song from -150");
     }
 
     scene!(Stopped);

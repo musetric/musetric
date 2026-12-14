@@ -30,6 +30,7 @@ use crate::{
 };
 
 const REST: Duration = Duration::from_secs(30);
+const SETTLES: Duration = Duration::from_millis(200);
 const START_BURSTS: i32 = 2;
 const START_FRAMES: i32 = 288;
 const SET_CHANNEL_MASK: &CStr = c"AAudioStreamBuilder_setChannelMask";
@@ -292,6 +293,8 @@ impl Output for AAudio {
     ];
 
     const REST: Option<Duration> = Some(REST);
+
+    const SETTLES: Duration = SETTLES;
 
     fn clock_nanos() -> i64 {
         let mut now = sys::timespec {
