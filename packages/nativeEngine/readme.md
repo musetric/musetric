@@ -833,6 +833,14 @@ route: `Headphones` as wired headphones, `USBAudio` as USB, `Speaker` and
 `Receiver` as the speaker, the Bluetooth ports as Bluetooth, `HDMI` as HDMI, and
 any other as another kind.
 
+On macOS `apple::device_kind::output_kind` takes the UID of a device, which the
+output tells as its device, and judges by how the device is connected, its source and
+the terminal of its first stream. A built-in device is wired headphones or the speaker
+by its source, or by its terminal if it names no source. A USB device is a headset
+only if its terminal says so; any other is probed. Every other device but Bluetooth
+and HDMI is another kind, which plays no voice: an aggregate, AirPlay, and one that
+does not say how it is connected.
+
 ## Rules
 
 - The callback allocates, locks and posts nothing: whatever changes the
