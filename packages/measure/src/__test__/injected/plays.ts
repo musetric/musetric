@@ -26,23 +26,22 @@ const watchClick = (button: Element) => {
 };
 
 const waitForMove = async (
-  readPosition: () => number,
+  position: PageHooks['engine']['position'],
   from: number,
-  since: number,
-) =>
-  new Promise<number | undefined>((resolve) => {
-    const look = () => {
-      const now = epochNow();
-      if (readPosition() > from) {
-        resolve(now);
-      } else if (now - since > moveTimeoutMs) {
-        resolve(undefined);
-      } else {
-        requestAnimationFrame(look);
-      }
-    };
-    requestAnimationFrame(look);
+) => {
+  const moved = Promise.withResolvers<number>();
+  const unsubscribe = position.subscribe((frameIndex) => {
+    if (frameIndex > from) {
+      moved.resolve(epochNow());
+    }
   });
+  const movedAt = await Promise.race([
+    moved.promise,
+    wait(moveTimeoutMs).then(() => undefined),
+  ]);
+  unsubscribe();
+  return movedAt;
+};
 
 export type PlayMoment = {
   gapMs: number;
@@ -111,11 +110,7 @@ export const createPlayRuns = (
         click.stop();
         if (moment.clickedAt !== undefined) {
           moment.gapMs = moment.clickedAt - stoppedAt;
-          moment.movedAt = await waitForMove(
-            readPosition,
-            from,
-            moment.clickedAt,
-          );
+          moment.movedAt = await waitForMove(engine.position, from);
         }
         playing();
         await tapped;

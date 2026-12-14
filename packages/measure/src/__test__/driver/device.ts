@@ -3,7 +3,7 @@ import { linkChromiumPage } from './chromium.js';
 import { type LinkEnds, type PageLink } from './link.js';
 import { linkIphonePage, linkMacPage } from './webkit.js';
 
-const androidPackage = 'com.musetric.client.dev';
+export const androidPackage = 'com.musetric.client.dev';
 
 export type DeviceKind = 'android' | 'chrome' | 'desktop' | 'mac' | 'iphone';
 

@@ -17,7 +17,7 @@ import {
 } from '../analysis/screen.js';
 import { formatFrameReport } from '../report.js';
 import { type FrameRun, frameRunSchema } from '../runs.js';
-import { type MeasureDevice } from './device.js';
+import { androidPackage, type MeasureDevice } from './device.js';
 import { formatPageInput } from './input.js';
 import { type MeasurePage, openMeasurePage } from './page.js';
 import {
@@ -72,7 +72,7 @@ const adb = async (device: MeasureDevice, args: string[]) => {
 
 const readWebViewTop = async (device: MeasureDevice) => {
   const hierarchy = String(
-    await adb(device, ['shell', 'dumpsys', 'activity', 'top']),
+    await adb(device, ['shell', 'dumpsys', 'activity', androidPackage]),
   );
   const top = webViewPattern.exec(hierarchy)?.[1];
   if (top === undefined) {

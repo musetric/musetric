@@ -1,5 +1,7 @@
 import { type CursorRun } from '../runs.js';
 import { type ApartResult, checkApart } from './apart.js';
+import { median } from './median.js';
+import { checkPlayLeads } from './playLead.js';
 
 const startupMs = 400;
 const declaredJumpMs = 300;
@@ -7,15 +9,6 @@ const clockSkewMs = 3;
 const standingMs = 500;
 const seekReachSeconds = 0.25;
 const stopSettleMs = 700;
-const playSteadyFromMs = 1500;
-
-const median = (values: readonly number[]) => {
-  if (values.length === 0) {
-    return 0;
-  }
-  const sorted = values.toSorted((left, right) => left - right);
-  return sorted[Math.floor(sorted.length / 2)];
-};
 
 type Sample = { time: number; frame: number; playing: boolean };
 
@@ -116,12 +109,14 @@ const checkStalls = (trace: Trace) => {
     if (event[1] !== 'play' && event[1] !== 'seek') {
       continue;
     }
-    const after = between(
-      trace.windowOf(index),
-      event[0] + startupMs,
-      Infinity,
+    const window = trace.windowOf(index);
+    const started = window.find((sample) => sample.playing);
+    if (!started) {
+      continue;
+    }
+    const stall = longestStand(
+      between(window, started.time + startupMs, Infinity),
     );
-    const stall = longestStand(after);
     if (stall >= 3 * trace.screenFrameMs) {
       stalls.count += 1;
       stalls.longestMs = Math.max(stalls.longestMs, stall);
@@ -207,40 +202,6 @@ const checkReleases = (trace: Trace) =>
       const before = trace.samples.findLast((sample) => sample.time <= time);
       return before ? [trace.toMs(frame - before.frame)] : [];
     });
-
-const lineThrough = (first: Sample, last: Sample) => (time: number) =>
-  first.frame +
-  ((last.frame - first.frame) * (time - first.time)) / (last.time - first.time);
-
-const checkPlayLeads = (trace: Trace) => {
-  const leadsMs: number[] = [];
-  for (const [index, event] of trace.events.entries()) {
-    const next = trace.events.at(index + 1);
-    const [time, , startFrame] = event;
-    if (event[1] !== 'play' || next?.[1] !== 'stop') {
-      continue;
-    }
-    const steady = between(trace.samples, time + playSteadyFromMs, next[0]);
-    const [first, last] = [steady.at(0), steady.at(-1)];
-    if (!first || !last || last.time <= first.time) {
-      continue;
-    }
-    const line = lineThrough(first, last);
-    let lead = 0;
-    for (const sample of between(
-      trace.samples,
-      time,
-      time + playSteadyFromMs,
-    )) {
-      lead = Math.max(
-        lead,
-        sample.frame - Math.max(startFrame, line(sample.time)),
-      );
-    }
-    leadsMs.push(trace.toMs(lead));
-  }
-  return leadsMs;
-};
 
 const checkLoopEnd = (trace: Trace) => {
   let overshootMs = 0;
@@ -347,14 +308,14 @@ export const analyzeCursor = (run: CursorRun): CursorResult => {
     seek: { count: seeks.settleMs.length + seeks.unsettled, ...seeks },
     playSeek: checkPlaySeeks(trace),
     drag: { count: releases.length, stepsBack: steps.drag, behindMs: releases },
-    play: { leadMs: checkPlayLeads(trace) },
+    play: { leadMs: checkPlayLeads(run, run.writes) },
     apart: checkApart(run),
     spectrogram: {
       count: run.drawn.length,
       stepsBack: drawnSteps.run,
       largestStepBackMs: drawnSteps.largestRun,
       behindMs: checkReleases(drawn),
-      leadMs: checkPlayLeads(drawn),
+      leadMs: checkPlayLeads(run, run.drawn),
     },
     loop: {
       turns: steps.turns,

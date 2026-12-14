@@ -24,6 +24,7 @@ const POSITION_POLL: Duration = Duration::from_millis(2);
 const LONGEST_CHECK: Duration = Duration::from_millis(100);
 const REOPEN_WAIT: Duration = Duration::from_secs(2);
 const REOPEN_PAUSE: Duration = Duration::from_millis(20);
+const EARLY_FRAMES: f64 = 240.0;
 const CLOSED: &str = "the output was closed";
 const CHOSEN: &str = "another output was chosen";
 
@@ -42,6 +43,19 @@ struct Heard {
 impl Heard {
     fn at(&self, nanos: i64) -> f64 {
         self.frame + nanos_to_frames(nanos - self.nanos)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Settling {
+    before: Option<f64>,
+    until: Instant,
+}
+
+impl Settling {
+    fn expected(&self, delay: f64) -> Option<f64> {
+        self.before
+            .filter(|before| delay < before - EARLY_FRAMES && Instant::now() < self.until)
     }
 }
 
@@ -185,6 +199,7 @@ struct Stream<O> {
     progress: Progress,
     base: f64,
     heard: Option<Heard>,
+    settling: Option<Settling>,
     earlier_underruns: i32,
     underruns: i32,
     keeps_buffer: bool,
@@ -225,13 +240,19 @@ impl<O: Output> Stream<O> {
     }
 }
 
-fn find_entry<O: Output>(output: &O, audio: &AudioThread, last: &Heard) -> Entry {
+fn find_entry<O: Output>(
+    output: &O,
+    audio: &AudioThread,
+    last: &Heard,
+    settling: &Settling,
+) -> Entry {
     let position = output.position();
     let now = O::clock_nanos();
     let silent = audio.silent();
     let delay = position.map(|found| {
         let sounds = frames_to_f64(found.frame) + nanos_to_frames(now - found.nanos);
-        (silent - sounds).max(0.0)
+        let told = (silent - sounds).max(0.0);
+        settling.expected(told).unwrap_or(told)
     });
     let known = delay.unwrap_or(0.0);
     Entry {
@@ -249,7 +270,7 @@ struct Opened<O> {
 }
 
 impl<O: Output> Opened<O> {
-    fn start(self, heard: Option<Heard>, passed: Vec<String>) -> Stream<O> {
+    fn start(self, heard: Option<Heard>, settling: Settling, passed: Vec<String>) -> Stream<O> {
         let Self {
             output,
             opening,
@@ -257,7 +278,9 @@ impl<O: Output> Opened<O> {
             failure,
         } = self;
         let (base, Entry { delay, .. }) = audio.take_turn(|| {
-            heard.map_or_else(Entry::default, |last| find_entry(&output, &audio, &last))
+            heard.map_or_else(Entry::default, |last| {
+                find_entry(&output, &audio, &last, &settling)
+            })
         });
         Stream {
             output,
@@ -268,6 +291,7 @@ impl<O: Output> Opened<O> {
             sounds: Instant::now() + Duration::from_secs_f64(delay / f64::from(SAMPLE_RATE)),
             base,
             heard,
+            settling: Some(settling),
             earlier_underruns: 0,
             underruns: 0,
             keeps_buffer: false,
@@ -309,6 +333,7 @@ pub(crate) struct OutputThread {
     pub(crate) takes: Sender<TakeOrder>,
     pub(crate) data: Arc<Mutex<Data>>,
     pub(crate) device_id: RefCell<Option<String>>,
+    pub(crate) heard_through: RefCell<Option<Granted>>,
 }
 
 impl OutputThread {
@@ -372,8 +397,10 @@ impl OutputThread {
         {
             let failed = match self.open_attempt::<O>(*attempt, heard, rest.is_empty()) {
                 Ok(opened) => {
-                    loss.stopped |= self.meet_output(opened.output.granted());
-                    return Ok(opened.start(heard, passed));
+                    let granted = opened.output.granted();
+                    loss.stopped |= self.meet_output(granted);
+                    let settling = self.settle::<O>(granted, heard);
+                    return Ok(opened.start(heard, settling, passed));
                 }
                 Err(failed) => failed,
             };
@@ -390,6 +417,17 @@ impl OutputThread {
             passed.push(failed.reason);
         }
         Err(passed.join("; "))
+    }
+
+    fn settle<O: Output>(&self, granted: &Granted, heard: Option<Heard>) -> Settling {
+        let same =
+            self.heard_through.borrow().as_ref().is_some_and(|last| {
+                last.path == granted.path && last.device_id == granted.device_id
+            });
+        Settling {
+            before: heard.filter(|_| same).map(|last| last.delay),
+            until: Instant::now() + O::SETTLES,
+        }
     }
 
     fn rests<O: Output>(&self) -> bool {
@@ -711,10 +749,19 @@ impl OutputThread {
         let frame = base + frames_to_f64(position.frame);
         let written = base + frames_to_f64(position.written);
         let nanos = position.nanos;
+        let delay = written - frame - nanos_to_frames(position.written_nanos - nanos);
+        if let Some(settling) = stream.settling {
+            if settling.expected(delay).is_some() {
+                return;
+            }
+            stream.settling = None;
+            let granted = stream.output.granted().clone();
+            self.heard_through.replace(Some(granted));
+        }
         stream.heard = Some(Heard {
             frame,
             nanos,
-            delay: written - frame - nanos_to_frames(position.written_nanos - nanos),
+            delay,
         });
         let granted = stream.output.granted();
         let clock = Clock {

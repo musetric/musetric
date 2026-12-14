@@ -1,0 +1,110 @@
+import { type GestureRun } from '../gestureRun.js';
+
+const pressSettleMs = 60;
+const goesOnMs = 400;
+const goesOnShare = 0.8;
+
+const presses = ['pointerdown', 'keydown', 'wheel'];
+const releases = ['pointerup', 'pointercancel', 'keydown', 'wheel'];
+
+const getMost = (values: readonly number[]) => Math.max(0, ...values);
+
+const findInputs = (run: GestureRun) => {
+  const press = run.inputs.find((input) => presses.includes(input.type));
+  const release = run.inputs.findLast((input) => releases.includes(input.type));
+  if (!press || !release) {
+    throw new Error('The page saw no press');
+  }
+  return { pressedAt: press.at, releasedAt: release.at };
+};
+
+const readPress = (run: GestureRun, inputs: ReturnType<typeof findInputs>) => {
+  const { pressedAt, releasedAt } = inputs;
+  const pressed = run.frames.filter(
+    (frame) => frame.at > pressedAt && frame.at <= releasedAt,
+  );
+  const settled = pressed.filter(
+    (frame) => frame.at > pressedAt + pressSettleMs,
+  );
+  return {
+    last: pressed.at(-1),
+    firstHeld: pressed.find((frame) => frame.held),
+    heldFrames: settled.filter((frame) => frame.held).length,
+    pressedFrames: settled.length,
+  };
+};
+
+const readRelease = (run: GestureRun, releasedAt: number) => {
+  const after = run.frames.filter((frame) => frame.at > releasedAt);
+  const last = after.at(-1);
+  if (!last) {
+    throw new Error('The page drew no frame after the gesture: show it');
+  }
+  const letGo = after.find((frame) => !frame.held);
+  const glided = after.filter(
+    (frame) => frame.held && (!letGo || frame.at < letGo.at),
+  );
+  const tail =
+    run.frames.find((frame) => frame.at >= last.at - goesOnMs) ?? last;
+  return {
+    first: after[0],
+    letGo,
+    lastHeld: glided.at(-1),
+    onward: letGo ? after.filter((frame) => frame.at >= letGo.at) : [],
+    playsAtEnd:
+      last.playing &&
+      ((last.frameIndex - tail.frameIndex) / run.sampleRate) * 1000 >
+        (last.at - tail.at) * goesOnShare,
+  };
+};
+
+const getViewsOff = (run: GestureRun) => {
+  const { frames, frameCount, tracksWidth = 0 } = run;
+  return {
+    bar: getMost(
+      frames.map((frame) =>
+        Math.abs(frame.bar - frame.frameIndex / frameCount),
+      ),
+    ),
+    tracksPx: getMost(
+      frames.map(
+        (frame) =>
+          Math.abs(
+            (frame.tracks ?? frame.frameIndex / frameCount) -
+              frame.frameIndex / frameCount,
+          ) * tracksWidth,
+      ),
+    ),
+  };
+};
+
+export const analyzeGesture = (run: GestureRun) => {
+  const inputs = findInputs(run);
+  const { pressedAt, releasedAt } = inputs;
+  const press = readPress(run, inputs);
+  const release = readRelease(run, releasedAt);
+  const { firstHeld } = press;
+  const { letGo, lastHeld } = release;
+  const shown = lastHeld ?? press.last ?? release.first;
+  const before = run.frames.findLast((frame) => frame.at <= pressedAt);
+  const moved = release.onward.find(
+    (frame) => frame.frameIndex !== shown.frameIndex,
+  );
+  return {
+    run,
+    frameAtPress: (before ?? shown).frameIndex,
+    heldFrames: press.heldFrames,
+    pressedFrames: press.pressedFrames,
+    firstHeldMs: firstHeld && firstHeld.at - pressedAt,
+    shownFrame: shown.frameIndex,
+    movedFrames: firstHeld ? shown.frameIndex - firstHeld.frameIndex : 0,
+    letGoMs: letGo && letGo.at - releasedAt,
+    glideMs: lastHeld ? lastHeld.at - releasedAt : 0,
+    onwardMs:
+      moved && ((moved.frameIndex - shown.frameIndex) / run.sampleRate) * 1000,
+    playsAtEnd: release.playsAtEnd,
+    off: getViewsOff(run),
+  };
+};
+
+export type GestureResult = ReturnType<typeof analyzeGesture>;
