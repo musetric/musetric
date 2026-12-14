@@ -2,12 +2,25 @@ import {
   createHeldPlayheadValue,
   createPlayheadPresenter,
   extrapolatePlayhead,
+  type PlayheadBounds,
   type PlayheadValue,
 } from '@musetric/transport';
 import { type PlayerPort, playheadChannel } from './protocol.cross.js';
 
 export const readEpochMs = (): number =>
   performance.timeOrigin + performance.now();
+
+export type SoundGap = {
+  outputFrame: number;
+  offsetBefore: number;
+  offsetAfter?: number;
+};
+
+const isToldAfter = (line: PlayheadValue, gap: SoundGap) =>
+  line.outputOffset !== undefined &&
+  gap.offsetAfter !== undefined &&
+  Math.abs(line.outputOffset - gap.offsetAfter) <
+    Math.abs(line.outputOffset - gap.offsetBefore);
 
 export type SentStop = {
   command: number;
@@ -17,10 +30,16 @@ export type SentStop = {
 export type Playhead = {
   connect: (port: PlayerPort) => void;
   awaitStop: (stop: SentStop) => void;
+  followGap: (gap: SoundGap) => void;
   read: () => PlayheadValue;
   readFrameIndex: () => number;
   readFrameIndexAt: (epochMs: number) => number;
   writeFrameIndex: (frameIndex: number, revision: number) => void;
+};
+
+type Heard = {
+  line: PlayheadValue;
+  bounds?: PlayheadBounds;
 };
 
 export const createPlayhead = (
@@ -32,12 +51,28 @@ export const createPlayhead = (
   let told = false;
   let toldCommand = 0;
   let stop: SentStop | undefined = undefined;
+  let gap: SoundGap | undefined = undefined;
+  let gapPassed = false;
   const presenter = createPlayheadPresenter(sampleRate);
 
   const holdAtStop = (epochMs: number) =>
     stop && toldCommand < stop.command
       ? Math.min(epochMs, stop.soundingUntilMs)
       : epochMs;
+
+  const hear = (): Heard => {
+    if (!gap) {
+      return { line: value };
+    }
+    const { outputFrame, offsetAfter } = gap;
+    if (offsetAfter === undefined) {
+      return { line: value, bounds: { toOutputFrame: outputFrame } };
+    }
+    return {
+      line: gapPassed ? value : { ...value, outputOffset: offsetAfter },
+      bounds: { fromOutputFrame: outputFrame },
+    };
+  };
 
   return {
     connect: (port) => {
@@ -46,6 +81,7 @@ export const createPlayhead = (
       told = false;
       toldCommand = 0;
       stop = undefined;
+      gap = undefined;
       playheadChannel.inbound(port).bindHandlers({
         publish: (message) => {
           observe?.(message);
@@ -53,6 +89,7 @@ export const createPlayhead = (
           if (message.revision >= value.revision) {
             value = message;
             told = true;
+            gapPassed ||= gap !== undefined && isToldAfter(value, gap);
           }
         },
       });
@@ -60,10 +97,19 @@ export const createPlayhead = (
     awaitStop: (next) => {
       stop = next;
     },
+    followGap: (next) => {
+      gap = next;
+      gapPassed = isToldAfter(value, next);
+    },
     read: () => value,
-    readFrameIndex: () => presenter.present(value, holdAtStop(readEpochMs())),
-    readFrameIndexAt: (epochMs) =>
-      extrapolatePlayhead(value, holdAtStop(epochMs), sampleRate),
+    readFrameIndex: () => {
+      const { line, bounds } = hear();
+      return presenter.present(line, holdAtStop(readEpochMs()), bounds);
+    },
+    readFrameIndexAt: (epochMs) => {
+      const { line, bounds } = hear();
+      return extrapolatePlayhead(line, holdAtStop(epochMs), sampleRate, bounds);
+    },
     writeFrameIndex: (frameIndex, revision) => {
       if (told && revision === value.revision) {
         return;

@@ -77,17 +77,22 @@ const getBarTimes = (time: number, timing: LoopTiming): LoopTimes => {
   return { from: downbeats[firstBar], to: lastBar };
 };
 
+export const getLoopOfLine = (
+  subtitle: readonly api.subtitle.Segment[],
+  index: number,
+  timing: LoopTiming,
+): EngineRange =>
+  toLoopRange(getLineTimes(subtitle, index, timing.duration), timing);
+
 export const getLoopAtTime = (
   subtitle: readonly api.subtitle.Segment[],
   time: number,
   timing: LoopTiming,
 ): EngineRange => {
   const index = getSubtitleActiveSegmentIndex(subtitle, time);
-  const times =
-    index < subtitle.length
-      ? getLineTimes(subtitle, index, timing.duration)
-      : getBarTimes(time, timing);
-  return toLoopRange(times, timing);
+  return index < subtitle.length
+    ? getLoopOfLine(subtitle, index, timing)
+    : toLoopRange(getBarTimes(time, timing), timing);
 };
 
 export type SubtitleWordRef = {
@@ -102,7 +107,7 @@ export const isWordBefore = (a: SubtitleWordRef, b: SubtitleWordRef) =>
   a.segmentIndex < b.segmentIndex ||
   (a.segmentIndex === b.segmentIndex && a.wordIndex < b.wordIndex);
 
-const getWord = (
+export const getWord = (
   subtitle: readonly api.subtitle.Segment[],
   ref: SubtitleWordRef,
 ): api.subtitle.Word => subtitle[ref.segmentIndex].words[ref.wordIndex];
