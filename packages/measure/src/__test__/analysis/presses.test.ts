@@ -7,7 +7,6 @@ const sampleRate = 48000;
 const toFrame = (seconds: number) => Math.round(seconds * sampleRate);
 
 type Step = [press: string, cursorSeconds: number, toSeconds?: number];
-type Piece = [fromSeconds: number, toSeconds: number];
 
 const createStep = (step: Step, index: number): PressesRun['pressed'][0] => {
   const [press, cursorSeconds, toSeconds] = step;
@@ -18,6 +17,8 @@ const createStep = (step: Step, index: number): PressesRun['pressed'][0] => {
     toFrame: toSeconds === undefined ? undefined : toFrame(toSeconds),
   };
 };
+
+type Piece = [fromSeconds: number, toSeconds: number];
 
 const createPiece = (piece: Piece): PressesRun['pieces'][0] => {
   const [fromSeconds, toSeconds] = piece;
