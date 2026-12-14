@@ -24,6 +24,8 @@ import { VisualizationCursor } from '../visualization/VisualizationCursor.js';
 import { VisualizationTimeline } from '../visualization/VisualizationTimeline.js';
 import { TrackLabel } from '../waveform/TrackLabel.js';
 
+const chordLaneGap = 4;
+
 const noteNamesInset = 16;
 
 const leadBandTop = `calc(50% + ${stackedLaneGap / 2}px)`;
@@ -33,6 +35,7 @@ const loopControlsBottom = 64;
 export const ProjectSpectrogramVisualization: FC = () => {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
+  const cursorAreaRef = useRef<HTMLDivElement>(null);
   const spectrogramAreaRef = useRef<HTMLDivElement>(null);
   const emptyRecordingName = useEngineStore((state) => {
     const active = getActiveRecording(state);
@@ -63,12 +66,13 @@ export const ProjectSpectrogramVisualization: FC = () => {
       }}
     >
       <Box
+        ref={cursorAreaRef}
         sx={{
           display: 'grid',
           gridTemplateRows: chordsOpen
             ? 'auto minmax(0, 1fr)'
             : 'minmax(0, 1fr)',
-          rowGap: 1,
+          rowGap: `${chordLaneGap}px`,
           position: 'relative',
           minHeight: 0,
         }}
@@ -156,8 +160,12 @@ export const ProjectSpectrogramVisualization: FC = () => {
               )}
             </>
           )}
+          <VisualizationCursor
+            mode='spectrogram'
+            top={chordsOpen ? -(chordLaneHeight + chordLaneGap) : 0}
+            dragAreaRef={cursorAreaRef}
+          />
         </Box>
-        <VisualizationCursor mode='spectrogram' />
       </Box>
       <VisualizationTimeline />
       <Box
