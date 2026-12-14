@@ -25,7 +25,7 @@ import {
   findProgressInput,
   findSpectrogram,
   findTracks,
-  readActiveLineEnd,
+  readNextScroll,
   readProgressRatio,
   readTouchedWords,
   readTracksRatio,
@@ -223,20 +223,20 @@ const openLoop = async (engine: Engine, input: InputBridge['send']) => {
   await wait(playMs);
 };
 
-const lineMs = 20000;
-const lineLeadSeconds = 0.05;
+const scrollWaitMs = 20000;
+const scrollLeadSeconds = 0.05;
 
-const waitForLineEnd = async (engine: Engine) => {
-  const ends = await waitUntil(() => {
-    const end = readActiveLineEnd();
-    if (end === undefined) {
+const waitForScroll = async (engine: Engine) => {
+  const scrolls = await waitUntil(() => {
+    const at = readNextScroll();
+    if (at === undefined) {
       return false;
     }
-    const left = end - engine.position.read() / engine.opened.sampleRate;
-    return left > 0 && left <= lineLeadSeconds;
-  }, lineMs);
-  if (!ends) {
-    throw new Error('No line of the lyrics ended');
+    const left = at - engine.position.read() / engine.opened.sampleRate;
+    return left > 0 && left <= scrollLeadSeconds;
+  }, scrollWaitMs);
+  if (!scrolls) {
+    throw new Error('The lyrics scrolled to no line');
   }
 };
 
@@ -261,7 +261,7 @@ const play = async (
     }
     const before = readView(engine);
     if (gesture.place === 'wordAtLineEnd') {
-      await waitForLineEnd(engine);
+      await waitForScroll(engine);
     }
     const box = findPlace(engine, gesture.place);
     await input(toInput(gesture.action, box));

@@ -139,12 +139,23 @@ export const readWords = (): ShownWord[] =>
     ];
   });
 
-export const readActiveLineEnd = (): number | undefined => {
-  const words = document.querySelectorAll<HTMLElement>(
-    '[data-subtitle-segment-status="active"] [data-subtitle-word-end]',
+const isBelowMiddle = (line: Element, list: Element) => {
+  const { top, height } = toBox(list);
+  return toBox(line).top > top + height / 2;
+};
+
+export const readNextScroll = (): number | undefined => {
+  const next = document.querySelector(
+    '[data-subtitle-segment-status="active"] + [data-subtitle-segment-index]',
   );
-  const end = [...words].at(-1)?.dataset.subtitleWordEnd;
-  return end === undefined ? undefined : Number(end);
+  const list = next?.parentElement;
+  if (!next || !list || !isBelowMiddle(next, list)) {
+    return undefined;
+  }
+  const words = next.previousElementSibling?.querySelectorAll<HTMLElement>(
+    '[data-subtitle-word-end]',
+  );
+  return Number([...(words ?? [])].at(-1)?.dataset.subtitleWordEnd);
 };
 
 const toSpan = (words: ShownWord[], sampleRate: number): GestureSpan => ({
