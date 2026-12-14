@@ -14,6 +14,11 @@ export type PlayheadValue = {
   loop?: PlayheadLoop;
 };
 
+export type PlayheadBounds = {
+  fromOutputFrame?: number;
+  toOutputFrame?: number;
+};
+
 export const isStartHeard = (value: PlayheadValue) =>
   value.outputFrame > value.startOutputFrame;
 

@@ -205,6 +205,7 @@ export const createSeam = async (
     keepRunning: () => noop,
     rests: () => false,
     changeOutput: noop,
+    readStand: () => undefined,
     attach: noop,
   };
   const startRecordingStream: EngineProject['startRecordingStream'] = (
@@ -269,6 +270,7 @@ export const createSeam = async (
       });
     },
     onStopSent: noop,
+    onSoundGap: noop,
     rebuildOutput: async () => {
       rebuilds += 1;
       return Promise.resolve();

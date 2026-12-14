@@ -14,7 +14,7 @@ import { createEngineCommandQueue } from './commandQueue.js';
 import { createHeldLoopTries } from './heldLoopTries.js';
 import { createEnginePlayerLoop, type EnginePlayerLoop } from './loop.js';
 import { createEnginePlayback, type EnginePlayback } from './playback.js';
-import { type SentStop } from './playhead.cross.js';
+import { type SentStop, type SoundGap } from './playhead.cross.js';
 import { type EnginePositionWriter } from './position.js';
 import { createPressPlay, createPressRecord, type Press } from './pressPlay.js';
 import { type PlayerWindow } from './protocol.cross.js';
@@ -65,6 +65,7 @@ export type CreateEnginePlayerOptions = {
   connect: () => Promise<EnginePlayerPorts>;
   requestTarget?: (window: PlayerWindow) => void;
   onStopSent: (stop: SentStop) => void;
+  onSoundGap: (gap: SoundGap) => void;
   rebuildOutput: () => Promise<void>;
   onOutputBroke: (sinceMs: number) => void;
   tap?: ProtocolTap;
@@ -138,6 +139,7 @@ export const createEnginePlayer = (
       tap: options.tap,
       applyMotion: session.applyMotion,
       onStopSent: options.onStopSent,
+      onSoundGap: options.onSoundGap,
       onSystemSeek: requestTarget,
       onOutputBroke: options.onOutputBroke,
       onRecordingPassStarted: () => {
