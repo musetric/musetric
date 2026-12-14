@@ -854,7 +854,7 @@ mod tests {
         assert!(step.abs() < BACK, "the song's clock steps by {step} frames");
     }
 
-    fn rest_and_play<S: Scene>(delay: f64) {
+    fn rest_and_play<S: Scene>(delay: f64, starts_early: f64) {
         let stage = S::stage();
         let from = now_ms();
         let (native, seen) = start::<S>(delay);
@@ -863,6 +863,7 @@ mod tests {
         remote.pause().expect("the pause is sent");
         let first = Arc::clone(&locked(&stage.streams)[0]);
         wait_until("the output is closed", || locked(&first).lost.is_finite());
+        *locked(&stage.starts_early) = starts_early;
         thread::sleep(Duration::from_millis(300));
         assert_eq!(stage.opened(), 1);
         let pressed = now_ms();
@@ -918,14 +919,14 @@ mod tests {
 
     #[test]
     fn closes_the_output_after_its_last_sound_and_keeps_the_cursor_with_the_next() {
-        rest_and_play::<Resting>(DELAY);
+        rest_and_play::<Resting>(DELAY, 0.0);
     }
 
     scene!(Distant, Some(Duration::ZERO));
 
     #[test]
     fn closes_the_output_after_its_last_sound_where_it_is_heard_much_later() {
-        rest_and_play::<Distant>(9.0 * DELAY);
+        rest_and_play::<Distant>(9.0 * DELAY, 0.0);
     }
 
     scene!(
@@ -936,8 +937,7 @@ mod tests {
 
     #[test]
     fn starts_the_cursor_with_the_sound_though_the_first_positions_after_a_rest_are_early() {
-        *locked(&Early::stage().starts_early) = EARLY;
-        rest_and_play::<Early>(2.0 * DELAY);
+        rest_and_play::<Early>(2.0 * DELAY, EARLY);
     }
 
     scene!(Nearer, None, Duration::from_millis(200));
