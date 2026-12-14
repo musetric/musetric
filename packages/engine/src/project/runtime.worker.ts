@@ -1,7 +1,7 @@
 import { initSync } from '@musetric/dsp/stretch';
 import { type MessagePortLike } from '@musetric/utils/cross/messagePort';
 import { loadCapture } from '../audioSession/sampleRing.cross.js';
-import { createAwakeWorker } from '../common/awakeWorker.worker.js';
+import { createAwakeThread } from '../common/awakeThread.cross.js';
 import { createPlayhead } from '../player/playhead.cross.js';
 import { playerDataChannel } from '../player/protocol.cross.js';
 import { type spectrogramDataChannel } from '../spectrogram/protocol.cross.js';
@@ -43,7 +43,7 @@ export const createProjectWorkerRuntime = (
   const { port, spectrogramPort, sampleRate, keepAwake } = options;
   initSync({ module: options.stretchModule });
 
-  const awakeWorker = createAwakeWorker(keepAwake);
+  const awakeThread = createAwakeThread(keepAwake);
 
   const playhead = createPlayhead(sampleRate);
   const livePreview = createLivePreview({
@@ -196,12 +196,12 @@ export const createProjectWorkerRuntime = (
       });
     },
     mount: (message) => {
-      awakeWorker.setActive(true);
+      awakeThread.setActive(true);
       lifetime = new AbortController();
       void openProject(message, lifetime.signal);
     },
     unmount: () => {
-      awakeWorker.setActive(false);
+      awakeThread.setActive(false);
       lifetime.abort();
       loopTries.clear();
       recordingList.clear();
