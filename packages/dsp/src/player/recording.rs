@@ -7,7 +7,7 @@ use super::{
     turns::{Turn, Turns},
 };
 use crate::{
-    join::{self, FADE, SCORES, TAIL_FRAMES},
+    join::{self, FADE, TAIL_FRAMES},
     render::js_round,
     seam::Seam,
 };
@@ -123,7 +123,6 @@ pub(super) struct Recording {
     kept: Vec<f32>,
     tail: Vec<f32>,
     head: Vec<f32>,
-    scores: Vec<f32>,
     run: Run,
     write_offset: f64,
     chunk_offset: f64,
@@ -210,7 +209,6 @@ impl Recording {
             kept: Vec::with_capacity(KEPT_FRAMES),
             tail: Vec::with_capacity(TAIL_FRAMES),
             head: Vec::with_capacity(TAIL_FRAMES),
-            scores: Vec::with_capacity(SCORES),
             run: Run::default(),
             write_offset: 0.0,
             chunk_offset: 0.0,
@@ -369,7 +367,7 @@ impl Recording {
         let tail = mem::take(&mut self.tail);
         let head = mem::take(&mut self.head);
         let wanted = -to_shift((ahead + self.moved) / run.tempo);
-        let lag = join::find_lag(&tail, &head, wanted, &mut self.scores);
+        let lag = join::find_lag(&tail, &head, wanted);
         self.ahead = ahead + shift_to_f64(lag.shift()) * run.tempo;
         for sample in join::blend(&tail, &head, lag) {
             self.write(sample, outbox);

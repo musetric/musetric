@@ -5,7 +5,7 @@ use std::{
 };
 
 use musetric_db::{BoxedError, RecordingPiece, blob_path};
-use musetric_dsp::join::{FADE, SCORES, TAIL_FRAMES, find_lag};
+use musetric_dsp::join::{FADE, TAIL_FRAMES, find_lag};
 use tokio::{
     fs::File,
     io::{AsyncReadExt, AsyncSeekExt},
@@ -139,7 +139,6 @@ pub(crate) async fn find_shift(
     if under[..FADE].iter().all(|sample| *sample == 0.0) {
         return Ok(0);
     }
-    let mut scores = Vec::with_capacity(SCORES);
-    let lag = find_lag(&under[FADE..frames], &head[FADE..frames], 0, &mut scores);
+    let lag = find_lag(&under[FADE..frames], &head[FADE..frames], 0);
     Ok((lag.shift() as f64 * tempo).round() as i64)
 }

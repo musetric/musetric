@@ -1928,6 +1928,49 @@ mod tests {
         }
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        reason = "a test room lasts half a second"
+    )]
+    fn room_run(from: usize, frames: usize) -> Vec<f32> {
+        let hums = [(61.0, 0.0), (97.0, 1.0), (143.0, 4.0), (171.0, 9.0)];
+        (from..from + frames)
+            .map(|frame| {
+                let seconds = frame as f64 / NOTE_RATE;
+                let sound: f64 = hums
+                    .iter()
+                    .map(|(hertz, turned)| {
+                        libm::sin(std::f64::consts::TAU * hertz * seconds + turned)
+                    })
+                    .sum();
+                (0.002 * sound) as f32
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn keeps_a_take_of_a_room_in_place_over_an_earlier_one() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, NOTE_SONG).await;
+        sing(&mut owner, 2_000, &room_run(2_000, 18_000)).await;
+        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
+        restart_take(&mut owner, SECOND_TAKE).await;
+        sing(&mut owner, 6_000, &room_run(9_468, 9_000)).await;
+        commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
+
+        let pieces = stored_pieces(&storage);
+        let starts: Vec<i64> = pieces.iter().map(|piece| piece.song_start_frame).collect();
+        assert_eq!(
+            starts,
+            [2_000, 6_000],
+            "the room stays where it was recorded"
+        );
+    }
+
     #[tokio::test]
     async fn keeps_a_run_that_lands_near_the_start_of_the_song_inside_it() {
         let workspace = Workspace::new();
