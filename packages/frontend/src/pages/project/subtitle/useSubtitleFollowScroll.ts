@@ -1,31 +1,34 @@
 import { type api } from '@musetric/api';
 import { isPlaying, isRecording } from '@musetric/engine';
+import {
+  createFollowScrollController,
+  type FollowScrollController,
+} from '@musetric/interaction';
 import { type RefObject, useCallback, useLayoutEffect, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
+import { getWord } from '../loop/loopRange.js';
 import { moveLoopToWord } from '../loop/moveLoopToWord.js';
 import { type SubtitleCursor } from './subtitleCursor.js';
-import {
-  createSubtitleFollowController,
-  type SubtitleFollowController,
-} from './subtitleFollowController.js';
 import { getSubtitleSeekFrameIndex } from './subtitleSeek.js';
 import { createSubtitleWordDrag } from './subtitleWordDrag.js';
+import { subscribeSubtitleWordTap } from './subtitleWordTap.js';
 
 export const useSubtitleFollowScroll = (
   subtitle: api.subtitle.Segment[],
   subtitleCursor: SubtitleCursor,
   subtitleListRef: RefObject<HTMLDivElement | null>,
 ) => {
-  const controllerRef = useRef<SubtitleFollowController>(undefined);
+  const controllerRef = useRef<FollowScrollController>(undefined);
 
   useLayoutEffect(() => {
     const element = subtitleListRef.current;
     if (!element) return;
 
     const wordDrag = createSubtitleWordDrag(element, subtitle);
-    const controller = createSubtitleFollowController({
+    const controller = createFollowScrollController({
       element,
-      cursor: subtitleCursor,
+      getActiveIndex: () => subtitleCursor.getActiveSegmentIndex(),
+      subscribeActiveIndex: subtitleCursor.subscribeActiveSegmentIndex,
       subscribeSeek: (callback) =>
         engine.seeks.subscribe((seekEvent) => {
           if (
@@ -36,26 +39,31 @@ export const useSubtitleFollowScroll = (
             callback();
           }
         }),
+      locateElement: (index) =>
+        element.querySelector<HTMLElement>(
+          `[data-subtitle-segment-index="${index}"]`,
+        ),
       isMoving: () => {
         const state = engine.store.get();
         return !wordDrag.isActive() && (isPlaying(state) || isRecording(state));
       },
-      seekWord: (wordStart) => {
-        const frameIndex = getSubtitleSeekFrameIndex(
-          wordStart,
-          engine.store.get(),
-        );
-        if (frameIndex === undefined || moveLoopToWord(subtitle, wordStart)) {
-          return;
-        }
-        engine.player.seek(frameIndex, 'subtitle');
-      },
+    });
+    const unsubscribeTap = subscribeSubtitleWordTap(element, (word) => {
+      const frameIndex = getSubtitleSeekFrameIndex(
+        getWord(subtitle, word).start,
+        engine.store.get(),
+      );
+      if (frameIndex === undefined || moveLoopToWord(subtitle, word)) {
+        return;
+      }
+      engine.player.seek(frameIndex, 'subtitle');
     });
     controller.reset();
     controllerRef.current = controller;
 
     return () => {
       controllerRef.current = undefined;
+      unsubscribeTap();
       wordDrag.dispose();
       controller.dispose();
     };

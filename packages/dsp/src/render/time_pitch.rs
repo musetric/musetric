@@ -146,6 +146,27 @@ impl Stretcher {
         }
     }
 
+    fn go_on_after_copy(&mut self, copied: i64, input_frame: i64, fill: Fill<'_>) -> Cursor {
+        self.start = None;
+        let count = self.stream.seek_length();
+        self.clear_input(count);
+        fill(Block {
+            samples: &mut self.input,
+            stride: self.length,
+            offset: copied - input_frame,
+            count,
+        });
+        self.stream.go_on_after_copy(&Planar {
+            samples: &self.input,
+            stride: self.length,
+            frames: count,
+        });
+        Cursor {
+            head: copied + i64::try_from(count).unwrap_or(0),
+            next_input: input_frame,
+        }
+    }
+
     fn feed(&mut self, span: Range<i64>, fill: Fill<'_>) {
         for offset in span.clone().step_by(self.length) {
             let count = usize::try_from(span.end - offset)
@@ -184,6 +205,7 @@ pub struct TimePitch {
     channels: usize,
     stretcher: Option<Stretcher>,
     cursor: Option<Cursor>,
+    copied: Option<i64>,
     taken: Share,
     heard: Share,
     semitones: i32,
@@ -199,6 +221,7 @@ impl TimePitch {
             channels,
             stretcher: None,
             cursor: None,
+            copied: None,
             taken: Share(0.0),
             heard: Share(0.0),
             semitones: 0,
@@ -212,8 +235,14 @@ impl TimePitch {
             stretcher.reset(start);
         }
         self.cursor = None;
+        self.copied = None;
         self.taken = Share(0.0);
         self.heard = Share(0.0);
+    }
+
+    pub fn reset_after_copy(&mut self, copied: i64) {
+        self.reset(Start::AtOnce);
+        self.copied = Some(copied);
     }
 
     pub const fn refill(&mut self) {
@@ -239,9 +268,10 @@ impl TimePitch {
 
     #[must_use]
     pub fn sounding_latency(&self) -> Option<usize> {
+        let goes_on = self.copied.is_some();
         self.stretcher
             .as_ref()
-            .filter(|stretcher| stretcher.sounds() && !self.bypassed())
+            .filter(|stretcher| goes_on || stretcher.sounds() && !self.bypassed())
             .map(|stretcher| stretcher.stream.output_latency())
     }
 
@@ -297,21 +327,24 @@ impl TimePitch {
     }
 
     pub fn follow_turn(&mut self, input_frame: i64, span: i64) {
-        let Some(cursor) = self.cursor else {
-            return;
+        let turned = |next: i64| {
+            let jump = next - input_frame;
+            jump.abs() > CONTINUITY_FRAMES && (jump - span).abs() <= CONTINUITY_FRAMES
         };
-        let jump = cursor.next_input - input_frame;
-        if jump.abs() <= CONTINUITY_FRAMES || (jump - span).abs() > CONTINUITY_FRAMES {
-            return;
+        if self.copied.is_some_and(turned) {
+            self.copied = Some(input_frame);
         }
-        self.cursor = Some(Cursor {
-            head: cursor.head - jump,
-            next_input: input_frame,
-        });
+        if let Some(cursor) = self.cursor.filter(|cursor| turned(cursor.next_input)) {
+            self.cursor = Some(Cursor {
+                head: cursor.head - (cursor.next_input - input_frame),
+                next_input: input_frame,
+            });
+        }
     }
 
     pub fn leave(&mut self) {
         self.cursor = None;
+        self.copied = None;
         if self
             .stretcher
             .as_ref()
@@ -368,8 +401,13 @@ impl TimePitch {
                 offset: 0,
                 count: frames,
             });
+            self.copied = Some(input_frame + i64::try_from(frames).unwrap_or(0));
             return frames;
         }
+        let copied = self
+            .copied
+            .take()
+            .filter(|next| (next - input_frame).abs() <= CONTINUITY_FRAMES);
         let pace = self.pace;
         let taken = self.taken.count(frames, pace.taken);
         let heard = self.heard.count(frames, pace.heard);
@@ -386,7 +424,11 @@ impl TimePitch {
             stretcher.reset(Start::AtOnce);
         }
         stretcher.prepared = false;
-        let cursor = going.unwrap_or_else(|| stretcher.prime(input_frame, pace, fill));
+        let cursor = match (going, copied) {
+            (Some(cursor), _) => cursor,
+            (None, Some(next)) => stretcher.go_on_after_copy(next, input_frame, fill),
+            (None, None) => stretcher.prime(input_frame, pace, fill),
+        };
         stretcher.clear_input(count);
         fill(Block {
             samples: &mut stretcher.input,
