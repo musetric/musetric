@@ -18,7 +18,8 @@ use objc2_core_audio::{
     AudioObjectPropertyListenerProc, AudioObjectPropertyScope, AudioObjectPropertySelector,
     AudioObjectRemovePropertyListener, AudioObjectSetPropertyData,
     kAudioDevicePropertyBufferFrameSize, kAudioDevicePropertyBufferFrameSizeRange,
-    kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency,
+    kAudioDevicePropertyDataSource, kAudioDevicePropertyDeviceIsAlive,
+    kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency,
     kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyStreamConfiguration,
     kAudioDevicePropertyStreams, kAudioDevicePropertyTransportType,
     kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE,
@@ -358,6 +359,14 @@ fn latency_frames(device: Device, stream: AudioObjectID, scope: Scope) -> Result
 pub(super) fn output_latency_frames(device: Device) -> Result<u32, AudioError> {
     let stream = first_stream(device, Scope::Output)?.ok_or(AudioError::Unexpected(NO_OUTPUT))?;
     latency_frames(device, stream, Scope::Output)
+}
+
+pub fn input_source(device: Device) -> Result<u32, AudioError> {
+    read(
+        device,
+        address(kAudioDevicePropertyDataSource, Scope::Input),
+        None,
+    )
 }
 
 pub struct InputFormat {
