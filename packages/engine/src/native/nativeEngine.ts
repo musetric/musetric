@@ -27,7 +27,7 @@ export const createNativeEngineParts = (
     hearThroughEngine: (system, listeners) =>
       createNativeEngineAudioSession(system, bridge, sampleRate, listeners),
     createCalibration: () => createNativeCalibration(bridge),
-    monitoring: readDesktopSystem() === undefined ? bridge : 'notOnThisDevice',
+    monitoring: readDesktopSystem() === undefined ? bridge : 'notOnComputer',
     requestTarget: (target) => {
       bridge.target(target.frameIndex, target.loop).catch((error: unknown) => {
         console.error('The native engine did not take the target', error);

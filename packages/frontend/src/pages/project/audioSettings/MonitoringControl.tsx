@@ -11,12 +11,14 @@ import {
   Typography,
 } from '@mui/material';
 import {
+  getLateVoiceMs,
   isMonitoring,
   isRecording,
   type MonitoringOutput,
   type MonitoringRefusal,
   type MonitoringState,
   type MonitoringUnavailable,
+  mostVoiceDelayMs,
 } from '@musetric/engine';
 import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -78,14 +80,27 @@ const useRefusalText = () => {
   };
 };
 
+const useComputerText = () => {
+  const { t } = useTranslation();
+  const lateMs = useEngineStore((state) =>
+    getLateVoiceMs(state, engine.opened.sampleRate),
+  );
+  return () =>
+    lateMs === undefined
+      ? t('pages.project.audioSettings.monitoring.unavailable.computer')
+      : t('pages.project.audioSettings.monitoring.unavailable.computerLate', {
+          value: lateMs,
+          most: mostVoiceDelayMs,
+        });
+};
+
 const useStatusText = (monitoring: MonitoringState): string | undefined => {
   const { t } = useTranslation();
   const describeRefusal = useRefusalText();
   const unavailable: Record<MonitoringUnavailable, () => string> = {
     needsApp: () =>
       t('pages.project.audioSettings.monitoring.unavailable.needsApp'),
-    notOnThisDevice: () =>
-      t('pages.project.audioSettings.monitoring.unavailable.notOnThisDevice'),
+    notOnComputer: useComputerText(),
   };
   if (monitoring.status === 'unavailable') {
     return unavailable[monitoring.reason]();
