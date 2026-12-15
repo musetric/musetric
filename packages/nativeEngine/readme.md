@@ -539,9 +539,12 @@ mask (API 32), then a shared one with a count of two channels, and last the same
 without low latency. On the speaker, power saving is the system's deep buffer,
 the one path that carries the maker's processing of the speaker; the paths of low
 latency leave it out, and the speaker plays a song quieter than other players do.
-The deep buffer costs about 70 ms more between the stream and the sound on the
-OnePlus 9RT and 140 ms on the Galaxy S24 Ultra. On any other output the stream of
-power saving is closed before it starts, and the next attempt opens.
+The deep buffer costs about 0.2 s more between the stream and the sound, as a
+microphone in the room hears it: 217 ms on the OnePlus 9RT and 195 ms on the
+Galaxy S24 Ultra. `Granted` says such a stream is `processed`, so the page keeps
+the calibration of the speaker apart from the one of its fast path. On any other
+output the stream of power saving is closed before it starts, and the next
+attempt opens.
 A stream starts with at least 6 ms of buffer, at least two bursts: the Galaxy S24
 Ultra wakes its audio thread up to 5.5 ms late now and then, which the two
 bursts of 2 ms of its MMAP stream did not cover.
