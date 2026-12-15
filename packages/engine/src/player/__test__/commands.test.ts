@@ -50,6 +50,20 @@ describe('the commands of the player', () => {
     expect(isPlaying(seam.store.get())).toBe(false);
   });
 
+  it('starts the song only once the output tells where its sound is heard', async () => {
+    const seam = await open();
+    const reading = Promise.withResolvers<void>();
+    seam.outputClock.whenRead = async () => reading.promise;
+    const playing = seam.player.play();
+    await seam.run(quantaOfSeconds(0.2));
+    expect(seam.toWorklet).not.toContain('play');
+
+    reading.resolve();
+    await playing;
+    expect(seam.toWorklet).toContain('play');
+    expect(isPlaying(seam.store.get())).toBe(true);
+  });
+
   it('fails a take whose output does not wake and says the sound stopped', async () => {
     const seam = await open();
     const errors = vi

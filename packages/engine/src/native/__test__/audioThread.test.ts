@@ -43,6 +43,7 @@ it('answers a command without a task of the event loop, which a frozen page does
       read: () => undefined,
       subscribe: () => () => undefined,
       whenSettled: silent,
+      whenRead: silent,
       wake: silent,
       setActive: () => undefined,
       keepRunning: () => () => undefined,

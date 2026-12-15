@@ -303,6 +303,7 @@ export const createEnginePlayback = (
     play: async (pauses) => {
       await outputClock.wake();
       await audioOutput.play();
+      await outputClock.whenRead();
       if (failed) {
         return false;
       }

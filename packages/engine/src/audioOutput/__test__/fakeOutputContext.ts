@@ -18,6 +18,7 @@ export const createFakeContext = (quantum = 0) => {
   let reporting = true;
   let outputLatency = 0.05;
   let lateStateEvents = false;
+  let callbackMs: number | undefined = undefined;
   let standing:
     { elapsed: number; timestamp: AudioTimestamp | undefined } | undefined =
     undefined;
@@ -61,15 +62,23 @@ export const createFakeContext = (quantum = 0) => {
     state = 'running';
     emitState();
   };
-  const readTimestamp = (): AudioTimestamp =>
-    reporting
-      ? {
-          contextTime: reportContextTime
-            ? reportContextTime(readRenderedTime(), performance.now())
-            : readRenderedTime() - heardDelay,
-          performanceTime: performance.now(),
-        }
-      : { contextTime: 0, performanceTime: 0 };
+  const readTimestamp = (): AudioTimestamp => {
+    if (!reporting) {
+      return { contextTime: 0, performanceTime: 0 };
+    }
+    const nowMs = performance.now();
+    const performanceTime =
+      callbackMs === undefined || state !== 'running'
+        ? nowMs
+        : nowMs - ((nowMs - runStartMs) % callbackMs);
+    const renderedTime = readRenderedTime() - (nowMs - performanceTime) / 1000;
+    return {
+      contextTime: reportContextTime
+        ? reportContextTime(renderedTime, performanceTime)
+        : renderedTime - heardDelay,
+      performanceTime,
+    };
+  };
   const context = fake<AudioContext>({
     get state() {
       return state;
@@ -108,6 +117,9 @@ export const createFakeContext = (quantum = 0) => {
     },
     deferStateEvents: () => {
       lateStateEvents = true;
+    },
+    tellOncePer: (ms: number) => {
+      callbackMs = ms;
     },
     setReporting: (next: boolean) => {
       reporting = next;

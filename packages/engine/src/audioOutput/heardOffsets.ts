@@ -1,10 +1,28 @@
 import { isWithinSpread, median, pushWithin } from './clockReadings.es.js';
 import { type Heard } from './outputClockBasis.js';
-import { readClockOffset } from './outputTimestamp.js';
+import { readClockOffset, readReportedOffsets } from './outputTimestamp.js';
 
 export const sampleWindow = 15;
 export const refillCount = 6;
 export const timestampMoveSeconds = 0.005;
+const startupSampleSpacingMs = 3;
+export const startupSampleDelaysMs = Array.from(
+  { length: sampleWindow },
+  (_, index) => index * startupSampleSpacingMs,
+);
+
+export const isToldElsewhere = async (
+  readContext: () => AudioContext,
+  readOffset: () => number | undefined,
+) => {
+  const told = await readReportedOffsets(readContext, startupSampleDelaysMs);
+  const offset = readOffset();
+  return (
+    offset !== undefined &&
+    told.length >= refillCount &&
+    Math.abs(median(told) - offset) > timestampMoveSeconds
+  );
+};
 
 export type HeardOffsets = {
   push: (heard: Heard) => boolean;

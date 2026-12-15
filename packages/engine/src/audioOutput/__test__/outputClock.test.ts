@@ -237,3 +237,79 @@ describe('engine output clock', () => {
     expectHeard(fakeContext, clock.read(), heardDelay);
   });
 });
+
+describe('engine output clock as its output starts', () => {
+  const startDelay = 0.2;
+
+  it('publishes nothing until three timestamps in a row agree, as Chrome of Android tells them up to 130 ms off while its output starts', async () => {
+    const fakeContext = createFakeContext();
+    fakeContext.suspend();
+    fakeContext.tellOncePer(20);
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+    const errors: number[] = [];
+    clock.subscribe((reading) => {
+      errors.push(
+        reading.clockOffset - fakeContext.heardClockOffset(startDelay),
+      );
+    });
+    const startErrors = [0.126, 0.121, 0.03, 0.0096];
+    const startMs = performance.now();
+    fakeContext.report(
+      (renderedTime, nowMs) =>
+        renderedTime -
+        startDelay +
+        (startErrors[Math.floor((nowMs - startMs) / 20)] ?? 0),
+    );
+    let read = false;
+    void clock.whenRead().then(() => {
+      read = true;
+    });
+    fakeContext.resume();
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(read).toBe(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(read).toBe(true);
+    expect(errors.length).toBeGreaterThan(0);
+    for (const error of errors) {
+      expect(Math.abs(error)).toBeLessThan(0.001);
+    }
+  });
+
+  it("takes its first delay from the middle of the output's bursts, as it takes the later ones", async () => {
+    const burst = 1024 / 48_000;
+    const fakeContext = createFakeContext(burst);
+    fakeContext.suspend();
+    fakeContext.tellOncePer(burst * 1000);
+    fakeContext.report((renderedTime) => renderedTime - startDelay);
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+    const delays: number[] = [];
+    clock.subscribe((reading) => {
+      delays.push(reading.renderAhead);
+    });
+    fakeContext.resume();
+
+    await vi.advanceTimersByTimeAsync(3000);
+    const middle = startDelay + burst / 2;
+    expect(Math.abs(delays[0] - middle)).toBeLessThan(burst / 4);
+  });
+
+  it('takes the latencies of an output that tells no timestamp once it has played for a second', async () => {
+    const fakeContext = createFakeContext();
+    fakeContext.suspend();
+    fakeContext.setReporting(false);
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+    fakeContext.resume();
+    let read = false;
+    void clock.whenRead().then(() => {
+      read = true;
+    });
+
+    await vi.advanceTimersByTimeAsync(900);
+    expect(clock.read()).toBeUndefined();
+    expect(read).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(read).toBe(true);
+    expectHeard(fakeContext, clock.read(), fakeContext.context.baseLatency);
+  });
+});

@@ -21,6 +21,7 @@ export type PublishedReading = {
   publish: (reading: OutputClockReading) => void;
   clear: () => void;
   subscribe: (listener: ReadingListener) => () => void;
+  whenPublished: (limitMs: number) => Promise<void>;
 };
 
 export const createPublishedReading = (): PublishedReading => {
@@ -46,6 +47,21 @@ export const createPublishedReading = (): PublishedReading => {
       return () => {
         listeners.delete(listener);
       };
+    },
+    whenPublished: async (limitMs) => {
+      if (published) {
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        let timer: ReturnType<typeof setTimeout> | undefined = undefined;
+        const finish = () => {
+          clearTimeout(timer);
+          listeners.delete(finish);
+          resolve();
+        };
+        timer = setTimeout(finish, limitMs);
+        listeners.add(finish);
+      });
     },
   };
 };

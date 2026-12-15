@@ -1,10 +1,11 @@
 import { median, pushWithin } from './clockReadings.es.js';
 import { createClockStall } from './clockStall.cross.js';
+import { createFirstReading } from './firstReading.js';
 import {
   createHeardOffsets,
-  refillCount,
+  isToldElsewhere,
   sampleWindow,
-  timestampMoveSeconds,
+  startupSampleDelaysMs,
 } from './heardOffsets.js';
 import {
   type Heard,
@@ -18,7 +19,6 @@ import { createOutputHold } from './outputHold.js';
 import { createOutputRender } from './outputRender.js';
 import { createOutputRest, resumeLimitMs } from './outputRest.js';
 import { createOutputStand } from './outputStand.js';
-import { readReportedOffsets } from './outputTimestamp.js';
 import {
   createPublishedReading,
   type OutputClockReading,
@@ -27,11 +27,6 @@ import {
 const sampleIntervalMs = 100;
 const refillIntervalMs = 20;
 const restObserveMs = 500;
-const startupSampleSpacingMs = 3;
-const startupSampleDelaysMs = Array.from(
-  { length: sampleWindow },
-  (_, index) => index * startupSampleSpacingMs,
-);
 const settleMs = 1000;
 const stallMs = 500;
 
@@ -39,6 +34,7 @@ export type EngineOutputClock = {
   read: () => OutputClockReading | undefined;
   subscribe: (listener: (reading: OutputClockReading) => void) => () => void;
   whenSettled: () => Promise<void>;
+  whenRead: () => Promise<void>;
   wake: () => Promise<void>;
   setActive: (active: boolean) => void;
   keepRunning: () => () => void;
@@ -107,14 +103,12 @@ export const createEngineOutputClock = (
     releaseHeld();
   };
 
-  const pushRenderAhead = (renderAhead: number, settled: boolean) => {
+  const pushRenderAhead = (aheads: number[], settled: boolean) => {
     const held = hold.read();
     if (settled || held || !published.read()) {
-      pushWithin(
-        renderAheads,
-        held ? held.renderAhead : renderAhead,
-        sampleWindow,
-      );
+      for (const ahead of aheads) {
+        pushWithin(renderAheads, held ? held.renderAhead : ahead, sampleWindow);
+      }
     }
     return renderAheads.length > 0
       ? Math.max(0, median(renderAheads))
@@ -158,6 +152,14 @@ export const createEngineOutputClock = (
     }
   };
 
+  const readSettlingMs = () =>
+    runningSinceMs === undefined
+      ? settleMs
+      : Math.max(0, settleMs - (performance.now() - runningSinceMs));
+  const first = createFirstReading(published, () =>
+    byTimestamp ? readSettlingMs() : 0,
+  );
+
   const sample = () => {
     if (context.state !== 'running') {
       return;
@@ -178,12 +180,15 @@ export const createEngineOutputClock = (
     if (!stand.passes(context.currentTime, trusted, nowMs)) {
       return;
     }
+    const aheads = first.read(heard, context.currentTime, nowMs);
+    if (!aheads) {
+      first.sampleSoon(sample);
+      return;
+    }
+    const renderAhead = median(aheads);
     stand.allow();
     reportedLatency = readReportedLatency(context) ?? reportedLatency;
     standing = heard.standing;
-    const renderAhead =
-      context.currentTime -
-      (heard.contextTime + (nowMs - heard.performanceMs) / 1000);
     if (hearDoubt(renderAhead, heard, nowMs)) {
       return;
     }
@@ -201,7 +206,7 @@ export const createEngineOutputClock = (
     ) {
       releaseHeld();
     }
-    const delay = pushRenderAhead(renderAhead, offsets.push(heard));
+    const delay = pushRenderAhead(aheads, offsets.push(heard));
     if (delay === undefined) {
       return;
     }
@@ -226,29 +231,19 @@ export const createEngineOutputClock = (
   const outputRest = createOutputRest(
     () => context,
     async () => {
-      if (!byTimestamp || hold.read()) {
-        return;
-      }
-      const told = await readReportedOffsets(
-        () => context,
-        startupSampleDelaysMs,
-      );
-      const last = published.read();
       if (
-        last &&
-        told.length >= refillCount &&
-        Math.abs(median(told) - last.clockOffset) > timestampMoveSeconds
+        byTimestamp &&
+        !hold.read() &&
+        (await isToldElsewhere(
+          () => context,
+          () => published.read()?.clockOffset,
+        ))
       ) {
         forgetOutput();
         readBurst();
       }
     },
   );
-
-  const readSettlingMs = () =>
-    runningSinceMs === undefined
-      ? settleMs
-      : Math.max(0, settleMs - (performance.now() - runningSinceMs));
 
   const isResting = () =>
     !active &&
@@ -303,6 +298,7 @@ export const createEngineOutputClock = (
     }
     contextOffset.clear();
     doubt.forget();
+    first.forget();
     stand.forbid();
     render.restart(context.currentTime);
     if (!running) {
@@ -345,6 +341,7 @@ export const createEngineOutputClock = (
       }
       sample();
     },
+    whenRead: first.whenRead,
     wake: async () => {
       if (await outputRest.resume()) {
         stall.restart(performance.now());

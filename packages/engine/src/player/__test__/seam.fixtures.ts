@@ -63,6 +63,7 @@ export type Seam = {
   fromWorklet: string[];
   microphone: Microphone;
   failWake: (failure: Error) => void;
+  outputClock: EngineOutputClock;
   onPostToWorklet: (type: string, hook: PostHook) => void;
   onPostFromWorklet: (type: string, hook: PostHook) => void;
   injectFault: (fault: EngineFault) => void;
@@ -199,6 +200,7 @@ export const createSeam = async (
     read: () => undefined,
     subscribe: () => noop,
     whenSettled: async () => Promise.resolve(),
+    whenRead: async () => Promise.resolve(),
     wake: async () =>
       wakeFailure ? Promise.reject(wakeFailure) : Promise.resolve(),
     setActive: noop,
@@ -341,6 +343,7 @@ export const createSeam = async (
     failWake: (failure) => {
       wakeFailure = failure;
     },
+    outputClock,
     onPostToWorklet: (type, hook) => {
       onPostToWorklet(type, hook);
     },
