@@ -21,6 +21,7 @@ import { RealtimeNotice } from './RealtimeNotice.js';
 import { RecordingDeleteDialog } from './recording/RecordingDeleteDialog.js';
 import { RecordingListPicker } from './recording/RecordingListPicker.js';
 import { subscribeTakeInterruptions } from './recording/subscribeTakeInterruptions.js';
+import { TakeBackgroundNotice } from './recording/TakeBackgroundNotice.js';
 import { TakeLostNotice } from './recording/TakeLostNotice.js';
 import { TakeRefusedNotice } from './recording/TakeRefusedNotice.js';
 import { UnsavedTakes } from './recording/UnsavedTakes.js';
@@ -43,6 +44,9 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
     (state) => state.takeRefusal !== undefined,
   );
   const takeLost = useEngineStore((state) => state.takeLostSeconds > 0);
+  const takeEndedInBackground = useProjectStore(
+    (state) => state.takeEndedInBackground,
+  );
   const calibrationOutputChange = useProjectStore(
     (state) => state.calibrationOutputChange,
   );
@@ -80,6 +84,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
       >
         <Stack sx={{ gap: 1 }}>
           <RealtimeNotice />
+          {takeEndedInBackground && <TakeBackgroundNotice />}
           {takeRefused && <TakeRefusedNotice />}
           {takeLost && <TakeLostNotice />}
           <UnsavedTakes />
