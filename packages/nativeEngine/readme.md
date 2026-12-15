@@ -578,7 +578,13 @@ default when it opens, at the smallest period `IAudioClient3` gives, then, where
 the device mixes at another rate or another count of channels, with the system's
 own conversion. Each attempt asks for the raw mode, which leaves out the effects of
 the device's driver; where the device refuses it, the attempt opens the usual
-stream and says so in the log, and the path it reports names the mode. Windows has
+stream and says so in the log, and the path it reports names the mode. A speaker
+whose usual mode carries effects that its raw mode lacks opens in the usual mode
+(`wasapi/speaker.rs`): a laptop's own speakers are tuned by the maker with those
+effects, and without them they play a song quieter than other players do. A
+speaker is an output whose form factor says so, and the effects are those that
+Windows lists for each mode; an interface whose output carries the same in both,
+as a USB one, and headphones stay raw. Windows has
 no words for the codes of the audio client, so the reason of a failure names the
 code and says what it means (`wasapi/failure.rs`). Its audio
 thread runs as "Pro Audio" of the multimedia scheduler, wakes once a period and
