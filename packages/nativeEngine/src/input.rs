@@ -183,10 +183,25 @@ struct Stood {
     since: Instant,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Default)]
 struct Outrun {
-    since: Instant,
+    since: Option<Instant>,
     lasted: Duration,
+}
+
+impl Outrun {
+    fn follow(&mut self, in_time: bool, at: Instant) {
+        if in_time {
+            *self = Self::default();
+            return;
+        }
+        let since = *self.since.get_or_insert(at);
+        self.lasted = at.duration_since(since);
+    }
+
+    fn is_long(&self) -> bool {
+        self.lasted >= OUTRUN_TIME
+    }
 }
 
 struct Listening<I> {
@@ -196,7 +211,7 @@ struct Listening<I> {
     latency_frames: f64,
     moved: Option<Box<dyn FnMut(f64) + Send>>,
     stood: Stood,
-    outrun: Option<Outrun>,
+    outrun: Outrun,
 }
 
 impl<I: Input> Listening<I> {
@@ -228,13 +243,7 @@ impl<I: Input> Listening<I> {
         }
         if let Some(clock) = heard {
             let in_time = output_frames(&clock) + INPUT_LATENCY_FRAMES <= self.latency_frames;
-            self.outrun = (!in_time).then(|| {
-                let since = self.outrun.map_or_else(Instant::now, |before| before.since);
-                Outrun {
-                    since,
-                    lasted: since.elapsed(),
-                }
-            });
+            self.outrun.follow(in_time, Instant::now());
             self.clock.follow(
                 Moment {
                     frame: clock.frame,
@@ -253,7 +262,7 @@ impl<I: Input> Listening<I> {
     }
 
     fn is_outrun(&self) -> bool {
-        self.outrun.is_some_and(|outrun| outrun.lasted >= OUTRUN_TIME)
+        self.outrun.is_long()
     }
 
     fn is_ending(&self) -> bool {
@@ -398,7 +407,7 @@ impl InputThread {
                 frame: f64::NEG_INFINITY,
                 since: Instant::now(),
             },
-            outrun: None,
+            outrun: Outrun::default(),
         })
     }
 
@@ -462,7 +471,7 @@ impl InputThread {
             "the output became slower than the round trip of the microphone, which hears {latency_frames} frames behind the song now"
         );
         listening.latency_frames = latency_frames;
-        listening.outrun = None;
+        listening.outrun = Outrun::default();
         true
     }
 
@@ -521,4 +530,39 @@ fn round_trip(output: &Clock) -> f64 {
 pub(crate) fn output_frames(clock: &Clock) -> f64 {
     let passed = (clock.read_nanos - clock.nanos) as f64 * FRAMES_PER_NANO;
     clock.written - clock.frame - passed
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::Outrun;
+
+    fn followed(readings: &[bool], apart: Duration) -> Outrun {
+        let started = Instant::now();
+        let mut outrun = Outrun::default();
+        let moments = std::iter::successors(Some(started), |at| Some(*at + apart));
+        for (in_time, at) in readings.iter().zip(moments) {
+            outrun.follow(*in_time, at);
+        }
+        outrun
+    }
+
+    #[test]
+    fn takes_an_output_for_slower_after_half_a_second_of_readings_however_seldom() {
+        let every = |ms: u64| Duration::from_millis(ms);
+        assert!(!followed(&[false; 25], every(20)).is_long());
+        assert!(followed(&[false; 26], every(20)).is_long());
+        assert!(!followed(&[false; 5], every(100)).is_long());
+        assert!(followed(&[false; 6], every(100)).is_long());
+        assert!(!followed(&[false], every(1_000)).is_long());
+        assert!(followed(&[false; 2], every(1_000)).is_long());
+    }
+
+    #[test]
+    fn counts_again_after_a_reading_in_time() {
+        let mut readings = [false; 40];
+        readings[20] = true;
+        assert!(!followed(&readings, Duration::from_millis(20)).is_long());
+    }
 }

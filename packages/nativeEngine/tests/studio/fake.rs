@@ -27,7 +27,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 103;
+const STAGES: usize = 102;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
@@ -102,7 +102,6 @@ pub(crate) struct Stage {
     pub(crate) mouths: AtomicI64,
     pub(crate) held_mouth: AtomicI64,
     pub(crate) looks: AtomicU32,
-    pub(crate) look_millis: AtomicU64,
 }
 
 pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
@@ -152,7 +151,6 @@ impl Stage {
             mouths: AtomicI64::new(0),
             held_mouth: AtomicI64::new(0),
             looks: AtomicU32::new(0),
-            look_millis: AtomicU64::new(0),
         }
     }
 
@@ -536,7 +534,6 @@ impl<const N: usize> Input for Plug<N> {
 
     fn position(&self) -> Option<Captured> {
         STAGE[N].looks.fetch_add(1, SeqCst);
-        thread::sleep(Duration::from_millis(STAGE[N].look_millis.load(SeqCst)));
         let captured = STAGE[N].captured();
         let (run, frame) = STAGE[N].number(captured, self.origin);
         (!STAGE[N].unplaced.load(SeqCst)).then(|| Captured {
