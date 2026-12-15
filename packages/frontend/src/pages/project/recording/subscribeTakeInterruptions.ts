@@ -2,14 +2,17 @@ import { isRecording } from '@musetric/engine';
 import { subscribeSystemBack } from '../../../app/systemBack.js';
 import { engine } from '../../../engine/engine.js';
 import { getCalibrationDevice } from '../calibration/calibrationTexts.js';
+import { useProjectStore } from '../store.js';
 
 export const subscribeTakeInterruptions = (): (() => void) => {
+  const { setTakeEndedInBackground } = useProjectStore.getState();
   const stopWhenHidden = () => {
     if (
       document.hidden &&
       isRecording(engine.store.get()) &&
       getCalibrationDevice() !== 'computer'
     ) {
+      setTakeEndedInBackground(true);
       void engine.player.stop();
     }
   };
@@ -23,5 +26,6 @@ export const subscribeTakeInterruptions = (): (() => void) => {
   return () => {
     document.removeEventListener('visibilitychange', stopWhenHidden);
     unsubscribeBack();
+    setTakeEndedInBackground(false);
   };
 };

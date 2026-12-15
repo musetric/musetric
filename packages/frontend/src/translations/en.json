@@ -361,6 +361,7 @@
   "pages.project.spectrum.lanes.showRecording": "Show the recording",
   "pages.project.spectrum.lanes.title": "What the picture shows: {{lanes}}",
   "pages.project.subtitle.currentLine": "Current line",
+  "pages.project.take.background": "The app went to the background, so the take ended there. What you sang until then is kept.",
   "pages.project.take.lost": "The microphone lost part of the take: {{seconds}} s are silent. Everything else is recorded.",
   "pages.project.take.refused.busy": "The take was not recorded: another take or an edit is saving into this recording, or it is no longer the active one.",
   "pages.project.take.refused.ended": "The host ended the take and kept what reached it.",
