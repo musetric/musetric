@@ -532,9 +532,16 @@ call into the platform's interface, and `lib.rs` names it `System`:
   hears the player's load: at rest, the song as it is, or the song stretched,
   which is most of what a callback ever does.
 
-On Android it is `aaudio.rs`: an exclusive stream of low latency with the stereo
-channel mask, which MMAP takes where the system has the mask (API 32), then a
-shared one with a count of two channels, and last the same without low latency.
+On Android it is `aaudio.rs`: first a shared stream of power saving, kept only
+where Android puts it on the built-in speaker, then an exclusive stream of low
+latency with the stereo channel mask, which MMAP takes where the system has the
+mask (API 32), then a shared one with a count of two channels, and last the same
+without low latency. On the speaker, power saving is the system's deep buffer,
+the one path that carries the maker's processing of the speaker; the paths of low
+latency leave it out, and the speaker plays a song quieter than other players do.
+The deep buffer costs about 70 ms more between the stream and the sound on the
+OnePlus 9RT and 140 ms on the Galaxy S24 Ultra. On any other output the stream of
+power saving is closed before it starts, and the next attempt opens.
 A stream starts with at least 6 ms of buffer, at least two bursts: the Galaxy S24
 Ultra wakes its audio thread up to 5.5 ms late now and then, which the two
 bursts of 2 ms of its MMAP stream did not cover.
