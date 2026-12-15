@@ -20,6 +20,7 @@ const HALF_MILLISECOND: f64 = 24.0;
 const SLOW_PAGE: Duration = Duration::from_millis(200);
 const CALIBRATION: usize = 480_000;
 const MOVE: usize = 144_000;
+const SLOW_LOOK: u64 = 150;
 
 fn wait_as_page<const N: usize, T>(
     studio: &Studio<N>,
@@ -140,18 +141,28 @@ fn keeps_a_microphone_without_a_take_beside_an_output_that_became_slower() {
 
 #[test]
 fn answers_with_a_round_trip_that_moved_while_the_microphone_opened() {
-    let studio = Studio::<42>::open();
-    STAGE[42].deaf.store(true, SeqCst);
+    answer_with_a_moved_round_trip::<42>(0);
+}
+
+#[test]
+fn moves_the_round_trip_after_half_a_second_however_seldom_the_microphone_is_read() {
+    answer_with_a_moved_round_trip::<102>(SLOW_LOOK);
+}
+
+fn answer_with_a_moved_round_trip<const N: usize>(look_millis: u64) {
+    let studio = Studio::<N>::open();
+    STAGE[N].deaf.store(true, SeqCst);
+    STAGE[N].look_millis.store(look_millis, SeqCst);
     let microphone = studio.native.microphone();
     let request = studio.request();
-    let opening = thread::spawn(move || microphone.open::<Plug<42>>(request));
+    let opening = thread::spawn(move || microphone.open::<Plug<N>>(request));
     wait_for("the microphone", || {
-        STAGE[42].log().contains(&"microphone opened").then_some(())
+        STAGE[N].log().contains(&"microphone opened").then_some(())
     });
 
-    STAGE[42].slower.store(SLOWER, SeqCst);
+    STAGE[N].slower.store(SLOWER, SeqCst);
     thread::sleep(Duration::from_millis(1_000));
-    STAGE[42].deaf.store(false, SeqCst);
+    STAGE[N].deaf.store(false, SeqCst);
 
     let opened = opening.join().expect("the opening ends");
     let latency_frames = opened.expect("the microphone opens").latency_frames;

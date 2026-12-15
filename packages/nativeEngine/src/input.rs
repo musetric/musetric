@@ -27,7 +27,7 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const RETURN_POLL: Duration = Duration::from_millis(5);
 const ROUND_TRIP_MARGIN_FRAMES: f64 = 7_200.0;
 const INPUT_LATENCY_FRAMES: f64 = 960.0;
-const OUTRUN_READINGS: u32 = 25;
+const OUTRUN_TIME: Duration = Duration::from_millis(500);
 const FRAMES_PER_NANO: f64 = SAMPLE_RATE as f64 / 1e9;
 const POISONED: &str = "the native engine's state is poisoned";
 const CLOSED: &str = "the microphone was closed while it opened";
@@ -183,6 +183,12 @@ struct Stood {
     since: Instant,
 }
 
+#[derive(Clone, Copy)]
+struct Outrun {
+    since: Instant,
+    lasted: Duration,
+}
+
 struct Listening<I> {
     input: I,
     failure: Failure,
@@ -190,7 +196,7 @@ struct Listening<I> {
     latency_frames: f64,
     moved: Option<Box<dyn FnMut(f64) + Send>>,
     stood: Stood,
-    outrun: u32,
+    outrun: Option<Outrun>,
 }
 
 impl<I: Input> Listening<I> {
@@ -222,7 +228,13 @@ impl<I: Input> Listening<I> {
         }
         if let Some(clock) = heard {
             let in_time = output_frames(&clock) + INPUT_LATENCY_FRAMES <= self.latency_frames;
-            self.outrun = if in_time { 0 } else { self.outrun + 1 };
+            self.outrun = (!in_time).then(|| {
+                let since = self.outrun.map_or_else(Instant::now, |before| before.since);
+                Outrun {
+                    since,
+                    lasted: since.elapsed(),
+                }
+            });
             self.clock.follow(
                 Moment {
                     frame: clock.frame,
@@ -240,8 +252,8 @@ impl<I: Input> Listening<I> {
         (self.stood.since.elapsed() >= PATIENCE).then(|| Cut::Microphone(self.describe_silence()))
     }
 
-    const fn is_outrun(&self) -> bool {
-        self.outrun >= OUTRUN_READINGS
+    fn is_outrun(&self) -> bool {
+        self.outrun.is_some_and(|outrun| outrun.lasted >= OUTRUN_TIME)
     }
 
     fn is_ending(&self) -> bool {
@@ -386,7 +398,7 @@ impl InputThread {
                 frame: f64::NEG_INFINITY,
                 since: Instant::now(),
             },
-            outrun: 0,
+            outrun: None,
         })
     }
 
@@ -450,7 +462,7 @@ impl InputThread {
             "the output became slower than the round trip of the microphone, which hears {latency_frames} frames behind the song now"
         );
         listening.latency_frames = latency_frames;
-        listening.outrun = 0;
+        listening.outrun = None;
         true
     }
 
