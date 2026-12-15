@@ -129,10 +129,13 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   UID of the route on iOS, the endpoint's id on Windows and the device's UID on
   macOS. A Bluetooth device's name ends in ` (Bluetooth)`, as Chromium names it, by
   which the page estimates its latency and, when the user chose no microphone,
-  takes another one first. On macOS each input also has its `sourceKind`: built in,
-  Bluetooth, virtual or unknown, by its transport and, for the built-in one, also by
-  its data source, which tells it from a microphone in the headphone jack. The page
-  tells an input without a `sourceKind` by the words in its name. On iOS and macOS
+  takes another one first. On Windows and macOS each input also has its
+  `sourceKind`: built in, Bluetooth, virtual or unknown, on Windows also a wired
+  headset. It comes from the transport on macOS, and on Windows from the bus, where
+  a device made by software is on `ROOT`, and the endpoint's form. A microphone in
+  the headphone jack looks like the built-in one by these, and the data source on
+  macOS and the description of the jack on Windows tell them apart. The page tells
+  an input without a `sourceKind` by the words in its name. On iOS and macOS
   the plugin also reads the permission to record, and `open_microphone` asks for it
   once before the engine opens its microphone; on iOS the plugin opens the app's
   settings too, on macOS the page opens the system's. On Android, Windows and
@@ -184,9 +187,9 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
 - The workspace denies unsafe code, and the app has it only for Windows: `grant` of
   `permission.rs` and `failure` of `dead_page.rs`, since WebView2 sets a permission
   ahead of a request and tells of a dead page only through its COM interface, and
-  `read_bus` of `engine/devices/windows.rs`, which reads the bus of a device. The
-  safe wrappers of CoreAudio and AVFAudio, which have only C and Objective-C
-  interfaces, are `apple/coreaudio.rs` of
+  `endpoint` of `engine/devices/windows.rs`, which reads the bus, the form and the
+  jack of a device. The safe wrappers of CoreAudio and AVFAudio, which have only C
+  and Objective-C interfaces, are `apple/coreaudio.rs` of
   [`musetric-native-engine`](../nativeEngine/readme.md).
 - Each identity has its own port of the embedded host, so that its page keeps
   one origin and with it its local storage: Musetric listens on 47206, Musetric
