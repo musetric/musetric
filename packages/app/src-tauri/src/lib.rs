@@ -236,12 +236,15 @@ fn create_executor_window<R: tauri::Runtime>(
         .additional_browser_args(WEBVIEW2_BROWSER_ARGS);
     #[cfg(not(target_os = "windows"))]
     let builder = WebviewWindowBuilder::new(app, EXECUTOR_WINDOW, url);
-    builder
+    let hidden = builder
         .title(EXECUTOR_TITLE)
         .visible(false)
         .skip_taskbar(true)
-        .background_throttling(BackgroundThrottlingPolicy::Disabled)
-        .build()?;
+        .background_throttling(BackgroundThrottlingPolicy::Disabled);
+    #[cfg(target_os = "windows")]
+    dead_page::watch(&hidden.build()?);
+    #[cfg(not(target_os = "windows"))]
+    hidden.build()?;
     Ok(())
 }
 
