@@ -398,6 +398,7 @@ impl<const N: usize> Output for Speaker<N> {
                 burst_frames: BURST as i32,
                 buffer_frames: BURST as i32,
                 capacity_frames: BURST as i32,
+                processed: false,
             },
             origin,
             stopped,

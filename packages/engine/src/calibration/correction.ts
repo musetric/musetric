@@ -20,17 +20,20 @@ import {
 const routeToleranceSeconds = 0.03;
 
 const isSameRoute = (
-  state: EngineState,
+  state: EngineStoreState,
   outputLatencyFrameCount: number,
+  processed: boolean,
   sampleRate: number,
 ) =>
+  state.outputProcessed === processed &&
   Math.abs(state.outputLatencyFrameCount - outputLatencyFrameCount) <=
-  routeToleranceSeconds * sampleRate;
+    routeToleranceSeconds * sampleRate;
 
 const clearCorrection = (state: EngineStoreState) => {
   state.latencyCorrectionFrameCount = 0;
   state.outputCorrectionFrameCount = undefined;
   state.correctedOutputLatencyFrameCount = undefined;
+  state.correctedOutputProcessed = undefined;
   state.latencySource = 'estimated';
 };
 
@@ -64,11 +67,15 @@ const readKeptOutputCorrection = (
 const findStored = (
   latencyStore: CalibrationLatencyStore,
   devicePairKey: string,
-  state: EngineState,
+  state: EngineStoreState,
   basis: OutputClockBasis | undefined,
 ) => {
   if (basis !== 'quantum') {
-    return latencyStore.find(devicePairKey, state.outputLatencyFrameCount);
+    return latencyStore.find(
+      devicePairKey,
+      state.outputLatencyFrameCount,
+      state.outputProcessed,
+    );
   }
   const latest = latencyStore.findLatest(devicePairKey);
   return latest && toQuantumBasis(latest, state.outputLatencyFloorFrameCount);
@@ -87,6 +94,7 @@ const restoreLatencyState = (
       state.latencyCorrectionFrameCount = stored.latencyCorrectionFrameCount;
       state.outputCorrectionFrameCount = stored.outputCorrectionFrameCount;
       state.correctedOutputLatencyFrameCount = stored.outputLatencyFrameCount;
+      state.correctedOutputProcessed = stored.processed ?? false;
       state.latencySource = stored.source;
     } else {
       clearCorrection(state);
@@ -158,6 +166,7 @@ export const createLatencyCorrection = (
       draft.latencyCorrectionFrameCount = latencyCorrectionFrameCount;
       draft.outputCorrectionFrameCount = outputCorrectionFrameCount;
       draft.correctedOutputLatencyFrameCount = draft.outputLatencyFrameCount;
+      draft.correctedOutputProcessed = draft.outputProcessed;
       draft.latencySource = source;
     });
     sendLatency();
@@ -166,6 +175,7 @@ export const createLatencyCorrection = (
         outputLatencyFrameCount: state.outputLatencyFrameCount,
         latencyCorrectionFrameCount,
         outputCorrectionFrameCount,
+        ...(state.outputProcessed ? { processed: true } : {}),
         source,
       });
     }
@@ -180,7 +190,7 @@ export const createLatencyCorrection = (
     },
   );
   store.subscribe(
-    (state) => state.outputLatencyFrameCount,
+    (state) => `${state.outputLatencyFrameCount} ${state.outputProcessed}`,
     () => {
       const state = store.get();
       const corrected = state.correctedOutputLatencyFrameCount;
@@ -190,10 +200,19 @@ export const createLatencyCorrection = (
         }
         return;
       }
-      if (!isSameRoute(state, corrected, sampleRate)) {
-        store.update(clearCorrection);
-        sendLatency();
+      const processed = state.correctedOutputProcessed ?? false;
+      if (isSameRoute(state, corrected, processed, sampleRate)) {
+        return;
       }
+      store.update(clearCorrection);
+      if (
+        state.outputProcessed !== processed &&
+        state.latencyDevicePairKey !== undefined
+      ) {
+        restore(state.latencyDevicePairKey);
+        return;
+      }
+      sendLatency();
     },
   );
 

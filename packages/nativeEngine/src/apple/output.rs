@@ -102,6 +102,7 @@ impl CoreAudio {
             burst_frames: buffer_frames,
             buffer_frames,
             capacity_frames: route.widest_buffer.min(WIDEST_BUFFER).cast_signed(),
+            processed: false,
         };
         let playing = unit.play(handler);
         #[cfg(target_os = "macos")]

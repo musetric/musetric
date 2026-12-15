@@ -39,6 +39,7 @@ pub struct Clock {
     pub allocations: u32,
     pub buffer_frames: i32,
     pub burst_frames: i32,
+    pub processed: bool,
 }
 
 impl Clock {

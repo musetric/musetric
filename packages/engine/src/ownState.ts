@@ -21,6 +21,8 @@ export type EngineOwnState = {
   motion: PlayerMotion;
   take: EngineTake;
   correctedOutputLatencyFrameCount?: number;
+  outputProcessed: boolean;
+  correctedOutputProcessed?: boolean;
   sourceGainDb: number;
   leadSpectrogramGainDb: number;
   audibleTrackVolumes: EngineState['trackVolumes'];
@@ -69,6 +71,7 @@ export const initialEngineState: EngineStoreState = {
   outputClosed: false,
   outputLatencyFrameCount: 0,
   outputLatencyFloorFrameCount: 0,
+  outputProcessed: false,
   latencyCorrectionFrameCount: 0,
   inputLatencyFrameCount: 0,
   latencySource: 'estimated',

@@ -274,6 +274,7 @@ mod tests {
                     burst_frames: BURST,
                     buffer_frames: 2 * BURST,
                     capacity_frames: CAPACITY,
+                    processed: false,
                 },
                 written,
                 stopped,
