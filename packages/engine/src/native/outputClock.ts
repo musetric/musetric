@@ -9,6 +9,7 @@ const aheadReadings = 9;
 
 export type NativeOutputClock = EngineOutputClock & {
   open: (clockOffsetMs: number) => void;
+  close: () => void;
   update: (clock: NativeClock) => void;
   reopen: () => void;
 };
@@ -54,12 +55,13 @@ export const createNativeOutputClock = (
     rests: () => false,
     changeOutput: () => undefined,
     readStand: () => undefined,
-    attach: () => {
-      published = undefined;
-      aheads.length = 0;
-    },
+    attach: () => undefined,
     open: (clockOffsetMs) => {
       offsetMs = clockOffsetMs;
+    },
+    close: () => {
+      published = undefined;
+      aheads.length = 0;
     },
     reopen: () => {
       aheads.length = 0;

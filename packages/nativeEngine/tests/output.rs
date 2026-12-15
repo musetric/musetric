@@ -532,6 +532,20 @@ mod tests {
         assert_eq!(stage.log().last(), Some(&"close"));
     }
 
+    scene!(Told, &[Attempt::Played]);
+
+    #[test]
+    fn tells_the_first_clock_at_once() {
+        let soonest = (0..5)
+            .map(|_| {
+                let (_native, seen) = start::<Told>();
+                took(|| wait_until("the first clock", || seen.clock_is(|_| true)))
+            })
+            .min()
+            .expect("five outputs opened");
+        assert!(soonest < Duration::from_millis(50), "{soonest:?}");
+    }
+
     scene!(Unstamped, &[Attempt::Unplaced]);
 
     #[test]

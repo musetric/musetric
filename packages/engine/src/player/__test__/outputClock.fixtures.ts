@@ -85,6 +85,7 @@ export const createStageOutputClock = (
       },
       attach: noop,
       open: noop,
+      close: noop,
       update: noop,
       reopen: noop,
     },
