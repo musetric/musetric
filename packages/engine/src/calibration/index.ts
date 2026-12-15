@@ -252,6 +252,7 @@ export const createEngineCalibration = (
         draft.microphoneDeviceId = deviceId;
       });
       restoreForCurrentDevices();
+      await devices.refresh();
     },
     selectOutputDevice: async (deviceId) => {
       if (store.get().audioOutputDeviceId === deviceId) {
