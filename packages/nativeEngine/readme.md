@@ -584,7 +584,10 @@ whose usual mode carries effects that its raw mode lacks opens in the usual mode
 effects, and without them they play a song quieter than other players do. A
 speaker is an output whose form factor says so, and the effects are those that
 Windows lists for each mode; an interface whose output carries the same in both,
-as a USB one, and headphones stay raw. Windows has
+as a USB one, and headphones stay raw. Those effects delay the sound by tens of
+milliseconds that neither the clock of the stream nor its latency counts, so
+`Granted` says the output is `processed`, and the page keeps the calibration of
+such an output apart from the raw one. Windows has
 no words for the codes of the audio client, so the reason of a failure names the
 code and says what it means (`wasapi/failure.rs`). Its audio
 thread runs as "Pro Audio" of the multimedia scheduler, wakes once a period and

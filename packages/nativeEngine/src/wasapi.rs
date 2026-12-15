@@ -453,7 +453,7 @@ impl Stream {
             burst_frames: period.cast_signed(),
             buffer_frames: kept.cast_signed(),
             capacity_frames: (buffer / period * period).cast_signed(),
-            processed: false,
+            processed: !processing.is_empty(),
         };
         Ok((stream, granted))
     }
