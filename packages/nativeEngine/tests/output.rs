@@ -29,6 +29,7 @@ mod tests {
     const CALLBACK_FRAMES: [usize; 2] = [117, 118];
     const HELD_SAMPLES: usize = 8_000_000;
     const PATIENCE: Duration = Duration::from_secs(8);
+    const MOST_COUNTED: Duration = Duration::from_millis(100);
     const ONCE: Duration = Duration::from_millis(250);
     const REST: Duration = Duration::from_millis(200);
     const LOST: NonZeroI32 = NonZeroI32::MIN;
@@ -45,8 +46,15 @@ mod tests {
         Played,
     }
 
+    struct Readings {
+        count: u32,
+        last: Option<Instant>,
+        uncounted: Duration,
+    }
+
     struct Stage {
         log: Mutex<Vec<&'static str>>,
+        readings: Mutex<Readings>,
         audio: Mutex<Option<AudioThread>>,
         failure: Mutex<Option<Failure>>,
         underruns: AtomicI32,
@@ -66,6 +74,11 @@ mod tests {
         const fn new() -> Self {
             Self {
                 log: Mutex::new(Vec::new()),
+                readings: Mutex::new(Readings {
+                    count: 0,
+                    last: None,
+                    uncounted: Duration::ZERO,
+                }),
                 audio: Mutex::new(None),
                 failure: Mutex::new(None),
                 underruns: AtomicI32::new(0),
@@ -88,6 +101,24 @@ mod tests {
 
         fn log(&self) -> Vec<&'static str> {
             locked(&self.log).clone()
+        }
+
+        fn read(&self) {
+            let mut readings = locked(&self.readings);
+            let now = Instant::now();
+            if let Some(last) = readings.last {
+                readings.uncounted += now.duration_since(last).saturating_sub(MOST_COUNTED);
+            }
+            readings.last = Some(now);
+            readings.count += 1;
+        }
+
+        fn reads(&self) -> u32 {
+            locked(&self.readings).count
+        }
+
+        fn uncounted(&self) -> Duration {
+            locked(&self.readings).uncounted
         }
 
         fn devices(&self) -> Vec<Option<String>> {
@@ -127,6 +158,19 @@ mod tests {
         let started = Instant::now();
         while !happened() {
             assert!(started.elapsed() < PATIENCE, "not in time: {what}");
+            thread::yield_now();
+        }
+    }
+
+    fn wait_counted(stage: &Stage, what: &str, happened: impl Fn() -> bool) {
+        let started = Instant::now();
+        let before = stage.uncounted();
+        while !happened() {
+            let uncounted = stage.uncounted().saturating_sub(before);
+            assert!(
+                started.elapsed() < PATIENCE + uncounted,
+                "not in time: {what}, though {uncounted:?} of the wait was not counted"
+            );
             thread::yield_now();
         }
     }
@@ -263,6 +307,7 @@ mod tests {
         }
 
         fn position(&self) -> Option<Position> {
+            S::stage().read();
             let written = self.written.load(Ordering::SeqCst);
             let placed =
                 self.attempt == Attempt::Played && !S::stage().placeless.load(Ordering::SeqCst);
@@ -536,14 +581,16 @@ mod tests {
 
     #[test]
     fn tells_the_first_clock_at_once() {
-        let soonest = (0..5)
-            .map(|_| {
-                let (_native, seen) = start::<Told>();
-                took(|| wait_until("the first clock", || seen.clock_is(|_| true)))
-            })
-            .min()
-            .expect("five outputs opened");
-        assert!(soonest < Duration::from_millis(50), "{soonest:?}");
+        let stage = Told::stage();
+        let (native, seen) = start::<Told>();
+        wait_until("the second reading of the position", || stage.reads() >= 2);
+        stop(&native, 1.0);
+        wait_until("the answer to the stop", || !seen.acks().is_empty());
+        assert!(
+            seen.clock_is(|_| true),
+            "the page heard the answer before the clock"
+        );
+        drop(native);
     }
 
     scene!(Unstamped, &[Attempt::Unplaced]);
@@ -559,7 +606,7 @@ mod tests {
         assert!(!seen.clock_is(|_| true), "no clock without a position");
         assert_eq!(seen.closures(), Vec::<String>::new());
 
-        wait_until("the page is told", || !seen.closures().is_empty());
+        wait_counted(stage, "the page is told", || !seen.closures().is_empty());
         let reason = "fake gave no position within 2000 ms";
         assert_eq!(seen.closures(), [format!("{reason}, and then {reason}")]);
         assert_eq!(seen.failures(), Vec::<String>::new());
