@@ -6,6 +6,7 @@ import { readEpochMs, type SentStop } from './playhead.cross.js';
 import { type PlayerOutboundMethods } from './protocol.cross.js';
 
 export type OutputDelay = {
+  readOffset: () => number | undefined;
   publish: () => void;
   readStop: (command: number) => SentStop;
 };
@@ -30,13 +31,17 @@ export const createOutputDelay = (
     );
   };
 
+  const readOffset = () => {
+    const reading = outputClock.read();
+    return reading ? reading.clockOffset - readAddedSeconds() : undefined;
+  };
+
   return {
+    readOffset,
     publish: () => {
-      const reading = outputClock.read();
-      if (reading) {
-        port.methods.setOutputClock({
-          outputOffset: reading.clockOffset - readAddedSeconds(),
-        });
+      const outputOffset = readOffset();
+      if (outputOffset !== undefined) {
+        port.methods.setOutputClock({ outputOffset });
       }
     },
     readStop: (command) => {

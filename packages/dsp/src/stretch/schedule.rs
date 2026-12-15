@@ -3,6 +3,7 @@ const BANDS_PER_STAGE: usize = 256;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Stage {
     AnalysePrevious { channel: usize },
+    SoundPrevious { channel: usize },
     Analyse { channel: usize },
     Rotate { channel: usize },
     KeepMap,
@@ -30,7 +31,7 @@ impl Stage {
             Self::Phases { .. } => 16,
             Self::Map => 14,
             Self::Rotate { .. } | Self::KeepMap | Self::SumEnergy => 9,
-            Self::Remember { .. } | Self::WindowProduct => 3,
+            Self::SoundPrevious { .. } | Self::Remember { .. } | Self::WindowProduct => 3,
         }
     }
 }
@@ -40,6 +41,7 @@ pub(crate) enum Spectrum {
     Kept,
     Next,
     WithPrevious,
+    AfterCopy,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -75,7 +77,7 @@ impl Schedule {
         schedule.plan(Block {
             channels,
             bands,
-            spectrum: Spectrum::WithPrevious,
+            spectrum: Spectrum::AfterCopy,
             pitch: Pitch::MovedUnderFormants,
         });
         schedule.clear();
@@ -101,8 +103,11 @@ impl Schedule {
             pitch,
         } = block;
         self.clear();
-        if spectrum == Spectrum::WithPrevious {
+        if matches!(spectrum, Spectrum::WithPrevious | Spectrum::AfterCopy) {
             self.each_channel(channels, |channel| Stage::AnalysePrevious { channel });
+        }
+        if spectrum == Spectrum::AfterCopy {
+            self.each_channel(channels, |channel| Stage::SoundPrevious { channel });
         }
         if spectrum != Spectrum::Kept {
             self.each_channel(channels, |channel| Stage::Analyse { channel });

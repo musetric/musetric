@@ -1,4 +1,4 @@
-#[cfg(any(target_os = "windows", target_os = "ios"))]
+#[cfg(target_os = "ios")]
 use musetric_server::EmbeddedServer;
 use tauri::{Manager, Runtime, Webview};
 
@@ -51,9 +51,9 @@ mod failure {
 
 #[cfg(target_os = "windows")]
 pub(crate) fn watch<R: Runtime>(window: &tauri::WebviewWindow<R>) {
-    let main_view: Webview<R> = window.as_ref().clone();
+    let view: Webview<R> = window.as_ref().clone();
     let watched = window.with_webview(move |webview| {
-        if let Err(error) = failure::watch(&webview.controller(), move || follow(&main_view)) {
+        if let Err(error) = failure::watch(&webview.controller(), move || follow(&view)) {
             log::error!("could not watch the page's process: {error}");
         }
     });
@@ -76,7 +76,7 @@ pub(crate) fn follow<R: Runtime>(webview: &Webview<R>) {
     });
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "ios"))]
 fn load_again<R: Runtime>(webview: &Webview<R>) {
     if let Err(error) = webview.reload() {
         log::error!(
@@ -86,7 +86,7 @@ fn load_again<R: Runtime>(webview: &Webview<R>) {
     }
 }
 
-#[cfg(any(target_os = "windows", target_os = "ios"))]
+#[cfg(target_os = "ios")]
 fn load_again<R: Runtime>(webview: &Webview<R>) {
     let Some(server) = webview.try_state::<EmbeddedServer>() else {
         return;

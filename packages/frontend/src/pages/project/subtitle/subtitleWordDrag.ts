@@ -20,7 +20,7 @@ import {
 } from './subtitleWordHit.js';
 
 const longPressMs = 350;
-const dragSlop = 6;
+export const dragSlop = 6;
 const holdSlop = 12;
 const clickBlockMs = 400;
 
