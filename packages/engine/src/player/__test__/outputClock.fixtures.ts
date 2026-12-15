@@ -72,6 +72,7 @@ export const createStageOutputClock = (
         };
       },
       whenSettled: silent,
+      whenRead: silent,
       wake: silent,
       setActive: noop,
       keepRunning: () => noop,

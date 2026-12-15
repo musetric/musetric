@@ -55,6 +55,7 @@ export const createRecorderHarness = (
     read: () => undefined,
     subscribe: () => noop,
     whenSettled: async () => Promise.resolve(),
+    whenRead: async () => Promise.resolve(),
     wake: async () => Promise.resolve(),
     setActive: noop,
     keepRunning: () => noop,
