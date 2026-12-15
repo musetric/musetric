@@ -16,9 +16,7 @@ mod loudness;
 mod stall;
 
 use musetric_dsp::{
-    feedback::{
-        self, Coupling, Echo, Evidence, LONG_PROBE_FRAMES, MOST_DELAY_FRAMES, PROBE_FRAMES, Verdict,
-    },
+    feedback::{self, Coupling, Echo, Evidence, MOST_DELAY_FRAMES, Probe, Verdict},
     reverb::{self, Level},
 };
 
@@ -836,21 +834,22 @@ impl MonitorThread {
     ) -> Result<(Coupling, f32), Refusal> {
         self.gate.close();
         let reach = self.asked.reach();
-        let mut heard = |frames, loudness| {
-            let (played, caught) = self.hear_loop(voice, frames, loudness)?;
+        let mut probe = Probe::FIRST;
+        let coupling = loop {
+            let played = probe.sound(SAMPLE_RATE);
+            let caught = self.hear_loop(voice, &played)?;
             let echo = Echo {
                 played: &played,
                 heard: &caught,
                 sample_rate: SAMPLE_RATE,
             };
-            evidence
+            let heard = evidence
                 .hear(&echo, reach)
-                .map_err(|error| Refusal::Failed(error.to_string()))
-        };
-        let quiet = heard(PROBE_FRAMES, 1.0)?;
-        let coupling = match quiet.louder_for(reach) {
-            Some(loudness) => heard(LONG_PROBE_FRAMES, loudness)?.gathered,
-            None => quiet.gathered,
+                .map_err(|error| Refusal::Failed(error.to_string()))?;
+            match probe.next(&heard, reach) {
+                Some(next) => probe = next,
+                None => break heard.gathered,
+            }
         };
         self.note(|state| state.coupling = Some(coupling));
         Ok((coupling, reach))
@@ -859,19 +858,14 @@ impl MonitorThread {
     fn hear_loop<F: FastInput>(
         &self,
         voice: &mut Voice<F>,
-        frames: usize,
-        loudness: f32,
-    ) -> Result<(Vec<f32>, Vec<f32>), Refusal> {
-        let mut played = feedback::probe(SAMPLE_RATE, frames);
-        for sample in &mut played {
-            *sample *= loudness;
-        }
+        played: &[f32],
+    ) -> Result<Vec<f32>, Refusal> {
         for _ in 0..PROBE_TRIES {
             voice.watch.listen(true);
-            let heard = self.hear_probe(voice, &played);
+            let heard = self.hear_probe(voice, played);
             voice.watch.listen(false);
             if let Some(whole) = heard? {
-                return Ok((played, whole));
+                return Ok(whole);
             }
         }
         Err(Refusal::Failed(INTERRUPTED.to_owned()))

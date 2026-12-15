@@ -3,8 +3,8 @@ mod tests {
     use std::f64::consts::TAU;
 
     use musetric_dsp::feedback::{
-        Coupling, CouplingError, Echo, Evidence, LONG_PROBE_FRAMES, MOST_DELAY_FRAMES,
-        PROBE_FRAMES, Verdict, coupling, probe,
+        Coupling, CouplingError, Echo, Evidence, Heard, LONG_PROBE_FRAMES, MOST_DELAY_FRAMES,
+        PROBE_FRAMES, Probe, Verdict, coupling, probe,
     };
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -17,6 +17,7 @@ mod tests {
     const PEAKS: [f64; 5] = [400.0, 700.0, 1_300.0, 2_500.0, 4_500.0];
     const QUIET_ROOM_DB: f32 = -71.0;
     const LOUD_ROOM_DB: f32 = -57.0;
+    const LOUDER_HISS_DB: f32 = -55.0;
     const DEFAULT_LEVEL: f32 = 8.0;
     const PHONE_LEVEL: f32 = 28.0;
     const LEVELS: [f32; 2] = [DEFAULT_LEVEL, PHONE_LEVEL];
@@ -35,6 +36,8 @@ mod tests {
     const TOLERANCE_DB: f32 = 2.0;
     const SAFE_DB: f32 = 1.0;
     const DELAY_SPREAD: usize = 64;
+    const NEXT_SEED: u32 = 1_000;
+    const USUAL_OVER: [(f32, f32); 2] = [(DEFAULT_LEVEL, 0.5), (PHONE_LEVEL, 0.87)];
 
     struct Loop {
         gain: f64,
@@ -138,12 +141,9 @@ mod tests {
     fn with_room(heard: &mut [f32], seed: u32, loudness_db: f32) {
         let mut state = seed;
         let mut slow = [0.0_f32; 3];
-        let noise: Vec<f32> = heard
-            .iter()
-            .map(|_| {
-                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                let white =
-                    f32::from(u16::try_from(state >> 16).expect("16 bits")) / 32_768.0 - 1.0;
+        let noise: Vec<f32> = hiss(heard.len(), &mut state)
+            .into_iter()
+            .map(|white| {
                 slow[0] = 0.997_65 * slow[0] + white * 0.099_046;
                 slow[1] = 0.963 * slow[1] + white * 0.296_516_4;
                 slow[2] = 0.57 * slow[2] + white * 1.052_691_3;
@@ -151,6 +151,15 @@ mod tests {
             })
             .collect();
         mix(heard, &noise, loudness_db);
+    }
+
+    fn hiss(frames: usize, state: &mut u32) -> Vec<f32> {
+        (0..frames)
+            .map(|_| {
+                *state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                f32::from(u16::try_from(*state >> 16).expect("16 bits")) / 32_768.0 - 1.0
+            })
+            .collect()
     }
 
     fn mix(heard: &mut [f32], sound: &[f32], loudness_db: f32) {
@@ -265,25 +274,47 @@ mod tests {
         reach: f32,
         around: &Around,
     ) -> (Verdict, Coupling) {
-        let quiet = probe(RATE, PROBE_FRAMES);
-        let mut heard = between.hear(&quiet);
-        around.add(&mut heard);
-        let first = before
-            .hear(&echo(&quiet, &heard), reach)
-            .expect("a quiet probe");
-        let Some(loudness) = first.louder_for(reach) else {
-            return (first.gathered.verdict(reach), first.gathered);
-        };
-        let loud: Vec<f32> = probe(RATE, LONG_PROBE_FRAMES)
-            .iter()
-            .map(|sample| sample * loudness)
-            .collect();
-        let mut heard_louder = between.hear(&loud);
-        around.add(&mut heard_louder);
-        let second = before
-            .hear(&echo(&loud, &heard_louder), reach)
-            .expect("a louder probe");
-        (second.gathered.verdict(reach), second.gathered)
+        let mut seed = around.seed;
+        let told = told_by_each(before, between, reach, |heard| {
+            Around { seed, ..*around }.add(heard);
+            seed += NEXT_SEED;
+        });
+        let found = *told.last().expect("a probe");
+        (found.verdict(reach), found)
+    }
+
+    fn told_by_each(
+        before: &mut Evidence,
+        between: &Loop,
+        reach: f32,
+        mut around: impl FnMut(&mut [f32]),
+    ) -> Vec<Coupling> {
+        let mut told = Vec::new();
+        let mut next = Some(Probe::FIRST);
+        while let Some(probe) = next {
+            let played = probe.sound(RATE);
+            let mut heard = between.hear(&played);
+            around(&mut heard);
+            let found = before
+                .hear(&echo(&played, &heard), reach)
+                .expect("a probe heard in full");
+            told.push(found.gathered);
+            next = probe.next(&found, reach);
+        }
+        told
+    }
+
+    fn told_over_hiss(level: f32, loudness_db: f32, seed: u32) -> Vec<Coupling> {
+        let mut state = seed;
+        told_by_each(
+            &mut Evidence::default(),
+            &Loop::headphones(),
+            level,
+            |heard| {
+                let noise = hiss(heard.len(), &mut state);
+                mix(heard, &noise, loudness_db);
+            },
+        )
     }
 
     fn voices() -> impl Iterator<Item = Sound> {
@@ -401,6 +432,67 @@ mod tests {
                     "{room_db} dBFS, {level}, {seed}: {found:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn decides_by_a_margin_with_the_louder_probe_in_a_hissing_room() {
+        for (level, usual_over) in USUAL_OVER {
+            let mut over: Vec<f32> = (1..=9)
+                .map(|seed| {
+                    let told = told_over_hiss(level, LOUD_ROOM_DB, seed);
+                    assert_eq!(told.len(), 2, "{level}, {seed}: {told:?}");
+                    level / told[1].most_reach()
+                })
+                .collect();
+            over.sort_by(f32::total_cmp);
+            assert!(over[4] < usual_over, "{level}: {over:?}");
+            assert!(over[8] <= 1.0, "{level}: {over:?}");
+        }
+    }
+
+    fn unsure(over: f32) -> Heard {
+        let found = Coupling {
+            gain: 0.0,
+            sure: 0.0,
+            bound: over / 2.0,
+            frequency: 1_000.0,
+            delay_frames: HEADPHONES_DELAY,
+        };
+        Heard {
+            alone: found,
+            gathered: found,
+        }
+    }
+
+    #[test]
+    fn listens_once_more_only_after_a_near_miss_and_only_once() {
+        let louder = Probe::FIRST
+            .next(&unsure(3.0), 1.0)
+            .expect("a louder probe");
+        assert_eq!(louder.next(&unsure(1.4), 1.0), None);
+        let again = louder.next(&unsure(1.2), 1.0).expect("the same once more");
+        assert_eq!(again.sound(RATE), louder.sound(RATE));
+        assert_eq!(again.next(&unsure(1.2), 1.0), None);
+    }
+
+    #[test]
+    fn listens_once_more_where_the_louder_probe_nearly_decides() {
+        let told: Vec<Vec<Coupling>> = (1..=16)
+            .map(|seed| told_over_hiss(PHONE_LEVEL, LOUDER_HISS_DB, seed))
+            .collect();
+        let again: Vec<&Vec<Coupling>> = told.iter().filter(|probes| probes.len() == 3).collect();
+        assert!(again.len() >= 3, "{told:?}");
+        for probes in again {
+            let verdicts: Vec<Verdict> = probes
+                .iter()
+                .map(|found| found.verdict(PHONE_LEVEL))
+                .collect();
+            assert_eq!(
+                verdicts,
+                [Verdict::Unsure, Verdict::Unsure, Verdict::Safe],
+                "{probes:?}"
+            );
         }
     }
 
