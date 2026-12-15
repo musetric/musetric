@@ -32,6 +32,10 @@ const stubDocument = () => {
   };
 };
 
+const stand = (ms: number) => {
+  vi.setSystemTime(Date.now() + ms);
+};
+
 const createLoss = () => {
   const show = stubDocument();
   const store = createStore<EngineStoreState>(initialEngineState);
@@ -92,6 +96,58 @@ it('shows nothing while hidden and counts from the moment it is shown', () => {
   vi.advanceTimersByTime(1);
   expect(page.notice()).toBe('unsteady');
   vi.advanceTimersByTime(5000);
+  expect(page.notice()).toBe('lost');
+  expect(page.onLost).toHaveBeenCalledOnce();
+});
+
+it('counts from the wake of a page that stood 13 s, so a host back at once stops nothing', () => {
+  const page = createLoss();
+  vi.advanceTimersByTime(500);
+  const heardAt = Date.now();
+  stand(13_000);
+  page.loss.drop(heardAt);
+  vi.advanceTimersByTime(20);
+  page.loss.open();
+  vi.advanceTimersByTime(20_000);
+
+  expect(page.notice()).toBeUndefined();
+  expect(page.status()).toBe('success');
+  expect(page.onLost).not.toHaveBeenCalled();
+});
+
+it('warns 5 s after the wake of a page that stood and stops at 10 s when the host stays away', () => {
+  const page = createLoss();
+  const heardAt = Date.now();
+  stand(13_000);
+  page.loss.drop(heardAt);
+  vi.advanceTimersByTime(4999);
+  expect(page.notice()).toBeUndefined();
+
+  vi.advanceTimersByTime(1);
+  expect(page.notice()).toBe('unsteady');
+  vi.advanceTimersByTime(4999);
+  expect(page.onLost).not.toHaveBeenCalled();
+
+  vi.advanceTimersByTime(1);
+  expect(page.notice()).toBe('lost');
+  expect(page.onLost).toHaveBeenCalledOnce();
+});
+
+it('counts again from the wake when the page stands while it counts a drop', () => {
+  const page = createLoss();
+  vi.advanceTimersByTime(500);
+  page.loss.drop(Date.now());
+  vi.advanceTimersByTime(9700);
+  expect(page.notice()).toBe('unsteady');
+
+  stand(13_000);
+  vi.advanceTimersByTime(300);
+  expect(page.onLost).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(9999);
+  expect(page.notice()).toBe('unsteady');
+  expect(page.onLost).not.toHaveBeenCalled();
+
+  vi.advanceTimersByTime(1);
   expect(page.notice()).toBe('lost');
   expect(page.onLost).toHaveBeenCalledOnce();
 });

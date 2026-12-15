@@ -4,6 +4,8 @@ import { type EngineStoreState } from '../ownState.js';
 const warningMs = 5000;
 const stopMs = 10_000;
 const noteMs = 3000;
+const pulseMs = 1000;
+const standMs = 3000;
 
 export type RealtimeLoss = {
   drop: (droppedAt: number) => void;
@@ -26,6 +28,8 @@ export const createRealtimeLoss = (
   let droppedAt: number | undefined = undefined;
   let lost = false;
   let shownAt = Date.now();
+  let pulsedAt = shownAt;
+  let wokeAt = shownAt;
   let timers: number[] = [];
   let noteTimer: number | undefined = undefined;
 
@@ -34,6 +38,17 @@ export const createRealtimeLoss = (
       window.clearTimeout(timer);
     }
     timers = [];
+  };
+
+  const pulse = () => {
+    const now = Date.now();
+    const woke = now - pulsedAt > standMs;
+    pulsedAt = now;
+    if (woke) {
+      wokeAt = now;
+      cancel();
+    }
+    return woke;
   };
 
   const show = () => {
@@ -45,14 +60,22 @@ export const createRealtimeLoss = (
     ) {
       return;
     }
-    const lostMs = Date.now() - Math.max(droppedAt, shownAt);
+    const lostMs = Date.now() - Math.max(droppedAt, shownAt, wokeAt);
     timers = [
       window.setTimeout(() => {
+        if (pulse()) {
+          show();
+          return;
+        }
         store.update((state) => {
           state.realtimeNotice = 'unsteady';
         });
       }, warningMs - lostMs),
       window.setTimeout(() => {
+        if (pulse()) {
+          show();
+          return;
+        }
         lost = true;
         store.update((state) => {
           state.statuses.realtime = 'error';
@@ -76,6 +99,12 @@ export const createRealtimeLoss = (
       });
     }, noteMs);
   };
+
+  setInterval(() => {
+    if (pulse()) {
+      show();
+    }
+  }, pulseMs);
 
   document.addEventListener('visibilitychange', () => {
     const shown = document.visibilityState === 'visible';
@@ -104,6 +133,7 @@ export const createRealtimeLoss = (
       store.update((state) => {
         state.realtimeDown = true;
       });
+      pulse();
       show();
     },
     open: () => {
