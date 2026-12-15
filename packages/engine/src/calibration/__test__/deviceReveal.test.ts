@@ -48,6 +48,15 @@ const withDefaultOutput = (deviceId: string): AudioDevice[] => [
     .map((id) => device('audiooutput', id, id)),
 ];
 
+const withMicrophones = (
+  microphones: string[],
+  outputs: string[],
+): AudioDevice[] => [
+  ...microphones.map((id) => device('audioinput', id, id)),
+  device('audiooutput', 'default', 'Default', 'speakers'),
+  ...outputs.map((id) => device('audiooutput', id, id)),
+];
+
 const createStage = async (before: AudioDevice[]) => {
   let devices = before;
   const listeners = new Set<() => void>();
@@ -93,6 +102,7 @@ const createStage = async (before: AudioDevice[]) => {
     orders,
     stops: () => orders.filter((order) => order === 'stop').length,
     breakOutput: calibration.followOutputBreak,
+    chooseInput: calibration.selectInputDevice,
     play: (take: 'none' | 'arming') => {
       store.update((draft) => {
         draft.session = take === 'none' ? 'playing' : 'taking';
@@ -174,6 +184,30 @@ describe('the devices of a browser', () => {
     await stage.list(withDefaultOutput('headphones'));
     expect(stage.stops()).toBe(0);
     expect(stage.store.get().takeRefusal).toBeUndefined();
+  });
+
+  it('go on with the song when an output appears after a microphone was chosen', async () => {
+    const stage = await createStage(
+      withMicrophones(['microphone', 'headset'], ['speakers']),
+    );
+    await stage.chooseInput('headset');
+    stage.play('none');
+    await stage.list(
+      withMicrophones(['microphone', 'headset'], ['speakers', 'headphones']),
+    );
+    expect(stage.stops()).toBe(0);
+    expect(stage.store.get().microphoneDeviceId).toBe('headset');
+  });
+
+  it('stop the song when the chosen microphone is gone', async () => {
+    const stage = await createStage(
+      withMicrophones(['microphone', 'headset'], ['speakers']),
+    );
+    await stage.chooseInput('headset');
+    stage.play('none');
+    await stage.list(withMicrophones(['microphone'], ['speakers']));
+    expect(stage.stops()).toBe(1);
+    expect(stage.store.get().microphoneDeviceId).toBeUndefined();
   });
 
   it.each([
