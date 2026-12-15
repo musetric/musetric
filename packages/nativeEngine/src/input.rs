@@ -551,12 +551,12 @@ mod tests {
     #[test]
     fn takes_an_output_for_slower_after_half_a_second_of_readings_however_seldom() {
         let every = |ms: u64| Duration::from_millis(ms);
-        assert!(!followed(&[false; 25], every(20)).is_long());
-        assert!(followed(&[false; 26], every(20)).is_long());
-        assert!(!followed(&[false; 5], every(100)).is_long());
-        assert!(followed(&[false; 6], every(100)).is_long());
         assert!(!followed(&[false], every(1_000)).is_long());
         assert!(followed(&[false; 2], every(1_000)).is_long());
+        assert!(!followed(&[false; 5], every(100)).is_long());
+        assert!(followed(&[false; 6], every(100)).is_long());
+        assert!(!followed(&[false; 25], every(20)).is_long());
+        assert!(followed(&[false; 26], every(20)).is_long());
     }
 
     #[test]
