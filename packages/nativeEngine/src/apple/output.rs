@@ -78,7 +78,15 @@ impl CoreAudio {
         route::follow_turn(&audio)?;
         let buffer_frames = route.buffer_frames()?.cast_signed();
         let is_mono = route.is_mono;
-        let timeline = Arc::new(Timeline::new(route.latency_nanos, MAKES_UP_CYCLES));
+        #[cfg(target_os = "macos")]
+        let told_overloads = Some(Arc::clone(&route.overloads));
+        #[cfg(target_os = "ios")]
+        let told_overloads = None;
+        let timeline = Arc::new(Timeline::new(
+            route.latency_nanos,
+            MAKES_UP_CYCLES,
+            told_overloads,
+        ));
         let rendered = Arc::clone(&timeline);
         let handler: Handler = Box::new(move |time, output| {
             let entered_nanos = now_nanos();
