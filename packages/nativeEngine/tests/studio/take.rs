@@ -16,7 +16,7 @@ use musetric_native_engine::take::{Cut, Gap, TakeReport};
 
 use crate::fake::{
     BURST, CODE, GONE, MICROPHONE, OUTPUT_LAG, Plug, Rounds, STAGE, Shelf, Studio, TAKEN_OVER,
-    UNPLUGGED, frame_at, held, wait_for,
+    UNPLUGGED, expect_in_place, first_heard, frame_at, held, wait_for,
 };
 
 struct Session<const N: usize> {
@@ -70,7 +70,7 @@ impl<const N: usize> Session<N> {
             .collect()
     }
 
-    fn stops_with_the_song_and_keeps_the_microphone(&self) {
+    fn ends_with_the_song(&self) {
         assert_eq!(self.shelf.report().cut, Some(Cut::Output));
         let stopped = wait_for("the song to stop", || self.stopped_at());
         let sung = self.sung_to();
@@ -78,6 +78,10 @@ impl<const N: usize> Session<N> {
             sung >= stopped - 128.0,
             "stopped at {stopped}, sung to {sung}"
         );
+    }
+
+    fn stops_with_the_song_and_keeps_the_microphone(&self) {
+        self.ends_with_the_song();
         let lost = self.studio.lost.recv_timeout(Duration::from_millis(500));
         assert!(lost.is_err(), "the microphone stays open");
     }
@@ -175,6 +179,32 @@ fn stops_with_the_song_for_an_output_that_is_lost_and_keeps_the_microphone() {
     let session = record::<57>();
     STAGE[57].lose_output();
     session.stops_with_the_song_and_keeps_the_microphone();
+}
+
+#[test]
+fn keeps_a_take_to_the_cursor_when_its_output_is_lost_and_none_opens_again() {
+    let session = record::<105>();
+    STAGE[105].opening_refused.store(true, SeqCst);
+    STAGE[105].lose_output();
+    session.ends_with_the_song();
+    expect_in_place(&session.studio, &session.shelf);
+}
+
+#[test]
+fn keeps_all_that_the_microphone_gave_when_it_stops_with_a_lost_output() {
+    let session = record::<106>();
+    let heard = first_heard(&session.studio);
+    STAGE[106].opening_refused.store(true, SeqCst);
+    let last = STAGE[106].unplug();
+    STAGE[106].lose_output();
+    assert_eq!(session.shelf.report().cut, Some(Cut::Output));
+    let given = last as f64 - heard;
+    let sung = session.sung_to();
+    assert!(
+        sung >= given - 128.0,
+        "the microphone gave the song up to {given}, sung to {sung}"
+    );
+    expect_in_place(&session.studio, &session.shelf);
 }
 
 fn wait_for_opening<const N: usize>(count: usize) {

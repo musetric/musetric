@@ -258,7 +258,7 @@ impl AudioThread {
     reason = "a stream is lost for seconds, and their frames fit u32"
 )]
 fn pass_until(callback: &mut Callback, until: f64) {
-    if !callback.plays() {
+    if !callback.plays() && !callback.records() {
         callback.skip_until(until);
     }
     let left = (until - callback.delivered()).clamp(0.0, MOST_LOST_FRAMES);
