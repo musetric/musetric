@@ -33,11 +33,14 @@ describe('the limit of a break of the output', () => {
     expect(read({}, `${windowsAgent} ${chrome}`, 10)).toBe(100);
   });
 
-  it('stays long in another browser of Windows, and in Chrome on a Mac and on a phone', () => {
+  it('is shorter in Chrome on a Mac', () => {
+    expect(read({}, `${macAgent} ${chrome}`, 0)).toBe(55);
+  });
+
+  it('stays long in another browser of Windows, and in Chrome on a phone', () => {
     expect(read({}, `${windowsAgent} Gecko/20100101 Firefox/140.0`, 0)).toBe(
       150,
     );
-    expect(read({}, `${macAgent} ${chrome}`, 0)).toBe(150);
     expect(read({}, `${androidAgent} ${chrome}`, 5)).toBe(150);
   });
 });
