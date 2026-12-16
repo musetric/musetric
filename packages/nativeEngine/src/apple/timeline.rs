@@ -1,4 +1,7 @@
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Ordering},
+};
 
 use crate::{
     latest::Latest,
@@ -39,6 +42,9 @@ pub(super) const fn same_size(call_frames: u32, other_frames: u32) -> bool {
 pub(super) struct Timeline {
     latency_nanos: i64,
     makes_up_cycles: bool,
+    told_overloads: Option<Arc<AtomicI32>>,
+    heard_overloads: AtomicI32,
+    awaits_word: AtomicBool,
     written: AtomicI64,
     call_frames: AtomicU32,
     expected: AtomicU64,
@@ -50,10 +56,17 @@ pub(super) struct Timeline {
 }
 
 impl Timeline {
-    pub(super) fn new(latency_nanos: i64, makes_up_cycles: bool) -> Self {
+    pub(super) fn new(
+        latency_nanos: i64,
+        makes_up_cycles: bool,
+        told_overloads: Option<Arc<AtomicI32>>,
+    ) -> Self {
         Self {
             latency_nanos,
             makes_up_cycles,
+            told_overloads,
+            heard_overloads: AtomicI32::new(0),
+            awaits_word: AtomicBool::new(false),
             written: AtomicI64::new(0),
             call_frames: AtomicU32::new(0),
             expected: AtomicU64::new(0),
@@ -81,12 +94,10 @@ impl Timeline {
         let has_jumped = (sample_time - expected).abs() > JUMP_FRAMES;
         let has_broken = is_late && !call.is_late_at(call.entered_nanos);
         let is_gap = has_broken || (!was_late && (is_late || has_jumped));
-        if is_gap && same_size(call.frames, before) {
-            if call.left_nanos - entered <= LONGEST_OVERLOAD_NANOS {
-                self.overloads.fetch_add(1, Ordering::Relaxed);
-            }
-            self.gaps.fetch_add(1, Ordering::Release);
-        }
+        self.weigh_gap(
+            is_gap && same_size(call.frames, before),
+            call.left_nanos - entered <= LONGEST_OVERLOAD_NANOS,
+        );
         if let Some(stamp) = call.stamp {
             self.latest.store([
                 frame,
@@ -95,6 +106,35 @@ impl Timeline {
                 call.entered_nanos,
             ]);
         }
+    }
+
+    fn weigh_gap(&self, is_gap: bool, is_within_widest: bool) {
+        let is_told = self.hears_overload();
+        if self.awaits_word.swap(false, Ordering::Relaxed) {
+            self.count_gap(is_told);
+        }
+        if !is_gap {
+            return;
+        }
+        if is_within_widest && !is_told {
+            self.awaits_word.store(true, Ordering::Relaxed);
+        } else {
+            self.count_gap(is_within_widest);
+        }
+    }
+
+    fn hears_overload(&self) -> bool {
+        self.told_overloads.as_ref().is_none_or(|told| {
+            let count = told.load(Ordering::Relaxed);
+            count != self.heard_overloads.swap(count, Ordering::Relaxed)
+        })
+    }
+
+    fn count_gap(&self, is_overload: bool) {
+        if is_overload {
+            self.overloads.fetch_add(1, Ordering::Relaxed);
+        }
+        self.gaps.fetch_add(1, Ordering::Release);
     }
 
     pub(super) fn written(&self) -> i64 {
@@ -127,17 +167,28 @@ impl Timeline {
 
 #[cfg(test)]
 mod tests {
-    use std::{sync::Arc, thread};
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicI32, Ordering},
+        },
+        thread,
+    };
 
     use super::{Call, LONGEST_OVERLOAD_NANOS, Stamp, Timeline};
 
     const CALLS: i32 = 300_000;
     const FRAMES: u32 = 480;
+    const PERIOD_NANOS: i64 = 5_333_333;
+    const PAUSE_NANOS: i64 = 16_300_000;
+    const AHEAD_NANOS: i64 = 7_000_000;
+    const BUSY_NANOS: i64 = 100_000;
     const CALL_NANOS: i64 = 10_000_000;
     const LATENCY_NANOS: i64 = 7;
 
     type Heard = (f64, u32);
     type Timed = (f64, [i64; 3]);
+    type Counted = [[i32; 2]; 2];
 
     fn call((sample_time, frames): Heard, nanos: i64) -> Call {
         Call {
@@ -153,7 +204,7 @@ mod tests {
 
     #[test]
     fn hands_out_whole_positions_while_the_audio_thread_records() {
-        let timeline = Arc::new(Timeline::new(LATENCY_NANOS, true));
+        let timeline = Arc::new(Timeline::new(LATENCY_NANOS, true, None));
         let recorded = Arc::clone(&timeline);
         let audio_thread = thread::spawn(move || {
             for index in 0..CALLS {
@@ -206,7 +257,7 @@ mod tests {
             ),
         ];
         for (name, calls, gaps) in cases {
-            let timeline = Timeline::new(0, false);
+            let timeline = Timeline::new(0, false, None);
             for heard in calls {
                 timeline.record(&call(*heard, 0));
             }
@@ -217,7 +268,7 @@ mod tests {
     }
 
     fn record_all(calls: &[Timed], makes_up_cycles: bool) -> Timeline {
-        let timeline = Timeline::new(0, makes_up_cycles);
+        let timeline = Timeline::new(0, makes_up_cycles, None);
         for &(sample_time, [entered_nanos, left_nanos, host_nanos]) in calls {
             timeline.record(&Call {
                 stamp: Some(Stamp {
@@ -325,6 +376,108 @@ mod tests {
         for (name, calls, gaps) in cases {
             let timeline = record_all(&calls, true);
             assert_eq!([timeline.gaps(), timeline.overloads()], gaps, "{name}");
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum Step {
+        Call(f64, i64),
+        Told,
+    }
+
+    fn record_told(steps: &[Step], tells: bool) -> [i32; 2] {
+        let told = Arc::new(AtomicI32::new(0));
+        let timeline = Timeline::new(0, false, tells.then(|| Arc::clone(&told)));
+        for step in steps {
+            match *step {
+                Step::Call(sample_time, entered_nanos) => timeline.record(&Call {
+                    stamp: Some(Stamp {
+                        sample_time,
+                        host_nanos: entered_nanos + AHEAD_NANOS,
+                    }),
+                    frames: 256,
+                    entered_nanos,
+                    left_nanos: entered_nanos + BUSY_NANOS,
+                }),
+                Step::Told => {
+                    told.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+        [timeline.gaps(), timeline.overloads()]
+    }
+
+    #[test]
+    fn takes_a_gap_for_an_overload_only_when_the_system_told_one() {
+        const AFTER_PAUSE: i64 = 2 * PERIOD_NANOS + PAUSE_NANOS;
+        let cases: [(&str, &[Step], Counted); 6] = [
+            (
+                "an overload, told before the call after it",
+                &[
+                    Step::Call(0.0, 0),
+                    Step::Call(256.0, PERIOD_NANOS),
+                    Step::Told,
+                    Step::Call(768.0, 3 * PERIOD_NANOS),
+                ],
+                [[1, 1], [1, 1]],
+            ),
+            (
+                "an overload, told right after the call after it",
+                &[
+                    Step::Call(0.0, 0),
+                    Step::Call(256.0, PERIOD_NANOS),
+                    Step::Call(768.0, 3 * PERIOD_NANOS),
+                    Step::Told,
+                    Step::Call(1_024.0, 4 * PERIOD_NANOS),
+                ],
+                [[1, 1], [1, 1]],
+            ),
+            (
+                "a pause of 16 ms by the system, as when a Mac reads a plug again",
+                &[
+                    Step::Call(0.0, 0),
+                    Step::Call(256.0, PERIOD_NANOS),
+                    Step::Call(1_295.0, AFTER_PAUSE),
+                    Step::Call(1_551.0, AFTER_PAUSE + PERIOD_NANOS),
+                ],
+                [[1, 0], [1, 1]],
+            ),
+            (
+                "the same pause, told a call too late",
+                &[
+                    Step::Call(0.0, 0),
+                    Step::Call(256.0, PERIOD_NANOS),
+                    Step::Call(1_295.0, AFTER_PAUSE),
+                    Step::Call(1_551.0, AFTER_PAUSE + PERIOD_NANOS),
+                    Step::Told,
+                    Step::Call(1_807.0, AFTER_PAUSE + 2 * PERIOD_NANOS),
+                ],
+                [[1, 0], [1, 1]],
+            ),
+            (
+                "an overload that no buffer covers, told",
+                &[
+                    Step::Call(0.0, 0),
+                    Step::Call(256.0, PERIOD_NANOS),
+                    Step::Told,
+                    Step::Call(3_000.0, PERIOD_NANOS + LONGEST_OVERLOAD_NANOS),
+                ],
+                [[1, 0], [1, 0]],
+            ),
+            (
+                "told with no gap",
+                &[
+                    Step::Call(0.0, 0),
+                    Step::Told,
+                    Step::Call(256.0, PERIOD_NANOS),
+                    Step::Call(512.0, 2 * PERIOD_NANOS),
+                ],
+                [[0, 0], [0, 0]],
+            ),
+        ];
+        for (name, steps, counted) in cases {
+            let found = [true, false].map(|tells| record_told(steps, tells));
+            assert_eq!(found, counted, "{name}");
         }
     }
 }
