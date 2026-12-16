@@ -95,6 +95,7 @@ export type RecordingSource = {
   ) => SongRange | undefined;
   liveEnd: () => number | undefined;
   prepare: (span: ViewSpan | undefined) => void;
+  missing: (span: ViewSpan) => boolean;
   get: (songLength: number) => SpectrogramSource | undefined;
   takeWanted: () => TakePagesRequest[];
   sweep: () => void;
@@ -130,9 +131,9 @@ export const createRecordingSource = (): RecordingSource => {
 
   const liveTake = () => tail && findTake(target.takes, tail.key);
 
-  const isReady = (span: ViewSpan) => {
+  const isReady = (takes: readonly SpectrogramTake[], span: ViewSpan) => {
     let ready = true;
-    for (const segment of toRecordingSegments(target.takes)) {
+    for (const segment of toRecordingSegments(takes)) {
       const { piece } = segment;
       const from = Math.max(segment.songStartFrame, span.from);
       const to = Math.min(segment.songEndFrame, span.to);
@@ -236,7 +237,7 @@ export const createRecordingSource = (): RecordingSource => {
       return Math.floor(take.songStartFrame + tail.written * take.tempo);
     },
     prepare: (span) => {
-      if (!changed || (span && !isReady(span))) {
+      if (!changed || (span && !isReady(target.takes, span))) {
         return;
       }
       drawn = target.takes;
@@ -244,6 +245,7 @@ export const createRecordingSource = (): RecordingSource => {
       cached = undefined;
       keepTracks();
     },
+    missing: (span) => !isReady(drawn, span),
     get: (songLength) => {
       if (cached?.songLength === songLength) {
         return cached.source;

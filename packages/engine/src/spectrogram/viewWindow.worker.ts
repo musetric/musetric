@@ -17,7 +17,7 @@ export type ViewWindowState = {
     window: SpectrogramViewWindow | undefined,
   ) => Partial<SpectrogramView> | undefined;
   view: (frameIndex: number) => SpectrogramView | undefined;
-  span: (frameIndex: number) => ViewSpan | undefined;
+  span: (frameIndex: number, marginSeconds?: number) => ViewSpan | undefined;
 };
 
 export const createViewWindowState = (): ViewWindowState => {
@@ -59,7 +59,7 @@ export const createViewWindowState = (): ViewWindowState => {
       return next ? undefined : { ...ownView };
     },
     view,
-    span: (frameIndex) => {
+    span: (frameIndex, marginSeconds = spanMarginSeconds) => {
       const { visibleTime, playheadRatio } = view(frameIndex) ?? ownView;
       if (
         visibleTime === undefined ||
@@ -69,7 +69,7 @@ export const createViewWindowState = (): ViewWindowState => {
         return undefined;
       }
       const visible = visibleTime * sampleRate;
-      const margin = spanMarginSeconds * sampleRate;
+      const margin = marginSeconds * sampleRate;
       const from = frameIndex - visible * playheadRatio - margin;
       return { from, to: from + visible + 2 * margin };
     },

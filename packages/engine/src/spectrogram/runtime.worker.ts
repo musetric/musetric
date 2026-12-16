@@ -21,6 +21,7 @@ import {
   toPlainSource,
   type TrackPages,
 } from './trackPages.worker.js';
+import { createViewJump } from './viewJump.worker.js';
 import { createViewWindowState } from './viewWindow.worker.js';
 
 export type CreateSpectrogramRuntimeOptions = {
@@ -80,10 +81,49 @@ export const createSpectrogramRuntime = async (
   let playing = false;
   let rendering = false;
   const viewWindow = createViewWindowState();
+  const viewJump = createViewJump();
+  let holding = false;
+
+  const requestPages = () => {
+    if (!lead) {
+      return;
+    }
+    lead.pages.sweep();
+    recording.sweep();
+    const requests = [
+      { key: spectrogramLeadKey, indices: lead.pages.takeWanted() },
+      ...recording.takeWanted(),
+    ];
+    for (const request of requests) {
+      if (request.indices.length > 0) {
+        dataPort.methods.requestPages(request);
+      }
+    }
+  };
+
+  const holdsJump = (frameIndex: number) => {
+    const shown = viewWindow.span(frameIndex, 0);
+    if (!lead || !shown) {
+      return false;
+    }
+    const leadMissing = lead.pages.missing(shown.from, shown.to);
+    const takesMissing = recording.missing(shown);
+    return viewJump.holds(
+      shown,
+      leadMissing || takesMissing,
+      performance.now(),
+    );
+  };
 
   const render = async () => {
+    const frameIndex = trackProgress * frameCount;
     if (lead) {
-      recording.prepare(viewWindow.span(trackProgress * frameCount));
+      recording.prepare(viewWindow.span(frameIndex));
+    }
+    holding = holdsJump(frameIndex);
+    if (holding) {
+      requestPages();
+      return;
     }
     const samples = lead
       ? {
@@ -91,7 +131,7 @@ export const createSpectrogramRuntime = async (
           recording: recording.get(lead.source.length),
         }
       : {};
-    const view = viewWindow.view(trackProgress * frameCount);
+    const view = viewWindow.view(frameIndex);
     if (view) {
       processor.updateConfig(view);
     }
@@ -101,21 +141,13 @@ export const createSpectrogramRuntime = async (
       trackProgress,
       liveEnd === undefined ? {} : { recording: liveEnd },
     );
-    if (lead) {
-      lead.pages.sweep();
-      recording.sweep();
-      const requests = [
-        { key: spectrogramLeadKey, indices: lead.pages.takeWanted() },
-        ...recording.takeWanted(),
-      ];
-      for (const request of requests) {
-        if (request.indices.length > 0) {
-          dataPort.methods.requestPages(request);
-        }
-      }
-    }
+    requestPages();
     if (!ok || !lead) {
       return;
+    }
+    const shown = viewWindow.span(frameIndex, 0);
+    if (shown) {
+      viewJump.drawn(shown);
     }
     setStatus('success');
   };
@@ -138,7 +170,7 @@ export const createSpectrogramRuntime = async (
       const writtenEnd = recording.liveEnd();
       lastMetrics = undefined;
       await render();
-      if (onRendered) {
+      if (onRendered && !holding) {
         await onRendered({
           processor,
           device,
@@ -168,7 +200,8 @@ export const createSpectrogramRuntime = async (
     return (
       request !== renderRequest ||
       processor.hasPendingWork() ||
-      playhead.read().rate !== 0
+      playhead.read().rate !== 0 ||
+      holding
     );
   });
 
@@ -181,6 +214,7 @@ export const createSpectrogramRuntime = async (
     mount: async (message) => {
       const pages = createTrackPages(message.lead);
       lead = { pages, source: toPlainSource(message.lead.frameCount, pages) };
+      viewJump.forget();
       recording.clear();
       recording.setTakes(message);
       await render();
@@ -201,6 +235,7 @@ export const createSpectrogramRuntime = async (
     },
     unmount: async () => {
       lead = undefined;
+      viewJump.forget();
       recording.clear();
       setStatus('pending');
       await render();
@@ -232,6 +267,7 @@ export const createSpectrogramRuntime = async (
       try {
         trackProgress = message.trackProgress;
         viewWindow.remember(message.config);
+        viewJump.forget();
         processor.dispose();
         processor = createProcessor();
         processor.updateConfig(message.config);
@@ -250,6 +286,7 @@ export const createSpectrogramRuntime = async (
       awakeThread.setActive(false);
       renderLoop.stop();
       fillLoop.stop();
+      viewJump.forget();
       processor.dispose();
       processor = createProcessor();
       trackProgress = 0;
