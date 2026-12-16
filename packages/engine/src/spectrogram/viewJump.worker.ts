@@ -1,24 +1,19 @@
-import { type ViewSpan } from './viewWindow.worker.js';
-
 export const viewJumpWaitMs = 250;
-const jumpShare = 0.05;
-
-const isJump = (shown: ViewSpan, next: ViewSpan) =>
-  Math.abs(next.from - shown.from) > (next.to - next.from) * jumpShare;
+export const viewJumpShare = 0.1;
 
 export type ViewJump = {
-  holds: (span: ViewSpan, missing: boolean, now: number) => boolean;
-  drawn: (span: ViewSpan) => void;
+  holds: (missingShare: number, now: number) => boolean;
+  drawn: () => void;
   forget: () => void;
 };
 
 export const createViewJump = (): ViewJump => {
-  let shown: ViewSpan | undefined = undefined;
+  let shown = false;
   let waitingSince: number | undefined = undefined;
 
   return {
-    holds: (span, missing, now) => {
-      if (!missing || !shown || !isJump(shown, span)) {
+    holds: (missingShare, now) => {
+      if (!shown || missingShare < viewJumpShare) {
         waitingSince = undefined;
         return false;
       }
@@ -29,12 +24,12 @@ export const createViewJump = (): ViewJump => {
       }
       return true;
     },
-    drawn: (span) => {
-      shown = span;
+    drawn: () => {
+      shown = true;
       waitingSince = undefined;
     },
     forget: () => {
-      shown = undefined;
+      shown = false;
       waitingSince = undefined;
     },
   };

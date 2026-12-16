@@ -106,13 +106,11 @@ export const createSpectrogramRuntime = async (
     if (!lead || !shown) {
       return false;
     }
-    const leadMissing = lead.pages.missing(shown.from, shown.to);
-    const takesMissing = recording.missing(shown);
-    return viewJump.holds(
-      shown,
-      leadMissing || takesMissing,
-      performance.now(),
+    const missing = Math.max(
+      lead.pages.missingFrames(shown.from, shown.to),
+      recording.missingFrames(shown),
     );
+    return viewJump.holds(missing / (shown.to - shown.from), performance.now());
   };
 
   const render = async () => {
@@ -145,10 +143,7 @@ export const createSpectrogramRuntime = async (
     if (!ok || !lead) {
       return;
     }
-    const shown = viewWindow.span(frameIndex, 0);
-    if (shown) {
-      viewJump.drawn(shown);
-    }
+    viewJump.drawn();
     setStatus('success');
   };
 
