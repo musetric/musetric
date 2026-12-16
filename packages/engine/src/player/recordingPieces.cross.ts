@@ -54,7 +54,7 @@ export const recordedAt = (
 
 export const crossFrames = 256;
 
-const fade = (frame: number, reach: number): number => {
+export const fade = (frame: number, reach: number): number => {
   if (frame >= reach) {
     return 0;
   }

@@ -110,7 +110,17 @@ export const createProjectAudio = (
       };
     });
     const liveKey = liveRuns.at(-1)?.key;
-    livePreview.show(takes.find((take) => take.key === liveKey));
+    const liveTake = takes.find((take) => take.key === liveKey);
+    const liveRun = live?.runs.at(-1);
+    livePreview.show(
+      liveTake &&
+        liveRun && {
+          key: liveTake.key,
+          startFrame: liveRun.startFrame,
+          tempo: liveTake.tempo,
+          frameCount: liveTake.frameCount,
+        },
+    );
     return { takes, live: liveKey };
   };
 
