@@ -773,6 +773,7 @@ impl OutputThread {
             allocations: self.audio.allocations(),
             buffer_frames: granted.buffer_frames,
             burst_frames: granted.burst_frames,
+            processed: granted.processed,
         };
         let report = Self::describe_return(stream, plays);
         if let Ok(mut told) = self.shared.told.lock() {

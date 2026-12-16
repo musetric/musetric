@@ -32,6 +32,7 @@ describe('the native output clock', () => {
         xruns: 0,
         bufferFrames: 2 * burst,
         burstFrames: burst,
+        processed: false,
       });
     }
     expect(delays.length).toBeLessThanOrEqual(3);
@@ -56,6 +57,7 @@ describe('the native output clock', () => {
           xruns: 0,
           bufferFrames,
           burstFrames: bufferFrames,
+          processed: false,
         });
       }
       return Math.round((clock.read()?.renderAhead ?? Number.NaN) * rate);
@@ -79,6 +81,7 @@ describe('the native output clock', () => {
         xruns: 0,
         bufferFrames: 2 * burst,
         burstFrames: burst,
+        processed: false,
       });
       return Math.round((clock.read()?.renderAhead ?? Number.NaN) * rate);
     };

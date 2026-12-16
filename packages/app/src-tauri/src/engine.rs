@@ -157,6 +157,7 @@ impl Page for PageChannel {
             "xruns": clock.xruns,
             "bufferFrames": clock.buffer_frames,
             "burstFrames": clock.burst_frames,
+            "processed": clock.processed,
         }));
     }
 

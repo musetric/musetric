@@ -68,6 +68,11 @@ const createStage = (
         state.outputLatencyFrameCount = frameCount;
       });
     },
+    process: (processed: boolean) => {
+      store.update((state) => {
+        state.outputProcessed = processed;
+      });
+    },
     report: (frameCount: number) => {
       store.update((state) => {
         state.reportedOutputLatencyFrameCount = frameCount;
@@ -286,5 +291,33 @@ describe.each<[string, OutputClockBasis | undefined, EngineKind]>([
     stage.open();
 
     expect(stage.state().latencySource).toBe('estimated');
+  });
+});
+
+describe('a calibration of the native engine on an output that its processing delays', () => {
+  it('is not taken from the same output without its processing, whose clock reads the same', () => {
+    const stage = createStage(undefined, [calibrated(1536, 7296)], 'native');
+    stage.hear(1536);
+    stage.process(true);
+    stage.open();
+
+    expect(stage.state().latencySource).toBe('estimated');
+    expect(stage.heard()).toBe(1536);
+  });
+
+  it('is saved apart from the calibration without the processing and found again by it', () => {
+    const raw = calibrated(1536, 7296);
+    const stage = createStage(undefined, [raw], 'native');
+    stage.hear(1536);
+    stage.process(true);
+    stage.open();
+    stage.correction.save(2000 + 10_128, 'calibrated', 2000);
+    const processed = { ...calibrated(1536, 10_128), processed: true };
+    expect(stage.saved()).toEqual({ [pairKey]: [processed, raw] });
+
+    stage.process(false);
+    expect(stage.heard()).toBe(1536 + 7296);
+    stage.process(true);
+    expect(stage.heard()).toBe(1536 + 10_128);
   });
 });

@@ -6,9 +6,11 @@ export type OutputClockReading = {
   leastAhead?: number;
   clockOffset: number;
   reportedLatency?: number;
+  processed?: boolean;
 };
 
 const isChanged = (last: OutputClockReading, next: OutputClockReading) =>
+  next.processed !== last.processed ||
   Math.abs(next.renderAhead - last.renderAhead) >= renderAheadStepSeconds ||
   Math.abs(next.clockOffset - last.clockOffset) >= clockOffsetStepSeconds ||
   Math.abs((next.reportedLatency ?? 0) - (last.reportedLatency ?? 0)) >=

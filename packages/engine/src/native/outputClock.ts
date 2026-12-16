@@ -35,6 +35,7 @@ export const createNativeOutputClock = (
         : Math.max(moveSeconds, burstFrames / sampleRate / 2);
     return (
       !published ||
+      reading.processed !== published.processed ||
       Math.abs(reading.clockOffset - published.clockOffset) >= moveSeconds ||
       Math.abs(reading.renderAhead - published.renderAhead) >= aheadSeconds
     );
@@ -93,6 +94,7 @@ export const createNativeOutputClock = (
           clock.frame / sampleRate - (performance.timeOrigin + heardMs) / 1000,
         renderAhead,
         leastAhead: Math.max(0, renderAhead - clock.burstFrames / sampleRate),
+        processed: clock.processed,
       };
       const told = moved(reading, clock.burstFrames);
       readingsToRefill = Math.max(0, readingsToRefill - 1);

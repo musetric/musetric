@@ -338,14 +338,17 @@ export const createEngine = (): Engine => {
       reading.reportedLatency === undefined
         ? undefined
         : Math.round(reading.reportedLatency * sampleRate);
+    const processed = reading.processed ?? false;
     const current = store.get();
     if (
       frameCount !== current.outputLatencyFrameCount ||
-      reportedFrameCount !== current.reportedOutputLatencyFrameCount
+      reportedFrameCount !== current.reportedOutputLatencyFrameCount ||
+      processed !== current.outputProcessed
     ) {
       store.update((state) => {
         state.outputLatencyFrameCount = frameCount;
         state.reportedOutputLatencyFrameCount = reportedFrameCount;
+        state.outputProcessed = processed;
       });
       ref.player.sendLatency();
     }

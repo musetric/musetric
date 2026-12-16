@@ -1,5 +1,6 @@
 mod failure;
 mod microphone;
+mod speaker;
 
 use std::{
     num::NonZeroI32,
@@ -26,6 +27,7 @@ use windows::{
 
 use failure::{describe_any, describe_code, describe_error, describe_refusal};
 pub use microphone::WasapiInput;
+use speaker::{name_of, speaker_processing};
 
 use crate::{
     output::{
@@ -377,12 +379,29 @@ impl Stream {
     ) -> Result<(Self, Granted), BoxedError> {
         let Endpoint { device, watch } = endpoint;
         let name = device.get_friendlyname()?;
-        let ((client, given), raw) = raw_or_usual("output", |raw| {
+        let open_client = |raw| {
             let mut client = device.get_iaudioclient()?;
             client.set_properties(properties(raw))?;
             let period = initialize(attempt, &mut client)?;
             Ok((client, period))
-        })?;
+        };
+        let processing = speaker_processing(&device).unwrap_or_else(|error| {
+            log::warn!(
+                "the output cannot tell whether its speaker's processing needs the normal mode: {}",
+                describe_any(error.as_ref())
+            );
+            Vec::new()
+        });
+        let ((client, given), raw) = if processing.is_empty() {
+            raw_or_usual("output", open_client)?
+        } else {
+            let effects = processing.iter().map(|effect| name_of(*effect));
+            log::info!(
+                "the output opens in its normal mode: {name} is a speaker, and its normal mode carries {} that the raw mode skips",
+                effects.collect::<Vec<_>>().join(", ")
+            );
+            (open_client(false)?, false)
+        };
         let period = given.ok_or("the device gave no period")?;
         let buffer = client.get_buffer_size()?;
         let kept = kept_frames(period, buffer).ok_or_else(|| {
@@ -434,6 +453,7 @@ impl Stream {
             burst_frames: period.cast_signed(),
             buffer_frames: kept.cast_signed(),
             capacity_frames: (buffer / period * period).cast_signed(),
+            processed: !processing.is_empty(),
         };
         Ok((stream, granted))
     }

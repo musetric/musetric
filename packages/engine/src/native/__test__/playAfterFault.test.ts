@@ -34,6 +34,7 @@ const toClock = (place: OutputPlace): NativeEvent => ({
   xruns: 0,
   bufferFrames: 192,
   burstFrames: 96,
+  processed: false,
 });
 
 const toOffset = (place: OutputPlace): unknown =>
