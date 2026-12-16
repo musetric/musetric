@@ -223,6 +223,9 @@ export const getInputShareFrameCount = (state: LatencyState): number =>
     getInputLatencyFrameCount(state) + state.latencyCorrectionFrameCount,
   );
 
+export const getInputCorrectionFrameCount = (state: LatencyState): number =>
+  getInputShareFrameCount(state) - getInputLatencyFrameCount(state);
+
 export const getRecordingLatencyFrameCount = (state: LatencyState): number =>
   getOutputLatencyFrameCount(state) + getInputShareFrameCount(state);
 
