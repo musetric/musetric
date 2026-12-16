@@ -89,4 +89,38 @@ describe('the native output clock', () => {
     clock.reopen();
     expect(read(4_800, 480)).toBe(480);
   });
+
+  it('keeps its delay when the host tells the last reading again after the stream stopped', () => {
+    const clock = createNativeOutputClock(rate);
+    clock.open(0);
+    const wideBurst = 1_922;
+    const reading = (index: number) => {
+      const frame = index * wideBurst;
+      const nanos = frame * nanosPerFrame;
+      const fill = index % 2 === 0 ? 2 * wideBurst : wideBurst;
+      return {
+        type: 'clock' as const,
+        frame,
+        nanos,
+        written: frame + 7_680 + fill,
+        readNanos: nanos,
+        xruns: 0,
+        bufferFrames: 2 * wideBurst,
+        burstFrames: wideBurst,
+        processed: false,
+      };
+    };
+    for (let index = 0; index < 20; index += 1) {
+      clock.update(reading(index));
+    }
+    const playing = clock.read()?.renderAhead;
+    for (let again = 0; again < 20; again += 1) {
+      clock.update(reading(19));
+    }
+
+    expect(Math.round((playing ?? Number.NaN) * rate)).toBe(
+      7_680 + 2 * wideBurst,
+    );
+    expect(clock.read()?.renderAhead).toBe(playing);
+  });
 });

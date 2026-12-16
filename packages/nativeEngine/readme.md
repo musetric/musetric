@@ -215,9 +215,12 @@ on three threads of its own beside the platform's audio thread:
   refused. A clock can leave its line right after a stream starts, where no
   stream before it says that its first positions are early. The output's thread
   leaves the messenger the clock and the report under one lock, so the page never
-  reads a clock on the wrong side of a return. It sleeps and is never parked: on
-  Windows a park with a timeout ends on a tick of the system's timer, after 16 ms,
-  and a seek waits for two of them.
+  reads a clock on the wrong side of a return. Once the stream rests, the clock
+  posted every 100 ms is the last one again, and the page takes such a repeat for
+  no reading: its delay is the largest of the last readings, and the repeats of one
+  low reading would push the others out, by as much as the readings swing with a
+  burst. It sleeps and is never parked: on Windows a park with a timeout ends on a
+  tick of the system's timer, after 16 ms, and a seek waits for two of them.
 
 The commands, the mount and the takes come from the page through the Tauri
 commands of `packages/app`, on the threads those run on.
