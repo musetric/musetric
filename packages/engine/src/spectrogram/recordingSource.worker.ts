@@ -95,6 +95,7 @@ export type RecordingSource = {
   ) => SongRange | undefined;
   liveEnd: () => number | undefined;
   prepare: (span: ViewSpan | undefined) => void;
+  missingFrames: (span: ViewSpan) => number;
   get: (songLength: number) => SpectrogramSource | undefined;
   takeWanted: () => TakePagesRequest[];
   sweep: () => void;
@@ -130,9 +131,9 @@ export const createRecordingSource = (): RecordingSource => {
 
   const liveTake = () => tail && findTake(target.takes, tail.key);
 
-  const isReady = (span: ViewSpan) => {
-    let ready = true;
-    for (const segment of toRecordingSegments(target.takes)) {
+  const countMissing = (takes: readonly SpectrogramTake[], span: ViewSpan) => {
+    let missing = 0;
+    for (const segment of toRecordingSegments(takes)) {
       const { piece } = segment;
       const from = Math.max(segment.songStartFrame, span.from);
       const to = Math.min(segment.songEndFrame, span.to);
@@ -141,13 +142,13 @@ export const createRecordingSource = (): RecordingSource => {
         continue;
       }
       const end = piece.key === tail?.key ? tail.written : piece.frameCount;
-      const missing = pages.missing(
+      const raw = pages.missingFrames(
         Math.floor((from - piece.songStartFrame) / piece.tempo),
         Math.min(end, Math.ceil((to - piece.songStartFrame) / piece.tempo)),
       );
-      ready &&= !missing;
+      missing += raw * piece.tempo;
     }
-    return ready;
+    return missing;
   };
 
   const buildSource = (songLength: number): SpectrogramSource => {
@@ -236,7 +237,7 @@ export const createRecordingSource = (): RecordingSource => {
       return Math.floor(take.songStartFrame + tail.written * take.tempo);
     },
     prepare: (span) => {
-      if (!changed || (span && !isReady(span))) {
+      if (!changed || (span && countMissing(target.takes, span) > 0)) {
         return;
       }
       drawn = target.takes;
@@ -244,6 +245,7 @@ export const createRecordingSource = (): RecordingSource => {
       cached = undefined;
       keepTracks();
     },
+    missingFrames: (span) => countMissing(drawn, span),
     get: (songLength) => {
       if (cached?.songLength === songLength) {
         return cached.source;

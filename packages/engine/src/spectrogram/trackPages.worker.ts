@@ -13,7 +13,7 @@ export type TrackPages = {
   forEachRun: SpectrogramSource['forEachRun'];
   put: (index: number, samples: Float32Array) => PageRange | undefined;
   write: (offset: number, samples: Float32Array) => number;
-  missing: (from: number, to: number) => boolean;
+  missingFrames: (from: number, to: number) => number;
   relayout: (layout: PlayerStemLayout) => void;
   takeWanted: () => number[];
   sweep: () => void;
@@ -115,17 +115,18 @@ export const createTrackPages = (initial: PlayerStemLayout): TrackPages => {
       }
       return end;
     },
-    missing: (from, to) => {
-      let missing = false;
+    missingFrames: (from, to) => {
+      let missing = 0;
       const end = Math.min(layout.frameCount, to);
       let frame = Math.max(0, from);
       while (frame < end) {
         const index = findPageIndex(layout, frame);
+        const stop = Math.min(end, pageEndFrame(layout, index));
         if (pages[index]) {
           touched[index] = render;
         } else {
           want(index);
-          missing = true;
+          missing += stop - frame;
         }
         frame = pageEndFrame(layout, index);
       }
