@@ -99,10 +99,16 @@ export const subscribeMediaSession = (
     if (!published || engine.store.get().frozen) {
       return;
     }
+    const actual = toMilliseconds(engine.player.readHeardFrame());
+    if (published.speed === 0) {
+      if (actual !== published.positionMs) {
+        publish();
+      }
+      return;
+    }
     const expected =
       published.positionMs +
       (performance.now() - published.at) * published.speed;
-    const actual = toMilliseconds(engine.player.readHeardFrame());
     if (Math.abs(actual - expected) > driftMilliseconds) {
       publish();
     }
