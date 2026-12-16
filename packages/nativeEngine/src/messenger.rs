@@ -41,6 +41,7 @@ pub struct Clock {
     pub burst_frames: i32,
     pub processed: bool,
     pub stand: Option<f64>,
+    pub opening: u64,
 }
 
 impl Clock {

@@ -28,7 +28,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 110;
+const STAGES: usize = 111;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
@@ -872,21 +872,33 @@ impl<const N: usize> Studio<N> {
 }
 
 pub(crate) fn first_heard<const N: usize>(studio: &Studio<N>) -> f64 {
-    let lines = studio.events(PlayerEventKind::Playhead);
-    let line = lines
-        .iter()
-        .rev()
-        .find(|line| line[6] > 0.0)
-        .expect("the song rolls");
-    let clock = held(&studio.page.clock).expect("the speaker tells its place");
-    let first_sound = frame_at(clock.nanos) - clock.frame;
+    let first_sound = first_sound(studio);
     let silent = first_sound - OUTPUT_LAG as f64;
     let bursts = (silent / BURST as f64).round();
     assert!(
         bursts >= 1.0 && (silent - bursts * BURST as f64).abs() < 0.5,
         "the speaker played {silent} frames before the engine's first, not whole silent bursts"
     );
-    first_sound + line[4] - line[2]
+    first_sound + rolled(studio)
+}
+
+pub(crate) fn heard_song<const N: usize>(studio: &Studio<N>) -> f64 {
+    first_sound(studio) + rolled(studio)
+}
+
+fn first_sound<const N: usize>(studio: &Studio<N>) -> f64 {
+    let clock = held(&studio.page.clock).expect("the speaker tells its place");
+    frame_at(clock.nanos) - clock.frame
+}
+
+fn rolled<const N: usize>(studio: &Studio<N>) -> f64 {
+    let lines = studio.events(PlayerEventKind::Playhead);
+    let line = lines
+        .iter()
+        .rev()
+        .find(|line| line[6] > 0.0)
+        .expect("the song rolls");
+    line[4] - line[2]
 }
 
 pub(crate) fn laid_frames(chunks: &[Chunk], song: f64) -> Vec<(usize, f64, f64)> {

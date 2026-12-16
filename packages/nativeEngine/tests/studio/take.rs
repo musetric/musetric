@@ -17,8 +17,8 @@ use musetric_native_engine::take::{Cut, Gap, TakeReport};
 
 use crate::fake::{
     BURST, CODE, GONE, MICROPHONE, OUTPUT_LAG, Plug, Rounds, STAGE, Shelf, Studio, TAKEN_OVER,
-    UNPLUGGED, expect_in_place, expect_sung_in_place, first_heard, frame_at, held, laid_frames,
-    wait_for,
+    UNPLUGGED, expect_in_place, expect_sung_in_place, first_heard, frame_at, heard_song, held,
+    laid_frames, wait_for,
 };
 
 struct Session<const N: usize> {
@@ -247,6 +247,27 @@ fn keeps_a_take_cut_by_a_lost_output_where_it_was_sung_when_another_opens_at_onc
     STAGE[109].standing.store(false, SeqCst);
     session.stops_with_the_song_and_keeps_the_microphone();
     expect_sung_in_place(song, &session.shelf);
+}
+
+#[test]
+fn places_a_take_recorded_after_its_output_opened_again_where_the_new_one_plays() {
+    let studio = Studio::<110>::open();
+    let heard = studio.listen().expect("the microphone opens");
+    studio.mount().expect("the song is mounted");
+    thread::sleep(Duration::from_millis(100));
+    STAGE[110].standing.store(true, SeqCst);
+    STAGE[110].lose_output();
+    wait_for("the output to open again", || {
+        (!held(&studio.page.reports).is_empty()).then_some(())
+    });
+    STAGE[110].standing.store(false, SeqCst);
+    thread::sleep(Duration::from_millis(100));
+    let shelf = record_soon(&studio, heard.latency_frames);
+    shelf.wait_for_frames(48_000);
+    let flush = studio.send(PlayerCommandKind::FlushRecording, &[]);
+    flush.expect("the take ends");
+    assert_eq!(shelf.report(), TakeReport::default());
+    expect_sung_in_place(heard_song(&studio), &shelf);
 }
 
 #[test]

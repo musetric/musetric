@@ -244,6 +244,7 @@ impl<I: Input> Listening<I> {
         if let Some(clock) = heard {
             let in_time = output_frames(&clock) + INPUT_LATENCY_FRAMES <= self.latency_frames;
             self.outrun.follow(in_time, Instant::now());
+            self.clock.meet_opening(clock.opening);
             self.clock.follow(
                 Moment {
                     frame: clock.frame,
