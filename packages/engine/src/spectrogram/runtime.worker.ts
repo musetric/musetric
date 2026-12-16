@@ -110,7 +110,11 @@ export const createSpectrogramRuntime = async (
       lead.pages.missingFrames(shown.from, shown.to),
       recording.missingFrames(shown),
     );
-    return viewJump.holds(missing / (shown.to - shown.from), performance.now());
+    return viewJump.holds(
+      shown,
+      missing / (shown.to - shown.from),
+      performance.now(),
+    );
   };
 
   const render = async () => {
