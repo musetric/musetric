@@ -7,6 +7,13 @@ const nanosPerSecond = 1_000_000_000;
 const moveSeconds = 0.0005;
 const aheadReadings = 9;
 
+const isRepeated = (clock: NativeClock, before: NativeClock | undefined) =>
+  before !== undefined &&
+  clock.frame === before.frame &&
+  clock.nanos === before.nanos &&
+  clock.written === before.written &&
+  clock.readNanos === before.readNanos;
+
 export type NativeOutputClock = EngineOutputClock & {
   open: (clockOffsetMs: number) => void;
   close: () => void;
@@ -22,6 +29,7 @@ export const createNativeOutputClock = (
   let published: OutputClockReading | undefined = undefined;
   const aheads: number[] = [];
   let bufferFrames: number | undefined = undefined;
+  let last: NativeClock | undefined = undefined;
   let readingsToRefill = 0;
   let settled: (() => void) | undefined = undefined;
   const settledPromise = new Promise<void>((resolve) => {
@@ -64,15 +72,18 @@ export const createNativeOutputClock = (
     close: () => {
       published = undefined;
       aheads.length = 0;
+      last = undefined;
     },
     reopen: () => {
       aheads.length = 0;
+      last = undefined;
       readingsToRefill = aheadReadings;
     },
     update: (clock) => {
-      if (offsetMs === undefined) {
+      if (offsetMs === undefined || isRepeated(clock, last)) {
         return;
       }
+      last = clock;
       if (bufferFrames !== undefined && bufferFrames !== clock.bufferFrames) {
         readingsToRefill = aheadReadings;
       }
