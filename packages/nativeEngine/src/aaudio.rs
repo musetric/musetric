@@ -36,14 +36,23 @@ const START_FRAMES: i32 = 288;
 const SET_CHANNEL_MASK: &CStr = c"AAudioStreamBuilder_setChannelMask";
 const IS_MMAP_USED: &CStr = c"AAudioStream_isMMapUsed";
 const GONE: NonZeroI32 = NonZeroI32::MAX;
+const NOT_SPEAKER: &str = "the output is not the built-in speaker, the only one that plays through the maker's processing of the power saving path";
 
 type Stays = Box<dyn Fn(i32) -> Option<bool> + Send + Sync>;
 
 static OUTPUTS: OnceLock<Stays> = OnceLock::new();
 
+static SPEAKERS: OnceLock<Stays> = OnceLock::new();
+
 pub fn follow_outputs(stays: impl Fn(i32) -> Option<bool> + Send + Sync + 'static) {
     if OUTPUTS.set(Box::new(stays)).is_err() {
         log::warn!("the outputs of the system are followed already");
+    }
+}
+
+pub fn know_speakers(is_speaker: impl Fn(i32) -> Option<bool> + Send + Sync + 'static) {
+    if SPEAKERS.set(Box::new(is_speaker)).is_err() {
+        log::warn!("the built-in speakers are known already");
     }
 }
 
@@ -116,11 +125,28 @@ enum Layout {
     ChannelCount,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Latency {
+    Low,
+    Usual,
+    DeepBuffer,
+}
+
+impl Latency {
+    const fn mode(self) -> sys::aaudio_performance_mode_t {
+        match self {
+            Self::Low => sys::AAUDIO_PERFORMANCE_MODE_LOW_LATENCY.cast_signed(),
+            Self::Usual => sys::AAUDIO_PERFORMANCE_MODE_NONE.cast_signed(),
+            Self::DeepBuffer => sys::AAUDIO_PERFORMANCE_MODE_POWER_SAVING.cast_signed(),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Attempt {
     sharing: Sharing,
     layout: Layout,
-    low_latency: bool,
+    latency: Latency,
 }
 
 struct Driven {
@@ -234,6 +260,13 @@ impl AAudio {
         self.granted.device_id.as_deref()?.parse().ok()
     }
 
+    fn is_on_speaker(&self) -> bool {
+        self.opened_device()
+            .zip(SPEAKERS.get())
+            .and_then(|(device, is_speaker)| is_speaker(device))
+            .unwrap_or(false)
+    }
+
     fn ask_change(&self) -> OutputChange {
         let Some(device) = self.opened_device() else {
             return OutputChange::Unknown;
@@ -276,19 +309,24 @@ impl Output for AAudio {
 
     const ATTEMPTS: &'static [Attempt] = &[
         Attempt {
+            sharing: Sharing::Shared,
+            layout: Layout::ChannelCount,
+            latency: Latency::DeepBuffer,
+        },
+        Attempt {
             sharing: Sharing::Exclusive,
             layout: Layout::StereoMask,
-            low_latency: true,
+            latency: Latency::Low,
         },
         Attempt {
             sharing: Sharing::Shared,
             layout: Layout::ChannelCount,
-            low_latency: true,
+            latency: Latency::Low,
         },
         Attempt {
             sharing: Sharing::Shared,
             layout: Layout::ChannelCount,
-            low_latency: false,
+            latency: Latency::Usual,
         },
     ];
 
@@ -323,6 +361,9 @@ impl Output for AAudio {
             cores: scheduler::cores().and_then(|cores| FastCores::among(&cores)),
             started_nanos: Self::clock_nanos(),
         };
+        if attempt.latency == Latency::DeepBuffer && !output.is_on_speaker() {
+            return Err(NOT_SPEAKER.to_owned());
+        }
         if let Err(reason) = output.start() {
             if output.ask_change() == OutputChange::Gone {
                 driven.failure.report(GONE);
@@ -411,14 +452,7 @@ unsafe fn open_stream(
         }
         sys::AAudioStreamBuilder_setFormat(builder.0, sys::AAUDIO_FORMAT_PCM_FLOAT);
         sys::AAudioStreamBuilder_setSharingMode(builder.0, attempt.sharing.mode());
-        sys::AAudioStreamBuilder_setPerformanceMode(
-            builder.0,
-            if attempt.low_latency {
-                sys::AAUDIO_PERFORMANCE_MODE_LOW_LATENCY.cast_signed()
-            } else {
-                sys::AAUDIO_PERFORMANCE_MODE_NONE.cast_signed()
-            },
-        );
+        sys::AAudioStreamBuilder_setPerformanceMode(builder.0, attempt.latency.mode());
         sys::AAudioStreamBuilder_setUsage(builder.0, sys::AAUDIO_USAGE_MEDIA.cast_signed());
         sys::AAudioStreamBuilder_setContentType(
             builder.0,
@@ -462,19 +496,17 @@ unsafe fn describe_path(stream: *mut sys::AAudioStream) -> String {
     };
     let exclusive = unsafe { sys::AAudioStream_getSharingMode(stream) }
         == sys::AAUDIO_SHARING_MODE_EXCLUSIVE.cast_signed();
-    let low_latency = unsafe { sys::AAudioStream_getPerformanceMode(stream) }
-        == sys::AAUDIO_PERFORMANCE_MODE_LOW_LATENCY.cast_signed();
+    let latency = match unsafe { sys::AAudioStream_getPerformanceMode(stream) }.cast_unsigned() {
+        sys::AAUDIO_PERFORMANCE_MODE_LOW_LATENCY => "low latency",
+        sys::AAUDIO_PERFORMANCE_MODE_POWER_SAVING => "power saving",
+        _ => "no low latency",
+    };
     format!(
-        "{path} {:?}, {}",
+        "{path} {:?}, {latency}",
         if exclusive {
             Sharing::Exclusive
         } else {
             Sharing::Shared
-        },
-        if low_latency {
-            "low latency"
-        } else {
-            "no low latency"
         }
     )
 }
@@ -489,7 +521,8 @@ unsafe fn granted(stream: *mut sys::AAudioStream) -> Granted {
             burst_frames: sys::AAudioStream_getFramesPerBurst(stream),
             buffer_frames: sys::AAudioStream_getBufferSizeInFrames(stream),
             capacity_frames: sys::AAudioStream_getBufferCapacityInFrames(stream),
-            processed: false,
+            processed: sys::AAudioStream_getPerformanceMode(stream).cast_unsigned()
+                == sys::AAUDIO_PERFORMANCE_MODE_POWER_SAVING,
         }
     }
 }
