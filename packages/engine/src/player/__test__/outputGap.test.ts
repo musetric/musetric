@@ -101,3 +101,74 @@ describe.each([128, 512])(
     });
   },
 );
+
+describe.each([128, 256])(
+  'the cursor while a native output stands untold, %i frames a burst',
+  (burstFrames) => {
+    let opened: CursorStage | undefined = undefined;
+
+    afterEach(() => {
+      opened?.close();
+      opened = undefined;
+    });
+
+    const playOverStand = async (standMs: number, tellsStandMs: number) => {
+      const stage = await createCursorStage({
+        engine: 'native',
+        latencyFrames,
+        burstFrames,
+        tellsStandMs,
+        tempo: 1,
+      });
+      opened = stage;
+      await stage.settle(stage.player.play());
+      await stage.run(1000);
+      const before = {
+        cursor: readLast(stage.cursor),
+        spectrogram: readLast(stage.spectrogram),
+      };
+      const stoodAtMs = stage.standOutput(standMs);
+      await stage.run(standMs + 600);
+      const follow = (
+        drawn: DrawnCursor[],
+        start: DrawnCursor,
+        lateFrames: number,
+      ) => {
+        const soundsForMs = stoodAtMs - start.atMs;
+        const aheadMs = drawn
+          .filter((at) => at.atMs > start.atMs)
+          .map((at) => {
+            const ms = at.atMs - start.atMs;
+            const soundMs = Math.max(Math.min(ms, soundsForMs), ms - standMs);
+            return (at.frameIndex - start.frameIndex) / framesPerMs - soundMs;
+          });
+        return {
+          back: readFarthestBack(drawn),
+          ahead: Math.max(...aheadMs) > tellsStandMs + lateFrames * pageFrameMs,
+          behind: Math.min(...aheadMs) < -2 * pageFrameMs,
+          apart: Math.abs(aheadMs.at(-1) ?? 0) > 1,
+        };
+      };
+      return {
+        cursor: follow(stage.cursor, before.cursor, 1),
+        spectrogram: follow(stage.spectrogram, before.spectrogram, 2),
+      };
+    };
+
+    const withSound = { back: 0, ahead: false, behind: false, apart: false };
+
+    it.each([
+      [200, 0],
+      [200, 40],
+      [1000, 40],
+    ])(
+      'waits where the sound stood for %i ms when the engine tells it %i ms late, and goes on with it',
+      async (standMs, tellsStandMs) => {
+        expect(await playOverStand(standMs, tellsStandMs)).toEqual({
+          cursor: withSound,
+          spectrogram: withSound,
+        });
+      },
+    );
+  },
+);

@@ -39,6 +39,8 @@ mod tests {
     const LOST: NonZeroI32 = NonZeroI32::MIN;
     const GONE: NonZeroI32 = NonZeroI32::MAX;
     const PATIENCE: Duration = Duration::from_secs(9);
+    const UNTOLD: Duration = Duration::from_millis(250);
+    const STAND_SEEN_MS: f64 = 10.0;
     const CLOSE: f64 = 15.0 * FRAMES_PER_MS;
     const BACK: f64 = 5.0 * FRAMES_PER_MS;
     const CLOCK_PERIOD_MS: f64 = 100.0;
@@ -87,6 +89,7 @@ mod tests {
         delay: f64,
         opened: f64,
         lost: f64,
+        stood: Option<i64>,
         rested: bool,
         samples: Vec<f32>,
         written: Vec<f64>,
@@ -149,6 +152,7 @@ mod tests {
         change: Mutex<OutputChange>,
         failure: Mutex<Option<Failure>>,
         streams: Mutex<Vec<Arc<Mutex<Heard>>>>,
+        turns: Mutex<Vec<f64>>,
         plays_meanwhile: AtomicBool,
     }
 
@@ -163,6 +167,7 @@ mod tests {
                 change: Mutex::new(OutputChange::Unknown),
                 failure: Mutex::new(None),
                 streams: Mutex::new(Vec::new()),
+                turns: Mutex::new(Vec::new()),
                 plays_meanwhile: AtomicBool::new(false),
             }
         }
@@ -185,6 +190,21 @@ mod tests {
             for code in codes {
                 failure.report(*code);
             }
+            at
+        }
+
+        fn stand_untold(&self) -> f64 {
+            let last = locked(&self.streams).last().map(Arc::clone);
+            let stream = last.expect("an output is open");
+            let mut heard = locked(&stream);
+            let nanos = now_nanos();
+            heard.stood = Some(nanos);
+            heard.lost = float(nanos) / 1_000_000.0;
+            let at = heard.lost;
+            drop(heard);
+            thread::sleep(UNTOLD);
+            let held = locked(&self.failure);
+            held.as_ref().expect("an output is open").report(LOST);
             at
         }
 
@@ -276,6 +296,7 @@ mod tests {
                 delay: *locked(&stage.delay),
                 opened: now_ms(),
                 lost: f64::INFINITY,
+                stood: None,
                 rested: false,
                 samples: Vec::new(),
                 written: Vec::new(),
@@ -347,9 +368,10 @@ mod tests {
             reason = "the frames of a test are few"
         )]
         fn position(&self) -> Option<Position> {
+            locked(&S::stage().turns).push(now_ms());
             let mut heard = locked(&self.heard);
             heard.catch_up(&self.audio);
-            let now = now_nanos();
+            let now = heard.stood.unwrap_or_else(now_nanos);
             let ahead = S::REST.map_or(0.0, |_| heard.delay / FRAMES_PER_MS * 1_000_000.0);
             let nanos = now + ahead as i64;
             let opened = heard.opened * 1_000_000.0;
@@ -520,7 +542,8 @@ mod tests {
             let line = last_before(&locked(&self.lines), time + late)?;
             let clock = last_before(&locked(&self.clocks), time + late)?;
             let since = time - read_ms(&clock);
-            let heard = clock.frame + since * FRAMES_PER_MS;
+            let running = clock.frame + since * FRAMES_PER_MS;
+            let heard = clock.stand.map_or(running, |stand| running.min(stand));
             let passed = heard.max(line.start_output_frame) - line.output_frame;
             let extrapolated = if line.output_frame > line.start_output_frame {
                 passed.clamp(-250.0 * FRAMES_PER_MS, 250.0 * FRAMES_PER_MS)
@@ -548,6 +571,21 @@ mod tests {
             let next = clocks.partition_point(|(at, _)| *at < told);
             let [old, new] = [next - 1, next].map(|index| clocks[index].1);
             new.frame - old.frame - (read_ms(&new) - read_ms(&old)) * FRAMES_PER_MS
+        }
+
+        fn stand_told(&self, since: f64) -> Option<f64> {
+            let clocks = locked(&self.clocks);
+            let told = clocks
+                .iter()
+                .find(|(at, clock)| *at >= since && clock.stand.is_some());
+            told.map(|(at, _)| *at)
+        }
+
+        fn describe_stand(&self, since: f64) -> String {
+            self.stand_told(since).map_or_else(
+                || "never told".to_owned(),
+                |at| format!("told at {:.0} ms", at - since),
+            )
         }
 
         fn wait_reopened(&self) {
@@ -662,16 +700,36 @@ mod tests {
 
     struct Cursors {
         times: Vec<f64>,
-        late: [Vec<f64>; MESSAGES_LATE.len()],
+        late: Vec<Vec<f64>>,
     }
 
     impl Cursors {
         fn read(seen: &Seen, from: f64, until: f64) -> Self {
+            Self::read_late(seen, from, until, &MESSAGES_LATE)
+        }
+
+        fn read_after_stand(seen: &Seen, stage: &Stage, stood: f64, until: f64) -> Self {
+            let mut lates = MESSAGES_LATE.to_vec();
+            if let Some(told) = seen.stand_told(stood) {
+                let turns = locked(&stage.turns);
+                let seeing = stood + STAND_SEEN_MS..told;
+                let late = turns.iter().filter(|at| seeing.contains(*at)).count();
+                assert!(
+                    late <= 2,
+                    "the stand told {late} turns after the engine could see it"
+                );
+                lates.push(told - stood);
+            }
+            Self::read_late(seen, stood - 100.0, until, &lates)
+        }
+
+        fn read_late(seen: &Seen, from: f64, until: f64, lates: &[f64]) -> Self {
             let times: Vec<f64> = milliseconds(from, until).collect();
-            let late = MESSAGES_LATE.map(|late| {
-                let read = |time: &f64| seen.cursor(*time, late).unwrap_or(f64::NAN);
-                times.iter().map(read).collect()
-            });
+            let read = |late: &f64| {
+                let cursor = |time: &f64| seen.cursor(*time, *late).unwrap_or(f64::NAN);
+                times.iter().map(cursor).collect()
+            };
+            let late = lates.iter().map(read).collect();
             Self { times, late }
         }
 
@@ -720,10 +778,18 @@ mod tests {
     }
 
     fn follow_the_cursor<S: Scene>(delay: f64, next_delay: f64) -> f64 {
+        follow_the_cursor_over::<S>(delay, next_delay, Stage::lose)
+    }
+
+    fn follow_the_cursor_over<S: Scene>(
+        delay: f64,
+        next_delay: f64,
+        end_output: fn(&Stage) -> f64,
+    ) -> f64 {
         let stage = S::stage();
         let (native, seen) = start::<S>(delay);
         *locked(&stage.delay) = next_delay;
-        let lost = stage.lose();
+        let lost = end_output(stage);
         seen.wait_reopened();
         thread::sleep(Duration::from_millis(500));
         let until = now_ms() - 100.0;
@@ -739,13 +805,14 @@ mod tests {
             lost,
             back,
         };
-        let cursors = Cursors::read(&seen, lost - 100.0, until);
+        let cursors = Cursors::read_after_stand(&seen, stage, lost, until);
         let judged = cursors.judge(lost, |time, cursor| found.beside(time, cursor));
         assert_eq!(
             judged,
             Ok(()),
-            "the loss at 0, the sound at {}",
-            back - lost
+            "the loss at 0, the sound at {}, a stand {}",
+            back - lost,
+            seen.describe_stand(lost)
         );
         back - lost
     }
@@ -779,6 +846,14 @@ mod tests {
     #[test]
     fn keeps_the_cursor_with_the_sound_on_an_output_of_a_smaller_delay() {
         follow_the_cursor::<Sooner>(9.0 * DELAY, DELAY);
+    }
+
+    scene!(Untold);
+
+    #[test]
+    fn keeps_the_cursor_with_the_sound_on_an_output_that_stood_untold_before_another_took_over() {
+        *locked(&Untold::stage().change) = OutputChange::TakenOver;
+        follow_the_cursor_over::<Untold>(DELAY, 9.0 * DELAY, Stage::stand_untold);
     }
 
     scene!(Overtaken);
@@ -1042,6 +1117,29 @@ mod tests {
         let passed = f64::from(next.samples[first] - heard) * 32_768.0 - frames(FADE);
         let apart = within_a_turn(passed);
         assert!(apart.abs() < CLOSE, "{apart} frames apart");
+    }
+
+    scene!(Silenced);
+
+    #[test]
+    fn stops_the_cursor_where_the_sound_stood_on_an_output_that_was_gone_untold() {
+        let stage = Silenced::stage();
+        *locked(&stage.change) = OutputChange::Gone;
+        let (native, seen) = start::<Silenced>(9.0 * DELAY);
+        let opened = stage.opened();
+        let lost = stage.stand_untold();
+        seen.wait_reopened();
+        thread::sleep(Duration::from_millis(300));
+        let until = now_ms() - 100.0;
+        drop(native);
+        let heard = last_heard(&locked(&locked(&stage.streams)[opened - 1]));
+        let beside = |time: f64, cursor: f64| {
+            let sample = if time <= lost { stage.at(time) } else { heard };
+            is_heard(sample, cursor)
+        };
+        let judged = Cursors::read_after_stand(&seen, stage, lost, until).judge(lost, beside);
+        let told = seen.describe_stand(lost);
+        assert_eq!(judged, Ok(()), "the sound stood at 0, its stand {told}");
     }
 
     scene!(Pulled);

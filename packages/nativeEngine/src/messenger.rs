@@ -40,6 +40,7 @@ pub struct Clock {
     pub buffer_frames: i32,
     pub burst_frames: i32,
     pub processed: bool,
+    pub stand: Option<f64>,
 }
 
 impl Clock {
@@ -49,6 +50,10 @@ impl Clock {
 
     fn has_left(&self, before: &Self) -> bool {
         (self.frame - before.heard_at(self.nanos)).abs() > MOVED_FRAMES
+    }
+
+    fn is_news(&self, before: &Self) -> bool {
+        self.has_left(before) || self.stand.is_some() != before.stand.is_some()
     }
 }
 
@@ -253,7 +258,7 @@ impl Messenger {
         if let Some(found) = &report {
             self.page.reopened(found);
         }
-        let news = |found: &Clock| last.is_none_or(|before| found.has_left(&before));
+        let news = |found: &Clock| last.is_none_or(|before| found.is_news(&before));
         if let Some(found) = clock.filter(|found| due || report.is_some() || news(found)) {
             self.page.clock(&found);
             *last = Some(found);

@@ -10,6 +10,7 @@ export type StageOutput = {
   engine: StageEngineKind;
   latencyFrames: number;
   burstFrames: number;
+  tellsStandMs?: number;
 };
 
 const readFirst = (options: StageOutput): OutputClockReading => {
@@ -28,7 +29,7 @@ const readFirst = (options: StageOutput): OutputClockReading => {
 export type StageOutputClock = {
   clock: NativeOutputClock;
   renders: () => boolean;
-  stand: (ms: number) => void;
+  stand: (ms: number) => number;
   shift: (seconds: number) => void;
 };
 
@@ -36,17 +37,46 @@ export const createStageOutputClock = (
   options: StageOutput,
   readContextSeconds: () => number,
 ): StageOutputClock => {
+  const native = options.engine === 'native';
+  const tellsStandMs = options.tellsStandMs ?? 0;
   const listeners = new Set<(reading: OutputClockReading) => void>();
   let reading = readFirst(options);
   let stoodMs = 0;
   let standsUntilMs = 0;
   let standsAt: number | undefined = undefined;
+  let renderedMs = 0;
+  let stoodUntold = false;
 
   const shift = (seconds: number) => {
     reading = { ...reading, clockOffset: reading.clockOffset + seconds };
     for (const listener of listeners) {
       listener(reading);
     }
+  };
+
+  const observeNativeStand = () => {
+    const nowMs = performance.now();
+    if (nowMs >= standsUntilMs) {
+      return;
+    }
+    if (standsAt === undefined && nowMs >= renderedMs + tellsStandMs) {
+      standsAt =
+        (performance.timeOrigin + renderedMs) / 1000 + reading.clockOffset;
+    }
+  };
+
+  const renderNative = () => {
+    const rendering = performance.now() >= standsUntilMs;
+    if (!rendering) {
+      return false;
+    }
+    renderedMs = performance.now();
+    if (stoodUntold) {
+      stoodUntold = false;
+      standsAt = undefined;
+      shift(-stoodMs / 1000);
+    }
+    return true;
   };
 
   const observeStand = () => {
@@ -79,7 +109,9 @@ export const createStageOutputClock = (
       rests: () => false,
       changeOutput: noop,
       readStand: () => {
-        if (stoodMs > 0) {
+        if (native) {
+          observeNativeStand();
+        } else if (stoodMs > 0) {
           observeStand();
         }
         return standsAt;
@@ -90,10 +122,13 @@ export const createStageOutputClock = (
       update: noop,
       reopen: noop,
     },
-    renders: () => performance.now() >= standsUntilMs,
+    renders: () =>
+      native ? renderNative() : performance.now() >= standsUntilMs,
     stand: (ms) => {
       stoodMs = ms;
       standsUntilMs = performance.now() + ms;
+      stoodUntold = native;
+      return renderedMs;
     },
     shift,
   };

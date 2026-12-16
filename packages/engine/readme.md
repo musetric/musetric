@@ -284,7 +284,10 @@ The audio thread's part lies in the player's core of
   again, and go on once the sound has come back to that place
   ([#1789](https://github.com/musetric/musetric/issues/1789)). On Apple's
   WebKit, where the clock hears the sound one render quantum behind
-  `currentTime`, it tells none.
+  `currentTime`, it tells none. A native engine tells the place itself, in its
+  clock's `stand`: where the sound was heard when the output last asked for
+  frames. Both readers wait there the same way
+  ([#1832](https://github.com/musetric/musetric/issues/1832)).
 - The transport has one writer on each side: the session machine
   (`session.ts` of `@musetric/transport`) holds what the user asked for, and
   the core's motion what really sounds

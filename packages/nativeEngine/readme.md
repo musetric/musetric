@@ -155,7 +155,12 @@ on three threads of its own beside the platform's audio thread:
   next, and keeps the first that gives a position within 500 ms, since the
   page's clock of the output comes from it; the last one has 2 s for it. It says
   which attempt it took and why it passed over the others, reads the position 50
-  times a second, and asks for a wider buffer after an underrun. A stream the
+  times a second, and asks for a wider buffer after an underrun. A stream that
+  asked for no frames while the song played, for longer than its buffer and a
+  burst and 10 ms at least, stands: the clock tells the page where the sound
+  was heard when the stream last asked (`Clock::stand`), until it asks again
+  or another one opens, and the page's cursor waits there
+  ([#1832](https://github.com/musetric/musetric/issues/1832)). A stream the
   platform lost, as when headphones come or go, or whose position stood still
   for 500 ms, since a platform can stop one without a word, it closes and opens
   again by the same attempts, until one sounds; after 2 s without sound it
@@ -210,7 +215,8 @@ on three threads of its own beside the platform's audio thread:
   takes changed during the read, is never put;
 - the messenger's: `messenger::Messenger` posts the events to the page every
   5 ms, the clock of the output every 100 ms, with the report of a return, and at
-  once when it is the first one or over 5 ms off the line of the last one, and a
+  once when it is the first one, over 5 ms off the line of the last one, or the
+  first or the last of a stand, and a
   failure for a fault, for words lost with it and for a track or page the engine
   refused. A clock can leave its line right after a stream starts, where no
   stream before it says that its first positions are early. The output's thread

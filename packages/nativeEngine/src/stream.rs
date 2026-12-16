@@ -25,6 +25,7 @@ const LONGEST_CHECK: Duration = Duration::from_millis(100);
 const REOPEN_WAIT: Duration = Duration::from_secs(2);
 const REOPEN_PAUSE: Duration = Duration::from_millis(20);
 const EARLY_FRAMES: f64 = 240.0;
+const STAND_FRAMES: f64 = 480.0;
 const CLOSED: &str = "the output was closed";
 const CHOSEN: &str = "another output was chosen";
 
@@ -190,6 +191,43 @@ impl Silence {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Asked {
+    written: i64,
+    nanos: i64,
+    heard: f64,
+    stood: bool,
+}
+
+impl Asked {
+    fn of(position: &Position) -> Self {
+        let heard = frames_to_f64(position.frame)
+            + nanos_to_frames(position.written_nanos - position.nanos);
+        Self {
+            written: position.written,
+            nanos: position.written_nanos,
+            heard: heard.min(frames_to_f64(position.written)),
+            stood: false,
+        }
+    }
+
+    fn follow(before: Option<Self>, position: &Position, path: &str, now: i64) -> Self {
+        match before {
+            Some(last) if last.written == position.written => last,
+            Some(last) if last.stood => {
+                let ms = nanos_to_frames(now - last.nanos) * 1_000.0 / f64::from(SAMPLE_RATE);
+                log::info!("{path} asked for frames again after {ms:.0} ms");
+                Self::of(position)
+            }
+            _ => Self::of(position),
+        }
+    }
+}
+
+fn stand_frames(granted: &Granted) -> f64 {
+    STAND_FRAMES.max(f64::from(granted.buffer_frames + granted.burst_frames))
+}
+
 struct Stream<O> {
     output: O,
     opening: u64,
@@ -206,6 +244,7 @@ struct Stream<O> {
     passed: Vec<String>,
     lost: Option<Loss>,
     silence: Option<Silence>,
+    asked: Option<Asked>,
 }
 
 impl<O: Output> Stream<O> {
@@ -237,6 +276,25 @@ impl<O: Output> Stream<O> {
         self.silence
             .zip(O::REST)
             .is_some_and(|(silence, time)| silence.lasted(time))
+    }
+
+    fn follow_stand(&mut self, position: &Position, plays: bool) -> Option<f64> {
+        let now = O::clock_nanos();
+        let path = &self.output.granted().path;
+        let asked = Asked::follow(self.asked, position, path, now);
+        let waited = nanos_to_frames(now - asked.nanos);
+        let stands = plays && waited >= stand_frames(self.output.granted());
+        if stands && !asked.stood {
+            let ms = waited * 1_000.0 / f64::from(SAMPLE_RATE);
+            log::info!(
+                "{path} asked for no frames for {ms:.0} ms while the song played, so the page's cursor waits where it was heard"
+            );
+        }
+        self.asked = Some(Asked {
+            stood: asked.stood || stands,
+            ..asked
+        });
+        stands.then_some(asked.heard)
     }
 }
 
@@ -298,6 +356,7 @@ impl<O: Output> Opened<O> {
             passed,
             lost: None,
             silence: None,
+            asked: None,
         }
     }
 }
@@ -745,6 +804,7 @@ impl OutputThread {
             return;
         };
         stream.silence = Silence::follow(stream.silence, plays, &position, O::clock_nanos());
+        let stand = stream.follow_stand(&position, plays);
         let base = stream.base - stream.audio.silent();
         let frame = base + frames_to_f64(position.frame);
         let written = base + frames_to_f64(position.written);
@@ -774,6 +834,7 @@ impl OutputThread {
             buffer_frames: granted.buffer_frames,
             burst_frames: granted.burst_frames,
             processed: granted.processed,
+            stand: stand.map(|heard| base + heard),
         };
         let report = Self::describe_return(stream, plays);
         if let Ok(mut told) = self.shared.told.lock() {

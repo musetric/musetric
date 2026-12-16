@@ -30,6 +30,7 @@ const clockSchema = z.object({
   bufferFrames: z.number(),
   burstFrames: z.number(),
   processed: z.boolean(),
+  stand: z.number().optional(),
 });
 
 const wordSchema = z

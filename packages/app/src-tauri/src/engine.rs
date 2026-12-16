@@ -148,7 +148,7 @@ impl Page for PageChannel {
     }
 
     fn clock(&self, clock: &Clock) {
-        self.post(&json!({
+        let mut message = json!({
             "type": "clock",
             "frame": clock.frame,
             "nanos": clock.nanos,
@@ -158,7 +158,11 @@ impl Page for PageChannel {
             "bufferFrames": clock.buffer_frames,
             "burstFrames": clock.burst_frames,
             "processed": clock.processed,
-        }));
+        });
+        if let Some(stand) = clock.stand {
+            message["stand"] = json!(stand);
+        }
+        self.post(&message);
     }
 
     fn reopened(&self, report: &str) {

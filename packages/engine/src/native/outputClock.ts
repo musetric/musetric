@@ -30,6 +30,7 @@ export const createNativeOutputClock = (
   const aheads: number[] = [];
   let bufferFrames: number | undefined = undefined;
   let last: NativeClock | undefined = undefined;
+  let standsAt: number | undefined = undefined;
   let readingsToRefill = 0;
   let settled: (() => void) | undefined = undefined;
   const settledPromise = new Promise<void>((resolve) => {
@@ -64,7 +65,7 @@ export const createNativeOutputClock = (
     keepRunning: () => () => undefined,
     rests: () => false,
     changeOutput: () => undefined,
-    readStand: () => undefined,
+    readStand: () => standsAt,
     attach: () => undefined,
     open: (clockOffsetMs) => {
       offsetMs = clockOffsetMs;
@@ -73,6 +74,7 @@ export const createNativeOutputClock = (
       published = undefined;
       aheads.length = 0;
       last = undefined;
+      standsAt = undefined;
     },
     reopen: () => {
       aheads.length = 0;
@@ -80,7 +82,12 @@ export const createNativeOutputClock = (
       readingsToRefill = aheadReadings;
     },
     update: (clock) => {
-      if (offsetMs === undefined || isRepeated(clock, last)) {
+      if (offsetMs === undefined) {
+        return;
+      }
+      standsAt =
+        clock.stand === undefined ? undefined : clock.stand / sampleRate;
+      if (isRepeated(clock, last)) {
         return;
       }
       last = clock;
