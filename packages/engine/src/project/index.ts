@@ -11,7 +11,7 @@ import { isWebKit } from '../common/webKit.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type PlayerWindow } from '../player/protocol.cross.js';
 import { type CompileStretch } from '../player/stretchModule.js';
-import { isRecording } from '../state.js';
+import { getInputCorrectionFrameCount, isRecording } from '../state.js';
 import projectWorkerUrl from './project.worker.ts?worker&url';
 import {
   engineProjectChannel,
@@ -242,8 +242,10 @@ export const createEngineProject = (
         return;
       }
       const { recordingGain } = store.get();
+      const correctionMs =
+        (getInputCorrectionFrameCount(store.get()) / runtimeSampleRate) * 1000;
       port.methods.previewLiveTake({
-        capturedAt: performance.timeOrigin + chunk.startMs,
+        capturedAt: performance.timeOrigin + chunk.startMs - correctionMs,
         sampleRate: chunk.sampleRate,
         samples: chunk.samples.map((sample) => sample * recordingGain),
       });
