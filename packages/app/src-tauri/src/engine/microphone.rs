@@ -121,7 +121,9 @@ pub(super) async fn open_microphone<R: Runtime>(
         let OpenedInput {
             granted,
             latency_frames,
-        } = open(&microphone, told, device_id, phone)?;
+        } = open(&microphone, told, device_id, phone).inspect_err(|reason| {
+            log::warn!("the native engine could not open microphone {number}: {reason}");
+        })?;
         log::info!(
             "the native engine hears the device {} at {} Hz by {}, {latency_frames} frames behind the song",
             granted.device_id,

@@ -539,7 +539,7 @@ fn count_notes<const N: usize>(wanted: &str) -> usize {
     log.iter().filter(|note| **note == wanted).count()
 }
 
-fn record_as_a_rest_ends_on<const N: usize>(studio: &Studio<N>, device: i64) -> Arc<Shelf> {
+fn listen_as_a_rest_ends_on<const N: usize>(studio: &Studio<N>, device: i64) -> f64 {
     let stage = &STAGE[N];
     let opened = count_notes::<N>("microphone opened");
     let openings = held(&stage.openings).len();
@@ -554,7 +554,11 @@ fn record_as_a_rest_ends_on<const N: usize>(studio: &Studio<N>, device: i64) -> 
     stage.opening_held.store(false, SeqCst);
     let heard = listening.join().expect("the microphone's thread ends");
     assert!(!opened_early, "the microphone waits for the output");
-    record_soon(studio, heard.expect("the microphone opens").latency_frames)
+    heard.expect("the microphone opens").latency_frames
+}
+
+fn record_as_a_rest_ends_on<const N: usize>(studio: &Studio<N>, device: i64) -> Arc<Shelf> {
+    record_soon(studio, listen_as_a_rest_ends_on(studio, device))
 }
 
 fn wait_for_rest<const N: usize>(count: usize) {
@@ -584,6 +588,38 @@ fn takes_a_record_before_any_play_and_after_a_stop_where_the_output_rests_at_onc
     closed.expect("the microphone closes");
     wait_for_rest::<90>(1);
     goes_on(&record_as_a_rest_ends_on(&studio, 5));
+}
+
+fn wait_for_still_openings<const N: usize>() {
+    wait_for("an output that waits for the next Play", || {
+        let before = held(&STAGE[N].openings).len();
+        thread::sleep(Duration::from_millis(200));
+        (held(&STAGE[N].openings).len() == before).then_some(())
+    });
+}
+
+#[test]
+fn takes_a_record_after_the_system_took_the_sound_of_a_take_where_the_output_rests_at_once() {
+    let studio = Studio::<102>::open();
+    studio.mount().expect("the song is mounted");
+    let shelf = record_as_a_rest_ends_on(&studio, 3);
+    shelf.wait_for_frames(1_000);
+    STAGE[102].opening_refused.store(true, SeqCst);
+    STAGE[102].lose_output();
+    assert_eq!(shelf.report().cut, Some(Cut::Output));
+    let closed = studio.native.microphone().close(MICROPHONE);
+    closed.expect("the microphone closes");
+    wait_for_still_openings::<102>();
+    STAGE[102].opening_refused.store(false, SeqCst);
+    let latency_frames = listen_as_a_rest_ends_on(&studio, 3);
+    let next = Arc::new(Shelf::default());
+    let started = studio.start(latency_frames, &next);
+    started.expect("the engine answers for the take");
+    let acks = studio.events(PlayerEventKind::Ack);
+    let pauses = acks.last().expect("the page hears of the song")[8];
+    let pressed = studio.press_play(latency_frames, pauses);
+    pressed.expect("the play is sent");
+    goes_on(&next);
 }
 
 fn refuse_outputs<const N: usize>() {
