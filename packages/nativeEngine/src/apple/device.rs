@@ -1,14 +1,18 @@
 use std::{
     num::NonZeroI32,
     ops::RangeInclusive,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicI32, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
 
 use objc2_core_audio::{
-    kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyNominalSampleRate,
-    kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectUnknown,
+    kAudioDeviceProcessorOverload, kAudioDevicePropertyDeviceIsAlive,
+    kAudioDevicePropertyNominalSampleRate, kAudioHardwarePropertyDefaultOutputDevice,
+    kAudioObjectUnknown,
 };
 
 use super::{
@@ -222,6 +226,19 @@ fn watch_default(
     Ok(listener)
 }
 
+fn watch_overloads(
+    device: Device,
+    overloads: Arc<AtomicI32>,
+) -> Result<PropertyListener<Handler>, AudioError> {
+    PropertyListener::<Handler>::listen(
+        device,
+        &[kAudioDeviceProcessorOverload],
+        Box::new(move || {
+            overloads.fetch_add(1, Ordering::Relaxed);
+        }),
+    )
+}
+
 pub(super) struct Route {
     device: Device,
     rate: f64,
@@ -230,7 +247,8 @@ pub(super) struct Route {
     pub(super) latency_nanos: i64,
     pub(super) is_mono: bool,
     pub(super) widest_buffer: u32,
-    _listeners: [PropertyListener<Handler>; 2],
+    pub(super) overloads: Arc<AtomicI32>,
+    _listeners: [PropertyListener<Handler>; 3],
     failure: Failure,
 }
 
@@ -268,6 +286,7 @@ impl Route {
         );
         let buffers = buffer_range(device)?;
         let widest_buffer = stream_frames(*buffers.end(), rate);
+        let overloads = Arc::new(AtomicI32::new(0));
         let route = Self {
             device,
             device_id: uid(device).ok(),
@@ -276,9 +295,11 @@ impl Route {
             latency_nanos: frames_to_nanos(latency_frames, rate),
             is_mono: channels(device, Scope::Output)? == 1,
             widest_buffer,
+            overloads: Arc::clone(&overloads),
             _listeners: [
                 watch_loss(device, rate, failure.clone())?,
                 watch_default(device, failure.clone())?,
+                watch_overloads(device, overloads)?,
             ],
             failure,
         };

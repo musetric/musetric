@@ -681,6 +681,10 @@ What both keep:
   a row of them one.
 - A gap asks for a wider buffer only where the widest one would cover it. A longer one
   is a pause by the system, such as when the app leaves the screen, or a stuck callback.
+  On a Mac it asks only with the HAL's notice of an overload,
+  `kAudioDeviceProcessorOverload`, which comes within 2 ms of the late callback's end:
+  a gap that has none yet waits one more callback for it, and one that no notice
+  follows is a pause by the system, however short.
 - The unit maps channels and mixes none, so a route with one channel gets the mix of
   the two in both.
 - A position is the callback's stamp plus the latency of the route. The stamp holds the
