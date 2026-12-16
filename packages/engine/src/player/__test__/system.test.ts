@@ -291,6 +291,7 @@ it('plays on when the system plays while a take arms and its microphone fails', 
   expect(seam.store.get().motion).toBe('rolling');
   seam.microphone.fail(new Error('microphone-failed'));
   await expect(recording).rejects.toThrow('microphone-failed');
+  expect(seam.store.get().takeRefusal).toBe('unstarted');
   expect(seam.store.get().session).toBe('playing');
   expect(isPlaying(seam.store.get())).toBe(true);
 });
