@@ -3,6 +3,7 @@ import {
   type PlayheadValue,
 } from '@musetric/transport';
 import { describe, expect, it } from 'vitest';
+import { crossFrames } from '../../player/recordingPieces.cross.js';
 import {
   createLivePreview,
   type LivePreviewTake,
@@ -13,7 +14,7 @@ const sampleRate = 48_000;
 
 const take: LivePreviewTake = {
   key: 'live',
-  songStartFrame: 0,
+  startFrame: 0,
   tempo: 1,
   frameCount: 48_000,
 };
@@ -135,7 +136,99 @@ describe('the live preview of a take', () => {
     const { preview, sing } = openLiveTake();
     sing(0);
     sing(chunkFrames, { held: true });
-    preview.show({ ...take, key: 'next', songStartFrame: chunkFrames });
+    preview.show({ ...take, key: 'next', startFrame: chunkFrames });
     expect(drawnTo(sing(2 * chunkFrames))).toBe(2 * chunkFrames);
+  });
+});
+
+const toneFrequency = 220;
+const toneStep = (2 * Math.PI * toneFrequency) / sampleRate;
+
+const voiceAt = (from: number, frameCount: number) =>
+  Float32Array.from({ length: frameCount }, (_, index) =>
+    Math.sin(toneStep * (from + index)),
+  );
+
+const largestStep = (samples: Float32Array, from: number, to: number) => {
+  let largest = 0;
+  for (let frame = from; frame + 1 < to; frame += 1) {
+    largest = Math.max(largest, Math.abs(samples[frame + 1] - samples[frame]));
+  }
+  return largest;
+};
+
+const largestDifference = (left: Float32Array, right: Float32Array) =>
+  left.reduce(
+    (largest, sample, index) =>
+      Math.max(largest, Math.abs(sample - right[index])),
+    0,
+  );
+
+const openDrawnTake = (late: number) => {
+  const drawn = new Float32Array(take.frameCount);
+  let songFrame = 0;
+  const preview = createLivePreview({
+    convert: (chunk) => chunk,
+    playhead: {
+      read: () => ({ ...createHeldPlayheadValue(songFrame, 1), rate: 1 }),
+      readFrameIndexAt: () => songFrame,
+    },
+    write: (offset, samples) => {
+      drawn.set(samples, offset);
+    },
+  });
+  const hear = (from: number, to: number) => {
+    for (let frame = from; frame < to; frame += chunkFrames) {
+      songFrame = frame;
+      preview.capture({
+        capturedAt: frame / (sampleRate / 1000),
+        sampleRate,
+        samples: voiceAt(frame - late, chunkFrames),
+      });
+    }
+  };
+  const place = (offset: number, frameCount: number) => {
+    preview.place(offset, voiceAt(offset, frameCount));
+  };
+  return { preview, hear, place, drawn };
+};
+
+describe('the take in progress as it will be saved', () => {
+  it('crosses the take into the preview after it, so the seam makes no click', () => {
+    const halfPeriod = Math.round(sampleRate / toneFrequency / 2);
+    const { preview, hear, place, drawn } = openDrawnTake(halfPeriod);
+    preview.show(take);
+    hear(0, 4_096);
+    place(0, 1_024);
+    place(1_024, 1_024);
+    place(2_048, 1_024);
+
+    expect(largestStep(drawn, 0, 4_096)).toBeLessThan(2 * toneStep);
+    expect(drawn.subarray(0, 3_072 - crossFrames)).toEqual(
+      voiceAt(0, 3_072 - crossFrames),
+    );
+  });
+
+  it('draws a run from its start once the page learns of it', () => {
+    const { preview, hear, place, drawn } = openDrawnTake(0);
+    hear(0, 4_096);
+    preview.show(take);
+    place(0, 512);
+
+    expect(
+      largestDifference(drawn.subarray(0, 4_096), voiceAt(0, 4_096)),
+    ).toBeLessThan(1e-6);
+  });
+
+  it('falls to silence and rises from it where neither has drawn yet', () => {
+    const { preview, hear, place, drawn } = openDrawnTake(0);
+    preview.show(take);
+    hear(2_048, 3_072);
+    place(0, 512);
+
+    expect(largestStep(drawn, 0, 3_072)).toBeLessThan(2 * toneStep);
+    expect(drawn.subarray(512, 2_048).every((sample) => sample === 0)).toBe(
+      true,
+    );
   });
 });

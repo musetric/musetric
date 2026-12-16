@@ -1,9 +1,11 @@
 import { type InitOutput } from '@musetric/dsp/capture';
 import { createSampleRing } from '../audioSession/sampleRing.cross.js';
 import { type Playhead } from '../player/playhead.cross.js';
+import { crossFrames, fade } from '../player/recordingPieces.cross.js';
 import { type CapturedPreview } from './protocol.cross.js';
 
 const kernelReach = 32;
+const keptMs = 2_000;
 
 type ContextPreview = {
   capturedAt: number;
@@ -66,19 +68,85 @@ export const createPreviewConverter = (
   };
 };
 
+type Drawn = {
+  offset: number;
+  samples: Float32Array<ArrayBuffer>;
+};
+
+const endOf = (drawn: Drawn) => drawn.offset + drawn.samples.length;
+
+const joined = (first: Drawn, second: Drawn): Drawn => {
+  const samples = new Float32Array(
+    second.offset + second.samples.length - first.offset,
+  );
+  samples.set(first.samples);
+  samples.set(second.samples, second.offset - first.offset);
+  return { offset: first.offset, samples };
+};
+
+const rise = (samples: Float32Array) => {
+  const reach = Math.min(crossFrames, samples.length);
+  for (let index = 0; index < reach; index += 1) {
+    samples[index] *= 1 - fade(index, reach);
+  }
+};
+
+const drawnUnder = (ahead: readonly Drawn[], start: number, end: number) => {
+  const under = new Float32Array(end - start).fill(Number.NaN);
+  for (const drawn of ahead) {
+    const from = Math.max(start, drawn.offset);
+    const to = Math.min(end, endOf(drawn));
+    if (from < to) {
+      under.set(
+        drawn.samples.subarray(from - drawn.offset, to - drawn.offset),
+        from - start,
+      );
+    }
+  }
+  return under;
+};
+
+const crossInto = (laid: Drawn, ahead: readonly Drawn[]): boolean => {
+  const end = endOf(laid);
+  if (!ahead.some((drawn) => endOf(drawn) > end)) {
+    return false;
+  }
+  const reach = Math.min(crossFrames, laid.samples.length);
+  const base = laid.samples.length - reach;
+  const under = drawnUnder(ahead, end - reach, end);
+  for (let index = 0; index < reach; index += 1) {
+    const kept = fade(index, reach);
+    const drawn = Number.isNaN(under[index]) ? 0 : under[index];
+    laid.samples[base + index] =
+      laid.samples[base + index] * kept + drawn * (1 - kept);
+  }
+  return true;
+};
+
+type Heard = {
+  capturedAt: number;
+  songFrame: number;
+  rate: number;
+  revision: number;
+  samples: Float32Array<ArrayBuffer>;
+};
+
 export type LivePreviewTake = {
   key: string;
-  songStartFrame: number;
+  startFrame: number;
   tempo: number;
   frameCount: number;
 };
 
 type PreviewTail = {
   take: LivePreviewTake;
+  caughtUp: boolean;
   written: number;
   previewEnd: number;
   revision: number | undefined;
   joinAt: number | undefined;
+  ahead: Drawn[];
+  crossed: Drawn | undefined;
 };
 
 export type LivePreview = {
@@ -99,6 +167,78 @@ export const createLivePreview = (
 ): LivePreview => {
   const { convert, playhead, write } = options;
   let tail: PreviewTail | undefined = undefined;
+  let heard: Heard[] = [];
+
+  const draw = (current: PreviewTail, drawn: Drawn) => {
+    current.ahead.push({
+      offset: drawn.offset,
+      samples: drawn.samples.slice(),
+    });
+    write(drawn.offset, drawn.samples);
+  };
+
+  const lay = (current: PreviewTail, chunk: Heard): Drawn | undefined => {
+    const { take } = current;
+    const { samples } = chunk;
+    const placed = Math.round((chunk.songFrame - take.startFrame) / take.tempo);
+    if (chunk.rate === 0) {
+      current.joinAt ??= placed;
+      return undefined;
+    }
+    if (current.revision !== chunk.revision && current.previewEnd > 0) {
+      current.joinAt ??= current.previewEnd;
+    }
+    current.revision = chunk.revision;
+    if (current.joinAt !== undefined && current.written < current.joinAt) {
+      return undefined;
+    }
+    current.joinAt = undefined;
+    const start =
+      Math.abs(placed - current.previewEnd) <= samples.length / 2
+        ? current.previewEnd
+        : placed;
+    const offset = Math.max(start, current.written);
+    const end = Math.min(take.frameCount, start + samples.length);
+    if (offset >= end) {
+      return undefined;
+    }
+    const drawn = samples.slice(offset - start, end - start);
+    if (offset > Math.max(current.written, current.previewEnd)) {
+      rise(drawn);
+    }
+    current.previewEnd = start + samples.length;
+    return { offset, samples: drawn };
+  };
+
+  const catchUp = (current: PreviewTail) => {
+    current.caughtUp = true;
+    const { revision } = playhead.read();
+    const pieces: Drawn[] = [];
+    for (const chunk of heard) {
+      const drawn =
+        chunk.rate !== 0 && chunk.revision === revision
+          ? lay(current, chunk)
+          : undefined;
+      const last = pieces.at(-1);
+      if (drawn && last && endOf(last) === drawn.offset) {
+        pieces[pieces.length - 1] = joined(last, drawn);
+      } else if (drawn) {
+        pieces.push(drawn);
+      }
+    }
+    for (const piece of pieces) {
+      draw(current, piece);
+    }
+  };
+
+  const keep = (chunk: Heard) => {
+    heard.push(chunk);
+    const oldest = chunk.capturedAt - keptMs;
+    const kept = heard.findIndex((earlier) => earlier.capturedAt >= oldest);
+    if (kept > 0) {
+      heard = heard.slice(kept);
+    }
+  };
 
   return {
     show: (take) => {
@@ -112,54 +252,78 @@ export const createLivePreview = (
       }
       tail = {
         take,
+        caughtUp: false,
         written: 0,
         previewEnd: 0,
         revision: undefined,
         joinAt: undefined,
+        ahead: [],
+        crossed: undefined,
       };
     },
     place: (offset, samples) => {
-      write(offset, samples);
-      if (tail) {
-        tail.written = Math.max(tail.written, offset + samples.length);
+      const current = tail;
+      if (!current) {
+        write(offset, samples);
+        return;
       }
+      if (!current.caughtUp) {
+        catchUp(current);
+      }
+      const end = offset + samples.length;
+      if (end < current.written) {
+        write(offset, samples);
+        return;
+      }
+      const { crossed } = current;
+      current.crossed = undefined;
+      let laid: Drawn = { offset, samples };
+      if (crossed && endOf(crossed) === offset) {
+        laid = joined(crossed, laid);
+      } else if (crossed) {
+        write(crossed.offset, crossed.samples);
+      }
+      current.written = end;
+      current.ahead = current.ahead.filter(
+        (drawn) => endOf(drawn) > end - crossFrames,
+      );
+      const under = laid.samples.slice(
+        Math.max(0, laid.samples.length - crossFrames),
+      );
+      if (crossInto(laid, current.ahead)) {
+        current.crossed = { offset: end - under.length, samples: under };
+      }
+      write(laid.offset, laid.samples);
     },
     capture: (chunk) => {
-      const preview = tail && convert(chunk);
-      if (!tail || !preview) {
+      const preview = convert(chunk);
+      if (!preview) {
         return;
       }
-      const { take } = tail;
       const { rate, revision } = playhead.read();
-      const { samples } = preview;
-      const songFrame = playhead.readFrameIndexAt(preview.capturedAt);
-      const placed = Math.round((songFrame - take.songStartFrame) / take.tempo);
-      if (rate === 0) {
-        tail.joinAt ??= placed;
+      const captured: Heard = {
+        capturedAt: preview.capturedAt,
+        songFrame: playhead.readFrameIndexAt(preview.capturedAt),
+        rate,
+        revision,
+        samples: preview.samples,
+      };
+      keep(captured);
+      if (!tail) {
         return;
       }
-      if (tail.revision !== revision && tail.previewEnd > 0) {
-        tail.joinAt ??= tail.previewEnd;
-      }
-      tail.revision = revision;
-      if (tail.joinAt !== undefined && tail.written < tail.joinAt) {
+      if (!tail.caughtUp) {
+        catchUp(tail);
         return;
       }
-      tail.joinAt = undefined;
-      const start =
-        Math.abs(placed - tail.previewEnd) <= samples.length / 2
-          ? tail.previewEnd
-          : placed;
-      const offset = Math.max(start, tail.written);
-      const end = Math.min(take.frameCount, start + samples.length);
-      if (offset >= end) {
-        return;
+      const drawn = lay(tail, captured);
+      if (drawn) {
+        draw(tail, drawn);
       }
-      write(offset, samples.slice(offset - start, end - start));
-      tail.previewEnd = start + samples.length;
     },
     clear: () => {
       tail = undefined;
+      heard = [];
     },
   };
 };
