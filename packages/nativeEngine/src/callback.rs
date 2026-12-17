@@ -193,6 +193,11 @@ impl Callback {
     }
 
     pub(crate) fn lose_output(&mut self) {
+        if self.player.records()
+            && let Some(capture) = &mut self.capture
+        {
+            capture.keep_place(true);
+        }
         self.player.lose_output();
     }
 
@@ -360,8 +365,12 @@ impl Callback {
             inject_fault();
         }
         let gain = self.input_gain;
+        let records = self.player.records();
         let listening = self.listening.as_deref_mut();
         let heard = if let Some(capture) = &mut self.capture {
+            if !records {
+                capture.keep_place(false);
+            }
             capture.hear(at, gain, listening)
         } else {
             if let Some(listener) = listening {
@@ -408,6 +417,11 @@ impl Callback {
         let renderer = self.player.renderer();
         let back = match change {
             Change::Command(command) => {
+                if let Command::Transport(Transport::StartRecording { .. }) = command
+                    && let Some(capture) = &mut self.capture
+                {
+                    capture.keep_place(false);
+                }
                 self.player.apply(at, command);
                 return None;
             }

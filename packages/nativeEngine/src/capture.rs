@@ -114,6 +114,7 @@ pub fn capture(options: CaptureOptions) -> (Box<Capture>, CaptureClock) {
         gain: None,
         read: vec![0.0; READ_FRAMES],
         quantum: [0.0; QUANTUM],
+        keeps_place: false,
     };
     (Box::new(capture), clock)
 }
@@ -152,11 +153,16 @@ pub struct Capture {
     gain: Option<f32>,
     read: Vec<f32>,
     quantum: [f32; QUANTUM],
+    keeps_place: bool,
 }
 
 impl Capture {
     pub(crate) fn readiness(&self) -> Readiness {
         Readiness(Arc::downgrade(&self.shared))
+    }
+
+    pub(crate) const fn keep_place(&mut self, keeps: bool) {
+        self.keeps_place = keeps;
     }
 
     pub(crate) fn holds(&mut self, frames: usize, listening: Option<&mut Listening>) -> bool {
@@ -282,7 +288,9 @@ impl Capture {
         while let Some(Posted { run, place }) = self.next_place(heard) {
             self.link.places.pop().ok();
             let mut sections = self.sections.iter_mut();
-            if let Some(section) = sections.find(|section| section.run.number == run) {
+            if let Some(section) = sections.find(|section| section.run.number == run)
+                && !(self.keeps_place && section.is_placed())
+            {
                 self.jumps += u64::from(section.move_to(place));
             }
         }

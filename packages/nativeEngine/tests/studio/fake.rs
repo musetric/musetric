@@ -28,7 +28,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 109;
+const STAGES: usize = 110;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
@@ -887,6 +887,32 @@ pub(crate) fn first_heard<const N: usize>(studio: &Studio<N>) -> f64 {
         "the speaker played {silent} frames before the engine's first, not whole silent bursts"
     );
     first_sound + line[4] - line[2]
+}
+
+pub(crate) fn laid_frames(chunks: &[Chunk], song: f64) -> Vec<(usize, f64, f64)> {
+    let mut laid = Vec::new();
+    for chunk in chunks {
+        for (index, sample) in chunk.samples.iter().enumerate() {
+            let at = chunk.offset as usize + index;
+            let heard = song + f64::from(chunk.start_frame) + at as f64;
+            laid.push((at, f64::from(*sample) / f64::from(CODE), heard));
+        }
+    }
+    laid
+}
+
+pub(crate) fn expect_sung_in_place(song: f64, shelf: &Shelf) {
+    let laid = laid_frames(&held(&shelf.chunks), song);
+    let length = laid.last().map_or(0, |last| last.0 + 1);
+    for (at, captured, heard) in laid {
+        if at < FADE || at + FADE >= length {
+            continue;
+        }
+        assert!(
+            (captured - heard).abs() < 1.0,
+            "sung at {heard}, laid from {captured}, {at} frames into a take of {length}"
+        );
+    }
 }
 
 pub(crate) fn expect_in_place<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {

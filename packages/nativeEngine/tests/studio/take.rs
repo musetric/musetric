@@ -16,8 +16,9 @@ use musetric_dsp::{
 use musetric_native_engine::take::{Cut, Gap, TakeReport};
 
 use crate::fake::{
-    BURST, CODE, Chunk, GONE, MICROPHONE, OUTPUT_LAG, Plug, Rounds, STAGE, Shelf, Studio,
-    TAKEN_OVER, UNPLUGGED, expect_in_place, first_heard, frame_at, held, wait_for,
+    BURST, CODE, GONE, MICROPHONE, OUTPUT_LAG, Plug, Rounds, STAGE, Shelf, Studio, TAKEN_OVER,
+    UNPLUGGED, expect_in_place, expect_sung_in_place, first_heard, frame_at, held, laid_frames,
+    wait_for,
 };
 
 struct Session<const N: usize> {
@@ -138,18 +139,6 @@ impl<const N: usize> Session<N> {
     }
 }
 
-fn laid_frames(chunks: &[Chunk], song: f64) -> Vec<(usize, f64, f64)> {
-    let mut laid = Vec::new();
-    for chunk in chunks {
-        for (index, sample) in chunk.samples.iter().enumerate() {
-            let at = chunk.offset as usize + index;
-            let heard = song + f64::from(chunk.start_frame) + at as f64;
-            laid.push((at, f64::from(*sample) / f64::from(CODE), heard));
-        }
-    }
-    laid
-}
-
 #[test]
 fn keeps_a_take_in_its_store_and_not_on_the_page() {
     let Session { studio, shelf, .. } = record::<12>();
@@ -240,8 +229,24 @@ fn stops_for_an_output_that_became_slower_than_the_round_trip() {
 #[test]
 fn stops_with_the_song_for_an_output_that_is_lost_and_keeps_the_microphone() {
     let session = record::<57>();
+    let song = first_heard(&session.studio);
     STAGE[57].lose_output();
     session.stops_with_the_song_and_keeps_the_microphone();
+    expect_sung_in_place(song, &session.shelf);
+}
+
+#[test]
+fn keeps_a_take_cut_by_a_lost_output_where_it_was_sung_when_another_opens_at_once() {
+    let session = record::<109>();
+    let song = first_heard(&session.studio);
+    STAGE[109].standing.store(true, SeqCst);
+    STAGE[109].lose_output();
+    wait_for("the output to open again", || {
+        (!held(&session.studio.page.reports).is_empty()).then_some(())
+    });
+    STAGE[109].standing.store(false, SeqCst);
+    session.stops_with_the_song_and_keeps_the_microphone();
+    expect_sung_in_place(song, &session.shelf);
 }
 
 #[test]
@@ -540,6 +545,7 @@ fn plays_nothing_for_a_record_whose_take_ended_before_its_play_came() {
 #[test]
 fn stops_with_the_song_for_another_output_chosen_and_keeps_the_microphone() {
     let session = record::<73>();
+    let song = first_heard(&session.studio);
     let answered = session
         .studio
         .native
@@ -551,6 +557,7 @@ fn stops_with_the_song_for_another_output_chosen_and_keeps_the_microphone() {
         "the chosen output opens"
     );
     session.stops_with_the_song_and_keeps_the_microphone();
+    expect_sung_in_place(song, &session.shelf);
 }
 
 fn move_the_output_by<const N: usize>(code: NonZeroI32, device: i64) {
