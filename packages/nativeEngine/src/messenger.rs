@@ -134,6 +134,7 @@ pub struct Shared {
     pub quit: AtomicBool,
     pub listening: AtomicBool,
     pub monitoring: AtomicBool,
+    pub voice_waits: AtomicBool,
     pub openings: AtomicU64,
     pub answered: AtomicU64,
     pub take_frames: AtomicU64,

@@ -285,6 +285,12 @@ fn open<R: Runtime>(
         device_id,
         phone: cfg!(target_os = "android").then(|| phone.into()),
         route: output_route(app),
+        #[cfg(target_os = "ios")]
+        current: Some(Box::new(
+            musetric_native_engine::apple::session_ports::current_output_kind,
+        )),
+        #[cfg(target_os = "android")]
+        current: None,
         most_frames: MOST_DELAY_MS * FRAMES_PER_MS,
         output_correction_frames,
         lost: Box::new(move |reason| {

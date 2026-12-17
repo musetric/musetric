@@ -81,6 +81,15 @@ pub fn output_kind(id: &str) -> Option<OutputKind> {
         .map(|port| kind_of_output(&unsafe { port.portType() }.to_string()))
 }
 
+#[must_use]
+pub fn current_output_kind() -> Option<OutputKind> {
+    let session = unsafe { AVAudioSession::sharedInstance() };
+    let route = unsafe { session.currentRoute() };
+    unsafe { route.outputs() }
+        .firstObject()
+        .map(|port| kind_of_output(&unsafe { port.portType() }.to_string()))
+}
+
 fn activated() -> Retained<NSString> {
     NSString::from_str(ACTIVATED)
 }

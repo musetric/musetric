@@ -1,6 +1,6 @@
 use std::{
     num::NonZeroI32,
-    sync::{Arc, atomic::Ordering::SeqCst, mpsc},
+    sync::{Arc, Mutex, atomic::Ordering::SeqCst, mpsc},
     thread,
     time::Duration,
 };
@@ -9,7 +9,9 @@ use musetric_dsp::player::PlayerCommandKind;
 use musetric_native_engine::{
     capture::{Read, Reader, Run},
     input::GrantedInput,
-    monitoring::{FastInput, InputMode, MonitoringRequest, OpenedMonitoring, OutputKind, Refusal},
+    monitoring::{
+        Current, FastInput, InputMode, MonitoringRequest, OpenedMonitoring, OutputKind, Refusal,
+    },
     output::Failure,
 };
 
@@ -32,6 +34,7 @@ const LOUD_ROOM: f32 = 0.001_41;
 const DEFAULT_LEVEL: f32 = 8.0;
 const PHONE_LEVEL: f32 = 28.0;
 const LONGER_THAN_A_PAUSE: Duration = Duration::from_secs(4);
+const SOME_ROUTE_READS: Duration = Duration::from_millis(500);
 const PROBES_FRAMES: usize = 960_000;
 const SETTLING_FRAMES: usize = 4_800;
 
@@ -178,6 +181,7 @@ fn request(
         device_id: None,
         phone: None,
         route: Box::new(kind_of),
+        current: None,
         most_frames,
         output_correction_frames: None,
         lost: Box::new(move |reason| {
@@ -221,6 +225,35 @@ fn mouths<const N: usize>() -> (usize, usize) {
     let log = STAGE[N].log();
     let count = |note: &str| log.iter().filter(|line| **line == note).count();
     (count("mouth opened"), count("mouth closed"))
+}
+
+fn rests<const N: usize>() -> usize {
+    STAGE[N]
+        .log()
+        .iter()
+        .filter(|line| **line == "speaker closed")
+        .count()
+}
+
+fn open_on_the_speaker<const N: usize>(
+    studio: &Studio<N>,
+    current: Option<&Arc<Mutex<OutputKind>>>,
+) {
+    STAGE[N]
+        .output_device
+        .store(SPEAKER.parse().expect("a number"), SeqCst);
+    let mut asked = request(2_000.0, mpsc::channel().0, mpsc::channel().0);
+    asked.current = current.map(|kind| {
+        let read = Arc::clone(kind);
+        Box::new(move || Some(*held(&read))) as Current
+    });
+    let opened = studio.native.monitoring().open::<Mouth<N>>(asked);
+    assert_eq!(
+        opened,
+        Ok(OpenedMonitoring::Muted(Refusal::Output(
+            OutputKind::Speaker
+        )))
+    );
 }
 
 fn reopen_output<const N: usize>(studio: &Studio<N>, device: &str) -> usize {
@@ -315,6 +348,48 @@ fn waits_for_headphones_to_open_the_voice() {
         .expect("the loss is told");
     assert!(reason.contains("taken"), "{reason}");
     assert!(gone.try_recv().is_err(), "a closed voice told a loss");
+}
+
+#[test]
+fn lets_the_output_rest_while_the_voice_waits_for_headphones() {
+    let studio = Studio::<103>::open();
+    let current = Arc::new(Mutex::new(OutputKind::Speaker));
+    open_on_the_speaker(&studio, Some(&current));
+    wait_for("the rest of the output", || {
+        (rests::<103>() == 1).then_some(())
+    });
+    thread::sleep(SOME_ROUTE_READS);
+    assert_eq!(
+        held(&STAGE[103].openings).len(),
+        1,
+        "the output opened again"
+    );
+    assert!(!STAGE[103].log().contains(&"mouth opened"));
+    STAGE[103].output_device.store(6, SeqCst);
+    *held(&current) = OutputKind::Wired;
+    wait_for("the output opened again", || {
+        (held(&STAGE[103].openings).len() == 2).then_some(())
+    });
+    wait_for("the voice opened", || {
+        STAGE[103].log().contains(&"mouth opened").then_some(())
+    });
+    wait_for_sound::<103>();
+    studio.native.monitoring().close().expect("it closes");
+    wait_for("the rest after monitoring", || {
+        (rests::<103>() == 2).then_some(())
+    });
+}
+
+#[test]
+fn keeps_the_output_open_for_a_muted_voice_where_no_route_is_read() {
+    let studio = Studio::<104>::open();
+    open_on_the_speaker(&studio, None);
+    thread::sleep(SOME_ROUTE_READS);
+    assert_eq!(rests::<104>(), 0, "the output rested");
+    studio.native.monitoring().close().expect("it closes");
+    wait_for("the rest after monitoring", || {
+        (rests::<104>() == 1).then_some(())
+    });
 }
 
 #[test]

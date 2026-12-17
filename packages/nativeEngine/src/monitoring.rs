@@ -38,6 +38,7 @@ pub use loudness::{Listening, VoiceLoudness};
 const PERIOD: Duration = Duration::from_millis(20);
 const MOST_LEVEL: f32 = 64.0;
 const PATIENCE: Duration = Duration::from_secs(3);
+const ROUTE_PERIOD: Duration = Duration::from_millis(100);
 const SETTLE: Duration = Duration::from_millis(150);
 const SETTLE_POLL: Duration = Duration::from_millis(5);
 const STANDSTILL: Duration = Duration::from_millis(100);
@@ -201,6 +202,8 @@ pub trait FastInput: Sized {
 
 pub type Route = Box<dyn Fn(&str) -> Option<OutputKind> + Send>;
 
+pub type Current = Box<dyn Fn() -> Option<OutputKind> + Send>;
+
 pub type Lost = Box<dyn FnOnce(&str) + Send>;
 
 pub type Changed = Box<dyn Fn(&MonitoringState) + Send>;
@@ -209,6 +212,7 @@ pub struct MonitoringRequest {
     pub device_id: Option<String>,
     pub phone: Option<Phone>,
     pub route: Route,
+    pub current: Option<Current>,
     pub most_frames: f64,
     pub output_correction_frames: Option<f64>,
     pub lost: Lost,
@@ -438,6 +442,7 @@ struct Ask {
     device_id: Option<String>,
     phone: Option<Phone>,
     route: Route,
+    current: Option<Current>,
     most_frames: f64,
     output_correction_frames: Option<f64>,
     changed: Changed,
@@ -585,6 +590,7 @@ impl Drop for Ending<'_> {
             drop(data);
             self.tell(BROKEN);
         }
+        monitor.shared.voice_waits.store(false, Ordering::Release);
         monitor.shared.monitoring.store(false, Ordering::Release);
     }
 }
@@ -600,6 +606,7 @@ impl MonitorThread {
             device_id,
             phone,
             route,
+            current,
             most_frames,
             output_correction_frames,
             lost,
@@ -620,6 +627,7 @@ impl MonitorThread {
             device_id,
             phone,
             route,
+            current,
             #[cfg(feature = "measure")]
             most_frames: simulated_limit.unwrap_or(most_frames),
             #[cfg(not(feature = "measure"))]
@@ -644,7 +652,7 @@ impl MonitorThread {
         };
         let mut answered = false;
         loop {
-            match self.begin::<F>(ask, &started) {
+            let muted = match self.begin::<F>(ask, &started) {
                 Ok(began) => {
                     let opened = match &began.verdict {
                         Ok(()) => OpenedMonitoring::Heard {
@@ -659,23 +667,29 @@ impl MonitorThread {
                         Parted::Ended(reason) => return reason,
                         Parted::Muted(now) => started = now,
                     }
+                    true
                 }
                 Err(_) if answered && self.is_closing() => return None,
                 Err(Refusal::Failed(reason)) if answered => return Some(reason),
-                Err(refusal) if answered => self.tell_heard(ask, None, Some(refusal)),
+                Err(refusal) if answered => {
+                    let muted = refusal.waits_for_output();
+                    self.tell_heard(ask, None, Some(refusal));
+                    muted
+                }
                 Err(refusal) if refusal.waits_for_output() => {
                     self.note(|state| state.muted = Some(refusal.clone()));
                     self.report
                         .send(Ok(Ok(OpenedMonitoring::Muted(refusal))))
                         .ok();
                     answered = true;
+                    true
                 }
                 Err(refusal) => {
                     self.report.send(Ok(Err(refusal))).ok();
                     return None;
                 }
-            }
-            started = self.wait_new_output(&started)?;
+            };
+            started = self.wait_new_output(&started, ask, muted)?;
         }
     }
 
@@ -699,19 +713,29 @@ impl MonitorThread {
         }
     }
 
-    fn wait_new_output(&self, before: &Started) -> Option<Started> {
-        loop {
+    fn wait_new_output(&self, before: &Started, ask: &Ask, muted: bool) -> Option<Started> {
+        let mut waits = muted && current_route(ask).is_some_and(|kind| !kind.is_headphones());
+        let mut asked_at = Instant::now();
+        self.shared.voice_waits.store(waits, Ordering::Release);
+        let found = loop {
             thread::park_timeout(PERIOD);
             if self.is_closing() {
-                return None;
+                break None;
             }
             if let Some(now) = self.started()
                 && now != *before
                 && self.clock().is_some()
             {
-                return Some(now);
+                break Some(now);
             }
-        }
+            if waits && asked_at.elapsed() >= ROUTE_PERIOD {
+                asked_at = Instant::now();
+                waits = current_route(ask).is_some_and(|kind| !kind.is_headphones());
+                self.shared.voice_waits.store(waits, Ordering::Release);
+            }
+        };
+        self.shared.voice_waits.store(false, Ordering::Release);
+        found
     }
 
     fn is_closing(&self) -> bool {
@@ -1299,6 +1323,17 @@ impl MonitorThread {
         );
         drop(voice);
     }
+}
+
+fn current_route(ask: &Ask) -> Option<OutputKind> {
+    let current = ask.current.as_ref()?;
+    #[cfg(feature = "measure")]
+    if let Some(kind) = ask.simulated_route.lock().ok().and_then(|held| *held) {
+        return Some(kind);
+    }
+    panic::catch_unwind(AssertUnwindSafe(current))
+        .ok()
+        .flatten()
 }
 
 fn route_of(ask: &Ask, started: &Started) -> Result<OutputKind, Refusal> {

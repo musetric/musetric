@@ -500,7 +500,8 @@ impl OutputThread {
     fn keeps_open<O: Output>(&self) -> bool {
         O::REST.is_some()
             && (self.shared.listening.load(Ordering::Acquire)
-                || self.shared.monitoring.load(Ordering::Acquire))
+                || (self.shared.monitoring.load(Ordering::Acquire)
+                    && !self.shared.voice_waits.load(Ordering::Acquire)))
     }
 
     fn open_attempt<O: Output>(
