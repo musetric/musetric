@@ -856,7 +856,14 @@ Then it follows the voice every 20 ms:
   phone's microphone hears normal singing 30 to 42 dB under full scale and the
   singer may set the voice up to twice the level of 32 a measure gives at most,
   `set_reverb` the level of the reverb, from 0 to 1, and `close` takes the monitor
-  back and closes its input. An output that rests stays open while monitoring runs.
+  back and closes its input. An output that rests stays open while monitoring runs,
+  except while the voice waits muted by its route and `request.current`, the kind of
+  the output the system plays to now, read with no output open, is not headphones:
+  then it rests as with no monitoring. The monitor reads that kind every 100 ms, and
+  once it is headphones, or cannot be read, the output opens and its route is asked
+  as above. iOS gives `current` from the audio session's route, since there an output
+  that runs makes the system show the song as playing
+  ([#1849](https://github.com/musetric/musetric/issues/1849)); Android gives none.
 - `start_listening`, refused while no monitoring runs, begins to measure the voice
   from the microphone, after the curve of its phone and before its level and its
   reverb, and `finish_listening`
@@ -960,7 +967,10 @@ any other as another kind.
   that stands behind is opened again, a new
   output that is the speaker is silent from its first call until headphones come
   back, with its input closed meanwhile and opened again by the headphones, with
-  each new kind of refusal told once, a route that cannot be asked mutes it, an input a call of the output and 4 bursts behind is no lag, an input opened
+  each new kind of refusal told once, a voice that waits muted lets an output that
+  rests rest while `current` reads the speaker, and opens it and is heard once it
+  reads wired headphones, while with no `current` the output stays open, a route
+  that cannot be asked mutes it, an input a call of the output and 4 bursts behind is no lag, an input opened
   again is muted until its delay is known and heard once it is, one opened again
   more than 10 times in a minute ends monitoring, a thread that panics mutes the
   voice and tells it, an input that cannot come back is told once, the tail of the
