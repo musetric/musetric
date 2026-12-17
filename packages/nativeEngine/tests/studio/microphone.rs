@@ -72,7 +72,7 @@ fn keeps_the_sound_of_a_lost_microphone_to_its_last_frames() {
         ]
     );
     assert_eq!(shelf.report().cut, Some(Cut::Microphone(reason)));
-    let kept = shelf.last_captured();
+    let kept = shelf.last_sung_through_its_closing_fall();
     assert!(
         (last as f64 - kept).abs() < 10.0,
         "sung to {last}, kept to {kept}"
@@ -98,7 +98,7 @@ fn ends_a_take_at_once_when_the_system_takes_the_microphone() {
         shelf.report().cut,
         Some(Cut::Microphone("the Mac goes to sleep".to_owned()))
     );
-    let kept = shelf.last_captured();
+    let kept = shelf.last_sung_through_its_closing_fall();
     assert!(
         (sung as f64 - kept).abs() < 10.0,
         "sung to {sung}, kept to {kept}"

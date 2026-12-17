@@ -3,7 +3,7 @@ import {
   type PlayheadValue,
 } from '@musetric/transport';
 import { describe, expect, it } from 'vitest';
-import { crossFrames } from '../../player/recordingPieces.cross.js';
+import { crossFrames, fade } from '../../player/recordingPieces.cross.js';
 import {
   createLivePreview,
   type LivePreviewTake,
@@ -230,5 +230,26 @@ describe('the take in progress as it will be saved', () => {
     expect(drawn.subarray(512, 2_048).every((sample) => sample === 0)).toBe(
       true,
     );
+  });
+
+  it('draws a take that breaks off as it is saved, with its own fall and rise', () => {
+    const { preview, hear, drawn } = openDrawnTake(0);
+    preview.show(take);
+    const fallen = voiceAt(0, 1_024);
+    const risen = voiceAt(2_048, 1_024);
+    for (let frame = 0; frame < crossFrames; frame += 1) {
+      fallen[1_024 - crossFrames + frame] *= fade(frame, crossFrames);
+      risen[frame] *= 1 - fade(frame, crossFrames);
+    }
+    hear(0, 1_024);
+    preview.place(0, fallen);
+    hear(2_048, 3_072);
+    preview.place(2_048, risen);
+
+    expect(drawn.subarray(0, 1_024)).toEqual(fallen);
+    expect(drawn.subarray(1_024, 2_048).every((sample) => sample === 0)).toBe(
+      true,
+    );
+    expect(drawn.subarray(2_048, 3_072)).toEqual(risen);
   });
 });

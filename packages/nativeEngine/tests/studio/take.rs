@@ -1,5 +1,6 @@
 use std::{
     num::NonZeroI32,
+    ops::Range,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering::SeqCst},
@@ -294,6 +295,17 @@ fn keeps_all_that_the_microphone_gave_when_it_stops_with_a_lost_output() {
         "the microphone gave the song up to {given}, sung to {sung}"
     );
     expect_in_place(&session.studio, &session.shelf);
+}
+
+#[test]
+fn fades_out_a_cut_take_whose_microphone_stopped_before_it_drained() {
+    let session = record::<112>();
+    let song = first_heard(&session.studio);
+    STAGE[112].opening_refused.store(true, SeqCst);
+    STAGE[112].unplug();
+    STAGE[112].lose_output();
+    assert_eq!(session.shelf.report().cut, Some(Cut::Output));
+    session.ends_with_one_fade(song);
 }
 
 #[test]
@@ -953,6 +965,60 @@ fn names_the_place_of_the_frames_that_came_too_late() {
         before, offset as usize,
         "the gap begins where the sound ends"
     );
+}
+
+#[test]
+fn fades_a_take_out_before_frames_that_come_too_late_and_in_after_them() {
+    let session = record::<111>();
+    STAGE[111].deaf.store(true, SeqCst);
+    let held_from = STAGE[111].captured();
+    wait_for("an input held back", || {
+        (STAGE[111].captured() > held_from + 9_600).then_some(())
+    });
+    STAGE[111].deaf.store(false, SeqCst);
+    session.shelf.wait_for_frames(4_000);
+    let flush = session.studio.send(PlayerCommandKind::FlushRecording, &[]);
+    flush.expect("the take ends");
+    let [Gap { offset, frames, .. }] = session.shelf.report().gaps[..] else {
+        panic!("one gap");
+    };
+    let laid = laid_frames(&held(&session.shelf.chunks), 0.0);
+    let gap = offset as usize;
+    let back = gap + frames as usize;
+    let before = levels_against_the_sung_count(&laid, gap - FADE..gap, gap - FADE - 64..gap - FADE);
+    let after =
+        levels_against_the_sung_count(&laid, back..back + FADE, back + FADE..back + FADE + 64);
+    assert!(
+        falls_from_full_to_silence(&before),
+        "the take falls to silence before the gap at {gap}: {before:?}"
+    );
+    let rising: Vec<f64> = after.iter().rev().copied().collect();
+    assert!(
+        falls_from_full_to_silence(&rising),
+        "the take rises from silence after the gap at {back}: {after:?}"
+    );
+}
+
+fn levels_against_the_sung_count(
+    laid: &[(usize, f64, f64)],
+    span: Range<usize>,
+    whole: Range<usize>,
+) -> Vec<f64> {
+    let count = |frame: usize| laid.iter().find(|each| each.0 == frame).map(|each| each.1);
+    let shifts: Vec<f64> = whole
+        .filter_map(|frame| count(frame).map(|sung| sung - frame as f64))
+        .collect();
+    assert!(!shifts.is_empty(), "the take is whole beside the fade");
+    let shift = shifts.iter().sum::<f64>() / shifts.len() as f64;
+    span.map(|frame| count(frame).map_or(f64::NAN, |sung| sung / (frame as f64 + shift)))
+        .collect()
+}
+
+fn falls_from_full_to_silence(levels: &[f64]) -> bool {
+    let falls = levels.windows(2).all(|pair| pair[1] <= pair[0] + 1e-3);
+    falls
+        && levels.first().is_some_and(|first| *first > 0.99)
+        && levels.last().is_some_and(|last| *last < 0.01)
 }
 
 #[test]

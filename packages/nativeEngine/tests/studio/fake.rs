@@ -13,7 +13,7 @@ use std::{
 
 use musetric_dsp::{
     BoxedError,
-    join::FADE,
+    join::{self, FADE},
     player::{PlayerCommandKind, PlayerEventKind, words},
     render::STEM_COUNT,
 };
@@ -28,7 +28,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 111;
+const STAGES: usize = 113;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
@@ -668,6 +668,21 @@ impl Shelf {
         let chunks = held(&self.chunks);
         let samples = chunks.iter().flat_map(|chunk| &chunk.samples).copied();
         f64::from(samples.fold(0.0, f32::max)) / f64::from(CODE)
+    }
+
+    pub(crate) fn last_sung_through_its_closing_fall(&self) -> f64 {
+        let chunks = held(&self.chunks);
+        let mut samples: Vec<f32> = chunks
+            .iter()
+            .flat_map(|chunk| chunk.samples.iter().copied())
+            .collect();
+        let mut fall = vec![1.0; FADE.min(samples.len())];
+        join::fall(&mut fall);
+        let start = samples.len() - fall.len();
+        for (sample, gain) in samples[start..].iter_mut().zip(fall) {
+            *sample /= gain;
+        }
+        f64::from(samples.into_iter().fold(0.0, f32::max)) / f64::from(CODE)
     }
 }
 

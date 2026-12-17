@@ -481,7 +481,8 @@ impl Recording {
             return;
         }
         self.settle(outbox);
-        self.emit_all(outbox);
+        self.close_run(outbox);
+        self.rising = 0;
         self.seam.break_off();
         self.write_offset += 1.0;
         self.chunk_offset = self.write_offset;
