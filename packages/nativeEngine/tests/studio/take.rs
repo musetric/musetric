@@ -113,10 +113,7 @@ impl<const N: usize> Session<N> {
         );
     }
 
-    /// The fake microphone sings the number of each frame, so a take read whole counts up by about one a frame: a fade
-    /// into another place only slows the count. A capture that runs out of the microphone's frames decays the last
-    /// sample it had instead, and the count falls.
-    fn drains_whole(&self) {
+    fn counts_up_with_no_fall(&self) {
         let laid = laid_frames(&held(&self.shelf.chunks), 0.0);
         let length = laid.last().map_or(0, |last| last.0 + 1);
         for pair in laid.windows(2) {
@@ -128,7 +125,7 @@ impl<const N: usize> Session<N> {
             }
             assert!(
                 after - before > -1.0,
-                "the take falls from {before} to {after} at {next} of {length}: the capture ran dry there"
+                "the count the fake microphone sang falls from {before} to {after} at {next} of a take of {length}, where a join only slows it: the capture ran dry there"
             );
         }
     }
@@ -137,7 +134,7 @@ impl<const N: usize> Session<N> {
         self.ends_with_the_song();
         let lost = self.studio.lost.recv_timeout(Duration::from_millis(500));
         assert!(lost.is_err(), "the microphone stays open");
-        self.drains_whole();
+        self.counts_up_with_no_fall();
     }
 }
 
