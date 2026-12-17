@@ -149,6 +149,29 @@ const voiceAt = (from: number, frameCount: number) =>
     Math.sin(toneStep * (from + index)),
   );
 
+const glideAt = (from: number, frameCount: number) =>
+  Float32Array.from({ length: frameCount }, (_, index) => {
+    const time = (from + index) / sampleRate;
+    return Math.sin(2 * Math.PI * (150 * time + 1_500 * time * time));
+  });
+
+const quietestLevel = (
+  samples: Float32Array,
+  from: number,
+  to: number,
+  span: number,
+) => {
+  let quietest = Number.POSITIVE_INFINITY;
+  for (let start = from; start + span <= to; start += span / 2) {
+    let power = 0;
+    for (let frame = start; frame < start + span; frame += 1) {
+      power += samples[frame] * samples[frame];
+    }
+    quietest = Math.min(quietest, Math.sqrt(power / span));
+  }
+  return quietest;
+};
+
 const largestStep = (samples: Float32Array, from: number, to: number) => {
   let largest = 0;
   for (let frame = from; frame + 1 < to; frame += 1) {
@@ -164,7 +187,7 @@ const largestDifference = (left: Float32Array, right: Float32Array) =>
     0,
   );
 
-const openDrawnTake = (late: number) => {
+const openDrawnTake = (late: number, voice = voiceAt) => {
   const drawn = new Float32Array(take.frameCount);
   let songFrame = 0;
   const preview = createLivePreview({
@@ -183,12 +206,12 @@ const openDrawnTake = (late: number) => {
       preview.capture({
         capturedAt: frame / (sampleRate / 1000),
         sampleRate,
-        samples: voiceAt(frame - late, chunkFrames),
+        samples: voice(frame - late, chunkFrames),
       });
     }
   };
   const place = (offset: number, frameCount: number) => {
-    preview.place(offset, voiceAt(offset, frameCount));
+    preview.place(offset, voice(offset, frameCount));
   };
   return { preview, hear, place, drawn };
 };
@@ -202,12 +225,49 @@ describe('the take in progress as it will be saved', () => {
     place(0, 1_024);
     place(1_024, 1_024);
     place(2_048, 1_024);
+    hear(4_096, 4_352);
 
     expect(largestStep(drawn, 0, 4_096)).toBeLessThan(2 * toneStep);
     expect(drawn.subarray(0, 3_072 - crossFrames)).toEqual(
       voiceAt(0, 3_072 - crossFrames),
     );
   });
+
+  it.each([0, 2, 3, 13, 55, 109, 160, -40, -85])(
+    'draws the preview where the take lands when it came %i frames late',
+    (late) => {
+      const { preview, hear, place, drawn } = openDrawnTake(late, glideAt);
+      preview.show(take);
+      hear(0, 8_192);
+      for (let offset = 0; offset < 4_096; offset += 256) {
+        place(offset, 256);
+      }
+      hear(8_192, 8_448);
+
+      expect(
+        largestDifference(drawn.subarray(0, 8_192), glideAt(0, 8_192)),
+      ).toBeLessThan(1e-6);
+    },
+  );
+
+  it.each([0, 0.25, 0.5])(
+    'keeps the voice as loud through the seam when the preview came %f of a period late',
+    (part) => {
+      const period = Math.round(sampleRate / toneFrequency);
+      const { preview, hear, place, drawn } = openDrawnTake(
+        Math.round(part * period),
+      );
+      preview.show(take);
+      hear(0, 8_192);
+      for (let offset = 0; offset < 4_096; offset += 256) {
+        place(offset, 256);
+      }
+
+      expect(
+        quietestLevel(drawn, 4_096 - 512, 4_096 + 512, period),
+      ).toBeGreaterThan(Math.SQRT1_2 * 10 ** (-0.5 / 20));
+    },
+  );
 
   it('draws a run from its start once the page learns of it', () => {
     const { preview, hear, place, drawn } = openDrawnTake(0);

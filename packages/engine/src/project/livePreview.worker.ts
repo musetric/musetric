@@ -2,6 +2,11 @@ import { type InitOutput } from '@musetric/dsp/capture';
 import { createSampleRing } from '../audioSession/sampleRing.cross.js';
 import { type Playhead } from '../player/playhead.cross.js';
 import { crossFrames, fade } from '../player/recordingPieces.cross.js';
+import {
+  alignFrames,
+  lagOf,
+  mostLagFrames,
+} from './previewAlignment.worker.js';
 import { type CapturedPreview } from './protocol.cross.js';
 
 const kernelReach = 32;
@@ -123,6 +128,15 @@ const crossInto = (laid: Drawn, ahead: readonly Drawn[]): boolean => {
   return true;
 };
 
+const keepOwn = (own: Drawn | undefined, laid: Drawn): Drawn => {
+  const kept =
+    own && own.offset <= laid.offset && laid.offset <= endOf(own)
+      ? joined(own, laid)
+      : laid;
+  const from = Math.max(0, kept.samples.length - alignFrames);
+  return { offset: kept.offset + from, samples: kept.samples.slice(from) };
+};
+
 type Heard = {
   capturedAt: number;
   songFrame: number;
@@ -147,6 +161,9 @@ type PreviewTail = {
   joinAt: number | undefined;
   ahead: Drawn[];
   crossed: Drawn | undefined;
+  own: Drawn | undefined;
+  shift: number;
+  searchedAt: number | undefined;
 };
 
 export type LivePreview = {
@@ -180,7 +197,9 @@ export const createLivePreview = (
   const lay = (current: PreviewTail, chunk: Heard): Drawn | undefined => {
     const { take } = current;
     const { samples } = chunk;
-    const placed = Math.round((chunk.songFrame - take.startFrame) / take.tempo);
+    const placed =
+      Math.round((chunk.songFrame - take.startFrame) / take.tempo) +
+      current.shift;
     if (chunk.rate === 0) {
       current.joinAt ??= placed;
       return undefined;
@@ -231,6 +250,38 @@ export const createLivePreview = (
     }
   };
 
+  const move = (current: PreviewTail, lag: number) => {
+    current.shift -= lag;
+    current.previewEnd -= lag;
+    const left = Math.max(current.written, current.previewEnd);
+    if (lag > 0 && left < current.previewEnd + lag) {
+      write(left, new Float32Array(current.previewEnd + lag - left));
+    }
+    for (const drawn of current.ahead) {
+      drawn.offset -= lag;
+      const from = Math.max(current.written, drawn.offset);
+      if (from < endOf(drawn)) {
+        write(from, drawn.samples.slice(from - drawn.offset));
+      }
+    }
+  };
+
+  const align = (current: PreviewTail) => {
+    const { own } = current;
+    if (!own) {
+      return;
+    }
+    const under = drawnUnder(
+      current.ahead,
+      own.offset - mostLagFrames,
+      endOf(own) + mostLagFrames,
+    );
+    const lag = lagOf(own.samples, under, endOf(own), current);
+    if (lag !== 0) {
+      move(current, lag);
+    }
+  };
+
   const keep = (chunk: Heard) => {
     heard.push(chunk);
     const oldest = chunk.capturedAt - keptMs;
@@ -259,6 +310,9 @@ export const createLivePreview = (
         joinAt: undefined,
         ahead: [],
         crossed: undefined,
+        own: undefined,
+        shift: 0,
+        searchedAt: undefined,
       };
     },
     place: (offset, samples) => {
@@ -285,8 +339,10 @@ export const createLivePreview = (
       }
       current.written = end;
       current.ahead = current.ahead.filter(
-        (drawn) => endOf(drawn) > end - crossFrames,
+        (drawn) => endOf(drawn) > end - alignFrames - mostLagFrames,
       );
+      current.own = keepOwn(current.own, laid);
+      align(current);
       const under = laid.samples.slice(
         Math.max(0, laid.samples.length - crossFrames),
       );
