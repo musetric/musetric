@@ -95,6 +95,12 @@ fn interleave(planar: &[f32], interleaved: &mut [f32]) {
     }
 }
 
+pub(crate) enum Closing {
+    Idle,
+    Drained,
+    Closed(usize),
+}
+
 struct Posting<'posted> {
     words: &'posted mut Producer<f64>,
     held: &'posted mut Vec<f64>,
@@ -221,6 +227,40 @@ impl Callback {
         while !self.queues.changes.is_empty() {
             self.pass(QUANTUM);
         }
+    }
+
+    pub(crate) fn close_take(&mut self, most: usize) -> Closing {
+        if !self.records() {
+            return Closing::Idle;
+        }
+        if self.player.lost() {
+            self.pass_heard(most);
+            if self.records() && self.holds(0) {
+                self.pass(QUANTUM);
+            }
+        }
+        if !self.records() {
+            return Closing::Drained;
+        }
+        let kept = self.player.close_recording();
+        self.post();
+        Closing::Closed(kept)
+    }
+
+    pub(crate) fn pass_heard(&mut self, most: usize) -> usize {
+        let mut passed = 0;
+        while passed < most && self.records() && self.holds(QUANTUM) {
+            self.pass(QUANTUM);
+            passed += QUANTUM;
+        }
+        passed
+    }
+
+    fn holds(&mut self, frames: usize) -> bool {
+        let listening = self.listening.as_deref_mut();
+        self.capture
+            .as_mut()
+            .is_some_and(|capture| capture.holds(frames, listening))
     }
 
     pub(crate) fn pass(&mut self, frames: usize) {

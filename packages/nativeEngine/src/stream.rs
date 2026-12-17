@@ -612,6 +612,12 @@ impl OutputThread {
             stream.output.rest();
             return self.open_for_play(closed);
         };
+        let drained = stream.audio.pass_heard();
+        if drained > 0 {
+            log::info!(
+                "the take drained at once {drained} frames that the microphone had given, before the output opens again"
+            );
+        }
         drop(stream.output);
         self.open_again(closed, found.stopping(stopped))
     }

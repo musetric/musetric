@@ -159,6 +159,13 @@ impl Capture {
         Readiness(Arc::downgrade(&self.shared))
     }
 
+    pub(crate) fn holds(&mut self, frames: usize, listening: Option<&mut Listening>) -> bool {
+        self.listen(listening);
+        self.sections
+            .front()
+            .is_some_and(|section| section.holds(frames))
+    }
+
     pub(crate) fn hear(
         &mut self,
         at: f64,

@@ -4,7 +4,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use musetric_dsp::{join::FADE, player::PlayerEventKind};
 use musetric_native_engine::{
     capture::Losses,
     input::{InputRequest, OpenedInput, Phone},
@@ -12,45 +11,9 @@ use musetric_native_engine::{
 };
 
 use crate::fake::{
-    BURST, CODE, MARGIN, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, UNPLUGGED, frame_at,
-    held, wait_for,
+    CODE, MARGIN, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Studio, UNPLUGGED, expect_in_place,
+    first_heard, held, wait_for,
 };
-
-fn first_heard<const N: usize>(studio: &Studio<N>) -> f64 {
-    let lines = studio.events(PlayerEventKind::Playhead);
-    let line = lines
-        .iter()
-        .rev()
-        .find(|line| line[6] > 0.0)
-        .expect("the song rolls");
-    let clock = held(&studio.page.clock).expect("the speaker tells its place");
-    let first_sound = frame_at(clock.nanos) - clock.frame;
-    let silent = first_sound - OUTPUT_LAG as f64;
-    let bursts = (silent / BURST as f64).round();
-    assert!(
-        bursts >= 1.0 && (silent - bursts * BURST as f64).abs() < 0.5,
-        "the speaker played {silent} frames before the engine's first, not whole silent bursts"
-    );
-    first_sound + line[4] - line[2]
-}
-
-fn expect_in_place<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {
-    let song = first_heard(studio);
-    let faded = u32::try_from(FADE).expect("a fade is short");
-    for chunk in held(&shelf.chunks).iter() {
-        let unfaded = faded.saturating_sub(chunk.offset);
-        let Some(sample) = chunk.samples.get(unfaded as usize) else {
-            continue;
-        };
-        let laid = f64::from(chunk.start_frame) + f64::from(chunk.offset + unfaded);
-        let heard = song + laid;
-        let captured = f64::from(*sample) / f64::from(CODE);
-        assert!(
-            (captured - heard).abs() < 10.0,
-            "sung at {heard}, laid from {captured}"
-        );
-    }
-}
 
 #[test]
 fn lays_a_take_by_the_positions_of_both_streams() {

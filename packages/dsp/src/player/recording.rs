@@ -639,6 +639,13 @@ impl Recording {
         self.begin(from, placement);
     }
 
+    pub(super) fn close(&mut self, outbox: &mut Outbox) -> usize {
+        self.settle(outbox);
+        let kept = self.kept.len();
+        self.flush(outbox);
+        kept
+    }
+
     pub(super) fn flush_after_drain(&mut self, latency: f64, outbox: &mut Outbox) {
         if !self.active {
             self.flush(outbox);

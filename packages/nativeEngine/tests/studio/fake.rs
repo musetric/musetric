@@ -13,6 +13,7 @@ use std::{
 
 use musetric_dsp::{
     BoxedError,
+    join::FADE,
     player::{PlayerCommandKind, PlayerEventKind, words},
     render::STEM_COUNT,
 };
@@ -27,7 +28,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 105;
+const STAGES: usize = 109;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
@@ -89,6 +90,7 @@ pub(crate) struct Stage {
     pub(crate) openings: Mutex<Vec<usize>>,
     pub(crate) opening_losses: Mutex<Vec<NonZeroI32>>,
     pub(crate) opening_held: AtomicBool,
+    pub(crate) clock_runs_while_held: AtomicBool,
     pub(crate) opening_refused: AtomicBool,
     pub(crate) plays_meanwhile: AtomicBool,
     playing_meanwhile: Mutex<Option<AudioThread>>,
@@ -138,6 +140,7 @@ impl Stage {
             openings: Mutex::new(Vec::new()),
             opening_losses: Mutex::new(Vec::new()),
             opening_held: AtomicBool::new(false),
+            clock_runs_while_held: AtomicBool::new(false),
             opening_refused: AtomicBool::new(false),
             plays_meanwhile: AtomicBool::new(false),
             playing_meanwhile: Mutex::new(None),
@@ -368,8 +371,14 @@ impl<const N: usize> Output for Speaker<N> {
         *held(&STAGE[N].output_failure) = Some(failure.clone());
         held(&STAGE[N].openings).push(STAGE[N].played_frames());
         let held_since = Instant::now();
+        let written_before = STAGE[N].written.load(SeqCst);
         while STAGE[N].opening_held.load(SeqCst) && held_since.elapsed() < LONGEST_HOLD {
             thread::sleep(Duration::from_millis(1));
+            if STAGE[N].clock_runs_while_held.load(SeqCst) {
+                let micros = i64::try_from(held_since.elapsed().as_micros());
+                let passed = micros.expect("a hold is short") * 48 / 1_000;
+                STAGE[N].written.store(written_before + passed, SeqCst);
+            }
         }
         if STAGE[N].opening_refused.load(SeqCst) {
             for _ in 0..20 {
@@ -859,5 +868,48 @@ impl<const N: usize> Studio<N> {
     pub(crate) fn loss(&self) -> String {
         let patience = Duration::from_secs(5);
         self.lost.recv_timeout(patience).expect("the loss is told")
+    }
+}
+
+pub(crate) fn first_heard<const N: usize>(studio: &Studio<N>) -> f64 {
+    let lines = studio.events(PlayerEventKind::Playhead);
+    let line = lines
+        .iter()
+        .rev()
+        .find(|line| line[6] > 0.0)
+        .expect("the song rolls");
+    let clock = held(&studio.page.clock).expect("the speaker tells its place");
+    let first_sound = frame_at(clock.nanos) - clock.frame;
+    let silent = first_sound - OUTPUT_LAG as f64;
+    let bursts = (silent / BURST as f64).round();
+    assert!(
+        bursts >= 1.0 && (silent - bursts * BURST as f64).abs() < 0.5,
+        "the speaker played {silent} frames before the engine's first, not whole silent bursts"
+    );
+    first_sound + line[4] - line[2]
+}
+
+pub(crate) fn expect_in_place<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {
+    let song = first_heard(studio);
+    let faded = u32::try_from(FADE).expect("a fade is short");
+    let chunks = held(&shelf.chunks);
+    let length = chunks
+        .last()
+        .map_or(0, |last| last.offset as usize + last.samples.len());
+    for chunk in chunks.iter() {
+        let unfaded = faded.saturating_sub(chunk.offset);
+        let Some(sample) = chunk.samples.get(unfaded as usize) else {
+            continue;
+        };
+        if (chunk.offset + unfaded) as usize + FADE > length {
+            continue;
+        }
+        let laid = f64::from(chunk.start_frame) + f64::from(chunk.offset + unfaded);
+        let heard = song + laid;
+        let captured = f64::from(*sample) / f64::from(CODE);
+        assert!(
+            (captured - heard).abs() < 10.0,
+            "sung at {heard}, laid from {captured}"
+        );
     }
 }

@@ -11,7 +11,7 @@ use std::{
 
 use musetric_dsp::player::Load;
 
-use crate::Callback;
+use crate::{Callback, callback::Closing};
 
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const DEFAULT_OUTPUT_CHANGED: &str = "the system's default output changed";
@@ -19,6 +19,7 @@ pub const CHANNELS: u32 = 2;
 
 const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
 const MOST_LOST_FRAMES: f64 = 60.0 * 48_000.0;
+const MOST_HELD_FRAMES: usize = 48_000;
 const MOST_CODES: usize = 8;
 const LOADS: [Load; 3] = [Load::Idle, Load::Plain, Load::Stretched];
 
@@ -175,6 +176,14 @@ impl AudioThread {
         pass_until(&mut self.held_callback(), until);
     }
 
+    pub(crate) fn pass_heard(&self) -> usize {
+        self.held_callback().pass_heard(MOST_HELD_FRAMES)
+    }
+
+    pub(crate) fn close_take(&self) -> Closing {
+        self.held_callback().close_take(MOST_HELD_FRAMES)
+    }
+
     pub(crate) fn plays(&self) -> bool {
         self.held_callback().plays()
     }
@@ -258,7 +267,7 @@ impl AudioThread {
     reason = "a stream is lost for seconds, and their frames fit u32"
 )]
 fn pass_until(callback: &mut Callback, until: f64) {
-    if !callback.plays() {
+    if !callback.plays() && !callback.records() {
         callback.skip_until(until);
     }
     let left = (until - callback.delivered()).clamp(0.0, MOST_LOST_FRAMES);

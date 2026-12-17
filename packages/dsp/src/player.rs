@@ -286,6 +286,10 @@ impl Player {
         self.recording.active()
     }
 
+    pub fn close_recording(&mut self) -> usize {
+        self.recording.close(&mut self.outbox)
+    }
+
     pub const fn lose_output(&mut self) {
         self.held.lost = true;
         self.fade.mute();

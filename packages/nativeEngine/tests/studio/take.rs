@@ -9,14 +9,15 @@ use std::{
 };
 
 use musetric_dsp::{
+    join::FADE,
     page_mix::FADE_FRAMES,
     player::{PlayerCommandKind, PlayerEventKind},
 };
 use musetric_native_engine::take::{Cut, Gap, TakeReport};
 
 use crate::fake::{
-    BURST, CODE, GONE, MICROPHONE, OUTPUT_LAG, Plug, Rounds, STAGE, Shelf, Studio, TAKEN_OVER,
-    UNPLUGGED, frame_at, held, wait_for,
+    BURST, CODE, Chunk, GONE, MICROPHONE, OUTPUT_LAG, Plug, Rounds, STAGE, Shelf, Studio,
+    TAKEN_OVER, UNPLUGGED, expect_in_place, first_heard, frame_at, held, wait_for,
 };
 
 struct Session<const N: usize> {
@@ -70,7 +71,7 @@ impl<const N: usize> Session<N> {
             .collect()
     }
 
-    fn stops_with_the_song_and_keeps_the_microphone(&self) {
+    fn ends_with_the_song(&self) {
         assert_eq!(self.shelf.report().cut, Some(Cut::Output));
         let stopped = wait_for("the song to stop", || self.stopped_at());
         let sung = self.sung_to();
@@ -78,9 +79,57 @@ impl<const N: usize> Session<N> {
             sung >= stopped - 128.0,
             "stopped at {stopped}, sung to {sung}"
         );
+    }
+
+    fn keeps_what_the_microphone_gave(&self, given: f64) {
+        let sung = self.sung_to();
+        assert!(
+            (given..given + 128.0).contains(&sung),
+            "the microphone gave the song up to {given}, sung to {sung}"
+        );
+        let stopped = wait_for("the song to stop", || self.stopped_at());
+        assert!(sung <= stopped, "stopped at {stopped}, sung to {sung}");
+    }
+
+    fn ends_with_one_fade(&self, song: f64) {
+        let laid = laid_frames(&held(&self.shelf.chunks), song);
+        let length = laid.last().map_or(0, |last| last.0 + 1);
+        let mut fall = Vec::new();
+        for (at, captured, heard) in laid {
+            if at + FADE >= length {
+                fall.push(captured / heard);
+            } else {
+                assert!(
+                    at < FADE || (captured - heard).abs() < 10.0,
+                    "the take fades at {at} of {length}: sung at {heard}, laid from {captured}"
+                );
+            }
+        }
+        assert_eq!(fall.len(), FADE, "the take ends with a whole fade");
+        let rises = fall.windows(2).any(|pair| pair[1] > pair[0] + 1e-3);
+        assert!(
+            !rises && fall[0] > 0.99 && fall[FADE / 2] < 0.9,
+            "the take ends with one fall: {fall:?}"
+        );
+    }
+
+    fn stops_with_the_song_and_keeps_the_microphone(&self) {
+        self.ends_with_the_song();
         let lost = self.studio.lost.recv_timeout(Duration::from_millis(500));
         assert!(lost.is_err(), "the microphone stays open");
     }
+}
+
+fn laid_frames(chunks: &[Chunk], song: f64) -> Vec<(usize, f64, f64)> {
+    let mut laid = Vec::new();
+    for chunk in chunks {
+        for (index, sample) in chunk.samples.iter().enumerate() {
+            let at = chunk.offset as usize + index;
+            let heard = song + f64::from(chunk.start_frame) + at as f64;
+            laid.push((at, f64::from(*sample) / f64::from(CODE), heard));
+        }
+    }
+    laid
 }
 
 #[test]
@@ -175,6 +224,71 @@ fn stops_with_the_song_for_an_output_that_is_lost_and_keeps_the_microphone() {
     let session = record::<57>();
     STAGE[57].lose_output();
     session.stops_with_the_song_and_keeps_the_microphone();
+}
+
+#[test]
+fn keeps_a_take_to_the_cursor_when_its_output_is_lost_and_none_opens_again() {
+    let session = record::<105>();
+    STAGE[105].opening_refused.store(true, SeqCst);
+    STAGE[105].lose_output();
+    session.ends_with_the_song();
+    expect_in_place(&session.studio, &session.shelf);
+}
+
+#[test]
+fn keeps_all_that_the_microphone_gave_when_it_stops_with_a_lost_output() {
+    let session = record::<106>();
+    let heard = first_heard(&session.studio);
+    STAGE[106].opening_refused.store(true, SeqCst);
+    let last = STAGE[106].unplug();
+    STAGE[106].lose_output();
+    assert_eq!(session.shelf.report().cut, Some(Cut::Output));
+    let given = last as f64 - heard;
+    let sung = session.sung_to();
+    assert!(
+        sung >= given - 128.0,
+        "the microphone gave the song up to {given}, sung to {sung}"
+    );
+    expect_in_place(&session.studio, &session.shelf);
+}
+
+#[test]
+fn keeps_all_that_the_microphone_gave_while_the_output_opens_again_for_over_a_second() {
+    let session = record::<107>();
+    let heard = first_heard(&session.studio);
+    STAGE[107].clock_runs_while_held.store(true, SeqCst);
+    STAGE[107].opening_held.store(true, SeqCst);
+    let last = STAGE[107].unplug();
+    STAGE[107].lose_output();
+    let opening = thread::spawn(|| {
+        thread::sleep(Duration::from_millis(1_100));
+        STAGE[107].opening_held.store(false, SeqCst);
+    });
+    assert_eq!(session.shelf.report().cut, Some(Cut::Output));
+    session.keeps_what_the_microphone_gave(last as f64 - heard);
+    expect_in_place(&session.studio, &session.shelf);
+    opening.join().expect("the opening goes on");
+}
+
+#[test]
+fn closes_a_take_at_the_limit_with_one_fade_and_adds_nothing_once_the_output_opens_again() {
+    let session = record::<108>();
+    let heard = first_heard(&session.studio);
+    STAGE[108].clock_runs_while_held.store(true, SeqCst);
+    STAGE[108].opening_held.store(true, SeqCst);
+    let last = STAGE[108].unplug();
+    STAGE[108].lose_output();
+    assert_eq!(session.shelf.report().cut, Some(Cut::Output));
+    let kept = (session.shelf.frames(), session.sung_to());
+    let played = STAGE[108].played_frames();
+    STAGE[108].opening_held.store(false, SeqCst);
+    wait_for("the output to play again", || {
+        (STAGE[108].played_frames() >= played + 24_000).then_some(())
+    });
+    let now = (session.shelf.frames(), session.sung_to());
+    assert_eq!(now, kept, "nothing is added to the take");
+    session.keeps_what_the_microphone_gave(last as f64 - heard);
+    session.ends_with_one_fade(heard);
 }
 
 fn wait_for_opening<const N: usize>(count: usize) {

@@ -66,6 +66,12 @@ impl Section {
         (self.is_closed && over >= 0.0).then(|| heard - (over / self.run.step()).floor())
     }
 
+    pub(super) fn holds(&self, frames: usize) -> bool {
+        self.position.is_some_and(|position| {
+            frames_to_f64(self.ring.held().end) - position > count_to_f64(frames) * self.run.step()
+        })
+    }
+
     pub(super) fn can_move_to(&self, place: Place, heard: f64) -> bool {
         self.place.is_none() || place.from <= heard
     }
