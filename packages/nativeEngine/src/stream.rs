@@ -609,6 +609,7 @@ impl OutputThread {
         let change = told.map_or(OutputChange::Unknown, |found| found.change);
         let stopped = failed && self.meet_change(change);
         let Some(found) = loss else {
+            self.forget_started();
             stream.output.rest();
             return self.open_for_play(closed);
         };
@@ -678,11 +679,13 @@ impl OutputThread {
         };
         self.leave(&stream.audio);
         let stopped = self.meet_change(OutputChange::TakenOver);
-        drop(stream.output);
         if self.rests::<O>() {
+            self.forget_started();
+            drop(stream.output);
             self.keep(choice);
             return self.open_for_play(closed);
         }
+        drop(stream.output);
         let before = self.device_id.replace(choice.device_id);
         let mut loss = Loss::now(CHOSEN).stopping(stopped);
         let opened = self.open::<O>(closed.heard, &mut loss);
@@ -707,6 +710,12 @@ impl OutputThread {
         };
         self.keep_started(&next);
         next
+    }
+
+    fn forget_started(&self) {
+        if let Ok(mut held) = self.shared.started.lock() {
+            *held = None;
+        }
     }
 
     fn open_for_play<O: Output>(&self, closed: Closed) -> Option<Stream<O>> {
@@ -737,9 +746,7 @@ impl OutputThread {
     }
 
     fn wait_for_play<O: Output>(&self, heard: Option<Heard>) {
-        if let Ok(mut held) = self.shared.started.lock() {
-            *held = None;
-        }
+        self.forget_started();
         while !self.quits() && !self.audio.plays() && !self.keeps_open::<O>() {
             self.pass_pause::<O>(heard);
             self.audio.take_changes();

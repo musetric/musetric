@@ -748,6 +748,15 @@ fn takes_a_record_after_a_rest_that_ends_on_another_output() {
 }
 
 #[test]
+fn waits_for_the_output_with_a_microphone_opened_while_the_output_goes_to_rest() {
+    let studio = Studio::<113>::open();
+    STAGE[113].stalls_after_closing.store(true, SeqCst);
+    studio.mount().expect("the song is mounted");
+    wait_for_rest::<113>(1);
+    goes_on(&record_as_a_rest_ends_on(&studio, 4));
+}
+
+#[test]
 fn takes_a_record_before_any_play_and_after_a_stop_where_the_output_rests_at_once() {
     let studio = Studio::<90>::open();
     studio.mount().expect("the song is mounted");
