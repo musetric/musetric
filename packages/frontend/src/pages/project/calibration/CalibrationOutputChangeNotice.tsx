@@ -3,6 +3,7 @@ import { Alert, Button, IconButton } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type CalibrationOutputChange, useProjectStore } from '../store.js';
+import { openCalibration } from './openCalibration.js';
 
 export type CalibrationOutputChangeNoticeProps = {
   change: CalibrationOutputChange;
@@ -16,10 +17,6 @@ export const CalibrationOutputChangeNotice: FC<
   const setOutputChange = useProjectStore(
     (state) => state.setCalibrationOutputChange,
   );
-  const setAudioSettingsOpen = useProjectStore(
-    (state) => state.setAudioSettingsOpen,
-  );
-  const setPrompt = useProjectStore((state) => state.setCalibrationPrompt);
 
   return (
     <Alert
@@ -31,8 +28,7 @@ export const CalibrationOutputChangeNotice: FC<
             size='small'
             onClick={() => {
               setOutputChange(undefined);
-              setAudioSettingsOpen(false);
-              setPrompt('settings');
+              void openCalibration('settings');
             }}
           >
             {t('pages.project.calibration.calibrate')}
