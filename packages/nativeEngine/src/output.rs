@@ -176,10 +176,6 @@ impl AudioThread {
         pass_until(&mut self.held_callback(), until);
     }
 
-    pub(crate) fn pass_heard(&self) -> usize {
-        self.held_callback().pass_heard(MOST_HELD_FRAMES)
-    }
-
     pub(crate) fn close_take(&self) -> Closing {
         self.held_callback().close_take(MOST_HELD_FRAMES)
     }

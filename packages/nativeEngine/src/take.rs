@@ -480,8 +480,9 @@ impl Recorder {
     fn close_at_limit(&mut self) {
         match self.links.audio.close_take() {
             Closing::Idle => self.end_at_limit("the limit of 1 s"),
-            Closing::Drained => {}
-            Closing::Closed(kept) => {
+            Closing::Drained { passed } => tell_passed(passed),
+            Closing::Closed { passed, kept } => {
+                tell_passed(passed);
                 if let Some(running) = self.takes.last_mut() {
                     running.closed = Some(kept);
                 }
@@ -536,6 +537,14 @@ impl Links {
         if let Err(reason) = self.microphone.close_any() {
             self.page.failed(&reason);
         }
+    }
+}
+
+fn tell_passed(passed: usize) {
+    if passed > 0 {
+        log::info!(
+            "the limit of 1 s passed {passed} frames that the microphone had given to the take"
+        );
     }
 }
 
