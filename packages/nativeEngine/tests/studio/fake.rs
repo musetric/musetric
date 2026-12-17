@@ -28,7 +28,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 107;
+const STAGES: usize = 109;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
@@ -90,6 +90,7 @@ pub(crate) struct Stage {
     pub(crate) openings: Mutex<Vec<usize>>,
     pub(crate) opening_losses: Mutex<Vec<NonZeroI32>>,
     pub(crate) opening_held: AtomicBool,
+    pub(crate) clock_runs_while_held: AtomicBool,
     pub(crate) opening_refused: AtomicBool,
     pub(crate) plays_meanwhile: AtomicBool,
     playing_meanwhile: Mutex<Option<AudioThread>>,
@@ -139,6 +140,7 @@ impl Stage {
             openings: Mutex::new(Vec::new()),
             opening_losses: Mutex::new(Vec::new()),
             opening_held: AtomicBool::new(false),
+            clock_runs_while_held: AtomicBool::new(false),
             opening_refused: AtomicBool::new(false),
             plays_meanwhile: AtomicBool::new(false),
             playing_meanwhile: Mutex::new(None),
@@ -369,8 +371,14 @@ impl<const N: usize> Output for Speaker<N> {
         *held(&STAGE[N].output_failure) = Some(failure.clone());
         held(&STAGE[N].openings).push(STAGE[N].played_frames());
         let held_since = Instant::now();
+        let written_before = STAGE[N].written.load(SeqCst);
         while STAGE[N].opening_held.load(SeqCst) && held_since.elapsed() < LONGEST_HOLD {
             thread::sleep(Duration::from_millis(1));
+            if STAGE[N].clock_runs_while_held.load(SeqCst) {
+                let micros = i64::try_from(held_since.elapsed().as_micros());
+                let passed = micros.expect("a hold is short") * 48 / 1_000;
+                STAGE[N].written.store(written_before + passed, SeqCst);
+            }
         }
         if STAGE[N].opening_refused.load(SeqCst) {
             for _ in 0..20 {

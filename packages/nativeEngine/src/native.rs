@@ -152,8 +152,9 @@ impl Native {
         let (orders, received) = mpsc::channel();
         let (report, accepted) = mpsc::channel();
         let (takes, ordered) = mpsc::channel();
+        let audio = AudioThread::new(engine.callback);
         let control = OutputThread {
-            audio: AudioThread::new(engine.callback),
+            audio: audio.clone(),
             shared: Arc::clone(&shared),
             page: Arc::clone(&page),
             takes: takes.clone(),
@@ -193,6 +194,7 @@ impl Native {
             shared: Arc::clone(&shared),
             microphone: Arc::clone(&microphone),
             page: Arc::clone(&page),
+            audio,
         };
         let listener = Listener::new(followed, Arc::clone(&data), Arc::clone(&page));
         let messenger = Messenger {
@@ -282,6 +284,9 @@ impl Native {
             Command::Transport(Transport::StartRecording { .. })
         ) {
             return Err(UNKEPT.to_owned());
+        }
+        if matches!(command, Command::Transport(Transport::FlushRecording)) {
+            self.order_take(TakeOrder::Asked).ok();
         }
         self.data(|control| control.apply(command))
     }

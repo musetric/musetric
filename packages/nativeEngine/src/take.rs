@@ -14,10 +14,11 @@ use musetric_dsp::{
 };
 
 use crate::{
+    callback::Closing,
     capture::Losses,
     input::Microphone,
     messenger::{Page, Shared},
-    output::SAMPLE_RATE,
+    output::{AudioThread, SAMPLE_RATE},
     pages::Data,
 };
 
@@ -90,6 +91,7 @@ pub(crate) enum TakeOrder {
         reason: Cut,
     },
     Cut(Cut, Option<Sender<()>>),
+    Asked,
 }
 
 struct Chunk {
@@ -157,9 +159,43 @@ struct Running {
     silence: Silence,
     report: TakeReport,
     cut_at: Option<Instant>,
+    drained: u64,
+    asked_at: Option<Instant>,
+    closed: Option<usize>,
 }
 
 impl Running {
+    fn tell_end(&self) {
+        let closer = if self.closed.is_some() {
+            "the limit of 1 s"
+        } else {
+            "its drain"
+        };
+        self.tell_drain(closer);
+    }
+
+    fn tell_drain(&self, closer: &str) {
+        let (Some(cut), Some(cut_at)) = (&self.report.cut, self.cut_at) else {
+            return;
+        };
+        let asked = match self.asked_at.map(|at| at.checked_duration_since(cut_at)) {
+            None => String::new(),
+            Some(None) => "; the page asked it to end before the cut".to_owned(),
+            Some(Some(after)) => format!(
+                "; the page asked it to end {} ms after the cut",
+                after.as_millis()
+            ),
+        };
+        let flushed = self.closed.map_or_else(String::new, |kept| {
+            format!(" with {kept} kept frames flushed")
+        });
+        log::info!(
+            "the take cut by {cut:?} drained {} frames in the {} ms after its cut, and {closer} closed it{flushed}{asked}",
+            self.drained,
+            cut_at.elapsed().as_millis()
+        );
+    }
+
     fn write(&mut self, chunk: Chunk, losses: Losses) {
         let Chunk {
             start_frame,
@@ -251,6 +287,7 @@ pub(crate) struct Links {
     pub shared: Arc<Shared>,
     pub microphone: Arc<Microphone>,
     pub page: Arc<dyn Page>,
+    pub audio: AudioThread,
 }
 
 pub(crate) struct Recorder {
@@ -302,6 +339,9 @@ impl Recorder {
                 for running in stopped_by_the_singer {
                     running.report.tap = tapped;
                 }
+                for running in self.takes.iter().filter(|running| running.started) {
+                    running.tell_end();
+                }
                 self.finish(|running| running.started);
                 true
             }
@@ -326,6 +366,9 @@ impl Recorder {
                 .shared
                 .take_frames
                 .fetch_add(count, Ordering::Relaxed);
+            if running.cut_at.is_some() {
+                running.drained += count;
+            }
             running.write(chunk, losses);
         }
     }
@@ -386,6 +429,7 @@ impl Recorder {
                     self.break_off(&reason, |running| running.take.total_cmp(&take).is_eq());
                 }
                 TakeOrder::Cut(reason, ended) => self.end(reason, ended),
+                TakeOrder::Asked => self.note_asked(),
             }
         }
     }
@@ -400,6 +444,9 @@ impl Recorder {
             silence: Silence::default(),
             report: TakeReport::default(),
             cut_at: None,
+            drained: 0,
+            asked_at: None,
+            closed: None,
         });
     }
 
@@ -415,8 +462,11 @@ impl Recorder {
             return;
         };
         if let Some(at) = running.cut_at {
-            if at.elapsed() >= FLUSH_LIMIT {
-                self.finish(|_| true);
+            let waited = at.elapsed();
+            if running.closed.is_none() && waited >= FLUSH_LIMIT {
+                self.close_at_limit();
+            } else if waited >= END_LIMIT {
+                self.end_at_limit("the limit of 2 s");
             }
             return;
         }
@@ -424,6 +474,31 @@ impl Recorder {
             self.cut(Cut::Host);
         } else if running.store.unstored_frames() > STORE_LIMIT_FRAMES {
             self.cut(Cut::Store);
+        }
+    }
+
+    fn close_at_limit(&mut self) {
+        match self.links.audio.close_take() {
+            Closing::Idle => self.end_at_limit("the limit of 1 s"),
+            Closing::Drained => {}
+            Closing::Closed(kept) => {
+                if let Some(running) = self.takes.last_mut() {
+                    running.closed = Some(kept);
+                }
+            }
+        }
+    }
+
+    fn end_at_limit(&mut self, limit: &str) {
+        for running in &self.takes {
+            running.tell_drain(limit);
+        }
+        self.finish(|_| true);
+    }
+
+    fn note_asked(&mut self) {
+        if let Some(running) = self.takes.last_mut() {
+            running.asked_at.get_or_insert_with(Instant::now);
         }
     }
 
@@ -521,6 +596,9 @@ mod tests {
             silence: Silence::default(),
             report: TakeReport::default(),
             cut_at: None,
+            drained: 0,
+            asked_at: None,
+            closed: None,
         }
     }
 
