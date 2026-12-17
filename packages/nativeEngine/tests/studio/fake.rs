@@ -27,13 +27,13 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 102;
+const STAGES: usize = 103;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
     match stage {
         89 => Some(Duration::from_millis(200)),
-        90 => Some(Duration::ZERO),
+        90 | 102 => Some(Duration::ZERO),
         _ => None,
     }
 }

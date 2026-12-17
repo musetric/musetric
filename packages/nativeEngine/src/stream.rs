@@ -609,9 +609,6 @@ impl OutputThread {
         let stopped = failed && self.meet_change(change);
         let Some(found) = loss else {
             stream.output.rest();
-            if let Ok(mut held) = self.shared.started.lock() {
-                *held = None;
-            }
             return self.open_for_play(closed);
         };
         drop(stream.output);
@@ -739,6 +736,9 @@ impl OutputThread {
     }
 
     fn wait_for_play<O: Output>(&self, heard: Option<Heard>) {
+        if let Ok(mut held) = self.shared.started.lock() {
+            *held = None;
+        }
         while !self.quits() && !self.audio.plays() && !self.keeps_open::<O>() {
             self.pass_pause::<O>(heard);
             self.audio.take_changes();
