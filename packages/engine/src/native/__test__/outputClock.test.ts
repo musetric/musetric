@@ -123,4 +123,54 @@ describe('the native output clock', () => {
     );
     expect(clock.read()?.renderAhead).toBe(playing);
   });
+
+  it('tells where its output stands until the output moves again', () => {
+    const clock = createNativeOutputClock(rate);
+    clock.open(0);
+    const reading = (frame: number, stand?: number) => {
+      const nanos = frame * nanosPerFrame;
+      return {
+        type: 'clock' as const,
+        frame,
+        nanos,
+        written: frame + delayFrames,
+        readNanos: nanos,
+        xruns: 0,
+        bufferFrames: 2 * burst,
+        burstFrames: burst,
+        processed: false,
+        stand,
+      };
+    };
+    const told: (number | undefined)[] = [];
+    const follow = (frame: number, stand?: number) => {
+      clock.update(reading(frame, stand));
+      told.push(clock.readStand());
+    };
+    follow(0);
+    follow(4_800);
+    const playing = clock.read();
+    follow(4_800, 4_700);
+    follow(4_800, 4_700);
+    const standing = clock.read();
+    follow(9_600);
+    follow(14_400, 14_300);
+    clock.close();
+    told.push(clock.readStand());
+
+    expect(
+      told.map((stand) =>
+        stand === undefined ? undefined : Math.round(stand * rate),
+      ),
+    ).toEqual([
+      undefined,
+      undefined,
+      4_700,
+      4_700,
+      undefined,
+      14_300,
+      undefined,
+    ]);
+    expect(standing).toBe(playing);
+  });
 });
