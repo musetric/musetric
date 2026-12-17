@@ -170,6 +170,7 @@ mod tests {
         burst_frames: 0,
         processed: false,
         stand: None,
+        opening: 1,
     };
     const RUN: Run = Run::first(44_100);
     const CHUNK: usize = RUN.rate as usize / CHUNKS_PER_SECOND;

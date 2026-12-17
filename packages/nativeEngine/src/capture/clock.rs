@@ -40,6 +40,7 @@ pub struct CaptureClock {
     begun: Producer<Box<Section>>,
     left: Consumer<Box<Section>>,
     sections: usize,
+    opening: Option<u64>,
 }
 
 impl CaptureClock {
@@ -55,6 +56,7 @@ impl CaptureClock {
             begun,
             left,
             sections: 1,
+            opening: None,
         };
         let link = Link {
             places,
@@ -78,6 +80,16 @@ impl CaptureClock {
                 place,
             };
             self.posted.push(posted).ok();
+        }
+    }
+
+    pub fn meet_opening(&mut self, opening: u64) {
+        if self
+            .opening
+            .replace(opening)
+            .is_some_and(|last| last != opening)
+        {
+            self.places.begin_line();
         }
     }
 

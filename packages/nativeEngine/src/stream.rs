@@ -836,6 +836,7 @@ impl OutputThread {
             burst_frames: granted.burst_frames,
             processed: granted.processed,
             stand: stand.map(|heard| base + heard),
+            opening: stream.opening,
         };
         let report = Self::describe_return(stream, plays);
         if let Ok(mut told) = self.shared.told.lock() {

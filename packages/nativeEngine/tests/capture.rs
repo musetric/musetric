@@ -74,6 +74,8 @@ mod tests {
         held_back: Range<f64>,
         stalled_at: f64,
         stall_seconds: f64,
+        reopens_at_stall: bool,
+        first_off_seconds: f64,
     }
 
     impl Weather {
@@ -98,6 +100,8 @@ mod tests {
                 held_back: 0.0..0.0,
                 stalled_at: f64::INFINITY,
                 stall_seconds: 0.0,
+                reopens_at_stall: false,
+                first_off_seconds: 0.0,
             }
         }
 
@@ -250,6 +254,7 @@ mod tests {
         posted: Vec<f64>,
         callbacks: usize,
         readings: usize,
+        opening: u64,
         begins: f64,
     }
 
@@ -314,6 +319,7 @@ mod tests {
                 posted: Vec::new(),
                 callbacks: 0,
                 readings: 0,
+                opening: 1,
                 begins: 1.0,
             }
         }
@@ -363,9 +369,17 @@ mod tests {
             if frame < 0.0 || self.weather.unread.contains(&now) {
                 return;
             }
+            let reopened = self.weather.reopens_at_stall && frame >= self.weather.stalled_at * RATE;
+            let opening = if reopened { 2 } else { 1 };
+            let off = if opening > self.opening {
+                self.weather.first_off_seconds
+            } else {
+                0.0
+            };
+            self.opening = opening;
             let heard = Moment {
                 frame,
-                nanos: ((self.heard_at(frame) + self.jitter(0)) * 1e9) as i64,
+                nanos: ((self.heard_at(frame) + self.jitter(0) + off) * 1e9) as i64,
             };
             let wrong = if self.readings == self.weather.wrong_reading {
                 0.01
@@ -379,6 +393,7 @@ mod tests {
                     nanos: ((stretch.seconds(newest) + self.jitter(77) + wrong) * 1e9) as i64,
                 },
             };
+            self.clock.meet_opening(opening);
             self.clock.follow(heard, captured);
         }
 
@@ -894,6 +909,23 @@ mod tests {
             let (before, after) = (stood as usize - between, stood as usize + between);
             expect_span_in_place(&studio, &take, 0..before, 2e-5);
             expect_span_in_place(&studio, &take, after..take.samples.len(), 2e-5);
+        }
+    }
+
+    #[test]
+    fn places_a_take_after_an_output_opened_again_beside_its_first_wrong_position() {
+        for off_frames in [0.0, 30.0, 50.0, 480.0] {
+            let mut studio = Studio::open(Weather {
+                stalled_at: 1.2,
+                stall_seconds: 30.0 / RATE,
+                reopens_at_stall: true,
+                first_off_seconds: off_frames / RATE,
+                ..Weather::fair()
+            });
+            studio.sing();
+            let take = studio.take();
+            assert_eq!(take.missing(), 0);
+            expect_in_place(&studio, &take, 2e-5);
         }
     }
 
