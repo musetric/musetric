@@ -623,9 +623,9 @@ mod tests {
     }
 
     fn expect_span_in_place(studio: &Studio, take: &Take, span: Range<usize>, cap_seconds: f64) {
-        let start = span.start.max(FADE);
-        let end = span.end.min(take.samples.len() - FADE);
-        for from in (start..end - 4_800).step_by(4_800) {
+        let after_its_rise = span.start + FADE;
+        let before_its_fall = span.end.min(take.samples.len()) - FADE;
+        for from in (after_its_rise..before_its_fall - 4_800).step_by(4_800) {
             let late = late_seconds(studio, take, from..from + 4_800);
             assert!(
                 late.abs() < cap_seconds,
