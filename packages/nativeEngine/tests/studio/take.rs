@@ -113,10 +113,28 @@ impl<const N: usize> Session<N> {
         );
     }
 
+    fn counts_up_with_no_fall(&self) {
+        let laid = laid_frames(&held(&self.shelf.chunks), 0.0);
+        let length = laid.last().map_or(0, |last| last.0 + 1);
+        for pair in laid.windows(2) {
+            let [(at, before, _), (next, after, _)] = pair else {
+                continue;
+            };
+            if *at < FADE || next + FADE >= length || next - at != 1 {
+                continue;
+            }
+            assert!(
+                after - before > -1.0,
+                "the count the fake microphone sang falls from {before} to {after} at {next} of a take of {length}, where a join only slows it: the capture ran dry there"
+            );
+        }
+    }
+
     fn stops_with_the_song_and_keeps_the_microphone(&self) {
         self.ends_with_the_song();
         let lost = self.studio.lost.recv_timeout(Duration::from_millis(500));
         assert!(lost.is_err(), "the microphone stays open");
+        self.counts_up_with_no_fall();
     }
 }
 

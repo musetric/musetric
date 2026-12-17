@@ -97,8 +97,8 @@ fn interleave(planar: &[f32], interleaved: &mut [f32]) {
 
 pub(crate) enum Closing {
     Idle,
-    Drained,
-    Closed(usize),
+    Drained { passed: usize },
+    Closed { passed: usize, kept: usize },
 }
 
 struct Posting<'posted> {
@@ -233,21 +233,23 @@ impl Callback {
         if !self.records() {
             return Closing::Idle;
         }
+        let mut passed = 0;
         if self.player.lost() {
-            self.pass_heard(most);
+            passed = self.pass_heard(most);
             if self.records() && self.holds(0) {
                 self.pass(QUANTUM);
+                passed += QUANTUM;
             }
         }
         if !self.records() {
-            return Closing::Drained;
+            return Closing::Drained { passed };
         }
         let kept = self.player.close_recording();
         self.post();
-        Closing::Closed(kept)
+        Closing::Closed { passed, kept }
     }
 
-    pub(crate) fn pass_heard(&mut self, most: usize) -> usize {
+    fn pass_heard(&mut self, most: usize) -> usize {
         let mut passed = 0;
         while passed < most && self.records() && self.holds(QUANTUM) {
             self.pass(QUANTUM);
