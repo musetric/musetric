@@ -7,7 +7,8 @@ import {
 import { engine } from '../../../engine/engine.js';
 import { canStartPlayback } from '../buttons/playback.js';
 import { lockLoop } from '../loop/loopActions.js';
-import { type CalibrationPrompt, useProjectStore } from '../store.js';
+import { type CalibrationPrompt } from '../store.js';
+import { openCalibration } from './openCalibration.js';
 
 export type TakeKind = Exclude<CalibrationPrompt, 'settings'>;
 
@@ -24,7 +25,7 @@ export const startTake = (kind: TakeKind, projectId: number) => {
 
 export const requestTake = (kind: TakeKind, projectId: number) => {
   if (getCalibrationNeeded(engine.store.get())) {
-    useProjectStore.getState().setCalibrationPrompt(kind);
+    void openCalibration(kind);
     return;
   }
   startTake(kind, projectId);

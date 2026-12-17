@@ -5,17 +5,11 @@ import { isRecording } from '@musetric/engine';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { useProjectStore } from '../store.js';
+import { openCalibration } from '../calibration/openCalibration.js';
 import { useTimingStatus } from './useTimingStatus.js';
 
 export const TimingRow: FC = () => {
   const { t } = useTranslation();
-  const setAudioSettingsOpen = useProjectStore(
-    (state) => state.setAudioSettingsOpen,
-  );
-  const setCalibrationPrompt = useProjectStore(
-    (state) => state.setCalibrationPrompt,
-  );
   const { source, text: status } = useTimingStatus();
   const recording = useEngineStore(isRecording);
   const calibrating = useEngineStore((state) => state.calibrating);
@@ -25,8 +19,7 @@ export const TimingRow: FC = () => {
       <ButtonBase
         disabled={recording || calibrating}
         onClick={() => {
-          setAudioSettingsOpen(false);
-          setCalibrationPrompt('settings');
+          void openCalibration('settings');
         }}
         sx={{
           minHeight: 60,

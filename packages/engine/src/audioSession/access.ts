@@ -30,7 +30,31 @@ export const clearMicrophoneDenial = (store: Store<EngineState>) => {
   });
 };
 
+const whenDenialAnswered = async (store: Store<EngineState>) =>
+  new Promise<boolean>((resolve) => {
+    const answer = () => {
+      const { microphoneDenial, microphoneDenialOpen } = store.get();
+      if (microphoneDenialOpen) {
+        return false;
+      }
+      resolve(microphoneDenial === undefined);
+      return true;
+    };
+    if (answer()) {
+      return;
+    }
+    const unsubscribe = store.subscribe(
+      (state) => state.microphoneDenialOpen,
+      () => {
+        if (answer()) {
+          unsubscribe();
+        }
+      },
+    );
+  });
+
 export type EngineMicrophoneAccess = {
+  request: () => Promise<boolean>;
   canOpenSettings: () => boolean;
   openSettings: () => void;
   recheck: () => Promise<void>;
@@ -48,13 +72,7 @@ export const createEngineMicrophoneAccess = (
   const { store, audioSession } = options;
   let checking: Promise<void> | undefined = undefined;
 
-  const check = async () => {
-    if (audioSession.checkMicrophoneAccess) {
-      if (await audioSession.checkMicrophoneAccess()) {
-        clearMicrophoneDenial(store);
-      }
-      return;
-    }
+  const tryMicrophone = async (): Promise<boolean> => {
     try {
       const microphone = await openKnownMicrophone(
         audioSession,
@@ -62,14 +80,37 @@ export const createEngineMicrophoneAccess = (
       );
       audioSession.closeMicrophone(microphone);
       clearMicrophoneDenial(store);
+      return true;
     } catch (error) {
-      if (!reportMicrophoneFailure(store, audioSession, error)) {
-        console.error('Failed to check the microphone', error);
+      if (reportMicrophoneFailure(store, audioSession, error)) {
+        return false;
       }
+      console.error('Failed to check the microphone', error);
+      return true;
     }
   };
 
+  const check = async () => {
+    if (audioSession.checkMicrophoneAccess) {
+      if (await audioSession.checkMicrophoneAccess()) {
+        clearMicrophoneDenial(store);
+      }
+      return;
+    }
+    await tryMicrophone();
+  };
+
   return {
+    request: async () => {
+      if (await audioSession.checkMicrophoneAccess?.()) {
+        clearMicrophoneDenial(store);
+        return true;
+      }
+      if (await tryMicrophone()) {
+        return true;
+      }
+      return whenDenialAnswered(store);
+    },
     canOpenSettings: () => {
       const denial = store.get().microphoneDenial;
       return (
