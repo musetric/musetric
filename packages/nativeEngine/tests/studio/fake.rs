@@ -28,13 +28,14 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 113;
+const STAGES: usize = 114;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 const LAST_CLOCKS: usize = 6;
+const LONGEST_STALL_AFTER_CLOSING: Duration = Duration::from_secs(1);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
     match stage {
-        89 => Some(Duration::from_millis(200)),
+        89 | 113 => Some(Duration::from_millis(200)),
         90 | 102 | 103 | 104 => Some(Duration::ZERO),
         _ => None,
     }
@@ -93,6 +94,7 @@ pub(crate) struct Stage {
     pub(crate) opening_losses: Mutex<Vec<NonZeroI32>>,
     pub(crate) opening_held: AtomicBool,
     pub(crate) clock_runs_while_held: AtomicBool,
+    pub(crate) stalls_after_closing: AtomicBool,
     pub(crate) opening_refused: AtomicBool,
     pub(crate) plays_meanwhile: AtomicBool,
     playing_meanwhile: Mutex<Option<AudioThread>>,
@@ -144,6 +146,7 @@ impl Stage {
             opening_losses: Mutex::new(Vec::new()),
             opening_held: AtomicBool::new(false),
             clock_runs_while_held: AtomicBool::new(false),
+            stalls_after_closing: AtomicBool::new(false),
             opening_refused: AtomicBool::new(false),
             plays_meanwhile: AtomicBool::new(false),
             playing_meanwhile: Mutex::new(None),
@@ -462,6 +465,13 @@ impl<const N: usize> Drop for Speaker<N> {
             thread.join().ok();
         }
         STAGE[N].note("speaker closed");
+        let stalled = Instant::now();
+        while STAGE[N].stalls_after_closing.load(SeqCst)
+            && !STAGE[N].log().contains(&"microphone opened")
+            && stalled.elapsed() < LONGEST_STALL_AFTER_CLOSING
+        {
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 }
 
