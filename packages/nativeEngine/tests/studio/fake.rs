@@ -30,6 +30,7 @@ use musetric_native_engine::{
 
 const STAGES: usize = 113;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
+const LAST_CLOCKS: usize = 6;
 
 const fn rest_of(stage: usize) -> Option<Duration> {
     match stage {
@@ -88,6 +89,7 @@ pub(crate) struct Stage {
     pub(crate) nameless_output: AtomicBool,
     pub(crate) reopens_output: AtomicBool,
     pub(crate) openings: Mutex<Vec<usize>>,
+    origins: Mutex<Vec<i64>>,
     pub(crate) opening_losses: Mutex<Vec<NonZeroI32>>,
     pub(crate) opening_held: AtomicBool,
     pub(crate) clock_runs_while_held: AtomicBool,
@@ -138,6 +140,7 @@ impl Stage {
             nameless_output: AtomicBool::new(false),
             reopens_output: AtomicBool::new(false),
             openings: Mutex::new(Vec::new()),
+            origins: Mutex::new(Vec::new()),
             opening_losses: Mutex::new(Vec::new()),
             opening_held: AtomicBool::new(false),
             clock_runs_while_held: AtomicBool::new(false),
@@ -395,6 +398,7 @@ impl<const N: usize> Output for Speaker<N> {
             *held(&STAGE[N].playing_meanwhile) = Some(audio.clone());
         }
         let origin = STAGE[N].written.load(SeqCst);
+        held(&STAGE[N].origins).push(origin);
         sound_burst(&STAGE[N], &audio);
         let stopped = Arc::new(AtomicBool::new(false));
         let stops = Arc::clone(&stopped);
@@ -585,6 +589,7 @@ pub(crate) struct Listener {
     pub(crate) notices: Mutex<Vec<Notice>>,
     pub(crate) heard_through: Mutex<Option<f64>>,
     pub(crate) clock: Mutex<Option<Clock>>,
+    last_clocks: Mutex<Vec<Clock>>,
     pub(crate) tapped_input: Mutex<Vec<Vec<u8>>>,
 }
 
@@ -599,6 +604,10 @@ impl Page for Listener {
 
     fn clock(&self, clock: &Clock) {
         *held(&self.clock) = Some(*clock);
+        let mut last = held(&self.last_clocks);
+        last.push(*clock);
+        let told = last.len();
+        last.drain(..told.saturating_sub(LAST_CLOCKS));
     }
 
     fn reopened(&self, report: &str) {
@@ -892,9 +901,36 @@ pub(crate) fn first_heard<const N: usize>(studio: &Studio<N>) -> f64 {
     let bursts = (silent / BURST as f64).round();
     assert!(
         bursts >= 1.0 && (silent - bursts * BURST as f64).abs() < 0.5,
-        "the speaker played {silent} frames before the engine's first, not whole silent bursts"
+        "the speaker played {silent} frames before the engine's first, not whole silent bursts: {}",
+        where_the_first_sound_came_from(studio)
     );
     first_sound + rolled(studio)
+}
+
+fn where_the_first_sound_came_from<const N: usize>(studio: &Studio<N>) -> String {
+    let origins = held(&STAGE[N].origins).clone();
+    let last_origin = origins.last().copied().unwrap_or_default() as f64;
+    let clocks = held(&studio.page.last_clocks).clone();
+    let told: Vec<String> = clocks
+        .iter()
+        .map(|clock| {
+            let read = frame_at(clock.read_nanos);
+            format!(
+                "opening {}: heard {} at {}, written {} at {}, so the line puts the speaker's last origin at {}",
+                clock.opening,
+                clock.frame,
+                frame_at(clock.nanos),
+                clock.written,
+                read,
+                clock.written - (read - last_origin),
+            )
+        })
+        .collect();
+    format!(
+        "the speaker opened {} times, at the written frames {origins:?}; the last clocks the page got: {}",
+        origins.len(),
+        told.join("; ")
+    )
 }
 
 pub(crate) fn heard_song<const N: usize>(studio: &Studio<N>) -> f64 {
