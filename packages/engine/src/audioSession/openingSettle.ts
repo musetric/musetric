@@ -3,7 +3,7 @@ import { isWebKit } from '../common/webKit.js';
 const pollMs = 20;
 const stallMs = 100;
 const dropAfterMs = 3000;
-const quietMs = 1000;
+const quietMs = 1250;
 const limitMs = 8000;
 
 export type OpeningSample = {
