@@ -155,6 +155,7 @@ export type EngineState = {
   calibrationSkippedPairKeys: string[];
   microphoneAccess: MicrophoneAccess;
   microphoneAccessBoxOpen: boolean;
+  microphonePreparing: boolean;
   inputLevel: number;
   recordingGain: number;
   monitoring: MonitoringState;

@@ -15,6 +15,7 @@ export type EngineMicrophone = {
   exactRoundTripLatency?: number;
   subscribeRoundTrip?: (listener: () => void) => () => void;
   whenLost?: () => Promise<string>;
+  whenSettled?: () => Promise<void>;
   outputLatency?: number;
   createSource: () => AudioNode;
 };
@@ -33,6 +34,7 @@ export type EngineAudioSession = {
     request: EngineMicrophoneRequest,
   ) => Promise<EngineMicrophone>;
   closeMicrophone: (microphone: EngineMicrophone) => void;
+  keepMicrophone?: () => () => void;
   openMeasureCapture?: (sampleRate: number) => Promise<() => void>;
   previewTake?: (recording: boolean) => void;
   enumerateDevices: () => Promise<AudioDevice[]>;
@@ -42,7 +44,9 @@ export type EngineAudioSession = {
   readOutputVolume?: () => Promise<EngineOutputVolume | undefined>;
   writeOutputVolume?: (volume: number) => Promise<EngineOutputVolume>;
   readMicrophoneAccess: () => Promise<MicrophoneAccess | undefined>;
-  askMicrophoneAccess: () => Promise<MicrophoneAccess | undefined>;
+  askMicrophoneAccess: (
+    request: EngineMicrophoneRequest,
+  ) => Promise<MicrophoneAccess | undefined>;
   subscribeMicrophoneAccess: (listener: () => void) => () => void;
   readMicrophoneRefusal: (error: unknown) => MicrophoneBlocker | undefined;
   canOpenMicrophoneSettings: (blocker: MicrophoneBlocker) => boolean;
