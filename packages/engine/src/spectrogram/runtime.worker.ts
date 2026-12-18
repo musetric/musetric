@@ -155,7 +155,10 @@ export const createSpectrogramRuntime = async (
     if (frameCount <= 0) {
       return trackProgress;
     }
-    return Math.min(1, Math.max(0, playhead.readFrameIndex() / frameCount));
+    return Math.min(
+      1,
+      Math.max(0, playhead.readShownFrameIndex() / frameCount),
+    );
   };
 
   const renderFromPlayhead = async () => {
@@ -318,6 +321,12 @@ export const createSpectrogramRuntime = async (
     },
     awaitStop: playhead.awaitStop,
     followGap: playhead.followGap,
+    setLead: (message) => {
+      playhead.lead(message.frames);
+      if (!playing) {
+        renderPaused();
+      }
+    },
     updateConfig: (message) => {
       viewWindow.remember(message.patch);
       processor.updateConfig(viewWindow.filter(message.patch));

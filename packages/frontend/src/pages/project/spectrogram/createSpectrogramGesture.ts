@@ -100,6 +100,7 @@ export type SpectrogramGestureControls = {
   setFrequencyRange: (minFrequency: number, maxFrequency: number) => void;
   seek: (frameIndex: number) => void;
   setFreeze: (freeze: boolean) => void;
+  glide: (end: number | undefined) => void;
   onLimit: () => void;
 };
 
@@ -178,6 +179,17 @@ export const createSpectrogramGesture = (
         previous = undefined;
       }
       controls.setFreeze(shouldFreeze);
+    },
+    onGlide: (end) => {
+      if (!end) {
+        controls.glide(undefined);
+        return;
+      }
+      controls.glide(
+        Math.round(
+          end.kind === 'position' ? end.position : context.getFrameIndex(),
+        ),
+      );
     },
     readWheelAnchorRatio: (state) =>
       clamp(

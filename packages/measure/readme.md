@@ -93,7 +93,10 @@ gesture is judged by its rule in
 [player.md](https://github.com/musetric/headquarters/blob/main/player.md#input-comes-before-playback),
 and the last column says what differed. The
 drag of the cursor line gives the time the spectrogram shows, by which the
-drags of the picture and the zooms are judged. The gestures over words need a
+drags of the picture and the zooms are judged. After a flick, a tap on Stop
+or Play, or Space, 150 ms into the glide is judged by what the audio thread
+sends to the output; the song stands stopped before the flick that Play
+follows. The gestures over words need a
 project with lyrics near `--start`. The page is loaded anew at the end, which
 puts its views back.
 

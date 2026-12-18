@@ -12,6 +12,7 @@ import { clampToRange, clampToSong, isPlaying, isRecording } from '../state.js';
 import { type OpenAudioThread } from './audioThread.js';
 import { createEngineCommandQueue } from './commandQueue.js';
 import { createHeldLoopTries } from './heldLoopTries.js';
+import { createEngineHolds, type EngineHold } from './hold.js';
 import { createEnginePlayerLoop, type EnginePlayerLoop } from './loop.js';
 import { createEnginePlayback, type EnginePlayback } from './playback.js';
 import { type SentStop, type SoundGap } from './playhead.cross.js';
@@ -27,8 +28,6 @@ import {
 } from './settings.js';
 import { createEngineStubPlayback } from './stubPlayback.js';
 
-const heldRequestMs = 100;
-
 export type EnginePlayer = EnginePlayerLoop &
   EnginePlayerRange &
   EnginePlayerSettings & {
@@ -38,7 +37,7 @@ export type EnginePlayer = EnginePlayerLoop &
     recover: () => Promise<void>;
     readHeardFrame: () => number;
     seek: (frameIndex: number, origin: EngineSeekOrigin) => void;
-    hold: () => () => void;
+    hold: (origin: EngineSeekOrigin) => EngineHold;
     sendLatency: () => void;
     measure?: (command: EngineMeasure) => Promise<EngineMeasured>;
     record: (projectId: number) => Promise<void>;
@@ -66,6 +65,7 @@ export type CreateEnginePlayerOptions = {
   requestTarget?: (window: PlayerWindow) => void;
   onStopSent: (stop: SentStop) => void;
   onSoundGap: (gap: SoundGap) => void;
+  onLead: (frames: number) => void;
   rebuildOutput: () => Promise<void>;
   onOutputBroke: (sinceMs: number) => void;
   tap?: ProtocolTap;
@@ -79,10 +79,7 @@ export const createEnginePlayer = (
   const { measureGain } = audioOutput;
   let enginePlayback: EnginePlayback = createEngineStubPlayback(position);
   let engineRecorder: EngineRecorder | undefined = undefined;
-  let heldSeek: number | undefined = undefined;
-  let heldRequest: ReturnType<typeof setTimeout> | undefined = undefined;
   let armingStops = 0;
-  let holds = 0;
   const session = createEngineSessionMachine(store, () => crypto.randomUUID());
   const queue = createEngineCommandQueue(store);
   const heldLoopTries = createHeldLoopTries(store);
@@ -104,6 +101,14 @@ export const createEnginePlayer = (
     getProject().requestTarget(target);
     options.requestTarget?.(target);
   };
+
+  const holds = createEngineHolds({
+    store,
+    position,
+    seeks,
+    getEnginePlayback: () => enginePlayback,
+    requestTarget,
+  });
 
   const stop = async () => {
     if (store.get().take === 'arming') {
@@ -140,6 +145,7 @@ export const createEnginePlayer = (
       applyMotion: session.applyMotion,
       onStopSent: options.onStopSent,
       onSoundGap: options.onSoundGap,
+      onLead: options.onLead,
       onSystemSeek: requestTarget,
       onOutputBroke: options.onOutputBroke,
       onRecordingPassStarted: () => {
@@ -226,19 +232,6 @@ export const createEnginePlayer = (
     getEnginePlayback: () => enginePlayback,
   });
 
-  const setFrozen = (frozen: boolean) => {
-    if (!frozen && heldSeek !== undefined) {
-      if (heldRequest !== undefined) {
-        clearTimeout(heldRequest);
-        heldRequest = undefined;
-        requestTarget(heldSeek);
-      }
-      enginePlayback.seek(heldSeek);
-      heldSeek = undefined;
-    }
-    enginePlayback.setFrozen(frozen);
-  };
-
   const ref: EnginePlayer = {
     boot: async () => {
       await bootPlayback();
@@ -250,6 +243,9 @@ export const createEnginePlayer = (
           draft.rangeStopFrame = undefined;
         });
         enginePlayback.sendRange();
+        if (!isPlaying(store.get())) {
+          holds.meet();
+        }
         await start();
       }),
     stop,
@@ -261,42 +257,9 @@ export const createEnginePlayer = (
         clampToSong(requestedFrameIndex, frameCount),
         range,
       );
-      position.write(frameIndex);
-      seeks.push(frameIndex, origin);
-      clearTimeout(heldRequest);
-      heldRequest = undefined;
-      if (store.get().frozen) {
-        heldSeek = frameIndex;
-        heldRequest = setTimeout(() => {
-          heldRequest = undefined;
-          requestTarget(frameIndex);
-        }, heldRequestMs);
-        return;
-      }
-      requestTarget(frameIndex);
-      enginePlayback.seek(frameIndex);
+      holds.seek(frameIndex, origin);
     },
-    hold: () => {
-      holds += 1;
-      if (holds === 1) {
-        setFrozen(true);
-        const state = store.get();
-        if (isPlaying(state) && !isRecording(state)) {
-          ref.seek(position.read(), 'hold');
-        }
-      }
-      let held = true;
-      return () => {
-        if (!held) {
-          return;
-        }
-        held = false;
-        holds -= 1;
-        if (holds === 0) {
-          setFrozen(false);
-        }
-      };
-    },
+    hold: holds.hold,
     sendLatency: () => {
       enginePlayback.sendLatency();
     },

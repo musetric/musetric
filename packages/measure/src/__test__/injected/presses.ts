@@ -30,21 +30,21 @@ const createPressing = (engine: Engine, projectId: number) => {
   const { player } = engine;
   const { sampleRate } = engine.opened;
   const refused: string[] = [];
-  let release: (() => void) | undefined = undefined;
+  let hold: ReturnType<typeof player.hold> | undefined = undefined;
   const call = (pressed: Promise<void>, name: string) => {
     void pressed.catch((error: unknown) => {
       refused.push(`${name}: ${describe(error)}`);
     });
   };
   const releaseHold = () => {
-    release?.();
-    release = undefined;
+    hold?.release();
+    hold = undefined;
   };
   const press = (step: Press) => {
     if (step.press === 'seek') {
       player.seek(
         Math.round(step.toSeconds * sampleRate),
-        release ? 'hold' : 'player',
+        hold ? 'hold' : 'player',
       );
       return;
     }
@@ -53,7 +53,7 @@ const createPressing = (engine: Engine, projectId: number) => {
       return;
     }
     if (step.press === 'hold') {
-      release = player.hold();
+      hold = player.hold('player');
       return;
     }
     if (step.press === 'release') {

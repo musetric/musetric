@@ -43,12 +43,15 @@ export const on = (
   place: Gesture['place'],
   action: GestureAction,
   inLoop = false,
-): Gesture => ({ place, action, inLoop });
+): Gesture => ({ place, action, inLoop, stopped: false });
 
 export const still = [holds, stands, goesOn];
 export const picturePoint = { x: 0.7, y: 0.35 };
 export const leftPoint = { x: 0.45, y: 0.35 };
 export const zero = { x: 0, y: 0 };
+
+export const flick = (pointer: PointerKind): GestureAction =>
+  drag(pointer, picturePoint, { to: leftPoint, durationMs: 90, stayMs: 0 });
 
 export type GestureCase = {
   name: string;

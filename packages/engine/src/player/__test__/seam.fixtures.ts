@@ -273,6 +273,7 @@ export const createSeam = async (
     },
     onStopSent: noop,
     onSoundGap: noop,
+    onLead: noop,
     rebuildOutput: async () => {
       rebuilds += 1;
       return Promise.resolve();

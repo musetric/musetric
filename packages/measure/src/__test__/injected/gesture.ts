@@ -13,6 +13,7 @@ import {
   type InputPoint,
   type MeasureInput,
 } from '../measureInput.js';
+import { pressWhileGliding, watchSounds } from './glidePress.js';
 import { type PageHooks } from './hooks.js';
 import { type InputBridge } from './input.js';
 import { setOutput } from './output.js';
@@ -129,7 +130,8 @@ const watchedInputs = [
   'wheel',
 ] as const;
 
-const watchGesture = (engine: Engine, place: GesturePlace) => {
+const watchGesture = (hooks: PageHooks, place: GesturePlace) => {
+  const { engine } = hooks;
   const touched: GestureRun['words'][] = [];
   const inputs: GestureRun['inputs'] = [];
   const seeks: GestureRun['seeks'] = [];
@@ -168,6 +170,7 @@ const watchGesture = (engine: Engine, place: GesturePlace) => {
       origin: seek.origin,
     });
   });
+  const sounds = watchSounds(hooks);
   let watching = true;
   const read = () => {
     if (!watching) {
@@ -190,16 +193,24 @@ const watchGesture = (engine: Engine, place: GesturePlace) => {
   requestAnimationFrame(read);
   return {
     touched,
-    seen: { inputs, seeks, frames, tracksWidth },
+    seen: { inputs, seeks, sounds: sounds.sounds, frames, tracksWidth },
+    endInputs: () => {
+      listening.abort();
+    },
     stop: () => {
       watching = false;
       listening.abort();
       unsubscribeSeeks();
+      sounds.stop();
     },
   };
 };
 
-const playFrom = async (hooks: PageHooks, startSeconds: number) => {
+const playFrom = async (
+  hooks: PageHooks,
+  startSeconds: number,
+  stopped: boolean,
+) => {
   const { engine } = hooks;
   await setOutput(hooks, 'silent');
   engine.player.seek(
@@ -207,6 +218,9 @@ const playFrom = async (hooks: PageHooks, startSeconds: number) => {
     'player',
   );
   await wait(settleMs);
+  if (stopped) {
+    return;
+  }
   await engine.player.play();
   await wait(playMs);
 };
@@ -254,7 +268,7 @@ const play = async (
   if (gesture.inLoop) {
     await openLoop(engine, input);
   }
-  const watch = watchGesture(engine, gesture.place);
+  const watch = watchGesture(hooks, gesture.place);
   try {
     if (!(await waitUntil(() => watch.seen.frames.length > 0, viewMs))) {
       throw new Error('The page draws no frame: show it');
@@ -265,6 +279,8 @@ const play = async (
     }
     const box = findPlace(engine, gesture.place);
     await input(toInput(gesture.action, box));
+    watch.endInputs();
+    const pressedAt = await pressWhileGliding(engine, gesture, input);
     const [pressed, released] = watch.touched;
     if (
       gesture.place === 'wordAtLineEnd' &&
@@ -278,6 +294,7 @@ const play = async (
     await wait(afterMs);
     return {
       ...watch.seen,
+      pressedAt,
       sampleRate: engine.opened.sampleRate,
       frameCount,
       place: { width: box.width, height: box.height },
@@ -310,7 +327,7 @@ export const measureGesture = async (
   }
   await showDetails(gesture.place, input);
   try {
-    await playFrom(hooks, options.startSeconds);
+    await playFrom(hooks, options.startSeconds, gesture.stopped);
     return await play(hooks, gesture, input);
   } finally {
     if (store.get().loopStage !== undefined) {

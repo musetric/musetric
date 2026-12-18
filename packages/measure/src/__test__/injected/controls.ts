@@ -2,6 +2,7 @@ import { type MeasureInput } from '../measureInput.js';
 import { wait } from './samples.js';
 
 const playIconPath = 'M8 6.82v10.36';
+const stopIconPath = 'M8 6h8c1.1 0 2 .9 2 2v8';
 const microphoneIconPath = 'M12 14c1.66 0 3-1.34 3-3V5';
 
 const findIconButton = (iconPath: string, name: string) => {
@@ -15,6 +16,11 @@ const findIconButton = (iconPath: string, name: string) => {
 };
 
 export const findPlayButton = () => findIconButton(playIconPath, 'Play');
+
+export const findPlaybackButton = (playing: boolean) =>
+  playing
+    ? findIconButton(stopIconPath, 'Stop')
+    : findIconButton(playIconPath, 'Play');
 
 export const findRecordButton = () =>
   findIconButton(microphoneIconPath, 'Record');

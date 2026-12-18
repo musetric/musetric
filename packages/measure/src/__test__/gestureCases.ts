@@ -1,10 +1,12 @@
 import {
   glides,
+  glidesOn,
   goesOn,
   holds,
   jumpsBy,
   keepsLeastLoop,
   keepsLine,
+  meetsSound,
   movesByPicture,
   movesBySong,
   movesPitch,
@@ -16,14 +18,19 @@ import {
   seeksNowhere,
   setsLoopOverWords,
   setsNoLoop,
+  soundsAtOnce,
+  standsWhereGlideStops,
   staysInLoop,
+  staysSilent,
   stops,
+  stopsAtOnce,
 } from './analysis/gestureChecks.js';
 import {
   clickMs,
   createLineBackCase,
   createLineCase,
   drag,
+  flick,
   type GestureCase,
   grabMs,
   leftPoint,
@@ -33,8 +40,31 @@ import {
   still,
   zero,
 } from './gestureMoves.js';
+import { type GesturePress } from './gestureRun.js';
 import { mouseZoomCases, pinchCases } from './gestureZoomCases.js';
 import { type PointerKind } from './measureInput.js';
+
+const glidePressMs = 150;
+
+const createGlidePressCases = (
+  pointer: PointerKind,
+  by: GesturePress['by'],
+): GestureCase[] => {
+  const press = { by, afterMs: glidePressMs };
+  const how = by === 'space' ? 'Space pressed' : 'tapped';
+  return [
+    {
+      name: `Stop ${how} while the spectrogram glides`,
+      gesture: { ...on('picture', flick(pointer)), press },
+      checks: [stopsAtOnce, staysSilent, glidesOn, standsWhereGlideStops],
+    },
+    {
+      name: `Play ${how} while the spectrogram glides`,
+      gesture: { ...on('picture', flick(pointer)), stopped: true, press },
+      checks: [soundsAtOnce, glidesOn, meetsSound, goesOn],
+    },
+  ];
+};
 
 const createPictureCases = (pointer: PointerKind): GestureCase[] => [
   {
@@ -54,12 +84,10 @@ const createPictureCases = (pointer: PointerKind): GestureCase[] => [
   },
   {
     name: 'The spectrogram flicked ahead',
-    gesture: on(
-      'picture',
-      drag(pointer, picturePoint, { to: leftPoint, durationMs: 90, stayMs: 0 }),
-    ),
+    gesture: on('picture', flick(pointer)),
     checks: [glides, goesOn],
   },
+  ...createGlidePressCases(pointer, 'button'),
   {
     name: 'The spectrogram dragged across the pitches',
     gesture: on(
@@ -255,4 +283,5 @@ export const createGestureCases = (device: GestureDevice): GestureCase[] => [
   ...(device.pointers.includes('touch') ? fingerCases : []),
   ...(device.pinches ? pinchCases : []),
   ...keyCases,
+  ...createGlidePressCases(device.pointers[0], 'space'),
 ];

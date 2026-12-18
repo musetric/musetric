@@ -54,10 +54,19 @@ const actionSchema = z.discriminatedUnion('kind', [
 
 export type GestureAction = z.infer<typeof actionSchema>;
 
+const gesturePressSchema = z.strictObject({
+  by: z.enum(['button', 'space']),
+  afterMs: z.number(),
+});
+
+export type GesturePress = z.infer<typeof gesturePressSchema>;
+
 export const gestureSchema = z.strictObject({
   place: placeSchema,
   inLoop: z.boolean(),
+  stopped: z.boolean(),
   action: actionSchema,
+  press: gesturePressSchema.optional(),
 });
 
 export type Gesture = z.infer<typeof gestureSchema>;
@@ -99,6 +108,14 @@ const seekSchema = z.object({
   origin: z.string(),
 });
 
+const soundSchema = z.object({
+  at: z.number(),
+  frameIndex: z.number(),
+  rate: z.number(),
+});
+
+export type GestureSound = z.infer<typeof soundSchema>;
+
 export const gestureRunSchema = z.object({
   sampleRate: z.number(),
   frameCount: z.number(),
@@ -107,7 +124,9 @@ export const gestureRunSchema = z.object({
   tracksWidth: z.number().optional(),
   words: spanSchema.optional(),
   inputs: z.array(inputSchema),
+  pressedAt: z.number().optional(),
   seeks: z.array(seekSchema),
+  sounds: z.array(soundSchema),
   frames: z.array(frameSchema),
   before: viewSchema,
   after: viewSchema,

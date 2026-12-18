@@ -27,10 +27,7 @@ const controlSelector = [
   '[role="tab"]',
 ].join(', ');
 
-export const isControlPress = (
-  element: HTMLElement,
-  event: PointerEvent,
-): boolean => {
+export const isControlPress = (element: HTMLElement, event: Event): boolean => {
   if (!(event.target instanceof Element)) return false;
   const control = event.target.closest(controlSelector);
   if (!control) return false;
