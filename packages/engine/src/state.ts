@@ -29,7 +29,12 @@ export type CalibrationErrorCode =
 export type CalibrationClick =
   RecordingLatencyCalibrationClickVerdict | 'pending';
 
-export type MicrophoneDenial = 'app' | 'system' | 'page';
+export type MicrophoneBlocker = 'app' | 'system' | 'site';
+
+export type MicrophoneAccess =
+  | { status: 'allowed' }
+  | { status: 'unasked' }
+  | { status: 'blocked'; blocker: MicrophoneBlocker };
 
 export type EngineOutputVolume = {
   volume: number;
@@ -148,8 +153,8 @@ export type EngineState = {
   calibrationLevel: number;
   calibrationError?: CalibrationErrorCode;
   calibrationSkippedPairKeys: string[];
-  microphoneDenial?: MicrophoneDenial;
-  microphoneDenialOpen: boolean;
+  microphoneAccess: MicrophoneAccess;
+  microphoneAccessBoxOpen: boolean;
   inputLevel: number;
   recordingGain: number;
   monitoring: MonitoringState;

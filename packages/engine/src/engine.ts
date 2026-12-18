@@ -244,7 +244,12 @@ export const createEngine = (): Engine => {
         store.update((state) => {
           state.takeRefusal = reason;
         });
-        if (streaming) {
+        if (!streaming) {
+          return;
+        }
+        if (reason === 'microphone') {
+          void ref.player.stop();
+        } else {
           void ref.player.stopRecording();
         }
       },
@@ -314,6 +319,7 @@ export const createEngine = (): Engine => {
     seeks,
     boot: async () => {
       await Promise.all([
+        ref.microphoneAccess.boot(),
         ref.player.boot(),
         ref.project.boot(),
         ref.spectrogram.boot(),

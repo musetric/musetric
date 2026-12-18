@@ -35,6 +35,7 @@ export type TakeStart = {
 export type TakeTargets = {
   project: EngineProject;
   playback: TakePlayback;
+  microphone: EngineMicrophone;
 };
 
 export type ConnectedMicrophone = {
@@ -73,8 +74,9 @@ export const createWorkletInput = (
     };
   },
   startTake: async (take, targets) => {
-    const { project, playback } = targets;
+    const { project, playback, microphone } = targets;
     const stream = new MessageChannel();
+    let ended = false;
     project.startRecordingStream({
       takeId: take.takeId,
       projectId: take.projectId,
@@ -95,7 +97,13 @@ export const createWorkletInput = (
       notificationPort: stream.port2,
       pass: take.pass,
     });
+    void microphone.whenLost?.().then(() => {
+      if (!ended) {
+        project.refuseRecordingStream('microphone');
+      }
+    });
     return Promise.resolve(async () => {
+      ended = true;
       const sequence = await waitWithTimeout(
         playback.flushRecording(),
         takeEndTimeoutMs,

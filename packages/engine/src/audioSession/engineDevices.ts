@@ -6,15 +6,16 @@ import {
 import { Channel } from '@tauri-apps/api/core';
 import { z } from 'zod';
 import { call } from '../native/bridge.js';
+import { type MicrophoneAccess, type MicrophoneBlocker } from '../state.js';
 import { readDesktopSystem } from './desktopSystem.js';
 import {
   type EngineAudioSession,
   microphoneAccessDenied,
 } from './engineAudioSession.js';
 import {
-  canOpenWebMicrophoneSettings,
-  openWebMicrophoneSettings,
-} from './settings.js';
+  canOpenSystemMicrophoneSettings,
+  openSystemMicrophoneSettings,
+} from './webAccess.js';
 
 const deviceChangeDelayMs = 500;
 
@@ -33,7 +34,7 @@ const devicesSchema = z.object({
   defaultOutput: z.string().optional(),
 });
 
-const accessSchema = z.boolean();
+const accessSchema = z.enum(['allowed', 'unasked', 'blocked']);
 
 const phoneSchema = z.object({
   model: z.string(),
@@ -44,6 +45,14 @@ const volumeSchema = z.object({
   volume: z.number(),
   steps: z.number(),
 });
+
+const toAccess = (
+  answer: unknown,
+  blocker: MicrophoneBlocker,
+): MicrophoneAccess => {
+  const status = accessSchema.parse(answer);
+  return status === 'blocked' ? { status, blocker } : { status };
+};
 
 type Port = z.infer<typeof portSchema>;
 
@@ -96,6 +105,7 @@ export const createEngineDevices = (
   web: EngineAudioSession,
 ): EngineAudioSession => {
   const desktop = readDesktopSystem();
+  const blocker: MicrophoneBlocker = desktop ? 'system' : 'app';
   const deviceChanges = createDeviceChanges();
   let lastListedOutputs: Port[] = [];
   void call('watch_devices', {
@@ -130,30 +140,26 @@ export const createEngineDevices = (
         ),
     }),
     subscribeDevices: deviceChanges.subscribe,
-    ...(desktop !== 'windows' && {
-      checkMicrophoneAccess: async () =>
-        accessSchema.parse(await call('microphone_access')),
-    }),
+    readMicrophoneAccess: async () =>
+      toAccess(await call('microphone_access'), blocker),
+    askMicrophoneAccess: async () =>
+      toAccess(await call('ask_microphone'), blocker),
+    subscribeMicrophoneAccess: () => () => undefined,
     prepareNativeInput: async () =>
       phoneSchema.parse(await call('prepare_input')),
     readOutputVolume: async () =>
       volumeSchema.nullable().parse(await call('output_volume')) ?? undefined,
     writeOutputVolume: async (volume) =>
       volumeSchema.parse(await call('set_output_volume', { volume })),
-    readMicrophoneDenial: (error) => {
-      if (
-        !(error instanceof Error) ||
-        error.message !== microphoneAccessDenied
-      ) {
-        return undefined;
-      }
-      return desktop ? 'system' : 'app';
-    },
-    canOpenMicrophoneSettings: (denial) =>
-      desktop ? canOpenWebMicrophoneSettings(denial) : denial === 'app',
-    openMicrophoneSettings: (denial) => {
+    readMicrophoneRefusal: (error) =>
+      error instanceof Error && error.message === microphoneAccessDenied
+        ? blocker
+        : undefined,
+    canOpenMicrophoneSettings: (by) =>
+      desktop ? canOpenSystemMicrophoneSettings(by) : by === 'app',
+    openMicrophoneSettings: (by) => {
       if (desktop) {
-        openWebMicrophoneSettings(denial);
+        openSystemMicrophoneSettings(by);
         return;
       }
       void call('open_microphone_settings').catch((error: unknown) => {

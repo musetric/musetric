@@ -70,9 +70,14 @@ export const useCalibrationFlow = (
   const take = prompt === 'settings' ? undefined : prompt;
 
   const measure = () => {
-    setResult('none');
-    setOutputChange(undefined);
-    void engine.calibration.calibrate().then((calibrated) => {
+    void engine.microphoneAccess.use().then(async (allowed) => {
+      if (!allowed) {
+        onClose();
+        return;
+      }
+      setResult('none');
+      setOutputChange(undefined);
+      const calibrated = await engine.calibration.calibrate();
       const { calibrationError } = engine.store.get();
       if (
         calibrationError === 'outputChanged' ||

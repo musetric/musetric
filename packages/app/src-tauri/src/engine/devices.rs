@@ -7,10 +7,12 @@ mod windows;
 
 use std::sync::Mutex;
 
+#[cfg(any(target_vendor = "apple", target_os = "windows"))]
+use musetric_native_engine::access::{
+    MicrophoneAccess, ask_microphone_access, read_microphone_access,
+};
 #[cfg(target_os = "ios")]
 use musetric_native_engine::apple::permission::open_settings;
-#[cfg(target_vendor = "apple")]
-use musetric_native_engine::apple::permission::{Permission, record_permission};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, ipc::Channel};
 
@@ -93,10 +95,16 @@ pub(super) async fn watch_devices<R: Runtime>(
     .await
 }
 
-#[cfg(target_vendor = "apple")]
+#[cfg(any(target_vendor = "apple", target_os = "windows"))]
 #[tauri::command]
-pub(super) fn microphone_access() -> bool {
-    matches!(record_permission(), Permission::Granted)
+pub(super) async fn microphone_access() -> Result<&'static str, String> {
+    blocking(|| read_microphone_access().map(MicrophoneAccess::name)).await
+}
+
+#[cfg(any(target_vendor = "apple", target_os = "windows"))]
+#[tauri::command]
+pub(super) async fn ask_microphone() -> Result<&'static str, String> {
+    blocking(|| ask_microphone_access().map(MicrophoneAccess::name)).await
 }
 
 #[cfg(target_os = "ios")]

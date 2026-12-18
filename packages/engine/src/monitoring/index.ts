@@ -2,7 +2,7 @@ import {
   getAudioDeviceKey,
   resolveAudioInputDevice,
 } from '@musetric/audio/recording';
-import { reportMicrophoneFailure } from '../audioSession/access.js';
+import { refuseMicrophone } from '../audioSession/access.js';
 import {
   type EngineAudioSession,
   type NativePhone,
@@ -201,7 +201,7 @@ export const createEngineMonitoring = (
         return;
       }
       setMonitoring({ status: 'off' });
-      if (!reportMicrophoneFailure(store, audioSession, error)) {
+      if (!refuseMicrophone(store, audioSession, error)) {
         console.error('The native engine did not open the voice', error);
       }
     }

@@ -47,6 +47,7 @@ export type EngineProject = {
     port: MessagePort;
   }) => void;
   finishRecordingStream: (takeId: string, sequence: number) => Promise<void>;
+  refuseRecordingStream: (reason: TakeRefusal) => void;
   followHostedTake: (start: HostedTakeStart) => void;
   endHostedTake: (end: HostedTakeEnd) => void;
   followHostedLoopTry: (start: HostedLoopTryStart) => void;
@@ -276,6 +277,9 @@ export const createEngineProject = (
       takeFinishes.set(takeId, finish);
       port.methods.finishRecordingStream({ takeId, sequence });
       await finish.promise;
+    },
+    refuseRecordingStream: (reason) => {
+      onTakeRefused(reason, true);
     },
     followHostedTake: (start) => {
       streamingTakeId = start.takeId;

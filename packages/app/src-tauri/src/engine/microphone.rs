@@ -76,7 +76,7 @@ fn open(
     use musetric_native_engine::{SystemInput, input::InputRequest};
 
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    crate::ask_microphone_permission()?;
+    crate::require_microphone_permission()?;
     microphone.open::<SystemInput>(InputRequest {
         number: told.number,
         device_id,

@@ -10,16 +10,19 @@ import {
   setAudioSessionType,
 } from './engineAudioSession.js';
 import {
-  canOpenWebMicrophoneSettings,
-  openWebMicrophoneSettings,
-  readWebMicrophoneDenial,
-} from './settings.js';
-import {
   type CapturedChunkListener,
   createTimedMicrophones,
   readTrackChunks,
   type TimedMicrophoneSource,
 } from './timedMicrophone.js';
+import {
+  askWebMicrophoneAccess,
+  canOpenSystemMicrophoneSettings,
+  openSystemMicrophoneSettings,
+  readWebMicrophoneAccess,
+  readWebMicrophoneRefusal,
+  subscribeWebMicrophoneAccess,
+} from './webAccess.js';
 
 type TrackStats = {
   totalFrames: number;
@@ -99,6 +102,14 @@ export const createWebAudioSession = (
           }),
         });
         const [track] = stream.getAudioTracks();
+        const lost = Promise.withResolvers<string>();
+        track.addEventListener(
+          'ended',
+          () => {
+            lost.resolve('The browser ended the microphone');
+          },
+          { once: true },
+        );
         const chunks = readTrackChunks(track);
         const timed = chunks
           ? await timedMicrophones.open(chunks).catch((error: unknown) => {
@@ -115,6 +126,7 @@ export const createWebAudioSession = (
           whenInputLatencyMeasured: async () =>
             timed ? undefined : waitForInputLatency(stream),
           exactRoundTripLatency: timed?.roundTripLatency,
+          whenLost: async () => lost.promise,
           createSource: () => {
             if (!timed) {
               return context.createMediaStreamSource(stream);
@@ -161,8 +173,11 @@ export const createWebAudioSession = (
         mediaDevices?.removeEventListener('devicechange', listener);
       };
     },
-    readMicrophoneDenial: readWebMicrophoneDenial,
-    canOpenMicrophoneSettings: canOpenWebMicrophoneSettings,
-    openMicrophoneSettings: openWebMicrophoneSettings,
+    readMicrophoneAccess: readWebMicrophoneAccess,
+    askMicrophoneAccess: askWebMicrophoneAccess,
+    subscribeMicrophoneAccess: subscribeWebMicrophoneAccess,
+    readMicrophoneRefusal: readWebMicrophoneRefusal,
+    canOpenMicrophoneSettings: canOpenSystemMicrophoneSettings,
+    openMicrophoneSettings: openSystemMicrophoneSettings,
   };
 };

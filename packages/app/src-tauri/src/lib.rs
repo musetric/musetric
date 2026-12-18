@@ -128,8 +128,10 @@ mod mobile {
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-fn ask_microphone_permission() -> Result<(), String> {
-    if musetric_native_engine::apple::permission::ask_record_permission() {
+fn require_microphone_permission() -> Result<(), String> {
+    use musetric_native_engine::apple::permission::{Permission, record_permission};
+
+    if matches!(record_permission(), Permission::Granted) {
         Ok(())
     } else {
         Err(MICROPHONE_ACCESS_DENIED.to_owned())

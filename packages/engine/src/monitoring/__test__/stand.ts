@@ -94,7 +94,7 @@ export const openStand = (stored?: string) => {
   const audioSession = fake<EngineAudioSession>({
     prepareNativeInput: async () =>
       Promise.resolve({ model: 'SM-S928B', builtInIds: ['22'] }),
-    readMicrophoneDenial: () => undefined,
+    readMicrophoneRefusal: () => undefined,
   });
   const monitoring = createEngineMonitoring({
     store,

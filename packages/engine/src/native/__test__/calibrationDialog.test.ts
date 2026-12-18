@@ -82,7 +82,7 @@ const openDialog = (engine: DialogEngine = {}) => {
     prepareNativeInput: async () => Promise.resolve({}),
     enumerateDevices: async () => Promise.resolve([]),
     subscribeDevices: () => () => undefined,
-    readMicrophoneDenial: () => undefined,
+    readMicrophoneRefusal: () => undefined,
   });
   const store = createStore(initialEngineState);
   const calibration = createEngineCalibration({

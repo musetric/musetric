@@ -47,7 +47,10 @@ export const createMicrophone = (): {
       },
       enumerateDevices: async () => Promise.resolve([]),
       subscribeDevices: () => noop,
-      readMicrophoneDenial: (error) =>
+      readMicrophoneAccess: async () => Promise.resolve({ status: 'allowed' }),
+      askMicrophoneAccess: async () => Promise.resolve({ status: 'allowed' }),
+      subscribeMicrophoneAccess: () => noop,
+      readMicrophoneRefusal: (error) =>
         error instanceof Error && error.message === microphoneAccessDenied
           ? 'app'
           : undefined,

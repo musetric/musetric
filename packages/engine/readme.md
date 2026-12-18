@@ -121,7 +121,8 @@ its worker or worklet.
   calibration found beyond it, without the microphone's own delay. It tells
   nothing up to 30 ms, the limit `MOST_DELAY_MS` sets on a phone, and asks the
   engine nothing.
-  It asks for the microphone first, as a take does, and drops an opening the page
+  The page passes the gate of `engine.microphoneAccess` before it opens the voice,
+  as before a take, and the engine drops an opening the page
   closed at each step. It numbers each opening and follows only the changes of
   the last. It sends the output's correction that the calibration of the route
   measured with each opening, so the voice's delay counts it, and opens the voice
@@ -232,9 +233,28 @@ opens a microphone through `getUserMedia` there and every list holds the system'
 own ids and names. On Android the phone is its model and its built-in inputs, given
 once the permission is granted; on iOS a device is named by its port's UID, the
 phone is none and the volume is the system's alone; on Windows a device is named by
-its endpoint's id and on macOS by its UID; Windows tells no permission, so a check opens
-the microphone, and on both the page itself opens the system's privacy settings.
-A microphone that the engine loses is told by the bridge's `microphoneLost`. The
+its endpoint's id and on macOS by its UID, and on both the page itself opens the
+system's privacy settings.
+
+The access to the microphone is one state of the engine, `microphoneAccess`:
+allowed, not asked, or blocked by the app's permission, the system or the site, as
+headquarters' [product.md](https://github.com/musetric/headquarters/blob/main/product.md#access-to-the-microphone)
+requires ([#1867](https://github.com/musetric/musetric/issues/1867)). Each session
+reads it without opening a microphone, at the boot and each time the page comes back
+to the front: the browser's through the Permissions API, which also tells its
+changes, and the app's from the engine's plugin. A session that cannot read it leaves
+the state as it is, to be learned at the first use. `engine.microphoneAccess.use()`
+is the one gate every use of the microphone passes, a take, a loop's try, a
+calibration, the voice and the choice of an input: it goes on, asks the system, or
+opens the access box, `microphoneAccessBoxOpen`, which nothing else opens. An
+opening that the system refuses sets the state and opens nothing, and one that
+succeeds sets it to allowed.
+A microphone that the engine loses is told by the bridge's `microphoneLost`, and in a
+browser by the end of its track, which the browser ends when the site's permission is
+taken back or the device leaves. A take whose microphone is lost stops with the song and
+is kept, with the refusal `microphone`, which also reads the access again. In the apps the
+host cuts it and pauses the song; in a browser the worklet's input, which has no host,
+refuses its recording stream through the project, and the player stops as for Stop. The
 calibration's preview opens one again, as it does when the device or the output changes.
 When the microphone it opened again is lost within 10 s, it shows its error instead, since
 a device that keeps failing would be opened over and over; 10 s is longer than the 3 s the
