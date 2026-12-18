@@ -701,7 +701,10 @@ What both keep:
 
 `apple/coreaudio.rs` holds the safe wrappers of the HAL, `apple/permission.rs` those of
 AVFAudio's permission to record on both systems, and the microphone capture of
-`packages/app` is built on them.
+`packages/app` is built on them. `access.rs` reads and asks for the access to the
+microphone without opening it: by that permission on Apple's systems, and on Windows
+by the system's privacy settings through `AppCapability`, which tells a desktop app
+whether its microphone is allowed, blocked or still to be asked.
 
 ## The microphone of a platform
 

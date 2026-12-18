@@ -118,8 +118,11 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   `engine` plugin (`EnginePlugin.kt`)
   answers the commands of the system's inputs that Rust leaves to it, so the page
   asks them of the engine as on iOS: the devices and their changes
-  (`AudioDevices.kt`), the permission to record, the phone's model and which inputs
-  are built in, which `prepare_input` gives once the permission is granted, the
+  (`AudioDevices.kt`), the access to the microphone, which it reads and asks for
+  without opening it (a no to its question reads as blocked until the
+  permission is given or the page opens the app's settings, where the user may
+  let the system ask again), the phone's model and which inputs are built in, which
+  `prepare_input` gives only while the permission is granted, the
   volume and the app's settings. `MusetricClock` (`EngineClock.kt`) is the clock by
   which the page reads the engine's time. Elsewhere Rust answers `prepare_input`
   with no phone and `output_volume` with none (`src-tauri/src/engine/inputs.rs`). On iOS
@@ -136,9 +139,12 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   the headphone jack looks like the built-in one by these, and the data source on
   macOS and the description of the jack on Windows tell them apart. The page tells
   an input without a `sourceKind` by the words in its name. On iOS and macOS
-  the plugin also reads the permission to record, and `open_microphone` asks for it
-  once before the engine opens its microphone; on iOS the plugin opens the app's
-  settings too, on macOS the page opens the system's. On Android, Windows and
+  the plugin also reads the permission to record and asks for it, and on Windows
+  the system's privacy settings of the microphone (`microphone_access`,
+  `ask_microphone`), through `access.rs` of the native engine; `open_microphone`
+  opens nothing without the permission and never asks for it. On iOS the plugin
+  opens the app's settings too, on macOS and Windows the page opens the system's.
+  On Android, Windows and
   macOS the app with the feature hears the microphone through the engine itself
   (`src-tauri/src/engine/microphone.rs`), and the page gives the engine the id of
   the device it chose from that list; on Windows also the output the user chose,

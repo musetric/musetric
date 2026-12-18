@@ -1,5 +1,6 @@
 import { Box, Divider, Drawer, Stack, useMediaQuery } from '@mui/material';
 import { type FC } from 'react';
+import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
 import { AudioInputSelect } from './AudioInputSelect.js';
 import { AudioOutputSelect } from './AudioOutputSelect.js';
@@ -7,6 +8,7 @@ import { AudioSettingsError } from './AudioSettingsError.js';
 import { AudioSettingsHeader } from './AudioSettingsHeader.js';
 import { AudioSettingsLifecycle } from './AudioSettingsLifecycle.js';
 import { InputLevelMeter } from './InputLevelMeter.js';
+import { MicrophoneAccessRow } from './MicrophoneAccessRow.js';
 import { MonitoringControl } from './MonitoringControl.js';
 import { RecordingGainControl } from './RecordingGainControl.js';
 import { TimingRow } from './TimingRow.js';
@@ -15,6 +17,7 @@ export const AudioSettings: FC = () => {
   const isDesktop = useMediaQuery((theme) => theme.breakpoints.up('sm'));
   const open = useProjectStore((state) => state.audioSettingsOpen);
   const setOpen = useProjectStore((state) => state.setAudioSettingsOpen);
+  const access = useEngineStore((state) => state.microphoneAccess);
 
   return (
     <Drawer
@@ -42,13 +45,19 @@ export const AudioSettings: FC = () => {
             <AudioSettingsHeader />
             <AudioSettingsError />
             <AudioOutputSelect />
-            <AudioInputSelect />
-            <InputLevelMeter />
-            <RecordingGainControl />
-            <Divider />
-            <MonitoringControl />
-            <Divider />
-            <TimingRow />
+            {access.status === 'allowed' ? (
+              <>
+                <AudioInputSelect />
+                <InputLevelMeter />
+                <RecordingGainControl />
+                <Divider />
+                <MonitoringControl />
+                <Divider />
+                <TimingRow />
+              </>
+            ) : (
+              <MicrophoneAccessRow access={access} />
+            )}
           </Stack>
         </Box>
       </AudioSettingsLifecycle>

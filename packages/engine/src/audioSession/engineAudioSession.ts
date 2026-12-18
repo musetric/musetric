@@ -2,7 +2,11 @@ import {
   type AudioDevice,
   type RecordingInputSettings,
 } from '@musetric/audio/recording';
-import { type EngineOutputVolume, type MicrophoneDenial } from '../state.js';
+import {
+  type EngineOutputVolume,
+  type MicrophoneAccess,
+  type MicrophoneBlocker,
+} from '../state.js';
 
 export type EngineMicrophone = {
   getSettings: () => RecordingInputSettings;
@@ -34,13 +38,15 @@ export type EngineAudioSession = {
   enumerateDevices: () => Promise<AudioDevice[]>;
   findNativeOutput?: (deviceId: string) => Promise<string | undefined>;
   subscribeDevices: (listener: () => void) => () => void;
-  checkMicrophoneAccess?: () => Promise<boolean>;
   prepareNativeInput?: () => Promise<NativePhone>;
   readOutputVolume?: () => Promise<EngineOutputVolume | undefined>;
   writeOutputVolume?: (volume: number) => Promise<EngineOutputVolume>;
-  readMicrophoneDenial: (error: unknown) => MicrophoneDenial | undefined;
-  canOpenMicrophoneSettings: (denial: MicrophoneDenial) => boolean;
-  openMicrophoneSettings: (denial: MicrophoneDenial) => void;
+  readMicrophoneAccess: () => Promise<MicrophoneAccess | undefined>;
+  askMicrophoneAccess: () => Promise<MicrophoneAccess | undefined>;
+  subscribeMicrophoneAccess: (listener: () => void) => () => void;
+  readMicrophoneRefusal: (error: unknown) => MicrophoneBlocker | undefined;
+  canOpenMicrophoneSettings: (blocker: MicrophoneBlocker) => boolean;
+  openMicrophoneSettings: (blocker: MicrophoneBlocker) => void;
 };
 
 export const microphoneAccessDenied = 'microphone-access-denied';

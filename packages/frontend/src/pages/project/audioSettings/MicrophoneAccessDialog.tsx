@@ -6,64 +6,47 @@ import {
   DialogTitle,
   Typography,
 } from '@mui/material';
-import { type MicrophoneDenial } from '@musetric/engine';
-import { type FC, useEffect } from 'react';
+import { type MicrophoneBlocker } from '@musetric/engine';
+import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 
-const useDenialText = (denial: MicrophoneDenial | undefined) => {
+const useBlockerText = (blocker: MicrophoneBlocker | undefined) => {
   const { t } = useTranslation();
-  if (denial === 'app') {
+  if (blocker === 'app') {
     return t('pages.project.microphoneAccess.app');
   }
-  if (denial === 'system') {
+  if (blocker === 'system') {
     return t('pages.project.microphoneAccess.system');
   }
-  return t('pages.project.microphoneAccess.page');
-};
-
-const useRecheckOnReturn = (active: boolean) => {
-  useEffect(() => {
-    if (!active) {
-      return undefined;
-    }
-    const recheck = () => {
-      if (document.visibilityState === 'visible') {
-        void engine.microphoneAccess.recheck();
-      }
-    };
-    window.addEventListener('focus', recheck);
-    document.addEventListener('visibilitychange', recheck);
-    return () => {
-      window.removeEventListener('focus', recheck);
-      document.removeEventListener('visibilitychange', recheck);
-    };
-  }, [active]);
+  return t('pages.project.microphoneAccess.site');
 };
 
 export const MicrophoneAccessDialog: FC = () => {
   const { t } = useTranslation();
-  const denial = useEngineStore((state) => state.microphoneDenial);
-  const open = useEngineStore((state) => state.microphoneDenialOpen);
-  const text = useDenialText(denial);
+  const blocker = useEngineStore((state) =>
+    state.microphoneAccess.status === 'blocked'
+      ? state.microphoneAccess.blocker
+      : undefined,
+  );
+  const open = useEngineStore((state) => state.microphoneAccessBoxOpen);
+  const text = useBlockerText(blocker);
   const canOpenSettings =
-    denial !== undefined && engine.microphoneAccess.canOpenSettings();
+    blocker !== undefined && engine.microphoneAccess.canOpenSettings();
 
-  useRecheckOnReturn(open && canOpenSettings);
-
-  const dismiss = () => {
-    engine.microphoneAccess.dismiss();
+  const close = () => {
+    engine.microphoneAccess.closeBox();
   };
 
   return (
     <Dialog
-      open={open && denial !== undefined}
-      onClose={dismiss}
+      open={open && blocker !== undefined}
+      onClose={close}
       fullWidth
       maxWidth='xs'
     >
-      {denial && (
+      {blocker && (
         <>
           <DialogTitle>{t('pages.project.microphoneAccess.title')}</DialogTitle>
           <DialogContent>
@@ -72,12 +55,12 @@ export const MicrophoneAccessDialog: FC = () => {
             </Typography>
           </DialogContent>
           <DialogActions>
-            <Button onClick={dismiss}>
+            <Button onClick={close}>
               {canOpenSettings
                 ? t('pages.project.microphoneAccess.notNow')
                 : t('pages.project.microphoneAccess.close')}
             </Button>
-            {canOpenSettings ? (
+            {canOpenSettings && (
               <Button
                 variant='contained'
                 onClick={() => {
@@ -85,15 +68,6 @@ export const MicrophoneAccessDialog: FC = () => {
                 }}
               >
                 {t('pages.project.microphoneAccess.openSettings')}
-              </Button>
-            ) : (
-              <Button
-                variant='contained'
-                onClick={() => {
-                  void engine.microphoneAccess.recheck();
-                }}
-              >
-                {t('pages.project.microphoneAccess.tryAgain')}
               </Button>
             )}
           </DialogActions>

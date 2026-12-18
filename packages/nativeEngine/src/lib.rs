@@ -1,5 +1,7 @@
 #[cfg(target_os = "android")]
 mod aaudio;
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "ios"))]
+pub mod access;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
 pub mod apple;
 pub mod calibration;

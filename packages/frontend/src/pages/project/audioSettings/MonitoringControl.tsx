@@ -157,11 +157,16 @@ export const MonitoringControl: FC = () => {
                 engine.monitoring.close();
                 return;
               }
-              if (loadHeadphonesAnswer()) {
-                void engine.monitoring.open();
-                return;
-              }
-              setAsking(true);
+              void engine.microphoneAccess.use().then((allowed) => {
+                if (!allowed) {
+                  return;
+                }
+                if (loadHeadphonesAnswer()) {
+                  void engine.monitoring.open();
+                  return;
+                }
+                setAsking(true);
+              });
             }}
           />
         }

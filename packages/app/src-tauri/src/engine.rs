@@ -646,8 +646,10 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             devices::audio_devices,
             #[cfg(not(target_os = "android"))]
             devices::watch_devices,
-            #[cfg(target_vendor = "apple")]
+            #[cfg(any(target_vendor = "apple", target_os = "windows"))]
             devices::microphone_access,
+            #[cfg(any(target_vendor = "apple", target_os = "windows"))]
+            devices::ask_microphone,
             #[cfg(target_os = "ios")]
             devices::open_microphone_settings,
             #[cfg(not(target_os = "android"))]

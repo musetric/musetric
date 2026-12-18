@@ -1,64 +1,49 @@
 import { type Store } from '../common/store.js';
-import { openKnownMicrophone } from '../player/microphone.js';
-import { type EngineState } from '../state.js';
+import { type EngineState, type MicrophoneAccess } from '../state.js';
 import { type EngineAudioSession } from './engineAudioSession.js';
 
-export const reportMicrophoneFailure = (
+const isSameAccess = (one: MicrophoneAccess, other: MicrophoneAccess) =>
+  one.status === 'blocked'
+    ? other.status === 'blocked' && one.blocker === other.blocker
+    : one.status === other.status;
+
+export const settleMicrophoneAccess = (
+  store: Store<EngineState>,
+  access: MicrophoneAccess,
+) => {
+  const state = store.get();
+  const boxStays =
+    access.status === 'blocked' || !state.microphoneAccessBoxOpen;
+  if (isSameAccess(state.microphoneAccess, access) && boxStays) {
+    return;
+  }
+  store.update((draft) => {
+    draft.microphoneAccess = access;
+    if (access.status !== 'blocked') {
+      draft.microphoneAccessBoxOpen = false;
+    }
+  });
+};
+
+export const refuseMicrophone = (
   store: Store<EngineState>,
   audioSession: EngineAudioSession,
   error: unknown,
 ): boolean => {
-  const denial = audioSession.readMicrophoneDenial(error);
-  if (!denial) {
+  const blocker = audioSession.readMicrophoneRefusal(error);
+  if (!blocker) {
     return false;
   }
-  store.update((state) => {
-    state.microphoneDenial = denial;
-    state.microphoneDenialOpen = true;
-  });
+  settleMicrophoneAccess(store, { status: 'blocked', blocker });
   return true;
 };
 
-export const clearMicrophoneDenial = (store: Store<EngineState>) => {
-  const state = store.get();
-  if (state.microphoneDenial === undefined && !state.microphoneDenialOpen) {
-    return;
-  }
-  store.update((draft) => {
-    draft.microphoneDenial = undefined;
-    draft.microphoneDenialOpen = false;
-  });
-};
-
-const whenDenialAnswered = async (store: Store<EngineState>) =>
-  new Promise<boolean>((resolve) => {
-    const answer = () => {
-      const { microphoneDenial, microphoneDenialOpen } = store.get();
-      if (microphoneDenialOpen) {
-        return false;
-      }
-      resolve(microphoneDenial === undefined);
-      return true;
-    };
-    if (answer()) {
-      return;
-    }
-    const unsubscribe = store.subscribe(
-      (state) => state.microphoneDenialOpen,
-      () => {
-        if (answer()) {
-          unsubscribe();
-        }
-      },
-    );
-  });
-
 export type EngineMicrophoneAccess = {
-  request: () => Promise<boolean>;
+  boot: () => Promise<void>;
+  use: () => Promise<boolean>;
+  closeBox: () => void;
   canOpenSettings: () => boolean;
   openSettings: () => void;
-  recheck: () => Promise<void>;
-  dismiss: () => void;
 };
 
 export type CreateEngineMicrophoneAccessOptions = {
@@ -70,69 +55,95 @@ export const createEngineMicrophoneAccess = (
   options: CreateEngineMicrophoneAccessOptions,
 ): EngineMicrophoneAccess => {
   const { store, audioSession } = options;
-  let checking: Promise<void> | undefined = undefined;
+  let asking: Promise<MicrophoneAccess | undefined> | undefined = undefined;
 
-  const tryMicrophone = async (): Promise<boolean> => {
-    try {
-      const microphone = await openKnownMicrophone(
-        audioSession,
-        store.get().microphoneDeviceId,
-      );
-      audioSession.closeMicrophone(microphone);
-      clearMicrophoneDenial(store);
-      return true;
-    } catch (error) {
-      if (reportMicrophoneFailure(store, audioSession, error)) {
-        return false;
-      }
-      console.error('Failed to check the microphone', error);
-      return true;
+  const read = async () => {
+    const access = await audioSession
+      .readMicrophoneAccess()
+      .catch((error: unknown) => {
+        console.error('Failed to read the access to the microphone', error);
+        return undefined;
+      });
+    if (access) {
+      settleMicrophoneAccess(store, access);
     }
   };
 
-  const check = async () => {
-    if (audioSession.checkMicrophoneAccess) {
-      if (await audioSession.checkMicrophoneAccess()) {
-        clearMicrophoneDenial(store);
-      }
-      return;
+  const ask = async () => {
+    asking ??= audioSession
+      .askMicrophoneAccess()
+      .catch((error: unknown) => {
+        console.error('Failed to ask for the microphone', error);
+        return undefined;
+      })
+      .finally(() => {
+        asking = undefined;
+      });
+    const access = await asking;
+    if (access) {
+      settleMicrophoneAccess(store, access);
     }
-    await tryMicrophone();
+    return access;
+  };
+
+  const readOnReturn = () => {
+    if (document.visibilityState === 'visible') {
+      void read();
+    }
+  };
+
+  const blockerOf = () => {
+    const access = store.get().microphoneAccess;
+    return access.status === 'blocked' ? access.blocker : undefined;
   };
 
   return {
-    request: async () => {
-      if (await audioSession.checkMicrophoneAccess?.()) {
-        clearMicrophoneDenial(store);
+    boot: async () => {
+      window.addEventListener('focus', readOnReturn);
+      document.addEventListener('visibilitychange', readOnReturn);
+      audioSession.subscribeMicrophoneAccess(() => {
+        void read();
+      });
+      store.subscribe(
+        (state) => state.takeRefusal,
+        (refusal) => {
+          if (refusal === 'microphone') {
+            void read();
+          }
+        },
+      );
+      await read();
+    },
+    use: async () => {
+      const access = store.get().microphoneAccess;
+      if (access.status === 'allowed') {
         return true;
       }
-      if (await tryMicrophone()) {
-        return true;
+      if (access.status === 'blocked') {
+        store.update((draft) => {
+          draft.microphoneAccessBoxOpen = true;
+        });
+        return false;
       }
-      return whenDenialAnswered(store);
+      const answer = await ask();
+      return answer?.status !== 'blocked';
+    },
+    closeBox: () => {
+      store.update((draft) => {
+        draft.microphoneAccessBoxOpen = false;
+      });
     },
     canOpenSettings: () => {
-      const denial = store.get().microphoneDenial;
+      const blocker = blockerOf();
       return (
-        denial !== undefined && audioSession.canOpenMicrophoneSettings(denial)
+        blocker !== undefined && audioSession.canOpenMicrophoneSettings(blocker)
       );
     },
     openSettings: () => {
-      const denial = store.get().microphoneDenial;
-      if (denial !== undefined) {
-        audioSession.openMicrophoneSettings(denial);
+      const blocker = blockerOf();
+      if (blocker !== undefined) {
+        audioSession.openMicrophoneSettings(blocker);
       }
-    },
-    recheck: async () => {
-      checking ??= check().finally(() => {
-        checking = undefined;
-      });
-      await checking;
-    },
-    dismiss: () => {
-      store.update((state) => {
-        state.microphoneDenialOpen = false;
-      });
     },
   };
 };

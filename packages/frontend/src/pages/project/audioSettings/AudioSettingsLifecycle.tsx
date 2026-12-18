@@ -1,5 +1,6 @@
 import { type FC, type ReactNode, useEffect } from 'react';
 import { engine } from '../../../engine/engine.js';
+import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
 
 export type AudioSettingsLifecycleProps = {
@@ -10,13 +11,16 @@ export const AudioSettingsLifecycle: FC<AudioSettingsLifecycleProps> = (
   props,
 ) => {
   const open = useProjectStore((state) => state.audioSettingsOpen);
+  const allowed = useEngineStore(
+    (state) => state.microphoneAccess.status === 'allowed',
+  );
 
   useEffect(() => {
-    if (!open) {
+    if (!open || !allowed) {
       return undefined;
     }
     return engine.calibration.openPreview();
-  }, [open]);
+  }, [open, allowed]);
 
   return <>{props.children}</>;
 };

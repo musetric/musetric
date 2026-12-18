@@ -4,8 +4,8 @@ import {
 } from '@musetric/audio/recording';
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import {
-  clearMicrophoneDenial,
-  reportMicrophoneFailure,
+  refuseMicrophone,
+  settleMicrophoneAccess,
 } from '../audioSession/access.js';
 import {
   type EngineAudioSession,
@@ -72,10 +72,7 @@ export const createCalibrationPreview = (
 
     const failInput = (error: unknown) => {
       console.error('Failed to open microphone preview', error);
-      if (
-        lifecycle.cancelled ||
-        reportMicrophoneFailure(store, audioSession, error)
-      ) {
+      if (lifecycle.cancelled || refuseMicrophone(store, audioSession, error)) {
         return;
       }
       store.update((draft) => {
@@ -118,7 +115,7 @@ export const createCalibrationPreview = (
           return;
         }
         activeMicrophone = microphone;
-        clearMicrophoneDenial(store);
+        settleMicrophoneAccess(store, { status: 'allowed' });
 
         const refreshedDevices = await refreshDevices();
         if (isStale() || activeMicrophone !== microphone) {
@@ -196,14 +193,6 @@ export const createCalibrationPreview = (
     const unsubscribeOutput = store.subscribe(trackedOutputDeviceId, () => {
       void openInput();
     });
-    const unsubscribeDenial = store.subscribe(
-      (state) => state.microphoneDenial,
-      (denial) => {
-        if (denial === undefined && !activeMicrophone) {
-          void openInput();
-        }
-      },
-    );
 
     void openInput();
 
@@ -211,7 +200,6 @@ export const createCalibrationPreview = (
       lifecycle.cancelled = true;
       unsubscribeInput();
       unsubscribeOutput();
-      unsubscribeDenial();
       teardown();
     };
   };

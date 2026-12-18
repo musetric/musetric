@@ -66,9 +66,13 @@ export const AudioInputSelect: FC = () => {
         value={inputSelectValue}
         onChange={(event) => {
           const { value } = event.target;
-          void engine.calibration.selectInputDevice(
-            value === defaultChoice ? undefined : value,
-          );
+          void engine.microphoneAccess.use().then(async (allowed) => {
+            if (allowed) {
+              await engine.calibration.selectInputDevice(
+                value === defaultChoice ? undefined : value,
+              );
+            }
+          });
         }}
         renderValue={(value) => {
           const device =

@@ -314,6 +314,7 @@ export const createEngine = (): Engine => {
     seeks,
     boot: async () => {
       await Promise.all([
+        ref.microphoneAccess.boot(),
         ref.player.boot(),
         ref.project.boot(),
         ref.spectrogram.boot(),

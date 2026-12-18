@@ -147,9 +147,7 @@ export const createEngineCalibration = (
     const microphone = preview?.getMicrophone();
     if (!audio || !microphone) {
       store.update((draft) => {
-        if (draft.microphoneDenial) {
-          draft.microphoneDenialOpen = true;
-        } else {
+        if (draft.microphoneAccess.status === 'allowed') {
           draft.calibrationError = 'calibration';
         }
       });

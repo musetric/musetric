@@ -7,8 +7,7 @@ import {
 import { engine } from '../../../engine/engine.js';
 import { canStartPlayback } from '../buttons/playback.js';
 import { lockLoop } from '../loop/loopActions.js';
-import { type CalibrationPrompt } from '../store.js';
-import { openCalibration } from './openCalibration.js';
+import { type CalibrationPrompt, useProjectStore } from '../store.js';
 
 export type TakeKind = Exclude<CalibrationPrompt, 'settings'>;
 
@@ -23,9 +22,12 @@ export const startTake = (kind: TakeKind, projectId: number) => {
   void engine.player.recordTry(projectId);
 };
 
-export const requestTake = (kind: TakeKind, projectId: number) => {
+export const requestTake = async (kind: TakeKind, projectId: number) => {
+  if (!(await engine.microphoneAccess.use())) {
+    return;
+  }
   if (getCalibrationNeeded(engine.store.get())) {
-    void openCalibration(kind);
+    useProjectStore.getState().setCalibrationPrompt(kind);
     return;
   }
   startTake(kind, projectId);
@@ -48,12 +50,12 @@ export const pressRecord = (projectId: number) => {
       void engine.player.cancelTry();
       return;
     }
-    requestTake('recordTry', projectId);
+    void requestTake('recordTry', projectId);
     return;
   }
   if (isRecording(state)) {
     void engine.player.stopRecording();
     return;
   }
-  requestTake('record', projectId);
+  void requestTake('record', projectId);
 };

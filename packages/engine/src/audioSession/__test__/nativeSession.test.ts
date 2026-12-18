@@ -23,7 +23,8 @@ const answers: Record<string, unknown> = {
     outputs: [{ id: 'speakers', label: 'Speakers' }],
     defaultOutput: 'speakers',
   },
-  microphone_access: true,
+  microphone_access: 'allowed',
+  ask_microphone: 'allowed',
   prepare_input: { model: 'phone', builtInIds: [] },
   output_volume: { volume: 5, steps: 15 },
   set_output_volume: { volume: 5, steps: 15 },
@@ -89,17 +90,19 @@ describe('the devices with the native engine', () => {
       const devices = await session.enumerateDevices();
       session.subscribeDevices(() => undefined)();
       session.closeMicrophone(microphone);
-      await session.checkMicrophoneAccess?.();
+      await session.readMicrophoneAccess();
+      await session.askMicrophoneAccess();
+      session.subscribeMicrophoneAccess(() => undefined)();
       await session.findNativeOutput?.('speakers');
       await session.prepareNativeInput?.();
       await session.readOutputVolume?.();
       await session.writeOutputVolume?.(5);
-      const denial = session.readMicrophoneDenial(
+      const blocker = session.readMicrophoneRefusal(
         new Error('microphone-access-denied'),
       );
-      expect(denial).toBeDefined();
-      if (denial && session.canOpenMicrophoneSettings(denial)) {
-        session.openMicrophoneSettings(denial);
+      expect(blocker).toBeDefined();
+      if (blocker && session.canOpenMicrophoneSettings(blocker)) {
+        session.openMicrophoneSettings(blocker);
       }
 
       expect(devices.map((device) => device.deviceId)).toEqual([

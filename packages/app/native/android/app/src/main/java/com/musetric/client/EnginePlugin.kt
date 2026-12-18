@@ -26,6 +26,8 @@ import app.tauri.plugin.Plugin
 
 private const val PERMISSION_KEY = "musetric.microphone"
 private const val ACCESS_DENIED = "microphone-access-denied"
+private const val ACCESS_KEY = "musetric.microphone.access"
+private const val REFUSED = "refused"
 
 @InvokeArg
 class OutputArgs {
@@ -49,6 +51,7 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
   private val mainHandler = Handler(Looper.getMainLooper())
   private val losses = OutputLosses(activity, devices)
   private val waitingForAccess = mutableListOf<Invoke>()
+  private val accessAnswers = activity.getSharedPreferences(ACCESS_KEY, Context.MODE_PRIVATE)
   private var changes: Channel? = null
   private val permission: ActivityResultLauncher<String> =
     (activity as AppCompatActivity).activityResultRegistry.register(
@@ -95,13 +98,13 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun microphoneAccess(invoke: Invoke) {
-    invoke.resolveObject(hasAccess())
+    invoke.resolveObject(access())
   }
 
   @Command
-  fun prepareInput(invoke: Invoke) {
+  fun askMicrophone(invoke: Invoke) {
     if (hasAccess()) {
-      invoke.resolve(devices.phone())
+      invoke.resolveObject(access())
       return
     }
     waitingForAccess.add(invoke)
@@ -111,7 +114,17 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   @Command
+  fun prepareInput(invoke: Invoke) {
+    if (hasAccess()) {
+      invoke.resolve(devices.phone())
+    } else {
+      invoke.reject(ACCESS_DENIED)
+    }
+  }
+
+  @Command
   fun openMicrophoneSettings(invoke: Invoke) {
+    accessAnswers.edit().remove(REFUSED).apply()
     activity.runOnUiThread {
       activity.startActivity(
         Intent(
@@ -154,15 +167,23 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
     ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) ==
       PackageManager.PERMISSION_GRANTED
 
+  private fun access(): String {
+    if (hasAccess()) {
+      accessAnswers.edit().remove(REFUSED).apply()
+      return "allowed"
+    }
+    return if (accessAnswers.getBoolean(REFUSED, false)) "blocked" else "unasked"
+  }
+
   private fun answerAccess(granted: Boolean) {
+    if (!granted) {
+      accessAnswers.edit().putBoolean(REFUSED, true).apply()
+    }
     val waiting = waitingForAccess.toList()
     waitingForAccess.clear()
+    val answer = access()
     for (invoke in waiting) {
-      if (granted) {
-        invoke.resolve(devices.phone())
-      } else {
-        invoke.reject(ACCESS_DENIED)
-      }
+      invoke.resolveObject(answer)
     }
   }
 

@@ -335,7 +335,7 @@ pub(super) async fn open_monitoring<R: Runtime>(
 ) -> Result<MonitoringOpening, String> {
     blocking(move || {
         #[cfg(target_os = "ios")]
-        crate::ask_microphone_permission()?;
+        crate::require_microphone_permission()?;
         let engine = app.state::<Engine>();
         let monitoring = engine.with(|native| Ok(native.monitoring()))?;
         match open(&app, &monitoring, voice) {

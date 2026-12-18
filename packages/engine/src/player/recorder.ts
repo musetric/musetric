@@ -1,9 +1,5 @@
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import {
-  clearMicrophoneDenial,
-  reportMicrophoneFailure,
-} from '../audioSession/access.js';
-import {
   type EngineAudioSession,
   type EngineMicrophone,
 } from '../audioSession/engineAudioSession.js';
@@ -19,15 +15,12 @@ import {
 } from '../state.js';
 import { type AudioThreadInput, type ConnectedMicrophone } from './input.js';
 import { settleLoopTry } from './loopTry.js';
-import {
-  openKnownMicrophone,
-  resolvePreferredMicrophone,
-} from './microphone.js';
 import { wakeOutput } from './outputWake.js';
 import { type EnginePlayback } from './playback.js';
 import { type EnginePosition } from './position.js';
 import { playPressed, type Press } from './pressPlay.js';
 import { type EngineSeeks } from './seeks.js';
+import { endTakeOnLoss, openTakeMicrophone } from './takeMicrophone.js';
 import { tellUnrecordedTake } from './unrecordedTake.js';
 
 type TakeRequest = {
@@ -181,51 +174,13 @@ export const createEngineRecorder = (
     await session.stopPromise;
   };
 
-  const openSessionMicrophone = async (session: RecordingSession) => {
-    const { microphoneDeviceId } = store.get();
-    try {
-      const microphone = await openKnownMicrophone(
-        audioSession,
-        microphoneDeviceId,
-      );
-      session.microphone = microphone;
-      clearMicrophoneDenial(store);
-      if (isStopRequested(session)) {
-        return undefined;
-      }
-
-      const devices = await audioSession.enumerateDevices();
-      if (microphoneDeviceId !== undefined) {
-        return { microphone, devices };
-      }
-      const preferred = await resolvePreferredMicrophone({
-        audioSession,
-        microphone,
-        devices,
-      });
-      session.microphone = preferred;
-      return {
-        microphone: preferred,
-        devices:
-          preferred === microphone
-            ? devices
-            : await audioSession.enumerateDevices(),
-      };
-    } catch (error) {
-      if (reportMicrophoneFailure(store, audioSession, error)) {
-        return undefined;
-      }
-      throw error;
-    }
-  };
-
   const initializeSession = async (session: RecordingSession) => {
     try {
       if (!(await wakeOutput(store, outputClock)) || isStopRequested(session)) {
         return;
       }
 
-      const opened = await openSessionMicrophone(session);
+      const opened = await openTakeMicrophone(store, audioSession, session);
       if (!opened || isStopRequested(session)) {
         return;
       }
@@ -270,6 +225,12 @@ export const createEngineRecorder = (
         { project: getProject(), playback: getEnginePlayback() },
       );
       session.started = true;
+      endTakeOnLoss({
+        store,
+        microphone,
+        isCurrent: () => currentSession === session,
+        stop: async () => requestSessionStop(session, false),
+      });
 
       session.unsubscribePlayback = store.subscribe(isPlaying, (playing) => {
         if (!playing && currentSession === session) {

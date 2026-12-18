@@ -7,6 +7,9 @@ export const TakeRefusedNotice: FC = () => {
   const { t } = useTranslation();
   const [closed, setClosed] = useState(false);
   const reason = useEngineStore((state) => state.takeRefusal);
+  const blocked = useEngineStore(
+    (state) => state.microphoneAccess.status === 'blocked',
+  );
 
   if (closed) {
     return undefined;
@@ -21,7 +24,10 @@ export const TakeRefusedNotice: FC = () => {
       {reason === 'busy' && t('pages.project.take.refused.busy')}
       {reason === 'failed' && t('pages.project.take.refused.failed')}
       {reason === 'ended' && t('pages.project.take.refused.ended')}
-      {reason === 'microphone' && t('pages.project.take.refused.microphone')}
+      {reason === 'microphone' &&
+        (blocked
+          ? t('pages.project.take.refused.access')
+          : t('pages.project.take.refused.microphone'))}
       {reason === 'output' && t('pages.project.take.refused.output')}
       {reason === 'stopped' && t('pages.project.take.refused.stopped')}
       {reason === 'unstarted' && t('pages.project.take.refused.unstarted')}

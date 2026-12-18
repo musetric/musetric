@@ -276,18 +276,21 @@ describe('the commands of the player', () => {
     expect(seam.host).toEqual(['recording.start', 'recording.finish']);
     expect(seam.store.get().session).toBe('idle');
     expect(seam.store.get().take).toBe('none');
-    expect(seam.store.get().microphoneDenialOpen).toBe(false);
+    expect(seam.store.get().microphoneAccess.status).not.toBe('blocked');
   });
 
-  it('shows a denied microphone and settles the Record without an error', async () => {
+  it('keeps a denied microphone as blocked, opens nothing and settles the Record', async () => {
     const seam = await open();
     const recording = seam.player.record(1);
     await flush();
     expect(seam.store.get().take).toBe('arming');
     seam.microphone.fail(new Error(microphoneAccessDenied));
     await expect(recording).resolves.toBeUndefined();
-    expect(seam.store.get().microphoneDenial).toBe('app');
-    expect(seam.store.get().microphoneDenialOpen).toBe(true);
+    expect(seam.store.get().microphoneAccess).toEqual({
+      status: 'blocked',
+      blocker: 'app',
+    });
+    expect(seam.store.get().microphoneAccessBoxOpen).toBe(false);
     expect(seam.store.get().session).toBe('idle');
     expect(seam.store.get().take).toBe('none');
   });
