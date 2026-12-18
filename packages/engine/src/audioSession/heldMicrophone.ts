@@ -2,6 +2,19 @@ import { createMicrophoneAudioConstraints } from '@musetric/audio/recording';
 import { setAudioSessionType } from './engineAudioSession.js';
 import { type OpeningSettle, settleOpening } from './openingSettle.js';
 
+const readListedInput = async (deviceId: string | undefined) => {
+  if (!deviceId) {
+    return undefined;
+  }
+  const inputs = (await navigator.mediaDevices.enumerateDevices()).filter(
+    (device) => device.kind === 'audioinput' && device.deviceId,
+  );
+  const listed =
+    inputs.length === 0 ||
+    inputs.some((device) => device.deviceId === deviceId);
+  return listed ? deviceId : undefined;
+};
+
 export type HeldMicrophoneUse = {
   stream: MediaStream;
   track: MediaStreamTrack;
@@ -140,7 +153,7 @@ export const createHeldMicrophone = (
   return {
     use: async (deviceId) => {
       const next = turn.then(async () => {
-        const held = await hold(deviceId);
+        const held = await hold(await readListedInput(deviceId));
         held.uses += 1;
         let released = false;
         return {
