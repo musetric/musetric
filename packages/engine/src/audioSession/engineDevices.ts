@@ -18,6 +18,7 @@ import {
 } from './webAccess.js';
 
 const deviceChangeDelayMs = 500;
+const androidDeviceChangeDelayMs = 100;
 
 const portSchema = z.object({
   id: z.string(),
@@ -80,7 +81,7 @@ const toAudioDevices = (
   ];
 };
 
-const createDeviceChanges = () => {
+const createDeviceChanges = (delayMs: number) => {
   const listeners = new Set<() => void>();
   let timeout: number | undefined = undefined;
   return {
@@ -90,7 +91,7 @@ const createDeviceChanges = () => {
         for (const listener of listeners) {
           listener();
         }
-      }, deviceChangeDelayMs);
+      }, delayMs);
     },
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -106,7 +107,11 @@ export const createEngineDevices = (
 ): EngineAudioSession => {
   const desktop = readDesktopSystem();
   const blocker: MicrophoneBlocker = desktop ? 'system' : 'app';
-  const deviceChanges = createDeviceChanges();
+  const deviceChanges = createDeviceChanges(
+    navigator.userAgent.includes('Android')
+      ? androidDeviceChangeDelayMs
+      : deviceChangeDelayMs,
+  );
   let lastListedOutputs: Port[] = [];
   void call('watch_devices', {
     onChange: new Channel<unknown>(deviceChanges.notify),

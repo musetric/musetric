@@ -62,13 +62,14 @@ const openApp = (userAgent: string, devices = answers.audio_devices) => {
     keepRunning: () => () => undefined,
     wake: async () => Promise.resolve(),
   } as unknown as EngineOutputClock;
-  const session = createEngineAudioSession(
-    () => {
+  const session = createEngineAudioSession({
+    getContext: () => {
       throw new Error('The native engine has no context');
     },
     outputClock,
-    () => undefined,
-  );
+    onCaptured: () => undefined,
+    onPreparing: () => undefined,
+  });
   return { session, touched, asked };
 };
 
@@ -91,7 +92,7 @@ describe('the devices with the native engine', () => {
       session.subscribeDevices(() => undefined)();
       session.closeMicrophone(microphone);
       await session.readMicrophoneAccess();
-      await session.askMicrophoneAccess();
+      await session.askMicrophoneAccess({});
       session.subscribeMicrophoneAccess(() => undefined)();
       await session.findNativeOutput?.('speakers');
       await session.prepareNativeInput?.();
