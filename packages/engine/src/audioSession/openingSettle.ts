@@ -1,4 +1,5 @@
 import { isWebKit } from '../common/webKit.js';
+import { readDesktopSystem } from './desktopSystem.js';
 
 const pollMs = 20;
 const stallMs = 100;
@@ -64,7 +65,7 @@ const settled: OpeningSettle = {
 export const settleOpening = (
   getContext: () => AudioContext,
 ): OpeningSettle => {
-  if (!isWebKit()) {
+  if (!isWebKit() || readDesktopSystem() !== 'macos') {
     return settled;
   }
   const done = Promise.withResolvers<void>();

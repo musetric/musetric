@@ -1,8 +1,13 @@
 import { createMicrophoneAudioConstraints } from '@musetric/audio/recording';
+import { isWebKit } from '../common/webKit.js';
+import { readDesktopSystem } from './desktopSystem.js';
 import { setAudioSessionType } from './engineAudioSession.js';
 import { type OpeningSettle, settleOpening } from './openingSettle.js';
 
 const idleMs = 180_000;
+
+const holdsBetweenUses = (): boolean =>
+  !isWebKit() || readDesktopSystem() === 'macos';
 
 const readListedInput = async (deviceId: string | undefined) => {
   if (!deviceId) {
@@ -89,6 +94,10 @@ export const createHeldMicrophone = (
     }
     if (keepers === 0) {
       forget(held, 'No project holds the microphone');
+      return;
+    }
+    if (!holdsBetweenUses()) {
+      forget(held, 'The use ended, and iOS holds no microphone between uses');
       return;
     }
     if (document.visibilityState !== 'visible') {
