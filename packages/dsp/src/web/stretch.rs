@@ -228,6 +228,16 @@ pub fn end_player_quantum(handle: usize) -> bool {
     })
 }
 
+#[wasm_bindgen(js_name = losePlayerOutput)]
+pub fn lose_player_output(handle: usize) {
+    with_player(handle, Player::lose_output);
+}
+
+#[wasm_bindgen(js_name = takePlayerOutput)]
+pub fn take_player_output(handle: usize) {
+    with_player(handle, |player| player.take_output(0.0));
+}
+
 #[wasm_bindgen(js_name = playerChannels)]
 #[must_use]
 pub fn player_channels() -> usize {

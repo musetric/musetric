@@ -5,6 +5,7 @@ import {
   dropPlayerPage,
   endPlayerQuantum,
   type InitOutput,
+  losePlayerOutput,
   openPlayer,
   playerChannels,
   playerChunkFrames,
@@ -19,6 +20,7 @@ import {
   setPlayerTakes,
   setPlayerTrack,
   takePlayerEvents,
+  takePlayerOutput,
 } from '@musetric/dsp/stretch';
 import { type EngineCommandMethods } from '../protocol.cross.js';
 import {
@@ -69,6 +71,8 @@ export type PlayerCore = {
   input: (input: Float32Array[] | undefined, frameCount: number) => number;
   begin: (at: number, frameCount: number, channels: number) => boolean;
   end: () => void;
+  loseOutput: () => void;
+  takeOutput: () => void;
   events: () => PlayerEvents;
   chunkFrames: number;
   play: (outputs: Float32Array[], frameCount: number) => void;
@@ -241,6 +245,12 @@ export const createPlayerCore = (
         // eslint-disable-next-line musetric/no-audio-thread-allocations -- never, a quantum the player did not begin stops it
         throw new Error('The player ended a quantum it did not begin');
       }
+    },
+    loseOutput: () => {
+      losePlayerOutput(handle);
+    },
+    takeOutput: () => {
+      takePlayerOutput(handle);
     },
     events: () => {
       const length = takePlayerEvents(handle);
