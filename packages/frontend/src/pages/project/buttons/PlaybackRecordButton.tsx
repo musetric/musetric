@@ -1,5 +1,11 @@
 import MicRoundedIcon from '@mui/icons-material/MicRounded';
-import { Badge, Box, IconButton, Tooltip } from '@mui/material';
+import {
+  Badge,
+  Box,
+  CircularProgress,
+  IconButton,
+  Tooltip,
+} from '@mui/material';
 import {
   getActiveRecording,
   getCalibrationNeeded,
@@ -24,6 +30,9 @@ export const PlaybackRecordButton: FC = () => {
   const stage = useEngineStore((state) => state.loopStage);
   const looping = stage !== undefined;
   const phase = useEngineStore((state) => state.loopTryPhase);
+  const preparing = useEngineStore(
+    (state) => state.microphonePreparing && state.transport.recording,
+  );
   const beats = useEnginePosition((frameIndex, state) =>
     state.loopTryPhase === 'armed'
       ? getBeatsToFrom(frameIndex, state, engine.opened.sampleRate)
@@ -43,6 +52,9 @@ export const PlaybackRecordButton: FC = () => {
   });
 
   const getTitle = () => {
+    if (preparing) {
+      return t('pages.project.player.controls.preparingMicrophone');
+    }
     if (looping) {
       return phase
         ? t('pages.project.loop.cancelTry')
@@ -109,6 +121,14 @@ export const PlaybackRecordButton: FC = () => {
           }}
         >
           <HoldRing holding={longPress.holding} />
+          {preparing && (
+            <CircularProgress
+              size={40}
+              thickness={3}
+              color='error'
+              sx={{ position: 'absolute' }}
+            />
+          )}
           {phase === 'armed' ? (
             <Badge
               badgeContent={beats}
