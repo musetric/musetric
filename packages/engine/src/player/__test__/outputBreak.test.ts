@@ -2,10 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOutputBreak } from '../outputBreak.worklet.js';
 import {
   blockSize,
+  burstCenters,
+  burstLength,
   createHarness,
   noise,
   rate,
+  type RecordedPiece,
   settle,
+  timingTolerance,
 } from './player.fixtures.js';
 
 const quantumMs = (1000 * blockSize) / rate;
@@ -107,25 +111,21 @@ describe('the player at a break of its output', () => {
   const songStart = 2 * rate;
   const brokeAtMs = 1_000_000;
 
-  const open = async () => {
+  const noisePiece: RecordedPiece = {
+    songStartFrame: songStart,
+    tempo: 1,
+    transpose: 0,
+    octave: 0,
+    samples: noise(4 * rate),
+  };
+
+  const open = async (pieces = [noisePiece]) => {
     let broke = false;
-    const harness = await createHarness(
-      [
-        {
-          songStartFrame: songStart,
-          tempo: 1,
-          transpose: 0,
-          octave: 0,
-          samples: noise(4 * rate),
-        },
-      ],
-      [],
-      () => {
-        const told = broke;
-        broke = false;
-        return told ? brokeAtMs : undefined;
-      },
-    );
+    const harness = await createHarness(pieces, [], () => {
+      const told = broke;
+      broke = false;
+      return told ? brokeAtMs : undefined;
+    });
     const breaks: number[] = [];
     harness.player.bindHandlers({
       booted: () => undefined,
@@ -149,17 +149,21 @@ describe('the player at a break of its output', () => {
     });
     await settle();
     const silence = new Float32Array(blockSize);
-    const loudest = (quanta: number) => {
-      let peak = 0;
+    const listen = (quanta: number) => {
+      const heard = new Float32Array(quanta * blockSize);
       for (let index = 0; index < quanta; index += 1) {
-        for (const sample of harness.process(silence)) {
-          peak = Math.max(peak, Math.abs(sample));
-        }
+        heard.set(harness.process(silence), index * blockSize);
       }
-      return peak;
+      return heard;
     };
+    const loudest = (quanta: number) =>
+      listen(quanta).reduce(
+        (peak, sample) => Math.max(peak, Math.abs(sample)),
+        0,
+      );
     return {
       breaks,
+      listen,
       breakOutput: () => {
         broke = true;
       },
@@ -199,6 +203,22 @@ describe('the player at a break of its output', () => {
     expect(player.breaks).toEqual([brokeAtMs]);
     await player.unmute();
     expect(player.loudest(50)).toBeGreaterThan(0.1);
+  });
+
+  it('holds the place of the song while it is silent and goes on from there', async () => {
+    const player = await open([]);
+    await player.play(1);
+    const playedQuanta = Math.round((0.25 * rate) / blockSize);
+    player.listen(playedQuanta);
+    player.breakOutput();
+    expect(player.loudest(Math.round((0.3 * rate) / blockSize))).toBe(0);
+    await player.unmute();
+    const [first] = burstCenters(player.listen(Math.ceil(rate / blockSize)));
+    const nextBurst = songStart + 0.5 * rate;
+    const resumedAt = songStart + playedQuanta * blockSize;
+    expect(
+      Math.abs(first - (nextBurst - resumedAt + burstLength / 2)),
+    ).toBeLessThan(timingTolerance);
   });
 
   it('is silent to the end of a stop and sounds at the next Play', async () => {
