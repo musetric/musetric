@@ -60,7 +60,14 @@ export const createPlayerRuntime = (
   const chunkPool: Float32Array<ArrayBuffer>[] = [];
   let stream: RecordingStream | undefined = undefined;
   let sounding = false;
-  let muted = false;
+  let lost = false;
+
+  const takeOutput = () => {
+    if (lost) {
+      lost = false;
+      core.takeOutput();
+    }
+  };
 
   type ReadEvent = (words: Float64Array, at: number) => number;
   const readers: ReadEvent[] = [];
@@ -197,6 +204,7 @@ export const createPlayerRuntime = (
     },
     unmount: () => {
       apply(commandWords.unmount());
+      takeOutput();
       core.release();
     },
   });
@@ -207,6 +215,7 @@ export const createPlayerRuntime = (
     },
     stop: (message) => {
       apply(commandWords.stop(message));
+      takeOutput();
     },
     setFrozen: (message) => {
       apply(commandWords.setFrozen(message));
@@ -254,7 +263,7 @@ export const createPlayerRuntime = (
       apply(commandWords.moveRun(message));
     },
     unmute: () => {
-      muted = false;
+      takeOutput();
     },
     measure: (message) => {
       options.measure?.(message);
@@ -270,7 +279,8 @@ export const createPlayerRuntime = (
       const frameCount = outputs[0].length;
       const brokeAtMs = options.observeOutputBreak?.(frameCount);
       if (brokeAtMs !== undefined && sounding) {
-        muted = true;
+        lost = true;
+        core.loseOutput();
         // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the output stood while the song played
         port.methods.outputBroke({ sinceMs: brokeAtMs });
       }
@@ -282,16 +292,10 @@ export const createPlayerRuntime = (
       );
       post();
       sounding = rolling;
-      muted &&= rolling;
       if (rolling) {
         core.end();
         core.play(outputs, frameCount);
         post();
-      }
-      if (muted) {
-        for (let channel = 0; channel < outputs.length; channel += 1) {
-          outputs[channel].fill(0);
-        }
       }
     },
   };

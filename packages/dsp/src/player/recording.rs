@@ -33,6 +33,10 @@ pub struct Placement {
     pub input_latency: f64,
 }
 
+fn digital_silence(channel: &[f32]) -> bool {
+    channel.iter().all(|sample| *sample == 0.0)
+}
+
 #[derive(Clone, Copy)]
 enum Heard<'input> {
     Mono(&'input [f32]),
@@ -50,11 +54,16 @@ impl<'input> Input<'input> {
     }
 
     #[must_use]
-    pub const fn stereo(left: &'input [f32], right: &'input [f32]) -> Option<Self> {
+    pub fn stereo(left: &'input [f32], right: &'input [f32]) -> Option<Self> {
         if left.len() != right.len() {
             return None;
         }
-        Some(Self(Heard::Stereo(left, right)))
+        let heard = match (digital_silence(left), digital_silence(right)) {
+            (false, true) => Heard::Mono(left),
+            (true, false) => Heard::Mono(right),
+            _ => Heard::Stereo(left, right),
+        };
+        Some(Self(heard))
     }
 
     #[must_use]

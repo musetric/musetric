@@ -1,26 +1,23 @@
-import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import { nativeEngineChosen } from '../native/bridge.js';
 import { type EngineAudioSession } from './engineAudioSession.js';
 import { createEngineDevices } from './engineDevices.js';
 import { keepOutputWhileListening } from './listeningOutput.js';
-import { type CapturedChunkListener } from './timedMicrophone.js';
-import { createWebAudioSession } from './web.js';
+import {
+  createWebAudioSession,
+  type CreateWebAudioSessionOptions,
+} from './web.js';
 
 const openEngineAudioSession = (
-  getContext: () => AudioContext,
-  outputClock: EngineOutputClock,
-  onCaptured: CapturedChunkListener,
+  options: CreateWebAudioSessionOptions,
 ): EngineAudioSession => {
-  const web = createWebAudioSession(getContext, outputClock, onCaptured);
+  const web = createWebAudioSession(options);
   return nativeEngineChosen() ? createEngineDevices(web) : web;
 };
 
 export const createEngineAudioSession = (
-  getContext: () => AudioContext,
-  outputClock: EngineOutputClock,
-  onCaptured: CapturedChunkListener,
+  options: CreateWebAudioSessionOptions,
 ): EngineAudioSession =>
   keepOutputWhileListening(
-    openEngineAudioSession(getContext, outputClock, onCaptured),
-    outputClock,
+    openEngineAudioSession(options),
+    options.outputClock,
   );

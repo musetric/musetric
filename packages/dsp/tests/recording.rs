@@ -2,7 +2,7 @@
 mod tests {
     use std::{
         collections::VecDeque,
-        f64::consts::{PI, SQRT_2, TAU},
+        f64::consts::{FRAC_1_SQRT_2, PI, SQRT_2, TAU},
         mem,
         ops::Range,
     };
@@ -35,6 +35,7 @@ mod tests {
     const AROUND: usize = 2_048;
     const LANDING: f64 = 48_000.0;
     const PRESSES: [f64; 5] = [0.13, 0.3, 0.21, 0.37, 0.17];
+    const LEVEL_TOLERANCE: f64 = 0.05;
 
     #[derive(Clone, Copy)]
     struct Rejoin {
@@ -82,6 +83,15 @@ mod tests {
         }
     }
 
+    #[derive(Clone, Copy)]
+    enum Channels {
+        Mono,
+        SilentSecond,
+        SilentFirst,
+        Copied,
+        Stereo(Tone),
+    }
+
     struct Run {
         from: f64,
         sung: Vec<f64>,
@@ -124,6 +134,7 @@ mod tests {
         tapped: Option<Tap>,
         lift: f32,
         tone: Option<Tone>,
+        channels: Channels,
         passes_begun: usize,
         passes_ended: Vec<bool>,
         cursor: f64,
@@ -166,6 +177,7 @@ mod tests {
                 tapped: None,
                 lift: 0.0,
                 tone: None,
+                channels: Channels::Mono,
                 passes_begun: 0,
                 passes_ended: Vec::new(),
                 cursor: 0.0,
@@ -258,12 +270,31 @@ mod tests {
                 .collect()
         }
 
+        fn pair(&self, voice: &[f32]) -> Option<(Vec<f32>, Vec<f32>)> {
+            let silence = vec![0.0; voice.len()];
+            match self.channels {
+                Channels::Mono => None,
+                Channels::SilentSecond => Some((voice.to_vec(), silence)),
+                Channels::SilentFirst => Some((silence, voice.to_vec())),
+                Channels::Copied => Some((voice.to_vec(), voice.to_vec())),
+                Channels::Stereo(second) => {
+                    let sung = (0..voice.len())
+                        .map(|frame| second.sample(self.at + to_frames(frame)))
+                        .collect();
+                    Some((voice.to_vec(), sung))
+                }
+            }
+        }
+
         fn pass(&mut self, quanta: usize) {
             for _ in 0..quanta {
                 let voice = self.sing();
-                let begun = self
-                    .player
-                    .begin_quantum(self.at, QUANTUM, Some(Input::mono(&voice)));
+                let pair = self.pair(&voice);
+                let input = match &pair {
+                    Some((left, right)) => Input::stereo(left, right).expect("the channels match"),
+                    None => Input::mono(&voice),
+                };
+                let begun = self.player.begin_quantum(self.at, QUANTUM, Some(input));
                 let rolls = begun.is_some();
                 self.render(begun);
                 self.read();
@@ -500,12 +531,16 @@ mod tests {
         libm::sqrt(power / to_frames(voice.len()))
     }
 
+    fn against_the_tone(loudness: f64) -> f64 {
+        20.0 * libm::log10(loudness * SQRT_2 / AMPLITUDE)
+    }
+
     fn deepest_dip(voice: &[f64], starts: Range<usize>, period: usize) -> f64 {
         let quietest = voice[starts.start..starts.end + period]
             .windows(period)
             .map(loudness)
             .fold(f64::INFINITY, f64::min);
-        20.0 * libm::log10(quietest * SQRT_2 / AMPLITUDE)
+        against_the_tone(quietest)
     }
 
     fn around(join: usize) -> Range<usize> {
@@ -600,6 +635,44 @@ mod tests {
         let out = steepest_step(&before[before.len() - 2 * fade..]);
         let into = steepest_step(&after[..2 * fade]);
         assert!(out <= own && into <= own, "{out} and {into} against {own}");
+    }
+
+    fn level_of_a_take(channels: Channels) -> f64 {
+        let mut singer = Singer::singing(Tone::steady(NOTE));
+        singer.channels = channels;
+        singer.pass(200);
+        singer.end_take();
+        assert_eq!(singer.runs.len(), 1, "the take goes on");
+        let voice = singer.voice();
+        let fade = fade_frames();
+        against_the_tone(loudness(&voice[2 * fade..voice.len() - 2 * fade]))
+    }
+
+    fn expect_level(channels: Channels, expected: f64, why: &str) {
+        let level = level_of_a_take(channels);
+        assert!(
+            (level - expected).abs() < LEVEL_TOLERANCE,
+            "{why}: the take is at {level} dB against {expected} dB"
+        );
+    }
+
+    #[test]
+    fn keeps_the_level_of_a_voice_heard_in_one_channel() {
+        expect_level(Channels::Mono, 0.0, "a mono input");
+        expect_level(Channels::SilentSecond, 0.0, "a silent second channel");
+        expect_level(Channels::SilentFirst, 0.0, "a silent first channel");
+    }
+
+    #[test]
+    fn keeps_the_level_of_a_voice_copied_into_both_channels() {
+        expect_level(Channels::Copied, 0.0, "a copied channel");
+    }
+
+    #[test]
+    fn records_a_stereo_input_as_the_average_of_its_channels() {
+        let second = Tone::steady(LOW_NOTE);
+        let average = 20.0 * libm::log10(FRAC_1_SQRT_2);
+        expect_level(Channels::Stereo(second), average, "two voices");
     }
 
     #[test]

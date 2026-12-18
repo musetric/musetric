@@ -71,7 +71,7 @@ export const createEngineMicrophoneAccess = (
 
   const ask = async () => {
     asking ??= audioSession
-      .askMicrophoneAccess()
+      .askMicrophoneAccess({ deviceId: store.get().microphoneDeviceId })
       .catch((error: unknown) => {
         console.error('Failed to ask for the microphone', error);
         return undefined;
