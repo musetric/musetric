@@ -82,6 +82,7 @@ export const initialEngineState: EngineStoreState = {
   calibrationSkippedPairKeys: [],
   microphoneAccess: { status: 'unasked' },
   microphoneAccessBoxOpen: false,
+  microphonePreparing: false,
   inputLevel: 0,
   recordingGain: 1,
   monitoring: { status: 'off' },

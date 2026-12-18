@@ -18,6 +18,7 @@ import { PlayerFailedNotice } from './player/PlayerFailedNotice.js';
 import { ProjectContent } from './ProjectContent/index.js';
 import { ProjectLayout } from './ProjectPageLayout.js';
 import { RealtimeNotice } from './RealtimeNotice.js';
+import { MicrophonePreparingNotice } from './recording/MicrophonePreparingNotice.js';
 import { RecordingDeleteDialog } from './recording/RecordingDeleteDialog.js';
 import { RecordingListPicker } from './recording/RecordingListPicker.js';
 import { subscribeTakeInterruptions } from './recording/subscribeTakeInterruptions.js';
@@ -84,6 +85,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
       >
         <Stack sx={{ gap: 1 }}>
           <RealtimeNotice />
+          <MicrophonePreparingNotice />
           {takeEndedInBackground && <TakeBackgroundNotice />}
           {takeRefused && <TakeRefusedNotice />}
           {takeLost && <TakeLostNotice />}

@@ -36,6 +36,7 @@ type RecordingSession = Required<TakeRequest> & {
   initializePromise: Promise<void>;
   stopPromise?: Promise<void>;
   stopRequested: boolean;
+  stopped: PromiseWithResolvers<void>;
   started: boolean;
   finishTake?: () => Promise<void>;
   microphone?: EngineMicrophone;
@@ -74,6 +75,11 @@ export const createEngineRecorder = (
   let currentSession: RecordingSession | undefined = undefined;
 
   const isStopRequested = (session: RecordingSession) => session.stopRequested;
+
+  const requestStop = (session: RecordingSession) => {
+    session.stopRequested = true;
+    session.stopped.resolve();
+  };
 
   const settleTry = async (session: RecordingSession) => {
     if (!session.pass) {
@@ -141,7 +147,7 @@ export const createEngineRecorder = (
     session: RecordingSession,
     keepPlaying: boolean,
   ) => {
-    session.stopRequested = true;
+    requestStop(session);
     try {
       try {
         await session.initializePromise;
@@ -186,6 +192,7 @@ export const createEngineRecorder = (
       }
       const { microphone, devices } = opened;
 
+      await Promise.race([microphone.whenSettled?.(), session.stopped.promise]);
       await outputClock.whenSettled();
       await microphone.whenInputLatencyMeasured();
       if (isStopRequested(session)) {
@@ -265,6 +272,7 @@ export const createEngineRecorder = (
     tempoRatio: store.get().tempoRatio,
     initializePromise: Promise.resolve(),
     stopRequested: false,
+    stopped: Promise.withResolvers<void>(),
     started: false,
   });
 
@@ -295,7 +303,7 @@ export const createEngineRecorder = (
     },
     cancel: () => {
       if (currentSession && !currentSession.started) {
-        currentSession.stopRequested = true;
+        requestStop(currentSession);
       }
     },
     stop: async () => {

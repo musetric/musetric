@@ -174,6 +174,7 @@ export const createEngineCalibration = (
     try {
       await outputClock.wake();
       await outputClock.whenSettled();
+      await microphone.whenSettled?.();
 
       const result = await measureRecordingLatency({
         audio,

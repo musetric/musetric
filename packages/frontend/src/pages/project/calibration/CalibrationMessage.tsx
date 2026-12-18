@@ -23,7 +23,15 @@ type Message = {
 const useListeningMessage = (texts: CalibrationTexts): Message => {
   const { t } = useTranslation();
   const clicks = useEngineStore((state) => state.calibrationClicks);
+  const preparing = useEngineStore((state) => state.microphonePreparing);
   const last = getLastJudgedClick(clicks);
+  if (preparing) {
+    return {
+      headline: t('pages.project.calibration.listening.preparing'),
+      body: texts.hold,
+      color: 'text.primary',
+    };
+  }
   if (!last) {
     return {
       headline: t('pages.project.calibration.listening.ready'),
