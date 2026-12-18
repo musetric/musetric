@@ -2,6 +2,8 @@ import { createMicrophoneAudioConstraints } from '@musetric/audio/recording';
 import { setAudioSessionType } from './engineAudioSession.js';
 import { type OpeningSettle, settleOpening } from './openingSettle.js';
 
+const idleMs = 180_000;
+
 const readListedInput = async (deviceId: string | undefined) => {
   if (!deviceId) {
     return undefined;
@@ -15,14 +17,6 @@ const readListedInput = async (deviceId: string | undefined) => {
   return listed ? deviceId : undefined;
 };
 
-export type HeldMicrophoneUse = {
-  stream: MediaStream;
-  track: MediaStreamTrack;
-  whenSettled: () => Promise<void>;
-  whenLost: () => Promise<string>;
-  release: () => void;
-};
-
 type Holding = {
   deviceId?: string;
   stream: MediaStream;
@@ -32,6 +26,14 @@ type Holding = {
   settle: OpeningSettle;
   whenLost: () => Promise<string>;
   drop: (reason: string) => void;
+};
+
+export type HeldMicrophoneUse = {
+  stream: MediaStream;
+  track: MediaStreamTrack;
+  whenSettled: () => Promise<void>;
+  whenLost: () => Promise<string>;
+  release: () => void;
 };
 
 export type HeldMicrophone = {
@@ -53,6 +55,7 @@ export const createHeldMicrophone = (
   let preparing = false;
   let keepers = 0;
   let watching = false;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined = undefined;
   let turn: Promise<unknown> = Promise.resolve();
 
   const follow = () => {
@@ -78,10 +81,21 @@ export const createHeldMicrophone = (
   };
 
   const dropIdle = () => {
-    const kept = keepers > 0 && document.visibilityState === 'visible';
-    if (holding && holding.uses === 0 && !kept) {
-      forget(holding, 'The page no longer holds the microphone');
+    clearTimeout(idleTimer);
+    idleTimer = undefined;
+    const held = holding;
+    if (!held || held.uses > 0) {
+      return;
     }
+    if (keepers === 0 || document.visibilityState !== 'visible') {
+      forget(held, 'The page no longer holds the microphone');
+      return;
+    }
+    idleTimer = setTimeout(() => {
+      if (held.uses === 0) {
+        forget(held, 'The microphone was not used for a while');
+      }
+    }, idleMs);
   };
 
   const open = async (deviceId: string | undefined): Promise<Holding> => {
@@ -154,6 +168,8 @@ export const createHeldMicrophone = (
     use: async (deviceId) => {
       const next = turn.then(async () => {
         const held = await hold(await readListedInput(deviceId));
+        clearTimeout(idleTimer);
+        idleTimer = undefined;
         held.uses += 1;
         let released = false;
         return {
