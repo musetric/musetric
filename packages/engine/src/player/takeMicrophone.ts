@@ -59,23 +59,3 @@ export const openTakeMicrophone = async (
     throw error;
   }
 };
-
-type EndTakeOnLossOptions = {
-  store: Store<EngineState>;
-  microphone: EngineMicrophone;
-  isCurrent: () => boolean;
-  stop: () => Promise<void>;
-};
-
-export const endTakeOnLoss = (options: EndTakeOnLossOptions) => {
-  const { store, microphone, isCurrent, stop } = options;
-  void microphone.whenLost?.().then(async () => {
-    if (!isCurrent()) {
-      return;
-    }
-    store.update((draft) => {
-      draft.takeRefusal = 'microphone';
-    });
-    await stop();
-  });
-};

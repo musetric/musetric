@@ -251,8 +251,10 @@ opening that the system refuses sets the state and opens nothing, and one that
 succeeds sets it to allowed.
 A microphone that the engine loses is told by the bridge's `microphoneLost`, and in a
 browser by the end of its track, which the browser ends when the site's permission is
-taken back or the device leaves. A take whose microphone is lost ends and is kept, with
-the refusal `microphone`, which also reads the access again. The
+taken back or the device leaves. A take whose microphone is lost stops with the song and
+is kept, with the refusal `microphone`, which also reads the access again. In the apps the
+host cuts it and pauses the song; in a browser the worklet's input, which has no host,
+refuses its recording stream through the project, and the player stops as for Stop. The
 calibration's preview opens one again, as it does when the device or the output changes.
 When the microphone it opened again is lost within 10 s, it shows its error instead, since
 a device that keeps failing would be opened over and over; 10 s is longer than the 3 s the

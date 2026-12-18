@@ -20,7 +20,7 @@ import { type EnginePlayback } from './playback.js';
 import { type EnginePosition } from './position.js';
 import { playPressed, type Press } from './pressPlay.js';
 import { type EngineSeeks } from './seeks.js';
-import { endTakeOnLoss, openTakeMicrophone } from './takeMicrophone.js';
+import { openTakeMicrophone } from './takeMicrophone.js';
 import { tellUnrecordedTake } from './unrecordedTake.js';
 
 type TakeRequest = {
@@ -222,15 +222,9 @@ export const createEngineRecorder = (
           octave: state.voiceOctave,
           pass: session.pass,
         },
-        { project: getProject(), playback: getEnginePlayback() },
+        { project: getProject(), playback: getEnginePlayback(), microphone },
       );
       session.started = true;
-      endTakeOnLoss({
-        store,
-        microphone,
-        isCurrent: () => currentSession === session,
-        stop: async () => requestSessionStop(session, false),
-      });
 
       session.unsubscribePlayback = store.subscribe(isPlaying, (playing) => {
         if (!playing && currentSession === session) {

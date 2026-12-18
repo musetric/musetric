@@ -244,7 +244,12 @@ export const createEngine = (): Engine => {
         store.update((state) => {
           state.takeRefusal = reason;
         });
-        if (streaming) {
+        if (!streaming) {
+          return;
+        }
+        if (reason === 'microphone') {
+          void ref.player.stop();
+        } else {
           void ref.player.stopRecording();
         }
       },

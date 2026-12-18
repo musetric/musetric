@@ -1,5 +1,6 @@
 import { PlayerCommandKind } from '@musetric/dsp/stretch';
 import { describe, expect, it } from 'vitest';
+import { type EngineMicrophone } from '../../audioSession/engineAudioSession.js';
 import { type TakeStart } from '../../player/input.js';
 import { type EngineProject } from '../../project/index.js';
 import {
@@ -81,6 +82,7 @@ const createTries = (refusal?: Error) => {
       startRecording: () => undefined,
       flushRecording: async () => Promise.resolve(1),
     },
+    microphone: fake<EngineMicrophone>({}),
   };
   return {
     input,
@@ -143,6 +145,7 @@ const createStage = (refusal?: Error) => {
         return Promise.resolve(1);
       },
     },
+    microphone: fake<EngineMicrophone>({}),
   };
   return {
     start: async (changes: Partial<TakeStart> = {}) =>
