@@ -1,5 +1,7 @@
 import { type MicrophoneAccess, type MicrophoneBlocker } from '../state.js';
 import { type DesktopSystem, readDesktopSystem } from './desktopSystem.js';
+import { type EngineMicrophoneRequest } from './engineAudioSession.js';
+import { type HeldMicrophone } from './heldMicrophone.js';
 
 const windowsSettings = 'ms-settings:privacy-microphone';
 const macSettings =
@@ -61,14 +63,13 @@ export const readWebMicrophoneAccess = async (): Promise<
   return permission && accessOfPermission[permission.state];
 };
 
-export const askWebMicrophoneAccess = async (): Promise<
-  MicrophoneAccess | undefined
-> => {
+export const askWebMicrophoneAccess = async (
+  held: HeldMicrophone,
+  request: EngineMicrophoneRequest,
+): Promise<MicrophoneAccess | undefined> => {
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    for (const track of stream.getTracks()) {
-      track.stop();
-    }
+    const use = await held.use(request.deviceId);
+    use.release();
     return { status: 'allowed' };
   } catch (error) {
     const blocker = readWebMicrophoneRefusal(error);

@@ -35,6 +35,7 @@ import {
 import { createEngineSeeks, type EngineSeeks } from './player/seeks.js';
 import { createStretchCompiler } from './player/stretchModule.js';
 import { createEngineProject, type EngineProject } from './project/index.js';
+import { keepMicrophoneWhileMounted } from './project/keepMicrophone.js';
 import {
   type EngineFeature,
   type EngineOpened,
@@ -135,11 +136,16 @@ export const createEngine = (): Engine => {
   const capturedTap = measure ? createCapturedTap() : undefined;
   const protocolTap = measure ? createProtocolTap() : undefined;
   const captured = createCapturedListener(capturedTap);
-  const systemSession = createEngineAudioSession(
+  const systemSession = createEngineAudioSession({
     getContext,
     outputClock,
-    captured.onCaptured,
-  );
+    onCaptured: captured.onCaptured,
+    onPreparing: (preparing) => {
+      store.update((state) => {
+        state.microphonePreparing = preparing;
+      });
+    },
+  });
   const audioSession =
     parts.hearThroughEngine?.(systemSession, captured.onCaptured) ??
     systemSession;
@@ -222,48 +228,51 @@ export const createEngine = (): Engine => {
     spectrogram,
     waveform: createEngineWaveform(store),
     view: createEngineView(store),
-    project: createEngineProject({
-      compileStretch,
-      store,
-      sampleRate,
-      spectrogramPort: spectrogramChannel.port1,
-      onRecordingPeaksChanged: (message) => {
-        ref.waveform.applyRecordingPeakPatch(message);
-      },
-      onRecordingsChanged: (recordings) => {
-        store.update((state) => {
-          state.recordings = recordings;
-        });
-      },
-      onRecordingContentChanged: (recordingId) => {
-        if (getActiveRecording(store.get())?.id === recordingId) {
-          ref.waveform.refreshRecording();
-        }
-      },
-      onTakeRefused: (reason, streaming) => {
-        store.update((state) => {
-          state.takeRefusal = reason;
-        });
-        if (!streaming) {
-          return;
-        }
-        if (reason === 'microphone') {
+    project: keepMicrophoneWhileMounted(
+      createEngineProject({
+        compileStretch,
+        store,
+        sampleRate,
+        spectrogramPort: spectrogramChannel.port1,
+        onRecordingPeaksChanged: (message) => {
+          ref.waveform.applyRecordingPeakPatch(message);
+        },
+        onRecordingsChanged: (recordings) => {
+          store.update((state) => {
+            state.recordings = recordings;
+          });
+        },
+        onRecordingContentChanged: (recordingId) => {
+          if (getActiveRecording(store.get())?.id === recordingId) {
+            ref.waveform.refreshRecording();
+          }
+        },
+        onTakeRefused: (reason, streaming) => {
+          store.update((state) => {
+            state.takeRefusal = reason;
+          });
+          if (!streaming) {
+            return;
+          }
+          if (reason === 'microphone') {
+            void ref.player.stop();
+          } else {
+            void ref.player.stopRecording();
+          }
+        },
+        onRunMoved: (run, shift) => {
+          ref.player.moveRun(run, shift);
+        },
+        onRealtimeLost: () => {
           void ref.player.stop();
-        } else {
-          void ref.player.stopRecording();
-        }
-      },
-      onRunMoved: (run, shift) => {
-        ref.player.moveRun(run, shift);
-      },
-      onRealtimeLost: () => {
-        void ref.player.stop();
-      },
-      onUnmounted: () => {
-        ref.player.setRange(undefined);
-        void ref.player.recover();
-      },
-    }),
+        },
+        onUnmounted: () => {
+          ref.player.setRange(undefined);
+          void ref.player.recover();
+        },
+      }),
+      audioSession,
+    ),
     player: createEnginePlayer({
       openAudioThread: parts.createAudioThread(audioOutput, compileStretch),
       audioOutput,
