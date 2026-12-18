@@ -52,7 +52,7 @@ export const createHeldMicrophone = (
   };
 
   const fits = (held: Holding, deviceId: string | undefined) =>
-    deviceId === undefined ||
+    !deviceId ||
     deviceId === held.deviceId ||
     deviceId === held.track.getSettings().deviceId;
 
@@ -83,7 +83,7 @@ export const createHeldMicrophone = (
     const lost = Promise.withResolvers<string>();
     const settle = settleOpening(getContext);
     const held: Holding = {
-      deviceId,
+      deviceId: deviceId || undefined,
       stream,
       track,
       uses: 0,
