@@ -91,6 +91,7 @@ mod tests {
         lost: f64,
         stood: Option<i64>,
         rested: bool,
+        moved: bool,
         samples: Vec<f32>,
         written: Vec<f64>,
     }
@@ -191,6 +192,16 @@ mod tests {
                 failure.report(*code);
             }
             at
+        }
+
+        fn move_output(&self) -> f64 {
+            let last = locked(&self.streams).last().map(Arc::clone);
+            let stream = last.expect("an output is open");
+            locked(&stream).moved = true;
+            wait_until("the moved output closes", || {
+                locked(&stream).lost.is_finite()
+            });
+            locked(&stream).lost
         }
 
         fn stand_untold(&self) -> f64 {
@@ -298,6 +309,7 @@ mod tests {
                 lost: f64::INFINITY,
                 stood: None,
                 rested: false,
+                moved: false,
                 samples: Vec::new(),
                 written: Vec::new(),
             }));
@@ -357,6 +369,10 @@ mod tests {
             } else {
                 OutputChange::Unknown
             }
+        }
+
+        fn moved(&self) -> Option<String> {
+            locked(&self.heard).moved.then(|| "moved".to_owned())
         }
 
         fn granted(&self) -> &Granted {
@@ -854,6 +870,13 @@ mod tests {
     fn keeps_the_cursor_with_the_sound_on_an_output_that_stood_untold_before_another_took_over() {
         *locked(&Untold::stage().change) = OutputChange::TakenOver;
         follow_the_cursor_over::<Untold>(DELAY, 9.0 * DELAY, Stage::stand_untold);
+    }
+
+    scene!(Moved);
+
+    #[test]
+    fn keeps_the_cursor_with_the_sound_on_the_output_the_system_moved_the_stream_to() {
+        follow_the_cursor_over::<Moved>(9.0 * DELAY, DELAY, Stage::move_output);
     }
 
     scene!(Overtaken);

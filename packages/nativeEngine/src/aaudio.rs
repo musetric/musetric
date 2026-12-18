@@ -397,6 +397,14 @@ impl Output for AAudio {
         }
     }
 
+    fn moved(&self) -> Option<String> {
+        let opened = self.opened_device()?;
+        let now = unsafe { sys::AAudioStream_getDeviceId(self.stream) };
+        let known = now != sys::AAUDIO_UNSPECIFIED.cast_signed();
+        (known && now != opened)
+            .then(|| format!("the system moved the stream from the output {opened} to {now}"))
+    }
+
     fn granted(&self) -> &Granted {
         &self.granted
     }
