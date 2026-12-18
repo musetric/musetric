@@ -268,6 +268,9 @@ impl<O: Output> Stream<O> {
         if let Some(Told { code, .. }) = told {
             return Some(O::describe_failure(*code));
         }
+        if let Some(moved) = self.output.moved() {
+            return Some(moved);
+        }
         let stopped = self.progress.stopped()?;
         Some(format!("{} {stopped}", self.output.granted().path))
     }

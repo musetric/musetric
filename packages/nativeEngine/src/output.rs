@@ -348,6 +348,11 @@ pub trait Output: Sized {
         OutputChange::Unknown
     }
 
+    #[must_use]
+    fn moved(&self) -> Option<String> {
+        None
+    }
+
     fn granted(&self) -> &Granted;
 
     fn position(&self) -> Option<Position>;
