@@ -87,8 +87,12 @@ export const createHeldMicrophone = (
     if (!held || held.uses > 0) {
       return;
     }
-    if (keepers === 0 || document.visibilityState !== 'visible') {
-      forget(held, 'The page no longer holds the microphone');
+    if (keepers === 0) {
+      forget(held, 'No project holds the microphone');
+      return;
+    }
+    if (document.visibilityState !== 'visible') {
+      forget(held, 'The page is hidden');
       return;
     }
     idleTimer = setTimeout(() => {
@@ -122,6 +126,7 @@ export const createHeldMicrophone = (
           return;
         }
         held.dropped = true;
+        console.info('The page let the microphone go:', reason);
         settle.stop();
         for (const each of stream.getTracks()) {
           each.stop();
@@ -150,6 +155,9 @@ export const createHeldMicrophone = (
     if (!watching) {
       watching = true;
       document.addEventListener('visibilitychange', dropIdle);
+      window.addEventListener('pagehide', (event) => {
+        console.info('The page is left, kept by the browser:', event.persisted);
+      });
     }
     opening = true;
     follow();
