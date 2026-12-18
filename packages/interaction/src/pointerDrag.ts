@@ -93,6 +93,15 @@ export const createPointerDrag = (
     },
     options,
   );
+  element.addEventListener(
+    'touchmove',
+    (event) => {
+      if (session && !isControlPress(element, event)) {
+        event.preventDefault();
+      }
+    },
+    { ...options, passive: false },
+  );
   element.style.touchAction = 'none';
   element.style.userSelect = 'none';
 

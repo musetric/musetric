@@ -20,7 +20,7 @@ export const useSpectrogramGesture = (
     if (!element) return;
 
     const { sampleRate } = engine.opened;
-    const freeze = createInteractionFreeze();
+    const freeze = createInteractionFreeze('spectrogramVisualization');
     let requestedFrameIndex = Math.round(engine.position.read());
 
     const context: SpectrogramGestureContext = {
@@ -69,6 +69,9 @@ export const useSpectrogramGesture = (
         if (freeze.freeze()) {
           requestedFrameIndex = Math.round(engine.position.read());
         }
+      },
+      glide: (end) => {
+        freeze.glide(end);
       },
       onLimit: () => {
         playHaptic('detent');

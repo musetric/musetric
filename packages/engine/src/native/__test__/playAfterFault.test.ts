@@ -142,6 +142,7 @@ const createFaulted = async () => {
     },
     onStopSent: () => undefined,
     onSoundGap: () => undefined,
+    onLead: () => undefined,
     rebuildOutput: silent,
     onOutputBroke: () => undefined,
   });

@@ -18,6 +18,7 @@ export type InertiaRunnerHandlers<Axis extends string> = {
 export type InertiaRunner<Axis extends string> = {
   start: (velocity: number, axis: Axis, time: number) => void;
   stop: (notifyEnd: boolean) => void;
+  readDistance: () => number;
 };
 
 export const createInertiaRunner = <Axis extends string>(
@@ -40,19 +41,12 @@ export const createInertiaRunner = <Axis extends string>(
     }
 
     const step: InertialDragInertiaStep = physics.advanceInertia(state, time);
-    if (step.done) {
-      frame = undefined;
-      clear();
-      handlers.onEnd();
-      return;
-    }
-
     const stopped = handlers.onUpdate({
       axis,
       delta: step.delta,
       velocity: step.velocity,
     });
-    if (stopped) {
+    if (stopped || step.done) {
       frame = undefined;
       clear();
       handlers.onEnd();
@@ -77,6 +71,8 @@ export const createInertiaRunner = <Axis extends string>(
       axis = nextAxis;
       frame = requestAnimationFrame(runFrame);
     },
+    readDistance: () =>
+      state === undefined ? 0 : physics.readInertiaDistance(state),
     stop: (notifyEnd) => {
       if (frame !== undefined) {
         cancelAnimationFrame(frame);

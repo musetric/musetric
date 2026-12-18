@@ -124,6 +124,11 @@ export const createCursorStage = async (
         spectrogramPlayhead.followGap(gap);
       });
     },
+    onLead: (frames) => {
+      threads.post('page', 'worker', () => {
+        spectrogramPlayhead.lead(frames);
+      });
+    },
     onOutputBroke: noop,
     rebuildOutput: silent,
   });
@@ -179,7 +184,7 @@ export const createCursorStage = async (
       nextFrameMs += pageFrameMs;
       spectrogram.push({
         atMs: nowMs,
-        frameIndex: spectrogramPlayhead.readFrameIndex(),
+        frameIndex: spectrogramPlayhead.readShownFrameIndex(),
       });
     }
     if (pageRuns && (frameDue || blockedUntilMs === nowMs)) {
