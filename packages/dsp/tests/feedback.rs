@@ -369,9 +369,10 @@ mod tests {
             assert_eq!(played, probe(RATE, frames));
             if frames == PROBE_FRAMES {
                 let octaves = [100.0, 800.0, 6_000.0].map(|lowest| octave_db(&played, lowest));
-                for octave in octaves {
-                    assert!((octave - octaves[1]).abs() < 2.5, "{octaves:?}");
-                }
+                let even = octaves
+                    .iter()
+                    .all(|octave| (octave - octaves[1]).abs() < 2.5);
+                assert!(even, "{octaves:?}");
             }
             let peak = played
                 .iter()
