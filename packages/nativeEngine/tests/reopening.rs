@@ -620,9 +620,10 @@ mod tests {
 
         fn stand_told(&self, since: f64) -> Option<f64> {
             let clocks = locked(&self.clocks);
+            let read_since = |clock: &Clock| read_ms(clock) >= since;
             let told = clocks
                 .iter()
-                .find(|(at, clock)| *at >= since && clock.stand.is_some());
+                .find(|(at, clock)| *at >= since && clock.stand.is_some() && read_since(clock));
             told.map(|(at, _)| *at)
         }
 
