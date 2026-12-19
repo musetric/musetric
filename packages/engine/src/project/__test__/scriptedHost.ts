@@ -6,11 +6,17 @@ type HostMessage = {
   sessionId?: string;
   recordingId?: number;
   tap?: unknown;
+  voice?: boolean;
 };
 
 export const readMessageType = (message: string): string => {
   const event: HostMessage = JSON.parse(message);
   return event.type;
+};
+
+export const readVoiceAsk = (message: string): HostMessage[] => {
+  const event: HostMessage = JSON.parse(message);
+  return event.type === 'recording.voice' ? [event] : [];
 };
 
 export const readFinishTap = (message: string): unknown[] => {
