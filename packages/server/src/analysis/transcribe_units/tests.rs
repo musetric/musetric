@@ -4,7 +4,7 @@
 )]
 use std::sync::Arc;
 
-use musetric_gpu::UnitSession;
+use musetric_gpu::{ExecutorFailure, ExecutorSessionOptions, UnitSession};
 use reqwest::{Client, StatusCode};
 use serde_json::{Value, json};
 use tokio::time::{Duration, timeout};
@@ -12,7 +12,7 @@ use tokio::time::{Duration, timeout};
 use super::{
     ChunkRange, Plan, Restored, Span, StartPass, TranscribeState, TranscribeUnits, restore_state,
 };
-use crate::test_workspace::{UnitHost, Workspace, get_unit_window};
+use crate::test_workspace::{FakePage, UnitHost, Workspace, get_unit_window};
 
 const ANSWER: Duration = Duration::from_secs(5);
 const ATTEMPT: &str = "attempt-1";
@@ -265,6 +265,42 @@ async fn accepts_words_replacements_and_the_final_result() {
     assert_eq!(restored.replaced.len(), 1);
     assert_eq!(restored.words[0][0].text, "hi");
     assert_eq!(restored.result, Some(final_result));
+    host.close().await;
+}
+
+#[tokio::test]
+async fn reloads_the_page_whose_unit_it_refuses() {
+    let workspace = Workspace::new();
+    let units = units_for(&workspace, TranscribeState::default());
+    units
+        .register(ATTEMPT)
+        .expect("the attempt should register");
+    let host = workspace.start_executor().await;
+    let mut page = FakePage::attach(&host).await;
+    let session = host.open(ExecutorSessionOptions {
+        label: "Fixture transcription".to_owned(),
+        require_shader_f16: false,
+        on_phase: Arc::new(|_| {}),
+        units: Some(units as Arc<dyn UnitSession>),
+    });
+    session
+        .wait_ready()
+        .await
+        .expect("the page should be ready");
+    let ticket = session
+        .send_job("musetricTranscribe", &json!({}))
+        .expect("the job should be sent");
+    let job_id = page.take_job().await;
+
+    page.say(json!({ "type": "unitDone", "jobId": job_id, "attemptId": "other", "unit": 0 }))
+        .await;
+
+    assert!(matches!(
+        ticket.wait().await,
+        Err(ExecutorFailure::Refused(_))
+    ));
+    assert_eq!(page.heard_until_closed().await, ["reload"]);
+    drop(session);
     host.close().await;
 }
 

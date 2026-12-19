@@ -80,17 +80,42 @@ impl FakePage {
         Self { socket }
     }
 
-    pub(crate) async fn heard_until_closed(&mut self) -> Vec<String> {
-        let mut heard = Vec::new();
+    async fn next_command(&mut self) -> Option<Value> {
         while let Ok(Some(Ok(message))) = timeout(PAGE_SILENCE, self.socket.next()).await {
             let PageMessage::Text(text) = message else {
-                break;
+                return None;
             };
             let command: Value = serde_json::from_str(&text).expect("a command should be json");
-            let kind = command["type"].as_str().unwrap_or_default().to_owned();
-            if kind != "ping" {
-                heard.push(kind);
+            if command["type"] != "ping" {
+                return Some(command);
             }
+        }
+        None
+    }
+
+    pub(crate) async fn take_job(&mut self) -> String {
+        let command = self
+            .next_command()
+            .await
+            .expect("the page should get a job");
+        assert_eq!(command["type"], "job");
+        command["jobId"]
+            .as_str()
+            .expect("a job should have an id")
+            .to_owned()
+    }
+
+    pub(crate) async fn say(&mut self, message: Value) {
+        self.socket
+            .send(PageMessage::Text(Utf8Bytes::from(message.to_string())))
+            .await
+            .expect("the page should speak");
+    }
+
+    pub(crate) async fn heard_until_closed(&mut self) -> Vec<String> {
+        let mut heard = Vec::new();
+        while let Some(command) = self.next_command().await {
+            heard.push(command["type"].as_str().unwrap_or_default().to_owned());
         }
         heard
     }
