@@ -28,6 +28,7 @@ import { TakeBackgroundNotice } from './recording/TakeBackgroundNotice.js';
 import { TakeLostNotice } from './recording/TakeLostNotice.js';
 import { TakeRefusedNotice } from './recording/TakeRefusedNotice.js';
 import { UnsavedTakes } from './recording/UnsavedTakes.js';
+import { VoiceFailedNotice } from './recording/VoiceFailedNotice.js';
 import { RhythmMetronomeSync } from './rhythm/RhythmMetronomeSync.js';
 import { ProjectSettings } from './settings/field/ProjectSettings.js';
 import { subscribeSettingsStore } from './settings/store.js';
@@ -47,6 +48,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
     (state) => state.takeRefusal !== undefined,
   );
   const takeLost = useEngineStore((state) => state.takeLostSeconds > 0);
+  const voiceFailed = useEngineStore((state) => state.voiceFailed);
   const speakerTake = useEngineStore(
     (state) => isRecording(state) && state.voiceLevel.songReachesMicrophone,
   );
@@ -95,6 +97,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
           {takeEndedInBackground && <TakeBackgroundNotice />}
           {takeRefused && <TakeRefusedNotice />}
           {takeLost && <TakeLostNotice />}
+          {voiceFailed && <VoiceFailedNotice />}
           <UnsavedTakes />
           {playerFailed && <PlayerFailedNotice />}
           {calibrationOutputChange && (

@@ -61,6 +61,7 @@ export const initialEngineState: EngineStoreState = {
     motion: 'stopped',
   }),
   takeLostSeconds: 0,
+  voiceFailed: false,
   recordings: [],
   transposeSemitones: 0,
   voiceOctave: 0,
