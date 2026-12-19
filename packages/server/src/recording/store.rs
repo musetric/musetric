@@ -1,7 +1,7 @@
 use std::{collections::HashMap, io, path::Path, sync::Arc};
 
 use musetric_db::{
-    BoxedError, Recording, RecordingAudio, RecordingLayer, RecordingPiece, blob_path,
+    BoxedError, Recording, RecordingAudio, RecordingLayer, RecordingPiece, RecordingRun, blob_path,
 };
 use musetric_dsp::{mix::decibels_to_gain, peaks::WAVE_PEAK_COUNT};
 use tokio::fs::{
@@ -13,6 +13,7 @@ use crate::{
     publish::publish,
     recording::{
         area::StorageFault,
+        beside::keep_runs,
         cross::{PcmCache, cross_runs, end_at_tap, overlaps},
         manifest::{RunTap, TakeManifest, unsaved_recordings, write_manifest},
         plan::{PlannedPiece, base_pieces, fresh_pieces, keep_base, merge_fresh, plan_take},
@@ -55,6 +56,7 @@ impl TakeFormat {
 pub(crate) struct TakeRun {
     pub(crate) blob: StagedBlob,
     pub(crate) piece: RecordingPiece,
+    pub(crate) played: Option<StagedBlob>,
 }
 
 pub(crate) struct FinishedTake<'area> {
@@ -522,12 +524,39 @@ async fn write_planned(
     Ok(())
 }
 
+struct AssembledTake {
+    blobs: Vec<StagedBlob>,
+    pieces: Vec<RecordingPiece>,
+    runs: Vec<RecordingRun>,
+}
+
+fn keep_beside(
+    runs: &[RecordingPiece],
+    unused: &mut HashMap<String, StagedBlob>,
+    mut played: HashMap<String, StagedBlob>,
+    blobs: &mut Vec<StagedBlob>,
+) -> Vec<RecordingRun> {
+    let mut kept = Vec::new();
+    for run in runs {
+        let Some(song) = played.remove(&run.blob_id) else {
+            continue;
+        };
+        blobs.extend(unused.remove(&run.blob_id));
+        kept.push(RecordingRun {
+            piece: run.clone(),
+            played_blob_id: song.blob_id().to_owned(),
+        });
+        blobs.push(song);
+    }
+    kept
+}
+
 async fn assemble_take(
     storage: &Arc<Storage>,
     take: FinishedTake<'_>,
     sample_rate: i64,
     below: &[&RecordingPiece],
-) -> Result<(Vec<StagedBlob>, Vec<RecordingPiece>), BoxedError> {
+) -> Result<AssembledTake, BoxedError> {
     let mut runs: Vec<RecordingPiece> = take.runs.iter().map(|run| run.piece.clone()).collect();
     let mut pcm = PcmCache::new();
     for run in &take.runs {
@@ -549,11 +578,14 @@ async fn assemble_take(
     let below_pcm = load_pcm(storage, below_ids).await?;
     let mut crossed = cross_runs(&runs, &mut pcm, &overlapping, &below_pcm);
     crossed.extend(ended);
-    let mut unused: HashMap<String, StagedBlob> = take
-        .runs
-        .into_iter()
-        .map(|run| (run.piece.blob_id, run.blob))
-        .collect();
+    let mut unused = HashMap::with_capacity(take.runs.len());
+    let mut played = HashMap::new();
+    for run in take.runs {
+        if let Some(song) = run.played {
+            played.insert(run.piece.blob_id.clone(), song);
+        }
+        unused.insert(run.piece.blob_id, run.blob);
+    }
     let mut blobs = Vec::with_capacity(planned.len());
     let mut pieces = Vec::with_capacity(planned.len());
     for plan in &planned {
@@ -581,7 +613,12 @@ async fn assemble_take(
         });
         blobs.push(blob);
     }
-    Ok((blobs, pieces))
+    let beside = keep_beside(&runs, &mut unused, played, &mut blobs);
+    Ok(AssembledTake {
+        blobs,
+        pieces,
+        runs: beside,
+    })
 }
 
 pub(crate) async fn commit_take(
@@ -623,6 +660,10 @@ async fn store_take(
         .as_ref()
         .ok_or(MISSING_RECORDING)?
         .sample_rate;
+    let kept_runs = read_database(storage, move |database| {
+        database.recording_runs(recording_id)
+    })
+    .await?;
     let pieces = present_pieces(storage, stored).await?;
     let below = sounding(&recording, &pieces);
     let base = base_pieces(&pieces);
@@ -662,19 +703,22 @@ async fn store_take(
             song_reaches_microphone: plan.song_reaches_microphone,
         });
     }
-    let (take_blobs, take_pieces) = assemble_take(storage, take, sample_rate, &below).await?;
+    let assembled = assemble_take(storage, take, sample_rate, &below).await?;
     if let Some(mut published) = manifest {
-        published.published = take_pieces
+        published.published = assembled
+            .pieces
             .iter()
             .map(|piece| piece.blob_id.clone())
             .collect();
         write_manifest(area, &published).await?;
     }
-    next.extend(take_pieces);
-    staged.extend(take_blobs);
+    let mut runs = keep_runs(kept_runs, recording.fresh_applied, &next);
+    runs.extend(assembled.runs);
+    next.extend(assembled.pieces);
+    staged.extend(assembled.blobs);
     let committed: Vec<&StagedBlob> = staged.iter().collect();
     publish(storage, &committed, move |writer| {
-        writer.replace_recording_pieces(recording_id, &next, true)
+        writer.replace_recording_pieces(recording_id, (&next, &runs), true)
     })
     .await
 }

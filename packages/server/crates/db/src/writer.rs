@@ -13,9 +13,9 @@ use crate::{
     },
     project::{write_processing_paused, write_project_order, write_project_paused},
     recording::{
-        RecordingAudio, RecordingOutcome, RecordingPiece, delete_recording, insert_recording,
-        write_active_recording, write_fresh_applied, write_recording_audio, write_recording_name,
-        write_recording_pieces,
+        RecordingAudio, RecordingOutcome, RecordingPiece, RecordingRun, delete_recording,
+        insert_recording, write_active_recording, write_fresh_applied, write_recording_audio,
+        write_recording_name, write_recording_pieces, write_recording_runs,
     },
 };
 
@@ -168,11 +168,12 @@ impl Writer {
     pub fn replace_recording_pieces(
         &self,
         recording_id: i64,
-        pieces: &[RecordingPiece],
+        (pieces, runs): (&[RecordingPiece], &[RecordingRun]),
         fresh_applied: bool,
     ) -> Result<(), BoxedError> {
         self.write(|transaction| {
             write_recording_pieces(transaction, recording_id, pieces)?;
+            write_recording_runs(transaction, recording_id, runs)?;
             write_fresh_applied(transaction, recording_id, fresh_applied)
         })
     }

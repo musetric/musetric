@@ -7,6 +7,7 @@ use std::{
 };
 
 use musetric_db::BoxedError;
+use musetric_dsp::render::CHANNELS;
 use tokio::{
     runtime::Handle,
     sync::{
@@ -139,6 +140,7 @@ pub struct HostedTake {
     owner: (i64, MemberId),
     rooms: Arc<Rooms>,
     samples: Option<UnboundedSender<StreamPacket>>,
+    played: Option<UnboundedSender<StreamPacket>>,
     live: Arc<LiveTake>,
     progress: Arc<Progress>,
 }
@@ -152,6 +154,7 @@ impl HostedTake {
     ) -> Self {
         let owner = (project_id, rooms.name_member());
         let (samples, incoming) = unbounded_channel();
+        let (played, heard) = unbounded_channel();
         let progress = Arc::new(Progress::create());
         let live = Arc::new(LiveTake {
             project_id,
@@ -170,6 +173,7 @@ impl HostedTake {
                 ahead: None,
                 closing: rooms.closing(),
             },
+            played: heard,
         };
         let turn = rooms.queue_take(project_id);
         let entered = rooms.enter();
@@ -181,6 +185,7 @@ impl HostedTake {
             owner,
             rooms,
             samples: Some(samples),
+            played: Some(played),
             live,
             progress,
         }
@@ -203,6 +208,16 @@ impl HostedTake {
         }
     }
 
+    pub fn write_played(&self, start_frame: u32, offset: u32, samples: Vec<f32>) {
+        if let Some(sender) = &self.played {
+            let _ = sender.send(StreamPacket {
+                start_frame,
+                offset,
+                samples,
+            });
+        }
+    }
+
     pub fn finish_at(&mut self, tap: Option<TakeTap>) {
         *lock(&self.progress.tap) = tap;
         self.finish();
@@ -210,6 +225,7 @@ impl HostedTake {
 
     pub fn finish(&mut self) {
         self.samples = None;
+        self.played = None;
         self.progress.finished.store(true, Ordering::SeqCst);
         self.rooms.save_session(self.owner.0, self.owner.1);
     }
@@ -238,6 +254,7 @@ struct Recorder {
     live: Arc<LiveTake>,
     progress: Arc<Progress>,
     intake: Intake,
+    played: UnboundedReceiver<StreamPacket>,
 }
 
 impl Recorder {
@@ -304,6 +321,8 @@ impl Recorder {
         self.progress.enter(TakeState::Recording);
         let stored = self.store(&mut take).await;
         self.intake.incoming.close();
+        self.played.close();
+        self.keep_played(&mut take).await;
         let tap = *lock(&self.progress.tap);
         if let Some(found) = tap {
             let _ = take.session.end_at_tap(found).await;
@@ -345,8 +364,28 @@ impl Recorder {
                 .unstored
                 .fetch_sub(chunk.samples.len() as u64, Ordering::Relaxed);
             self.show_peaks(take, &chunk, written).await;
+            self.keep_played(take).await;
         }
         Ok(())
+    }
+
+    async fn keep_played(&mut self, take: &mut Take) {
+        let mut held: Option<StreamPacket> = None;
+        while let Ok(chunk) = self.played.try_recv() {
+            if let Some(longer) = held
+                .as_mut()
+                .filter(|longer| continues_played(longer, &chunk))
+            {
+                longer.samples.extend_from_slice(&chunk.samples);
+                continue;
+            }
+            if let Some(done) = held.replace(chunk) {
+                write_played(take, &done).await;
+            }
+        }
+        if let Some(done) = held {
+            write_played(take, &done).await;
+        }
     }
 
     async fn write(&self, take: &mut Take, chunk: &StreamPacket) -> Result<usize, BoxedError> {
@@ -435,6 +474,20 @@ fn continues(chunk: &StreamPacket, next: &StreamPacket) -> bool {
         && u64::from(next.offset) == u64::from(chunk.offset) + chunk.samples.len() as u64
 }
 
+fn continues_played(chunk: &StreamPacket, next: &StreamPacket) -> bool {
+    let frames = chunk.samples.len() / CHANNELS;
+    next.start_frame == chunk.start_frame
+        && next.offset > 0
+        && u64::from(next.offset) == u64::from(chunk.offset) + frames as u64
+        && frames < STORED_FRAMES
+}
+
+async fn write_played(take: &mut Take, chunk: &StreamPacket) {
+    take.session
+        .write_played(chunk.start_frame, chunk.offset, &chunk.samples)
+        .await;
+}
+
 fn lock<Value>(shared: &Mutex<Value>) -> MutexGuard<'_, Value> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -451,7 +504,7 @@ mod tests {
     };
 
     use axum::extract::ws::Message;
-    use musetric_db::{RecordingLayer, RecordingPiece, blob_path};
+    use musetric_db::{RecordingLayer, RecordingPiece, RecordingRun, blob_path};
     use musetric_dsp::join::FADE;
     use serde_json::Value;
     use tokio::{
@@ -513,6 +566,14 @@ mod tests {
         }
 
         fn start(&self, take_id: &str) -> HostedTake {
+            self.start_with(take_id, false)
+        }
+
+        fn start_on_the_speaker(&self, take_id: &str) -> HostedTake {
+            self.start_with(take_id, true)
+        }
+
+        fn start_with(&self, take_id: &str, song_reaches_microphone: bool) -> HostedTake {
             let start = TakeStart {
                 take_id: take_id.to_owned(),
                 recording_id: 1,
@@ -523,7 +584,7 @@ mod tests {
                     transpose: 0,
                     octave: 0,
                     gain_db: 0.0,
-                    song_reaches_microphone: false,
+                    song_reaches_microphone,
                 },
             };
             let host = (Arc::clone(&self.rooms), Arc::clone(&self.storage));
@@ -535,6 +596,17 @@ mod tests {
                 .database
                 .recording_pieces(1)
                 .expect("the recording pieces should be readable")
+        }
+
+        fn runs(&self) -> Vec<RecordingRun> {
+            self.storage
+                .database
+                .recording_runs(1)
+                .expect("the runs beside the pieces should be readable")
+        }
+
+        fn has_blob(&self, blob_id: &str) -> bool {
+            blob_path(&self.storage.blobs_path, blob_id).exists()
         }
 
         fn heard(&self) -> Vec<(i64, Vec<i16>)> {
@@ -583,6 +655,28 @@ mod tests {
         frames
             .map(|frame| 0.6 * libm::cosf((frame % SAMPLE_RATE) as f32 * 0.02))
             .collect()
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the fixture is far shorter than 2^24 frames"
+    )]
+    fn song(frames: Range<usize>) -> Vec<f32> {
+        frames
+            .flat_map(|frame| {
+                let left = 0.3 * libm::sinf(frame as f32 * 0.005);
+                [left, -left / 2.0]
+            })
+            .collect()
+    }
+
+    fn sing_on_the_speaker(take: &HostedTake, start_frame: u32, frames: Range<usize>) {
+        for offset in frames.clone().step_by(PACKET_FRAMES) {
+            let end = (offset + PACKET_FRAMES).min(frames.end);
+            let at = u32::try_from(offset).expect("the offset should fit");
+            take.write_played(start_frame, at, song(offset..end));
+            take.write(start_frame, at, voice(offset..end));
+        }
     }
 
     fn stored(samples: &[f32]) -> Vec<i16> {
@@ -1355,5 +1449,101 @@ mod tests {
             events_of(&read_shown(&mut page)).last(),
             Some(&("recording.list", None))
         );
+    }
+
+    #[tokio::test]
+    async fn keeps_beside_each_run_on_the_speaker_the_song_it_played_and_nothing_for_headphones() {
+        let host = Host::create();
+        let mut speaker = host.start_on_the_speaker("speaker");
+        sing_on_the_speaker(&speaker, 0, 0..10_000);
+        sing_on_the_speaker(&speaker, 96_000, 0..5_000);
+        assert_eq!(settle(&mut speaker).await, SAVED);
+        let mut headphones = host.start("headphones");
+        sing_on_the_speaker(&headphones, 200_000, 0..5_000);
+        assert_eq!(settle(&mut headphones).await, SAVED);
+        collect(&host.storage, Duration::ZERO)
+            .await
+            .expect("the collector should run");
+
+        let runs = host.runs();
+        let places: Vec<(RecordingLayer, i64, i64)> = runs
+            .iter()
+            .map(|run| {
+                let piece = &run.piece;
+                (piece.layer, piece.song_start_frame, piece.frame_count)
+            })
+            .collect();
+        assert_eq!(
+            places,
+            [
+                (RecordingLayer::Base, 0, 10_000),
+                (RecordingLayer::Base, 96_000, 5_000)
+            ]
+        );
+        for (run, frames) in runs.iter().zip([10_000, 5_000]) {
+            assert!(run.piece.song_reaches_microphone);
+            assert_eq!(host.read(&run.piece.blob_id), stored(&voice(0..frames)));
+            assert_eq!(host.read(&run.played_blob_id), stored(&song(0..frames)));
+        }
+    }
+
+    #[tokio::test]
+    async fn forgets_the_song_beside_a_take_once_a_later_one_on_the_speaker_covers_it() {
+        let host = Host::create();
+        let mut first = host.start_on_the_speaker("first");
+        sing_on_the_speaker(&first, 10_000, 0..10_000);
+        assert_eq!(settle(&mut first).await, SAVED);
+        let covered = host.runs();
+        let mut over = host.start_on_the_speaker("over");
+        sing_on_the_speaker(&over, 0, 0..30_000);
+        assert_eq!(settle(&mut over).await, SAVED);
+        assert_eq!(host.runs().len(), 2);
+
+        let mut later = host.start("later");
+        sing(&later, 0..1_000);
+        later.write(200_000, 0, voice(0..5_000));
+        assert_eq!(settle(&mut later).await, SAVED);
+        collect(&host.storage, Duration::ZERO)
+            .await
+            .expect("the collector should run");
+
+        let starts: Vec<i64> = host
+            .runs()
+            .iter()
+            .map(|run| run.piece.song_start_frame)
+            .collect();
+        assert_eq!(starts, [0]);
+        let gone = &covered[0];
+        assert!(!host.has_blob(&gone.piece.blob_id));
+        assert!(!host.has_blob(&gone.played_blob_id));
+    }
+
+    #[tokio::test]
+    async fn saves_beside_a_left_take_on_the_speaker_the_song_it_played() {
+        let host = Host::create();
+        let mut left = host.start_on_the_speaker("left");
+        sing_on_the_speaker(&left, 0, 0..10_000);
+        host.workspace.seed(REFUSE_PIECES);
+        assert!(matches!(
+            settle(&mut left).await,
+            TakeState::Ended(TakeEnd {
+                kept: TakeKept::Unsaved,
+                ..
+            })
+        ));
+        collect(&host.storage, Duration::ZERO)
+            .await
+            .expect("the collector should run");
+        host.workspace.seed(TAKE_PIECES);
+
+        let mut next = host.start("next");
+        next.write(20_000, 0, voice(0..5000));
+        assert_eq!(settle(&mut next).await, SAVED);
+
+        let runs = host.runs();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].piece.song_start_frame, 0);
+        assert_eq!(host.read(&runs[0].piece.blob_id), stored(&voice(0..10_000)));
+        assert_eq!(host.read(&runs[0].played_blob_id), stored(&song(0..10_000)));
     }
 }

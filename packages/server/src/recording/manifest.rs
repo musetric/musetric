@@ -6,6 +6,7 @@ use std::{
 };
 
 use musetric_db::{BoxedError, RecordingLayer, RecordingPiece};
+use musetric_dsp::render::CHANNELS;
 use serde::{Deserialize, Serialize};
 use tokio::{
     fs::{OpenOptions, read, read_dir, rename, try_exists, write},
@@ -21,7 +22,7 @@ use crate::{
         store::{FinishedTake, TakeRun, commit_take, has_file, refresh_peaks},
     },
     storage::{Storage, read_database},
-    wav::{BYTES_PER_SAMPLE, HEADER_BYTE_LENGTH, create_header},
+    wav::{BYTES_PER_SAMPLE, HEADER_BYTE_LENGTH, create_header, create_stereo_header},
 };
 
 const NEXT_MANIFEST: &str = "take.json.next";
@@ -40,6 +41,8 @@ pub(crate) struct TakeManifest {
     #[serde(default)]
     pub(crate) song_reaches_microphone: bool,
     pub(crate) runs: Vec<ManifestRun>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) played: Vec<Option<ManifestPlayed>>,
     pub(crate) published: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tap: Option<RunTap>,
@@ -62,11 +65,26 @@ pub(crate) struct ManifestRun {
     pub(crate) frame_count: i64,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ManifestPlayed {
+    pub(crate) blob_id: String,
+    pub(crate) start_frame: i64,
+}
+
 impl TakeManifest {
     pub(super) async fn sweep(&self, area: &Path) {
         let mut kept = vec![MANIFEST];
         kept.extend(self.runs.iter().map(|run| run.blob_id.as_str()));
+        kept.extend(self.played.iter().flatten().map(|run| run.blob_id.as_str()));
         keep_files(area, &kept).await;
+    }
+
+    fn played_beside(&self, index: usize, run: &ManifestRun) -> Option<&ManifestPlayed> {
+        self.played
+            .get(index)?
+            .as_ref()
+            .filter(|played| played.start_frame == run.start_frame)
     }
 }
 
@@ -261,13 +279,13 @@ async fn reclaim_runs<'run>(
     storage: &Storage,
     area: &Path,
     runs: &'run [ManifestRun],
-) -> Result<Vec<(StagedBlob, &'run ManifestRun)>, BoxedError> {
+) -> Result<Vec<(StagedBlob, usize, &'run ManifestRun)>, BoxedError> {
     let mut held = Vec::with_capacity(runs.len());
     let mut failed = None;
-    for run in runs {
+    for (index, run) in runs.iter().enumerate() {
         let blob = staged_blob(area, &storage.blobs_path, run.blob_id.clone());
         match blob.reclaim().await {
-            Ok(true) => held.push((blob, run)),
+            Ok(true) => held.push((blob, index, run)),
             Ok(false) => {}
             Err(error) => failed = Some(error),
         }
@@ -286,12 +304,17 @@ async fn recover_take(
     }
     let held = reclaim_runs(storage, area, &manifest.runs).await?;
     let mut runs = Vec::with_capacity(held.len());
-    for (blob, run) in held {
+    for (blob, index, run) in held {
         let frame_count = settle_run(&blob, run.frame_count, manifest.sample_rate).await?;
         if frame_count == 0 {
             continue;
         }
+        let beside = manifest
+            .played_beside(index, run)
+            .map(|played| staged_blob(area, &storage.blobs_path, played.blob_id.clone()));
+        let played = reclaim_played(beside, frame_count, manifest.sample_rate).await?;
         runs.push(TakeRun {
+            played,
             piece: RecordingPiece {
                 blob_id: run.blob_id.clone(),
                 layer: RecordingLayer::Fresh,
@@ -320,6 +343,42 @@ async fn recover_take(
         refresh_peaks(storage, recording_id).await;
     }
     Ok(committed.is_some())
+}
+
+async fn reclaim_played(
+    beside: Option<StagedBlob>,
+    frame_count: i64,
+    sample_rate: i64,
+) -> Result<Option<StagedBlob>, BoxedError> {
+    let Some(blob) = beside else {
+        return Ok(None);
+    };
+    if !blob.reclaim().await? {
+        return Ok(None);
+    }
+    settle_played(&blob, frame_count, sample_rate).await?;
+    Ok(Some(blob))
+}
+
+pub(crate) async fn settle_played(
+    blob: &StagedBlob,
+    frame_count: i64,
+    sample_rate: i64,
+) -> Result<(), BoxedError> {
+    let mut audio = OpenOptions::new().write(true).open(blob.path()).await?;
+    let header_length = u64::try_from(HEADER_BYTE_LENGTH)?;
+    let frame_length = u64::from(BYTES_PER_SAMPLE) * u64::try_from(CHANNELS)?;
+    audio
+        .set_len(header_length + u64::try_from(frame_count)? * frame_length)
+        .await?;
+    audio
+        .write_all(&create_stereo_header(
+            u32::try_from(frame_count)?,
+            u32::try_from(sample_rate)?,
+        ))
+        .await?;
+    audio.flush().await?;
+    Ok(())
 }
 
 async fn settle_run(

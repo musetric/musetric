@@ -6,7 +6,7 @@ use std::{
 
 use crate::{
     MIGRATIONS, Migration, MigrationFailure, MigrationReport, OpenOptions, RecordingLayer,
-    RecordingPiece, create_backup_name, init_database, open_database, open_readonly,
+    RecordingPiece, RecordingRun, create_backup_name, init_database, open_database, open_readonly,
     read_schema_version, run_migrations,
 };
 use rusqlite::Connection;
@@ -317,6 +317,49 @@ fn reads_a_piece_kept_before_pieces_had_a_gain_or_a_route_at_zero_decibels_and_w
 }
 
 #[test]
+fn keeps_the_runs_sung_on_the_speaker_with_the_pieces_and_drops_them_with_the_recording() {
+    let workspace = Workspace::new();
+    let path = workspace.database_path();
+    init_database(&path).unwrap();
+    open_database(&path, &OpenOptions { foreign_keys: true })
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO Project (name, sampleRate, frameCount) VALUES ('song', 48000, 960000);
+             INSERT INTO Recording (projectId, name, active) VALUES (1, 'Recording 1', 1);
+             INSERT INTO Recording (projectId, name) VALUES (1, 'Recording 2');",
+        )
+        .unwrap();
+    let piece = |blob_id: &str| RecordingPiece {
+        blob_id: blob_id.to_owned(),
+        layer: RecordingLayer::Fresh,
+        song_start_frame: 4_800,
+        frame_count: 96_000,
+        tempo: 0.8,
+        transpose: -2,
+        octave: 1,
+        gain_db: 12.0,
+        song_reaches_microphone: true,
+    };
+    let run = RecordingRun {
+        piece: piece("sung"),
+        played_blob_id: "played".to_owned(),
+    };
+
+    let writer = crate::Writer::open(&path).unwrap();
+    writer
+        .replace_recording_pieces(1, (&[piece("cut")], &[run.clone()]), true)
+        .unwrap();
+    let reader = crate::Reader::open(&path).unwrap();
+    assert_eq!(reader.recording_runs(1).unwrap(), [run]);
+    let mut blob_ids = reader.referenced_blob_ids().unwrap();
+    blob_ids.sort();
+    assert_eq!(blob_ids, ["cut", "played", "sung"]);
+
+    writer.remove_recording(1, 1).unwrap();
+    assert_eq!(reader.recording_runs(1).unwrap(), []);
+}
+
+#[test]
 fn avoids_characters_that_no_windows_file_name_may_hold() {
     let name = create_backup_name(3, datetime!(2026-08-08 09:14:16.123 UTC)).unwrap();
 
@@ -337,7 +380,7 @@ fn shards_a_blob_path_by_the_first_two_byte_pairs() {
     );
 }
 
-const BLOB_COLUMNS: [&str; 10] = [
+const BLOB_COLUMNS: [&str; 12] = [
     "AudioMaster.blobId",
     "AudioMaster.waveBlobId",
     "Chords.blobId",
@@ -345,6 +388,8 @@ const BLOB_COLUMNS: [&str; 10] = [
     "Preview.blobId",
     "Recording.waveBlobId",
     "RecordingPiece.blobId",
+    "RecordingRun.blobId",
+    "RecordingRun.playedBlobId",
     "Rhythm.blobId",
     "Subtitle.blobId",
     "VoiceRange.blobId",
@@ -367,6 +412,10 @@ const BLOB_SEED: &str = "
   INSERT INTO RecordingPiece
     (recordingId, blobId, layer, songStartFrame, frameCount, tempo, transpose, octave)
     VALUES (1, 'RecordingPiece.blobId', 'base', 0, 100, 1.0, 0, 0);
+  INSERT INTO RecordingRun
+    (recordingId, blobId, playedBlobId, layer, songStartFrame, frameCount, tempo, transpose,
+     octave, gainDb)
+    VALUES (1, 'RecordingRun.blobId', 'RecordingRun.playedBlobId', 'fresh', 0, 100, 1.0, 0, 0, 12.0);
 ";
 
 fn schema_columns(path: &Path) -> Vec<(String, String)> {

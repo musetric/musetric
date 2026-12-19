@@ -24,6 +24,13 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
 - A recording is `RecordingPiece` rows in two layers, `base` and `fresh`
   (`crates/db/src/schema.rs`); undo, redo and the next take are in
   `src/recording/store.rs` and `src/recording/plan.rs`.
+- A run of a take sung on a phone's own speaker into its own microphone is
+  also kept whole, as a `RecordingRun` row beside the pieces: the run as it
+  was sung and, in a stereo file of the same frames, the song the speaker
+  played while it was sung (`write_played` in `src/realtime/session.rs`). The
+  rows follow the layers of the pieces, and `src/recording/beside.rs` forgets a
+  run once no piece sung on the speaker sounds where later runs leave it
+  showing.
 - The host (`write_chunk` in `src/realtime/session.rs`) and the engine
   (`findRun` in `packages/engine/src/project/takePages.worker.ts`) split a
   take into runs by the same rule: a change to one is a change to both. Both

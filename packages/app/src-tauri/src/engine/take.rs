@@ -130,6 +130,10 @@ impl TakeStore for HostStore {
         self.take.write(start_frame, offset, samples);
     }
 
+    fn write_played(&self, start_frame: u32, offset: u32, samples: Vec<f32>) {
+        self.take.write_played(start_frame, offset, samples);
+    }
+
     fn unstored_frames(&self) -> u64 {
         self.take.unstored_frames()
     }

@@ -59,6 +59,12 @@ pub struct RecordingPiece {
     pub song_reaches_microphone: bool,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordingRun {
+    pub piece: RecordingPiece,
+    pub played_blob_id: String,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RecordingOutcome {
     Done,
@@ -159,6 +165,41 @@ pub(crate) fn read_recording_pieces(
         }
     }
     Ok(pieces)
+}
+
+fn read_run(row: &Row) -> Result<Option<RecordingRun>> {
+    let layer_name: String = row.get(2)?;
+    let Some(layer) = RecordingLayer::parse(&layer_name) else {
+        return Ok(None);
+    };
+    Ok(Some(RecordingRun {
+        piece: RecordingPiece {
+            blob_id: row.get(0)?,
+            layer,
+            song_start_frame: row.get(3)?,
+            frame_count: row.get(4)?,
+            tempo: row.get(5)?,
+            transpose: row.get(6)?,
+            octave: row.get(7)?,
+            gain_db: row.get(8)?,
+            song_reaches_microphone: true,
+        },
+        played_blob_id: row.get(1)?,
+    }))
+}
+
+pub(crate) fn read_recording_runs(
+    connection: &Connection,
+    recording_id: i64,
+) -> Result<Vec<RecordingRun>> {
+    let mut statement = connection.prepare(
+        "SELECT blobId, playedBlobId, layer, songStartFrame, frameCount, tempo, transpose, octave,
+           gainDb
+         FROM RecordingRun
+         WHERE recordingId = ?1 ORDER BY id",
+    )?;
+    let rows = statement.query_map([recording_id], read_run)?;
+    rows.filter_map(Result::transpose).collect()
 }
 
 fn next_name(names: &[String]) -> String {
@@ -304,6 +345,39 @@ pub(crate) fn write_fresh_applied(
         "UPDATE Recording SET freshApplied = ?2 WHERE id = ?1",
         (recording_id, fresh_applied),
     )?;
+    Ok(())
+}
+
+pub(crate) fn write_recording_runs(
+    transaction: &Transaction,
+    recording_id: i64,
+    runs: &[RecordingRun],
+) -> Result<()> {
+    transaction.execute(
+        "DELETE FROM RecordingRun WHERE recordingId = ?1",
+        [recording_id],
+    )?;
+    for run in runs {
+        let piece = &run.piece;
+        transaction.execute(
+            "INSERT INTO RecordingRun
+               (recordingId, blobId, playedBlobId, layer, songStartFrame, frameCount, tempo,
+                transpose, octave, gainDb)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            (
+                recording_id,
+                &piece.blob_id,
+                &run.played_blob_id,
+                piece.layer.name(),
+                piece.song_start_frame,
+                piece.frame_count,
+                piece.tempo,
+                piece.transpose,
+                piece.octave,
+                piece.gain_db,
+            ),
+        )?;
+    }
     Ok(())
 }
 
