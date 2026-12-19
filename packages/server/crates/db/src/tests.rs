@@ -347,7 +347,7 @@ fn keeps_the_runs_sung_on_the_speaker_with_the_pieces_and_drops_them_with_the_re
 
     let writer = crate::Writer::open(&path).unwrap();
     writer
-        .replace_recording_pieces(1, (&[piece("cut")], &[run.clone()]), true)
+        .replace_recording_pieces(1, (&[piece("cut")], std::slice::from_ref(&run)), true)
         .unwrap();
     let reader = crate::Reader::open(&path).unwrap();
     assert_eq!(reader.recording_runs(1).unwrap(), [run]);
