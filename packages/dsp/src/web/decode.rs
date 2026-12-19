@@ -5,7 +5,7 @@ use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 use crate::{
     BoxedError,
     decode::{DecodeRequest, Decoder, Layout},
-    flac_feed, flac_pages,
+    flac_pages,
     peaks::WavePeaks,
     resample::{Conversion, SampleRates},
 };
@@ -68,54 +68,6 @@ impl StreamDecoder {
         self.decoder
             .read()
             .map(|frames| frames.map(<[f32]>::to_vec))
-            .map_err(|failure| failed(&failure))
-    }
-}
-
-#[wasm_bindgen]
-pub struct FlacFeed {
-    feed: flac_feed::FlacFeed,
-}
-
-#[wasm_bindgen]
-impl FlacFeed {
-    #[wasm_bindgen(constructor)]
-    #[must_use]
-    pub fn new(sample_rate: Option<u32>) -> FlacFeed {
-        Self {
-            feed: flac_feed::FlacFeed::create(sample_rate),
-        }
-    }
-
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn channels(&self) -> Option<usize> {
-        self.feed.channels()
-    }
-
-    #[wasm_bindgen(getter, js_name = frameCount)]
-    #[must_use]
-    pub fn frame_count(&self) -> Option<usize> {
-        self.feed.frame_count()
-    }
-
-    #[wasm_bindgen(getter, js_name = readyPointer)]
-    #[must_use]
-    pub fn ready_pointer(&self) -> usize {
-        self.feed.ready().as_ptr().addr()
-    }
-
-    pub fn push(&mut self, bytes: &[u8]) -> Result<usize, JsError> {
-        self.feed
-            .push(bytes)
-            .map(<[f32]>::len)
-            .map_err(|failure| failed(&failure))
-    }
-
-    pub fn finish(&mut self) -> Result<usize, JsError> {
-        self.feed
-            .finish()
-            .map(<[f32]>::len)
             .map_err(|failure| failed(&failure))
     }
 }
