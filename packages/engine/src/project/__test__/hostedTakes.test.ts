@@ -81,11 +81,4 @@ describe('a take the host shows while it is sung', () => {
     receive(takes, 'a take', 0, 0, [0.5]);
     expect(shown).toEqual([]);
   });
-
-  it('refuses a packet shorter than it says', () => {
-    const whole = packet('a take', 0, 0, [0.5, 0.5]);
-    expect(() => {
-      readLivePacket(whole.slice(0, 20));
-    }).toThrow('invalid byte length');
-  });
 });

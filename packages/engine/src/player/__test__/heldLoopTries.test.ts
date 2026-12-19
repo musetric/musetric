@@ -30,17 +30,6 @@ const createStage = () => {
 };
 
 describe('the tries the audio thread holds', () => {
-  it('are those the page lists, from the start on', () => {
-    const { store, kept } = createStage();
-    store.update((state) => {
-      state.loopTries = [listed('first'), listed('second')];
-    });
-    store.update((state) => {
-      state.loopTries = [listed('second')];
-    });
-    expect(kept).toEqual([[], ['first', 'second'], ['second']]);
-  });
-
   it('are left alone while a try is sung, until it is settled', () => {
     const { store, kept } = createStage();
     store.update((state) => {

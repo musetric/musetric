@@ -981,8 +981,7 @@ any other as another kind.
   while they fit under full scale, and with the song under full scale at the voice's
   own level against it when they do not, plays and measures a phone's built-in microphone through the
   curve of its take, the very samples of a quiet take that its dynamics leave alone,
-  rings on after the voice at a reverb of 1, also one set while
-  the engine failed, and not at 0,
+  rings on after the voice at a reverb of 1, and not at 0,
   silent and drained at a call too long for its ring, drops what
   a faster microphone heaps up, at once past 50 ms and after a stall, fades over the
   gaps of a slower one, over a break, a change of its level and its removal,
@@ -1010,8 +1009,7 @@ any other as another kind.
   rests rest while `current` reads the speaker, and opens it and is heard once it
   reads wired headphones, while with no `current` the output stays open, a route
   that cannot be asked mutes it, an input a call of the output and 4 bursts behind is no lag, an input opened
-  again is muted until its delay is known and heard once it is, one opened again
-  more than 10 times in a minute ends monitoring, a thread that panics mutes the
-  voice and tells it, an input that cannot come back is told once, the tail of the
-  reverb is muted with the voice on a new output, and a level outside 0 to 4096 or a
-  reverb outside 0 to 1 is refused.
+  again is muted until its delay is known and heard once it is, a thread that
+  panics mutes the voice and tells it, an input that cannot come back is told
+  once, the tail of the reverb is muted with the voice on a new output, and a
+  level outside 0 to 4096 or a reverb outside 0 to 1 is refused.
