@@ -6,22 +6,14 @@ use std::{
     thread::{self, JoinHandle},
 };
 
+use musetric_native_engine::{EndpointKind, endpoint_kind};
 use wasapi::{
     Device, DeviceEnumerator, DeviceEventCallbacks, DeviceEventRegistration, Direction, Role,
     WasapiError, deinitialize, initialize_mta,
 };
 
-use windows::Win32::Media::{
-    Audio::{Headphones, Headset, Microphone},
-    KernelStreaming::{ePortConnIntegratedDevice, ePortConnJack},
-};
-
-use self::endpoint::Endpoint;
 use super::{BLUETOOTH_SUFFIX, Changed, Devices, Port, SourceKind};
 
-const BLUETOOTH_BUS: &str = "BTH";
-const USB_BUS: &str = "USB";
-const SOFTWARE_BUS: &str = "ROOT";
 const WATCH_THREAD: &str = "musetric-device-watch";
 const THREAD_LOST: &str = "the watch of the audio devices stopped before it began";
 
@@ -50,114 +42,30 @@ fn in_com<T>(work: impl FnOnce() -> T) -> T {
     result
 }
 
-#[expect(
-    unsafe_code,
-    reason = "the wasapi crate reads neither the bus of a device, nor its form, nor its jack"
-)]
-mod endpoint {
-    use std::ptr;
-
-    use windows::{
-        Win32::{
-            Devices::FunctionDiscovery::PKEY_Device_EnumeratorName,
-            Foundation::PROPERTYKEY,
-            Media::{
-                Audio::{
-                    EndpointFormFactor, IDeviceTopology, IMMDevice, IMMDeviceEnumerator, IPart,
-                    MMDeviceEnumerator, PKEY_AudioEndpoint_FormFactor,
-                },
-                KernelStreaming::{EPxcPortConnection, IKsJackDescription, KSJACK_DESCRIPTION},
-            },
-            System::Com::{
-                CLSCTX_ALL, CoCreateInstance, STGM_READ, StructuredStorage::PROPVARIANT,
-            },
-        },
-        core::{HSTRING, Interface, Result},
-    };
-
-    pub(super) struct Endpoint {
-        device: IMMDevice,
-        pub(super) bus: String,
-    }
-
-    fn property(device: &IMMDevice, key: &PROPERTYKEY) -> Result<PROPVARIANT> {
-        unsafe { device.OpenPropertyStore(STGM_READ)?.GetValue(key) }
-    }
-
-    impl Endpoint {
-        pub(super) fn find(id: &str) -> Result<Self> {
-            let device = unsafe {
-                let enumerator: IMMDeviceEnumerator =
-                    CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-                enumerator.GetDevice(&HSTRING::from(id))?
-            };
-            let bus = property(&device, &PKEY_Device_EnumeratorName)?.to_string();
-            Ok(Self { device, bus })
-        }
-
-        pub(super) fn form(&self) -> Result<EndpointFormFactor> {
-            let form = property(&self.device, &PKEY_AudioEndpoint_FormFactor)?;
-            i32::try_from(&form).map(EndpointFormFactor)
-        }
-
-        pub(super) fn connection(&self) -> Result<EPxcPortConnection> {
-            let mut jack = ptr::null_mut();
-            let mut description = KSJACK_DESCRIPTION::default();
-            unsafe {
-                self.device
-                    .Activate::<IDeviceTopology>(CLSCTX_ALL, None)?
-                    .GetConnector(0)?
-                    .GetConnectedTo()?
-                    .cast::<IPart>()?
-                    .Activate(CLSCTX_ALL.0, &IKsJackDescription::IID, Some(&raw mut jack))?;
-                IKsJackDescription::from_raw(jack).GetJackDescription(0, &raw mut description)?;
-            }
-            Ok(description.PortConnection)
-        }
+fn source_kind(kind: EndpointKind) -> SourceKind {
+    match kind {
+        EndpointKind::BuiltIn => SourceKind::BuiltIn,
+        EndpointKind::Bluetooth => SourceKind::Bluetooth,
+        EndpointKind::Software => SourceKind::Virtual,
+        EndpointKind::Worn => SourceKind::WiredHeadset,
+        EndpointKind::Other => SourceKind::Unknown,
     }
 }
 
-fn is_bluetooth(endpoint: &Endpoint) -> bool {
-    endpoint.bus.starts_with(BLUETOOTH_BUS)
-}
-
-fn source_kind(endpoint: &Endpoint) -> Option<SourceKind> {
-    if is_bluetooth(endpoint) {
-        return Some(SourceKind::Bluetooth);
-    }
-    if endpoint.bus == SOFTWARE_BUS {
-        return Some(SourceKind::Virtual);
-    }
-    let form = endpoint.form().ok()?;
-    if form == Headset || form == Headphones {
-        return Some(SourceKind::WiredHeadset);
-    }
-    if form != Microphone || endpoint.bus == USB_BUS {
-        return Some(SourceKind::Unknown);
-    }
-    let connection = endpoint.connection().ok()?;
-    if connection == ePortConnIntegratedDevice {
-        return Some(SourceKind::BuiltIn);
-    }
-    (connection == ePortConnJack).then_some(SourceKind::Unknown)
-}
-
-fn port(device: &Device, direction: Direction) -> Result<Port, WasapiError> {
+fn port(device: &Device) -> Result<Port, WasapiError> {
     let id = device.get_id()?;
     let name = device.get_friendlyname()?;
-    let endpoint = Endpoint::find(&id)
-        .inspect_err(|error| log::warn!("could not read the bus of an audio device: {error}"))
+    let kind = endpoint_kind(device)
+        .inspect_err(|error| log::warn!("could not read what an audio device is: {error}"))
         .ok();
     Ok(Port {
         id,
-        label: if endpoint.as_ref().is_some_and(is_bluetooth) {
+        label: if kind == Some(EndpointKind::Bluetooth) {
             format!("{name}{BLUETOOTH_SUFFIX}")
         } else {
             name
         },
-        source_kind: endpoint
-            .filter(|_| direction == Direction::Capture)
-            .and_then(|input| source_kind(&input)),
+        source_kind: kind.map(source_kind),
     })
 }
 
@@ -165,7 +73,7 @@ fn ports(enumerator: &DeviceEnumerator, direction: Direction) -> Result<Vec<Port
     let collection = enumerator.get_device_collection(direction)?;
     let mut found = Vec::new();
     for device in &collection {
-        found.push(port(&device?, direction)?);
+        found.push(port(&device?)?);
     }
     Ok(found)
 }

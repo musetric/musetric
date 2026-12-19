@@ -84,6 +84,7 @@ pub struct CaptureOptions {
     pub run: Run,
     pub latency_frames: f64,
     pub phone: Option<MicrophoneCurve>,
+    pub built_in: bool,
 }
 
 #[must_use]
@@ -98,6 +99,7 @@ pub fn capture(options: CaptureOptions) -> (Box<Capture>, CaptureClock) {
     let capture = Capture {
         reader: options.reader,
         phone: options.phone,
+        built_in: options.built_in,
         shared,
         link,
         sections,
@@ -137,6 +139,7 @@ enum Reach {
 pub struct Capture {
     reader: Box<dyn Reader>,
     phone: Option<MicrophoneCurve>,
+    built_in: bool,
     shared: Arc<Shared>,
     link: Link,
     sections: VecDeque<Box<Section>>,
@@ -160,8 +163,8 @@ impl Capture {
         Readiness(Arc::downgrade(&self.shared))
     }
 
-    pub(crate) const fn is_phones_own(&self) -> bool {
-        self.phone.is_some()
+    pub(crate) const fn is_built_in(&self) -> bool {
+        self.built_in
     }
 
     pub(crate) const fn keep_place(&mut self, keeps: bool) {

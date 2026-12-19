@@ -104,9 +104,17 @@ export type AudioOutputSourceKind =
 export const classifyAudioOutputDevice = (
   device: AudioDevice,
 ): AudioOutputSourceKind => {
+  const { sourceKind } = device;
+  if (
+    sourceKind === 'builtIn' ||
+    sourceKind === 'wiredHeadset' ||
+    sourceKind === 'bluetooth'
+  ) {
+    return sourceKind;
+  }
   if (isLikelyBluetoothAudioDevice(device)) return 'bluetooth';
   if (isLikelyWiredHeadsetAudioDevice(device)) return 'wiredHeadset';
-  if (isLikelyBuiltInAudioOutputDevice(device)) return 'builtIn';
+  if (!sourceKind && isLikelyBuiltInAudioOutputDevice(device)) return 'builtIn';
   return 'unknown';
 };
 

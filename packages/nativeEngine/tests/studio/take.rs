@@ -628,13 +628,20 @@ fn refuses_a_take_once_another_output_plays_than_its_microphone_opened_with() {
     assert_eq!(record_after_the_output_moved::<81>(UNPLUGGED, 4), refused);
 }
 
-fn song_reaches_microphone_of<const N: usize>(output: i64, phones_own: bool) -> bool {
+#[derive(Clone, Copy)]
+enum Heard {
+    ByThePhone,
+    BuiltIn,
+    Apart,
+}
+
+fn song_reaches_microphone_of<const N: usize>(output: i64, heard: Heard) -> bool {
     let studio = Studio::<N>::open();
     move_the_output_by::<N>(TAKEN_OVER, output);
-    let opened = if phones_own {
-        studio.listen_on_a_phone("7")
-    } else {
-        studio.listen().expect("the microphone opens")
+    let opened = match heard {
+        Heard::ByThePhone => studio.listen_on_a_phone("7"),
+        Heard::BuiltIn => studio.listen_to_the_built_in(),
+        Heard::Apart => studio.listen().expect("the microphone opens"),
     };
     let shelf = studio.record(opened.latency_frames).expect("a take starts");
     shelf.wait_for_frames(2_000);
@@ -643,17 +650,21 @@ fn song_reaches_microphone_of<const N: usize>(output: i64, phones_own: bool) -> 
 }
 
 #[test]
-fn tells_the_store_of_the_song_only_through_a_phones_own_speaker_and_microphone() {
+fn tells_the_store_of_the_song_only_through_a_devices_own_speaker_and_microphone() {
     assert!(
-        song_reaches_microphone_of::<115>(BUILT_IN_SPEAKER, true),
+        song_reaches_microphone_of::<115>(BUILT_IN_SPEAKER, Heard::ByThePhone),
         "the phone's own microphone hears its own speaker"
     );
     assert!(
-        !song_reaches_microphone_of::<116>(3, true),
+        song_reaches_microphone_of::<123>(BUILT_IN_SPEAKER, Heard::BuiltIn),
+        "a microphone that the system calls built in hears the built-in speaker"
+    );
+    assert!(
+        !song_reaches_microphone_of::<116>(3, Heard::ByThePhone),
         "headphones keep the song from the microphone"
     );
     assert!(
-        !song_reaches_microphone_of::<117>(BUILT_IN_SPEAKER, false),
+        !song_reaches_microphone_of::<117>(BUILT_IN_SPEAKER, Heard::Apart),
         "a microphone of its own is not the phone's"
     );
 }

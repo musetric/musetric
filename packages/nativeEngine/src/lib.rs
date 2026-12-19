@@ -60,7 +60,9 @@ pub use control::{Control, Events, Refusal, Refused};
 #[cfg(feature = "measure")]
 pub use times::CallbackTimes;
 #[cfg(target_os = "windows")]
-pub use wasapi::{Wasapi as System, WasapiInput as SystemInput};
+pub use wasapi::{
+    EndpointKind, SystemVolume, Wasapi as System, WasapiInput as SystemInput, endpoint_kind,
+};
 
 use callback::{Queues, Shared};
 

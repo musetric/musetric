@@ -294,6 +294,7 @@ mod tests {
             run: RUN,
             latency_frames: 8_640.0,
             phone: None,
+            built_in: false,
         });
         for reading in 0..15 {
             let frame = f64::from(reading);

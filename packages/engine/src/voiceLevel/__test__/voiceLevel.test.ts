@@ -217,6 +217,30 @@ describe('the level of the voice', () => {
     ]);
   });
 
+  it('hears the song only through the output that the system calls built in', () => {
+    const stand = openStand();
+    stand.store.update((state) => {
+      state.audioDevices = [
+        { ...device('audioinput', 'laptop'), sourceKind: 'builtIn' },
+        {
+          ...device('audiooutput', 'interface', 'Speakers (USB Audio)'),
+          sourceKind: 'unknown',
+        },
+        {
+          ...device('audiooutput', 'built in', 'Speakers'),
+          sourceKind: 'builtIn',
+        },
+      ];
+      state.microphoneDeviceId = 'laptop';
+      state.audioOutputDeviceId = 'interface';
+    });
+    expect(stand.store.get().voiceLevel.songReachesMicrophone).toBe(false);
+    stand.store.update((state) => {
+      state.audioOutputDeviceId = 'built in';
+    });
+    expect(stand.store.get().voiceLevel.songReachesMicrophone).toBe(true);
+  });
+
   it('carries over the level of a voice measured for the headphones', () => {
     const stand = openStand({
       stored: {

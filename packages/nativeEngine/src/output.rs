@@ -11,7 +11,7 @@ use std::{
 
 use musetric_dsp::player::Load;
 
-use crate::{Callback, callback::Closing};
+use crate::{Callback, callback::Closing, messenger::Clock};
 
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const DEFAULT_OUTPUT_CHANGED: &str = "the system's default output changed";
@@ -48,6 +48,23 @@ pub(crate) const fn frames_to_f64(frames: i64) -> f64 {
 
 pub(crate) fn nanos_to_frames(nanos: i64) -> f64 {
     frames_to_f64(nanos) * f64::from(SAMPLE_RATE) / NANOS_PER_SECOND
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum VolumeTurn {
+    OverWritten(f64),
+    OverSounding(f64),
+}
+
+impl VolumeTurn {
+    pub(crate) fn at(self, clock: &Clock, nanos: i64) -> f64 {
+        match self {
+            Self::OverWritten(lead) => {
+                clock.written + nanos_to_frames(nanos - clock.read_nanos) + lead
+            }
+            Self::OverSounding(lead) => clock.frame + nanos_to_frames(nanos - clock.nanos) + lead,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -317,6 +334,8 @@ pub trait Output: Sized {
 
     const SETTLES: Duration = Duration::ZERO;
 
+    const VOLUME_TURN: Option<VolumeTurn> = None;
+
     fn clock_nanos() -> i64;
 
     fn open(
@@ -369,4 +388,32 @@ pub trait Output: Sized {
     fn keep_fast(&mut self, _load: Load) {}
 
     fn rest(self) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Clock, VolumeTurn};
+
+    const CLOCK: Clock = Clock {
+        frame: 96_000.0,
+        nanos: 2_000_000_000,
+        written: 98_000.0,
+        read_nanos: 2_010_000_000,
+        xruns: 0,
+        allocations: 0,
+        buffer_frames: 0,
+        burst_frames: 0,
+        processed: false,
+        stand: None,
+        opening: 0,
+    };
+
+    #[test]
+    fn turns_the_volume_over_the_frames_written_or_over_the_frame_that_sounds() {
+        let told = 2_020_000_000;
+        let written = VolumeTurn::OverWritten(624.0).at(&CLOCK, told);
+        assert!((written - 99_104.0).abs() < 1e-9, "{written}");
+        let sounding = VolumeTurn::OverSounding(0.0).at(&CLOCK, told);
+        assert!((sounding - 96_960.0).abs() < 1e-9, "{sounding}");
+    }
 }

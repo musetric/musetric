@@ -1,6 +1,8 @@
 mod failure;
+mod kind;
 mod microphone;
 mod speaker;
+mod volume;
 
 use std::{
     num::NonZeroI32,
@@ -26,13 +28,15 @@ use windows::{
 };
 
 use failure::{describe_any, describe_code, describe_error, describe_refusal};
+pub use kind::{EndpointKind, endpoint_kind};
 pub use microphone::WasapiInput;
 use speaker::{name_of, speaker_processing};
+pub use volume::SystemVolume;
 
 use crate::{
     output::{
         AudioThread, CHANNELS, DEFAULT_OUTPUT_CHANGED, Failure, Granted, Output, OutputChange,
-        Position, SAMPLE_RATE,
+        Position, SAMPLE_RATE, VolumeTurn,
     },
     periods::{Calm, Gaps, Lead, frames_in, frames_of, kept_frames, nanos_of, period_of},
     win32::{ProAudio, counter_nanos},
@@ -66,6 +70,7 @@ struct Shared {
 
 pub struct Wasapi {
     granted: Granted,
+    built_in: bool,
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
 }
@@ -85,6 +90,8 @@ impl Output for Wasapi {
     const ATTEMPTS: &'static [Attempt] = &[Attempt::SmallestPeriod, Attempt::Converted];
 
     const REST: Option<Duration> = Some(REST);
+
+    const VOLUME_TURN: Option<VolumeTurn> = Some(VolumeTurn::OverSounding(0.0));
 
     fn clock_nanos() -> i64 {
         counter_nanos()
@@ -115,6 +122,7 @@ impl Output for Wasapi {
         let reply = opened.recv().map_err(|_| THREAD_LOST.to_owned()).flatten();
         match reply {
             Ok(granted) => Ok(Self {
+                built_in: granted.device_id.as_deref().is_some_and(is_built_in),
                 granted,
                 shared,
                 thread: Some(thread),
@@ -156,6 +164,10 @@ impl Output for Wasapi {
 
     fn granted(&self) -> &Granted {
         &self.granted
+    }
+
+    fn is_built_in_speaker(&self) -> bool {
+        self.built_in
     }
 
     fn position(&self) -> Option<Position> {
@@ -225,6 +237,19 @@ fn code_of(error: &WasapiError) -> NonZeroI32 {
 fn is_active(device_id: &str) -> Result<bool, WasapiError> {
     let device = DeviceEnumerator::new()?.get_device(device_id)?;
     Ok(device.get_state()? == DeviceState::Active)
+}
+
+fn is_built_in(device_id: &str) -> bool {
+    let _apartment = Apartment::enter();
+    DeviceEnumerator::new()
+        .and_then(|devices| devices.get_device(device_id))
+        .inspect_err(|error| {
+            log::warn!(
+                "the output cannot tell whether it is the built-in speaker: {}",
+                describe_error(error)
+            );
+        })
+        .is_ok_and(|device| kind::is_built_in(&device))
 }
 
 fn is_gone(device_id: &str) -> bool {
