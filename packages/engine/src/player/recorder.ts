@@ -13,6 +13,7 @@ import {
   getRecordingLatencyFrameCount,
   isPlaying,
 } from '../state.js';
+import { gainOfDb } from '../voiceLevel/level.js';
 import { type AudioThreadInput, type ConnectedMicrophone } from './input.js';
 import { settleLoopTry } from './loopTry.js';
 import { wakeOutput } from './outputWake.js';
@@ -211,7 +212,10 @@ export const createEngineRecorder = (
       }
 
       const state = store.get();
-      const connected = input.connect(microphone, state.recordingGain);
+      const connected = input.connect(
+        microphone,
+        gainOfDb(state.voiceLevel.gainDb),
+      );
       session.connected = connected;
       session.finishTake = await input.startTake(
         {
@@ -239,7 +243,7 @@ export const createEngineRecorder = (
         }
       });
       session.unsubscribeRecordingGain = store.subscribe(
-        (current) => current.recordingGain,
+        (current) => gainOfDb(current.voiceLevel.gainDb),
         connected.setGain,
       );
 

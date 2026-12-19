@@ -12,6 +12,7 @@ import { type EngineStoreState } from '../ownState.js';
 import { type PlayerWindow } from '../player/protocol.cross.js';
 import { type CompileStretch } from '../player/stretchModule.js';
 import { getInputCorrectionFrameCount, isRecording } from '../state.js';
+import { gainOfDb } from '../voiceLevel/level.js';
 import projectWorkerUrl from './project.worker.ts?worker&url';
 import {
   engineProjectChannel,
@@ -242,13 +243,13 @@ export const createEngineProject = (
       if (!isRecording(store.get())) {
         return;
       }
-      const { recordingGain } = store.get();
+      const gain = gainOfDb(store.get().voiceLevel.gainDb);
       const correctionMs =
         (getInputCorrectionFrameCount(store.get()) / runtimeSampleRate) * 1000;
       port.methods.previewLiveTake({
         capturedAt: performance.timeOrigin + chunk.startMs - correctionMs,
         sampleRate: chunk.sampleRate,
-        samples: chunk.samples.map((sample) => sample * recordingGain),
+        samples: chunk.samples.map((sample) => sample * gain),
       });
     },
     mount: createLazyMount((projectId: number) => {

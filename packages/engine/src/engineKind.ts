@@ -26,6 +26,8 @@ import { type PlayerWindow } from './player/protocol.cross.js';
 import { type CompileStretch } from './player/stretchModule.js';
 import { type EngineCard, type EngineKind } from './protocol.cross.js';
 import { type MonitoringUnavailable } from './state.js';
+import { type VoiceLevelAudio } from './voiceLevel/audio.js';
+import { createWorkletVoiceLevel } from './voiceLevel/worklet.js';
 
 export type EngineKindParts = {
   kind: EngineKind;
@@ -41,6 +43,7 @@ export type EngineKindParts = {
     compileStretch: CompileStretch,
   ) => OpenAudioThread;
   createCalibration: (audioOutput: EngineAudioOutput) => CalibrationAudio;
+  createVoiceLevel: (audioOutput: EngineAudioOutput) => VoiceLevelAudio;
   requestTarget?: (target: PlayerWindow) => void;
   hearThroughEngine?: (
     system: EngineAudioSession,
@@ -73,6 +76,8 @@ export const createBrowserEngineParts = (
       }),
     createCalibration: (audioOutput) =>
       createWorkletCalibration({ getContext, audioOutput }),
+    createVoiceLevel: (audioOutput) =>
+      createWorkletVoiceLevel({ getContext, audioOutput }),
     monitoring: 'needsApp',
   };
 };

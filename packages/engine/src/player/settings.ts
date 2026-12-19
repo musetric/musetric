@@ -14,7 +14,6 @@ export type EnginePlayerSettings = {
   setMetronomeEnabled: (enabled: boolean) => void;
   setMetronomeVolume: (volume: number) => void;
   setMetronomeBeats: (beats: number[], downbeats: number[]) => void;
-  setRecordingGain: (recordingGain: number) => void;
   setSourceGainDb: (sourceGainDb: number) => void;
   setTrackVolume: (track: EngineTrackKey, volume: number) => void;
   rememberTrackVolume: (track: EngineTrackKey) => void;
@@ -80,11 +79,6 @@ export const createEnginePlayerSettings = (
         state.metronomeDownbeats = downbeats;
       });
       getEnginePlayback().sendMetronome();
-    },
-    setRecordingGain: (recordingGain) => {
-      store.update((state) => {
-        state.recordingGain = recordingGain;
-      });
     },
     setSourceGainDb: (sourceGainDb) => {
       store.update((state) => {

@@ -50,14 +50,6 @@ const openingSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('refused'), refusal: refusalSchema }),
 ]);
 
-const measuredVoiceSchema = z.object({
-  loudnessDb: z.number(),
-  truePeakDb: z.number(),
-  sungSeconds: z.number(),
-  heardSeconds: z.number(),
-  lostFrames: z.number(),
-});
-
 export const monitoringSchema = z.object({
   type: z.literal('monitoring'),
   opening: z.number(),
@@ -141,11 +133,6 @@ export const createMonitoringBridge = (
   setMonitorReverb: async (level) => {
     await request('set_monitor_reverb', { level });
   },
-  startVoiceLoudness: async () => {
-    await request('start_voice_loudness');
-  },
-  finishVoiceLoudness: async () =>
-    measuredVoiceSchema.parse(await request('finish_voice_loudness')),
   listenMonitoring: (listener) =>
     listen((event) => {
       if (isMonitoringChange(event)) {

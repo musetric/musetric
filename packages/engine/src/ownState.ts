@@ -8,7 +8,7 @@ import {
   type PlayerMotion,
   readTransport,
 } from '@musetric/transport';
-import { uncalibratedVoiceLevel } from './monitoring/voiceLevel.js';
+import { defaultHeadphones } from './monitoring/headphones.js';
 import {
   defaultFrequencyRanges,
   type EngineRangeRepeat,
@@ -84,11 +84,10 @@ export const initialEngineState: EngineStoreState = {
   microphoneAccessBoxOpen: false,
   microphonePreparing: false,
   inputLevel: 0,
-  recordingGain: 1,
+  voiceLevel: { gainDb: 0, set: false, songReachesMicrophone: false },
   monitoring: { status: 'off' },
-  monitorLevel: uncalibratedVoiceLevel.level,
-  monitorBalance: uncalibratedVoiceLevel.balance,
-  monitorCalibrated: uncalibratedVoiceLevel.calibrated,
+  monitorBoostDb: defaultHeadphones.boostDb,
+  monitorPercent: defaultHeadphones.percent,
   monitorReverb: 0,
   sourceGainDb: 0,
   leadSpectrogramGainDb: defaultSpectrogramConfig.lanes.lead.gainDb,

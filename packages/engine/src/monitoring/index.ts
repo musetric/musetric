@@ -1,7 +1,3 @@
-import {
-  getAudioDeviceKey,
-  resolveAudioInputDevice,
-} from '@musetric/audio/recording';
 import { refuseMicrophone } from '../audioSession/access.js';
 import {
   type EngineAudioSession,
@@ -15,25 +11,26 @@ import {
   type MonitoringState,
   type MonitoringUnavailable,
 } from '../state.js';
-import { type MonitoringBridge, type MonitoringChange } from './protocol.js';
 import {
-  createVoiceLevelStore,
-  measureVoiceLevel,
-  type VoiceLevel,
-  type VoiceLevelMeasure,
-} from './voiceLevel.js';
+  type Headphones,
+  keepHeadphones,
+  loadHeadphones,
+  monitorLevelOf,
+} from './headphones.js';
+import { type MonitoringBridge, type MonitoringChange } from './protocol.js';
 
 const isBusy = (state: EngineStoreState) =>
   isRecording(state) || state.calibrating;
 
-const routeOf = (state: EngineStoreState) => {
-  const device = resolveAudioInputDevice(state.audioDevices, {
-    explicitDeviceId: state.microphoneDeviceId,
-  });
-  return device ? getAudioDeviceKey(device) : 'audioinput:unknown';
-};
+const headphonesOf = (state: EngineStoreState): Headphones => ({
+  boostDb: state.monitorBoostDb,
+  percent: state.monitorPercent,
+});
 
-const unmeasured = 'The voice is measured only by the native engine';
+const levelOf = (state: EngineStoreState) =>
+  state.calibrating
+    ? 0
+    : monitorLevelOf(state.voiceLevel.gainDb, headphonesOf(state));
 
 const report = (error: unknown) => {
   console.error('The native engine did not take a change of the voice', error);
@@ -42,11 +39,9 @@ const report = (error: unknown) => {
 export type EngineMonitoring = {
   open: () => Promise<void>;
   close: () => void;
-  setLevel: (level: number) => void;
+  setBoost: (boostDb: number) => void;
+  setPercent: (percent: number) => void;
   setReverb: (level: number) => void;
-  startLevelMeasure: () => Promise<void>;
-  finishLevelMeasure: () => Promise<VoiceLevelMeasure>;
-  keepLevel: (level: number) => void;
 };
 
 export type CreateEngineMonitoringOptions = {
@@ -81,34 +76,18 @@ export const createEngineMonitoring = (
     setMonitoring({ status: 'unavailable', reason: part });
   }
 
-  const voiceLevels = createVoiceLevelStore();
-
-  const showLevel = (voiceLevel: VoiceLevel) => {
-    store.update((state) => {
-      state.monitorLevel = voiceLevel.level;
-      state.monitorBalance = voiceLevel.balance;
-      state.monitorCalibrated = voiceLevel.calibrated;
-    });
-  };
-
-  const sendLevel = (level: number) => {
-    if (!store.get().calibrating) {
-      bridge?.setMonitorLevel(level).catch(report);
-    }
-  };
-
-  const keepLevel = (voiceLevel: VoiceLevel) => {
-    showLevel(voiceLevel);
-    voiceLevels.set(routeOf(store.get()), voiceLevel);
-    sendLevel(voiceLevel.level);
-  };
-
-  const restoreLevel = () => {
-    const voiceLevel = voiceLevels.find(routeOf(store.get()));
-    showLevel(voiceLevel);
+  const sendLevel = () => {
     if (isMonitoring(store.get())) {
-      sendLevel(voiceLevel.level);
+      bridge?.setMonitorLevel(levelOf(store.get())).catch(report);
     }
+  };
+
+  const keep = (headphones: Headphones) => {
+    store.update((state) => {
+      state.monitorBoostDb = headphones.boostDb;
+      state.monitorPercent = headphones.percent;
+    });
+    keepHeadphones(headphones);
   };
 
   const follow = (change: MonitoringChange) => {
@@ -159,8 +138,7 @@ export const createEngineMonitoring = (
       if (stale()) {
         return;
       }
-      const { monitorLevel, calibrating } = store.get();
-      await voice.setMonitorLevel(calibrating ? 0 : monitorLevel);
+      await voice.setMonitorLevel(levelOf(store.get()));
       if (stale()) {
         return;
       }
@@ -245,51 +223,30 @@ export const createEngineMonitoring = (
       void start(bridge);
     }
   });
-  restoreLevel();
-  store.subscribe(routeOf, restoreLevel);
+  const loaded = loadHeadphones();
+  store.update((state) => {
+    state.monitorBoostDb = loaded.boostDb;
+    state.monitorPercent = loaded.percent;
+  });
+  store.subscribe(levelOf, sendLevel);
   store.subscribe((state) => state.microphoneDeviceId, followRoute);
   store.subscribe((state) => state.outputCorrectionFrameCount, followRoute);
   store.subscribe(isBusy, followRoute);
-  store.subscribe(
-    (state) => state.calibrating,
-    (calibrating) => {
-      bridge
-        ?.setMonitorLevel(calibrating ? 0 : store.get().monitorLevel)
-        .catch(report);
-    },
-  );
 
   return {
     open,
     close,
-    setLevel: (level) => {
-      const { monitorBalance, monitorCalibrated } = store.get();
-      keepLevel({
-        balance: monitorBalance,
-        level,
-        calibrated: monitorCalibrated,
-      });
+    setBoost: (boostDb) => {
+      keep({ ...headphonesOf(store.get()), boostDb });
+    },
+    setPercent: (percent) => {
+      keep({ ...headphonesOf(store.get()), percent });
     },
     setReverb: (level) => {
       store.update((state) => {
         state.monitorReverb = level;
       });
       bridge?.setMonitorReverb(level).catch(report);
-    },
-    startLevelMeasure: async () => {
-      if (!bridge) {
-        throw new Error(unmeasured);
-      }
-      await bridge.startVoiceLoudness();
-    },
-    finishLevelMeasure: async () => {
-      if (!bridge) {
-        throw new Error(unmeasured);
-      }
-      return measureVoiceLevel(await bridge.finishVoiceLoudness());
-    },
-    keepLevel: (level) => {
-      keepLevel({ balance: level, level, calibrated: true });
     },
   };
 };
