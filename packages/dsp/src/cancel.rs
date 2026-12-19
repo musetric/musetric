@@ -1,3 +1,4 @@
+mod align;
 mod motion;
 mod path;
 mod spectrum;
@@ -100,6 +101,7 @@ struct Pass<'pass> {
 struct Source<'take> {
     sung: &'take [f32],
     played: &'take [[f32; CHANNELS]],
+    shift: isize,
     start: usize,
 }
 
@@ -112,8 +114,9 @@ impl Source<'_> {
             return;
         };
         let sample = |at: usize| {
-            self.played
-                .get(at + LEAD_FRAMES)
+            (at + LEAD_FRAMES)
+                .checked_add_signed(-self.shift)
+                .and_then(|from| self.played.get(from))
                 .filter(|_| at < self.sung.len())
                 .map_or(0.0, |pair| pair[channel])
         };
@@ -128,12 +131,7 @@ struct Spectra {
 }
 
 impl Spectra {
-    fn of(
-        sung: &[f32],
-        played: &[[f32; CHANNELS]],
-        frames: &Range<usize>,
-        workers: &dyn Workers,
-    ) -> Self {
+    fn of(take: Source<'_>, frames: &Range<usize>, workers: &dyn Workers) -> Self {
         let length = frames.len();
         let history = length + TAPS - 1;
         let mut spectra = Self {
@@ -142,9 +140,8 @@ impl Spectra {
             played: [(); CHANNELS].map(|()| vec![Complex32::default(); BINS * history]),
         };
         let source = Source {
-            sung,
-            played,
             start: frames.start,
+            ..take
         };
         let references = spectra.played.iter_mut().enumerate();
         let lines = iter::once((None, &mut spectra.heard))
@@ -310,10 +307,16 @@ pub fn take_out_song(
     workers: &dyn Workers,
 ) -> Vec<f32> {
     let band = voice_band(sample_rate);
+    let take = Source {
+        sung,
+        played,
+        shift: align::shift(sung, played, sample_rate),
+        start: 0,
+    };
     let mut echo = vec![0.0_f32; sung.len()];
     let mut synthesis = Frames::new();
     for block in blocks(frame_count(sung.len())) {
-        let spectra = Spectra::of(sung, played, &block.frames, workers);
+        let spectra = Spectra::of(take, &block.frames, workers);
         let found = spectra.echo(&band, workers);
         for (index, frame) in block.frames.clone().enumerate() {
             let weight = block.weight(frame);
