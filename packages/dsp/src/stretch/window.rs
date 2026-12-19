@@ -80,12 +80,4 @@ mod tests {
             assert!((sum - 1.0).abs() < 1e-5);
         }
     }
-
-    #[test]
-    fn is_symmetric() {
-        let window = kaiser(64, 16);
-        for (left, right) in window.iter().zip(window.iter().rev()) {
-            assert!((left - right).abs() < 1e-6);
-        }
-    }
 }

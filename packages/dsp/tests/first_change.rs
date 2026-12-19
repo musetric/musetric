@@ -289,19 +289,19 @@ mod tests {
 
     #[test]
     fn plays_the_song_to_the_bit_until_the_first_change_and_goes_on_at_its_place() {
+        let pressed = CHANGE * QUANTUM;
+        let samples = noise();
+        assert_eq!(
+            play(KEY_UP, CHANGE, &samples)[..pressed],
+            samples[..pressed]
+        );
         for since_ms in [5, 20, 45, 70, 90, 130, 200] {
-            let pressed = CHANGE * QUANTUM;
             let place = pressed + since_ms * 48;
             let heard = play(KEY_UP, CHANGE, &click(place));
             let loudest = (0..heard.len())
                 .max_by(|left, right| heard[*left].abs().total_cmp(&heard[*right].abs()))
                 .unwrap();
             assert!(loudest.abs_diff(place) <= 48, "{since_ms} ms: {loudest}");
-            let samples = noise();
-            assert_eq!(
-                play(KEY_UP, CHANGE, &samples)[..pressed],
-                samples[..pressed]
-            );
         }
     }
 
