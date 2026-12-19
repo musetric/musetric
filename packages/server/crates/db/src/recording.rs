@@ -63,6 +63,7 @@ pub struct RecordingPiece {
 pub struct RecordingRun {
     pub piece: RecordingPiece,
     pub played_blob_id: String,
+    pub cleaned: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -185,6 +186,7 @@ fn read_run(row: &Row) -> Result<Option<RecordingRun>> {
             song_reaches_microphone: true,
         },
         played_blob_id: row.get(1)?,
+        cleaned: row.get(9)?,
     }))
 }
 
@@ -194,12 +196,23 @@ pub(crate) fn read_recording_runs(
 ) -> Result<Vec<RecordingRun>> {
     let mut statement = connection.prepare(
         "SELECT blobId, playedBlobId, layer, songStartFrame, frameCount, tempo, transpose, octave,
-           gainDb
+           gainDb, cleaned
          FROM RecordingRun
          WHERE recordingId = ?1 ORDER BY id",
     )?;
     let rows = statement.query_map([recording_id], read_run)?;
     rows.filter_map(Result::transpose).collect()
+}
+
+pub(crate) fn read_uncleaned_recordings(connection: &Connection) -> Result<Vec<(i64, i64)>> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT Recording.projectId, Recording.id
+         FROM RecordingRun JOIN Recording ON Recording.id = RecordingRun.recordingId
+         WHERE RecordingRun.cleaned = 0
+         ORDER BY Recording.id",
+    )?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    rows.collect()
 }
 
 fn next_name(names: &[String]) -> String {
@@ -362,8 +375,8 @@ pub(crate) fn write_recording_runs(
         transaction.execute(
             "INSERT INTO RecordingRun
                (recordingId, blobId, playedBlobId, layer, songStartFrame, frameCount, tempo,
-                transpose, octave, gainDb)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                transpose, octave, gainDb, cleaned)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             (
                 recording_id,
                 &piece.blob_id,
@@ -375,6 +388,7 @@ pub(crate) fn write_recording_runs(
                 piece.transpose,
                 piece.octave,
                 piece.gain_db,
+                run.cleaned,
             ),
         )?;
     }

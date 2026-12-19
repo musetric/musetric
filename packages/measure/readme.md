@@ -25,6 +25,7 @@ the open project, deletes it afterwards and writes the runs and `report.md` to
 | `pnpm --filter @musetric/measure measure:monitor`  | silent | The voice in the headphones while the song plays: its delay, the reopenings of its input, its silences, gaps and levels, read from the native engine ([#1430](https://github.com/musetric/musetric/issues/1430))                                                                                         |
 | `pnpm --filter @musetric/measure measure:voice`    | silent | The step that sets the voice level, taken as the user takes it: the row of the audio settings, the answer of its dialog to the singing and the time to it from Start, and the row after Keep or Cancel ([#1886](https://github.com/musetric/musetric/issues/1886))                                       |
 | `pnpm --filter @musetric/measure measure:speaker`  | silent | A take tapped on a phone's speaker and, with `--plug`, another in the headphones plugged in during it: whether each piece on the host is marked as heard with the song ([#1897](https://github.com/musetric/musetric/issues/1897))                                                                       |
+| `pnpm --filter @musetric/measure measure:cleaning` | silent | A take on a phone's speaker, a second while the host cleans the first, then Play until every cleaning ends: the output's underruns, the input frames lost, the microphone's overruns and the callback times of each ([#1897](https://github.com/musetric/musetric/issues/1897))                          |
 
 A measure build of an app with the native engine hears through the engine's
 own input, straight into the stream of the raw capture, with no
@@ -107,6 +108,15 @@ any other output that takes over does, and the command then taps a second take
 in them. It reports each take's output and notice, and each piece on the host
 with its mark: a piece sung through a phone's own speaker into its own
 microphone is heard with the song, and every other piece without it
+([#1897](https://github.com/musetric/musetric/issues/1897)).
+
+`measure:cleaning` taps a take of `--seconds` on the speaker into a temporary
+recording with the song at -120 dB, waits for the host to begin cleaning it,
+taps a second take of the same length at once, and then taps Play until no
+cleaning is left. Every 500 ms it reads the native app's output underruns, the
+input frames the engine lost, the microphone's overruns, the longest callback
+and the host's cleanings started and done, and it reports each window and the
+half-second steps with a cleaning on the host against those without one
 ([#1897](https://github.com/musetric/musetric/issues/1897)).
 
 `measure:gestures` plays each gesture once a cycle while the song plays, as

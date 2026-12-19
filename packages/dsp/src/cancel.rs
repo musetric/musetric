@@ -26,6 +26,19 @@ const REWEIGHTS: usize = 4;
 const VOICE_LOWEST_HZ: f64 = 250.0;
 const VOICE_HIGHEST_HZ: f64 = 8_000.0;
 
+pub trait Workers: Sync {
+    fn count(&self) -> usize;
+    fn begin(&self);
+}
+
+impl Workers for usize {
+    fn count(&self) -> usize {
+        *self
+    }
+
+    fn begin(&self) {}
+}
+
 struct Block {
     frames: Range<usize>,
     rises: bool,
@@ -115,7 +128,12 @@ struct Spectra {
 }
 
 impl Spectra {
-    fn of(sung: &[f32], played: &[[f32; CHANNELS]], frames: &Range<usize>, threads: usize) -> Self {
+    fn of(
+        sung: &[f32],
+        played: &[[f32; CHANNELS]],
+        frames: &Range<usize>,
+        workers: &dyn Workers,
+    ) -> Self {
         let length = frames.len();
         let history = length + TAPS - 1;
         let mut spectra = Self {
@@ -133,10 +151,12 @@ impl Spectra {
             .chain(references.map(|(channel, spectrum)| (Some(channel), spectrum)));
         let queue = Mutex::new(lines);
         let drain = || {
+            workers.begin();
             while let Some((line, spectrum)) = next_line(&queue) {
                 source.analyze(line, spectrum);
             }
         };
+        let threads = workers.count();
         if threads <= 1 || cfg!(target_arch = "wasm32") {
             drain();
             return spectra;
@@ -170,20 +190,25 @@ impl Spectra {
         }
     }
 
-    fn pass(&self, pass: &Pass<'_>, found: &mut Found<'_>, threads: usize) {
+    fn pass(&self, pass: &Pass<'_>, found: &mut Found<'_>, workers: &dyn Workers) {
         let lines = found
             .echo
             .chunks_mut(self.length)
             .zip(found.weights.chunks_mut(self.length))
             .enumerate();
         let queue = Mutex::new(lines);
-        if threads <= 1 || cfg!(target_arch = "wasm32") {
+        let work = || {
+            workers.begin();
             self.work(pass, &queue);
+        };
+        let threads = workers.count();
+        if threads <= 1 || cfg!(target_arch = "wasm32") {
+            work();
             return;
         }
         thread::scope(|scope| {
             for _ in 0..threads {
-                scope.spawn(|| self.work(pass, &queue));
+                scope.spawn(work);
             }
         });
     }
@@ -202,7 +227,7 @@ impl Spectra {
         }
     }
 
-    fn echo(&self, band: &Range<usize>, threads: usize) -> Vec<Complex32> {
+    fn echo(&self, band: &Range<usize>, workers: &dyn Workers) -> Vec<Complex32> {
         let mut echo = vec![Complex32::default(); BINS * self.length];
         let mut weights = vec![1.0_f32; BINS * self.length];
         let mut voice = voice::before_fit(self, band);
@@ -220,7 +245,7 @@ impl Spectra {
                 modulation: &modulation,
                 reweigh,
             };
-            self.pass(&shape, &mut found, threads);
+            self.pass(&shape, &mut found, workers);
             if reweigh {
                 voice = voice::after_fit(self, &echo, band);
                 let fit = Fit {
@@ -282,14 +307,14 @@ pub fn take_out_song(
     sung: &[f32],
     played: &[[f32; CHANNELS]],
     sample_rate: u32,
-    threads: usize,
+    workers: &dyn Workers,
 ) -> Vec<f32> {
     let band = voice_band(sample_rate);
     let mut echo = vec![0.0_f32; sung.len()];
     let mut synthesis = Frames::new();
     for block in blocks(frame_count(sung.len())) {
-        let spectra = Spectra::of(sung, played, &block.frames, threads);
-        let found = spectra.echo(&band, threads);
+        let spectra = Spectra::of(sung, played, &block.frames, workers);
+        let found = spectra.echo(&band, workers);
         for (index, frame) in block.frames.clone().enumerate() {
             let weight = block.weight(frame);
             let bins = |bin: usize| found[bin * spectra.length + index] * weight;

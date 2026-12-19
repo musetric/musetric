@@ -2,7 +2,7 @@ use std::{
     cell::RefCell,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
@@ -65,6 +65,8 @@ pub struct Measured {
     #[cfg(feature = "measure")]
     pub longest_callback_micros: u32,
     pub take_frames: u64,
+    pub input_lost_frames: u64,
+    pub input_overruns: i32,
 }
 
 struct PageFailures(Arc<dyn Page>);
@@ -86,6 +88,7 @@ pub struct Native {
     listening: Sender<ListenOrder>,
     started_takes: AtomicU32,
     take_tracks: Mutex<Vec<usize>>,
+    busy: Arc<AtomicBool>,
     #[cfg(feature = "measure")]
     times: Arc<CallbackTimes>,
 }
@@ -225,9 +228,15 @@ impl Native {
             shared,
             threads,
             take_tracks: Mutex::new(Vec::new()),
+            busy: engine.busy,
             #[cfg(feature = "measure")]
             times: engine.times,
         })
+    }
+
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        self.busy.load(Ordering::Relaxed)
     }
 
     #[must_use]
@@ -519,11 +528,14 @@ impl Native {
 
     pub fn measured(&self) -> Result<Measured, String> {
         let clock = self.shared.told.lock().map_err(|_| POISONED)?.clock;
+        let input = self.microphone.counts()?;
         Ok(Measured {
             output: self.describe_output(),
             underruns: clock.map_or(0, |found| found.xruns),
             allocations: clock.map_or(0, |found| found.allocations),
             take_frames: self.shared.take_frames.load(Ordering::Relaxed),
+            input_lost_frames: input.losses.lost_frames,
+            input_overruns: input.overruns,
             #[cfg(feature = "measure")]
             callback_times: self.times.read(),
             #[cfg(feature = "measure")]

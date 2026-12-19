@@ -521,6 +521,7 @@ mod tests {
             Rooms, SAVE_POLL, TakeRefusal, TakeStart, TakeTap,
             rooms::{Begin, LIVE_PACKETS, Outgoing},
             session::to_pcm,
+            spawn_cleaning,
         },
         recording::{StorageFault, TakeFormat, recover_takes, set_fresh_applied},
         storage::Storage,
@@ -603,6 +604,17 @@ mod tests {
                 .database
                 .recording_runs(1)
                 .expect("the runs beside the pieces should be readable")
+        }
+
+        fn clean(&self) {
+            spawn_cleaning(&self.rooms, &self.storage);
+        }
+
+        async fn cleaned(&self) {
+            wait_until("the takes on the speaker should be cleaned", || {
+                self.runs().iter().all(|run| run.cleaned)
+            })
+            .await;
         }
 
         fn has_blob(&self, blob_id: &str) -> bool {
@@ -1625,6 +1637,15 @@ mod tests {
         }
     }
 
+    fn microphone(song: &[[f32; 2]], voice: &[f32]) -> Vec<i16> {
+        let heard: Vec<f32> = through_the_room(song)
+            .iter()
+            .zip(voice)
+            .map(|(echo, voiced)| echo + voiced)
+            .collect();
+        stored(&heard)
+    }
+
     fn song_left(cleaned: &[i16], voice: &[f32], song: &[[f32; 2]], frames: Range<usize>) -> f64 {
         let heard = stored(&through_the_room(song));
         let voiced = stored(voice);
@@ -1643,28 +1664,26 @@ mod tests {
     #[tokio::test]
     async fn takes_the_song_out_of_a_take_on_the_speaker_and_keeps_the_take_as_sung() {
         let host = Host::create();
+        host.clean();
         let song = played_song(CLEAN_FRAMES, |_| 1.0);
         let voice = sung_voice(0..CLEAN_FRAMES);
         let mut take = host.start_on_the_speaker("speaker");
         sing_with_the_song(&take, 0, &song, &voice);
         assert_eq!(settle(&mut take).await, SAVED);
+        host.cleaned().await;
 
         let heard = host.heard();
         assert_eq!(heard.len(), 1);
         let left = song_left(&heard[0].1, &voice, &song, EDGE..CLEAN_FRAMES - EDGE);
         assert!(left < -40.0, "the song left is {left:.1} dB");
-        let microphone: Vec<f32> = through_the_room(&song)
-            .iter()
-            .zip(&voice)
-            .map(|(echo, voiced)| echo + voiced)
-            .collect();
         let runs = host.runs();
-        assert_eq!(host.read(&runs[0].piece.blob_id), stored(&microphone));
+        assert_eq!(host.read(&runs[0].piece.blob_id), microphone(&song, &voice));
     }
 
     #[tokio::test]
     async fn cleans_the_half_sung_on_the_speaker_and_keeps_the_half_in_headphones_as_sung() {
         let host = Host::create();
+        host.clean();
         let half = CLEAN_FRAMES / 2;
         let song = played_song(half, |_| 1.0);
         let voice = sung_voice(0..half);
@@ -1679,6 +1698,7 @@ mod tests {
             headphones.write(start, at, voice[offset..end].to_vec());
         }
         assert_eq!(settle(&mut headphones).await, SAVED);
+        host.cleaned().await;
 
         let pieces = host.pieces();
         let read = |from: usize| {
@@ -1696,12 +1716,14 @@ mod tests {
     #[tokio::test]
     async fn takes_out_the_song_as_the_speaker_played_it_while_its_lead_was_moved() {
         let host = Host::create();
+        host.clean();
         let half = CLEAN_FRAMES / 2;
         let song = played_song(CLEAN_FRAMES, |frame| if frame < half { 1.0 } else { 0.25 });
         let voice = sung_voice(0..CLEAN_FRAMES);
         let mut take = host.start_on_the_speaker("moved");
         sing_with_the_song(&take, 0, &song, &voice);
         assert_eq!(settle(&mut take).await, SAVED);
+        host.cleaned().await;
 
         let cleaned = &host.heard()[0].1;
         for frames in [EDGE..half - EDGE, half + EDGE..CLEAN_FRAMES - EDGE] {
@@ -1711,5 +1733,115 @@ mod tests {
                 "the song left over {frames:?} is {left:.1} dB"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn starts_the_next_take_at_once_while_the_take_on_the_speaker_is_still_cleaned() {
+        let host = Host::create();
+        host.clean();
+        let turn = host.rooms.cleaning().take_turn().await;
+        let song = played_song(CLEAN_FRAMES, |_| 1.0);
+        let singing = sung_voice(0..CLEAN_FRAMES);
+        let mut speaker = host.start_on_the_speaker("speaker");
+        sing_with_the_song(&speaker, 0, &song, &singing);
+        speaker.finish();
+        let mut next = host.start("next");
+        wait_for(&next, TakeState::Recording).await;
+        wait_for(&speaker, SAVED).await;
+        assert!(host.runs().iter().all(|run| !run.cleaned));
+        assert_eq!(host.heard()[0].1, microphone(&song, &singing));
+        let after = u32::try_from(CLEAN_FRAMES).expect("the end of the take should fit");
+        let next_voice = voice(0..SAMPLE_RATE);
+        sing_from(&next, after, &next_voice);
+        assert_eq!(settle(&mut next).await, SAVED);
+        drop(turn);
+        host.cleaned().await;
+
+        let laid = lay(&host, CLEAN_FRAMES + SAMPLE_RATE);
+        let left = song_left(&laid, &singing, &song, EDGE..CLEAN_FRAMES - EDGE);
+        assert!(left < -40.0, "the song left is {left:.1} dB");
+        assert_eq!(
+            laid[CLEAN_FRAMES + EDGE..CLEAN_FRAMES + SAMPLE_RATE],
+            stored(&next_voice[EDGE..])
+        );
+    }
+
+    #[tokio::test]
+    async fn cleans_a_take_on_the_speaker_left_as_sung_when_the_host_starts_again() {
+        let host = Host::create();
+        let song = played_song(CLEAN_FRAMES, |_| 1.0);
+        let voice = sung_voice(0..CLEAN_FRAMES);
+        let mut take = host.start_on_the_speaker("speaker");
+        sing_with_the_song(&take, 0, &song, &voice);
+        assert_eq!(settle(&mut take).await, SAVED);
+        assert!(host.runs().iter().all(|run| !run.cleaned));
+        assert_eq!(host.heard()[0].1, microphone(&song, &voice));
+
+        host.clean();
+        host.cleaned().await;
+
+        let left = song_left(&host.heard()[0].1, &voice, &song, EDGE..CLEAN_FRAMES - EDGE);
+        assert!(left < -40.0, "the song left is {left:.1} dB");
+    }
+
+    #[tokio::test]
+    async fn keeps_a_take_sung_over_the_one_on_the_speaker_as_it_was_while_that_is_cleaned() {
+        let host = Host::create();
+        host.clean();
+        let turn = host.rooms.cleaning().take_turn().await;
+        let from = CLEAN_FRAMES / 2 - SAMPLE_RATE / 4;
+        let to = from + SAMPLE_RATE / 2;
+        let margin = SAMPLE_RATE / 20;
+        let song = played_song(CLEAN_FRAMES, |_| 1.0);
+        let singing = sung_voice(0..CLEAN_FRAMES);
+        let mut speaker = host.start_on_the_speaker("speaker");
+        sing_with_the_song(&speaker, 0, &song, &singing);
+        assert_eq!(settle(&mut speaker).await, SAVED);
+        let over = voice(0..to - from);
+        let mut headphones = host.start("headphones");
+        sing_from(
+            &headphones,
+            u32::try_from(from).expect("the middle of the take should fit"),
+            &over,
+        );
+        assert_eq!(settle(&mut headphones).await, SAVED);
+        drop(turn);
+        host.cleaned().await;
+
+        let laid = lay(&host, CLEAN_FRAMES);
+        for frames in [EDGE..from - margin, to + margin..CLEAN_FRAMES - EDGE] {
+            let left = song_left(&laid, &singing, &song, frames.clone());
+            assert!(
+                left < -40.0,
+                "the song left over {frames:?} is {left:.1} dB"
+            );
+        }
+        assert_eq!(
+            laid[from + margin..to - margin],
+            stored(&over[margin..to - from - margin])
+        );
+    }
+
+    #[tokio::test]
+    async fn cleans_an_undone_take_on_the_speaker_so_that_redo_brings_it_back_cleaned() {
+        let host = Host::create();
+        host.clean();
+        let turn = host.rooms.cleaning().take_turn().await;
+        let song = played_song(CLEAN_FRAMES, |_| 1.0);
+        let voice = sung_voice(0..CLEAN_FRAMES);
+        let mut take = host.start_on_the_speaker("speaker");
+        sing_with_the_song(&take, 0, &song, &voice);
+        assert_eq!(settle(&mut take).await, SAVED);
+        set_fresh_applied(&host.storage, (1, 1), false)
+            .await
+            .expect("the take should be undone");
+        drop(turn);
+        host.cleaned().await;
+        set_fresh_applied(&host.storage, (1, 1), true)
+            .await
+            .expect("the take should be redone");
+
+        let left = song_left(&host.heard()[0].1, &voice, &song, EDGE..CLEAN_FRAMES - EDGE);
+        assert!(left < -40.0, "the song left is {left:.1} dB");
     }
 }

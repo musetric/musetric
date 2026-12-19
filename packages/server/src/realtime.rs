@@ -1,4 +1,5 @@
 mod channel;
+mod cleaning;
 mod cut;
 mod events;
 mod hosted;
@@ -32,6 +33,8 @@ use crate::{
     storage::{Storage, read},
 };
 
+pub use cleaning::CleaningCounts;
+pub(crate) use cleaning::spawn_cleaning;
 pub(crate) use events::recording_item;
 pub use hosted::{HostedTake, ShownTake, TakeEnd, TakeKept, TakeState};
 pub(crate) use rooms::Rooms;
@@ -155,6 +158,9 @@ async fn save_left(rooms: &Rooms, storage: &Arc<Storage>, project_id: i64) {
         rooms.broadcast_event(project_id, &finished);
         let changed = events::recording_changed(take.recording_id);
         rooms.broadcast_event(project_id, &changed);
+        rooms
+            .cleaning()
+            .clean_later((project_id, take.recording_id));
     }
     announce_recordings(rooms, storage, project_id).await;
 }
@@ -595,6 +601,9 @@ async fn settle_take(
     rooms.end_session(project_id, member);
     if saved.has_sound {
         announce_recordings(rooms, storage, project_id).await;
+        rooms
+            .cleaning()
+            .clean_later((project_id, saved.recording_id));
     }
 }
 

@@ -3093,6 +3093,7 @@ dependencies = [
  "clap",
  "futures-util",
  "http-body-util",
+ "libc",
  "libm",
  "log",
  "md5",
@@ -3113,6 +3114,7 @@ dependencies = [
  "tower",
  "uuid",
  "win32job",
+ "windows",
 ]
 
 [[package]]

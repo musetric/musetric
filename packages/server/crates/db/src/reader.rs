@@ -21,7 +21,7 @@ use crate::{
     },
     recording::{
         Recording, RecordingPiece, RecordingRun, read_recording, read_recording_pieces,
-        read_recording_runs, read_recordings,
+        read_recording_runs, read_recordings, read_uncleaned_recordings,
     },
 };
 
@@ -144,6 +144,10 @@ impl Reader {
 
     pub fn preview(&self, preview_id: i64) -> Result<Option<Preview>, BoxedError> {
         self.read(|connection| read_preview(connection, preview_id))
+    }
+
+    pub fn uncleaned_recordings(&self) -> Result<Vec<(i64, i64)>, BoxedError> {
+        self.read(read_uncleaned_recordings)
     }
 
     pub fn referenced_blob_ids(&self) -> Result<Vec<String>, BoxedError> {

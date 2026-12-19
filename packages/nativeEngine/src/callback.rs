@@ -5,7 +5,7 @@ use std::{
     panic::{self, AssertUnwindSafe},
     sync::{
         Arc,
-        atomic::{AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
 };
 
@@ -59,6 +59,7 @@ pub(crate) struct Queues {
     pub(crate) returned: Producer<Returned>,
     pub(crate) words: Producer<f64>,
     pub(crate) shared: Arc<Shared>,
+    pub(crate) busy: Arc<AtomicBool>,
     #[cfg(feature = "measure")]
     pub(crate) times: Arc<CallbackTimes>,
 }
@@ -366,6 +367,9 @@ impl Callback {
         }
         let gain = self.input_gain;
         let records = self.player.records();
+        let busy =
+            records || self.player.playing() || self.listening.is_some() || self.monitor.is_some();
+        self.queues.busy.store(busy, Ordering::Relaxed);
         let listening = self.listening.as_deref_mut();
         let heard = if let Some(capture) = &mut self.capture {
             if !records {
