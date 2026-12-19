@@ -1,9 +1,18 @@
-use std::{collections::HashSet, num::NonZero, sync::Arc, thread::available_parallelism};
+use std::{
+    collections::HashSet,
+    num::NonZero,
+    sync::Arc,
+    thread::{self, available_parallelism},
+};
 
 use musetric_db::{BoxedError, RecordingPiece, RecordingRun, blob_path};
-use musetric_dsp::{CHANNELS, cancel::take_out_song};
-use tokio::{fs::remove_dir_all, task::spawn_blocking};
+use musetric_dsp::{
+    CHANNELS,
+    cancel::{Workers, take_out_song},
+};
+use tokio::{fs::remove_dir_all, sync::oneshot};
 
+use super::background::lower_priority;
 use crate::{
     blobs::{StagedBlob, cleaning_area, stage_blob},
     publish::publish,
@@ -30,8 +39,33 @@ fn to_sample(value: f32) -> i16 {
         .clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16
 }
 
-fn threads() -> usize {
-    available_parallelism().map_or(1, |count| NonZero::get(count).saturating_sub(1).max(1))
+pub(crate) type PlayerBusy = Arc<dyn Fn() -> bool + Send + Sync>;
+
+#[derive(Clone)]
+pub(crate) struct CleaningWorkers {
+    busy: Option<PlayerBusy>,
+    cores: usize,
+}
+
+impl CleaningWorkers {
+    pub(crate) fn new(busy: Option<PlayerBusy>) -> Self {
+        let cores = available_parallelism().map_or(1, NonZero::get);
+        Self { busy, cores }
+    }
+}
+
+impl Workers for CleaningWorkers {
+    fn count(&self) -> usize {
+        if self.busy.as_ref().is_some_and(|busy| busy()) {
+            (self.cores / 2).max(1)
+        } else {
+            self.cores.saturating_sub(1).max(1)
+        }
+    }
+
+    fn begin(&self) {
+        lower_priority();
+    }
 }
 
 fn stretches(length: usize, holds: impl Fn(usize) -> bool) -> Vec<(usize, usize)> {
@@ -51,7 +85,12 @@ fn stretches(length: usize, holds: impl Fn(usize) -> bool) -> Vec<(usize, usize)
     found
 }
 
-pub(super) fn clean_run(sung: &[i16], played: &[i16], sample_rate: u32) -> Vec<i16> {
+pub(super) fn clean_run(
+    sung: &[i16],
+    played: &[i16],
+    sample_rate: u32,
+    workers: &dyn Workers,
+) -> Vec<i16> {
     let take: Vec<f32> = sung.iter().copied().map(to_float).collect();
     let speaker: Vec<[f32; CHANNELS]> = played
         .as_chunks::<CHANNELS>()
@@ -59,7 +98,7 @@ pub(super) fn clean_run(sung: &[i16], played: &[i16], sample_rate: u32) -> Vec<i
         .iter()
         .map(|pair| pair.map(to_float))
         .collect();
-    let mut cleaned: Vec<i16> = take_out_song(&take, &speaker, sample_rate, threads())
+    let mut cleaned: Vec<i16> = take_out_song(&take, &speaker, sample_rate, workers)
         .into_iter()
         .map(to_sample)
         .collect();
@@ -156,6 +195,7 @@ pub(crate) async fn clean_run_later(
     storage: &Arc<Storage>,
     recording_id: i64,
     run: RecordingRun,
+    workers: CleaningWorkers,
 ) -> Result<CleanedRun, BoxedError> {
     let sample_rate = read_sample_rate(storage, recording_id)
         .await?
@@ -168,7 +208,14 @@ pub(crate) async fn clean_run_later(
         .ok_or("The song the speaker played is missing")?;
     let sung = raw.clone();
     let rate = u32::try_from(sample_rate)?;
-    let cleaned = spawn_blocking(move || clean_run(&sung, &played, rate)).await?;
+    let (sender, receiver) = oneshot::channel();
+    thread::Builder::new()
+        .name("musetric-cleaning".to_owned())
+        .spawn(move || {
+            workers.begin();
+            let _ = sender.send(clean_run(&sung, &played, rate, &workers));
+        })?;
+    let cleaned = receiver.await?;
     Ok(CleanedRun { run, raw, cleaned })
 }
 
@@ -295,7 +342,11 @@ pub(crate) async fn publish_cleaned(
 mod tests {
     use musetric_db::{RecordingLayer, RecordingPiece, RecordingRun};
 
-    use super::{CleanedRun, clean_run};
+    use std::sync::Arc;
+
+    use musetric_dsp::cancel::Workers;
+
+    use super::{CleanedRun, CleaningWorkers, clean_run};
 
     fn hiss(length: usize, seed: u64) -> Vec<i16> {
         let mut state = seed;
@@ -363,13 +414,30 @@ mod tests {
         );
     }
 
+    fn workers(cores: usize, busy: Option<bool>) -> CleaningWorkers {
+        CleaningWorkers {
+            busy: busy.map(|playing| Arc::new(move || playing) as super::PlayerBusy),
+            cores,
+        }
+    }
+
+    #[test]
+    fn cleans_with_half_the_cores_while_the_player_is_busy() {
+        let counts =
+            |cores| [Some(true), Some(false), None].map(|busy| workers(cores, busy).count());
+        assert_eq!(counts(8), [4, 7, 7]);
+        assert_eq!(counts(3), [1, 2, 2]);
+        assert_eq!(counts(2), [1, 1, 1]);
+        assert_eq!(counts(1), [1, 1, 1]);
+    }
+
     #[test]
     fn keeps_what_the_microphone_lost_silent() {
         let mut sung = hiss(48_000, 4);
         sung[10_000..20_000].fill(0);
         let played: Vec<i16> = hiss(96_000, 5);
 
-        let cleaned = clean_run(&sung, &played, 48_000);
+        let cleaned = clean_run(&sung, &played, 48_000, &1);
 
         assert_eq!(cleaned.len(), sung.len());
         assert!(cleaned[10_000..20_000].iter().all(|sample| *sample == 0));

@@ -15,8 +15,8 @@ use tokio::{
 use super::{Rooms, SAVE_POLL, announce_recordings, events, rooms::MemberId};
 use crate::{
     recording::{
-        CleanedRun, clean_run_later, next_uncleaned_run, publish_cleaned, refresh_peaks,
-        stage_cleaned,
+        CleanedRun, CleaningWorkers, PlayerBusy, clean_run_later, next_uncleaned_run,
+        publish_cleaned, refresh_peaks, stage_cleaned,
     },
     storage::{Storage, read},
 };
@@ -27,6 +27,7 @@ type Owner = (i64, i64);
 pub(crate) struct Cleaning {
     jobs: Mutex<Option<UnboundedSender<Owner>>>,
     turn: TurnLock<()>,
+    player: Mutex<Option<PlayerBusy>>,
 }
 
 impl Cleaning {
@@ -44,6 +45,21 @@ impl Cleaning {
 
     pub(crate) async fn take_turn(&self) -> Turn<'_, ()> {
         self.turn.lock().await
+    }
+
+    pub(crate) fn follow_player(&self, busy: PlayerBusy) {
+        *self
+            .player
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(busy);
+    }
+
+    fn workers(&self) -> CleaningWorkers {
+        let player = self
+            .player
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        CleaningWorkers::new(player.clone())
     }
 }
 
@@ -87,7 +103,8 @@ async fn clean_recording(rooms: &Weak<Rooms>, storage: &Arc<Storage>, owner: Own
                 return;
             };
             let blob_id = run.piece.blob_id.clone();
-            let Ok(cleaned) = clean_run_later(storage, owner.1, run).await else {
+            let workers = host.cleaning().workers();
+            let Ok(cleaned) = clean_run_later(storage, owner.1, run, workers).await else {
                 failed.insert(blob_id);
                 continue;
             };

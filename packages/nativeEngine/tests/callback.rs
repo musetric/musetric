@@ -418,6 +418,23 @@ mod tests {
     }
 
     #[test]
+    fn tells_the_host_it_is_busy_only_while_the_song_plays() {
+        use std::sync::atomic::Ordering::Relaxed;
+
+        let song = song();
+        let mut engine = open(RATE);
+        mount(&mut engine, &song);
+        fill_bursts(&mut engine, 4);
+        assert!(!engine.busy.load(Relaxed), "a song laid out is not busy");
+        play(&mut engine, 7.0, 3.0);
+        assert!(loud(&fill_bursts(&mut engine, 20)));
+        assert!(engine.busy.load(Relaxed), "a playing song is busy");
+        order(&mut engine, Remote::Pause).expect("the pause is sent");
+        fill_bursts(&mut engine, 20);
+        assert!(!engine.busy.load(Relaxed), "a paused song is not");
+    }
+
+    #[test]
     fn pauses_for_the_system_where_the_sound_stopped() {
         let song = song();
         let mut engine = open(RATE);

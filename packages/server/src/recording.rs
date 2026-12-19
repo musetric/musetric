@@ -1,4 +1,5 @@
 mod area;
+mod background;
 mod beside;
 mod clean;
 mod cross;
@@ -10,7 +11,8 @@ mod store;
 pub use area::StorageFault;
 pub(crate) use area::{TakeArea, TakeAreas};
 pub(crate) use clean::{
-    CleanedRun, clean_run_later, next_uncleaned_run, publish_cleaned, stage_cleaned,
+    CleanedRun, CleaningWorkers, PlayerBusy, clean_run_later, next_uncleaned_run, publish_cleaned,
+    stage_cleaned,
 };
 pub(crate) use landing::{HEAD_FRAMES, Layer, find_shift};
 pub(crate) use manifest::{

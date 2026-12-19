@@ -92,6 +92,10 @@ impl EmbeddedServer {
         &self.url
     }
 
+    pub fn follow_player(&self, busy: impl Fn() -> bool + Send + Sync + 'static) {
+        self.rooms.cleaning().follow_player(Arc::new(busy));
+    }
+
     #[must_use]
     pub fn executor_url(&self) -> &str {
         &self.executor_url

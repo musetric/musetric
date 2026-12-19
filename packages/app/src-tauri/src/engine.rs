@@ -216,6 +216,13 @@ impl Engine {
         Ok(())
     }
 
+    fn busy(&self) -> bool {
+        match self.open.try_lock() {
+            Ok(held) => held.as_ref().is_some_and(|open| open.native.busy()),
+            Err(_) => true,
+        }
+    }
+
     fn with<T>(&self, act: impl FnOnce(&Native) -> Result<T, String>) -> Result<T, String> {
         let held = self.open()?;
         act(&held.as_ref().ok_or(NOT_OPEN)?.native)
@@ -556,6 +563,11 @@ const fn add_longest_callback(_: &mut Value, _: &Measured) {}
 fn tap_input<R: Runtime>(app: AppHandle<R>, tapped: bool) -> Result<(), String> {
     app.state::<Engine>()
         .with(|native| native.tap_input(tapped))
+}
+
+pub(crate) fn player_busy<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<Engine>()
+        .is_some_and(|engine| engine.busy())
 }
 
 pub(crate) async fn close_without_page<R: Runtime>(app: AppHandle<R>) {

@@ -2,7 +2,7 @@ use std::{
     cell::RefCell,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
@@ -86,6 +86,7 @@ pub struct Native {
     listening: Sender<ListenOrder>,
     started_takes: AtomicU32,
     take_tracks: Mutex<Vec<usize>>,
+    busy: Arc<AtomicBool>,
     #[cfg(feature = "measure")]
     times: Arc<CallbackTimes>,
 }
@@ -225,9 +226,15 @@ impl Native {
             shared,
             threads,
             take_tracks: Mutex::new(Vec::new()),
+            busy: engine.busy,
             #[cfg(feature = "measure")]
             times: engine.times,
         })
+    }
+
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        self.busy.load(Ordering::Relaxed)
     }
 
     #[must_use]
