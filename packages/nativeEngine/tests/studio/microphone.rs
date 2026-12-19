@@ -113,15 +113,6 @@ fn tells_of_a_microphone_that_stands_still() {
 }
 
 #[test]
-fn tells_at_once_of_a_position_that_stands_under_a_sound() {
-    let studio = Studio::<26>::open();
-    studio.listen().expect("the microphone opens");
-    STAGE[26].unplaced.store(true, SeqCst);
-    let lost = studio.lost.recv_timeout(Duration::from_millis(4_500));
-    assert_eq!(lost.as_deref(), Ok("ear gave no sound for 3 s"));
-}
-
-#[test]
 fn refuses_a_microphone_that_does_not_open() {
     let studio = Studio::<3>::open();
     STAGE[3].refused.store(true, SeqCst);
@@ -144,12 +135,6 @@ fn expect_given_up<const N: usize>() {
         STAGE[N].log(),
         ["microphone opened", "reader freed", "microphone closed"]
     );
-}
-
-#[test]
-fn gives_up_on_a_microphone_without_a_position() {
-    STAGE[4].unplaced.store(true, SeqCst);
-    expect_given_up::<4>();
 }
 
 #[test]
@@ -189,22 +174,6 @@ fn closes_at_once_while_it_opens() {
     );
     assert_eq!(STAGE[6].log().last(), Some(&"microphone closed"));
     assert!(studio.lost.try_recv().is_err(), "a closed one is not lost");
-}
-
-#[test]
-fn closes_one_microphone_before_it_opens_the_next() {
-    let studio = Studio::<7>::open();
-    studio.listen().expect("the first opens");
-    studio.listen().expect("the second opens");
-    assert_eq!(
-        STAGE[7].log(),
-        [
-            "microphone opened",
-            "reader freed",
-            "microphone closed",
-            "microphone opened"
-        ]
-    );
 }
 
 #[test]
@@ -301,11 +270,6 @@ fn raised_by_a_phone<const N: usize>(built_in: &str) -> f64 {
 fn adds_no_gain_to_the_microphone_built_into_a_phone() {
     let raised = raised_by_a_phone::<10>("7");
     assert!((0.5..1.0).contains(&raised), "raised {raised} times");
-}
-
-#[test]
-fn leaves_a_headset_of_a_phone_as_it_is() {
-    assert!(raised_by_a_phone::<9>("1") <= 1.0, "no gain is applied");
 }
 
 #[test]

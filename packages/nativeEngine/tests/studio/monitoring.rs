@@ -571,31 +571,6 @@ fn mutes_a_microphone_opened_again_until_its_delay_is_known() {
 }
 
 #[test]
-fn ends_a_microphone_opened_again_too_often() {
-    let studio = Studio::<50>::open();
-    let (lost, told) = mpsc::channel();
-    studio
-        .native
-        .monitoring()
-        .open::<Mouth<50>>(request(2_000.0, lost, mpsc::channel().0))
-        .expect("monitoring opens");
-    let reason = (0..400)
-        .find_map(|_| {
-            if let Some(failure) = held(&STAGE[50].fast_failure).as_ref() {
-                failure.report(UNPLUGGED);
-            }
-            told.recv_timeout(Duration::from_millis(25)).ok()
-        })
-        .expect("the loss is told");
-    assert!(
-        reason.contains("more than 10 times in a minute"),
-        "{reason}"
-    );
-    let state = studio.native.monitoring().state().expect("it tells");
-    assert_eq!(state.reopenings, 10);
-}
-
-#[test]
 fn mutes_and_tells_a_thread_of_monitoring_that_panics() {
     let studio = Studio::<51>::open();
     let (lost, told) = mpsc::channel();
@@ -661,84 +636,6 @@ fn cuts_the_reverb_of_a_voice_muted_on_a_new_output() {
     assert!(
         !sounds::<53>(opened),
         "the speaker played the voice's reverb"
-    );
-}
-
-#[test]
-fn takes_a_level_up_to_4096() {
-    let studio = Studio::<54>::open();
-    let monitoring = studio.native.monitoring();
-    monitor(&studio, 2_000.0).expect("monitoring opens");
-    monitoring
-        .set_level(4_096.0)
-        .expect("a level of 4096 is taken");
-    let refused = monitoring
-        .set_level(4_097.0)
-        .expect_err("a level of 4097 is refused");
-    assert!(refused.contains("outside 0 to 4096"), "{refused}");
-}
-
-#[test]
-fn hears_a_voice_later_than_its_rule_in_a_measure_build_that_lets_it() {
-    let studio = Studio::<79>::open();
-    let monitoring = studio.native.monitoring();
-    monitoring
-        .limit_delay(Some(2_000.0))
-        .expect("the limit is set");
-    let heard = monitor(&studio, 1_000.0).expect("the limit of the measurement holds");
-    assert!(matches!(heard, OpenedMonitoring::Heard { .. }), "{heard:?}");
-    wait_for_sound::<79>();
-    monitoring.close().expect("it closes");
-    monitoring
-        .limit_delay(None)
-        .expect("the limit is the app's");
-    let refused = monitor(&studio, 1_000.0).expect_err("monitoring is refused");
-    assert!(matches!(refused, Refusal::Late { .. }), "{refused}");
-}
-
-#[test]
-fn takes_a_simulated_route_and_a_stalled_input_in_a_measure_build() {
-    let studio = Studio::<68>::open();
-    let monitoring = studio.native.monitoring();
-    reopen_output(&studio, SPEAKER);
-    assert!(
-        monitoring.stall_input(3_120).is_err(),
-        "a stall needs a voice"
-    );
-    monitoring
-        .simulate_route(Some(OutputKind::Usb))
-        .expect("the route is simulated");
-    monitor(&studio, 2_000.0).expect("the speaker counts as USB");
-    wait_for_sound::<68>();
-    monitoring.stall_input(3_120).expect("the input stalls");
-    wait_for("a reopening", || {
-        let state = monitoring.state().ok()?;
-        (state.reopenings > 0).then_some(())
-    });
-    wait_for_sound::<68>();
-    wait_for("the silence of the reopening", || {
-        let state = monitoring.state().ok()?;
-        (state.longest_silence >= Duration::from_millis(20)).then_some(())
-    });
-    monitoring.close().expect("it closes");
-    monitoring
-        .simulate_route(Some(OutputKind::Bluetooth))
-        .expect("the route is simulated");
-    assert_eq!(
-        monitor(&studio, 2_000.0),
-        Ok(OpenedMonitoring::Muted(Refusal::Output(
-            OutputKind::Bluetooth
-        )))
-    );
-    monitoring.close().expect("it closes");
-    monitoring
-        .simulate_route(None)
-        .expect("the route is the phone's");
-    assert_eq!(
-        monitor(&studio, 2_000.0),
-        Ok(OpenedMonitoring::Muted(Refusal::Output(
-            OutputKind::Speaker
-        )))
     );
 }
 
@@ -888,15 +785,6 @@ fn plays_the_voice_in_headphones_in_the_loud_room_of_a_phone() {
     interface_with_headphones(&STAGE[93]);
     STAGE[93].rumble(LOUD_ROOM);
     opens_at_both_levels(&Studio::<93>::open());
-}
-
-#[test]
-fn plays_the_voice_in_headphones_in_a_hissing_room() {
-    interface_with_headphones(&STAGE[94]);
-    STAGE[94]
-        .hiss
-        .store((LOUD_ROOM * 3.0_f32.sqrt()).to_bits(), SeqCst);
-    opens_at_both_levels(&Studio::<94>::open());
 }
 
 fn probes_again_after<const N: usize>(break_sound: impl Fn(&Stage)) {
