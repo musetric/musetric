@@ -231,6 +231,22 @@ impl Window {
         }
     }
 
+    pub(super) fn power(&self, scales: &[f64]) -> f64 {
+        let mut total = 0.0;
+        for played in &self.played {
+            for (frame, scale) in scales[..self.frames].iter().enumerate() {
+                let lags = frame..frame + TAPS;
+                let power: f64 = played.re[lags.clone()]
+                    .iter()
+                    .zip(&played.im[lags])
+                    .map(|(re, im)| re * re + im * im)
+                    .sum();
+                total += scale * power;
+            }
+        }
+        total
+    }
+
     #[inline(never)]
     pub(super) fn filter(&self, taps: &[Complex64], out: &mut Parts) {
         out.zeroed(self.frames);

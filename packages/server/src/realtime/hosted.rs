@@ -505,7 +505,7 @@ mod tests {
 
     use axum::extract::ws::Message;
     use musetric_db::{RecordingLayer, RecordingPiece, RecordingRun, blob_path};
-    use musetric_dsp::join::FADE;
+    use musetric_dsp::{cancel::SpeakerPath, join::FADE};
     use serde_json::Value;
     use tokio::{
         runtime::Handle,
@@ -615,6 +615,13 @@ mod tests {
                 self.runs().iter().all(|run| run.cleaned)
             })
             .await;
+        }
+
+        fn speaker_path(&self) -> Option<String> {
+            self.storage
+                .database
+                .speaker_path(1)
+                .expect("the path of the speaker should be readable")
         }
 
         fn has_blob(&self, blob_id: &str) -> bool {
@@ -1678,6 +1685,36 @@ mod tests {
         assert!(left < -40.0, "the song left is {left:.1} dB");
         let runs = host.runs();
         assert_eq!(host.read(&runs[0].piece.blob_id), microphone(&song, &voice));
+    }
+
+    #[tokio::test]
+    async fn keeps_the_path_found_in_a_take_on_the_speaker_for_the_next_one() {
+        let host = Host::create();
+        host.clean();
+        let song = played_song(CLEAN_FRAMES, |_| 1.0);
+        let voice = sung_voice(0..CLEAN_FRAMES);
+        let mut first = host.start_on_the_speaker("first");
+        sing_with_the_song(&first, 0, &song, &voice);
+        assert_eq!(settle(&mut first).await, SAVED);
+        host.cleaned().await;
+        let found = host
+            .speaker_path()
+            .expect("the first take should leave its path");
+        let bytes = std::fs::read(blob_path(&host.storage.blobs_path, &found))
+            .expect("the path should be kept as a blob");
+        assert!(SpeakerPath::from_bytes(&bytes).is_some());
+
+        let mut next = host.start_on_the_speaker("next");
+        sing_with_the_song(&next, 0, &song, &voice);
+        assert_eq!(settle(&mut next).await, SAVED);
+        host.cleaned().await;
+
+        let kept = host
+            .speaker_path()
+            .expect("the next take should leave its path");
+        assert_ne!(kept, found);
+        let left = song_left(&host.heard()[0].1, &voice, &song, EDGE..CLEAN_FRAMES - EDGE);
+        assert!(left < -40.0, "the song left is {left:.1} dB");
     }
 
     #[tokio::test]

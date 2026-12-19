@@ -361,6 +361,32 @@ pub(crate) fn write_fresh_applied(
     Ok(())
 }
 
+pub(crate) fn read_speaker_path(
+    connection: &Connection,
+    recording_id: i64,
+) -> Result<Option<String>> {
+    connection
+        .query_row(
+            "SELECT speakerPathBlobId FROM Recording WHERE id = ?1",
+            [recording_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map(Option::flatten)
+}
+
+pub(crate) fn write_speaker_path(
+    transaction: &Transaction,
+    recording_id: i64,
+    blob_id: &str,
+) -> Result<()> {
+    transaction.execute(
+        "UPDATE Recording SET speakerPathBlobId = ?2 WHERE id = ?1",
+        (recording_id, blob_id),
+    )?;
+    Ok(())
+}
+
 pub(crate) fn write_recording_runs(
     transaction: &Transaction,
     recording_id: i64,
