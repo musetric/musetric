@@ -53,6 +53,8 @@ pub(crate) fn create_router(state: RouteState) -> Router {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use axum::{
         Router,
         body::Body,
@@ -60,13 +62,16 @@ mod tests {
         response::Response,
     };
     use http_body_util::BodyExt;
+    use musetric_gpu::ExecutorSessionOptions;
+    use serde_json::json;
     use tower::ServiceExt;
 
     use super::create_router;
-    use crate::test_workspace::{Workspace, create_route_state};
+    use crate::test_workspace::{FakePage, Workspace, create_route_state};
 
     const RECORDING_PIECES_URL: &str = "/api/audio/project/1/recording/1/pieces";
     const RECORDINGS_URL: &str = "/api/project/1/recording";
+    const PAUSE_URL: &str = "/api/processing/pause";
     const CREATE_RECORDING: &str = "
       INSERT INTO Recording (id, projectId, name, active) VALUES (1, 1, 'Recording 1', 1);
     ";
@@ -211,5 +216,34 @@ mod tests {
         assert_eq!(pieces.len(), 1);
         assert_eq!(pieces[0]["songStartFrame"], 4410);
         assert_eq!(pieces[0]["frameCount"], 8);
+    }
+
+    #[tokio::test]
+    async fn stops_the_job_a_paused_step_leaves_on_the_page() {
+        let workspace = Workspace::new();
+        let state = create_route_state(&workspace, workspace.create_storage()).await;
+        let mut page = FakePage::attach(&state.executor).await;
+        let step = Arc::clone(&state.turn).lock_owned().await;
+        let session = state.executor.open(ExecutorSessionOptions {
+            label: "Analysis".to_owned(),
+            require_shader_f16: true,
+            on_phase: Arc::new(|_| {}),
+            units: None,
+        });
+        session
+            .wait_ready()
+            .await
+            .expect("the page should be ready");
+        let _ticket = session
+            .send_job("musetricAiSeparate", &json!({}))
+            .expect("the job should be sent");
+        let router = create_router(state.clone());
+
+        let paused = send(router, "POST", PAUSE_URL, r#"{"paused":true}"#).await;
+        drop(session);
+        drop(step);
+
+        assert_eq!(paused.status(), StatusCode::OK);
+        assert_eq!(page.heard_until_closed().await, ["job", "reload"]);
     }
 }

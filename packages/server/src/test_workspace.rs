@@ -27,10 +27,17 @@ use musetric_gpu::{
     Bundle, ExecutorHost, ExecutorSession, ExecutorSessionOptions, PhaseSink, UnitSession,
 };
 
+use futures_util::{SinkExt, StreamExt};
 use musetric_jobs::{
     Queue, QueueOptions, StepAnswer, StepOutcome, StepReport, StepRunner, StepWaiting,
 };
 use musetric_media::SymphoniaPcm;
+use serde_json::{Value, json};
+use tokio::{net::TcpStream, time::timeout};
+use tokio_tungstenite::{
+    MaybeTlsStream, WebSocketStream, connect_async,
+    tungstenite::{Message as PageMessage, Utf8Bytes},
+};
 
 const QUEUE_INTERVAL: Duration = Duration::from_mins(1);
 
@@ -53,6 +60,40 @@ impl UnitHost {
 
 pub(crate) struct Workspace {
     directory: PathBuf,
+}
+
+const PAGE_SILENCE: Duration = Duration::from_secs(5);
+
+pub(crate) struct FakePage {
+    socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+}
+
+impl FakePage {
+    pub(crate) async fn attach(host: &ExecutorHost) -> Self {
+        let url = format!("{}/jobs", host.base_url().replacen("http", "ws", 1));
+        let (mut socket, _) = connect_async(url).await.expect("the page should connect");
+        let ready = json!({ "type": "ready", "adapter": true, "shaderF16": true });
+        socket
+            .send(PageMessage::Text(Utf8Bytes::from(ready.to_string())))
+            .await
+            .expect("the page should say it is ready");
+        Self { socket }
+    }
+
+    pub(crate) async fn heard_until_closed(&mut self) -> Vec<String> {
+        let mut heard = Vec::new();
+        while let Ok(Some(Ok(message))) = timeout(PAGE_SILENCE, self.socket.next()).await {
+            let PageMessage::Text(text) = message else {
+                break;
+            };
+            let command: Value = serde_json::from_str(&text).expect("a command should be json");
+            let kind = command["type"].as_str().unwrap_or_default().to_owned();
+            if kind != "ping" {
+                heard.push(kind);
+            }
+        }
+        heard
+    }
 }
 
 impl Workspace {
@@ -88,6 +129,12 @@ impl Workspace {
 
     pub(crate) fn unit_incoming_path(&self) -> PathBuf {
         self.work_path().join("incoming")
+    }
+
+    pub(crate) async fn start_executor(&self) -> Arc<ExecutorHost> {
+        ExecutorHost::start(Bundle::Directory(self.unit_bundle_path()))
+            .await
+            .expect("the executor host should start")
     }
 
     fn unit_bundle_path(&self) -> PathBuf {

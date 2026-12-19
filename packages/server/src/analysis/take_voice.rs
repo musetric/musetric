@@ -374,6 +374,8 @@ mod tests {
     };
 
     use musetric_dsp::resample::SampleRates;
+    use musetric_gpu::ExecutorSessionOptions;
+    use serde_json::json;
     use tokio::{
         sync::{Notify, mpsc::unbounded_channel},
         time::{sleep, timeout},
@@ -383,6 +385,7 @@ mod tests {
         EXECUTOR_WAIT, Executor, FULL_SCALE, Failure, mixture_of, separate_runs, to_sample,
         unstuck, voice_of,
     };
+    use crate::test_workspace::{FakePage, Workspace};
 
     const LIMIT: Duration = Duration::from_mins(10);
 
@@ -511,6 +514,34 @@ mod tests {
 
         assert!(matches!(stuck, Err(Failure::Refused(_))));
         assert!(started.elapsed() < LIMIT * 2);
+    }
+
+    #[tokio::test]
+    async fn reloads_the_page_of_a_run_that_makes_no_progress() {
+        let workspace = Workspace::new();
+        let host = workspace.start_executor().await;
+        let mut page = FakePage::attach(&host).await;
+        let session = host.open(ExecutorSessionOptions {
+            label: "Stuck".to_owned(),
+            require_shader_f16: true,
+            on_phase: Arc::new(|_| {}),
+            units: None,
+        });
+        session
+            .wait_ready()
+            .await
+            .expect("the page should be ready");
+        let ticket = session
+            .send_job("musetricAiSeparate", &json!({}))
+            .expect("the job should be sent");
+
+        let waited = async { Ok(ticket.wait().await?) };
+        let stuck = unstuck(waited, || 0, Duration::from_millis(200)).await;
+        drop(session);
+
+        assert!(matches!(stuck, Err(Failure::Refused(_))));
+        assert_eq!(page.heard_until_closed().await, ["job", "reload"]);
+        host.close().await;
     }
 
     #[tokio::test(start_paused = true)]
