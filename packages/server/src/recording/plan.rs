@@ -19,6 +19,7 @@ pub(crate) struct PlannedPiece {
     pub(crate) transpose: i64,
     pub(crate) octave: i64,
     pub(crate) gain_db: f64,
+    pub(crate) song_reaches_microphone: bool,
 }
 
 impl PlannedPiece {
@@ -35,6 +36,7 @@ impl PlannedPiece {
             transpose: piece.transpose,
             octave: piece.octave,
             gain_db: piece.gain_db,
+            song_reaches_microphone: piece.song_reaches_microphone,
         }
     }
 
@@ -66,6 +68,7 @@ impl PlannedPiece {
             transpose: self.transpose,
             octave: self.octave,
             gain_db: self.gain_db,
+            song_reaches_microphone: self.song_reaches_microphone,
         }
     }
 
@@ -153,6 +156,7 @@ fn touches(previous: &PlannedPiece, next: &PlannedPiece) -> bool {
         && previous.transpose == next.transpose
         && previous.octave == next.octave
         && previous.gain_db == next.gain_db
+        && previous.song_reaches_microphone == next.song_reaches_microphone
         && (previous.song_end() - next.song_start()).abs() < TOUCH_TOLERANCE_FRAMES
 }
 
@@ -227,6 +231,7 @@ mod tests {
             transpose: 0,
             octave: 0,
             gain_db: 0.0,
+            song_reaches_microphone: false,
         }
     }
 
@@ -255,6 +260,7 @@ mod tests {
                 transpose: 0,
                 octave: 0,
                 gain_db: 0.0,
+                song_reaches_microphone: false,
             }]
         );
     }
@@ -277,6 +283,23 @@ mod tests {
                 .map(|plan| plan.frame_count)
                 .collect::<Vec<_>>(),
             [10, 30, 20]
+        );
+    }
+
+    #[test]
+    fn keeps_a_take_on_the_speaker_apart_from_one_in_headphones_that_it_meets() {
+        let in_headphones = [piece("a", 0, 30, 1.0)];
+        let mut on_the_speaker = piece("b", 30, 30, 1.0);
+        on_the_speaker.song_reaches_microphone = true;
+
+        let merged = merge_fresh(&in_headphones, &[on_the_speaker]);
+
+        assert_eq!(
+            merged
+                .iter()
+                .map(|plan| (plan.song_reaches_microphone, plan.frame_count))
+                .collect::<Vec<_>>(),
+            [(false, 30), (true, 30)]
         );
     }
 
@@ -312,6 +335,7 @@ mod tests {
                     transpose: 0,
                     octave: 0,
                     gain_db: 0.0,
+                    song_reaches_microphone: false,
                 },
                 PlannedPiece {
                     sources: vec![source("b", 0, 60)],
@@ -321,6 +345,7 @@ mod tests {
                     transpose: 0,
                     octave: 0,
                     gain_db: 0.0,
+                    song_reaches_microphone: false,
                 },
                 PlannedPiece {
                     sources: vec![source("a", 40, 20)],
@@ -330,6 +355,7 @@ mod tests {
                     transpose: 0,
                     octave: 0,
                     gain_db: 0.0,
+                    song_reaches_microphone: false,
                 },
             ]
         );
@@ -386,6 +412,7 @@ mod tests {
                     transpose: 0,
                     octave: 0,
                     gain_db: 0.0,
+                    song_reaches_microphone: false,
                 },
                 PlannedPiece {
                     sources: vec![source("c", 0, 10)],
@@ -395,6 +422,7 @@ mod tests {
                     transpose: 0,
                     octave: 0,
                     gain_db: 0.0,
+                    song_reaches_microphone: false,
                 },
             ]
         );
@@ -435,6 +463,7 @@ mod tests {
                 transpose: 0,
                 octave: 0,
                 gain_db: 0.0,
+                song_reaches_microphone: false,
             }]
         );
     }
@@ -455,6 +484,7 @@ mod tests {
                 transpose: 0,
                 octave: 0,
                 gain_db: 0.0,
+                song_reaches_microphone: false,
             }]
         );
         assert_eq!(take[0].reused_blob(&runs), Some("a"));
@@ -488,6 +518,7 @@ mod tests {
                 transpose: 0,
                 octave: 0,
                 gain_db: 0.0,
+                song_reaches_microphone: false,
             }]
         );
     }
@@ -508,6 +539,7 @@ mod tests {
                 transpose: 0,
                 octave: 0,
                 gain_db: 0.0,
+                song_reaches_microphone: false,
             }]
         );
     }
@@ -532,6 +564,7 @@ mod tests {
                 transpose: 0,
                 octave: 0,
                 gain_db: 0.0,
+                song_reaches_microphone: false,
             }]
         );
     }
@@ -556,6 +589,7 @@ mod tests {
                 transpose: 0,
                 octave: 0,
                 gain_db: 0.0,
+                song_reaches_microphone: false,
             }]
         );
     }

@@ -396,7 +396,13 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
 
 A take goes to the store of the host in the same process and never through the
 page. `Native::start_take` takes the words of `StartRecording` and gives the
-engine a `take::TakeStore`; `command` refuses those words. The messenger hands the
+engine a `take::TakeStore`; `command` refuses those words. It asks for the store
+with whether the song reaches the microphone: a phone's own microphone, under
+the built-in speaker that the output opened on (`Output::is_built_in_speaker`,
+which Android answers through `know_speakers`). The output and the microphone
+stay the pair they were through the take, since any change of either cuts it,
+so the answer holds for every piece of the take
+([#1897](https://github.com/musetric/musetric/issues/1897)). The messenger hands the
 store every chunk as it comes, and `finish` with a `TakeReport`: what cut the take,
 if the singer did not end it, where it is silent though the singer sang: frames
 that were lost and quanta that are missing within a second of each other are one

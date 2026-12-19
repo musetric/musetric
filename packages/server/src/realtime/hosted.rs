@@ -523,6 +523,7 @@ mod tests {
                     transpose: 0,
                     octave: 0,
                     gain_db: 0.0,
+                    song_reaches_microphone: false,
                 },
             };
             let host = (Arc::clone(&self.rooms), Arc::clone(&self.storage));

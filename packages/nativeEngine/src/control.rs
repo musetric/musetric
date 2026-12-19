@@ -71,8 +71,10 @@ pub struct Control {
     returned: Consumer<Returned>,
     sample_rate: u32,
     microphone: Option<Readiness>,
+    microphone_built_in: bool,
     round_trip: RoundTrip,
     output: Option<String>,
+    output_built_in: bool,
     microphone_output: Option<String>,
     spare: Vec<Vec<f32>>,
     refusals: Vec<Refusal>,
@@ -91,8 +93,10 @@ impl Control {
             returned,
             sample_rate,
             microphone: None,
+            microphone_built_in: false,
             round_trip: RoundTrip::Free,
             output: None,
+            output_built_in: false,
             microphone_output: None,
             spare: Vec::new(),
             refusals: Vec::new(),
@@ -225,11 +229,16 @@ impl Control {
         true
     }
 
-    pub(crate) fn set_output(&mut self, device_id: Option<String>) {
+    pub(crate) fn set_output(&mut self, device_id: Option<String>, built_in: bool) {
         if self.microphone_output.is_none() {
             self.microphone_output.clone_from(&device_id);
         }
         self.output = device_id;
+        self.output_built_in = built_in;
+    }
+
+    pub(crate) const fn song_reaches_microphone(&self) -> bool {
+        self.microphone_built_in && self.output_built_in
     }
 
     pub(crate) fn pair_microphone(&mut self) {
@@ -243,8 +252,12 @@ impl Control {
 
     pub fn set_capture(&mut self, capture: Option<Box<Capture>>) -> Result<(), Refused> {
         let microphone = capture.as_ref().map(|opened| opened.readiness());
+        let built_in = capture
+            .as_ref()
+            .is_some_and(|opened| opened.is_phones_own());
         self.send(Change::Capture(capture))?;
         self.microphone = microphone;
+        self.microphone_built_in = built_in;
         self.round_trip = RoundTrip::Free;
         self.microphone_output = None;
         Ok(())

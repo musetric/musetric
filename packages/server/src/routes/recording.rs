@@ -316,6 +316,7 @@ async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
         transpose: read_number(form, "transpose")?,
         octave: read_number(form, "octave")?,
         gain_db: read_number(form, "gainDb")?,
+        song_reaches_microphone: false,
     };
     if !format.is_valid() {
         return Err(Failure::Invalid(INVALID_TAKE.to_owned()));

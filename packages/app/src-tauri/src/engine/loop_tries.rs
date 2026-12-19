@@ -61,7 +61,7 @@ pub(super) fn start_loop_try<R: Runtime>(
     let engine = app.state::<Engine>();
     let page = engine.page()?;
     engine.with(|native| {
-        native.start_take(&words, || {
+        native.start_take(&words, |_| {
             let server = app.try_state::<EmbeddedServer>().ok_or(NO_HOST)?;
             let shown = Shown {
                 take: server.show_take(project_id, take_id.clone()),

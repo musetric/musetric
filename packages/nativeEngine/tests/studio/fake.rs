@@ -20,7 +20,7 @@ use musetric_dsp::{
 use musetric_native_engine::{
     calibration::Notice,
     capture::{Captured, Moment, Read, Reader, Run},
-    input::{GrantedInput, Input, InputRequest, OpenedInput},
+    input::{GrantedInput, Input, InputRequest, OpenedInput, Phone},
     messenger::{Clock, Page},
     native::{Mount, Native, StemLayout},
     output::{AudioThread, Failure, Granted, Output, OutputChange, Position},
@@ -28,7 +28,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 115;
+const STAGES: usize = 118;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 const LAST_CLOCKS: usize = 6;
 const LONGEST_STALL_AFTER_CLOSING: Duration = Duration::from_secs(1);
@@ -61,6 +61,7 @@ const ROOM_FRAMES: i64 = 240_000;
 pub(crate) const UNPLUGGED: NonZeroI32 = NonZeroI32::new(-899).unwrap();
 pub(crate) const GONE: NonZeroI32 = NonZeroI32::new(-900).unwrap();
 pub(crate) const TAKEN_OVER: NonZeroI32 = NonZeroI32::new(-901).unwrap();
+pub(crate) const BUILT_IN_SPEAKER: i64 = 4;
 
 pub(crate) struct Stage {
     taken: AtomicBool,
@@ -108,6 +109,7 @@ pub(crate) struct Stage {
     pub(crate) mouths: AtomicI64,
     pub(crate) held_mouth: AtomicI64,
     pub(crate) looks: AtomicU32,
+    pub(crate) song_reaches_microphone: Mutex<Option<bool>>,
 }
 
 pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
@@ -160,6 +162,7 @@ impl Stage {
             mouths: AtomicI64::new(0),
             held_mouth: AtomicI64::new(0),
             looks: AtomicU32::new(0),
+            song_reaches_microphone: Mutex::new(None),
         }
     }
 
@@ -436,6 +439,10 @@ impl<const N: usize> Output for Speaker<N> {
 
     fn granted(&self) -> &Granted {
         &self.granted
+    }
+
+    fn is_built_in_speaker(&self) -> bool {
+        self.granted.device_id == Some(BUILT_IN_SPEAKER.to_string())
     }
 
     fn position(&self) -> Option<Position> {
@@ -800,6 +807,20 @@ impl<const N: usize> Studio<N> {
         self.native.microphone().open::<Plug<N>>(self.request())
     }
 
+    pub(crate) fn listen_on_a_phone(&self, built_in: &str) -> OpenedInput {
+        let request = InputRequest {
+            phone: Some(Phone {
+                model: "any phone".to_owned(),
+                built_in_ids: vec![built_in.to_owned()],
+            }),
+            ..self.request()
+        };
+        let microphone = self.native.microphone();
+        microphone
+            .open::<Plug<N>>(request)
+            .expect("the microphone opens")
+    }
+
     pub(crate) fn send(&self, kind: PlayerCommandKind, fields: &[f64]) -> Result<(), String> {
         let mut command = vec![f64::from(kind as u8)];
         command.extend_from_slice(fields);
@@ -819,7 +840,10 @@ impl<const N: usize> Studio<N> {
         let input = latency_frames - OUTPUT_LAG as f64;
         let kind = f64::from(PlayerCommandKind::StartRecording as u8);
         let words = [kind, 0.0, 1.0, latency_frames, input, 0.0, pass];
-        self.native.start_take(&words, || Ok(store))
+        self.native.start_take(&words, |song_reaches_microphone| {
+            *held(&STAGE[N].song_reaches_microphone) = Some(song_reaches_microphone);
+            Ok(store)
+        })
     }
 
     pub(crate) fn mount(&self) -> Result<(), String> {

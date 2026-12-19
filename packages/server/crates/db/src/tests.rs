@@ -285,7 +285,7 @@ const PIECE_BEFORE_ITS_GAIN: &str = "
 ";
 
 #[test]
-fn reads_a_piece_kept_before_pieces_had_a_gain_at_zero_decibels() {
+fn reads_a_piece_kept_before_pieces_had_a_gain_or_a_route_at_zero_decibels_and_without_the_song() {
     let workspace = Workspace::new();
     let path = workspace.database_path();
     migrate(&workspace, &MIGRATIONS[..1]).unwrap();
@@ -311,6 +311,7 @@ fn reads_a_piece_kept_before_pieces_had_a_gain_at_zero_decibels() {
             transpose: 2,
             octave: -1,
             gain_db: 0.0,
+            song_reaches_microphone: false,
         }]
     );
 }

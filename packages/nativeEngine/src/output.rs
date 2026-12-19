@@ -355,6 +355,11 @@ pub trait Output: Sized {
 
     fn granted(&self) -> &Granted;
 
+    #[must_use]
+    fn is_built_in_speaker(&self) -> bool {
+        false
+    }
+
     fn position(&self) -> Option<Position>;
 
     fn underruns(&self) -> i32;

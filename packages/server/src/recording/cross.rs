@@ -257,6 +257,7 @@ mod tests {
             transpose: 0,
             octave: 0,
             gain_db,
+            song_reaches_microphone: false,
         }
     }
 

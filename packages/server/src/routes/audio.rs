@@ -221,6 +221,7 @@ async fn send_recording_pieces(
                 "transpose": piece.transpose,
                 "octave": piece.octave,
                 "gainDb": piece.gain_db,
+                "songReachesMicrophone": piece.song_reaches_microphone,
             })
         })
         .collect();
