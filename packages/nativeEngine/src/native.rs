@@ -322,6 +322,7 @@ impl Native {
             latency,
             frame,
             pass,
+            played: song_reaches_microphone,
         };
         let began = self.data(|control| begin_take(control, start));
         let reason = match &began {

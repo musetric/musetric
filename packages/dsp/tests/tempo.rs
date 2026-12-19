@@ -322,6 +322,7 @@ mod tests {
                     latency: Latency::new(0.0, 0.0).unwrap(),
                     frame: 0.0,
                     pass: false,
+                    played: false,
                 }),
                 _ => None,
             };

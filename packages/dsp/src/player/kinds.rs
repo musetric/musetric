@@ -44,6 +44,7 @@ pub enum PlayerEventKind {
     RecordingPassStarted = 8,
     RecordingPassEnded = 9,
     LoopTurned = 10,
+    RecordingPlayed = 11,
 }
 
 #[cfg_attr(all(target_arch = "wasm32", feature = "web-stretch"), wasm_bindgen)]

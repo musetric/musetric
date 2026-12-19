@@ -5,6 +5,7 @@ mod glide;
 mod kinds;
 mod metronome;
 mod motion;
+mod played;
 mod playhead;
 mod range;
 mod recording;
@@ -12,6 +13,7 @@ mod timeline;
 mod transport;
 mod turns;
 pub mod words;
+mod writing;
 
 use std::collections::VecDeque;
 
@@ -32,8 +34,9 @@ use crate::{
 use event::Outbox;
 use glide::{Glide, Step};
 use playhead::Publisher;
-use recording::{Recording, round_trip};
+use recording::round_trip;
 use timeline::{Played, Reading, Timeline};
+use writing::{Hearing, Writing};
 
 const QUEUE_RESERVE: usize = 64;
 
@@ -92,7 +95,7 @@ pub struct Player {
     held: Held,
     own_place: bool,
     mounted: bool,
-    recording: Recording,
+    recording: Writing,
     input_latency: f64,
     output_latency: f64,
     last_output_frame: f64,
@@ -147,7 +150,7 @@ impl Player {
             held: Held::default(),
             own_place: false,
             mounted: false,
-            recording: Recording::new(sample_rate),
+            recording: Writing::new(sample_rate),
             input_latency: 0.0,
             output_latency: 0.0,
             last_output_frame: 0.0,
@@ -239,7 +242,9 @@ impl Player {
         if !self.mounted || !self.playing {
             self.heard_in_loop = None;
             self.follow_recording(false);
-            self.recording.hear(frames, input, &mut self.outbox);
+            self.recording
+                .hear(Hearing { at, frames }, input, &mut self.outbox);
+            self.recording.keep_silence(at, frames);
             if let Some(step) = self.glide.advance(at) {
                 self.publish_glide(step, false);
             }
@@ -262,7 +267,8 @@ impl Player {
         self.move_to(Motion::Rolling);
         self.fade.rise(ready && self.queue.is_empty());
         self.follow_recording(true);
-        self.recording.hear(frames, input, &mut self.outbox);
+        self.recording
+            .hear(Hearing { at, frames }, input, &mut self.outbox);
         Some(Roll { frame, at, frames })
     }
 
@@ -335,7 +341,9 @@ impl Player {
 
     fn hold(&mut self, at: f64, frames: usize, input: Option<Input<'_>>) {
         self.follow_recording(false);
-        self.recording.hear(frames, input, &mut self.outbox);
+        self.recording
+            .hear(Hearing { at, frames }, input, &mut self.outbox);
+        self.recording.keep_silence(at, frames);
         self.timeline.hold(at, frames, self.range.as_ref());
         self.publish_playing(at);
     }
@@ -343,6 +351,7 @@ impl Player {
     fn roll(&mut self, frame: f64, at: f64, frames: usize) {
         let take = take_frame(self.range.as_ref(), frame, self.recording.active());
         let processed = self.render(frame, take, frames);
+        self.recording.keep_played(at, &self.output);
         let played = Played {
             output_frame: at,
             frames,
@@ -587,6 +596,7 @@ mod tests {
             latency: Latency::new(0.0, 0.0).expect("no latency is a latency"),
             frame: 0.0,
             pass: false,
+            played: false,
         };
         player.apply(
             0.0,

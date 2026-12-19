@@ -74,6 +74,8 @@ impl TakeReport {
 pub trait TakeStore: Send {
     fn write(&self, start_frame: u32, offset: u32, samples: Vec<f32>);
 
+    fn write_played(&self, _start_frame: u32, _offset: u32, _samples: Vec<f32>) {}
+
     fn unstored_frames(&self) -> u64;
 
     fn is_open(&self) -> bool;
@@ -323,6 +325,21 @@ impl Recorder {
                     return false;
                 };
                 self.write(chunk);
+                true
+            }
+            Recorded::Played {
+                start_frame,
+                offset,
+                samples,
+            } => {
+                let Some(chunk) = Chunk::read(start_frame, offset, samples) else {
+                    return false;
+                };
+                if let Some(running) = self.takes.iter().find(|running| running.started) {
+                    running
+                        .store
+                        .write_played(chunk.start_frame, chunk.offset, chunk.samples);
+                }
                 true
             }
             Recorded::Flushed { tap } => {

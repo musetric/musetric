@@ -65,6 +65,7 @@ pub enum Transport {
         latency: Latency,
         frame: f64,
         pass: bool,
+        played: bool,
     },
     FlushRecording,
     Set(Setting),

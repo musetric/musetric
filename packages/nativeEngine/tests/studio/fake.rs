@@ -28,7 +28,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 118;
+const STAGES: usize = 119;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 const LAST_CLOCKS: usize = 6;
 const LONGEST_STALL_AFTER_CLOSING: Duration = Duration::from_secs(1);
@@ -662,6 +662,7 @@ pub(crate) struct Chunk {
 #[derive(Default)]
 pub(crate) struct Shelf {
     pub(crate) chunks: Mutex<Vec<Chunk>>,
+    pub(crate) played: Mutex<Vec<Chunk>>,
     pub(crate) unstored: AtomicU64,
     pub(crate) shut: AtomicBool,
     report: Mutex<Option<TakeReport>>,
@@ -718,6 +719,15 @@ impl TakeStore for Kept {
     fn write(&self, start_frame: u32, offset: u32, samples: Vec<f32>) {
         assert!(!self.0.is_finished(), "a finished take takes no sound");
         held(&self.0.chunks).push(Chunk {
+            start_frame,
+            offset,
+            samples,
+        });
+    }
+
+    fn write_played(&self, start_frame: u32, offset: u32, samples: Vec<f32>) {
+        assert!(!self.0.is_finished(), "a finished take keeps no song");
+        held(&self.0.played).push(Chunk {
             start_frame,
             offset,
             samples,
