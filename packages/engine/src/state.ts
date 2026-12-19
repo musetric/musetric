@@ -109,6 +109,7 @@ export type VoiceLevelState = {
   gainDb: number;
   set: boolean;
   songReachesMicrophone: boolean;
+  refused: boolean;
 };
 
 export type MonitoringState =

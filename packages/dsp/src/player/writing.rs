@@ -3,6 +3,7 @@ use super::{
     played::PlayedSong,
     recording::{Arm, Input, Placement, Recording},
 };
+use crate::render::CHANNELS;
 
 #[derive(Clone, Copy)]
 pub(super) struct Hearing {
@@ -64,6 +65,10 @@ impl Writing {
 
     pub(super) fn turn_volume(&mut self, at: f64, gain: f32) {
         self.song.turn_volume(at, gain);
+    }
+
+    pub(super) fn played_beside(&mut self, at: f64, frames: usize) -> [&[f32]; CHANNELS] {
+        self.song.read(at - self.round_trip, frames)
     }
 
     fn beside(&mut self, outbox: &mut Outbox, write: impl Fn(&mut Recording, &mut Outbox)) {

@@ -7,5 +7,6 @@ export type VoiceListening = {
 };
 
 export type VoiceLevelAudio = {
+  takesOutSong: boolean;
   listen: (microphone: EngineMicrophone) => Promise<VoiceListening>;
 };

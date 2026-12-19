@@ -183,6 +183,10 @@ impl Player {
         &self.output
     }
 
+    pub fn played_beside(&mut self, at: f64, frames: usize) -> [&[f32]; CHANNELS] {
+        self.recording.played_beside(at, frames)
+    }
+
     pub fn drain_events(&mut self, post: impl FnMut(&Event, &[f32])) {
         self.outbox.drain(post);
     }

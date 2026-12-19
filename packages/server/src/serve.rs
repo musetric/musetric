@@ -35,7 +35,7 @@ use crate::{
         CleaningCounts, HostedTake, Rooms, ShownTake, TakeStart, recover_takes_as_cut,
         spawn_cleaning,
     },
-    recording::TakeAreas,
+    recording::{CleaningWorkers, TakeAreas},
     router::{RouterOptions, create_router},
     storage::Storage,
 };
@@ -102,6 +102,11 @@ impl EmbeddedServer {
     #[must_use]
     pub fn cleanings(&self) -> CleaningCounts {
         self.rooms.cleaning().counts()
+    }
+
+    #[must_use]
+    pub fn cleaning_workers(&self) -> CleaningWorkers {
+        self.rooms.cleaning().workers()
     }
 
     #[must_use]

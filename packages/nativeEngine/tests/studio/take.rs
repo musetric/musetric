@@ -1,10 +1,7 @@
 use std::{
     num::NonZeroI32,
     ops::Range,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering::SeqCst},
-    },
+    sync::{Arc, atomic::Ordering::SeqCst},
     thread,
     time::{Duration, Instant},
 };
@@ -19,7 +16,7 @@ use musetric_native_engine::take::{Cut, Gap, TakeReport};
 use crate::fake::{
     BUILT_IN_SPEAKER, BURST, CODE, Chunk, GONE, MICROPHONE, OUTPUT_LAG, Plug, Rounds, STAGE, Shelf,
     Studio, TAKEN_OVER, UNPLUGGED, expect_in_place, expect_sung_in_place, first_heard, frame_at,
-    heard_song, held, laid_frames, nanos_at, wait_for,
+    heard_song, held, laid_frames, move_the_output_by, nanos_at, wait_for, wait_for_opening,
 };
 
 struct Session<const N: usize> {
@@ -348,12 +345,6 @@ fn closes_a_take_at_the_limit_with_one_fade_and_adds_nothing_once_the_output_ope
     session.ends_with_one_fade(heard);
 }
 
-fn wait_for_opening<const N: usize>(count: usize) {
-    wait_for("the next opening", || {
-        (held(&STAGE[N].openings).len() == count).then_some(())
-    });
-}
-
 fn lose_the_output_at_rest<const N: usize>(code: NonZeroI32) -> (Studio<N>, f64) {
     let studio = Studio::<N>::open();
     let heard = studio.listen().expect("the microphone opens");
@@ -592,14 +583,6 @@ fn stops_with_the_song_for_another_output_chosen_and_keeps_the_microphone() {
     );
     session.stops_with_the_song_and_keeps_the_microphone();
     expect_sung_in_place(song, &session.shelf);
-}
-
-fn move_the_output_by<const N: usize>(code: NonZeroI32, device: i64) {
-    STAGE[N].output_device.store(device, SeqCst);
-    let count = held(&STAGE[N].openings).len();
-    STAGE[N].lose_output_by(code);
-    wait_for_opening::<N>(count + 1);
-    thread::sleep(Duration::from_millis(100));
 }
 
 fn record_soon<const N: usize>(studio: &Studio<N>, latency_frames: f64) -> Arc<Shelf> {
@@ -924,18 +907,9 @@ fn stops_for_a_page_that_is_silent_for_ten_seconds() {
 #[test]
 fn records_on_while_the_page_answers() {
     let session = record::<20>();
-    let over = AtomicBool::new(false);
-    thread::scope(|scope| {
-        scope.spawn(|| {
-            while !over.load(SeqCst) {
-                let asked = session.studio.page.asked.load(SeqCst);
-                session.studio.native.answer(asked);
-                thread::sleep(Duration::from_millis(50));
-            }
-        });
-        thread::sleep(Duration::from_millis(11_500));
-        over.store(true, SeqCst);
-    });
+    session
+        .studio
+        .answering(|| thread::sleep(Duration::from_millis(11_500)));
     assert!(!session.shelf.is_finished());
 }
 
