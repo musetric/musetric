@@ -64,6 +64,9 @@ pub struct RecordingRun {
     pub piece: RecordingPiece,
     pub played_blob_id: String,
     pub cleaned: bool,
+    pub cleaned_blob_id: Option<String>,
+    pub voice_blob_id: Option<String>,
+    pub voice_shown: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -187,6 +190,9 @@ fn read_run(row: &Row) -> Result<Option<RecordingRun>> {
         },
         played_blob_id: row.get(1)?,
         cleaned: row.get(9)?,
+        cleaned_blob_id: row.get(10)?,
+        voice_blob_id: row.get(11)?,
+        voice_shown: row.get(12)?,
     }))
 }
 
@@ -196,7 +202,7 @@ pub(crate) fn read_recording_runs(
 ) -> Result<Vec<RecordingRun>> {
     let mut statement = connection.prepare(
         "SELECT blobId, playedBlobId, layer, songStartFrame, frameCount, tempo, transpose, octave,
-           gainDb, cleaned
+           gainDb, cleaned, cleanedBlobId, voiceBlobId, voiceShown
          FROM RecordingRun
          WHERE recordingId = ?1 ORDER BY id",
     )?;
@@ -401,8 +407,8 @@ pub(crate) fn write_recording_runs(
         transaction.execute(
             "INSERT INTO RecordingRun
                (recordingId, blobId, playedBlobId, layer, songStartFrame, frameCount, tempo,
-                transpose, octave, gainDb, cleaned)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                transpose, octave, gainDb, cleaned, cleanedBlobId, voiceBlobId, voiceShown)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             (
                 recording_id,
                 &piece.blob_id,
@@ -415,6 +421,9 @@ pub(crate) fn write_recording_runs(
                 piece.octave,
                 piece.gain_db,
                 run.cleaned,
+                &run.cleaned_blob_id,
+                &run.voice_blob_id,
+                run.voice_shown,
             ),
         )?;
     }

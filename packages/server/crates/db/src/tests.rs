@@ -345,6 +345,9 @@ fn keeps_the_runs_sung_on_the_speaker_and_their_path_with_the_pieces_and_drops_t
         piece: piece("sung"),
         played_blob_id: "played".to_owned(),
         cleaned: false,
+        cleaned_blob_id: None,
+        voice_blob_id: None,
+        voice_shown: false,
     };
 
     let writer = crate::Writer::open(&path).unwrap();
@@ -363,6 +366,9 @@ fn keeps_the_runs_sung_on_the_speaker_and_their_path_with_the_pieces_and_drops_t
 
     let cleaned = RecordingRun {
         cleaned: true,
+        cleaned_blob_id: Some("cleaned".to_owned()),
+        voice_blob_id: Some("voice".to_owned()),
+        voice_shown: true,
         ..run
     };
     assert_eq!(reader.speaker_path(1).unwrap(), None);
@@ -375,6 +381,12 @@ fn keeps_the_runs_sung_on_the_speaker_and_their_path_with_the_pieces_and_drops_t
         .unwrap();
     assert_eq!(reader.recording_runs(1).unwrap(), [cleaned]);
     assert_eq!(reader.uncleaned_recordings().unwrap(), []);
+    let mut kept = reader.referenced_blob_ids().unwrap();
+    kept.sort();
+    assert_eq!(
+        kept,
+        ["clean", "cleaned", "path", "played", "sung", "voice"]
+    );
     assert_eq!(reader.speaker_path(1).unwrap().as_deref(), Some("path"));
     writer
         .replace_cleaned_pieces(1, (&[piece("clean")], &[]), (true, None))
@@ -406,7 +418,7 @@ fn shards_a_blob_path_by_the_first_two_byte_pairs() {
     );
 }
 
-const BLOB_COLUMNS: [&str; 13] = [
+const BLOB_COLUMNS: [&str; 15] = [
     "AudioMaster.blobId",
     "AudioMaster.waveBlobId",
     "Chords.blobId",
@@ -416,7 +428,9 @@ const BLOB_COLUMNS: [&str; 13] = [
     "Recording.waveBlobId",
     "RecordingPiece.blobId",
     "RecordingRun.blobId",
+    "RecordingRun.cleanedBlobId",
     "RecordingRun.playedBlobId",
+    "RecordingRun.voiceBlobId",
     "Rhythm.blobId",
     "Subtitle.blobId",
     "VoiceRange.blobId",
@@ -442,8 +456,9 @@ const BLOB_SEED: &str = "
     VALUES (1, 'RecordingPiece.blobId', 'base', 0, 100, 1.0, 0, 0);
   INSERT INTO RecordingRun
     (recordingId, blobId, playedBlobId, layer, songStartFrame, frameCount, tempo, transpose,
-     octave, gainDb)
-    VALUES (1, 'RecordingRun.blobId', 'RecordingRun.playedBlobId', 'fresh', 0, 100, 1.0, 0, 0, 12.0);
+     octave, gainDb, cleanedBlobId, voiceBlobId)
+    VALUES (1, 'RecordingRun.blobId', 'RecordingRun.playedBlobId', 'fresh', 0, 100, 1.0, 0, 0, 12.0,
+      'RecordingRun.cleanedBlobId', 'RecordingRun.voiceBlobId');
 ";
 
 fn schema_columns(path: &Path) -> Vec<(String, String)> {

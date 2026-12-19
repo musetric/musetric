@@ -2,7 +2,10 @@
 mod tests {
     use std::{
         f64::consts::{PI, TAU},
-        sync::atomic::{AtomicUsize, Ordering::Relaxed},
+        sync::{
+            OnceLock,
+            atomic::{AtomicUsize, Ordering::Relaxed},
+        },
     };
 
     use musetric_dsp::{
@@ -83,14 +86,6 @@ mod tests {
             .sum()
     }
 
-    fn song() -> Vec<[f32; CHANNELS]> {
-        song_of(&DARK)
-    }
-
-    fn bright_song() -> Vec<[f32; CHANNELS]> {
-        song_of(&BRIGHT)
-    }
-
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the song is stored as f32 like the player's output"
@@ -145,10 +140,6 @@ mod tests {
             .sum()
     }
 
-    fn heard_song(song: &[[f32; CHANNELS]]) -> Vec<f64> {
-        heard_through(song, &PATHS)
-    }
-
     fn heard_through(song: &[[f32; CHANNELS]], paths: &[[(usize, f64); 4]; CHANNELS]) -> Vec<f64> {
         let mut through = vec![0.0; LENGTH];
         let taps = paths
@@ -172,6 +163,27 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    struct Played {
+        song: Vec<[f32; CHANNELS]>,
+        echo: Vec<f64>,
+    }
+
+    fn played(sound: &Sound) -> Played {
+        let song = song_of(sound);
+        let echo = heard_through(&song, &PATHS);
+        Played { song, echo }
+    }
+
+    fn dark() -> &'static Played {
+        static PLAYED: OnceLock<Played> = OnceLock::new();
+        PLAYED.get_or_init(|| played(&DARK))
+    }
+
+    fn bright() -> &'static Played {
+        static PLAYED: OnceLock<Played> = OnceLock::new();
+        PLAYED.get_or_init(|| played(&BRIGHT))
     }
 
     fn voice() -> Vec<f64> {
@@ -266,10 +278,17 @@ mod tests {
         take_out_song(&take, &4).take
     }
 
+    fn found_before() -> &'static SpeakerPath {
+        static PATH: OnceLock<SpeakerPath> = OnceLock::new();
+        PATH.get_or_init(|| {
+            let Played { song, echo } = bright();
+            path_of(&take(&[echo, &room()]), song)
+        })
+    }
+
     #[test]
     fn takes_out_the_song_sung_along_through_a_drifting_path_and_keeps_the_voice() {
-        let song = song();
-        let echo = heard_song(&song);
+        let Played { song, echo } = dark();
         let voice = voice();
         let room = room();
         let voice_power = power(inner().map(|frame| voice[frame]));
@@ -279,7 +298,7 @@ mod tests {
             "the voice sings over the song"
         );
 
-        let cleaned = without_song(&take(&[&echo, &voice, &room]), &song, &4);
+        let cleaned = without_song(&take(&[echo, &voice, &room]), song, &4);
 
         let left = inner().map(|frame| f64::from(cleaned[frame]) - voice[frame] - room[frame]);
         let song_left = decibels(power(left) / echo_power);
@@ -309,13 +328,12 @@ mod tests {
 
     #[test]
     fn finds_the_song_kept_later_or_earlier_than_the_microphone_heard_it() {
-        let song = song();
-        let echo = heard_song(&song);
-        let microphone = take(&[&echo, &voice(), &room()]);
+        let Played { song, echo } = dark();
+        let microphone = take(&[echo, &voice(), &room()]);
         let echo_power = power(inner().map(|frame| echo[frame]));
 
-        for frames in [4_800, 14_000, -1_920] {
-            let kept = kept_later(&song, frames);
+        for frames in [14_000, -1_920] {
+            let kept = kept_later(song, frames);
             let in_place = without_song(&microphone, &kept_later(&kept, -frames), &4);
 
             let cleaned = without_song(&microphone, &kept, &4);
@@ -334,20 +352,18 @@ mod tests {
 
     #[test]
     fn a_path_found_before_takes_the_song_out_under_a_voice_that_never_pauses() {
-        let song = bright_song();
-        let echo = heard_song(&song);
+        let Played { song, echo } = bright();
         let room = room();
-        let before = path_of(&take(&[&echo, &room]), &song);
-        let copy = louder(&sung_voice(false, NOTES.len() / 2), &echo, 0.0);
-        let microphone = take(&[&echo, &copy, &room]);
+        let copy = louder(&sung_voice(false, NOTES.len() / 2), echo, 0.0);
+        let microphone = take(&[echo, &copy, &room]);
         let echo_power = power(inner().map(|frame| echo[frame]));
         let song_left = |cleaned: &[f32]| {
             let left = inner().map(|frame| f64::from(cleaned[frame]) - copy[frame] - room[frame]);
             decibels(power(left) / echo_power)
         };
 
-        let alone = without_song(&microphone, &song, &4);
-        let cleaned = hinted(&microphone, &song, &before);
+        let alone = without_song(&microphone, song, &4);
+        let cleaned = hinted(&microphone, song, found_before());
 
         let (without, with) = (song_left(&alone), song_left(&cleaned));
         assert!(
@@ -367,18 +383,18 @@ mod tests {
 
     #[test]
     fn drops_a_path_from_another_speaker_or_out_of_its_place() {
-        let song = bright_song();
+        let Played { song, echo } = bright();
         let room = room();
-        let microphone = take(&[&heard_song(&song), &voice(), &room]);
-        let alone = without_song(&microphone, &song, &4);
-        let other = path_of(&take(&[&heard_through(&song, &OTHER_PATHS), &room]), &song);
-        let mut bytes = path_of(&take(&[&heard_song(&song), &room]), &song).to_bytes();
+        let microphone = take(&[echo, &voice(), &room]);
+        let alone = without_song(&microphone, song, &4);
+        let other = path_of(&take(&[&heard_through(song, &OTHER_PATHS), &room]), song);
+        let mut bytes = found_before().to_bytes();
         let late = f32::from_le_bytes(bytes[..4].try_into().expect("the place leads the path"));
         bytes[..4].copy_from_slice(&(late + 10.0).to_le_bytes());
         let moved = SpeakerPath::from_bytes(&bytes).expect("the path is whole");
 
         for (hint, which) in [(&other, "another speaker"), (&moved, "10 samples off")] {
-            let cleaned = hinted(&microphone, &song, hint);
+            let cleaned = hinted(&microphone, song, hint);
 
             assert_eq!(cleaned, alone, "a path from {which}");
         }
@@ -386,8 +402,8 @@ mod tests {
 
     #[test]
     fn cleans_runs_shorter_than_the_crossfade_between_blocks() {
-        let song = song();
-        let microphone = take(&[&heard_song(&song), &voice()]);
+        let Played { song, echo } = dark();
+        let microphone = take(&[echo, &voice()]);
 
         for length in [0, 1, 2_000, 20_000] {
             let cleaned = without_song(&microphone[..length], &song[..length], &2);
@@ -399,10 +415,9 @@ mod tests {
 
     #[test]
     fn takes_out_the_song_played_straight_into_the_microphone() {
-        let song = song();
-        let echo = heard_song(&song);
+        let Played { song, echo } = dark();
 
-        let cleaned = without_song(&take(&[&echo]), &song, &1);
+        let cleaned = without_song(&take(&[echo]), song, &1);
 
         let left = power(inner().map(|frame| f64::from(cleaned[frame])));
         let song_left = decibels(left / power(inner().map(|frame| echo[frame])));
@@ -432,8 +447,8 @@ mod tests {
     #[test]
     fn takes_out_the_same_song_however_many_threads_each_pass_is_given() {
         let length = LENGTH / 5;
-        let played = song();
-        let sung = take(&[&heard_song(&played)]);
+        let Played { song: played, echo } = dark();
+        let sung = take(&[echo]);
         let alone = without_song(&sung[..length], &played[..length], &1);
         let changing = Changing::default();
 

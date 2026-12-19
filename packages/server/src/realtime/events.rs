@@ -78,6 +78,10 @@ pub(crate) fn recording_changed(recording_id: i64) -> Value {
     json!({ "type": "recording.changed", "recordingId": recording_id })
 }
 
+pub(crate) fn voice_failed(recording_id: i64) -> Value {
+    json!({ "type": "recording.voiceFailed", "recordingId": recording_id })
+}
+
 pub(crate) fn recording_item(recording: &RecordingSummary) -> Value {
     let unsaved: Vec<&str> = recording.unsaved.iter().map(|fault| fault.name()).collect();
     json!({
@@ -86,6 +90,7 @@ pub(crate) fn recording_item(recording: &RecordingSummary) -> Value {
         "active": recording.active,
         "canUndo": recording.history.can_undo,
         "canRedo": recording.history.can_redo,
+        "voice": recording.voice.name(),
         "empty": recording.empty,
         "lost": recording.lost,
         "unsaved": unsaved,
