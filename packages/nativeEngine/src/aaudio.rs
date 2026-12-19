@@ -25,12 +25,14 @@ use crate::{
     cores::{FastCores, Place},
     output::{
         AudioThread, CHANNELS, Failure, Granted, Output, OutputChange, Position, SAMPLE_RATE,
+        VolumeTurn,
     },
     scheduler::{self, Kernel},
 };
 
 const REST: Duration = Duration::from_secs(30);
 const SETTLES: Duration = Duration::from_millis(200);
+const VOLUME_TURN_LEAD_FRAMES: f64 = 624.0;
 const START_BURSTS: i32 = 2;
 const START_FRAMES: i32 = 288;
 const SET_CHANNEL_MASK: &CStr = c"AAudioStreamBuilder_setChannelMask";
@@ -333,6 +335,8 @@ impl Output for AAudio {
     const REST: Option<Duration> = Some(REST);
 
     const SETTLES: Duration = SETTLES;
+
+    const VOLUME_TURN: Option<VolumeTurn> = Some(VolumeTurn::OverWritten(VOLUME_TURN_LEAD_FRAMES));
 
     fn clock_nanos() -> i64 {
         let mut now = sys::timespec {

@@ -291,9 +291,7 @@ impl Control {
 
     pub fn set_capture(&mut self, capture: Option<Box<Capture>>) -> Result<(), Refused> {
         let microphone = capture.as_ref().map(|opened| opened.readiness());
-        let built_in = capture
-            .as_ref()
-            .is_some_and(|opened| opened.is_phones_own());
+        let built_in = capture.as_ref().is_some_and(|opened| opened.is_built_in());
         self.send(Change::Capture(capture))?;
         self.microphone = microphone;
         self.microphone_built_in = built_in;

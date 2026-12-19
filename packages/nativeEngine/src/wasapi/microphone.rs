@@ -17,8 +17,8 @@ use wasapi::{
 };
 
 use super::{
-    Apartment, code_of, describe, describe_error, describe_refusal, mode_of, properties,
-    raw_or_usual,
+    Apartment, code_of, describe, describe_error, describe_refusal, kind::is_built_in, mode_of,
+    properties, raw_or_usual,
 };
 use crate::{
     capture::{Captured, Moment, Read, Reader, Run},
@@ -123,6 +123,7 @@ pub struct WasapiInput {
     client: Arc<Client>,
     shared: Arc<Shared>,
     granted: GrantedInput,
+    built_in: bool,
     _apartment: Option<Apartment>,
 }
 
@@ -145,7 +146,8 @@ impl Input for WasapiInput {
 
     fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, WasapiReader), String> {
         let apartment = Apartment::enter();
-        let (opened, granted) = open_client(device_id).map_err(|error| describe_refusal(&error))?;
+        let (opened, granted, built_in) =
+            open_client(device_id).map_err(|error| describe_refusal(&error))?;
         let client = Arc::new(opened);
         let shared = Arc::new(Shared::default());
         let capacity = usize::try_from(granted.capacity_frames).unwrap_or(0);
@@ -153,6 +155,7 @@ impl Input for WasapiInput {
             client: Arc::clone(&client),
             shared: Arc::clone(&shared),
             granted,
+            built_in,
             _apartment: apartment,
         };
         input
@@ -183,6 +186,10 @@ impl Input for WasapiInput {
         &self.granted
     }
 
+    fn is_built_in(&self) -> bool {
+        self.built_in
+    }
+
     #[expect(
         clippy::cast_precision_loss,
         reason = "a frame of the stream is far below the f64 mantissa"
@@ -211,7 +218,7 @@ fn device_of(device_id: Option<&str>) -> Result<Device, WasapiError> {
     }
 }
 
-fn open_client(device_id: Option<&str>) -> Result<(Client, GrantedInput), WasapiError> {
+fn open_client(device_id: Option<&str>) -> Result<(Client, GrantedInput, bool), WasapiError> {
     let device = device_of(device_id)?;
     let format = WaveFormat::new(
         SAMPLE_BITS,
@@ -250,5 +257,5 @@ fn open_client(device_id: Option<&str>) -> Result<(Client, GrantedInput), Wasapi
         capacity_frames: client.get_buffer_size()?.cast_signed(),
     };
     let reader = client.get_audiocaptureclient()?;
-    Ok((Client { client, reader }, granted))
+    Ok((Client { client, reader }, granted, is_built_in(&device)))
 }

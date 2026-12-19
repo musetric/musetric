@@ -3081,6 +3081,7 @@ dependencies = [
  "rtrb",
  "wasapi",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

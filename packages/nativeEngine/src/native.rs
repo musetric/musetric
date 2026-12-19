@@ -29,7 +29,7 @@ use crate::{
     messenger::{Messenger, Page, Shared},
     monitoring::Monitoring,
     open,
-    output::{AudioThread, Output, SAMPLE_RATE, Started, nanos_to_frames},
+    output::{AudioThread, Output, SAMPLE_RATE, Started, VolumeTurn},
     pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Sound, Track},
     remote::{Card, Follower, Remote},
     stream::{Choice, OutputThread},
@@ -38,8 +38,8 @@ use crate::{
 };
 
 const POISONED: &str = "the native engine's state is poisoned";
-const VOLUME_TURN_LEAD_FRAMES: f64 = 624.0;
 const UNKEPT: &str = "a take starts with a place that keeps it";
+const UNPLACED_VOLUME: &str = "the engine knows not where this system turns its volume";
 const NO_TAKE: &str = "the words do not start a take";
 
 pub struct Take {
@@ -90,6 +90,7 @@ pub struct Native {
     started_takes: AtomicU32,
     take_tracks: Mutex<Vec<usize>>,
     busy: Arc<AtomicBool>,
+    volume_turn: Option<VolumeTurn>,
     #[cfg(feature = "measure")]
     times: Arc<CallbackTimes>,
 }
@@ -230,6 +231,7 @@ impl Native {
             threads,
             take_tracks: Mutex::new(Vec::new()),
             busy: engine.busy,
+            volume_turn: O::VOLUME_TURN,
             #[cfg(feature = "measure")]
             times: engine.times,
         })
@@ -357,9 +359,8 @@ impl Native {
     }
 
     pub fn hear_system_volume(&self, nanos: i64, levels: Vec<(String, f32)>) -> Result<(), String> {
-        let at = self.shared.clock().map(|clock| {
-            clock.written + nanos_to_frames(nanos - clock.read_nanos) + VOLUME_TURN_LEAD_FRAMES
-        });
+        let turn = self.volume_turn.ok_or(UNPLACED_VOLUME)?;
+        let at = self.shared.clock().map(|clock| turn.at(&clock, nanos));
         self.data(|control| control.hear_system_volume(at, levels))
     }
 

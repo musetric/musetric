@@ -12,7 +12,7 @@ mod loop_tries;
 mod microphone;
 mod monitoring;
 mod take;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "windows"))]
 mod volume;
 
 use std::sync::{Arc, Mutex, MutexGuard, atomic::AtomicU64};
@@ -45,6 +45,8 @@ use tauri::plugin::PluginHandle;
 use crate::now_playing;
 #[cfg(target_os = "android")]
 use crate::remote;
+#[cfg(target_os = "windows")]
+use musetric_native_engine::SystemVolume as SystemWatch;
 #[cfg(target_os = "ios")]
 use musetric_native_engine::apple::interruptions::Interruptions as SystemWatch;
 #[cfg(target_os = "macos")]
@@ -196,7 +198,7 @@ struct Engine {
     opening: Mutex<()>,
     microphones: AtomicU64,
     loop_tries: Arc<LoopTries>,
-    #[cfg(target_vendor = "apple")]
+    #[cfg(any(target_vendor = "apple", target_os = "windows"))]
     watch: Mutex<Option<SystemWatch>>,
 }
 
@@ -211,7 +213,7 @@ impl Engine {
         Ok(Arc::clone(&open.page))
     }
 
-    #[cfg(target_vendor = "apple")]
+    #[cfg(any(target_vendor = "apple", target_os = "windows"))]
     fn follow(&self, watch: Option<SystemWatch>) -> Result<(), String> {
         let mut held = self.watch.lock().map_err(|_| POISONED)?;
         *held = watch;
@@ -364,7 +366,7 @@ fn close_engine<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     if let Err(error) = remote::release(app) {
         log::warn!("could not release the media session: {error}");
     }
-    #[cfg(target_vendor = "apple")]
+    #[cfg(any(target_vendor = "apple", target_os = "windows"))]
     app.state::<Engine>().follow(None)?;
     #[cfg(target_vendor = "apple")]
     now_playing::forget(app);
@@ -414,6 +416,8 @@ fn open_engine<R: Runtime>(
     *engine.open()? = Some(Open { native, page });
     #[cfg(target_os = "android")]
     volume::follow(app)?;
+    #[cfg(target_os = "windows")]
+    engine.follow(Some(volume::follow(app)))?;
     Ok(Opened { output })
 }
 

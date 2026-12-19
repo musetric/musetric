@@ -23,12 +23,13 @@ use musetric_native_engine::{
     input::{GrantedInput, Input, InputRequest, OpenedInput, Phone},
     messenger::{Clock, Page},
     native::{Mount, Native, StemLayout},
-    output::{AudioThread, Failure, Granted, Output, OutputChange, Position},
+    output::{AudioThread, Failure, Granted, Output, OutputChange, Position, VolumeTurn},
     pages::{Blob, Masters},
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 123;
+const STAGES: usize = 124;
+const TURN_LEAD_FRAMES: f64 = 624.0;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 const LAST_CLOCKS: usize = 6;
 const LONGEST_STALL_AFTER_CLOSING: Duration = Duration::from_secs(1);
@@ -62,6 +63,7 @@ pub(crate) const UNPLUGGED: NonZeroI32 = NonZeroI32::new(-899).unwrap();
 pub(crate) const GONE: NonZeroI32 = NonZeroI32::new(-900).unwrap();
 pub(crate) const TAKEN_OVER: NonZeroI32 = NonZeroI32::new(-901).unwrap();
 pub(crate) const BUILT_IN_SPEAKER: i64 = 4;
+const BUILT_IN_MICROPHONE: &str = "8";
 
 pub(crate) struct Stage {
     taken: AtomicBool,
@@ -390,6 +392,8 @@ impl<const N: usize> Output for Speaker<N> {
 
     const REST: Option<Duration> = rest_of(N);
 
+    const VOLUME_TURN: Option<VolumeTurn> = Some(VolumeTurn::OverWritten(TURN_LEAD_FRAMES));
+
     fn clock_nanos() -> i64 {
         nanos_at(STAGE[N].written.load(SeqCst))
     }
@@ -579,6 +583,10 @@ impl<const N: usize> Input for Plug<N> {
 
     fn granted(&self) -> &GrantedInput {
         &self.granted
+    }
+
+    fn is_built_in(&self) -> bool {
+        self.granted.device_id == BUILT_IN_MICROPHONE
     }
 
     fn position(&self) -> Option<Captured> {
@@ -858,6 +866,17 @@ impl<const N: usize> Studio<N> {
 
     pub(crate) fn listen(&self) -> Result<OpenedInput, String> {
         self.native.microphone().open::<Plug<N>>(self.request())
+    }
+
+    pub(crate) fn listen_to_the_built_in(&self) -> OpenedInput {
+        let request = InputRequest {
+            device_id: Some(BUILT_IN_MICROPHONE.to_owned()),
+            ..self.request()
+        };
+        let microphone = self.native.microphone();
+        microphone
+            .open::<Plug<N>>(request)
+            .expect("the microphone opens")
     }
 
     pub(crate) fn listen_on_a_phone(&self, built_in: &str) -> OpenedInput {

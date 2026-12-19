@@ -397,10 +397,12 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
 A take goes to the store of the host in the same process and never through the
 page. `Native::start_take` takes the words of `StartRecording` and gives the
 engine a `take::TakeStore`; `command` refuses those words. It asks for the store
-with whether the song reaches the microphone: a phone's own microphone, under
-the built-in speaker that the output opened on (`Output::is_built_in_speaker`,
-which Android answers through `know_speakers`). The output and the microphone
-stay the pair they were through the take, since any change of either cuts it,
+with whether the song reaches the microphone: the device's own microphone
+(`Input::is_built_in`, or a phone's, which the page names), under the built-in
+speaker that the output opened on (`Output::is_built_in_speaker`, which Android
+answers through `know_speakers` and Windows by the kind of the endpoint). The
+output and the microphone stay the pair they were through the take, since any
+change of either cuts it,
 so the answer holds for every piece of the take
 ([#1897](https://github.com/musetric/musetric/issues/1897)). Such a take starts the
 player's writer with `played`, and the store gets beside every chunk, through
@@ -552,6 +554,16 @@ call into the platform's interface, and `lib.rs` names it `System`:
   thread where it renders fast, on a platform that would move it elsewhere. It
   hears the player's load: at rest, the song as it is, or the song stretched,
   which is most of what a callback ever does.
+- `VOLUME_TURN` says where the system's volume turns the sound it plays, for the
+  song kept beside a take on the speaker: `Native::hear_system_volume` places
+  each change there, from the moment the system told of it. Android's mixer
+  turns it at a lead of 624 frames over the frames written
+  (`VolumeTurn::OverWritten`). The built-in speaker of a laptop on Windows turns
+  it at the frame that sounds when the system tells (`VolumeTurn::OverSounding`):
+  in 13 turns of its endpoint volume between 30 and 15 %, heard through the
+  laptop's own microphone, it sounded 1 ms before to 6 ms after the system told,
+  some 2,000 frames behind the frames written, since the codec turns it in its
+  hardware. A platform that says nothing refuses the news.
 
 On Android it is `aaudio.rs`: first a shared stream of power saving, kept only
 where Android puts it on the built-in speaker, then an exclusive stream of low
@@ -643,6 +655,21 @@ gone, and one that is still active when the default moved was taken over. An out
 that is still active when its stream fails, as after a change of its format, stays
 `Unknown`. An opening that fails leaves no output to ask, so the audio thread asks
 before it returns and reports an output that is gone by a code of its own.
+What an endpoint is, the engine reads from its bus, its form factor and the jacks
+of its connector (`wasapi/kind.rs`), for the mark of a take and for the app's list
+of devices alike. An endpoint on Bluetooth is that, one on a software bus (`ROOT`
+or `SWD`) is a software one, and one whose form is headphones or a headset is worn.
+The built-in speaker or microphone is an endpoint of the speaker's or the
+microphone's form, not on USB, whose connector describes at least one jack and
+every one of them as an integrated device: a laptop's own speakers and microphone
+say so, its headphone jack and an interface's outputs say jack, and the outputs of
+a maker's software say integrated device from the bus `SWD`
+([#1897](https://github.com/musetric/musetric/issues/1897)). An endpoint whose
+jacks cannot be read is never built in. The output's mode keeps its own rule, the
+form factor alone. `SystemVolume` (`wasapi/volume.rs`) follows for the app the
+volume of every built-in speaker, on a thread of its own: each one's level in
+decibels as a gain, or silence where it is muted, once when it starts and at
+every change the system tells of.
 The arithmetic of its periods, `periods.rs`, builds and is tested on every system.
 The output's thread, which a lost stream has to wake, is parked, so there it reads
 the position 32 times a second.
@@ -752,8 +779,9 @@ pair.
 On Windows it is `wasapi/microphone.rs`: a shared stream of one channel at 48 kHz,
 which the system converts from the device's own format, polled, with a buffer of
 0.5 s. It asks for the raw mode as the output does, and opens the usual stream
-where the device refuses it. The callback of the output takes the packets of the
-device itself, one at a time, and keeps the rest of one for its next read. Every
+where the device refuses it. Whether it is the built-in microphone it reads from
+the kind of its endpoint, as the output does. The callback of the output takes
+the packets of the device itself, one at a time, and keeps the rest of one for its next read. Every
 packet gives the device's number of its first frame and the moment it was captured
 on the performance counter, the clock of the output's positions; the callback
 leaves the last pair in a `latest::Latest`, which the input's thread reads as its

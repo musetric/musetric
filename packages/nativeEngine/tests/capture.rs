@@ -292,6 +292,7 @@ mod tests {
             run: weather.stretch(0).run,
             latency_frames: ROUND_TRIP_FRAMES,
             phone: weather.phone.then(|| MicrophoneCurve::new(MODEL)),
+            built_in: weather.phone,
         });
         engine
             .control

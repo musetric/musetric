@@ -52,6 +52,11 @@ pub trait Input: Sized {
 
     fn granted(&self) -> &GrantedInput;
 
+    #[must_use]
+    fn is_built_in(&self) -> bool {
+        false
+    }
+
     fn position(&self) -> Option<Captured>;
 
     fn overruns(&self) -> i32;
@@ -391,6 +396,7 @@ impl InputThread {
             run,
             latency_frames,
             phone: model.map(MicrophoneCurve::new),
+            built_in: model.is_some() || input.is_built_in(),
         });
         let mut data = self.data.lock().map_err(|_| POISONED)?;
         data.control
