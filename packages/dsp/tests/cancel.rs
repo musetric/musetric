@@ -205,6 +205,28 @@ mod tests {
     }
 
     #[test]
+    fn gives_the_same_samples_whatever_the_number_of_threads() {
+        let song = song();
+        let microphone = take(&[&heard_song(&song), &voice(), &room()]);
+
+        let alone = take_out_song(&microphone, &song, RATE, 1);
+
+        for threads in [2, 5] {
+            let cleaned = take_out_song(&microphone, &song, RATE, threads);
+            let differing = cleaned
+                .iter()
+                .zip(&alone)
+                .filter(|(shared, single)| shared.to_bits() != single.to_bits())
+                .count();
+            assert_eq!(cleaned.len(), alone.len());
+            assert_eq!(
+                differing, 0,
+                "{differing} samples differ with {threads} threads"
+            );
+        }
+    }
+
+    #[test]
     fn cleans_runs_shorter_than_the_crossfade_between_blocks() {
         let song = song();
         let microphone = take(&[&heard_song(&song), &voice()]);

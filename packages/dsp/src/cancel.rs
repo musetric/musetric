@@ -2,8 +2,14 @@ mod motion;
 mod path;
 mod spectrum;
 mod voice;
+mod window;
 
-use std::{f32::consts::FRAC_PI_2, ops::Range, thread};
+use std::{
+    f32::consts::FRAC_PI_2,
+    ops::Range,
+    sync::{Mutex, PoisonError},
+    thread,
+};
 
 use rustfft::num_complex::Complex32;
 
@@ -83,7 +89,7 @@ struct Spectra {
 }
 
 impl Spectra {
-    fn of(heard: &[f32], played: &[[f32; CHANNELS]], frames: &Range<usize>) -> Self {
+    fn of(sung: &[f32], played: &[[f32; CHANNELS]], frames: &Range<usize>, threads: usize) -> Self {
         let length = frames.len();
         let history = length + TAPS - 1;
         let mut spectra = Self {
@@ -91,22 +97,35 @@ impl Spectra {
             heard: vec![Complex32::default(); BINS * length],
             played: [(); CHANNELS].map(|()| vec![Complex32::default(); BINS * history]),
         };
-        let mut analysis = Frames::new();
-        let mut bins = vec![Complex32::default(); BINS];
-        for (index, frame) in frames.clone().enumerate() {
-            analysis.analyze(frame, |at| heard.get(at).copied().unwrap_or(0.0), &mut bins);
-            scatter(&bins, &mut spectra.heard, length, index);
-        }
-        for index in 0..history {
-            let Some(frame) = (frames.start + index).checked_sub(TAPS - 1) else {
-                continue;
+        let start = frames.start;
+        let heard = |spectrum: &mut [Complex32]| {
+            analyze(spectrum, start, 0, |at| {
+                sung.get(at).copied().unwrap_or(0.0)
+            });
+        };
+        let reference = |channel: usize, spectrum: &mut [Complex32]| {
+            let sample = |at: usize| {
+                played
+                    .get(at + LEAD_FRAMES)
+                    .filter(|_| at < sung.len())
+                    .map_or(0.0, |pair| pair[channel])
             };
-            for (channel, spectrum) in spectra.played.iter_mut().enumerate() {
-                let sample = |at: usize| played.get(at).map_or(0.0, |pair| pair[channel]);
-                analysis.analyze(frame, sample, &mut bins);
-                scatter(&bins, spectrum, history, index);
+            analyze(spectrum, start, TAPS - 1, sample);
+        };
+        let lines = spectra.played.iter_mut().enumerate();
+        if threads <= 1 || cfg!(target_arch = "wasm32") {
+            heard(&mut spectra.heard);
+            for (channel, spectrum) in lines {
+                reference(channel, spectrum);
             }
+            return spectra;
         }
+        thread::scope(|scope| {
+            scope.spawn(|| heard(&mut spectra.heard));
+            for (channel, spectrum) in lines {
+                scope.spawn(move || reference(channel, spectrum));
+            }
+        });
         spectra
     }
 
@@ -131,33 +150,36 @@ impl Spectra {
         }
     }
 
-    fn pass(&self, pass: &Pass<'_>, found: Found<'_>, threads: usize) {
-        let share = BINS.div_ceil(threads.max(1)) * self.length;
-        let fit = |first: usize, part: Found<'_>| {
-            let mut path = Path::new();
-            let bins = part
-                .echo
-                .chunks_mut(self.length)
-                .zip(part.weights.chunks_mut(self.length));
-            for (offset, (echo, weights)) in bins.enumerate() {
-                let bin = self.bin(first + offset, pass);
-                path.echo(&bin, &mut Found { echo, weights }, pass.reweigh);
-            }
-        };
+    fn pass(&self, pass: &Pass<'_>, found: &mut Found<'_>, threads: usize) {
+        let lines = found
+            .echo
+            .chunks_mut(self.length)
+            .zip(found.weights.chunks_mut(self.length))
+            .enumerate();
+        let queue = Mutex::new(lines);
         if threads <= 1 || cfg!(target_arch = "wasm32") {
-            fit(0, found);
+            self.work(pass, &queue);
             return;
         }
         thread::scope(|scope| {
-            let parts = found
-                .echo
-                .chunks_mut(share)
-                .zip(found.weights.chunks_mut(share));
-            for (index, (echo, weights)) in parts.enumerate() {
-                let first = index * share / self.length;
-                scope.spawn(move || fit(first, Found { echo, weights }));
+            for _ in 0..threads {
+                scope.spawn(|| self.work(pass, &queue));
             }
         });
+    }
+
+    fn work<'found, Lines>(&self, pass: &Pass<'_>, queue: &Mutex<Lines>)
+    where
+        Lines: Iterator<Item = (usize, (&'found mut [Complex32], &'found mut [f32]))>,
+    {
+        let mut path = Path::new();
+        while let Some((bin, (echo, weights))) = next_line(queue) {
+            path.echo(
+                &self.bin(bin, pass),
+                &mut Found { echo, weights },
+                pass.reweigh,
+            );
+        }
     }
 
     fn echo(&self, band: &Range<usize>, threads: usize) -> Vec<Complex32> {
@@ -165,10 +187,11 @@ impl Spectra {
         let mut weights = vec![1.0_f32; BINS * self.length];
         let mut voice = voice::before_fit(self, band);
         let mut motion = Motion::new(self.length);
-        let mut modulation = motion.modulation();
+        let mut modulation = vec![Complex32::default(); BINS * self.length];
+        motion.modulate(&mut modulation);
         for pass in 0..=REWEIGHTS {
             let reweigh = pass < REWEIGHTS;
-            let found = Found {
+            let mut found = Found {
                 echo: &mut echo,
                 weights: &mut weights,
             };
@@ -177,7 +200,7 @@ impl Spectra {
                 modulation: &modulation,
                 reweigh,
             };
-            self.pass(&shape, found, threads);
+            self.pass(&shape, &mut found, threads);
             if reweigh {
                 voice = voice::after_fit(self, &echo, band);
                 let fit = Fit {
@@ -187,16 +210,29 @@ impl Spectra {
                     voice: &voice,
                 };
                 motion.follow(&fit, band);
-                modulation = motion.modulation();
+                motion.modulate(&mut modulation);
             }
         }
         echo
     }
 }
 
-fn scatter(bins: &[Complex32], spectrum: &mut [Complex32], stride: usize, index: usize) {
-    for (line, value) in spectrum.chunks_mut(stride).zip(bins) {
-        line[index] = *value;
+fn next_line<Lines: Iterator>(lines: &Mutex<Lines>) -> Option<Lines::Item> {
+    lines.lock().unwrap_or_else(PoisonError::into_inner).next()
+}
+
+fn analyze(spectrum: &mut [Complex32], start: usize, delay: usize, sample: impl Fn(usize) -> f32) {
+    let stride = spectrum.len() / BINS;
+    let mut analysis = Frames::new();
+    let mut bins = vec![Complex32::default(); BINS];
+    for index in 0..stride {
+        let Some(frame) = (start + index).checked_sub(delay) else {
+            continue;
+        };
+        analysis.analyze(frame, &sample, &mut bins);
+        for (line, value) in spectrum.chunks_mut(stride).zip(&bins) {
+            line[index] = *value;
+        }
     }
 }
 
@@ -221,17 +257,6 @@ fn voice_band(sample_rate: u32) -> Range<usize> {
     low.min(high)..high
 }
 
-fn lead(played: &[[f32; CHANNELS]], length: usize) -> Vec<[f32; CHANNELS]> {
-    (0..length)
-        .map(|sample| {
-            played
-                .get(sample + LEAD_FRAMES)
-                .copied()
-                .unwrap_or([0.0; CHANNELS])
-        })
-        .collect()
-}
-
 #[must_use]
 pub fn take_out_song(
     sung: &[f32],
@@ -239,12 +264,11 @@ pub fn take_out_song(
     sample_rate: u32,
     threads: usize,
 ) -> Vec<f32> {
-    let reference = lead(played, sung.len());
     let band = voice_band(sample_rate);
     let mut echo = vec![0.0_f32; sung.len()];
     let mut synthesis = Frames::new();
     for block in blocks(frame_count(sung.len())) {
-        let spectra = Spectra::of(sung, &reference, &block.frames);
+        let spectra = Spectra::of(sung, played, &block.frames, threads);
         let found = spectra.echo(&band, threads);
         for (index, frame) in block.frames.clone().enumerate() {
             let weight = block.weight(frame);
@@ -252,8 +276,8 @@ pub fn take_out_song(
             synthesis.synthesize(frame, bins, &mut echo);
         }
     }
-    sung.iter()
-        .zip(&echo)
-        .map(|(sample, song)| sample - song)
-        .collect()
+    for (song, sample) in echo.iter_mut().zip(sung) {
+        *song = sample - *song;
+    }
+    echo
 }
