@@ -5,6 +5,7 @@ use crate::CHANNELS;
 
 pub(super) const LANES: usize = 4;
 const WEIGHED: usize = 2;
+const SPAN: usize = 32 * LANES;
 
 #[derive(Default)]
 pub(super) struct Parts {
@@ -39,9 +40,8 @@ fn line(parts: &Parts, from: usize, length: usize) -> Line<'_> {
     )
 }
 
-fn total(lanes: &[f32; LANES]) -> f64 {
-    let [first, second, third, fourth] = lanes.map(f64::from);
-    (first + second) + (third + fourth)
+fn total(lanes: &[f64; LANES]) -> f64 {
+    (lanes[0] + lanes[1]) + (lanes[2] + lanes[3])
 }
 
 fn chunk(values: &[f32], at: usize) -> [f32; LANES] {
@@ -73,8 +73,25 @@ fn weigh(weights: &[f32], lines: &[Line<'_>; WEIGHED]) -> [Complex64; WEIGHED] {
     })
 }
 
+fn add_lanes(sums: &mut [[f64; LANES]; 2 * WEIGHED], lanes: &[[f32; LANES]; 2 * WEIGHED]) {
+    for (sum, lane) in sums.iter_mut().flatten().zip(lanes.iter().flatten()) {
+        *sum += f64::from(*lane);
+    }
+}
+
 #[inline(never)]
-fn lanes(weights: &[f32], parts: &[&[f32]; 2 * WEIGHED]) -> [[f32; LANES]; 2 * WEIGHED] {
+fn lanes(weights: &[f32], parts: &[&[f32]; 2 * WEIGHED]) -> [[f64; LANES]; 2 * WEIGHED] {
+    let mut sums = [[0.0_f64; LANES]; 2 * WEIGHED];
+    for from in (0..weights.len()).step_by(SPAN) {
+        let to = (from + SPAN).min(weights.len());
+        let spanned = parts.map(|part| &part[from..to]);
+        add_lanes(&mut sums, &span_lanes(&weights[from..to], &spanned));
+    }
+    sums
+}
+
+#[inline(never)]
+fn span_lanes(weights: &[f32], parts: &[&[f32]; 2 * WEIGHED]) -> [[f32; LANES]; 2 * WEIGHED] {
     let mut sums = [[0.0_f32; LANES]; 2 * WEIGHED];
     for at in (0..weights.len() / LANES).map(|index| index * LANES) {
         let weight = chunk(weights, at);
@@ -293,7 +310,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     use super::{CHANNELS, Parts, TAPS, UNKNOWNS, Window};
-    use crate::cancel::path::RIDGE;
+    use crate::cancel::path::{Path, RIDGE};
 
     const FRAMES: usize = 1536;
 
@@ -324,15 +341,96 @@ mod tests {
         target: Vec<Complex32>,
     }
 
+    fn tone(noise: &mut Noise, step: f32, length: usize) -> Vec<Complex32> {
+        let phases = std::iter::successors(Some(0.0_f32), |phase| Some(phase + step));
+        phases
+            .take(length)
+            .map(|phase| {
+                let hiss = Complex32::new(noise.next(), noise.next()) * 0.4;
+                Complex32::new(40.0 * libm::cosf(phase), 40.0 * libm::sinf(phase)) + hiss
+            })
+            .collect()
+    }
+
+    fn same_tone(hiss: f32) -> Fit {
+        let mut noise = Noise(3);
+        let played: [Vec<Complex32>; CHANNELS] = std::array::from_fn(|_| {
+            let mut quiet = Noise(noise.0);
+            noise.next();
+            tone(&mut quiet, 0.3, FRAMES + TAPS)
+                .into_iter()
+                .map(|value| value + Complex32::new(quiet.next(), quiet.next()) * hiss)
+                .collect()
+        });
+        let target = (0..FRAMES)
+            .map(|frame| played[0][frame + TAPS - 3] * 0.35 + played[1][frame + TAPS - 6] * 0.25)
+            .collect();
+        Fit {
+            played,
+            weights: vec![1.0; FRAMES],
+            target,
+        }
+    }
+
+    fn solved(equations: &[Complex64]) -> Option<Vec<Complex64>> {
+        Path::new().solved(equations).map(<[Complex64]>::to_vec)
+    }
+
+    fn echo_power(gram: &[Complex64], taps: &[Complex64]) -> f64 {
+        (0..UNKNOWNS * UNKNOWNS)
+            .map(|cell| (taps[cell / UNKNOWNS].conj() * gram[cell] * taps[cell % UNKNOWNS]).re)
+            .sum()
+    }
+
+    fn fit_apart(fit: &Fit) -> f64 {
+        let mut equations = vec![Complex64::default(); UNKNOWNS * UNKNOWNS + UNKNOWNS];
+        let (gram, taps) = equations.split_at_mut(UNKNOWNS * UNKNOWNS);
+        let mut target = Parts::default();
+        target.load(&fit.target, FRAMES);
+        fit.window().covariance(&fit.weights, gram);
+        fit.window().correlation(&target, taps);
+        let exact: Vec<Complex64> = (0..UNKNOWNS * UNKNOWNS)
+            .map(|cell| fit.gram(cell / UNKNOWNS, cell % UNKNOWNS))
+            .chain((0..UNKNOWNS).map(|unknown| fit.tap(unknown).0))
+            .collect();
+        let (Some(found), Some(wanted)) = (solved(&equations), solved(&exact)) else {
+            return f64::INFINITY;
+        };
+        let apart: Vec<Complex64> = found
+            .iter()
+            .zip(&wanted)
+            .map(|(one, other)| one - other)
+            .collect();
+        let exact_gram = &exact[..UNKNOWNS * UNKNOWNS];
+        10.0 * libm::log10(echo_power(exact_gram, &apart) / echo_power(exact_gram, &wanted))
+    }
+
     impl Fit {
-        fn new() -> Self {
+        fn noise() -> Self {
             let mut noise = Noise(1);
+            let played = std::array::from_fn(|_| noise.spectrum(FRAMES + TAPS));
+            let weights = (0..FRAMES)
+                .map(|_| f32::midpoint(noise.next(), 1.0))
+                .collect();
             Self {
-                played: std::array::from_fn(|_| noise.spectrum(FRAMES + TAPS)),
-                weights: (0..FRAMES)
-                    .map(|_| f32::midpoint(noise.next(), 1.0))
-                    .collect(),
+                played,
+                weights,
                 target: noise.spectrum(FRAMES),
+            }
+        }
+
+        fn tones() -> Self {
+            let mut noise = Noise(2);
+            let steps = [0.3, 1.1];
+            let played =
+                std::array::from_fn(|channel| tone(&mut noise, steps[channel], FRAMES + TAPS));
+            let weights = (0..FRAMES)
+                .map(|_| f32::midpoint(noise.next(), 1.0))
+                .collect();
+            Self {
+                played,
+                weights,
+                target: tone(&mut noise, steps[0], FRAMES),
             }
         }
 
@@ -380,47 +478,59 @@ mod tests {
         }
     }
 
-    #[test]
-    fn sums_the_covariance_in_f32_closer_to_the_exact_sums_than_the_ridge() {
-        let fit = Fit::new();
+    fn covariance_off(fit: &Fit) -> f64 {
         let mut gram = vec![Complex64::default(); UNKNOWNS * UNKNOWNS];
-
         fit.window().covariance(&fit.weights, &mut gram);
-
         let diagonal: Vec<f64> = (0..UNKNOWNS)
             .map(|index| fit.gram(index, index).re)
             .collect();
-        let worst = (0..UNKNOWNS * UNKNOWNS)
+        (0..UNKNOWNS * UNKNOWNS)
             .map(|cell| {
                 let (row, column) = (cell / UNKNOWNS, cell % UNKNOWNS);
                 let error = libm::sqrt((gram[cell] - fit.gram(row, column)).norm_sqr());
                 error / (diagonal[row] * diagonal[column]).sqrt()
             })
-            .fold(0.0, f64::max);
-        assert!(worst < RIDGE, "a sum is off by {worst:e} of its bound");
+            .fold(0.0, f64::max)
     }
 
-    #[test]
-    fn sums_the_correlation_in_f32_closer_to_the_exact_sums_than_the_ridge() {
-        let fit = Fit::new();
+    fn correlation_off(fit: &Fit) -> f64 {
         let mut target = Parts::default();
         target.load(&fit.target, FRAMES);
         let mut taps = vec![Complex64::default(); UNKNOWNS];
-
         fit.window().correlation(&target, &mut taps);
-
-        let worst = (0..UNKNOWNS)
+        (0..UNKNOWNS)
             .map(|unknown| {
                 let (exact, bound) = fit.tap(unknown);
                 libm::sqrt((taps[unknown] - exact).norm_sqr()) / bound
             })
-            .fold(0.0, f64::max);
-        assert!(worst < RIDGE, "a sum is off by {worst:e} of its bound");
+            .fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn sums_the_covariance_in_f32_within_a_tenth_of_the_ridge() {
+        for (fit, played) in [(Fit::noise(), "noise"), (Fit::tones(), "steady tones")] {
+            let worst = covariance_off(&fit);
+            assert!(
+                worst < RIDGE / 10.0,
+                "a sum of {played} is off by {worst:e} of its bound"
+            );
+        }
+    }
+
+    #[test]
+    fn sums_the_correlation_in_f32_within_a_tenth_of_the_ridge() {
+        for (fit, played) in [(Fit::noise(), "noise"), (Fit::tones(), "steady tones")] {
+            let worst = correlation_off(&fit);
+            assert!(
+                worst < RIDGE / 10.0,
+                "a sum of {played} is off by {worst:e} of its bound"
+            );
+        }
     }
 
     #[test]
     fn weighs_the_power_of_every_lag_in_one_pass() {
-        let fit = Fit::new();
+        let fit = Fit::noise();
         let scales: Vec<f64> = fit
             .weights
             .iter()
@@ -439,5 +549,13 @@ mod tests {
             .sum();
         let off = (power - exact).abs() / exact;
         assert!(off < 1e-12, "the power is off by {off:e}");
+    }
+
+    #[test]
+    fn fits_two_channels_that_play_the_same_tone_as_the_exact_sums_do() {
+        for hiss in [0.4, 0.04, 0.004] {
+            let apart = fit_apart(&same_tone(hiss));
+            assert!(apart < -80.0, "the echo of the fit is {apart:.1} dB apart");
+        }
     }
 }
