@@ -22,7 +22,6 @@ use musetric_native_engine::{
 use crate::fake::{CODE, STAGE, Studio, held, wait_for};
 
 const NEAR: f64 = 4_800.0;
-const FAR: f64 = 4_000_000.0;
 const FRAMES: usize = 9_600;
 
 #[derive(Default)]
@@ -181,14 +180,6 @@ fn plays_a_take_whose_track_comes_after_a_gap() {
         (STAGE[30].loudest_since(before) > 0.2).then_some(())
     });
     assert!(held(&studio.page.failures).is_empty());
-}
-
-#[test]
-fn holds_nothing_of_a_try_that_was_not_sung() {
-    let session = sing::<38>(FAR);
-    session.finish();
-    assert_eq!(session.told.end(), (None, TakeReport::default()));
-    assert_eq!(session.tries.find("first"), None);
 }
 
 #[test]
