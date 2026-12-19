@@ -1,7 +1,7 @@
 #!/bin/bash
 # Diagnostic only, never merged: the engine's tests twice as the apple job runs them, then one studio test 51 times, three at once, with the input thread raised; with ab=1 also 51 times kept at its priority, alternating.
 set -u
-ab=0
+ab=1
 cd packages/server
 for round in 1 2; do
   echo "== whole engine, round $round"
