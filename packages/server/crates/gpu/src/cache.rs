@@ -15,8 +15,8 @@ use sha2::{Digest, Sha256};
 use tokio::{
     fs::{File, OpenOptions, create_dir_all, metadata, read_to_string, remove_file, rename, write},
     io::{AsyncReadExt, AsyncWriteExt},
-    sync::Mutex as FileLock,
-    time::sleep,
+    sync::{Mutex as FileLock, MutexGuard as FileHeld},
+    time::{sleep, timeout},
 };
 
 use crate::host::BoxedError;
@@ -38,6 +38,7 @@ const MANIFEST_SUFFIX: &str = ".verified";
 const DOWNLOAD_ATTEMPTS: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 const REPORT_INTERVAL: Duration = Duration::from_millis(200);
+const WAIT_BEAT: Duration = Duration::from_secs(1);
 const READ_BUFFER_BYTE_LENGTH: usize = 64 * 1024;
 const SPACE_RESERVE: u64 = 256 * 1024 * 1024;
 const MEGABYTE: u64 = 1024 * 1024;
@@ -49,6 +50,23 @@ static FILE_LOCKS: LazyLock<FileLocks> = LazyLock::new(Mutex::default);
 fn file_lock(path: &Path) -> Arc<FileLock<()>> {
     let mut locks = FILE_LOCKS.lock().unwrap_or_else(PoisonError::into_inner);
     Arc::clone(locks.entry(path.to_path_buf()).or_default())
+}
+
+async fn wait_for_file<'lock>(
+    lock: &'lock FileLock<()>,
+    model: &ModelFile,
+    report: DownloadReport<'_>,
+) -> FileHeld<'lock, ()> {
+    let waiting = lock.lock();
+    tokio::pin!(waiting);
+    let partial_path = with_suffix(&model.path, PARTIAL_SUFFIX);
+    loop {
+        if let Ok(held) = timeout(WAIT_BEAT, &mut waiting).await {
+            return held;
+        }
+        let downloaded = metadata(&partial_path).await.map_or(0, |stat| stat.len());
+        report(&progress(model, downloaded, None));
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -93,7 +111,7 @@ pub async fn ensure_model_file(
     report: DownloadReport<'_>,
 ) -> Result<PathBuf, BoxedError> {
     let lock = file_lock(&model.path);
-    let _held = lock.lock().await;
+    let _held = wait_for_file(&lock, model, report).await;
     if let Some(size) = read_cached_size(model).await {
         report(&Download {
             label: &model.label,
@@ -390,10 +408,13 @@ mod tests {
 
     use axum::{Router, routing::get};
     use sha2::{Digest, Sha256};
-    use tokio::{fs::read, net::TcpListener};
+    use tokio::{fs::read, net::TcpListener, sync::Notify, time::sleep};
     use uuid::Uuid;
 
-    use super::{Download, ModelFile, create_client, ensure_model_file, read_digest};
+    use super::{
+        Download, DownloadStatus, ModelFile, WAIT_BEAT, create_client, ensure_model_file,
+        read_digest,
+    };
 
     fn serve_counted(requests: Arc<AtomicUsize>, body: Vec<u8>) -> Router {
         Router::new().route(
@@ -405,14 +426,19 @@ mod tests {
         )
     }
 
-    #[tokio::test]
-    async fn fetches_a_model_once_when_two_ask_for_it_together() {
-        let body: Vec<u8> = (0..=250_u8).cycle().take(3_000_000).collect();
-        let mut hasher = Sha256::new();
-        hasher.update(&body);
-        let sha256 = read_digest(hasher);
-        let requests = Arc::new(AtomicUsize::new(0));
-        let application = serve_counted(Arc::clone(&requests), body.clone());
+    async fn answer_when_open(gate: Arc<Notify>, body: Vec<u8>) -> Vec<u8> {
+        gate.notified().await;
+        body
+    }
+
+    fn serve_gated(gate: Arc<Notify>, body: Vec<u8>) -> Router {
+        Router::new().route(
+            "/model",
+            get(move || answer_when_open(Arc::clone(&gate), body.clone())),
+        )
+    }
+
+    async fn serve(application: Router) -> String {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("the server should bind");
@@ -420,14 +446,34 @@ mod tests {
             .local_addr()
             .expect("the server should have an address");
         tokio::spawn(async move { axum::serve(listener, application).await });
+        format!("http://{address}/model")
+    }
+
+    fn model_at(url: String, body: &[u8]) -> ModelFile {
+        let mut hasher = Sha256::new();
+        hasher.update(body);
         let directory = temp_dir().join(format!("musetric-cache-{}", Uuid::new_v4()));
-        let model = ModelFile {
+        ModelFile {
             label: "Test model".to_owned(),
             file: "model.bin".to_owned(),
-            url: format!("http://{address}/model"),
-            sha256,
+            url,
+            sha256: read_digest(hasher),
             path: directory.join("model.bin"),
-        };
+        }
+    }
+
+    async fn remove_model(model: &ModelFile) {
+        if let Some(directory) = model.path.parent() {
+            let _ = tokio::fs::remove_dir_all(directory).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn fetches_a_model_once_when_two_ask_for_it_together() {
+        let body: Vec<u8> = (0..=250_u8).cycle().take(3_000_000).collect();
+        let requests = Arc::new(AtomicUsize::new(0));
+        let url = serve(serve_counted(Arc::clone(&requests), body.clone())).await;
+        let model = model_at(url, &body);
         let client = create_client().expect("the client should build");
         let report = |_: &Download| {};
 
@@ -442,6 +488,35 @@ mod tests {
             read(&model.path).await.expect("the model should be kept"),
             body
         );
-        let _ = tokio::fs::remove_dir_all(&directory).await;
+        remove_model(&model).await;
+    }
+
+    #[tokio::test]
+    async fn reports_while_it_waits_for_another_fetch_of_its_model() {
+        let body: Vec<u8> = (0..=250_u8).cycle().take(1_000_000).collect();
+        let gate = Arc::new(Notify::new());
+        let url = serve(serve_gated(Arc::clone(&gate), body.clone())).await;
+        let model = model_at(url, &body);
+        let client = create_client().expect("the client should build");
+        let beats = AtomicUsize::new(0);
+        let fetching = |_: &Download| {};
+        let waiting = |download: &Download| {
+            let beat = download.status == DownloadStatus::Processing;
+            beats.fetch_add(usize::from(beat), Ordering::SeqCst);
+        };
+        let opening = async {
+            sleep(WAIT_BEAT * 3).await;
+            gate.notify_one();
+        };
+
+        let (first, second, ()) = tokio::join!(
+            ensure_model_file(&client, &model, &fetching),
+            ensure_model_file(&client, &model, &waiting),
+            opening,
+        );
+
+        assert!(first.is_ok() && second.is_ok());
+        assert!(beats.load(Ordering::SeqCst) >= 2);
+        remove_model(&model).await;
     }
 }
