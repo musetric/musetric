@@ -1115,3 +1115,99 @@ pub(crate) fn expect_in_place(song: f64, shelf: &Shelf) {
         );
     }
 }
+
+pub(crate) static DIAG_START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+static DIAG_LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub(crate) fn diag_ms() -> u128 {
+    DIAG_START.get_or_init(Instant::now).elapsed().as_millis()
+}
+
+struct DiagLogger;
+
+impl log::Log for DiagLogger {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        let line = format!("{} ms {} {}: {}", diag_ms(), record.level(), record.target(), record.args());
+        if let Ok(mut lines) = DIAG_LOG.lock() {
+            lines.push(line);
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+static DIAG_LOGGER: DiagLogger = DiagLogger;
+
+pub(crate) fn diag_listen() {
+    diag_ms();
+    if log::set_logger(&DIAG_LOGGER).is_ok() {
+        log::set_max_level(log::LevelFilter::Debug);
+    }
+}
+
+pub(crate) fn diag_note(what: String) {
+    let line = format!("{} ms TEST {what}", diag_ms());
+    if let Ok(mut lines) = DIAG_LOG.lock() {
+        lines.push(line);
+    }
+}
+
+pub(crate) fn diag_stage<const N: usize>() -> String {
+    let stage = &STAGE[N];
+    format!(
+        "written {} captured {} turns_at {} underruns {} looks {} played {} openings {:?} origins {:?} log {:?}",
+        stage.written.load(SeqCst),
+        stage.captured(),
+        stage.turns_at.load(SeqCst),
+        stage.underruns.load(SeqCst),
+        stage.looks.load(SeqCst),
+        stage.played_frames(),
+        held(&stage.openings).clone(),
+        held(&stage.origins).clone(),
+        stage.log(),
+    )
+}
+
+pub(crate) fn diagnose<const N: usize>(studio: &Studio<N>, shelf: &Shelf, song: f64) -> bool {
+    let chunks = held(&shelf.chunks);
+    let mut segments: Vec<(f64, f64, f64, usize)> = Vec::new();
+    for chunk in chunks.iter() {
+        let Some(sample) = chunk.samples.first() else {
+            continue;
+        };
+        let laid = f64::from(chunk.start_frame) + f64::from(chunk.offset);
+        let error = f64::from(*sample) / f64::from(CODE) - (song + laid);
+        match segments.last_mut() {
+            Some(last) if (last.2 - error).abs() < 10.0 => {
+                last.1 = laid;
+                last.3 += 1;
+            }
+            _ => segments.push((laid, laid, error, 1)),
+        }
+    }
+    let bad = segments.iter().any(|segment| segment.2.abs() >= 10.0 && segment.3 > 1)
+        || segments.len() > 3;
+    let count = chunks.len();
+    drop(chunks);
+    let lines = studio.events(PlayerEventKind::Playhead);
+    eprintln!(
+        "DIAG {} ms: song {song} = first sound {} + rolled {}; {} chunks; segments (from laid, to laid, captured minus heard, chunks): {segments:?}",
+        diag_ms(),
+        first_sound(studio),
+        rolled(studio),
+        count
+    );
+    if bad || std::env::var_os("DIAG_ALL").is_some() {
+        eprintln!("DIAG stage: {}", diag_stage::<N>());
+        eprintln!("DIAG clocks: {}", where_the_first_sound_came_from(studio));
+        eprintln!("DIAG playhead lines ({}): {lines:?}", lines.len());
+        for line in held(&DIAG_LOG).iter() {
+            eprintln!("DIAG log {line}");
+        }
+    }
+    bad
+}

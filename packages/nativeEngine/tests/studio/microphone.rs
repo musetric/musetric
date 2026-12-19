@@ -32,14 +32,20 @@ fn lays_a_take_by_the_positions_of_both_streams() {
 
 #[test]
 fn goes_on_with_a_microphone_that_numbers_its_frames_anew() {
+    crate::fake::diag_listen();
     let studio = Studio::<31>::open();
     let opened = studio.listen().expect("the microphone opens");
     let shelf = studio.record(opened.latency_frames).expect("a take starts");
     shelf.wait_for_frames(2_000);
+    crate::fake::diag_note(format!("before the turn: {}", crate::fake::diag_stage::<31>()));
     STAGE[31].turn();
+    crate::fake::diag_note(format!("turned: {}", crate::fake::diag_stage::<31>()));
     let lost = studio.lost.recv_timeout(Duration::from_millis(3_500));
     assert!(lost.is_err(), "{lost:?}");
-    expect_in_place(first_heard(&studio), &shelf);
+    crate::fake::diag_note(format!("before the check: {}", crate::fake::diag_stage::<31>()));
+    let song = first_heard(&studio);
+    crate::fake::diagnose(&studio, &shelf, song);
+    expect_in_place(song, &shelf);
 }
 
 #[test]
