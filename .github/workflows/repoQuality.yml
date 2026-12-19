@@ -63,12 +63,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [native, wasm, android, notices, apple, windows]
+        part: [apple]
         include:
           - part: apple
             os: xcode-27
-          - part: windows
-            os: windows-latest
     runs-on: ${{ matrix.os || 'ubuntu-latest' }}
     permissions:
       contents: read

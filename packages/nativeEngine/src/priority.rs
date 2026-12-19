@@ -8,6 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static WARNED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn raise() {
+    if std::env::var_os("DIAG_KEEP_PRIORITY").is_some() {
+        return;
+    }
     if let Err(reason) = raised()
         && !WARNED.swap(true, Ordering::Relaxed)
     {

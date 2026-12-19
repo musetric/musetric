@@ -34,6 +34,11 @@ const CLOSED: &str = "the microphone was closed while it opened";
 const OUTRUN: &str = "the output became slower than the round trip of the take";
 const UNPLACED: &str = "the output gives no position, and a take would have no place in the song";
 
+thread_local! {
+    static DIAG_WAITS: std::cell::Cell<(u32, Duration, u32, u32)> =
+        const { std::cell::Cell::new((0, Duration::ZERO, 0, 0)) };
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GrantedInput {
     pub path: String,
@@ -319,6 +324,12 @@ impl InputThread {
         self.shared.listening.store(true, Ordering::Release);
         self.hear::<I>(request);
         self.shared.listening.store(false, Ordering::Release);
+        let (steps, longest, over_60, over_120) = DIAG_WAITS.with(std::cell::Cell::get);
+        eprintln!(
+            "DIAG input kept={} steps={steps} longest_ms={:.1} over_60ms={over_60} over_120ms={over_120}",
+            std::env::var_os("DIAG_KEEP_PRIORITY").is_some(),
+            longest.as_secs_f64() * 1e3
+        );
     }
 
     fn hear<I: Input>(&self, request: InputRequest) {
@@ -445,7 +456,18 @@ impl InputThread {
     }
 
     fn step<I: Input>(&self, listening: &mut Listening<I>) -> Result<(), End> {
+        let parked = Instant::now();
         thread::park_timeout(PERIOD);
+        let waited = parked.elapsed();
+        DIAG_WAITS.with(|waits| {
+            let (steps, longest, over_60, over_120) = waits.get();
+            waits.set((
+                steps + 1,
+                longest.max(waited),
+                over_60 + u32::from(waited > Duration::from_millis(60)),
+                over_120 + u32::from(waited > Duration::from_millis(120)),
+            ));
+        });
         if self.is_closing() {
             return Err(End::Closed);
         }
