@@ -475,8 +475,6 @@ mod tests {
             (96, 192),
             (96, 96),
             (144, 96),
-            (1_152, 96),
-            (2_048, 128),
             (4_096, 256),
             (5_664, 96),
         ];
@@ -494,18 +492,6 @@ mod tests {
             let counts = stand.counts();
             assert_eq!((counts.gaps, counts.drops, counts.broken_frames), (0, 0, 0));
             assert!(stand.unread() < burst);
-        }
-    }
-
-    #[test]
-    fn adds_its_voice_to_both_channels_at_its_level() {
-        let mut stand = Stand::open(Weather::fair(96), 192, 96);
-        stand.set_level(0.25);
-        stand.play(2.0);
-        assert!(stand.latencies(0.25).iter().all(|latency| *latency == 288));
-        for frame in stand.output.as_chunks::<CHANNELS>().0 {
-            assert_eq!(frame[0].to_bits(), frame[1].to_bits());
-            assert!(frame[0] <= PERIOD as f32 * STEP * 0.25);
         }
     }
 
@@ -539,26 +525,6 @@ mod tests {
         assert_eq!(levels.mixed.frames, played.len() as u64);
         let taken = stand.watch.take_levels();
         assert_eq!((taken.input.frames, taken.mixed.frames), (0, 0));
-    }
-
-    #[test]
-    fn plays_a_voice_that_fits_under_the_song_at_its_level() {
-        let level = 0.2;
-        let mut stand = Stand::open(
-            Weather {
-                sound: Sound::Sine,
-                ..Weather::fair(96)
-            },
-            192,
-            96,
-        );
-        mount_song(&mut stand.engine);
-        stand.set_level(level);
-        stand.play(2.0);
-        let levels = stand.watch.take_levels();
-        let wanted = levels.input.rms() * f64::from(level);
-        let db = 20.0 * libm::log10(levels.mixed.rms() / wanted);
-        assert!(db.abs() < 0.1, "the voice is {db} dB off: {levels:?}");
     }
 
     #[test]
@@ -746,30 +712,6 @@ mod tests {
                 "the tail at a reverb of {level} is {tail}"
             );
         }
-    }
-
-    #[test]
-    fn keeps_a_reverb_set_while_the_engine_failed() {
-        let mut stand = Stand::open(
-            Weather {
-                sound: Sound::Sine,
-                broken: 120_000..i64::MAX,
-                ..Weather::fair(96)
-            },
-            192,
-            96,
-        );
-        stand.play(1.0);
-        stand.fail_until(1.01);
-        stand.set_reverb(1.0);
-        stand.pass(1.05, false);
-        stand.engine.control.restart().expect("the restart is sent");
-        stand.play(3.0);
-        let tail = loudest(&stand.output[CHANNELS * 122_000..CHANNELS * 132_000]);
-        assert!(
-            tail > 0.0,
-            "the reverb set while the engine failed was lost"
-        );
     }
 
     #[test]

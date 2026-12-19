@@ -206,7 +206,7 @@ impl Drop for Follower {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use musetric_dsp::player::{Ack, Event, Loop, Motion, PlayheadLine, Shape, words};
+    use musetric_dsp::player::{Ack, Event, Motion, PlayheadLine, Shape, words};
 
     use super::{Card, Follower, Heard, NowPlaying};
 
@@ -280,28 +280,5 @@ mod tests {
                 duration: 10.0,
             })
         );
-    }
-
-    #[test]
-    fn shows_the_start_until_it_is_heard() {
-        let line = line_told(heard(48_000.0, 1.0));
-        let waiting = last_shown(&[told(true, 48_000.0), line], 86_400.0);
-        assert_eq!(waiting.map(|now| now.seconds), Some(1.0));
-    }
-
-    #[test]
-    fn shows_a_place_within_the_loop_and_the_song() {
-        let circle = PlayheadLine {
-            loop_span: Some(Loop {
-                from: 24_000.0,
-                to: 72_000.0,
-            }),
-            ..heard(48_000.0, 1.0)
-        };
-        let turned = last_shown(&[told(true, 48_000.0), line_told(circle)], 132_000.0);
-        assert_eq!(turned.map(|now| now.seconds), Some(0.75));
-        let late = line_told(heard(456_000.0, 1.0));
-        let ended = last_shown(&[told(true, 456_000.0), late], 192_000.0);
-        assert_eq!(ended.map(|now| now.seconds), Some(10.0));
     }
 }

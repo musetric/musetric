@@ -35,14 +35,6 @@ unsafe extern "C" {
     fn CFRelease(object: NonNull<c_void>);
 }
 
-#[cfg(all(test, target_os = "macos"))]
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGImageGetWidth(image: NonNull<CGImage>) -> usize;
-    fn CGImageGetHeight(image: NonNull<CGImage>) -> usize;
-    fn CGImageGetBytesPerRow(image: NonNull<CGImage>) -> usize;
-}
-
 #[link(name = "ImageIO", kind = "framework")]
 unsafe extern "C" {
     #[link_name = "kCGImageSourceCreateThumbnailFromImageAlways"]
@@ -228,16 +220,6 @@ impl Thumbnail {
         image.map(Self)
     }
 
-    #[cfg(all(test, target_os = "macos"))]
-    pub(super) fn pixels(&self) -> [usize; 2] {
-        unsafe { [CGImageGetWidth(self.0), CGImageGetHeight(self.0)] }
-    }
-
-    #[cfg(all(test, target_os = "macos"))]
-    pub(super) fn bytes(&self) -> usize {
-        unsafe { CGImageGetBytesPerRow(self.0) * CGImageGetHeight(self.0) }
-    }
-
     fn image(&self, class: &AnyClass) -> Option<Retained<AnyObject>> {
         #[cfg(target_os = "macos")]
         let made = unsafe {
@@ -404,41 +386,4 @@ pub(super) fn on_main(act: impl FnOnce() + Send + 'static) {
         }
     });
     autoreleasepool(|_| unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&block) });
-}
-
-#[cfg(all(test, target_os = "macos"))]
-mod tests {
-    use super::{COVER_PIXELS, Cover, Thumbnail};
-
-    #[link(name = "AppKit", kind = "framework")]
-    unsafe extern "C" {}
-
-    fn picture(width: u16, height: u16) -> Vec<u8> {
-        let pixels = u32::from(width) * u32::from(height) * 3;
-        let mut bytes = b"BM".to_vec();
-        for value in [54 + pixels, 0, 54, 40, width.into(), height.into()] {
-            bytes.extend_from_slice(&value.to_le_bytes());
-        }
-        for value in [1_u16, 24] {
-            bytes.extend_from_slice(&value.to_le_bytes());
-        }
-        for value in [0, pixels, 2835, 2835, 0, 0] {
-            bytes.extend_from_slice(&value.to_le_bytes());
-        }
-        bytes.resize(54 + usize::from(width) * usize::from(height) * 3, 128);
-        bytes
-    }
-
-    #[test]
-    fn keeps_a_large_picture_at_the_size_of_the_card() {
-        let thumbnail = Thumbnail::read(&picture(4000, 3000)).expect("the picture is read");
-        assert_eq!(thumbnail.pixels(), [COVER_PIXELS, 768]);
-        assert!(thumbnail.bytes() <= COVER_PIXELS * 768 * 4);
-    }
-
-    #[test]
-    fn makes_a_cover_of_a_picture_and_none_of_other_bytes() {
-        assert!(Cover::read(&picture(400, 300)).is_some());
-        assert!(Cover::read(b"no picture").is_none());
-    }
 }

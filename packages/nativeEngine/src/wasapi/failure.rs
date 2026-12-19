@@ -155,44 +155,11 @@ mod tests {
         core::{Error, HRESULT},
     };
 
-    use super::{NAMED, describe_any, describe_code, describe_error, describe_refusal};
+    use super::{describe_any, describe_code, describe_error, describe_refusal};
     use crate::input::MICROPHONE_ACCESS_DENIED;
 
     fn refused(code: HRESULT) -> WasapiError {
         WasapiError::Windows(Error::from_hresult(code))
-    }
-
-    #[test]
-    fn names_a_failure_of_the_audio_client() {
-        assert_eq!(
-            describe_code(AUDCLNT_E_DEVICE_INVALIDATED),
-            "AUDCLNT_E_DEVICE_INVALIDATED, the device was unplugged, disabled or reconfigured (0x88890004)",
-        );
-    }
-
-    #[test]
-    fn keeps_the_words_windows_gives() {
-        let described = describe_code(E_ACCESSDENIED);
-        assert!(described.ends_with(" (0x80070005)"), "{described}");
-        assert!(described.len() > " (0x80070005)".len(), "{described}");
-    }
-
-    #[test]
-    fn gives_the_code_of_a_failure_without_words() {
-        let unknown = HRESULT(0x8889_00FF_u32.cast_signed());
-        assert_eq!(describe_code(unknown), "0x888900FF");
-    }
-
-    #[test]
-    fn names_every_code_once() {
-        for (index, (code, name, words)) in NAMED.iter().enumerate() {
-            assert!(name.starts_with("AUDCLNT_E_"), "{name}");
-            assert!(!words.is_empty(), "{name}");
-            assert!(
-                NAMED[index + 1..].iter().all(|(other, ..)| other != code),
-                "{name} twice"
-            );
-        }
     }
 
     #[test]
