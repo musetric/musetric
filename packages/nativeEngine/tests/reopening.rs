@@ -134,7 +134,11 @@ mod tests {
         }
 
         fn catch_up(&mut self, audio: &AudioThread) {
-            while self.wants(now_ms()) {
+            self.catch_up_to(now_ms(), audio);
+        }
+
+        fn catch_up_to(&mut self, time: f64, audio: &AudioThread) {
+            while self.wants(time) {
                 self.take_burst(audio);
             }
         }
@@ -152,6 +156,7 @@ mod tests {
         starts_early: Mutex<f64>,
         change: Mutex<OutputChange>,
         failure: Mutex<Option<Failure>>,
+        audio: Mutex<Option<AudioThread>>,
         streams: Mutex<Vec<Arc<Mutex<Heard>>>>,
         turns: Mutex<Vec<f64>>,
         plays_meanwhile: AtomicBool,
@@ -167,6 +172,7 @@ mod tests {
                 starts_early: Mutex::new(0.0),
                 change: Mutex::new(OutputChange::Unknown),
                 failure: Mutex::new(None),
+                audio: Mutex::new(None),
                 streams: Mutex::new(Vec::new()),
                 turns: Mutex::new(Vec::new()),
                 plays_meanwhile: AtomicBool::new(false),
@@ -207,8 +213,10 @@ mod tests {
         fn stand_untold(&self) -> f64 {
             let last = locked(&self.streams).last().map(Arc::clone);
             let stream = last.expect("an output is open");
+            let audio = locked(&self.audio).clone().expect("an output is open");
             let mut heard = locked(&stream);
             let nanos = now_nanos();
+            heard.catch_up_to(float(nanos) / 1_000_000.0, &audio);
             heard.stood = Some(nanos);
             heard.lost = float(nanos) / 1_000_000.0;
             let at = heard.lost;
@@ -330,6 +338,7 @@ mod tests {
                 die_soon(failure.clone());
             }
             *locked(&stage.failure) = Some(failure);
+            *locked(&stage.audio) = Some(audio.clone());
             let stopped = Arc::new(AtomicBool::new(false));
             let (played, stop) = (Arc::clone(&heard), Arc::clone(&stopped));
             let playing = audio.clone();
