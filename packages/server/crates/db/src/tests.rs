@@ -317,7 +317,8 @@ fn reads_a_piece_kept_before_pieces_had_a_gain_or_a_route_at_zero_decibels_and_w
 }
 
 #[test]
-fn keeps_the_runs_sung_on_the_speaker_with_the_pieces_and_drops_them_with_the_recording() {
+fn keeps_the_runs_sung_on_the_speaker_and_their_path_with_the_pieces_and_drops_them_with_the_recording()
+ {
     let workspace = Workspace::new();
     let path = workspace.database_path();
     init_database(&path).unwrap();
@@ -364,11 +365,21 @@ fn keeps_the_runs_sung_on_the_speaker_with_the_pieces_and_drops_them_with_the_re
         cleaned: true,
         ..run
     };
+    assert_eq!(reader.speaker_path(1).unwrap(), None);
     writer
-        .replace_recording_pieces(1, (&[piece("clean")], std::slice::from_ref(&cleaned)), true)
+        .replace_cleaned_pieces(
+            1,
+            (&[piece("clean")], std::slice::from_ref(&cleaned)),
+            (true, Some("path")),
+        )
         .unwrap();
     assert_eq!(reader.recording_runs(1).unwrap(), [cleaned]);
     assert_eq!(reader.uncleaned_recordings().unwrap(), []);
+    assert_eq!(reader.speaker_path(1).unwrap().as_deref(), Some("path"));
+    writer
+        .replace_cleaned_pieces(1, (&[piece("clean")], &[]), (true, None))
+        .unwrap();
+    assert_eq!(reader.speaker_path(1).unwrap().as_deref(), Some("path"));
 
     writer.remove_recording(1, 1).unwrap();
     assert_eq!(reader.recording_runs(1).unwrap(), []);
@@ -395,12 +406,13 @@ fn shards_a_blob_path_by_the_first_two_byte_pairs() {
     );
 }
 
-const BLOB_COLUMNS: [&str; 12] = [
+const BLOB_COLUMNS: [&str; 13] = [
     "AudioMaster.blobId",
     "AudioMaster.waveBlobId",
     "Chords.blobId",
     "Key.blobId",
     "Preview.blobId",
+    "Recording.speakerPathBlobId",
     "Recording.waveBlobId",
     "RecordingPiece.blobId",
     "RecordingRun.blobId",
@@ -421,8 +433,9 @@ const BLOB_SEED: &str = "
   INSERT INTO Key (projectId, blobId) VALUES (1, 'Key.blobId');
   INSERT INTO Chords (projectId, blobId) VALUES (1, 'Chords.blobId');
   INSERT INTO VoiceRange (projectId, blobId) VALUES (1, 'VoiceRange.blobId');
-  INSERT INTO Recording (projectId, name, active, waveBlobId, sampleRate, frameCount)
-    VALUES (1, 'Recording 1', 1, 'Recording.waveBlobId', 44100, 100);
+  INSERT INTO Recording
+    (projectId, name, active, waveBlobId, sampleRate, frameCount, speakerPathBlobId)
+    VALUES (1, 'Recording 1', 1, 'Recording.waveBlobId', 44100, 100, 'Recording.speakerPathBlobId');
   INSERT INTO Recording (projectId, name) VALUES (1, 'Recording 2');
   INSERT INTO RecordingPiece
     (recordingId, blobId, layer, songStartFrame, frameCount, tempo, transpose, octave)

@@ -5,25 +5,44 @@ use crate::CHANNELS;
 
 pub(super) const TAPS: usize = 16;
 pub(super) const UNKNOWNS: usize = TAPS * CHANNELS;
+pub(super) const EQUATIONS: usize = UNKNOWNS * UNKNOWNS + UNKNOWNS;
 const VOICE_OVER_ECHO: f64 = 0.03;
+const HINT_STRENGTH: f64 = 0.03;
 const RIDGE: f64 = 1e-6;
 const FLOOR: f64 = 1e-24;
+
+#[derive(Clone, Copy)]
+pub(super) enum Hint<'hint> {
+    Unused,
+    Weighed(&'hint [Complex64]),
+    Followed(&'hint [Complex64]),
+}
 
 pub(super) struct Bin<'spectra> {
     pub(super) heard: &'spectra [Complex32],
     pub(super) played: [&'spectra [Complex32]; CHANNELS],
     pub(super) voice: &'spectra [f32],
     pub(super) modulation: &'spectra [Complex32],
+    pub(super) hint: Hint<'spectra>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Apart {
+    pub(super) hint: f64,
+    pub(super) echo: f64,
 }
 
 pub(super) struct Found<'found> {
     pub(super) echo: &'found mut [Complex32],
     pub(super) weights: &'found mut [f32],
+    pub(super) apart: &'found mut Apart,
+    pub(super) equations: &'found mut [Complex64],
 }
 
 pub(super) struct Path {
     window: Window,
     weights: Vec<f64>,
+    scales: Vec<f64>,
     target: Parts,
     filtered: Parts,
     gram: Vec<Complex64>,
@@ -55,6 +74,7 @@ impl Path {
         Self {
             window: Window::new(),
             weights: Vec::new(),
+            scales: Vec::new(),
             target: Parts::default(),
             filtered: Parts::default(),
             gram: vec![Complex64::default(); UNKNOWNS * UNKNOWNS],
@@ -63,10 +83,17 @@ impl Path {
     }
 
     pub(super) fn echo(&mut self, bin: &Bin<'_>, found: &mut Found<'_>, reweigh: bool) {
-        if !self.fit(bin, found.weights) {
+        if self.fit(bin, found, reweigh) {
+            self.subtracted(bin, found, reweigh);
+        } else {
             found.echo.fill(Complex32::default());
-            return;
         }
+        if let Hint::Weighed(hint) = bin.hint {
+            self.weigh_hint(bin, hint, found);
+        }
+    }
+
+    fn subtracted(&mut self, bin: &Bin<'_>, found: &mut Found<'_>, reweigh: bool) {
         self.window.filter(&self.taps, &mut self.filtered);
         let filtered = self.filtered.re.iter().zip(&self.filtered.im);
         let frames = bin
@@ -85,31 +112,79 @@ impl Path {
         }
     }
 
-    fn fit(&mut self, bin: &Bin<'_>, weights: &[f32]) -> bool {
+    fn weigh_hint(&mut self, bin: &Bin<'_>, hint: &[Complex64], found: &mut Found<'_>) {
+        self.window.filter(hint, &mut self.filtered);
+        let hinted = self.filtered.re.iter().zip(&self.filtered.im);
+        let frames = bin.modulation.iter().zip(found.echo.iter());
+        for ((scale, echo), (re, im)) in frames.zip(hinted) {
+            let fitted = widen(*echo);
+            found.apart.hint += (widen(*scale) * Complex64::new(*re, *im) - fitted).norm_sqr();
+            found.apart.echo += fitted.norm_sqr();
+        }
+    }
+
+    fn fit(&mut self, bin: &Bin<'_>, found: &mut Found<'_>, reweigh: bool) -> bool {
         let frames = bin.heard.len().next_multiple_of(LANES);
         self.window.load(bin.played, frames);
         self.weights.clear();
         self.weights.resize(frames, 0.0);
+        self.scales.clear();
+        self.scales.resize(frames, 0.0);
         self.target.zeroed(frames);
         let targets = self.target.re.iter_mut().zip(self.target.im.iter_mut());
-        let sums = self.weights.iter_mut().zip(targets);
+        let sums = self
+            .weights
+            .iter_mut()
+            .zip(self.scales.iter_mut())
+            .zip(targets);
         let inputs = bin
             .heard
             .iter()
             .zip(bin.modulation)
-            .zip(weights.iter().zip(bin.voice));
-        for ((sum, (target_re, target_im)), ((heard, scale), (own, voice))) in sums.zip(inputs) {
+            .zip(found.weights.iter().zip(bin.voice));
+        for (((sum, power), (target_re, target_im)), ((heard, scale), (own, voice))) in
+            sums.zip(inputs)
+        {
             let weight = f64::from(*own) * f64::from(*voice);
             let modulation = widen(*scale);
-            *sum = weight * modulation.norm_sqr();
+            *power = modulation.norm_sqr();
+            *sum = weight * *power;
             let target = modulation.conj() * (widen(*heard) * weight);
             *target_re = target.re;
             *target_im = target.im;
         }
         self.window.covariance(&self.weights, &mut self.gram);
         self.window.correlation(&self.target, &mut self.taps);
+        if !reweigh {
+            let (gram, taps) = found.equations.split_at_mut(UNKNOWNS * UNKNOWNS);
+            add(gram, &self.gram);
+            add(taps, &self.taps);
+        }
         self.ridge();
+        if let Hint::Followed(hint) = bin.hint {
+            self.follow(hint);
+        }
         solve(&mut self.gram, &mut self.taps)
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the count of unknowns is far below the f64 mantissa"
+    )]
+    fn follow(&mut self, hint: &[Complex64]) {
+        let pull = HINT_STRENGTH * self.window.power(&self.scales) / UNKNOWNS as f64;
+        for (index, tap) in hint.iter().enumerate() {
+            self.gram[index * UNKNOWNS + index] += pull;
+            self.taps[index] += tap * pull;
+        }
+    }
+
+    pub(super) fn solved(&mut self, equations: &[Complex64]) -> Option<&[Complex64]> {
+        let (gram, taps) = equations.split_at(UNKNOWNS * UNKNOWNS);
+        self.gram.copy_from_slice(gram);
+        self.taps.copy_from_slice(taps);
+        self.ridge();
+        solve(&mut self.gram, &mut self.taps).then_some(&self.taps)
     }
 
     #[expect(
@@ -124,6 +199,12 @@ impl Path {
         for index in 0..UNKNOWNS {
             self.gram[index * UNKNOWNS + index] += ridge;
         }
+    }
+}
+
+fn add(sums: &mut [Complex64], values: &[Complex64]) {
+    for (sum, value) in sums.iter_mut().zip(values) {
+        *sum += value;
     }
 }
 

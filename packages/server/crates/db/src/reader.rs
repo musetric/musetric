@@ -21,7 +21,7 @@ use crate::{
     },
     recording::{
         Recording, RecordingPiece, RecordingRun, read_recording, read_recording_pieces,
-        read_recording_runs, read_recordings, read_uncleaned_recordings,
+        read_recording_runs, read_recordings, read_speaker_path, read_uncleaned_recordings,
     },
 };
 
@@ -140,6 +140,10 @@ impl Reader {
 
     pub fn recording_runs(&self, recording_id: i64) -> Result<Vec<RecordingRun>, BoxedError> {
         self.read(|connection| read_recording_runs(connection, recording_id))
+    }
+
+    pub fn speaker_path(&self, recording_id: i64) -> Result<Option<String>, BoxedError> {
+        self.read(|connection| read_speaker_path(connection, recording_id))
     }
 
     pub fn preview(&self, preview_id: i64) -> Result<Option<Preview>, BoxedError> {

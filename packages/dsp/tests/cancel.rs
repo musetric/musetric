@@ -7,7 +7,7 @@ mod tests {
 
     use musetric_dsp::{
         CHANNELS,
-        cancel::{Workers, take_out_song},
+        cancel::{SpeakerPath, Take, Workers, take_out_song},
     };
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -21,11 +21,35 @@ mod tests {
         [(2, 0.5), (37, 0.21), (410, -0.09), (2_300, 0.03)],
         [(5, 0.35), (61, -0.16), (930, 0.07), (3_100, -0.02)],
     ];
+    const OTHER_PATHS: [[(usize, f64); 4]; CHANNELS] = [
+        [(2, 0.42), (19, -0.3), (260, 0.12), (1_700, -0.05)],
+        [(14, -0.28), (90, 0.2), (520, -0.11), (2_600, 0.04)],
+    ];
     const DRIFT: f64 = 0.6;
     const DRIFT_SECONDS: f64 = 14.0;
     const WOBBLE_DB: f64 = 0.3;
     const SINC_HALF: i64 = 48;
     const SINGER_LATE: usize = 1_900;
+
+    struct Sound {
+        lead: &'static [f64],
+        memory: f64,
+        fresh: f64,
+        backing: f64,
+    }
+
+    const DARK: Sound = Sound {
+        lead: &[1.0, 0.6, 0.4, 0.25, 0.15],
+        memory: 0.92,
+        fresh: 0.08,
+        backing: 0.6,
+    };
+    const BRIGHT: Sound = Sound {
+        lead: &[1.0, 0.7, 0.5, 0.4, 0.3, 0.25, 0.2, 0.15, 0.1, 0.08],
+        memory: 0.5,
+        fresh: 0.5,
+        backing: 0.2,
+    };
 
     struct Noise(u64);
 
@@ -59,11 +83,19 @@ mod tests {
             .sum()
     }
 
+    fn song() -> Vec<[f32; CHANNELS]> {
+        song_of(&DARK)
+    }
+
+    fn bright_song() -> Vec<[f32; CHANNELS]> {
+        song_of(&BRIGHT)
+    }
+
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the song is stored as f32 like the player's output"
     )]
-    fn song() -> Vec<[f32; CHANNELS]> {
+    fn song_of(sound: &Sound) -> Vec<[f32; CHANNELS]> {
         let mut noise = Noise(7);
         let mut coloured = [0.0; CHANNELS];
         let mut phase = 0.0;
@@ -71,12 +103,13 @@ mod tests {
             .map(|frame| {
                 phase += TAU * line(frame) / f64::from(RATE);
                 let moved = if frame < LENGTH / 2 { 1.0 } else { 0.3 };
-                let lead = moved * 0.25 * harmonics(phase, &[1.0, 0.6, 0.4, 0.25, 0.15]);
+                let lead = moved * 0.25 * harmonics(phase, sound.lead);
                 let mut pair = [0.0_f32; CHANNELS];
                 for (channel, value) in pair.iter_mut().enumerate() {
-                    coloured[channel] = 0.92 * coloured[channel] + 0.08 * noise.next();
+                    coloured[channel] =
+                        sound.memory * coloured[channel] + sound.fresh * noise.next();
                     let beat = libm::sin(TAU * seconds(frame) * 2.0).max(0.0).powi(6);
-                    let backing = 0.6 * coloured[channel] + 0.1 * beat * noise.next();
+                    let backing = sound.backing * coloured[channel] + 0.1 * beat * noise.next();
                     *value = (lead + backing) as f32;
                 }
                 pair
@@ -113,8 +146,12 @@ mod tests {
     }
 
     fn heard_song(song: &[[f32; CHANNELS]]) -> Vec<f64> {
+        heard_through(song, &PATHS)
+    }
+
+    fn heard_through(song: &[[f32; CHANNELS]], paths: &[[(usize, f64); 4]; CHANNELS]) -> Vec<f64> {
         let mut through = vec![0.0; LENGTH];
-        let taps = PATHS
+        let taps = paths
             .iter()
             .enumerate()
             .flat_map(|(channel, path)| path.iter().map(move |tap| (channel, tap)));
@@ -138,6 +175,10 @@ mod tests {
     }
 
     fn voice() -> Vec<f64> {
+        sung_voice(true, 0)
+    }
+
+    fn sung_voice(swells: bool, notes_later: usize) -> Vec<f64> {
         let mut phase = 0.0;
         (0..LENGTH)
             .map(|frame| {
@@ -146,12 +187,24 @@ mod tests {
                     + 9.0 * libm::sin(TAU * 0.37 * time + 0.4)
                     + 5.0 * libm::sin(TAU * 1.13 * time)
                     + 15.0 * libm::sin(TAU * 5.5 * time);
-                let sung = line(frame.saturating_sub(SINGER_LATE));
+                let sung = line((frame + notes_later * NOTE_FRAMES).saturating_sub(SINGER_LATE));
                 phase += TAU * sung * libm::pow(2.0, cents / 1200.0) / f64::from(RATE);
-                let swell = libm::sin(PI * seconds(frame) / 1.6).max(0.0);
+                let swell = if swells {
+                    libm::sin(PI * seconds(frame) / 1.6).max(0.0)
+                } else {
+                    1.0
+                };
                 0.03 * swell * harmonics(phase + 1.3, &[1.0, 0.8, 0.5, 0.45, 0.3, 0.2])
             })
             .collect()
+    }
+
+    fn louder(voice: &[f64], over: &[f64], decibels: f64) -> Vec<f64> {
+        let scale = libm::sqrt(
+            libm::pow(10.0, decibels / 10.0) * power(over.iter().copied())
+                / power(voice.iter().copied()),
+        );
+        voice.iter().map(|sample| sample * scale).collect()
     }
 
     fn power(samples: impl Iterator<Item = f64>) -> f64 {
@@ -181,6 +234,38 @@ mod tests {
         24_000..LENGTH - 24_000
     }
 
+    fn without_song(sung: &[f32], played: &[[f32; CHANNELS]], workers: &dyn Workers) -> Vec<f32> {
+        let take = Take {
+            sung,
+            played,
+            sample_rate: RATE,
+            hint: None,
+        };
+        take_out_song(&take, workers).take
+    }
+
+    fn path_of(sung: &[f32], played: &[[f32; CHANNELS]]) -> SpeakerPath {
+        let take = Take {
+            sung,
+            played,
+            sample_rate: RATE,
+            hint: None,
+        };
+        take_out_song(&take, &4)
+            .path
+            .expect("the song is found in the take")
+    }
+
+    fn hinted(sung: &[f32], played: &[[f32; CHANNELS]], hint: &SpeakerPath) -> Vec<f32> {
+        let take = Take {
+            sung,
+            played,
+            sample_rate: RATE,
+            hint: Some(hint),
+        };
+        take_out_song(&take, &4).take
+    }
+
     #[test]
     fn takes_out_the_song_sung_along_through_a_drifting_path_and_keeps_the_voice() {
         let song = song();
@@ -194,7 +279,7 @@ mod tests {
             "the voice sings over the song"
         );
 
-        let cleaned = take_out_song(&take(&[&echo, &voice, &room]), &song, RATE, &4);
+        let cleaned = without_song(&take(&[&echo, &voice, &room]), &song, &4);
 
         let left = inner().map(|frame| f64::from(cleaned[frame]) - voice[frame] - room[frame]);
         let song_left = decibels(power(left) / echo_power);
@@ -231,9 +316,9 @@ mod tests {
 
         for frames in [4_800, 14_000, -1_920] {
             let kept = kept_later(&song, frames);
-            let in_place = take_out_song(&microphone, &kept_later(&kept, -frames), RATE, &4);
+            let in_place = without_song(&microphone, &kept_later(&kept, -frames), &4);
 
-            let cleaned = take_out_song(&microphone, &kept, RATE, &4);
+            let cleaned = without_song(&microphone, &kept, &4);
 
             assert_eq!(cleaned, in_place, "the song kept {frames} frames later");
             let left = inner().map(|frame| {
@@ -248,12 +333,64 @@ mod tests {
     }
 
     #[test]
+    fn a_path_found_before_takes_the_song_out_under_a_voice_that_never_pauses() {
+        let song = bright_song();
+        let echo = heard_song(&song);
+        let room = room();
+        let before = path_of(&take(&[&echo, &room]), &song);
+        let copy = louder(&sung_voice(false, NOTES.len() / 2), &echo, 0.0);
+        let microphone = take(&[&echo, &copy, &room]);
+        let echo_power = power(inner().map(|frame| echo[frame]));
+        let song_left = |cleaned: &[f32]| {
+            let left = inner().map(|frame| f64::from(cleaned[frame]) - copy[frame] - room[frame]);
+            decibels(power(left) / echo_power)
+        };
+
+        let alone = without_song(&microphone, &song, &4);
+        let cleaned = hinted(&microphone, &song, &before);
+
+        let (without, with) = (song_left(&alone), song_left(&cleaned));
+        assert!(
+            with < without - 6.0,
+            "the song left is {with:.1} dB with the path found before, {without:.1} dB without it"
+        );
+        let kept = inner()
+            .map(|frame| f64::from(cleaned[frame]) * copy[frame])
+            .sum::<f64>()
+            / power(inner().map(|frame| copy[frame]));
+        assert!(
+            decibels(kept * kept).abs() < 1.0,
+            "the voice is kept at {:.2} dB",
+            decibels(kept * kept)
+        );
+    }
+
+    #[test]
+    fn drops_a_path_from_another_speaker_or_out_of_its_place() {
+        let song = bright_song();
+        let room = room();
+        let microphone = take(&[&heard_song(&song), &voice(), &room]);
+        let alone = without_song(&microphone, &song, &4);
+        let other = path_of(&take(&[&heard_through(&song, &OTHER_PATHS), &room]), &song);
+        let mut bytes = path_of(&take(&[&heard_song(&song), &room]), &song).to_bytes();
+        let late = f32::from_le_bytes(bytes[..4].try_into().expect("the place leads the path"));
+        bytes[..4].copy_from_slice(&(late + 10.0).to_le_bytes());
+        let moved = SpeakerPath::from_bytes(&bytes).expect("the path is whole");
+
+        for (hint, which) in [(&other, "another speaker"), (&moved, "10 samples off")] {
+            let cleaned = hinted(&microphone, &song, hint);
+
+            assert_eq!(cleaned, alone, "a path from {which}");
+        }
+    }
+
+    #[test]
     fn cleans_runs_shorter_than_the_crossfade_between_blocks() {
         let song = song();
         let microphone = take(&[&heard_song(&song), &voice()]);
 
         for length in [0, 1, 2_000, 20_000] {
-            let cleaned = take_out_song(&microphone[..length], &song[..length], RATE, &2);
+            let cleaned = without_song(&microphone[..length], &song[..length], &2);
 
             assert_eq!(cleaned.len(), length);
             assert!(cleaned.iter().all(|sample| sample.is_finite()));
@@ -265,7 +402,7 @@ mod tests {
         let song = song();
         let echo = heard_song(&song);
 
-        let cleaned = take_out_song(&take(&[&echo]), &song, RATE, &1);
+        let cleaned = without_song(&take(&[&echo]), &song, &1);
 
         let left = power(inner().map(|frame| f64::from(cleaned[frame])));
         let song_left = decibels(left / power(inner().map(|frame| echo[frame])));
@@ -297,10 +434,10 @@ mod tests {
         let length = LENGTH / 5;
         let played = song();
         let sung = take(&[&heard_song(&played)]);
-        let alone = take_out_song(&sung[..length], &played[..length], RATE, &1);
+        let alone = without_song(&sung[..length], &played[..length], &1);
         let changing = Changing::default();
 
-        let shared = take_out_song(&sung[..length], &played[..length], RATE, &changing);
+        let shared = without_song(&sung[..length], &played[..length], &changing);
 
         assert_eq!(shared, alone);
         let asked = changing.asked.load(Relaxed);
@@ -324,7 +461,7 @@ mod tests {
         let sung = take(&[&voice, &room]);
         let silence = vec![[0.0_f32; CHANNELS]; LENGTH];
 
-        let cleaned = take_out_song(&sung, &silence, RATE, &2);
+        let cleaned = without_song(&sung, &silence, &2);
 
         assert_eq!(cleaned, sung);
     }
