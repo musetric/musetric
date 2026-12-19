@@ -1,9 +1,10 @@
 use rustfft::num_complex::{Complex32, Complex64};
 
+use super::window::{LANES, Parts, Window};
 use crate::CHANNELS;
 
 pub(super) const TAPS: usize = 16;
-const UNKNOWNS: usize = TAPS * CHANNELS;
+pub(super) const UNKNOWNS: usize = TAPS * CHANNELS;
 const VOICE_OVER_ECHO: f64 = 0.03;
 const RIDGE: f64 = 1e-6;
 const FLOOR: f64 = 1e-24;
@@ -15,26 +16,16 @@ pub(super) struct Bin<'spectra> {
     pub(super) modulation: &'spectra [Complex32],
 }
 
-impl Bin<'_> {
-    fn row(&self, frame: usize, row: &mut [Complex64; UNKNOWNS]) {
-        let scale = widen(self.modulation[frame]);
-        for (channel, played) in self.played.iter().enumerate() {
-            let newest = frame + TAPS - 1;
-            let taps = &mut row[channel * TAPS..(channel + 1) * TAPS];
-            for (tap, value) in taps.iter_mut().enumerate() {
-                let sample = played[newest - tap];
-                *value = widen(sample) * scale;
-            }
-        }
-    }
-}
-
 pub(super) struct Found<'found> {
     pub(super) echo: &'found mut [Complex32],
     pub(super) weights: &'found mut [f32],
 }
 
 pub(super) struct Path {
+    window: Window,
+    weights: Vec<f64>,
+    target: Parts,
+    filtered: Parts,
     gram: Vec<Complex64>,
     taps: Vec<Complex64>,
 }
@@ -59,28 +50,32 @@ fn narrow_weight(value: f64) -> f32 {
     value as f32
 }
 
-fn dot(row: &[Complex64; UNKNOWNS], taps: &[Complex64]) -> Complex64 {
-    row.iter().zip(taps).map(|(value, tap)| value * tap).sum()
-}
-
 impl Path {
     pub(super) fn new() -> Self {
         Self {
+            window: Window::new(),
+            weights: Vec::new(),
+            target: Parts::default(),
+            filtered: Parts::default(),
             gram: vec![Complex64::default(); UNKNOWNS * UNKNOWNS],
             taps: vec![Complex64::default(); UNKNOWNS],
         }
     }
 
     pub(super) fn echo(&mut self, bin: &Bin<'_>, found: &mut Found<'_>, reweigh: bool) {
-        let mut row = [Complex64::default(); UNKNOWNS];
-        if !self.fit(bin, found.weights, &mut row) {
+        if !self.fit(bin, found.weights) {
             found.echo.fill(Complex32::default());
             return;
         }
-        let frames = bin.heard.iter().zip(found.echo.iter_mut());
-        for (frame, ((heard, value), weight)) in frames.zip(found.weights.iter_mut()).enumerate() {
-            bin.row(frame, &mut row);
-            let echo = dot(&row, &self.taps);
+        self.window.filter(&self.taps, &mut self.filtered);
+        let filtered = self.filtered.re.iter().zip(&self.filtered.im);
+        let frames = bin
+            .heard
+            .iter()
+            .zip(bin.modulation)
+            .zip(found.echo.iter_mut().zip(found.weights.iter_mut()));
+        for (((heard, scale), (value, weight)), (re, im)) in frames.zip(filtered) {
+            let echo = widen(*scale) * Complex64::new(*re, *im);
             *value = narrow(echo);
             if reweigh {
                 let left = (widen(*heard) - echo).norm_sqr();
@@ -90,43 +85,41 @@ impl Path {
         }
     }
 
-    fn fit(&mut self, bin: &Bin<'_>, weights: &[f32], row: &mut [Complex64; UNKNOWNS]) -> bool {
-        self.gram.fill(Complex64::default());
-        self.taps.fill(Complex64::default());
-        let frames = bin.heard.iter().zip(weights).zip(bin.voice);
-        for (frame, ((heard, own), voice)) in frames.enumerate() {
+    fn fit(&mut self, bin: &Bin<'_>, weights: &[f32]) -> bool {
+        let frames = bin.heard.len().next_multiple_of(LANES);
+        self.window.load(bin.played, frames);
+        self.weights.clear();
+        self.weights.resize(frames, 0.0);
+        self.target.zeroed(frames);
+        let targets = self.target.re.iter_mut().zip(self.target.im.iter_mut());
+        let sums = self.weights.iter_mut().zip(targets);
+        let inputs = bin
+            .heard
+            .iter()
+            .zip(bin.modulation)
+            .zip(weights.iter().zip(bin.voice));
+        for ((sum, (target_re, target_im)), ((heard, scale), (own, voice))) in sums.zip(inputs) {
             let weight = f64::from(*own) * f64::from(*voice);
-            bin.row(frame, row);
-            self.add(row, widen(*heard), weight);
+            let modulation = widen(*scale);
+            *sum = weight * modulation.norm_sqr();
+            let target = modulation.conj() * (widen(*heard) * weight);
+            *target_re = target.re;
+            *target_im = target.im;
         }
-        self.mirror();
+        self.window.covariance(&self.weights, &mut self.gram);
+        self.window.correlation(&self.target, &mut self.taps);
+        self.ridge();
         solve(&mut self.gram, &mut self.taps)
-    }
-
-    fn add(&mut self, row: &[Complex64; UNKNOWNS], heard: Complex64, weight: f64) {
-        let target = heard * weight;
-        for (index, value) in row.iter().enumerate() {
-            let left = value.conj() * weight;
-            self.taps[index] += value.conj() * target;
-            let line = &mut self.gram[index * UNKNOWNS + index..(index + 1) * UNKNOWNS];
-            for (cell, right) in line.iter_mut().zip(&row[index..]) {
-                *cell += left * right;
-            }
-        }
     }
 
     #[expect(
         clippy::cast_precision_loss,
         reason = "the count of unknowns is far below the f64 mantissa"
     )]
-    fn mirror(&mut self) {
-        let mut trace = 0.0;
-        for index in 0..UNKNOWNS {
-            trace += self.gram[index * UNKNOWNS + index].re;
-            for other in index + 1..UNKNOWNS {
-                self.gram[other * UNKNOWNS + index] = self.gram[index * UNKNOWNS + other].conj();
-            }
-        }
+    fn ridge(&mut self) {
+        let trace: f64 = (0..UNKNOWNS)
+            .map(|index| self.gram[index * UNKNOWNS + index].re)
+            .sum();
         let ridge = RIDGE * trace / UNKNOWNS as f64 + FLOOR;
         for index in 0..UNKNOWNS {
             self.gram[index * UNKNOWNS + index] += ridge;

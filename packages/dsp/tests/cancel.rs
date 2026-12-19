@@ -244,7 +244,7 @@ mod tests {
     impl Workers for Changing {
         fn count(&self) -> usize {
             if self.asked.fetch_add(1, Relaxed).is_multiple_of(2) {
-                4
+                1 + CHANNELS
             } else {
                 1
             }
@@ -267,16 +267,16 @@ mod tests {
 
         assert_eq!(shared, alone);
         let asked = changing.asked.load(Relaxed);
-        assert!(asked > 2, "{asked} passes asked for threads");
-        let shared_passes = if cfg!(target_arch = "wasm32") {
+        assert!(asked > 2, "{asked} steps asked for threads");
+        let shared_steps = if cfg!(target_arch = "wasm32") {
             0
         } else {
             asked.div_ceil(2)
         };
         assert_eq!(
             changing.begun.load(Relaxed),
-            asked + shared_passes * 3,
-            "every thread of a pass begins as its workers say"
+            asked + shared_steps * CHANNELS,
+            "every thread of a step begins as its workers say"
         );
     }
 

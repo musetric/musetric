@@ -2,7 +2,7 @@ use std::{f64::consts::TAU, ops::Range};
 
 use rustfft::num_complex::{Complex32, Complex64};
 
-use super::spectrum::{BINS, SIZE};
+use super::spectrum::SIZE;
 
 const GAIN_REACH: usize = 1;
 const LATE_REACH: usize = 188;
@@ -67,19 +67,27 @@ impl Motion {
         clippy::cast_possible_truncation,
         reason = "the modulation is stored as f32 like the spectra it scales"
     )]
-    pub(super) fn modulation(&self) -> Vec<Complex32> {
+    pub(super) fn modulate(&self, modulation: &mut [Complex32]) {
         let length = self.gain.len();
-        let mut modulation = vec![Complex32::default(); BINS * length];
-        for (frame, (gain, late)) in self.gain.iter().zip(&self.late).enumerate() {
-            let phase = -turn(1) * late;
-            let step = Complex64::new(libm::cos(phase), libm::sin(phase));
-            let mut value = Complex64::new(*gain, 0.0);
-            for line in modulation.chunks_mut(length) {
-                line[frame] = Complex32::new(value.re as f32, value.im as f32);
-                value *= step;
+        let steps: Vec<Complex64> = self
+            .late
+            .iter()
+            .map(|late| {
+                let phase = -turn(1) * late;
+                Complex64::new(libm::cos(phase), libm::sin(phase))
+            })
+            .collect();
+        let mut values: Vec<Complex64> = self
+            .gain
+            .iter()
+            .map(|gain| Complex64::new(*gain, 0.0))
+            .collect();
+        for line in modulation.chunks_mut(length) {
+            for (cell, (value, step)) in line.iter_mut().zip(values.iter_mut().zip(&steps)) {
+                *cell = Complex32::new(value.re as f32, value.im as f32);
+                *value *= step;
             }
         }
-        modulation
     }
 
     pub(super) fn follow(&mut self, fit: &Fit<'_>, band: &Range<usize>) {
