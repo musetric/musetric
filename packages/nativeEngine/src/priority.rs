@@ -8,14 +8,33 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static WARNED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn raise() {
+    let before = probe_qos();
     if std::env::var_os("DIAG_KEEP_PRIORITY").is_some() {
+        eprintln!("DIAG qos kept before={before:#x} after={:#x}", probe_qos());
         return;
     }
-    if let Err(reason) = raised()
+    let result = raised();
+    eprintln!(
+        "DIAG qos raised before={before:#x} after={:#x} result={result:?}",
+        probe_qos()
+    );
+    if let Err(reason) = result
         && !WARNED.swap(true, Ordering::Relaxed)
     {
         log::warn!("the microphone's thread keeps its priority: {reason}");
     }
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn probe_qos() -> u32 {
+    unsafe extern "C" {
+        fn pthread_self() -> usize;
+        fn pthread_get_qos_class_np(thread: usize, class: *mut u32, relative: *mut i32) -> i32;
+    }
+    let mut class = 0;
+    let mut relative = 0;
+    unsafe { pthread_get_qos_class_np(pthread_self(), &raw mut class, &raw mut relative) };
+    class
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]

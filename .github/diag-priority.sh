@@ -3,7 +3,7 @@
 set -u
 ab=1
 cd packages/server
-for round in 1 2; do
+for round in; do
   echo "== whole engine, round $round"
   cargo nextest run -p musetric-native-engine --locked --no-fail-fast || true
 done
@@ -15,7 +15,7 @@ out="$RUNNER_TEMP/diag"
 mkdir -p "$out/raised" "$out/kept"
 run_copy() {
   local i
-  for i in $(seq 17); do
+  for i in $(seq 4); do
     if [ "$ab" = 1 ] && [ $(( (i + $2) % 2 )) = 0 ]; then
       DIAG_KEEP_PRIORITY=1 "$bin" --exact "$test" --nocapture > "$out/kept/$1-$i.txt" 2>&1
     fi
@@ -43,6 +43,7 @@ for variant in raised kept; do
     fi
   done
   echo "== the test alone, $variant: $passed passed, $failed failed"
+  grep -h "^DIAG qos" "$out/$variant"/*.txt | sort | uniq -c
   grep -h "^DIAG input" "$out/$variant"/*.txt 2>/dev/null | sed -E 's/.*longest_ms=([0-9.]+) over_60ms=([0-9]+) over_120ms=([0-9]+).*/\1 \2 \3/' | sort -n > "$out/$variant.waits"
   lines=$(wc -l < "$out/$variant.waits" | tr -d ' ')
   if [ "$lines" -gt 0 ]; then
