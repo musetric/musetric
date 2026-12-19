@@ -14,31 +14,15 @@ runs:
       shell: bash
       env:
         ONNXRUNTIME_NODE_INSTALL: skip
-    - id: dsp
-      uses: actions/cache/restore@v5
-      with:
-        path: packages/dsp/dist
-        key: dsp-dist-${{ hashFiles('packages/dsp/src/**', 'packages/dsp/Cargo.toml', 'packages/dsp/package.json', 'packages/dsp/scripts/buildWasm.ts', 'packages/server/Cargo.toml', 'packages/server/Cargo.lock', 'packages/server/rust-toolchain.toml', 'packages/server/.cargo/config.toml') }}
-    - if: steps.dsp.outputs.cache-hit != 'true' || inputs.part == 'types'
-      run: rustup toolchain install --no-self-update
+    - run: rustup toolchain install --no-self-update
       shell: bash
       working-directory: packages/server
-    - if: steps.dsp.outputs.cache-hit != 'true' || inputs.part == 'types'
-      uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@v2
       with:
         workspaces: packages/server
         shared-key: dsp
         save-if: ${{ github.ref == 'refs/heads/main' }}
-    - if: steps.dsp.outputs.cache-hit != 'true'
-      uses: ./.github/actions/buildDsp
-    - if: steps.dsp.outputs.cache-hit == 'true' && inputs.part == 'types'
-      name: Setup wasm-bindgen for the modules of dsp that the app's build compiles itself
-      uses: ./.github/actions/setupWasmBindgen
-    - if: steps.dsp.outputs.cache-hit != 'true' && inputs.part == 'types'
-      uses: actions/cache/save@v5
-      with:
-        path: packages/dsp/dist
-        key: ${{ steps.dsp.outputs.cache-primary-key }}
+    - uses: ./.github/actions/buildDsp
     - if: inputs.part == 'static'
       run: |
         pnpm check:deps:security
