@@ -1,17 +1,20 @@
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
-use musetric_db::{BoxedError, RecordingLayer, RecordingRun, blob_path};
-use tokio::fs::remove_dir_all;
+use musetric_db::{BoxedError, RecordingLayer, RecordingPiece, RecordingRun, blob_path};
+use tokio::fs::{remove_dir_all, try_exists};
 
 use super::{
     clean::{CleanedPieces, LOST_FRAMES, stretches},
+    place::{Placed, place_pieces},
     store::{read_pcm, read_project_state, write_samples},
-    swap::{Swap, swap_pieces},
 };
 use crate::{
-    blobs::{stage_blob, voice_area},
+    blobs::{StagedBlob, stage_blob, voice_area},
     storage::{Storage, read_database},
 };
+
+const MISSING_CLEANED: &str = "The cleaned run is missing";
+const MISSING_VOICE: &str = "The separated voice is missing";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum TakeVoice {
@@ -59,13 +62,36 @@ pub(crate) fn voice_of(fresh_applied: bool, runs: &[RecordingRun]) -> TakeVoice 
 pub(crate) struct RunVersions {
     pub(crate) run: RecordingRun,
     pub(crate) cleaned: Vec<i16>,
-    pub(crate) voice: Option<Vec<i16>>,
-    pub(crate) voice_blob_id: Option<String>,
+    pub(crate) has_voice: bool,
 }
 
 pub(crate) struct TakeVersions {
     pub(crate) sample_rate: u32,
     pub(crate) runs: Vec<RunVersions>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum RunChange<'a> {
+    Keep {
+        run: &'a RecordingRun,
+        voice: &'a [i16],
+    },
+    Show {
+        run: &'a RecordingRun,
+        voice: bool,
+    },
+}
+
+impl RunChange<'_> {
+    pub(crate) const fn shows(self) -> bool {
+        matches!(self, Self::Show { .. })
+    }
+
+    const fn run(&self) -> &RecordingRun {
+        match self {
+            Self::Keep { run, .. } | Self::Show { run, .. } => run,
+        }
+    }
 }
 
 pub(crate) async fn read_take_versions(
@@ -96,10 +122,7 @@ pub(crate) async fn read_take_versions(
         .sample_rate;
     let mut versions = Vec::new();
     for run in last_take(recording.fresh_applied, &runs) {
-        let Some(read) = read_versions(storage, run.clone()).await? else {
-            return Ok(None);
-        };
-        versions.push(read);
+        versions.push(read_versions(storage, run.clone()).await?);
     }
     Ok(Some(TakeVersions {
         sample_rate: u32::try_from(sample_rate)?,
@@ -107,37 +130,91 @@ pub(crate) async fn read_take_versions(
     }))
 }
 
+async fn read_stored(
+    storage: &Arc<Storage>,
+    stored_id: Option<&str>,
+    missing: &str,
+) -> Result<Vec<i16>, BoxedError> {
+    let blob_id = stored_id.ok_or(missing)?;
+    Ok(read_pcm(&blob_path(&storage.blobs_path, blob_id))
+        .await?
+        .ok_or(missing)?)
+}
+
 async fn read_versions(
     storage: &Arc<Storage>,
     run: RecordingRun,
-) -> Result<Option<RunVersions>, BoxedError> {
-    let Some(cleaned_id) = run.cleaned_blob_id.as_deref() else {
-        return Ok(None);
+) -> Result<RunVersions, BoxedError> {
+    let cleaned = read_stored(storage, run.cleaned_blob_id.as_deref(), MISSING_CLEANED).await?;
+    let has_voice = match run.voice_blob_id.as_deref() {
+        Some(voice_id) => try_exists(blob_path(&storage.blobs_path, voice_id))
+            .await
+            .unwrap_or(false),
+        None => false,
     };
-    let Some(cleaned) = read_pcm(&blob_path(&storage.blobs_path, cleaned_id)).await? else {
-        return Ok(None);
-    };
-    let mut voice = None;
-    let mut voice_blob_id = None;
-    if let Some(stored_id) = run.voice_blob_id.as_deref()
-        && let Some(stored) = read_pcm(&blob_path(&storage.blobs_path, stored_id)).await?
-    {
-        voice = Some(stored);
-        voice_blob_id = Some(stored_id.to_owned());
-    }
-    Ok(Some(RunVersions {
+    Ok(RunVersions {
         run,
         cleaned,
-        voice,
-        voice_blob_id,
-    }))
+        has_voice,
+    })
 }
 
-pub(crate) async fn stage_version(
+type Staged = (Vec<RecordingPiece>, Vec<RecordingRun>, Vec<StagedBlob>);
+
+async fn keep_voice(
+    storage: &Arc<Storage>,
+    (area, sample_rate): (&Path, i64),
+    (pieces, runs, at): (&[RecordingPiece], &[RecordingRun], usize),
+    sung: &[i16],
+) -> Result<Option<Staged>, BoxedError> {
+    if runs[at].voice_shown {
+        return Err(MISSING_VOICE.into());
+    }
+    let blob = stage_blob(area, &storage.blobs_path);
+    write_samples(&blob, sung, sample_rate).await?;
+    let mut next = runs.to_vec();
+    next[at].voice_blob_id = Some(blob.blob_id().to_owned());
+    Ok(Some((pieces.to_vec(), next, vec![blob])))
+}
+
+async fn show_voice(
+    storage: &Arc<Storage>,
+    (area, sample_rate): (&Path, i64),
+    (pieces, runs, at): (&[RecordingPiece], &[RecordingRun], usize),
+    voice: bool,
+) -> Result<Option<Staged>, BoxedError> {
+    let stored = &runs[at];
+    if stored.voice_shown == voice {
+        return Ok(None);
+    }
+    let cleaned = read_stored(storage, stored.cleaned_blob_id.as_deref(), MISSING_CLEANED).await?;
+    let sung = read_stored(storage, stored.voice_blob_id.as_deref(), MISSING_VOICE).await?;
+    let (from, to) = if voice {
+        (cleaned.as_slice(), sung.as_slice())
+    } else {
+        (sung.as_slice(), cleaned.as_slice())
+    };
+    let take: Vec<RecordingPiece> = runs
+        .iter()
+        .filter(|run| run.piece.layer == RecordingLayer::Fresh)
+        .map(|run| run.piece.clone())
+        .collect();
+    let placed = Placed {
+        run: &stored.piece,
+        from,
+        to,
+    };
+    let (placed_pieces, blobs) =
+        place_pieces(storage, (area, sample_rate), (pieces, &take), &placed).await?;
+    let mut next = runs.to_vec();
+    next[at].voice_shown = voice;
+    Ok(Some((placed_pieces, next, blobs)))
+}
+
+pub(crate) async fn stage_change(
     storage: &Arc<Storage>,
     (project_id, recording_id): (i64, i64),
-    versions: &RunVersions,
-    voice: bool,
+    change: RunChange<'_>,
 ) -> Result<Option<CleanedPieces>, BoxedError> {
     let Some((recording, pieces)) = read_project_state(storage, project_id, recording_id).await?
     else {
@@ -147,19 +224,14 @@ pub(crate) async fn stage_version(
         database.recording_runs(recording_id)
     })
     .await?;
-    let blob_id = &versions.run.piece.blob_id;
-    let Some(stored) = last_take(recording.fresh_applied, &runs)
-        .into_iter()
-        .find(|run| &run.piece.blob_id == blob_id)
-    else {
+    let asked = change.run();
+    let Some(at) = runs.iter().position(|run| {
+        run.piece.layer == RecordingLayer::Fresh
+            && run.piece.blob_id == asked.piece.blob_id
+            && run.cleaned_blob_id == asked.cleaned_blob_id
+    }) else {
         return Ok(None);
     };
-    let Some(sung) = versions.voice.as_deref() else {
-        return Ok(None);
-    };
-    if stored.cleaned_blob_id != versions.run.cleaned_blob_id || stored.voice_shown == voice {
-        return Ok(None);
-    }
     let sample_rate = recording
         .audio
         .as_ref()
@@ -167,43 +239,17 @@ pub(crate) async fn stage_version(
         .sample_rate;
     let area = voice_area(&storage.work_path, project_id);
     let _ = remove_dir_all(&area).await;
-    let (from, to) = if voice {
-        (versions.cleaned.as_slice(), sung)
-    } else {
-        (sung, versions.cleaned.as_slice())
+    let place = (area.as_path(), sample_rate);
+    let held = (pieces.as_slice(), runs.as_slice(), at);
+    let staged = match change {
+        RunChange::Keep { voice, .. } => keep_voice(storage, place, held, voice).await?,
+        RunChange::Show { voice, .. } => show_voice(storage, place, held, voice).await?,
     };
-    let swap = Swap {
-        run: &stored.piece,
-        from,
-        to,
-    };
-    let (swapped, mut blobs) =
-        swap_pieces(storage, (&area, sample_rate), pieces.clone(), &swap).await?;
-    let kept = versions
-        .voice_blob_id
-        .as_ref()
-        .filter(|read| stored.voice_blob_id.as_ref() == Some(*read));
-    let voice_id = if let Some(read) = kept {
-        read.clone()
-    } else {
-        let blob = stage_blob(&area, &storage.blobs_path);
-        write_samples(&blob, sung, sample_rate).await?;
-        let made = blob.blob_id().to_owned();
-        blobs.push(blob);
-        made
-    };
-    let mut next = runs.clone();
-    for run in &mut next {
-        if &run.piece.blob_id == blob_id {
-            run.voice_blob_id = Some(voice_id.clone());
-            run.voice_shown = voice;
-        }
-    }
-    Ok(Some(CleanedPieces {
+    Ok(staged.map(|(next_pieces, next_runs, blobs)| CleanedPieces {
         recording_id,
         seen: (pieces, runs),
-        pieces: swapped,
-        runs: next,
+        pieces: next_pieces,
+        runs: next_runs,
         fresh_applied: recording.fresh_applied,
         speaker_path: None,
         blobs,

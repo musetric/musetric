@@ -11,7 +11,7 @@ use crate::{
     storage::Storage,
 };
 
-const SAME_FRAMES: usize = 32;
+pub(super) const SAME_FRAMES: usize = 32;
 const OFFSET_REACH: i64 = 2;
 
 pub(super) struct Swap<'run> {

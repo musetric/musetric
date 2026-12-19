@@ -507,12 +507,12 @@ mod tests {
     };
 
     use axum::extract::ws::Message;
-    use musetric_db::{RecordingLayer, RecordingPiece, RecordingRun, blob_path};
+    use musetric_db::{BoxedError, RecordingLayer, RecordingPiece, RecordingRun, blob_path};
     use musetric_dsp::{cancel::SpeakerPath, join::FADE};
     use serde_json::Value;
     use tokio::{
         runtime::Handle,
-        sync::mpsc::UnboundedReceiver,
+        sync::{Semaphore, mpsc::UnboundedReceiver},
         time::{Instant, advance, sleep, timeout},
     };
 
@@ -525,7 +525,7 @@ mod tests {
             rooms::{Begin, LIVE_PACKETS, Outgoing},
             session::to_pcm,
             spawn_cleaning,
-            voice::{Separation, Separator, spawn_voices},
+            voice::{Separated, Separation, Separator, TakeSound, spawn_voices},
         },
         recording::{StorageFault, TakeFormat, recover_takes, set_fresh_applied},
         storage::Storage,
@@ -1889,28 +1889,64 @@ mod tests {
     #[derive(Default)]
     struct HalfVoice {
         calls: AtomicUsize,
-        refuse: bool,
+        refused: Option<fn(usize) -> bool>,
+        gate: Option<Arc<Semaphore>>,
+    }
+
+    impl HalfVoice {
+        fn gated() -> (Arc<Self>, Arc<Semaphore>) {
+            let gate = Arc::new(Semaphore::new(0));
+            let separator = Arc::new(Self {
+                gate: Some(Arc::clone(&gate)),
+                ..Self::default()
+            });
+            (separator, gate)
+        }
+
+        async fn pass(&self) -> Result<(), BoxedError> {
+            let call = self.calls.fetch_add(1, Ordering::AcqRel);
+            if let Some(gate) = &self.gate {
+                gate.acquire()
+                    .await
+                    .expect("the gate should stay open")
+                    .forget();
+            }
+            if self.refused.is_some_and(|refused| refused(call)) {
+                return Err("the executor refused".into());
+            }
+            Ok(())
+        }
+
+        async fn answer(
+            &self,
+            take: TakeSound<'_>,
+            separated: Separated,
+        ) -> Result<(), BoxedError> {
+            for (index, run) in take.runs.iter().enumerate() {
+                self.pass().await?;
+                separated.send((index, halved(run)))?;
+            }
+            Ok(())
+        }
     }
 
     impl Separator for HalfVoice {
         fn separate<'a>(
             &'a self,
             _area: &'a Path,
-            take: &'a [i16],
-            _sample_rate: u32,
+            take: TakeSound<'a>,
+            separated: Separated,
         ) -> Separation<'a> {
-            self.calls.fetch_add(1, Ordering::AcqRel);
-            let separated = if self.refuse {
-                Err("the executor refused".into())
-            } else {
-                Ok(halved(take))
-            };
-            Box::pin(async move { separated })
+            Box::pin(self.answer(take, separated))
         }
     }
 
     fn halved(samples: &[i16]) -> Vec<i16> {
         samples.iter().map(|sample| sample / 2).collect()
+    }
+
+    fn far() -> u32 {
+        u32::try_from(2 * CLEAN_FRAMES).expect("the start should fit")
     }
 
     async fn cleaned_take(host: &Host) -> Vec<i16> {
@@ -1921,6 +1957,17 @@ mod tests {
         assert_eq!(settle(&mut take).await, SAVED);
         host.cleaned().await;
         host.heard()[0].1.clone()
+    }
+
+    async fn cleaned_runs(host: &Host) -> Vec<(i64, Vec<i16>)> {
+        let song = played_song(CLEAN_FRAMES, |_| 1.0);
+        let voice = sung_voice(0..CLEAN_FRAMES);
+        let mut take = host.start_on_the_speaker("speaker");
+        sing_with_the_song(&take, 0, &song, &voice);
+        sing_with_the_song(&take, far(), &song, &voice);
+        assert_eq!(settle(&mut take).await, SAVED);
+        host.cleaned().await;
+        host.heard()
     }
 
     async fn asked(host: &Host, voice: bool) {
@@ -1988,7 +2035,7 @@ mod tests {
         let host = Host::create();
         host.clean();
         let refusing = HalfVoice {
-            refuse: true,
+            refused: Some(|_| true),
             ..HalfVoice::default()
         };
         spawn_voices(&host.rooms, &host.storage, Arc::new(refusing));
@@ -2029,5 +2076,103 @@ mod tests {
 
         assert_eq!(host.heard(), heard);
         assert_eq!(separator.calls.load(Ordering::Acquire), 0);
+    }
+
+    #[tokio::test]
+    async fn keeps_the_voice_of_each_run_it_separated_when_a_later_one_fails() {
+        let host = Host::create();
+        host.clean();
+        let separator = Arc::new(HalfVoice {
+            refused: Some(|call| call == 1),
+            ..HalfVoice::default()
+        });
+        spawn_voices(
+            &host.rooms,
+            &host.storage,
+            Arc::clone(&separator) as Arc<dyn Separator>,
+        );
+        let cleaned = cleaned_runs(&host).await;
+        assert_eq!(cleaned.len(), 2);
+
+        asked(&host, true).await;
+        let runs = host.runs();
+        assert!(runs[0].voice_blob_id.is_some());
+        assert!(runs[1].voice_blob_id.is_none());
+        assert!(runs.iter().all(|run| !run.voice_shown));
+        assert_eq!(host.heard(), cleaned);
+
+        asked(&host, true).await;
+        assert_eq!(separator.calls.load(Ordering::Acquire), 3);
+        assert!(host.runs().iter().all(|run| run.voice_shown));
+        let voiced: Vec<(i64, Vec<i16>)> = cleaned
+            .iter()
+            .map(|(start, samples)| (*start, halved(samples)))
+            .collect();
+        assert_eq!(host.heard(), voiced);
+    }
+
+    #[tokio::test]
+    async fn shows_the_voice_asked_before_an_undo_once_the_take_is_redone() {
+        let host = Host::create();
+        host.clean();
+        let (separator, gate) = HalfVoice::gated();
+        spawn_voices(
+            &host.rooms,
+            &host.storage,
+            Arc::clone(&separator) as Arc<dyn Separator>,
+        );
+        let cleaned = cleaned_take(&host).await;
+        assert!(host.rooms.voices().switch_later((1, 1), true));
+        wait_until("the separation should start", || {
+            separator.calls.load(Ordering::Acquire) > 0
+        })
+        .await;
+
+        set_fresh_applied(&host.storage, (1, 1), false)
+            .await
+            .expect("the take should be undone");
+        gate.add_permits(1);
+        wait_until("the switch should end", || {
+            !host.rooms.voices().is_working(1)
+        })
+        .await;
+        set_fresh_applied(&host.storage, (1, 1), true)
+            .await
+            .expect("the take should be redone");
+
+        assert_eq!(host.heard()[0].1, halved(&cleaned));
+        assert!(host.runs()[0].voice_shown);
+    }
+
+    #[tokio::test]
+    async fn cleans_a_new_take_while_the_last_one_waits_for_its_voice() {
+        let host = Host::create();
+        host.clean();
+        let (separator, gate) = HalfVoice::gated();
+        spawn_voices(
+            &host.rooms,
+            &host.storage,
+            Arc::clone(&separator) as Arc<dyn Separator>,
+        );
+        cleaned_take(&host).await;
+        assert!(host.rooms.voices().switch_later((1, 1), true));
+        wait_until("the separation should start", || {
+            separator.calls.load(Ordering::Acquire) > 0
+        })
+        .await;
+
+        let song = played_song(CLEAN_FRAMES, |_| 1.0);
+        let voice = sung_voice(0..CLEAN_FRAMES);
+        let mut next = host.start_on_the_speaker("next");
+        sing_with_the_song(&next, far(), &song, &voice);
+        assert_eq!(settle(&mut next).await, SAVED);
+        host.cleaned().await;
+
+        gate.add_permits(1);
+        wait_until("the switch should end", || {
+            !host.rooms.voices().is_working(1)
+        })
+        .await;
+        assert!(host.runs().iter().all(|run| !run.voice_shown));
     }
 }

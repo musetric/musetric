@@ -1,26 +1,32 @@
 use std::{
-    path::Path,
-    sync::{Arc, atomic::AtomicU32},
+    future::Future,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicU32, AtomicU64, Ordering},
+    },
+    time::Duration,
 };
 
 use musetric_db::BoxedError;
 use musetric_dsp::resample::{Conversion, SampleRates};
-use musetric_gpu::{ExecutorSessionOptions, UnitSession};
+use musetric_gpu::{ExecutorHost, ExecutorSession, ExecutorSessionOptions, UnitSession};
 use serde_json::json;
-use tokio::fs;
+use tokio::{fs, time::timeout};
 use uuid::Uuid;
 
 use crate::{
     analysis::{
-        AnalysisContext,
-        browser::{Failure, ensure_files, require_executor},
+        AnalysisContext, STEP_IDLE_LIMIT,
+        browser::{Failure, ensure_files},
         models::VOCALS,
         separation::API_NAME,
         separation_sink::{SeparationSink, SinkCursor, SinkOptions, SinkStem},
         stage_attempt::cached_model,
     },
     checkpoint::CheckpointDir,
-    realtime::{Separation, Separator},
+    realtime::{Separated, Separation, Separator, TakeSound},
+    recording::below_normal,
 };
 
 const LABEL: &str = "Take separation";
@@ -33,6 +39,31 @@ const VOICE: [&str; 2] = ["lead", "backing"];
 const STEREO: usize = 2;
 const FULL_SCALE: f32 = 32768.0;
 const UNFINISHED: &str = "the separation answered before its stems covered the take";
+const EXECUTOR_WAIT: Duration = Duration::from_mins(2);
+const ATTEMPTS: usize = 3;
+const THREAD: &str = "musetric-take-voice";
+const NO_EXECUTOR: &str = "no executor came to separate the take";
+const LOST_AGAIN: &str = "the executor was lost on every try";
+const NOBODY_KEEPS: &str = "nobody keeps the separated voice";
+const NO_RUN: &str = "the take has no such run";
+
+type Models = [(String, PathBuf)];
+
+trait Executor: Sync {
+    fn wait_present(&self, limit: Duration) -> impl Future<Output = bool> + Send;
+    fn reload(&self);
+}
+
+impl Executor for ExecutorHost {
+    async fn wait_present(&self, limit: Duration) -> bool {
+        let mut arrivals = self.arrivals();
+        self.has_executor() || timeout(limit, arrivals.next()).await.unwrap_or(false)
+    }
+
+    fn reload(&self) {
+        self.reload_executor();
+    }
+}
 
 fn resample(samples: &[f32], rates: SampleRates) -> Result<Vec<f32>, BoxedError> {
     let mut conversion = Conversion::create(rates, 1)?;
@@ -84,9 +115,14 @@ fn voice_of(stems: &[Vec<u8>], rates: SampleRates, length: usize) -> Result<Vec<
 }
 
 impl Separator for AnalysisContext {
-    fn separate<'a>(&'a self, area: &'a Path, take: &'a [i16], sample_rate: u32) -> Separation<'a> {
+    fn separate<'a>(
+        &'a self,
+        area: &'a Path,
+        take: TakeSound<'a>,
+        separated: Separated,
+    ) -> Separation<'a> {
         Box::pin(async move {
-            separate_voice(self, area, (take, sample_rate))
+            separate_take(self, area, take, &separated)
                 .await
                 .map_err(|failure| match failure {
                     Failure::Refused(reason) => reason.into(),
@@ -97,49 +133,120 @@ impl Separator for AnalysisContext {
     }
 }
 
-async fn separate_voice(
-    context: &AnalysisContext,
-    area: &Path,
-    take: (&[i16], u32),
-) -> Result<Vec<i16>, Failure> {
-    let _turn = context.turn.lock().await;
-    let separated = separate_in_turn(context, area, take).await;
-    context.host.reload_executor();
-    let _ = fs::remove_dir_all(area).await;
-    separated
+async fn unstuck<T>(
+    work: impl Future<Output = Result<T, Failure>>,
+    moved: impl Fn() -> u64,
+    limit: Duration,
+) -> Result<T, Failure> {
+    tokio::pin!(work);
+    let mut seen = moved();
+    loop {
+        if let Ok(done) = timeout(limit, &mut work).await {
+            return done;
+        }
+        let now = moved();
+        if now == seen {
+            return Err(Failure::Refused(format!(
+                "the separation made no progress for {} s",
+                limit.as_secs()
+            )));
+        }
+        seen = now;
+    }
 }
 
-async fn separate_in_turn(
+async fn attempt<E, R, F>(executor: &E, run: &mut R, index: usize) -> Result<Vec<i16>, Failure>
+where
+    E: Executor,
+    R: FnMut(usize) -> F,
+    F: Future<Output = Result<Vec<i16>, Failure>>,
+{
+    for _ in 0..ATTEMPTS {
+        if !executor.wait_present(EXECUTOR_WAIT).await {
+            return Err(Failure::Refused(NO_EXECUTOR.to_owned()));
+        }
+        match run(index).await {
+            Err(Failure::ExecutorAbsent | Failure::ExecutorLost) => {}
+            done => return done,
+        }
+    }
+    Err(Failure::Refused(LOST_AGAIN.to_owned()))
+}
+
+async fn each_run<E, R, F>(
+    executor: &E,
+    (count, run): (usize, &mut R),
+    separated: &Separated,
+) -> Result<(), Failure>
+where
+    E: Executor,
+    R: FnMut(usize) -> F,
+    F: Future<Output = Result<Vec<i16>, Failure>>,
+{
+    for index in 0..count {
+        let voice = attempt(executor, run, index).await?;
+        separated
+            .send((index, voice))
+            .map_err(|_| Failure::Refused(NOBODY_KEEPS.to_owned()))?;
+    }
+    Ok(())
+}
+
+async fn separate_runs<E, R, F>(
+    executor: &E,
+    (count, mut run): (usize, R),
+    separated: &Separated,
+) -> Result<(), Failure>
+where
+    E: Executor,
+    R: FnMut(usize) -> F,
+    F: Future<Output = Result<Vec<i16>, Failure>>,
+{
+    let ran = each_run(executor, (count, &mut run), separated).await;
+    executor.reload();
+    ran
+}
+
+async fn separate_take(
     context: &AnalysisContext,
     area: &Path,
-    (take, sample_rate): (&[i16], u32),
-) -> Result<Vec<i16>, Failure> {
-    let pin = &context.pins.separation;
-    let cached = VOCALS.cached(&pin.model, &context.models_path);
-    let models = ensure_files(context, &|_| {}, &cached).await?;
-    require_executor(context)?;
-    let model_rate = pin.model.sample_rate;
-    let mixture = mixture_of(
-        take,
-        SampleRates {
-            input: sample_rate,
-            output: model_rate,
-        },
-    )?;
-    let frames = mixture.len() / STEREO;
+    take: TakeSound<'_>,
+    separated: &Separated,
+) -> Result<(), Failure> {
+    let cached = VOCALS.cached(&context.pins.separation.model, &context.models_path);
+    let fetched = ensure_files(context, &|_| {}, &cached).await?;
+    let models = fetched.as_slice();
+    let _turn = context.turn.lock().await;
+    let rate = take.sample_rate;
+    let run = |index: usize| {
+        let found = take.runs.get(index).copied();
+        async move {
+            let sound = found.ok_or_else(|| Failure::Refused(NO_RUN.to_owned()))?;
+            separate_run(context, area, (sound, rate), models).await
+        }
+    };
+    let ran = separate_runs(context.host.as_ref(), (take.runs.len(), run), separated).await;
+    let _ = fs::remove_dir_all(area).await;
+    ran
+}
+
+async fn write_mixture(area: &Path, mixture: &[f32]) -> Result<PathBuf, Failure> {
     let _ = fs::remove_dir_all(area).await;
     fs::create_dir_all(area)
         .await
         .map_err(|error| Failure::from(error.to_string()))?;
-    let mixture_path = area.join(MIXTURE_NAME);
+    let path = area.join(MIXTURE_NAME);
     let bytes: Vec<u8> = mixture
         .iter()
         .flat_map(|sample| sample.to_le_bytes())
         .collect();
-    fs::write(&mixture_path, bytes)
+    fs::write(&path, bytes)
         .await
         .map_err(|error| Failure::from(error.to_string()))?;
-    let attempt = Uuid::new_v4().to_string();
+    Ok(path)
+}
+
+fn open_sink(area: &Path, attempt: &str, frames: usize) -> Result<Arc<SeparationSink>, Failure> {
     let stems: Vec<SinkStem> = STEMS
         .into_iter()
         .map(|name| SinkStem {
@@ -147,8 +254,8 @@ async fn separate_in_turn(
             raw: area.join(format!("{name}.raw")),
         })
         .collect();
-    let sink = Arc::new(SeparationSink::create(SinkOptions {
-        attempt: attempt.clone(),
+    Ok(Arc::new(SeparationSink::create(SinkOptions {
+        attempt: attempt.to_owned(),
         directory: CheckpointDir::create(area.join(UNITS)),
         checkpoint: None,
         stems,
@@ -158,35 +265,44 @@ async fn separate_in_turn(
             frames: 0,
         },
         unit_count: Arc::new(AtomicU32::new(0)),
-    }));
-    let session = context.host.open(ExecutorSessionOptions {
-        label: LABEL.to_owned(),
-        require_shader_f16: true,
-        on_phase: Arc::new(|_| {}),
-        units: Some(Arc::clone(&sink) as Arc<dyn UnitSession>),
-    });
+    })))
+}
+
+struct RunJob<'a> {
+    attempt: &'a str,
+    mixture: &'a Path,
+    frames: usize,
+    models: &'a Models,
+}
+
+async fn run_job(
+    context: &AnalysisContext,
+    session: &ExecutorSession,
+    job: RunJob<'_>,
+) -> Result<(), Failure> {
     session.wait_ready().await?;
+    let pin = &context.pins.separation;
     let request = json!({
-        "attemptUrl": session.attempt_url(&attempt),
-        "sampleRate": model_rate,
+        "attemptUrl": session.attempt_url(job.attempt),
+        "sampleRate": pin.model.sample_rate,
         "graph": pin.graph,
         "vocalsModelUrl": session
-            .register_file(&cached_model(&models, &pin.model.file(MODEL)?.name)?)
+            .register_file(&cached_model(job.models, &pin.model.file(MODEL)?.name)?)
             .await?,
         "vocalsModelDataUrl": session
-            .register_file(&cached_model(&models, &pin.model.file(MODEL_DATA)?.name)?)
+            .register_file(&cached_model(job.models, &pin.model.file(MODEL_DATA)?.name)?)
             .await?,
         "vocalsModelDataPath": pin.model.file(MODEL_DATA)?.name,
         "mixture": {
-            "url": session.register_file(&mixture_path).await?,
-            "frames": frames,
+            "url": session.register_file(job.mixture).await?,
+            "frames": job.frames,
         },
     });
     session.send_job(API_NAME, &request)?.wait().await?;
-    drop(session);
-    if usize::try_from(sink.cursor()?.frames).ok() != Some(frames) {
-        return Err(Failure::Refused(UNFINISHED.to_owned()));
-    }
+    Ok(())
+}
+
+async fn read_voice(area: &Path) -> Result<Vec<Vec<u8>>, Failure> {
     let mut voice = Vec::with_capacity(VOICE.len());
     for name in VOICE {
         voice.push(
@@ -195,18 +311,216 @@ async fn separate_in_turn(
                 .map_err(|error| Failure::from(error.to_string()))?,
         );
     }
-    let rates = SampleRates {
+    Ok(voice)
+}
+
+async fn separate_run(
+    context: &AnalysisContext,
+    area: &Path,
+    (take, sample_rate): (&[i16], u32),
+    models: &Models,
+) -> Result<Vec<i16>, Failure> {
+    let model_rate = context.pins.separation.model.sample_rate;
+    let sung = take.to_vec();
+    let into_model = SampleRates {
+        input: sample_rate,
+        output: model_rate,
+    };
+    let mixture = below_normal(THREAD, move || mixture_of(&sung, into_model)).await??;
+    let frames = mixture.len() / STEREO;
+    let mixture_path = write_mixture(area, &mixture).await?;
+    let attempt = Uuid::new_v4().to_string();
+    let sink = open_sink(area, &attempt, frames)?;
+    let phases = Arc::new(AtomicU64::new(0));
+    let reported = Arc::clone(&phases);
+    let session = context.host.open(ExecutorSessionOptions {
+        label: LABEL.to_owned(),
+        require_shader_f16: true,
+        on_phase: Arc::new(move |_| {
+            reported.fetch_add(1, Ordering::Relaxed);
+        }),
+        units: Some(Arc::clone(&sink) as Arc<dyn UnitSession>),
+    });
+    let job = RunJob {
+        attempt: &attempt,
+        mixture: &mixture_path,
+        frames,
+        models,
+    };
+    let moved = || phases.load(Ordering::Relaxed) + sink.cursor().map_or(0, |cursor| cursor.frames);
+    unstuck(run_job(context, &session, job), moved, STEP_IDLE_LIMIT).await?;
+    drop(session);
+    if usize::try_from(sink.cursor()?.frames).ok() != Some(frames) {
+        return Err(Failure::Refused(UNFINISHED.to_owned()));
+    }
+    let stems = read_voice(area).await?;
+    let into_take = SampleRates {
         input: model_rate,
         output: sample_rate,
     };
-    Ok(voice_of(&voice, rates, take.len())?)
+    let length = take.len();
+    Ok(below_normal(THREAD, move || voice_of(&stems, into_take, length)).await??)
 }
 
 #[cfg(test)]
 mod tests {
-    use musetric_dsp::resample::SampleRates;
+    use std::{
+        future::{pending, ready},
+        sync::{
+            Arc,
+            atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        },
+        time::Duration,
+    };
 
-    use super::{FULL_SCALE, mixture_of, to_sample, voice_of};
+    use musetric_dsp::resample::SampleRates;
+    use tokio::{
+        sync::{Notify, mpsc::unbounded_channel},
+        time::{sleep, timeout},
+    };
+
+    use super::{
+        EXECUTOR_WAIT, Executor, FULL_SCALE, Failure, mixture_of, separate_runs, to_sample,
+        unstuck, voice_of,
+    };
+
+    const LIMIT: Duration = Duration::from_mins(10);
+
+    struct Page {
+        present: AtomicBool,
+        reloads: AtomicUsize,
+        arrived: Notify,
+    }
+
+    impl Page {
+        fn create(present: bool) -> Arc<Self> {
+            Arc::new(Self {
+                present: AtomicBool::new(present),
+                reloads: AtomicUsize::new(0),
+                arrived: Notify::new(),
+            })
+        }
+
+        fn lose_once(
+            self: &Arc<Self>,
+            tries: &AtomicUsize,
+            index: usize,
+        ) -> Result<Vec<i16>, Failure> {
+            if tries.fetch_add(1, Ordering::SeqCst) > 0 {
+                return Ok(voice_for(index));
+            }
+            self.come_back_later();
+            Err(Failure::ExecutorLost)
+        }
+
+        fn come_back_later(self: &Arc<Self>) {
+            self.present.store(false, Ordering::SeqCst);
+            let page = Arc::clone(self);
+            tokio::spawn(async move {
+                sleep(Duration::from_secs(5)).await;
+                page.present.store(true, Ordering::SeqCst);
+                page.arrived.notify_one();
+            });
+        }
+    }
+
+    impl Executor for Page {
+        async fn wait_present(&self, limit: Duration) -> bool {
+            let arrival = self.arrived.notified();
+            self.present.load(Ordering::SeqCst) || timeout(limit, arrival).await.is_ok()
+        }
+
+        fn reload(&self) {
+            self.reloads.fetch_add(1, Ordering::SeqCst);
+            self.present.store(false, Ordering::SeqCst);
+        }
+    }
+
+    fn voice_for(index: usize) -> Vec<i16> {
+        vec![i16::try_from(index).expect("the index should fit"); 4]
+    }
+
+    fn kept_voice(reloads: usize, index: usize) -> Vec<i16> {
+        assert_eq!(reloads, 0, "the executor stays for every run");
+        voice_for(index)
+    }
+
+    async fn move_for(moved: &AtomicU64, beats: usize) -> Result<(), Failure> {
+        for _ in 0..beats {
+            sleep(LIMIT / 2).await;
+            moved.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn separates_every_run_of_a_take_before_it_reloads_the_executor_once() {
+        let page = Page::create(true);
+        let (sender, mut separated) = unbounded_channel();
+        let run = |index: usize| ready(Ok(kept_voice(page.reloads.load(Ordering::SeqCst), index)));
+
+        separate_runs(page.as_ref(), (2, run), &sender)
+            .await
+            .expect("the take should be separated");
+        drop(sender);
+
+        let mut voices = Vec::new();
+        while let Some(voice) = separated.recv().await {
+            voices.push(voice);
+        }
+        assert_eq!(voices, [(0, voice_for(0)), (1, voice_for(1))]);
+        assert_eq!(page.reloads.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_for_the_executor_to_come_back_when_a_run_loses_it() {
+        let page = Page::create(true);
+        let tries = AtomicUsize::new(0);
+        let (sender, mut separated) = unbounded_channel();
+        let run = |index: usize| ready(page.lose_once(&tries, index));
+
+        separate_runs(page.as_ref(), (2, run), &sender)
+            .await
+            .expect("the take should be separated once the executor is back");
+        drop(sender);
+
+        assert_eq!(separated.recv().await, Some((0, voice_for(0))));
+        assert_eq!(separated.recv().await, Some((1, voice_for(1))));
+        assert_eq!(tries.load(Ordering::SeqCst), 3);
+        assert_eq!(page.reloads.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn gives_up_when_no_executor_comes() {
+        let page = Page::create(false);
+        let (sender, _separated) = unbounded_channel();
+        let run = |index: usize| ready(Ok(voice_for(index)));
+
+        let waited = tokio::time::Instant::now();
+        let failed = separate_runs(page.as_ref(), (1, run), &sender).await;
+
+        assert!(matches!(failed, Err(Failure::Refused(_))));
+        assert!(waited.elapsed() >= EXECUTOR_WAIT);
+        assert_eq!(page.reloads.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn fails_a_separation_that_makes_no_progress() {
+        let started = tokio::time::Instant::now();
+        let stuck = unstuck(pending::<Result<(), Failure>>(), || 7, LIMIT).await;
+
+        assert!(matches!(stuck, Err(Failure::Refused(_))));
+        assert!(started.elapsed() < LIMIT * 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn lets_a_long_separation_finish_while_it_moves() {
+        let moved = AtomicU64::new(0);
+
+        let finished = unstuck(move_for(&moved, 8), || moved.load(Ordering::SeqCst), LIMIT).await;
+
+        assert!(finished.is_ok());
+    }
 
     const DOWN: SampleRates = SampleRates {
         input: 48_000,

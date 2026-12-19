@@ -13,19 +13,32 @@ use super::{Rooms, announce_recordings, cleaning::wait_for_room, events};
 use crate::{
     blobs::voice_separation_area,
     recording::{
-        RecordingSummary, RunVersions, TakeVoice, hush_lost, publish_cleaned, read_take_versions,
-        refresh_peaks, stage_version,
+        RecordingSummary, RunChange, RunVersions, TakeVersions, TakeVoice, hush_lost,
+        publish_cleaned, read_take_versions, refresh_peaks, stage_change,
     },
     storage::Storage,
 };
 
 type Owner = (i64, i64);
 
-pub(crate) type Separation<'a> =
-    Pin<Box<dyn Future<Output = Result<Vec<i16>, BoxedError>> + Send + 'a>>;
+const UNASKED: &str = "the separation answered for a run it was not given";
+
+pub(crate) type Separated = UnboundedSender<(usize, Vec<i16>)>;
+
+pub(crate) type Separation<'a> = Pin<Box<dyn Future<Output = Result<(), BoxedError>> + Send + 'a>>;
+
+pub(crate) struct TakeSound<'a> {
+    pub(crate) runs: Vec<&'a [i16]>,
+    pub(crate) sample_rate: u32,
+}
 
 pub(crate) trait Separator: Send + Sync {
-    fn separate<'a>(&'a self, area: &'a Path, take: &'a [i16], sample_rate: u32) -> Separation<'a>;
+    fn separate<'a>(
+        &'a self,
+        area: &'a Path,
+        take: TakeSound<'a>,
+        separated: Separated,
+    ) -> Separation<'a>;
 }
 
 #[derive(Clone, Copy)]
@@ -120,44 +133,72 @@ async fn switch_voice(
     separator: &dyn Separator,
     VoiceJob { owner, voice }: VoiceJob,
 ) -> Result<(), BoxedError> {
-    let Some(mut take) = read_take_versions(storage, owner, voice).await? else {
+    let Some(take) = read_take_versions(storage, owner, voice).await? else {
         return Ok(());
     };
-    if voice {
-        for run in &mut take.runs {
-            if run.voice.is_some() {
-                continue;
-            }
-            if rooms.is_closing() {
-                return Ok(());
-            }
-            let _turn = rooms.cleaning().take_turn().await;
-            let area = voice_separation_area(&storage.work_path, owner.0);
-            let mut sung = separator
-                .separate(&area, &run.cleaned, take.sample_rate)
-                .await?;
-            hush_lost(&run.cleaned, &mut sung);
-            run.voice = Some(sung);
-            run.voice_blob_id = None;
-        }
+    if voice && !keep_voices(rooms, storage, separator, (owner, &take)).await? {
+        return Ok(());
     }
     for run in &take.runs {
-        if !put_version(rooms, storage, owner, (run, voice)).await? {
+        let change = RunChange::Show {
+            run: &run.run,
+            voice,
+        };
+        if !put_version(rooms, storage, owner, change).await? {
             return Ok(());
         }
     }
     Ok(())
 }
 
+async fn keep_voices(
+    rooms: &Arc<Rooms>,
+    storage: &Arc<Storage>,
+    separator: &dyn Separator,
+    (owner, take): (Owner, &TakeVersions),
+) -> Result<bool, BoxedError> {
+    let missing: Vec<&RunVersions> = take.runs.iter().filter(|run| !run.has_voice).collect();
+    if missing.is_empty() {
+        return Ok(true);
+    }
+    let (sender, mut separated) = unbounded_channel();
+    let area = voice_separation_area(&storage.work_path, owner.0);
+    let sound = TakeSound {
+        runs: missing.iter().map(|run| run.cleaned.as_slice()).collect(),
+        sample_rate: take.sample_rate,
+    };
+    let separating = separator.separate(&area, sound, sender);
+    let keeping = async {
+        while let Some((index, mut sung)) = separated.recv().await {
+            let run = missing.get(index).ok_or(UNASKED)?;
+            hush_lost(&run.cleaned, &mut sung);
+            let change = RunChange::Keep {
+                run: &run.run,
+                voice: &sung,
+            };
+            if !put_version(rooms, storage, owner, change).await? {
+                return Ok(false);
+            }
+        }
+        Ok::<bool, BoxedError>(true)
+    };
+    let (ran, kept) = tokio::join!(separating, keeping);
+    if !kept? {
+        return Ok(false);
+    }
+    ran?;
+    Ok(true)
+}
+
 async fn put_version(
     rooms: &Arc<Rooms>,
     storage: &Arc<Storage>,
     owner: Owner,
-    (run, voice): (&RunVersions, bool),
+    change: RunChange<'_>,
 ) -> Result<bool, BoxedError> {
     let (project_id, recording_id) = owner;
     loop {
-        let Some(staged) = stage_version(storage, owner, run, voice).await? else {
+        let Some(staged) = stage_change(storage, owner, change).await? else {
             return Ok(true);
         };
         let _live = rooms.enter();
@@ -166,7 +207,7 @@ async fn put_version(
             return Ok(false);
         };
         let published = publish_cleaned(storage, project_id, staged).await;
-        if matches!(published, Ok(true)) {
+        if change.shows() && matches!(published, Ok(true)) {
             refresh_peaks(storage, recording_id).await;
             rooms.broadcast_event(project_id, &events::recording_changed(recording_id));
         }

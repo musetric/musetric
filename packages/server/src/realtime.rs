@@ -41,7 +41,7 @@ pub(crate) use events::recording_item;
 pub use hosted::{HostedTake, ShownTake, TakeEnd, TakeKept, TakeState};
 pub(crate) use rooms::Rooms;
 use rooms::{Begin, Live, MemberId, Resumption};
-pub(crate) use voice::{Separation, Separator, spawn_voices};
+pub(crate) use voice::{Separated, Separation, Separator, TakeSound, spawn_voices};
 
 const SAVE_WAIT: Duration = Duration::from_secs(30);
 const SAVE_POLL: Duration = Duration::from_millis(50);
