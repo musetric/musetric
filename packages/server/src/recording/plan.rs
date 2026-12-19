@@ -18,6 +18,7 @@ pub(crate) struct PlannedPiece {
     pub(crate) tempo: f64,
     pub(crate) transpose: i64,
     pub(crate) octave: i64,
+    pub(crate) gain_db: f64,
 }
 
 impl PlannedPiece {
@@ -33,6 +34,7 @@ impl PlannedPiece {
             tempo: piece.tempo,
             transpose: piece.transpose,
             octave: piece.octave,
+            gain_db: piece.gain_db,
         }
     }
 
@@ -63,6 +65,7 @@ impl PlannedPiece {
             tempo: self.tempo,
             transpose: self.transpose,
             octave: self.octave,
+            gain_db: self.gain_db,
         }
     }
 
@@ -141,10 +144,15 @@ fn cut_under(pieces: Vec<PlannedPiece>, top: &PlannedPiece) -> Vec<PlannedPiece>
         .collect()
 }
 
+#[expect(
+    clippy::float_cmp,
+    reason = "a gain is copied from the start of a take, so the pieces of one gain hold the same number"
+)]
 fn touches(previous: &PlannedPiece, next: &PlannedPiece) -> bool {
     (previous.tempo - next.tempo).abs() < TEMPO_TOLERANCE
         && previous.transpose == next.transpose
         && previous.octave == next.octave
+        && previous.gain_db == next.gain_db
         && (previous.song_end() - next.song_start()).abs() < TOUCH_TOLERANCE_FRAMES
 }
 
@@ -218,6 +226,7 @@ mod tests {
             tempo,
             transpose: 0,
             octave: 0,
+            gain_db: 0.0,
         }
     }
 
@@ -245,6 +254,7 @@ mod tests {
                 tempo: 1.0,
                 transpose: 0,
                 octave: 0,
+                gain_db: 0.0,
             }]
         );
     }
@@ -301,6 +311,7 @@ mod tests {
                     tempo: 1.0,
                     transpose: 0,
                     octave: 0,
+                    gain_db: 0.0,
                 },
                 PlannedPiece {
                     sources: vec![source("b", 0, 60)],
@@ -309,6 +320,7 @@ mod tests {
                     tempo: 0.5,
                     transpose: 0,
                     octave: 0,
+                    gain_db: 0.0,
                 },
                 PlannedPiece {
                     sources: vec![source("a", 40, 20)],
@@ -317,6 +329,7 @@ mod tests {
                     tempo: 1.0,
                     transpose: 0,
                     octave: 0,
+                    gain_db: 0.0,
                 },
             ]
         );
@@ -372,6 +385,7 @@ mod tests {
                     tempo: 1.0,
                     transpose: 0,
                     octave: 0,
+                    gain_db: 0.0,
                 },
                 PlannedPiece {
                     sources: vec![source("c", 0, 10)],
@@ -380,6 +394,7 @@ mod tests {
                     tempo: 0.5,
                     transpose: 0,
                     octave: 0,
+                    gain_db: 0.0,
                 },
             ]
         );
@@ -419,6 +434,7 @@ mod tests {
                 tempo: 1.0,
                 transpose: 0,
                 octave: 0,
+                gain_db: 0.0,
             }]
         );
     }
@@ -438,6 +454,7 @@ mod tests {
                 tempo: 0.5,
                 transpose: 0,
                 octave: 0,
+                gain_db: 0.0,
             }]
         );
         assert_eq!(take[0].reused_blob(&runs), Some("a"));
@@ -470,6 +487,7 @@ mod tests {
                 tempo: 1.0,
                 transpose: 0,
                 octave: 0,
+                gain_db: 0.0,
             }]
         );
     }
@@ -489,6 +507,7 @@ mod tests {
                 tempo: 1.0,
                 transpose: 0,
                 octave: 0,
+                gain_db: 0.0,
             }]
         );
     }
@@ -512,6 +531,7 @@ mod tests {
                 tempo: 1.0,
                 transpose: 0,
                 octave: 0,
+                gain_db: 0.0,
             }]
         );
     }
@@ -535,6 +555,7 @@ mod tests {
                 tempo: 0.5,
                 transpose: 0,
                 octave: 0,
+                gain_db: 0.0,
             }]
         );
     }

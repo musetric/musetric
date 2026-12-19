@@ -1,5 +1,9 @@
 import { expect, it } from 'vitest';
-import { type RecordingPiece } from '../../player/recordingPieces.cross.js';
+import {
+  type GainedPiece,
+  pieceGain,
+  type RecordingPiece,
+} from '../../player/recordingPieces.cross.js';
 import { readCrossed } from '../takeCrossing.worker.js';
 import { type HeldTake } from '../takePages.worker.js';
 
@@ -43,11 +47,12 @@ const singLate = (from: number, frames: number, delay: number): Sung => ({
   samples: sungRun(from - delay, frames),
 });
 
-const holdTake = (runs: Sung[]): HeldTake => ({
+const holdTake = (runs: Sung[], gainDb: number): HeldTake => ({
   takeId: 'take',
   tempo: 1,
   transpose: 0,
   octave: 0,
+  gainDb,
   runs: runs.map((run) => ({
     startFrame: run.startFrame,
     frameCount: run.samples.length,
@@ -59,17 +64,18 @@ const holdTake = (runs: Sung[]): HeldTake => ({
     ),
 });
 
-type StoredPiece = RecordingPiece & { samples: Float32Array };
+type StoredPiece = RecordingPiece & GainedPiece & { samples: Float32Array };
 
 const store = (sung: Sung): StoredPiece => ({
   songStartFrame: sung.startFrame,
   tempo: 1,
   frameCount: sung.samples.length,
+  gainDb: 0,
   samples: sung.samples,
 });
 
-const lay = async (runs: Sung[], pieces: StoredPiece[] = []) => {
-  const take = holdTake(runs);
+const lay = async (runs: Sung[], pieces: StoredPiece[] = [], gainDb = 0) => {
+  const take = holdTake(runs, gainDb);
   const under = {
     pieces,
     read: async (piece: StoredPiece, from: number, to: number) =>
@@ -77,7 +83,10 @@ const lay = async (runs: Sung[], pieces: StoredPiece[] = []) => {
   };
   const laid = new Float32Array(songFrames);
   for (const piece of pieces) {
-    laid.set(piece.samples, piece.songStartFrame);
+    laid.set(
+      piece.samples.map((sample) => sample * pieceGain(piece)),
+      piece.songStartFrame,
+    );
   }
   for (const [index, run] of take.runs.entries()) {
     const samples = await readCrossed(take, under, index, {
@@ -85,7 +94,10 @@ const lay = async (runs: Sung[], pieces: StoredPiece[] = []) => {
       to: run.frameCount,
       signal: new AbortController().signal,
     });
-    laid.set(samples, run.startFrame + run.shift);
+    laid.set(
+      samples.map((sample) => sample * pieceGain(take)),
+      run.startFrame + run.shift,
+    );
   }
   return laid;
 };
@@ -133,6 +145,21 @@ it('keeps the level of a note where a run ends inside earlier audio', async () =
 
 it('keeps the level of a note through a landing on an earlier take', async () => {
   const laid = await lay([sing(6000, 6000)], [store(sing(2000, 18000))]);
+
+  for (const join of [6000, 12000]) {
+    expectNoteThrough(laid, join);
+  }
+});
+
+it('keeps the level of a note through a landing on an earlier take of another gain', async () => {
+  const louder = 12;
+  const sung = sing(6000, 6000);
+  const recorded = {
+    ...sung,
+    samples: sung.samples.map((sample) => sample / 10 ** (louder / 20)),
+  };
+
+  const laid = await lay([recorded], [store(sing(2000, 18000))], louder);
 
   for (const join of [6000, 12000]) {
     expectNoteThrough(laid, join);

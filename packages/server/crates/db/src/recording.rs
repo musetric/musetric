@@ -55,6 +55,7 @@ pub struct RecordingPiece {
     pub tempo: f64,
     pub transpose: i64,
     pub octave: i64,
+    pub gain_db: f64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -111,7 +112,7 @@ pub(crate) fn read_recording_pieces(
     recording_id: i64,
 ) -> Result<Vec<RecordingPiece>> {
     let mut statement = connection.prepare(
-        "SELECT blobId, layer, songStartFrame, frameCount, tempo, transpose, octave
+        "SELECT blobId, layer, songStartFrame, frameCount, tempo, transpose, octave, gainDb
          FROM RecordingPiece
          WHERE recordingId = ?1 ORDER BY songStartFrame, id",
     )?;
@@ -124,11 +125,13 @@ pub(crate) fn read_recording_pieces(
             row.get::<_, f64>(4)?,
             row.get::<_, i64>(5)?,
             row.get::<_, i64>(6)?,
+            row.get::<_, f64>(7)?,
         ))
     })?;
     let mut pieces = Vec::new();
     for row in rows {
-        let (blob_id, layer_name, song_start_frame, frame_count, tempo, transpose, octave) = row?;
+        let (blob_id, layer_name, song_start_frame, frame_count, tempo, transpose, octave, gain_db) =
+            row?;
         if let Some(layer) = RecordingLayer::parse(&layer_name) {
             pieces.push(RecordingPiece {
                 blob_id,
@@ -138,6 +141,7 @@ pub(crate) fn read_recording_pieces(
                 tempo,
                 transpose,
                 octave,
+                gain_db,
             });
         }
     }
@@ -302,8 +306,9 @@ pub(crate) fn write_recording_pieces(
     for piece in pieces {
         transaction.execute(
             "INSERT INTO RecordingPiece
-               (recordingId, blobId, layer, songStartFrame, frameCount, tempo, transpose, octave)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+               (recordingId, blobId, layer, songStartFrame, frameCount, tempo, transpose, octave,
+                gainDb)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             (
                 recording_id,
                 &piece.blob_id,
@@ -313,6 +318,7 @@ pub(crate) fn write_recording_pieces(
                 piece.tempo,
                 piece.transpose,
                 piece.octave,
+                piece.gain_db,
             ),
         )?;
     }

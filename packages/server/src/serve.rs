@@ -639,6 +639,7 @@ mod tests {
                 tempo: 1.0,
                 transpose: 0,
                 octave: 0,
+                gain_db: 0.0,
             },
         };
 

@@ -143,6 +143,7 @@ mod tests {
             ("tempo", "1".to_owned()),
             ("transpose", "0".to_owned()),
             ("octave", "0".to_owned()),
+            ("gainDb", "0".to_owned()),
             ("sampleRate", "44100".to_owned()),
             ("frameCount", "441000".to_owned()),
         ];

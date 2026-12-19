@@ -28,6 +28,7 @@ pub(crate) fn recording_started(start: &TakeStart) -> Value {
         "tempo": start.format.tempo,
         "transpose": start.format.transpose,
         "octave": start.format.octave,
+        "gainDb": start.format.gain_db,
     })
 }
 

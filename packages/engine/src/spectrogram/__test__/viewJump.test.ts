@@ -104,6 +104,7 @@ describe('the samples missing at a place', () => {
       tempo: 1,
       transpose: 0,
       octave: 0,
+      gainDb: 0,
       frameCount: 96_000,
       pageStarts: [0, 48_000],
     };

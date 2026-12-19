@@ -5,8 +5,9 @@ use std::{
 };
 
 use crate::{
-    MIGRATIONS, Migration, MigrationFailure, MigrationReport, OpenOptions, create_backup_name,
-    init_database, open_database, open_readonly, read_schema_version, run_migrations,
+    MIGRATIONS, Migration, MigrationFailure, MigrationReport, OpenOptions, RecordingLayer,
+    RecordingPiece, create_backup_name, init_database, open_database, open_readonly,
+    read_schema_version, run_migrations,
 };
 use rusqlite::Connection;
 use time::macros::datetime;
@@ -188,7 +189,10 @@ fn refuses_a_database_newer_than_the_catalog_without_touching_it() {
     let failed = failure(&workspace, MIGRATIONS);
 
     assert_eq!(failed.backup_path(), None);
-    assert_eq!(user_version(&workspace.database_path()), 2);
+    assert_eq!(
+        user_version(&workspace.database_path()),
+        MIGRATIONS.len() + 1
+    );
     assert_eq!(workspace.backups(), Vec::<String>::new());
 }
 
@@ -213,8 +217,8 @@ fn rolls_a_failing_step_back_and_keeps_the_previous_version() {
 
     let failed = failure(&workspace, &with_steps(&[FAILING_SECOND_STEP]));
 
-    assert_eq!(failed.committed_version(), Some(1));
-    assert_eq!(user_version(&path), 1);
+    assert_eq!(failed.committed_version(), Some(MIGRATIONS.len()));
+    assert_eq!(user_version(&path), MIGRATIONS.len());
     assert!(!project_columns(&path).contains(&"note".to_owned()));
     assert!(failed.backup_path().unwrap().exists());
 }
@@ -227,8 +231,8 @@ fn keeps_a_committed_earlier_step_when_a_later_step_fails() {
 
     let failed = failure(&workspace, &with_steps(&[SECOND_STEP, FAILING_THIRD_STEP]));
 
-    assert_eq!(failed.committed_version(), Some(2));
-    assert_eq!(user_version(&path), 2);
+    assert_eq!(failed.committed_version(), Some(MIGRATIONS.len() + 1));
+    assert_eq!(user_version(&path), MIGRATIONS.len() + 1);
 
     let columns = project_columns(&path);
     assert!(columns.contains(&"note".to_owned()));
@@ -259,7 +263,7 @@ fn rejects_a_step_that_leaves_a_dangling_foreign_key() {
 
     failure(&workspace, &with_steps(&[DANGLING_STEP]));
 
-    assert_eq!(user_version(&path), 1);
+    assert_eq!(user_version(&path), MIGRATIONS.len());
     let orphan: Option<i64> = read(&path, |connection| {
         connection
             .query_row(
@@ -270,6 +274,45 @@ fn rejects_a_step_that_leaves_a_dangling_foreign_key() {
             .ok()
     });
     assert_eq!(orphan, None);
+}
+
+const PIECE_BEFORE_ITS_GAIN: &str = "
+  INSERT INTO Project (name, sampleRate, frameCount) VALUES ('song', 44100, 100);
+  INSERT INTO Recording (projectId, name, active) VALUES (1, 'Recording 1', 1);
+  INSERT INTO RecordingPiece
+    (recordingId, blobId, layer, songStartFrame, frameCount, tempo, transpose, octave)
+    VALUES (1, 'sung', 'base', 10, 90, 0.5, 2, -1);
+";
+
+#[test]
+fn reads_a_piece_kept_before_pieces_had_a_gain_at_zero_decibels() {
+    let workspace = Workspace::new();
+    let path = workspace.database_path();
+    migrate(&workspace, &MIGRATIONS[..1]).unwrap();
+    open_database(&path, &OpenOptions { foreign_keys: true })
+        .unwrap()
+        .execute_batch(PIECE_BEFORE_ITS_GAIN)
+        .unwrap();
+
+    migrate(&workspace, MIGRATIONS).unwrap();
+
+    let pieces = crate::Reader::open(&path)
+        .unwrap()
+        .recording_pieces(1)
+        .unwrap();
+    assert_eq!(
+        pieces,
+        [RecordingPiece {
+            blob_id: "sung".to_owned(),
+            layer: RecordingLayer::Base,
+            song_start_frame: 10,
+            frame_count: 90,
+            tempo: 0.5,
+            transpose: 2,
+            octave: -1,
+            gain_db: 0.0,
+        }]
+    );
 }
 
 #[test]

@@ -29,6 +29,7 @@ export type TakeStart = {
   tempo: number;
   transpose: number;
   octave: number;
+  gainDb: number;
   pass: boolean;
 };
 
@@ -86,6 +87,7 @@ export const createWorkletInput = (
       tempo: take.tempo,
       transpose: take.transpose,
       octave: take.octave,
+      gainDb: take.gainDb,
       draft: take.pass,
       port: stream.port1,
     });

@@ -27,6 +27,7 @@ const take: TakeStart = {
   tempo: 0.75,
   transpose: -2,
   octave: 1,
+  gainDb: 0,
   pass: false,
 };
 
@@ -179,6 +180,7 @@ describe('a take through the native engine', () => {
       tempo: 0.75,
       transpose: -2,
       octave: 1,
+      gainDb: 0,
     });
 
     let finished = false;
@@ -228,9 +230,9 @@ describe('a try of a loop through the native engine', () => {
   it('ends with the sound the engine holds', async () => {
     const tries = createTries();
     const finish = await tries.start('first');
-    const { projectId, tempo, transpose, octave } = take;
+    const { projectId, tempo, transpose, octave, gainDb } = take;
     expect(tries.followed).toEqual([
-      { takeId: 'first', projectId, tempo, transpose, octave },
+      { takeId: 'first', projectId, tempo, transpose, octave, gainDb },
     ]);
     const [[words, ...place]] = tries.started;
     expect(words[0]).toBe(PlayerCommandKind.StartRecording);

@@ -6,6 +6,7 @@ use super::{
     time_pitch::{Block, Start, TimePitch, frame_to_f64, frames_to_f64, js_round, whole_to_i64},
 };
 use crate::{
+    mix::{amplify, decibels_to_gain},
     page_mix::{LoopRange, PageMixer},
     stretch::{Queued, StretchStream},
 };
@@ -29,11 +30,21 @@ pub struct Piece {
     pub tempo: f64,
     pub transpose: i32,
     pub octave: i32,
+    pub gain_db: f64,
     pub track: usize,
     pub frame_count: usize,
 }
 
 impl Piece {
+    #[must_use]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a gain of a few dozen decibels is far inside the f32 range"
+    )]
+    pub fn gain(&self) -> f32 {
+        decibels_to_gain(self.gain_db) as f32
+    }
+
     fn song_end(&self) -> f64 {
         self.song_start + frames_to_f64(self.frame_count) * self.tempo
     }
@@ -223,6 +234,7 @@ struct Lane {
 
 pub struct LaidPieces {
     pieces: Vec<Piece>,
+    gains: Vec<f32>,
     segments: Vec<Segment>,
 }
 
@@ -230,12 +242,18 @@ impl LaidPieces {
     #[must_use]
     pub fn new(pieces: Vec<Piece>) -> Self {
         let segments = lay_out(&pieces.iter().collect::<Vec<_>>());
-        Self { pieces, segments }
+        let gains = pieces.iter().map(Piece::gain).collect();
+        Self {
+            pieces,
+            gains,
+            segments,
+        }
     }
 }
 
 pub struct Takes {
     pieces: Vec<Piece>,
+    gains: Vec<f32>,
     segments: Vec<Segment>,
     lanes: [Lane; LANES],
     raw_previous: Option<Played>,
@@ -308,6 +326,7 @@ impl Takes {
         let stream = StretchStream::new(1, sample_rate);
         Self {
             pieces: Vec::new(),
+            gains: Vec::new(),
             segments: Vec::new(),
             lanes: [lane(), lane()],
             raw_previous: None,
@@ -323,6 +342,7 @@ impl Takes {
 
     pub fn install(&mut self, mut laid: LaidPieces) -> LaidPieces {
         mem::swap(&mut self.pieces, &mut laid.pieces);
+        mem::swap(&mut self.gains, &mut laid.gains);
         mem::swap(&mut self.segments, &mut laid.segments);
         laid
     }
@@ -574,6 +594,9 @@ impl Takes {
                 Step::Raw => self.render_raw(mixer, block, (*part, target)),
                 Step::Stretched(routed) => self.render_stretched(mixer, block, (routed, mix)),
                 Step::Waits => {}
+            }
+            if let Some(gain) = self.gains.get(part.segment.piece) {
+                amplify(block, *gain);
             }
         }
         self.lead_scratch = lead;

@@ -11,6 +11,7 @@ const start = {
   tempo: 0.5,
   transpose: 3,
   octave: -1,
+  gainDb: 0,
 };
 
 const packet = (
@@ -65,6 +66,7 @@ describe('a take the host shows while it is sung', () => {
       tempo: 0.5,
       transpose: 3,
       octave: -1,
+      gainDb: 0,
     });
     expect(take.runs).toHaveLength(1);
     expect(take.runs[0]).toMatchObject({ startFrame: 200, frameCount: 3 });

@@ -83,6 +83,7 @@ export const takeStart = (port: MessagePort) => ({
   tempo: 1,
   transpose: 0,
   octave: 0,
+  gainDb: 0,
   draft: false,
   port,
 });

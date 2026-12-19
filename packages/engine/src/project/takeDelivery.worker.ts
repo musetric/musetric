@@ -22,6 +22,7 @@ export type TakeStart = {
   tempo: number;
   transpose: number;
   octave: number;
+  gainDb: number;
   port: MessagePort;
 };
 
@@ -43,6 +44,7 @@ const toHeldTake = (take: Pick<Take, 'start' | 'pages'>): HeldTake => ({
   tempo: take.start.tempo,
   transpose: take.start.transpose,
   octave: take.start.octave,
+  gainDb: take.start.gainDb,
   runs: take.pages.runs(),
   read: take.pages.read,
 });

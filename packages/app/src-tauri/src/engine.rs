@@ -276,6 +276,7 @@ struct TakeMessage {
     tempo: f64,
     transpose: i32,
     octave: i32,
+    gain_db: f64,
     sounding: bool,
 }
 
@@ -290,6 +291,7 @@ impl TakeMessage {
                 tempo: self.tempo,
                 transpose: self.transpose,
                 octave: self.octave,
+                gain_db: self.gain_db,
                 track: self.track,
                 frame_count: frames,
             },
