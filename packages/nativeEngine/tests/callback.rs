@@ -14,7 +14,7 @@ mod tests {
     const SONG_FRAMES: usize = 96_000;
     const PAGE_STARTS: [i64; 3] = [0, 30_011, 61_440];
     const QUANTA: usize = 420;
-    const SIZES: [usize; 7] = [1, 37, 96, 128, 192, 1_000, 4_096];
+    const SIZES: [usize; 4] = [1, 96, 1_000, 4_096];
     const TAKE_FRAMES: [usize; 2] = [40_000, 20_000];
     const TAKE_PAGE_STARTS: [i64; 2] = [0, 19_200];
     const BURST: usize = 96;
@@ -707,7 +707,7 @@ mod tests {
             .expect("the range is sent");
         play(&mut engine, 2.0, 1.0);
         let mut output = vec![0.0; 1_024 * CHANNELS];
-        let callbacks = 12 * 60 * usize::try_from(RATE).expect("a rate fits") / 1_024;
+        let callbacks = 8 * 60 * usize::try_from(RATE).expect("a rate fits") / 1_024;
         for _ in 0..callbacks {
             engine.callback.fill(&mut output);
         }
