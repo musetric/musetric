@@ -237,9 +237,3 @@ describe('output rest', () => {
     expect(context.state).toBe('suspended');
   });
 });
-
-describe('where the output rests', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-});
