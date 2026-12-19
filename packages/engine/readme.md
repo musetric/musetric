@@ -140,9 +140,10 @@ its worker or worklet.
   built-in speaker with a built-in microphone, where the step is refused: the one
   check that cancelling the song in the microphone would lift. `localStorage`
   `musetric.voiceLevel.byInput` keeps the gain by the input's key; a microphone
-  never set gets 0 dB, or +25 dB when the phone names it its own, and an entry of
-  the earlier step of the headphones, `musetric.monitoring.voiceLevelByInput`, is
-  carried over once as the gain it measured, then removed. `listen` opens the
+  never set gets 0 dB, or +18 dB when the phone names it its own, where ordinary
+  singing into a phone sets it, and an entry of the earlier step of the
+  headphones, `musetric.monitoring.voiceLevelByInput`, is carried over once as
+  the gain it measured, then removed. `listen` opens the
   microphone and the measure of the engine, in a worklet of the capture module or
   on the native engine's messenger; its `sing` marks where the singing begins
   after the room, and its `finish` answers the gain that puts the sung blocks at

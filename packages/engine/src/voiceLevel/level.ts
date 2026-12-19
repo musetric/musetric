@@ -5,7 +5,7 @@ export const leastSungSeconds = 3;
 export const quietRoomDb = 20;
 export const leastGainDb = -20;
 export const mostGainDb = 45;
-export const phoneMicrophoneGainDb = 25;
+export const phoneMicrophoneGainDb = 18;
 export const takeHeadroomDb = 12;
 
 export const gainOfDb = (db: number) => 10 ** (db / 20);

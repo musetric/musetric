@@ -162,12 +162,12 @@ describe('the level of the voice', () => {
     });
   });
 
-  it('raises the unset microphone of a phone by 25 dB', async () => {
+  it('raises the unset microphone of a phone by 18 dB', async () => {
     const stand = openStand({ builtInIds: ['phone'] });
     stand.choose('phone');
     await vi.waitFor(() => {
       expect(stand.store.get().voiceLevel).toMatchObject({
-        gainDb: 25,
+        gainDb: 18,
         set: false,
       });
     });
