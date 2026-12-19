@@ -981,8 +981,7 @@ any other as another kind.
   while they fit under full scale, and with the song under full scale at the voice's
   own level against it when they do not, plays and measures a phone's built-in microphone through the
   curve of its take, the very samples of a quiet take that its dynamics leave alone,
-  rings on after the voice at a reverb of 1, also one set while
-  the engine failed, and not at 0,
+  rings on after the voice at a reverb of 1, and not at 0,
   silent and drained at a call too long for its ring, drops what
   a faster microphone heaps up, at once past 50 ms and after a stall, fades over the
   gaps of a slower one, over a break, a change of its level and its removal,
