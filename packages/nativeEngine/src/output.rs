@@ -201,9 +201,9 @@ impl AudioThread {
         self.held_callback().plays()
     }
 
-    pub(crate) fn pause(&self) {
+    pub(crate) fn pause(&self, stand: Option<f64>) {
         let mut callback = self.held_callback();
-        callback.pause();
+        callback.pause(stand);
         callback.take_changes();
     }
 

@@ -54,7 +54,7 @@ impl Clock {
     }
 
     fn is_news(&self, before: &Self) -> bool {
-        self.has_left(before) || self.stand.is_some() != before.stand.is_some()
+        self.has_left(before) || self.stand != before.stand
     }
 }
 

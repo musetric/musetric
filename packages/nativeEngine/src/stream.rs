@@ -245,6 +245,7 @@ struct Stream<O> {
     lost: Option<Loss>,
     silence: Option<Silence>,
     asked: Option<Asked>,
+    stood: Option<f64>,
 }
 
 impl<O: Output> Stream<O> {
@@ -360,6 +361,7 @@ impl<O: Output> Opened<O> {
             lost: None,
             silence: None,
             asked: None,
+            stood: None,
         }
     }
 }
@@ -611,7 +613,7 @@ impl OutputThread {
         });
         self.leave(&stream.audio);
         let change = told.map_or(OutputChange::Unknown, |found| found.change);
-        let stopped = failed && self.meet_change(change);
+        let stopped = failed && self.meet_change(change, stream.stood);
         let Some(found) = loss else {
             self.forget_started();
             stream.output.rest();
@@ -641,15 +643,15 @@ impl OutputThread {
             return false;
         }
         self.audio.take_changes();
-        self.meet_change(change)
+        self.meet_change(change, None)
     }
 
-    fn meet_change(&self, change: OutputChange) -> bool {
+    fn meet_change(&self, change: OutputChange, stand: Option<f64>) -> bool {
         let records = self.audio.records();
         let plays = self.audio.plays();
         let stops = records || change == OutputChange::Gone;
         if stops {
-            self.audio.pause();
+            self.audio.pause(stand);
         }
         if records {
             self.takes.send(TakeOrder::Cut(Cut::Output, None)).ok();
@@ -682,7 +684,7 @@ impl OutputThread {
             underruns: stream.all_underruns(),
         };
         self.leave(&stream.audio);
-        let stopped = self.meet_change(OutputChange::TakenOver);
+        let stopped = self.meet_change(OutputChange::TakenOver, None);
         if self.rests::<O>() {
             self.forget_started();
             drop(stream.output);
@@ -732,7 +734,7 @@ impl OutputThread {
             self.keep_choice();
             let lasted = loss.lasted();
             if lasted && self.audio.plays() {
-                self.audio.pause();
+                self.audio.pause(None);
                 self.page.closed(&loss.describe());
             }
             if lasted || self.rests::<O>() {
@@ -849,6 +851,7 @@ impl OutputThread {
             stand: stand.map(|heard| base + heard),
             opening: stream.opening,
         };
+        stream.stood = clock.stand;
         let report = Self::describe_return(stream, plays);
         if let Ok(mut told) = self.shared.told.lock() {
             told.clock = Some(clock);
