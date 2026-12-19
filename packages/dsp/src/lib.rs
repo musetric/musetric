@@ -1,5 +1,6 @@
 pub mod aac;
 pub mod calibration;
+pub mod cancel;
 pub mod capture;
 pub mod decode;
 mod dither;

@@ -1,0 +1,243 @@
+#[cfg(test)]
+mod tests {
+    use std::f64::consts::{PI, TAU};
+
+    use musetric_dsp::{CHANNELS, cancel::take_out_song};
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    const RATE: u32 = 48_000;
+    const SECONDS: usize = 10;
+    const LENGTH: usize = SECONDS * 48_000;
+    const NOTES: [f64; 8] = [220.0, 247.0, 262.0, 294.0, 330.0, 294.0, 262.0, 247.0];
+    const NOTE_FRAMES: usize = 24_000;
+    const PATHS: [[(usize, f64); 4]; CHANNELS] = [
+        [(2, 0.5), (37, 0.21), (410, -0.09), (2_300, 0.03)],
+        [(5, 0.35), (61, -0.16), (930, 0.07), (3_100, -0.02)],
+    ];
+    const DRIFT: f64 = 0.6;
+    const DRIFT_SECONDS: f64 = 14.0;
+    const WOBBLE_DB: f64 = 0.3;
+    const SINC_HALF: i64 = 48;
+    const SINGER_LATE: usize = 1_900;
+
+    struct Noise(u64);
+
+    impl Noise {
+        #[expect(clippy::cast_precision_loss, reason = "the draw keeps the top 53 bits")]
+        fn next(&mut self) -> f64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 11) as f64 / (1_u64 << 53) as f64 * 2.0 - 1.0
+        }
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the take is far shorter than 2^52 frames"
+    )]
+    fn seconds(frame: usize) -> f64 {
+        frame as f64 / f64::from(RATE)
+    }
+
+    fn line(frame: usize) -> f64 {
+        NOTES[(frame / NOTE_FRAMES) % NOTES.len()]
+    }
+
+    fn harmonics(phase: f64, colour: &[f64]) -> f64 {
+        (1_u32..)
+            .zip(colour)
+            .map(|(order, weight)| weight * libm::sin(phase * f64::from(order)))
+            .sum()
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the song is stored as f32 like the player's output"
+    )]
+    fn song() -> Vec<[f32; CHANNELS]> {
+        let mut noise = Noise(7);
+        let mut coloured = [0.0; CHANNELS];
+        let mut phase = 0.0;
+        (0..LENGTH)
+            .map(|frame| {
+                phase += TAU * line(frame) / f64::from(RATE);
+                let moved = if frame < LENGTH / 2 { 1.0 } else { 0.3 };
+                let lead = moved * 0.25 * harmonics(phase, &[1.0, 0.6, 0.4, 0.25, 0.15]);
+                let mut pair = [0.0_f32; CHANNELS];
+                for (channel, value) in pair.iter_mut().enumerate() {
+                    coloured[channel] = 0.92 * coloured[channel] + 0.08 * noise.next();
+                    let beat = libm::sin(TAU * seconds(frame) * 2.0).max(0.0).powi(6);
+                    let backing = 0.6 * coloured[channel] + 0.1 * beat * noise.next();
+                    *value = (lead + backing) as f32;
+                }
+                pair
+            })
+            .collect()
+    }
+
+    fn sinc(offset: f64) -> f64 {
+        if offset.abs() < 1e-12 {
+            return 1.0;
+        }
+        libm::sin(PI * offset) / (PI * offset)
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        reason = "frame positions are far below the f64 mantissa, and the read position is floored before it indexes"
+    )]
+    fn read(signal: &[f64], place: f64) -> f64 {
+        let base = place.floor() as i64;
+        let part = place - place.floor();
+        (1 - SINC_HALF..=SINC_HALF)
+            .filter_map(|tap| {
+                let index = usize::try_from(base + tap).ok()?;
+                let value = signal.get(index)?;
+                let offset = tap as f64 - part;
+                let window = 0.42
+                    + 0.5 * libm::cos(PI * offset / SINC_HALF as f64)
+                    + 0.08 * libm::cos(TAU * offset / SINC_HALF as f64);
+                Some(value * sinc(offset) * window)
+            })
+            .sum()
+    }
+
+    fn heard_song(song: &[[f32; CHANNELS]]) -> Vec<f64> {
+        let mut through = vec![0.0; LENGTH];
+        let taps = PATHS
+            .iter()
+            .enumerate()
+            .flat_map(|(channel, path)| path.iter().map(move |tap| (channel, tap)));
+        for (channel, (delay, gain)) in taps {
+            for (value, sample) in through.iter_mut().skip(*delay).zip(song) {
+                *value += gain * f64::from(sample[channel]);
+            }
+        }
+        (0..LENGTH)
+            .map(|frame| {
+                let time = seconds(frame);
+                let late = DRIFT * libm::sin(TAU * time / DRIFT_SECONDS);
+                let wobble = WOBBLE_DB * libm::sin(TAU * time * 0.7);
+                let gain = libm::pow(10.0, wobble / 20.0) * 0.05;
+                gain * read(
+                    &through,
+                    f64::from(u32::try_from(frame).unwrap_or(0)) - late,
+                )
+            })
+            .collect()
+    }
+
+    fn voice() -> Vec<f64> {
+        let mut phase = 0.0;
+        (0..LENGTH)
+            .map(|frame| {
+                let time = seconds(frame);
+                let cents = 6.0
+                    + 9.0 * libm::sin(TAU * 0.37 * time + 0.4)
+                    + 5.0 * libm::sin(TAU * 1.13 * time)
+                    + 15.0 * libm::sin(TAU * 5.5 * time);
+                let sung = line(frame.saturating_sub(SINGER_LATE));
+                phase += TAU * sung * libm::pow(2.0, cents / 1200.0) / f64::from(RATE);
+                let swell = libm::sin(PI * seconds(frame) / 1.6).max(0.0);
+                0.03 * swell * harmonics(phase + 1.3, &[1.0, 0.8, 0.5, 0.45, 0.3, 0.2])
+            })
+            .collect()
+    }
+
+    fn power(samples: impl Iterator<Item = f64>) -> f64 {
+        samples.map(|sample| sample * sample).sum()
+    }
+
+    fn decibels(ratio: f64) -> f64 {
+        10.0 * libm::log10(ratio)
+    }
+
+    fn room() -> Vec<f64> {
+        let mut noise = Noise(11);
+        (0..LENGTH).map(|_| 0.0003 * noise.next()).collect()
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the take is stored as f32 like the recorder's samples"
+    )]
+    fn take(parts: &[&[f64]]) -> Vec<f32> {
+        (0..LENGTH)
+            .map(|frame| parts.iter().map(|part| part[frame]).sum::<f64>() as f32)
+            .collect()
+    }
+
+    fn inner() -> std::ops::Range<usize> {
+        24_000..LENGTH - 24_000
+    }
+
+    #[test]
+    fn takes_out_the_song_sung_along_through_a_drifting_path_and_keeps_the_voice() {
+        let song = song();
+        let echo = heard_song(&song);
+        let voice = voice();
+        let room = room();
+        let voice_power = power(inner().map(|frame| voice[frame]));
+        let echo_power = power(inner().map(|frame| echo[frame]));
+        assert!(
+            decibels(voice_power / echo_power) > 5.0,
+            "the voice sings over the song"
+        );
+
+        let cleaned = take_out_song(&take(&[&echo, &voice, &room]), &song, RATE, 4);
+
+        let left = inner().map(|frame| f64::from(cleaned[frame]) - voice[frame] - room[frame]);
+        let song_left = decibels(power(left) / echo_power);
+        let kept = inner()
+            .map(|frame| f64::from(cleaned[frame]) * voice[frame])
+            .sum::<f64>()
+            / voice_power;
+        assert!(song_left < -25.0, "the song left is {song_left:.1} dB");
+        assert!(
+            decibels(kept * kept).abs() < 1.0,
+            "the voice is kept at {:.2} dB",
+            decibels(kept * kept)
+        );
+    }
+
+    #[test]
+    fn cleans_runs_shorter_than_the_crossfade_between_blocks() {
+        let song = song();
+        let microphone = take(&[&heard_song(&song), &voice()]);
+
+        for length in [0, 1, 2_000, 20_000] {
+            let cleaned = take_out_song(&microphone[..length], &song[..length], RATE, 2);
+
+            assert_eq!(cleaned.len(), length);
+            assert!(cleaned.iter().all(|sample| sample.is_finite()));
+        }
+    }
+
+    #[test]
+    fn takes_out_the_song_played_straight_into_the_microphone() {
+        let song = song();
+        let echo = heard_song(&song);
+
+        let cleaned = take_out_song(&take(&[&echo]), &song, RATE, 1);
+
+        let left = power(inner().map(|frame| f64::from(cleaned[frame])));
+        let song_left = decibels(left / power(inner().map(|frame| echo[frame])));
+        assert!(song_left < -40.0, "the song left is {song_left:.1} dB");
+    }
+
+    #[test]
+    fn leaves_the_take_as_it_was_sung_where_the_speaker_played_nothing() {
+        let voice = voice();
+        let room = room();
+        let sung = take(&[&voice, &room]);
+        let silence = vec![[0.0_f32; CHANNELS]; LENGTH];
+
+        let cleaned = take_out_song(&sung, &silence, RATE, 2);
+
+        assert_eq!(cleaned, sung);
+    }
+}
