@@ -25,18 +25,11 @@ use windows::{
     core::{Interface, Result},
 };
 
+use crate::endpoint::EndpointKind;
+
 const BLUETOOTH_BUS: &str = "BTH";
 const USB_BUS: &str = "USB";
 const SOFTWARE_BUSES: [&str; 2] = ["ROOT", "SWD"];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EndpointKind {
-    BuiltIn,
-    Bluetooth,
-    Software,
-    Worn,
-    Other,
-}
 
 fn property(device: &IMMDevice, key: &PROPERTYKEY) -> Result<PROPVARIANT> {
     unsafe { device.OpenPropertyStore(STGM_READ)?.GetValue(key) }
@@ -131,7 +124,8 @@ mod tests {
         },
     };
 
-    use super::{EndpointKind, kind_of};
+    use super::kind_of;
+    use crate::endpoint::EndpointKind;
 
     fn kind(
         bus: &str,

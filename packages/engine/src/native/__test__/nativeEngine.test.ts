@@ -24,10 +24,10 @@ describe('the voice level of the native engine', () => {
     vi.unstubAllGlobals();
   });
 
-  it('takes the song out where the engine marks a take on the speaker', () => {
+  it('takes the song out on every system, since each marks a take on the speaker', () => {
     expect(takesOutSongOn(android, 5)).toBe(true);
     expect(takesOutSongOn(windows, 10)).toBe(true);
-    expect(takesOutSongOn(mac, 0)).toBe(false);
-    expect(takesOutSongOn(iphone, 5)).toBe(false);
+    expect(takesOutSongOn(mac, 0)).toBe(true);
+    expect(takesOutSongOn(iphone, 5)).toBe(true);
   });
 });

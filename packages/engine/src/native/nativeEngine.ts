@@ -26,7 +26,7 @@ export const createNativeEngineParts = (
     hearThroughEngine: (system, listeners) =>
       createNativeEngineAudioSession(system, bridge, sampleRate, listeners),
     createCalibration: () => createNativeCalibration(bridge),
-    createVoiceLevel: () => createNativeVoiceLevel(android || windows),
+    createVoiceLevel: () => createNativeVoiceLevel(),
     monitoring: readDesktopSystem() === undefined ? bridge : 'notOnComputer',
     requestTarget: (target) => {
       bridge.target(target.frameIndex, target.loop).catch((error: unknown) => {

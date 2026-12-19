@@ -1,21 +1,17 @@
 use musetric_native_engine::apple::{
     coreaudio::{
-        Device, PropertyListener, SYSTEM, Scope, channels, input_source, is_bluetooth, name,
+        Device, PropertyListener, SYSTEM, Scope, channels, endpoint_kind, is_bluetooth, name,
         system_device, system_devices, transport, uid,
     },
     error::AudioError,
+    kind::Side,
 };
 use objc2_core_audio::{
-    AudioObjectPropertySelector, kAudioDeviceTransportTypeBuiltIn,
-    kAudioDeviceTransportTypeVirtual, kAudioHardwarePropertyDefaultInputDevice,
+    AudioObjectPropertySelector, kAudioHardwarePropertyDefaultInputDevice,
     kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices, kAudioObjectUnknown,
 };
 
 use super::{BLUETOOTH_SUFFIX, Changed, Devices, Port, SourceKind};
-
-const BUILT_IN: u32 = kAudioDeviceTransportTypeBuiltIn;
-const VIRTUAL: u32 = kAudioDeviceTransportTypeVirtual;
-const INTERNAL_MICROPHONE: u32 = u32::from_be_bytes(*b"imic");
 
 const WATCHED: [AudioObjectPropertySelector; 3] = [
     kAudioHardwarePropertyDevices,
@@ -32,17 +28,6 @@ fn label(name: String, transport: u32) -> String {
         format!("{name}{BLUETOOTH_SUFFIX}")
     } else {
         name
-    }
-}
-
-fn source_kind(device: Device, transport: u32) -> SourceKind {
-    match transport {
-        found if is_bluetooth(found) => SourceKind::Bluetooth,
-        VIRTUAL => SourceKind::Virtual,
-        BUILT_IN if input_source(device).is_ok_and(|source| source == INTERNAL_MICROPHONE) => {
-            SourceKind::BuiltIn
-        }
-        _ => SourceKind::Unknown,
     }
 }
 
@@ -67,19 +52,28 @@ fn read_ports(device: Device) -> Result<Ports, AudioError> {
             output: None,
         });
     }
-    let found_transport = transport(device)?;
     let port = Port {
         id: uid(device)?,
-        label: label(name(device)?, found_transport),
+        label: label(name(device)?, transport(device)?),
         source_kind: None,
     };
-    Ok(Ports {
-        input: has_input.then(|| Port {
-            source_kind: Some(source_kind(device, found_transport)),
+    let input = if has_input {
+        Some(Port {
+            source_kind: Some(SourceKind::from(endpoint_kind(device, Side::Input)?)),
             ..port.clone()
-        }),
-        output: has_output.then_some(port),
-    })
+        })
+    } else {
+        None
+    };
+    let output = if has_output {
+        Some(Port {
+            source_kind: Some(SourceKind::from(endpoint_kind(device, Side::Output)?)),
+            ..port
+        })
+    } else {
+        None
+    };
+    Ok(Ports { input, output })
 }
 
 pub(super) fn list() -> Result<Devices, String> {
