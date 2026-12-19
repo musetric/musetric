@@ -22,7 +22,7 @@ use tokio::{net::TcpListener, runtime::Handle as RuntimeHandle, sync::oneshot, t
 
 use crate::{
     analysis::{
-        AnalysisContext, AnalysisRunner, ExecutorTurn,
+        AnalysisContext, AnalysisRunner, ExecutorTurn, STEP_IDLE_LIMIT,
         models::{ModelPins, remove_unpinned},
         spawn_stems_sum,
     },
@@ -43,7 +43,6 @@ use crate::{
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 const SESSION_CLOSE_LIMIT: Duration = Duration::from_secs(10);
 const PROCESSING_INTERVAL: Duration = Duration::from_secs(10);
-const STEP_IDLE_LIMIT: Duration = Duration::from_mins(10);
 const NO_BROWSER: &str =
     "No Chrome, Edge or Chromium was found to run the gpu executor; pass --browser";
 
