@@ -8,7 +8,7 @@ pub(super) const UNKNOWNS: usize = TAPS * CHANNELS;
 pub(super) const EQUATIONS: usize = UNKNOWNS * UNKNOWNS + UNKNOWNS;
 const VOICE_OVER_ECHO: f64 = 0.03;
 const HINT_STRENGTH: f64 = 0.03;
-const RIDGE: f64 = 1e-6;
+pub(super) const RIDGE: f64 = 1e-6;
 const FLOOR: f64 = 1e-24;
 
 #[derive(Clone, Copy)]
@@ -41,7 +41,7 @@ pub(super) struct Found<'found> {
 
 pub(super) struct Path {
     window: Window,
-    weights: Vec<f64>,
+    weights: Vec<f32>,
     scales: Vec<f64>,
     target: Parts,
     filtered: Parts,
@@ -49,21 +49,21 @@ pub(super) struct Path {
     taps: Vec<Complex64>,
 }
 
-fn widen(value: Complex32) -> Complex64 {
+pub(super) fn widen(value: Complex32) -> Complex64 {
     Complex64::new(f64::from(value.re), f64::from(value.im))
 }
 
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "the echo is stored as f32 like the spectra it comes from"
+    reason = "the echo, the taps and the sums of a fit run in f32 like the spectra they come from"
 )]
-fn narrow(value: Complex64) -> Complex32 {
+pub(super) fn narrow(value: Complex64) -> Complex32 {
     Complex32::new(value.re as f32, value.im as f32)
 }
 
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "a weight lies between 0 and 1"
+    reason = "a weight is stored as f32 like the spectra it weighs"
 )]
 fn narrow_weight(value: f64) -> f32 {
     value as f32
@@ -102,7 +102,7 @@ impl Path {
             .zip(bin.modulation)
             .zip(found.echo.iter_mut().zip(found.weights.iter_mut()));
         for (((heard, scale), (value, weight)), (re, im)) in frames.zip(filtered) {
-            let echo = widen(*scale) * Complex64::new(*re, *im);
+            let echo = widen(*scale) * widen(Complex32::new(*re, *im));
             *value = narrow(echo);
             if reweigh {
                 let left = (widen(*heard) - echo).norm_sqr();
@@ -118,7 +118,8 @@ impl Path {
         let frames = bin.modulation.iter().zip(found.echo.iter());
         for ((scale, echo), (re, im)) in frames.zip(hinted) {
             let fitted = widen(*echo);
-            found.apart.hint += (widen(*scale) * Complex64::new(*re, *im) - fitted).norm_sqr();
+            let given = widen(*scale) * widen(Complex32::new(*re, *im));
+            found.apart.hint += (given - fitted).norm_sqr();
             found.apart.echo += fitted.norm_sqr();
         }
     }
@@ -148,8 +149,8 @@ impl Path {
             let weight = f64::from(*own) * f64::from(*voice);
             let modulation = widen(*scale);
             *power = modulation.norm_sqr();
-            *sum = weight * *power;
-            let target = modulation.conj() * (widen(*heard) * weight);
+            *sum = narrow_weight(weight * *power);
+            let target = narrow(modulation.conj() * (widen(*heard) * weight));
             *target_re = target.re;
             *target_im = target.im;
         }
