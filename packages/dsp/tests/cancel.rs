@@ -1,8 +1,14 @@
 #[cfg(test)]
 mod tests {
-    use std::f64::consts::{PI, TAU};
+    use std::{
+        f64::consts::{PI, TAU},
+        sync::atomic::{AtomicUsize, Ordering::Relaxed},
+    };
 
-    use musetric_dsp::{CHANNELS, cancel::take_out_song};
+    use musetric_dsp::{
+        CHANNELS,
+        cancel::{Workers, take_out_song},
+    };
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
@@ -188,7 +194,7 @@ mod tests {
             "the voice sings over the song"
         );
 
-        let cleaned = take_out_song(&take(&[&echo, &voice, &room]), &song, RATE, 4);
+        let cleaned = take_out_song(&take(&[&echo, &voice, &room]), &song, RATE, &4);
 
         let left = inner().map(|frame| f64::from(cleaned[frame]) - voice[frame] - room[frame]);
         let song_left = decibels(power(left) / echo_power);
@@ -210,7 +216,7 @@ mod tests {
         let microphone = take(&[&heard_song(&song), &voice()]);
 
         for length in [0, 1, 2_000, 20_000] {
-            let cleaned = take_out_song(&microphone[..length], &song[..length], RATE, 2);
+            let cleaned = take_out_song(&microphone[..length], &song[..length], RATE, &2);
 
             assert_eq!(cleaned.len(), length);
             assert!(cleaned.iter().all(|sample| sample.is_finite()));
@@ -222,11 +228,56 @@ mod tests {
         let song = song();
         let echo = heard_song(&song);
 
-        let cleaned = take_out_song(&take(&[&echo]), &song, RATE, 1);
+        let cleaned = take_out_song(&take(&[&echo]), &song, RATE, &1);
 
         let left = power(inner().map(|frame| f64::from(cleaned[frame])));
         let song_left = decibels(left / power(inner().map(|frame| echo[frame])));
         assert!(song_left < -40.0, "the song left is {song_left:.1} dB");
+    }
+
+    #[derive(Default)]
+    struct Changing {
+        asked: AtomicUsize,
+        begun: AtomicUsize,
+    }
+
+    impl Workers for Changing {
+        fn count(&self) -> usize {
+            if self.asked.fetch_add(1, Relaxed).is_multiple_of(2) {
+                4
+            } else {
+                1
+            }
+        }
+
+        fn begin(&self) {
+            self.begun.fetch_add(1, Relaxed);
+        }
+    }
+
+    #[test]
+    fn takes_out_the_same_song_however_many_threads_each_pass_is_given() {
+        let length = LENGTH / 5;
+        let played = song();
+        let sung = take(&[&heard_song(&played)]);
+        let alone = take_out_song(&sung[..length], &played[..length], RATE, &1);
+        let changing = Changing::default();
+
+        let shared = take_out_song(&sung[..length], &played[..length], RATE, &changing);
+
+        assert_eq!(shared, alone);
+        let asked = changing.asked.load(Relaxed);
+        assert!(asked > 2, "{asked} passes asked for threads");
+        let shared_passes = if cfg!(target_arch = "wasm32") {
+            0
+        } else {
+            asked.div_ceil(2)
+        };
+        assert_eq!(
+            changing.begun.load(Relaxed),
+            asked + shared_passes * 3,
+            "every thread of a pass begins as its workers say"
+        );
     }
 
     #[test]
@@ -236,7 +287,7 @@ mod tests {
         let sung = take(&[&voice, &room]);
         let silence = vec![[0.0_f32; CHANNELS]; LENGTH];
 
-        let cleaned = take_out_song(&sung, &silence, RATE, 2);
+        let cleaned = take_out_song(&sung, &silence, RATE, &2);
 
         assert_eq!(cleaned, sung);
     }

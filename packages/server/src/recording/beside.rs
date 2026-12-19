@@ -81,6 +81,7 @@ mod tests {
         RecordingRun {
             piece: piece(blob_id, layer, start, frames),
             played_blob_id: format!("{blob_id} played"),
+            cleaned: false,
         }
     }
 

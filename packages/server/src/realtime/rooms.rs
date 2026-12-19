@@ -21,6 +21,7 @@ use tokio::time::Instant;
 use crate::realtime::{
     Take, TakeStart,
     channel::{HEARTBEAT, Heartbeat},
+    cleaning::Cleaning,
     cut::CutTakes,
     events,
 };
@@ -231,6 +232,7 @@ pub(crate) struct Rooms {
     live: watch::Sender<usize>,
     timing: Timing,
     cut: CutTakes,
+    cleaning: Cleaning,
 }
 
 pub(crate) struct Live(Arc<Rooms>);
@@ -255,7 +257,12 @@ impl Rooms {
             live: watch::Sender::new(0),
             timing,
             cut: CutTakes::default(),
+            cleaning: Cleaning::default(),
         }
+    }
+
+    pub(crate) const fn cleaning(&self) -> &Cleaning {
+        &self.cleaning
     }
 
     pub(crate) const fn heartbeat(&self) -> Heartbeat {

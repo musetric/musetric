@@ -19,6 +19,19 @@ const REWEIGHTS: usize = 4;
 const VOICE_LOWEST_HZ: f64 = 250.0;
 const VOICE_HIGHEST_HZ: f64 = 8_000.0;
 
+pub trait Workers: Sync {
+    fn count(&self) -> usize;
+    fn begin(&self);
+}
+
+impl Workers for usize {
+    fn count(&self) -> usize {
+        *self
+    }
+
+    fn begin(&self) {}
+}
+
 struct Block {
     frames: Range<usize>,
     rises: bool,
@@ -131,9 +144,11 @@ impl Spectra {
         }
     }
 
-    fn pass(&self, pass: &Pass<'_>, found: Found<'_>, threads: usize) {
+    fn pass(&self, pass: &Pass<'_>, found: Found<'_>, workers: &dyn Workers) {
+        let threads = workers.count();
         let share = BINS.div_ceil(threads.max(1)) * self.length;
         let fit = |first: usize, part: Found<'_>| {
+            workers.begin();
             let mut path = Path::new();
             let bins = part
                 .echo
@@ -160,7 +175,7 @@ impl Spectra {
         });
     }
 
-    fn echo(&self, band: &Range<usize>, threads: usize) -> Vec<Complex32> {
+    fn echo(&self, band: &Range<usize>, workers: &dyn Workers) -> Vec<Complex32> {
         let mut echo = vec![Complex32::default(); BINS * self.length];
         let mut weights = vec![1.0_f32; BINS * self.length];
         let mut voice = voice::before_fit(self, band);
@@ -177,7 +192,7 @@ impl Spectra {
                 modulation: &modulation,
                 reweigh,
             };
-            self.pass(&shape, found, threads);
+            self.pass(&shape, found, workers);
             if reweigh {
                 voice = voice::after_fit(self, &echo, band);
                 let fit = Fit {
@@ -237,7 +252,7 @@ pub fn take_out_song(
     sung: &[f32],
     played: &[[f32; CHANNELS]],
     sample_rate: u32,
-    threads: usize,
+    workers: &dyn Workers,
 ) -> Vec<f32> {
     let reference = lead(played, sung.len());
     let band = voice_band(sample_rate);
@@ -245,7 +260,7 @@ pub fn take_out_song(
     let mut synthesis = Frames::new();
     for block in blocks(frame_count(sung.len())) {
         let spectra = Spectra::of(sung, &reference, &block.frames);
-        let found = spectra.echo(&band, threads);
+        let found = spectra.echo(&band, workers);
         for (index, frame) in block.frames.clone().enumerate() {
             let weight = block.weight(frame);
             let bins = |bin: usize| found[bin * spectra.length + index] * weight;

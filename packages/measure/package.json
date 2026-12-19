@@ -31,7 +31,8 @@
     "measure:answers": "node ./scripts/measure.ts answers",
     "measure:monitor": "node ./scripts/measure.ts monitor",
     "measure:voice": "node ./scripts/measure.ts voice",
-    "measure:speaker": "node ./scripts/measure.ts speaker"
+    "measure:speaker": "node ./scripts/measure.ts speaker",
+    "measure:cleaning": "node ./scripts/measure.ts cleaning"
   },
   "devDependencies": {
     "@musetric/api": "workspace:*",

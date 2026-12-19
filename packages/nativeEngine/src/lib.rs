@@ -39,7 +39,7 @@ mod wasapi;
 mod win32;
 mod worker;
 
-use std::sync::Arc;
+use std::sync::{Arc, atomic::AtomicBool};
 
 use musetric_dsp::player::Player;
 use rtrb::RingBuffer;
@@ -71,6 +71,7 @@ pub struct Engine {
     pub control: Control,
     pub events: Events,
     pub callback: Callback,
+    pub busy: Arc<AtomicBool>,
     #[cfg(feature = "measure")]
     pub times: Arc<CallbackTimes>,
 }
@@ -81,6 +82,7 @@ pub fn open(sample_rate: u32) -> Engine {
     let (returned, returned_reader) = RingBuffer::new(2 * CHANGES);
     let (words, word_reader) = RingBuffer::new(WORDS);
     let shared = Arc::new(Shared::default());
+    let busy = Arc::new(AtomicBool::new(false));
     #[cfg(feature = "measure")]
     let times = Arc::new(CallbackTimes::default());
     let queues = Queues {
@@ -88,6 +90,7 @@ pub fn open(sample_rate: u32) -> Engine {
         returned,
         words,
         shared: Arc::clone(&shared),
+        busy: Arc::clone(&busy),
         #[cfg(feature = "measure")]
         times: Arc::clone(&times),
     };
@@ -95,6 +98,7 @@ pub fn open(sample_rate: u32) -> Engine {
         control: Control::new(change_sender, returned_reader, sample_rate),
         events: Events::new(word_reader, shared),
         callback: Callback::new(Box::new(Player::new(sample_rate)), queues),
+        busy,
         #[cfg(feature = "measure")]
         times,
     }

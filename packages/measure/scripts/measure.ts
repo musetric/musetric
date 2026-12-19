@@ -22,6 +22,7 @@ const commands = [
   'monitor',
   'voice',
   'speaker',
+  'cleaning',
 ] as const;
 
 type MeasureCommand = (typeof commands)[number];
@@ -81,7 +82,7 @@ declare module 'vitest' {
   }
 }
 
-const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|sound|cursor|failure|seek|frame|gestures|presses|tries|plays|load|answers|monitor|voice|speaker> [options]
+const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|sound|cursor|failure|seek|frame|gestures|presses|tries|plays|load|answers|monitor|voice|speaker|cleaning> [options]
 
   measure:timing   the playhead against the heard metronome click, and the take against the beats
   measure:delay    how far the voice line, the spectrogram and the newest audio trail the playhead
@@ -99,6 +100,7 @@ const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|soun
   measure:monitor  the voice in the headphones while the song plays: its delay, reopenings, silences, gaps and levels, read from the native engine
   measure:voice    the voice level set through the audio settings as the user does: the row, the dialog's answer and its time, the row after
   measure:speaker  a take tapped on a phone's speaker, and with --plug another in the headphones plugged in during it: whether each piece on the host is marked as heard with the song
+  measure:cleaning a take on a phone's speaker, a second while the host cleans the first, then Play until every cleaning ends: the output's underruns, the input frames lost, the microphone's overruns and the callback times of each, read from the native app
 
   timing, delay and sound play aloud; the others turn the page's output down to -120 dB, never 0, before every Play and take, and stop if it is not there
 
@@ -110,7 +112,7 @@ options
   --out <dir>                        where runs and report.md go (default: tmp/measure/<command>)
   --reanalyze                        analyze the runs already in --out, without a device
   --calibrate                        timing, delay and sound: calibrate first, which plays aloud, instead of using the stored calibration
-  --seconds <n>                      take length for timing and delay, the time to the fault for failure (default: 20)
+  --seconds <n>                      take length for timing, delay, speaker and cleaning, the time to the fault for failure (default: 20)
   --tempos <a,b>                     timing tempos; load: its one tempo (default: 1)
   --gaps <a,b>                       plays: the gaps in seconds after the last Stop, each tapped once a cycle (default: 1,3,10,20,35,45)
   --forget                           answers: forget the answer about headphones

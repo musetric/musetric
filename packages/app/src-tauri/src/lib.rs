@@ -215,6 +215,16 @@ fn run_app() -> tauri::Result<()> {
             let executor_url = server.executor_url().to_owned();
             #[cfg(target_os = "ios")]
             let executor_url = format!("{}{EXECUTOR_ORT_WARMUP}", server.executor_url());
+            #[cfg(any(
+                target_os = "android",
+                target_os = "windows",
+                target_os = "macos",
+                target_os = "ios"
+            ))]
+            {
+                let followed = app.handle().clone();
+                server.follow_player(move || engine::player_busy(&followed));
+            }
             app.manage(server);
             #[cfg(desktop)]
             create_executor_window(app.handle(), WebviewUrl::External(executor_url.parse()?))?;

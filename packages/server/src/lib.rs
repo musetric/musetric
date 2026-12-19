@@ -27,7 +27,8 @@ pub use frontend::Frontend;
 pub use musetric_db::{BoxedError, MasterType, MigrationFailure, StorageLock, lock_storage};
 pub use musetric_gpu::{Asset, Assets, Bundle};
 pub use realtime::{
-    HostedTake, ShownTake, TakeEnd, TakeKept, TakeRefusal, TakeStart, TakeState, TakeTap,
+    CleaningCounts, HostedTake, ShownTake, TakeEnd, TakeKept, TakeRefusal, TakeStart, TakeState,
+    TakeTap,
 };
 pub use recording::{StorageFault, TakeFormat};
 pub use serve::{

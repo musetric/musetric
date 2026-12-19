@@ -1,5 +1,6 @@
 import { type MeasureCalls } from '../calls.js';
 import { readAnswers } from './answers.js';
+import { measureCleaning } from './cleaning.js';
 import { measureCursor } from './cursor.js';
 import { measureDelayTake } from './delay.js';
 import { dispatchInput } from './dispatch.js';
@@ -58,6 +59,7 @@ export const createProcedures = (
     monitor: async (call) => measureMonitor(hooks, call),
     voiceLevel: async (call) => measureVoiceLevel(hooks, call, input.send),
     speaker: async (call) => measureSpeakerTakes(hooks, call, input.send),
+    cleaning: async (call) => measureCleaning(hooks, call, input.send),
     gesture: async (call) => measureGesture(hooks, call, input.send),
     presses: async (call) => measurePresses(hooks, call),
     inputDone: (call) => {

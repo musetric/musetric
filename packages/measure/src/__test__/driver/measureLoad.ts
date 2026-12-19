@@ -1,6 +1,7 @@
 import { getMedian } from '../dsp/stats.js';
 import { formatProtocol } from '../report.js';
 import { type LoadRun, loadRunSchema } from '../runs.js';
+import { countAll, countSince, readPercentile, toMs } from './callbackTimes.js';
 import { openMeasurePage } from './page.js';
 import {
   createOutput,
@@ -9,7 +10,6 @@ import {
 } from './session.js';
 
 const runName = 'load.json';
-const stepMicros = 10;
 
 const recordRun = async (
   request: MeasureRequest,
@@ -39,8 +39,6 @@ const recordRun = async (
   }
 };
 
-const toMs = (micros: number) => (micros / 1000).toFixed(2);
-
 type Reading = LoadRun['readings'][number];
 
 const formatReadings = (label: string, readings: readonly Reading[]) => {
@@ -50,38 +48,8 @@ const formatReadings = (label: string, readings: readonly Reading[]) => {
     : `| ${label} | ${longest.length} | ${toMs(getMedian(longest))} | ${toMs(Math.min(...longest))} | ${toMs(Math.max(...longest))} |`;
 };
 
-type CallbackStep = {
-  from: number;
-  count: number;
-};
-
-const countSince = (run: LoadRun): CallbackStep[] => {
-  const first = new Map(run.callbackTimesFirst);
-  return run.callbackTimesLast
-    .map((pair) => ({
-      from: pair[0],
-      count: pair[1] - (first.get(pair[0]) ?? 0),
-    }))
-    .filter((step) => step.count > 0);
-};
-
-const countAll = (steps: readonly CallbackStep[]) =>
-  steps.reduce((sum, step) => sum + step.count, 0);
-
-const readPercentile = (steps: readonly CallbackStep[], percentile: number) => {
-  const total = countAll(steps);
-  let passed = 0;
-  for (const step of steps) {
-    passed += step.count;
-    if (passed >= (total * percentile) / 100) {
-      return step.from + stepMicros;
-    }
-  }
-  return Number.NaN;
-};
-
 const formatTimes = (run: LoadRun) => {
-  const steps = countSince(run);
+  const steps = countSince(run.callbackTimesFirst, run.callbackTimesLast);
   const total = countAll(steps);
   return `Callbacks from the first reading to the last: ${total}; the median under ${toMs(readPercentile(steps, 50))} ms, the 99th percentile under ${toMs(readPercentile(steps, 99))} ms, the 99.9th under ${toMs(readPercentile(steps, 99.9))} ms.`;
 };

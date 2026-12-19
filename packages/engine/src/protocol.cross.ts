@@ -50,6 +50,10 @@ export type EngineMeasured = {
   callbackTimes?: [fromMicroseconds: number, callbacks: number][];
   longestCallbackMicros?: number;
   output?: string;
+  inputLostFrames?: number;
+  inputOverruns?: number;
+  cleaningsStarted?: number;
+  cleaningsDone?: number;
 };
 
 export type EngineCommandMethods = {
