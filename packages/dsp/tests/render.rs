@@ -1,5 +1,7 @@
 #[cfg(test)]
 mod tests {
+    use std::f32::consts::PI;
+
     use musetric_dsp::{
         BoxedError,
         page_mix::{LoopRange, PageShape},
@@ -606,18 +608,24 @@ mod tests {
         bits: Vec<u32>,
     }
 
-    fn sing_takes(looped: bool, pieces: Vec<Piece>, from: f64) -> Vec<Sung> {
-        let samples = vec![noise(80_000, 31), noise(30_000, 32)];
-        let mut tracks = Tracks::silent(SONG_FRAMES, samples);
+    fn loaded_renderer(takes: Vec<Vec<f32>>) -> Renderer {
+        let count = takes.len();
+        let mut tracks = Tracks::silent(SONG_FRAMES, takes);
         let mut renderer = Renderer::new(RATE);
         for stem in 0..STEM_COUNT {
             load_stem(&mut renderer, &mut tracks, stem);
         }
-        for track in STEM_COUNT..STEM_COUNT + 2 {
+        for track in STEM_COUNT..STEM_COUNT + count {
             for index in 0..lay_out_track(&mut renderer, &tracks, track) {
                 load(&mut renderer, &mut tracks, track, index);
             }
         }
+        renderer
+    }
+
+    fn sing_takes(looped: bool, pieces: Vec<Piece>, from: f64) -> Vec<Sung> {
+        let samples = vec![noise(80_000, 31), noise(30_000, 32)];
+        let mut renderer = loaded_renderer(samples);
         renderer.set_takes(pieces).unwrap();
         renderer.set_tempo(TURN_TEMPO);
         renderer.set_transpose(3);
@@ -696,5 +704,121 @@ mod tests {
         assert!(silent.iter().all(|sample| *sample == 0.0));
         load(&mut player.renderer, &mut player.tracks, track, 1);
         assert!(player.renderer.ready(60_000));
+    }
+
+    const BURST: usize = 480;
+    const BURST_EVERY: usize = 19_200;
+    const BURST_FLOOR: f64 = 0.01;
+    const TIMING_TOLERANCE: f64 = 144.0;
+    const SWITCH_FROM: f64 = 26_000.0;
+    const SWITCHES: [f64; 3] = [46_800.0, 66_000.0, 85_200.0];
+    const SWITCH_UNTIL: f64 = 104_400.0;
+
+    fn bursts(frames: usize) -> Vec<f32> {
+        let mut samples = vec![0.0; frames];
+        for start in (4_800..frames - BURST).step_by(BURST_EVERY) {
+            for index in 0..BURST {
+                let at = f32::from(u16::try_from(index).unwrap());
+                let window = libm::sinf(PI * at / 480.0).powi(2);
+                samples[start + index] = window * libm::sinf(2.0 * PI * at / 48.0);
+            }
+        }
+        samples
+    }
+
+    fn burst_centers(signal: &[f32]) -> Vec<f64> {
+        let mut centers = Vec::new();
+        let (mut weight, mut moment, mut quiet) = (0.0, 0.0, 0);
+        for (index, sample) in signal.iter().enumerate() {
+            let energy = f64::from(sample * sample);
+            if energy > BURST_FLOOR {
+                weight += energy;
+                moment += energy * song_frame_of(i64::try_from(index).unwrap());
+                quiet = 0;
+                continue;
+            }
+            quiet += 1;
+            if weight > 0.0 && quiet > BURST {
+                centers.push(moment / weight);
+                (weight, moment) = (0.0, 0.0);
+            }
+        }
+        centers
+    }
+
+    fn chosen_at(take_frame: f64) -> usize {
+        SWITCHES.iter().filter(|at| take_frame >= **at).count() % 2
+    }
+
+    fn switch_takes(target: Target) -> (Vec<f64>, Vec<f64>) {
+        let samples = vec![bursts(110_000), bursts(110_000)];
+        let pieces = [
+            sung(10_000.0, &samples[0], 1.0, 0),
+            sung(16_000.0, &samples[1], 1.0, 1),
+        ];
+        let sung_centers: Vec<Vec<f64>> = samples.iter().map(|take| burst_centers(take)).collect();
+        let mut renderer = loaded_renderer(samples);
+        renderer.set_tempo(target.tempo);
+        renderer.set_transpose(target.transpose);
+        let mut chosen = chosen_at(SWITCH_FROM);
+        renderer.set_takes(vec![pieces[chosen]]).unwrap();
+        renderer.reset();
+        let step = target.tempo * song_frame_of(i64::try_from(QUANTUM).unwrap());
+        let mut output = vec![0.0; CHANNELS * QUANTUM];
+        let mut heard = Vec::new();
+        let mut take_frame = SWITCH_FROM;
+        while take_frame < SWITCH_UNTIL {
+            if chosen_at(take_frame) != chosen {
+                chosen = chosen_at(take_frame);
+                renderer.set_takes(vec![pieces[chosen]]).unwrap();
+            }
+            let quantum = Quantum {
+                frame: 0,
+                take_frame: Some(take_frame),
+            };
+            renderer.render_parts(Parts::TAKES, quantum, &mut output);
+            heard.extend_from_slice(&output[..QUANTUM]);
+            take_frame += step;
+        }
+        let mut placed: Vec<f64> = pieces
+            .iter()
+            .zip(&sung_centers)
+            .enumerate()
+            .flat_map(|(take, (piece, centers))| {
+                centers
+                    .iter()
+                    .map(|center| piece.song_start + center * piece.tempo)
+                    .filter(move |song| {
+                        (SWITCH_FROM..SWITCH_UNTIL).contains(song) && chosen_at(*song) == take
+                    })
+            })
+            .map(|song| (song - SWITCH_FROM) / target.tempo)
+            .collect();
+        placed.sort_by(f64::total_cmp);
+        (burst_centers(&heard), placed)
+    }
+
+    #[test]
+    fn plays_each_take_where_it_was_sung_when_takes_switch_during_playback() {
+        let stretched = Target {
+            tempo: 0.8,
+            transpose: -2,
+            ..Target::ORIGINAL
+        };
+        for target in [Target::ORIGINAL, stretched] {
+            let (heard, placed) = switch_takes(target);
+            assert_eq!(
+                heard.len(),
+                placed.len(),
+                "{target:?}: {heard:?} {placed:?}"
+            );
+            assert!(placed.len() >= 4, "{target:?}: {placed:?}");
+            for (at, want) in heard.iter().zip(&placed) {
+                assert!(
+                    (at - want).abs() <= TIMING_TOLERANCE,
+                    "{target:?}: {heard:?} {placed:?}"
+                );
+            }
+        }
     }
 }
