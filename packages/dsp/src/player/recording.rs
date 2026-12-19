@@ -8,6 +8,7 @@ use super::{
 };
 use crate::{
     join::{self, FADE, TAIL_FRAMES},
+    limiter::Limiter,
     render::js_round,
     seam::Seam,
 };
@@ -129,6 +130,7 @@ struct Gather {
 }
 
 pub(super) struct Recording {
+    limiter: Limiter,
     kept: Vec<f32>,
     tail: Vec<f32>,
     head: Vec<f32>,
@@ -165,7 +167,7 @@ const fn frames_to_f64(frames: usize) -> f64 {
 
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "a captured sample is an f32, which the clamped mean of two rounds to"
+    reason = "a captured sample is an f32, and so is the mean of two"
 )]
 const fn to_sample(value: f64) -> f32 {
     value as f32
@@ -213,8 +215,9 @@ fn find_pass(loop_span: Option<Loop>, frame: f64) -> Option<Pass> {
 }
 
 impl Recording {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(sample_rate: u32) -> Self {
         Self {
+            limiter: Limiter::new(sample_rate),
             kept: Vec::with_capacity(KEPT_FRAMES),
             tail: Vec::with_capacity(TAIL_FRAMES),
             head: Vec::with_capacity(TAIL_FRAMES),
@@ -547,7 +550,7 @@ impl Recording {
     }
 
     fn push_sample(&mut self, sample: f64, outbox: &mut Outbox) {
-        let heard = to_sample(sample.clamp(-1.0, 1.0));
+        let heard = self.limiter.process(to_sample(sample));
         if !self.enters_take(outbox) {
             self.catch(heard);
             return;
@@ -636,6 +639,7 @@ impl Recording {
         self.sent_start = f64::NAN;
         self.write_offset = 0.0;
         self.rising = 0;
+        self.limiter.reset();
         self.tap_due = None;
         self.tap = None;
         self.turns.restart();

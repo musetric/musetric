@@ -16,6 +16,7 @@ export const blockSize = 128;
 export const timingTolerance = rate * 0.003;
 export const burstSeconds = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 export const burstLength = 480;
+export const loopbackLevel = 0.5;
 const fadeFrameCount = 256;
 const songSeconds = 8;
 const burstFrequency = 1000;

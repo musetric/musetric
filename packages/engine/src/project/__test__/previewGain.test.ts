@@ -8,7 +8,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('previews the voice with the gain its take is recorded with', async () => {
+it('previews the voice with the gain its take is written with, 12 dB under its level', async () => {
   const { port1, port2 } = new MessageChannel();
   vi.stubGlobal('Worker', function createWorker() {
     return port1;
@@ -16,7 +16,7 @@ it('previews the voice with the gain its take is recorded with', async () => {
   vi.stubGlobal('document', new EventTarget());
   const store = createStore({
     ...initialEngineState,
-    voiceLevel: { gainDb: 20, set: true, songReachesMicrophone: false },
+    voiceLevel: { gainDb: 32, set: true, songReachesMicrophone: false },
     transport: { ...initialEngineState.transport, recording: true },
   });
   const project = createEngineProject({

@@ -147,7 +147,7 @@ impl Player {
             held: Held::default(),
             own_place: false,
             mounted: false,
-            recording: Recording::new(),
+            recording: Recording::new(sample_rate),
             input_latency: 0.0,
             output_latency: 0.0,
             last_output_frame: 0.0,

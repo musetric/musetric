@@ -9,6 +9,7 @@ mod tests {
 
     use musetric_dsp::{
         gap::fade,
+        limiter::LIMIT,
         page_mix::FADE_FRAMES,
         player::{
             Command, Event, Input, Latency, Loop, PlayRange, Player, Remote, Roll, Shape, Tap,
@@ -36,6 +37,7 @@ mod tests {
     const LANDING: f64 = 48_000.0;
     const PRESSES: [f64; 5] = [0.13, 0.3, 0.21, 0.37, 0.17];
     const LEVEL_TOLERANCE: f64 = 0.05;
+    const OVER_FULL_SCALE: f64 = 2.0;
 
     #[derive(Clone, Copy)]
     struct Rejoin {
@@ -133,6 +135,7 @@ mod tests {
         flushed: bool,
         tapped: Option<Tap>,
         lift: f32,
+        drive: f32,
         tone: Option<Tone>,
         channels: Channels,
         passes_begun: usize,
@@ -176,6 +179,7 @@ mod tests {
                 flushed: false,
                 tapped: None,
                 lift: 0.0,
+                drive: 1.0,
                 tone: None,
                 channels: Channels::Mono,
                 passes_begun: 0,
@@ -260,7 +264,7 @@ mod tests {
         fn sing(&self) -> Vec<f32> {
             if let Some(tone) = self.tone {
                 return (0..QUANTUM)
-                    .map(|frame| tone.sample(self.at + to_frames(frame)))
+                    .map(|frame| tone.sample(self.at + to_frames(frame)) * self.drive)
                     .collect();
             }
             self.heard
@@ -673,6 +677,27 @@ mod tests {
         let second = Tone::steady(LOW_NOTE);
         let average = 20.0 * libm::log10(FRAC_1_SQRT_2);
         expect_level(Channels::Stereo(second), average, "two voices");
+    }
+
+    #[test]
+    fn limits_a_take_sung_6_db_over_full_scale_without_clipping_it() {
+        let mut singer = Singer::singing(Tone::steady(NOTE));
+        singer.drive = to_sample(OVER_FULL_SCALE / AMPLITUDE);
+        singer.pass(200);
+        singer.end_take();
+        assert_eq!(singer.runs.len(), 1, "the take goes on");
+        let voice = singer.voice();
+        let peak = voice
+            .iter()
+            .fold(0.0, |most: f64, sample| most.max(sample.abs()));
+        let limit = f64::from(LIMIT);
+        assert!(peak <= limit, "the take peaks at {peak}, over the limit");
+        assert!(
+            peak > limit - 0.01,
+            "the take peaks at {peak}, under the limit"
+        );
+        let clamped = voice.iter().filter(|sample| sample.abs() >= 1.0).count();
+        assert_eq!(clamped, 0, "{clamped} samples stand at the clamp");
     }
 
     #[test]
