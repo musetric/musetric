@@ -171,7 +171,10 @@ on three threads of its own beside the platform's audio thread:
   wants ([#1683](https://github.com/musetric/musetric/issues/1683)): for an
   output that is gone, a song that plays stops where it was heard, so none of it
   reaches the output that comes next, the page hears of the stop at once, before
-  another output opens, and the next Play goes to that one. A take
+  another output opens, and the next Play goes to that one. Where it was heard
+  is the stand the page was told, or without one the place that the output's
+  last clock puts at the first report of the loss, no further than what was
+  written ([#1926](https://github.com/musetric/musetric/issues/1926)). A take
   that runs stops the song for any loss and is cut (`Cut::Output`), since it was
   timed through the old output. Otherwise the song follows the output that took
   over, or the one the platform could not tell about. An output that is gone
@@ -513,7 +516,8 @@ call into the platform's interface, and `lib.rs` names it `System`:
   with any number of frames. The callback is behind a lock that the audio thread
   tries and never waits for: the output's thread takes it only between two
   streams. `Failure::report` says from any thread that the stream is lost, by
-  the platform's code or one of the module's own, never 0. Every code told is
+  the platform's code or one of the module's own, never 0, and keeps when it
+  was first told. Every code told is
   weighed, so a later one does not hide that the output is gone or that another
   took over. A code that `reopens` names, as when the iPhone's microphone joins
   its unit, opens the same attempt again rather than the next.
