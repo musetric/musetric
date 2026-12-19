@@ -1,6 +1,6 @@
 use rustfft::num_complex::{Complex32, Complex64};
 
-use super::path::{TAPS, UNKNOWNS};
+use super::path::{TAPS, UNKNOWNS, narrow, widen};
 use crate::CHANNELS;
 
 pub(super) const LANES: usize = 4;
@@ -8,8 +8,8 @@ const WEIGHED: usize = 2;
 
 #[derive(Default)]
 pub(super) struct Parts {
-    pub(super) re: Vec<f64>,
-    pub(super) im: Vec<f64>,
+    pub(super) re: Vec<f32>,
+    pub(super) im: Vec<f32>,
 }
 
 impl Parts {
@@ -24,13 +24,13 @@ impl Parts {
         self.zeroed(length);
         let parts = self.re.iter_mut().zip(self.im.iter_mut());
         for ((re, im), value) in parts.zip(values) {
-            *re = f64::from(value.re);
-            *im = f64::from(value.im);
+            *re = value.re;
+            *im = value.im;
         }
     }
 }
 
-type Line<'line> = (&'line [f64], &'line [f64]);
+type Line<'line> = (&'line [f32], &'line [f32]);
 
 fn line(parts: &Parts, from: usize, length: usize) -> Line<'_> {
     (
@@ -39,15 +39,13 @@ fn line(parts: &Parts, from: usize, length: usize) -> Line<'_> {
     )
 }
 
-fn total(lanes: &[f64; LANES]) -> f64 {
-    (lanes[0] + lanes[1]) + (lanes[2] + lanes[3])
+fn total(lanes: &[f32; LANES]) -> f64 {
+    let [first, second, third, fourth] = lanes.map(f64::from);
+    (first + second) + (third + fourth)
 }
 
-fn totals<const COUNT: usize>(
-    sums_re: &[[f64; LANES]; COUNT],
-    sums_im: &[[f64; LANES]; COUNT],
-) -> [Complex64; COUNT] {
-    std::array::from_fn(|entry| Complex64::new(total(&sums_re[entry]), total(&sums_im[entry])))
+fn chunk(values: &[f32], at: usize) -> [f32; LANES] {
+    values[at..at + LANES].as_chunks::<LANES>().0[0]
 }
 
 fn product(first: (&Parts, usize), second: (&Parts, usize), out: &mut Parts) {
@@ -64,22 +62,30 @@ fn product(first: (&Parts, usize), second: (&Parts, usize), out: &mut Parts) {
 }
 
 #[inline(never)]
-fn weigh(weights: &[f64], lines: &[Line<'_>; WEIGHED]) -> [Complex64; WEIGHED] {
-    let mut sums_re = [[0.0_f64; LANES]; WEIGHED];
-    let mut sums_im = [[0.0_f64; LANES]; WEIGHED];
-    for chunk in 0..weights.len() / LANES {
-        let at = chunk * LANES;
-        let weight = &weights[at..at + LANES];
-        for entry in 0..WEIGHED {
-            let re = &lines[entry].0[at..at + LANES];
-            let im = &lines[entry].1[at..at + LANES];
+fn weigh(weights: &[f32], lines: &[Line<'_>; WEIGHED]) -> [Complex64; WEIGHED] {
+    let parts = std::array::from_fn(|index| {
+        let line = lines[index / 2];
+        if index % 2 == 0 { line.0 } else { line.1 }
+    });
+    let sums = lanes(weights, &parts);
+    std::array::from_fn(|entry| {
+        Complex64::new(total(&sums[2 * entry]), total(&sums[2 * entry + 1]))
+    })
+}
+
+#[inline(never)]
+fn lanes(weights: &[f32], parts: &[&[f32]; 2 * WEIGHED]) -> [[f32; LANES]; 2 * WEIGHED] {
+    let mut sums = [[0.0_f32; LANES]; 2 * WEIGHED];
+    for at in (0..weights.len() / LANES).map(|index| index * LANES) {
+        let weight = chunk(weights, at);
+        for (sum, part) in sums.iter_mut().zip(parts) {
+            let values = chunk(part, at);
             for lane in 0..LANES {
-                sums_re[entry][lane] += weight[lane] * re[lane];
-                sums_im[entry][lane] += weight[lane] * im[lane];
+                sum[lane] += weight[lane] * values[lane];
             }
         }
     }
-    totals(&sums_re, &sums_im)
+    sums
 }
 
 pub(super) fn unknown(channel: usize, lag: usize) -> usize {
@@ -172,7 +178,7 @@ impl Window {
         }
     }
 
-    pub(super) fn covariance(&mut self, weights: &[f64], gram: &mut [Complex64]) {
+    pub(super) fn covariance(&mut self, weights: &[f32], gram: &mut [Complex64]) {
         let couples = std::mem::take(&mut self.couples);
         for couple in &couples {
             self.couple(*couple, &weights[..self.frames], gram);
@@ -180,7 +186,7 @@ impl Window {
         self.couples = couples;
     }
 
-    fn couple(&mut self, (one, other): Couple, weights: &[f64], gram: &mut [Complex64]) {
+    fn couple(&mut self, (one, other): Couple, weights: &[f32], gram: &mut [Complex64]) {
         let mut entries = [Entry::default(); 2 * TAPS];
         let mut count = 0;
         for (index, diagonal) in [Some(one), other].into_iter().flatten().enumerate() {
@@ -239,7 +245,7 @@ impl Window {
                 let power: f64 = played.re[lags.clone()]
                     .iter()
                     .zip(&played.im[lags])
-                    .map(|(re, im)| re * re + im * im)
+                    .map(|(re, im)| widen(Complex32::new(*re, *im)).norm_sqr())
                     .sum();
                 total += scale * power;
             }
@@ -249,11 +255,12 @@ impl Window {
 
     #[inline(never)]
     pub(super) fn filter(&self, taps: &[Complex64], out: &mut Parts) {
+        let narrowed: [Complex32; UNKNOWNS] = std::array::from_fn(|index| narrow(taps[index]));
         out.zeroed(self.frames);
         let outs_re = out.re.as_chunks_mut::<LANES>().0;
         let outs_im = out.im.as_chunks_mut::<LANES>().0;
         for (chunk, (out_re, out_im)) in outs_re.iter_mut().zip(outs_im).enumerate() {
-            (*out_re, *out_im) = filtered(&self.played, taps, chunk * LANES);
+            (*out_re, *out_im) = filtered(&self.played, &narrowed, chunk * LANES);
         }
     }
 }
@@ -261,23 +268,154 @@ impl Window {
 #[inline(never)]
 fn filtered(
     channels: &[Parts; CHANNELS],
-    taps: &[Complex64],
+    taps: &[Complex32],
     at: usize,
-) -> ([f64; LANES], [f64; LANES]) {
-    let mut sum_re = [0.0_f64; LANES];
-    let mut sum_im = [0.0_f64; LANES];
+) -> ([f32; LANES], [f32; LANES]) {
+    let mut sum_re = [0.0_f32; LANES];
+    let mut sum_im = [0.0_f32; LANES];
     for (channel, played) in channels.iter().enumerate() {
-        let span_re = &played.re[at..at + LANES + TAPS - 1];
-        let span_im = &played.im[at..at + LANES + TAPS - 1];
         for lag in 0..TAPS {
             let tap = taps[unknown(channel, lag)];
+            let re = chunk(&played.re, at + lag);
+            let im = chunk(&played.im, at + lag);
             for lane in 0..LANES {
-                let re = span_re[lag + lane];
-                let im = span_im[lag + lane];
-                sum_re[lane] += re * tap.re - im * tap.im;
-                sum_im[lane] += re * tap.im + im * tap.re;
+                sum_re[lane] += re[lane] * tap.re - im[lane] * tap.im;
+                sum_im[lane] += re[lane] * tap.im + im[lane] * tap.re;
             }
         }
     }
     (sum_re, sum_im)
+}
+
+#[cfg(test)]
+mod tests {
+    use rustfft::num_complex::{Complex32, Complex64};
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use super::{CHANNELS, Parts, TAPS, UNKNOWNS, Window};
+    use crate::cancel::path::RIDGE;
+
+    const FRAMES: usize = 1536;
+
+    struct Noise(u64);
+
+    impl Noise {
+        fn next(&mut self) -> f32 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            f32::from(u16::try_from(self.0 >> 48).unwrap_or_default()) / 32_768.0 - 1.0
+        }
+
+        fn spectrum(&mut self, length: usize) -> Vec<Complex32> {
+            (0..length)
+                .map(|_| {
+                    let level = libm::powf(10.0, 2.0 * self.next());
+                    Complex32::new(self.next() * level, self.next() * level)
+                })
+                .collect()
+        }
+    }
+
+    struct Fit {
+        played: [Vec<Complex32>; CHANNELS],
+        weights: Vec<f32>,
+        target: Vec<Complex32>,
+    }
+
+    impl Fit {
+        fn new() -> Self {
+            let mut noise = Noise(1);
+            Self {
+                played: std::array::from_fn(|_| noise.spectrum(FRAMES + TAPS)),
+                weights: (0..FRAMES)
+                    .map(|_| f32::midpoint(noise.next(), 1.0))
+                    .collect(),
+                target: noise.spectrum(FRAMES),
+            }
+        }
+
+        fn window(&self) -> Window {
+            let mut window = Window::new();
+            window.load(
+                std::array::from_fn(|channel| self.played[channel].as_slice()),
+                FRAMES,
+            );
+            window
+        }
+
+        fn line(&self, unknown: usize) -> impl Iterator<Item = Complex64> {
+            let lag = TAPS - 1 - unknown % TAPS;
+            self.played[unknown / TAPS][lag..lag + FRAMES]
+                .iter()
+                .map(|value| Complex64::new(f64::from(value.re), f64::from(value.im)))
+        }
+
+        fn gram(&self, row: usize, column: usize) -> Complex64 {
+            self.line(row)
+                .zip(self.line(column))
+                .zip(&self.weights)
+                .map(|((left, right), weight)| left.conj() * right * f64::from(*weight))
+                .sum()
+        }
+
+        fn tap(&self, unknown: usize) -> (Complex64, f64) {
+            let targets = self
+                .target
+                .iter()
+                .map(|value| Complex64::new(f64::from(value.re), f64::from(value.im)));
+            let sum = self
+                .line(unknown)
+                .zip(targets)
+                .map(|(left, right)| left.conj() * right)
+                .sum();
+            let played: f64 = self.line(unknown).map(|value| value.norm_sqr()).sum();
+            let wanted: f64 = self
+                .target
+                .iter()
+                .map(|value| f64::from(value.norm_sqr()))
+                .sum();
+            (sum, (played * wanted).sqrt())
+        }
+    }
+
+    #[test]
+    fn sums_the_covariance_in_f32_closer_to_the_exact_sums_than_the_ridge() {
+        let fit = Fit::new();
+        let mut gram = vec![Complex64::default(); UNKNOWNS * UNKNOWNS];
+
+        fit.window().covariance(&fit.weights, &mut gram);
+
+        let diagonal: Vec<f64> = (0..UNKNOWNS)
+            .map(|index| fit.gram(index, index).re)
+            .collect();
+        let worst = (0..UNKNOWNS * UNKNOWNS)
+            .map(|cell| {
+                let (row, column) = (cell / UNKNOWNS, cell % UNKNOWNS);
+                let error = libm::sqrt((gram[cell] - fit.gram(row, column)).norm_sqr());
+                error / (diagonal[row] * diagonal[column]).sqrt()
+            })
+            .fold(0.0, f64::max);
+        assert!(worst < RIDGE, "a sum is off by {worst:e} of its bound");
+    }
+
+    #[test]
+    fn sums_the_correlation_in_f32_closer_to_the_exact_sums_than_the_ridge() {
+        let fit = Fit::new();
+        let mut target = Parts::default();
+        target.load(&fit.target, FRAMES);
+        let mut taps = vec![Complex64::default(); UNKNOWNS];
+
+        fit.window().correlation(&target, &mut taps);
+
+        let worst = (0..UNKNOWNS)
+            .map(|unknown| {
+                let (exact, bound) = fit.tap(unknown);
+                libm::sqrt((taps[unknown] - exact).norm_sqr()) / bound
+            })
+            .fold(0.0, f64::max);
+        assert!(worst < RIDGE, "a sum is off by {worst:e} of its bound");
+    }
 }
