@@ -9,6 +9,9 @@ mod store;
 
 pub use area::StorageFault;
 pub(crate) use area::{TakeArea, TakeAreas};
+pub(crate) use clean::{
+    CleanedRun, clean_run_later, next_uncleaned_run, publish_cleaned, stage_cleaned,
+};
 pub(crate) use landing::{HEAD_FRAMES, Layer, find_shift};
 pub(crate) use manifest::{
     ManifestPlayed, ManifestRun, RunTap, TakeManifest, has_left_takes, holds_take, recover_takes,

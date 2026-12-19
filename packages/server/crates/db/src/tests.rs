@@ -343,6 +343,7 @@ fn keeps_the_runs_sung_on_the_speaker_with_the_pieces_and_drops_them_with_the_re
     let run = RecordingRun {
         piece: piece("sung"),
         played_blob_id: "played".to_owned(),
+        cleaned: false,
     };
 
     let writer = crate::Writer::open(&path).unwrap();
@@ -350,10 +351,24 @@ fn keeps_the_runs_sung_on_the_speaker_with_the_pieces_and_drops_them_with_the_re
         .replace_recording_pieces(1, (&[piece("cut")], std::slice::from_ref(&run)), true)
         .unwrap();
     let reader = crate::Reader::open(&path).unwrap();
-    assert_eq!(reader.recording_runs(1).unwrap(), [run]);
+    assert_eq!(
+        reader.recording_runs(1).unwrap(),
+        std::slice::from_ref(&run)
+    );
+    assert_eq!(reader.uncleaned_recordings().unwrap(), [(1, 1)]);
     let mut blob_ids = reader.referenced_blob_ids().unwrap();
     blob_ids.sort();
     assert_eq!(blob_ids, ["cut", "played", "sung"]);
+
+    let cleaned = RecordingRun {
+        cleaned: true,
+        ..run
+    };
+    writer
+        .replace_recording_pieces(1, (&[piece("clean")], std::slice::from_ref(&cleaned)), true)
+        .unwrap();
+    assert_eq!(reader.recording_runs(1).unwrap(), [cleaned]);
+    assert_eq!(reader.uncleaned_recordings().unwrap(), []);
 
     writer.remove_recording(1, 1).unwrap();
     assert_eq!(reader.recording_runs(1).unwrap(), []);
