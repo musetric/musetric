@@ -154,6 +154,7 @@ mod tests {
                     tempo,
                     transpose: 0,
                     octave: 0,
+                    gain_db: 0.0,
                     track: STEM_COUNT,
                     frame_count: SONG_FRAMES,
                 };

@@ -148,6 +148,7 @@ export const createScriptedHost = (
       tempo: 1,
       transpose: 0,
       octave: 0,
+      gainDb: 0,
     });
   };
 

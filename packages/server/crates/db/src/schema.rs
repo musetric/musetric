@@ -188,4 +188,9 @@ const V001_INITIAL: Migration = &[
     INSERT_PROCESSING,
 ];
 
-pub const MIGRATIONS: &[Migration] = &[V001_INITIAL];
+const ADD_RECORDING_PIECE_GAIN: &str =
+    "ALTER TABLE RecordingPiece ADD COLUMN gainDb REAL NOT NULL DEFAULT 0;";
+
+const V002_RECORDING_PIECE_GAIN: Migration = &[ADD_RECORDING_PIECE_GAIN];
+
+pub const MIGRATIONS: &[Migration] = &[V001_INITIAL, V002_RECORDING_PIECE_GAIN];

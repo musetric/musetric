@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { createLoopTries } from '../loopTries.worker.js';
 import { type HeldTake } from '../takePages.worker.js';
 
-const start = { takeId: 'first', tempo: 0.5, transpose: 3, octave: -1 };
+const start = {
+  takeId: 'first',
+  tempo: 0.5,
+  transpose: 3,
+  octave: -1,
+  gainDb: 0,
+};
 
 const readAll = (take: HeldTake) => ({
   ...take.runs[0],

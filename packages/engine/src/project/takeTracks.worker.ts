@@ -94,6 +94,7 @@ export const createTakeTracks = (options: TakeTracksOptions): TakeTracks => {
         tempo: take.source.tempo,
         transpose: take.source.transpose,
         octave: take.source.octave,
+        gainDb: take.source.gainDb,
         sounding: sounding.includes(take),
       })),
     pageLimit: () =>

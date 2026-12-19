@@ -39,6 +39,7 @@ export const createHostedTakes = (
         tempo: start.tempo,
         transpose: start.transpose,
         octave: start.octave,
+        gainDb: start.gainDb,
         runs: pages.runs(),
         read: pages.read,
       });

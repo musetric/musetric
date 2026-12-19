@@ -182,6 +182,7 @@ export const mountTracks = (
     tempo: piece.tempo,
     transpose: piece.transpose,
     octave: piece.octave,
+    gainDb: 0,
     frameCount: piece.samples.length,
     pageStarts: [0],
     sounding: true,

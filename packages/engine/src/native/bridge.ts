@@ -217,6 +217,7 @@ export type NativeTake = NativeLayout & {
   tempo: number;
   transpose: number;
   octave: number;
+  gainDb: number;
   sounding: boolean;
 };
 

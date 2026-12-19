@@ -23,6 +23,7 @@ pub(super) struct TakeStartMessage {
     tempo: f64,
     transpose: i64,
     octave: i64,
+    gain_db: f64,
 }
 
 impl TakeStartMessage {
@@ -33,6 +34,7 @@ impl TakeStartMessage {
             tempo: self.tempo,
             transpose: self.transpose,
             octave: self.octave,
+            gain_db: self.gain_db,
         };
         let start = TakeStart {
             take_id: self.take_id,

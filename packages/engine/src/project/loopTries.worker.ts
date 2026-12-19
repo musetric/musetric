@@ -26,6 +26,7 @@ const heldTry = (draft: LoopTryDraft): HeldTake => ({
   tempo: draft.tempo,
   transpose: draft.transpose,
   octave: draft.octave,
+  gainDb: draft.gainDb,
   runs: [
     { startFrame: draft.startFrame, frameCount: draft.frameCount, shift: 0 },
   ],
@@ -111,6 +112,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
         tempo: start.tempo,
         transpose: start.transpose,
         octave: start.octave,
+        gainDb: start.gainDb,
         startFrame: 0,
         samples: new Float32Array(0),
         frameCount: 0,
@@ -188,6 +190,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
             tempo: draft.tempo,
             transpose: draft.transpose,
             octave: draft.octave,
+            gainDb: draft.gainDb,
             sampleRate: target.sampleRate,
             frameCount: target.frameCount,
             samples: new File(

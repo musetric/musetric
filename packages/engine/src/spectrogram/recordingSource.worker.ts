@@ -2,7 +2,10 @@ import {
   createMappedSource,
   type SpectrogramSource,
 } from '@musetric/spectrogram';
-import { toRecordingSegments } from '../player/recordingPieces.cross.js';
+import {
+  pieceGain,
+  toRecordingSegments,
+} from '../player/recordingPieces.cross.js';
 import { crossRuns } from './crossedRuns.worker.js';
 import {
   type SpectrogramTake,
@@ -54,15 +57,19 @@ type SilentEdges = {
 
 type ForEachRun = SpectrogramSource['forEachRun'];
 
-const taperEdges =
-  (forEachRun: ForEachRun, edges: () => SilentEdges): ForEachRun =>
+const gainAndTaper =
+  (
+    forEachRun: ForEachRun,
+    gain: number,
+    edges: () => SilentEdges,
+  ): ForEachRun =>
   (from, count, run) => {
     const { start, end } = edges();
     forEachRun(from, count, (samples, samplesStart, offset, runCount) => {
       const first = from + offset;
       const nearStart = start !== undefined && first < start + taperFrames;
       const nearEnd = end !== undefined && first + runCount > end - taperFrames;
-      if (!samples || !(nearStart || nearEnd)) {
+      if (!samples || (gain === 1 && !(nearStart || nearEnd))) {
         run(samples, samplesStart, offset, runCount);
         return;
       }
@@ -71,7 +78,8 @@ const taperEdges =
         const frame = first + index;
         const rising = start === undefined ? 1 : taper(frame - start);
         const falling = end === undefined ? 1 : taper(end - 1 - frame);
-        tapered[index] = samples[samplesStart + index] * rising * falling;
+        tapered[index] =
+          samples[samplesStart + index] * gain * rising * falling;
       }
       run(tapered, 0, offset, runCount);
     });
@@ -184,7 +192,7 @@ export const createRecordingSource = (): RecordingSource => {
             rawStartFrame,
             tempo: piece.tempo,
             transpose: piece.transpose + 12 * piece.octave,
-            forEachRun: taperEdges(forEachRun, () => ({
+            forEachRun: gainAndTaper(forEachRun, pieceGain(piece), () => ({
               start,
               end: live ? tail?.written : end,
             })),

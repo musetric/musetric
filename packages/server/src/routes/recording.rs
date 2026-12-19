@@ -309,14 +309,19 @@ async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
         .iter()
         .map(|sample| f32::from_le_bytes(*sample))
         .collect();
+    let format = TakeFormat {
+        sample_rate: read_number(form, "sampleRate")?,
+        frame_count: read_number(form, "frameCount")?,
+        tempo: read_number(form, "tempo")?,
+        transpose: read_number(form, "transpose")?,
+        octave: read_number(form, "octave")?,
+        gain_db: read_number(form, "gainDb")?,
+    };
+    if !format.is_valid() {
+        return Err(Failure::Invalid(INVALID_TAKE.to_owned()));
+    }
     Ok(InsertedTake {
-        format: TakeFormat {
-            sample_rate: read_number(form, "sampleRate")?,
-            frame_count: read_number(form, "frameCount")?,
-            tempo: read_number(form, "tempo")?,
-            transpose: read_number(form, "transpose")?,
-            octave: read_number(form, "octave")?,
-        },
+        format,
         start_frame: read_number(form, "startFrame")?,
         samples,
     })

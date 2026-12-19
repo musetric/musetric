@@ -104,6 +104,7 @@ export namespace insertTake {
       tempo: z.number(),
       transpose: z.number(),
       octave: z.number(),
+      gainDb: z.number(),
       sampleRate: z.number(),
       frameCount: z.number(),
       samples: z.file(),

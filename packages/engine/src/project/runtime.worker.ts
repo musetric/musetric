@@ -240,6 +240,7 @@ export const createProjectWorkerRuntime = (
           tempo: message.tempo,
           transpose: message.transpose,
           octave: message.octave,
+          gainDb: message.gainDb,
           port: message.port,
         },
         (chunk, take) => {

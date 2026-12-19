@@ -6,7 +6,7 @@ use std::{
 };
 
 use musetric_db::{BoxedError, RecordingAudio, RecordingLayer, RecordingPiece, blob_path};
-use musetric_dsp::{gap::Gap, peaks::WAVE_PEAK_COUNT};
+use musetric_dsp::{gap::Gap, mix::decibels_to_gain, peaks::WAVE_PEAK_COUNT};
 use tokio::{
     fs::{File, OpenOptions},
     io::{AsyncSeekExt, AsyncWriteExt},
@@ -148,6 +148,7 @@ pub(crate) struct Session {
     tempo: f64,
     transpose: i64,
     octave: i64,
+    gain_db: f64,
     area: TakeArea,
     storage: Arc<Storage>,
     blobs_path: PathBuf,
@@ -188,6 +189,7 @@ impl Session {
             tempo: format.tempo,
             transpose: format.transpose,
             octave: format.octave,
+            gain_db: format.gain_db,
             area,
             storage: Arc::clone(storage),
             blobs_path: storage.blobs_path.clone(),
@@ -390,6 +392,7 @@ impl Session {
             tempo: self.tempo,
             transpose: self.transpose,
             octave: self.octave,
+            gain_db: self.gain_db,
             runs: self
                 .runs
                 .iter()
@@ -419,6 +422,7 @@ impl Session {
             return Ok(None);
         }
         let run = self.runs.len();
+        let gain = decibels_to_gain(self.gain_db);
         let step = frames_per_peak(self.song_frame_count);
         let mut touched: Option<(usize, usize)> = None;
         for (index, sample) in samples.iter().enumerate() {
@@ -428,7 +432,7 @@ impl Session {
             if peak >= WAVE_PEAK_COUNT {
                 break;
             }
-            let value = sample_value(to_pcm(*sample));
+            let value = sample_value(to_pcm(*sample), gain);
             self.live_peaks
                 .entry(peak)
                 .and_modify(|live| live.add(value, run))
@@ -525,6 +529,7 @@ impl Session {
                     tempo: self.tempo,
                     transpose: self.transpose,
                     octave: self.octave,
+                    gain_db: self.gain_db,
                 },
                 blob: run.blob,
             });

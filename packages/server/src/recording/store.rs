@@ -3,7 +3,7 @@ use std::{collections::HashMap, io, path::Path, sync::Arc};
 use musetric_db::{
     BoxedError, Recording, RecordingAudio, RecordingLayer, RecordingPiece, blob_path,
 };
-use musetric_dsp::peaks::WAVE_PEAK_COUNT;
+use musetric_dsp::{mix::decibels_to_gain, peaks::WAVE_PEAK_COUNT};
 use tokio::fs::{
     create_dir_all, metadata, read as read_file, rename, try_exists, write as write_file,
 };
@@ -38,11 +38,16 @@ pub struct TakeFormat {
     pub tempo: f64,
     pub transpose: i64,
     pub octave: i64,
+    pub gain_db: f64,
 }
 
 impl TakeFormat {
     pub(crate) fn is_valid(&self) -> bool {
-        self.sample_rate > 0 && self.frame_count >= 0 && self.tempo.is_finite() && self.tempo > 0.0
+        self.sample_rate > 0
+            && self.frame_count >= 0
+            && self.tempo.is_finite()
+            && self.tempo > 0.0
+            && self.gain_db.is_finite()
     }
 }
 
@@ -266,8 +271,9 @@ fn song_span(frame_count: usize, piece: &RecordingPiece) -> (usize, usize) {
     clippy::float_cmp,
     reason = "frame positions stay far below 2^53 and are clamped to the song before indexing; only a piece at exactly the original tempo maps every frame to itself"
 )]
-fn place(samples: &mut [i16], piece: &RecordingPiece, source: &[i16]) {
+fn place(samples: &mut [f32], piece: &RecordingPiece, source: &[i16]) {
     let (first, last) = song_span(samples.len(), piece);
+    let gain = decibels_to_gain(piece.gain_db);
     if piece.tempo == 1.0 {
         let skip =
             usize::try_from(piece.song_start_frame.min(0).unsigned_abs()).unwrap_or(usize::MAX);
@@ -275,7 +281,12 @@ fn place(samples: &mut [i16], piece: &RecordingPiece, source: &[i16]) {
             .saturating_sub(first)
             .min(source.len().saturating_sub(skip));
         if count > 0 {
-            samples[first..first + count].copy_from_slice(&source[skip..skip + count]);
+            for (sample, value) in samples[first..first + count]
+                .iter_mut()
+                .zip(&source[skip..skip + count])
+            {
+                *sample = sample_value(*value, gain);
+            }
         }
         return;
     }
@@ -283,13 +294,13 @@ fn place(samples: &mut [i16], piece: &RecordingPiece, source: &[i16]) {
     for (offset, sample) in samples.iter_mut().enumerate().take(last).skip(first) {
         let recorded = ((offset as f64 - start) / piece.tempo).round() as usize;
         if let Some(value) = source.get(recorded) {
-            *sample = *value;
+            *sample = sample_value(*value, gain);
         }
     }
 }
 
-fn render(frame_count: i64, layers: &[&RecordingPiece], pcm: &PcmCache) -> Vec<i16> {
-    let mut samples = vec![0_i16; usize::try_from(frame_count).unwrap_or(0)];
+fn render(frame_count: i64, layers: &[&RecordingPiece], pcm: &PcmCache) -> Vec<f32> {
+    let mut samples = vec![0.0_f32; usize::try_from(frame_count).unwrap_or(0)];
     for piece in layers {
         if let Some(source) = pcm.get(&piece.blob_id) {
             place(&mut samples, piece, source);
@@ -302,7 +313,7 @@ async fn compose(
     storage: &Arc<Storage>,
     layers: &[&RecordingPiece],
     frame_count: i64,
-) -> Result<Vec<i16>, BoxedError> {
+) -> Result<Vec<f32>, BoxedError> {
     let blob_ids = layers.iter().map(|piece| piece.blob_id.clone()).collect();
     let pcm = load_pcm(storage, blob_ids).await?;
     Ok(render(frame_count, layers, &pcm))
@@ -367,12 +378,12 @@ pub(crate) fn peak_index(frame: f64, frames_per_peak: f64) -> usize {
     (frame / frames_per_peak).floor().max(0.0) as usize
 }
 
-pub(crate) fn sample_value(sample: i16) -> f32 {
+pub(crate) fn sample_value(sample: i16, gain: f64) -> f32 {
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the TypeScript recorder stores peaks in a Float32Array"
     )]
-    let value = (f64::from(sample) / FULL_SCALE) as f32;
+    let value = (f64::from(sample) / FULL_SCALE * gain) as f32;
     value
 }
 
@@ -393,7 +404,7 @@ fn peak_start(index: usize, frames_per_peak: f64) -> usize {
     frame
 }
 
-fn measure_peaks(samples: &[i16], layers: &[&RecordingPiece]) -> Vec<f32> {
+fn measure_peaks(samples: &[f32], layers: &[&RecordingPiece]) -> Vec<f32> {
     let step = frames_per_peak(i64::try_from(samples.len()).unwrap_or(i64::MAX));
     let spans: Vec<(usize, usize)> = layers
         .iter()
@@ -413,14 +424,14 @@ fn measure_peaks(samples: &[i16], layers: &[&RecordingPiece]) -> Vec<f32> {
         {
             continue;
         }
-        let mut low = i16::MAX;
-        let mut high = i16::MIN;
+        let mut low = f32::INFINITY;
+        let mut high = f32::NEG_INFINITY;
         for &sample in &samples[start..end] {
             low = low.min(sample);
             high = high.max(sample);
         }
-        peaks[index * 2] = sample_value(low);
-        peaks[index * 2 + 1] = sample_value(high);
+        peaks[index * 2] = low;
+        peaks[index * 2 + 1] = high;
     }
     peaks
 }
@@ -564,6 +575,7 @@ async fn assemble_take(
             tempo: plan.tempo,
             transpose: plan.transpose,
             octave: plan.octave,
+            gain_db: plan.gain_db,
         });
         blobs.push(blob);
     }
@@ -644,6 +656,7 @@ async fn store_take(
             tempo: plan.tempo,
             transpose: plan.transpose,
             octave: plan.octave,
+            gain_db: plan.gain_db,
         });
     }
     let (take_blobs, take_pieces) = assemble_take(storage, take, sample_rate, &below).await?;
@@ -703,6 +716,7 @@ mod tests {
             tempo,
             transpose: 0,
             octave: 0,
+            gain_db: 0.0,
         }
     }
 
@@ -721,7 +735,7 @@ mod tests {
         clippy::cast_precision_loss,
         reason = "frame positions stay far below 2^53"
     )]
-    fn measure_every_frame(samples: &[i16]) -> Vec<f32> {
+    fn measure_every_frame(samples: &[f32]) -> Vec<f32> {
         let step = frames_per_peak(i64::try_from(samples.len()).unwrap_or(i64::MAX));
         let mut peaks = vec![0.0_f32; WAVE_PEAK_COUNT * 2];
         let mut last_index = None;
@@ -730,7 +744,7 @@ mod tests {
             if index >= WAVE_PEAK_COUNT {
                 break;
             }
-            let value = sample_value(*sample);
+            let value = *sample;
             let base = index * 2;
             if last_index != Some(index) {
                 peaks[base] = value;
@@ -757,6 +771,7 @@ mod tests {
             tempo: 1.0,
             transpose: 0,
             octave: 0,
+            gain_db: 0.0,
         };
         let fresh = RecordingPiece {
             blob_id: "fresh".to_owned(),
@@ -766,13 +781,18 @@ mod tests {
             tempo: 1.0,
             transpose: 0,
             octave: 0,
+            gain_db: 0.0,
         };
         let mut pcm = PcmCache::new();
         pcm.insert("base".to_owned(), vec![1; 6]);
         pcm.insert("fresh".to_owned(), vec![9; 2]);
 
-        assert_eq!(render(8, &[&base], &pcm), [1, 1, 1, 1, 1, 1, 0, 0]);
-        assert_eq!(render(8, &[&base, &fresh], &pcm), [1, 1, 9, 9, 1, 1, 0, 0]);
+        let drawn = |samples: [i16; 8]| samples.map(|sample| sample_value(sample, 1.0));
+        assert_eq!(render(8, &[&base], &pcm), drawn([1, 1, 1, 1, 1, 1, 0, 0]));
+        assert_eq!(
+            render(8, &[&base, &fresh], &pcm),
+            drawn([1, 1, 9, 9, 1, 1, 0, 0])
+        );
     }
 
     #[test]
@@ -799,8 +819,8 @@ mod tests {
                 bits(&measure_every_frame(&samples))
             );
             assert_eq!(
-                bits(&measure_peaks(&vec![0; frame_count], &[])),
-                bits(&measure_every_frame(&vec![0; frame_count]))
+                bits(&measure_peaks(&vec![0.0; frame_count], &[])),
+                bits(&measure_every_frame(&vec![0.0; frame_count]))
             );
         }
     }

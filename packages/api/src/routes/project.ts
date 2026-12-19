@@ -180,6 +180,7 @@ export namespace realtime {
         tempo: number;
         transpose: number;
         octave: number;
+        gainDb: number;
       }
     | {
         type: 'recording.peaksChanged';

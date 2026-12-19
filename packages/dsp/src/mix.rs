@@ -7,10 +7,18 @@ pub fn limit_peak(mixed: &mut [f32]) {
     if peak <= PEAK_CEILING {
         return;
     }
-    let scale = PEAK_CEILING / peak;
-    for value in mixed {
-        *value *= scale;
+    amplify(mixed, PEAK_CEILING / peak);
+}
+
+pub fn amplify(samples: &mut [f32], gain: f32) {
+    for sample in samples {
+        *sample *= gain;
     }
+}
+
+#[must_use]
+pub fn decibels_to_gain(decibels: f64) -> f64 {
+    libm::pow(10.0, decibels / 20.0)
 }
 
 pub fn add_gained(target: &mut [f32], source: &[f32], gain: f32) {

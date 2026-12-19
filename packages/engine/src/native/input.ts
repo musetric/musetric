@@ -23,7 +23,7 @@ const hostTake = (
   project: EngineProject,
 ): HostedTake => {
   const { takeId, projectId, recordingId, sampleRate } = take;
-  const { tempo, transpose, octave } = take;
+  const { tempo, transpose, octave, gainDb } = take;
   if (recordingId === undefined) {
     throw new Error('The project has no active recording');
   }
@@ -35,7 +35,15 @@ const hostTake = (
       ended.resolve();
     }
   });
-  const start = { takeId, projectId, sampleRate, tempo, transpose, octave };
+  const start = {
+    takeId,
+    projectId,
+    sampleRate,
+    tempo,
+    transpose,
+    octave,
+    gainDb,
+  };
   project.followHostedTake(start);
   return {
     ended: ended.promise,
@@ -57,7 +65,7 @@ const hostLoopTry = (
   take: TakeStart,
   project: EngineProject,
 ): HostedTake => {
-  const { takeId, projectId, tempo, transpose, octave } = take;
+  const { takeId, projectId, tempo, transpose, octave, gainDb } = take;
   const ended = createControlledPromise<void>();
 
   const readSung = async (startFrame: number) => {
@@ -84,7 +92,14 @@ const hostLoopTry = (
       ended.resolve();
     });
   });
-  project.followHostedLoopTry({ takeId, projectId, tempo, transpose, octave });
+  project.followHostedLoopTry({
+    takeId,
+    projectId,
+    tempo,
+    transpose,
+    octave,
+    gainDb,
+  });
   return {
     ended: ended.promise,
     start: async (words) => bridge.startLoopTry(words, projectId, takeId),
