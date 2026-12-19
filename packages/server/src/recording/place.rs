@@ -6,7 +6,7 @@ use super::{
     clean::stretches,
     plan::{PlannedPiece, plan_take},
     store::{read_pcm, write_samples},
-    swap::SAME_FRAMES,
+    swap::{SAME_FRAMES, Swap},
 };
 use crate::{
     blobs::{StagedBlob, stage_blob},
@@ -25,14 +25,27 @@ struct Place {
     count: usize,
 }
 
-fn places(plan: &[PlannedPiece], piece: &RecordingPiece, run: &RecordingPiece) -> Vec<Place> {
+enum Way {
+    Placed(Vec<Place>),
+    Searched,
+}
+
+fn way_for(plan: &[PlannedPiece], piece: &RecordingPiece, run: &RecordingPiece) -> Option<Way> {
+    if piece.layer != RecordingLayer::Fresh {
+        return None;
+    }
     let Some(planned) = plan.iter().find(|planned| {
         planned.song_start_frame == piece.song_start_frame
             && planned.frame_count == piece.frame_count
             && planned.tempo.to_bits() == piece.tempo.to_bits()
     }) else {
-        return Vec::new();
+        return Some(Way::Searched);
     };
+    let at = places(planned, run);
+    (!at.is_empty()).then_some(Way::Placed(at))
+}
+
+fn places(planned: &PlannedPiece, run: &RecordingPiece) -> Vec<Place> {
     let mut at = 0;
     let mut found = Vec::new();
     for source in &planned.sources {
@@ -80,6 +93,18 @@ impl Placed<'_> {
         }
         (put != samples).then_some(put)
     }
+
+    fn put(&self, way: &Way, piece: &RecordingPiece, samples: &[i16]) -> Option<Vec<i16>> {
+        match way {
+            Way::Placed(at) => self.put_into(at, samples),
+            Way::Searched => Swap {
+                run: self.run,
+                from: self.from,
+                to: self.to,
+            }
+            .put_into(piece, samples),
+        }
+    }
 }
 
 pub(super) async fn place_pieces(
@@ -92,17 +117,16 @@ pub(super) async fn place_pieces(
     let mut next = Vec::with_capacity(pieces.len());
     let mut blobs = Vec::new();
     for piece in pieces {
-        let at = if piece.layer == RecordingLayer::Fresh {
-            places(&plan, piece, placed.run)
-        } else {
-            Vec::new()
-        };
-        let samples = if at.is_empty() {
-            None
-        } else {
+        let way = way_for(&plan, piece, placed.run);
+        let samples = if way.is_some() {
             read_pcm(&blob_path(&storage.blobs_path, &piece.blob_id)).await?
+        } else {
+            None
         };
-        let Some(put) = samples.and_then(|held| placed.put_into(&at, &held)) else {
+        let found = way
+            .zip(samples)
+            .and_then(|(chosen, held)| placed.put(&chosen, piece, &held));
+        let Some(put) = found else {
             next.push(piece.clone());
             continue;
         };
@@ -121,7 +145,7 @@ pub(super) async fn place_pieces(
 mod tests {
     use musetric_db::{RecordingLayer, RecordingPiece};
 
-    use super::{Placed, places};
+    use super::{Placed, Way, way_for};
     use crate::recording::plan::plan_take;
 
     fn run(blob_id: &str, song_start_frame: i64, frame_count: i64) -> RecordingPiece {
@@ -171,7 +195,11 @@ mod tests {
         };
 
         let put = placed
-            .put_into(&places(&plan, &shown, &first), &held)
+            .put(
+                &way_for(&plan, &shown, &first).expect("the run should lie in the piece"),
+                &shown,
+                &held,
+            )
             .expect("the first run should go back");
 
         assert_eq!(put[..500], first_cleaned[..500]);
@@ -194,11 +222,40 @@ mod tests {
         };
 
         let put = placed
-            .put_into(&places(&plan, &shown, &first), &held)
+            .put(
+                &way_for(&plan, &shown, &first).expect("the run should lie in the piece"),
+                &shown,
+                &held,
+            )
             .expect("the run should go back");
 
         assert_eq!(put[..300], cleaned[..300]);
         assert_eq!(put[300..340], held[300..340]);
         assert_eq!(put[340..], cleaned[340..]);
+    }
+
+    #[test]
+    fn searches_the_run_in_a_piece_the_kept_runs_do_not_plan() {
+        let kept = run("kept", 0, 1_000);
+        let plan = plan_take(std::slice::from_ref(&kept));
+        let shown = run("shown", 0, 1_500);
+        let cleaned = sound(1_000, 0..0, 1);
+        let lost: Vec<i16> = sound(500, 0..0, -1);
+        let held: Vec<i16> = cleaned.iter().chain(&lost).copied().collect();
+        let voice = vec![3_i16; 1_000];
+        let placed = Placed {
+            run: &kept,
+            from: &cleaned,
+            to: &voice,
+        };
+
+        let way = way_for(&plan, &shown, &kept).expect("the piece should be searched");
+        assert!(matches!(way, Way::Searched));
+        let put = placed
+            .put(&way, &shown, &held)
+            .expect("the voice should be found by the search");
+
+        assert_eq!(put[..1_000], voice[..]);
+        assert_eq!(put[1_000..], lost[..]);
     }
 }
