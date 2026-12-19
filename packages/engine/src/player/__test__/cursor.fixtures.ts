@@ -34,6 +34,7 @@ export type DrawnCursor = { atMs: number; frameIndex: number };
 
 export type CursorStage = {
   player: EnginePlayer;
+  playing: () => boolean;
   now: () => number;
   cursor: DrawnCursor[];
   spectrogram: DrawnCursor[];
@@ -124,11 +125,6 @@ export const createCursorStage = async (
         spectrogramPlayhead.followGap(gap);
       });
     },
-    onLead: (frames) => {
-      threads.post('page', 'worker', () => {
-        spectrogramPlayhead.lead(frames);
-      });
-    },
     onOutputBroke: noop,
     rebuildOutput: silent,
   });
@@ -184,7 +180,7 @@ export const createCursorStage = async (
       nextFrameMs += pageFrameMs;
       spectrogram.push({
         atMs: nowMs,
-        frameIndex: spectrogramPlayhead.readShownFrameIndex(),
+        frameIndex: spectrogramPlayhead.readFrameIndex(),
       });
     }
     if (pageRuns && (frameDue || blockedUntilMs === nowMs)) {
@@ -223,6 +219,7 @@ export const createCursorStage = async (
 
   return {
     player,
+    playing: () => isPlaying(store.get()),
     now: threads.now,
     cursor,
     spectrogram,

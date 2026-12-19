@@ -18,7 +18,7 @@ export const useSeekDrag = (
     const element = elementRef.current;
     if (!element || disabled) return;
 
-    const freeze = createInteractionFreeze(origin);
+    const freeze = createInteractionFreeze();
     const drag = createPointerDrag(element, (press) => {
       const { frameCount } = engine.store.get();
       if (!frameCount) return undefined;

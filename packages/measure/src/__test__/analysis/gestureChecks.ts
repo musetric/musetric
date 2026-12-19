@@ -1,11 +1,16 @@
 import { type GestureRun, type GestureView } from '../gestureRun.js';
-import { type GestureResult } from './gesture.js';
+import { type GestureResult, type GlideShape, glideStepMs } from './gesture.js';
 
 const round = (value: number) => Math.round(value * 10) / 10;
 
+export type GestureReference = {
+  framesPerPixel: number;
+  glide: GlideShape | undefined;
+};
+
 export type GestureCheck = (
   result: GestureResult,
-  framesPerPixel: number,
+  reference: GestureReference,
 ) => string | undefined;
 
 export const holds: GestureCheck = (result) =>
@@ -50,12 +55,11 @@ export const glides: GestureCheck = (result) =>
     : `glided for ${Math.round(result.glideMs)} ms`;
 
 const noPress = 'nothing was pressed while it glided';
-const stopAtOnceMs = 150;
-const soundAtOnceMs = 300;
-const glidesOnMs = 300;
-const meetWindowMs = 300;
-const leastMeetSpeed = 0.5;
-const mostMeetSpeed = 2.5;
+const switchAtOnceMs = 150;
+const glidePathShare = 0.03;
+const glideLengthShare = 0.1;
+const glideEndSoundMs = 150;
+const glideEndSoundSeconds = 0.01;
 
 const readGlideEnd = (run: GestureRun, pressedAt: number) => {
   const letGo = run.frames.find((frame) => frame.at > pressedAt && !frame.held);
@@ -66,25 +70,32 @@ const readGlideEnd = (run: GestureRun, pressedAt: number) => {
 const findSound = (run: GestureRun, pressedAt: number) =>
   run.sounds.find((sound) => sound.at >= pressedAt && sound.rate !== 0);
 
-export const stopsAtOnce: GestureCheck = (result) => {
-  const { run } = result;
-  const { pressedAt } = run;
-  if (pressedAt === undefined) {
-    return noPress;
-  }
-  const stopped = run.frames.find(
-    (frame) => frame.at >= pressedAt && !frame.playing,
-  );
-  if (!stopped) {
-    return 'the song did not stop';
-  }
-  if (stopped.at - pressedAt > stopAtOnceMs) {
-    return `stopped ${round(stopped.at - pressedAt)} ms after the press`;
-  }
-  return run.frames.some((frame) => frame.at > stopped.at && frame.playing)
-    ? 'the song played again'
-    : undefined;
-};
+const showPlaying = (playing: boolean) => (playing ? 'playing' : 'stopped');
+
+export const switchesAtOnce =
+  (playing: boolean): GestureCheck =>
+  (result) => {
+    const { run } = result;
+    const { pressedAt } = run;
+    if (pressedAt === undefined) {
+      return noPress;
+    }
+    const shown = showPlaying(playing);
+    const switched = run.frames.find(
+      (frame) => frame.at >= pressedAt && frame.playing === playing,
+    );
+    if (!switched) {
+      return `the song was never shown ${shown}`;
+    }
+    if (switched.at - pressedAt > switchAtOnceMs) {
+      return `showed ${shown} ${round(switched.at - pressedAt)} ms after the press`;
+    }
+    return run.frames.some(
+      (frame) => frame.at > switched.at && frame.playing !== playing,
+    )
+      ? `the song was shown ${showPlaying(!playing)} again`
+      : undefined;
+  };
 
 export const staysSilent: GestureCheck = (result) => {
   const { run } = result;
@@ -98,38 +109,31 @@ export const staysSilent: GestureCheck = (result) => {
     : undefined;
 };
 
-export const soundsAtOnce: GestureCheck = (result) => {
-  const { run } = result;
-  const { pressedAt } = run;
-  if (pressedAt === undefined) {
-    return noPress;
+export const glidesAsUnpressed: GestureCheck = (result, reference) => {
+  const { glide } = result;
+  const unpressed = reference.glide;
+  if (!glide) {
+    return 'the spectrogram did not glide';
   }
-  const sound = findSound(run, pressedAt);
-  if (!sound) {
-    return 'nothing sounded';
+  if (!unpressed) {
+    return 'no glide without a press to compare';
   }
-  return sound.at - pressedAt <= soundAtOnceMs
+  const steps = Math.min(glide.path.length, unpressed.path.length) - 1;
+  const off = glide.path
+    .slice(0, Math.max(0, steps))
+    .findIndex(
+      (moved, index) =>
+        Math.abs(moved - unpressed.path[index]) >
+        glidePathShare * unpressed.length,
+    );
+  if (off >= 0) {
+    const share = (glide.path[off] - unpressed.path[off]) / unpressed.length;
+    return `${(off + 1) * glideStepMs} ms after the release the view was ${round(share * 100)} % of the glide off its way without a press`;
+  }
+  const share = glide.length / unpressed.length;
+  return Math.abs(share - 1) <= glideLengthShare
     ? undefined
-    : `sounded ${round(sound.at - pressedAt)} ms after the press`;
-};
-
-export const glidesOn: GestureCheck = (result) => {
-  const { run } = result;
-  const { pressedAt } = run;
-  if (pressedAt === undefined) {
-    return noPress;
-  }
-  const after = run.frames.filter((frame) => frame.at >= pressedAt);
-  const lastMove = after.findLast(
-    (frame, index) =>
-      index > 0 &&
-      frame.held &&
-      frame.frameIndex !== after[index - 1].frameIndex,
-  );
-  const glidedMs = lastMove ? lastMove.at - pressedAt : 0;
-  return glidedMs >= glidesOnMs
-    ? undefined
-    : `glided ${round(glidedMs)} ms after the press`;
+    : `glided ${Math.round(share * 100)} % as far as without a press`;
 };
 
 export const standsWhereGlideStops: GestureCheck = (result) => {
@@ -155,34 +159,31 @@ export const standsWhereGlideStops: GestureCheck = (result) => {
     : undefined;
 };
 
-export const meetsSound: GestureCheck = (result) => {
+export const soundsWhereGlideStops: GestureCheck = (result) => {
   const { run } = result;
   const { pressedAt, sampleRate } = run;
   if (pressedAt === undefined) {
     return noPress;
   }
   const end = readGlideEnd(run, pressedAt);
-  const rate = run.sounds.findLast((sound) => sound.rate !== 0)?.rate;
-  if (!end || rate === undefined) {
-    return 'the glide did not meet a sound';
+  if (!end) {
+    return 'the glide did not end';
   }
-  const met = run.frames.filter(
-    (frame) =>
-      frame.at >= end.lastHeld.at && frame.at <= end.letGo.at + meetWindowMs,
-  );
-  const speeds = met
-    .slice(1)
-    .map(
-      (frame, index) =>
-        ((frame.frameIndex - met[index].frameIndex) / sampleRate) *
-        (1000 / (frame.at - met[index].at)),
-    );
-  const off = speeds.find(
-    (speed) => speed < leastMeetSpeed * rate || speed > mostMeetSpeed * rate,
-  );
-  return off === undefined
+  const sound = findSound(run, pressedAt);
+  if (!sound) {
+    return 'nothing sounded';
+  }
+  const afterEnd = sound.at - end.lastHeld.at;
+  if (afterEnd < 0) {
+    return `sounded ${round(-afterEnd)} ms before the glide ended`;
+  }
+  if (afterEnd > glideEndSoundMs) {
+    return `sounded ${round(afterEnd)} ms after the glide ended`;
+  }
+  const from = (sound.frameIndex - end.lastHeld.frameIndex) / sampleRate;
+  return Math.abs(from) <= glideEndSoundSeconds
     ? undefined
-    : `the view moved at ${round(off)} times the song where the glide met it`;
+    : `sounded from ${round(from * 1000)} ms of song past where the glide stopped`;
 };
 
 const compareFrames = (
@@ -204,12 +205,12 @@ export const stands: GestureCheck = (result) => {
 
 export const movesByPicture =
   (share: number, tolerancePx: number): GestureCheck =>
-  (result, framesPerPixel) =>
+  (result, reference) =>
     compareFrames(
       result.run,
       result.movedFrames,
-      share * result.run.place.width * framesPerPixel,
-      tolerancePx * framesPerPixel,
+      share * result.run.place.width * reference.framesPerPixel,
+      tolerancePx * reference.framesPerPixel,
     );
 
 export const movesBySong =
@@ -305,8 +306,12 @@ export const getFramesPerPixel = (result: GestureResult) => {
 
 export const zoomsTime =
   (ratio: number): GestureCheck =>
-  (result, framesPerPixel) =>
-    compareZoom('time', framesPerPixel / getFramesPerPixel(result), ratio);
+  (result, reference) =>
+    compareZoom(
+      'time',
+      reference.framesPerPixel / getFramesPerPixel(result),
+      ratio,
+    );
 
 export const movesLine: GestureCheck = (result) => {
   const { before, after } = result.run;
