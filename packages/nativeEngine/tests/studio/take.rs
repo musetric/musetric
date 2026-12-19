@@ -871,8 +871,13 @@ fn records_on_while_the_page_answers() {
 #[test]
 fn names_the_place_of_the_frames_a_device_lost() {
     let session = record::<22>();
-    STAGE[22].skipped.store(4_800, SeqCst);
+    let microphone = session.studio.native.microphone();
     let written = session.shelf.frames();
+    STAGE[22].skipped.store(4_800, SeqCst);
+    let counted = wait_for("the count of the lost frames", || {
+        let counts = microphone.counts().expect("it counts");
+        (counts.losses.lost_frames > 0).then(|| session.shelf.frames())
+    });
     session.shelf.wait_for_frames(12_000);
     let flush = session.studio.send(PlayerCommandKind::FlushRecording, &[]);
     flush.expect("the take ends");
@@ -882,10 +887,10 @@ fn names_the_place_of_the_frames_a_device_lost() {
         panic!("one place, not {gaps:?}");
     };
     assert_eq!((gap.start_frame, gap.frames), (0, 4_800));
-    let from = written as u32;
+    let (from, to) = (written as u32, counted as u32);
     assert!(
-        (from..from + 9_600).contains(&gap.offset),
-        "lost from {from}, told at {}",
+        (from..=to).contains(&gap.offset),
+        "lost once {from} were kept, counted once {to} were, told at {}",
         gap.offset
     );
 }
