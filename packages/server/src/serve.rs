@@ -31,7 +31,10 @@ use crate::{
     frontend::Frontend,
     garbage::spawn_collector,
     publish::Publication,
-    realtime::{HostedTake, Rooms, ShownTake, TakeStart, recover_takes_as_cut, spawn_cleaning},
+    realtime::{
+        CleaningCounts, HostedTake, Rooms, ShownTake, TakeStart, recover_takes_as_cut,
+        spawn_cleaning,
+    },
     recording::TakeAreas,
     router::{RouterOptions, create_router},
     storage::Storage,
@@ -94,6 +97,11 @@ impl EmbeddedServer {
 
     pub fn follow_player(&self, busy: impl Fn() -> bool + Send + Sync + 'static) {
         self.rooms.cleaning().follow_player(Arc::new(busy));
+    }
+
+    #[must_use]
+    pub fn cleanings(&self) -> CleaningCounts {
+        self.rooms.cleaning().counts()
     }
 
     #[must_use]

@@ -119,6 +119,11 @@ export const measureCallSchema = z.discriminatedUnion('name', [
     plug: z.boolean(),
   }),
   z.strictObject({
+    name: z.literal('cleaning'),
+    projectId: idSchema,
+    seconds: z.number(),
+  }),
+  z.strictObject({
     name: z.literal('gesture'),
     startSeconds: z.number(),
     gesture: gestureSchema,

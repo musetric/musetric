@@ -41,7 +41,8 @@ export type MeasureCommand =
   | 'answers'
   | 'monitor'
   | 'voice'
-  | 'speaker';
+  | 'speaker'
+  | 'cleaning';
 
 export type MeasureRequest = {
   command: MeasureCommand;

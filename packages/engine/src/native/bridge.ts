@@ -10,6 +10,7 @@ import { type HostedTakeStart } from '../project/protocol.cross.js';
 import { type EngineRange } from '../protocol.cross.js';
 import { probeClockOffset, readEngineClockOffset } from './engineClock.js';
 import { createListeners } from './listeners.js';
+import { measuredSchema, type NativeMeasured } from './measured.js';
 import {
   createMonitoringBridge,
   monitoringLostSchema,
@@ -136,15 +137,6 @@ const planSchema = z.object({
   seconds: z.number(),
 });
 
-const measuredSchema = z.object({
-  output: z.string(),
-  underruns: z.number(),
-  allocations: z.number(),
-  callbackTimes: z.array(z.tuple([z.number(), z.number()])),
-  longestCallbackMicros: z.number().optional(),
-  takeFramesSent: z.number(),
-});
-
 export type NativeClock = z.infer<typeof clockSchema>;
 
 type NativeEngineWindow = Window & { musetricNativeEngine?: true };
@@ -200,8 +192,6 @@ export const readNativeEvent = (message: unknown): NativeEvent => {
         reason: `The page could not read what the native engine posted: ${parsed.error.message}`,
       };
 };
-
-export type NativeMeasured = z.infer<typeof measuredSchema>;
 
 export type NativeLayout = {
   frameCount: number;

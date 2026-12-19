@@ -65,6 +65,8 @@ pub struct Measured {
     #[cfg(feature = "measure")]
     pub longest_callback_micros: u32,
     pub take_frames: u64,
+    pub input_lost_frames: u64,
+    pub input_overruns: i32,
 }
 
 struct PageFailures(Arc<dyn Page>);
@@ -526,11 +528,14 @@ impl Native {
 
     pub fn measured(&self) -> Result<Measured, String> {
         let clock = self.shared.told.lock().map_err(|_| POISONED)?.clock;
+        let input = self.microphone.counts()?;
         Ok(Measured {
             output: self.describe_output(),
             underruns: clock.map_or(0, |found| found.xruns),
             allocations: clock.map_or(0, |found| found.allocations),
             take_frames: self.shared.take_frames.load(Ordering::Relaxed),
+            input_lost_frames: input.losses.lost_frames,
+            input_overruns: input.overruns,
             #[cfg(feature = "measure")]
             callback_times: self.times.read(),
             #[cfg(feature = "measure")]

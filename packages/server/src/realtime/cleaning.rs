@@ -1,9 +1,12 @@
 use std::{
     collections::HashSet,
-    sync::{Arc, Mutex, MutexGuard, Weak},
+    sync::{
+        Arc, Mutex, MutexGuard, Weak,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
-use musetric_db::Reader;
+use musetric_db::{BoxedError, Reader, RecordingRun};
 use tokio::{
     sync::{
         Mutex as TurnLock, MutexGuard as Turn,
@@ -23,11 +26,19 @@ use crate::{
 
 type Owner = (i64, i64);
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CleaningCounts {
+    pub started: u64,
+    pub done: u64,
+}
+
 #[derive(Default)]
 pub(crate) struct Cleaning {
     jobs: Mutex<Option<UnboundedSender<Owner>>>,
     turn: TurnLock<()>,
     player: Mutex<Option<PlayerBusy>>,
+    started: AtomicU64,
+    done: AtomicU64,
 }
 
 impl Cleaning {
@@ -52,6 +63,25 @@ impl Cleaning {
             .player
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(busy);
+    }
+
+    pub(crate) fn counts(&self) -> CleaningCounts {
+        CleaningCounts {
+            started: self.started.load(Ordering::Acquire),
+            done: self.done.load(Ordering::Acquire),
+        }
+    }
+
+    async fn clean(
+        &self,
+        storage: &Arc<Storage>,
+        recording_id: i64,
+        run: RecordingRun,
+    ) -> Result<CleanedRun, BoxedError> {
+        self.started.fetch_add(1, Ordering::AcqRel);
+        let cleaned = clean_run_later(storage, recording_id, run, self.workers()).await;
+        self.done.fetch_add(1, Ordering::AcqRel);
+        cleaned
     }
 
     fn workers(&self) -> CleaningWorkers {
@@ -103,8 +133,7 @@ async fn clean_recording(rooms: &Weak<Rooms>, storage: &Arc<Storage>, owner: Own
                 return;
             };
             let blob_id = run.piece.blob_id.clone();
-            let workers = host.cleaning().workers();
-            let Ok(cleaned) = clean_run_later(storage, owner.1, run, workers).await else {
+            let Ok(cleaned) = host.cleaning().clean(storage, owner.1, run).await else {
                 failed.insert(blob_id);
                 continue;
             };

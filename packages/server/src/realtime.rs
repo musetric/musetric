@@ -33,6 +33,7 @@ use crate::{
     storage::{Storage, read},
 };
 
+pub use cleaning::CleaningCounts;
 pub(crate) use cleaning::spawn_cleaning;
 pub(crate) use events::recording_item;
 pub use hosted::{HostedTake, ShownTake, TakeEnd, TakeKept, TakeState};

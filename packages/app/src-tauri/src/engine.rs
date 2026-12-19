@@ -546,8 +546,15 @@ fn measure<R: Runtime>(app: AppHandle<R>, gain: Option<f32>, fault: bool) -> Res
         "allocations": measured.allocations,
         "callbackTimes": measured.callback_times,
         "takeFramesSent": measured.take_frames,
+        "inputLostFrames": measured.input_lost_frames,
+        "inputOverruns": measured.input_overruns,
     });
     add_longest_callback(&mut answer, &measured);
+    if let Some(server) = app.try_state::<EmbeddedServer>() {
+        let cleanings = server.cleanings();
+        answer["cleaningsStarted"] = json!(cleanings.started);
+        answer["cleaningsDone"] = json!(cleanings.done);
+    }
     Ok(answer)
 }
 

@@ -31,6 +31,8 @@ const measuredGains = () => {
         allocations: 0,
         callbackTimes: [],
         takeFramesSent: 0,
+        inputLostFrames: 0,
+        inputOverruns: 0,
       },
     ],
   ]);

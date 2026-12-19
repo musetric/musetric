@@ -1,5 +1,6 @@
 import { inject, it } from 'vitest';
 import { runAnswers } from './driver/measureAnswers.js';
+import { runCleaning } from './driver/measureCleaning.js';
 import { runCursor } from './driver/measureCursor.js';
 import { runDelay } from './driver/measureDelay.js';
 import { runFailure } from './driver/measureFailure.js';
@@ -44,6 +45,7 @@ const commands: Record<
   monitor: runMonitor,
   voice: runVoice,
   speaker: runSpeaker,
+  cleaning: runCleaning,
 };
 
 it('runs the measure command', async () => {
