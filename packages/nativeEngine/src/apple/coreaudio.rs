@@ -19,16 +19,16 @@ use objc2_core_audio::{
     AudioObjectPropertySelector, AudioObjectRemovePropertyListener, AudioObjectSetPropertyData,
     kAudioDevicePropertyBufferFrameSize, kAudioDevicePropertyBufferFrameSizeRange,
     kAudioDevicePropertyDataSource, kAudioDevicePropertyDeviceIsAlive,
-    kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency,
+    kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency, kAudioDevicePropertyMute,
     kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyStreamConfiguration,
     kAudioDevicePropertyStreams, kAudioDevicePropertyTransportType,
-    kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE,
-    kAudioHardwareBadDeviceError, kAudioHardwareBadObjectError,
-    kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices,
-    kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain,
-    kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
-    kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject, kAudioObjectUnknown,
-    kAudioStreamPropertyLatency, kAudioStreamPropertyVirtualFormat,
+    kAudioDevicePropertyVolumeDecibels, kAudioDeviceTransportTypeBluetooth,
+    kAudioDeviceTransportTypeBluetoothLE, kAudioHardwareBadDeviceError,
+    kAudioHardwareBadObjectError, kAudioHardwarePropertyDefaultInputDevice,
+    kAudioHardwarePropertyDevices, kAudioHardwarePropertyTranslateUIDToDevice,
+    kAudioObjectPropertyElementMain, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
+    kAudioObjectPropertyScopeInput, kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject,
+    kAudioObjectUnknown, kAudioStreamPropertyLatency, kAudioStreamPropertyVirtualFormat,
 };
 use objc2_core_audio_types::{
     AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp, AudioValueRange,
@@ -116,6 +116,8 @@ trait Plain: Copy {}
 impl Plain for u32 {}
 
 impl Plain for u64 {}
+
+impl Plain for f32 {}
 
 impl Plain for f64 {}
 
@@ -410,6 +412,37 @@ pub fn is_built_in(device: Device, side: Side) -> bool {
 
 fn has(device: Device, property: AudioObjectPropertyAddress) -> bool {
     unsafe { AudioObjectHasProperty(device, NonNull::from(&property)) }
+}
+
+pub(super) fn volume_elements(device: Device, channels: u32) -> Vec<u32> {
+    let main = kAudioObjectPropertyElementMain;
+    let volume = |element| {
+        has(
+            device,
+            address_at(kAudioDevicePropertyVolumeDecibels, Scope::Output, element),
+        )
+    };
+    if volume(main) {
+        return vec![main];
+    }
+    (1..=channels).filter(|&channel| volume(channel)).collect()
+}
+
+pub(super) fn volume_decibels(device: Device, element: u32) -> Result<f32, AudioError> {
+    read(
+        device,
+        address_at(kAudioDevicePropertyVolumeDecibels, Scope::Output, element),
+        None,
+    )
+}
+
+pub(super) fn is_muted(device: Device) -> Result<bool, AudioError> {
+    let mute = address(kAudioDevicePropertyMute, Scope::Output);
+    if !has(device, mute) {
+        return Ok(false);
+    }
+    let muted: u32 = read(device, mute, None)?;
+    Ok(muted != 0)
 }
 
 pub struct InputFormat {

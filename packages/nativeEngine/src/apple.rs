@@ -40,3 +40,5 @@ pub mod sleep;
 mod timeline;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod unit;
+#[cfg(target_os = "macos")]
+pub mod volume;
