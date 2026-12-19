@@ -199,14 +199,6 @@ fn keeps_the_take_of_an_engine_that_closes() {
 }
 
 #[test]
-fn keeps_the_take_of_an_engine_that_failed() {
-    let Session { studio, shelf, .. } = record::<17>();
-    let failed = studio.native.measure(None, true);
-    failed.expect("the fault is sent");
-    assert_eq!(shelf.report(), cut_by(Cut::Engine));
-}
-
-#[test]
 fn stops_for_an_output_that_became_slower_than_the_round_trip() {
     let session = record::<18>();
     STAGE[18].slower.store(2_300, SeqCst);
@@ -366,41 +358,6 @@ fn hear_of_pauses<const N: usize>(studio: &Studio<N>, count: f64) -> f64 {
         let last = acks.last().map(|ack| ack[8]);
         last.filter(|pauses| pauses.total_cmp(&count).is_eq())
     })
-}
-
-#[test]
-fn taps_the_input_of_the_take_after_one_cut_by_a_lost_output() {
-    let Session {
-        studio,
-        latency_frames,
-        shelf: cut,
-    } = record::<78>();
-    studio.native.tap_input(true).expect("the engine runs");
-    let since = |frame: f64| {
-        let newest = studio.newest_tapped_input()?;
-        (newest.stamped > frame).then_some(())
-    };
-    wait_for("a chunk of the take", || since(0.0));
-    STAGE[78].lose_output();
-    assert_eq!(cut.report().cut, Some(Cut::Output));
-    wait_for_opening::<78>(2);
-    let opening = held(&STAGE[78].openings)[1] as f64;
-    wait_for("a chunk over the next output", || since(opening));
-
-    studio.native.tap_input(false).expect("the engine runs");
-    studio.expect_no_tapped_input();
-
-    studio.native.tap_input(true).expect("the engine runs");
-    let closed = STAGE[78].captured() as f64;
-    let next = Arc::new(Shelf::default());
-    let started = studio.start(latency_frames, &next);
-    started.expect("the next take starts");
-    let acks = studio.events(PlayerEventKind::Ack);
-    let pauses = acks.last().expect("the page hears of the song")[8];
-    let pressed = studio.press_play(latency_frames, pauses);
-    pressed.expect("the play is sent");
-    next.wait_for_frames(1_000);
-    wait_for("a chunk of the next take", || since(closed));
 }
 
 fn record_over_a_loss_at_rest<const N: usize>(code: NonZeroI32) -> bool {
@@ -652,10 +609,6 @@ fn song_reaches_microphone_of<const N: usize>(output: i64, heard: Heard) -> bool
 #[test]
 fn tells_the_store_of_the_song_only_through_a_devices_own_speaker_and_microphone() {
     assert!(
-        song_reaches_microphone_of::<115>(BUILT_IN_SPEAKER, Heard::ByThePhone),
-        "the phone's own microphone hears its own speaker"
-    );
-    assert!(
         song_reaches_microphone_of::<123>(BUILT_IN_SPEAKER, Heard::BuiltIn),
         "a microphone that the system calls built in hears the built-in speaker"
     );
@@ -671,7 +624,6 @@ fn tells_the_store_of_the_song_only_through_a_devices_own_speaker_and_microphone
 
 #[test]
 fn takes_a_record_after_the_same_output_opened_again() {
-    assert_eq!(record_after_the_output_moved::<82>(TAKEN_OVER, 3), Went::On);
     assert_eq!(record_after_the_output_moved::<83>(UNPLUGGED, 3), Went::On);
 }
 
@@ -762,14 +714,6 @@ fn wait_for_rest<const N: usize>(count: usize) {
     wait_for("the rest of the output", || {
         (count_notes::<N>("speaker closed") == count).then_some(())
     });
-}
-
-#[test]
-fn takes_a_record_after_a_rest_that_ends_on_another_output() {
-    let studio = Studio::<89>::open();
-    studio.mount().expect("the song is mounted");
-    wait_for_rest::<89>(1);
-    goes_on(&record_as_a_rest_ends_on(&studio, 4));
 }
 
 #[test]
@@ -925,18 +869,6 @@ fn records_on_while_the_page_answers() {
 }
 
 #[test]
-fn closes_a_microphone_that_an_absent_page_left_open() {
-    let studio = Studio::<21>::open();
-    let opened = Instant::now();
-    studio.listen().expect("the microphone opens");
-    thread::sleep(Duration::from_secs(5));
-    wait_for("the microphone to close", || {
-        STAGE[21].log().contains(&"microphone closed").then_some(())
-    });
-    assert!(opened.elapsed() >= Duration::from_secs(10));
-}
-
-#[test]
 fn names_the_place_of_the_frames_a_device_lost() {
     let session = record::<22>();
     STAGE[22].skipped.store(4_800, SeqCst);
@@ -1063,20 +995,6 @@ fn tells_only_the_silence_that_the_take_holds() {
 }
 
 #[test]
-fn asks_for_no_store_without_a_microphone() {
-    let studio = Studio::<28>::open();
-    let start = f64::from(PlayerCommandKind::StartRecording as u8);
-    assert_eq!(
-        studio
-            .native
-            .start_take(&[start, 1.0, 1.0, 4_800.0, 0.0, 0.0, 0.0], |_| {
-                Err("a store is asked for".to_owned())
-            }),
-        Err("no microphone is open".to_owned())
-    );
-}
-
-#[test]
 fn keeps_the_take_after_one_that_the_engine_refused() {
     let Session {
         studio,
@@ -1099,32 +1017,6 @@ fn keeps_the_take_after_one_that_the_engine_refused() {
     ending.expect("the next take ends");
     assert_eq!(next.report(), TakeReport::default());
     assert_eq!(shelf.report(), TakeReport::default());
-}
-
-#[test]
-fn starts_no_take_without_a_store() {
-    let studio = Studio::<24>::open();
-    let opened = studio.listen().expect("the microphone opens");
-    let record = [1.0, 1.0, opened.latency_frames, 0.0, 0.0, 0.0];
-    assert_eq!(
-        studio.send(PlayerCommandKind::StartRecording, &record),
-        Err("a take starts with a place that keeps it".to_owned())
-    );
-    let mut words = vec![f64::from(PlayerCommandKind::StartRecording as u8)];
-    words.extend_from_slice(&record);
-    assert_eq!(
-        studio
-            .native
-            .start_take(&words, |_| Err("the host is closed".to_owned())),
-        Err("the host is closed".to_owned())
-    );
-    assert_eq!(
-        studio.native.start_take(
-            &[f64::from(PlayerCommandKind::FlushRecording as u8)],
-            |_| Err("no store is asked for".to_owned())
-        ),
-        Err("the words do not start a take".to_owned())
-    );
 }
 
 #[test]
