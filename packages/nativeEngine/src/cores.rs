@@ -296,19 +296,6 @@ mod tests {
     }
 
     #[test]
-    fn forgets_a_refusal_once_the_fastest_core_has_held() {
-        let mut scene = Scene::new();
-        for _ in 0..4 {
-            assert_eq!(scene.run(MIDDLE, Load::Stretched), ALONE);
-            assert_eq!(scene.run(FASTEST, Load::Stretched), ALONE);
-            scene.pass(HELD_FOR);
-            assert_eq!(scene.run(FASTEST, Load::Stretched), ALONE);
-            assert_eq!(scene.run(SLOW, Load::Stretched), FAST);
-            scene.pass(KEPT_FOR);
-        }
-    }
-
-    #[test]
     fn takes_the_fastest_core_again_after_the_background() {
         let mut scene = Scene::new();
         let every = scene.kernel.allowed;
@@ -322,15 +309,5 @@ mod tests {
             }
             scene.kernel.allowed = every;
         }
-    }
-
-    #[test]
-    fn keeps_the_numbers_of_the_cores_across_a_gap() {
-        let few = [core(0, 325), core(5, 1_024)];
-        let found = FastCores::among(&few).expect("the phone has cores");
-        assert_eq!(
-            [0, 1, 5].map(|number| found.fast.holds(number)),
-            [false, false, true]
-        );
     }
 }

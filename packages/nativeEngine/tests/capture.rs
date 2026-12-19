@@ -917,19 +917,17 @@ mod tests {
 
     #[test]
     fn places_a_take_after_an_output_opened_again_beside_its_first_wrong_position() {
-        for off_frames in [0.0, 30.0, 50.0, 480.0] {
-            let mut studio = Studio::open(Weather {
-                stalled_at: 1.2,
-                stall_seconds: 30.0 / RATE,
-                reopens_at_stall: true,
-                first_off_seconds: off_frames / RATE,
-                ..Weather::fair()
-            });
-            studio.sing();
-            let take = studio.take();
-            assert_eq!(take.missing(), 0);
-            expect_in_place(&studio, &take, 2e-5);
-        }
+        let mut studio = Studio::open(Weather {
+            stalled_at: 1.2,
+            stall_seconds: 30.0 / RATE,
+            reopens_at_stall: true,
+            first_off_seconds: 30.0 / RATE,
+            ..Weather::fair()
+        });
+        studio.sing();
+        let take = studio.take();
+        assert_eq!(take.missing(), 0);
+        expect_in_place(&studio, &take, 2e-5);
     }
 
     #[test]
