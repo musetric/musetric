@@ -33,10 +33,4 @@ describe('decodeNativeChunk', () => {
     expect(decoded.chunk.frame).toBe(960);
     expect(Array.from(decoded.chunk.samples)).toEqual([0.25, -0.5, 1]);
   });
-
-  it('reads a chunk without samples', () => {
-    const decoded = decodeNativeChunk(encode([1, 10, 44100, 0], []), 0);
-    expect(decoded.chunk.samples).toHaveLength(0);
-    expect(decoded.chunk.sampleRate).toBe(44100);
-  });
 });

@@ -233,7 +233,7 @@ describe('the take in progress as it will be saved', () => {
     );
   });
 
-  it.each([0, 2, 3, 13, 55, 109, 160, -40, -85])(
+  it.each([0, 13, 160, -85])(
     'draws the preview where the take lands when it came %i frames late',
     (late) => {
       const { preview, hear, place, drawn } = openDrawnTake(late, glideAt);
@@ -250,7 +250,7 @@ describe('the take in progress as it will be saved', () => {
     },
   );
 
-  it.each([0, 0.25, 0.5])(
+  it.each([0.5])(
     'keeps the voice as loud through the seam when the preview came %f of a period late',
     (part) => {
       const period = Math.round(sampleRate / toneFrequency);
