@@ -32,6 +32,7 @@ pub enum Refused {
     Takes,
     Unmounted,
     Closed,
+    Volume,
 }
 
 impl fmt::Display for Refused {
@@ -47,6 +48,7 @@ impl fmt::Display for Refused {
             Self::Takes => "a take lies on the track of a stem",
             Self::Unmounted => "no song is loaded",
             Self::Closed => "the engine is closed",
+            Self::Volume => "the system's volume is not a gain",
         })
     }
 }
@@ -80,6 +82,8 @@ pub struct Control {
     refusals: Vec<Refusal>,
     lost_refusals: usize,
     song: Option<f64>,
+    volumes: Vec<(String, f32)>,
+    system_gain: Option<f32>,
 }
 
 impl Control {
@@ -102,6 +106,8 @@ impl Control {
             refusals: Vec::new(),
             lost_refusals: 0,
             song: None,
+            volumes: Vec::new(),
+            system_gain: None,
         }
     }
 
@@ -235,6 +241,39 @@ impl Control {
         }
         self.output = device_id;
         self.output_built_in = built_in;
+        if let Err(refused) = self.follow_system_volume(None) {
+            log::warn!("the kept song holds the volume of the last output: {refused}");
+        }
+    }
+
+    pub fn hear_system_volume(
+        &mut self,
+        at: Option<f64>,
+        levels: Vec<(String, f32)>,
+    ) -> Result<(), Refused> {
+        if levels
+            .iter()
+            .any(|(_, gain)| !gain.is_finite() || *gain < 0.0)
+        {
+            return Err(Refused::Volume);
+        }
+        self.volumes = levels;
+        self.follow_system_volume(at)
+    }
+
+    fn follow_system_volume(&mut self, at: Option<f64>) -> Result<(), Refused> {
+        let Some(output) = &self.output else {
+            return Ok(());
+        };
+        let Some(&(_, gain)) = self.volumes.iter().find(|(device, _)| device == output) else {
+            return Ok(());
+        };
+        if self.system_gain == Some(gain) {
+            return Ok(());
+        }
+        self.send(Change::SystemVolume { at, gain })?;
+        self.system_gain = Some(gain);
+        Ok(())
     }
 
     pub(crate) const fn song_reaches_microphone(&self) -> bool {

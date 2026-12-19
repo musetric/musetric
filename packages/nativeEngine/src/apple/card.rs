@@ -55,7 +55,8 @@ fn obey(remote: &Remote, order: Order) -> Answer {
         | Refused::MicrophoneNotReady
         | Refused::MicrophoneMoved
         | Refused::Full
-        | Refused::Takes => Answer::Failed,
+        | Refused::Takes
+        | Refused::Volume => Answer::Failed,
     }
 }
 

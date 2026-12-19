@@ -477,6 +477,13 @@ impl Callback {
                 self.input_gain = gain;
                 return None;
             }
+            Change::SystemVolume {
+                at: turned_at,
+                gain,
+            } => {
+                self.player.turn_system_volume(turned_at, gain);
+                return None;
+            }
             Change::Monitor(monitor) => self.replace_monitor(monitor),
             Change::MonitorLevel(level) => {
                 self.monitor_level = level;
@@ -554,7 +561,10 @@ impl Callback {
                 }
                 #[cfg(feature = "measure")]
                 Change::Fault => None,
-                Change::Command(_) | Change::DropPage { .. } | Change::Metronome { .. } => None,
+                Change::Command(_)
+                | Change::DropPage { .. }
+                | Change::Metronome { .. }
+                | Change::SystemVolume { .. } => None,
             };
             if let Some(item) = back {
                 self.give_back(item);

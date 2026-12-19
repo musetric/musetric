@@ -150,6 +150,7 @@ mod tests {
         cursor: f64,
         keeps_played: bool,
         sounded: HashMap<usize, [f32; CHANNELS]>,
+        sounded_at: HashMap<usize, f64>,
         played_runs: Vec<PlayedRun>,
     }
 
@@ -197,6 +198,7 @@ mod tests {
                 cursor: 0.0,
                 keeps_played: false,
                 sounded: HashMap::new(),
+                sounded_at: HashMap::new(),
                 played_runs: Vec::new(),
             }
         }
@@ -373,6 +375,8 @@ mod tests {
             for (frame, song) in played.clone().enumerate() {
                 let sample = [output[frame], output[QUANTUM + frame]];
                 self.sounded.insert(to_count(song), sample);
+                self.sounded_at
+                    .insert(to_count(song), self.at + to_frames(frame));
             }
             self.heard.extend(played.clone().map(Some));
             self.played.extend(played);
@@ -821,6 +825,72 @@ mod tests {
             (before / after - 4.0).abs() < 0.2,
             "the lead moved from {before} to {after} where it was sung"
         );
+    }
+
+    const TURNED: f32 = 0.5;
+    const TURN_RAMP: f64 = 192.0;
+
+    fn turned_beside(ahead: f64) -> (Singer, f64) {
+        let mut singer = Singer::resting();
+        singer.lay_lead();
+        singer.keeps_played = true;
+        singer.record();
+        singer.play();
+        singer.pass(200);
+        let turned = singer.at + ahead;
+        singer.player.turn_system_volume(Some(turned), TURNED);
+        singer.pass(200);
+        singer.end_take();
+        (singer, turned)
+    }
+
+    fn expect_turned_from(singer: &Singer, turned: f64) {
+        let mut before = 0;
+        let mut after = 0;
+        let run = &singer.runs[0];
+        let played = &singer.played_runs[0];
+        let inner = fade_frames()..run.sung.len().saturating_sub(fade_frames());
+        for (sung, sample) in run.sung[inner.clone()].iter().zip(&played.played[inner]) {
+            let frame = to_count(sung.round());
+            let (Some(sounded), Some(at)) =
+                (singer.sounded.get(&frame), singer.sounded_at.get(&frame))
+            else {
+                continue;
+            };
+            if sounded[0].abs() < 0.01 || (turned..turned + TURN_RAMP).contains(at) {
+                continue;
+            }
+            let ratio = sample[0] / sounded[0];
+            if *at < turned {
+                assert!(
+                    (ratio - 1.0).abs() < 1e-5,
+                    "the song before the turn, at {at}, is kept at {ratio}"
+                );
+                before += 1;
+            } else {
+                assert!(
+                    (ratio - TURNED).abs() < 1e-5,
+                    "the song after the turn, at {at}, is kept at {ratio}"
+                );
+                after += 1;
+            }
+        }
+        assert!(
+            before > 10_000 && after > 10_000,
+            "{before} frames before the turn, {after} after"
+        );
+    }
+
+    #[test]
+    fn keeps_beside_the_take_the_song_as_the_system_volume_turned_it() {
+        let (singer, turned) = turned_beside(1_000.0);
+        expect_turned_from(&singer, turned);
+    }
+
+    #[test]
+    fn turns_the_kept_song_from_its_frame_when_the_word_comes_after_that_frame_played() {
+        let (singer, turned) = turned_beside(-to_frames(round_trip() / 2));
+        expect_turned_from(&singer, turned);
     }
 
     #[test]

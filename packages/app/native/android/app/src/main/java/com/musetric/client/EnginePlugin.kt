@@ -35,7 +35,7 @@ class OutputArgs {
 }
 
 @InvokeArg
-class WatchDevicesArgs {
+class WatchArgs {
   lateinit var onChange: Channel
 }
 
@@ -50,6 +50,7 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
   private val devices = AudioDevices(audioManager)
   private val mainHandler = Handler(Looper.getMainLooper())
   private val losses = OutputLosses(activity, devices)
+  private val volume = OutputVolume(activity, audioManager)
   private val waitingForAccess = mutableListOf<Invoke>()
   private val accessAnswers = activity.getSharedPreferences(ACCESS_KEY, Context.MODE_PRIVATE)
   private var changes: Channel? = null
@@ -66,22 +67,26 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
       override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
         losses.meetAdded(addedDevices.filter { it.isSink }.map { it.id }.toSet())
         changes?.send(JSObject())
+        volume.meetDevices()
       }
 
       override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
         losses.meetRemoved()
         changes?.send(JSObject())
+        volume.meetDevices()
       }
     }
 
   init {
     audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
     losses.follow()
+    volume.follow()
   }
 
   override fun onDestroy(activity: AppCompatActivity) {
     audioManager.unregisterAudioDeviceCallback(deviceCallback)
     losses.release()
+    volume.release()
     permission.unregister()
   }
 
@@ -92,7 +97,7 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun watchDevices(invoke: Invoke) {
-    changes = invoke.parseArgs(WatchDevicesArgs::class.java).onChange
+    changes = invoke.parseArgs(WatchArgs::class.java).onChange
     invoke.resolve()
   }
 
@@ -137,16 +142,20 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   @Command
-  fun outputVolume(invoke: Invoke) {
-    invoke.resolve(musicVolume())
+  fun setOutputVolume(invoke: Invoke) {
+    invoke.resolve(volume.set(invoke.parseArgs(OutputVolumeArgs::class.java).volume))
   }
 
   @Command
-  fun setOutputVolume(invoke: Invoke) {
-    val volume = invoke.parseArgs(OutputVolumeArgs::class.java).volume
-    val steps = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(volume * steps).toInt(), 0)
-    invoke.resolve(musicVolume())
+  fun watchOutputVolume(invoke: Invoke) {
+    volume.watchByPage(invoke.parseArgs(WatchArgs::class.java).onChange)
+    invoke.resolve()
+  }
+
+  @Command
+  fun followOutputVolume(invoke: Invoke) {
+    volume.followByEngine(invoke.parseArgs(WatchArgs::class.java).onChange)
+    invoke.resolve()
   }
 
   @Command
@@ -185,12 +194,5 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
     for (invoke in waiting) {
       invoke.resolveObject(answer)
     }
-  }
-
-  private fun musicVolume(): JSObject {
-    val steps = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-    return JSObject()
-      .put("volume", audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toDouble() / steps)
-      .put("steps", steps)
   }
 }

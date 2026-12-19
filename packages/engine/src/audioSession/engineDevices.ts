@@ -6,7 +6,11 @@ import {
 import { Channel } from '@tauri-apps/api/core';
 import { z } from 'zod';
 import { call } from '../native/bridge.js';
-import { type MicrophoneAccess, type MicrophoneBlocker } from '../state.js';
+import {
+  type EngineOutputVolume,
+  type MicrophoneAccess,
+  type MicrophoneBlocker,
+} from '../state.js';
 import { readDesktopSystem } from './desktopSystem.js';
 import {
   type EngineAudioSession,
@@ -53,6 +57,51 @@ const toAccess = (
 ): MicrophoneAccess => {
   const status = accessSchema.parse(answer);
   return status === 'blocked' ? { status, blocker } : { status };
+};
+
+type VolumeListener = (volume: EngineOutputVolume) => void;
+
+const createOutputVolumes = () => {
+  const listeners = new Set<VolumeListener>();
+  let latest: EngineOutputVolume | undefined = undefined;
+  let watching = false;
+  const tell = (volume: EngineOutputVolume) => {
+    latest = volume;
+    listeners.forEach((listener) => {
+      listener(volume);
+    });
+  };
+  const watch = () => {
+    watching = true;
+    void call('watch_output_volume', {
+      onChange: new Channel<unknown>((body) => {
+        tell(volumeSchema.parse(body));
+      }),
+    }).catch((error: unknown) => {
+      console.error('Failed to watch the output volume', error);
+    });
+  };
+  return {
+    subscribe: (listener: VolumeListener) => {
+      listeners.add(listener);
+      if (latest) {
+        listener(latest);
+      }
+      if (!watching) {
+        watch();
+      }
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    write: async (volume: number) => {
+      const written = volumeSchema.parse(
+        await call('set_output_volume', { volume }),
+      );
+      tell(written);
+      return written;
+    },
+  };
 };
 
 type Port = z.infer<typeof portSchema>;
@@ -113,6 +162,7 @@ export const createEngineDevices = (
       : deviceChangeDelayMs,
   );
   let lastListedOutputs: Port[] = [];
+  const outputVolumes = createOutputVolumes();
   void call('watch_devices', {
     onChange: new Channel<unknown>(deviceChanges.notify),
   }).catch((error: unknown) => {
@@ -152,10 +202,8 @@ export const createEngineDevices = (
     subscribeMicrophoneAccess: () => () => undefined,
     prepareNativeInput: async () =>
       phoneSchema.parse(await call('prepare_input')),
-    readOutputVolume: async () =>
-      volumeSchema.nullable().parse(await call('output_volume')) ?? undefined,
-    writeOutputVolume: async (volume) =>
-      volumeSchema.parse(await call('set_output_volume', { volume })),
+    subscribeOutputVolume: outputVolumes.subscribe,
+    writeOutputVolume: outputVolumes.write,
     readMicrophoneRefusal: (error) =>
       error instanceof Error && error.message === microphoneAccessDenied
         ? blocker

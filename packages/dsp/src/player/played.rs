@@ -1,3 +1,4 @@
+use super::volume::SystemVolume;
 use crate::render::{CHANNELS, QUANTUM};
 
 const KEPT: usize = 1 << 15;
@@ -49,6 +50,7 @@ pub(super) struct PlayedSong {
     channels: [Vec<f32>; CHANNELS],
     end: u64,
     read: [Vec<f32>; CHANNELS],
+    volume: SystemVolume,
 }
 
 impl PlayedSong {
@@ -59,7 +61,12 @@ impl PlayedSong {
             channels: [kept(), kept()],
             end: 0,
             read: [read(), read()],
+            volume: SystemVolume::new(),
         }
+    }
+
+    pub(super) fn turn_volume(&mut self, at: f64, gain: f32) {
+        self.volume.turn(whole(at.max(0.0)), gain);
     }
 
     pub(super) fn keep(&mut self, at: f64, planar: &[f32]) {
@@ -92,7 +99,15 @@ impl PlayedSong {
         for (channel, read) in self.channels.iter().zip(&mut self.read) {
             read_channel(channel, wanted.frames(), read);
         }
-        let [left, right] = &self.read;
+        let [left, right] = &mut self.read;
+        let samples = left.iter_mut().zip(right.iter_mut());
+        for (frame, (left_sample, right_sample)) in wanted.frames().zip(samples) {
+            if let Some(kept) = frame {
+                let gain = self.volume.gain(kept);
+                *left_sample *= gain;
+                *right_sample *= gain;
+            }
+        }
         [left, right]
     }
 }

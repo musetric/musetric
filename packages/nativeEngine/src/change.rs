@@ -29,6 +29,10 @@ pub(crate) enum Change {
     },
     Capture(Option<Box<Capture>>),
     InputGain(f32),
+    SystemVolume {
+        at: Option<f64>,
+        gain: f32,
+    },
     Listening(Option<Box<Listening>>),
     Monitor(Option<Box<Monitor>>),
     MonitorLevel(f32),
