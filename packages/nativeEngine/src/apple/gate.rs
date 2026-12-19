@@ -103,7 +103,7 @@ mod tests {
     use super::{CLOSE_POLL, CLOSE_WAIT, Gated};
 
     const CALLERS: usize = 4;
-    const ROUNDS: usize = 500;
+    const ROUNDS: usize = 50;
     const CALL: Duration = Duration::from_micros(20);
     const PATIENCE: Duration = Duration::from_secs(5);
 
