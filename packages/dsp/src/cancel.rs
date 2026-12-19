@@ -6,6 +6,7 @@ mod window;
 
 use std::{
     f32::consts::FRAC_PI_2,
+    iter,
     ops::Range,
     sync::{Mutex, PoisonError},
     thread,
@@ -82,6 +83,31 @@ struct Pass<'pass> {
     reweigh: bool,
 }
 
+#[derive(Clone, Copy)]
+struct Source<'take> {
+    sung: &'take [f32],
+    played: &'take [[f32; CHANNELS]],
+    start: usize,
+}
+
+impl Source<'_> {
+    fn analyze(self, line: Option<usize>, spectrum: &mut [Complex32]) {
+        let Some(channel) = line else {
+            analyze(spectrum, self.start, 0, |at| {
+                self.sung.get(at).copied().unwrap_or(0.0)
+            });
+            return;
+        };
+        let sample = |at: usize| {
+            self.played
+                .get(at + LEAD_FRAMES)
+                .filter(|_| at < self.sung.len())
+                .map_or(0.0, |pair| pair[channel])
+        };
+        analyze(spectrum, self.start, TAPS - 1, sample);
+    }
+}
+
 struct Spectra {
     length: usize,
     heard: Vec<Complex32>,
@@ -97,33 +123,27 @@ impl Spectra {
             heard: vec![Complex32::default(); BINS * length],
             played: [(); CHANNELS].map(|()| vec![Complex32::default(); BINS * history]),
         };
-        let start = frames.start;
-        let heard = |spectrum: &mut [Complex32]| {
-            analyze(spectrum, start, 0, |at| {
-                sung.get(at).copied().unwrap_or(0.0)
-            });
+        let source = Source {
+            sung,
+            played,
+            start: frames.start,
         };
-        let reference = |channel: usize, spectrum: &mut [Complex32]| {
-            let sample = |at: usize| {
-                played
-                    .get(at + LEAD_FRAMES)
-                    .filter(|_| at < sung.len())
-                    .map_or(0.0, |pair| pair[channel])
-            };
-            analyze(spectrum, start, TAPS - 1, sample);
-        };
-        let lines = spectra.played.iter_mut().enumerate();
-        if threads <= 1 || cfg!(target_arch = "wasm32") {
-            heard(&mut spectra.heard);
-            for (channel, spectrum) in lines {
-                reference(channel, spectrum);
+        let references = spectra.played.iter_mut().enumerate();
+        let lines = iter::once((None, &mut spectra.heard))
+            .chain(references.map(|(channel, spectrum)| (Some(channel), spectrum)));
+        let queue = Mutex::new(lines);
+        let drain = || {
+            while let Some((line, spectrum)) = next_line(&queue) {
+                source.analyze(line, spectrum);
             }
+        };
+        if threads <= 1 || cfg!(target_arch = "wasm32") {
+            drain();
             return spectra;
         }
         thread::scope(|scope| {
-            scope.spawn(|| heard(&mut spectra.heard));
-            for (channel, spectrum) in lines {
-                scope.spawn(move || reference(channel, spectrum));
+            for _ in 0..threads.min(1 + CHANNELS) {
+                scope.spawn(drain);
             }
         });
         spectra
