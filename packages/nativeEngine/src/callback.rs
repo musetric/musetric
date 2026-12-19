@@ -214,7 +214,10 @@ impl Callback {
         self.player.records()
     }
 
-    pub(crate) fn pause(&mut self) {
+    pub(crate) fn pause(&mut self, stand: Option<f64>) {
+        if let Some(frame) = stand {
+            self.player.stand_at(frame);
+        }
         let order = Transport::Remote(Remote::Pause);
         self.player.apply(self.frame, Command::Transport(order));
     }

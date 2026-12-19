@@ -301,6 +301,12 @@ impl Player {
         self.recording.close(&mut self.outbox)
     }
 
+    pub fn stand_at(&mut self, output_frame: f64) {
+        if self.playing {
+            self.timeline.stand(output_frame, self.range.as_ref());
+        }
+    }
+
     pub const fn lose_output(&mut self) {
         self.held.lost = true;
         self.fade.mute();
