@@ -70,6 +70,10 @@ impl Input for RemoteIoInput {
         &self.0.granted
     }
 
+    fn is_built_in(&self) -> bool {
+        self.0.route.built_in
+    }
+
     fn position(&self) -> Option<Captured> {
         self.0.listener.position()
     }

@@ -203,6 +203,10 @@ impl Output for CoreAudio {
         &self.granted
     }
 
+    fn is_built_in_speaker(&self) -> bool {
+        self.route.built_in
+    }
+
     fn position(&self) -> Option<Position> {
         self.timeline.position()
     }

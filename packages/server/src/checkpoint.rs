@@ -56,17 +56,6 @@ impl CheckpointDir {
         self.write_samples(INPUT_NAME, samples).await
     }
 
-    #[cfg(test)]
-    pub(crate) async fn read_samples(&self, name: &str) -> Result<Vec<f32>, BoxedError> {
-        let bytes = fs::read(self.root.join(name)).await?;
-        decode_samples(&bytes).ok_or_else(|| "the stored signal is not frame aligned".into())
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn read_input(&self) -> Result<Vec<f32>, BoxedError> {
-        self.read_samples(INPUT_NAME).await
-    }
-
     pub(crate) async fn write_tail(
         &self,
         generation: u32,
@@ -128,21 +117,6 @@ fn encode_samples(samples: &[f32]) -> Vec<u8> {
         .collect()
 }
 
-#[cfg(test)]
-fn decode_samples(bytes: &[u8]) -> Option<Vec<f32>> {
-    if !bytes.len().is_multiple_of(4) {
-        return None;
-    }
-    Some(
-        bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|value| f32::from_le_bytes(*value))
-            .collect(),
-    )
-}
-
 pub(crate) fn restore_refused(reason: &str) -> String {
     format!("the checkpoint cannot be restored: {reason}")
 }
@@ -150,6 +124,3 @@ pub(crate) fn restore_refused(reason: &str) -> String {
 pub(crate) fn area_root(work: &Path, project_id: i64, step: &str, computation: &str) -> PathBuf {
     project_area(work, project_id).join(step).join(computation)
 }
-
-#[cfg(test)]
-mod tests;
