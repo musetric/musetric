@@ -1546,4 +1546,170 @@ mod tests {
         assert_eq!(host.read(&runs[0].piece.blob_id), stored(&voice(0..10_000)));
         assert_eq!(host.read(&runs[0].played_blob_id), stored(&song(0..10_000)));
     }
+
+    const CLEAN_FRAMES: usize = 3 * SAMPLE_RATE;
+    const EDGE: usize = SAMPLE_RATE / 2;
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the fixture is far shorter than 2^24 frames"
+    )]
+    fn seconds(frame: usize) -> f32 {
+        frame as f32 / SAMPLE_RATE as f32
+    }
+
+    fn tone(frame: usize, hertz: f32) -> f32 {
+        libm::sinf(std::f32::consts::TAU * hertz * seconds(frame))
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the noise keeps 24 bits of the hash"
+    )]
+    fn hiss(frame: usize, seed: u64) -> f32 {
+        let mut mixed = u64::try_from(frame)
+            .unwrap_or(0)
+            .wrapping_add(seed << 32)
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (mixed >> 40) as f32 / (1 << 23) as f32 - 1.0
+    }
+
+    fn played(frame: usize, lead: f32) -> [f32; 2] {
+        let melody = lead * 0.15 * (tone(frame, 523.0) + 0.5 * tone(frame, 1046.0));
+        let left = 0.1 * (tone(frame, 220.0) + 0.8 * tone(frame, 277.0)) + 0.04 * hiss(frame, 1);
+        let right = 0.1 * (tone(frame, 330.0) + 0.7 * tone(frame, 440.0)) + 0.04 * hiss(frame, 2);
+        [left + melody, right + melody]
+    }
+
+    fn played_song(frames: usize, lead: impl Fn(usize) -> f32) -> Vec<[f32; 2]> {
+        (0..frames)
+            .map(|frame| played(frame, lead(frame)))
+            .collect()
+    }
+
+    fn through_the_room(song: &[[f32; 2]]) -> Vec<f32> {
+        let at = |frame: usize, late: usize, channel: usize| {
+            frame
+                .checked_sub(late)
+                .map_or(0.0, |earlier| song[earlier][channel])
+        };
+        (0..song.len())
+            .map(|frame| {
+                0.35 * at(frame, 40, 0) + 0.25 * at(frame, 55, 1) + 0.1 * at(frame, 900, 0)
+                    - 0.05 * at(frame, 2_100, 1)
+            })
+            .collect()
+    }
+
+    fn sung_voice(frames: Range<usize>) -> Vec<f32> {
+        frames
+            .map(|frame| {
+                let phrase = if seconds(frame) % 1.5 < 1.0 { 0.2 } else { 0.0 };
+                phrase * (tone(frame, 392.0) + 0.5 * tone(frame, 784.0))
+            })
+            .collect()
+    }
+
+    fn sing_with_the_song(take: &HostedTake, start_frame: u32, song: &[[f32; 2]], voice: &[f32]) {
+        let heard = through_the_room(song);
+        for offset in (0..song.len()).step_by(PACKET_FRAMES) {
+            let end = (offset + PACKET_FRAMES).min(song.len());
+            let at = u32::try_from(offset).expect("the offset should fit");
+            take.write_played(start_frame, at, song[offset..end].concat());
+            let microphone = (offset..end)
+                .map(|frame| voice[frame] + heard[frame])
+                .collect();
+            take.write(start_frame, at, microphone);
+        }
+    }
+
+    fn song_left(cleaned: &[i16], voice: &[f32], song: &[[f32; 2]], frames: Range<usize>) -> f64 {
+        let heard = stored(&through_the_room(song));
+        let voiced = stored(voice);
+        let power = |samples: &mut dyn Iterator<Item = f64>| {
+            samples.map(|sample| sample * sample).sum::<f64>()
+        };
+        let left = power(
+            &mut frames
+                .clone()
+                .map(|frame| f64::from(cleaned[frame]) - f64::from(voiced[frame])),
+        );
+        let echo = power(&mut frames.map(|frame| f64::from(heard[frame])));
+        10.0 * libm::log10(left / echo)
+    }
+
+    #[tokio::test]
+    async fn takes_the_song_out_of_a_take_on_the_speaker_and_keeps_the_take_as_sung() {
+        let host = Host::create();
+        let song = played_song(CLEAN_FRAMES, |_| 1.0);
+        let voice = sung_voice(0..CLEAN_FRAMES);
+        let mut take = host.start_on_the_speaker("speaker");
+        sing_with_the_song(&take, 0, &song, &voice);
+        assert_eq!(settle(&mut take).await, SAVED);
+
+        let heard = host.heard();
+        assert_eq!(heard.len(), 1);
+        let left = song_left(&heard[0].1, &voice, &song, EDGE..CLEAN_FRAMES - EDGE);
+        assert!(left < -40.0, "the song left is {left:.1} dB");
+        let microphone: Vec<f32> = through_the_room(&song)
+            .iter()
+            .zip(&voice)
+            .map(|(echo, voiced)| echo + voiced)
+            .collect();
+        let runs = host.runs();
+        assert_eq!(host.read(&runs[0].piece.blob_id), stored(&microphone));
+    }
+
+    #[tokio::test]
+    async fn cleans_the_half_sung_on_the_speaker_and_keeps_the_half_in_headphones_as_sung() {
+        let host = Host::create();
+        let half = CLEAN_FRAMES / 2;
+        let song = played_song(half, |_| 1.0);
+        let voice = sung_voice(0..half);
+        let mut speaker = host.start_on_the_speaker("speaker");
+        sing_with_the_song(&speaker, 0, &song, &voice);
+        assert_eq!(settle(&mut speaker).await, SAVED);
+        let mut headphones = host.start("headphones");
+        let start = u32::try_from(half).expect("the half should fit");
+        for offset in (0..half).step_by(PACKET_FRAMES) {
+            let end = (offset + PACKET_FRAMES).min(half);
+            let at = u32::try_from(offset).expect("the offset should fit");
+            headphones.write(start, at, voice[offset..end].to_vec());
+        }
+        assert_eq!(settle(&mut headphones).await, SAVED);
+
+        let pieces = host.pieces();
+        let read = |from: usize| {
+            let piece = pieces
+                .iter()
+                .find(|piece| piece.song_start_frame == i64::try_from(from).unwrap_or(-1))
+                .expect("each half should sound");
+            host.read(&piece.blob_id)
+        };
+        let left = song_left(&read(0), &voice, &song, EDGE..half - EDGE);
+        assert!(left < -40.0, "the song left on the speaker is {left:.1} dB");
+        assert_eq!(read(half), stored(&voice));
+    }
+
+    #[tokio::test]
+    async fn takes_out_the_song_as_the_speaker_played_it_while_its_lead_was_moved() {
+        let host = Host::create();
+        let half = CLEAN_FRAMES / 2;
+        let song = played_song(CLEAN_FRAMES, |frame| if frame < half { 1.0 } else { 0.25 });
+        let voice = sung_voice(0..CLEAN_FRAMES);
+        let mut take = host.start_on_the_speaker("moved");
+        sing_with_the_song(&take, 0, &song, &voice);
+        assert_eq!(settle(&mut take).await, SAVED);
+
+        let cleaned = &host.heard()[0].1;
+        for frames in [EDGE..half - EDGE, half + EDGE..CLEAN_FRAMES - EDGE] {
+            let left = song_left(cleaned, &voice, &song, frames.clone());
+            assert!(
+                left < -40.0,
+                "the song left over {frames:?} is {left:.1} dB"
+            );
+        }
+    }
 }

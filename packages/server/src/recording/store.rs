@@ -1,11 +1,17 @@
-use std::{collections::HashMap, io, path::Path, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+    path::Path,
+    sync::Arc,
+};
 
 use musetric_db::{
     BoxedError, Recording, RecordingAudio, RecordingLayer, RecordingPiece, RecordingRun, blob_path,
 };
 use musetric_dsp::{mix::decibels_to_gain, peaks::WAVE_PEAK_COUNT};
-use tokio::fs::{
-    create_dir_all, metadata, read as read_file, rename, try_exists, write as write_file,
+use tokio::{
+    fs::{create_dir_all, metadata, read as read_file, rename, try_exists, write as write_file},
+    task::spawn_blocking,
 };
 
 use crate::{
@@ -14,6 +20,7 @@ use crate::{
     recording::{
         area::StorageFault,
         beside::keep_runs,
+        clean::clean_run,
         cross::{PcmCache, cross_runs, end_at_tap, overlaps},
         manifest::{RunTap, TakeManifest, unsaved_recordings, write_manifest},
         plan::{PlannedPiece, base_pieces, fresh_pieces, keep_base, merge_fresh, plan_take},
@@ -551,6 +558,30 @@ fn keep_beside(
     kept
 }
 
+async fn clean_runs(
+    runs: &[TakeRun],
+    pcm: &mut PcmCache,
+    sample_rate: i64,
+) -> Result<HashSet<String>, BoxedError> {
+    let rate = u32::try_from(sample_rate)?;
+    let mut cleaned = HashSet::new();
+    for run in runs {
+        let Some(played) = &run.played else {
+            continue;
+        };
+        let Some(speaker) = read_pcm(played.path()).await? else {
+            continue;
+        };
+        let Some(sung) = pcm.remove(&run.piece.blob_id) else {
+            continue;
+        };
+        let clean = spawn_blocking(move || clean_run(&sung, &speaker, rate)).await?;
+        pcm.insert(run.piece.blob_id.clone(), clean);
+        cleaned.insert(run.piece.blob_id.clone());
+    }
+    Ok(cleaned)
+}
+
 async fn assemble_take(
     storage: &Arc<Storage>,
     take: FinishedTake<'_>,
@@ -564,6 +595,7 @@ async fn assemble_take(
             pcm.insert(run.piece.blob_id.clone(), samples);
         }
     }
+    let cleaned = clean_runs(&take.runs, &mut pcm, sample_rate).await?;
     let overlapping: Vec<&RecordingPiece> = below
         .iter()
         .copied()
@@ -578,6 +610,7 @@ async fn assemble_take(
     let below_pcm = load_pcm(storage, below_ids).await?;
     let mut crossed = cross_runs(&runs, &mut pcm, &overlapping, &below_pcm);
     crossed.extend(ended);
+    crossed.extend(cleaned);
     let mut unused = HashMap::with_capacity(take.runs.len());
     let mut played = HashMap::new();
     for run in take.runs {
