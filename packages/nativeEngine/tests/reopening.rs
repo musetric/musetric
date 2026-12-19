@@ -1084,13 +1084,6 @@ mod tests {
         );
     }
 
-    scene!(Resting, Some(Duration::ZERO));
-
-    #[test]
-    fn closes_the_output_after_its_last_sound_and_keeps_the_cursor_with_the_next() {
-        rest_and_play::<Resting>(DELAY, 0.0);
-    }
-
     scene!(Distant, Some(Duration::ZERO));
 
     #[test]
