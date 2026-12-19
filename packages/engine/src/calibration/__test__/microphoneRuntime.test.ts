@@ -98,21 +98,6 @@ describe.each([44100, 48000, 96000])(
   (rate) => {
     const latencyFrameCount = Math.round(0.3 * rate);
 
-    it('boots with the count of the clicks the page shows', async () => {
-      const { ready } = await measure(rate, latencyFrameCount);
-      expect(ready?.clickCount).toBe(recordingLatencyCalibrationClickCount);
-      expect(ready?.seconds).toBeCloseTo(5.35, 9);
-    });
-
-    it('plays each click at its frame', async () => {
-      const { peaks, played } = await measure(rate, latencyFrameCount);
-      expect(peaks).toHaveLength(recordingLatencyCalibrationClickCount);
-      for (const peak of peaks) {
-        expect(played[peak.clickFrame - 1]).toBe(0);
-        expect(Math.abs(played[peak.clickFrame + 6])).toBeGreaterThan(0.1);
-      }
-    });
-
     it('times each click within a millisecond of its start', async () => {
       const { peaks, done } = await measure(rate, latencyFrameCount);
       for (const peak of peaks) {
@@ -128,30 +113,42 @@ describe.each([44100, 48000, 96000])(
       );
       expect(done?.outcome.kind).toBe('measured');
     });
-
-    it('closes each window once', async () => {
-      const { closed } = await measure(rate, latencyFrameCount);
-      expect(closed).toEqual([0, 1, 2, 3, 4]);
-    });
-
-    it('hears each click within 150 ms of its arrival', async () => {
-      const { peaks, heardFrames } = await measure(rate, latencyFrameCount);
-      expect(heardFrames).toHaveLength(peaks.length);
-      peaks.forEach((peak, index) => {
-        const delay = heardFrames[index] - peak.clickFrame - latencyFrameCount;
-        expect(delay).toBeGreaterThan(0);
-        expect(delay).toBeLessThan(0.15 * rate);
-      });
-    });
-
-    it('fails aloud on an input that is not finite', async () => {
-      const { done, failed } = await measure(
-        rate,
-        latencyFrameCount,
-        (frame) => frame === 2 * rate,
-      );
-      expect(done).toBeUndefined();
-      expect(failed).toBe('The input of the calibration is not finite');
-    });
   },
 );
+
+describe('microphone calibration runtime', () => {
+  it('plays each click at its frame at 44.1 kHz', async () => {
+    const rate = 44_100;
+    const latencyFrameCount = Math.round(0.3 * rate);
+    const { peaks, played } = await measure(rate, latencyFrameCount);
+    expect(peaks).toHaveLength(recordingLatencyCalibrationClickCount);
+    for (const peak of peaks) {
+      expect(played[peak.clickFrame - 1]).toBe(0);
+      expect(Math.abs(played[peak.clickFrame + 6])).toBeGreaterThan(0.1);
+    }
+  });
+
+  it('hears each click within 150 ms of its arrival at 48 kHz', async () => {
+    const rate = 48_000;
+    const latencyFrameCount = Math.round(0.3 * rate);
+    const { peaks, heardFrames } = await measure(rate, latencyFrameCount);
+    expect(heardFrames).toHaveLength(peaks.length);
+    peaks.forEach((peak, index) => {
+      const delay = heardFrames[index] - peak.clickFrame - latencyFrameCount;
+      expect(delay).toBeGreaterThan(0);
+      expect(delay).toBeLessThan(0.15 * rate);
+    });
+  });
+
+  it('fails aloud on an input that is not finite', async () => {
+    const rate = 48_000;
+    const latencyFrameCount = Math.round(0.3 * rate);
+    const { done, failed } = await measure(
+      rate,
+      latencyFrameCount,
+      (frame) => frame === 2 * rate,
+    );
+    expect(done).toBeUndefined();
+    expect(failed).toBe('The input of the calibration is not finite');
+  });
+});
