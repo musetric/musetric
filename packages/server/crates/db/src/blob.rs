@@ -9,6 +9,8 @@ const REFERENCED_BLOB_IDS: &str = "SELECT blobId FROM AudioMaster
      UNION ALL SELECT blobId FROM RecordingPiece
      UNION ALL SELECT blobId FROM RecordingRun
      UNION ALL SELECT playedBlobId AS blobId FROM RecordingRun
+     UNION ALL SELECT cleanedBlobId AS blobId FROM RecordingRun WHERE cleanedBlobId IS NOT NULL
+     UNION ALL SELECT voiceBlobId AS blobId FROM RecordingRun WHERE voiceBlobId IS NOT NULL
      UNION ALL SELECT blobId FROM Preview
      UNION ALL SELECT blobId FROM Subtitle
      UNION ALL SELECT blobId FROM Rhythm

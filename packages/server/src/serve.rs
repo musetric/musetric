@@ -22,7 +22,7 @@ use tokio::{net::TcpListener, runtime::Handle as RuntimeHandle, sync::oneshot, t
 
 use crate::{
     analysis::{
-        AnalysisContext, AnalysisRunner,
+        AnalysisContext, AnalysisRunner, ExecutorTurn, STEP_IDLE_LIMIT,
         models::{ModelPins, remove_unpinned},
         spawn_stems_sum,
     },
@@ -33,7 +33,7 @@ use crate::{
     publish::Publication,
     realtime::{
         CleaningCounts, HostedTake, Rooms, ShownTake, TakeStart, recover_takes_as_cut,
-        spawn_cleaning,
+        spawn_cleaning, spawn_voices,
     },
     recording::{CleaningWorkers, TakeAreas},
     router::{RouterOptions, create_router},
@@ -43,7 +43,6 @@ use crate::{
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 const SESSION_CLOSE_LIMIT: Duration = Duration::from_secs(10);
 const PROCESSING_INTERVAL: Duration = Duration::from_secs(10);
-const STEP_IDLE_LIMIT: Duration = Duration::from_mins(10);
 const NO_BROWSER: &str =
     "No Chrome, Edge or Chromium was found to run the gpu executor; pass --browser";
 
@@ -288,13 +287,17 @@ async fn create_app(options: AppOptions) -> Result<CreatedApp, BoxedError> {
     spawn_cleaning(&rooms, &storage);
     let host = ExecutorHost::start(options.browser_bundle).await?;
     let pins = Arc::new(ModelPins::read()?);
-    let runner = AnalysisRunner::create(AnalysisContext {
+    let turn = ExecutorTurn::default();
+    let context = AnalysisContext {
         storage: Arc::clone(&storage),
         client: create_client()?,
         models_path: options.models.clone(),
         pins: Arc::clone(&pins),
         host: Arc::clone(&host),
-    });
+        turn: Arc::clone(&turn),
+    };
+    spawn_voices(&rooms, &storage, Arc::new(context.clone()));
+    let runner = AnalysisRunner::create(context);
     let queue = Queue::create(QueueOptions {
         reader: Arc::clone(&storage.database),
         writer: Arc::clone(&storage.writer),
@@ -315,6 +318,7 @@ async fn create_app(options: AppOptions) -> Result<CreatedApp, BoxedError> {
         storage,
         queue: Arc::clone(&queue),
         executor: host,
+        turn,
         models_path: options.models,
         pins,
     });

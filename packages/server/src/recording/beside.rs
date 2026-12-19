@@ -82,6 +82,9 @@ mod tests {
             piece: piece(blob_id, layer, start, frames),
             played_blob_id: format!("{blob_id} played"),
             cleaned: false,
+            cleaned_blob_id: None,
+            voice_blob_id: None,
+            voice_shown: false,
         }
     }
 

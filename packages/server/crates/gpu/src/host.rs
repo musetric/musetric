@@ -219,6 +219,7 @@ impl SessionState {
             .is_ok_and(|mut active| active.take().is_some());
         if let Ok(mut held) = self.executor.lock() {
             if let (true, Some(outgoing)) = (running, held.as_ref()) {
+                let _ = outgoing.send(Message::Text(write_reload_command().into()));
                 let _ = outgoing.send(Message::Close(None));
             }
             *held = None;

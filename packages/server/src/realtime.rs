@@ -6,6 +6,7 @@ mod hosted;
 mod packet;
 mod rooms;
 mod session;
+mod voice;
 
 use std::{
     num::ParseIntError,
@@ -26,8 +27,9 @@ use uuid::Uuid;
 use crate::{
     realtime::channel::{CLOSE_GOING_AWAY, CLOSE_POLICY, CLOSE_UNSUPPORTED, Channel},
     recording::{
-        StorageFault, TakeFormat, has_left_takes, holds_take, is_active_recording, read_recordings,
-        recover_takes, refresh_peaks, require_earlier_takes, save_left_takes, set_fresh_applied,
+        RecordingSummary, StorageFault, TakeFormat, has_left_takes, holds_take,
+        is_active_recording, read_recordings, recover_takes, refresh_peaks, require_earlier_takes,
+        save_left_takes, set_fresh_applied,
     },
     routes::RouteState,
     storage::{Storage, read},
@@ -39,6 +41,7 @@ pub(crate) use events::recording_item;
 pub use hosted::{HostedTake, ShownTake, TakeEnd, TakeKept, TakeState};
 pub(crate) use rooms::Rooms;
 use rooms::{Begin, Live, MemberId, Resumption};
+pub(crate) use voice::{Separated, Separation, Separator, TakeSound, spawn_voices};
 
 const SAVE_WAIT: Duration = Duration::from_secs(30);
 const SAVE_POLL: Duration = Duration::from_millis(50);
@@ -309,6 +312,16 @@ async fn handle_text(
         }
         "recording.finish" => {
             finish_recording(channel, rooms, connection, read_tap(event)).await;
+            true
+        }
+        "recording.voice" => {
+            let asked = (
+                event.get("recordingId").and_then(read_integer),
+                event.get("voice").and_then(Value::as_bool),
+            );
+            if let (Some(recording_id), Some(voice)) = asked {
+                switch_voice(rooms, connection, recording_id, voice).await;
+            }
             true
         }
         "recording.undo" | "recording.redo" => {
@@ -682,8 +695,28 @@ async fn write_inserted_take(
     Ok(TakeInsert::Inserted)
 }
 
+async fn switch_voice(rooms: &Rooms, connection: &Connection, recording_id: i64, voice: bool) {
+    let project_id = connection.project_id;
+    if rooms
+        .voices()
+        .switch_later((project_id, recording_id), voice)
+    {
+        announce_recordings(rooms, &connection.storage, project_id).await;
+    }
+}
+
+pub(crate) async fn list_recordings(
+    rooms: &Rooms,
+    storage: &Arc<Storage>,
+    project_id: i64,
+) -> Result<Vec<RecordingSummary>, BoxedError> {
+    let mut recordings = read_recordings(storage, project_id).await?;
+    rooms.voices().mark(&mut recordings);
+    Ok(recordings)
+}
+
 pub(crate) async fn announce_recordings(rooms: &Rooms, storage: &Arc<Storage>, project_id: i64) {
-    if let Ok(recordings) = read_recordings(storage, project_id).await {
+    if let Ok(recordings) = list_recordings(rooms, storage, project_id).await {
         rooms.broadcast_event(project_id, &events::recording_list(&recordings));
     }
 }
