@@ -370,6 +370,11 @@ impl Callback {
         let busy =
             records || self.player.playing() || self.listening.is_some() || self.monitor.is_some();
         self.queues.busy.store(busy, Ordering::Relaxed);
+        if let Some(listener) = self.listening.as_deref_mut()
+            && listener.keeps_played()
+        {
+            listener.keep_played(self.player.played_beside(at, QUANTUM));
+        }
         let listening = self.listening.as_deref_mut();
         let heard = if let Some(capture) = &mut self.capture {
             if !records {

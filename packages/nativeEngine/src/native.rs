@@ -378,8 +378,11 @@ impl Native {
     }
 
     pub fn start_voice_level(&self) -> Result<(), String> {
-        self.data(|control| control.require_microphone())?;
-        self.order_listening(ListenOrder::Voice(VoiceOrder::Start))
+        let takes_out_song = self.data(|control| {
+            control.require_microphone()?;
+            Ok(control.song_reaches_microphone())
+        })?;
+        self.order_listening(ListenOrder::Voice(VoiceOrder::Start { takes_out_song }))
     }
 
     pub fn sing_voice_level(&self) -> Result<(), String> {

@@ -55,10 +55,13 @@ impl Plan {
 
 type Samples = [f32; QUANTUM];
 
+pub(crate) type Sounded = [Samples; CHANNELS];
+
 pub(crate) struct Heard {
     at: f64,
     latency_frames: Option<f64>,
     samples: Option<Samples>,
+    played: Option<Sounded>,
 }
 
 pub(crate) struct Listening {
@@ -67,10 +70,15 @@ pub(crate) struct Listening {
     heard: Producer<Heard>,
     sound: Samples,
     tapping: Option<Tapping>,
+    played: Option<Sounded>,
 }
 
 impl Listening {
-    pub(crate) fn new(clicks: Option<Clicks>, tapping: Option<Tapping>) -> (Self, Consumer<Heard>) {
+    pub(crate) fn new(
+        clicks: Option<Clicks>,
+        tapping: Option<Tapping>,
+        keeps_played: bool,
+    ) -> (Self, Consumer<Heard>) {
         let (sender, receiver) = RingBuffer::new(HEARD_QUANTA);
         let listening = Self {
             clicks,
@@ -78,8 +86,21 @@ impl Listening {
             heard: sender,
             sound: [0.0; QUANTUM],
             tapping,
+            played: keeps_played.then_some([[0.0; QUANTUM]; CHANNELS]),
         };
         (listening, receiver)
+    }
+
+    pub(crate) const fn keeps_played(&self) -> bool {
+        self.played.is_some()
+    }
+
+    pub(crate) fn keep_played(&mut self, played: [&[f32]; CHANNELS]) {
+        if let Some(kept) = &mut self.played {
+            for (channel, samples) in kept.iter_mut().zip(played) {
+                channel.copy_from_slice(samples);
+            }
+        }
     }
 
     pub(crate) fn tap(&mut self, read: Read, at: f64, samples: &[f32]) {
@@ -98,6 +119,7 @@ impl Listening {
             at,
             latency_frames,
             samples: samples.copied(),
+            played: self.played,
         };
         self.heard.push(heard).ok();
     }
@@ -291,7 +313,9 @@ impl Listener {
 
     fn follow_voice(&mut self, order: VoiceOrder) {
         match order {
-            VoiceOrder::Start => self.voice = Some(VoiceListening::start()),
+            VoiceOrder::Start { takes_out_song } => {
+                self.voice = Some(VoiceListening::start(takes_out_song));
+            }
             VoiceOrder::Sing => {
                 if let Some(voice) = &mut self.voice {
                     voice.sing();
@@ -302,7 +326,7 @@ impl Listener {
                 self.take_heard();
                 match self.voice.take() {
                     Some(voice) => {
-                        answer.try_send(voice.finish()).ok();
+                        answer.try_send(Ok(voice)).ok();
                     }
                     None => answer_unasked(&answer),
                 }
@@ -329,7 +353,7 @@ impl Listener {
             self.page.input_level(found);
         }
         if let Some(voice) = &mut self.voice {
-            voice.hear(heard.at, heard.samples.as_ref());
+            voice.hear(heard.at, heard.samples.as_ref(), heard.played.as_ref());
         }
         let calibrating = self.calibrating.as_mut();
         if calibrating.is_some_and(|running| running.hear(heard, &*self.page)) {
@@ -354,7 +378,11 @@ impl Listener {
         let listening =
             (self.level.is_some() || self.voice.is_some() || clicks.is_some() || tapped).then(
                 || {
-                    let (listening, heard) = Listening::new(clicks, tapping);
+                    let keeps_played = self
+                        .voice
+                        .as_ref()
+                        .is_some_and(VoiceListening::takes_out_song);
+                    let (listening, heard) = Listening::new(clicks, tapping, keeps_played);
                     self.heard = Some(heard);
                     Box::new(listening)
                 },
@@ -399,6 +427,7 @@ mod tests {
                 at: 4_800.0 + quantum * QUANTUM_FRAMES,
                 latency_frames: Some(latency_frames),
                 samples: Some([0.0; QUANTUM]),
+                played: None,
             };
             calibrating.hear(&heard, &page)
         });

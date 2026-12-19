@@ -84,7 +84,12 @@ export const initialEngineState: EngineStoreState = {
   microphoneAccessBoxOpen: false,
   microphonePreparing: false,
   inputLevel: 0,
-  voiceLevel: { gainDb: 0, set: false, songReachesMicrophone: false },
+  voiceLevel: {
+    gainDb: 0,
+    set: false,
+    songReachesMicrophone: false,
+    refused: false,
+  },
   monitoring: { status: 'off' },
   monitorBoostDb: defaultHeadphones.boostDb,
   monitorPercent: defaultHeadphones.percent,

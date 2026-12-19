@@ -10,9 +10,9 @@ mod store;
 
 pub use area::StorageFault;
 pub(crate) use area::{TakeArea, TakeAreas};
+pub use clean::CleaningWorkers;
 pub(crate) use clean::{
-    CleanedRun, CleaningWorkers, PlayerBusy, clean_run_later, next_uncleaned_run, publish_cleaned,
-    stage_cleaned,
+    CleanedRun, PlayerBusy, clean_run_later, next_uncleaned_run, publish_cleaned, stage_cleaned,
 };
 pub(crate) use landing::{HEAD_FRAMES, Layer, find_shift};
 pub(crate) use manifest::{

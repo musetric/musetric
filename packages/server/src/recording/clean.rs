@@ -45,7 +45,7 @@ fn to_sample(value: f32) -> i16 {
 pub(crate) type PlayerBusy = Arc<dyn Fn() -> bool + Send + Sync>;
 
 #[derive(Clone)]
-pub(crate) struct CleaningWorkers {
+pub struct CleaningWorkers {
     busy: Option<PlayerBusy>,
     cores: usize,
 }

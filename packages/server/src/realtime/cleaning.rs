@@ -84,7 +84,7 @@ impl Cleaning {
         cleaned
     }
 
-    fn workers(&self) -> CleaningWorkers {
+    pub(crate) fn workers(&self) -> CleaningWorkers {
         let player = self
             .player
             .lock()

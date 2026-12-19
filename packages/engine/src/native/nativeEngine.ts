@@ -13,13 +13,10 @@ export const createNativeEngineParts = (
 ): EngineKindParts => {
   const bridge = createNativeBridge();
   const outputClock = createNativeOutputClock(sampleRate);
+  const android = navigator.userAgent.includes('Android');
   return {
     kind: 'native',
-    card:
-      navigator.userAgent.includes('Android') ||
-      readDesktopSystem() === 'windows'
-        ? 'page'
-        : 'engine',
+    card: android || readDesktopSystem() === 'windows' ? 'page' : 'engine',
     outputClock,
     createAudioOutput: (audioSession) =>
       createNativeAudioOutput(bridge, audioSession.findNativeOutput),
@@ -28,7 +25,7 @@ export const createNativeEngineParts = (
     hearThroughEngine: (system, listeners) =>
       createNativeEngineAudioSession(system, bridge, sampleRate, listeners),
     createCalibration: () => createNativeCalibration(bridge),
-    createVoiceLevel: () => createNativeVoiceLevel(),
+    createVoiceLevel: () => createNativeVoiceLevel(android),
     monitoring: readDesktopSystem() === undefined ? bridge : 'notOnComputer',
     requestTarget: (target) => {
       bridge.target(target.frameIndex, target.loop).catch((error: unknown) => {

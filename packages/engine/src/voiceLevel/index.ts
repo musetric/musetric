@@ -89,11 +89,13 @@ export const createEngineVoiceLevel = (
   const levelOf = (state: Route): VoiceLevelState => {
     const input = inputOf(state);
     const found = kept.find(inputKeyOf(input));
+    const reaches = songReachesMicrophone(state, phone);
     return {
       gainDb:
         found ?? (isPhoneMicrophone(input, phone) ? phoneMicrophoneGainDb : 0),
       set: found !== undefined,
-      songReachesMicrophone: songReachesMicrophone(state, phone),
+      songReachesMicrophone: reaches,
+      refused: reaches && audio?.takesOutSong !== true,
     };
   };
 
@@ -103,7 +105,8 @@ export const createEngineVoiceLevel = (
     if (
       next.gainDb === voiceLevel.gainDb &&
       next.set === voiceLevel.set &&
-      next.songReachesMicrophone === voiceLevel.songReachesMicrophone
+      next.songReachesMicrophone === voiceLevel.songReachesMicrophone &&
+      next.refused === voiceLevel.refused
     ) {
       return;
     }
@@ -134,7 +137,7 @@ export const createEngineVoiceLevel = (
       if (!audio) {
         throw new Error(unrecorded);
       }
-      if (store.get().voiceLevel.songReachesMicrophone) {
+      if (store.get().voiceLevel.refused) {
         throw new Error(refused);
       }
       const input = inputOf(store.get());

@@ -16,7 +16,12 @@ it('previews the voice with the gain its take is written with, 12 dB under its l
   vi.stubGlobal('document', new EventTarget());
   const store = createStore({
     ...initialEngineState,
-    voiceLevel: { gainDb: 32, set: true, songReachesMicrophone: false },
+    voiceLevel: {
+      gainDb: 32,
+      set: true,
+      songReachesMicrophone: false,
+      refused: false,
+    },
     transport: { ...initialEngineState.transport, recording: true },
   });
   const project = createEngineProject({
