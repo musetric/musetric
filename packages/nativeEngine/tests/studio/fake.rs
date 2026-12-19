@@ -1026,8 +1026,7 @@ pub(crate) fn expect_sung_in_place(song: f64, shelf: &Shelf) {
     }
 }
 
-pub(crate) fn expect_in_place<const N: usize>(studio: &Studio<N>, shelf: &Shelf) {
-    let song = first_heard(studio);
+pub(crate) fn expect_in_place(song: f64, shelf: &Shelf) {
     let faded = u32::try_from(FADE).expect("a fade is short");
     let chunks = held(&shelf.chunks);
     let length = chunks
