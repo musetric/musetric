@@ -210,6 +210,43 @@ mod tests {
         );
     }
 
+    fn kept_later(song: &[[f32; CHANNELS]], frames: isize) -> Vec<[f32; CHANNELS]> {
+        (0..LENGTH)
+            .map(|frame| {
+                frame
+                    .checked_add_signed(-frames)
+                    .and_then(|at| song.get(at))
+                    .copied()
+                    .unwrap_or([0.0; CHANNELS])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn finds_the_song_kept_later_or_earlier_than_the_microphone_heard_it() {
+        let song = song();
+        let echo = heard_song(&song);
+        let microphone = take(&[&echo, &voice(), &room()]);
+        let echo_power = power(inner().map(|frame| echo[frame]));
+
+        for frames in [4_800, 14_000, -1_920] {
+            let kept = kept_later(&song, frames);
+            let in_place = take_out_song(&microphone, &kept_later(&kept, -frames), RATE, &4);
+
+            let cleaned = take_out_song(&microphone, &kept, RATE, &4);
+
+            assert_eq!(cleaned, in_place, "the song kept {frames} frames later");
+            let left = inner().map(|frame| {
+                f64::from(cleaned[frame]) - f64::from(microphone[frame]) + echo[frame]
+            });
+            let song_left = decibels(power(left) / echo_power);
+            assert!(
+                song_left < -25.0,
+                "the song kept {frames} frames later is left at {song_left:.1} dB"
+            );
+        }
+    }
+
     #[test]
     fn cleans_runs_shorter_than_the_crossfade_between_blocks() {
         let song = song();
