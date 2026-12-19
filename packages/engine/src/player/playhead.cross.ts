@@ -33,10 +33,8 @@ export type Playhead = {
   followGap: (gap: SoundGap) => void;
   read: () => PlayheadValue;
   readFrameIndex: () => number;
-  readShownFrameIndex: () => number;
   readFrameIndexAt: (epochMs: number) => number;
   writeFrameIndex: (frameIndex: number, revision: number) => void;
-  lead: (frames: number) => void;
 };
 
 type Heard = {
@@ -55,7 +53,6 @@ export const createPlayhead = (
   let stop: SentStop | undefined = undefined;
   let gap: SoundGap | undefined = undefined;
   let gapPassed = false;
-  let lead = 0;
   const presenter = createPlayheadPresenter(sampleRate);
 
   const holdAtStop = (epochMs: number) =>
@@ -75,11 +72,6 @@ export const createPlayhead = (
       line: gapPassed ? value : { ...value, outputOffset: offsetAfter },
       bounds: { fromOutputFrame: outputFrame },
     };
-  };
-
-  const readFrameIndex = () => {
-    const { line, bounds } = hear();
-    return presenter.present(line, holdAtStop(readEpochMs()), bounds);
   };
 
   return {
@@ -110,8 +102,10 @@ export const createPlayhead = (
       gapPassed = isToldAfter(value, next);
     },
     read: () => value,
-    readFrameIndex,
-    readShownFrameIndex: () => readFrameIndex() + (told ? lead : 0),
+    readFrameIndex: () => {
+      const { line, bounds } = hear();
+      return presenter.present(line, holdAtStop(readEpochMs()), bounds);
+    },
     readFrameIndexAt: (epochMs) => {
       const { line, bounds } = hear();
       return extrapolatePlayhead(line, holdAtStop(epochMs), sampleRate, bounds);
@@ -122,9 +116,6 @@ export const createPlayhead = (
       }
       value = createHeldPlayheadValue(frameIndex, revision);
       told = false;
-    },
-    lead: (frames) => {
-      lead = frames;
     },
   };
 };

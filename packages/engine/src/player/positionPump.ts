@@ -25,7 +25,7 @@ export const createPositionPump = (
   const loop = createAnimationFrameLoop(() => {
     outputGap.follow();
     const value = playhead.read();
-    const frameIndex = playhead.readShownFrameIndex();
+    const frameIndex = playhead.readFrameIndex();
     if (
       options.isCurrentRevision(value.revision) &&
       frameIndex !== pumpedFrameIndex

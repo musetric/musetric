@@ -58,6 +58,7 @@ export type GestureCase = {
   gesture: Gesture;
   checks: GestureCheck[];
   scales?: boolean;
+  unpressedGlide?: boolean;
 };
 
 export const createLineCase = (

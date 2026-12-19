@@ -1,4 +1,8 @@
-import { analyzeGesture, type GestureResult } from '../analysis/gesture.js';
+import {
+  analyzeGesture,
+  type GestureResult,
+  readGlideReference,
+} from '../analysis/gesture.js';
 import { getFramesPerPixel, viewsFollow } from '../analysis/gestureChecks.js';
 import { getMedian } from '../dsp/stats.js';
 import { createGestureCases, type GestureDevice } from '../gestureCases.js';
@@ -45,6 +49,14 @@ const formatReport = (output: MeasureOutput, cases: readonly GestureCase[]) => {
     .filter((_, index) => cases[index].scales === true)
     .flatMap((gesture) => gesture.runs);
   const framesPerPixel = getMedian(scales.map(getFramesPerPixel));
+  const reference = {
+    framesPerPixel,
+    glide: readGlideReference(
+      played
+        .filter((_, index) => cases[index].unpressedGlide === true)
+        .flatMap((gesture) => gesture.runs.map((result) => result.glide)),
+    ),
+  };
   const shownSeconds = scales.map(
     (result) =>
       (result.run.pictureWidth * framesPerPixel) / result.run.sampleRate,
@@ -52,7 +64,7 @@ const formatReport = (output: MeasureOutput, cases: readonly GestureCase[]) => {
   const rows = played.map((gesture, index) => {
     const { right, differed } = judgeCase(gesture, (result) =>
       [...cases[index].checks, viewsFollow].map((check) =>
-        check(result, framesPerPixel),
+        check(result, reference),
       ),
     );
     return [gesture.name, right, ...formatMoments(gesture.runs), differed];
