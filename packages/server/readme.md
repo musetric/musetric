@@ -31,6 +31,10 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
   rows follow the layers of the pieces, and `src/recording/beside.rs` forgets a
   run once no piece sung on the speaker sounds where later runs leave it
   showing.
+- When such a take is saved, `src/recording/clean.rs` takes the song out of
+  each of its runs with `musetric_dsp::cancel::take_out_song` on every core
+  but one, before the runs are cut and joined into pieces: the pieces hold the
+  run cleaned, and only its `RecordingRun` keeps it as it was sung.
 - The host (`write_chunk` in `src/realtime/session.rs`) and the engine
   (`findRun` in `packages/engine/src/project/takePages.worker.ts`) split a
   take into runs by the same rule: a change to one is a change to both. Both

@@ -1,5 +1,6 @@
 mod area;
 mod beside;
+mod clean;
 mod cross;
 mod landing;
 mod manifest;
