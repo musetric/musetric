@@ -1,5 +1,6 @@
 import { Snackbar, Stack } from '@mui/material';
 import { type api } from '@musetric/api';
+import { isRecording } from '@musetric/engine';
 import { type FC, useEffect } from 'react';
 import { engine } from '../../engine/engine.js';
 import { useEngineStore } from '../../engine/useEngineStore.js';
@@ -21,6 +22,7 @@ import { RealtimeNotice } from './RealtimeNotice.js';
 import { MicrophonePreparingNotice } from './recording/MicrophonePreparingNotice.js';
 import { RecordingDeleteDialog } from './recording/RecordingDeleteDialog.js';
 import { RecordingListPicker } from './recording/RecordingListPicker.js';
+import { SpeakerTakeNotice } from './recording/SpeakerTakeNotice.js';
 import { subscribeTakeInterruptions } from './recording/subscribeTakeInterruptions.js';
 import { TakeBackgroundNotice } from './recording/TakeBackgroundNotice.js';
 import { TakeLostNotice } from './recording/TakeLostNotice.js';
@@ -45,6 +47,9 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
     (state) => state.takeRefusal !== undefined,
   );
   const takeLost = useEngineStore((state) => state.takeLostSeconds > 0);
+  const speakerTake = useEngineStore(
+    (state) => isRecording(state) && state.voiceLevel.songReachesMicrophone,
+  );
   const takeEndedInBackground = useProjectStore(
     (state) => state.takeEndedInBackground,
   );
@@ -86,6 +91,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
         <Stack sx={{ gap: 1 }}>
           <RealtimeNotice />
           <MicrophonePreparingNotice />
+          {speakerTake && <SpeakerTakeNotice />}
           {takeEndedInBackground && <TakeBackgroundNotice />}
           {takeRefused && <TakeRefusedNotice />}
           {takeLost && <TakeLostNotice />}
