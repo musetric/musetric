@@ -55,8 +55,17 @@ runs:
         shared-key: rust-notices
         cache-targets: false
         save-if: ${{ github.ref == 'refs/heads/main' }}
-    - if: inputs.part == 'native' || inputs.part == 'android'
-      uses: ./.github/actions/setupWasmBindgen
+    - if: inputs.part == 'native' || inputs.part == 'apple' || inputs.part == 'windows'
+      name: Run twice as many tests at once as the runner has cores, after the caches whose keys read RUST variables, since the tests of the engine mostly wait; on macOS only as many as it has, while its reopening tests lose the cursor under load (https://github.com/musetric/musetric/issues/1915)
+      run: |
+        threads=$((${{ inputs.part == 'apple' && 1 || 2 }} * $(getconf _NPROCESSORS_ONLN 2> /dev/null || nproc)))
+        echo "RUST_TEST_THREADS=$threads" | tee -a "$GITHUB_ENV"
+        echo "NEXTEST_TEST_THREADS=$threads" | tee -a "$GITHUB_ENV"
+      shell: bash
+    - if: inputs.part == 'native' || inputs.part == 'apple' || inputs.part == 'windows'
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-nextest@0.9.154
     - if: inputs.part == 'native'
       id: image
       run: echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
@@ -83,7 +92,7 @@ runs:
         path: ~/aptArchives
         key: ${{ steps.debs.outputs.cache-primary-key }}
     - if: inputs.part == 'native'
-      run: pnpm --filter @musetric/app build:ui
+      run: pnpm --filter @musetric/app build:icons
       shell: bash
     - if: inputs.part == 'native'
       run: pnpm --filter @musetric/server check:rust:ast
@@ -109,7 +118,7 @@ runs:
       run: pnpm --filter @musetric/server check:rust:wasm
       shell: bash
     - if: inputs.part == 'android'
-      run: pnpm --filter @musetric/app build:ui
+      run: pnpm --filter @musetric/app build:icons
       shell: bash
     - if: inputs.part == 'android'
       name: Clippy for Android, with the clang of the runner's NDK for the crates that build C

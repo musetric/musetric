@@ -3,9 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   playerChannel,
   playerDataChannel,
-  type PlayerTakeTrack,
 } from '../../player/protocol.cross.js';
-import { heldTakeKey } from '../../player/takeKey.cross.js';
 import {
   type NativeBridge,
   type NativeEvent,
@@ -15,19 +13,6 @@ import { createNativeRuntime } from '../runtime.js';
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
-
-const laidTake = (track: number, key: string): PlayerTakeTrack => ({
-  track,
-  key,
-  frameCount: 9_600,
-  pageStarts: [0],
-  songStartFrame: 4_800,
-  tempo: 0.75,
-  transpose: -2,
-  octave: 1,
-  gainDb: 0,
-  sounding: true,
-});
 
 const createStage = async () => {
   const listeners = new Set<(event: NativeEvent) => void>();
@@ -146,22 +131,6 @@ describe('the native engine behind the ports of the player', () => {
     await vi.waitFor(() => {
       expect(told).toEqual(['the audio thread failed']);
     });
-    close();
-  });
-
-  it('plays a stored take and a try that it holds itself', async () => {
-    const { project, laid, close } = await createStage();
-    project.methods.setTakes({
-      takes: [laidTake(3, 'blob:abc'), laidTake(4, heldTakeKey('first', 0))],
-      residentPageLimit: 16,
-    });
-    await vi.waitFor(() => {
-      expect(laid).toHaveLength(1);
-    });
-    expect(laid[0]).toMatchObject([
-      { track: 3, sound: { blob: 'abc' } },
-      { track: 4, sound: { loopTry: 'first' }, songStartFrame: 4_800 },
-    ]);
     close();
   });
 

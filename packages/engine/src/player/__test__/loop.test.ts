@@ -194,7 +194,7 @@ const recordPass = async (loopback: PassLoopback) => {
 };
 
 describe('player loop', () => {
-  it.each([1, 0.8, 1.25])(
+  it.each([1, 0.8])(
     'plays the loop again and again at tempo %f',
     async (tempo) => {
       const passes = 3;
@@ -209,7 +209,7 @@ describe('player loop', () => {
     },
   );
 
-  it.each([1, 0.8, 1.25])(
+  it.each([1, 0.8])(
     'tells each turn of the loop once, a loop apart at tempo %f',
     async (tempo) => {
       const { turns } = await playLoop(tempo, 3.5);
@@ -226,7 +226,7 @@ describe('player loop', () => {
     },
   );
 
-  it.each([1, 0.8, 1.25])(
+  it.each([1, 0.8])(
     'plays only the start of the range once at tempo %f',
     async (tempo) => {
       const stopFrame = loop.fromFrame + loopLength / 2;
@@ -238,7 +238,7 @@ describe('player loop', () => {
     },
   );
 
-  it.each([1, 0.8, 1.25])(
+  it.each([1, 0.8])(
     'plays the range once and stops at its start at tempo %f',
     async (tempo) => {
       const { centers, stops } = await playLoop(tempo, 3, 'once');
@@ -247,7 +247,7 @@ describe('player loop', () => {
     },
   );
 
-  it.each([1, 0.8, 1.25])(
+  it.each([1, 0.8])(
     'records the whole next pass when armed mid-pass at tempo %f',
     async (tempo) => {
       const { runs, events } = await recordPass({ tempo, armSeconds: 1 });

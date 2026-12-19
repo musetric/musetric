@@ -14,21 +14,21 @@ use std::{
 use objc2_core_audio::{
     AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID, AudioDeviceIOProcID, AudioDeviceStart,
     AudioDeviceStop, AudioObjectAddPropertyListener, AudioObjectGetPropertyData,
-    AudioObjectGetPropertyDataSize, AudioObjectID, AudioObjectPropertyAddress,
-    AudioObjectPropertyListenerProc, AudioObjectPropertyScope, AudioObjectPropertySelector,
-    AudioObjectRemovePropertyListener, AudioObjectSetPropertyData,
+    AudioObjectGetPropertyDataSize, AudioObjectHasProperty, AudioObjectID,
+    AudioObjectPropertyAddress, AudioObjectPropertyListenerProc, AudioObjectPropertyScope,
+    AudioObjectPropertySelector, AudioObjectRemovePropertyListener, AudioObjectSetPropertyData,
     kAudioDevicePropertyBufferFrameSize, kAudioDevicePropertyBufferFrameSizeRange,
     kAudioDevicePropertyDataSource, kAudioDevicePropertyDeviceIsAlive,
-    kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency,
+    kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency, kAudioDevicePropertyMute,
     kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyStreamConfiguration,
     kAudioDevicePropertyStreams, kAudioDevicePropertyTransportType,
-    kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE,
-    kAudioHardwareBadDeviceError, kAudioHardwareBadObjectError,
-    kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices,
-    kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain,
-    kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
-    kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject, kAudioObjectUnknown,
-    kAudioStreamPropertyLatency, kAudioStreamPropertyVirtualFormat,
+    kAudioDevicePropertyVolumeDecibels, kAudioDeviceTransportTypeBluetooth,
+    kAudioDeviceTransportTypeBluetoothLE, kAudioHardwareBadDeviceError,
+    kAudioHardwareBadObjectError, kAudioHardwarePropertyDefaultInputDevice,
+    kAudioHardwarePropertyDevices, kAudioHardwarePropertyTranslateUIDToDevice,
+    kAudioObjectPropertyElementMain, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
+    kAudioObjectPropertyScopeInput, kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject,
+    kAudioObjectUnknown, kAudioStreamPropertyLatency, kAudioStreamPropertyVirtualFormat,
 };
 use objc2_core_audio_types::{
     AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp, AudioValueRange,
@@ -36,7 +36,12 @@ use objc2_core_audio_types::{
 };
 use objc2_core_foundation::{CFRetained, CFString};
 
-use super::{error::AudioError, gate::Gated};
+use super::{
+    error::AudioError,
+    gate::Gated,
+    kind::{Side, of_device},
+};
+use crate::endpoint::EndpointKind;
 
 const NO_ERROR: i32 = 0;
 const GONE_DEVICE: i32 = kAudioHardwareBadDeviceError;
@@ -87,10 +92,18 @@ impl Scope {
 }
 
 fn address(selector: AudioObjectPropertySelector, scope: Scope) -> AudioObjectPropertyAddress {
+    address_at(selector, scope, kAudioObjectPropertyElementMain)
+}
+
+fn address_at(
+    selector: AudioObjectPropertySelector,
+    scope: Scope,
+    element: u32,
+) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress {
         mSelector: selector,
         mScope: scope.raw(),
-        mElement: kAudioObjectPropertyElementMain,
+        mElement: element,
     }
 }
 
@@ -103,6 +116,8 @@ trait Plain: Copy {}
 impl Plain for u32 {}
 
 impl Plain for u64 {}
+
+impl Plain for f32 {}
 
 impl Plain for f64 {}
 
@@ -361,12 +376,73 @@ pub(super) fn output_latency_frames(device: Device) -> Result<u32, AudioError> {
     latency_frames(device, stream, Scope::Output)
 }
 
-pub fn input_source(device: Device) -> Result<u32, AudioError> {
+pub fn data_source(device: Device, side: Side) -> Result<u32, AudioError> {
     read(
         device,
-        address(kAudioDevicePropertyDataSource, Scope::Input),
+        address(kAudioDevicePropertyDataSource, scope_of(side)),
         None,
     )
+}
+
+pub(super) fn has_data_source(device: Device, side: Side) -> bool {
+    has(
+        device,
+        address(kAudioDevicePropertyDataSource, scope_of(side)),
+    )
+}
+
+const fn scope_of(side: Side) -> Scope {
+    match side {
+        Side::Output => Scope::Output,
+        Side::Input => Scope::Input,
+    }
+}
+
+pub fn endpoint_kind(device: Device, side: Side) -> Result<EndpointKind, AudioError> {
+    let found = transport(device)?;
+    Ok(of_device(found, data_source(device, side).ok(), side))
+}
+
+#[must_use]
+pub fn is_built_in(device: Device, side: Side) -> bool {
+    endpoint_kind(device, side)
+        .inspect_err(|error| log::warn!("the device {device} tells not what it is: {error}"))
+        .is_ok_and(|kind| kind == EndpointKind::BuiltIn)
+}
+
+fn has(device: Device, property: AudioObjectPropertyAddress) -> bool {
+    unsafe { AudioObjectHasProperty(device, NonNull::from(&property)) }
+}
+
+pub(super) fn volume_elements(device: Device, channels: u32) -> Vec<u32> {
+    let main = kAudioObjectPropertyElementMain;
+    let volume = |element| {
+        has(
+            device,
+            address_at(kAudioDevicePropertyVolumeDecibels, Scope::Output, element),
+        )
+    };
+    if volume(main) {
+        return vec![main];
+    }
+    (1..=channels).filter(|&channel| volume(channel)).collect()
+}
+
+pub(super) fn volume_decibels(device: Device, element: u32) -> Result<f32, AudioError> {
+    read(
+        device,
+        address_at(kAudioDevicePropertyVolumeDecibels, Scope::Output, element),
+        None,
+    )
+}
+
+pub(super) fn is_muted(device: Device) -> Result<bool, AudioError> {
+    let mute = address(kAudioDevicePropertyMute, Scope::Output);
+    if !has(device, mute) {
+        return Ok(false);
+    }
+    let muted: u32 = read(device, mute, None)?;
+    Ok(muted != 0)
 }
 
 pub struct InputFormat {
@@ -508,14 +584,38 @@ impl<H: Fn() + Send + Sync> PropertyListener<H> {
         selectors: &[AudioObjectPropertySelector],
         handler: H,
     ) -> Result<Self, AudioError> {
+        let properties: Vec<_> = selectors
+            .iter()
+            .map(|selector| address(*selector, Scope::Global))
+            .collect();
+        Self::listen_to(object, &properties, handler)
+    }
+
+    pub(super) fn listen_in(
+        object: AudioObjectID,
+        scope: Scope,
+        selectors: &[(AudioObjectPropertySelector, u32)],
+        handler: H,
+    ) -> Result<Self, AudioError> {
+        let properties: Vec<_> = selectors
+            .iter()
+            .map(|(selector, element)| address_at(*selector, scope, *element))
+            .collect();
+        Self::listen_to(object, &properties, handler)
+    }
+
+    fn listen_to(
+        object: AudioObjectID,
+        properties: &[AudioObjectPropertyAddress],
+        handler: H,
+    ) -> Result<Self, AudioError> {
         let mut listener = Self {
             object,
-            addresses: Vec::with_capacity(selectors.len()),
+            addresses: Vec::with_capacity(properties.len()),
             listener: Some(changed::<H>),
             handler: Gated::new(handler),
         };
-        for selector in selectors {
-            let property = address(*selector, Scope::Global);
+        for &property in properties {
             check(unsafe {
                 AudioObjectAddPropertyListener(
                     object,

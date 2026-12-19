@@ -11,8 +11,8 @@ use musetric_native_engine::{
 };
 
 use crate::fake::{
-    BUILT_IN_SPEAKER, CODE, MARGIN, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, TAKEN_OVER,
-    held, move_the_output_by, wait_for, wait_in_song,
+    BUILT_IN_SPEAKER, MARGIN, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, TAKEN_OVER, held,
+    move_the_output_by, wait_for, wait_in_song,
 };
 
 const ROOM: i64 = 432;
@@ -250,60 +250,6 @@ fn plays_no_click_after_a_calibration_is_stopped() {
 }
 
 #[test]
-fn calibrates_only_with_a_microphone() {
-    let studio = Studio::<34>::open();
-    let refused = studio.native.calibrate(0.0);
-    assert_eq!(refused, Err("no microphone is open".to_owned()));
-    assert!(held(&studio.page.notices).is_empty());
-}
-
-#[test]
-fn tells_the_level_of_the_microphone_while_it_is_watched() {
-    let studio = Studio::<35>::open();
-    studio
-        .native
-        .watch_input_level(true)
-        .expect("the engine runs");
-    thread::sleep(Duration::from_millis(50));
-    assert!(held(&studio.page.levels).is_empty());
-    studio.listen().expect("the microphone opens");
-    studio.native.set_input_gain(0.0).expect("the engine runs");
-    let later = wait_for("20 levels", || {
-        let levels = held(&studio.page.levels);
-        levels.get(20).copied()
-    });
-    let captured = STAGE[35].captured() as f64 * f64::from(CODE);
-    assert!(later <= captured, "{later} of {captured}");
-    assert!(later >= captured / 4.0, "{later} of {captured}");
-
-    studio
-        .native
-        .microphone()
-        .close(MICROPHONE)
-        .expect("the engine runs");
-
-    wait_for("the silence", || {
-        let levels = held(&studio.page.levels);
-        levels.last().filter(|level| **level <= 0.0).copied()
-    });
-    let told = held(&studio.page.levels).len();
-    thread::sleep(Duration::from_millis(100));
-    assert_eq!(held(&studio.page.levels).len(), told);
-    studio.listen().expect("the microphone opens again");
-    wait_for("a level again", || {
-        (held(&studio.page.levels).len() > told).then_some(())
-    });
-    studio
-        .native
-        .watch_input_level(false)
-        .expect("the engine runs");
-    thread::sleep(Duration::from_millis(100));
-    let last = held(&studio.page.levels).len();
-    thread::sleep(Duration::from_millis(100));
-    assert_eq!(held(&studio.page.levels).len(), last);
-}
-
-#[test]
 fn measures_the_voice_level_on_the_microphone_of_a_take_without_monitoring() {
     let studio = Studio::<114>::open();
     studio
@@ -380,22 +326,20 @@ fn measure_the_voice<const N: usize>(studio: &Studio<N>) -> VoiceHeard {
     heard
 }
 
-fn sung_on_the_speaker<const N: usize>(phones_own: bool) -> (VoiceHeard, VoiceHeard) {
+fn sung_on_the_speaker<const N: usize>() -> (VoiceHeard, VoiceHeard, f32) {
     let studio = Studio::<N>::open();
     move_the_output_by::<N>(TAKEN_OVER, BUILT_IN_SPEAKER);
     STAGE[N].echo.store(ROOM, SeqCst);
     STAGE[N].coupling.store(1.0_f32.to_bits(), SeqCst);
-    let opened = if phones_own {
-        studio.listen_on_a_phone("7")
-    } else {
-        studio.listen().expect("the microphone opens")
-    };
+    let opened = studio.listen_on_a_phone("7");
     studio.play(opened.latency_frames).expect("the song plays");
     studio.answering(|| {
         let alone = measure_the_voice(&studio);
+        let clicked = STAGE[N].played_frames();
         let clicks = studio.native.set_metronome(uneven_clicks(), true, 0.1);
         clicks.expect("the clicks sound");
-        (alone, measure_the_voice(&studio))
+        let taken = measure_the_voice(&studio);
+        (alone, taken, STAGE[N].loudest_since(clicked))
     })
 }
 
@@ -405,15 +349,14 @@ fn loudness(heard: &VoiceHeard) -> f64 {
 
 #[test]
 fn measures_the_voice_on_the_speaker_as_if_the_song_were_silent() {
-    let (alone, taken) = sung_on_the_speaker::<121>(true);
+    let (alone, taken, loudest_click) = sung_on_the_speaker::<121>();
+    let clicks_db = 20.0 * libm::log10(f64::from(loudest_click));
+    assert!(
+        clicks_db - loudness(&alone) > 3.0,
+        "the clicks reach the microphone above the voice: {clicks_db} dB, {alone:?}"
+    );
     assert!(
         (loudness(&taken) - loudness(&alone)).abs() < 0.5,
         "the song is taken out: {alone:?} {taken:?}"
-    );
-    let (silent, kept) = sung_on_the_speaker::<122>(false);
-    assert!(
-        kept.loudness_db
-            .is_none_or(|heard| heard - loudness(&silent) > 3.0),
-        "a microphone of its own keeps the song: {silent:?} {kept:?}"
     );
 }

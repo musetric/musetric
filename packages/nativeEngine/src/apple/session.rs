@@ -631,6 +631,7 @@ pub(super) struct Route {
     pub(super) device_id: String,
     pub(super) latency_nanos: i64,
     pub(super) is_mono: bool,
+    pub(super) built_in: bool,
     pub(super) widest_buffer: u32,
     port: Port,
     asked_frames: u32,
@@ -663,6 +664,7 @@ impl Route {
             device_id: port.id.clone(),
             latency_nanos: nanos(port.latency),
             is_mono: port.channels == 1,
+            built_in: port.is_built_in(),
             widest_buffer: WIDEST_SLICE,
             port: port.clone(),
             asked_frames: buffer_frames,
@@ -736,6 +738,7 @@ fn moved_input(session: &AVAudioSession, preferred: Option<&str>) -> Result<Port
 
 pub(super) struct InputRoute {
     pub(super) id: String,
+    pub(super) built_in: bool,
     pub(super) latency_nanos: i64,
     pub(super) buffer_frames: u32,
     _watched: Watched,
@@ -755,6 +758,7 @@ impl InputRoute {
         log::info!("the input is {port}");
         Ok(Self {
             id: port.id.clone(),
+            built_in: port.is_built_in(),
             latency_nanos: nanos(port.latency),
             buffer_frames: buffer_frames(unsafe { session.IOBufferDuration() }),
             _watched: Watched::new(INPUT, port, failure),

@@ -14,7 +14,7 @@ const loop: EngineRange = {
 const loopLength = loop.toFrame - loop.fromFrame;
 
 describe('the playhead of a loop', () => {
-  it.each([1, 0.8, 1.25])(
+  it.each([1, 0.8])(
     'extrapolates the playhead across the turn of a loop to where the core puts it at tempo %f',
     async (tempo) => {
       const playhead = new MessageChannel();

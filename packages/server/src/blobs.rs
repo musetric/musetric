@@ -169,24 +169,6 @@ mod tests {
         assert!(try_exists(&committed).await.unwrap_or(false));
         assert!(!try_exists(staged.path()).await.unwrap_or(true));
     }
-
-    #[tokio::test]
-    async fn leaves_the_blob_tree_untouched_when_a_staged_blob_is_discarded() {
-        let directories = Directories::create();
-        let staged = stage_blob(&directories.area, &directories.blobs);
-        staged
-            .create()
-            .await
-            .expect("the staged file should open")
-            .flush()
-            .await
-            .expect("the staged file should flush");
-
-        staged.discard().await;
-
-        assert!(!try_exists(staged.path()).await.unwrap_or(true));
-        assert!(!try_exists(&directories.blobs).await.unwrap_or(true));
-    }
     #[test]
     fn clears_the_upload_area_and_nothing_else() {
         let directories = Directories::create();

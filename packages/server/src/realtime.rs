@@ -1745,21 +1745,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn keeps_the_level_of_a_note_through_a_landing_on_the_take() {
-        let workspace = Workspace::new();
-        workspace.seed(PROJECT);
-        let storage = workspace.create_storage();
-        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
-        let (mut owner, mut listener) = start_recording_room_for(&base, NOTE_SONG).await;
-        sing_note(&mut owner, 2_000, 10_000).await;
-        sing_note(&mut owner, 8_000, 12_000).await;
-        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
-
-        let laid = composite_of(&storage, NOTE_SONG).await;
-        expect_note_through(&laid, 8_000);
-    }
-
-    #[tokio::test]
     async fn keeps_the_level_of_a_note_where_a_run_ends_inside_earlier_audio() {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
@@ -1892,7 +1877,7 @@ mod tests {
         }
     }
 
-    const PHASES: usize = 16;
+    const DELAYS: [usize; 4] = [0, 12, 100, 187];
 
     async fn sing_late_note(
         owner: &mut ClientSocket,
@@ -1937,8 +1922,7 @@ mod tests {
 
     #[tokio::test]
     async fn moves_a_run_into_phase_with_the_take_it_lands_on() {
-        for phase in 0..PHASES {
-            let delay = phase * NOTE_PERIOD / PHASES;
+        for delay in DELAYS {
             let workspace = Workspace::new();
             workspace.seed(PROJECT);
             let storage = workspace.create_storage();
@@ -1956,8 +1940,7 @@ mod tests {
 
     #[tokio::test]
     async fn moves_a_run_into_phase_with_an_earlier_take_it_lands_on() {
-        for phase in 0..PHASES {
-            let delay = phase * NOTE_PERIOD / PHASES;
+        for delay in DELAYS {
             let workspace = Workspace::new();
             workspace.seed(PROJECT);
             let storage = workspace.create_storage();

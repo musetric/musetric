@@ -28,7 +28,7 @@ use windows::{
 };
 
 use failure::{describe_any, describe_code, describe_error, describe_refusal};
-pub use kind::{EndpointKind, endpoint_kind};
+pub use kind::endpoint_kind;
 pub use microphone::WasapiInput;
 use speaker::{name_of, speaker_processing};
 pub use volume::SystemVolume;
