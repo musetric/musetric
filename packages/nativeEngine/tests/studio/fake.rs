@@ -45,6 +45,7 @@ const fn rest_of(stage: usize) -> Option<Duration> {
 
 pub(crate) const MICROPHONE: u64 = 1;
 pub(crate) const BURST: i64 = 96;
+const BURST_TIME: Duration = Duration::from_micros(BURST.unsigned_abs() * 1_000 / 48);
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
 const INPUT_LAG: i64 = 576;
 pub(crate) const MARGIN: i64 = 7_200;
@@ -376,7 +377,7 @@ fn play(stage: &Stage, audio: &AudioThread, stopped: &AtomicBool) {
         if !stage.standing.load(SeqCst) {
             (0..bursts).for_each(|_| sound_burst(stage, audio));
         }
-        due += Duration::from_millis(bursts);
+        due += BURST_TIME * u32::try_from(bursts).expect("a turn writes few bursts");
         let now = Instant::now();
         if now.saturating_duration_since(due) > LONGEST_CATCH_UP {
             due = now;
