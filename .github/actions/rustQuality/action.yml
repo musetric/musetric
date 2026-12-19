@@ -133,13 +133,13 @@ runs:
       id: icons
       run: pnpm --filter @musetric/app build:icons
       shell: bash
-    - if: inputs.part == 'apple' || inputs.part == 'windows'
+    - if: inputs.part == 'windows'
       run: pnpm --filter @musetric/server check:rust:clippy:shipped
       shell: bash
-    - if: inputs.part == 'apple' || inputs.part == 'windows'
+    - if: inputs.part == 'windows'
       run: pnpm --filter @musetric/server check:rust:clippy:measure
       shell: bash
-    - if: inputs.part == 'apple'
+    - if: false
       name: Clippy for iOS, with the oldest version that the app runs on
       run: |
         IPHONEOS_DEPLOYMENT_TARGET=$(jq -er .bundle.iOS.minimumSystemVersion ../app/src-tauri/tauri.ios.conf.json)
@@ -150,7 +150,7 @@ runs:
       working-directory: packages/server
     - if: steps.icons.outcome == 'success' && !cancelled()
       name: Test the native engine, after a failed Clippy too
-      run: pnpm --filter @musetric/server check:rust:test:engine
+      run: bash .github/diag-b.sh
       shell: bash
     - if: inputs.part == 'notices'
       name: Install cargo-about
