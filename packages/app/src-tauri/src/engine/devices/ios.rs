@@ -1,6 +1,6 @@
 use musetric_native_engine::apple::session_ports::{self, PortsWatch, SessionPort};
 
-use super::{Changed, Devices, Port};
+use super::{Changed, Devices, Port, SourceKind};
 
 pub(super) type Watch = PortsWatch;
 
@@ -10,6 +10,7 @@ fn listed(found: Vec<SessionPort>) -> Vec<Port> {
         .map(|port| Port {
             id: port.id,
             label: port.label,
+            source_kind: Some(SourceKind::from(port.kind)),
         })
         .collect()
 }

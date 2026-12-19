@@ -42,16 +42,6 @@ fn in_com<T>(work: impl FnOnce() -> T) -> T {
     result
 }
 
-fn source_kind(kind: EndpointKind) -> SourceKind {
-    match kind {
-        EndpointKind::BuiltIn => SourceKind::BuiltIn,
-        EndpointKind::Bluetooth => SourceKind::Bluetooth,
-        EndpointKind::Software => SourceKind::Virtual,
-        EndpointKind::Worn => SourceKind::WiredHeadset,
-        EndpointKind::Other => SourceKind::Unknown,
-    }
-}
-
 fn port(device: &Device) -> Result<Port, WasapiError> {
     let id = device.get_id()?;
     let name = device.get_friendlyname()?;
@@ -65,7 +55,7 @@ fn port(device: &Device) -> Result<Port, WasapiError> {
         } else {
             name
         },
-        source_kind: kind.map(source_kind),
+        source_kind: kind.map(SourceKind::from),
     })
 }
 

@@ -11,6 +11,8 @@ pub mod error;
 mod gate;
 #[cfg(target_os = "ios")]
 pub mod interruptions;
+#[cfg(any(target_os = "macos", test))]
+pub mod kind;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod lock;
 #[cfg(any(target_os = "macos", target_os = "ios"))]

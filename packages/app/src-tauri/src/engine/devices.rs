@@ -8,6 +8,8 @@ mod windows;
 use std::sync::Mutex;
 
 #[cfg(any(target_vendor = "apple", target_os = "windows"))]
+use musetric_native_engine::EndpointKind;
+#[cfg(any(target_vendor = "apple", target_os = "windows"))]
 use musetric_native_engine::access::{
     MicrophoneAccess, ask_microphone_access, read_microphone_access,
 };
@@ -31,16 +33,28 @@ const POISONED: &str = "the watch of the audio devices is poisoned";
 
 type Changed = Box<dyn Fn() + Send + Sync>;
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(any(target_os = "windows", target_vendor = "apple"))]
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 enum SourceKind {
     BuiltIn,
-    #[cfg(target_os = "windows")]
     WiredHeadset,
     Bluetooth,
     Virtual,
     Unknown,
+}
+
+#[cfg(any(target_os = "windows", target_vendor = "apple"))]
+impl From<EndpointKind> for SourceKind {
+    fn from(kind: EndpointKind) -> Self {
+        match kind {
+            EndpointKind::BuiltIn => Self::BuiltIn,
+            EndpointKind::Bluetooth => Self::Bluetooth,
+            EndpointKind::Software => Self::Virtual,
+            EndpointKind::Worn => Self::WiredHeadset,
+            EndpointKind::Other => Self::Unknown,
+        }
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -48,7 +62,7 @@ enum SourceKind {
 struct Port {
     id: String,
     label: String,
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(any(target_os = "windows", target_vendor = "apple"))]
     #[serde(skip_serializing_if = "Option::is_none")]
     source_kind: Option<SourceKind>,
 }

@@ -11,6 +11,8 @@ mod change;
 mod control;
 #[cfg(any(target_os = "android", test))]
 mod cores;
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "ios", test))]
+mod endpoint;
 pub mod input;
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "ios", test))]
 mod latest;
@@ -57,12 +59,12 @@ pub use apple::output::CoreAudio as System;
 pub use apple::remote_input::{RemoteIoInput as SystemInput, RemoteIoVoice as SystemFastInput};
 pub use callback::Callback;
 pub use control::{Control, Events, Refusal, Refused};
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "ios", test))]
+pub use endpoint::EndpointKind;
 #[cfg(feature = "measure")]
 pub use times::CallbackTimes;
 #[cfg(target_os = "windows")]
-pub use wasapi::{
-    EndpointKind, SystemVolume, Wasapi as System, WasapiInput as SystemInput, endpoint_kind,
-};
+pub use wasapi::{SystemVolume, Wasapi as System, WasapiInput as SystemInput, endpoint_kind};
 
 use callback::{Queues, Shared};
 

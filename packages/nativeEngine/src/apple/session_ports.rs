@@ -14,10 +14,10 @@ use objc2_foundation::{NSNotificationCenter, NSString};
 use super::{
     error::AudioError,
     observer::Observer,
-    port::{BLUETOOTH_KINDS, kind_of_output},
+    port::{BLUETOOTH_KINDS, endpoint_kind, kind_of_output},
     session::keep_category,
 };
-use crate::monitoring::OutputKind;
+use crate::{endpoint::EndpointKind, monitoring::OutputKind};
 
 const BLUETOOTH_SUFFIX: &str = " (Bluetooth)";
 const ACTIVATED: &str = "MusetricAudioSessionActivated";
@@ -25,6 +25,7 @@ const ACTIVATED: &str = "MusetricAudioSessionActivated";
 pub struct SessionPort {
     pub id: String,
     pub label: String,
+    pub kind: EndpointKind,
 }
 
 pub struct Ports {
@@ -43,6 +44,7 @@ fn port_of(port: &AVAudioSessionPortDescription) -> SessionPort {
         } else {
             name
         },
+        kind: endpoint_kind(&kind),
     }
 }
 
