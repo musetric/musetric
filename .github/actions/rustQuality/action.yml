@@ -56,9 +56,9 @@ runs:
         cache-targets: false
         save-if: ${{ github.ref == 'refs/heads/main' }}
     - if: inputs.part == 'native' || inputs.part == 'apple' || inputs.part == 'windows'
-      name: Run twice as many tests at once as the runner has cores, after the caches whose keys read RUST variables, since the tests of the engine mostly wait
+      name: Run twice as many tests at once as the runner has cores, after the caches whose keys read RUST variables, since the tests of the engine mostly wait; on macOS only as many as it has, while its reopening tests lose the cursor under load (https://github.com/musetric/musetric/issues/1915)
       run: |
-        threads=$((2 * $(getconf _NPROCESSORS_ONLN 2> /dev/null || nproc)))
+        threads=$((${{ inputs.part == 'apple' && 1 || 2 }} * $(getconf _NPROCESSORS_ONLN 2> /dev/null || nproc)))
         echo "RUST_TEST_THREADS=$threads" | tee -a "$GITHUB_ENV"
         echo "NEXTEST_TEST_THREADS=$threads" | tee -a "$GITHUB_ENV"
       shell: bash
