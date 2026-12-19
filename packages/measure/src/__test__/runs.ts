@@ -28,7 +28,7 @@ const samplesSchema = z.string().transform(decodeSamples);
 
 const engineSchema = z.enum(['browser', 'native']);
 
-const protocolSchema = z.object({
+export const protocolSchema = z.object({
   engine: engineSchema,
   commands: z.number(),
   events: z.number(),

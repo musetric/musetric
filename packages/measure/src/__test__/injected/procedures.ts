@@ -19,6 +19,7 @@ import { measureSeek } from './seek.js';
 import { captureBrowserMicrophone, recordSoundTake } from './sound.js';
 import { measureTimingTake } from './timing.js';
 import { measureLoopTries } from './tries.js';
+import { measureVoiceLevel } from './voiceLevel.js';
 
 type RunCalls = Omit<MeasureCalls, 'open'>;
 
@@ -54,6 +55,7 @@ export const createProcedures = (
     plays: playRuns,
     answers: (call) => readAnswers(call.forget),
     monitor: async (call) => measureMonitor(hooks, call),
+    voiceLevel: async (call) => measureVoiceLevel(hooks, call, input.send),
     gesture: async (call) => measureGesture(hooks, call, input.send),
     presses: async (call) => measurePresses(hooks, call),
     inputDone: (call) => {
