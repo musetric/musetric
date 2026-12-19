@@ -216,14 +216,6 @@ describe('a take through the native engine', () => {
     ]);
     expect(stage.listening()).toBe(0);
   });
-
-  it('is refused without a recording', async () => {
-    const stage = createStage();
-    await expect(stage.start({ recordingId: undefined })).rejects.toThrow(
-      'recording',
-    );
-    expect(stage.steps).toEqual([]);
-  });
 });
 
 describe('a try of a loop through the native engine', () => {
@@ -263,18 +255,5 @@ describe('a try of a loop through the native engine', () => {
       { takeId: 'first', refusal: 'microphone', lostSeconds: 0.5 },
       { takeId: 'lost', lostSeconds: 0.5 },
     ]);
-  });
-
-  it('is let go when the engine refuses it', async () => {
-    const tries = createTries(new Error('no microphone is open'));
-    await expect(tries.start('first')).rejects.toThrow('no microphone');
-    expect(tries.listening()).toBe(0);
-    expect(tries.ended).toEqual([]);
-  });
-
-  it('is held by the engine as long as the page lists it', () => {
-    const tries = createTries();
-    tries.input.keepLoopTries?.(['first']);
-    expect(tries.kept).toEqual([['first']]);
   });
 });

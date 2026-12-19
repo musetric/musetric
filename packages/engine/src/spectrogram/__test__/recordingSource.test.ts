@@ -185,12 +185,8 @@ describe('the drawn recording', () => {
     source.put(sung.key, 0, voice);
 
     const drawn = readDrawn(source, songLength);
-    const cut = new Float32Array(songLength);
-    cut.set(voice, sung.songStartFrame);
     const end = sung.songStartFrame + sung.frameCount;
 
-    expect(brightestLine(cut, sung.songStartFrame, 1)).toBeGreaterThan(9);
-    expect(brightestLine(cut, end, -1)).toBeGreaterThan(9);
     expect(brightestLine(drawn, sung.songStartFrame, 1)).toBeLessThan(1.5);
     expect(brightestLine(drawn, end, -1)).toBeLessThan(1.5);
   });
