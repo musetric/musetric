@@ -12,12 +12,15 @@ import {
 } from '@mui/material';
 import {
   createLateVoiceReader,
+  defaultHeadphones,
   isMonitoring,
   isRecording,
   type MonitoringOutput,
   type MonitoringRefusal,
   type MonitoringState,
   type MonitoringUnavailable,
+  monitorLevelOf,
+  mostBoostDb,
   mostVoiceDelayMs,
 } from '@musetric/engine';
 import { type FC, useState } from 'react';
@@ -25,16 +28,19 @@ import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { playCrossedTick } from '../haptics.js';
-import { MonitorSlider } from '../mix/MonitorSlider.js';
 import {
   loadHeadphonesAnswer,
   saveHeadphonesAnswer,
 } from './headphonesAnswer.js';
-import { VoiceLevelDialog } from './VoiceLevelDialog.js';
 
 const useRefusalText = () => {
   const { t } = useTranslation();
-  const balance = useEngineStore((state) => state.monitorBalance);
+  const fullLevel = useEngineStore((state) =>
+    monitorLevelOf(state.voiceLevel.gainDb, {
+      boostDb: state.monitorBoostDb,
+      percent: 100,
+    }),
+  );
   const outputs: Record<MonitoringOutput, () => string> = {
     speaker: () => t('pages.project.audioSettings.monitoring.output.speaker'),
     bluetooth: () =>
@@ -62,13 +68,13 @@ const useRefusalText = () => {
       return t('pages.project.audioSettings.monitoring.untimed');
     }
     if (refusal.kind === 'feedback') {
-      const most = Math.floor((refusal.mostLevel / balance) * 100);
+      const most = Math.floor((refusal.mostLevel / fullLevel) * 100);
       return most < 1
         ? t('pages.project.audioSettings.monitoring.feedback.always')
         : t('pages.project.audioSettings.monitoring.feedback.above', { most });
     }
     if (refusal.kind === 'noise') {
-      const most = Math.floor((refusal.mostLevel / balance) * 100);
+      const most = Math.floor((refusal.mostLevel / fullLevel) * 100);
       return most < 1
         ? t('pages.project.audioSettings.monitoring.noise.always')
         : t('pages.project.audioSettings.monitoring.noise.above', { most });
@@ -126,8 +132,7 @@ const useStatusText = (monitoring: MonitoringState): string | undefined => {
 export const MonitoringControl: FC = () => {
   const { t } = useTranslation();
   const monitoring = useEngineStore((state) => state.monitoring);
-  const calibrated = useEngineStore((state) => state.monitorCalibrated);
-  const [calibrating, setCalibrating] = useState(false);
+  const boostDb = useEngineStore((state) => state.monitorBoostDb);
   const reverb = useEngineStore((state) => state.monitorReverb);
   const recording = useEngineStore(isRecording);
   const timing = useEngineStore((state) => state.calibrating);
@@ -189,23 +194,45 @@ export const MonitoringControl: FC = () => {
       )}
       {on && (
         <>
-          {!calibrated && (
-            <Typography variant='body2' sx={{ color: 'text.secondary' }}>
-              {t('pages.project.audioSettings.monitoring.calibrate.unset')}
-            </Typography>
-          )}
-          <Button
-            variant={calibrated ? 'outlined' : 'contained'}
-            disabled={monitoring.status !== 'heard'}
-            onClick={() => setCalibrating(true)}
+          <Typography id='monitoring-boost' variant='body2'>
+            {t('pages.project.audioSettings.monitoring.boost', {
+              value: boostDb,
+            })}
+          </Typography>
+          <Slider
+            aria-labelledby='monitoring-boost'
+            min={0}
+            max={mostBoostDb}
+            step={1}
+            value={boostDb}
+            color={boostDb > defaultHeadphones.boostDb ? 'warning' : 'primary'}
+            onChange={(_, value) => {
+              if (Array.isArray(value)) {
+                return;
+              }
+              playCrossedTick(
+                boostDb,
+                value,
+                1,
+                (tick) => tick === defaultHeadphones.boostDb,
+              );
+              engine.monitoring.setBoost(value);
+            }}
+          />
+          <Typography
+            variant='caption'
+            sx={{
+              color:
+                boostDb > defaultHeadphones.boostDb
+                  ? 'warning.main'
+                  : 'text.secondary',
+            }}
           >
-            {calibrated
-              ? t('pages.project.audioSettings.monitoring.calibrate.redo')
-              : t('pages.project.audioSettings.monitoring.calibrate.open')}
-          </Button>
-          <MonitorSlider />
-          <Typography variant='caption' sx={{ color: 'text.secondary' }}>
-            {t('pages.project.audioSettings.monitoring.balance')}
+            {boostDb > defaultHeadphones.boostDb
+              ? t('pages.project.audioSettings.monitoring.boostLoud', {
+                  value: defaultHeadphones.boostDb,
+                })
+              : t('pages.project.audioSettings.monitoring.boostCaption')}
           </Typography>
           <Typography id='monitoring-reverb' variant='body2'>
             {t('pages.project.audioSettings.monitoring.reverb', {
@@ -231,10 +258,6 @@ export const MonitoringControl: FC = () => {
           </Typography>
         </>
       )}
-      <VoiceLevelDialog
-        open={calibrating}
-        onClose={() => setCalibrating(false)}
-      />
       <Dialog
         open={asking}
         onClose={() => setAsking(false)}

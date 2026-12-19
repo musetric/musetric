@@ -10,8 +10,8 @@ import { AudioSettingsLifecycle } from './AudioSettingsLifecycle.js';
 import { InputLevelMeter } from './InputLevelMeter.js';
 import { MicrophoneAccessRow } from './MicrophoneAccessRow.js';
 import { MonitoringControl } from './MonitoringControl.js';
-import { RecordingGainControl } from './RecordingGainControl.js';
 import { TimingRow } from './TimingRow.js';
+import { VoiceLevelRow } from './VoiceLevelRow.js';
 
 export const AudioSettings: FC = () => {
   const isDesktop = useMediaQuery((theme) => theme.breakpoints.up('sm'));
@@ -49,7 +49,7 @@ export const AudioSettings: FC = () => {
               <>
                 <AudioInputSelect />
                 <InputLevelMeter />
-                <RecordingGainControl />
+                <VoiceLevelRow />
                 <Divider />
                 <MonitoringControl />
                 <Divider />
