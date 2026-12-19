@@ -180,7 +180,7 @@ async fn put_cleaned(
     }
 }
 
-async fn wait_for_room(rooms: &Rooms, project_id: i64) -> Option<MemberId> {
+pub(super) async fn wait_for_room(rooms: &Rooms, project_id: i64) -> Option<MemberId> {
     loop {
         if rooms.is_closing() {
             return None;

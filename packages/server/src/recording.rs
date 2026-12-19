@@ -7,6 +7,8 @@ mod landing;
 mod manifest;
 mod plan;
 mod store;
+mod swap;
+mod voice;
 
 pub use area::StorageFault;
 pub(crate) use area::{TakeArea, TakeAreas};
@@ -25,3 +27,4 @@ pub(crate) use store::{
     frames_per_peak, holds_piece, is_active_recording, peak_index, read_recordings, read_sounding,
     read_wave_blob, refresh_peaks, sample_value, set_fresh_applied,
 };
+pub(crate) use voice::{RunVersions, TakeVoice, hush_lost, read_take_versions, stage_version};

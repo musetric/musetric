@@ -15,7 +15,10 @@ use tokio::{
     sync::oneshot,
 };
 
-use super::background::lower_priority;
+use super::{
+    background::lower_priority,
+    swap::{Swap, swap_pieces},
+};
 use crate::{
     blobs::{StagedBlob, cleaning_area, stage_blob},
     publish::publish,
@@ -24,9 +27,7 @@ use crate::{
 };
 
 const FULL_SCALE: f32 = 32768.0;
-const LOST_FRAMES: usize = 32;
-const SAME_FRAMES: usize = 32;
-const OFFSET_REACH: i64 = 2;
+pub(super) const LOST_FRAMES: usize = 32;
 
 fn to_float(sample: i16) -> f32 {
     f32::from(sample) / FULL_SCALE
@@ -71,7 +72,7 @@ impl Workers for CleaningWorkers {
     }
 }
 
-fn stretches(length: usize, holds: impl Fn(usize) -> bool) -> Vec<(usize, usize)> {
+pub(super) fn stretches(length: usize, holds: impl Fn(usize) -> bool) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut index = 0;
     while index < length {
@@ -127,63 +128,12 @@ pub(crate) struct CleanedRun {
 }
 
 impl CleanedRun {
-    fn place(&self, offset: i64, index: usize) -> Option<usize> {
-        let at = usize::try_from(offset + i64::try_from(index).ok()?).ok()?;
-        (at < self.raw.len()).then_some(at)
-    }
-
-    fn holds_at(&self, offset: i64, index: usize, sample: i16) -> bool {
-        self.place(offset, index)
-            .is_some_and(|at| self.raw[at] == sample)
-    }
-
-    fn holds_sound_of(&self, piece: &RecordingPiece) -> bool {
-        let run = &self.run.piece;
-        piece.song_reaches_microphone
-            && piece.tempo.to_bits() == run.tempo.to_bits()
-            && piece.transpose == run.transpose
-            && piece.octave == run.octave
-    }
-
-    #[expect(
-        clippy::cast_precision_loss,
-        clippy::cast_possible_truncation,
-        reason = "frame positions stay far below 2^53, and the offset is rounded before it is used"
-    )]
-    fn offset_in(&self, piece: &RecordingPiece, samples: &[i16]) -> Option<i64> {
-        let run = &self.run.piece;
-        let expected =
-            ((piece.song_start_frame - run.song_start_frame) as f64 / run.tempo).round() as i64;
-        (expected - OFFSET_REACH..=expected + OFFSET_REACH)
-            .map(|offset| {
-                let same = (0..samples.len())
-                    .filter(|index| self.holds_at(offset, *index, samples[*index]))
-                    .count();
-                (same, offset)
-            })
-            .max()
-            .filter(|(same, _)| *same >= SAME_FRAMES)
-            .map(|(_, offset)| offset)
-    }
-
-    pub(super) fn put_into(&self, piece: &RecordingPiece, samples: &[i16]) -> Option<Vec<i16>> {
-        if !self.holds_sound_of(piece) {
-            return None;
+    fn swap(&self) -> Swap<'_> {
+        Swap {
+            run: &self.run.piece,
+            from: &self.raw,
+            to: &self.cleaned,
         }
-        let offset = self.offset_in(piece, samples)?;
-        let mut put = samples.to_vec();
-        let same = stretches(samples.len(), |index| {
-            self.holds_at(offset, index, samples[index])
-        });
-        for (start, end) in same {
-            let Some(from) = self.place(offset, start) else {
-                continue;
-            };
-            if end - start >= SAME_FRAMES {
-                put[start..end].copy_from_slice(&self.cleaned[from..from + end - start]);
-            }
-        }
-        (put != samples).then_some(put)
     }
 }
 
@@ -246,13 +196,13 @@ pub(crate) async fn clean_run_later(
 }
 
 pub(crate) struct CleanedPieces {
-    recording_id: i64,
-    seen: (Vec<RecordingPiece>, Vec<RecordingRun>),
-    pieces: Vec<RecordingPiece>,
-    runs: Vec<RecordingRun>,
-    fresh_applied: bool,
-    speaker_path: Option<String>,
-    blobs: Vec<StagedBlob>,
+    pub(super) recording_id: i64,
+    pub(super) seen: (Vec<RecordingPiece>, Vec<RecordingRun>),
+    pub(super) pieces: Vec<RecordingPiece>,
+    pub(super) runs: Vec<RecordingRun>,
+    pub(super) fresh_applied: bool,
+    pub(super) speaker_path: Option<String>,
+    pub(super) blobs: Vec<StagedBlob>,
 }
 
 impl CleanedPieces {
@@ -299,24 +249,9 @@ pub(crate) async fn stage_cleaned(
         speaker_path: None,
         blobs: Vec::new(),
     };
-    for piece in pieces {
-        let samples = if cleaned.holds_sound_of(&piece) {
-            read_pcm(&blob_path(&storage.blobs_path, &piece.blob_id)).await?
-        } else {
-            None
-        };
-        let Some(put) = samples.and_then(|held| cleaned.put_into(&piece, &held)) else {
-            staged.pieces.push(piece);
-            continue;
-        };
-        let blob = stage_blob(&area, &storage.blobs_path);
-        write_samples(&blob, &put, sample_rate).await?;
-        staged.pieces.push(RecordingPiece {
-            blob_id: blob.blob_id().to_owned(),
-            ..piece
-        });
-        staged.blobs.push(blob);
-    }
+    let swapped = swap_pieces(storage, (&area, sample_rate), pieces, &cleaned.swap()).await?;
+    staged.pieces = swapped.0;
+    staged.blobs = swapped.1;
     if let Some(path) = &cleaned.path {
         let blob = stage_blob(&area, &storage.blobs_path);
         blob.create().await?;
@@ -324,9 +259,14 @@ pub(crate) async fn stage_cleaned(
         staged.speaker_path = Some(blob.blob_id().to_owned());
         staged.blobs.push(blob);
     }
+    let whole = stage_blob(&area, &storage.blobs_path);
+    write_samples(&whole, &cleaned.cleaned, sample_rate).await?;
+    let whole_id = whole.blob_id().to_owned();
+    staged.blobs.push(whole);
     for run in &mut staged.runs {
         if &run.piece.blob_id == blob_id {
             run.cleaned = true;
+            run.cleaned_blob_id = Some(whole_id.clone());
         }
     }
     Ok(Some(staged))
@@ -421,6 +361,9 @@ mod tests {
                 piece: piece(1_000, raw.len(), true),
                 played_blob_id: "played".to_owned(),
                 cleaned: false,
+                cleaned_blob_id: None,
+                voice_blob_id: None,
+                voice_shown: false,
             },
             raw,
             cleaned,
@@ -436,6 +379,7 @@ mod tests {
         samples.extend_from_slice(&run.raw[1_500..3_000]);
 
         let put = run
+            .swap()
             .put_into(&piece(2_000, samples.len(), true), &samples)
             .expect("the piece holds part of the run");
 
@@ -448,9 +392,13 @@ mod tests {
         let run = cleaned_run(hiss(4_000, 1));
         let held = run.raw[1_000..2_000].to_vec();
 
-        assert_eq!(run.put_into(&piece(2_000, 1_000, false), &held), None);
         assert_eq!(
-            run.put_into(&piece(2_000, 1_000, true), &hiss(1_000, 3)),
+            run.swap().put_into(&piece(2_000, 1_000, false), &held),
+            None
+        );
+        assert_eq!(
+            run.swap()
+                .put_into(&piece(2_000, 1_000, true), &hiss(1_000, 3)),
             None
         );
     }

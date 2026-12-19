@@ -498,8 +498,11 @@ mod tests {
         fs::{create_dir, read_dir, remove_dir, remove_file, symlink_metadata, write},
         io::ErrorKind,
         ops::Range,
-        path::PathBuf,
-        sync::Arc,
+        path::{Path, PathBuf},
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
         time::Duration,
     };
 
@@ -522,6 +525,7 @@ mod tests {
             rooms::{Begin, LIVE_PACKETS, Outgoing},
             session::to_pcm,
             spawn_cleaning,
+            voice::{Separation, Separator, spawn_voices},
         },
         recording::{StorageFault, TakeFormat, recover_takes, set_fresh_applied},
         storage::Storage,
@@ -1880,5 +1884,150 @@ mod tests {
 
         let left = song_left(&host.heard()[0].1, &voice, &song, EDGE..CLEAN_FRAMES - EDGE);
         assert!(left < -40.0, "the song left is {left:.1} dB");
+    }
+
+    #[derive(Default)]
+    struct HalfVoice {
+        calls: AtomicUsize,
+        refuse: bool,
+    }
+
+    impl Separator for HalfVoice {
+        fn separate<'a>(
+            &'a self,
+            _area: &'a Path,
+            take: &'a [i16],
+            _sample_rate: u32,
+        ) -> Separation<'a> {
+            self.calls.fetch_add(1, Ordering::AcqRel);
+            let separated = if self.refuse {
+                Err("the executor refused".into())
+            } else {
+                Ok(halved(take))
+            };
+            Box::pin(async move { separated })
+        }
+    }
+
+    fn halved(samples: &[i16]) -> Vec<i16> {
+        samples.iter().map(|sample| sample / 2).collect()
+    }
+
+    async fn cleaned_take(host: &Host) -> Vec<i16> {
+        let song = played_song(CLEAN_FRAMES, |_| 1.0);
+        let voice = sung_voice(0..CLEAN_FRAMES);
+        let mut take = host.start_on_the_speaker("speaker");
+        sing_with_the_song(&take, 0, &song, &voice);
+        assert_eq!(settle(&mut take).await, SAVED);
+        host.cleaned().await;
+        host.heard()[0].1.clone()
+    }
+
+    async fn asked(host: &Host, voice: bool) {
+        assert!(host.rooms.voices().switch_later((1, 1), voice));
+        wait_until("the switch should end", || {
+            !host.rooms.voices().is_working(1)
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn shows_the_separated_voice_of_the_last_take_and_goes_back_to_the_cleaned_one() {
+        let host = Host::create();
+        host.clean();
+        let separator = Arc::new(HalfVoice::default());
+        spawn_voices(
+            &host.rooms,
+            &host.storage,
+            Arc::clone(&separator) as Arc<dyn Separator>,
+        );
+        let cleaned = cleaned_take(&host).await;
+
+        asked(&host, true).await;
+        assert_eq!(host.heard()[0].1, halved(&cleaned));
+        let run = host.runs().remove(0);
+        assert!(run.voice_shown);
+        let voice_id = run.voice_blob_id.expect("the voice should be kept");
+        assert_eq!(host.read(&voice_id), halved(&cleaned));
+
+        asked(&host, false).await;
+        assert_eq!(host.heard()[0].1, cleaned);
+        assert!(!host.runs()[0].voice_shown);
+        asked(&host, true).await;
+        assert_eq!(host.heard()[0].1, halved(&cleaned));
+        assert_eq!(
+            separator.calls.load(Ordering::Acquire),
+            1,
+            "the kept voice is used again"
+        );
+        assert_eq!(host.runs()[0].voice_blob_id, Some(voice_id));
+    }
+
+    #[tokio::test]
+    async fn redoes_the_take_in_the_version_it_showed_when_undone() {
+        let host = Host::create();
+        host.clean();
+        spawn_voices(&host.rooms, &host.storage, Arc::new(HalfVoice::default()));
+        let cleaned = cleaned_take(&host).await;
+        asked(&host, true).await;
+
+        set_fresh_applied(&host.storage, (1, 1), false)
+            .await
+            .expect("the take should be undone");
+        asked(&host, false).await;
+        set_fresh_applied(&host.storage, (1, 1), true)
+            .await
+            .expect("the take should be redone");
+
+        assert_eq!(host.heard()[0].1, halved(&cleaned));
+        assert!(host.runs()[0].voice_shown);
+    }
+
+    #[tokio::test]
+    async fn keeps_the_cleaned_take_when_the_separation_fails() {
+        let host = Host::create();
+        host.clean();
+        let refusing = HalfVoice {
+            refuse: true,
+            ..HalfVoice::default()
+        };
+        spawn_voices(&host.rooms, &host.storage, Arc::new(refusing));
+        let cleaned = cleaned_take(&host).await;
+
+        asked(&host, true).await;
+
+        assert_eq!(host.heard()[0].1, cleaned);
+        let runs = host.runs();
+        assert!(
+            runs.iter()
+                .all(|run| !run.voice_shown && run.voice_blob_id.is_none())
+        );
+    }
+
+    #[tokio::test]
+    async fn offers_no_voice_for_a_take_in_the_headphones() {
+        let host = Host::create();
+        host.clean();
+        let separator = Arc::new(HalfVoice::default());
+        spawn_voices(
+            &host.rooms,
+            &host.storage,
+            Arc::clone(&separator) as Arc<dyn Separator>,
+        );
+        let voice = sung_voice(0..CLEAN_FRAMES);
+        let mut take = host.start("headphones");
+        for offset in (0..CLEAN_FRAMES).step_by(PACKET_FRAMES) {
+            let end = (offset + PACKET_FRAMES).min(CLEAN_FRAMES);
+            let at = u32::try_from(offset).expect("the offset should fit");
+            take.write(0, at, voice[offset..end].to_vec());
+        }
+        assert_eq!(settle(&mut take).await, SAVED);
+        host.cleaned().await;
+        let heard = host.heard();
+
+        asked(&host, true).await;
+
+        assert_eq!(host.heard(), heard);
+        assert_eq!(separator.calls.load(Ordering::Acquire), 0);
     }
 }

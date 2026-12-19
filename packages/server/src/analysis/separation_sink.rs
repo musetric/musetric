@@ -39,10 +39,8 @@ pub(crate) struct SinkStem {
 
 pub(crate) struct SinkCheckpoint {
     pub(crate) storage: Arc<Storage>,
-    pub(crate) directory: CheckpointDir,
     pub(crate) project_id: i64,
     pub(crate) step: ProcessingStep,
-    pub(crate) attempt: String,
     pub(crate) computation: String,
     pub(crate) pass: &'static str,
 }
@@ -54,7 +52,9 @@ pub(crate) struct SinkCursor {
 }
 
 pub(crate) struct SinkOptions {
-    pub(crate) checkpoint: SinkCheckpoint,
+    pub(crate) attempt: String,
+    pub(crate) directory: CheckpointDir,
+    pub(crate) checkpoint: Option<SinkCheckpoint>,
     pub(crate) stems: Vec<SinkStem>,
     pub(crate) frames: u64,
     pub(crate) cursor: SinkCursor,
@@ -62,7 +62,9 @@ pub(crate) struct SinkOptions {
 }
 
 pub(crate) struct SeparationSink {
-    checkpoint: SinkCheckpoint,
+    attempt: String,
+    directory: CheckpointDir,
+    checkpoint: Option<SinkCheckpoint>,
     stems: Vec<SinkStem>,
     frames: u64,
     unit_count: Arc<AtomicU32>,
@@ -78,6 +80,8 @@ struct SinkState {
 impl SeparationSink {
     pub(crate) fn create(options: SinkOptions) -> Self {
         Self {
+            attempt: options.attempt,
+            directory: options.directory,
             checkpoint: options.checkpoint,
             stems: options.stems,
             frames: options.frames,
@@ -99,10 +103,9 @@ impl SeparationSink {
     }
 
     fn unit_dir(&self, unit: u32) -> PathBuf {
-        self.checkpoint
-            .directory
+        self.directory
             .incoming_root()
-            .join(&self.checkpoint.attempt)
+            .join(&self.attempt)
             .join(unit.to_string())
     }
 
@@ -146,18 +149,38 @@ impl SeparationSink {
             .await
             .map_err(|error| error.to_string())?;
         }
+        if let Some(checkpoint) = &self.checkpoint {
+            self.keep(checkpoint, unit, frames).await?;
+        }
+        {
+            let mut guard = self.lock()?;
+            guard.cursor = SinkCursor {
+                next_unit: unit + 1,
+                frames,
+            };
+            guard.accepted.retain(|(accepted, _)| *accepted != unit);
+        }
+        let _ = fs::remove_dir_all(self.unit_dir(unit)).await;
+        Ok(())
+    }
+
+    async fn keep(
+        &self,
+        checkpoint: &SinkCheckpoint,
+        unit: u32,
+        frames: u64,
+    ) -> Result<(), String> {
         let state = fs::read(self.ready_path(unit, STATE_OUTPUT))
             .await
             .map_err(|error| error.to_string())?;
-        let checkpoint = &self.checkpoint;
         persist_tail(
             &checkpoint.storage,
-            &checkpoint.directory,
+            &self.directory,
             state,
             CheckpointCursor {
                 project_id: checkpoint.project_id,
                 step: checkpoint.step,
-                attempt_id: &checkpoint.attempt,
+                attempt_id: &self.attempt,
                 computation_id: &checkpoint.computation,
                 pass: checkpoint.pass,
                 next_unit: unit + 1,
@@ -172,17 +195,7 @@ impl SeparationSink {
             Failure::ExecutorAbsent | Failure::ExecutorLost => {
                 "the executor left while the unit was committed".to_owned()
             }
-        })?;
-        {
-            let mut guard = self.lock()?;
-            guard.cursor = SinkCursor {
-                next_unit: unit + 1,
-                frames,
-            };
-            guard.accepted.retain(|(accepted, _)| *accepted != unit);
-        }
-        let _ = fs::remove_dir_all(self.unit_dir(unit)).await;
-        Ok(())
+        })
     }
 
     async fn region_frames(&self, unit: u32) -> Result<u64, String> {
@@ -245,7 +258,7 @@ impl UnitSession for SeparationSink {
     }
 
     fn target(&self, attempt: &str, unit: u32, output: &str) -> Result<UnitTarget, UnitReject> {
-        if attempt != self.checkpoint.attempt {
+        if attempt != self.attempt {
             return Err(UnitReject::Stale);
         }
         if !self.outputs().any(|name| name == output) {
@@ -278,7 +291,7 @@ impl UnitSession for SeparationSink {
 
     fn completed<'a>(&'a self, attempt: &'a str, unit: u32, output: &'a str) -> UnitCompleted<'a> {
         Box::pin(async move {
-            if attempt != self.checkpoint.attempt {
+            if attempt != self.attempt {
                 return Err("the attempt is not active".to_owned());
             }
             if self.accept(unit, output)? {

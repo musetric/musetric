@@ -10,6 +10,7 @@ mod stage_attempt;
 mod stem_files;
 mod stems_sum;
 mod steps;
+mod take_voice;
 mod transcribe;
 mod transcribe_units;
 
@@ -23,15 +24,20 @@ use reqwest::Client;
 pub(crate) use stems_sum::spawn_stems_sum;
 
 use musetric_gpu::ExecutorHost;
+use tokio::sync::Mutex;
 
 use crate::{analysis::models::ModelPins, storage::Storage};
 
+pub(crate) type ExecutorTurn = Arc<Mutex<()>>;
+
+#[derive(Clone)]
 pub(crate) struct AnalysisContext {
     pub(crate) storage: Arc<Storage>,
     pub(crate) client: Client,
     pub(crate) models_path: PathBuf,
     pub(crate) pins: Arc<ModelPins>,
     pub(crate) host: Arc<ExecutorHost>,
+    pub(crate) turn: ExecutorTurn,
 }
 
 pub(crate) struct AnalysisRunner {
@@ -46,10 +52,21 @@ impl AnalysisRunner {
 
 impl StepRunner for AnalysisRunner {
     fn rest(&self) {
-        self.context.host.reload_executor();
+        if let Ok(_turn) = self.context.turn.try_lock() {
+            self.context.host.reload_executor();
+        }
     }
 
     fn run<'a>(&'a self, job: &'a PendingJob, report: &'a StepReport) -> StepOutcome<'a> {
+        Box::pin(async move {
+            let _turn = self.context.turn.lock().await;
+            self.step(job, report).await
+        })
+    }
+}
+
+impl AnalysisRunner {
+    fn step<'a>(&'a self, job: &'a PendingJob, report: &'a StepReport) -> StepOutcome<'a> {
         match job.step {
             ProcessingStep::Transcription => Box::pin(transcribe::run(&self.context, job, report)),
             _ => {

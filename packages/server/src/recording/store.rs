@@ -17,6 +17,7 @@ use crate::{
         cross::{PcmCache, cross_runs, end_at_tap, overlaps},
         manifest::{RunTap, TakeManifest, unsaved_recordings, write_manifest},
         plan::{PlannedPiece, base_pieces, fresh_pieces, keep_base, merge_fresh, plan_take},
+        voice::{TakeVoice, voice_of},
     },
     storage::{Storage, read_database, write_database},
     wav::{BYTES_PER_SAMPLE, HEADER_BYTE_LENGTH, create_header},
@@ -76,6 +77,7 @@ pub(crate) struct RecordingSummary {
     pub(crate) name: String,
     pub(crate) active: bool,
     pub(crate) history: History,
+    pub(crate) voice: TakeVoice,
     pub(crate) empty: bool,
     pub(crate) lost: bool,
     pub(crate) unsaved: Vec<StorageFault>,
@@ -124,11 +126,15 @@ pub(crate) async fn read_recordings(
         for recording in database.recordings(project_id)? {
             let pieces = database.recording_pieces(recording.id)?;
             let history = history_of(&recording, &pieces);
+            let voice = voice_of(
+                recording.fresh_applied,
+                &database.recording_runs(recording.id)?,
+            );
             let heard: Vec<String> = sounding(&recording, &pieces)
                 .into_iter()
                 .map(|piece| piece.blob_id.clone())
                 .collect();
-            listed.push((recording, history, heard));
+            listed.push((recording, (history, voice), heard));
         }
         Ok(listed)
     })
@@ -136,7 +142,7 @@ pub(crate) async fn read_recordings(
     let mut left = unsaved_recordings(storage, project_id).await;
     let mut gone: HashMap<String, bool> = HashMap::new();
     let mut summaries = Vec::with_capacity(listed.len());
-    for (recording, history, heard) in listed {
+    for (recording, (history, voice), heard) in listed {
         let mut lost = false;
         for blob_id in &heard {
             let missing = if let Some(missing) = gone.get(blob_id) {
@@ -156,6 +162,7 @@ pub(crate) async fn read_recordings(
         summaries.push(RecordingSummary {
             id: recording.id,
             history: if waits { History::default() } else { history },
+            voice: if waits { TakeVoice::None } else { voice },
             empty: heard.is_empty(),
             lost,
             unsaved,
@@ -570,6 +577,9 @@ fn keep_beside(
             piece: run.clone(),
             played_blob_id: song.blob_id().to_owned(),
             cleaned: false,
+            cleaned_blob_id: None,
+            voice_blob_id: None,
+            voice_shown: false,
         });
         blobs.push(song);
     }

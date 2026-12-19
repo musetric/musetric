@@ -22,7 +22,7 @@ use tokio::{net::TcpListener, runtime::Handle as RuntimeHandle, sync::oneshot, t
 
 use crate::{
     analysis::{
-        AnalysisContext, AnalysisRunner,
+        AnalysisContext, AnalysisRunner, ExecutorTurn,
         models::{ModelPins, remove_unpinned},
         spawn_stems_sum,
     },
@@ -33,7 +33,7 @@ use crate::{
     publish::Publication,
     realtime::{
         CleaningCounts, HostedTake, Rooms, ShownTake, TakeStart, recover_takes_as_cut,
-        spawn_cleaning,
+        spawn_cleaning, spawn_voices,
     },
     recording::{CleaningWorkers, TakeAreas},
     router::{RouterOptions, create_router},
@@ -288,13 +288,16 @@ async fn create_app(options: AppOptions) -> Result<CreatedApp, BoxedError> {
     spawn_cleaning(&rooms, &storage);
     let host = ExecutorHost::start(options.browser_bundle).await?;
     let pins = Arc::new(ModelPins::read()?);
-    let runner = AnalysisRunner::create(AnalysisContext {
+    let context = AnalysisContext {
         storage: Arc::clone(&storage),
         client: create_client()?,
         models_path: options.models.clone(),
         pins: Arc::clone(&pins),
         host: Arc::clone(&host),
-    });
+        turn: ExecutorTurn::default(),
+    };
+    spawn_voices(&rooms, &storage, Arc::new(context.clone()));
+    let runner = AnalysisRunner::create(context);
     let queue = Queue::create(QueueOptions {
         reader: Arc::clone(&storage.database),
         writer: Arc::clone(&storage.writer),

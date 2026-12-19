@@ -43,7 +43,7 @@ use crate::{
 };
 
 const LABEL: &str = "Headless stem separation";
-const API_NAME: &str = "musetricAiSeparate";
+pub(crate) const API_NAME: &str = "musetricAiSeparate";
 const PASS: &str = "vocals";
 const CHECKPOINT_FORMAT: &str = "separation-stems-v3";
 const MIXTURE_NAME: &str = "mixture.f32";
@@ -209,15 +209,15 @@ async fn separate_stems(
         resumed.as_ref().map_or(0, |found| found.unit_count),
     ));
     let sink = Arc::new(SeparationSink::create(SinkOptions {
-        checkpoint: SinkCheckpoint {
+        attempt: attempt.clone(),
+        directory,
+        checkpoint: Some(SinkCheckpoint {
             storage: Arc::clone(&context.storage),
-            directory,
             project_id: running.project_id,
             step: running.step,
-            attempt: attempt.clone(),
             computation,
             pass: PASS,
-        },
+        }),
         stems: sink_stems,
         frames: mixture.frames,
         cursor: resumed.as_ref().map_or(
