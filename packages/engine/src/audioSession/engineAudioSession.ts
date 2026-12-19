@@ -41,7 +41,9 @@ export type EngineAudioSession = {
   findNativeOutput?: (deviceId: string) => Promise<string | undefined>;
   subscribeDevices: (listener: () => void) => () => void;
   prepareNativeInput?: () => Promise<NativePhone>;
-  readOutputVolume?: () => Promise<EngineOutputVolume | undefined>;
+  subscribeOutputVolume?: (
+    listener: (volume: EngineOutputVolume) => void,
+  ) => () => void;
   writeOutputVolume?: (volume: number) => Promise<EngineOutputVolume>;
   readMicrophoneAccess: () => Promise<MicrophoneAccess | undefined>;
   askMicrophoneAccess: (

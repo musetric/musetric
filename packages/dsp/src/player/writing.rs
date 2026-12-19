@@ -62,6 +62,10 @@ impl Writing {
         self.song.keep_silence(at, frames);
     }
 
+    pub(super) fn turn_volume(&mut self, at: f64, gain: f32) {
+        self.song.turn_volume(at, gain);
+    }
+
     fn beside(&mut self, outbox: &mut Outbox, write: impl Fn(&mut Recording, &mut Outbox)) {
         if self.played[0].active() {
             for (lane, beside) in self.played.iter_mut().zip(&mut self.beside) {

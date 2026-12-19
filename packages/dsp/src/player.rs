@@ -12,6 +12,7 @@ mod recording;
 mod timeline;
 mod transport;
 mod turns;
+mod volume;
 pub mod words;
 mod writing;
 
@@ -166,6 +167,10 @@ impl Player {
 
     pub const fn metronome(&mut self) -> &mut Metronome {
         &mut self.metronome
+    }
+
+    pub fn turn_system_volume(&mut self, at: Option<f64>, gain: f32) {
+        self.recording.turn_volume(at.unwrap_or(self.now), gain);
     }
 
     pub fn set_metronome(&mut self, enabled: bool, volume: f64) {

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type EngineOutputClock } from '../../audioOutput/outputClock.js';
 import { openKnownMicrophone } from '../../player/microphone.js';
+import { type EngineOutputVolume } from '../../state.js';
 import {
   type EngineMicrophone,
   type EngineMicrophoneRequest,
@@ -26,9 +27,12 @@ const answers: Record<string, unknown> = {
   microphone_access: 'allowed',
   ask_microphone: 'allowed',
   prepare_input: { model: 'phone', builtInIds: [] },
-  output_volume: { volume: 5, steps: 15 },
-  set_output_volume: { volume: 5, steps: 15 },
+  set_output_volume: { volume: 0.6, steps: 15 },
 };
+
+type Callback = (raw: unknown) => void;
+
+type InvokeArgs = { onChange?: { id: number } };
 
 const openApp = (userAgent: string, devices = answers.audio_devices) => {
   const touched: PropertyKey[] = [];
@@ -44,15 +48,29 @@ const openApp = (userAgent: string, devices = answers.audio_devices) => {
     },
   );
   const asked: string[] = [];
-  const invoke = async (command: string) => {
+  const callbacks: Callback[] = [];
+  const channels = new Map<string, number>();
+  const invoke = async (command: string, args?: InvokeArgs) => {
     const name = command.replace('plugin:engine|', '');
     asked.push(name);
+    if (args?.onChange) {
+      channels.set(name, args.onChange.id);
+    }
     return Promise.resolve(name === 'audio_devices' ? devices : answers[name]);
+  };
+  const transformCallback = (callback: Callback) =>
+    callbacks.push(callback) - 1;
+  const send = (name: string, index: number, message: unknown) => {
+    const id = channels.get(name);
+    if (id === undefined) {
+      throw new Error(`Nothing watches ${name}`);
+    }
+    callbacks[id]?.({ index, message });
   };
   vi.stubGlobal('navigator', { userAgent, maxTouchPoints: 0, mediaDevices });
   vi.stubGlobal('window', {
     musetricNativeEngine: true,
-    __TAURI_INTERNALS__: { invoke, transformCallback: () => 0 },
+    __TAURI_INTERNALS__: { invoke, transformCallback },
     location: { assign: () => undefined },
     setTimeout,
     clearTimeout,
@@ -70,7 +88,7 @@ const openApp = (userAgent: string, devices = answers.audio_devices) => {
     onCaptured: () => undefined,
     onPreparing: () => undefined,
   });
-  return { session, touched, asked };
+  return { session, touched, asked, send };
 };
 
 describe('the devices with the native engine', () => {
@@ -96,8 +114,8 @@ describe('the devices with the native engine', () => {
       session.subscribeMicrophoneAccess(() => undefined)();
       await session.findNativeOutput?.('speakers');
       await session.prepareNativeInput?.();
-      await session.readOutputVolume?.();
-      await session.writeOutputVolume?.(5);
+      session.subscribeOutputVolume?.(() => undefined)();
+      await session.writeOutputVolume?.(0.6);
       const blocker = session.readMicrophoneRefusal(
         new Error('microphone-access-denied'),
       );
@@ -117,6 +135,53 @@ describe('the devices with the native engine', () => {
       expect(touched).toEqual([]);
     },
   );
+
+  it('shows the volume the moment the system changes it, without asking again', async () => {
+    const { session, asked, send } = openApp('Android');
+    const shown: EngineOutputVolume[] = [];
+    const stop = session.subscribeOutputVolume?.((volume) => {
+      shown.push(volume);
+    });
+
+    send('watch_output_volume', 0, {
+      volume: 0.4,
+      steps: 15,
+      nanos: 7,
+      levels: [],
+    });
+    send('watch_output_volume', 1, {
+      volume: 0.2,
+      steps: 15,
+      nanos: 9,
+      levels: [],
+    });
+    const later: EngineOutputVolume[] = [];
+    session.subscribeOutputVolume?.((volume) => {
+      later.push(volume);
+    });
+    await session.writeOutputVolume?.(0.6);
+    stop?.();
+    send('watch_output_volume', 2, {
+      volume: 0.8,
+      steps: 15,
+      nanos: 11,
+      levels: [],
+    });
+
+    expect(shown).toEqual([
+      { volume: 0.4, steps: 15 },
+      { volume: 0.2, steps: 15 },
+      { volume: 0.6, steps: 15 },
+    ]);
+    expect(later).toEqual([
+      { volume: 0.2, steps: 15 },
+      { volume: 0.6, steps: 15 },
+      { volume: 0.8, steps: 15 },
+    ]);
+    expect(asked.filter((name) => name === 'watch_output_volume')).toHaveLength(
+      1,
+    );
+  });
 
   const bluetooth = {
     id: 'bluetooth',

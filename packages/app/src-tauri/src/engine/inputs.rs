@@ -1,5 +1,6 @@
 use serde::Serialize;
 use serde_json::Value;
+use tauri::ipc::Channel;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,6 +18,6 @@ pub(super) const fn prepare_input() -> Phone {
 }
 
 #[tauri::command]
-pub(super) const fn output_volume() -> Value {
-    Value::Null
+pub(super) fn watch_output_volume(on_change: Channel<Value>) {
+    drop(on_change);
 }

@@ -28,7 +28,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 119;
+const STAGES: usize = 121;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 const LAST_CLOCKS: usize = 6;
 const LONGEST_STALL_AFTER_CLOSING: Duration = Duration::from_secs(1);
@@ -233,6 +233,10 @@ impl Stage {
         held(&self.played).len()
     }
 
+    pub(crate) fn written_frames(&self) -> i64 {
+        self.written.load(SeqCst)
+    }
+
     pub(crate) fn played_since(&self, frame: usize) -> Vec<f32> {
         held(&self.played)[frame..].to_vec()
     }
@@ -281,7 +285,7 @@ static RUMBLE: LazyLock<Vec<f32>> = LazyLock::new(|| {
     noise.iter().map(|sample| sample / power.sqrt()).collect()
 });
 
-fn nanos_at(frame: i64) -> i64 {
+pub(crate) fn nanos_at(frame: i64) -> i64 {
     1_000_000_000 + frame * 1_000_000 / 48
 }
 
