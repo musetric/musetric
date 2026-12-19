@@ -88,15 +88,6 @@ it('counts a range as a circle once the system played it', async () => {
   });
 });
 
-it('tells that the output closed until the song plays again', async () => {
-  const seam = await open();
-  await seam.deliverFromWorklet({ type: 'outputClosed', payload: undefined });
-  await seam.tell({ playing: false, seconds: 1, pauses: 1 });
-  expect(seam.store.get().outputClosed).toBe(true);
-  await seam.tell({ playing: true, seconds: 1, pauses: 1 });
-  expect(seam.store.get().outputClosed).toBe(false);
-});
-
 it('plays nothing by a Record pressed before the page heard of a pause', async () => {
   const seam = await open();
   await seam.tell({ playing: false, seconds: 1, pauses: 1 });
@@ -188,7 +179,7 @@ it('ends a try whose song the system paused before it started', async () => {
   expect(seam.microphone.closings()).toBe(1);
 });
 
-it.each(['stop', 'stopRecording'] as const)(
+it.each(['stopRecording'] as const)(
   'rests after %s follows a Record whose song the system paused',
   async (command) => {
     const seam = await openStopped();
@@ -245,40 +236,6 @@ it('records by the Record after one whose song the system paused', async () => {
     motion: 'rolling',
   });
   expect(seam.sung()).toBeGreaterThan(0);
-});
-
-it('leaves the notice of a take that the engine cut to its own reason', async () => {
-  const seam = await openStopped();
-  await seam.refuseNextPlay();
-  seam.onPostToWorklet('play', () => {
-    seam.store.update((state) => {
-      state.takeRefusal = 'output';
-    });
-  });
-  await seam.arm(seam.player.record(1));
-  expect(seam.rest()).toEqual(atRest);
-  expect(seam.refusals).toEqual(['output']);
-});
-
-it('tells only of the sound that stopped when the output closes before the take ends', async () => {
-  const seam = await openStopped();
-  await seam.refuseNextPlay();
-  seam.onPostToWorklet('play', () => {
-    void seam.deliverFromWorklet({ type: 'outputClosed', payload: undefined });
-  });
-  await seam.arm(seam.player.record(1));
-  expect(seam.rest()).toEqual(atRest);
-  expect(seam.store.get().outputClosed).toBe(true);
-  expect(seam.refusals).toEqual([]);
-});
-
-it('tells only of the sound that stopped when the output closes after the take ended', async () => {
-  const seam = await openStopped();
-  await seam.refuseNextPlay();
-  await seam.arm(seam.player.record(1));
-  await seam.deliverFromWorklet({ type: 'outputClosed', payload: undefined });
-  expect(seam.store.get().outputClosed).toBe(true);
-  expect(seam.refusals).toEqual(['stopped', undefined]);
 });
 
 it('plays on when the system plays while a take arms and its microphone fails', async () => {

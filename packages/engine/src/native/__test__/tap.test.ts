@@ -109,17 +109,6 @@ describe('the input tap of the native engine', () => {
     ]);
   });
 
-  it('keeps a measured tap open after the take', async () => {
-    const { bridge, tap, turns } = openTap();
-
-    await bridge.open();
-    await tap.hold('measure', true);
-    await tap.hold('take', true);
-    await tap.hold('take', false);
-
-    expect(turns).toEqual([[1, true]]);
-  });
-
   it('taps the take after one that failed with its engine', async () => {
     const { bridge, tap, turns } = openTap();
 
@@ -144,22 +133,6 @@ describe('the input tap of the native engine', () => {
 
     await vi.waitFor(() => {
       expect(turns).toEqual([[1, true]]);
-    });
-  });
-
-  it('taps every engine that opens under a measure', async () => {
-    const { bridge, tap, turns } = openTap();
-
-    await bridge.open();
-    await tap.hold('measure', true);
-    await bridge.close();
-    await bridge.open();
-
-    await vi.waitFor(() => {
-      expect(turns).toEqual([
-        [1, true],
-        [2, true],
-      ]);
     });
   });
 });

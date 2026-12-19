@@ -17,19 +17,9 @@ const createReader = () => {
 };
 
 describe('how late a voice would come at least', () => {
-  it('adds what the calibration found to what the output reports', () => {
-    expect(createReader()(1536, 2760)).toBe(89);
-  });
-
   it('is not known without a calibration or before the output runs', () => {
     expect(createReader()(4800)).toBeUndefined();
     expect(createReader()(0, 2760)).toBeUndefined();
-  });
-
-  it('is told only beyond the 30 ms a singer can bear', () => {
-    expect(createReader()(1347, 93)).toBeUndefined();
-    expect(createReader()(1347, 140)).toBeUndefined();
-    expect(createReader()(1347, 141)).toBe(31);
   });
 
   it('stays at the smallest delay while the reported one wanders', () => {

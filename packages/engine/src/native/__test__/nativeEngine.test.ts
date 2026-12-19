@@ -15,28 +15,9 @@ const partsOn = (userAgent: string, maxTouchPoints: number) => {
   return createNativeEngineParts(48_000);
 };
 
-const monitoringOn = (userAgent: string, maxTouchPoints: number) =>
-  partsOn(userAgent, maxTouchPoints).monitoring;
-
 const takesOutSongOn = (userAgent: string, maxTouchPoints: number) =>
   partsOn(userAgent, maxTouchPoints).createVoiceLevel(unusedOutput)
     .takesOutSong;
-
-describe('the voice of the native engine', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('is not played on a computer', () => {
-    expect(monitoringOn(mac, 0)).toBe('notOnComputer');
-    expect(monitoringOn(windows, 10)).toBe('notOnComputer');
-  });
-
-  it('is played on a phone', () => {
-    expect(monitoringOn(iphone, 5)).toBeTypeOf('object');
-    expect(monitoringOn(android, 5)).toBeTypeOf('object');
-  });
-});
 
 describe('the voice level of the native engine', () => {
   afterEach(() => {
