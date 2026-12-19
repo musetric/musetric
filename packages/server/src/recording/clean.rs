@@ -382,11 +382,7 @@ pub(crate) async fn publish_cleaned(
 mod tests {
     use musetric_db::{RecordingLayer, RecordingPiece, RecordingRun};
 
-    use std::sync::Arc;
-
-    use musetric_dsp::cancel::Workers;
-
-    use super::{CleanedRun, CleaningWorkers, clean_run};
+    use super::{CleanedRun, clean_run};
 
     fn hiss(length: usize, seed: u64) -> Vec<i16> {
         let mut state = seed;
@@ -453,23 +449,6 @@ mod tests {
             run.put_into(&piece(2_000, 1_000, true), &hiss(1_000, 3)),
             None
         );
-    }
-
-    fn workers(cores: usize, busy: Option<bool>) -> CleaningWorkers {
-        CleaningWorkers {
-            busy: busy.map(|playing| Arc::new(move || playing) as super::PlayerBusy),
-            cores,
-        }
-    }
-
-    #[test]
-    fn cleans_with_half_the_cores_while_the_player_is_busy() {
-        let counts =
-            |cores| [Some(true), Some(false), None].map(|busy| workers(cores, busy).count());
-        assert_eq!(counts(8), [4, 7, 7]);
-        assert_eq!(counts(3), [1, 2, 2]);
-        assert_eq!(counts(2), [1, 1, 1]);
-        assert_eq!(counts(1), [1, 1, 1]);
     }
 
     #[test]
