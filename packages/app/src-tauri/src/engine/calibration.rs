@@ -3,11 +3,12 @@ use musetric_native_engine::{
     native::Native,
     voice_level::VoiceHeard,
 };
+use musetric_server::EmbeddedServer;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::Engine;
+use super::{Engine, NO_HOST};
 use crate::blocking::blocking;
 
 const fn name_verdict(verdict: Verdict) -> &'static str {
@@ -133,6 +134,10 @@ pub(super) fn sing_voice_level<R: Runtime>(app: AppHandle<R>) -> Result<(), Stri
 pub(super) async fn finish_voice_level<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<HeardVoice, String> {
+    let workers = app
+        .try_state::<EmbeddedServer>()
+        .ok_or(NO_HOST)?
+        .cleaning_workers();
     let finish = app.state::<Engine>().with(Native::finish_voice_level)?;
     blocking(move || {
         let VoiceHeard {
@@ -142,7 +147,7 @@ pub(super) async fn finish_voice_level<R: Runtime>(
             sung_seconds,
             singing_seconds,
             lost_seconds,
-        } = finish.wait()?;
+        } = finish.wait(&workers)?;
         Ok(HeardVoice {
             floor_db,
             loudness_db,

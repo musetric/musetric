@@ -68,6 +68,7 @@ export type WorkletVoiceLevelOptions = {
 export const createWorkletVoiceLevel = (
   options: WorkletVoiceLevelOptions,
 ): VoiceLevelAudio => ({
+  takesOutSong: false,
   listen: async (microphone) => {
     const context = options.getContext();
     const captureModule = await loadVoiceLevel(context);

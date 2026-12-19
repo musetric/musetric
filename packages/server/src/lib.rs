@@ -30,7 +30,7 @@ pub use realtime::{
     CleaningCounts, HostedTake, ShownTake, TakeEnd, TakeKept, TakeRefusal, TakeStart, TakeState,
     TakeTap,
 };
-pub use recording::{StorageFault, TakeFormat};
+pub use recording::{CleaningWorkers, StorageFault, TakeFormat};
 pub use serve::{
     EmbeddedServer, EmbeddedServerOptions, ServerOptions, TlsOptions, serve, start_embedded,
 };

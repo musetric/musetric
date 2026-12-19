@@ -33,6 +33,7 @@ const sung = (loudnessDb: number, sungSeconds = 8): HeardVoice => ({
 type StandOptions = {
   stored?: Record<string, string>;
   builtInIds?: string[];
+  takesOutSong?: boolean;
 };
 
 const openStand = (options: StandOptions = {}) => {
@@ -71,6 +72,7 @@ const openStand = (options: StandOptions = {}) => {
     },
   });
   const audio: VoiceLevelAudio = {
+    takesOutSong: options.takesOutSong ?? false,
     listen: async () => {
       calls.push('listen');
       return Promise.resolve({
@@ -182,12 +184,37 @@ describe('the level of the voice', () => {
     await vi.waitFor(() => {
       expect(stand.store.get().voiceLevel.songReachesMicrophone).toBe(true);
     });
+    expect(stand.store.get().voiceLevel.refused).toBe(true);
     await expect(stand.voiceLevel.listen()).rejects.toThrow();
     expect(stand.calls).toEqual([]);
     stand.store.update((state) => {
       state.audioOutputDeviceId = 'headphones';
     });
     expect(stand.store.get().voiceLevel.songReachesMicrophone).toBe(false);
+    expect(stand.store.get().voiceLevel.refused).toBe(false);
+  });
+
+  it('takes the step on the speaker of a phone where the engine takes the song out of the microphone', async () => {
+    const stand = openStand({ builtInIds: ['phone'], takesOutSong: true });
+    stand.choose('phone');
+    stand.store.update((state) => {
+      state.audioOutputDeviceId = 'speaker';
+    });
+    await vi.waitFor(() => {
+      expect(stand.store.get().voiceLevel.songReachesMicrophone).toBe(true);
+    });
+    expect(stand.store.get().voiceLevel.refused).toBe(false);
+    expect(await stand.singTake(sung(-40))).toMatchObject({
+      kind: 'measured',
+      gainDb: 23.5,
+    });
+    expect(stand.calls).toEqual([
+      'open phone',
+      'listen',
+      'sing',
+      'finish',
+      'close',
+    ]);
   });
 
   it('carries over the level of a voice measured for the headphones', () => {

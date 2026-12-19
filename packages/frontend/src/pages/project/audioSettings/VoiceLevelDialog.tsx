@@ -68,6 +68,7 @@ type Step =
   | { kind: 'ready' }
   | { kind: 'quiet' }
   | { kind: 'singing'; left: number }
+  | { kind: 'measuring' }
   | { kind: 'done'; measure: VoiceLevelMeasure }
   | { kind: 'failed' };
 
@@ -109,6 +110,13 @@ const StepText: FC<StepTextProps> = (props) => {
           sx={{ mt: 2 }}
         />
       </>
+    );
+  }
+  if (step.kind === 'measuring') {
+    return (
+      <Typography variant='body2'>
+        {t('pages.project.audioSettings.voiceLevel.measuring')}
+      </Typography>
     );
   }
   if (step.kind === 'failed') {
@@ -192,6 +200,9 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
           return false;
         },
       );
+      if (!isCancelled()) {
+        setStep({ kind: 'measuring' });
+      }
       const measure = await listening.finish();
       if (!isCancelled()) {
         setStep(sung ? { kind: 'done', measure } : { kind: 'failed' });

@@ -25,9 +25,14 @@ export const VoiceLevelRow: FC = () => {
           ? t('pages.project.audioSettings.voiceLevel.set', { value })
           : t('pages.project.audioSettings.voiceLevel.unset', { value })}
       </Typography>
-      {voiceLevel.songReachesMicrophone && (
+      {voiceLevel.refused && (
         <Typography variant='body2' sx={{ color: 'warning.main' }}>
           {t('pages.project.audioSettings.voiceLevel.speaker')}
+        </Typography>
+      )}
+      {voiceLevel.songReachesMicrophone && !voiceLevel.refused && (
+        <Typography variant='body2' sx={{ color: 'text.secondary' }}>
+          {t('pages.project.audioSettings.voiceLevel.speakerTakenOut')}
         </Typography>
       )}
       <Button
@@ -36,7 +41,7 @@ export const VoiceLevelRow: FC = () => {
           !engine.supports('recording') ||
           recording ||
           timing ||
-          voiceLevel.songReachesMicrophone
+          voiceLevel.refused
         }
         onClick={() => setOpen(true)}
       >

@@ -28,7 +28,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 121;
+const STAGES: usize = 123;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 const LAST_CLOCKS: usize = 6;
 const LONGEST_STALL_AFTER_CLOSING: Duration = Duration::from_secs(1);
@@ -291,6 +291,20 @@ pub(crate) fn nanos_at(frame: i64) -> i64 {
 
 pub(crate) fn frame_at(nanos: i64) -> f64 {
     (nanos - 1_000_000_000) as f64 * 48.0 / 1_000_000.0
+}
+
+pub(crate) fn wait_for_opening<const N: usize>(count: usize) {
+    wait_for("the next opening", || {
+        (held(&STAGE[N].openings).len() == count).then_some(())
+    });
+}
+
+pub(crate) fn move_the_output_by<const N: usize>(code: NonZeroI32, device: i64) {
+    STAGE[N].output_device.store(device, SeqCst);
+    let count = held(&STAGE[N].openings).len();
+    STAGE[N].lose_output_by(code);
+    wait_for_opening::<N>(count + 1);
+    thread::sleep(Duration::from_millis(100));
 }
 
 pub(crate) fn wait_for<T>(what: &str, find: impl Fn() -> Option<T>) -> T {
@@ -591,6 +605,21 @@ impl<const N: usize> Drop for Plug<N> {
     }
 }
 
+fn answer_until(over: &AtomicBool, native: &Native, page: &Listener) {
+    while !over.load(SeqCst) {
+        native.answer(page.asked.load(SeqCst));
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+struct Over<'a>(&'a AtomicBool);
+
+impl Drop for Over<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, SeqCst);
+    }
+}
+
 struct Silence;
 
 impl Masters for Silence {
@@ -815,6 +844,16 @@ impl<const N: usize> Studio<N> {
                 losing.send(reason.to_owned()).ok();
             }),
         }
+    }
+
+    pub(crate) fn answering<T>(&self, act: impl FnOnce() -> T) -> T {
+        let over = AtomicBool::new(false);
+        let (native, page) = (&self.native, &self.page);
+        thread::scope(|scope| {
+            scope.spawn(|| answer_until(&over, native, page));
+            let _over = Over(&over);
+            act()
+        })
     }
 
     pub(crate) fn listen(&self) -> Result<OpenedInput, String> {

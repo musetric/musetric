@@ -287,7 +287,7 @@ mod tests {
     fn hears_the_microphone_before_the_margin_of_the_take() {
         let page = Noted::default();
         let (mut tap, tapping) = InputTap::open();
-        let (mut listening, _heard) = Listening::new(None, Some(tapping));
+        let (mut listening, _heard) = Listening::new(None, Some(tapping), false);
         let (given, newest) = mpsc::channel();
         let (mut heard, mut clock) = capture(CaptureOptions {
             reader: Box::new(Newest(newest)),

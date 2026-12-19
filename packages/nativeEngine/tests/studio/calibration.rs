@@ -7,10 +7,12 @@ use std::{
 use musetric_native_engine::{
     calibration::{Notice, Outcome, Verdict},
     input::InputRequest,
+    voice_level::VoiceHeard,
 };
 
 use crate::fake::{
-    CODE, MARGIN, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, held, wait_for, wait_in_song,
+    BUILT_IN_SPEAKER, CODE, MARGIN, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, TAKEN_OVER,
+    held, move_the_output_by, wait_for, wait_in_song,
 };
 
 const ROOM: i64 = 432;
@@ -329,7 +331,7 @@ fn measures_the_voice_level_on_the_microphone_of_a_take_without_monitoring() {
         .native
         .finish_voice_level()
         .expect("the engine runs")
-        .wait()
+        .wait(&1_usize)
         .expect("the voice is measured");
     assert!(heard.singing_seconds >= 0.9, "{heard:?}");
     assert!(heard.floor_db.is_finite(), "{heard:?}");
@@ -337,7 +339,81 @@ fn measures_the_voice_level_on_the_microphone_of_a_take_without_monitoring() {
         .native
         .finish_voice_level()
         .expect("the engine runs")
-        .wait()
+        .wait(&1_usize)
         .expect_err("the measure ended");
     assert!(unasked.contains("not being measured"), "{unasked}");
+}
+
+fn uneven_clicks() -> (Vec<i32>, Vec<u8>) {
+    let beats = (0..2_000)
+        .map(|beat| beat * 2_400 + beat * 7_919 % 1_700)
+        .collect();
+    let downbeats = (0..2_000).map(|beat| u8::from(beat % 4 == 0)).collect();
+    (beats, downbeats)
+}
+
+fn measure_the_voice<const N: usize>(studio: &Studio<N>) -> VoiceHeard {
+    studio
+        .native
+        .start_voice_level()
+        .expect("the measure begins");
+    let room = STAGE[N].captured();
+    wait_for("the room", || {
+        (STAGE[N].captured() >= room + 72_000).then_some(())
+    });
+    STAGE[N].singer.store(true, SeqCst);
+    studio
+        .native
+        .sing_voice_level()
+        .expect("the singing begins");
+    let singing = STAGE[N].captured();
+    wait_for("the singing", || {
+        (STAGE[N].captured() >= singing + 96_000).then_some(())
+    });
+    let heard = studio
+        .native
+        .finish_voice_level()
+        .expect("the engine runs")
+        .wait(&1_usize)
+        .expect("the voice is measured");
+    STAGE[N].singer.store(false, SeqCst);
+    heard
+}
+
+fn sung_on_the_speaker<const N: usize>(phones_own: bool) -> (VoiceHeard, VoiceHeard) {
+    let studio = Studio::<N>::open();
+    move_the_output_by::<N>(TAKEN_OVER, BUILT_IN_SPEAKER);
+    STAGE[N].echo.store(ROOM, SeqCst);
+    STAGE[N].coupling.store(1.0_f32.to_bits(), SeqCst);
+    let opened = if phones_own {
+        studio.listen_on_a_phone("7")
+    } else {
+        studio.listen().expect("the microphone opens")
+    };
+    studio.play(opened.latency_frames).expect("the song plays");
+    studio.answering(|| {
+        let alone = measure_the_voice(&studio);
+        let clicks = studio.native.set_metronome(uneven_clicks(), true, 0.1);
+        clicks.expect("the clicks sound");
+        (alone, measure_the_voice(&studio))
+    })
+}
+
+fn loudness(heard: &VoiceHeard) -> f64 {
+    heard.loudness_db.expect("the voice is sung")
+}
+
+#[test]
+fn measures_the_voice_on_the_speaker_as_if_the_song_were_silent() {
+    let (alone, taken) = sung_on_the_speaker::<121>(true);
+    assert!(
+        (loudness(&taken) - loudness(&alone)).abs() < 0.5,
+        "the song is taken out: {alone:?} {taken:?}"
+    );
+    let (silent, kept) = sung_on_the_speaker::<122>(false);
+    assert!(
+        kept.loudness_db
+            .is_none_or(|heard| heard - loudness(&silent) > 3.0),
+        "a microphone of its own keeps the song: {silent:?} {kept:?}"
+    );
 }
