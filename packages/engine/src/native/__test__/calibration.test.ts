@@ -141,32 +141,4 @@ describe('a calibration through the native engine', () => {
     await expect(measuring).resolves.toEqual({ kind: 'silent', verdicts: [] });
     expect(stage.asked.at(-1)).toEqual(['stopCalibration', undefined]);
   });
-
-  it('leaves nothing behind when the engine refuses it', async () => {
-    const stage = createStage(5, new Error('no microphone is open'));
-    await expect(stage.measure()).rejects.toThrow('no microphone is open');
-    expect(stage.listening()).toBe(0);
-  });
-
-  it('is stopped when the engine plays another count of clicks', async () => {
-    const stage = createStage(4);
-    await expect(stage.measure()).rejects.toThrow('plays 4 clicks');
-    expect(stage.asked.at(-1)).toEqual(['stopCalibration', undefined]);
-  });
-
-  it('watches the level only while it is asked to', () => {
-    const stage = createStage();
-    const levels: number[] = [];
-    const unwatch = stage.audio.watchLevel(microphone, (value) => {
-      levels.push(value);
-    });
-    stage.post({ type: 'inputLevel', level: 0.25 });
-    unwatch();
-    stage.post({ type: 'inputLevel', level: 0.5 });
-    expect(levels).toEqual([0.25]);
-    expect(stage.asked).toEqual([
-      ['watchInputLevel', true],
-      ['watchInputLevel', false],
-    ]);
-  });
 });

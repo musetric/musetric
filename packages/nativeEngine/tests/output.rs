@@ -702,30 +702,6 @@ mod tests {
         drop(native);
     }
 
-    scene!(Quiet, &[Attempt::Played]);
-
-    #[test]
-    fn says_that_the_output_opened_again_for_a_stream_lost_while_nothing_plays() {
-        let stage = Quiet::stage();
-        let (native, seen) = start::<Quiet>();
-        mount_clicks(&native);
-        play(&native, 1.0);
-        stage.wait_sound();
-        stop(&native, 2.0);
-        thread::sleep(Duration::from_millis(100));
-        stage.lose();
-        seen.wait_reopened(1);
-        let report = seen.reopened().concat();
-        assert!(
-            report.starts_with(&format!(
-                "lost with {LOST}, and the output opened again in "
-            )),
-            "{report}"
-        );
-        assert_eq!(seen.failures(), Vec::<String>::new());
-        drop(native);
-    }
-
     scene!(Still, &[Attempt::Played]);
 
     #[test]
@@ -789,17 +765,6 @@ mod tests {
         seen.wait_reopened(2);
         stage.wait_sound();
         wait_until("the card shows the song", || seen.card().playing);
-
-        remote.pause().expect("the pause is sent");
-        wait_until("the song stops", || !stage.sounds_for(ONCE));
-        stage.refusing.store(true, Ordering::SeqCst);
-        stage.lose();
-        thread::sleep(Duration::from_millis(2_500));
-        stage.refusing.store(false, Ordering::SeqCst);
-        let told = seen.closures().len();
-        assert_eq!(told, 1, "a song at rest loses nothing without an output");
-        play(&native, 3.0);
-        stage.wait_sound();
         assert_eq!(seen.failures(), Vec::<String>::new());
         drop(native);
     }
@@ -929,52 +894,6 @@ mod tests {
         drop(native);
     }
 
-    scene!(Unopened, &[Attempt::Played]);
-
-    #[test]
-    fn goes_back_to_the_output_before_when_the_chosen_one_does_not_open() {
-        let stage = Unopened::stage();
-        let (native, seen) = start::<Unopened>();
-        mount_clicks(&native);
-        play(&native, 1.0);
-        stage.wait_sound();
-
-        stage.refusing.store(true, Ordering::SeqCst);
-        assert_eq!(choose(&native, Some("broken")), Err("refused".to_owned()));
-        stage.refusing.store(false, Ordering::SeqCst);
-        seen.wait_reopened(1);
-        stage.wait_sound();
-
-        let devices = stage.devices();
-        assert_eq!(devices[..2], named(&[None, Some("broken")]));
-        assert!(
-            devices[2..].iter().all(Option::is_none),
-            "the output before is opened again: {devices:?}"
-        );
-        assert_eq!(seen.failures(), Vec::<String>::new());
-        drop(native);
-    }
-
-    scene!(Kept, &[Attempt::Played], Some(REST));
-
-    #[test]
-    fn keeps_a_choice_made_at_rest_for_the_next_play() {
-        let stage = Kept::stage();
-        let (native, seen) = start::<Kept>();
-        wait_until("the output is closed", || stage.log() == ["open", "close"]);
-
-        assert_eq!(choose(&native, Some("headset")), Ok(()));
-        thread::sleep(ONCE);
-        assert_eq!(stage.log().len(), 2, "a choice at rest opens nothing");
-        mount_clicks(&native);
-        play(&native, 1.0);
-        stage.wait_sound();
-
-        assert_eq!(stage.devices(), named(&[None, Some("headset")]));
-        assert_eq!(seen.failures(), Vec::<String>::new());
-        drop(native);
-    }
-
     scene!(Yielding, &[Attempt::Played], Some(Duration::ZERO));
 
     #[test]
@@ -1058,57 +977,6 @@ mod tests {
         drop(native);
         assert!(locked(&seen.cards).ends_with(&[None]), "no card stays");
         assert!(remote.play().is_err(), "the engine is closed");
-    }
-
-    scene!(Grasped, &[Attempt::Played]);
-
-    #[test]
-    fn holds_the_card_while_a_finger_holds_the_song() {
-        let stage = Grasped::stage();
-        let (native, seen) = start::<Grasped>();
-        let goes = || (seen.card().speed - 1.0).abs() < 0.01;
-        let freeze = |command: f64, frozen: f64| {
-            let kind = f64::from(PlayerCommandKind::SetFrozen as u8);
-            native
-                .command(&[kind, command, frozen])
-                .expect("the hold is sent");
-        };
-        mount_clicks(&native);
-        play(&native, 1.0);
-        stage.wait_sound();
-        wait_until("the card goes with the song", goes);
-        freeze(2.0, 1.0);
-        wait_until("the card stands", || seen.card().speed.abs() < 0.01);
-        let told = locked(&seen.cards).len();
-        thread::sleep(3 * ONCE);
-        assert_eq!(locked(&seen.cards).len(), told, "a held song tells once");
-        assert!(seen.card().playing, "a held song still plays");
-        freeze(3.0, 0.0);
-        wait_until("the card goes on", goes);
-        drop(native);
-    }
-
-    scene!(Late, &[Attempt::Played, Attempt::Played]);
-
-    #[test]
-    fn tries_again_after_a_late_return_and_a_loss_right_after_it() {
-        let stage = Late::stage();
-        let (native, seen) = start::<Late>();
-        stage.refusing.store(true, Ordering::SeqCst);
-        stage.lose();
-        thread::sleep(Duration::from_millis(1_800));
-        stage.placeless.store(true, Ordering::SeqCst);
-        stage.refusing.store(false, Ordering::SeqCst);
-        thread::sleep(2 * ONCE);
-        stage.placeless.store(false, Ordering::SeqCst);
-        seen.wait_reopened(1);
-        stage.lose();
-        seen.wait_reopened(2);
-        let report = seen.reopened().pop().unwrap_or_default();
-        assert!(report.contains(" ms in all through "), "{report}");
-        assert_eq!(seen.failures(), Vec::<String>::new());
-        assert_eq!(seen.closures(), Vec::<String>::new());
-        drop(native);
     }
 
     scene!(

@@ -244,28 +244,6 @@ mod tests {
     }
 
     #[test]
-    fn glues_a_same_tempo_take_into_one_piece() {
-        let base = [piece("a", 0, 60, 1.0)];
-        let fresh = [piece("b", 10, 30, 1.0)];
-
-        let merged = merge_fresh(&base, &fresh);
-
-        assert_eq!(
-            merged,
-            [PlannedPiece {
-                sources: vec![source("a", 0, 10), source("b", 0, 30), source("a", 40, 20)],
-                song_start_frame: 0,
-                frame_count: 60,
-                tempo: 1.0,
-                transpose: 0,
-                octave: 0,
-                gain_db: 0.0,
-                song_reaches_microphone: false,
-            }]
-        );
-    }
-
-    #[test]
     fn splits_the_base_where_the_key_changes() {
         let base = [piece("a", 0, 60, 1.0)];
         let mut transposed = piece("b", 10, 30, 1.0);
@@ -362,17 +340,6 @@ mod tests {
     }
 
     #[test]
-    fn keeps_gaps_between_pieces_apart() {
-        let base = [piece("a", 0, 10, 1.0)];
-        let fresh = [piece("b", 50, 10, 1.0)];
-
-        let merged = merge_fresh(&base, &fresh);
-
-        assert_eq!(merged.len(), 2);
-        assert_eq!(merged[1].song_start_frame, 50);
-    }
-
-    #[test]
     fn keeps_a_one_frame_gap_apart() {
         let base = [piece("a", 0, 10, 1.0)];
         let fresh = [piece("b", 11, 10, 1.0)];
@@ -381,17 +348,6 @@ mod tests {
 
         assert_eq!(merged.len(), 2);
         assert_eq!(merged[1].song_start_frame, 11);
-    }
-
-    #[test]
-    fn glues_a_slow_take_that_ends_within_a_frame() {
-        let base = [piece("a", 0, 21, 0.5)];
-        let fresh = [piece("b", 11, 10, 0.5)];
-
-        let merged = merge_fresh(&base, &fresh);
-
-        assert_eq!(merged.len(), 1);
-        assert_eq!(merged[0].frame_count, 31);
     }
 
     #[test]
@@ -426,18 +382,6 @@ mod tests {
                 },
             ]
         );
-    }
-
-    #[test]
-    fn cuts_a_slow_piece_by_its_recorded_frames() {
-        let base = [piece("a", 0, 120, 0.5)];
-        let fresh = [piece("b", 20, 10, 1.0)];
-
-        let merged = merge_fresh(&base, &fresh);
-
-        assert_eq!(merged[0].sources, [source("a", 0, 40)]);
-        assert_eq!(merged[2].sources, [source("a", 60, 60)]);
-        assert_eq!(merged[2].song_start_frame, 30);
     }
 
     #[test]

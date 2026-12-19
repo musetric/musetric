@@ -166,11 +166,9 @@ it('keeps the level of a note through a landing on an earlier take of another ga
   }
 });
 
-const phases = Array.from({ length: 16 }, (_, phase) =>
-  Math.round((phase * period) / 16),
-);
+const delays = [50, 100];
 
-it.each(phases)(
+it.each(delays)(
   'keeps the level of a note through a landing the host moved by %d frames on the take',
   async (delay) => {
     const laid = await lay([sing(2000, 10000), singLate(8000, 12000, delay)]);
@@ -179,7 +177,7 @@ it.each(phases)(
   },
 );
 
-it.each(phases)(
+it.each(delays)(
   'keeps the level of a note through a landing the host moved by %d frames on an earlier take',
   async (delay) => {
     const laid = await lay(

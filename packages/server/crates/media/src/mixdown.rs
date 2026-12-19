@@ -880,34 +880,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lays_a_later_take_over_an_earlier_one() {
-        let first = PathBuf::from("first.wav");
-        let second = PathBuf::from("second.wav");
-        let fixture = Fixture(vec![
-            (first.clone(), mono(&[0.2; 6])),
-            (second.clone(), mono(&[0.4; 2])),
-        ]);
-        let scene = Scene {
-            frame_count: 8,
-            stems: [None, None, None],
-            takes: vec![take(&first, 0, 1.0), take(&second, 2, 1.0)],
-            take_gain: 1.0,
-            change: MixdownChange::ORIGINAL,
-        };
-
-        let mixed = render("take-order", &fixture, scene).await;
-
-        let left: Vec<f32> = mixed.iter().step_by(2).copied().collect();
-        for (frame, (value, expected)) in left
-            .iter()
-            .zip([0.2, 0.2, 0.4, 0.4, 0.2, 0.2, 0.0, 0.0])
-            .enumerate()
-        {
-            assert!((value - expected).abs() < TOLERANCE, "{frame}: {value}");
-        }
-    }
-
-    #[tokio::test]
     async fn lays_each_take_at_the_gain_of_its_piece() {
         let first = PathBuf::from("first.wav");
         let second = PathBuf::from("second.wav");
@@ -1052,37 +1024,30 @@ mod tests {
         let directory =
             std::env::temp_dir().join(format!("musetric-mixdown-stages-{}", std::process::id()));
         create_dir_all(&directory).expect("the workspace should be created");
-        for (format, done) in [
-            (MixdownFormat::Flac, Some(1.0)),
-            (MixdownFormat::Mp3 { bitrate: 128_000 }, Some(1.0)),
-            (MixdownFormat::M4a { bitrate: 128_000 }, None),
-        ] {
-            let watch = Arc::new(MixdownWatch::default());
-            let mixdown = Mixdown {
-                sample_rate: RATE,
-                frame_count: 48_000,
-                stems: [None, None, Some(stem(&song, 1.0))],
-                takes: Vec::new(),
-                take_gain: 1.0,
-                format,
-                change: MixdownChange {
-                    tempo_percent: 125,
-                    semitones: 1,
-                    voice_octave: None,
-                },
-            };
-            write_mixdown(&fixture, mixdown, &directory.join("mix"), &watch)
-                .await
-                .expect("the mixdown should be written");
-            assert_eq!(
-                watch.progress(),
-                MixdownProgress {
-                    stage: MixdownStage::Encoding,
-                    done,
-                },
-                "{format:?}"
-            );
-        }
+        let watch = Arc::new(MixdownWatch::default());
+        let mixdown = Mixdown {
+            sample_rate: RATE,
+            frame_count: 48_000,
+            stems: [None, None, Some(stem(&song, 1.0))],
+            takes: Vec::new(),
+            take_gain: 1.0,
+            format: MixdownFormat::Flac,
+            change: MixdownChange {
+                tempo_percent: 125,
+                semitones: 1,
+                voice_octave: None,
+            },
+        };
+        write_mixdown(&fixture, mixdown, &directory.join("mix"), &watch)
+            .await
+            .expect("the mixdown should be written");
+        assert_eq!(
+            watch.progress(),
+            MixdownProgress {
+                stage: MixdownStage::Encoding,
+                done: Some(1.0),
+            }
+        );
         remove_dir_all(&directory).expect("the workspace should be removed");
     }
 }

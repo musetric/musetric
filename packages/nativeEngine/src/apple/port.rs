@@ -1,10 +1,12 @@
 use std::fmt;
 
-use crate::monitoring::OutputKind;
+use crate::{endpoint::EndpointKind, monitoring::OutputKind};
 
 pub(super) const BLUETOOTH_KINDS: [&str; 3] =
     ["BluetoothA2DPOutput", "BluetoothHFP", "BluetoothLE"];
 const SPEAKER_KINDS: [&str; 2] = ["Speaker", "Receiver"];
+const BUILT_IN_KINDS: [&str; 2] = ["Speaker", "MicrophoneBuiltIn"];
+const WORN_KINDS: [&str; 2] = ["Headphones", "HeadsetMic"];
 const SAME_RATE: f64 = 0.5;
 const SAME_LATENCY: f64 = 0.001;
 
@@ -23,6 +25,19 @@ pub(super) fn kind_of_output(kind: &str) -> OutputKind {
     }
 }
 
+pub(super) fn endpoint_kind(kind: &str) -> EndpointKind {
+    if BUILT_IN_KINDS.contains(&kind) {
+        return EndpointKind::BuiltIn;
+    }
+    if BLUETOOTH_KINDS.contains(&kind) {
+        return EndpointKind::Bluetooth;
+    }
+    if WORN_KINDS.contains(&kind) {
+        return EndpointKind::Worn;
+    }
+    EndpointKind::Other
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Port {
     pub(super) kind: String,
@@ -33,6 +48,10 @@ pub(super) struct Port {
 }
 
 impl Port {
+    pub(super) fn is_built_in(&self) -> bool {
+        endpoint_kind(&self.kind) == EndpointKind::BuiltIn
+    }
+
     pub(super) fn stays(&self, now: Option<&Self>) -> bool {
         now.is_some_and(|port| {
             port.id == self.id
@@ -55,8 +74,29 @@ impl fmt::Display for Port {
 
 #[cfg(test)]
 mod tests {
-    use super::{Port, kind_of_output};
-    use crate::monitoring::OutputKind;
+    use super::{Port, endpoint_kind, kind_of_output};
+    use crate::{endpoint::EndpointKind, monitoring::OutputKind};
+
+    #[test]
+    fn marks_only_the_phones_loudspeaker_and_its_own_microphone_as_built_in() {
+        let kinds = [
+            ("Speaker", EndpointKind::BuiltIn),
+            ("MicrophoneBuiltIn", EndpointKind::BuiltIn),
+            ("Receiver", EndpointKind::Other),
+            ("Headphones", EndpointKind::Worn),
+            ("HeadsetMic", EndpointKind::Worn),
+            ("BluetoothA2DPOutput", EndpointKind::Bluetooth),
+            ("BluetoothHFP", EndpointKind::Bluetooth),
+            ("BluetoothLE", EndpointKind::Bluetooth),
+            ("USBAudio", EndpointKind::Other),
+            ("AirPlay", EndpointKind::Other),
+            ("CarAudio", EndpointKind::Other),
+            ("LineIn", EndpointKind::Other),
+        ];
+        for (kind, expected) in kinds {
+            assert_eq!(endpoint_kind(kind), expected, "{kind}");
+        }
+    }
 
     #[test]
     fn knows_headphones_by_the_kind_of_their_port() {
@@ -86,6 +126,17 @@ mod tests {
             latency: 0.015_354,
             channels: 2,
         }
+    }
+
+    #[test]
+    fn marks_the_route_on_the_loudspeaker_as_built_in() {
+        assert!(speaker().is_built_in());
+        let receiver = Port {
+            kind: "Receiver".to_owned(),
+            id: "Receiver".to_owned(),
+            ..speaker()
+        };
+        assert!(!receiver.is_built_in());
     }
 
     #[test]

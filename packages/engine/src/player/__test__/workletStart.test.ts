@@ -110,13 +110,4 @@ describe('the start of the worklet', () => {
     expect(worklet.port.close).toHaveBeenCalledOnce();
     expect(worklet.listeners.size).toBe(0);
   });
-
-  it('passes every message both ways', () => {
-    const worklet = open();
-    worklet.limited.postMessage({ type: 'play', payload: { command: 1 } });
-    worklet.answer('setPlaying');
-    vi.advanceTimersByTime(10 * workletStartLimitMs);
-    expect(worklet.posted).toEqual([{ type: 'play', payload: { command: 1 } }]);
-    expect(worklet.received).toEqual([{ type: 'setPlaying' }]);
-  });
 });

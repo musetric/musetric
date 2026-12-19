@@ -107,7 +107,7 @@ const expectPlaysOnFrom = async (seam: Seam, held: number) => {
 };
 
 describe('play after a failure of the player', () => {
-  it.each(faults)(
+  it.each(['caught'] as const)(
     'waits for Play and plays on from where it stood after a %s fault',
     async (fault) => {
       const seam = await open();

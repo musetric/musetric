@@ -1,10 +1,18 @@
-use symphonia::core::codecs::audio::AudioDecoder;
+use std::io::Cursor;
+
+use symphonia::{
+    core::{
+        codecs::audio::{AudioDecoder, AudioDecoderOptions},
+        formats::{FormatOptions, FormatReader},
+        io::{MediaSourceStream, MediaSourceStreamOptions},
+    },
+    default::formats::FlacReader,
+};
 
 use crate::{
     BoxedError,
-    decode::{decode_packet, next_packet},
+    decode::{codecs, decode_packet, next_packet},
     flac::{INFO_BYTE_LENGTH, read_layout},
-    flac_feed::{make_codec, open_span},
     mono::Downmix,
 };
 
@@ -12,6 +20,7 @@ const NO_COUNT: &str = "The flac master does not count its frames";
 const NO_PAGE: &str = "The flac master has no such page";
 const WRONG_LENGTH: &str = "The flac page decoded to another length than its seek table gives";
 const NOT_STEREO: &str = "Only a stereo page folds to the mean of its channels";
+const NO_PARAMETERS: &str = "The flac stream info declares no audio";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FlacPage {
@@ -142,4 +151,28 @@ impl FlacPages {
         );
         Ok(&self.planar)
     }
+}
+
+fn make_codec(reader: &FlacReader<'_>) -> Result<Box<dyn AudioDecoder>, BoxedError> {
+    let parameters = reader
+        .tracks()
+        .first()
+        .and_then(|track| track.codec_params.as_ref())
+        .and_then(|found| found.audio())
+        .ok_or(NO_PARAMETERS)?;
+    Ok(codecs().make_audio_decoder(parameters, &AudioDecoderOptions::default())?)
+}
+
+fn open_span(
+    info_header: &[u8; INFO_BYTE_LENGTH],
+    span: &[u8],
+) -> Result<FlacReader<'static>, BoxedError> {
+    let mut bytes = Vec::with_capacity(INFO_BYTE_LENGTH + span.len());
+    bytes.extend_from_slice(info_header);
+    bytes.extend_from_slice(span);
+    let stream = MediaSourceStream::new(
+        Box::new(Cursor::new(bytes)),
+        MediaSourceStreamOptions::default(),
+    );
+    Ok(FlacReader::try_new(stream, FormatOptions::default())?)
 }
