@@ -15,6 +15,7 @@
     "${configDir}/src/__test__/pressesRun.ts",
     "${configDir}/src/__test__/runs.ts",
     "${configDir}/src/__test__/take.ts",
+    "${configDir}/src/__test__/speakerRun.ts",
     "${configDir}/src/__test__/voiceRun.ts",
     "${configDir}/src/__test__/measureInput.ts"
   ],

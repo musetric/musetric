@@ -40,7 +40,8 @@ export type MeasureCommand =
   | 'load'
   | 'answers'
   | 'monitor'
-  | 'voice';
+  | 'voice'
+  | 'speaker';
 
 export type MeasureRequest = {
   command: MeasureCommand;
@@ -77,6 +78,7 @@ export type MeasureRequest = {
   stallSeconds?: number;
   stallMs: number;
   keep: boolean;
+  plug: boolean;
 };
 
 export const openCalibratedPage = async (request: MeasureRequest) => {
