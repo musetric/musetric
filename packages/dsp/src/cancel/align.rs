@@ -116,27 +116,46 @@ fn whitened_correlation(search: &Search, cross: &[Complex64]) -> Vec<f32> {
         .collect()
 }
 
-pub(super) fn shift(sung: &[f32], played: &[[f32; CHANNELS]], sample_rate: u32) -> isize {
-    let Some(search) = Search::new(sample_rate) else {
-        return 0;
+#[derive(Clone, Copy)]
+pub(super) struct Place {
+    pub(super) shift: isize,
+    pub(super) late: f64,
+}
+
+fn refined(correlation: &[f32], at: usize) -> f64 {
+    let Some(&[before, peak, after]) = at
+        .checked_sub(1)
+        .and_then(|start| correlation.get(start..start + 3))
+    else {
+        return 0.0;
     };
+    let curve = f64::from(before) - 2.0 * f64::from(peak) + f64::from(after);
+    if curve >= 0.0 {
+        return 0.0;
+    }
+    0.5 * (f64::from(before) - f64::from(after)) / curve
+}
+
+pub(super) fn place(sung: &[f32], played: &[[f32; CHANNELS]], sample_rate: u32) -> Option<Place> {
+    let search = Search::new(sample_rate)?;
     let correlation = whitened_correlation(&search, &cross_spectrum(&search, sung, played));
-    let Some((peak_at, peak)) = correlation
+    let (peak_at, peak) = correlation
         .iter()
         .copied()
         .enumerate()
-        .max_by(|one, other| one.1.total_cmp(&other.1))
-    else {
-        return 0;
-    };
+        .max_by(|one, other| one.1.total_cmp(&other.1))?;
+    let off_peak = refined(&correlation, peak_at);
     let mut sorted = correlation;
     let (_, median, _) = sorted.select_nth_unstable_by(search.lags / 2, f32::total_cmp);
     let clear = peak > PROMINENCE * *median;
     if !clear {
-        return 0;
+        return None;
     }
-    let (Ok(earlier), Ok(at)) = (isize::try_from(search.earlier), isize::try_from(peak_at)) else {
-        return 0;
-    };
-    earlier - at - PATH_LATE
+    let shift = isize::try_from(search.earlier).ok()? - isize::try_from(peak_at).ok()? - PATH_LATE;
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the path's place is a few samples"
+    )]
+    let late = PATH_LATE as f64 - off_peak;
+    Some(Place { shift, late })
 }

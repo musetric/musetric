@@ -8,9 +8,12 @@ use std::{
 use musetric_db::{BoxedError, RecordingPiece, RecordingRun, blob_path};
 use musetric_dsp::{
     CHANNELS,
-    cancel::{Workers, take_out_song},
+    cancel::{SpeakerPath, Take, Workers, take_out_song},
 };
-use tokio::{fs::remove_dir_all, sync::oneshot};
+use tokio::{
+    fs::{read as read_file, remove_dir_all, write as write_file},
+    sync::oneshot,
+};
 
 use super::background::lower_priority;
 use crate::{
@@ -88,9 +91,9 @@ fn stretches(length: usize, holds: impl Fn(usize) -> bool) -> Vec<(usize, usize)
 pub(super) fn clean_run(
     sung: &[i16],
     played: &[i16],
-    sample_rate: u32,
+    (sample_rate, hint): (u32, Option<&SpeakerPath>),
     workers: &dyn Workers,
-) -> Vec<i16> {
+) -> (Vec<i16>, Option<SpeakerPath>) {
     let take: Vec<f32> = sung.iter().copied().map(to_float).collect();
     let speaker: Vec<[f32; CHANNELS]> = played
         .as_chunks::<CHANNELS>()
@@ -98,22 +101,29 @@ pub(super) fn clean_run(
         .iter()
         .map(|pair| pair.map(to_float))
         .collect();
-    let mut cleaned: Vec<i16> = take_out_song(&take, &speaker, sample_rate, workers)
-        .into_iter()
-        .map(to_sample)
-        .collect();
+    let found = take_out_song(
+        &Take {
+            sung: &take,
+            played: &speaker,
+            sample_rate,
+            hint,
+        },
+        workers,
+    );
+    let mut cleaned: Vec<i16> = found.take.into_iter().map(to_sample).collect();
     for (start, end) in stretches(sung.len(), |index| sung[index] == 0) {
         if end - start >= LOST_FRAMES {
             cleaned[start..end].fill(0);
         }
     }
-    cleaned
+    (cleaned, found.path)
 }
 
 pub(crate) struct CleanedRun {
     run: RecordingRun,
     raw: Vec<i16>,
     cleaned: Vec<i16>,
+    path: Option<SpeakerPath>,
 }
 
 impl CleanedRun {
@@ -191,6 +201,16 @@ pub(crate) async fn next_uncleaned_run(
         .find(|run| !run.cleaned && !failed.contains(&run.piece.blob_id)))
 }
 
+async fn read_speaker_path(storage: &Arc<Storage>, recording_id: i64) -> Option<SpeakerPath> {
+    let blob_id = read_database(storage, move |database| database.speaker_path(recording_id))
+        .await
+        .ok()??;
+    let bytes = read_file(blob_path(&storage.blobs_path, &blob_id))
+        .await
+        .ok()?;
+    SpeakerPath::from_bytes(&bytes)
+}
+
 pub(crate) async fn clean_run_later(
     storage: &Arc<Storage>,
     recording_id: i64,
@@ -206,6 +226,7 @@ pub(crate) async fn clean_run_later(
     let played = read_pcm(&blob_path(&storage.blobs_path, &run.played_blob_id))
         .await?
         .ok_or("The song the speaker played is missing")?;
+    let hint = read_speaker_path(storage, recording_id).await;
     let sung = raw.clone();
     let rate = u32::try_from(sample_rate)?;
     let (sender, receiver) = oneshot::channel();
@@ -213,10 +234,15 @@ pub(crate) async fn clean_run_later(
         .name("musetric-cleaning".to_owned())
         .spawn(move || {
             workers.begin();
-            let _ = sender.send(clean_run(&sung, &played, rate, &workers));
+            let _ = sender.send(clean_run(&sung, &played, (rate, hint.as_ref()), &workers));
         })?;
-    let cleaned = receiver.await?;
-    Ok(CleanedRun { run, raw, cleaned })
+    let (cleaned, path) = receiver.await?;
+    Ok(CleanedRun {
+        run,
+        raw,
+        cleaned,
+        path,
+    })
 }
 
 pub(crate) struct CleanedPieces {
@@ -225,6 +251,7 @@ pub(crate) struct CleanedPieces {
     pieces: Vec<RecordingPiece>,
     runs: Vec<RecordingRun>,
     fresh_applied: bool,
+    speaker_path: Option<String>,
     blobs: Vec<StagedBlob>,
 }
 
@@ -269,6 +296,7 @@ pub(crate) async fn stage_cleaned(
         pieces: Vec::with_capacity(pieces.len()),
         runs,
         fresh_applied: recording.fresh_applied,
+        speaker_path: None,
         blobs: Vec::new(),
     };
     for piece in pieces {
@@ -287,6 +315,13 @@ pub(crate) async fn stage_cleaned(
             blob_id: blob.blob_id().to_owned(),
             ..piece
         });
+        staged.blobs.push(blob);
+    }
+    if let Some(path) = &cleaned.path {
+        let blob = stage_blob(&area, &storage.blobs_path);
+        blob.create().await?;
+        write_file(blob.path(), path.to_bytes()).await?;
+        staged.speaker_path = Some(blob.blob_id().to_owned());
         staged.blobs.push(blob);
     }
     for run in &mut staged.runs {
@@ -308,6 +343,7 @@ pub(crate) async fn publish_cleaned(
         pieces,
         runs,
         fresh_applied,
+        speaker_path,
         blobs,
     } = staged;
     let now = read_project_state(storage, project_id, recording_id).await?;
@@ -326,7 +362,11 @@ pub(crate) async fn publish_cleaned(
     }
     let committed: Vec<&StagedBlob> = blobs.iter().collect();
     let published = publish(storage, &committed, move |writer| {
-        writer.replace_recording_pieces(recording_id, (&pieces, &runs), fresh_applied)
+        writer.replace_cleaned_pieces(
+            recording_id,
+            (&pieces, &runs),
+            (fresh_applied, speaker_path.as_deref()),
+        )
     })
     .await;
     if published.is_err() {
@@ -384,6 +424,7 @@ mod tests {
             },
             raw,
             cleaned,
+            path: None,
         }
     }
 
@@ -437,7 +478,7 @@ mod tests {
         sung[10_000..20_000].fill(0);
         let played: Vec<i16> = hiss(96_000, 5);
 
-        let cleaned = clean_run(&sung, &played, 48_000, &1);
+        let (cleaned, _) = clean_run(&sung, &played, (48_000, None), &1);
 
         assert_eq!(cleaned.len(), sung.len());
         assert!(cleaned[10_000..20_000].iter().all(|sample| *sample == 0));

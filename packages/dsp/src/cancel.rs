@@ -1,4 +1,5 @@
 mod align;
+mod hint;
 mod motion;
 mod path;
 mod spectrum;
@@ -13,11 +14,12 @@ use std::{
     thread,
 };
 
-use rustfft::num_complex::Complex32;
+use rustfft::num_complex::{Complex32, Complex64};
 
 use crate::CHANNELS;
+pub use hint::SpeakerPath;
 use motion::{Fit, Motion};
-use path::{Bin, Found, Path, TAPS};
+use path::{Apart, Bin, EQUATIONS, Found, Hint, Path, TAPS, UNKNOWNS};
 use spectrum::{BINS, Frames, SIZE, frame_count};
 
 pub const LEAD_FRAMES: usize = 240;
@@ -26,6 +28,7 @@ const OVERLAP_FRAMES: usize = 128;
 const REWEIGHTS: usize = 4;
 const VOICE_LOWEST_HZ: f64 = 250.0;
 const VOICE_HIGHEST_HZ: f64 = 8_000.0;
+const HINT_APART_DB: f64 = -3.0;
 
 pub trait Workers: Sync {
     fn count(&self) -> usize;
@@ -95,6 +98,19 @@ struct Pass<'pass> {
     voice: &'pass [f32],
     modulation: &'pass [Complex32],
     reweigh: bool,
+    hint: Hint<'pass>,
+}
+
+struct Lines<'found> {
+    echo: &'found mut [Complex32],
+    weights: &'found mut [f32],
+    apart: &'found mut [Apart],
+    equations: &'found mut [Complex64],
+}
+
+struct Run<'run> {
+    hint: Option<&'run [Complex64]>,
+    equations: &'run mut [Complex64],
 }
 
 #[derive(Clone, Copy)]
@@ -184,16 +200,29 @@ impl Spectra {
             }),
             voice: pass.voice,
             modulation: &pass.modulation[bin * self.length..(bin + 1) * self.length],
+            hint: match pass.hint {
+                Hint::Unused => Hint::Unused,
+                Hint::Weighed(taps) => Hint::Weighed(&taps[bin * UNKNOWNS..(bin + 1) * UNKNOWNS]),
+                Hint::Followed(taps) => Hint::Followed(&taps[bin * UNKNOWNS..(bin + 1) * UNKNOWNS]),
+            },
         }
     }
 
-    fn pass(&self, pass: &Pass<'_>, found: &mut Found<'_>, workers: &dyn Workers) {
-        let lines = found
+    fn pass(&self, pass: &Pass<'_>, lines: &mut Lines<'_>, workers: &dyn Workers) {
+        let found = lines
             .echo
             .chunks_mut(self.length)
-            .zip(found.weights.chunks_mut(self.length))
+            .zip(lines.weights.chunks_mut(self.length))
+            .zip(lines.apart.iter_mut())
+            .zip(lines.equations.chunks_mut(EQUATIONS))
+            .map(|(((echo, weights), apart), equations)| Found {
+                echo,
+                weights,
+                apart,
+                equations,
+            })
             .enumerate();
-        let queue = Mutex::new(lines);
+        let queue = Mutex::new(found);
         let work = || {
             workers.begin();
             self.work(pass, &queue);
@@ -210,39 +239,52 @@ impl Spectra {
         });
     }
 
-    fn work<'found, Lines>(&self, pass: &Pass<'_>, queue: &Mutex<Lines>)
+    fn work<'found, Queue>(&self, pass: &Pass<'_>, queue: &Mutex<Queue>)
     where
-        Lines: Iterator<Item = (usize, (&'found mut [Complex32], &'found mut [f32]))>,
+        Queue: Iterator<Item = (usize, Found<'found>)>,
     {
         let mut path = Path::new();
-        while let Some((bin, (echo, weights))) = next_line(queue) {
-            path.echo(
-                &self.bin(bin, pass),
-                &mut Found { echo, weights },
-                pass.reweigh,
-            );
+        while let Some((bin, mut found)) = next_line(queue) {
+            path.echo(&self.bin(bin, pass), &mut found, pass.reweigh);
         }
     }
 
-    fn echo(&self, band: &Range<usize>, workers: &dyn Workers) -> Vec<Complex32> {
+    fn echo(
+        &self,
+        band: &Range<usize>,
+        run: &mut Run<'_>,
+        workers: &dyn Workers,
+    ) -> Vec<Complex32> {
         let mut echo = vec![Complex32::default(); BINS * self.length];
         let mut weights = vec![1.0_f32; BINS * self.length];
+        let mut apart = vec![Apart::default(); BINS];
         let mut voice = voice::before_fit(self, band);
         let mut motion = Motion::new(self.length);
         let mut modulation = vec![Complex32::default(); BINS * self.length];
         motion.modulate(&mut modulation);
+        let mut followed = false;
         for pass in 0..=REWEIGHTS {
             let reweigh = pass < REWEIGHTS;
-            let mut found = Found {
-                echo: &mut echo,
-                weights: &mut weights,
-            };
             let shape = Pass {
                 voice: &voice,
                 modulation: &modulation,
                 reweigh,
+                hint: match run.hint {
+                    Some(taps) if pass == 0 => Hint::Weighed(taps),
+                    Some(taps) if followed => Hint::Followed(taps),
+                    _ => Hint::Unused,
+                },
             };
-            self.pass(&shape, &mut found, workers);
+            let mut lines = Lines {
+                echo: &mut echo,
+                weights: &mut weights,
+                apart: &mut apart,
+                equations: &mut *run.equations,
+            };
+            self.pass(&shape, &mut lines, workers);
+            if let Hint::Weighed(_) = shape.hint {
+                followed = near_enough(&apart);
+            }
             if reweigh {
                 voice = voice::after_fit(self, &echo, band);
                 let fit = Fit {
@@ -259,8 +301,14 @@ impl Spectra {
     }
 }
 
-fn next_line<Lines: Iterator>(lines: &Mutex<Lines>) -> Option<Lines::Item> {
-    lines.lock().unwrap_or_else(PoisonError::into_inner).next()
+fn next_line<Queue: Iterator>(queue: &Mutex<Queue>) -> Option<Queue::Item> {
+    queue.lock().unwrap_or_else(PoisonError::into_inner).next()
+}
+
+fn near_enough(apart: &[Apart]) -> bool {
+    let hint: f64 = apart.iter().map(|bin| bin.hint).sum();
+    let echo: f64 = apart.iter().map(|bin| bin.echo).sum();
+    hint <= libm::pow(10.0, HINT_APART_DB / 10.0) * echo
 }
 
 fn analyze(spectrum: &mut [Complex32], start: usize, delay: usize, sample: impl Fn(usize) -> f32) {
@@ -299,33 +347,52 @@ fn voice_band(sample_rate: u32) -> Range<usize> {
     low.min(high)..high
 }
 
+pub struct Take<'take> {
+    pub sung: &'take [f32],
+    pub played: &'take [[f32; CHANNELS]],
+    pub sample_rate: u32,
+    pub hint: Option<&'take SpeakerPath>,
+}
+
+pub struct Cleaned {
+    pub take: Vec<f32>,
+    pub path: Option<SpeakerPath>,
+}
+
 #[must_use]
-pub fn take_out_song(
-    sung: &[f32],
-    played: &[[f32; CHANNELS]],
-    sample_rate: u32,
-    workers: &dyn Workers,
-) -> Vec<f32> {
-    let band = voice_band(sample_rate);
-    let take = Source {
-        sung,
-        played,
-        shift: align::shift(sung, played, sample_rate),
+pub fn take_out_song(take: &Take<'_>, workers: &dyn Workers) -> Cleaned {
+    let band = voice_band(take.sample_rate);
+    let place = align::place(take.sung, take.played, take.sample_rate);
+    let source = Source {
+        sung: take.sung,
+        played: take.played,
+        shift: place.map_or(0, |found| found.shift),
         start: 0,
     };
-    let mut echo = vec![0.0_f32; sung.len()];
+    let hint = place
+        .zip(take.hint)
+        .map(|(found, hint)| hint.turned(found.late));
+    let mut equations = vec![Complex64::default(); BINS * EQUATIONS];
+    let mut run = Run {
+        hint: hint.as_deref(),
+        equations: &mut equations,
+    };
+    let mut echo = vec![0.0_f32; take.sung.len()];
     let mut synthesis = Frames::new();
-    for block in blocks(frame_count(sung.len())) {
-        let spectra = Spectra::of(take, &block.frames, workers);
-        let found = spectra.echo(&band, workers);
+    for block in blocks(frame_count(take.sung.len())) {
+        let spectra = Spectra::of(source, &block.frames, workers);
+        let found = spectra.echo(&band, &mut run, workers);
         for (index, frame) in block.frames.clone().enumerate() {
             let weight = block.weight(frame);
             let bins = |bin: usize| found[bin * spectra.length + index] * weight;
             synthesis.synthesize(frame, bins, &mut echo);
         }
     }
-    for (song, sample) in echo.iter_mut().zip(sung) {
+    for (song, sample) in echo.iter_mut().zip(take.sung) {
         *song = sample - *song;
     }
-    echo
+    Cleaned {
+        take: echo,
+        path: place.map(|found| SpeakerPath::solved(&equations, found.late)),
+    }
 }
