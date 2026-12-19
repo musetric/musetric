@@ -44,7 +44,6 @@ export const createViewportGesture = (
     readState,
     applyState,
     setFreeze,
-    onGlide,
     readWheelAnchorRatio,
     zoomSensitivity = 0.002,
   } = options;
@@ -116,14 +115,6 @@ export const createViewportGesture = (
       mode = 'idle';
     }
     activePan = undefined;
-    onGlide?.(undefined);
-  };
-
-  const readGlideEnd = (pan: ActivePan, distance: number): ViewportState => {
-    const viewportSize = axisSizes.get(pan.axis);
-    if (viewportSize <= 0) return pan.state;
-    return panViewportState({ state: pan.state, delta: distance, viewportSize })
-      .state;
   };
 
   const startPanInertia = (axis: GestureAxis, velocity: number) => {
@@ -143,11 +134,7 @@ export const createViewportGesture = (
         releaseFrozen();
       },
     });
-    const runner = inertiaRunner;
-    runner.start(velocity, axis, performance.now());
-    if (activePan) {
-      onGlide?.(readGlideEnd(activePan, runner.readDistance()));
-    }
+    inertiaRunner.start(velocity, axis, performance.now());
   };
 
   const startPan = (event: GesturePanStart) => {

@@ -34,7 +34,7 @@ export const subscribePlayheadDrag = (
   area: HTMLElement,
   onActiveChange: (active: boolean) => void,
 ): (() => void) => {
-  const freeze = createInteractionFreeze('playhead');
+  const freeze = createInteractionFreeze();
 
   const begin = (): PlayheadDrag | undefined => {
     if (!engine.store.get().frameCount) return undefined;
