@@ -14,15 +14,32 @@ runs:
       shell: bash
       env:
         ONNXRUNTIME_NODE_INSTALL: skip
-    - run: rustup toolchain install --no-self-update
+    - id: dsp-inputs
+      name: Hash what the WebAssembly of dsp is built from, as its build script does
+      run: echo "hash=$(node packages/dsp/scripts/buildWasm.ts --inputs)" >> "$GITHUB_OUTPUT"
+      shell: bash
+    - id: dsp
+      uses: actions/cache/restore@v5
+      with:
+        path: packages/dsp/dist
+        key: dsp-dist-${{ steps.dsp-inputs.outputs.hash }}
+    - if: steps.dsp.outputs.cache-hit != 'true'
+      run: rustup toolchain install --no-self-update
       shell: bash
       working-directory: packages/server
-    - uses: Swatinem/rust-cache@v2
+    - if: steps.dsp.outputs.cache-hit != 'true'
+      uses: Swatinem/rust-cache@v2
       with:
         workspaces: packages/server
         shared-key: dsp
         save-if: ${{ github.ref == 'refs/heads/main' }}
-    - uses: ./.github/actions/buildDsp
+    - if: steps.dsp.outputs.cache-hit != 'true'
+      uses: ./.github/actions/buildDsp
+    - if: steps.dsp.outputs.cache-hit != 'true' && inputs.part == 'types'
+      uses: actions/cache/save@v5
+      with:
+        path: packages/dsp/dist
+        key: ${{ steps.dsp.outputs.cache-primary-key }}
     - if: inputs.part == 'static'
       run: |
         pnpm check:deps:security

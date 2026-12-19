@@ -62,8 +62,6 @@ runs:
         echo "RUST_TEST_THREADS=$threads" | tee -a "$GITHUB_ENV"
         echo "NEXTEST_TEST_THREADS=$threads" | tee -a "$GITHUB_ENV"
       shell: bash
-    - if: inputs.part == 'native' || inputs.part == 'android'
-      uses: ./.github/actions/setupWasmBindgen
     - if: inputs.part == 'native' || inputs.part == 'apple' || inputs.part == 'windows'
       uses: taiki-e/install-action@v2
       with:
@@ -94,7 +92,7 @@ runs:
         path: ~/aptArchives
         key: ${{ steps.debs.outputs.cache-primary-key }}
     - if: inputs.part == 'native'
-      run: pnpm --filter @musetric/app build:ui
+      run: pnpm --filter @musetric/app build:icons
       shell: bash
     - if: inputs.part == 'native'
       run: pnpm --filter @musetric/server check:rust:ast
@@ -120,7 +118,7 @@ runs:
       run: pnpm --filter @musetric/server check:rust:wasm
       shell: bash
     - if: inputs.part == 'android'
-      run: pnpm --filter @musetric/app build:ui
+      run: pnpm --filter @musetric/app build:icons
       shell: bash
     - if: inputs.part == 'android'
       name: Clippy for Android, with the clang of the runner's NDK for the crates that build C
