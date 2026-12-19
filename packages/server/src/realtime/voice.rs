@@ -169,18 +169,15 @@ async fn keep_voices(
     };
     let separating = separator.separate(&area, sound, sender);
     let keeping = async {
-        while let Some((index, mut sung)) = separated.recv().await {
-            let run = missing.get(index).ok_or(UNASKED)?;
-            hush_lost(&run.cleaned, &mut sung);
-            let change = RunChange::Keep {
-                run: &run.run,
-                voice: &sung,
-            };
-            if !put_version(rooms, storage, owner, change).await? {
-                return Ok(false);
+        let mut failed = None;
+        while let Some((index, sung)) = separated.recv().await {
+            match keep_voice(rooms, storage, owner, (missing.get(index), sung)).await {
+                Ok(true) => {}
+                Ok(false) => return Ok(false),
+                Err(error) => failed = failed.or(Some(error)),
             }
         }
-        Ok::<bool, BoxedError>(true)
+        failed.map_or(Ok(true), Err)
     };
     let (ran, kept) = tokio::join!(separating, keeping);
     if !kept? {
@@ -188,6 +185,21 @@ async fn keep_voices(
     }
     ran?;
     Ok(true)
+}
+
+async fn keep_voice(
+    rooms: &Arc<Rooms>,
+    storage: &Arc<Storage>,
+    owner: Owner,
+    (asked, mut sung): (Option<&&RunVersions>, Vec<i16>),
+) -> Result<bool, BoxedError> {
+    let run = asked.ok_or(UNASKED)?;
+    hush_lost(&run.cleaned, &mut sung);
+    let change = RunChange::Keep {
+        run: &run.run,
+        voice: &sung,
+    };
+    put_version(rooms, storage, owner, change).await
 }
 
 async fn put_version(
