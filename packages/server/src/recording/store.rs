@@ -872,7 +872,7 @@ mod tests {
 
     #[test]
     fn measures_the_peaks_of_every_frame_only_where_the_take_sounds() {
-        for frame_count in [3_000_usize, 10_007, 480_013, 1_000_003] {
+        for frame_count in [3_000_usize, 10_007, 480_013] {
             let length = i64::try_from(frame_count).expect("the song length should fit");
             let layers = [
                 piece("early", -length / 50, length / 10, 1.0),

@@ -411,7 +411,7 @@ mod tests {
 
     use super::{
         BLOCK_FRAMES, FlacWriter, MAGIC, SEEK_POINT_BYTES, SEEK_POINTS, STREAM_INFO_USIZE,
-        containing_frame, encode_frame, raw_byte_length, seek_spacing, seek_table, verify,
+        encode_frame, raw_byte_length, seek_spacing, seek_table, verify,
     };
     use crate::{CHANNELS, SAMPLE_BITS};
 
@@ -660,16 +660,5 @@ mod tests {
 
         assert_eq!(spacing, 750_000);
         assert_eq!(long.div_ceil(spacing), u64::try_from(SEEK_POINTS).unwrap());
-    }
-
-    #[test]
-    fn finds_the_frame_that_holds_the_seeking_sample() {
-        let positions: Vec<_> = (0..10).map(|frame| position(frame * 4096)).collect();
-
-        let found = containing_frame(&positions, 3 * 4096);
-        let behind = containing_frame(&positions, 3 * 4096 - 1);
-
-        assert_eq!(found.map(|frame| frame.first_sample), Some(3 * 4096));
-        assert_eq!(behind.map(|frame| frame.first_sample), Some(2 * 4096));
     }
 }

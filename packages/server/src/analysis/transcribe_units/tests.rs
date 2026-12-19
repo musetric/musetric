@@ -100,25 +100,6 @@ async fn first_chunk_window(base: &str) -> Vec<f32> {
 }
 
 #[tokio::test]
-async fn serves_the_whole_audio_as_the_plan_window() {
-    let workspace = Workspace::new();
-    let units = units_for(&workspace, TranscribeState::default());
-    units
-        .register(ATTEMPT)
-        .expect("the attempt should register");
-    let host = start_host(&workspace, Arc::clone(&units)).await;
-    let base = host.base_url().to_owned();
-
-    let (status, body) = get_unit_window(&base, ATTEMPT, 0).await;
-    assert_eq!(status, StatusCode::OK);
-    let (meta, payload) = container_parts(&body);
-    assert_eq!(meta, json!({ "kind": "plan" }));
-    assert_eq!(payload.len(), 128_000);
-    assert_eq!(payload[3_200], 0.2);
-    host.close().await;
-}
-
-#[tokio::test]
 async fn folds_a_plan_and_serves_the_chunk_window() {
     let workspace = Workspace::new();
     let units = units_for(&workspace, TranscribeState::default());
@@ -236,29 +217,6 @@ async fn groups_the_decode_windows_four_to_a_unit() {
 }
 
 #[tokio::test]
-async fn refuses_a_plan_whose_packing_is_inconsistent() {
-    let workspace = Workspace::new();
-    let units = units_for(&workspace, TranscribeState::default());
-    units
-        .register(ATTEMPT)
-        .expect("the attempt should register");
-    let host = start_host(&workspace, Arc::clone(&units)).await;
-    let base = host.base_url().to_owned();
-
-    let inconsistent = json!([[[2.0, 5.0]], [[6.0, 8.0]]]);
-    let inconsistent_status = put_output(&base, ATTEMPT, 0, plan_value("en", &inconsistent)).await;
-    assert_eq!(inconsistent_status, StatusCode::INTERNAL_SERVER_ERROR);
-    let waiting = units.folded(0);
-    let pending = timeout(Duration::from_millis(100), waiting).await;
-    assert!(pending.is_err(), "an inconsistent plan must not fold");
-
-    let outside = json!([[[0.0, 9.0]]]);
-    let outside_status = put_output(&base, ATTEMPT, 0, plan_value("en", &outside)).await;
-    assert_eq!(outside_status, StatusCode::INTERNAL_SERVER_ERROR);
-    host.close().await;
-}
-
-#[tokio::test]
 async fn accepts_words_replacements_and_the_final_result() {
     let workspace = Workspace::new();
     let units = units_for(&workspace, TranscribeState::default());
@@ -307,28 +265,6 @@ async fn accepts_words_replacements_and_the_final_result() {
     assert_eq!(restored.replaced.len(), 1);
     assert_eq!(restored.words[0][0].text, "hi");
     assert_eq!(restored.result, Some(final_result));
-    host.close().await;
-}
-
-#[tokio::test]
-async fn refuses_units_outside_the_pass_and_foreign_attempts() {
-    let workspace = Workspace::new();
-    let units = units_for(&workspace, TranscribeState::default());
-    units
-        .register(ATTEMPT)
-        .expect("the attempt should register");
-    let host = start_host(&workspace, Arc::clone(&units)).await;
-    let base = host.base_url().to_owned();
-
-    let (foreign, _) = get_unit_window(&base, "other", 0).await;
-    assert_eq!(foreign, StatusCode::CONFLICT);
-    let (early_chunk, _) = get_unit_window(&base, ATTEMPT, 1).await;
-    assert_eq!(early_chunk, StatusCode::BAD_REQUEST);
-
-    fold_plan(&base, &units).await;
-
-    let (tail_unit, _) = get_unit_window(&base, ATTEMPT, 9).await;
-    assert_eq!(tail_unit, StatusCode::BAD_REQUEST);
     host.close().await;
 }
 

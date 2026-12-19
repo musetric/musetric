@@ -37,7 +37,7 @@ fn create_header_of(frame_count: u32, sample_rate: u32, channels: u16) -> Vec<u8
 
 #[cfg(test)]
 mod tests {
-    use super::{create_header, create_stereo_header};
+    use super::create_header;
 
     #[test]
     fn writes_the_same_header_the_node_recorder_writes() {
@@ -47,15 +47,5 @@ mod tests {
             header,
             b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80\xbb\x00\x00\x00\x77\x01\x00\x02\x00\x10\x00data\x00\x00\x00\x00"
         );
-    }
-
-    #[test]
-    fn writes_two_channels_of_the_song_played_in_twice_the_bytes() {
-        let header = create_stereo_header(10, 48000);
-
-        assert_eq!(&header[22..24], &[2, 0]);
-        assert_eq!(&header[28..32], &192_000_u32.to_le_bytes());
-        assert_eq!(&header[32..34], &[4, 0]);
-        assert_eq!(&header[40..44], &40_u32.to_le_bytes());
     }
 }

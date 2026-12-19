@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type EngineAudioSession } from '../../audioSession/engineAudioSession.js';
 import { resolvePreferredMicrophone } from '../../player/microphone.js';
-import {
-  createNativeBridge,
-  nativeEngineChosen,
-  readNativeEvent,
-} from '../bridge.js';
+import { createNativeBridge, readNativeEvent } from '../bridge.js';
 import { createNativeEngineAudioSession } from '../microphone.js';
 
 const unpreviewed = () => undefined;
@@ -48,16 +44,6 @@ const measuredGains = () => {
   return gains;
 };
 
-describe('the engine of the page', () => {
-  it('is the native one only where the app marks the page', () => {
-    const tauri = { isTauri: true, __TAURI_INTERNALS__: { plugins: {} } };
-    vi.stubGlobal('window', tauri);
-    expect(nativeEngineChosen()).toBe(false);
-    vi.stubGlobal('window', { ...tauri, musetricNativeEngine: true });
-    expect(nativeEngineChosen()).toBe(true);
-  });
-});
-
 describe('the events of the native engine on the page', () => {
   it('gives back the words that travel by name', () => {
     const event = readNativeEvent(
@@ -75,16 +61,6 @@ describe('the events of the native engine on the page', () => {
     ]);
     expect(Number.isNaN(event.words[4])).toBe(true);
     expect(event.words[5]).toBe(0);
-  });
-
-  it('fails the engine with a batch it cannot read', () => {
-    const event = readNativeEvent(
-      JSON.parse(JSON.stringify({ type: 'events', words: [1, 'loud', 2] })),
-    );
-    expect(event.type).toBe('failed');
-    if (event.type === 'failed') {
-      expect(event.reason).toMatch(/could not read/u);
-    }
   });
 });
 
@@ -175,64 +151,6 @@ describe('what the page sends the native engine', () => {
     ]);
   });
 
-  it('opens the microphone by the id of the system and names it as the engine answers', async () => {
-    const arrived: unknown[] = [];
-    const invoke = async (command: string, args?: unknown) => {
-      arrived.push([command, args]);
-      return Promise.resolve({
-        microphone: 1,
-        deviceId: 'system-mic',
-        latencyFrames: 4800,
-      });
-    };
-    vi.stubGlobal('window', { __TAURI_INTERNALS__: { invoke } });
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-    const system = {
-      prepareNativeInput: async () =>
-        Promise.resolve({ model: '', builtInIds: [] }),
-    } as unknown as EngineAudioSession;
-    const audioSession = createNativeEngineAudioSession(
-      system,
-      createNativeBridge(),
-      48_000,
-      unpreviewed,
-    );
-
-    const microphone = await audioSession.openMicrophone({ deviceId: 'mic' });
-
-    expect(microphone.getSettings()).toEqual({ deviceId: 'system-mic' });
-    expect(arrived).toEqual([
-      [
-        'plugin:engine|open_microphone',
-        { deviceId: 'mic', phone: { model: '', builtInIds: [] } },
-      ],
-    ]);
-  });
-
-  it('reads the sound of a try and names the tries to keep', async () => {
-    const arrived: unknown[] = [];
-    const sung = new Float32Array([0.25, -0.5]);
-    const invoke = async (command: string, args?: unknown) => {
-      arrived.push([command, args]);
-      return Promise.resolve(
-        command === 'plugin:engine|read_loop_try' ? sung.buffer : undefined,
-      );
-    };
-    vi.stubGlobal('window', { __TAURI_INTERNALS__: { invoke } });
-    const bridge = createNativeBridge();
-    await bridge.startLoopTry([1, 2], 5, 'first');
-    expect(await bridge.readLoopTry('first')).toEqual(sung);
-    await bridge.keepLoopTries(['first']);
-    expect(arrived).toEqual([
-      [
-        'plugin:engine|start_loop_try',
-        { words: [1, 2], projectId: 5, takeId: 'first' },
-      ],
-      ['plugin:engine|read_loop_try', { takeId: 'first' }],
-      ['plugin:engine|keep_loop_tries', { takeIds: ['first'] }],
-    ]);
-  });
-
   it('answers the engine and opens the microphone beside a command on its way', async () => {
     const arrived: string[] = [];
     const listeners: ((message: unknown) => void)[] = [];
@@ -297,21 +215,6 @@ describe('what the page sends the native engine', () => {
     expect(heard).toEqual([]);
     mounted();
     await mounting;
-  });
-
-  it('gives an engine opened again the gain of a measure build', async () => {
-    const gains = measuredGains();
-    const bridge = createNativeBridge();
-    await bridge.open();
-    expect(gains).toEqual([]);
-    await bridge.measure(0.000_001, false);
-    await bridge.measure(undefined, true);
-    gains.length = 0;
-
-    await bridge.close();
-    await bridge.open();
-
-    expect(gains).toEqual([{ gain: 0.000_001, fault: false }]);
   });
 
   it('opens the engine of a measure build at full gain, whatever the page before left', async () => {

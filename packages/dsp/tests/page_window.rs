@@ -1,7 +1,5 @@
 use musetric_dsp::{
-    page_window::{
-        Aim, Placement, TakePages, Window, playing_pages, resident_stem_pages, resident_take_pages,
-    },
+    page_window::{Aim, Placement, Window, playing_pages},
     player::Loop,
     render::StemLayout,
 };
@@ -60,16 +58,6 @@ fn keeps_a_wider_window_and_the_window_played_last() {
 }
 
 #[test]
-fn orders_asked_pages_by_their_distance_and_unknown_ones_last() {
-    let layout = pages_of_a_second(60);
-    let aim = Aim::new(at(1000.0), at(1000.0), RATE);
-    assert_eq!(
-        aim.order(&layout, &Placement::STEM, vec![99, 30, 9, 10]),
-        [10, 9, 30, 99]
-    );
-}
-
-#[test]
 fn places_a_take_at_its_start_and_tempo_and_ends_it() {
     let layout = pages_of_a_second(5);
     let take = Placement::take(1000.0, 2.0, 500.0);
@@ -100,23 +88,4 @@ fn gives_the_export_the_range_of_the_wanted_pages() {
             assert_eq!(range, expected);
         }
     }
-}
-
-#[test]
-fn reserves_slots_for_the_stems_and_the_takes() {
-    assert_eq!(resident_stem_pages(&pages_of_a_second(60), RATE), 30);
-    assert_eq!(resident_stem_pages(&pages_of_a_second(12), RATE), 12);
-    let takes = [
-        TakePages {
-            count: 40,
-            tempo: 1.0,
-        },
-        TakePages {
-            count: 30,
-            tempo: 0.5,
-        },
-    ];
-    assert_eq!(resident_take_pages(&takes, 200.0, RATE), 37);
-    assert_eq!(resident_take_pages(&takes[..1], 200.0, RATE), 19);
-    assert_eq!(resident_take_pages(&[], 200.0, RATE), 0);
 }

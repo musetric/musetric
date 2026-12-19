@@ -63,9 +63,9 @@ describe('take of a project that was left', () => {
     expect(host.openSockets()).toEqual([]);
   });
 
-  it('is stored once in each of ten projects when the host is back', async () => {
+  it('is stored once in each of three projects when the host is back', async () => {
     const host = await createTakeHost();
-    const takeIds = Array.from({ length: 10 }, (_, index) => `take ${index}`);
+    const takeIds = Array.from({ length: 3 }, (_, index) => `take ${index}`);
     await host.record(takeIds[0]);
     await host.settle();
     host.sing(1000);

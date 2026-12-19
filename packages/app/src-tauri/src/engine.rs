@@ -12,7 +12,7 @@ mod loop_tries;
 mod microphone;
 mod monitoring;
 mod take;
-#[cfg(any(target_os = "android", target_os = "windows"))]
+#[cfg(any(target_os = "android", target_os = "windows", target_os = "macos"))]
 mod volume;
 
 use std::sync::{Arc, Mutex, MutexGuard, atomic::AtomicU64};
@@ -45,8 +45,8 @@ use tauri::plugin::PluginHandle;
 use crate::now_playing;
 #[cfg(target_os = "android")]
 use crate::remote;
-#[cfg(target_os = "windows")]
-use musetric_native_engine::SystemVolume as SystemWatch;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+use musetric_native_engine::SystemVolume;
 #[cfg(target_os = "ios")]
 use musetric_native_engine::apple::interruptions::Interruptions as SystemWatch;
 #[cfg(target_os = "macos")]
@@ -198,8 +198,10 @@ struct Engine {
     opening: Mutex<()>,
     microphones: AtomicU64,
     loop_tries: Arc<LoopTries>,
-    #[cfg(any(target_vendor = "apple", target_os = "windows"))]
+    #[cfg(target_vendor = "apple")]
     watch: Mutex<Option<SystemWatch>>,
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    volume: Mutex<Option<SystemVolume>>,
 }
 
 impl Engine {
@@ -213,10 +215,17 @@ impl Engine {
         Ok(Arc::clone(&open.page))
     }
 
-    #[cfg(any(target_vendor = "apple", target_os = "windows"))]
+    #[cfg(target_vendor = "apple")]
     fn follow(&self, watch: Option<SystemWatch>) -> Result<(), String> {
         let mut held = self.watch.lock().map_err(|_| POISONED)?;
         *held = watch;
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    fn follow_volume(&self, volume: Option<SystemVolume>) -> Result<(), String> {
+        let mut held = self.volume.lock().map_err(|_| POISONED)?;
+        *held = volume;
         Ok(())
     }
 
@@ -366,8 +375,10 @@ fn close_engine<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     if let Err(error) = remote::release(app) {
         log::warn!("could not release the media session: {error}");
     }
-    #[cfg(any(target_vendor = "apple", target_os = "windows"))]
+    #[cfg(target_vendor = "apple")]
     app.state::<Engine>().follow(None)?;
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    app.state::<Engine>().follow_volume(None)?;
     #[cfg(target_vendor = "apple")]
     now_playing::forget(app);
     let open = app.state::<Engine>().open()?.take();
@@ -416,8 +427,8 @@ fn open_engine<R: Runtime>(
     *engine.open()? = Some(Open { native, page });
     #[cfg(target_os = "android")]
     volume::follow(app)?;
-    #[cfg(target_os = "windows")]
-    engine.follow(Some(volume::follow(app)))?;
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    engine.follow_volume(Some(volume::follow(app)))?;
     Ok(Opened { output })
 }
 
