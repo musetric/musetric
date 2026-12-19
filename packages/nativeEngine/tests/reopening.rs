@@ -87,6 +87,7 @@ mod tests {
     struct Heard {
         kind: Kind,
         delay: f64,
+        ahead: f64,
         opened: f64,
         lost: f64,
         stood: Option<i64>,
@@ -122,7 +123,7 @@ mod tests {
         }
 
         fn wants(&self, time: f64) -> bool {
-            let due = (time - self.opened) * FRAMES_PER_MS + AHEAD;
+            let due = (time - self.opened) * FRAMES_PER_MS + self.ahead;
             !self.held && self.lost.is_infinite() && frames(self.samples.len()) < due
         }
 
@@ -332,6 +333,7 @@ mod tests {
             let heard = Arc::new(Mutex::new(Heard {
                 kind,
                 delay: *locked(&stage.delay),
+                ahead: AHEAD,
                 opened: now_ms(),
                 lost: f64::INFINITY,
                 stood: None,
@@ -1181,6 +1183,29 @@ mod tests {
         let passed = f64::from(next.samples[first] - heard) * 32_768.0 - frames(FADE);
         let apart = within_a_turn(passed);
         assert!(apart.abs() < CLOSE, "{apart} frames apart");
+    }
+
+    scene!(Deeper);
+
+    #[test]
+    fn stops_a_gone_output_where_the_sound_stopped_after_it_took_more_ahead() {
+        let stage = Deeper::stage();
+        *locked(&stage.change) = OutputChange::Gone;
+        let (native, seen) = start::<Deeper>(9.0 * DELAY);
+        let opened = stage.opened();
+        locked(&stage.last_stream().0).ahead += 20.0 * FRAMES_PER_MS;
+        thread::sleep(Duration::from_millis(200));
+        stage.lose();
+        seen.wait_reopened();
+        thread::sleep(Duration::from_millis(300));
+        drop(native);
+        let heard = last_heard(&locked(&locked(&stage.streams)[opened - 1]));
+        let line = locked(&seen.lines).last().map(|(_, line)| *line);
+        let stood = line.expect("the page sees the playhead");
+        assert!(stood.rate == 0.0, "the playhead stands");
+        let apart = stood.frame - nearest_turn(heard, stood.frame);
+        let ms = apart / FRAMES_PER_MS;
+        assert!(apart.abs() < BACK, "stood {ms:+.1} ms from the sound");
     }
 
     fn stop_where_the_sound_stood<S: Scene>(stand: impl Fn(&Stage) -> f64, judged_before: f64) {
