@@ -1,7 +1,9 @@
 use std::{
+    collections::HashMap,
     error::Error,
     fmt::{Display, Formatter, Write},
     path::{Path, PathBuf},
+    sync::{Arc, LazyLock, Mutex, PoisonError},
     time::{Duration, Instant, UNIX_EPOCH},
 };
 
@@ -13,6 +15,7 @@ use sha2::{Digest, Sha256};
 use tokio::{
     fs::{File, OpenOptions, create_dir_all, metadata, read_to_string, remove_file, rename, write},
     io::{AsyncReadExt, AsyncWriteExt},
+    sync::Mutex as FileLock,
     time::sleep,
 };
 
@@ -38,6 +41,15 @@ const REPORT_INTERVAL: Duration = Duration::from_millis(200);
 const READ_BUFFER_BYTE_LENGTH: usize = 64 * 1024;
 const SPACE_RESERVE: u64 = 256 * 1024 * 1024;
 const MEGABYTE: u64 = 1024 * 1024;
+
+type FileLocks = Mutex<HashMap<PathBuf, Arc<FileLock<()>>>>;
+
+static FILE_LOCKS: LazyLock<FileLocks> = LazyLock::new(Mutex::default);
+
+fn file_lock(path: &Path) -> Arc<FileLock<()>> {
+    let mut locks = FILE_LOCKS.lock().unwrap_or_else(PoisonError::into_inner);
+    Arc::clone(locks.entry(path.to_path_buf()).or_default())
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DownloadStatus {
@@ -80,6 +92,8 @@ pub async fn ensure_model_file(
     model: &ModelFile,
     report: DownloadReport<'_>,
 ) -> Result<PathBuf, BoxedError> {
+    let lock = file_lock(&model.path);
+    let _held = lock.lock().await;
     if let Some(size) = read_cached_size(model).await {
         report(&Download {
             label: &model.label,
@@ -361,4 +375,73 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(suffix);
     PathBuf::from(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        env::temp_dir,
+        future::ready,
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+    };
+
+    use axum::{Router, routing::get};
+    use sha2::{Digest, Sha256};
+    use tokio::{fs::read, net::TcpListener};
+    use uuid::Uuid;
+
+    use super::{Download, ModelFile, create_client, ensure_model_file, read_digest};
+
+    fn serve_counted(requests: Arc<AtomicUsize>, body: Vec<u8>) -> Router {
+        Router::new().route(
+            "/model",
+            get(move || {
+                requests.fetch_add(1, Ordering::SeqCst);
+                ready(body.clone())
+            }),
+        )
+    }
+
+    #[tokio::test]
+    async fn fetches_a_model_once_when_two_ask_for_it_together() {
+        let body: Vec<u8> = (0..=250_u8).cycle().take(3_000_000).collect();
+        let mut hasher = Sha256::new();
+        hasher.update(&body);
+        let sha256 = read_digest(hasher);
+        let requests = Arc::new(AtomicUsize::new(0));
+        let application = serve_counted(Arc::clone(&requests), body.clone());
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("the server should bind");
+        let address = listener
+            .local_addr()
+            .expect("the server should have an address");
+        tokio::spawn(async move { axum::serve(listener, application).await });
+        let directory = temp_dir().join(format!("musetric-cache-{}", Uuid::new_v4()));
+        let model = ModelFile {
+            label: "Test model".to_owned(),
+            file: "model.bin".to_owned(),
+            url: format!("http://{address}/model"),
+            sha256,
+            path: directory.join("model.bin"),
+        };
+        let client = create_client().expect("the client should build");
+        let report = |_: &Download| {};
+
+        let (first, second) = tokio::join!(
+            ensure_model_file(&client, &model, &report),
+            ensure_model_file(&client, &model, &report),
+        );
+
+        assert!(first.is_ok() && second.is_ok());
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            read(&model.path).await.expect("the model should be kept"),
+            body
+        );
+        let _ = tokio::fs::remove_dir_all(&directory).await;
+    }
 }
