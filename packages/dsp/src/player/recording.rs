@@ -71,6 +71,17 @@ impl<'input> Input<'input> {
     pub const fn missing(frames: usize) -> Self {
         Self(Heard::Missing(frames))
     }
+
+    pub(super) const fn frames(&self) -> usize {
+        match self.0 {
+            Heard::Mono(samples) | Heard::Stereo(samples, _) => samples.len(),
+            Heard::Missing(frames) => frames,
+        }
+    }
+
+    pub(super) const fn is_missing(&self) -> bool {
+        matches!(self.0, Heard::Missing(_))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,6 +89,7 @@ pub struct Arm {
     pub take: f64,
     pub frame: f64,
     pub pass: bool,
+    pub played: bool,
 }
 
 struct Pass {
@@ -129,7 +141,14 @@ struct Gather {
     ahead: f64,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Lane {
+    Take,
+    Played,
+}
+
 pub(super) struct Recording {
+    lane: Lane,
     limiter: Limiter,
     kept: Vec<f32>,
     tail: Vec<f32>,
@@ -216,7 +235,16 @@ fn find_pass(loop_span: Option<Loop>, frame: f64) -> Option<Pass> {
 
 impl Recording {
     pub(super) fn new(sample_rate: u32) -> Self {
+        Self::writing(sample_rate, Lane::Take)
+    }
+
+    pub(super) fn played(sample_rate: u32) -> Self {
+        Self::writing(sample_rate, Lane::Played)
+    }
+
+    fn writing(sample_rate: u32, lane: Lane) -> Self {
         Self {
+            lane,
             limiter: Limiter::new(sample_rate),
             kept: Vec::with_capacity(KEPT_FRAMES),
             tail: Vec::with_capacity(TAIL_FRAMES),
@@ -537,10 +565,14 @@ impl Recording {
     fn write(&mut self, sample: f32, outbox: &mut Outbox) {
         let mut written = sample * join::rise(self.rising);
         self.rising = (self.rising + 1).min(FADE);
-        if mem::take(&mut self.joins) {
-            self.seam.cross(slice::from_mut(&mut written));
-        } else {
-            self.seam.go_on(slice::from_mut(&mut written));
+        let joins = mem::take(&mut self.joins);
+        if self.lane == Lane::Take {
+            let one = slice::from_mut(&mut written);
+            if joins {
+                self.seam.cross(one);
+            } else {
+                self.seam.go_on(one);
+            }
         }
         self.kept.push(written.clamp(-1.0, 1.0));
         self.write_offset += 1.0;
@@ -550,7 +582,10 @@ impl Recording {
     }
 
     fn push_sample(&mut self, sample: f64, outbox: &mut Outbox) {
-        let heard = self.limiter.process(to_sample(sample));
+        let heard = match self.lane {
+            Lane::Take => self.limiter.process(to_sample(sample)),
+            Lane::Played => to_sample(sample),
+        };
         if !self.enters_take(outbox) {
             self.catch(heard);
             return;
@@ -625,7 +660,9 @@ impl Recording {
     }
 
     pub(super) fn start(&mut self, arm: Arm, placement: &Placement, outbox: &mut Outbox) {
-        let Arm { take, frame, pass } = arm;
+        let Arm {
+            take, frame, pass, ..
+        } = arm;
         if self.drain_left.is_some() {
             self.flush(outbox);
         }

@@ -6,7 +6,7 @@ use std::{
 };
 
 use musetric_db::{BoxedError, RecordingAudio, RecordingLayer, RecordingPiece, blob_path};
-use musetric_dsp::{gap::Gap, mix::decibels_to_gain, peaks::WAVE_PEAK_COUNT};
+use musetric_dsp::{gap::Gap, mix::decibels_to_gain, peaks::WAVE_PEAK_COUNT, render::CHANNELS};
 use tokio::{
     fs::{File, OpenOptions},
     io::{AsyncSeekExt, AsyncWriteExt},
@@ -16,12 +16,13 @@ use crate::{
     blobs::{StagedBlob, stage_blob},
     realtime::TakeTap,
     recording::{
-        FinishedTake, HEAD_FRAMES, History, Layer, ManifestRun, RunTap, TakeArea, TakeFormat,
-        TakeManifest, TakeRun, commit_take, ensure_recording, find_shift, frames_per_peak,
-        peak_index, read_sounding, require_earlier_takes, sample_value, write_manifest,
+        FinishedTake, HEAD_FRAMES, History, Layer, ManifestPlayed, ManifestRun, RunTap, TakeArea,
+        TakeFormat, TakeManifest, TakeRun, commit_take, ensure_recording, find_shift,
+        frames_per_peak, peak_index, read_sounding, require_earlier_takes, sample_value,
+        settle_played, write_manifest,
     },
     storage::{Storage, read_database},
-    wav::{BYTES_PER_SAMPLE, HEADER_BYTE_LENGTH, create_header},
+    wav::{BYTES_PER_SAMPLE, HEADER_BYTE_LENGTH, create_header, create_stereo_header},
 };
 
 const FULL_SCALE: f64 = 32768.0;
@@ -105,6 +106,38 @@ impl Run {
     }
 }
 
+struct Played {
+    start_frame: i64,
+    blob: StagedBlob,
+    audio: Option<File>,
+}
+
+impl Played {
+    async fn write(&mut self, offset: i64, samples: &[f32]) -> Result<(), BoxedError> {
+        let Some(audio) = self.audio.as_mut() else {
+            return Ok(());
+        };
+        let mut chunk = Vec::with_capacity(samples.len() * usize::from(BYTES_PER_SAMPLE));
+        for sample in samples {
+            chunk.extend_from_slice(&to_pcm(*sample).to_le_bytes());
+        }
+        let frame_length = i64::from(BYTES_PER_SAMPLE) * i64::try_from(CHANNELS)?;
+        let at = i64::try_from(HEADER_BYTE_LENGTH)? + offset * frame_length;
+        audio.seek(SeekFrom::Start(u64::try_from(at)?)).await?;
+        audio.write_all(&chunk).await?;
+        audio.flush().await?;
+        Ok(())
+    }
+
+    fn listed(&self) -> Option<ManifestPlayed> {
+        self.audio.as_ref()?;
+        Some(ManifestPlayed {
+            blob_id: self.blob.blob_id().to_owned(),
+            start_frame: self.start_frame,
+        })
+    }
+}
+
 struct LivePeak {
     low: f32,
     high: f32,
@@ -154,6 +187,7 @@ pub(crate) struct Session {
     storage: Arc<Storage>,
     blobs_path: PathBuf,
     runs: Vec<Run>,
+    played: Vec<Played>,
     moved: Vec<MovedRun>,
     tap: Option<RunTap>,
     wave: File,
@@ -196,6 +230,7 @@ impl Session {
             storage: Arc::clone(storage),
             blobs_path: storage.blobs_path.clone(),
             runs: Vec::new(),
+            played: Vec::new(),
             moved: Vec::new(),
             tap: None,
             wave,
@@ -262,6 +297,57 @@ impl Session {
         written?;
         self.settle_landing(false).await?;
         Ok(frame_length)
+    }
+
+    pub(crate) async fn write_played(&mut self, start_frame: u32, offset: u32, samples: &[f32]) {
+        let run_start = i64::from(start_frame);
+        let run_offset = i64::from(offset);
+        let available =
+            usize::try_from((self.recorded_limit(run_start) - run_offset).max(0)).unwrap_or(0);
+        let frame_length = (samples.len() / CHANNELS).min(available);
+        if frame_length == 0 || !self.song_reaches_microphone {
+            return;
+        }
+        let continues = self
+            .played
+            .last()
+            .is_some_and(|run| run_offset > 0 && run.start_frame == run_start);
+        if !continues {
+            let opened = self.open_played(run_start).await;
+            self.played.push(opened);
+            self.list().await;
+        }
+        let Some(run) = self.played.last_mut() else {
+            return;
+        };
+        let kept = &samples[..frame_length * CHANNELS];
+        if run.write(run_offset, kept).await.is_err() {
+            run.audio = None;
+            self.list().await;
+        }
+    }
+
+    async fn open_played(&self, start_frame: i64) -> Played {
+        let blob = stage_blob(self.area.path(), &self.blobs_path);
+        let audio = async {
+            let mut audio = blob.create().await?;
+            let header = create_stereo_header(0, u32::try_from(self.sample_rate)?);
+            audio.write_all(&header).await?;
+            Ok::<File, BoxedError>(audio)
+        }
+        .await
+        .ok();
+        Played {
+            start_frame,
+            blob,
+            audio,
+        }
+    }
+
+    async fn list(&self) {
+        if let Some(manifest) = self.manifest() {
+            let _ = write_manifest(self.area.path(), &manifest).await;
+        }
     }
 
     fn take_back(&mut self, continued: Option<RunEnd>) {
@@ -406,6 +492,7 @@ impl Session {
                     frame_count: run.end.frame_count,
                 })
                 .collect(),
+            played: self.played.iter().map(Played::listed).collect(),
             published: Vec::new(),
             tap: self.tap.clone(),
         })
@@ -498,6 +585,7 @@ impl Session {
             Err(earlier) => Err(earlier.into()),
         };
         self.runs.clear();
+        self.played.clear();
         match &saved {
             Err(error) if is_kept => self.area.leave(error),
             _ => self.area.close().await,
@@ -511,7 +599,11 @@ impl Session {
         manifest: Option<TakeManifest>,
     ) -> Result<Option<History>, BoxedError> {
         let mut runs = Vec::with_capacity(self.runs.len());
-        for mut run in std::mem::take(&mut self.runs) {
+        let mut songs: Vec<Option<Played>> = std::mem::take(&mut self.played)
+            .into_iter()
+            .map(Some)
+            .collect();
+        for (index, mut run) in std::mem::take(&mut self.runs).into_iter().enumerate() {
             let header = create_header(
                 u32::try_from(run.end.frame_count)?,
                 u32::try_from(self.sample_rate)?,
@@ -523,7 +615,20 @@ impl Session {
                 .set_len(frame_offset(run.end.frame_count)?)
                 .await?;
             drop(run.audio);
+            let beside = songs
+                .get_mut(index)
+                .and_then(Option::take)
+                .filter(|kept| kept.start_frame == run.start_frame && kept.audio.is_some());
+            let played = match beside {
+                Some(kept) => {
+                    drop(kept.audio);
+                    settle_played(&kept.blob, run.end.frame_count, self.sample_rate).await?;
+                    Some(kept.blob)
+                }
+                None => None,
+            };
             runs.push(TakeRun {
+                played,
                 piece: RecordingPiece {
                     blob_id: run.blob.blob_id().to_owned(),
                     layer: RecordingLayer::Fresh,

@@ -198,8 +198,31 @@ const ADD_RECORDING_PIECE_SONG: &str =
 
 const V003_RECORDING_PIECE_SONG: Migration = &[ADD_RECORDING_PIECE_SONG];
 
+const CREATE_RECORDING_RUN: &str = "
+  CREATE TABLE RecordingRun (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recordingId INTEGER NOT NULL,
+    blobId TEXT NOT NULL UNIQUE,
+    playedBlobId TEXT NOT NULL UNIQUE,
+    layer TEXT NOT NULL CHECK (layer IN ('base', 'fresh')),
+    songStartFrame INTEGER NOT NULL,
+    frameCount INTEGER NOT NULL,
+    tempo REAL NOT NULL,
+    transpose INTEGER NOT NULL,
+    octave INTEGER NOT NULL,
+    gainDb REAL NOT NULL,
+    FOREIGN KEY (recordingId) REFERENCES Recording(id) ON DELETE CASCADE
+  );
+";
+
+const CREATE_RECORDING_RUN_INDEX: &str =
+    "CREATE INDEX RecordingRun_recordingId_index ON RecordingRun (recordingId);";
+
+const V004_RECORDING_RUN: Migration = &[CREATE_RECORDING_RUN, CREATE_RECORDING_RUN_INDEX];
+
 pub const MIGRATIONS: &[Migration] = &[
     V001_INITIAL,
     V002_RECORDING_PIECE_GAIN,
     V003_RECORDING_PIECE_SONG,
+    V004_RECORDING_RUN,
 ];

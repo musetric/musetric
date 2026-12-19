@@ -79,6 +79,7 @@ impl Player {
                 latency,
                 frame,
                 pass,
+                played,
             } => {
                 self.revision = self.revision.max(revision);
                 self.apply_latency(latency);
@@ -87,7 +88,12 @@ impl Player {
                     self.follow_recording(false);
                 }
                 let placement = self.placement();
-                let arm = Arm { take, frame, pass };
+                let arm = Arm {
+                    take,
+                    frame,
+                    pass,
+                    played,
+                };
                 self.recording.start(arm, &placement, &mut self.outbox);
             }
             Transport::FlushRecording => {

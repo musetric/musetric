@@ -42,6 +42,13 @@ pub enum Event {
         active: bool,
         tap: Option<Tap>,
     },
+    RecordingPlayed {
+        sequence: f64,
+        start_frame: f64,
+        offset: f64,
+        first_sample: usize,
+        length: usize,
+    },
     RecordingPassStarted,
     RecordingPassEnded {
         complete: bool,
@@ -60,7 +67,7 @@ pub struct Tap {
     pub offset: f64,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct ChunkPlace {
     pub(super) sequence: f64,
     pub(super) start_frame: f64,
@@ -94,6 +101,46 @@ impl Outbox {
             first_sample,
             length: samples.len(),
         });
+    }
+
+    pub(super) fn push_played(&mut self, place: ChunkPlace, left: &[f32], right: &[f32]) {
+        let first_sample = self.samples.len();
+        for (left_sample, right_sample) in left.iter().zip(right) {
+            self.samples
+                .extend_from_slice(&[*left_sample, *right_sample]);
+        }
+        self.events.push(Event::RecordingPlayed {
+            sequence: place.sequence,
+            start_frame: place.start_frame,
+            offset: place.offset,
+            first_sample,
+            length: left.len().min(right.len()),
+        });
+    }
+
+    pub(super) fn chunks(&self) -> impl Iterator<Item = (ChunkPlace, &[f32])> {
+        self.events.iter().filter_map(|event| match *event {
+            Event::RecordingChunk {
+                sequence,
+                start_frame,
+                offset,
+                first_sample,
+                length,
+            } => Some((
+                ChunkPlace {
+                    sequence,
+                    start_frame,
+                    offset,
+                },
+                &self.samples[first_sample..first_sample + length],
+            )),
+            _ => None,
+        })
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.events.clear();
+        self.samples.clear();
     }
 
     pub(super) fn drain(&mut self, mut post: impl FnMut(&Event, &[f32])) {

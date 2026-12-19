@@ -402,7 +402,10 @@ the built-in speaker that the output opened on (`Output::is_built_in_speaker`,
 which Android answers through `know_speakers`). The output and the microphone
 stay the pair they were through the take, since any change of either cuts it,
 so the answer holds for every piece of the take
-([#1897](https://github.com/musetric/musetric/issues/1897)). The messenger hands the
+([#1897](https://github.com/musetric/musetric/issues/1897)). Such a take starts the
+player's writer with `played`, and the store gets beside every chunk, through
+`TakeStore::write_played`, the song the speaker played while it was sung, at the
+same place and in two interleaved channels. The messenger hands the
 store every chunk as it comes, and `finish` with a `TakeReport`: what cut the take,
 if the singer did not end it, where it is silent though the singer sang: frames
 that were lost and quanta that are missing within a second of each other are one

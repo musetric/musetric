@@ -1,5 +1,7 @@
 use std::ops::RangeInclusive;
 
+use crate::render::CHANNELS;
+
 use super::{
     Ack, Command, Event, Latency, Loop, Motion, PlayRange, PlayheadLine, Setting, Shape, Tap,
     Transport,
@@ -137,6 +139,7 @@ fn transport(kind: PlayerCommandKind, fields: &[f64]) -> Option<Transport> {
                 latency: Latency::new(total, input)?,
                 frame,
                 pass: flag(pass)?,
+                played: false,
             }
         }
         (PlayerCommandKind::FlushRecording, &[]) => Transport::FlushRecording,
@@ -270,6 +273,26 @@ pub fn event(words: &mut Vec<f64>, event: &Event, samples: &[f32]) {
                 tap.map_or(NO_TAP, |found| found.offset),
             ]);
         }
+        Event::RecordingPlayed {
+            sequence,
+            start_frame,
+            offset,
+            first_sample,
+            length,
+        } => {
+            words.extend_from_slice(&[
+                event_kind(PlayerEventKind::RecordingPlayed),
+                *sequence,
+                *start_frame,
+                *offset,
+                frames_to_f64(*length),
+            ]);
+            words.extend(
+                samples[*first_sample..*first_sample + CHANNELS * *length]
+                    .iter()
+                    .map(|sample| f64::from(*sample)),
+            );
+        }
         Event::RecordingPassStarted => {
             words.push(event_kind(PlayerEventKind::RecordingPassStarted));
         }
@@ -296,7 +319,7 @@ pub fn event(words: &mut Vec<f64>, event: &Event, samples: &[f32]) {
     }
 }
 
-const EVENT_KINDS: [PlayerEventKind; 10] = [
+const EVENT_KINDS: [PlayerEventKind; 11] = [
     PlayerEventKind::Ack,
     PlayerEventKind::Mounted,
     PlayerEventKind::Playhead,
@@ -307,6 +330,7 @@ const EVENT_KINDS: [PlayerEventKind; 10] = [
     PlayerEventKind::RecordingPassStarted,
     PlayerEventKind::RecordingPassEnded,
     PlayerEventKind::LoopTurned,
+    PlayerEventKind::RecordingPlayed,
 ];
 
 fn kind_of_event(word: f64) -> Option<PlayerEventKind> {
@@ -327,6 +351,9 @@ pub fn event_length(words: &[f64]) -> Option<usize> {
         | PlayerEventKind::RecordingFlushed => 5,
         PlayerEventKind::RecordingStarted | PlayerEventKind::RecordingPassEnded => 2,
         PlayerEventKind::RecordingChunk => 5 + usize::try_from(whole(*fields.get(3)?)?).ok()?,
+        PlayerEventKind::RecordingPlayed => {
+            5 + CHANNELS * usize::try_from(whole(*fields.get(3)?)?).ok()?
+        }
     };
     (length <= words.len()).then_some(length)
 }
@@ -365,6 +392,11 @@ pub enum Recorded<'words> {
     Flushed {
         tap: Option<Tap>,
     },
+    Played {
+        start_frame: f64,
+        offset: f64,
+        samples: &'words [f64],
+    },
 }
 
 #[must_use]
@@ -374,6 +406,13 @@ pub fn recorded(event: &[f64]) -> Option<Recorded<'_>> {
         (PlayerEventKind::RecordingStarted, &[take]) => Some(Recorded::Started { take }),
         (PlayerEventKind::RecordingChunk, [_, start_frame, offset, _, samples @ ..]) => {
             Some(Recorded::Chunk {
+                start_frame: *start_frame,
+                offset: *offset,
+                samples,
+            })
+        }
+        (PlayerEventKind::RecordingPlayed, [_, start_frame, offset, _, samples @ ..]) => {
+            Some(Recorded::Played {
                 start_frame: *start_frame,
                 offset: *offset,
                 samples,

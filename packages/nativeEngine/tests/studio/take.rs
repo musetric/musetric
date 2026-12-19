@@ -17,7 +17,7 @@ use musetric_dsp::{
 use musetric_native_engine::take::{Cut, Gap, TakeReport};
 
 use crate::fake::{
-    BUILT_IN_SPEAKER, BURST, CODE, GONE, MICROPHONE, OUTPUT_LAG, Plug, Rounds, STAGE, Shelf,
+    BUILT_IN_SPEAKER, BURST, CODE, Chunk, GONE, MICROPHONE, OUTPUT_LAG, Plug, Rounds, STAGE, Shelf,
     Studio, TAKEN_OVER, UNPLUGGED, expect_in_place, expect_sung_in_place, first_heard, frame_at,
     heard_song, held, laid_frames, wait_for,
 };
@@ -1156,6 +1156,74 @@ fn raises_the_voice_by_the_gain_of_the_recording() {
     let steps = voice.windows(2).map(|pair| (pair[0] - pair[1]) / pair[0]);
     let steepest = steps.skip(1).fold(0.0, f64::max);
     assert!(steepest < 0.01, "it falls by {steepest} at once");
+}
+
+fn clicks() -> (Vec<i32>, Vec<u8>) {
+    let beats = (0..2_000).map(|beat| beat * 2_400 + 300).collect();
+    let downbeats = (0..2_000).map(|beat| u8::from(beat % 4 == 0)).collect();
+    (beats, downbeats)
+}
+
+fn runs_of(chunks: &[Chunk], channels: usize) -> Vec<(u32, Vec<f32>)> {
+    let mut runs: Vec<(u32, Vec<f32>)> = Vec::new();
+    for chunk in chunks {
+        if chunk.offset == 0 {
+            runs.push((chunk.start_frame, Vec::new()));
+        }
+        let (start_frame, samples) = runs.last_mut().expect("a run begins at its offset 0");
+        assert_eq!(*start_frame, chunk.start_frame, "a chunk goes on its run");
+        assert_eq!(samples.len(), chunk.offset as usize, "a run has no hole");
+        samples.extend(chunk.samples.iter().step_by(channels));
+    }
+    runs
+}
+
+#[test]
+fn keeps_beside_a_take_on_the_speaker_the_song_it_played_with_a_change_of_its_volume() {
+    let studio = Studio::<118>::open();
+    move_the_output_by::<118>(TAKEN_OVER, BUILT_IN_SPEAKER);
+    let opened = studio.listen_on_a_phone("7");
+    let loud = studio.native.set_metronome(clicks(), true, 0.6);
+    loud.expect("the clicks sound");
+    let shelf = studio.record(opened.latency_frames).expect("a take starts");
+    shelf.wait_for_frames(24_000);
+    let soft = studio.native.set_metronome(clicks(), true, 0.15);
+    soft.expect("the clicks soften during the take");
+    shelf.wait_for_frames(24_000);
+    let stop = studio.send(PlayerCommandKind::Stop, &[2.0, 1.0, 0.0]);
+    stop.expect("the stop is sent");
+    let flush = studio.send(PlayerCommandKind::FlushRecording, &[]);
+    flush.expect("the take ends");
+    shelf.report();
+    let taken = runs_of(&held(&shelf.chunks), 1);
+    let kept = runs_of(&held(&shelf.played), 2);
+    let places = |runs: &[(u32, Vec<f32>)]| -> Vec<(u32, usize)> {
+        runs.iter()
+            .map(|(from, samples)| (*from, samples.len()))
+            .collect()
+    };
+    assert_eq!(
+        places(&kept),
+        places(&taken),
+        "the song lies where the take lies"
+    );
+    let played = STAGE[118].played_since(0);
+    let (_, song) = kept
+        .iter()
+        .max_by_key(|(_, samples)| samples.len())
+        .expect("a run");
+    let inner = &song[FADE..song.len() - FADE];
+    assert!(inner.len() > 40_000, "the run keeps {} frames", inner.len());
+    let found = played
+        .windows(inner.len())
+        .position(|window| window == inner);
+    assert!(found.is_some(), "the kept song is what the speaker played");
+    let (before, after) = inner.split_at(inner.len() / 4);
+    let loudest = |samples: &[f32]| samples.iter().copied().fold(0.0, f32::max);
+    assert!(
+        loudest(before) > 2.0 * loudest(&after[after.len() / 2..]),
+        "the softer clicks are kept softer"
+    );
 }
 
 #[test]

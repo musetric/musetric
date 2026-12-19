@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod tests {
     use std::{
-        collections::VecDeque,
+        collections::{HashMap, VecDeque},
         f64::consts::{FRAC_1_SQRT_2, PI, SQRT_2, TAU},
         mem,
         ops::Range,
@@ -10,12 +10,12 @@ mod tests {
     use musetric_dsp::{
         gap::fade,
         limiter::LIMIT,
-        page_mix::FADE_FRAMES,
+        page_mix::{FADE_FRAMES, PageShape},
         player::{
-            Command, Event, Input, Latency, Loop, PlayRange, Player, Remote, Roll, Shape, Tap,
-            Transport,
+            Beats, Command, Event, Input, Latency, Loop, PlayRange, Player, Remote, Roll, Setting,
+            Shape, Tap, Transport,
         },
-        render::QUANTUM,
+        render::{CHANNELS, QUANTUM, STEM_COUNT},
     };
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -32,6 +32,8 @@ mod tests {
     const AMPLITUDE: f64 = 0.3;
     const NOTE: f64 = 520.0;
     const LOW_NOTE: f64 = 110.0;
+    const LEAD_NOTE: f64 = 330.0;
+    const LEAD_AMPLITUDE: f64 = 0.4;
     const PRESS_SECONDS: f64 = 0.3;
     const AROUND: usize = 2_048;
     const LANDING: f64 = 48_000.0;
@@ -99,6 +101,11 @@ mod tests {
         sung: Vec<f64>,
     }
 
+    struct PlayedRun {
+        from: f64,
+        played: Vec<[f32; CHANNELS]>,
+    }
+
     impl Run {
         fn places(&self) -> impl Iterator<Item = f64> {
             (0..self.sung.len()).map(|index| self.from + to_frames(index))
@@ -141,6 +148,9 @@ mod tests {
         passes_begun: usize,
         passes_ended: Vec<bool>,
         cursor: f64,
+        keeps_played: bool,
+        sounded: HashMap<usize, [f32; CHANNELS]>,
+        played_runs: Vec<PlayedRun>,
     }
 
     impl Singer {
@@ -185,7 +195,45 @@ mod tests {
                 passes_begun: 0,
                 passes_ended: Vec::new(),
                 cursor: 0.0,
+                keeps_played: false,
+                sounded: HashMap::new(),
+                played_runs: Vec::new(),
             }
+        }
+
+        fn click(&mut self) {
+            let beats = (0..200).map(|beat| beat * 2_400 + 300).collect();
+            let downbeats = (0..200).map(|beat| u8::from(beat % 4 == 0)).collect();
+            self.player
+                .metronome()
+                .install_beats(Beats::new(beats, downbeats));
+            self.player.set_metronome(true, 0.6);
+        }
+
+        fn lay_lead(&mut self) {
+            let frames = to_count(SONG_FRAMES);
+            let mixer = self.player.renderer().mixer();
+            let length = i64::try_from(frames).expect("the song is short");
+            mixer
+                .set_track(0, length, &[0])
+                .expect("the lead is laid out");
+            let shape = PageShape {
+                track: 0,
+                index: 0,
+                frames,
+                channels: 1,
+            };
+            let page = mixer.page_input(shape).expect("the lead fits its page");
+            for (frame, sample) in page.iter_mut().enumerate() {
+                let phase = TAU * LEAD_NOTE * to_frames(frame) / f64::from(RATE);
+                *sample = to_sample(LEAD_AMPLITUDE * libm::sin(phase));
+            }
+        }
+
+        fn move_lead(&mut self, volume: f32) {
+            let mut volumes = [1.0; STEM_COUNT];
+            volumes[0] = volume;
+            self.order(Transport::Set(Setting::Volumes(volumes)));
         }
 
         fn record(&mut self) {
@@ -202,6 +250,7 @@ mod tests {
                 latency: latency(),
                 frame: self.song,
                 pass,
+                played: self.keeps_played,
             });
         }
 
@@ -320,6 +369,11 @@ mod tests {
                 return;
             }
             let played = (0..QUANTUM).map(|frame| self.song + to_frames(frame));
+            let output = self.player.output();
+            for (frame, song) in played.clone().enumerate() {
+                let sample = [output[frame], output[QUANTUM + frame]];
+                self.sounded.insert(to_count(song), sample);
+            }
             self.heard.extend(played.clone().map(Some));
             self.played.extend(played);
             self.song += to_frames(QUANTUM);
@@ -336,6 +390,7 @@ mod tests {
                 passes_begun,
                 passes_ended,
                 cursor,
+                played_runs,
                 ..
             } = self;
             player.drain_events(|event, samples| match *event {
@@ -353,6 +408,17 @@ mod tests {
                     let run = run_at(runs, start_frame, offset);
                     let sung = samples[first_sample..first_sample + length].iter();
                     run.sung.extend(sung.map(|sample| to_song(*sample)));
+                }
+                Event::RecordingPlayed {
+                    start_frame,
+                    offset,
+                    first_sample,
+                    length,
+                    ..
+                } => {
+                    let interleaved = &samples[first_sample..first_sample + CHANNELS * length];
+                    played_at(played_runs, start_frame, offset)
+                        .extend(interleaved.as_chunks::<CHANNELS>().0.iter().copied());
                 }
                 Event::RecordingFlushed { tap, .. } => {
                     *flushed = true;
@@ -443,6 +509,16 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn played_at(runs: &mut Vec<PlayedRun>, from: f64, offset: f64) -> &mut Vec<[f32; CHANNELS]> {
+        if offset == 0.0 {
+            let played = Vec::new();
+            runs.push(PlayedRun { from, played });
+        }
+        let run = runs.last_mut().expect("a run begins at its offset 0");
+        assert_eq!(to_frames(run.played.len()), offset, "a run has no hole");
+        &mut run.played
     }
 
     fn run_at(runs: &mut Vec<Run>, from: f64, offset: f64) -> &mut Run {
@@ -658,6 +734,101 @@ mod tests {
             (level - expected).abs() < LEVEL_TOLERANCE,
             "{why}: the take is at {level} dB against {expected} dB"
         );
+    }
+
+    fn played_beside(keeps_played: bool) -> (Singer, f64) {
+        let mut singer = Singer::resting();
+        singer.lay_lead();
+        singer.click();
+        singer.keeps_played = keeps_played;
+        singer.record();
+        singer.play();
+        singer.pass(200);
+        let moved = singer.song;
+        singer.move_lead(0.25);
+        singer.pass(150);
+        singer.seek(240_000.0);
+        singer.pass(200);
+        singer.end_take();
+        (singer, moved)
+    }
+
+    fn lead_level(samples: &[[f32; CHANNELS]]) -> f64 {
+        let step = TAU * LEAD_NOTE / f64::from(RATE);
+        let (real, imaginary) = samples.iter().enumerate().fold(
+            (0.0, 0.0),
+            |(real, imaginary): (f64, f64), (frame, pair)| {
+                let phase = step * to_frames(frame);
+                let sample = f64::from(pair[0]);
+                (
+                    real + sample * libm::cos(phase),
+                    imaginary + sample * libm::sin(phase),
+                )
+            },
+        );
+        2.0 * libm::hypot(real, imaginary) / to_frames(samples.len())
+    }
+
+    #[test]
+    fn keeps_beside_the_take_what_the_speaker_played_while_its_lead_was_moved() {
+        let (singer, moved) = played_beside(true);
+        assert!(singer.flushed, "the take has ended");
+        let places = |from: f64, length: usize| (from, length);
+        let taken: Vec<_> = singer
+            .runs
+            .iter()
+            .map(|run| places(run.from, run.sung.len()))
+            .collect();
+        let kept: Vec<_> = singer
+            .played_runs
+            .iter()
+            .map(|run| places(run.from, run.played.len()))
+            .collect();
+        assert_eq!(kept, taken, "the played song lies where the take lies");
+        let fade = fade_frames();
+        let mut compared = 0;
+        let mut loudest: f32 = 0.0;
+        let pairs = singer
+            .runs
+            .iter()
+            .zip(&singer.played_runs)
+            .flat_map(|(run, played)| {
+                let inner = fade..run.sung.len().saturating_sub(fade);
+                run.sung[inner.clone()].iter().zip(&played.played[inner])
+            });
+        for (sung, sample) in pairs {
+            let frame = sung.round();
+            let found = (frame >= 0.0).then(|| singer.sounded.get(&to_count(frame)));
+            let Some(Some(sounded)) = found else {
+                continue;
+            };
+            assert_eq!(
+                sample, sounded,
+                "the song played when frame {frame} was sung"
+            );
+            loudest = loudest.max(sample[0].abs()).max(sample[1].abs());
+            compared += 1;
+        }
+        assert!(singer.runs.len() > 1, "the seek began another run");
+        assert!(compared > 50_000, "{compared} frames compared");
+        assert!(loudest > 0.05, "the song sounded at {loudest}");
+        let first = &singer.played_runs[0];
+        let split = to_count(moved - first.from);
+        let settled = round_trip() + fade;
+        let before = lead_level(&first.played[fade..split]);
+        let after = lead_level(&first.played[split + settled..first.played.len() - fade]);
+        assert!(
+            (before / after - 4.0).abs() < 0.2,
+            "the lead moved from {before} to {after} where it was sung"
+        );
+    }
+
+    #[test]
+    fn keeps_nothing_beside_a_take_whose_song_does_not_reach_the_microphone() {
+        let (singer, _) = played_beside(false);
+        assert!(singer.flushed, "the take has ended");
+        assert!(!singer.runs.is_empty(), "the take was written");
+        assert!(singer.played_runs.is_empty(), "no song is kept beside it");
     }
 
     #[test]
