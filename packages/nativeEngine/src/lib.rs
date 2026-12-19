@@ -26,6 +26,13 @@ pub mod pages;
 #[cfg(any(target_os = "windows", test))]
 mod periods;
 mod place;
+#[cfg(any(
+    target_os = "android",
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "ios"
+))]
+mod priority;
 pub mod remote;
 #[cfg(target_os = "android")]
 mod scheduler;

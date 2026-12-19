@@ -343,6 +343,12 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
   microphone opens only once the output is open again, never by the position it
   left when it rested. Once the microphone closes, the output rests at the next
   Stop, or at once if the song stands.
+- The thread runs above the app's other threads and below the audio thread:
+  user-interactive on Apple, at the nice of the audio threads (-16) on Android and
+  time-critical on Windows, since the place of a run that the device begins anew
+  must be known before the callback hears that run: within the margin of 150 ms
+  of the round trip, less the lags of the capture. A system that refuses leaves
+  the thread as it was, which the log says once.
 - The thread ties the two streams 50 times a second by their positions. When the
   stream fails, it lets the callback read what was captured to the end; when the
   position stands for 3 s it does not wait for that, nor when `lose` says that the

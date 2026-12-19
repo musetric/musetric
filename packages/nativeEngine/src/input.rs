@@ -309,6 +309,13 @@ struct InputThread {
 
 impl InputThread {
     fn run<I: Input>(self, request: InputRequest) {
+        #[cfg(any(
+            target_os = "android",
+            target_os = "windows",
+            target_os = "macos",
+            target_os = "ios"
+        ))]
+        crate::priority::raise();
         self.shared.listening.store(true, Ordering::Release);
         self.hear::<I>(request);
         self.shared.listening.store(false, Ordering::Release);
