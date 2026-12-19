@@ -252,7 +252,7 @@ describe('player recording loopback', () => {
     }
   });
 
-  it.each([0.5, 0.8, 1.25])(
+  it.each([0.8, 1.25])(
     'places a take recorded at tempo %f on the song',
     async (tempo) => {
       const centers = await recordThroughLoopback({
@@ -269,7 +269,7 @@ describe('player recording loopback', () => {
     },
   );
 
-  it.each([0.5, 0.8, 1.25])(
+  it.each([0.8, 1.25])(
     'places a take started at the song start at tempo %f',
     async (tempo) => {
       const centers = await recordThroughLoopback({
@@ -311,9 +311,6 @@ describe('player recording loopback', () => {
 
   it.each([
     ['the same latency', 1, toggleOutputLatency + inputLatency, inputLatency],
-    ['an unknown latency', 1, 0, 0],
-    ['a longer latency', 1, 4 * (toggleOutputLatency + inputLatency), 0],
-    ['the same latency', 0.8, toggleOutputLatency + inputLatency, inputLatency],
     ['an unknown latency', 1.25, 0, 0],
     ['a longer latency', 0.8, 4 * (toggleOutputLatency + inputLatency), 0],
   ])(

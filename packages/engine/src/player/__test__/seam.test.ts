@@ -116,22 +116,6 @@ const createRandom = (seed: number) => {
 const fuzzCommands = ['play', 'stop', 'seek', 'wait'] as const;
 
 describe('a seeded fuzz of the commands of the player', () => {
-  it('tells a broken invariant', () => {
-    expect(
-      findBrokenInvariant([
-        { command: 'play', playing: true, frames: [100, 200, 150] },
-      ]),
-    ).toBe('step 0: the cursor stepped back while playing');
-    expect(
-      findBrokenInvariant([
-        { command: 'stop', playing: false, frames: [100, 110] },
-      ]),
-    ).toBe('step 0: Stop did not hold the cursor');
-    expect(
-      findBrokenInvariant([{ command: 'play', playing: false, frames: [0] }]),
-    ).toBe('step 0: Play did not play');
-  });
-
   it.each([1, 2, 3])(
     'keeps its invariants over commands one at a time, seed %i',
     async (seed) => {

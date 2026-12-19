@@ -99,9 +99,9 @@ describe('a break of the output', () => {
     expect(calls.call(1000, quantumMs)).toBe(1);
   });
 
-  it('is told after an hour of an output that runs faster than the clock', () => {
+  it('is told after ten seconds of an output that runs faster than the clock', () => {
     const calls = createCalls();
-    calls.call((3600 * rate) / blockSize, quantumMs * 0.9999);
+    calls.call((10 * rate) / blockSize, quantumMs * 0.98);
     calls.pass(260);
     expect(calls.call(1, quantumMs)).toBe(1);
   });

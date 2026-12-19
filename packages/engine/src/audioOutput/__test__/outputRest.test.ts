@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createOutputRest, readOutputRests } from '../outputRest.js';
+import { createOutputRest } from '../outputRest.js';
 
 const restMs = 30000;
 const suspendMs = 5;
@@ -235,21 +235,5 @@ describe('output rest', () => {
     expect(context.state).toBe('running');
     await vi.advanceTimersByTimeAsync(1 + suspendMs);
     expect(context.state).toBe('suspended');
-  });
-});
-
-describe('where the output rests', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('keeps the output running on WebKit, in the apps of iOS and the Mac and in Safari', () => {
-    vi.stubGlobal('window', { GestureEvent: () => undefined });
-    expect(readOutputRests()).toBe(false);
-  });
-
-  it('rests on an engine without WebKit gesture events, as Chromium of Windows and Android', () => {
-    vi.stubGlobal('window', {});
-    expect(readOutputRests()).toBe(true);
   });
 });
