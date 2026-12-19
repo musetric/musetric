@@ -19,7 +19,7 @@ use musetric_native_engine::take::{Cut, Gap, TakeReport};
 use crate::fake::{
     BUILT_IN_SPEAKER, BURST, CODE, Chunk, GONE, MICROPHONE, OUTPUT_LAG, Plug, Rounds, STAGE, Shelf,
     Studio, TAKEN_OVER, UNPLUGGED, expect_in_place, expect_sung_in_place, first_heard, frame_at,
-    heard_song, held, laid_frames, wait_for,
+    heard_song, held, laid_frames, nanos_at, wait_for,
 };
 
 struct Session<const N: usize> {
@@ -1223,6 +1223,121 @@ fn keeps_beside_a_take_on_the_speaker_the_song_it_played_with_a_change_of_its_vo
     assert!(
         loudest(before) > 2.0 * loudest(&after[after.len() / 2..]),
         "the softer clicks are kept softer"
+    );
+}
+
+const TURNED_GAIN: f32 = 0.5;
+const TURN_LEAD: usize = 624;
+const TURN_RAMP: usize = 192;
+
+#[test]
+fn keeps_beside_a_take_on_the_speaker_the_song_as_the_system_volume_turned_it() {
+    let studio = Studio::<119>::open();
+    move_the_output_by::<119>(TAKEN_OVER, BUILT_IN_SPEAKER);
+    let opened = studio.listen_on_a_phone("7");
+    let clicks_on = studio.native.set_metronome(clicks(), true, 0.6);
+    clicks_on.expect("the clicks sound");
+    let shelf = studio.record(opened.latency_frames).expect("a take starts");
+    shelf.wait_for_frames(24_000);
+    let now = STAGE[119].written_frames();
+    let levels = vec![(BUILT_IN_SPEAKER.to_string(), TURNED_GAIN)];
+    let turned = studio.native.hear_system_volume(nanos_at(now), levels);
+    turned.expect("the engine follows the system's volume");
+    shelf.wait_for_frames(24_000);
+    let stop = studio.send(PlayerCommandKind::Stop, &[2.0, 1.0, 0.0]);
+    stop.expect("the stop is sent");
+    let flush = studio.send(PlayerCommandKind::FlushRecording, &[]);
+    flush.expect("the take ends");
+    shelf.report();
+    let runs = runs_of(&held(&shelf.played), 2);
+    let played = STAGE[119].played_since(0);
+    let (_, song) = runs
+        .iter()
+        .max_by_key(|(_, samples)| samples.len())
+        .expect("a run");
+    let inner = &song[FADE..song.len() - FADE];
+    let head = &inner[..4_000];
+    let place = played
+        .windows(head.len())
+        .position(|window| window == head)
+        .expect("the kept song is what the speaker played before the turn");
+    let changed = inner
+        .iter()
+        .zip(&played[place..])
+        .position(|(kept, sounded)| kept.to_bits() != sounded.to_bits())
+        .expect("the kept song turns");
+    let sounds_at = usize::try_from(now).expect("a frame is whole") + TURN_LEAD;
+    assert!(
+        (place + changed).abs_diff(sounds_at + 1) <= 2,
+        "the turn is kept at {}, where the speaker sounded it at {sounds_at}",
+        place + changed
+    );
+    let settled = changed + TURN_RAMP;
+    let after = inner[settled..]
+        .iter()
+        .zip(&played[place + settled..])
+        .filter(|(_, sounded)| sounded.abs() > 0.0);
+    let mut compared = 0;
+    for (kept, sounded) in after {
+        assert_eq!(
+            *kept,
+            sounded * TURNED_GAIN,
+            "the song after the turn is kept turned"
+        );
+        compared += 1;
+    }
+    assert!(
+        compared > 1_000,
+        "{compared} frames compared after the turn"
+    );
+}
+
+const SPEAKER_GAIN: f32 = 0.25;
+const OTHER_GAIN: f32 = 0.9;
+
+#[test]
+fn keeps_beside_a_take_on_the_speaker_the_song_at_the_volume_of_the_speaker() {
+    let studio = Studio::<120>::open();
+    let levels = vec![
+        ("0".to_owned(), OTHER_GAIN),
+        (BUILT_IN_SPEAKER.to_string(), SPEAKER_GAIN),
+    ];
+    let heard = studio
+        .native
+        .hear_system_volume(nanos_at(STAGE[120].written_frames()), levels);
+    heard.expect("the engine hears the system's volume on every output");
+    move_the_output_by::<120>(TAKEN_OVER, BUILT_IN_SPEAKER);
+    let opened = studio.listen_on_a_phone("7");
+    let clicks_on = studio.native.set_metronome(clicks(), true, 0.6);
+    clicks_on.expect("the clicks sound");
+    let shelf = studio.record(opened.latency_frames).expect("a take starts");
+    shelf.wait_for_frames(48_000);
+    let stop = studio.send(PlayerCommandKind::Stop, &[2.0, 1.0, 0.0]);
+    stop.expect("the stop is sent");
+    let flush = studio.send(PlayerCommandKind::FlushRecording, &[]);
+    flush.expect("the take ends");
+    shelf.report();
+    let runs = runs_of(&held(&shelf.played), 2);
+    let played = STAGE[120].played_since(0);
+    let (_, song) = runs
+        .iter()
+        .max_by_key(|(_, samples)| samples.len())
+        .expect("a run");
+    let inner = &song[FADE..song.len() - FADE];
+    assert!(inner.len() > 40_000, "the run keeps {} frames", inner.len());
+    assert!(
+        inner.iter().any(|sample| sample.abs() > 0.0),
+        "the run holds the song"
+    );
+    let found = played.windows(inner.len()).position(|window| {
+        window
+            .iter()
+            .zip(inner)
+            .all(|(sounded, kept)| (sounded * SPEAKER_GAIN).to_bits() == kept.to_bits())
+    });
+    assert!(
+        found.is_some(),
+        "the kept song is the speaker's at its volume"
     );
 }
 

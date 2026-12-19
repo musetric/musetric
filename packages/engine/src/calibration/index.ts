@@ -64,7 +64,9 @@ export type EngineCalibration = {
   followOutputBreak: () => Promise<void>;
   calibrate: () => Promise<boolean>;
   skip: () => void;
-  readOutputVolume: () => Promise<EngineOutputVolume | undefined>;
+  subscribeOutputVolume: (
+    listener: (volume: EngineOutputVolume) => void,
+  ) => () => void;
   writeOutputVolume: (
     volume: number,
   ) => Promise<EngineOutputVolume | undefined>;
@@ -303,8 +305,8 @@ export const createEngineCalibration = (
         draft.calibrationSkippedPairKeys.push(latencyDevicePairKey);
       });
     },
-    readOutputVolume: async () =>
-      audioSession.readOutputVolume?.() ?? Promise.resolve(undefined),
+    subscribeOutputVolume: (listener) =>
+      audioSession.subscribeOutputVolume?.(listener) ?? (() => undefined),
     writeOutputVolume: async (volume) =>
       audioSession.writeOutputVolume?.(volume) ?? Promise.resolve(undefined),
     openPreview: () => (audio ? getPreview(audio).open() : () => undefined),

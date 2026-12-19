@@ -12,6 +12,8 @@ mod loop_tries;
 mod microphone;
 mod monitoring;
 mod take;
+#[cfg(target_os = "android")]
+mod volume;
 
 use std::sync::{Arc, Mutex, MutexGuard, atomic::AtomicU64};
 
@@ -410,6 +412,8 @@ fn open_engine<R: Runtime>(
     #[cfg(target_vendor = "apple")]
     now_playing::follow(app, native.remote());
     *engine.open()? = Some(Open { native, page });
+    #[cfg(target_os = "android")]
+    volume::follow(app)?;
     Ok(Opened { output })
 }
 
@@ -677,7 +681,7 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             #[cfg(not(target_os = "android"))]
             inputs::prepare_input,
             #[cfg(not(target_os = "android"))]
-            inputs::output_volume
+            inputs::watch_output_volume
         ])
         .setup(|app, api| {
             app.manage(Engine::default());

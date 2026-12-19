@@ -48,7 +48,7 @@ const ENGINE_COMMANDS: &[&str] = &[
     "ask_microphone",
     "open_microphone_settings",
     "prepare_input",
-    "output_volume",
+    "watch_output_volume",
     "set_output_volume",
 ];
 

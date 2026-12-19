@@ -29,7 +29,7 @@ use crate::{
     messenger::{Messenger, Page, Shared},
     monitoring::Monitoring,
     open,
-    output::{AudioThread, Output, SAMPLE_RATE, Started},
+    output::{AudioThread, Output, SAMPLE_RATE, Started, nanos_to_frames},
     pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Sound, Track},
     remote::{Card, Follower, Remote},
     stream::{Choice, OutputThread},
@@ -38,6 +38,7 @@ use crate::{
 };
 
 const POISONED: &str = "the native engine's state is poisoned";
+const VOLUME_TURN_LEAD_FRAMES: f64 = 624.0;
 const UNKEPT: &str = "a take starts with a place that keeps it";
 const NO_TAKE: &str = "the words do not start a take";
 
@@ -353,6 +354,13 @@ impl Native {
 
     pub fn set_input_gain(&self, gain: f32) -> Result<(), String> {
         self.data(|control| control.set_input_gain(gain))
+    }
+
+    pub fn hear_system_volume(&self, nanos: i64, levels: Vec<(String, f32)>) -> Result<(), String> {
+        let at = self.shared.clock().map(|clock| {
+            clock.written + nanos_to_frames(nanos - clock.read_nanos) + VOLUME_TURN_LEAD_FRAMES
+        });
+        self.data(|control| control.hear_system_volume(at, levels))
     }
 
     pub fn watch_input_level(&self, watched: bool) -> Result<(), String> {
