@@ -96,6 +96,9 @@ opt-level = 3
 [profile.dev.package.rustfft]
 opt-level = 3
 
+[profile.dev.package.libm]
+opt-level = 3
+
 [profile.dev.package.symphonia-opus]
 opt-level = 3
 
