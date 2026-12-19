@@ -7,7 +7,6 @@ mod tests {
         flac::{FlacWriter, read_layout},
         flac_feed::FlacFeed,
         flac_pages::FlacPages,
-        mono::Downmix,
     };
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
