@@ -245,6 +245,10 @@ impl AudioThread {
     }
 
     pub(crate) fn silent(&self) -> f64 {
+        self.silent_without_turn() + self.busy().frames
+    }
+
+    pub(crate) fn silent_without_turn(&self) -> f64 {
         f64::from(self.turn.silent.load(Ordering::Relaxed))
     }
 
@@ -295,9 +299,10 @@ impl AudioThread {
             return;
         }
         output.fill(0.0);
-        self.turn.silent.fetch_add(frames, Ordering::Relaxed);
         if taken {
             self.turn.count_busy(frames, rendered);
+        } else {
+            self.turn.silent.fetch_add(frames, Ordering::Relaxed);
         }
     }
 

@@ -837,10 +837,9 @@ impl OutputThread {
         let heard = stream.unheard.place(at, stand);
         let asked = stream.asked.map_or(at, |last| last.heard);
         stream.unheard.forget_until(at.min(asked));
-        let base = stream.base - stream.audio.silent();
-        let sounded = base + busy.frames;
-        let frame = sounded + heard.frame;
-        let written = base + frames_to_f64(position.written);
+        let base = stream.base - stream.audio.silent_without_turn();
+        let frame = base + heard.frame;
+        let written = base - busy.frames + frames_to_f64(position.written);
         let nanos = position.nanos;
         let ahead = frames_to_f64(position.written) - at;
         let delay = ahead - nanos_to_frames(position.written_nanos - nanos);
@@ -869,10 +868,10 @@ impl OutputThread {
             buffer_frames: granted.buffer_frames,
             burst_frames: granted.burst_frames,
             processed: granted.processed,
-            stand: heard.told.map(|told| sounded + told),
+            stand: heard.told.map(|told| base + told),
             opening: stream.opening,
         };
-        stream.stood = heard.stood.map(|stood| sounded + stood);
+        stream.stood = heard.stood.map(|stood| base + stood);
         let report = Self::describe_return(stream, plays);
         if let Ok(mut told) = self.shared.told.lock() {
             told.clock = Some(clock);
