@@ -16,6 +16,13 @@ const RESERVED_PARTS: usize = 16;
 const CONTINUITY_FRAMES: f64 = 4.0;
 const SEMITONES_PER_OCTAVE: i32 = 12;
 
+#[derive(Clone, Copy, PartialEq)]
+struct Source {
+    track: usize,
+    song_start: f64,
+    tempo: f64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Piece {
     pub song_start: f64,
@@ -29,6 +36,14 @@ pub struct Piece {
 impl Piece {
     fn song_end(&self) -> f64 {
         self.song_start + frames_to_f64(self.frame_count) * self.tempo
+    }
+
+    const fn source(&self) -> Source {
+        Source {
+            track: self.track,
+            song_start: self.song_start,
+            tempo: self.tempo,
+        }
     }
 }
 
@@ -123,7 +138,7 @@ fn first_ending_after(segments: &[Segment], song_frame: f64) -> usize {
 
 #[derive(Clone, Copy, PartialEq)]
 struct Played {
-    piece: usize,
+    source: Source,
     stretched: bool,
     song_end: f64,
     raw_end: i64,
@@ -134,6 +149,7 @@ struct Part {
     from: usize,
     to: usize,
     segment: Segment,
+    source: Source,
     song_frame: f64,
     stretched: bool,
     sounding: bool,
@@ -142,7 +158,7 @@ struct Part {
 
 impl Part {
     fn follows(&self, played: &Played) -> bool {
-        played.piece == self.segment.piece
+        played.source == self.source
             && (played.song_end - self.song_frame).abs() <= CONTINUITY_FRAMES
     }
 
@@ -153,7 +169,7 @@ impl Part {
     fn played(&self, position: i64, tempo: f64) -> Played {
         let length = self.to - self.from;
         Played {
-            piece: self.segment.piece,
+            source: self.source,
             stretched: self.stretched,
             song_end: self.song_frame + frames_to_f64(length) * tempo,
             raw_end: position + i64::try_from(length).unwrap_or(0),
@@ -362,6 +378,7 @@ impl Takes {
                     from: to_index(start),
                     to: to_index(end),
                     segment: *segment,
+                    source: self.pieces[segment.piece].source(),
                     song_frame: song_frame + start * tempo,
                     stretched: self.stretched(segment.piece, &mix),
                     sounding: true,
@@ -393,6 +410,7 @@ impl Takes {
                     from: to_index(start),
                     to: to_index(end),
                     segment: *segment,
+                    source: self.pieces[segment.piece].source(),
                     song_frame: song_frame + start * tempo,
                     stretched: true,
                     sounding: false,
@@ -436,6 +454,7 @@ impl Takes {
                     from: to_index(start),
                     to: frames,
                     segment,
+                    source: self.pieces[segment.piece].source(),
                     song_frame: song_frame + start * tempo - turn,
                     stretched: true,
                     sounding: false,
