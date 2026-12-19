@@ -2,10 +2,12 @@ use std::{num::NonZeroI32, sync::Arc};
 
 use super::{
     coreaudio::{
-        Input as Cycle, InputProc, PropertyListener, buffer_frames, input_device, input_format, uid,
+        Input as Cycle, InputProc, PropertyListener, buffer_frames, input_device, input_format,
+        is_built_in, uid,
     },
     device::{self, describe_microphone_loss, frames_to_nanos, watch_microphone},
     error::AudioError,
+    kind::Side,
     ring::{CoreAudioReader, Heard},
 };
 use crate::{
@@ -23,6 +25,7 @@ pub struct CoreAudioInput {
     _loss: PropertyListener<device::Handler>,
     heard: Arc<Heard>,
     granted: GrantedInput,
+    built_in: bool,
 }
 
 impl CoreAudioInput {
@@ -59,6 +62,7 @@ impl CoreAudioInput {
             _loss: loss,
             heard,
             granted,
+            built_in: is_built_in(device, Side::Input),
         };
         Ok((input, reader))
     }
@@ -77,6 +81,10 @@ impl Input for CoreAudioInput {
 
     fn granted(&self) -> &GrantedInput {
         &self.granted
+    }
+
+    fn is_built_in(&self) -> bool {
+        self.built_in
     }
 
     fn position(&self) -> Option<Captured> {

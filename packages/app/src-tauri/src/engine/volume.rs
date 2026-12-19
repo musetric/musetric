@@ -1,4 +1,4 @@
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 use musetric_native_engine::SystemVolume;
 #[cfg(target_os = "android")]
 use serde::Deserialize;
@@ -58,7 +58,7 @@ pub(super) fn follow<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub(super) fn follow<R: Runtime>(app: &AppHandle<R>) -> SystemVolume {
     let followed = app.clone();
     SystemVolume::follow(move |nanos, levels| hear(&followed, nanos, levels))

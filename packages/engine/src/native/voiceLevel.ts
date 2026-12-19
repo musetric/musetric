@@ -11,10 +11,8 @@ const heardVoiceSchema = z.object({
   lostSeconds: z.number(),
 });
 
-export const createNativeVoiceLevel = (
-  takesOutSong: boolean,
-): VoiceLevelAudio => ({
-  takesOutSong,
+export const createNativeVoiceLevel = (): VoiceLevelAudio => ({
+  takesOutSong: true,
   listen: async () => {
     await call('start_voice_level');
     return {
