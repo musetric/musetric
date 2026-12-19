@@ -159,7 +159,12 @@ on three threads of its own beside the platform's audio thread:
   burst and 10 ms at least, stands: the clock tells the page where the sound
   was heard when the stream last asked (`Clock::stand`), until it asks again
   or another one opens, and the page's cursor waits there
-  ([#1832](https://github.com/musetric/musetric/issues/1832)). A stream the
+  ([#1832](https://github.com/musetric/musetric/issues/1832)). A burst rendered
+  while the callback's lock was taken, or whose callback failed, is silence that
+  is heard only when the output plays it: the clock takes it off the place heard
+  as it sounds, not when it is written, and tells a stand where it begins, so the
+  cursor waits through it rather than running on and stepping back
+  ([#1917](https://github.com/musetric/musetric/issues/1917)). A stream the
   platform lost, as when headphones come or go, or whose position stood still
   for 500 ms, since a platform can stop one without a word, it closes and opens
   again by the same attempts, until one sounds; after 2 s without sound it
@@ -492,7 +497,7 @@ measure build keeps it open to time the microphone.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`, and on macOS and iOS those of the microphone's callback in the
-same count.
+same count. It also lets a test hold the callback's lock (`AudioThread::hold`).
 
 ## The output of a platform
 

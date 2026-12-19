@@ -1262,6 +1262,40 @@ mod tests {
         stop_where_the_sound_stood::<LateBy40>(stand_late(40), 0.0);
     }
 
+    const HELD: Duration = Duration::from_millis(20);
+
+    scene!(HeldWhilePlaying);
+
+    #[test]
+    fn keeps_the_cursor_with_the_sound_through_the_silence_of_a_held_lock() {
+        let stage = HeldWhilePlaying::stage();
+        let (native, seen) = start::<HeldWhilePlaying>(9.0 * DELAY);
+        thread::sleep(Duration::from_millis(300));
+        let held = now_ms();
+        stage.last_stream().1.hold(HELD);
+        thread::sleep(Duration::from_millis(500));
+        let until = now_ms() - 100.0;
+        drop(native);
+        let heard = milliseconds(held + 100.0, held + 400.0);
+        let silent = heard.filter(|time| stage.meant(*time) == 0.0).count();
+        assert!(silent > 10, "the held lock left {silent} ms of silence");
+        let judged = Cursors::read(&seen, held - 100.0, until)
+            .judge(held, |time, cursor| is_heard(stage.at(time), cursor));
+        assert_eq!(judged, Ok(()), "the lock held from 0");
+    }
+
+    fn stand_after_a_held_lock(stage: &Stage) -> f64 {
+        stage.last_stream().1.hold(HELD);
+        stage.stand_untold()
+    }
+
+    scene!(HeldBeforeTheStand);
+
+    #[test]
+    fn stops_where_the_sound_stood_though_the_lock_was_held_just_before() {
+        stop_where_the_sound_stood::<HeldBeforeTheStand>(stand_after_a_held_lock, 100.0);
+    }
+
     scene!(Pulled);
 
     #[test]
