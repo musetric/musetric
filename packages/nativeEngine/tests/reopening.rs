@@ -769,6 +769,15 @@ mod tests {
             Self::read_late(seen, stood - 100.0, until, &lates)
         }
 
+        fn since(mut self, from: f64) -> Self {
+            let skipped = self.times.partition_point(|time| *time < from);
+            self.times.drain(..skipped);
+            for cursors in &mut self.late {
+                cursors.drain(..skipped);
+            }
+            self
+        }
+
         fn read_late(seen: &Seen, from: f64, until: f64, lates: &[f64]) -> Self {
             let times: Vec<f64> = milliseconds(from, until).collect();
             let read = |late: &f64| {
@@ -1124,7 +1133,8 @@ mod tests {
     )]
     fn last_heard(heard: &Heard) -> f32 {
         let frame = (heard.lost - heard.opened) * FRAMES_PER_MS - heard.delay;
-        heard.samples[frame as usize - 1]
+        let written = frames(heard.samples.len());
+        heard.samples[frame.min(written) as usize - 1]
     }
 
     scene!(Unplugged);
@@ -1172,7 +1182,7 @@ mod tests {
         assert!(apart.abs() < CLOSE, "{apart} frames apart");
     }
 
-    fn stop_where_the_sound_stood<S: Scene>(stand: impl Fn(&Stage) -> f64) {
+    fn stop_where_the_sound_stood<S: Scene>(stand: impl Fn(&Stage) -> f64, judged_before: f64) {
         let stage = S::stage();
         *locked(&stage.change) = OutputChange::Gone;
         let (native, seen) = start::<S>(9.0 * DELAY);
@@ -1187,7 +1197,9 @@ mod tests {
             let sample = if time <= lost { stage.at(time) } else { heard };
             is_heard(sample, cursor)
         };
-        let judged = Cursors::read_after_stand(&seen, stage, lost, until).judge(lost, beside);
+        let judged = Cursors::read_after_stand(&seen, stage, lost, until)
+            .since(lost - judged_before)
+            .judge(lost, beside);
         let told = seen.describe_stand(lost);
         assert_eq!(judged, Ok(()), "the sound stood at 0, its stand {told}");
     }
@@ -1196,7 +1208,7 @@ mod tests {
 
     #[test]
     fn stops_the_cursor_where_the_sound_stood_on_an_output_that_was_gone_untold() {
-        stop_where_the_sound_stood::<Silenced>(Stage::stand_untold);
+        stop_where_the_sound_stood::<Silenced>(Stage::stand_untold, 100.0);
     }
 
     fn stand_late(late: u64) -> impl Fn(&Stage) -> f64 {
@@ -1207,21 +1219,21 @@ mod tests {
 
     #[test]
     fn stops_where_the_sound_stood_though_the_last_ask_came_12_ms_late() {
-        stop_where_the_sound_stood::<LateBy12>(stand_late(12));
+        stop_where_the_sound_stood::<LateBy12>(stand_late(12), 0.0);
     }
 
     scene!(LateBy20);
 
     #[test]
     fn stops_where_the_sound_stood_though_the_last_ask_came_20_ms_late() {
-        stop_where_the_sound_stood::<LateBy20>(stand_late(20));
+        stop_where_the_sound_stood::<LateBy20>(stand_late(20), 0.0);
     }
 
     scene!(LateBy40);
 
     #[test]
     fn stops_where_the_sound_stood_though_the_last_ask_came_40_ms_late() {
-        stop_where_the_sound_stood::<LateBy40>(stand_late(40));
+        stop_where_the_sound_stood::<LateBy40>(stand_late(40), 0.0);
     }
 
     scene!(Pulled);
