@@ -27,7 +27,7 @@ pub(super) struct TakeStartMessage {
 }
 
 impl TakeStartMessage {
-    fn start(self) -> (i64, TakeStart) {
+    fn start(self, song_reaches_microphone: bool) -> (i64, TakeStart) {
         let format = TakeFormat {
             sample_rate: self.sample_rate,
             frame_count: self.frame_count,
@@ -35,6 +35,7 @@ impl TakeStartMessage {
             transpose: self.transpose,
             octave: self.octave,
             gain_db: self.gain_db,
+            song_reaches_microphone,
         };
         let start = TakeStart {
             take_id: self.take_id,
@@ -160,9 +161,9 @@ pub(super) fn start_take<R: Runtime>(
     let engine = app.state::<Engine>();
     let page = engine.page()?;
     engine.with(|native| {
-        native.start_take(&words, || {
+        native.start_take(&words, |song_reaches_microphone| {
             let server = app.try_state::<EmbeddedServer>().ok_or(NO_HOST)?;
-            let (project_id, start) = take.start();
+            let (project_id, start) = take.start(song_reaches_microphone);
             Ok(Box::new(HostStore {
                 take_id: start.take_id.clone(),
                 take: server.start_take(project_id, start),

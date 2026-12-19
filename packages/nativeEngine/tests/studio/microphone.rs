@@ -4,11 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use musetric_native_engine::{
-    capture::Losses,
-    input::{InputRequest, OpenedInput, Phone},
-    take::Cut,
-};
+use musetric_native_engine::{capture::Losses, input::InputRequest, take::Cut};
 
 use crate::fake::{
     CODE, MARGIN, MICROPHONE, OUTPUT_LAG, Plug, STAGE, Studio, UNPLUGGED, expect_in_place,
@@ -293,23 +289,9 @@ fn closes_the_microphone_before_the_speaker() {
     assert!(studio.lost.try_recv().is_err(), "a closed one is not lost");
 }
 
-fn listen_on_a_phone<const N: usize>(studio: &Studio<N>, built_in: &str) -> OpenedInput {
-    let request = InputRequest {
-        phone: Some(Phone {
-            model: "any phone".to_owned(),
-            built_in_ids: vec![built_in.to_owned()],
-        }),
-        ..studio.request()
-    };
-    let microphone = studio.native.microphone();
-    microphone
-        .open::<Plug<N>>(request)
-        .expect("the microphone opens")
-}
-
 fn raised_by_a_phone<const N: usize>(built_in: &str) -> f64 {
     let studio = Studio::<N>::open();
-    let opened = listen_on_a_phone(&studio, built_in);
+    let opened = studio.listen_on_a_phone(built_in);
     let shelf = studio.record(opened.latency_frames).expect("a take starts");
     shelf.wait_for_frames(1_000);
     shelf.last_captured() / STAGE[N].captured() as f64
@@ -363,7 +345,7 @@ fn difference(take: &[(f64, f32)], preview: &[f32], shift: f64) -> f64 {
 fn taps_the_input_of_a_phone_as_its_take_hears_it() {
     let studio = Studio::<98>::open();
     STAGE[98].sung.store(true, SeqCst);
-    let opened = listen_on_a_phone(&studio, "7");
+    let opened = studio.listen_on_a_phone("7");
     studio.native.tap_input(true).expect("the engine runs");
     let shelf = studio.record(opened.latency_frames).expect("a take starts");
     shelf.wait_for_frames(72_000);

@@ -17,9 +17,9 @@ use musetric_dsp::{
 use musetric_native_engine::take::{Cut, Gap, TakeReport};
 
 use crate::fake::{
-    BURST, CODE, GONE, MICROPHONE, OUTPUT_LAG, Plug, Rounds, STAGE, Shelf, Studio, TAKEN_OVER,
-    UNPLUGGED, expect_in_place, expect_sung_in_place, first_heard, frame_at, heard_song, held,
-    laid_frames, wait_for,
+    BUILT_IN_SPEAKER, BURST, CODE, GONE, MICROPHONE, OUTPUT_LAG, Plug, Rounds, STAGE, Shelf,
+    Studio, TAKEN_OVER, UNPLUGGED, expect_in_place, expect_sung_in_place, first_heard, frame_at,
+    heard_song, held, laid_frames, wait_for,
 };
 
 struct Session<const N: usize> {
@@ -644,6 +644,36 @@ fn refuses_a_take_once_another_output_plays_than_its_microphone_opened_with() {
     assert_eq!(record_after_the_output_moved::<81>(UNPLUGGED, 4), refused);
 }
 
+fn song_reaches_microphone_of<const N: usize>(output: i64, phones_own: bool) -> bool {
+    let studio = Studio::<N>::open();
+    move_the_output_by::<N>(TAKEN_OVER, output);
+    let opened = if phones_own {
+        studio.listen_on_a_phone("7")
+    } else {
+        studio.listen().expect("the microphone opens")
+    };
+    let shelf = studio.record(opened.latency_frames).expect("a take starts");
+    shelf.wait_for_frames(2_000);
+    let told = *held(&STAGE[N].song_reaches_microphone);
+    told.expect("the store is asked for")
+}
+
+#[test]
+fn tells_the_store_of_the_song_only_through_a_phones_own_speaker_and_microphone() {
+    assert!(
+        song_reaches_microphone_of::<115>(BUILT_IN_SPEAKER, true),
+        "the phone's own microphone hears its own speaker"
+    );
+    assert!(
+        !song_reaches_microphone_of::<116>(3, true),
+        "headphones keep the song from the microphone"
+    );
+    assert!(
+        !song_reaches_microphone_of::<117>(BUILT_IN_SPEAKER, false),
+        "a microphone of its own is not the phone's"
+    );
+}
+
 #[test]
 fn takes_a_record_after_the_same_output_opened_again() {
     assert_eq!(record_after_the_output_moved::<82>(TAKEN_OVER, 3), Went::On);
@@ -1053,7 +1083,7 @@ fn asks_for_no_store_without_a_microphone() {
     assert_eq!(
         studio
             .native
-            .start_take(&[start, 1.0, 1.0, 4_800.0, 0.0, 0.0, 0.0], || {
+            .start_take(&[start, 1.0, 1.0, 4_800.0, 0.0, 0.0, 0.0], |_| {
                 Err("a store is asked for".to_owned())
             }),
         Err("no microphone is open".to_owned())
@@ -1099,13 +1129,13 @@ fn starts_no_take_without_a_store() {
     assert_eq!(
         studio
             .native
-            .start_take(&words, || Err("the host is closed".to_owned())),
+            .start_take(&words, |_| Err("the host is closed".to_owned())),
         Err("the host is closed".to_owned())
     );
     assert_eq!(
         studio.native.start_take(
             &[f64::from(PlayerCommandKind::FlushRecording as u8)],
-            || Err("no store is asked for".to_owned())
+            |_| Err("no store is asked for".to_owned())
         ),
         Err("the words do not start a take".to_owned())
     );

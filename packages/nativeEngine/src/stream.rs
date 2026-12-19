@@ -460,7 +460,8 @@ impl OutputThread {
             let failed = match self.open_attempt::<O>(*attempt, heard, rest.is_empty()) {
                 Ok(opened) => {
                     let granted = opened.output.granted();
-                    loss.stopped |= self.meet_output(granted);
+                    let built_in = opened.output.is_built_in_speaker();
+                    loss.stopped |= self.meet_output(granted, built_in);
                     let settling = self.settle::<O>(granted, heard);
                     return Ok(opened.start(heard, settling, passed));
                 }
@@ -623,13 +624,13 @@ impl OutputThread {
     fn leave(&self, audio: &AudioThread) {
         audio.leave_turn();
         if let Ok(mut data) = self.data.lock() {
-            data.control.set_output(None);
+            data.control.set_output(None, false);
         }
     }
 
-    fn meet_output(&self, granted: &Granted) -> bool {
+    fn meet_output(&self, granted: &Granted, built_in: bool) -> bool {
         let elsewhere = self.data.lock().is_ok_and(|mut data| {
-            data.control.set_output(granted.device_id.clone());
+            data.control.set_output(granted.device_id.clone(), built_in);
             data.control.plays_elsewhere()
         });
         elsewhere && self.meet_opening(OutputChange::TakenOver)

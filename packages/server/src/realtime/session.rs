@@ -149,6 +149,7 @@ pub(crate) struct Session {
     transpose: i64,
     octave: i64,
     gain_db: f64,
+    song_reaches_microphone: bool,
     area: TakeArea,
     storage: Arc<Storage>,
     blobs_path: PathBuf,
@@ -190,6 +191,7 @@ impl Session {
             transpose: format.transpose,
             octave: format.octave,
             gain_db: format.gain_db,
+            song_reaches_microphone: format.song_reaches_microphone,
             area,
             storage: Arc::clone(storage),
             blobs_path: storage.blobs_path.clone(),
@@ -393,6 +395,7 @@ impl Session {
             transpose: self.transpose,
             octave: self.octave,
             gain_db: self.gain_db,
+            song_reaches_microphone: self.song_reaches_microphone,
             runs: self
                 .runs
                 .iter()
@@ -530,6 +533,7 @@ impl Session {
                     transpose: self.transpose,
                     octave: self.octave,
                     gain_db: self.gain_db,
+                    song_reaches_microphone: self.song_reaches_microphone,
                 },
                 blob: run.blob,
             });

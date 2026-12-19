@@ -699,6 +699,7 @@ fn read_recording_start(event: &serde_json::Map<String, Value>) -> Option<TakeSt
         transpose,
         octave,
         gain_db,
+        song_reaches_microphone: false,
     };
     (latency_frame_count >= 0 && format.is_valid()).then_some(TakeStart {
         take_id,
@@ -1425,6 +1426,7 @@ mod tests {
             transpose: 0,
             octave: 0,
             gain_db: 0.0,
+            song_reaches_microphone: false,
         };
         Session::create(storage, (1, 1), format, Some(OWNER_TAKE.to_owned()))
             .await
@@ -2713,6 +2715,7 @@ mod tests {
             transpose: 0,
             octave: 0,
             gain_db: 0.0,
+            song_reaches_microphone: false,
         }
     }
 
@@ -3450,6 +3453,7 @@ mod tests {
                 transpose: 0,
                 octave: 0,
                 gain_db: 0.0,
+                song_reaches_microphone: false,
             },
         };
         let host = (Arc::clone(rooms), Arc::clone(storage));

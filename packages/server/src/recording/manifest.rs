@@ -37,6 +37,8 @@ pub(crate) struct TakeManifest {
     pub(crate) octave: i64,
     #[serde(default)]
     pub(crate) gain_db: f64,
+    #[serde(default)]
+    pub(crate) song_reaches_microphone: bool,
     pub(crate) runs: Vec<ManifestRun>,
     pub(crate) published: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -299,6 +301,7 @@ async fn recover_take(
                 transpose: manifest.transpose,
                 octave: manifest.octave,
                 gain_db: manifest.gain_db,
+                song_reaches_microphone: manifest.song_reaches_microphone,
             },
             blob,
         });

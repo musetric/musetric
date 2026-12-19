@@ -5,27 +5,31 @@ import { parseArgs } from 'node:util';
 import { type ProvidedContext } from 'vitest';
 import { startVitest } from 'vitest/node';
 
-type DeviceKind = 'android' | 'chrome' | 'desktop' | 'mac' | 'iphone';
+const commands = [
+  'timing',
+  'delay',
+  'sound',
+  'cursor',
+  'failure',
+  'seek',
+  'frame',
+  'gestures',
+  'presses',
+  'tries',
+  'plays',
+  'load',
+  'answers',
+  'monitor',
+  'voice',
+  'speaker',
+] as const;
 
-type MeasureCommand =
-  | 'timing'
-  | 'delay'
-  | 'sound'
-  | 'cursor'
-  | 'failure'
-  | 'seek'
-  | 'frame'
-  | 'gestures'
-  | 'presses'
-  | 'tries'
-  | 'plays'
-  | 'load'
-  | 'answers'
-  | 'monitor'
-  | 'voice';
+type MeasureCommand = (typeof commands)[number];
 
 type MonitoringOutput =
   'speaker' | 'wired' | 'usb' | 'usbHeadset' | 'bluetooth' | 'hdmi' | 'other';
+
+type DeviceKind = 'android' | 'chrome' | 'desktop' | 'mac' | 'iphone';
 
 type MeasureRequest = {
   command: MeasureCommand;
@@ -67,6 +71,7 @@ type MeasureRequest = {
   stallSeconds?: number;
   stallMs: number;
   keep: boolean;
+  plug: boolean;
 };
 
 declare module 'vitest' {
@@ -76,7 +81,7 @@ declare module 'vitest' {
   }
 }
 
-const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|sound|cursor|failure|seek|frame|gestures|presses|tries|plays|load|answers|monitor|voice> [options]
+const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|sound|cursor|failure|seek|frame|gestures|presses|tries|plays|load|answers|monitor|voice|speaker> [options]
 
   measure:timing   the playhead against the heard metronome click, and the take against the beats
   measure:delay    how far the voice line, the spectrogram and the newest audio trail the playhead
@@ -93,6 +98,7 @@ const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|soun
   measure:answers  the page's stored answers to its first-time questions; with --forget, the question about headphones is asked again
   measure:monitor  the voice in the headphones while the song plays: its delay, reopenings, silences, gaps and levels, read from the native engine
   measure:voice    the voice level set through the audio settings as the user does: the row, the dialog's answer and its time, the row after
+  measure:speaker  a take tapped on a phone's speaker, and with --plug another in the headphones plugged in during it: whether each piece on the host is marked as heard with the song
 
   timing, delay and sound play aloud; the others turn the page's output down to -120 dB, never 0, before every Play and take, and stop if it is not there
 
@@ -132,25 +138,9 @@ options
   --most-delay <ms>                  monitor: hear a voice up to this late instead of the app's 30 ms, for a phone whose voice the app refuses as late
   --stall <seconds>                  monitor: make the voice's input read late this many seconds after it opens, as a stall of the phone's DSP does
   --stall-ms <ms>                    monitor: how late the stalled input reads from then on (default: 65)
-  --keep                             voice: tap Keep where the dialog offers it, instead of Cancel`;
+  --keep                             voice: tap Keep where the dialog offers it, instead of Cancel
+  --plug                             speaker: wait for headphones plugged in during the first take, then tap a second take in them`;
 
-const commands: readonly MeasureCommand[] = [
-  'timing',
-  'delay',
-  'sound',
-  'cursor',
-  'failure',
-  'seek',
-  'frame',
-  'gestures',
-  'presses',
-  'tries',
-  'plays',
-  'load',
-  'answers',
-  'monitor',
-  'voice',
-];
 const monitoringOutputs: readonly MonitoringOutput[] = [
   'speaker',
   'wired',
@@ -220,6 +210,7 @@ const parseOptions = (argv: string[]) => {
         stall: { type: 'string' },
         'stall-ms': { type: 'string', default: '65' },
         keep: { type: 'boolean', default: false },
+        plug: { type: 'boolean', default: false },
       },
     });
   } catch (error) {
@@ -270,11 +261,15 @@ const checkCommandOptions = (
       '--unheard is for timing, the only command that hears a take',
     );
   }
-  if (values.forget && command !== 'answers') {
-    throw new Error('--forget is for answers');
-  }
-  if (values.keep && command !== 'voice') {
-    throw new Error('--keep is for voice');
+  const owned = [
+    ['forget', values.forget, 'answers'],
+    ['keep', values.keep, 'voice'],
+    ['plug', values.plug, 'speaker'],
+  ] as const;
+  for (const [flag, given, owner] of owned) {
+    if (given && command !== owner) {
+      throw new Error(`--${flag} is for ${owner}`);
+    }
   }
 };
 
@@ -336,6 +331,7 @@ const readRequest = (argv: string[]): MeasureRequest => {
     stallSeconds: values.stall === undefined ? undefined : Number(values.stall),
     stallMs: Number(values['stall-ms']),
     keep: values.keep,
+    plug: values.plug,
   };
 };
 

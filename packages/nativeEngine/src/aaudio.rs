@@ -409,6 +409,10 @@ impl Output for AAudio {
         &self.granted
     }
 
+    fn is_built_in_speaker(&self) -> bool {
+        self.is_on_speaker()
+    }
+
     fn position(&self) -> Option<Position> {
         let (frame, nanos) = unsafe { timestamp(self.stream) }?;
         if nanos < self.started_nanos {

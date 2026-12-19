@@ -295,7 +295,7 @@ impl Native {
     pub fn start_take(
         &self,
         words: &[f64],
-        store: impl FnOnce() -> Result<Box<dyn TakeStore>, String>,
+        store: impl FnOnce(bool) -> Result<Box<dyn TakeStore>, String>,
     ) -> Result<(), String> {
         let Some(Command::Transport(Transport::StartRecording {
             revision,
@@ -307,11 +307,14 @@ impl Native {
         else {
             return Err(NO_TAKE.to_owned());
         };
-        self.data(|control| control.require_take())?;
+        let song_reaches_microphone = self.data(|control| {
+            control.require_take()?;
+            Ok(control.song_reaches_microphone())
+        })?;
         let take = f64::from(self.started_takes.fetch_add(1, Ordering::Relaxed));
         self.order_take(TakeOrder::Start {
             take,
-            store: store()?,
+            store: store(song_reaches_microphone)?,
         })?;
         let start = Transport::StartRecording {
             take,

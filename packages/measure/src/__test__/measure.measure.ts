@@ -11,6 +11,7 @@ import { runPlays } from './driver/measurePlays.js';
 import { runPresses } from './driver/measurePresses.js';
 import { runSeek } from './driver/measureSeek.js';
 import { runSound } from './driver/measureSound.js';
+import { runSpeaker } from './driver/measureSpeaker.js';
 import { runTiming } from './driver/measureTiming.js';
 import { runTries } from './driver/measureTries.js';
 import { runVoice } from './driver/measureVoice.js';
@@ -42,6 +43,7 @@ const commands: Record<
   answers: runAnswers,
   monitor: runMonitor,
   voice: runVoice,
+  speaker: runSpeaker,
 };
 
 it('runs the measure command', async () => {

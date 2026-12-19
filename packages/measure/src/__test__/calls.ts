@@ -113,6 +113,12 @@ export const measureCallSchema = z.discriminatedUnion('name', [
   }),
   z.strictObject({ name: z.literal('voiceLevel'), keep: z.boolean() }),
   z.strictObject({
+    name: z.literal('speaker'),
+    projectId: idSchema,
+    seconds: z.number(),
+    plug: z.boolean(),
+  }),
+  z.strictObject({
     name: z.literal('gesture'),
     startSeconds: z.number(),
     gesture: gestureSchema,

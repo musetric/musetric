@@ -17,6 +17,7 @@ import { openProject } from './project.js';
 import { epochNow } from './samples.js';
 import { measureSeek } from './seek.js';
 import { captureBrowserMicrophone, recordSoundTake } from './sound.js';
+import { measureSpeakerTakes } from './speaker.js';
 import { measureTimingTake } from './timing.js';
 import { measureLoopTries } from './tries.js';
 import { measureVoiceLevel } from './voiceLevel.js';
@@ -56,6 +57,7 @@ export const createProcedures = (
     answers: (call) => readAnswers(call.forget),
     monitor: async (call) => measureMonitor(hooks, call),
     voiceLevel: async (call) => measureVoiceLevel(hooks, call, input.send),
+    speaker: async (call) => measureSpeakerTakes(hooks, call, input.send),
     gesture: async (call) => measureGesture(hooks, call, input.send),
     presses: async (call) => measurePresses(hooks, call),
     inputDone: (call) => {

@@ -160,6 +160,10 @@ impl Capture {
         Readiness(Arc::downgrade(&self.shared))
     }
 
+    pub(crate) const fn is_phones_own(&self) -> bool {
+        self.phone.is_some()
+    }
+
     pub(crate) const fn keep_place(&mut self, keeps: bool) {
         self.keeps_place = keeps;
     }

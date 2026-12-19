@@ -39,6 +39,7 @@ pub struct TakeFormat {
     pub transpose: i64,
     pub octave: i64,
     pub gain_db: f64,
+    pub song_reaches_microphone: bool,
 }
 
 impl TakeFormat {
@@ -576,6 +577,7 @@ async fn assemble_take(
             transpose: plan.transpose,
             octave: plan.octave,
             gain_db: plan.gain_db,
+            song_reaches_microphone: plan.song_reaches_microphone,
         });
         blobs.push(blob);
     }
@@ -657,6 +659,7 @@ async fn store_take(
             transpose: plan.transpose,
             octave: plan.octave,
             gain_db: plan.gain_db,
+            song_reaches_microphone: plan.song_reaches_microphone,
         });
     }
     let (take_blobs, take_pieces) = assemble_take(storage, take, sample_rate, &below).await?;
@@ -717,6 +720,7 @@ mod tests {
             transpose: 0,
             octave: 0,
             gain_db: 0.0,
+            song_reaches_microphone: false,
         }
     }
 
@@ -772,6 +776,7 @@ mod tests {
             transpose: 0,
             octave: 0,
             gain_db: 0.0,
+            song_reaches_microphone: false,
         };
         let fresh = RecordingPiece {
             blob_id: "fresh".to_owned(),
@@ -782,6 +787,7 @@ mod tests {
             transpose: 0,
             octave: 0,
             gain_db: 0.0,
+            song_reaches_microphone: false,
         };
         let mut pcm = PcmCache::new();
         pcm.insert("base".to_owned(), vec![1; 6]);

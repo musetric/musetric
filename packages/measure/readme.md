@@ -24,6 +24,7 @@ the open project, deletes it afterwards and writes the runs and `report.md` to
 | `pnpm --filter @musetric/measure measure:answers`  | silent | The page's stored answers to its first-time questions; `--forget` lets the page ask about headphones again ([#1497](https://github.com/musetric/musetric/issues/1497))                                                                                                                                   |
 | `pnpm --filter @musetric/measure measure:monitor`  | silent | The voice in the headphones while the song plays: its delay, the reopenings of its input, its silences, gaps and levels, read from the native engine ([#1430](https://github.com/musetric/musetric/issues/1430))                                                                                         |
 | `pnpm --filter @musetric/measure measure:voice`    | silent | The step that sets the voice level, taken as the user takes it: the row of the audio settings, the answer of its dialog to the singing and the time to it from Start, and the row after Keep or Cancel ([#1886](https://github.com/musetric/musetric/issues/1886))                                       |
+| `pnpm --filter @musetric/measure measure:speaker`  | silent | A take tapped on a phone's speaker and, with `--plug`, another in the headphones plugged in during it: whether each piece on the host is marked as heard with the song ([#1897](https://github.com/musetric/musetric/issues/1897))                                                                       |
 
 A measure build of an app with the native engine hears through the engine's
 own input, straight into the stream of the raw capture, with no
@@ -98,6 +99,15 @@ which is a result too. With `--keep` it taps Keep where the dialog offers it,
 else Cancel, then reads the row again and closes the settings. The song plays
 from the cursor at -120 dB, as in every silent command
 ([#1886](https://github.com/musetric/musetric/issues/1886)).
+
+`measure:speaker` taps Record into a temporary recording with the song at
+-120 dB and ends the take with Stop after `--seconds`. With `--plug` the first
+take runs until whoever is at the phone plugs in headphones, which ends it as
+any other output that takes over does, and the command then taps a second take
+in them. It reports each take's output and notice, and each piece on the host
+with its mark: a piece sung through a phone's own speaker into its own
+microphone is heard with the song, and every other piece without it
+([#1897](https://github.com/musetric/musetric/issues/1897)).
 
 `measure:gestures` plays each gesture once a cycle while the song plays, as
 trusted events of the mouse and of touch where the page has a debugging port,

@@ -33,6 +33,7 @@ export const recordingPieceSchema = z.object({
   transpose: z.number(),
   octave: z.number(),
   gainDb: z.number(),
+  songReachesMicrophone: z.boolean(),
 });
 
 export namespace masterContent {
