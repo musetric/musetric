@@ -5,53 +5,140 @@ import {
   DialogContent,
   DialogTitle,
   LinearProgress,
+  Stack,
   Typography,
 } from '@mui/material';
 import {
-  decibelsOfLevel,
+  floorSeconds,
+  leastGainDb,
   leastSungSeconds,
-  mostVoiceBalance,
+  mostGainDb,
+  quietRoomDb,
+  singingSeconds,
   type VoiceLevelMeasure,
-  voiceOverSongDb,
 } from '@musetric/engine';
 import { type FC, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
+import { signedDb } from './signedDb.js';
 
-const phraseSeconds = 8;
-
-const waitSecond = async () =>
+const wait = async (seconds: number) =>
   new Promise((resolve) => {
-    setTimeout(resolve, 1000);
+    setTimeout(resolve, seconds * 1000);
   });
 
-const useMeasureText = () => {
+type Measured = Extract<VoiceLevelMeasure, { kind: 'measured' }>;
+
+const useMeasureTexts = () => {
   const { t } = useTranslation();
-  return (measure: VoiceLevelMeasure) => {
-    if (measure.kind === 'short') {
-      return t('pages.project.audioSettings.monitoring.calibrate.short', {
-        seconds: measure.sungSeconds.toFixed(1),
-        least: leastSungSeconds,
-      });
+  return (measure: Measured): string[] => {
+    const texts = [
+      t('pages.project.audioSettings.voiceLevel.measured', {
+        value: signedDb(measure.gainDb),
+      }),
+    ];
+    if (measure.wantedGainDb > mostGainDb) {
+      texts.push(
+        t('pages.project.audioSettings.voiceLevel.quiet', {
+          most: signedDb(mostGainDb),
+          value: (measure.wantedGainDb - mostGainDb).toFixed(1),
+        }),
+      );
     }
-    if (measure.wantedLevel > mostVoiceBalance) {
-      return t('pages.project.audioSettings.monitoring.calibrate.quiet', {
-        value: decibelsOfLevel(mostVoiceBalance, measure.wantedLevel).toFixed(
-          1,
-        ),
-      });
+    if (measure.wantedGainDb < leastGainDb) {
+      texts.push(
+        t('pages.project.audioSettings.voiceLevel.loud', {
+          least: signedDb(leastGainDb),
+          value: (leastGainDb - measure.wantedGainDb).toFixed(1),
+        }),
+      );
     }
-    return t('pages.project.audioSettings.monitoring.calibrate.measured', {
-      value: voiceOverSongDb,
-    });
+    if (measure.overFloorDb < quietRoomDb) {
+      texts.push(
+        t('pages.project.audioSettings.voiceLevel.room', {
+          value: measure.overFloorDb.toFixed(1),
+        }),
+      );
+    }
+    return texts;
   };
 };
 
 type Step =
   | { kind: 'ready' }
+  | { kind: 'quiet' }
   | { kind: 'singing'; left: number }
-  | { kind: 'measured'; measure: VoiceLevelMeasure }
+  | { kind: 'done'; measure: VoiceLevelMeasure }
   | { kind: 'failed' };
+
+type StepTextProps = {
+  step: Step;
+};
+
+const StepText: FC<StepTextProps> = (props) => {
+  const { step } = props;
+  const { t } = useTranslation();
+  const describe = useMeasureTexts();
+  if (step.kind === 'ready') {
+    return (
+      <Typography variant='body2' sx={{ color: 'text.secondary' }}>
+        {t('pages.project.audioSettings.voiceLevel.ready', {
+          seconds: singingSeconds,
+        })}
+      </Typography>
+    );
+  }
+  if (step.kind === 'quiet') {
+    return (
+      <Typography variant='body2'>
+        {t('pages.project.audioSettings.voiceLevel.quietRoom')}
+      </Typography>
+    );
+  }
+  if (step.kind === 'singing') {
+    return (
+      <>
+        <Typography variant='body2'>
+          {t('pages.project.audioSettings.voiceLevel.singing', {
+            seconds: step.left,
+          })}
+        </Typography>
+        <LinearProgress
+          variant='determinate'
+          value={((singingSeconds - step.left) / singingSeconds) * 100}
+          sx={{ mt: 2 }}
+        />
+      </>
+    );
+  }
+  if (step.kind === 'failed') {
+    return (
+      <Typography variant='body2' sx={{ color: 'warning.main' }}>
+        {t('pages.project.audioSettings.voiceLevel.failed')}
+      </Typography>
+    );
+  }
+  if (step.measure.kind === 'short') {
+    return (
+      <Typography variant='body2' sx={{ color: 'warning.main' }}>
+        {t('pages.project.audioSettings.voiceLevel.short', {
+          seconds: step.measure.sungSeconds.toFixed(1),
+          singing: step.measure.singingSeconds.toFixed(0),
+          least: leastSungSeconds,
+        })}
+      </Typography>
+    );
+  }
+  return (
+    <Stack sx={{ gap: 1 }}>
+      {describe(step.measure).map((text) => (
+        <Typography key={text} variant='body2'>
+          {text}
+        </Typography>
+      ))}
+    </Stack>
+  );
+};
 
 export type VoiceLevelDialogProps = {
   open: boolean;
@@ -64,7 +151,6 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
   const [step, setStep] = useState<Step>({ kind: 'ready' });
   const cancelledRef = useRef(false);
   const isCancelled = () => cancelledRef.current;
-  const describe = useMeasureText();
 
   const close = () => {
     cancelledRef.current = true;
@@ -72,14 +158,17 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
     onClose();
   };
 
-  const singAlong = async (started: boolean) => {
+  const singAlong = async (markSinging: () => void) => {
+    const started = !engine.store.get().transport.playing;
     try {
       if (started) {
         await engine.player.play();
       }
-      for (let left = phraseSeconds; left > 0 && !isCancelled(); left--) {
+      await wait(floorSeconds);
+      markSinging();
+      for (let left = singingSeconds; left > 0 && !isCancelled(); left--) {
         setStep({ kind: 'singing', left });
-        await waitSecond();
+        await wait(1);
       }
     } finally {
       if (started) {
@@ -90,23 +179,25 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
 
   const sing = async () => {
     cancelledRef.current = false;
-    setStep({ kind: 'singing', left: phraseSeconds });
+    if (!(await engine.microphoneAccess.use())) {
+      return;
+    }
+    setStep({ kind: 'quiet' });
     try {
-      await engine.monitoring.startLevelMeasure();
-      const started = !engine.store.get().transport.playing;
-      const sung = await singAlong(started).then(
+      const listening = await engine.voiceLevel.listen();
+      const sung = await singAlong(listening.sing).then(
         () => true,
         (error: unknown) => {
-          console.error('The song did not play for the measure', error);
+          console.error('The song did not play for the voice level', error);
           return false;
         },
       );
-      const measure = await engine.monitoring.finishLevelMeasure();
+      const measure = await listening.finish();
       if (!isCancelled()) {
-        setStep(sung ? { kind: 'measured', measure } : { kind: 'failed' });
+        setStep(sung ? { kind: 'done', measure } : { kind: 'failed' });
       }
     } catch (error) {
-      console.error('The voice was not measured', error);
+      console.error('The voice level was not measured', error);
       if (!isCancelled()) {
         setStep({ kind: 'failed' });
       }
@@ -114,53 +205,25 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
   };
 
   const kept =
-    step.kind === 'measured' && step.measure.kind === 'measured'
-      ? step.measure.level
+    step.kind === 'done' && step.measure.kind === 'measured'
+      ? step.measure.gainDb
       : undefined;
 
   return (
     <Dialog open={open} onClose={close} fullWidth maxWidth='xs'>
       <DialogTitle>
-        {t('pages.project.audioSettings.monitoring.calibrate.title')}
+        {t('pages.project.audioSettings.voiceLevel.title')}
       </DialogTitle>
       <DialogContent>
-        {step.kind === 'ready' && (
-          <Typography variant='body2' sx={{ color: 'text.secondary' }}>
-            {t('pages.project.audioSettings.monitoring.calibrate.ready', {
-              seconds: phraseSeconds,
-            })}
-          </Typography>
-        )}
-        {step.kind === 'singing' && (
-          <>
-            <Typography variant='body2'>
-              {t('pages.project.audioSettings.monitoring.calibrate.singing', {
-                seconds: step.left,
-              })}
-            </Typography>
-            <LinearProgress
-              variant='determinate'
-              value={((phraseSeconds - step.left) / phraseSeconds) * 100}
-              sx={{ mt: 2 }}
-            />
-          </>
-        )}
-        {step.kind === 'measured' && (
-          <Typography variant='body2'>{describe(step.measure)}</Typography>
-        )}
-        {step.kind === 'failed' && (
-          <Typography variant='body2' sx={{ color: 'warning.main' }}>
-            {t('pages.project.audioSettings.monitoring.calibrate.failed')}
-          </Typography>
-        )}
+        <StepText step={step} />
       </DialogContent>
       <DialogActions>
         <Button onClick={close}>
-          {t('pages.project.audioSettings.monitoring.calibrate.cancel')}
+          {t('pages.project.audioSettings.voiceLevel.cancel')}
         </Button>
         {(step.kind === 'ready' ||
           step.kind === 'failed' ||
-          step.kind === 'measured') && (
+          step.kind === 'done') && (
           <Button
             variant={step.kind === 'ready' ? 'contained' : 'text'}
             onClick={() => {
@@ -168,19 +231,19 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
             }}
           >
             {step.kind === 'ready'
-              ? t('pages.project.audioSettings.monitoring.calibrate.begin')
-              : t('pages.project.audioSettings.monitoring.calibrate.again')}
+              ? t('pages.project.audioSettings.voiceLevel.begin')
+              : t('pages.project.audioSettings.voiceLevel.again')}
           </Button>
         )}
         {kept !== undefined && (
           <Button
             variant='contained'
             onClick={() => {
-              engine.monitoring.keepLevel(kept);
+              engine.voiceLevel.keep(kept);
               close();
             }}
           >
-            {t('pages.project.audioSettings.monitoring.calibrate.keep')}
+            {t('pages.project.audioSettings.voiceLevel.keep')}
           </Button>
         )}
       </DialogActions>

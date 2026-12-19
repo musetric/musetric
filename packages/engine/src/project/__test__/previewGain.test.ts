@@ -16,7 +16,7 @@ it('previews the voice with the gain its take is recorded with', async () => {
   vi.stubGlobal('document', new EventTarget());
   const store = createStore({
     ...initialEngineState,
-    recordingGain: 2,
+    voiceLevel: { gainDb: 20, set: true, songReachesMicrophone: false },
     transport: { ...initialEngineState.transport, recording: true },
   });
   const project = createEngineProject({
@@ -44,7 +44,7 @@ it('previews the voice with the gain its take is recorded with', async () => {
     sampleRate: 48_000,
     samples,
   });
-  expect((await sent).samples).toEqual(new Float32Array([0.5, -1]));
+  expect((await sent).samples).toEqual(new Float32Array([2.5, -5]));
   expect(samples).toEqual(new Float32Array([0.25, -0.5]));
   port1.close();
 });

@@ -29,7 +29,8 @@
     "measure:plays": "node ./scripts/measure.ts plays",
     "measure:load": "node ./scripts/measure.ts load",
     "measure:answers": "node ./scripts/measure.ts answers",
-    "measure:monitor": "node ./scripts/measure.ts monitor"
+    "measure:monitor": "node ./scripts/measure.ts monitor",
+    "measure:voice": "node ./scripts/measure.ts voice"
   },
   "devDependencies": {
     "@musetric/api": "workspace:*",

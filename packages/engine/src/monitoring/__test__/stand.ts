@@ -1,4 +1,3 @@
-import { type AudioDevice } from '@musetric/audio/recording';
 import { expect, vi } from 'vitest';
 import {
   type EngineAudioSession,
@@ -8,7 +7,6 @@ import { createStore } from '../../common/store.js';
 import { initialEngineState } from '../../ownState.js';
 import { createEngineMonitoring } from '../index.js';
 import {
-  type MeasuredVoice,
   type MonitoringBridge,
   type MonitoringChange,
   type MonitoringOpening,
@@ -17,34 +15,13 @@ import {
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
 
-export const storageKey = 'musetric.monitoring.voiceLevelByInput';
-
-export const sung = (loudnessDb: number, sungSeconds = 8): MeasuredVoice => ({
-  loudnessDb,
-  truePeakDb: loudnessDb + 12,
-  sungSeconds,
-  heardSeconds: 8,
-  lostFrames: 0,
-});
-
-export const microphone = (deviceId: string): AudioDevice => ({
-  deviceId,
-  groupId: deviceId,
-  kind: 'audioinput',
-  label: deviceId,
-});
-
-export const openStand = (stored?: string) => {
+export const openStand = () => {
   const storage = new Map<string, string>();
-  if (stored !== undefined) {
-    storage.set(storageKey, stored);
-  }
   vi.stubGlobal('localStorage', {
     getItem: storage.get.bind(storage),
     setItem: storage.set.bind(storage),
   });
   const store = createStore(initialEngineState);
-  let measured = sung(-33);
   const listeners = new Set<(change: MonitoringChange) => void>();
   const engineOpened = new Set<() => void>();
   const answers: PromiseWithResolvers<MonitoringOpening>[] = [];
@@ -69,14 +46,6 @@ export const openStand = (stored?: string) => {
     setMonitorReverb: async (level) => {
       calls.push(`reverb ${level}`);
       return Promise.resolve();
-    },
-    startVoiceLoudness: async () => {
-      calls.push('listen');
-      return Promise.resolve();
-    },
-    finishVoiceLoudness: async () => {
-      calls.push('measure');
-      return Promise.resolve(measured);
     },
     listenMonitoring: (listener) => {
       listeners.add(listener);
@@ -117,9 +86,6 @@ export const openStand = (stored?: string) => {
       listener();
     }
   };
-  const sing = (voice: MeasuredVoice) => {
-    measured = voice;
-  };
   return {
     store,
     monitoring,
@@ -129,7 +95,6 @@ export const openStand = (stored?: string) => {
     calls,
     phones,
     storage,
-    sing,
   };
 };
 

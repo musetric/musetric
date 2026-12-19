@@ -28,7 +28,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 114;
+const STAGES: usize = 115;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 const LAST_CLOCKS: usize = 6;
 const LONGEST_STALL_AFTER_CLOSING: Duration = Duration::from_secs(1);

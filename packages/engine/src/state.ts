@@ -105,6 +105,12 @@ export type MonitoringRefusal =
 
 export type MonitoringUnavailable = 'needsApp' | 'notOnComputer';
 
+export type VoiceLevelState = {
+  gainDb: number;
+  set: boolean;
+  songReachesMicrophone: boolean;
+};
+
 export type MonitoringState =
   | { status: 'unavailable'; reason: MonitoringUnavailable }
   | { status: 'off' | 'opening' | 'lost' }
@@ -157,11 +163,10 @@ export type EngineState = {
   microphoneAccessBoxOpen: boolean;
   microphonePreparing: boolean;
   inputLevel: number;
-  recordingGain: number;
+  voiceLevel: VoiceLevelState;
   monitoring: MonitoringState;
-  monitorLevel: number;
-  monitorBalance: number;
-  monitorCalibrated: boolean;
+  monitorBoostDb: number;
+  monitorPercent: number;
   monitorReverb: number;
   trackVolumes: Record<StemType, number> & {
     recording: number;

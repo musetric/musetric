@@ -32,6 +32,7 @@ pub mod take;
 mod tap;
 #[cfg(feature = "measure")]
 mod times;
+pub mod voice_level;
 #[cfg(target_os = "windows")]
 mod wasapi;
 #[cfg(target_os = "windows")]

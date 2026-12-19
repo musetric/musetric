@@ -1,11 +1,14 @@
 use musetric_native_engine::{
     calibration::{Notice, Outcome, Peak, Verdict},
     native::Native,
+    voice_level::VoiceHeard,
 };
+use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::Engine;
+use crate::blocking::blocking;
 
 const fn name_verdict(verdict: Verdict) -> &'static str {
     Verdict::NAMES[verdict.code()]
@@ -101,4 +104,53 @@ pub(super) fn calibrate<R: Runtime>(
 #[tauri::command]
 pub(super) fn stop_calibration<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     app.state::<Engine>().with(Native::stop_calibration)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct HeardVoice {
+    floor_db: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    loudness_db: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    over_floor_db: Option<f64>,
+    sung_seconds: f64,
+    singing_seconds: f64,
+    lost_seconds: f64,
+}
+
+#[tauri::command]
+pub(super) fn start_voice_level<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    app.state::<Engine>().with(Native::start_voice_level)
+}
+
+#[tauri::command]
+pub(super) fn sing_voice_level<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    app.state::<Engine>().with(Native::sing_voice_level)
+}
+
+#[tauri::command]
+pub(super) async fn finish_voice_level<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<HeardVoice, String> {
+    let finish = app.state::<Engine>().with(Native::finish_voice_level)?;
+    blocking(move || {
+        let VoiceHeard {
+            floor_db,
+            loudness_db,
+            over_floor_db,
+            sung_seconds,
+            singing_seconds,
+            lost_seconds,
+        } = finish.wait()?;
+        Ok(HeardVoice {
+            floor_db,
+            loudness_db,
+            over_floor_db,
+            sung_seconds,
+            singing_seconds,
+            lost_seconds,
+        })
+    })
+    .await
 }

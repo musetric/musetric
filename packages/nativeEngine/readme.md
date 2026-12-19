@@ -121,9 +121,8 @@ the capture's, so the take reads what it read without it:
   50 ms, within 0.1 dB some 200 ms after a cut of 6 dB; under full scale nothing
   changes, the song alone included.
 - `MonitorOptions::curve` takes a `microphone::MicrophoneCurve` of dsp, the curve
-  of a phone's model that the take of its built-in microphone passes, and none of
-  that take's gain or dynamics: the monitor runs it on each sample it stores, so the
-  voice is heard and measured through it.
+  of a phone's model that the take of its built-in microphone passes: the monitor
+  runs it on each sample it stores, so the voice is heard through it.
 - While `MonitorWatch::listen` is on, each sample the monitor stores, after its
   curve and before its level and its reverb, also goes to a ring of 0.5 s that `take_listened` empties,
   and those that found no room are counted.
@@ -434,6 +433,13 @@ messenger does the rest:
 
 - `Native::watch_input_level` tells the page the level of every 1024 frames, and one
   zero when the microphone is gone.
+- `Native::start_voice_level`, `sing_voice_level` and `finish_voice_level` measure
+  the singer's voice level ([#1886](https://github.com/musetric/musetric/issues/1886))
+  by the `voice_level::VoiceLevelMeter` of [`musetric-dsp`](../dsp/readme.md),
+  which the browser's worklet runs too: the start needs an open microphone and hears
+  the room until the mark of the singing, a quantum that did not reach the messenger
+  counts as lost, and the finish answers within 2 s what the meter heard, or why it
+  heard nothing. A calibration and the measure hear the same quanta side by side.
 - `Native::calibrate` runs the `calibration::Session` of
   [`musetric-dsp`](../dsp/readme.md), which the browser's worklet runs, and tells the
   page each `Notice`. It needs an open microphone and begins with the first quantum
@@ -855,9 +861,9 @@ Then it follows the voice every 20 ms:
   is told once to `request.lost`, and monitoring ends.
 - A thread of monitoring that panics still mutes the voice, gives its monitor back,
   so its input closes, and tells `request.lost`.
-- `set_level` takes a level from 0 to 64 (+36 dB) and refuses any other, since a
-  phone's microphone hears normal singing 30 to 42 dB under full scale and the
-  singer may set the voice up to twice the level of 32 a measure gives at most,
+- `set_level` takes a level from 0 to 4096 (+72 dB) and refuses any other, since the
+  level is the take's gain, up to +45 dB, raised by the headphones' boost, up to
+  +18 dB, and by the mix's knob, up to twice,
   `set_reverb` the level of the reverb, from 0 to 1, and `close` takes the monitor
   back and closes its input. An output that rests stays open while monitoring runs,
   except while the voice waits muted by its route and `request.current`, the kind of
@@ -867,13 +873,6 @@ Then it follows the voice every 20 ms:
   as above. iOS gives `current` from the audio session's route, since there an output
   that runs makes the system show the song as playing
   ([#1849](https://github.com/musetric/musetric/issues/1849)); Android gives none.
-- `start_listening`, refused while no monitoring runs, begins to measure the voice
-  from the microphone, after the curve of its phone and before its level and its
-  reverb, and `finish_listening`
-  answers a `VoiceLoudness`: its integrated loudness and true peak by the meter of
-  dsp that sets every song to -14 LUFS, the voice on both channels as it is heard,
-  the seconds heard, those of 100 ms blocks over -50 dBFS, which count as sung, and
-  the frames the ring had no room for. The thread empties the ring every 20 ms.
 
 A platform implements `monitoring::FastInput` for it, which `lib.rs` names
 `SystemFastInput`: on Android an AAudio input of low latency, exclusive if the
@@ -943,8 +942,7 @@ any other as another kind.
   against a simulated microphone: it is heard one call and the cushion late at calls
   of 96 to 5664 frames, at its level on both channels, beside a song as both are
   while they fit under full scale, and with the song under full scale at the voice's
-  own level against it when they do not, hands what it hears to the meter of a song's
-  loudness unchanged, plays and measures a phone's built-in microphone through the
+  own level against it when they do not, plays and measures a phone's built-in microphone through the
   curve of its take, the very samples of a quiet take that its dynamics leave alone,
   rings on after the voice at a reverb of 1, also one set while
   the engine failed, and not at 0,
@@ -962,7 +960,8 @@ any other as another kind.
   on the page, a try of a loop that is whole, plays from memory and goes when the page
   lists it no more, and a calibration that finds how far behind the song the microphone
   hears it, also once an output became slower while no take ran, and one that fails
-  when that happens during it. Monitoring there, against a fake fast input:
+  when that happens during it, and a measure of the voice level on the microphone of
+  a take with no monitoring, refused while no microphone is open. Monitoring there, against a fake fast input:
   headphones play the voice and tell its delay, a voice opened on any other output
   waits muted with no input open, tells each new kind of output and is heard once
   headphones come, and an input that cannot open then is told, a voice later than
@@ -977,5 +976,5 @@ any other as another kind.
   again is muted until its delay is known and heard once it is, one opened again
   more than 10 times in a minute ends monitoring, a thread that panics mutes the
   voice and tells it, an input that cannot come back is told once, the tail of the
-  reverb is muted with the voice on a new output, and a level outside 0 to 64 or a
+  reverb is muted with the voice on a new output, and a level outside 0 to 4096 or a
   reverb outside 0 to 1 is refused.

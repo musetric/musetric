@@ -13,10 +13,10 @@ import {
 } from '../audioSession/engineAudioSession.js';
 import { type Store } from '../common/store.js';
 import { type EngineState } from '../state.js';
+import { meterLevelOf } from '../voiceLevel/level.js';
 import { type CalibrationAudio } from './audio.js';
 import { applyInputLatencyEstimate } from './estimate.js';
 
-const meterScale = 8;
 const reopenTrialMs = 10_000;
 
 export type CalibrationPreviewOptions = {
@@ -66,7 +66,7 @@ export const createCalibrationPreview = (
 
     const showLevel = (level: number) => {
       store.update((draft) => {
-        draft.inputLevel = Math.min(1, level * meterScale);
+        draft.inputLevel = meterLevelOf(level, draft.voiceLevel.gainDb);
       });
     };
 

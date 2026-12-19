@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use musetric_dsp::microphone::{AndroidBuiltInMicrophone, MicrophoneCurve};
+use musetric_dsp::microphone::MicrophoneCurve;
 
 use crate::{
     calibration::ListenOrder,
@@ -390,7 +390,7 @@ impl InputThread {
             reader: Box::new(reader),
             run,
             latency_frames,
-            phone: model.map(AndroidBuiltInMicrophone::new),
+            phone: model.map(MicrophoneCurve::new),
         });
         let mut data = self.data.lock().map_err(|_| POISONED)?;
         data.control

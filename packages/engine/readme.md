@@ -107,11 +107,11 @@ its worker or worklet.
   engines only the one on Windows chooses the output. The frontend asks
   these, never the platform, and reads no object of the browser.
 - **The voice in the headphones**: `engine.monitoring` opens and closes the
-  user's own voice, sets its level and the level of its reverb, and keeps
-  `monitoring` of `EngineState` (unavailable with its reason, off, opening, heard
-  with its delay, muted or refused with the kind of the refusal, lost),
-  `monitorLevel` and `monitorReverb`. Only the native engine on Android and iOS
-  monitors ([#1496](https://github.com/musetric/musetric/issues/1496),
+  user's own voice, sets the boost of the headphones, the mix's knob and the level
+  of its reverb, and keeps `monitoring` of `EngineState` (unavailable with its
+  reason, off, opening, heard with its delay, muted or refused with the kind of the
+  refusal, lost), `monitorBoostDb`, `monitorPercent` and `monitorReverb`. Only the
+  native engine on Android and iOS monitors ([#1496](https://github.com/musetric/musetric/issues/1496),
   [#1497](https://github.com/musetric/musetric/issues/1497)); another engine
   answers `supports('monitoring')` with no, and its `monitoring` says why: the
   voice needs the Android or iOS app, or the app runs on a computer, where it
@@ -131,22 +131,28 @@ its worker or worklet.
   at level zero while a calibration runs. It tells the engine the phone that the
   native input prepares, so the voice of a phone's built-in microphone passes the
   curve of its model, as its take does. Its reverb starts off, for the singer to
-  turn on.
-- **The level of the voice** (`monitoring/voiceLevel.ts`) is one constant gain for
-  each microphone, so the singing keeps its own dynamics: `localStorage`
-  `musetric.monitoring.voiceLevelByInput` keeps, by the input's key, the gain the
-  step of the page found (`monitorBalance`), the level the user set against it
-  (`monitorLevel`, from 0 to twice the balance, which `mostVoicePercent` of 200
-  keeps) and whether the step ran (`monitorCalibrated`). A
-  microphone never measured, or one whose entry is broken, gets 8; a change of the
-  input restores its own. `startLevelMeasure` and `finishLevelMeasure` measure the
-  voice from the microphone, after the curve of a phone's built-in microphone and
-  before its level and its reverb, by the meter that
-  sets every song to -14 LUFS, and answer the level that puts the voice 9 dB over
-  the song. Less than 3 s of singing is refused and keeps nothing; a level over 32
-  is answered as wanted beside the 32 that is given, never cut in silence.
-  `keepLevel` keeps it as the microphone's balance. `isMonitoring` tells whether
-  the voice is on: opening, heard or muted.
+  turn on. `isMonitoring` tells whether the voice is on: opening, heard or muted.
+- **The voice level** (`voiceLevel/`,
+  [#1886](https://github.com/musetric/musetric/issues/1886)) is one gain for each
+  microphone, found once by singing, so the singing keeps its own dynamics:
+  `engine.voiceLevel` keeps `voiceLevel` of `EngineState`, the gain in dB of the
+  microphone the user chose, whether it was set, and `songReachesMicrophone`, a
+  built-in speaker with a built-in microphone, where the step is refused: the one
+  check that cancelling the song in the microphone would lift. `localStorage`
+  `musetric.voiceLevel.byInput` keeps the gain by the input's key; a microphone
+  never set gets 0 dB, or +25 dB when the phone names it its own, and an entry of
+  the earlier step of the headphones, `musetric.monitoring.voiceLevelByInput`, is
+  carried over once as the gain it measured, then removed. `listen` opens the
+  microphone and the measure of the engine, in a worklet of the capture module or
+  on the native engine's messenger; its `sing` marks where the singing begins
+  after the room, and its `finish` answers the gain that puts the sung blocks at
+  -16.5 LUFS, within -20 to +45 dB, beside the gain wanted and how far the voice
+  stood over the room; less than 3 s sung is answered short. `keep` keeps a gain
+  for the chosen microphone. The take is recorded at it, the preview of a take and
+  the input level of the audio settings show it, and the voice in the headphones
+  plays at it, raised by the boost that `musetric.monitoring.voiceGain` keeps,
+  +6 dB at first and up to +18 dB, and by the mix's knob, 100 % at first and up to
+  200 %.
 
 ## The protocol
 

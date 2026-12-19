@@ -6,6 +6,7 @@ import { createNativeBridge } from './bridge.js';
 import { createNativeCalibration } from './calibration.js';
 import { createNativeEngineAudioSession } from './microphone.js';
 import { createNativeOutputClock } from './outputClock.js';
+import { createNativeVoiceLevel } from './voiceLevel.js';
 
 export const createNativeEngineParts = (
   sampleRate: number,
@@ -27,6 +28,7 @@ export const createNativeEngineParts = (
     hearThroughEngine: (system, listeners) =>
       createNativeEngineAudioSession(system, bridge, sampleRate, listeners),
     createCalibration: () => createNativeCalibration(bridge),
+    createVoiceLevel: () => createNativeVoiceLevel(),
     monitoring: readDesktopSystem() === undefined ? bridge : 'notOnComputer',
     requestTarget: (target) => {
       bridge.target(target.frameIndex, target.loop).catch((error: unknown) => {

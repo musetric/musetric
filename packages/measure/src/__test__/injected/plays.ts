@@ -1,6 +1,6 @@
 import { isPlaying } from '@musetric/engine';
 import { type MeasureCalls } from '../calls.js';
-import { findPlayButton, tapAt } from './controls.js';
+import { findPlayButton, tapAt, tapClicked } from './controls.js';
 import { type PageHooks } from './hooks.js';
 import { type InputBridge } from './input.js';
 import { setOutput } from './output.js';
@@ -8,22 +8,6 @@ import { type ProtocolTraffic, watchProtocol } from './protocol.js';
 import { epochNow, wait } from './samples.js';
 
 const moveTimeoutMs = 5000;
-
-const watchClick = (button: Element) => {
-  const clicked = Promise.withResolvers<number>();
-  const listener = (event: Event) => {
-    if (event.target instanceof Node && button.contains(event.target)) {
-      clicked.resolve(epochNow());
-    }
-  };
-  document.addEventListener('click', listener, { capture: true });
-  return {
-    clicked: clicked.promise,
-    stop: () => {
-      document.removeEventListener('click', listener, { capture: true });
-    },
-  };
-};
 
 const waitForMove = async (
   position: PageHooks['engine']['position'],
@@ -100,20 +84,14 @@ export const createPlayRuns = (
             moment.playingAt ??= epochNow();
           }
         });
-        const button = findPlayButton();
-        const click = watchClick(button);
-        const tapped = input(tapAt(button));
-        moment.clickedAt = await Promise.race([
-          click.clicked,
-          tapped.then(() => undefined),
-        ]);
-        click.stop();
+        const tap = await tapClicked(input, findPlayButton());
+        moment.clickedAt = tap.clickedAt;
         if (moment.clickedAt !== undefined) {
           moment.gapMs = moment.clickedAt - stoppedAt;
           moment.movedAt = await waitForMove(engine.position, from);
         }
         playing();
-        await tapped;
+        await tap.tapped;
         await wait(options.playSeconds * 1000);
         await stop();
       }

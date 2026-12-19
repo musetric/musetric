@@ -5,7 +5,7 @@ use std::{
 
 use musetric_dsp::{
     calibration::{CLICK_COUNT, Clicks, Session, seconds},
-    microphone::AndroidBuiltInMicrophone,
+    microphone::MicrophoneCurve,
     render::{CHANNELS, QUANTUM},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -18,6 +18,7 @@ use crate::{
     output::SAMPLE_RATE,
     pages::Data,
     tap::{InputTap, Tapping},
+    voice_level::{VoiceListening, VoiceOrder, answer_unasked},
 };
 
 const HEARD_QUANTA: usize = 512;
@@ -122,6 +123,7 @@ pub(crate) enum ListenOrder {
     Stop,
     TapInput(bool),
     Microphone { phone: Option<String> },
+    Voice(VoiceOrder),
 }
 
 #[derive(Default)]
@@ -197,10 +199,11 @@ pub(crate) struct Listener {
     heard: Option<Consumer<Heard>>,
     level: Option<Level>,
     calibrating: Option<Calibrating>,
+    voice: Option<VoiceListening>,
     tapped: bool,
     tap: Option<InputTap>,
     phone: Option<String>,
-    processing: Option<AndroidBuiltInMicrophone>,
+    processing: Option<MicrophoneCurve>,
 }
 
 impl Listener {
@@ -216,6 +219,7 @@ impl Listener {
             heard: None,
             level: None,
             calibrating: None,
+            voice: None,
             tapped: false,
             tap: None,
             phone: None,
@@ -233,6 +237,10 @@ impl Listener {
         while let Ok(order) = self.orders.try_recv() {
             self.follow(order);
         }
+        self.take_heard();
+    }
+
+    fn take_heard(&mut self) {
         while let Some(heard) = self.heard.as_mut().and_then(|ring| ring.pop().ok()) {
             self.hear(&heard);
         }
@@ -277,11 +285,36 @@ impl Listener {
                 self.phone = phone;
                 self.begin_processing();
             }
+            ListenOrder::Voice(voice) => self.follow_voice(voice),
+        }
+    }
+
+    fn follow_voice(&mut self, order: VoiceOrder) {
+        match order {
+            VoiceOrder::Start => self.voice = Some(VoiceListening::start()),
+            VoiceOrder::Sing => {
+                if let Some(voice) = &mut self.voice {
+                    voice.sing();
+                }
+                return;
+            }
+            VoiceOrder::Finish(answer) => {
+                self.take_heard();
+                match self.voice.take() {
+                    Some(voice) => {
+                        answer.try_send(voice.finish()).ok();
+                    }
+                    None => answer_unasked(&answer),
+                }
+            }
+        }
+        if self.calibrating.is_none() {
+            self.listen();
         }
     }
 
     fn begin_processing(&mut self) {
-        self.processing = self.phone.as_deref().map(AndroidBuiltInMicrophone::new);
+        self.processing = self.phone.as_deref().map(MicrophoneCurve::new);
     }
 
     fn stop(&mut self) {
@@ -294,6 +327,9 @@ impl Listener {
         let level = self.level.as_mut();
         if let Some(found) = level.and_then(|known| known.hear(heard.samples.as_ref())) {
             self.page.input_level(found);
+        }
+        if let Some(voice) = &mut self.voice {
+            voice.hear(heard.at, heard.samples.as_ref());
         }
         let calibrating = self.calibrating.as_mut();
         if calibrating.is_some_and(|running| running.hear(heard, &*self.page)) {
@@ -315,11 +351,14 @@ impl Listener {
         self.heard = None;
         let tapping = self.open_tap();
         let tapped = tapping.is_some();
-        let listening = (self.level.is_some() || clicks.is_some() || tapped).then(|| {
-            let (listening, heard) = Listening::new(clicks, tapping);
-            self.heard = Some(heard);
-            Box::new(listening)
-        });
+        let listening =
+            (self.level.is_some() || self.voice.is_some() || clicks.is_some() || tapped).then(
+                || {
+                    let (listening, heard) = Listening::new(clicks, tapping);
+                    self.heard = Some(heard);
+                    Box::new(listening)
+                },
+            );
         let installed = self
             .data
             .lock()

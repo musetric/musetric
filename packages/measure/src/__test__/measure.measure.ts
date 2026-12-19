@@ -13,6 +13,7 @@ import { runSeek } from './driver/measureSeek.js';
 import { runSound } from './driver/measureSound.js';
 import { runTiming } from './driver/measureTiming.js';
 import { runTries } from './driver/measureTries.js';
+import { runVoice } from './driver/measureVoice.js';
 import { type MeasureCommand, type MeasureRequest } from './driver/session.js';
 
 declare module 'vitest' {
@@ -40,6 +41,7 @@ const commands: Record<
   load: runLoad,
   answers: runAnswers,
   monitor: runMonitor,
+  voice: runVoice,
 };
 
 it('runs the measure command', async () => {

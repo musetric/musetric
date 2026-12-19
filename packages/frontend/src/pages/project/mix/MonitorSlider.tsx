@@ -6,12 +6,9 @@ import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { MixBar } from './MixBar.js';
 
-const balancePercent = 100;
-
 export const MonitorSlider: FC = () => {
   const { t } = useTranslation();
-  const level = useEngineStore((state) => state.monitorLevel);
-  const balance = useEngineStore((state) => state.monitorBalance);
+  const percent = useEngineStore((state) => state.monitorPercent);
   const label = t('pages.project.mix.monitor');
 
   return (
@@ -22,11 +19,11 @@ export const MonitorSlider: FC = () => {
         </Typography>
       }
       label={label}
-      percent={Math.round((level / balance) * balancePercent)}
+      percent={Math.round(percent)}
       mostPercent={mostVoicePercent}
       warnsAboveMiddle
-      onChange={(percent) => {
-        engine.monitoring.setLevel((balance * percent) / balancePercent);
+      onChange={(next) => {
+        engine.monitoring.setPercent(next);
       }}
     />
   );

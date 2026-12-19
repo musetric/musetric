@@ -126,22 +126,53 @@ describe('the voice in the headphones', () => {
 
   it('opens the voice silent during a calibration', async () => {
     const stand = openStand();
-    stand.monitoring.setLevel(0.8);
+    stand.store.update((state) => {
+      state.voiceLevel.gainDb = -6;
+    });
+    stand.monitoring.setPercent(80);
     stand.store.update((state) => {
       state.calibrating = true;
     });
     const opened = stand.monitoring.open();
     await stand.answer(0, heard);
     await opened;
-    stand.monitoring.setLevel(0.6);
+    stand.monitoring.setPercent(60);
     stand.store.update((state) => {
       state.calibrating = false;
     });
     expect(stand.calls.filter((call) => call.startsWith('level'))).toEqual([
-      'level 0.8',
-      'level 0',
       'level 0',
       'level 0.6',
     ]);
+  });
+
+  it('plays the voice at the level of its take, raised by the boost and the mix', async () => {
+    const stand = openStand();
+    stand.store.update((state) => {
+      state.voiceLevel.gainDb = 14;
+    });
+    const opened = stand.monitoring.open();
+    await stand.answer(0, heard);
+    await opened;
+    stand.monitoring.setBoost(0);
+    stand.monitoring.setPercent(50);
+    stand.store.update((state) => {
+      state.voiceLevel.gainDb = 20;
+    });
+    const levels = stand.calls
+      .filter((call) => call.startsWith('level'))
+      .map((call) => Number(call.slice('level '.length)));
+    expect(levels).toEqual([
+      expect.closeTo(10, 6),
+      expect.closeTo(5.012, 3),
+      expect.closeTo(2.506, 3),
+      expect.closeTo(5, 6),
+    ]);
+    expect(
+      JSON.parse(stand.storage.get('musetric.monitoring.voiceGain') ?? ''),
+    ).toEqual({
+      boostDb: 0,
+      percent: 50,
+    });
   });
 });

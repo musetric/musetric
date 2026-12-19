@@ -316,8 +316,9 @@ fn raised_by_a_phone<const N: usize>(built_in: &str) -> f64 {
 }
 
 #[test]
-fn processes_the_microphone_built_into_a_phone() {
-    assert!(raised_by_a_phone::<10>("7") > 10.0, "its gain is applied");
+fn adds_no_gain_to_the_microphone_built_into_a_phone() {
+    let raised = raised_by_a_phone::<10>("7");
+    assert!((0.5..1.0).contains(&raised), "raised {raised} times");
 }
 
 #[test]
@@ -376,7 +377,10 @@ fn taps_the_input_of_a_phone_as_its_take_hears_it() {
     }
     let settled = &take[24_000..];
     let loudest = settled.iter().map(|(_, sample)| sample.abs());
-    assert!(loudest.fold(0.0, f32::max) > 0.2, "the phone raises it");
+    assert!(
+        loudest.fold(0.0, f32::max) > 0.02,
+        "the take hears the singing"
+    );
     let shifts = (-200..=200).map(|step| f64::from(step) * 0.1);
     let apart = shifts.map(|shift| difference(settled, &preview, shift));
     let least = apart.fold(f64::INFINITY, f64::min);

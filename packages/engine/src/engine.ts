@@ -53,9 +53,17 @@ import {
   type MonitoringUnavailable,
 } from './state.js';
 import { createEngineView, type EngineView } from './view.js';
+import {
+  createEngineVoiceLevel,
+  type EngineVoiceLevel,
+} from './voiceLevel/index.js';
 import { createEngineWaveform, type EngineWaveform } from './waveform/index.js';
 
 const androidOutputBufferSeconds = 0.02;
+
+const whenRecording = <T>(recording: boolean, create: () => T) =>
+  recording ? create() : undefined;
+
 const measure = import.meta.env.frontendMeasure === 'true';
 
 const createAudioContext = () =>
@@ -101,6 +109,7 @@ export type Engine = {
   calibration: EngineCalibration;
   microphoneAccess: EngineMicrophoneAccess;
   monitoring: EngineMonitoring;
+  voiceLevel: EngineVoiceLevel;
   project: EngineProject;
   spectrogram: EngineSpectrogram;
   waveform: EngineWaveform;
@@ -212,13 +221,20 @@ export const createEngine = (): Engine => {
       audioSession,
       monitoring: parts.monitoring,
     }),
+    voiceLevel: createEngineVoiceLevel({
+      store,
+      audioSession,
+      audio: whenRecording(features.recording, () =>
+        parts.createVoiceLevel(audioOutput),
+      ),
+    }),
     calibration: createEngineCalibration({
       engine: parts.kind,
       outputClockBasis: parts.outputClockBasis,
       sampleRate,
-      audio: features.recording
-        ? parts.createCalibration(audioOutput)
-        : undefined,
+      audio: whenRecording(features.recording, () =>
+        parts.createCalibration(audioOutput),
+      ),
       audioOutput,
       outputClock,
       audioSession,

@@ -25,6 +25,7 @@ pub mod resample;
 pub mod reverb;
 pub mod seam;
 pub mod stretch;
+pub mod voice_level;
 pub mod wav;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
