@@ -7,7 +7,7 @@ mod tests {
         capture::CaptureRing,
         decode::{DecodeRequest, Layout, decode},
         flac::FlacWriter,
-        microphone::AndroidBuiltInMicrophone,
+        microphone::MicrophoneCurve,
         page_mix::{LoopRange, PageShape},
         player::{Beats, Loop, Metronome, PlayRange, Player, PlayerCommandKind, Span, words},
         render::{Piece, QUANTUM, Quantum, Renderer, STEM_COUNT, Target},
@@ -481,7 +481,6 @@ mod tests {
         assert_eq!(digest(&read), "213c827b53e42289");
     }
 
-    const MICROPHONE_LIMIT: f32 = 0.891_1;
     const MICROPHONE_LEVELS: [f32; 4] = [0.002, 0.02, 0.2, 1.0];
 
     fn from_quiet_to_full() -> Vec<f32> {
@@ -495,19 +494,14 @@ mod tests {
     #[test]
     fn processes_a_built_in_microphone_to_the_same_samples_on_every_target() {
         let digests = ["SM-S928B", "MT2111", "Pixel 9"].map(|model| {
-            let mut microphone = AndroidBuiltInMicrophone::new(model);
+            let mut curve = MicrophoneCurve::new(model);
             let mut samples = from_quiet_to_full();
-            microphone.process(&mut samples);
-            assert!(
-                samples
-                    .iter()
-                    .all(|sample| sample.abs() <= MICROPHONE_LIMIT)
-            );
+            curve.process_all(&mut samples);
             digest(&samples)
         });
         assert_eq!(
             digests,
-            ["22e3bcd6ae71a48e", "286120cb7205badf", "f634e394e1282ef4"]
+            ["8adb32ece54fd30d", "84164728a591a2db", "b13eb7253d386cc2"]
         );
     }
 }

@@ -34,6 +34,7 @@ use crate::{
     remote::{Card, Follower, Remote},
     stream::{Choice, OutputThread},
     take::{Cut, END_LIMIT, Links, Recorder, TakeOrder, TakeStore},
+    voice_level::{VoiceFinish, VoiceOrder},
 };
 
 const POISONED: &str = "the native engine's state is poisoned";
@@ -353,6 +354,21 @@ impl Native {
 
     pub fn stop_calibration(&self) -> Result<(), String> {
         self.order_listening(ListenOrder::Stop)
+    }
+
+    pub fn start_voice_level(&self) -> Result<(), String> {
+        self.data(|control| control.require_microphone())?;
+        self.order_listening(ListenOrder::Voice(VoiceOrder::Start))
+    }
+
+    pub fn sing_voice_level(&self) -> Result<(), String> {
+        self.order_listening(ListenOrder::Voice(VoiceOrder::Sing))
+    }
+
+    pub fn finish_voice_level(&self) -> Result<VoiceFinish, String> {
+        let (answer, finish) = VoiceFinish::asked();
+        self.order_listening(ListenOrder::Voice(VoiceOrder::Finish(answer)))?;
+        Ok(finish)
     }
 
     pub fn tap_input(&self, tapped: bool) -> Result<(), String> {

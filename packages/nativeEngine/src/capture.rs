@@ -11,8 +11,7 @@ use std::{
 };
 
 use musetric_dsp::{
-    gap::silent_frames, microphone::AndroidBuiltInMicrophone, player::Input, render::QUANTUM,
-    seam::Seam,
+    gap::silent_frames, microphone::MicrophoneCurve, player::Input, render::QUANTUM, seam::Seam,
 };
 
 pub use self::clock::{CaptureClock, Captured, Moment};
@@ -84,7 +83,7 @@ pub struct CaptureOptions {
     pub reader: Box<dyn Reader>,
     pub run: Run,
     pub latency_frames: f64,
-    pub phone: Option<AndroidBuiltInMicrophone>,
+    pub phone: Option<MicrophoneCurve>,
 }
 
 #[must_use]
@@ -137,7 +136,7 @@ enum Reach {
 
 pub struct Capture {
     reader: Box<dyn Reader>,
-    phone: Option<AndroidBuiltInMicrophone>,
+    phone: Option<MicrophoneCurve>,
     shared: Arc<Shared>,
     link: Link,
     sections: VecDeque<Box<Section>>,
@@ -214,7 +213,7 @@ impl Capture {
 
     fn process_phone(&mut self) {
         if let Some(phone) = &mut self.phone {
-            phone.process(&mut self.quantum);
+            phone.process_all(&mut self.quantum);
         }
     }
 

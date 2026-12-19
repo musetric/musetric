@@ -300,3 +300,44 @@ fn tells_the_level_of_the_microphone_while_it_is_watched() {
     thread::sleep(Duration::from_millis(100));
     assert_eq!(held(&studio.page.levels).len(), last);
 }
+
+#[test]
+fn measures_the_voice_level_on_the_microphone_of_a_take_without_monitoring() {
+    let studio = Studio::<114>::open();
+    studio
+        .native
+        .start_voice_level()
+        .expect_err("no microphone is open");
+    studio.listen().expect("the microphone opens");
+    studio
+        .native
+        .start_voice_level()
+        .expect("the measure begins");
+    let room = STAGE[114].captured();
+    wait_for("the room", || {
+        (STAGE[114].captured() >= room + 24_000).then_some(())
+    });
+    studio
+        .native
+        .sing_voice_level()
+        .expect("the singing begins");
+    let singing = STAGE[114].captured();
+    wait_for("the singing", || {
+        (STAGE[114].captured() >= singing + 48_000).then_some(())
+    });
+    let heard = studio
+        .native
+        .finish_voice_level()
+        .expect("the engine runs")
+        .wait()
+        .expect("the voice is measured");
+    assert!(heard.singing_seconds >= 0.9, "{heard:?}");
+    assert!(heard.floor_db.is_finite(), "{heard:?}");
+    let unasked = studio
+        .native
+        .finish_voice_level()
+        .expect("the engine runs")
+        .wait()
+        .expect_err("the measure ended");
+    assert!(unasked.contains("not being measured"), "{unasked}");
+}

@@ -15,7 +15,7 @@ mod tests {
 
     use musetric_dsp::{
         join::FADE,
-        microphone::AndroidBuiltInMicrophone,
+        microphone::MicrophoneCurve,
         page_mix::PageShape,
         player::{Command, PlayerCommandKind, PlayerEventKind, words},
         render::{CHANNELS, QUANTUM, STEM_COUNT},
@@ -290,7 +290,7 @@ mod tests {
             reader: Box::new(Microphone(Arc::clone(device))),
             run: weather.stretch(0).run,
             latency_frames: ROUND_TRIP_FRAMES,
-            phone: weather.phone.then(|| AndroidBuiltInMicrophone::new(MODEL)),
+            phone: weather.phone.then(|| MicrophoneCurve::new(MODEL)),
         });
         engine
             .control
@@ -695,7 +695,7 @@ mod tests {
             samples.map(|sample| *sample as f32).collect::<Vec<_>>()
         });
         let mut expected = plain.clone();
-        AndroidBuiltInMicrophone::new(MODEL).process(&mut expected);
+        MicrophoneCurve::new(MODEL).process_all(&mut expected);
         assert_ne!(plain, processed);
         let unfaded = expected.len() - FADE;
         assert_eq!(expected[..unfaded], processed[..unfaded]);

@@ -18,8 +18,7 @@ mod tests {
     };
 
     use musetric_dsp::{
-        loudness::LoudnessMeter,
-        microphone::{AndroidBuiltInMicrophone, MicrophoneCurve},
+        microphone::MicrophoneCurve,
         page_mix::PageShape,
         player::{Command, PlayerCommandKind},
         render::{CHANNELS, STEM_COUNT},
@@ -29,7 +28,6 @@ mod tests {
         Callback, Engine,
         capture::{Read, Reader, Run},
         monitor::{Monitor, MonitorCounts, MonitorOptions, MonitorWatch, monitor},
-        monitoring::Listening,
         open,
     };
 
@@ -279,16 +277,6 @@ mod tests {
             song.extend_from_slice(&call);
         }
         song
-    }
-
-    fn loudness_of(samples: impl Iterator<Item = f32>) -> f64 {
-        let mut meter = LoudnessMeter::create(RATE).expect("the meter opens");
-        let pairs: Vec<f32> = samples.flat_map(|sample| [sample, sample]).collect();
-        meter.push(&pairs);
-        meter
-            .finish()
-            .expect("the sound is measured")
-            .integrated_loudness_db
     }
 
     fn loudest(samples: &[f32]) -> f32 {
@@ -655,43 +643,6 @@ mod tests {
     }
 
     #[test]
-    fn hands_what_it_hears_to_the_meter_of_a_songs_loudness() {
-        let mut stand = Stand::open(
-            Weather {
-                sound: Sound::Sine,
-                broken: 96_000..i64::MAX,
-                ..Weather::fair(96)
-            },
-            192,
-            96,
-        );
-        let mut listening = Listening::new().expect("the meter opens");
-        stand.watch.listen(true);
-        for step in 1..=30 {
-            stand.play(f64::from(step) * 0.1);
-            let lost = stand.watch.take_listened(|samples| listening.hear(samples));
-            listening.lose(lost);
-        }
-        let measured = listening.finish().expect("the voice is measured");
-        let heard = (measured.heard_seconds * f64::from(RATE)).round() as i64;
-        let expected = loudness_of((0..heard).map(|frame| {
-            if frame < 96_000 {
-                Sound::Sine.at(frame)
-            } else {
-                0.0
-            }
-        }));
-        assert!(
-            (measured.loudness_db - expected).abs() < 1e-6,
-            "the voice measured {} LUFS, not {expected}",
-            measured.loudness_db
-        );
-        assert!((measured.sung_seconds - 2.0).abs() < 1e-9, "{measured:?}");
-        assert!((measured.heard_seconds - 3.0).abs() < 0.01, "{measured:?}");
-        assert_eq!(measured.lost_frames, 0);
-    }
-
-    #[test]
     fn plays_and_measures_a_built_in_microphone_through_the_curve_of_its_take() {
         let mut stand = Stand::open(
             Weather {
@@ -717,7 +668,10 @@ mod tests {
             .map(|frame| Sound::Bright.at(frame as i64))
             .collect();
         let mut take = raw.clone();
-        AndroidBuiltInMicrophone::new(MODEL).process(&mut take);
+        MicrophoneCurve::new(MODEL).process_all(&mut take);
+        for sample in &mut take {
+            *sample *= TAKE_GAIN;
+        }
         for (heard, recorded) in zip(&listened, &take) {
             assert!(
                 (heard * TAKE_GAIN - recorded).abs() < 1e-6,

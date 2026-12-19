@@ -11,7 +11,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-mod loudness;
 #[cfg(feature = "measure")]
 mod stall;
 
@@ -33,10 +32,8 @@ use crate::{
 #[cfg(feature = "measure")]
 use crate::monitor::VoiceLevels;
 
-pub use loudness::{Listening, VoiceLoudness};
-
 const PERIOD: Duration = Duration::from_millis(20);
-const MOST_LEVEL: f32 = 64.0;
+const MOST_LEVEL: f32 = 4_096.0;
 const PATIENCE: Duration = Duration::from_secs(3);
 const ROUTE_PERIOD: Duration = Duration::from_millis(100);
 const SETTLE: Duration = Duration::from_millis(150);
@@ -56,8 +53,8 @@ const POISONED: &str = "the native engine's state is poisoned";
 const CLOSED: &str = "monitoring was closed while it opened";
 const BROKEN: &str = "the thread of monitoring failed";
 const SILENT: &str = "the output does not play, and the voice has nowhere to go";
+#[cfg(feature = "measure")]
 const UNHEARD: &str = "the voice is not heard, so there is nothing to measure";
-const UNASKED: &str = "no measuring of the voice began";
 const UNPROBED: &str = "the output did not play the probe of the loop through the microphone";
 const INTERRUPTED: &str = "the sound broke off under every probe of the loop";
 const UNTIMED: &str =
@@ -282,7 +279,6 @@ pub struct Monitoring {
     shared: Arc<Shared>,
     asked: Arc<Asked>,
     state: Arc<Mutex<MonitoringState>>,
-    listening: Arc<Mutex<Option<Listening>>>,
     worker: Worker,
     #[cfg(feature = "measure")]
     simulated: Simulated,
@@ -295,7 +291,6 @@ impl Monitoring {
             shared,
             asked: Arc::new(Asked::new()),
             state: Arc::default(),
-            listening: Arc::default(),
             worker: Worker::default(),
             #[cfg(feature = "measure")]
             simulated: Simulated::default(),
@@ -331,7 +326,6 @@ impl Monitoring {
         let shared = Arc::clone(&self.shared);
         let asked = Arc::clone(&self.asked);
         let state = Arc::clone(&self.state);
-        let listening = Arc::clone(&self.listening);
         #[cfg(feature = "measure")]
         let simulated = self.simulated.clone();
         self.worker
@@ -342,7 +336,6 @@ impl Monitoring {
                     shared,
                     asked,
                     state,
-                    listening,
                     closing,
                     report,
                     #[cfg(feature = "measure")]
@@ -377,20 +370,6 @@ impl Monitoring {
             .map_err(|refused| refused.to_string())?;
         self.asked.reverb.store(level.to_bits(), Ordering::Release);
         Ok(())
-    }
-
-    pub fn start_listening(&self) -> Result<(), String> {
-        if !self.shared.monitoring.load(Ordering::Acquire) {
-            return Err(UNHEARD.to_owned());
-        }
-        let listening = Listening::new()?;
-        *self.listening.lock().map_err(|_| POISONED)? = Some(listening);
-        Ok(())
-    }
-
-    pub fn finish_listening(&self) -> Result<VoiceLoudness, String> {
-        let listening = self.listening.lock().map_err(|_| POISONED)?.take();
-        listening.ok_or(UNASKED)?.finish()
     }
 
     pub fn state(&self) -> Result<MonitoringState, String> {
@@ -559,7 +538,6 @@ struct MonitorThread {
     shared: Arc<Shared>,
     asked: Arc<Asked>,
     state: Arc<Mutex<MonitoringState>>,
-    listening: Arc<Mutex<Option<Listening>>>,
     gate: Arc<Gate>,
     closing: Arc<AtomicBool>,
     report: Report<Result<OpenedMonitoring, Refusal>>,
@@ -598,9 +576,6 @@ impl Drop for Ending<'_> {
 impl MonitorThread {
     fn run<F: FastInput>(self, request: MonitoringRequest) {
         self.note(|state| *state = MonitoringState::default());
-        if let Ok(mut listening) = self.listening.lock() {
-            *listening = None;
-        }
         self.shared.monitoring.store(true, Ordering::Release);
         let MonitoringRequest {
             device_id,
@@ -1136,7 +1111,6 @@ impl MonitorThread {
         };
         loop {
             thread::park_timeout(PERIOD);
-            self.listen(&mut voice.watch);
             if self.is_closing() {
                 self.take_back(voice);
                 return Parted::Ended(None);
@@ -1194,20 +1168,6 @@ impl MonitorThread {
             .and_then(|mut asked| asked.take());
         if let Some(lag_frames) = asked {
             voice.stall.lag(lag_frames);
-        }
-    }
-
-    fn listen(&self, watch: &mut MonitorWatch) {
-        let Ok(mut listening) = self.listening.lock() else {
-            return;
-        };
-        if let Some(heard) = listening.as_mut() {
-            watch.listen(true);
-            let lost = watch.take_listened(|samples| heard.hear(samples));
-            heard.lose(lost);
-        } else {
-            watch.listen(false);
-            watch.take_listened(|_| {});
         }
     }
 

@@ -1,7 +1,7 @@
 #[cfg(feature = "measure")]
 use musetric_native_engine::monitor::Loudness;
 use musetric_native_engine::monitoring::{
-    Monitoring, MonitoringState, OpenedMonitoring, OutputKind, Refusal, VoiceLoudness,
+    Monitoring, MonitoringState, OpenedMonitoring, OutputKind, Refusal,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
@@ -140,16 +140,6 @@ enum MonitoringNotice<'reason> {
         opening: u32,
         reason: &'reason str,
     },
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct MeasuredVoice {
-    loudness_db: f64,
-    true_peak_db: f64,
-    sung_seconds: f64,
-    heard_seconds: f64,
-    lost_frames: u64,
 }
 
 #[cfg(any(target_os = "android", feature = "measure"))]
@@ -401,34 +391,6 @@ pub(super) fn monitoring_state<R: Runtime>(
         .state::<Engine>()
         .with(|native| native.monitoring().state())?;
     Ok((&state).into())
-}
-
-#[tauri::command]
-pub(super) fn start_voice_loudness<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    app.state::<Engine>()
-        .with(|native| native.monitoring().start_listening())
-}
-
-#[tauri::command]
-pub(super) fn finish_voice_loudness<R: Runtime>(
-    app: AppHandle<R>,
-) -> Result<MeasuredVoice, String> {
-    let VoiceLoudness {
-        loudness_db,
-        true_peak_db,
-        sung_seconds,
-        heard_seconds,
-        lost_frames,
-    } = app
-        .state::<Engine>()
-        .with(|native| native.monitoring().finish_listening())?;
-    Ok(MeasuredVoice {
-        loudness_db,
-        true_peak_db,
-        sung_seconds,
-        heard_seconds,
-        lost_frames,
-    })
 }
 
 #[cfg(feature = "measure")]

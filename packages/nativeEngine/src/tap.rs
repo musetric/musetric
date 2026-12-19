@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-use musetric_dsp::microphone::AndroidBuiltInMicrophone;
+use musetric_dsp::microphone::MicrophoneCurve;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::{
@@ -79,7 +79,7 @@ impl InputTap {
     pub(crate) fn step(
         &mut self,
         clock: Option<&Clock>,
-        mut phone: Option<&mut AndroidBuiltInMicrophone>,
+        mut phone: Option<&mut MicrophoneCurve>,
         page: &dyn Page,
     ) {
         let dropped = self.dropped();
@@ -107,14 +107,14 @@ impl InputTap {
         }
     }
 
-    fn take(&mut self, count: usize, phone: Option<&mut AndroidBuiltInMicrophone>) {
+    fn take(&mut self, count: usize, phone: Option<&mut MicrophoneCurve>) {
         let Ok(samples) = self.samples.read_chunk(count) else {
             return;
         };
         let from = self.waiting.len();
         self.waiting.extend(samples);
         if let Some(processing) = phone {
-            processing.process(&mut self.waiting[from..]);
+            processing.process_all(&mut self.waiting[from..]);
         }
     }
 
