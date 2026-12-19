@@ -240,14 +240,13 @@ impl Window {
     pub(super) fn power(&self, scales: &[f64]) -> f64 {
         let mut total = 0.0;
         for played in &self.played {
-            for (frame, scale) in scales[..self.frames].iter().enumerate() {
-                let lags = frame..frame + TAPS;
-                let power: f64 = played.re[lags.clone()]
-                    .iter()
-                    .zip(&played.im[lags])
-                    .map(|(re, im)| widen(Complex32::new(*re, *im)).norm_sqr())
-                    .sum();
-                total += scale * power;
+            let mut covering = 0.0;
+            let values = played.re.iter().zip(&played.im);
+            for (at, (re, im)) in values.take(self.frames + TAPS - 1).enumerate() {
+                covering += scales[..self.frames].get(at).copied().unwrap_or_default();
+                let left = at.checked_sub(TAPS).and_then(|left| scales.get(left));
+                covering -= left.copied().unwrap_or_default();
+                total += covering * widen(Complex32::new(*re, *im)).norm_sqr();
             }
         }
         total
@@ -417,5 +416,28 @@ mod tests {
             })
             .fold(0.0, f64::max);
         assert!(worst < RIDGE, "a sum is off by {worst:e} of its bound");
+    }
+
+    #[test]
+    fn weighs_the_power_of_every_lag_in_one_pass() {
+        let fit = Fit::new();
+        let scales: Vec<f64> = fit
+            .weights
+            .iter()
+            .map(|weight| f64::from(*weight))
+            .collect();
+
+        let power = fit.window().power(&scales);
+
+        let exact: f64 = (0..UNKNOWNS)
+            .map(|unknown| {
+                fit.line(unknown)
+                    .zip(&scales)
+                    .map(|(value, scale)| value.norm_sqr() * scale)
+                    .sum::<f64>()
+            })
+            .sum();
+        let off = (power - exact).abs() / exact;
+        assert!(off < 1e-12, "the power is off by {off:e}");
     }
 }
