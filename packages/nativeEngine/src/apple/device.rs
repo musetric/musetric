@@ -10,18 +10,20 @@ use std::{
 };
 
 use objc2_core_audio::{
-    kAudioDeviceProcessorOverload, kAudioDevicePropertyDeviceIsAlive,
-    kAudioDevicePropertyNominalSampleRate, kAudioHardwarePropertyDefaultOutputDevice,
+    kAudioDeviceProcessorOverload, kAudioDevicePropertyDataSource,
+    kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyNominalSampleRate,
+    kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyElementMain,
     kAudioObjectUnknown,
 };
 
 use super::{
     coreaudio::{
         Device, InputFormat, PropertyListener, SYSTEM, Scope, buffer_frames, buffer_range,
-        channels, input_format, is_alive, output_latency_frames, sample_rate, set_buffer_frames,
-        system_device, transport, uid,
+        channels, data_source, has_data_source, input_format, is_alive, is_built_in,
+        output_latency_frames, sample_rate, set_buffer_frames, system_device, transport, uid,
     },
     error::{AudioError, Code},
+    kind::Side,
     unit::Unit,
 };
 use crate::output::{DEFAULT_OUTPUT_CHANGED, Failure, OutputChange, SAMPLE_RATE};
@@ -39,6 +41,7 @@ const SAME_RATE: f64 = 0.5;
 const GONE: NonZeroI32 = NonZeroI32::new(1).unwrap();
 const OTHER_RATE: NonZeroI32 = NonZeroI32::new(2).unwrap();
 const DEFAULT_CHANGED: NonZeroI32 = NonZeroI32::new(3).unwrap();
+const OTHER_SOURCE: NonZeroI32 = NonZeroI32::new(4).unwrap();
 const UNREAD_RATE: NonZeroI32 = NonZeroI32::new(3).unwrap();
 const NO_DEVICE: &str = "there is no output device";
 const NO_RATE: &str = "the output device reports no sample rate";
@@ -47,6 +50,7 @@ pub(super) const fn describe_loss(code: NonZeroI32) -> &'static str {
     match code {
         OTHER_RATE => "the output device changed its sample rate",
         DEFAULT_CHANGED => DEFAULT_OUTPUT_CHANGED,
+        OTHER_SOURCE => "the output device moved to another of its outputs",
         _ => "the output device is gone",
     }
 }
@@ -54,7 +58,7 @@ pub(super) const fn describe_loss(code: NonZeroI32) -> &'static str {
 pub(super) const fn change_unopened(code: NonZeroI32) -> OutputChange {
     match code {
         GONE => OutputChange::Gone,
-        DEFAULT_CHANGED => OutputChange::TakenOver,
+        DEFAULT_CHANGED | OTHER_SOURCE => OutputChange::TakenOver,
         _ => OutputChange::Unknown,
     }
 }
@@ -226,6 +230,30 @@ fn watch_default(
     Ok(listener)
 }
 
+fn watch_source(
+    device: Device,
+    failure: Failure,
+) -> Result<Option<PropertyListener<Handler>>, AudioError> {
+    if !has_data_source(device, Side::Output) {
+        return Ok(None);
+    }
+    let opened = data_source(device, Side::Output).ok();
+    PropertyListener::<Handler>::listen_in(
+        device,
+        Scope::Output,
+        &[(
+            kAudioDevicePropertyDataSource,
+            kAudioObjectPropertyElementMain,
+        )],
+        Box::new(move || {
+            if data_source(device, Side::Output).ok() != opened {
+                failure.report(OTHER_SOURCE);
+            }
+        }),
+    )
+    .map(Some)
+}
+
 fn watch_overloads(
     device: Device,
     overloads: Arc<AtomicI32>,
@@ -246,9 +274,11 @@ pub(super) struct Route {
     pub(super) device_id: Option<String>,
     pub(super) latency_nanos: i64,
     pub(super) is_mono: bool,
+    pub(super) built_in: bool,
     pub(super) widest_buffer: u32,
     pub(super) overloads: Arc<AtomicI32>,
     _listeners: [PropertyListener<Handler>; 3],
+    _source: Option<PropertyListener<Handler>>,
     failure: Failure,
 }
 
@@ -294,6 +324,7 @@ impl Route {
             buffers,
             latency_nanos: frames_to_nanos(latency_frames, rate),
             is_mono: channels(device, Scope::Output)? == 1,
+            built_in: is_built_in(device, Side::Output),
             widest_buffer,
             overloads: Arc::clone(&overloads),
             _listeners: [
@@ -301,6 +332,7 @@ impl Route {
                 watch_default(device, failure.clone())?,
                 watch_overloads(device, overloads)?,
             ],
+            _source: watch_source(device, failure.clone())?,
             failure,
         };
         route.set_buffer_frames(buffer_frames)?;
