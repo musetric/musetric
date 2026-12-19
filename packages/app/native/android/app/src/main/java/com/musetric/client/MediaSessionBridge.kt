@@ -1,6 +1,7 @@
 package com.musetric.client
 
 import android.app.Activity
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -70,6 +71,7 @@ internal class MediaSessionBridge(
   private var shown: MediaState? = null
   private var serviceStarted = false
   private val audioManager = activity.getSystemService(AudioManager::class.java)
+  private val notifications = activity.getSystemService(NotificationManager::class.java)
   private val audioFocus =
     AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
       .setAudioAttributes(
@@ -133,7 +135,16 @@ internal class MediaSessionBridge(
     audioManager.abandonAudioFocusRequest(audioFocus)
     activity.unregisterReceiver(commands)
     MediaPlaybackService.stop(activity)
+    notifications.cancel(MediaPlaybackService.NOTIFICATION_ID)
     serviceStarted = false
+  }
+
+  fun startRefusedService() {
+    val current = session ?: return
+    val state = shown ?: return
+    if (!serviceStarted) {
+      show(buildNotification(current, state))
+    }
   }
 
   private fun followAudioFocus(playing: Boolean) {
@@ -187,15 +198,25 @@ internal class MediaSessionBridge(
     if (previous != null && state.title == previous.title && state.playing == previous.playing) {
       return
     }
-    val notification = buildNotification(current, state)
-    if (serviceStarted) {
-      activity.getSystemService(NotificationManager::class.java)
-        .notify(MediaPlaybackService.NOTIFICATION_ID, notification)
-    } else {
-      MediaPlaybackService.start(activity, notification)
-      serviceStarted = true
-    }
+    show(buildNotification(current, state))
   }
+
+  private fun show(notification: Notification) {
+    if (!serviceStarted && startService(notification)) {
+      serviceStarted = true
+      return
+    }
+    notifications.notify(MediaPlaybackService.NOTIFICATION_ID, notification)
+  }
+
+  private fun startService(notification: Notification): Boolean =
+    try {
+      MediaPlaybackService.start(activity, notification)
+      true
+    } catch (refused: ForegroundServiceStartNotAllowedException) {
+      Log.w(LOG_TAG, "The system refused the playback service in the background", refused)
+      false
+    }
 
   private fun createSession(): MediaSession {
     createChannel()
@@ -297,7 +318,7 @@ internal class MediaSessionBridge(
         activity.getString(R.string.playback_channel),
         NotificationManager.IMPORTANCE_LOW,
       )
-    activity.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    notifications.createNotificationChannel(channel)
   }
 
   private fun openActivity(): PendingIntent =
@@ -326,6 +347,10 @@ internal fun attachMediaSession(
   webView.addJavascriptInterface(bridge, BRIDGE_NAME)
   activity.lifecycle.addObserver(
     object : DefaultLifecycleObserver {
+      override fun onResume(owner: LifecycleOwner) {
+        bridge.startRefusedService()
+      }
+
       override fun onDestroy(owner: LifecycleOwner) {
         bridge.release()
       }
