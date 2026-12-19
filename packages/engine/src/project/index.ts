@@ -44,6 +44,7 @@ export type EngineProject = {
     tempo: number;
     transpose: number;
     octave: number;
+    gainDb: number;
     draft: boolean;
     port: MessagePort;
   }) => void;

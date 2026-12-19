@@ -101,6 +101,7 @@ export const createProjectAudio = (
         tempo: source.tempo,
         transpose: source.transpose,
         octave: source.octave,
+        gainDb: source.gainDb,
         frameCount: source.frameCount,
         pageStarts: source.pageStarts,
         crossing: edges && {

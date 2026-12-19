@@ -231,6 +231,7 @@ export const createEngineRecorder = (
           tempo: state.tempoRatio,
           transpose: state.transposeSemitones,
           octave: state.voiceOctave,
+          gainDb: 0,
           pass: session.pass,
         },
         { project: getProject(), playback: getEnginePlayback(), microphone },

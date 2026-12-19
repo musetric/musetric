@@ -7,6 +7,11 @@ export type RecordingPiece = {
 export const pieceSongEnd = (piece: RecordingPiece): number =>
   piece.songStartFrame + piece.frameCount * piece.tempo;
 
+export type GainedPiece = { gainDb: number };
+
+export const pieceGain = (piece: GainedPiece): number =>
+  10 ** (piece.gainDb / 20);
+
 export type RecordingSegment<Piece extends RecordingPiece> = {
   songStartFrame: number;
   songEndFrame: number;

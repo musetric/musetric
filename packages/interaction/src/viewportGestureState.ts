@@ -9,7 +9,6 @@ export type ViewportGestureOptions = {
   readState: (axis: GestureAxis) => ViewportState | undefined;
   applyState: (state: ViewportState) => void;
   setFreeze: (freeze: boolean) => void;
-  onGlide?: (end: ViewportState | undefined) => void;
   readWheelAnchorRatio?: (state: ViewportPositionState) => number;
   zoomSensitivity?: number;
 };

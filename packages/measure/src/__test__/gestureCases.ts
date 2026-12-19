@@ -1,12 +1,11 @@
 import {
   glides,
-  glidesOn,
+  glidesAsUnpressed,
   goesOn,
   holds,
   jumpsBy,
   keepsLeastLoop,
   keepsLine,
-  meetsSound,
   movesByPicture,
   movesBySong,
   movesPitch,
@@ -18,12 +17,12 @@ import {
   seeksNowhere,
   setsLoopOverWords,
   setsNoLoop,
-  soundsAtOnce,
+  soundsWhereGlideStops,
   standsWhereGlideStops,
   staysInLoop,
   staysSilent,
   stops,
-  stopsAtOnce,
+  switchesAtOnce,
 } from './analysis/gestureChecks.js';
 import {
   clickMs,
@@ -56,12 +55,22 @@ const createGlidePressCases = (
     {
       name: `Stop ${how} while the spectrogram glides`,
       gesture: { ...on('picture', flick(pointer)), press },
-      checks: [stopsAtOnce, staysSilent, glidesOn, standsWhereGlideStops],
+      checks: [
+        switchesAtOnce(false),
+        staysSilent,
+        glidesAsUnpressed,
+        standsWhereGlideStops,
+      ],
     },
     {
       name: `Play ${how} while the spectrogram glides`,
       gesture: { ...on('picture', flick(pointer)), stopped: true, press },
-      checks: [soundsAtOnce, glidesOn, meetsSound, goesOn],
+      checks: [
+        switchesAtOnce(true),
+        glidesAsUnpressed,
+        soundsWhereGlideStops,
+        goesOn,
+      ],
     },
   ];
 };
@@ -86,6 +95,7 @@ const createPictureCases = (pointer: PointerKind): GestureCase[] => [
     name: 'The spectrogram flicked ahead',
     gesture: on('picture', flick(pointer)),
     checks: [glides, goesOn],
+    unpressedGlide: true,
   },
   ...createGlidePressCases(pointer, 'button'),
   {

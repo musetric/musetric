@@ -14,6 +14,7 @@ const take: SpectrogramTake = {
   tempo: 1,
   transpose: 0,
   octave: 0,
+  gainDb: 0,
   frameCount: 48_000,
   pageStarts: [0],
 };
@@ -172,6 +173,7 @@ describe('the drawn recording', () => {
       tempo: 1,
       transpose: 0,
       octave: 0,
+      gainDb: 0,
       frameCount: 48_000,
       pageStarts: [0],
     };
@@ -218,6 +220,7 @@ describe('the drawn recording', () => {
     tempo: 1,
     transpose: 0,
     octave: 0,
+    gainDb: 0,
     frameCount,
     pageStarts: [0],
     crossing: { rose: true, falls },
@@ -239,6 +242,7 @@ describe('the drawn recording', () => {
       tempo: 1,
       transpose: 0,
       octave: 0,
+      gainDb: 0,
       frameCount: songLength,
       pageStarts: [0],
     };

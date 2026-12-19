@@ -2,6 +2,7 @@ import { type SpectrogramSource } from '@musetric/spectrogram';
 import {
   type CrossedEdges,
   crossedSpans,
+  pieceGain,
   recordedAt,
   underWeight,
 } from '../player/recordingPieces.cross.js';
@@ -46,6 +47,7 @@ const findLayer = (
 const readLayers = (
   runs: readonly (ForEachRun | undefined)[],
   found: readonly (Layer | undefined)[],
+  levels: readonly number[],
 ): number[] => {
   const spans = new Map<number, { first: number; last: number }>();
   for (const layer of found) {
@@ -69,7 +71,9 @@ const readLayers = (
   }
   return found.map((layer) => {
     const span = layer && read.get(layer.below);
-    return layer && span ? span.samples[layer.at - span.first] : 0;
+    return layer && span
+      ? span.samples[layer.at - span.first] * levels[layer.below]
+      : 0;
   });
 };
 
@@ -93,6 +97,7 @@ const reachedSpans = (
 
 type CrossedRun = {
   takes: readonly SpectrogramTake[];
+  gains: readonly number[];
   runs: readonly (ForEachRun | undefined)[];
   index: number;
   pages: TrackPages;
@@ -100,8 +105,9 @@ type CrossedRun = {
 };
 
 const crossRun = (crossed: CrossedRun): ForEachRun => {
-  const { takes, runs, index, pages, crossing } = crossed;
+  const { takes, gains, runs, index, pages, crossing } = crossed;
   const take = takes[index];
+  const levels = gains.map((gain) => gain / gains[index]);
   const spans = crossedSpans(take.frameCount, crossing);
   const soundUnder = (start: number, stop: number): number[] => {
     const found: (Layer | undefined)[] = [];
@@ -109,7 +115,7 @@ const crossRun = (crossed: CrossedRun): ForEachRun => {
       const songFrame = take.songStartFrame + frame * take.tempo;
       found.push(findLayer(takes, index, songFrame));
     }
-    return readLayers(runs, found);
+    return readLayers(runs, found, levels);
   };
   return (from, count, run) => {
     pages.forEachRun(from, count, (samples, samplesStart, offset, runCount) => {
@@ -137,13 +143,14 @@ export const crossRuns = (
   takes: readonly SpectrogramTake[],
   tracks: ReadonlyMap<string, TrackPages>,
 ): (ForEachRun | undefined)[] => {
+  const gains = takes.map(pieceGain);
   const runs: (ForEachRun | undefined)[] = [];
   for (const [index, take] of takes.entries()) {
     const pages = tracks.get(take.key);
     const { crossing } = take;
     runs.push(
       pages && crossing
-        ? crossRun({ takes, runs, index, pages, crossing })
+        ? crossRun({ takes, gains, runs, index, pages, crossing })
         : pages?.forEachRun,
     );
   }

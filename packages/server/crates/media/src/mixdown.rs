@@ -95,6 +95,7 @@ pub struct MixdownTake {
     pub tempo: f64,
     pub transpose: i32,
     pub octave: i32,
+    pub gain_db: f64,
 }
 
 pub struct Mixdown {
@@ -405,6 +406,7 @@ async fn read_pieces(
             tempo: take.tempo,
             transpose: take.transpose,
             octave: take.octave,
+            gain_db: take.gain_db,
             track: STEM_COUNT + takes.len(),
             frame_count: samples.len(),
         });
@@ -667,6 +669,7 @@ mod tests {
             tempo,
             transpose: 0,
             octave: 0,
+            gain_db: 0.0,
         }
     }
 
@@ -898,6 +901,45 @@ mod tests {
         for (frame, (value, expected)) in left
             .iter()
             .zip([0.2, 0.2, 0.4, 0.4, 0.2, 0.2, 0.0, 0.0])
+            .enumerate()
+        {
+            assert!((value - expected).abs() < TOLERANCE, "{frame}: {value}");
+        }
+    }
+
+    #[tokio::test]
+    async fn lays_each_take_at_the_gain_of_its_piece() {
+        let first = PathBuf::from("first.wav");
+        let second = PathBuf::from("second.wav");
+        let fixture = Fixture(vec![
+            (first.clone(), mono(&[0.4; 6])),
+            (second.clone(), mono(&[0.1; 2])),
+        ]);
+        let scene = Scene {
+            frame_count: 8,
+            stems: [None, None, None],
+            takes: vec![
+                MixdownTake {
+                    gain_db: -6.0,
+                    ..take(&first, 0, 1.0)
+                },
+                MixdownTake {
+                    gain_db: 12.0,
+                    ..take(&second, 2, 1.0)
+                },
+            ],
+            take_gain: 1.0,
+            change: MixdownChange::ORIGINAL,
+        };
+
+        let mixed = render("take-gain", &fixture, scene).await;
+
+        let quieter = 0.4 * libm::powf(10.0, -6.0 / 20.0);
+        let louder = 0.1 * libm::powf(10.0, 12.0 / 20.0);
+        let left: Vec<f32> = mixed.iter().step_by(2).copied().collect();
+        for (frame, (value, expected)) in left
+            .iter()
+            .zip([quieter, quieter, louder, louder, quieter, quieter, 0.0, 0.0])
             .enumerate()
         {
             assert!((value - expected).abs() < TOLERANCE, "{frame}: {value}");

@@ -108,8 +108,9 @@ and the last column says what differed. The
 drag of the cursor line gives the time the spectrogram shows, by which the
 drags of the picture and the zooms are judged. After a flick, a tap on Stop
 or Play, or Space, 150 ms into the glide is judged by what the audio thread
-sends to the output; the song stands stopped before the flick that Play
-follows. The gestures over words need a
+sends to the output, and its glide by the flick with no press, both scaled by
+how far the view moved in the first 100 ms after the release; the song stands
+stopped before the flick that Play follows. The gestures over words need a
 project with lyrics near `--start`. The page is loaded anew at the end, which
 puts its views back.
 

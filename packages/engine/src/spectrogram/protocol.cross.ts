@@ -32,7 +32,6 @@ export type SpectrogramOutboundMethods = {
   setPlaying: (message: { playing: boolean }) => void;
   awaitStop: (message: SentStop) => void;
   followGap: (message: SoundGap) => void;
-  setLead: (message: { frames: number }) => void;
   updateConfig: (message: { patch: Partial<SpectrogramConfig> }) => void;
   setViewWindow: (message: { window?: SpectrogramViewWindow }) => void;
 };
@@ -60,7 +59,6 @@ export const spectrogramChannel = createMessageChannel<
       'setPlaying',
       'awaitStop',
       'followGap',
-      'setLead',
       'updateConfig',
       'setViewWindow',
     ],

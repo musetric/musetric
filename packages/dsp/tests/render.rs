@@ -33,6 +33,7 @@ mod tests {
             tempo,
             transpose: 0,
             octave: 0,
+            gain_db: 0.0,
             track: STEM_COUNT,
             frame_count: frames,
         }
@@ -153,6 +154,7 @@ mod tests {
             tempo,
             transpose: 0,
             octave: 0,
+            gain_db: 0.0,
             track: STEM_COUNT + track,
             frame_count: samples.len(),
         }
@@ -342,6 +344,34 @@ mod tests {
             assert!(equal, "{target:?}");
             assert!(played.iter().any(|sample| *sample != 0.0), "{target:?}");
         }
+    }
+
+    #[test]
+    fn plays_each_take_at_the_gain_of_its_piece() {
+        let at = |gains: [f64; 2]| {
+            let mut song = scene(Target::ORIGINAL);
+            song.recording_volume = 1.0;
+            for (piece, gain_db) in song.pieces.iter_mut().zip(gains) {
+                piece.gain_db = gain_db;
+            }
+            song
+        };
+        let mut tracks = Tracks::new(120_000, scene_takes());
+        let plain = render(&mut tracks, &at([0.0, 0.0]), Parts::TAKES);
+        let song = at([12.0, -6.0]);
+        let gained = render(&mut tracks, &song, Parts::TAKES);
+
+        let gains = [song.pieces[0].gain(), song.pieces[1].gain()];
+        assert!((gains[0] - 3.981_071_7).abs() < 1e-6, "{gains:?}");
+        assert!((gains[1] - 0.501_187_2).abs() < 1e-6, "{gains:?}");
+        let expected: Vec<f32> = plain
+            .iter()
+            .enumerate()
+            .map(|(frame, value)| value * gains[usize::from(frame >= 50_000)])
+            .collect();
+        assert_eq!(gained, expected);
+        assert!(plain[30_000..50_000].iter().any(|sample| *sample != 0.0));
+        assert!(plain[50_000..70_000].iter().any(|sample| *sample != 0.0));
     }
 
     const SONG_FRAMES: usize = 240_000;

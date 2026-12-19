@@ -42,8 +42,6 @@ export type EnginePlayback = PlaybackSettings &
     play: (pauses?: number) => Promise<boolean>;
     stop: () => Promise<number>;
     readHeardFrame: () => number;
-    readShownFrame: () => number | undefined;
-    lead: (frames: number) => void;
     setFrozen: (frozen: boolean) => void;
     seek: (frameIndex: number) => void;
     moveRun: (run: number, shift: number) => void;
@@ -68,7 +66,6 @@ export type CreateEnginePlaybackOptions = {
   applyMotion: (motion: PlayerMotion) => void;
   onStopSent: (stop: SentStop) => void;
   onSoundGap: (gap: SoundGap) => void;
-  onLead: (frames: number) => void;
   onRecordingPassStarted?: () => void;
   onRecordingPassEnded?: (complete: boolean) => void;
   onOutputBroke?: (sinceMs: number) => void;
@@ -194,6 +191,11 @@ export const createEnginePlayback = (
     }
   };
 
+  const sendSeek = (frameIndex: number) => {
+    const { revision } = seeks.read();
+    port.methods.seek({ command: nextCommand(), frameIndex, revision });
+  };
+
   const followReply = (message: PlayingReply, currentRevision: boolean) => {
     if (message.playing) {
       systemOrders.followStart();
@@ -310,6 +312,9 @@ export const createEnginePlayback = (
       if (failed) {
         return false;
       }
+      if (store.get().frozen) {
+        sendSeek(position.read());
+      }
       const { revision } = seeks.read();
       const command = nextCommand();
       const playingPromise = createPlayingPromise(command);
@@ -348,25 +353,13 @@ export const createEnginePlayback = (
       !failed && isCurrentRevision(playhead.read().revision)
         ? playhead.readFrameIndexAt(readEpochMs())
         : position.read(),
-    readShownFrame: () =>
-      !failed && isCurrentRevision(playhead.read().revision)
-        ? playhead.readShownFrameIndex()
-        : undefined,
-    lead: (frames) => {
-      playhead.lead(frames);
-      options.onLead(frames);
-    },
     setFrozen: (frozen) => {
+      store.update((state) => {
+        state.frozen = frozen;
+      });
       port.methods.setFrozen({ command: nextCommand(), frozen });
     },
-    seek: (nextFrameIndex) => {
-      const { revision } = seeks.read();
-      port.methods.seek({
-        command: nextCommand(),
-        frameIndex: nextFrameIndex,
-        revision,
-      });
-    },
+    seek: sendSeek,
     startRecording: (recording) => {
       port.methods.startRecording(recording);
     },

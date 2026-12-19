@@ -691,12 +691,14 @@ fn read_recording_start(event: &serde_json::Map<String, Value>) -> Option<TakeSt
     let tempo = event.get("tempo").map_or(Some(1.0), Value::as_f64)?;
     let transpose = event.get("transpose").map_or(Some(0), read_integer)?;
     let octave = event.get("octave").map_or(Some(0), read_integer)?;
+    let gain_db = event.get("gainDb").map_or(Some(0.0), Value::as_f64)?;
     let format = TakeFormat {
         sample_rate,
         frame_count,
         tempo,
         transpose,
         octave,
+        gain_db,
     };
     (latency_frame_count >= 0 && format.is_valid()).then_some(TakeStart {
         take_id,
@@ -968,7 +970,7 @@ mod tests {
 
     async fn restart_take(owner: &mut ClientSocket, session_id: &str) {
         send_json(owner, start_message(session_id, SONG_FRAME_COUNT)).await;
-        let started = json!({ "type": "recording.started", "sessionId": session_id, "recordingId": 1, "tempo": 1.0, "transpose": 0, "octave": 0 });
+        let started = json!({ "type": "recording.started", "sessionId": session_id, "recordingId": 1, "tempo": 1.0, "transpose": 0, "octave": 0, "gainDb": 0.0 });
         assert_eq!(receive_json(owner).await, started);
     }
 
@@ -1072,7 +1074,7 @@ mod tests {
         send_json(&mut owner, start_message(OWNER_TAKE, frame_count)).await;
         assert_eq!(
             receive_json(&mut owner).await,
-            json!({ "type": "recording.started", "sessionId": OWNER_TAKE, "recordingId": 1, "tempo": 1.0, "transpose": 0, "octave": 0 })
+            json!({ "type": "recording.started", "sessionId": OWNER_TAKE, "recordingId": 1, "tempo": 1.0, "transpose": 0, "octave": 0, "gainDb": 0.0 })
         );
         (owner, listener)
     }
@@ -1343,7 +1345,7 @@ mod tests {
         expect_committed(&mut listener, cut(OWNER_TAKE)).await;
         assert_eq!(
             receive_json(&mut listener).await,
-            json!({ "type": "recording.started", "sessionId": LISTENER_TAKE, "recordingId": 1, "tempo": 1.0, "transpose": 0, "octave": 0 })
+            json!({ "type": "recording.started", "sessionId": LISTENER_TAKE, "recordingId": 1, "tempo": 1.0, "transpose": 0, "octave": 0, "gainDb": 0.0 })
         );
         sing(&mut listener, 4, &[0.5; 2]).await;
         send_json(&mut listener, json!({ "type": "recording.finish" })).await;
@@ -1422,6 +1424,7 @@ mod tests {
             tempo: 1.0,
             transpose: 0,
             octave: 0,
+            gain_db: 0.0,
         };
         Session::create(storage, (1, 1), format, Some(OWNER_TAKE.to_owned()))
             .await
@@ -2158,7 +2161,7 @@ mod tests {
         send_json(&mut owner, start_message(SECOND_TAKE, FRAME_COUNT * 2)).await;
         assert_eq!(
             receive_json(&mut owner).await,
-            json!({ "type": "recording.started", "sessionId": SECOND_TAKE, "recordingId": 1, "tempo": 1.0, "transpose": 0, "octave": 0 })
+            json!({ "type": "recording.started", "sessionId": SECOND_TAKE, "recordingId": 1, "tempo": 1.0, "transpose": 0, "octave": 0, "gainDb": 0.0 })
         );
 
         let samples = [0.25_f32; FRAME_COUNT * 2];
@@ -2333,7 +2336,7 @@ mod tests {
         let mut start = start_message(OWNER_TAKE, SONG_FRAME_COUNT);
         start["tempo"] = json!(0.5);
         send_json(&mut owner, start).await;
-        let started = json!({ "type": "recording.started", "sessionId": OWNER_TAKE, "recordingId": 1, "tempo": 0.5, "transpose": 0, "octave": 0 });
+        let started = json!({ "type": "recording.started", "sessionId": OWNER_TAKE, "recordingId": 1, "tempo": 0.5, "transpose": 0, "octave": 0, "gainDb": 0.0 });
         assert_eq!(receive_json(&mut owner).await, started);
 
         let samples = [0.5_f32; SONG_FRAME_COUNT * 2 + 2];
@@ -2361,7 +2364,7 @@ mod tests {
         start["transpose"] = json!(12);
         start["octave"] = json!(-1);
         send_json(&mut owner, start).await;
-        let started = json!({ "type": "recording.started", "sessionId": OWNER_TAKE, "recordingId": 1, "tempo": 1.0, "transpose": 12, "octave": -1 });
+        let started = json!({ "type": "recording.started", "sessionId": OWNER_TAKE, "recordingId": 1, "tempo": 1.0, "transpose": 12, "octave": -1, "gainDb": 0.0 });
         assert_eq!(receive_json(&mut owner).await, started);
 
         let samples = [0.5_f32; SONG_FRAME_COUNT];
@@ -2433,6 +2436,7 @@ mod tests {
             "tempo": 1.0,
             "transpose": 0,
             "octave": 0,
+            "gainDb": 0.0,
         });
         assert_eq!(receive_json(owner).await, started);
     }
@@ -2708,6 +2712,7 @@ mod tests {
             tempo: 1.0,
             transpose: 0,
             octave: 0,
+            gain_db: 0.0,
         }
     }
 
@@ -3338,6 +3343,51 @@ mod tests {
 
         assert_eq!(read_wave(&storage).await, kept);
     }
+
+    #[tokio::test]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a peak is sent as the f32 it was drawn with"
+    )]
+    async fn draws_the_wave_of_a_take_at_its_gain_while_it_is_sung_and_once_stored() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let mut owner = connect(&base).await;
+        let mut listener = connect(&base).await;
+        let mut start = start_message(OWNER_TAKE, SONG_FRAME_COUNT);
+        start["gainDb"] = json!(12.0);
+        send_json(&mut owner, start).await;
+        let started = json!({ "type": "recording.started", "sessionId": OWNER_TAKE, "recordingId": 1, "tempo": 1.0, "transpose": 0, "octave": 0, "gainDb": 12.0 });
+        assert_eq!(receive_json(&mut owner).await, started);
+
+        let patch = sing(&mut owner, 0, &[0.125; 4]).await;
+        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
+
+        let drawn = 0.125 * musetric_dsp::mix::decibels_to_gain(12.0);
+        let live: Vec<f32> = patch["peaks"]
+            .as_array()
+            .expect("the peak patch should contain values")
+            .iter()
+            .map(|peak| peak.as_f64().expect("a peak should be a number") as f32)
+            .collect();
+        assert_eq!(live.len(), 8);
+        assert!(
+            live.iter()
+                .all(|peak| (f64::from(*peak) - drawn).abs() < 1e-3),
+            "{live:?}"
+        );
+        let stored: Vec<f32> = read_wave(&storage)
+            .await
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|bytes| f32::from_le_bytes(*bytes))
+            .collect();
+        assert_eq!(stored[..live.len()], live);
+        assert!((stored_pieces(&storage)[0].gain_db - 12.0).abs() < f64::EPSILON);
+    }
     async fn receive_event(socket: &mut ClientSocket) -> Value {
         loop {
             let received_message = next_data(socket).await;
@@ -3399,6 +3449,7 @@ mod tests {
                 tempo: 1.0,
                 transpose: 0,
                 octave: 0,
+                gain_db: 0.0,
             },
         };
         let host = (Arc::clone(rooms), Arc::clone(storage));

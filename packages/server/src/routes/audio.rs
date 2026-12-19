@@ -220,6 +220,7 @@ async fn send_recording_pieces(
                 "tempo": piece.tempo,
                 "transpose": piece.transpose,
                 "octave": piece.octave,
+                "gainDb": piece.gain_db,
             })
         })
         .collect();

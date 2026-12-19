@@ -49,12 +49,23 @@ const fn to_count(value: f64) -> usize {
     value as usize
 }
 
-fn piece_of([track, song_start, tempo, transpose, octave, frame_count]: &[f64; 6]) -> Piece {
+fn piece_of(
+    [
+        track,
+        song_start,
+        tempo,
+        transpose,
+        octave,
+        gain_db,
+        frame_count,
+    ]: &[f64; 7],
+) -> Piece {
     Piece {
         song_start: *song_start,
         tempo: *tempo,
         transpose: to_semitones(*transpose),
         octave: to_semitones(*octave),
+        gain_db: *gain_db,
         track: to_count(*track),
         frame_count: to_count(*frame_count),
     }
@@ -98,7 +109,7 @@ pub fn set_player_track(
 #[wasm_bindgen(js_name = setPlayerTakes)]
 #[must_use]
 pub fn set_player_recordings(handle: usize, fields: &[f64]) -> bool {
-    let (rows, rest) = fields.as_chunks::<6>();
+    let (rows, rest) = fields.as_chunks::<7>();
     let pieces = rows.iter().map(piece_of).collect();
     rest.is_empty() && with_player(handle, |player| player.renderer().set_takes(pieces).is_ok())
 }

@@ -25,6 +25,7 @@ const laidTake = (track: number, key: string): PlayerTakeTrack => ({
   tempo: 0.75,
   transpose: -2,
   octave: 1,
+  gainDb: 0,
   sounding: true,
 });
 

@@ -74,7 +74,6 @@ export type InertialDragPhysics = {
     state: InertialDragInertiaState,
     time: number,
   ) => InertialDragInertiaStep;
-  readInertiaDistance: (state: InertialDragInertiaState) => number;
 };
 
 export const createInertialDragPhysics = (
@@ -136,25 +135,19 @@ export const createInertialDragPhysics = (
       };
     },
     advanceInertia: (state, time) => {
-      const elapsedMs = Math.max(0, time - state.previousTime);
-      const decayed =
+      const elapsedMs = time - state.previousTime;
+      const velocity =
         state.velocity * Math.exp(-elapsedMs / inertiaTimeConstantMs);
-      const done = Math.abs(decayed) < inertiaMinimumVelocity;
-      const velocity = done
-        ? Math.sign(state.velocity) * inertiaMinimumVelocity
-        : decayed;
-      const delta =
-        ((state.velocity - velocity) * inertiaTimeConstantMs) / 1000;
+      const delta = (velocity * elapsedMs) / 1000;
 
-      state.previousTime += elapsedMs;
+      state.previousTime = time;
       state.velocity = velocity;
 
-      return { done, delta, velocity };
+      return {
+        done: Math.abs(velocity) < inertiaMinimumVelocity,
+        delta,
+        velocity,
+      };
     },
-    readInertiaDistance: (state) =>
-      (Math.sign(state.velocity) *
-        Math.max(0, Math.abs(state.velocity) - inertiaMinimumVelocity) *
-        inertiaTimeConstantMs) /
-      1000,
   };
 };

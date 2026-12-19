@@ -1,6 +1,8 @@
 import {
   type CrossedEdges,
   crossedSpans,
+  type GainedPiece,
+  pieceGain,
   recordedAt,
   type RecordingPiece,
   underWeight,
@@ -24,7 +26,9 @@ export const crossedEdges = (
   };
 };
 
-export type TakeUnder<Piece extends RecordingPiece> = {
+type UnderPiece = RecordingPiece & GainedPiece;
+
+export type TakeUnder<Piece extends UnderPiece> = {
   pieces: Piece[];
   read: (
     piece: Piece,
@@ -37,10 +41,11 @@ export type TakeUnder<Piece extends RecordingPiece> = {
 type Found = {
   key: string;
   at: number;
+  level: number;
   read: (from: number, to: number) => Promise<Float32Array | undefined>;
 };
 
-type Below<Piece extends RecordingPiece> = {
+type Below<Piece extends UnderPiece> = {
   take: HeldTake;
   under: TakeUnder<Piece>;
   runIndex: number;
@@ -52,11 +57,13 @@ type Below<Piece extends RecordingPiece> = {
   signal: AbortSignal;
 };
 
-const soundUnder = async <Piece extends RecordingPiece>(
+const soundUnder = async <Piece extends UnderPiece>(
   below: Below<Piece>,
   songFrames: number[],
 ): Promise<Float32Array> => {
   const { take, under, runIndex, readRun, signal } = below;
+  const takeGain = pieceGain(take);
+  const levels = under.pieces.map((piece) => pieceGain(piece) / takeGain);
   const find = (songFrame: number): Found | undefined => {
     for (let index = runIndex - 1; index >= 0; index -= 1) {
       const run = take.runs[index];
@@ -72,6 +79,7 @@ const soundUnder = async <Piece extends RecordingPiece>(
         return {
           key: `run ${String(index)}`,
           at,
+          level: 1,
           read: async (from, to) => readRun(index, from, to),
         };
       }
@@ -83,6 +91,7 @@ const soundUnder = async <Piece extends RecordingPiece>(
         return {
           key: `piece ${String(index)}`,
           at,
+          level: levels[index],
           read: async (from, to) => under.read(piece, from, to, signal),
         };
       }
@@ -114,7 +123,8 @@ const soundUnder = async <Piece extends RecordingPiece>(
       return;
     }
     const span = read.get(layer.key);
-    sounding[index] = span?.samples?.[layer.at - span.first] ?? 0;
+    sounding[index] =
+      (span?.samples?.[layer.at - span.first] ?? 0) * layer.level;
   });
   return sounding;
 };
@@ -125,7 +135,7 @@ type CrossedFrames = {
   signal: AbortSignal;
 };
 
-export const readCrossed = async <Piece extends RecordingPiece>(
+export const readCrossed = async <Piece extends UnderPiece>(
   take: HeldTake,
   under: TakeUnder<Piece>,
   runIndex: number,

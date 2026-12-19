@@ -7,32 +7,48 @@ use musetric_db::RecordingPiece;
 use musetric_dsp::{
     gap::fade,
     join::{FADE, rise},
+    mix::decibels_to_gain,
 };
 
 use super::manifest::RunTap;
 
 pub(super) type PcmCache = HashMap<String, Vec<i16>>;
 
-struct Under<'take> {
-    runs: &'take [RecordingPiece],
+struct Gained<'take> {
+    pieces: &'take [&'take RecordingPiece],
+    gains: &'take [f32],
     pcm: &'take PcmCache,
-    below: &'take [&'take RecordingPiece],
-    below_pcm: &'take PcmCache,
+}
+
+impl Gained<'_> {
+    fn at(&self, song_frame: f64) -> Option<(i16, f32)> {
+        self.pieces
+            .iter()
+            .zip(self.gains)
+            .rev()
+            .find_map(|(piece, gain)| Some((sample_at(piece, song_frame, self.pcm)?, *gain)))
+    }
+}
+
+struct Under<'take> {
+    runs: Gained<'take>,
+    below: Gained<'take>,
 }
 
 impl Under<'_> {
-    fn at(&self, song_frame: f64) -> Option<i16> {
+    fn at(&self, song_frame: f64) -> Option<(i16, f32)> {
         self.runs
-            .iter()
-            .rev()
-            .find_map(|run| sample_at(run, song_frame, self.pcm))
-            .or_else(|| {
-                self.below
-                    .iter()
-                    .rev()
-                    .find_map(|piece| sample_at(piece, song_frame, self.below_pcm))
-            })
+            .at(song_frame)
+            .or_else(|| self.below.at(song_frame))
     }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a gain of a few dozen decibels is far inside the f32 range"
+)]
+fn gain_of(piece: &RecordingPiece) -> f32 {
+    decibels_to_gain(piece.gain_db) as f32
 }
 
 pub(super) fn overlaps(piece: &RecordingPiece, runs: &[RecordingPiece]) -> bool {
@@ -81,6 +97,9 @@ pub(super) fn cross_runs(
     below_pcm: &PcmCache,
 ) -> HashSet<String> {
     let mut crossed = HashSet::new();
+    let layers: Vec<&RecordingPiece> = runs.iter().collect();
+    let run_gains: Vec<f32> = runs.iter().map(gain_of).collect();
+    let below_gains: Vec<f32> = below.iter().copied().map(gain_of).collect();
     for (index, run) in runs.iter().enumerate() {
         let Some(mut samples) = pcm.remove(&run.blob_id) else {
             continue;
@@ -92,10 +111,16 @@ pub(super) fn cross_runs(
             .min(usize::try_from(run.frame_count).unwrap_or(0));
         let reach = length.min(FADE);
         let under = Under {
-            runs: &runs[..index],
-            pcm,
-            below,
-            below_pcm,
+            runs: Gained {
+                pieces: &layers[..index],
+                gains: &run_gains[..index],
+                pcm,
+            },
+            below: Gained {
+                pieces: below,
+                gains: &below_gains,
+                pcm: below_pcm,
+            },
         };
         let mut changed = false;
         for frame in edges(length, reach, rose, falls) {
@@ -109,11 +134,12 @@ pub(super) fn cross_runs(
             if weight <= 0.0 {
                 continue;
             }
-            let Some(sample) = under.at(song_frame(run, frame)) else {
+            let Some((sample, gain)) = under.at(song_frame(run, frame)) else {
                 continue;
             };
             if sample != 0 {
-                samples[frame] = add(samples[frame], f32::from(sample) * weight);
+                let level = gain / run_gains[index];
+                samples[frame] = add(samples[frame], f32::from(sample) * weight * level);
                 changed = true;
             }
         }
@@ -201,4 +227,67 @@ fn add(sample: i16, added: f32) -> i16 {
     (f32::from(sample) + added)
         .round()
         .clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16
+}
+
+#[cfg(test)]
+mod tests {
+    use musetric_db::{RecordingLayer, RecordingPiece};
+    use musetric_dsp::{
+        join::{FADE, rise},
+        mix::decibels_to_gain,
+    };
+
+    use super::{PcmCache, cross_runs, falling_at};
+
+    const BASE: i16 = 4_000;
+    const RUN_FRAMES: usize = 1_000;
+
+    fn piece(
+        blob_id: &str,
+        song_start_frame: i64,
+        frame_count: usize,
+        gain_db: f64,
+    ) -> RecordingPiece {
+        RecordingPiece {
+            blob_id: blob_id.to_owned(),
+            layer: RecordingLayer::Fresh,
+            song_start_frame,
+            frame_count: i64::try_from(frame_count).expect("the piece should fit"),
+            tempo: 1.0,
+            transpose: 0,
+            octave: 0,
+            gain_db,
+        }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a test voice stays far inside the range of a sample"
+    )]
+    fn faded_voice(level: f64) -> Vec<i16> {
+        (0..RUN_FRAMES)
+            .map(|frame| {
+                let faded = f64::from(rise(frame) * falling_at(frame, RUN_FRAMES, FADE));
+                (level * faded).round() as i16
+            })
+            .collect()
+    }
+
+    #[test]
+    fn keeps_the_level_through_the_join_of_a_run_over_a_base_of_another_gain() {
+        let level = f64::from(BASE);
+        let gain = decibels_to_gain(12.0);
+        let below = piece("below", 0, 2_000, 0.0);
+        let run = piece("run", 500, RUN_FRAMES, 12.0);
+        let mut pcm = PcmCache::from([("run".to_owned(), faded_voice(level / gain))]);
+        let below_pcm = PcmCache::from([("below".to_owned(), vec![BASE; 2_000])]);
+
+        let crossed = cross_runs(std::slice::from_ref(&run), &mut pcm, &[&below], &below_pcm);
+
+        assert!(crossed.contains("run"));
+        for (frame, sample) in pcm["run"].iter().enumerate() {
+            let heard = f64::from(*sample) * gain;
+            assert!((heard - level).abs() < 2.0 * gain, "{frame}: {heard}");
+        }
+    }
 }

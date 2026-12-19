@@ -133,6 +133,7 @@ export type PlayerTakeTrack = PlayerStemLayout & {
   tempo: number;
   transpose: number;
   octave: number;
+  gainDb: number;
   sounding: boolean;
 };
 
@@ -164,6 +165,7 @@ export type LiveTakeStart = {
   tempo: number;
   transpose: number;
   octave: number;
+  gainDb: number;
 };
 
 export type LiveTakeChunk = {

@@ -338,6 +338,7 @@ fn plan_takes(state: &RouteState, sounding: &Sounding) -> Result<Vec<MixdownTake
                 tempo: piece.tempo,
                 transpose: i32::try_from(piece.transpose).map_err(Failure::failed)?,
                 octave: i32::try_from(piece.octave).map_err(Failure::failed)?,
+                gain_db: piece.gain_db,
             })
         })
         .collect()
