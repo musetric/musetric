@@ -9,6 +9,7 @@ import {
   createHarness,
   createTakeStream,
   type Harness,
+  loopbackLevel,
   nearestError,
   rate,
   runSamples,
@@ -173,7 +174,10 @@ const recordPass = async (loopback: PassLoopback) => {
     const input = new Float32Array(blockSize);
     for (let index = 0; index < blockSize; index += 1) {
       const frame = block * blockSize + index;
-      input[index] = frame < heardUntil ? (played[frame - roundTrip] ?? 0) : 0;
+      input[index] =
+        frame < heardUntil
+          ? (played[frame - roundTrip] ?? 0) * loopbackLevel
+          : 0;
     }
     played.push(...harness.process(input));
   }

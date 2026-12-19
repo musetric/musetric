@@ -44,6 +44,7 @@ mod tests {
     const READING_SECONDS: f64 = 0.02;
     const VOICE_HZ: f64 = 110.0;
     const VOICE_LEVEL: f64 = 0.5;
+    const LIMITER_LET_GO_FRAMES: usize = 24_000;
     const SUNG_SECONDS: f64 = 6.0;
     const ULTRASOUND_HZ: f64 = 30_000.0;
     const MODEL: &str = "SM-S928B";
@@ -836,7 +837,8 @@ mod tests {
             .position(|sample| sample.abs() > 1.5 * VOICE_LEVEL)
             .expect("the take holds the clamped samples");
         expect_span_in_place(&studio, &take, 0..odd - 4_800, 2e-5);
-        expect_span_in_place(&studio, &take, odd + 4_800..take.samples.len(), 2e-5);
+        let let_go = odd + LIMITER_LET_GO_FRAMES;
+        expect_span_in_place(&studio, &take, let_go..take.samples.len(), 2e-5);
     }
 
     #[test]

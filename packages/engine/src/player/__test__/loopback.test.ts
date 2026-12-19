@@ -6,6 +6,7 @@ import {
   burstSeconds,
   createHarness,
   createTakeStream,
+  loopbackLevel,
   nearestError,
   rate,
   runSamples,
@@ -73,7 +74,8 @@ const recordRunsThroughLoopback = async (loopback: Loopback) => {
     }
     const input = new Float32Array(blockSize);
     for (let index = 0; index < blockSize; index += 1) {
-      input[index] = played[block * blockSize + index - roundTrip] ?? 0;
+      input[index] =
+        (played[block * blockSize + index - roundTrip] ?? 0) * loopbackLevel;
     }
     played.push(...harness.process(input));
   }
@@ -146,7 +148,8 @@ const recordTogglesThroughLoopback = async (toggles: Toggles) => {
     }
     const input = new Float32Array(blockSize);
     for (let index = 0; index < blockSize; index += 1) {
-      input[index] = played[block * blockSize + index - roundTrip] ?? 0;
+      input[index] =
+        (played[block * blockSize + index - roundTrip] ?? 0) * loopbackLevel;
     }
     played.push(...harness.process(input));
   }
@@ -199,7 +202,8 @@ const recordUntilHeard = async (heardSeconds: number) => {
   const loopBack = (block: number) => {
     const input = new Float32Array(blockSize);
     for (let index = 0; index < blockSize; index += 1) {
-      input[index] = played[block * blockSize + index - roundTrip] ?? 0;
+      input[index] =
+        (played[block * blockSize + index - roundTrip] ?? 0) * loopbackLevel;
     }
     return input;
   };
