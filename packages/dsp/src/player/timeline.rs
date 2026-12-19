@@ -160,6 +160,19 @@ impl Timeline {
             }
             return;
         };
+        self.hear(entry, range);
+    }
+
+    pub(super) fn stand(&mut self, output_frame: f64, range: Option<&PlayRange>) {
+        let stood = output_frame.min(self.next_output_frame);
+        let (Some(entry), Some(_)) = (self.history.find(stood), self.run_start_output_frame) else {
+            return;
+        };
+        self.heard_output_frame = stood;
+        self.hear(entry, range);
+    }
+
+    fn hear(&mut self, entry: Rendered, range: Option<&PlayRange>) {
         let song =
             js_round(entry.frame + (self.heard_output_frame - entry.output_frame) * entry.rate);
         self.frame = song_frame(range, song);
