@@ -287,13 +287,14 @@ async fn create_app(options: AppOptions) -> Result<CreatedApp, BoxedError> {
     spawn_cleaning(&rooms, &storage);
     let host = ExecutorHost::start(options.browser_bundle).await?;
     let pins = Arc::new(ModelPins::read()?);
+    let turn = ExecutorTurn::default();
     let context = AnalysisContext {
         storage: Arc::clone(&storage),
         client: create_client()?,
         models_path: options.models.clone(),
         pins: Arc::clone(&pins),
         host: Arc::clone(&host),
-        turn: ExecutorTurn::default(),
+        turn: Arc::clone(&turn),
     };
     spawn_voices(&rooms, &storage, Arc::new(context.clone()));
     let runner = AnalysisRunner::create(context);
@@ -317,6 +318,7 @@ async fn create_app(options: AppOptions) -> Result<CreatedApp, BoxedError> {
         storage,
         queue: Arc::clone(&queue),
         executor: host,
+        turn,
         models_path: options.models,
         pins,
     });

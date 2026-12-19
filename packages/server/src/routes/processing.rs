@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -58,7 +60,12 @@ async fn pause(state: &RouteState, request: Request<Body>) -> Result<Response<Bo
     .await?;
     state.queue.pause_changed();
     if asked.paused {
-        state.executor.reload_executor();
+        let turn = Arc::clone(&state.turn);
+        let executor = Arc::clone(&state.executor);
+        tokio::spawn(async move {
+            let _turn = turn.lock().await;
+            executor.reload_executor();
+        });
     }
     Ok(empty_response())
 }

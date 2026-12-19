@@ -18,7 +18,11 @@ use axum::Router;
 use musetric_jobs::Queue;
 
 use crate::{
-    analysis::models::ModelPins, mixdown::Mixdowns, realtime, realtime::Rooms, storage::Storage,
+    analysis::{ExecutorTurn, models::ModelPins},
+    mixdown::Mixdowns,
+    realtime,
+    realtime::Rooms,
+    storage::Storage,
 };
 
 #[derive(Clone)]
@@ -27,6 +31,7 @@ pub(crate) struct RouteState {
     pub(crate) storage: Arc<Storage>,
     pub(crate) queue: Arc<Queue>,
     pub(crate) executor: Arc<ExecutorHost>,
+    pub(crate) turn: ExecutorTurn,
     pub(crate) models_path: PathBuf,
     pub(crate) pins: Arc<ModelPins>,
     pub(crate) mixdowns: Arc<Mixdowns>,
