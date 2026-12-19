@@ -274,10 +274,11 @@ fn places_a_take_recorded_after_its_output_opened_again_where_the_new_one_plays(
 #[test]
 fn keeps_a_take_to_the_cursor_when_its_output_is_lost_and_none_opens_again() {
     let session = record::<105>();
+    let song = first_heard(&session.studio);
     STAGE[105].opening_refused.store(true, SeqCst);
     STAGE[105].lose_output();
     session.ends_with_the_song();
-    expect_in_place(&session.studio, &session.shelf);
+    expect_in_place(song, &session.shelf);
 }
 
 #[test]
@@ -294,7 +295,7 @@ fn keeps_all_that_the_microphone_gave_when_it_stops_with_a_lost_output() {
         sung >= given - 128.0,
         "the microphone gave the song up to {given}, sung to {sung}"
     );
-    expect_in_place(&session.studio, &session.shelf);
+    expect_in_place(heard, &session.shelf);
 }
 
 #[test]
@@ -322,7 +323,7 @@ fn keeps_all_that_the_microphone_gave_while_the_output_opens_again_for_over_a_se
     });
     assert_eq!(session.shelf.report().cut, Some(Cut::Output));
     session.keeps_what_the_microphone_gave(last as f64 - heard);
-    expect_in_place(&session.studio, &session.shelf);
+    expect_in_place(heard, &session.shelf);
     opening.join().expect("the opening goes on");
 }
 

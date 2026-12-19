@@ -24,7 +24,7 @@ fn lays_a_take_by_the_positions_of_both_streams() {
     );
     let shelf = studio.record(opened.latency_frames).expect("a take starts");
     shelf.wait_for_frames(6_000);
-    expect_in_place(&studio, &shelf);
+    expect_in_place(first_heard(&studio), &shelf);
     let counts = studio.native.microphone().counts().expect("it counts");
     assert_eq!(counts.losses, Losses::default());
     assert!(held(&studio.page.failures).is_empty());
@@ -39,7 +39,7 @@ fn goes_on_with_a_microphone_that_numbers_its_frames_anew() {
     STAGE[31].turn();
     let lost = studio.lost.recv_timeout(Duration::from_millis(3_500));
     assert!(lost.is_err(), "{lost:?}");
-    expect_in_place(&studio, &shelf);
+    expect_in_place(first_heard(&studio), &shelf);
 }
 
 #[test]
