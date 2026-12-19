@@ -246,6 +246,7 @@ struct Stream<O> {
     silence: Option<Silence>,
     asked: Option<Asked>,
     stood: Option<f64>,
+    clocked: bool,
 }
 
 impl<O: Output> Stream<O> {
@@ -259,6 +260,12 @@ impl<O: Output> Stream<O> {
 
     const fn all_underruns(&self) -> i32 {
         self.earlier_underruns + self.underruns
+    }
+
+    fn heard_when_lost(&self) -> Option<f64> {
+        let lost = self.failure.first_nanos(O::clock_nanos())?;
+        let heard = self.heard.filter(|_| self.clocked)?;
+        Some(heard.at(lost))
     }
 
     fn told(&self) -> Option<Told> {
@@ -362,6 +369,7 @@ impl<O: Output> Opened<O> {
             silence: None,
             asked: None,
             stood: None,
+            clocked: false,
         }
     }
 }
@@ -607,13 +615,14 @@ impl OutputThread {
             underruns: stream.all_underruns(),
         };
         let failed = reason.is_some();
+        let stood = stream.stood.or_else(|| stream.heard_when_lost());
         let loss = reason.filter(|_| !silent).map(|found| match stream.lost {
             Some(before) => before.again(found),
             None => Loss::now(found),
         });
         self.leave(&stream.audio);
         let change = told.map_or(OutputChange::Unknown, |found| found.change);
-        let stopped = failed && self.meet_change(change, stream.stood);
+        let stopped = failed && self.meet_change(change, stood);
         let Some(found) = loss else {
             self.forget_started();
             stream.output.rest();
@@ -837,6 +846,7 @@ impl OutputThread {
             nanos,
             delay,
         });
+        stream.clocked = true;
         let granted = stream.output.granted();
         let clock = Clock {
             frame,

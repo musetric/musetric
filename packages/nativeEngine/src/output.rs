@@ -3,10 +3,10 @@ use std::{
     panic::{self, AssertUnwindSafe},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, TryLockError,
-        atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, Ordering},
     },
     thread::{self, Thread},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use musetric_dsp::player::Load;
@@ -290,6 +290,8 @@ fn pass_until(callback: &mut Callback, until: f64) {
 #[derive(Clone)]
 pub struct Failure {
     codes: Arc<[AtomicI32; MOST_CODES]>,
+    first: Arc<AtomicU64>,
+    since: Instant,
     control: Thread,
 }
 
@@ -297,8 +299,17 @@ impl Failure {
     pub(crate) fn of_this_thread() -> Self {
         Self {
             codes: Arc::default(),
+            first: Arc::default(),
+            since: Instant::now(),
             control: thread::current(),
         }
+    }
+
+    pub(crate) fn first_nanos(&self, now: i64) -> Option<i64> {
+        let first = self.first.load(Ordering::Acquire);
+        let passed = u64::try_from(self.since.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let ago = i64::try_from(passed.saturating_sub(first)).unwrap_or(i64::MAX);
+        (first != 0).then(|| now.saturating_sub(ago))
     }
 
     pub(crate) fn last_first(&self) -> impl Iterator<Item = NonZeroI32> {
@@ -320,6 +331,11 @@ impl Failure {
     }
 
     pub fn report(&self, code: NonZeroI32) {
+        let passed = u64::try_from(self.since.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let first = passed.max(1);
+        self.first
+            .compare_exchange(0, first, Ordering::AcqRel, Ordering::Acquire)
+            .ok();
         self.keep(code.get());
         self.control.unpark();
     }
@@ -392,7 +408,9 @@ pub trait Output: Sized {
 
 #[cfg(test)]
 mod tests {
-    use super::{Clock, VolumeTurn};
+    use std::{num::NonZeroI32, thread, time::Duration};
+
+    use super::{Clock, Failure, VolumeTurn};
 
     const CLOCK: Clock = Clock {
         frame: 96_000.0,
@@ -415,5 +433,17 @@ mod tests {
         assert!((written - 99_104.0).abs() < 1e-9, "{written}");
         let sounding = VolumeTurn::OverSounding(0.0).at(&CLOCK, told);
         assert!((sounding - 96_960.0).abs() < 1e-9, "{sounding}");
+    }
+
+    #[test]
+    fn keeps_when_the_loss_was_first_reported() {
+        let now = 1_000_000_000;
+        let failure = Failure::of_this_thread();
+        assert_eq!(failure.first_nanos(now), None);
+        failure.report(NonZeroI32::MIN);
+        thread::sleep(Duration::from_millis(20));
+        failure.report(NonZeroI32::MAX);
+        let first = failure.first_nanos(now).expect("the loss was reported");
+        assert!(now - first >= 20_000_000, "reported {} ns ago", now - first);
     }
 }
