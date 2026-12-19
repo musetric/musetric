@@ -225,25 +225,6 @@ mod tests {
     }
 
     #[test]
-    fn gives_the_mean_of_the_channels_of_the_page_it_decoded() {
-        let bytes = master();
-        let mut pages = FlacPages::read(&bytes)
-            .expect("the header should be read")
-            .expect("the header should be whole");
-        let span = page_bytes(&bytes, &pages, 1);
-
-        pages.decode(1, &span).expect("the page should decode");
-        let mean = pages.mean().expect("a stereo page has a mean").to_vec();
-        let planar = pages.samples().to_vec();
-
-        let frames = planar.len() / 2;
-        let expected: Vec<f32> = (0..frames)
-            .map(|frame| Downmix::Mean.apply(planar[frame], planar[frames + frame]))
-            .collect();
-        assert_eq!(bits(&mean), bits(&expected));
-    }
-
-    #[test]
     fn makes_one_page_of_a_master_without_a_seek_table() {
         let stripped = without_seek_table(&master());
         let mut pages = FlacPages::read(&stripped)

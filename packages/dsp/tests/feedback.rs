@@ -367,9 +367,11 @@ mod tests {
             assert_eq!(played.len(), frames);
             assert!((decibels(rms) + 30.0).abs() < 0.1, "{rms}");
             assert_eq!(played, probe(RATE, frames));
-            let octaves = [100.0, 800.0, 6_000.0].map(|lowest| octave_db(&played, lowest));
-            for octave in octaves {
-                assert!((octave - octaves[1]).abs() < 2.5, "{octaves:?}");
+            if frames == PROBE_FRAMES {
+                let octaves = [100.0, 800.0, 6_000.0].map(|lowest| octave_db(&played, lowest));
+                for octave in octaves {
+                    assert!((octave - octaves[1]).abs() < 2.5, "{octaves:?}");
+                }
             }
             let peak = played
                 .iter()

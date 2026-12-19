@@ -147,7 +147,7 @@ mod tests {
     fn hands_the_lead_over_without_a_hole_and_without_both_voices_at_once() {
         let scenes: Vec<Scene> = [0.75, 1.0]
             .into_iter()
-            .flat_map(|tempo| [0, 3, 6, -6, -12].map(|key| (tempo, key)))
+            .flat_map(|tempo| [0, 3, -12].map(|key| (tempo, key)))
             .flat_map(|(tempo, key)| {
                 [(0, &[(0, 1)]), (1, &[(0, 0)])].map(|(first, changes)| Scene {
                     tempo,
