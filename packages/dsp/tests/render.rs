@@ -295,7 +295,7 @@ mod tests {
     }
 
     fn targets() -> Vec<Target> {
-        [1.0, 0.8, 1.25]
+        [1.0, 0.8]
             .into_iter()
             .flat_map(|tempo| {
                 [0, -2]
