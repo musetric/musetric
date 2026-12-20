@@ -35,6 +35,7 @@ pub(super) struct Link {
 pub struct CaptureClock {
     shared: Arc<Shared>,
     run: Run,
+    next: Option<Run>,
     places: Places,
     posted: Producer<Posted>,
     begun: Producer<Box<Section>>,
@@ -51,6 +52,7 @@ impl CaptureClock {
         let clock = Self {
             shared,
             run,
+            next: None,
             places: Places::new(SETTLED),
             posted,
             begun,
@@ -130,19 +132,29 @@ impl CaptureClock {
         while self.left.pop().is_ok() {
             self.sections -= 1;
         }
-        if run == self.run {
-            return true;
+        if run.number > self.run.number {
+            if self.next != Some(run) && !self.open_section(run) {
+                return false;
+            }
+            self.run = run;
+            self.next = None;
+            self.places = Places::new(if self.is_ready() { 1 } else { SETTLED });
         }
-        if run.number <= self.run.number || self.sections == SECTIONS {
-            return false;
+        if self.next.is_none() {
+            let next = Run {
+                number: self.run.number + 1,
+                ..self.run
+            };
+            self.next = self.open_section(next).then_some(next);
         }
-        if self.begun.push(Box::new(Section::new(run))).is_err() {
-            return false;
-        }
-        self.sections += 1;
-        self.run = run;
-        self.places = Places::new(if self.is_ready() { 1 } else { SETTLED });
-        true
+        run == self.run
+    }
+
+    fn open_section(&mut self, run: Run) -> bool {
+        let opened =
+            self.sections < SECTIONS && self.begun.push(Box::new(Section::new(run))).is_ok();
+        self.sections += usize::from(opened);
+        opened
     }
 }
 

@@ -33,6 +33,7 @@ const TURN_LEAD_FRAMES: f64 = 624.0;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 const LAST_CLOCKS: usize = 6;
 const LONGEST_STALL_AFTER_CLOSING: Duration = Duration::from_secs(1);
+const LONGEST_CATCH_UP: Duration = Duration::from_millis(50);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
     match stage {
@@ -44,6 +45,7 @@ const fn rest_of(stage: usize) -> Option<Duration> {
 
 pub(crate) const MICROPHONE: u64 = 1;
 pub(crate) const BURST: i64 = 96;
+const BURST_TIME: Duration = Duration::from_micros(BURST.unsigned_abs() * 1_000 / 48);
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
 const INPUT_LAG: i64 = 576;
 pub(crate) const MARGIN: i64 = 7_200;
@@ -98,6 +100,7 @@ pub(crate) struct Stage {
     pub(crate) opening_held: AtomicBool,
     pub(crate) clock_runs_while_held: AtomicBool,
     pub(crate) stalls_after_closing: AtomicBool,
+    pub(crate) late_at_turn: AtomicU64,
     pub(crate) opening_refused: AtomicBool,
     pub(crate) plays_meanwhile: AtomicBool,
     playing_meanwhile: Mutex<Option<AudioThread>>,
@@ -151,6 +154,7 @@ impl Stage {
             opening_held: AtomicBool::new(false),
             clock_runs_while_held: AtomicBool::new(false),
             stalls_after_closing: AtomicBool::new(false),
+            late_at_turn: AtomicU64::new(0),
             opening_refused: AtomicBool::new(false),
             plays_meanwhile: AtomicBool::new(false),
             playing_meanwhile: Mutex::new(None),
@@ -369,12 +373,18 @@ fn sound_burst(stage: &Stage, audio: &AudioThread) {
 }
 
 fn play(stage: &Stage, audio: &AudioThread, stopped: &AtomicBool) {
+    let mut due = Instant::now();
     while !stopped.load(SeqCst) {
         let bursts = stage.turn_bursts.load(SeqCst);
         if !stage.standing.load(SeqCst) {
             (0..bursts).for_each(|_| sound_burst(stage, audio));
         }
-        thread::sleep(Duration::from_millis(bursts));
+        due += BURST_TIME * u32::try_from(bursts).expect("a turn writes few bursts");
+        let now = Instant::now();
+        if now.saturating_duration_since(due) > LONGEST_CATCH_UP {
+            due = now;
+        }
+        thread::sleep(due.saturating_duration_since(now));
     }
 }
 
@@ -591,6 +601,10 @@ impl<const N: usize> Input for Plug<N> {
 
     fn position(&self) -> Option<Captured> {
         STAGE[N].looks.fetch_add(1, SeqCst);
+        if STAGE[N].captured() >= STAGE[N].turns_at.load(SeqCst) {
+            let late = STAGE[N].late_at_turn.swap(0, SeqCst);
+            thread::sleep(Duration::from_millis(late));
+        }
         let captured = STAGE[N].captured();
         let (run, frame) = STAGE[N].number(captured, self.origin);
         (!STAGE[N].unplaced.load(SeqCst)).then(|| Captured {
