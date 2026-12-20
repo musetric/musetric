@@ -98,6 +98,7 @@ pub(crate) struct Stage {
     pub(crate) opening_held: AtomicBool,
     pub(crate) clock_runs_while_held: AtomicBool,
     pub(crate) stalls_after_closing: AtomicBool,
+    pub(crate) late_at_turn: AtomicU64,
     pub(crate) opening_refused: AtomicBool,
     pub(crate) plays_meanwhile: AtomicBool,
     playing_meanwhile: Mutex<Option<AudioThread>>,
@@ -151,6 +152,7 @@ impl Stage {
             opening_held: AtomicBool::new(false),
             clock_runs_while_held: AtomicBool::new(false),
             stalls_after_closing: AtomicBool::new(false),
+            late_at_turn: AtomicU64::new(0),
             opening_refused: AtomicBool::new(false),
             plays_meanwhile: AtomicBool::new(false),
             playing_meanwhile: Mutex::new(None),
@@ -591,6 +593,10 @@ impl<const N: usize> Input for Plug<N> {
 
     fn position(&self) -> Option<Captured> {
         STAGE[N].looks.fetch_add(1, SeqCst);
+        if STAGE[N].captured() >= STAGE[N].turns_at.load(SeqCst) {
+            let late = STAGE[N].late_at_turn.swap(0, SeqCst);
+            thread::sleep(Duration::from_millis(late));
+        }
         let captured = STAGE[N].captured();
         let (run, frame) = STAGE[N].number(captured, self.origin);
         (!STAGE[N].unplaced.load(SeqCst)).then(|| Captured {

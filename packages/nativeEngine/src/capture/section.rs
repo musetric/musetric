@@ -28,6 +28,7 @@ pub(super) struct Section {
     pub(super) is_heard: bool,
     pub(super) is_closed: bool,
     place: Option<Place>,
+    is_guessed: bool,
     ring: CaptureRing,
     position: Option<f64>,
     unheard: Option<Range<f64>>,
@@ -42,6 +43,7 @@ impl Section {
             is_heard: false,
             is_closed: false,
             place: None,
+            is_guessed: false,
             ring,
             position: None,
             unheard: None,
@@ -50,6 +52,21 @@ impl Section {
 
     pub(super) const fn is_placed(&self) -> bool {
         self.place.is_some()
+    }
+
+    pub(super) const fn is_measured(&self) -> bool {
+        self.place.is_some() && !self.is_guessed
+    }
+
+    pub(super) fn follow_on(&mut self, before: &Self, first: i64) {
+        let Some(end) = before.lies_at(before.ring.held().end) else {
+            return;
+        };
+        self.place = Some(Place {
+            from: f64::NEG_INFINITY,
+            start: end - frames_to_f64(first) / self.run.step(),
+        });
+        self.is_guessed = true;
     }
 
     pub(super) fn begins(&self) -> Option<f64> {
@@ -82,6 +99,7 @@ impl Section {
             self.leave();
         }
         self.place = Some(place);
+        self.is_guessed = false;
         moved && self.is_heard
     }
 
