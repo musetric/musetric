@@ -365,32 +365,71 @@ impl Rounds {
     }
 }
 
-fn sound_burst(stage: &Stage, audio: &AudioThread) {
+fn sound_burst(stage: &Stage, audio: &AudioThread, lost: bool) {
     let mut samples = [0.0; 2 * BURST as usize];
     audio.render(&mut samples);
+    if lost {
+        samples.fill(0.0);
+    }
     held(&stage.played).extend(samples.iter().step_by(2));
     stage.written.fetch_add(BURST, SeqCst);
 }
 
-fn play(stage: &Stage, audio: &AudioThread, stopped: &AtomicBool) {
-    let mut due = Instant::now();
-    while !stopped.load(SeqCst) {
+struct SpeakerClock {
+    audio: AudioThread,
+    due: Instant,
+    starved: bool,
+    underruns: i32,
+}
+
+impl SpeakerClock {
+    fn keep_time(&mut self, stage: &Stage) {
+        let now = Instant::now();
+        if stage.standing.load(SeqCst) {
+            self.due = now;
+            self.starved = false;
+            return;
+        }
+        if !self.starved {
+            if now.saturating_duration_since(self.due) <= LONGEST_CATCH_UP {
+                return;
+            }
+            self.starved = true;
+            self.underruns += 1;
+        }
+        let until = now.min(self.due + LONGEST_CATCH_UP);
+        while self.due + BURST_TIME <= until {
+            sound_burst(stage, &self.audio, true);
+            self.due += BURST_TIME;
+        }
+    }
+
+    fn turn(&mut self, stage: &Stage) -> Duration {
+        self.keep_time(stage);
+        if self.starved && self.due.elapsed() >= BURST_TIME {
+            return Duration::ZERO;
+        }
+        self.starved = false;
         let bursts = stage.turn_bursts.load(SeqCst);
         if !stage.standing.load(SeqCst) {
-            (0..bursts).for_each(|_| sound_burst(stage, audio));
+            (0..bursts).for_each(|_| sound_burst(stage, &self.audio, false));
         }
-        due += BURST_TIME * u32::try_from(bursts).expect("a turn writes few bursts");
-        let now = Instant::now();
-        if now.saturating_duration_since(due) > LONGEST_CATCH_UP {
-            due = now;
-        }
-        thread::sleep(due.saturating_duration_since(now));
+        self.due += BURST_TIME * u32::try_from(bursts).expect("a turn writes few bursts");
+        self.due.saturating_duration_since(Instant::now())
+    }
+}
+
+fn play(stage: &Stage, clock: &Mutex<SpeakerClock>, stopped: &AtomicBool) {
+    while !stopped.load(SeqCst) {
+        let wait = held(clock).turn(stage);
+        thread::sleep(wait);
     }
 }
 
 struct Speaker<const N: usize> {
     granted: Granted,
     origin: i64,
+    clock: Arc<Mutex<SpeakerClock>>,
     stopped: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -437,10 +476,17 @@ impl<const N: usize> Output for Speaker<N> {
         }
         let origin = STAGE[N].written.load(SeqCst);
         held(&STAGE[N].origins).push(origin);
-        sound_burst(&STAGE[N], &audio);
+        sound_burst(&STAGE[N], &audio, false);
+        let clock = Arc::new(Mutex::new(SpeakerClock {
+            audio,
+            due: Instant::now(),
+            starved: false,
+            underruns: 0,
+        }));
+        let playing = Arc::clone(&clock);
         let stopped = Arc::new(AtomicBool::new(false));
         let stops = Arc::clone(&stopped);
-        let thread = thread::spawn(move || play(&STAGE[N], &audio, &stops));
+        let thread = thread::spawn(move || play(&STAGE[N], &playing, &stops));
         Ok(Self {
             granted: Granted {
                 path: "speaker".to_owned(),
@@ -452,6 +498,7 @@ impl<const N: usize> Output for Speaker<N> {
                 processed: false,
             },
             origin,
+            clock,
             stopped,
             thread: Some(thread),
         })
@@ -478,6 +525,7 @@ impl<const N: usize> Output for Speaker<N> {
     }
 
     fn position(&self) -> Option<Position> {
+        held(&self.clock).keep_time(&STAGE[N]);
         let written = STAGE[N].written.load(SeqCst);
         let lag = OUTPUT_LAG + STAGE[N].slower.load(SeqCst);
         (!STAGE[N].silent_output.load(SeqCst)).then(|| Position {
@@ -489,7 +537,7 @@ impl<const N: usize> Output for Speaker<N> {
     }
 
     fn underruns(&self) -> i32 {
-        STAGE[N].underruns.load(SeqCst)
+        STAGE[N].underruns.load(SeqCst) + held(&self.clock).underruns
     }
 
     fn widen(&mut self) -> Result<(), String> {
@@ -522,7 +570,7 @@ pub(crate) struct Ear<const N: usize> {
 impl<const N: usize> Reader for Ear<N> {
     fn read(&mut self, samples: &mut [f32]) -> Read {
         if let Some(audio) = held(&STAGE[N].playing_meanwhile).take() {
-            (0..4).for_each(|_| sound_burst(&STAGE[N], &audio));
+            (0..4).for_each(|_| sound_burst(&STAGE[N], &audio, false));
         }
         self.next += STAGE[N].skipped.swap(0, SeqCst);
         let from = self.next;
