@@ -172,7 +172,12 @@ on three threads of its own beside the platform's audio thread:
   history keeps up to 16,384 busy bursts apart. If it fills, or render calls
   overlap, the clock combines the unavailable part as one stretch ending at
   its last busy frame, then resumes the separate history. The count wraps after
-  2^32 busy frames in one turn. A stream the
+  2^32 busy frames in one turn. At 48 kHz the history holds at least 682 ms of
+  alternating one-frame busy and successful renders. The callback publishes
+  its total before a history slot; the output reads that total before draining
+  the slots and accounts for a slot not yet published. Overlapping callbacks
+  suspend separate history until the output reads a stable count and latest
+  end. A stream the
   platform lost, as when headphones come or go, or whose position stood still
   for 500 ms, since a platform can stop one without a word, it closes and opens
   again by the same attempts, until one sounds; after 2 s without sound it

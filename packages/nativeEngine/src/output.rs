@@ -21,8 +21,6 @@ const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
 const MOST_LOST_FRAMES: f64 = 60.0 * 48_000.0;
 const MOST_HELD_FRAMES: usize = 48_000;
 const MOST_CODES: usize = 8;
-// At least 682 ms of alternating one-frame busy and successful renders.
-// The callback never allocates or waits if the output thread falls further behind.
 const BUSY_HISTORY: usize = 16_384;
 const LOADS: [Load; 3] = [Load::Idle, Load::Plain, Load::Stretched];
 const LOW_BITS: u64 = 0xFFFF_FFFF;
@@ -186,8 +184,6 @@ impl Default for Turn {
     }
 }
 
-// One output callback writes, and its output thread reads. If the reader falls
-// behind, only the missing stretches are combined as in the original clock.
 struct BusyHistory {
     slots: Box<[AtomicU64]>,
     written: AtomicUsize,
@@ -232,7 +228,6 @@ impl BusyHistory {
         if version == 0 {
             return;
         }
-        // Once overflow is visible, all earlier queued stretches are visible.
         self.drain_slots(&mut follow);
         let missed = self.missed.load(Ordering::Acquire);
         let _ =
@@ -789,8 +784,6 @@ mod tests {
         let mut unheard = crate::unheard::Unheard::default();
         audio.follow_busy(|heard| unheard.follow(heard));
         unheard.follow(busy);
-        // At frame 480 the first four busy bursts have sounded. With 148 ms
-        // buffered, the second four are still ahead of the sounding position.
         assert_eq!(unheard.place(96.0, None).frame, 96.0);
         assert_eq!(unheard.place(480.0, None).frame, 96.0);
         assert_eq!(unheard.place(480.0, None).told, Some(4896.0));
@@ -835,8 +828,6 @@ mod tests {
             });
         };
         history.drain(&mut follow);
-        // The queued stretches remain exact; only the missing stretches are
-        // combined into the original estimate, here [576, 768).
         assert_eq!(unheard.place(250.0, None).frame, 154.0);
         assert_eq!(unheard.place(550.0, None).frame, 358.0);
 
@@ -847,8 +838,6 @@ mod tests {
                 end: super::count_to_f64(packed & super::LOW_BITS),
             });
         });
-        // The complete silent-frame count is kept, and later stretches are
-        // exact again after the missed portion has passed.
         assert_eq!(unheard.place(900.0, None).frame, 480.0);
     }
 

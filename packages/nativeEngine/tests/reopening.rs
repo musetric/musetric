@@ -1391,8 +1391,6 @@ mod tests {
                 sounding(middle + second_silent * BURST),
             )
         };
-        // The fake output sounds 180 ms after writing. Stop after the first
-        // held interval has sounded and while the second is still buffered.
         thread::sleep(Duration::from_millis(110));
         let lost = stage.stand_untold();
         assert!(

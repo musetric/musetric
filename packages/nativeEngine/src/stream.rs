@@ -837,8 +837,6 @@ impl OutputThread {
         stream
             .audio
             .follow_busy(|stretch| stream.unheard.follow(stretch));
-        // The callback may have counted a burst but not published its history
-        // slot yet. Its aggregate still places that one unfinished burst.
         stream.unheard.follow(busy);
         stream.audio.accept_busy(recovery);
         let at = frames_to_f64(position.frame);
