@@ -17,7 +17,9 @@ mod tests {
         join::FADE,
         microphone::MicrophoneCurve,
         page_mix::PageShape,
-        player::{Command, PlayerCommandKind, PlayerEventKind, words},
+        player::{
+            CHUNK_FRAMES, Command, Latency, PlayerCommandKind, PlayerEventKind, Transport, words,
+        },
         render::{CHANNELS, QUANTUM, STEM_COUNT},
         reverb::Level,
     };
@@ -254,6 +256,7 @@ mod tests {
         output: Vec<f32>,
         posted: Vec<f64>,
         callbacks: usize,
+        callback_frames: usize,
         readings: usize,
         opening: u64,
         begins: f64,
@@ -320,6 +323,7 @@ mod tests {
                 output: Vec::new(),
                 posted: Vec::new(),
                 callbacks: 0,
+                callback_frames: CALLBACK_FRAMES,
                 readings: 0,
                 opening: 1,
                 begins: 1.0,
@@ -327,7 +331,7 @@ mod tests {
         }
 
         fn frame(&self) -> f64 {
-            (self.callbacks * CALLBACK_FRAMES) as f64
+            (self.callbacks * self.callback_frames) as f64
         }
 
         fn called_at(&self, frame: f64) -> f64 {
@@ -412,7 +416,7 @@ mod tests {
                 let now = self.called_at(self.frame());
                 self.read_positions(now);
                 locked(&self.device).now = now;
-                let mut output = vec![0.0; CHANNELS * CALLBACK_FRAMES];
+                let mut output = vec![0.0; CHANNELS * self.callback_frames];
                 fill(&mut self.engine.callback, &mut output);
                 self.output.extend(output);
                 failed |= self.engine.events.read(&mut self.posted);
@@ -1124,6 +1128,68 @@ mod tests {
             let take = studio.take();
             let after = taken_at(&studio, &take, 4.5);
             expect_span_in_place(&studio, &take, after..take.samples.len(), 2e-5);
+        }
+    }
+
+    fn expect_recorded_chunks(studio: &Studio, played: bool) {
+        let mut rest = &studio.posted[..];
+        let mut largest = 0;
+        let mut largest_take = 0;
+        while let Some(length) = words::event_length(rest) {
+            let (event, after) = rest.split_at(length);
+            match words::recorded(event) {
+                Some(words::Recorded::Played { samples, .. }) => {
+                    largest = largest.max(samples.len());
+                    assert_eq!(
+                        length,
+                        words::PLAYER_EVENT_CAPACITY_WORDS - CHANNELS * CHUNK_FRAMES
+                            + samples.len()
+                    );
+                }
+                Some(words::Recorded::Chunk { samples, .. }) => {
+                    largest_take = largest_take.max(samples.len());
+                }
+                _ => {}
+            }
+            rest = after;
+        }
+        assert!(rest.is_empty(), "the engine posts whole events");
+        let expected = if played { CHANNELS * CHUNK_FRAMES } else { 0 };
+        assert_eq!(largest, expected, "the song is kept only when asked");
+        assert_eq!(largest_take, CHUNK_FRAMES, "the full mono chunk is kept");
+        assert!(studio.take().flushed);
+    }
+
+    #[test]
+    fn keeps_the_song_beside_a_take_without_allocating_on_a_large_callback() {
+        for (callback_frames, played) in [(1_600, true), (1_922, true), (1_922, false)] {
+            let mut studio = Studio::open(Weather::fair());
+            studio.callback_frames = callback_frames;
+            studio.play_until(studio.begins);
+            assert!(studio.clock.is_ready());
+            let latency =
+                Latency::new(ROUND_TRIP_FRAMES, INPUT_SHARE_FRAMES).expect("the latency is valid");
+            studio.send(
+                PlayerCommandKind::Play,
+                &[1.0, 1.0, ROUND_TRIP_FRAMES, INPUT_SHARE_FRAMES, 0.0],
+            );
+            studio.play_until(studio.begins + 0.5);
+            studio
+                .engine
+                .control
+                .apply(Command::Transport(Transport::StartRecording {
+                    take: 1.0,
+                    revision: 1.0,
+                    latency,
+                    frame: 0.0,
+                    pass: false,
+                    played,
+                }))
+                .expect("the take starts");
+            studio.play_until(studio.begins + 2.5);
+            studio.send(PlayerCommandKind::FlushRecording, &[]);
+            studio.play_until(studio.begins + 3.5);
+            expect_recorded_chunks(&studio, played);
         }
     }
 

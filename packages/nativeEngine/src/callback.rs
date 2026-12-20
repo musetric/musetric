@@ -10,7 +10,7 @@ use std::{
 };
 
 use musetric_dsp::{
-    player::{CHUNK_FRAMES, Command, Event, Input, Load, Player, Remote, Transport, words},
+    player::{Command, Event, Input, Load, Player, Remote, Transport, words},
     render::{CHANNELS, QUANTUM},
     reverb::Level,
     stretch::Queued,
@@ -27,7 +27,6 @@ use crate::{
 };
 
 const QUANTUM_SAMPLES: usize = CHANNELS * QUANTUM;
-const EVENT_WORDS: usize = 2 * CHUNK_FRAMES;
 pub(crate) const COMMANDS_PER_QUANTUM: usize = 8;
 pub(crate) const CHANGES_PER_QUANTUM: usize = 1_024;
 pub(crate) const KEPT_WORDS: usize = 1 << 15;
@@ -142,7 +141,7 @@ impl Callback {
             monitor_level: 1.0,
             monitor_reverb: Level::default(),
             queues,
-            event: Vec::with_capacity(EVENT_WORDS),
+            event: Vec::with_capacity(words::PLAYER_EVENT_CAPACITY_WORDS),
             held: Vec::with_capacity(HELD_WORDS),
             quantum: [0.0; QUANTUM_SAMPLES],
             played: QUANTUM,
