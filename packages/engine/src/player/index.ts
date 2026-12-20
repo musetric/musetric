@@ -13,12 +13,14 @@ import { type OpenAudioThread } from './audioThread.js';
 import { createEngineCommandQueue } from './commandQueue.js';
 import { createHeldLoopTries } from './heldLoopTries.js';
 import { createEnginePlayerLoop, type EnginePlayerLoop } from './loop.js';
+import { createMeasureRecord, type MeasureRecord } from './measureRecord.js';
 import { createEnginePlayback, type EnginePlayback } from './playback.js';
 import { type SentStop, type SoundGap } from './playhead.cross.js';
 import { type EnginePositionWriter } from './position.js';
 import { createPressPlay, createPressRecord, type Press } from './pressPlay.js';
 import { type PlayerWindow } from './protocol.cross.js';
 import { createEnginePlayerRange, type EnginePlayerRange } from './range.js';
+import { createRecord } from './record.js';
 import { createEngineRecorder, type EngineRecorder } from './recorder.js';
 import { type EngineSeekOrigin, type EngineSeeksWriter } from './seeks.js';
 import {
@@ -41,6 +43,8 @@ export type EnginePlayer = EnginePlayerLoop &
     hold: () => () => void;
     sendLatency: () => void;
     measure?: (command: EngineMeasure) => Promise<EngineMeasured>;
+    measureRecord?: MeasureRecord;
+    measureStopVersion?: () => number;
     record: (projectId: number) => Promise<void>;
     stopRecording: () => Promise<void>;
     moveRun: (run: number, shift: number) => void;
@@ -105,24 +109,29 @@ export const createEnginePlayer = (
     options.requestTarget?.(target);
   };
 
+  const stopInQueue = async () => {
+    const recording = isRecording(store.get());
+    session.beginStop();
+    try {
+      if (recording) {
+        await getEngineRecorder().stop();
+      } else {
+        await enginePlayback.stop();
+      }
+    } finally {
+      session.settleStop();
+    }
+  };
+
   const stop = async () => {
-    if (store.get().take === 'arming') {
+    const arming = store.get().take === 'arming';
+    if (arming || (import.meta.env.frontendMeasure === 'true' && measureGain)) {
       armingStops += 1;
+    }
+    if (arming) {
       getEngineRecorder().cancel();
     }
-    return queue.runStop(async () => {
-      const recording = isRecording(store.get());
-      session.beginStop();
-      try {
-        if (recording) {
-          await getEngineRecorder().stop();
-        } else {
-          await enginePlayback.stop();
-        }
-      } finally {
-        session.settleStop();
-      }
-    });
+    return queue.runStop(stopInQueue);
   };
 
   const bootPlayback = async (): Promise<boolean> => {
@@ -217,6 +226,14 @@ export const createEnginePlayer = (
 
   const pressRecord = createPressRecord(queue, () => enginePlayback);
 
+  const record = createRecord({
+    store,
+    session,
+    pressRecord,
+    recordTake,
+    readStops: () => armingStops,
+  });
+
   const pressPlay = createPressPlay({
     store,
     session,
@@ -309,26 +326,17 @@ export const createEnginePlayer = (
         const counts = await enginePlayback.measure({ fault: command.fault });
         return { outputGainDb: measureGain.readDb(), ...counts };
       }),
-    record: async (projectId) =>
-      pressRecord(async (press) => {
-        const currentState = store.get();
-        if (isRecording(currentState)) {
-          return;
-        }
-
-        const playing = isPlaying(currentState);
-        const takeId = session.beginTake();
-        try {
-          if (await recordTake(projectId, takeId, !playing && press, false)) {
-            session.settleTake();
-          } else {
-            session.failTake();
-          }
-        } catch (error) {
-          session.failTake();
-          throw error;
-        }
-      }),
+    record: async (projectId) => {
+      await record(projectId);
+    },
+    measureRecord:
+      import.meta.env.frontendMeasure === 'true' && measureGain
+        ? createMeasureRecord(record, queue, () => engineRecorder, stopInQueue)
+        : undefined,
+    measureStopVersion:
+      import.meta.env.frontendMeasure === 'true' && measureGain
+        ? () => armingStops
+        : undefined,
     moveRun: (run, shift) => {
       enginePlayback.moveRun(run, shift);
     },

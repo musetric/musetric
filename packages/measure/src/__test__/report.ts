@@ -111,6 +111,12 @@ const formatRenderToSound = (result: TimingResult) =>
     : `${formatNumber(result.renderToSoundMs, 1)} ms`;
 
 const formatSavedPlacement = (result: TimingResult, take: string) => {
+  if (result.fresh && !result.over) {
+    const range = result.fresh.count
+      ? `, min…max ${formatSigned(result.fresh.min, 1)}…${formatSigned(result.fresh.max, 1)} ms`
+      : '';
+    return `${formatSignedSpread(result.fresh)}, ${result.fresh.count} matched (saved pre-clean)${range}`;
+  }
   if (!result.take) return 'not measured: no take';
   if (result.over) return 'not measured: overlaps an earlier take';
   if (result.takeSource === 'saved') return take;
@@ -118,6 +124,14 @@ const formatSavedPlacement = (result: TimingResult, take: string) => {
     return 'not measured: the visible take may have been cleaned';
   }
   return 'not measured: the take source is unknown';
+};
+
+const freshUnavailableNote = (result: TimingResult): string => {
+  if (result.freshUnavailable === 'budget')
+    return '; fresh snapshot not measured: exceeds the analysis budget';
+  if (result.freshUnavailable === 'ambiguous')
+    return '; fresh snapshot not measured: take placement is ambiguous';
+  return '';
 };
 
 export const formatTimingTable = (results: readonly TimingResult[]) =>
@@ -128,13 +142,27 @@ export const formatTimingTable = (results: readonly TimingResult[]) =>
       const take = result.take
         ? `${formatSignedSpread(result.take)}, ${result.take.count} matched`
         : 'no take: this engine records nothing';
-      const placement = formatSavedPlacement(result, take);
+      const placement =
+        formatSavedPlacement(result, take) + freshUnavailableNote(result);
       const heard =
         result.unheard === undefined
           ? `${result.heardClickCount}`
           : `${result.heardClickCount}, unheard: ${result.unheard}`;
       return `| ${result.tempo} | ${heard} | ${formatSignedSpread(result.playhead)}, ${result.playhead.count} matched | ${formatRenderToSound(result)} | ${take} | ${placement} | ${result.over ? 'over an earlier take: ' : ''}${formatTakeEnd(result.takeEnd)} | ${formatStopToSilence(result.stopToSilence)} |`;
     }),
+    ...(results.some((result) => result.freshDetector)
+      ? [
+          '',
+          'Fresh take click indices were detected in the page. Reanalysis rematches those indices; it cannot rerun the detector without the original samples.',
+          ...results.flatMap((result) =>
+            result.freshDetector
+              ? [
+                  `- Tempo ${result.tempo}: detector ${JSON.stringify(result.freshDetector)}`,
+                ]
+              : [],
+          ),
+        ]
+      : []),
   ].join('\n');
 
 const formatNewestAudio = (result: NewestAudio) => {

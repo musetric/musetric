@@ -17,6 +17,7 @@ export const createNativeEngineParts = (
   const windows = readDesktopSystem() === 'windows';
   return {
     kind: 'native',
+    freshSnapshot: bridge.freshSnapshot,
     card: android || windows ? 'page' : 'engine',
     outputClock,
     createAudioOutput: (audioSession) =>

@@ -1,5 +1,10 @@
 import { isPlaying } from '@musetric/engine';
+import { isTauri } from '@tauri-apps/api/core';
 import { type MeasureCalls } from '../calls.js';
+import {
+  type FreshTakeClicks,
+  maximumFreshWindowSamples,
+} from '../freshTake.js';
 import { type TakeSource } from '../take.js';
 import { type PageHooks } from './hooks.js';
 import { type MeasureLatency, readMeasureLatency } from './latency.js';
@@ -14,6 +19,7 @@ import {
   type TakeProbe,
   type TemporaryTake,
 } from './temporaryTake.js';
+import { whileIdle } from './whileIdle.js';
 
 const minimumBeatCount = 8;
 const startBeforeBeatSeconds = 0.15;
@@ -21,6 +27,28 @@ const latencyReadDelayMs = 2000;
 const seekSettleMs = 300;
 const stopPlayMs = 3000;
 const stopTailMs = 1000;
+const freshMode = (
+  hooks: PageHooks,
+  options: MeasureCalls['timing'],
+): 'enabled' | 'budget' | 'unavailable' => {
+  const { engine } = hooks;
+  if (
+    !engine.supports('recording') ||
+    engine.opened.engine !== 'native' ||
+    !isTauri() ||
+    options.over
+  )
+    return 'unavailable';
+  if (
+    (options.seconds + 1) * engine.opened.sampleRate >
+    maximumFreshWindowSamples
+  )
+    return 'budget';
+  const available = hooks.freshSnapshot?.();
+  if (available === undefined)
+    throw new Error('The fresh take capability was not initialized');
+  return available ? 'enabled' : 'unavailable';
+};
 
 const getStartFrame = (beats: readonly number[], sampleRate: number) => {
   if (beats.length < minimumBeatCount) {
@@ -70,6 +98,7 @@ type HeardTake = { close: () => void; unheard?: string };
 const hearNativeTake = async (
   hooks: PageHooks,
   unheard: boolean,
+  sanitize = false,
 ): Promise<HeardTake> => {
   if (hooks.engine.opened.engine !== 'native') {
     return { close: () => undefined };
@@ -97,9 +126,27 @@ const hearNativeTake = async (
   } catch (error) {
     return {
       close: () => undefined,
-      unheard: `the measure capture did not open: ${describe(error)}`,
+      unheard: sanitize
+        ? 'the measure capture did not open'
+        : `the measure capture did not open: ${describe(error)}`,
     };
   }
+};
+
+const hearTimingTake = async (
+  hooks: PageHooks,
+  options: MeasureCalls['timing'],
+  mode: ReturnType<typeof freshMode>,
+  stopVersion: number | undefined,
+): Promise<HeardTake | undefined> => {
+  if (!hooks.engine.supports('recording')) return undefined;
+  if (mode !== 'enabled') return hearNativeTake(hooks, options.unheard);
+  return whileIdle(
+    hooks.engine,
+    async () => hearNativeTake(hooks, options.unheard, true),
+    (result) => result.close(),
+    () => hooks.engine.player.measureStopVersion?.() !== stopVersion,
+  );
 };
 
 type HeardPlay = {
@@ -185,6 +232,8 @@ export type TimingRun = {
   captured: CapturedAudio;
   unheard?: string;
   over?: boolean;
+  fresh?: FreshTakeClicks;
+  freshUnavailable?: 'budget' | 'ambiguous';
   take?: {
     firstFrame: number;
     samples: string;
@@ -213,9 +262,12 @@ export const measureTimingTake = async (
   let latencyDuring: MeasureLatency | undefined = undefined;
 
   const records = engine.supports('recording');
-  const heardTake = records
-    ? await hearNativeTake(hooks, options.unheard)
-    : undefined;
+  const mode = freshMode(hooks, options);
+  const stopVersion =
+    mode === 'enabled' ? engine.player.measureStopVersion?.() : undefined;
+  if (mode === 'enabled' && stopVersion === undefined)
+    throw new Error('The fresh take stop guard is unavailable');
+  const heardTake = await hearTimingTake(hooks, options, mode, stopVersion);
 
   const probe = () => {
     const unsubscribePlayhead = engine.position.subscribe((frameIndex) => {
@@ -251,6 +303,8 @@ export const measureTimingTake = async (
           metronome: true,
           output: 'aloud',
           under: options.over,
+          fresh: mode === 'enabled',
+          freshStopVersion: stopVersion,
         },
         probe,
       );
@@ -282,6 +336,8 @@ export const measureTimingTake = async (
     captured,
     unheard: heardTake?.unheard,
     over: options.over,
+    fresh: take?.fresh,
+    freshUnavailable: mode === 'budget' ? 'budget' : take?.freshUnavailable,
     take: take && {
       firstFrame: take.firstFrame,
       samples: encodeSamples(take.samples),

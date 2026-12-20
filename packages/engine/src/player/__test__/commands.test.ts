@@ -5,6 +5,12 @@ import { rate } from './player.fixtures.js';
 import { createSeam, type CreateSeamOptions, flush } from './seam.fixtures.js';
 
 const open = async (options?: CreateSeamOptions) => {
+  if (options?.measure) {
+    vi.stubEnv('frontendMeasure', 'true');
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+  }
   const seam = await createSeam(options);
   onTestFinished(() => {
     seam.close();
@@ -15,6 +21,84 @@ const open = async (options?: CreateSeamOptions) => {
 const quantaOfSeconds = (seconds: number) => Math.round((seconds * rate) / 128);
 
 describe('the commands of the player', () => {
+  it('exposes a bound recording command only for Measure', async () => {
+    const ordinary = await open();
+    expect(ordinary.player.measureRecord).toBeUndefined();
+    const measured = await open({ measure: true });
+    expect(measured.player.measureRecord).toBeDefined();
+  });
+
+  it('does not start a measured take when Stop happens during binding', async () => {
+    const seam = await open({ measure: true });
+    const bind = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    if (!seam.player.measureRecord) throw new Error('Measure unavailable');
+    const recording = seam.player.measureRecord(1, 0, async () => {
+      started.resolve();
+      await bind.promise;
+    });
+    await started.promise;
+    const stopping = seam.player.stop();
+    bind.resolve();
+    await expect(recording).rejects.toThrow('cancelled before starting');
+    await stopping;
+    expect(seam.host).toEqual([]);
+  });
+
+  it('does not stop a different take after a measured one ends', async () => {
+    const seam = await open({ measure: true });
+    if (!seam.player.measureRecord) throw new Error('Measure unavailable');
+    const measured = seam.player.measureRecord(1, 0, async () =>
+      Promise.resolve(),
+    );
+    await flush();
+    seam.microphone.open();
+    await seam.run(quantaOfSeconds(0.5));
+    const stopMeasured = await measured;
+    await seam.player.stop();
+    const other = seam.player.record(1);
+    await flush();
+    seam.microphone.open();
+    await seam.run(quantaOfSeconds(0.5));
+    await other;
+    expect(await stopMeasured()).toBe(false);
+    expect(seam.store.get().take).toBe('recording');
+  });
+
+  it('refuses a measured start while another take is recording', async () => {
+    const seam = await open({ measure: true });
+    const other = seam.player.record(1);
+    await flush();
+    seam.microphone.open();
+    await seam.run(quantaOfSeconds(0.5));
+    await other;
+    if (!seam.player.measureRecord) throw new Error('Measure unavailable');
+    const bind = vi.fn(async () => Promise.resolve());
+    await expect(seam.player.measureRecord(1, 0, bind)).rejects.toThrow(
+      'during playback or recording',
+    );
+    expect(bind).not.toHaveBeenCalled();
+    expect(seam.store.get().take).toBe('recording');
+  });
+  it('rejects a measured start after Stop was queued during preparation', async () => {
+    const seam = await open({ measure: true });
+    if (!seam.player.measureRecord || !seam.player.measureStopVersion)
+      throw new Error('Measure unavailable');
+    const ready = Promise.withResolvers<void>();
+    seam.outputClock.whenRead = async () => ready.promise;
+    const playing = seam.player.play();
+    const version = seam.player.measureStopVersion();
+    const stopping = seam.player.stop();
+    const bind = vi.fn(async () => Promise.resolve());
+    const recording = seam.player.measureRecord(1, version, bind);
+    const rejected = expect(recording).rejects.toThrow(
+      'cancelled before starting',
+    );
+    ready.resolve();
+    await Promise.all([playing, stopping, rejected]);
+    expect(bind).not.toHaveBeenCalled();
+    expect(seam.host).toEqual([]);
+  });
   it('plays at a tempo set before the worklet booted', async () => {
     const seam = await open({
       before: (store) => {

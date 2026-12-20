@@ -9,6 +9,9 @@
   "include": [
     "${configDir}/src/__test__/injected/**/*.ts",
     "${configDir}/src/__test__/analysis/edges.ts",
+    "${configDir}/src/__test__/dsp/clicks.ts",
+    "${configDir}/src/__test__/dsp/stats.ts",
+    "${configDir}/src/__test__/freshTake.ts",
     "${configDir}/src/__test__/calls.ts",
     "${configDir}/src/__test__/gestureRun.ts",
     "${configDir}/src/__test__/monitorRun.ts",

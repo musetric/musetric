@@ -31,6 +31,7 @@ import { createWorkletVoiceLevel } from './voiceLevel/worklet.js';
 
 export type EngineKindParts = {
   kind: EngineKind;
+  freshSnapshot?: () => boolean | undefined;
   card: EngineCard;
   outputClock: EngineOutputClock;
   outputClockBasis?: OutputClockBasis;

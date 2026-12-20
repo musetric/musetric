@@ -47,6 +47,7 @@ type RecordingSession = Required<TakeRequest> & {
 };
 
 export type EngineRecorder = {
+  isCurrentTake: (takeId: string) => boolean;
   record: (request: TakeRequest) => Promise<boolean>;
   cancel: () => void;
   stop: () => Promise<void>;
@@ -282,6 +283,7 @@ export const createEngineRecorder = (
   });
 
   const ref: EngineRecorder = {
+    isCurrentTake: (takeId) => currentSession?.takeId === takeId,
     record: async (request) => {
       if (currentSession) {
         const running = currentSession;

@@ -94,6 +94,7 @@ const measureOf = (
   typeof monitoring === 'string' ? undefined : monitoring.voiceMeasure;
 
 export type EngineMeasurePoints = {
+  freshSnapshot?: () => boolean | undefined;
   monitoring?: MonitoringMeasure;
   listenProtocol: (listener: EngineTapListener) => () => void;
   listenCaptured: (listener: CapturedChunkListener) => () => void;
@@ -199,6 +200,7 @@ export const createEngine = (): Engine => {
     measurePoints:
       capturedTap && protocolTap
         ? {
+            freshSnapshot: parts.freshSnapshot,
             monitoring: measureOf(parts.monitoring),
             listenProtocol: protocolTap.listen,
             listenCaptured: capturedTap.listen,

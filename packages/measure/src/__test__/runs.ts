@@ -79,6 +79,25 @@ export const timingRunSchema = z.object({
   captured: capturedSchema,
   unheard: z.string().optional(),
   over: z.boolean().optional(),
+  freshUnavailable: z.enum(['budget', 'ambiguous']).optional(),
+  fresh: z
+    .object({
+      sampleRate: z.number().int().positive(),
+      firstFrame: z.number().int().nonnegative(),
+      frameCount: z.number().int().positive(),
+      tempo: z.number().positive(),
+      clicks: z.array(z.number().int().nonnegative()),
+      detector: z.object({
+        version: z.number().int().positive(),
+        frequencies: z.array(z.number().positive()),
+        seconds: z.number().positive(),
+        tauSeconds: z.number().positive(),
+        thresholdShare: z.number().positive(),
+        gapSeconds: z.number().positive(),
+      }),
+    })
+    .refine((fresh) => fresh.clicks.every((index) => index < fresh.frameCount))
+    .optional(),
   take: z
     .object({
       firstFrame: z.number(),

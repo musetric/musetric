@@ -239,6 +239,7 @@ export type NativeTakeStart = HostedTakeStart & {
 
 export type NativeBridge = MonitoringBridge & {
   open: () => Promise<NativeOpened>;
+  freshSnapshot: () => boolean | undefined;
   close: () => Promise<void>;
   chooseOutput: (deviceId: string | undefined) => Promise<void>;
   listen: (listener: (event: NativeEvent) => void) => () => void;
@@ -283,6 +284,7 @@ export const createNativeBridge = (): NativeBridge => {
   const heard = createListeners<[chunk: ArrayBuffer]>();
   const openings = createListeners<[]>();
   let output: string | undefined = undefined;
+  let freshSnapshot: boolean | undefined = undefined;
   let measureGain: number | undefined =
     import.meta.env.frontendMeasure === 'true' ? 1 : undefined;
   return {
@@ -292,6 +294,7 @@ export const createNativeBridge = (): NativeBridge => {
       openings.listen,
     ),
     open: async () => {
+      freshSnapshot = undefined;
       const channel = new Channel<unknown>();
       channel.onmessage = (message) => {
         const event = readNativeEvent(message);
@@ -312,10 +315,14 @@ export const createNativeBridge = (): NativeBridge => {
       );
       openings.tell();
       if (measureGain !== undefined) {
-        await request('measure', { gain: measureGain, fault: false });
+        const measured = measuredSchema.parse(
+          await request('measure', { gain: measureGain, fault: false }),
+        );
+        freshSnapshot = measured.freshSnapshot ?? false;
       }
       return { ...opened, clockOffsetMs: await readClockOffsetMs() };
     },
+    freshSnapshot: () => freshSnapshot,
     close: async () => {
       await request('close');
     },
