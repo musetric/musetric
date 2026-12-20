@@ -33,6 +33,7 @@ const TURN_LEAD_FRAMES: f64 = 624.0;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 const LAST_CLOCKS: usize = 6;
 const LONGEST_STALL_AFTER_CLOSING: Duration = Duration::from_secs(1);
+const LONGEST_CATCH_UP: Duration = Duration::from_millis(50);
 
 const fn rest_of(stage: usize) -> Option<Duration> {
     match stage {
@@ -44,6 +45,7 @@ const fn rest_of(stage: usize) -> Option<Duration> {
 
 pub(crate) const MICROPHONE: u64 = 1;
 pub(crate) const BURST: i64 = 96;
+const BURST_TIME: Duration = Duration::from_micros(BURST.unsigned_abs() * 1_000 / 48);
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
 const INPUT_LAG: i64 = 576;
 pub(crate) const MARGIN: i64 = 7_200;
@@ -371,12 +373,18 @@ fn sound_burst(stage: &Stage, audio: &AudioThread) {
 }
 
 fn play(stage: &Stage, audio: &AudioThread, stopped: &AtomicBool) {
+    let mut due = Instant::now();
     while !stopped.load(SeqCst) {
         let bursts = stage.turn_bursts.load(SeqCst);
         if !stage.standing.load(SeqCst) {
             (0..bursts).for_each(|_| sound_burst(stage, audio));
         }
-        thread::sleep(Duration::from_millis(bursts));
+        due += BURST_TIME * u32::try_from(bursts).expect("a turn writes few bursts");
+        let now = Instant::now();
+        if now.saturating_duration_since(due) > LONGEST_CATCH_UP {
+            due = now;
+        }
+        thread::sleep(due.saturating_duration_since(now));
     }
 }
 
