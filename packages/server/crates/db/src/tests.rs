@@ -436,11 +436,11 @@ fn reopens_legacy_versions_and_undo_without_losing_their_blobs() {
         run("base", RecordingLayer::Base, 0),
         run("fresh", RecordingLayer::Fresh, 24_000),
     ];
-    let writer = crate::Writer::open(&path).unwrap();
-    writer
+    let initial_writer = crate::Writer::open(&path).unwrap();
+    initial_writer
         .replace_recording_pieces(1, (&pieces, &runs), false)
         .unwrap();
-    drop(writer);
+    drop(initial_writer);
     for shown in [false, true, false] {
         let writer = crate::Writer::open(&path).unwrap();
         writer.set_recording_fresh_applied(1, shown).unwrap();
