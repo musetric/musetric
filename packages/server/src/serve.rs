@@ -33,7 +33,7 @@ use crate::{
     publish::Publication,
     realtime::{
         CleaningCounts, HostedTake, Rooms, ShownTake, TakeStart, recover_takes_as_cut,
-        spawn_cleaning, spawn_voices,
+        spawn_cleaning,
     },
     recording::{CleaningWorkers, TakeAreas},
     router::{RouterOptions, create_router},
@@ -296,7 +296,6 @@ async fn create_app(options: AppOptions) -> Result<CreatedApp, BoxedError> {
         host: Arc::clone(&host),
         turn: Arc::clone(&turn),
     };
-    spawn_voices(&rooms, &storage, Arc::new(context.clone()));
     let runner = AnalysisRunner::create(context);
     let queue = Queue::create(QueueOptions {
         reader: Arc::clone(&storage.database),

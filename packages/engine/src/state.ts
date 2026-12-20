@@ -135,7 +135,6 @@ export type EngineState = {
   frozen: boolean;
   takeRefusal?: TakeRefusal | 'stopped' | 'unstarted';
   takeLostSeconds: number;
-  voiceFailed: boolean;
   recordings: api.recording.Item[];
   transposeSemitones: number;
   voiceOctave: VoiceOctave;

@@ -140,4 +140,30 @@ mod tests {
         );
         assert_eq!(kept(&keep_runs(stored(), false, &base)), ["older"]);
     }
+
+    #[test]
+    fn keeps_legacy_versions_when_a_new_take_leaves_audible_parts() {
+        let mut old = run("old", RecordingLayer::Base, 0, 4_000);
+        old.cleaned = true;
+        old.cleaned_blob_id = Some("old-cleaned".to_owned());
+        old.voice_blob_id = Some("old-voice".to_owned());
+        old.voice_shown = true;
+        let mut fresh = run("fresh", RecordingLayer::Fresh, 1_000, 4_000);
+        fresh.cleaned = true;
+        fresh.cleaned_blob_id = Some("fresh-cleaned".to_owned());
+        fresh.voice_blob_id = Some("fresh-voice".to_owned());
+        fresh.voice_shown = true;
+        let base = [piece("old-shown", RecordingLayer::Base, 0, 7_000)];
+
+        let applied = keep_runs(vec![old.clone(), fresh.clone()], true, &base);
+        assert_eq!(applied.len(), 2);
+        assert_eq!(applied[0], old);
+        fresh.piece.layer = RecordingLayer::Base;
+        assert_eq!(applied[1], fresh);
+
+        fresh.piece.layer = RecordingLayer::Fresh;
+        let undone = keep_runs(vec![old.clone(), fresh], false, &base);
+        assert_eq!(undone.len(), 1);
+        assert_eq!(undone[0], old);
+    }
 }

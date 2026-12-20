@@ -7,8 +7,6 @@ use uuid::Uuid;
 const UPLOAD_AREA: &str = "upload";
 const RECORDING_AREA: &str = "recording";
 const CLEANING_AREA: &str = "cleaning";
-const VOICE_AREA: &str = "voice";
-const VOICE_SEPARATION_AREA: &str = "voice-separation";
 
 pub(crate) fn upload_area(work_path: &Path) -> PathBuf {
     work_path.join(UPLOAD_AREA)
@@ -39,14 +37,6 @@ pub(crate) fn recording_area(work_path: &Path, project_id: i64) -> PathBuf {
 
 pub(crate) fn cleaning_area(work_path: &Path, project_id: i64) -> PathBuf {
     project_area(work_path, project_id).join(CLEANING_AREA)
-}
-
-pub(crate) fn voice_area(work_path: &Path, project_id: i64) -> PathBuf {
-    project_area(work_path, project_id).join(VOICE_AREA)
-}
-
-pub(crate) fn voice_separation_area(work_path: &Path, project_id: i64) -> PathBuf {
-    project_area(work_path, project_id).join(VOICE_SEPARATION_AREA)
 }
 
 pub(crate) async fn ensure_area(area: &Path) -> Result<(), BoxedError> {
