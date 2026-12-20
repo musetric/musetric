@@ -2,7 +2,9 @@
 mod tests {
     use musetric_dsp::{
         page_mix::PageShape,
-        player::{Command, Event, Latency, Loop, PlayRange, Player, PlayheadLine, Transport},
+        player::{
+            Beats, Command, Event, Latency, Loop, PlayRange, Player, PlayheadLine, Transport,
+        },
         render::{CHANNELS, QUANTUM, STEM_COUNT},
         stretch::Queued,
     };
@@ -168,6 +170,41 @@ mod tests {
                 (rest - ended).abs() < 1.0,
                 "rests at {rest} and not at {ended} after {quanta} quanta"
             );
+        }
+    }
+
+    fn expect_faded_click(quanta: usize) {
+        let mut stopped = Stage::play(None);
+        let mut rolling = Stage::play(None);
+        for stage in [&mut stopped, &mut rolling] {
+            stage
+                .player
+                .metronome()
+                .install_beats(Beats::new(vec![24_000], vec![0]));
+            stage.player.set_metronome(true, 0.6);
+            stage.run(quanta);
+        }
+        stopped.stop();
+        let mut clicked = false;
+        for block in 0..2 {
+            stopped.step();
+            rolling.step();
+            let reference = rolling.player.output();
+            let output = stopped.player.output();
+            for (index, &sample) in reference.iter().enumerate() {
+                clicked |= sample != 0.0;
+                let frame = block * QUANTUM + index % QUANTUM;
+                let gain = 1.0 - f32::from(u16::try_from(frame).unwrap()) / 256.0;
+                assert_eq!(output[index].to_bits(), (sample * gain).to_bits());
+            }
+        }
+        assert!(clicked);
+    }
+
+    #[test]
+    fn fades_a_click_that_starts_before_or_during_a_stop() {
+        for quanta in [36, 37, 38] {
+            expect_faded_click(quanta);
         }
     }
 
