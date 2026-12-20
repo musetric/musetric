@@ -1,12 +1,7 @@
-import { defaultServerConditions } from 'vite';
-import { defineConfig } from 'vitest/config';
+import { mergeConfig } from 'vitest/config';
+import config from './vitest.config.js';
 
-export default defineConfig({
-  ssr: {
-    resolve: {
-      conditions: defaultServerConditions.concat('monorepo'),
-    },
-  },
+export default mergeConfig(config, {
   test: {
     dir: 'src',
     include: ['**/*.measure.ts'],
