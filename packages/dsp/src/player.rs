@@ -427,13 +427,13 @@ impl Player {
             take_frame,
         };
         let processed = self.renderer.render(quantum, &mut self.output);
-        self.fade.apply(&mut self.output);
         let span = Span {
             from: frame,
             to: frame + frames_to_f64(processed),
             range: self.range,
         };
         self.metronome.process(&span, &mut self.output);
+        self.fade.apply(&mut self.output);
         processed
     }
 
