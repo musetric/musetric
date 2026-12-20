@@ -11,14 +11,14 @@ const tempoTolerance = 1e-6;
 
 const headerSchema = z
   .object({
-    sampleRate: z.number().int().positive().finite(),
+    sampleRate: z.number().int().positive(),
     pieces: z
       .array(
         z
           .object({
-            firstFrame: z.number().int().nonnegative().safe(),
-            frameCount: z.number().int().positive().safe(),
-            tempo: z.number().positive().finite(),
+            firstFrame: z.number().int().nonnegative(),
+            frameCount: z.number().int().positive(),
+            tempo: z.number().positive(),
           })
           .strict(),
       )
