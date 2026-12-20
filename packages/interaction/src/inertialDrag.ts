@@ -135,12 +135,13 @@ export const createInertialDragPhysics = (
       };
     },
     advanceInertia: (state, time) => {
-      const elapsedMs = time - state.previousTime;
+      const frameTime = Math.max(state.previousTime, time);
+      const elapsedMs = frameTime - state.previousTime;
       const velocity =
         state.velocity * Math.exp(-elapsedMs / inertiaTimeConstantMs);
       const delta = (velocity * elapsedMs) / 1000;
 
-      state.previousTime = time;
+      state.previousTime = frameTime;
       state.velocity = velocity;
 
       return {
