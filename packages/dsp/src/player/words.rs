@@ -3,8 +3,8 @@ use std::ops::RangeInclusive;
 use crate::render::CHANNELS;
 
 use super::{
-    Ack, Command, Event, Latency, Loop, Motion, PlayRange, PlayheadLine, Setting, Shape, Tap,
-    Transport,
+    Ack, CHUNK_FRAMES, Command, Event, Latency, Loop, Motion, PlayRange, PlayheadLine, Setting,
+    Shape, Tap, Transport,
     kinds::{PlayerCommandKind, PlayerEventKind, PlayerMotionKind},
 };
 
@@ -12,6 +12,8 @@ const TEMPO: RangeInclusive<f64> = 0.2..=2.0;
 const TRANSPOSE: RangeInclusive<i32> = -6..=6;
 const OCTAVE: RangeInclusive<i32> = -1..=1;
 const NO_TAP: f64 = -1.0;
+const RECORDING_HEADER_WORDS: usize = 5;
+pub const PLAYER_EVENT_CAPACITY_WORDS: usize = RECORDING_HEADER_WORDS + CHANNELS * CHUNK_FRAMES;
 
 const COMMAND_KINDS: [PlayerCommandKind; 17] = [
     PlayerCommandKind::Play,
@@ -350,9 +352,11 @@ pub fn event_length(words: &[f64]) -> Option<usize> {
         | PlayerEventKind::LoopTurned
         | PlayerEventKind::RecordingFlushed => 5,
         PlayerEventKind::RecordingStarted | PlayerEventKind::RecordingPassEnded => 2,
-        PlayerEventKind::RecordingChunk => 5 + usize::try_from(whole(*fields.get(3)?)?).ok()?,
+        PlayerEventKind::RecordingChunk => {
+            RECORDING_HEADER_WORDS + usize::try_from(whole(*fields.get(3)?)?).ok()?
+        }
         PlayerEventKind::RecordingPlayed => {
-            5 + CHANNELS * usize::try_from(whole(*fields.get(3)?)?).ok()?
+            RECORDING_HEADER_WORDS + CHANNELS * usize::try_from(whole(*fields.get(3)?)?).ok()?
         }
     };
     (length <= words.len()).then_some(length)
