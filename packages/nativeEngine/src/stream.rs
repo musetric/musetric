@@ -1003,6 +1003,12 @@ mod tests {
         assert_eq!(first_clock.written, 6816.0);
         assert_eq!(first_clock.stand, Some(4896.0));
 
+        stream.output.frame.set(2880);
+        worker.publish(&mut stream);
+        let between_clock = shared.clock().expect("the middle clock is published");
+        assert_eq!(between_clock.frame, 2496.0);
+        assert_eq!(between_clock.stand, Some(4896.0));
+
         stream.output.frame.set(5472);
         worker.publish(&mut stream);
         let second_clock = shared.clock().expect("the second clock is published");
