@@ -53,8 +53,30 @@ export const findClicks = (
   samples: ArrayLike<number>,
   sampleRate: number,
 ): number[] => {
+  if (
+    !Number.isFinite(sampleRate) ||
+    Math.round(clickSeconds * sampleRate) < 1 ||
+    Math.round(clickGapSeconds * sampleRate) < 1
+  ) {
+    throw new Error('The click sample rate is invalid');
+  }
+  for (let index = 0; index < samples.length; index += 1) {
+    if (!Number.isFinite(samples[index])) {
+      throw new Error('The click input contains non-finite samples');
+    }
+  }
   const score = getClickScore(samples, sampleRate);
-  const threshold = thresholdShare * getMaximum(score);
+  if (score.length === 0) {
+    return [];
+  }
+  const maximum = getMaximum(score);
+  if (!Number.isFinite(maximum)) {
+    throw new Error('The click score is not finite');
+  }
+  if (maximum === 0) {
+    return [];
+  }
+  const threshold = thresholdShare * maximum;
   const gap = Math.round(clickGapSeconds * sampleRate);
   const clicks: number[] = [];
   let index = 0;
