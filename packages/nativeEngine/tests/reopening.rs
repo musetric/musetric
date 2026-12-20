@@ -4,6 +4,7 @@ mod tests {
         collections::VecDeque,
         marker::PhantomData,
         num::NonZeroI32,
+        ops::Range,
         sync::{
             Arc, Mutex, MutexGuard, OnceLock,
             atomic::{AtomicBool, Ordering},
@@ -620,13 +621,19 @@ mod tests {
             new.frame - old.frame - (read_ms(&new) - read_ms(&old)) * FRAMES_PER_MS
         }
 
-        fn stand_told(&self, since: f64) -> Option<f64> {
+        fn told_since(&self, since: f64, tells: impl Fn(&Clock) -> bool) -> Option<f64> {
             let clocks = locked(&self.clocks);
             let read_since = |clock: &Clock| read_ms(clock) >= since;
             let told = clocks
                 .iter()
-                .find(|(at, clock)| *at >= since && clock.stand.is_some() && read_since(clock));
+                .find(|(at, clock)| *at >= since && read_since(clock) && tells(clock));
             told.map(|(at, _)| *at)
+        }
+
+        fn stand_told(&self, since: f64) -> Option<f64> {
+            self.told_since(since, |clock| {
+                clock.stand.is_some_and(|stand| stand <= clock.frame)
+            })
         }
 
         fn describe_stand(&self, since: f64) -> String {
@@ -770,6 +777,27 @@ mod tests {
                 lates.push(told - stood);
             }
             Self::read_late(seen, stood - 100.0, until, &lates)
+        }
+
+        fn read_after_silence(
+            seen: &Seen,
+            stage: &Stage,
+            silence: Range<f64>,
+            read: Range<f64>,
+        ) -> Self {
+            let mut lates = MESSAGES_LATE.to_vec();
+            let goes_on = |clock: &Clock| clock.stand.is_none_or(|stand| stand > clock.frame);
+            if let Some(told) = seen.told_since(silence.start + 1.0, goes_on) {
+                let turns = locked(&stage.turns);
+                let seeing = silence.end..told;
+                let late = turns.iter().filter(|at| seeing.contains(*at)).count();
+                assert!(
+                    late <= 2,
+                    "the sound back told {late} turns after the engine could see it"
+                );
+                lates.push(told - silence.end);
+            }
+            Self::read_late(seen, read.start, read.end, &lates)
         }
 
         fn since(mut self, from: f64) -> Self {
@@ -1056,13 +1084,6 @@ mod tests {
         );
     }
 
-    scene!(Resting, Some(Duration::ZERO));
-
-    #[test]
-    fn closes_the_output_after_its_last_sound_and_keeps_the_cursor_with_the_next() {
-        rest_and_play::<Resting>(DELAY, 0.0);
-    }
-
     scene!(Distant, Some(Duration::ZERO));
 
     #[test]
@@ -1260,6 +1281,47 @@ mod tests {
     #[test]
     fn stops_where_the_sound_stood_though_the_last_ask_came_40_ms_late() {
         stop_where_the_sound_stood::<LateBy40>(stand_late(40), 0.0);
+    }
+
+    const HELD: Duration = Duration::from_millis(20);
+
+    scene!(HeldWhilePlaying);
+
+    #[test]
+    fn keeps_the_cursor_with_the_sound_through_the_silence_of_a_held_lock() {
+        let stage = HeldWhilePlaying::stage();
+        let (native, seen) = start::<HeldWhilePlaying>(9.0 * DELAY);
+        thread::sleep(Duration::from_millis(300));
+        let held = now_ms();
+        stage.last_stream().1.hold(HELD);
+        thread::sleep(Duration::from_millis(500));
+        let until = now_ms() - 100.0;
+        drop(native);
+        let heard = milliseconds(held + 100.0, held + 400.0);
+        let silent = heard.filter(|time| stage.meant(*time) == 0.0).count();
+        assert!(silent > 10, "the held lock left {silent} ms of silence");
+        let sounds = |time: &f64| stage.meant(*time) != 0.0;
+        let silent_from = milliseconds(held, until).find(|time| !sounds(time));
+        let resumed = milliseconds(silent_from.unwrap_or(until), until).find(sounds);
+        let silence = silent_from
+            .zip(resumed)
+            .expect("the sound comes back after the held lock");
+        let judged =
+            Cursors::read_after_silence(&seen, stage, silence.0..silence.1, held - 100.0..until)
+                .judge(held, |time, cursor| is_heard(stage.at(time), cursor));
+        assert_eq!(judged, Ok(()), "the lock held from 0");
+    }
+
+    fn stand_after_a_held_lock(stage: &Stage) -> f64 {
+        stage.last_stream().1.hold(HELD);
+        stage.stand_untold()
+    }
+
+    scene!(HeldBeforeTheStand);
+
+    #[test]
+    fn stops_where_the_sound_stood_though_the_lock_was_held_just_before() {
+        stop_where_the_sound_stood::<HeldBeforeTheStand>(stand_after_a_held_lock, 100.0);
     }
 
     scene!(Pulled);

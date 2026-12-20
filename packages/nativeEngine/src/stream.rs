@@ -16,6 +16,7 @@ use crate::{
     },
     pages::Data,
     take::{Cut, TakeOrder},
+    unheard::Unheard,
 };
 
 const PERIOD: Duration = Duration::from_millis(20);
@@ -247,6 +248,7 @@ struct Stream<O> {
     asked: Option<Asked>,
     stood: Option<f64>,
     clocked: bool,
+    unheard: Unheard,
 }
 
 impl<O: Output> Stream<O> {
@@ -370,6 +372,7 @@ impl<O: Output> Opened<O> {
             asked: None,
             stood: None,
             clocked: false,
+            unheard: Unheard::default(),
         }
     }
 }
@@ -828,11 +831,18 @@ impl OutputThread {
         };
         stream.silence = Silence::follow(stream.silence, plays, &position, O::clock_nanos());
         let stand = stream.follow_stand(&position, plays);
-        let base = stream.base - stream.audio.silent();
-        let frame = base + frames_to_f64(position.frame);
-        let written = base + frames_to_f64(position.written);
+        let busy = stream.audio.busy();
+        stream.unheard.follow(busy);
+        let at = frames_to_f64(position.frame);
+        let heard = stream.unheard.place(at, stand);
+        let asked = stream.asked.map_or(at, |last| last.heard);
+        stream.unheard.forget_until(at.min(asked));
+        let base = stream.base - stream.audio.silent_without_turn();
+        let frame = base + heard.frame;
+        let written = base - busy.frames + frames_to_f64(position.written);
         let nanos = position.nanos;
-        let delay = written - frame - nanos_to_frames(position.written_nanos - nanos);
+        let ahead = frames_to_f64(position.written) - at;
+        let delay = ahead - nanos_to_frames(position.written_nanos - nanos);
         if let Some(settling) = stream.settling {
             if settling.expected(delay).is_some() {
                 return;
@@ -858,10 +868,10 @@ impl OutputThread {
             buffer_frames: granted.buffer_frames,
             burst_frames: granted.burst_frames,
             processed: granted.processed,
-            stand: stand.map(|heard| base + heard),
+            stand: heard.told.map(|told| base + told),
             opening: stream.opening,
         };
-        stream.stood = clock.stand;
+        stream.stood = heard.stood.map(|stood| base + stood);
         let report = Self::describe_return(stream, plays);
         if let Ok(mut told) = self.shared.told.lock() {
             told.clock = Some(clock);

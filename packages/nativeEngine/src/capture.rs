@@ -231,7 +231,7 @@ impl Capture {
             if read.count == 0 {
                 return;
             }
-            match self.reach(read.run) {
+            match self.reach(&read) {
                 Reach::Here => self.store(read, listening.as_deref_mut()),
                 Reach::Never => self.passed += count_to_f64(read.count) / read.run.step(),
                 Reach::NotYet => {
@@ -242,7 +242,8 @@ impl Capture {
         }
     }
 
-    fn reach(&mut self, run: Run) -> Reach {
+    fn reach(&mut self, read: &Read) -> Reach {
+        let run = read.run;
         if self.sections.back().is_some_and(|newest| newest.run == run) {
             return Reach::Here;
         }
@@ -251,7 +252,7 @@ impl Capture {
                 break;
             };
             if next == run {
-                self.begin(section);
+                self.begin(section, read.frame);
                 return Reach::Here;
             }
             self.link.spent.push(section).ok();
@@ -263,9 +264,10 @@ impl Capture {
         self.link.opened.peek().ok().map(|section| section.run)
     }
 
-    fn begin(&mut self, section: Box<Section>) {
+    fn begin(&mut self, mut section: Box<Section>, first: i64) {
         if let Some(newest) = self.sections.back_mut() {
             newest.is_closed = true;
+            section.follow_on(newest, first);
         }
         self.sections.push_back(section);
     }
@@ -295,7 +297,7 @@ impl Capture {
             self.link.places.pop().ok();
             let mut sections = self.sections.iter_mut();
             if let Some(section) = sections.find(|section| section.run.number == run)
-                && !(self.keeps_place && section.is_placed())
+                && !(self.keeps_place && section.is_measured())
             {
                 self.jumps += u64::from(section.move_to(place));
             }

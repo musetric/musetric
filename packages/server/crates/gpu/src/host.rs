@@ -176,7 +176,7 @@ impl SessionState {
         if let Some(units) = &self.units
             && let Err(error) = units.opened(attempt_id)
         {
-            self.answer(job_id, Err(ExecutorFailure::Refused(error)));
+            self.refuse(job_id, error);
         }
     }
 
@@ -187,8 +187,17 @@ impl SessionState {
         if let Some(units) = &self.units
             && let Err(error) = units.done(attempt_id, unit)
         {
-            self.answer(job_id, Err(ExecutorFailure::Refused(error)));
+            self.refuse(job_id, error);
         }
+    }
+
+    fn refuse(&self, job_id: &str, error: String) {
+        if let Ok(held) = self.executor.lock()
+            && let Some(outgoing) = held.as_ref()
+        {
+            stop_page(outgoing);
+        }
+        self.answer(job_id, Err(ExecutorFailure::Refused(error)));
     }
 
     fn capture(&self, outgoing: Outgoing) -> Result<(), ExecutorFailure> {
@@ -219,7 +228,7 @@ impl SessionState {
             .is_ok_and(|mut active| active.take().is_some());
         if let Ok(mut held) = self.executor.lock() {
             if let (true, Some(outgoing)) = (running, held.as_ref()) {
-                let _ = outgoing.send(Message::Close(None));
+                stop_page(outgoing);
             }
             *held = None;
         }
@@ -236,6 +245,11 @@ impl SessionState {
             .map_err(|_| ExecutorFailure::Lost)?;
         Ok(())
     }
+}
+
+fn stop_page(outgoing: &Outgoing) {
+    let _ = outgoing.send(Message::Text(write_reload_command().into()));
+    let _ = outgoing.send(Message::Close(None));
 }
 
 struct Connection {

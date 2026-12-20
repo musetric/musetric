@@ -3,7 +3,13 @@
     reason = "a thread lowers its own priority only through the system's C interface"
 )]
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+};
+
+use musetric_db::BoxedError;
+use tokio::sync::oneshot;
 
 static WARNED: AtomicBool = AtomicBool::new(false);
 
@@ -47,6 +53,20 @@ pub(super) fn lower_priority() {
     {
         warn_once(&error.to_string());
     }
+}
+
+pub(crate) async fn below_normal<T: Send + 'static>(
+    name: &str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, BoxedError> {
+    let (sender, receiver) = oneshot::channel();
+    thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(move || {
+            lower_priority();
+            let _ = sender.send(work());
+        })?;
+    Ok(receiver.await?)
 }
 
 #[cfg(test)]

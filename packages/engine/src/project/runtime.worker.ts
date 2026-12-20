@@ -112,6 +112,12 @@ export const createProjectWorkerRuntime = (
           }
         }
       }
+      if (
+        event.type === 'recording.voiceFailed' &&
+        event.recordingId === recordingList.getActiveId()
+      ) {
+        port.methods.recordingVoiceFailed();
+      }
       if (event.type === 'recording.finished' && !event.unsaved) {
         showSavedTake(event.sessionId);
       }
@@ -320,6 +326,16 @@ export const createProjectWorkerRuntime = (
         rooms
           .shown()
           ?.realtime.sendJson({ type: 'recording.redo', recordingId });
+      }
+    },
+    sendRecordingVoice: (message) => {
+      const recordingId = recordingList.getActiveId();
+      if (recordingId !== undefined) {
+        rooms.shown()?.realtime.sendJson({
+          type: 'recording.voice',
+          recordingId,
+          voice: message.voice,
+        });
       }
     },
   });

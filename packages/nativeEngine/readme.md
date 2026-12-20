@@ -68,13 +68,17 @@ A platform's `Reader` gives one channel:
 - It says nothing of a microphone that is lost: the platform tells that apart, as
   an output does by `Failure`.
 
-Every run has a ring of its own, which the clock's thread builds at the first
-position of the run; what is read before that waits, and the rest stays with the
-platform. So a rate acts from the frame where it began, not from the moment when it
-became known. The old run is heard to its last frame and the new one from its first,
-by a place of its own, which its first reading gives and the next ones refine. The
-pause between the two counts as lost, and what of the new run passed before its
-place was known as late.
+Every run has a ring of its own, which the clock's thread builds. It builds the
+ring of the next number at the same rate before that run begins, so a device that
+only numbers its frames anew does not wait for the thread. The ring of a run that
+changes the rate, or skips a number, is built at the first position of the run;
+what is read before that waits, and the rest stays with the platform. So a rate acts
+from the frame where it began, not from the moment when it became known. The old run
+is heard to its last frame and the new one from its first, by a place of its own,
+which its first reading gives and the next ones refine. The pause between the two
+counts as lost, and what of the new run passed before its place was known as late.
+A run whose ring is ready before its first reading comes goes on right after the old
+one's last frame, and that reading moves it.
 
 Where the take changes from one stretch of sound to another, or to silence, the
 difference between their levels fades out over 256 frames, so that nothing clicks.
@@ -159,7 +163,12 @@ on three threads of its own beside the platform's audio thread:
   burst and 10 ms at least, stands: the clock tells the page where the sound
   was heard when the stream last asked (`Clock::stand`), until it asks again
   or another one opens, and the page's cursor waits there
-  ([#1832](https://github.com/musetric/musetric/issues/1832)). A stream the
+  ([#1832](https://github.com/musetric/musetric/issues/1832)). A burst rendered
+  while the callback's lock was taken, or whose callback failed, is silence that
+  is heard only when the output plays it: the clock takes it off the place heard
+  as it sounds, not when it is written, and tells a stand where it begins, so the
+  cursor waits through it rather than running on and stepping back
+  ([#1917](https://github.com/musetric/musetric/issues/1917)). A stream the
   platform lost, as when headphones come or go, or whose position stood still
   for 500 ms, since a platform can stop one without a word, it closes and opens
   again by the same attempts, until one sounds; after 2 s without sound it
@@ -492,7 +501,7 @@ measure build keeps it open to time the microphone.
 
 The measure build counts the allocations of the callback with
 `assert_no_alloc`, and on macOS and iOS those of the microphone's callback in the
-same count.
+same count. It also lets a test hold the callback's lock (`AudioThread::hold`).
 
 ## The output of a platform
 

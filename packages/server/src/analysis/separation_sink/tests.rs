@@ -43,15 +43,15 @@ impl Fixture {
 
     fn sink(&self, cursor: SinkCursor) -> SeparationSink {
         SeparationSink::create(SinkOptions {
-            checkpoint: SinkCheckpoint {
+            attempt: ATTEMPT.to_owned(),
+            directory: CheckpointDir::create(self.workspace.work_path().join("checkpoint")),
+            checkpoint: Some(SinkCheckpoint {
                 storage: Arc::clone(&self.storage),
-                directory: CheckpointDir::create(self.workspace.work_path().join("checkpoint")),
                 project_id: 1,
                 step: ProcessingStep::Separation,
-                attempt: ATTEMPT.to_owned(),
                 computation: "computation".to_owned(),
                 pass: "vocals",
-            },
+            }),
             stems: self.stems(),
             frames: TRACK_FRAMES,
             cursor,

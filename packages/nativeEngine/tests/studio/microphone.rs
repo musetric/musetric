@@ -32,14 +32,26 @@ fn lays_a_take_by_the_positions_of_both_streams() {
 
 #[test]
 fn goes_on_with_a_microphone_that_numbers_its_frames_anew() {
-    let studio = Studio::<31>::open();
+    goes_on_after_numbering_anew::<31>(0);
+}
+
+#[test]
+fn goes_on_with_a_microphone_that_numbers_its_frames_anew_while_the_engine_is_late() {
+    goes_on_after_numbering_anew::<122>(300);
+}
+
+fn goes_on_after_numbering_anew<const N: usize>(late_millis: u64) {
+    let studio = Studio::<N>::open();
     let opened = studio.listen().expect("the microphone opens");
     let shelf = studio.record(opened.latency_frames).expect("a take starts");
     shelf.wait_for_frames(2_000);
-    STAGE[31].turn();
+    STAGE[N].late_at_turn.store(late_millis, SeqCst);
+    STAGE[N].turn();
     let lost = studio.lost.recv_timeout(Duration::from_millis(3_500));
     assert!(lost.is_err(), "{lost:?}");
     expect_in_place(first_heard(&studio), &shelf);
+    let counts = studio.native.microphone().counts().expect("it counts");
+    assert_eq!(counts.losses, Losses::default());
 }
 
 #[test]
