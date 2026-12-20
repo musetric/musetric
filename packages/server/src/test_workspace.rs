@@ -231,6 +231,8 @@ impl Workspace {
             pcm: Arc::new(SymphoniaPcm),
             publication: Publication::default(),
             takes: TakeAreas::default(),
+            #[cfg(feature = "measure")]
+            measure: crate::measure_take::MeasureTake::default(),
         })
     }
 }

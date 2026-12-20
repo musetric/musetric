@@ -19,6 +19,14 @@ const ENGINE_COMMANDS: &[&str] = &[
     "target",
     "measure",
     "tap_input",
+    #[cfg(feature = "measure")]
+    "measure_create",
+    #[cfg(feature = "measure")]
+    "measure_bind",
+    #[cfg(feature = "measure")]
+    "measure_fresh",
+    #[cfg(feature = "measure")]
+    "measure_cancel",
     "open_microphone",
     "close_microphone",
     "set_input_gain",

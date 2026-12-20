@@ -9,6 +9,8 @@ mod devices;
 #[cfg(not(target_os = "android"))]
 mod inputs;
 mod loop_tries;
+#[cfg(feature = "measure")]
+mod measure_take;
 mod microphone;
 mod monitoring;
 mod take;
@@ -568,6 +570,10 @@ fn measure<R: Runtime>(app: AppHandle<R>, gain: Option<f32>, fault: bool) -> Res
         "inputLostFrames": measured.input_lost_frames,
         "inputOverruns": measured.input_overruns,
     });
+    #[cfg(feature = "measure")]
+    {
+        answer["freshSnapshot"] = json!(true);
+    }
     add_longest_callback(&mut answer, &measured);
     if let Some(server) = app.try_state::<EmbeddedServer>() {
         let cleanings = server.cleanings();
@@ -656,6 +662,14 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             target,
             measure,
             tap_input,
+            #[cfg(feature = "measure")]
+            measure_take::measure_create,
+            #[cfg(feature = "measure")]
+            measure_take::measure_bind,
+            #[cfg(feature = "measure")]
+            measure_take::measure_fresh,
+            #[cfg(feature = "measure")]
+            measure_take::measure_cancel,
             microphone::open_microphone,
             microphone::close_microphone,
             microphone::set_input_gain,

@@ -168,9 +168,14 @@ pub(super) fn start_take<R: Runtime>(
         native.start_take(&words, |song_reaches_microphone| {
             let server = app.try_state::<EmbeddedServer>().ok_or(NO_HOST)?;
             let (project_id, start) = take.start(song_reaches_microphone);
+            let take_id = start.take_id.clone();
+            #[cfg(feature = "measure")]
+            let hosted = server.measure_start_take(project_id, start)?;
+            #[cfg(not(feature = "measure"))]
+            let hosted = server.start_take(project_id, start);
             Ok(Box::new(HostStore {
-                take_id: start.take_id.clone(),
-                take: server.start_take(project_id, start),
+                take_id,
+                take: hosted,
                 page,
             }))
         })

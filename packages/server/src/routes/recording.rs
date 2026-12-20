@@ -205,6 +205,11 @@ async fn edit(
     recording_id: i64,
     name: String,
 ) -> Result<Response<Body>, Failure> {
+    #[cfg(feature = "measure")]
+    state
+        .storage
+        .measure
+        .protect_recording(project_id, recording_id);
     let outcome = write(&state.storage, move |writer| {
         writer.rename_recording(project_id, recording_id, &name)
     })
@@ -253,6 +258,11 @@ async fn remove(
     project_id: i64,
     recording_id: i64,
 ) -> Result<Response<Body>, Failure> {
+    #[cfg(feature = "measure")]
+    state
+        .storage
+        .measure
+        .invalidate_recording(project_id, recording_id);
     let outcome = locked(state, project_id, move |writer| {
         writer.remove_recording(project_id, recording_id)
     })
@@ -271,6 +281,8 @@ async fn handle_insert_take(
         Ok(ids) => ids,
         Err(failure) => return finish(Err(failure)),
     };
+    #[cfg(feature = "measure")]
+    state.storage.measure.protect_recording(ids.0, ids.1);
     let area = upload_area(&state.storage.work_path);
     let target = UploadTarget {
         area: &area,

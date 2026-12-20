@@ -559,6 +559,8 @@ struct AssembledTake {
     blobs: Vec<StagedBlob>,
     pieces: Vec<RecordingPiece>,
     runs: Vec<RecordingRun>,
+    #[cfg(feature = "measure")]
+    snapshot: Option<Result<crate::measure_take::Snapshot, crate::measure_take::SnapshotFailure>>,
 }
 
 fn keep_beside(
@@ -589,8 +591,8 @@ fn keep_beside(
 async fn assemble_take(
     storage: &Arc<Storage>,
     take: FinishedTake<'_>,
-    sample_rate: i64,
-    below: &[&RecordingPiece],
+    (sample_rate, below): (i64, &[&RecordingPiece]),
+    #[cfg(feature = "measure")] measure: bool,
 ) -> Result<AssembledTake, BoxedError> {
     let mut runs: Vec<RecordingPiece> = take.runs.iter().map(|run| run.piece.clone()).collect();
     let mut pcm = PcmCache::new();
@@ -613,6 +615,24 @@ async fn assemble_take(
     let below_pcm = load_pcm(storage, below_ids).await?;
     let mut crossed = cross_runs(&runs, &mut pcm, &overlapping, &below_pcm);
     crossed.extend(ended);
+    #[cfg(feature = "measure")]
+    let snapshot = measure.then(|| {
+        let recorded = runs
+            .iter()
+            .try_fold(0_i64, |sum, run| sum.checked_add(run.frame_count));
+        let planned_frames = planned
+            .iter()
+            .try_fold(0_i64, |sum, piece| sum.checked_add(piece.frame_count));
+        if !below.is_empty()
+            || !crossed.is_empty()
+            || recorded.is_none()
+            || recorded != planned_frames
+        {
+            Err(crate::measure_take::SnapshotFailure::Ambiguous)
+        } else {
+            snapshot(&planned, &pcm, sample_rate)
+        }
+    });
     let mut unused = HashMap::with_capacity(take.runs.len());
     let mut played = HashMap::new();
     for run in take.runs {
@@ -653,6 +673,118 @@ async fn assemble_take(
         blobs,
         pieces,
         runs: beside,
+        #[cfg(feature = "measure")]
+        snapshot,
+    })
+}
+
+#[cfg(feature = "measure")]
+fn exact_frame(frame: i64) -> Option<f64> {
+    let value = u64::try_from(frame).ok()?;
+    if value >= (1_u64 << 53) {
+        return None;
+    }
+    let high = u32::try_from(value >> 32).ok()?;
+    let low = u32::try_from(value & u64::from(u32::MAX)).ok()?;
+    Some(f64::from(high) * 4_294_967_296.0 + f64::from(low))
+}
+
+#[cfg(feature = "measure")]
+fn snapshot(
+    plans: &[PlannedPiece],
+    pcm: &PcmCache,
+    sample_rate: i64,
+) -> Result<crate::measure_take::Snapshot, crate::measure_take::SnapshotFailure> {
+    use crate::measure_take::{
+        Snapshot, SnapshotFailure as Failure, SnapshotHeader, SnapshotPiece,
+    };
+
+    const MAX_PIECES: usize = 64;
+    const MAX_BYTES: usize = 8 * 1024 * 1024;
+    const MAX_FRAMES: usize = 1_048_576;
+    if plans.len() > MAX_PIECES {
+        return Err(Failure::Limit);
+    }
+    if plans.is_empty() || !(1..=192_000).contains(&sample_rate) {
+        return Err(Failure::Unavailable);
+    }
+    let total = plans
+        .iter()
+        .try_fold(0_usize, |sum, plan| {
+            let frames = usize::try_from(plan.frame_count).ok()?;
+            sum.checked_add(frames)
+        })
+        .ok_or(Failure::Unavailable)?;
+    if total == 0 {
+        return Err(Failure::Unavailable);
+    }
+    if total
+        > usize::try_from(sample_rate)
+            .map_err(|_| Failure::Unavailable)?
+            .saturating_mul(30)
+        || total > MAX_FRAMES
+        || total.checked_mul(2).ok_or(Failure::Unavailable)? > MAX_BYTES
+    {
+        return Err(Failure::Limit);
+    }
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(total * 2)
+        .map_err(|_| Failure::Unavailable)?;
+    let mut pieces = Vec::with_capacity(plans.len());
+    let mut previous_end = 0_f64;
+    let tempo = plans[0].tempo;
+    if !tempo.is_finite() || tempo <= 0.0 {
+        return Err(Failure::Unavailable);
+    }
+    let first_frame = exact_frame(plans[0].song_start_frame).ok_or(Failure::Unavailable)?;
+    let rate = f64::from(u32::try_from(sample_rate).map_err(|_| Failure::Unavailable)?);
+    let maximum = f64::from(u32::try_from(MAX_FRAMES).map_err(|_| Failure::Unavailable)?);
+    for plan in plans {
+        if plan.frame_count <= 0 || !plan.tempo.is_finite() || (plan.tempo - tempo).abs() > 1e-9 {
+            return Err(Failure::Unavailable);
+        }
+        let start = exact_frame(plan.song_start_frame).ok_or(Failure::Unavailable)?;
+        let index = ((start - first_frame) / tempo).round();
+        let quantized = first_frame + index * tempo;
+        if !index.is_finite() {
+            return Err(Failure::Unavailable);
+        }
+        if index < previous_end || (start - quantized).abs() > 0.500_001 {
+            return Err(Failure::Ambiguous);
+        }
+        let frames = u32::try_from(plan.frame_count).map_err(|_| Failure::Unavailable)?;
+        previous_end = index + f64::from(frames);
+        if previous_end > (rate * 30.0).min(maximum) {
+            return Err(Failure::Limit);
+        }
+        let before = bytes.len();
+        for source in &plan.sources {
+            let samples = pcm.get(&source.blob_id).ok_or(Failure::Unavailable)?;
+            let from = usize::try_from(source.start_frame).map_err(|_| Failure::Unavailable)?;
+            let length = usize::try_from(source.frame_count).map_err(|_| Failure::Unavailable)?;
+            let end = from.checked_add(length).ok_or(Failure::Unavailable)?;
+            for sample in samples.get(from..end).ok_or(Failure::Unavailable)? {
+                bytes.extend_from_slice(&sample.to_le_bytes());
+            }
+        }
+        if bytes.len() - before
+            != usize::try_from(plan.frame_count).map_err(|_| Failure::Unavailable)? * 2
+        {
+            return Err(Failure::Unavailable);
+        }
+        pieces.push(SnapshotPiece {
+            first_frame: plan.song_start_frame,
+            frame_count: plan.frame_count,
+            tempo: plan.tempo,
+        });
+    }
+    Ok(Snapshot {
+        header: SnapshotHeader {
+            sample_rate,
+            pieces,
+        },
+        pcm: bytes,
     })
 }
 
@@ -680,6 +812,17 @@ pub(crate) async fn commit_take(
         can_undo: true,
         can_redo: false,
     }))
+}
+
+#[cfg(feature = "measure")]
+fn measured_take_id(
+    storage: &Storage,
+    (project, recording): (i64, i64),
+    manifest: Option<&TakeManifest>,
+) -> Option<String> {
+    manifest
+        .map(|item| item.take_id.clone())
+        .filter(|take_id| storage.measure.matches(project, recording, take_id))
 }
 
 async fn store_take(
@@ -738,7 +881,22 @@ async fn store_take(
             song_reaches_microphone: plan.song_reaches_microphone,
         });
     }
-    let assembled = assemble_take(storage, take, sample_rate, &below).await?;
+    #[cfg(feature = "measure")]
+    let measure_take_id = measured_take_id(
+        storage,
+        (recording.project_id, recording_id),
+        manifest.as_ref(),
+    );
+    let assembled = assemble_take(
+        storage,
+        take,
+        (sample_rate, &below),
+        #[cfg(feature = "measure")]
+        measure_take_id.is_some(),
+    )
+    .await?;
+    #[cfg(feature = "measure")]
+    let snapshot = assembled.snapshot;
     if let Some(mut published) = manifest {
         published.published = assembled
             .pieces
@@ -752,10 +910,22 @@ async fn store_take(
     next.extend(assembled.pieces);
     staged.extend(assembled.blobs);
     let committed: Vec<&StagedBlob> = staged.iter().collect();
-    publish(storage, &committed, move |writer| {
+    let published = publish(storage, &committed, move |writer| {
         writer.replace_recording_pieces(recording_id, (&next, &runs), true)
     })
-    .await
+    .await;
+    #[cfg(feature = "measure")]
+    if let (Some(take_id), Some(saved_snapshot)) = (measure_take_id, snapshot) {
+        let result = if published.is_ok() {
+            saved_snapshot
+        } else {
+            Err(crate::measure_take::SnapshotFailure::Unavailable)
+        };
+        storage
+            .measure
+            .publish((recording.project_id, recording_id), &take_id, result);
+    }
+    published
 }
 
 pub(crate) async fn set_fresh_applied(
@@ -779,6 +949,80 @@ pub(crate) async fn set_fresh_applied(
         can_undo: applied,
         can_redo: !applied,
     }))
+}
+
+#[cfg(all(test, feature = "measure"))]
+mod measure_snapshot_tests {
+    use super::{PcmCache, PlannedPiece, exact_frame, snapshot};
+    use crate::{measure_take::SnapshotFailure, recording::plan::SourceRange};
+
+    fn piece(blob: &str, start: i64, frames: i64, tempo: f64) -> PlannedPiece {
+        PlannedPiece {
+            sources: vec![SourceRange {
+                blob_id: blob.to_owned(),
+                start_frame: 0,
+                frame_count: frames,
+            }],
+            song_start_frame: start,
+            frame_count: frames,
+            tempo,
+            transpose: 0,
+            octave: 0,
+            gain_db: 0.0,
+            song_reaches_microphone: true,
+        }
+    }
+
+    #[test]
+    fn frame_coordinates_are_exact_and_bounded() {
+        assert_eq!(
+            exact_frame((1_i64 << 53) - 1).map(f64::to_bits),
+            Some(9_007_199_254_740_991_f64.to_bits())
+        );
+        assert!(exact_frame(1_i64 << 53).is_none());
+        assert!(exact_frame(-1).is_none());
+    }
+
+    #[test]
+    fn takes_exact_planned_samples_and_accepts_a_rounded_tempo_boundary() {
+        let plans = [piece("a", 7, 3, 0.75), piece("b", 9, 2, 0.75)];
+        let mut pcm = PcmCache::new();
+        pcm.insert("a".to_owned(), vec![1, -2, 3]);
+        pcm.insert("b".to_owned(), vec![4, -5]);
+        let result = snapshot(&plans, &pcm, 48_000)
+            .unwrap_or_else(|_| panic!("snapshot should be available"));
+        assert_eq!(result.header.pieces.len(), 2);
+        assert_eq!(result.header.pieces[0].first_frame, 7);
+        assert_eq!(result.header.pieces[1].first_frame, 9);
+        let expected: Vec<u8> = [1_i16, -2, 3, 4, -5]
+            .into_iter()
+            .flat_map(i16::to_le_bytes)
+            .collect();
+        assert_eq!(result.pcm, expected);
+    }
+
+    #[test]
+    fn rejects_overlap_missing_data_and_oversized_windows() {
+        let mut pcm = PcmCache::new();
+        pcm.insert("a".to_owned(), vec![1, 2, 3]);
+        pcm.insert("b".to_owned(), vec![4, 5]);
+        assert!(matches!(
+            snapshot(
+                &[piece("a", 7, 3, 0.75), piece("b", 8, 2, 0.75)],
+                &pcm,
+                48_000
+            ),
+            Err(SnapshotFailure::Ambiguous)
+        ));
+        assert!(matches!(
+            snapshot(&[piece("missing", 0, 1, 1.0)], &pcm, 48_000),
+            Err(SnapshotFailure::Unavailable)
+        ));
+        assert!(matches!(
+            snapshot(&[piece("missing", 0, 1_048_577, 1.0)], &pcm, 48_000),
+            Err(SnapshotFailure::Limit)
+        ));
+    }
 }
 
 #[cfg(test)]
