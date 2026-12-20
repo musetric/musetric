@@ -29,6 +29,7 @@ use musetric_native_engine::{
 };
 
 const STAGES: usize = 124;
+const SLOW_REOPENING: usize = 107;
 const TURN_LEAD_FRAMES: f64 = 624.0;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
 const LAST_CLOCKS: usize = 6;
@@ -72,6 +73,7 @@ pub(crate) struct Stage {
     log: Mutex<Vec<&'static str>>,
     pub(crate) failure: Mutex<Option<Failure>>,
     written: AtomicI64,
+    read_to: AtomicI64,
     ends_at: AtomicI64,
     turns_at: AtomicI64,
     pub(crate) refused: AtomicBool,
@@ -126,6 +128,7 @@ impl Stage {
             log: Mutex::new(Vec::new()),
             failure: Mutex::new(None),
             written: AtomicI64::new(0),
+            read_to: AtomicI64::new(0),
             ends_at: AtomicI64::new(i64::MAX),
             turns_at: AtomicI64::new(i64::MAX),
             refused: AtomicBool::new(false),
@@ -589,6 +592,9 @@ impl<const N: usize> Reader for Ear<N> {
             .map(|(sample, offset)| *sample = STAGE[N].sound(from + offset))
             .count();
         self.next += count as i64;
+        if N == SLOW_REOPENING && count > 0 {
+            STAGE[N].read_to.store(self.next, SeqCst);
+        }
         let (run, frame) = STAGE[N].number(from, self.origin);
         Read { run, frame, count }
     }
@@ -768,6 +774,8 @@ pub(crate) struct Shelf {
     pub(crate) played: Mutex<Vec<Chunk>>,
     pub(crate) unstored: AtomicU64,
     pub(crate) shut: AtomicBool,
+    pub(crate) read_at_finish: AtomicI64,
+    pub(crate) sent_to: AtomicU64,
     report: Mutex<Option<TakeReport>>,
 }
 
@@ -816,11 +824,15 @@ impl Shelf {
     }
 }
 
-struct Kept(Arc<Shelf>);
+struct Kept<const N: usize>(Arc<Shelf>);
 
-impl TakeStore for Kept {
+impl<const N: usize> TakeStore for Kept<N> {
     fn write(&self, start_frame: u32, offset: u32, samples: Vec<f32>) {
         assert!(!self.0.is_finished(), "a finished take takes no sound");
+        if N == SLOW_REOPENING {
+            let end = u64::from(start_frame) + u64::from(offset) + samples.len() as u64;
+            self.0.sent_to.store(end, SeqCst);
+        }
         held(&self.0.chunks).push(Chunk {
             start_frame,
             offset,
@@ -846,6 +858,11 @@ impl TakeStore for Kept {
     }
 
     fn finish(self: Box<Self>, report: TakeReport) {
+        if N == SLOW_REOPENING {
+            self.0
+                .read_at_finish
+                .store(STAGE[N].read_to.load(SeqCst), SeqCst);
+        }
         let before = held(&self.0.report).replace(report);
         assert!(before.is_none(), "a take ends once");
     }
@@ -962,7 +979,7 @@ impl<const N: usize> Studio<N> {
     }
 
     pub(crate) fn start(&self, latency_frames: f64, store: &Arc<Shelf>) -> Result<(), String> {
-        self.sing(latency_frames, 0.0, Box::new(Kept(Arc::clone(store))))
+        self.sing(latency_frames, 0.0, Box::new(Kept::<N>(Arc::clone(store))))
     }
 
     pub(crate) fn sing(
