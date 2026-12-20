@@ -378,10 +378,17 @@ fn sound_burst(stage: &Stage, audio: &AudioThread, lost: bool) {
     stage.written.fetch_add(BURST, SeqCst);
 }
 
+#[derive(PartialEq, Eq)]
+enum Delivery {
+    OnTime,
+    Late,
+    Starved,
+}
+
 struct SpeakerClock {
     audio: AudioThread,
     due: Instant,
-    starved: bool,
+    delivery: Delivery,
     underruns: i32,
 }
 
@@ -390,30 +397,40 @@ impl SpeakerClock {
         let now = Instant::now();
         if stage.standing.load(SeqCst) {
             self.due = now;
-            self.starved = false;
+            self.delivery = Delivery::OnTime;
             return;
         }
-        if !self.starved {
-            if now.saturating_duration_since(self.due) <= LONGEST_CATCH_UP {
-                return;
-            }
-            self.starved = true;
-            self.underruns += 1;
+        if self.delivery == Delivery::OnTime
+            && now.saturating_duration_since(self.due) <= LONGEST_CATCH_UP
+        {
+            return;
         }
         let until = now.min(self.due + LONGEST_CATCH_UP);
         while self.due + BURST_TIME <= until {
-            sound_burst(stage, &self.audio, true);
+            let lost = stage.turn_bursts.load(SeqCst) == 0;
+            if lost && self.delivery != Delivery::Starved {
+                self.underruns += 1;
+            }
+            self.delivery = if lost {
+                Delivery::Starved
+            } else {
+                Delivery::Late
+            };
+            sound_burst(stage, &self.audio, lost);
             self.due += BURST_TIME;
         }
     }
 
     fn turn(&mut self, stage: &Stage) -> Duration {
         self.keep_time(stage);
-        if self.starved && self.due.elapsed() >= BURST_TIME {
+        if self.delivery != Delivery::OnTime && self.due.elapsed() >= BURST_TIME {
             return Duration::ZERO;
         }
-        self.starved = false;
         let bursts = stage.turn_bursts.load(SeqCst);
+        if bursts == 0 {
+            return BURST_TIME;
+        }
+        self.delivery = Delivery::OnTime;
         if !stage.standing.load(SeqCst) {
             (0..bursts).for_each(|_| sound_burst(stage, &self.audio, false));
         }
@@ -483,7 +500,7 @@ impl<const N: usize> Output for Speaker<N> {
         let clock = Arc::new(Mutex::new(SpeakerClock {
             audio,
             due: Instant::now(),
-            starved: false,
+            delivery: Delivery::OnTime,
             underruns: 0,
         }));
         let playing = Arc::clone(&clock);
