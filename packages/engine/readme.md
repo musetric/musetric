@@ -312,8 +312,11 @@ The audio thread's part lies in the player's core of
   a `SoundGap`: they wait there until the output's clock has read the output
   again, and go on once the sound has come back to that place
   ([#1789](https://github.com/musetric/musetric/issues/1789)). On Apple's
-  WebKit, where the clock hears the sound one render quantum behind
-  `currentTime`, it tells none. A native engine tells the place itself, in its
+  WebKit the clock hears the sound one quantum behind `currentTime`. It
+  allows for the spread of its recent offsets before it tells a gap, since
+  a large buffer advances `currentTime` in large steps
+  ([#1869](https://github.com/musetric/musetric/issues/1869)).
+  A native engine tells the place itself, in its
   clock's `stand`: where the sound was heard when the output last asked for
   frames. Both readers wait there the same way
   ([#1832](https://github.com/musetric/musetric/issues/1832)).

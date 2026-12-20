@@ -144,11 +144,11 @@ export const createEngineOutputClock = (
 
   const observeStand = (nowMs: number) => {
     const last = published.read();
-    if (byTimestamp && last) {
-      stand.observe(
-        context.currentTime,
-        (performance.timeOrigin + nowMs) / 1000 + last.clockOffset,
-      );
+    const jitter = offsets.jitter();
+    if (last && jitter !== undefined) {
+      const heard = (performance.timeOrigin + nowMs) / 1000 + last.clockOffset;
+      const slack = Math.max(0, jitter - last.renderAhead);
+      stand.observe(context.currentTime, heard - slack);
     }
   };
 
@@ -262,7 +262,11 @@ export const createEngineOutputClock = (
     if (isResting()) {
       return restObserveMs;
     }
-    return standing || render.stands() || (offsets.refills() && !hold.read())
+    const paused = !byTimestamp && stand.read() !== undefined;
+    return standing ||
+      paused ||
+      render.stands() ||
+      (offsets.refills() && !hold.read())
       ? refillIntervalMs
       : sampleIntervalMs;
   };
