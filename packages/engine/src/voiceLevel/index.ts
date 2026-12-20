@@ -66,11 +66,11 @@ export const songReachesMicrophone = (
 export type EngineVoiceListening = {
   sing: () => void;
   finish: () => Promise<VoiceLevelMeasure>;
+  keep: () => boolean;
 };
 
 export type EngineVoiceLevel = {
   listen: () => Promise<EngineVoiceListening>;
-  keep: (gainDb: number) => void;
 };
 
 export type CreateEngineVoiceLevelOptions = {
@@ -141,29 +141,88 @@ export const createEngineVoiceLevel = (
         throw new Error(refused);
       }
       const input = inputOf(store.get());
-      const microphone = await audioSession.openMicrophone({
-        deviceId: input?.deviceId,
-      });
-      const listening = await audio
-        .listen(microphone)
+      const inputKey = inputKeyOf(input);
+      const inputId = input?.deviceId;
+      let changed = false;
+      const routeChanged = () => changed;
+      const unwatchInput = store.subscribe(
+        (state) => inputOf(state)?.deviceId,
+        () => {
+          changed = true;
+        },
+      );
+      const unwatchOutput = store.subscribe(
+        (state) => {
+          const output = resolveAudioOutputDevice(state.audioDevices, {
+            explicitDeviceId: state.audioOutputDeviceId,
+          });
+          return output?.deviceId;
+        },
+        () => {
+          changed = true;
+        },
+      );
+      const unwatch = () => {
+        unwatchInput();
+        unwatchOutput();
+      };
+      const microphone = await audioSession
+        .openMicrophone({ deviceId: input?.deviceId })
         .catch((error: unknown) => {
-          audioSession.closeMicrophone(microphone);
+          unwatch();
           throw error;
         });
-      return {
-        sing: listening.sing,
-        finish: async () => {
-          try {
-            return measureVoiceLevel(await listening.finish());
-          } finally {
-            audioSession.closeMicrophone(microphone);
-          }
-        },
-      };
-    },
-    keep: (gainDb) => {
-      kept.keep(inputKeyOf(inputOf(store.get())), gainDb);
-      refresh();
+      try {
+        const openedId = microphone.getSettings().deviceId;
+        if (
+          routeChanged() ||
+          (inputId !== undefined &&
+            openedId &&
+            openedId !== '0' &&
+            openedId !== inputId)
+        ) {
+          throw new Error('The audio route changed during the voice level');
+        }
+        const listening = await audio.listen(microphone);
+        if (routeChanged()) {
+          await listening.finish();
+          throw new Error('The audio route changed during the voice level');
+        }
+        let measured: VoiceLevelMeasure | undefined = undefined;
+        return {
+          sing: listening.sing,
+          finish: async () => {
+            try {
+              const heard = await listening.finish();
+              if (routeChanged()) {
+                throw new Error(
+                  'The audio route changed during the voice level',
+                );
+              }
+              measured = measureVoiceLevel(heard);
+              return measured;
+            } finally {
+              unwatch();
+              audioSession.closeMicrophone(microphone);
+            }
+          },
+          keep: () => {
+            if (
+              measured?.kind !== 'measured' ||
+              inputOf(store.get())?.deviceId !== inputId
+            ) {
+              return false;
+            }
+            kept.keep(inputKey, measured.gainDb);
+            refresh();
+            return true;
+          },
+        };
+      } catch (error) {
+        unwatch();
+        audioSession.closeMicrophone(microphone);
+        throw error;
+      }
     },
   };
 };

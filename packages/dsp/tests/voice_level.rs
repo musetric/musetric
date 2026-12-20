@@ -88,6 +88,27 @@ mod tests {
     }
 
     #[test]
+    fn counts_only_two_brief_blocks_above_the_background() {
+        let mut seed = 12;
+        let floor = room(1.5, -75.0, &mut seed);
+        let mut singing = room(8.0, -75.0, &mut seed);
+        sing(&mut singing[SECOND..SECOND + SECOND / 5], -45.0);
+        let heard = measure(&floor, &singing).expect("the room is measured");
+        assert!(near(heard.sung_seconds, 0.2, 0.001), "{heard:?}");
+        assert!(near(heard.singing_seconds, 8.0, 0.001), "{heard:?}");
+    }
+
+    #[test]
+    fn a_background_that_becomes_louder_can_also_pass_the_energy_gate() {
+        let mut seed = 13;
+        let floor = room(1.5, -75.0, &mut seed);
+        let background = room(8.0, -50.0, &mut seed);
+        let heard = measure(&floor, &background).expect("the background is measured");
+        assert!(near(heard.sung_seconds, 8.0, 0.001), "{heard:?}");
+        assert!(heard.loudness_db.is_some(), "{heard:?}");
+    }
+
+    #[test]
     fn measures_a_voice_over_a_microphone_of_digital_silence() {
         let floor = vec![0.0; sample_count(1.5)];
         let mut singing = vec![0.0; sample_count(8.0)];

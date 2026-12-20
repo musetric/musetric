@@ -40,6 +40,7 @@ export type TakeTargets = {
 };
 
 export type ConnectedMicrophone = {
+  ready: Promise<void>;
   setGain: (gain: number) => void;
   disconnect: () => void;
 };
@@ -64,6 +65,7 @@ export const createWorkletInput = (
     source.connect(level);
     level.connect(node);
     return {
+      ready: Promise.resolve(),
       setGain: (nextGain) => {
         level.gain.setValueAtTime(nextGain, context.currentTime);
       },

@@ -69,7 +69,7 @@ type Step =
   | { kind: 'quiet' }
   | { kind: 'singing'; left: number }
   | { kind: 'measuring' }
-  | { kind: 'done'; measure: VoiceLevelMeasure }
+  | { kind: 'done'; measure: VoiceLevelMeasure; keep: () => boolean }
   | { kind: 'failed' };
 
 type StepTextProps = {
@@ -205,7 +205,11 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
       }
       const measure = await listening.finish();
       if (!isCancelled()) {
-        setStep(sung ? { kind: 'done', measure } : { kind: 'failed' });
+        setStep(
+          sung
+            ? { kind: 'done', measure, keep: listening.keep }
+            : { kind: 'failed' },
+        );
       }
     } catch (error) {
       console.error('The voice level was not measured', error);
@@ -215,9 +219,9 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
     }
   };
 
-  const kept =
+  const canKeep =
     step.kind === 'done' && step.measure.kind === 'measured'
-      ? step.measure.gainDb
+      ? step.keep
       : undefined;
 
   return (
@@ -246,12 +250,15 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
               : t('pages.project.audioSettings.voiceLevel.again')}
           </Button>
         )}
-        {kept !== undefined && (
+        {canKeep !== undefined && (
           <Button
             variant='contained'
             onClick={() => {
-              engine.voiceLevel.keep(kept);
-              close();
+              if (canKeep()) {
+                close();
+              } else {
+                setStep({ kind: 'failed' });
+              }
             }}
           >
             {t('pages.project.audioSettings.voiceLevel.keep')}

@@ -114,8 +114,8 @@ export const createNativeInput = (bridge: NativeBridge): AudioThreadInput => ({
         console.error('The native engine did not take the gain', error);
       });
     };
-    setGain(gain);
-    return { setGain, disconnect: () => undefined };
+    const ready = bridge.setInputGain(gain);
+    return { ready, setGain, disconnect: () => undefined };
   },
   startTake: async (take, targets) => {
     const { project, playback } = targets;

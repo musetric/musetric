@@ -6,7 +6,7 @@ import {
 import { createStore, type Store } from '../../common/store.js';
 import { type EngineStoreState, initialEngineState } from '../../ownState.js';
 import { type EngineProject } from '../../project/index.js';
-import { createWorkletInput } from '../input.js';
+import { type AudioThreadInput, createWorkletInput } from '../input.js';
 import { type EnginePlayback } from '../playback.js';
 import { createEnginePosition } from '../position.js';
 import { createEngineRecorder, type EngineRecorder } from '../recorder.js';
@@ -23,6 +23,8 @@ const createNode = () => ({ connect: noop, disconnect: noop });
 export type RecorderHarness = {
   recorder: EngineRecorder;
   finished: number[];
+  inputGains: number[];
+  pieceGains: number[];
   started: () => number;
   store: Store<EngineStoreState>;
 };
@@ -31,9 +33,12 @@ export type HarnessSession = (
   microphone: EngineMicrophone,
 ) => Partial<EngineAudioSession>;
 
+type RecordingStreamOptions = { gainDb: number };
+
 export const createRecorderHarness = (
   playback: Partial<EnginePlayback>,
   createSession: HarnessSession = () => ({}),
+  input?: AudioThreadInput,
 ): RecorderHarness => {
   const microphone: EngineMicrophone = {
     getSettings: () => ({}),
@@ -68,10 +73,13 @@ export const createRecorderHarness = (
     attach: noop,
   };
   const finished: number[] = [];
+  const inputGains: number[] = [];
+  const pieceGains: number[] = [];
   let started = 0;
   const project = fake<EngineProject>({
-    startRecordingStream: () => {
+    startRecordingStream: (options: RecordingStreamOptions) => {
       started += 1;
+      pieceGains.push(options.gainDb);
     },
     finishRecordingStream: async (_takeId: string, sequence: number) => {
       finished.push(sequence);
@@ -85,16 +93,25 @@ export const createRecorderHarness = (
     ...playback,
   };
   const recorder = createEngineRecorder({
-    input: createWorkletInput(
-      fake<AudioContext>({
-        currentTime: 0,
-        createGain: () => ({
-          ...createNode(),
-          gain: { value: 1, setValueAtTime: noop },
+    input:
+      input ??
+      createWorkletInput(
+        fake<AudioContext>({
+          currentTime: 0,
+          createGain: () => ({
+            ...createNode(),
+            gain: {
+              set value(value: number) {
+                inputGains.push(value);
+              },
+              setValueAtTime: (value: number) => {
+                inputGains.push(value);
+              },
+            },
+          }),
         }),
-      }),
-      fake<AudioNode>(createNode()),
-    ),
+        fake<AudioNode>(createNode()),
+      ),
     sampleRate: 48000,
     outputClock,
     audioSession,
@@ -105,5 +122,12 @@ export const createRecorderHarness = (
     getProject: () => project,
     getEnginePlayback: () => enginePlayback,
   });
-  return { recorder, finished, started: () => started, store };
+  return {
+    recorder,
+    finished,
+    inputGains,
+    pieceGains,
+    started: () => started,
+    store,
+  };
 };

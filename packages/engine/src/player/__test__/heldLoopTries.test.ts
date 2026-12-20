@@ -18,6 +18,7 @@ const createStage = () => {
   const followed = createHeldLoopTries(store);
   followed.follow({
     connect: () => ({
+      ready: Promise.resolve(),
       setGain: () => undefined,
       disconnect: () => undefined,
     }),
