@@ -7,8 +7,10 @@ import {
   type EngineState,
   getActiveRecording,
   isPlaying,
+  isRecording,
   type SpectrogramViewMode,
 } from '@musetric/engine';
+import { invoke } from '@tauri-apps/api/core';
 import axios from 'axios';
 import {
   createTakeWindow,
@@ -17,18 +19,22 @@ import {
   takeSource,
   type TakeWindow,
 } from '../take.js';
+import { cancelFreshTake } from './bindFresh.js';
+import { watchFreshSettings } from './freshSettings.js';
+import {
+  type FreshSnapshotResult,
+  readFreshSnapshot,
+} from './freshSnapshot.js';
 import { type PageHooks } from './hooks.js';
-import { type OutputMode, setOutput } from './output.js';
-import { epochNow, wait } from './samples.js';
+import { type OutputMode } from './output.js';
+import { wait } from './samples.js';
+import { runTake } from './takeRun.js';
 
 const activePollMs = 100;
 const activeTimeoutMs = 5000;
-const seekSettleMs = 300;
 const streamSettleMs = 2500;
 const sliceLeadSeconds = 0.5;
 const sliceTailSeconds = 1;
-const underLeadSeconds = 0.5;
-const underTailSeconds = 3;
 
 export type TakePiece = {
   blobId: string;
@@ -160,6 +166,28 @@ const findActive = (list: api.recording.list.Response) => {
   return active;
 };
 
+const withFreshTemporaryRecording = async <Result>(
+  engine: Engine,
+  projectId: number,
+  run: (recordingId: number, nonce?: string) => Promise<Result>,
+): Promise<Result> => {
+  const nonce = crypto.randomUUID();
+  try {
+    const { recordingId } = await invoke<{ recordingId: number }>(
+      'plugin:engine|measure_create',
+      { project: projectId, nonce },
+    ).catch(() => {
+      throw new Error('The fresh take recording could not be created');
+    });
+    await waitForActive(engine, recordingId);
+    return await run(recordingId, nonce).catch(() => {
+      throw new Error('The fresh take measurement failed');
+    });
+  } finally {
+    await cancelFreshTake(nonce);
+  }
+};
+
 export const withTemporaryRecording = async <Result>(
   engine: Engine,
   projectId: number,
@@ -198,26 +226,9 @@ export type TemporaryTakeSettings = {
   output: OutputMode;
   view?: SpectrogramViewMode;
   under?: boolean;
+  fresh?: boolean;
+  freshStopVersion?: number;
   during?: () => Promise<void>;
-};
-
-const recordUnder = async (
-  hooks: PageHooks,
-  settings: TemporaryTakeSettings,
-) => {
-  const { engine } = hooks;
-  const { sampleRate } = engine.opened;
-  const lead = Math.round(underLeadSeconds * sampleRate * settings.tempo);
-  engine.player.seek(Math.max(0, settings.startFrame - lead), 'player');
-  await wait(seekSettleMs);
-  try {
-    await setOutput(hooks, settings.output);
-    await engine.player.record(settings.projectId);
-    await wait((settings.seconds + underTailSeconds) * 1000);
-  } finally {
-    await engine.player.stop();
-  }
-  await wait(streamSettleMs);
 };
 
 export type TakeProbe = () => () => void;
@@ -228,7 +239,7 @@ export type CursorAtStop = {
   restFrame: number;
 };
 
-export type TemporaryTake = {
+export type TemporaryTake = FreshSnapshotResult & {
   firstFrame: number;
   samples: Float32Array;
   hostFrameCount: number;
@@ -244,84 +255,111 @@ export const recordTemporaryTake = async (
 ): Promise<TemporaryTake> => {
   const { engine } = hooks;
   const { projectId } = settings;
-  if (isPlaying(engine.store.get())) {
+  if (
+    settings.fresh &&
+    (isPlaying(engine.store.get()) || isRecording(engine.store.get()))
+  ) {
+    throw new Error('The fresh take measurement requires an idle player');
+  }
+  if (!settings.fresh && isPlaying(engine.store.get())) {
     await engine.player.stop();
   }
   const saved = saveSettings(engine);
-  return withTemporaryRecording(engine, projectId, async (recordingId) => {
-    try {
-      applySettings(engine, {
-        trackVolumes: {
-          lead: settings.songVolume,
-          backing: settings.songVolume,
-          instrumental: settings.songVolume,
-          recording: 0,
-        },
-        metronomeEnabled: settings.metronome,
-        metronomeVolume: 1,
-        tempoRatio: settings.tempo,
-        spectrogramView: settings.view ?? saved.spectrogramView,
-      });
-      if (settings.under) {
-        await recordUnder(hooks, settings);
-      }
-      engine.player.seek(settings.startFrame, 'player');
-      await wait(seekSettleMs);
-      let stopProbe: (() => void) | undefined = undefined;
-      const stopped = { epochMs: 0, frame: 0 };
+  const freshSettings = settings.fresh
+    ? watchFreshSettings(engine, saved)
+    : undefined;
+  const withRecording = settings.fresh
+    ? withFreshTemporaryRecording
+    : withTemporaryRecording;
+  return withRecording(
+    engine,
+    projectId,
+    async (recordingId, nonce?: string) => {
+      const state = { settingsApplied: false };
       try {
-        await setOutput(hooks, settings.output);
-        await engine.player.record(projectId);
-        hooks.notifyStarted();
-        stopProbe = probe?.();
-        await (settings.during?.() ?? wait(settings.seconds * 1000));
-      } finally {
-        stopped.epochMs = epochNow();
-        stopped.frame = engine.position.read();
-        await engine.player.stop();
-        stopProbe?.();
-      }
-      await wait(streamSettleMs);
-      const cursorAtStop = { ...stopped, restFrame: engine.position.read() };
-      const { sampleRate } = engine.opened;
-      const { frameCount } = engine.store.get();
-      if (frameCount === undefined) {
-        throw new Error('The project has no frame count');
-      }
-      const firstFrame = Math.max(
-        0,
-        settings.startFrame - Math.round(sliceLeadSeconds * sampleRate),
-      );
-      const lastFrame =
-        settings.startFrame +
-        Math.round(
-          (settings.seconds * settings.tempo + sliceTailSeconds) * sampleRate,
+        if (
+          settings.fresh &&
+          (isPlaying(engine.store.get()) || isRecording(engine.store.get()))
+        ) {
+          throw new Error('The fresh take measurement requires an idle player');
+        }
+        const prepareSettings = () => {
+          applySettings(engine, {
+            trackVolumes: {
+              lead: settings.songVolume,
+              backing: settings.songVolume,
+              instrumental: settings.songVolume,
+              recording: 0,
+            },
+            metronomeEnabled: settings.metronome,
+            metronomeVolume: 1,
+            tempoRatio: settings.tempo,
+            spectrogramView: settings.view ?? saved.spectrogramView,
+          });
+          state.settingsApplied = true;
+        };
+        const stopped = await runTake({
+          hooks,
+          settings,
+          prepare: prepareSettings,
+          watch: freshSettings,
+          nonce,
+          probe,
+        });
+        await wait(streamSettleMs);
+        freshSettings?.assertStable();
+        const cursorAtStop = { ...stopped, restFrame: engine.position.read() };
+        const { sampleRate } = engine.opened;
+        const { frameCount } = engine.store.get();
+        if (frameCount === undefined) {
+          throw new Error('The project has no frame count');
+        }
+        const firstFrame = Math.max(
+          0,
+          settings.startFrame - Math.round(sliceLeadSeconds * sampleRate),
         );
-      const take = createTakeWindow(
-        firstFrame,
-        Math.min(frameCount, lastFrame),
-        settings.tempo,
-      );
-      const middle = Math.round(
-        settings.startFrame +
-          (settings.seconds * settings.tempo * sampleRate) / 2,
-      );
-      const { hostFrameCount, spans, source } = await layPieces(
-        projectId,
-        recordingId,
-        sampleRate,
-        take,
-      );
-      return {
-        firstFrame,
-        samples: take.samples,
-        hostFrameCount,
-        endFrame: takeEnd(spans, settings.under ? middle : undefined),
-        cursorAtStop,
-        source,
-      };
-    } finally {
-      applySettings(engine, saved);
-    }
+        const lastFrame =
+          settings.startFrame +
+          Math.round(
+            (settings.seconds * settings.tempo + sliceTailSeconds) * sampleRate,
+          );
+        const take = createTakeWindow(
+          firstFrame,
+          Math.min(frameCount, lastFrame),
+          settings.tempo,
+        );
+        const middle = Math.round(
+          settings.startFrame +
+            (settings.seconds * settings.tempo * sampleRate) / 2,
+        );
+        const { hostFrameCount, spans, source } = await layPieces(
+          projectId,
+          recordingId,
+          sampleRate,
+          take,
+        );
+        if (settings.fresh && !nonce)
+          throw new Error('The fresh take capability is unavailable');
+        const fresh = nonce
+          ? await readFreshSnapshot(nonce, sampleRate, settings.tempo)
+          : {};
+        freshSettings?.assertStable();
+        return {
+          firstFrame,
+          samples: take.samples,
+          hostFrameCount,
+          endFrame: takeEnd(spans, settings.under ? middle : undefined),
+          cursorAtStop,
+          source,
+          ...fresh,
+        };
+      } finally {
+        if (state.settingsApplied && !settings.fresh) {
+          applySettings(engine, saved);
+        }
+      }
+    },
+  ).finally(() => {
+    freshSettings?.restore();
   });
 };

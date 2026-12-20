@@ -173,12 +173,22 @@ export type TimingResult = {
   playhead: ClickErrors;
   renderToSoundMs: number;
   take?: ClickErrors;
+  fresh?: ClickErrors;
+  freshDetector?: NonNullable<TimingRun['fresh']>['detector'];
+  freshUnavailable?: NonNullable<TimingRun['freshUnavailable']>;
   takeSource?: TakeSource;
   takeEnd?: TakeEnd;
   stopToSilence?: StopToSilence;
 };
 
 export const analyzeTiming = (run: TimingRun): TimingResult => {
+  if (
+    run.fresh &&
+    (run.fresh.sampleRate !== run.sampleRate ||
+      Math.abs(run.fresh.tempo - run.tempo) > 1e-6)
+  ) {
+    throw new Error('The fresh take coordinates do not match the run');
+  }
   const heard = findClicks(run.captured.samples, run.captured.sampleRate).map(
     (index) => getCaptureEpoch(run.captured, index),
   );
@@ -197,6 +207,7 @@ export const analyzeTiming = (run: TimingRun): TimingResult => {
     samples: run.take.samples,
     tempo: run.tempo,
   };
+  const { fresh } = run;
   return {
     tempo: run.tempo,
     heardClickCount: heard.length,
@@ -216,6 +227,20 @@ export const analyzeTiming = (run: TimingRun): TimingResult => {
         ),
       ),
     takeSource: run.take && (run.take.source ?? 'unknown'),
+    fresh:
+      fresh && !run.over
+        ? getClickErrors(
+            matchBeats(
+              fresh.clicks.map(
+                (index) => fresh.firstFrame + index * fresh.tempo,
+              ),
+              run.beatFrames,
+              heardFramesPerMs,
+            ),
+          )
+        : undefined,
+    freshDetector: run.fresh?.detector,
+    freshUnavailable: run.freshUnavailable,
     takeEnd: run.take && findTakeEnd(run.take, heardFramesPerMs),
     stopToSilence: run.stop && findStopToSilence(run.stop),
   };

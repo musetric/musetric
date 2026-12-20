@@ -14,6 +14,8 @@ pub(crate) struct Storage {
     pub(crate) pcm: Arc<dyn PcmSource>,
     pub(crate) publication: Publication,
     pub(crate) takes: TakeAreas,
+    #[cfg(feature = "measure")]
+    pub(crate) measure: crate::measure_take::MeasureTake,
 }
 
 pub(crate) async fn read_database<Value>(

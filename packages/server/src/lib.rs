@@ -9,6 +9,8 @@ mod failure;
 mod form;
 mod frontend;
 mod garbage;
+#[cfg(feature = "measure")]
+mod measure_take;
 mod mixdown;
 mod publish;
 mod realtime;

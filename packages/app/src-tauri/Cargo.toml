@@ -12,7 +12,7 @@ name = "musetric_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
-measure = ["dep:assert_no_alloc", "musetric-native-engine/measure"]
+measure = ["dep:assert_no_alloc", "musetric-native-engine/measure", "musetric-server/measure"]
 native-engine = []
 
 [build-dependencies]

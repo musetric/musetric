@@ -77,7 +77,6 @@ export type Seam = {
   frame: () => Promise<void>;
   close: () => void;
 };
-
 type FakeWorklet = {
   player: GuardedPlayer;
   processing: boolean;
@@ -89,6 +88,7 @@ type FakeWorklet = {
 export type CreateSeamOptions = {
   before?: (store: Store<EngineStoreState>) => void;
   bootFault?: true;
+  measure?: true;
 };
 
 export const createSeam = async (
@@ -190,6 +190,7 @@ export const createSeam = async (
   });
   const audioOutput = fake<EngineAudioOutput>({
     getOutputNode: () => ({}),
+    measureGain: options.measure ? { setDb: noop, readDb: () => 0 } : undefined,
     supportsDeviceSelection: false,
     getDeviceId: () => undefined,
     setDeviceId: async () => Promise.resolve(),

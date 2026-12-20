@@ -14,7 +14,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const measuredGains = () => {
+const measuredGains = (freshSnapshot?: unknown) => {
   const gains: unknown[] = [];
   const answers = new Map<string, unknown>([
     ['plugin:engine|open', { output: 'fake' }],
@@ -29,6 +29,7 @@ const measuredGains = () => {
         takeFramesSent: 0,
         inputLostFrames: 0,
         inputOverruns: 0,
+        ...(freshSnapshot === undefined ? {} : { freshSnapshot }),
       },
     ],
   ]);
@@ -226,5 +227,40 @@ describe('what the page sends the native engine', () => {
     await createNativeBridge().open();
 
     expect(gains).toEqual([{ gain: 1, fault: false }]);
+  });
+
+  it.each([
+    [undefined, false],
+    [true, true],
+    [false, false],
+  ] as const)(
+    'reads the snapshot capability from the existing Measure startup response',
+    async (provided, expected) => {
+      vi.stubEnv('frontendMeasure', 'true');
+      const gains = measuredGains(provided);
+      const bridge = createNativeBridge();
+      expect(bridge.freshSnapshot()).toBeUndefined();
+      await bridge.open();
+      expect(bridge.freshSnapshot()).toBe(expected);
+      expect(gains).toEqual([{ gain: 1, fault: false }]);
+    },
+  );
+
+  it('rejects a malformed snapshot capability without another measure request', async () => {
+    vi.stubEnv('frontendMeasure', 'true');
+    const gains = measuredGains('true');
+    const bridge = createNativeBridge();
+    await expect(bridge.open()).rejects.toThrow();
+    expect(bridge.freshSnapshot()).toBeUndefined();
+    expect(gains).toEqual([{ gain: 1, fault: false }]);
+  });
+
+  it('does not request Measure or expose the capability in a non-Measure build', async () => {
+    vi.stubEnv('frontendMeasure', 'false');
+    const gains = measuredGains();
+    const bridge = createNativeBridge();
+    await bridge.open();
+    expect(bridge.freshSnapshot()).toBeUndefined();
+    expect(gains).toEqual([]);
   });
 });

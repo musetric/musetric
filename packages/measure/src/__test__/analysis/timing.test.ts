@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { clickDetector } from '../dsp/clicks.js';
 import { formatTimingTable } from '../report.js';
 import { type TimingRun, timingRunSchema } from '../runs.js';
 import { takeSource } from '../take.js';
@@ -122,4 +123,101 @@ describe('the timing report', () => {
     const report = formatTimingTable([analyzeTiming(parsed)]);
     expect(report).toContain('not measured: the take source is unknown');
   });
+
+  it.each([1, 0.75])(
+    'rematches persisted fresh indices at tempo %s without PCM',
+    (tempo) => {
+      const value = run();
+      value.tempo = tempo;
+      value.fresh = {
+        sampleRate: rate,
+        firstFrame: 0,
+        frameCount: 48_001,
+        tempo,
+        clicks: [0, 24_000 / tempo],
+        detector: clickDetector,
+      };
+      const encoded = Buffer.from(value.captured.samples.buffer).toString(
+        'base64',
+      );
+      const parsed = timingRunSchema.parse({
+        ...value,
+        captured: { ...value.captured, samples: encoded },
+        take: { ...value.take, samples: encoded },
+      });
+      const result = analyzeTiming(parsed);
+      expect(result.fresh?.errors).toEqual([0, 0]);
+      const report = formatTimingTable([result]);
+      expect(report).toContain('2 matched (saved pre-clean)');
+      expect(report).toContain('Reanalysis rematches those indices');
+      expect(JSON.stringify(parsed.fresh)).not.toContain('samples');
+      expect(
+        formatTimingTable([analyzeTiming({ ...parsed, over: true })]),
+      ).toContain('not measured: overlaps an earlier take');
+      expect(() => analyzeTiming({ ...parsed, sampleRate: 44100 })).toThrow(
+        'coordinates do not match',
+      );
+    },
+  );
+
+  it('shows a single fresh placement outlier outside the percentile range', () => {
+    const value = run();
+    value.beatFrames = Array.from({ length: 20 }, (_, index) => index * 24_000);
+    value.fresh = {
+      sampleRate: rate,
+      firstFrame: 0,
+      frameCount: 19 * 24_000 + 481,
+      tempo: 1,
+      clicks: value.beatFrames.map((frame, index) =>
+        index === 19 ? frame + 480 : frame,
+      ),
+      detector: clickDetector,
+    };
+    const result = analyzeTiming(value);
+    expect(result.fresh?.p10).toBe(0);
+    expect(result.fresh?.p90).toBe(0);
+    expect(result.fresh?.max).toBe(10);
+    const cells = formatTimingTable([result])
+      .split('\n')[2]
+      .split('|')
+      .map((cell) => cell.trim());
+    expect(cells[6]).toContain('0.0 ms (0.0…0.0)');
+    expect(cells[6]).toContain('20 matched (saved pre-clean)');
+    expect(cells[6]).toContain('min…max 0.0…+10.0 ms');
+  });
+
+  it.each(['budget', 'ambiguous'] as const)(
+    'keeps the visible diagnostic when fresh placement is unavailable: %s',
+    (reason) => {
+      const value = run();
+      const encoded = Buffer.from(value.captured.samples.buffer).toString(
+        'base64',
+      );
+      const parsed = timingRunSchema.parse({
+        ...value,
+        freshUnavailable: reason,
+        captured: { ...value.captured, samples: encoded },
+        take: { ...value.take, source: 'saved', samples: encoded },
+      });
+      const result = analyzeTiming(parsed);
+      expect(result.take).toBeDefined();
+      const cells = formatTimingTable([result])
+        .split('\n')[2]
+        .split('|')
+        .map((cell) => cell.trim());
+      expect(cells[5]).toContain('matched');
+      expect(cells[6]).toContain('matched');
+      expect(cells[6]).toContain('fresh snapshot not measured');
+      if (!parsed.take) throw new Error('The test needs a take');
+      const unknown = analyzeTiming({
+        ...parsed,
+        take: { ...parsed.take, source: 'unknown' },
+      });
+      const unknownReport = formatTimingTable([unknown]);
+      expect(unknownReport).toContain(
+        'not measured: the take source is unknown',
+      );
+      expect(unknownReport).toContain('fresh snapshot not measured');
+    },
+  );
 });

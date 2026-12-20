@@ -11,6 +11,7 @@ export const measuredSchema = z.object({
   inputOverruns: z.number(),
   cleaningsStarted: z.number().optional(),
   cleaningsDone: z.number().optional(),
+  freshSnapshot: z.boolean().optional(),
 });
 
 export type NativeMeasured = z.infer<typeof measuredSchema>;

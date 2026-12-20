@@ -388,6 +388,13 @@ async fn open_take(
     project_id: i64,
     start: &TakeStart,
 ) -> Result<Option<Take>, BoxedError> {
+    #[cfg(feature = "measure")]
+    if !storage
+        .measure
+        .permits_start(project_id, start.recording_id, &start.take_id)
+    {
+        return Ok(None);
+    }
     if !is_active_recording(storage, project_id, start.recording_id).await? {
         return Ok(None);
     }
@@ -398,6 +405,10 @@ async fn open_take(
         Some(start.take_id.clone()),
     )
     .await?;
+    #[cfg(feature = "measure")]
+    storage
+        .measure
+        .started(project_id, start.recording_id, &start.take_id);
     Ok(Some(Take {
         session,
         id: start.take_id.clone(),
@@ -621,6 +632,11 @@ async fn settle_take(
 }
 
 async fn change_history(rooms: &Rooms, connection: &Connection, recording_id: i64, applied: bool) {
+    #[cfg(feature = "measure")]
+    connection
+        .storage
+        .measure
+        .protect_recording(connection.project_id, recording_id);
     let Connection {
         project_id,
         member,
@@ -696,6 +712,11 @@ async fn write_inserted_take(
 }
 
 async fn switch_voice(rooms: &Rooms, connection: &Connection, recording_id: i64, voice: bool) {
+    #[cfg(feature = "measure")]
+    connection
+        .storage
+        .measure
+        .protect_recording(connection.project_id, recording_id);
     let project_id = connection.project_id;
     if rooms
         .voices()

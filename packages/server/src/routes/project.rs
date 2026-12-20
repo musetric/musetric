@@ -239,6 +239,8 @@ async fn edit(state: &RouteState, project_id: i64, form: &Form) -> Result<(), Fa
 }
 
 async fn remove(state: &RouteState, project_id: i64) -> Result<Response<Body>, Failure> {
+    #[cfg(feature = "measure")]
+    state.storage.measure.invalidate_project(project_id);
     let removed = write(&state.storage, move |writer| {
         writer.remove_project(project_id)
     })

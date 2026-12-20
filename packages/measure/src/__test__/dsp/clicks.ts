@@ -6,6 +6,15 @@ const clickTauSeconds = 0.015;
 const thresholdShare = 0.25;
 const clickGapSeconds = 0.25;
 
+export const clickDetector = {
+  version: 1,
+  frequencies: clickFrequencies,
+  seconds: clickSeconds,
+  tauSeconds: clickTauSeconds,
+  thresholdShare,
+  gapSeconds: clickGapSeconds,
+};
+
 const matchFrequency = (
   samples: ArrayLike<number>,
   sampleRate: number,

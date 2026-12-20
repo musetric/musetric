@@ -83,7 +83,7 @@ pub struct EmbeddedServer {
     reviver: ListenerReviver,
     executor: Arc<ExecutorHost>,
     queue: Arc<Queue>,
-    rooms: Arc<Rooms>,
+    pub(crate) rooms: Arc<Rooms>,
     runtime: RuntimeHandle,
     shutdown: Mutex<Option<oneshot::Sender<()>>>,
 }
@@ -380,6 +380,8 @@ fn create_storage(
         pcm: Arc::new(SymphoniaPcm),
         publication: Publication::default(),
         takes: TakeAreas::default(),
+        #[cfg(feature = "measure")]
+        measure: crate::measure_take::MeasureTake::default(),
     });
     spawn_collector(Arc::clone(&storage));
     spawn_stems_sum(Arc::clone(&storage));
