@@ -22,7 +22,7 @@ use super::{
 use crate::{
     blobs::{StagedBlob, cleaning_area, stage_blob},
     publish::publish,
-    recording::store::{read_pcm, read_project_state, read_sample_rate, write_samples},
+    recording::store::{read_pcm, read_project_state, read_sample_rate},
     storage::{Storage, read_database},
 };
 
@@ -259,14 +259,9 @@ pub(crate) async fn stage_cleaned(
         staged.speaker_path = Some(blob.blob_id().to_owned());
         staged.blobs.push(blob);
     }
-    let whole = stage_blob(&area, &storage.blobs_path);
-    write_samples(&whole, &cleaned.cleaned, sample_rate).await?;
-    let whole_id = whole.blob_id().to_owned();
-    staged.blobs.push(whole);
     for run in &mut staged.runs {
         if &run.piece.blob_id == blob_id {
             run.cleaned = true;
-            run.cleaned_blob_id = Some(whole_id.clone());
         }
     }
     Ok(Some(staged))

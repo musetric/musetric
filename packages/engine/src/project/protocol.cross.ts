@@ -99,7 +99,6 @@ export type EngineProjectOutboundMethods = {
   }) => void;
   sendRecordingUndo: () => void;
   sendRecordingRedo: () => void;
-  sendRecordingVoice: (message: { voice: boolean }) => void;
 };
 
 export type EngineProjectInboundMethods = {
@@ -123,7 +122,6 @@ export type EngineProjectInboundMethods = {
   }) => void;
   recordingsChanged: (message: { recordings: api.recording.Item[] }) => void;
   recordingContentChanged: (message: { recordingId: number }) => void;
-  recordingVoiceFailed: () => void;
   loopTrySettled: (message: { loopTry?: SettledLoopTry }) => void;
   loopTryInserted: (message: { inserted: boolean }) => void;
 };
@@ -148,7 +146,6 @@ export const engineProjectChannel = createMessageChannel<
       'recordingPeaksChanged',
       'recordingsChanged',
       'recordingContentChanged',
-      'recordingVoiceFailed',
       'loopTrySettled',
       'loopTryInserted',
     ],
@@ -176,7 +173,6 @@ export const engineProjectChannel = createMessageChannel<
       'insertLoopTry',
       'sendRecordingUndo',
       'sendRecordingRedo',
-      'sendRecordingVoice',
     ],
     transfers: {
       boot: (message) => [message.spectrogramPort],

@@ -61,8 +61,6 @@ export type EngineProject = {
   insertLoopTry: (projectId: number, tryId: string) => Promise<boolean>;
   sendRecordingUndo: () => void;
   sendRecordingRedo: () => void;
-  sendRecordingVoice: (voice: boolean) => void;
-  forgetVoiceFailure: () => void;
 };
 
 export type CreateEngineProjectOptions = {
@@ -172,7 +170,6 @@ export const createEngineProject = (
         state.statuses.realtime = 'pending';
         state.takeRefusal = undefined;
         state.takeLostSeconds = 0;
-        state.voiceFailed = false;
         state.frameCount = undefined;
         state.duration = 0;
         state.recordings = [];
@@ -200,11 +197,6 @@ export const createEngineProject = (
     recordingPeaksChanged: onRecordingPeaksChanged,
     recordingsChanged: (message) => {
       onRecordingsChanged(message.recordings);
-    },
-    recordingVoiceFailed: () => {
-      store.update((state) => {
-        state.voiceFailed = true;
-      });
     },
     recordingContentChanged: (message) => {
       onRecordingContentChanged(message.recordingId);
@@ -365,17 +357,6 @@ export const createEngineProject = (
     },
     sendRecordingRedo: () => {
       port.methods.sendRecordingRedo();
-    },
-    sendRecordingVoice: (voice) => {
-      store.update((state) => {
-        state.voiceFailed = false;
-      });
-      port.methods.sendRecordingVoice({ voice });
-    },
-    forgetVoiceFailure: () => {
-      store.update((state) => {
-        state.voiceFailed = false;
-      });
     },
   };
 };

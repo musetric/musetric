@@ -208,7 +208,6 @@ export namespace realtime {
         cut: boolean;
       }
     | { type: 'recording.changed'; recordingId: number }
-    | { type: 'recording.voiceFailed'; recordingId: number }
     | { type: 'recording.list'; recordings: recording.Item[] }
     | { type: 'error'; error: string }
     | { type: 'beat' };

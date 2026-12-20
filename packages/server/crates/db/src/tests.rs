@@ -398,6 +398,72 @@ fn keeps_the_runs_sung_on_the_speaker_and_their_path_with_the_pieces_and_drops_t
 }
 
 #[test]
+fn reopens_legacy_versions_and_undo_without_losing_their_blobs() {
+    let workspace = Workspace::new();
+    let path = workspace.database_path();
+    init_database(&path).unwrap();
+    open_database(&path, &OpenOptions { foreign_keys: true })
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO Project (name, sampleRate, frameCount) VALUES ('song', 48000, 960000);
+         INSERT INTO Recording (projectId, name, active) VALUES (1, 'Recording 1', 1);",
+        )
+        .unwrap();
+    let piece = |blob: &str, layer, start| RecordingPiece {
+        blob_id: blob.to_owned(),
+        layer,
+        song_start_frame: start,
+        frame_count: 48_000,
+        tempo: 1.0,
+        transpose: 0,
+        octave: 0,
+        gain_db: 12.0,
+        song_reaches_microphone: true,
+    };
+    let run = |name: &str, layer, start| RecordingRun {
+        piece: piece(name, layer, start),
+        played_blob_id: format!("{name}-played"),
+        cleaned: true,
+        cleaned_blob_id: Some(format!("{name}-cleaned")),
+        voice_blob_id: Some(format!("{name}-voice")),
+        voice_shown: true,
+    };
+    let pieces = [
+        piece("base-shown", RecordingLayer::Base, 0),
+        piece("fresh-shown", RecordingLayer::Fresh, 24_000),
+    ];
+    let runs = [
+        run("base", RecordingLayer::Base, 0),
+        run("fresh", RecordingLayer::Fresh, 24_000),
+    ];
+    let writer = crate::Writer::open(&path).unwrap();
+    writer
+        .replace_recording_pieces(1, (&pieces, &runs), false)
+        .unwrap();
+    drop(writer);
+    for shown in [false, true, false] {
+        let writer = crate::Writer::open(&path).unwrap();
+        writer.set_recording_fresh_applied(1, shown).unwrap();
+        drop(writer);
+        let reader = crate::Reader::open(&path).unwrap();
+        assert_eq!(reader.recording(1).unwrap().unwrap().fresh_applied, shown);
+        assert_eq!(reader.recording_pieces(1).unwrap(), pieces);
+        assert_eq!(reader.recording_runs(1).unwrap(), runs);
+        let held = reader.referenced_blob_ids().unwrap();
+        for id in [
+            "base-shown",
+            "fresh-shown",
+            "base-cleaned",
+            "base-voice",
+            "fresh-cleaned",
+            "fresh-voice",
+        ] {
+            assert!(held.iter().any(|found| found == id));
+        }
+    }
+}
+
+#[test]
 fn avoids_characters_that_no_windows_file_name_may_hold() {
     let name = create_backup_name(3, datetime!(2026-08-08 09:14:16.123 UTC)).unwrap();
 

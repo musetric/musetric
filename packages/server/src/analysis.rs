@@ -10,7 +10,6 @@ mod stage_attempt;
 mod stem_files;
 mod stems_sum;
 mod steps;
-mod take_voice;
 mod transcribe;
 mod transcribe_units;
 

@@ -24,7 +24,6 @@ use crate::realtime::{
     cleaning::Cleaning,
     cut::CutTakes,
     events,
-    voice::Voices,
 };
 
 pub(crate) type MemberId = u64;
@@ -234,7 +233,6 @@ pub(crate) struct Rooms {
     timing: Timing,
     cut: CutTakes,
     cleaning: Cleaning,
-    voices: Voices,
 }
 
 pub(crate) struct Live(Arc<Rooms>);
@@ -260,16 +258,11 @@ impl Rooms {
             timing,
             cut: CutTakes::default(),
             cleaning: Cleaning::default(),
-            voices: Voices::default(),
         }
     }
 
     pub(crate) const fn cleaning(&self) -> &Cleaning {
         &self.cleaning
-    }
-
-    pub(crate) const fn voices(&self) -> &Voices {
-        &self.voices
     }
 
     pub(crate) const fn heartbeat(&self) -> Heartbeat {

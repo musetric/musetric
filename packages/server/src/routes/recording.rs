@@ -14,10 +14,9 @@ use crate::{
     failure::{Failure, finish, invalid_number},
     form::{Field, Form, UploadTarget, read_form},
     realtime::{
-        InsertedTake, TakeInsert, announce_recordings, begin_edit, insert_take, list_recordings,
-        recording_item,
+        InsertedTake, TakeInsert, announce_recordings, begin_edit, insert_take, recording_item,
     },
-    recording::{TakeFormat, remove_left_takes},
+    recording::{TakeFormat, read_recordings, remove_left_takes},
     routes::{
         RouteState,
         item::{json_response, missing_message},
@@ -94,7 +93,7 @@ async fn respond_with_list(state: &RouteState, project_id: i64) -> Result<Respon
     if found.is_none() {
         return Err(Failure::NotFound(missing_message(project_id)));
     }
-    let recordings = list_recordings(&state.rooms, &state.storage, project_id)
+    let recordings = read_recordings(&state.storage, project_id)
         .await
         .map_err(Failure::failed)?;
     let listed: Vec<Value> = recordings.iter().map(recording_item).collect();
