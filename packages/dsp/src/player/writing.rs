@@ -93,7 +93,7 @@ impl Writing {
     }
 
     pub(super) fn stop_at_loss(&mut self, unheard: f64) {
-        let left = (self.round_trip - unheard).max(0.0);
+        let left = self.round_trip - unheard;
         for lane in &mut self.played {
             lane.stop_after(left);
         }

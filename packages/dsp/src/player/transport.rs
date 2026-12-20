@@ -164,7 +164,6 @@ impl Player {
 
     fn halt(&mut self, asked: f64) {
         let frame = if self.playing && self.held.lost && self.recording.active() {
-            self.recording.stop_at_loss(self.timeline.unheard_frames());
             self.timeline.frame()
         } else {
             asked

@@ -132,6 +132,7 @@ mod tests {
 
     struct Singer {
         player: Player,
+        latency: Latency,
         at: f64,
         song: f64,
         revision: f64,
@@ -171,6 +172,10 @@ mod tests {
         }
 
         fn resting() -> Self {
+            Self::with_latency(ROUND_TRIP, INPUT_LATENCY)
+        }
+
+        fn with_latency(total: f64, input: f64) -> Self {
             let mut player = Player::new(RATE);
             player.apply(
                 0.0,
@@ -180,11 +185,12 @@ mod tests {
             );
             Self {
                 player,
+                latency: Latency::new(total, input).expect("the latency is whole"),
                 at: 0.0,
                 song: 0.0,
                 revision: 0.0,
                 commands: 0.0,
-                heard: VecDeque::from(vec![None; round_trip()]),
+                heard: VecDeque::from(vec![None; to_count(total)]),
                 played: Vec::new(),
                 runs: Vec::new(),
                 flushed: false,
@@ -249,7 +255,7 @@ mod tests {
             self.order(Transport::StartRecording {
                 take: 1.0,
                 revision: self.revision,
-                latency: latency(),
+                latency: self.latency,
                 frame: self.song,
                 pass,
                 played: self.keeps_played,
@@ -262,7 +268,7 @@ mod tests {
                 pauses: 0.0,
                 command,
                 revision: self.revision,
-                latency: latency(),
+                latency: self.latency,
             });
         }
 
@@ -313,10 +319,7 @@ mod tests {
         }
 
         fn lose_output(&mut self, stand: Option<f64>) {
-            if let Some(frame) = stand {
-                self.player.stand_at(frame);
-            }
-            self.player.lose_output();
+            self.player.lose_output_and_end_take(stand);
             self.pass(1);
             if let Some(frame) = stand {
                 self.player.stand_at(frame);
@@ -547,10 +550,6 @@ mod tests {
         let run = runs.last_mut().expect("a run begins at its offset 0");
         assert_eq!(to_frames(run.sung.len()), offset, "a run has no hole");
         run
-    }
-
-    fn latency() -> Latency {
-        Latency::new(ROUND_TRIP, INPUT_LATENCY).expect("the latency is whole")
     }
 
     fn pending(later: f64) -> usize {
@@ -1110,22 +1109,73 @@ mod tests {
 
     #[test]
     fn keeps_no_voice_when_the_output_was_lost_before_the_first_sound() {
+        for (total, input) in [(ROUND_TRIP, INPUT_LATENCY), (1_440.0, 0.0)] {
+            loses_before_the_first_sound(total, input);
+        }
+    }
+
+    fn loses_before_the_first_sound(total: f64, input: f64) {
         for late in [0, 1] {
-            let mut singer = Singer::resting();
+            let mut singer = Singer::with_latency(total, input);
+            singer.keeps_played = true;
             singer.pass(4);
             let start = singer.at;
             singer.record();
             singer.play();
-            singer.pass(pending(0.0) / QUANTUM);
-            let heard = singer.at - to_frames(pending(0.0));
+            let pending = total - input;
+            singer.pass(to_count(pending) / QUANTUM);
+            let heard = singer.at - pending;
             assert!(heard < start);
             singer.pass(late);
             singer.lose_output(Some(heard));
             assert!(singer.flushed);
+            assert!(singer.played_runs.is_empty());
             assert_eq!(
                 (singer.runs.last().map(Run::end), singer.cursor),
                 (None, 0.0)
             );
+        }
+    }
+
+    #[test]
+    fn keeps_the_last_note_even_when_less_than_one_quantum_is_left() {
+        for input in [0.0, 1.0, 96.0, 127.0, 128.0, 129.0] {
+            ends_with_the_last_note(ROUND_TRIP, input, Some(input));
+            ends_with_the_last_note(ROUND_TRIP, input, None);
+        }
+        for total in [1_440.0, 2_880.0] {
+            ends_with_the_last_note(total, 0.0, Some(0.0));
+            ends_with_the_last_note(total, 0.0, None);
+        }
+        ends_with_the_last_note(ROUND_TRIP, INPUT_LATENCY, Some(-1.0));
+    }
+
+    fn ends_with_the_last_note(total: f64, input: f64, left: Option<f64>) {
+        let mut singer = Singer::with_latency(total, input);
+        singer.lay_lead();
+        singer.keeps_played = true;
+        singer.record();
+        singer.play();
+        singer.pass(200);
+        let heard = singer.at - total + left.unwrap_or(input);
+        singer.lose_output(left.map(|_| heard));
+        let end = to_count(heard);
+        singer.expect_all_in_place(0..end);
+        assert_eq!(singer.cursor, heard);
+        assert_eq!(singer.runs.len(), 1);
+        assert_eq!(singer.runs[0].sung.len(), end);
+        assert_eq!(singer.played_runs.len(), 1);
+        let kept = &singer.played_runs[0].played;
+        assert_eq!(kept.len(), end);
+        let fade = fade_frames();
+        assert!(
+            kept[end - fade..]
+                .iter()
+                .any(|pair| pair.iter().all(|sample| sample.abs() > 0.01))
+        );
+        for (at, frame) in (end - fade..end).enumerate() {
+            let gain = to_sample(falling(at, fade));
+            assert_eq!(kept[frame], singer.sounded[&frame].map(|s| s * gain));
         }
     }
 

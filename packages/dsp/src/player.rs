@@ -317,6 +317,16 @@ impl Player {
         self.fade.mute();
     }
 
+    pub fn lose_output_and_end_take(&mut self, stand: Option<f64>) {
+        if self.playing && self.recording.active() {
+            if let Some(frame) = stand {
+                self.stand_at(frame);
+            }
+            self.recording.stop_at_loss(self.timeline.unheard_frames());
+        }
+        self.lose_output();
+    }
+
     pub fn take_output(&mut self, later: f64) {
         self.held.lost = false;
         self.fade.mute();
