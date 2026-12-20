@@ -80,14 +80,19 @@ impl<const N: usize> Session<N> {
         );
     }
 
-    fn keeps_what_the_microphone_gave(&self, given: f64) {
+    fn keeps_what_the_microphone_gave(&self, given: f64, details: impl Fn() -> String) {
         let sung = self.sung_to();
         assert!(
             (given..given + 128.0).contains(&sung),
-            "the microphone gave the song up to {given}, sung to {sung}"
+            "the microphone gave the song up to {given}, sung to {sung}{}",
+            details()
         );
         let stopped = wait_for("the song to stop", || self.stopped_at());
-        assert!(sung <= stopped, "stopped at {stopped}, sung to {sung}");
+        assert!(
+            sung <= stopped,
+            "stopped at {stopped}, sung to {sung}{}",
+            details()
+        );
     }
 
     fn ends_with_one_fade(&self, song: f64) {
@@ -304,6 +309,8 @@ fn keeps_all_that_the_microphone_gave_while_the_output_opens_again_for_over_a_se
     let heard = first_heard(&session.studio);
     STAGE[107].clock_runs_while_held.store(true, SeqCst);
     STAGE[107].opening_held.store(true, SeqCst);
+    let openings = held(&STAGE[107].openings).len();
+    let finished = session.shelf.is_finished();
     let last = STAGE[107].unplug();
     STAGE[107].lose_output();
     let opening = thread::spawn(|| {
@@ -311,7 +318,11 @@ fn keeps_all_that_the_microphone_gave_while_the_output_opens_again_for_over_a_se
         STAGE[107].opening_held.store(false, SeqCst);
     });
     assert_eq!(session.shelf.report().cut, Some(Cut::Output));
-    session.keeps_what_the_microphone_gave(last as f64 - heard);
+    session.keeps_what_the_microphone_gave(last as f64 - heard, || {
+        let read = session.shelf.read_at_finish.load(SeqCst) as f64 - heard;
+        let sent = session.shelf.sent_to.load(SeqCst);
+        format!(", before unplug openings {openings} and report {finished}, read to {read} at finish, sent to the store up to {sent}")
+    });
     expect_in_place(heard, &session.shelf);
     opening.join().expect("the opening goes on");
 }
@@ -333,7 +344,7 @@ fn closes_a_take_at_the_limit_with_one_fade_and_adds_nothing_once_the_output_ope
     });
     let now = (session.shelf.frames(), session.sung_to());
     assert_eq!(now, kept, "nothing is added to the take");
-    session.keeps_what_the_microphone_gave(last as f64 - heard);
+    session.keeps_what_the_microphone_gave(last as f64 - heard, String::new);
     session.ends_with_one_fade(heard);
 }
 
