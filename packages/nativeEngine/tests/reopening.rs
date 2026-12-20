@@ -643,6 +643,34 @@ mod tests {
             )
         }
 
+        fn describe_start(&self, stage: &Stage, play: Range<f64>, sound: f64) -> String {
+            let moving = locked(&self.lines)
+                .iter()
+                .find(|(at, line)| {
+                    play.contains(at)
+                        && line.rate > 0.0
+                        && line.output_frame > line.start_output_frame
+                })
+                .map_or_else(|| "none".to_owned(), |(at, _)| format!("{:.2}", at - sound));
+            let offset = |clock: &Clock| clock.frame / FRAMES_PER_MS - read_ms(clock);
+            let steps: Vec<_> = locked(&self.clocks)
+                .array_windows()
+                .filter(|[(before, old), (at, new)]| {
+                    play.contains(before) && play.contains(at) && old.opening == new.opening
+                })
+                .map(|[(_, old), (at, new)]| (at - sound, offset(new) - offset(old)))
+                .collect();
+            let samples = || milliseconds(sound, sound + CLOCK_PERIOD_MS);
+            let silent = samples().filter(|time| stage.meant(*time) == 0.0).count();
+            let late = samples()
+                .filter(|time| stage.meant(*time) != 0.0 && stage.at(*time) == 0.0)
+                .count();
+            format!(
+                "first moving line {moving}, clock steps (arrival, shift) {steps:.2?} in ms from sound, \
+                 first {CLOCK_PERIOD_MS} ms at 1 ms intervals, {silent} zero, {late} late"
+            )
+        }
+
         fn wait_reopened(&self) {
             wait_until("the sound is back", || !locked(&self.reports).is_empty());
         }
@@ -896,9 +924,10 @@ mod tests {
         assert_eq!(
             judged,
             Ok(()),
-            "the loss at 0, the sound at {}, a stand {}",
+            "the loss at 0, the sound at {}, a stand {}\n{}",
             back - lost,
-            seen.describe_stand(lost)
+            seen.describe_stand(lost),
+            seen.describe_start(stage, locked(&seen.reports)[0]..until, back)
         );
         back - lost
     }
@@ -1064,9 +1093,10 @@ mod tests {
         assert_eq!(
             judged,
             Ok(()),
-            "the song from {} to {}, the next from 0",
+            "the song from {} to {}, the next from 0\nfirst play, {}",
             began - back,
-            paused - back
+            paused - back,
+            seen.describe_start(stage, from..paused, began)
         );
         let sounds = milliseconds(pressed, until)
             .find(|time| stage.meant(*time) != 0.0)
