@@ -14,6 +14,7 @@ import {
   type HostStorage,
   readFinishTap,
   readMessageType,
+  readVoiceAsk,
   type ScriptedHost,
   type TakeRun,
 } from './scriptedHost.js';
@@ -32,6 +33,7 @@ export const activeRecording = {
   active: true,
   canUndo: false,
   canRedo: false,
+  voice: 'none',
   empty: true,
   lost: false,
   unsaved: [],
@@ -128,6 +130,9 @@ export type TakeHost = {
   leaveNextTake: () => void;
   saveLeftTakes: () => void;
   moveRun: (run: number, shift: number) => void;
+  askVoice: (voice: boolean) => Promise<void>;
+  failVoice: (recordingId: number) => Promise<void>;
+  voiceAsks: () => object[];
   sent: () => string[];
   finishTaps: () => unknown[];
   sung: (takeId: string) => TakeRun[];
@@ -357,6 +362,23 @@ export const createTakeHost = async (): Promise<TakeHost> => {
     moveRun: (run, shift) => {
       rooms.get(projectId)?.moveRun(run, shift);
     },
+    askVoice: async (voice) => {
+      engine.methods.sendRecordingVoice({ voice });
+      await flushPorts();
+    },
+    failVoice: async (recordingId) => {
+      for (const socket of sockets) {
+        if (socket.readyState === WebSocket.OPEN) {
+          socket.receive({ type: 'recording.voiceFailed', recordingId });
+        }
+      }
+      await flushPorts();
+    },
+    voiceAsks: () =>
+      sockets
+        .flatMap((socket) => socket.sent)
+        .filter((message) => typeof message === 'string')
+        .flatMap(readVoiceAsk),
     sent: () =>
       sockets
         .flatMap((socket) => socket.sent)

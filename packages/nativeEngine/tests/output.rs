@@ -1018,9 +1018,11 @@ mod tests {
                 interrupt();
                 stage.lose();
             }
+            let reopened = if lost_first { 2 } else { 1 };
+            seen.wait_reopened(reopened);
             wait_until("the song stops", || !stage.sounds_for(ONCE));
-            assert_eq!(seen.reopened().len(), if lost_first { 2 } else { 1 });
             assert!(!stage.sounds_for(ONCE), "nothing plays by itself");
+            assert_eq!(seen.reopened().len(), reopened);
         }
         drop(native);
     }

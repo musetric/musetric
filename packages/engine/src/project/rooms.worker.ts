@@ -76,7 +76,10 @@ export const createProjectRooms = (
         if (isShown()) {
           onEvent(event);
         }
-        if (!isRecordingListEvent(event)) {
+        if (
+          !isRecordingListEvent(event) &&
+          event.type !== 'recording.voiceFailed'
+        ) {
           rooms.get(projectId)?.takes.apply(event);
         }
       },

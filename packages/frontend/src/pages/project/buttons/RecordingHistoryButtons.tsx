@@ -6,6 +6,7 @@ import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { RecordingVoiceButton } from './RecordingVoiceButton.js';
 
 export const RecordingHistoryButtons: FC = () => {
   const { t } = useTranslation();
@@ -47,6 +48,7 @@ export const RecordingHistoryButtons: FC = () => {
           </IconButton>
         </Box>
       </Tooltip>
+      <RecordingVoiceButton />
     </Stack>
   );
 };
