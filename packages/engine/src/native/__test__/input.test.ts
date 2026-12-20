@@ -1,5 +1,5 @@
 import { PlayerCommandKind } from '@musetric/dsp/stretch';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type EngineMicrophone } from '../../audioSession/engineAudioSession.js';
 import { type TakeStart } from '../../player/input.js';
 import { type EngineProject } from '../../project/index.js';
@@ -27,7 +27,7 @@ const take: TakeStart = {
   tempo: 0.75,
   transpose: -2,
   octave: 1,
-  gainDb: 0,
+  gainDb: 12,
   pass: false,
 };
 
@@ -164,6 +164,31 @@ const createStage = (refusal?: Error) => {
 };
 
 describe('a take through the native engine', () => {
+  it('reports readiness only when the native input accepts its initial gain', async () => {
+    const accepted = Promise.withResolvers<void>();
+    const setInputGain = vi.fn(async () => accepted.promise);
+    const input = createNativeInput(fake<NativeBridge>({ setInputGain }));
+    const connected = input.connect(fake<EngineMicrophone>({}), 2.4);
+    let ready = false;
+    void connected.ready.then(() => {
+      ready = true;
+    });
+    await Promise.resolve();
+    expect(setInputGain).toHaveBeenCalledWith(2.4);
+    expect(ready).toBe(false);
+    accepted.resolve();
+    await connected.ready;
+    expect(ready).toBe(true);
+  });
+
+  it('reports a rejected native gain instead of claiming the input is ready', async () => {
+    const setInputGain = vi.fn(async () =>
+      Promise.reject(new Error('gain refused')),
+    );
+    const input = createNativeInput(fake<NativeBridge>({ setInputGain }));
+    const connected = input.connect(fake<EngineMicrophone>({}), 2.4);
+    await expect(connected.ready).rejects.toThrow('gain refused');
+  });
   it('is followed before it starts and ends with what the host kept', async () => {
     const stage = createStage();
     const finish = await stage.start();
@@ -180,7 +205,7 @@ describe('a take through the native engine', () => {
       tempo: 0.75,
       transpose: -2,
       octave: 1,
-      gainDb: 0,
+      gainDb: 12,
     });
 
     let finished = false;

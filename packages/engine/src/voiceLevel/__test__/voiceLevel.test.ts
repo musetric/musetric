@@ -21,6 +21,11 @@ const device = (
   label = deviceId,
 ): AudioDevice => ({ deviceId, groupId: deviceId, kind, label });
 
+const reverseOutputs = (devices: AudioDevice[]) => [
+  ...devices.filter((item) => item.kind === 'audioinput'),
+  ...devices.filter((item) => item.kind === 'audiooutput').toReversed(),
+];
+
 const sung = (loudnessDb: number, sungSeconds = 8): HeardVoice => ({
   floorDb: loudnessDb - 30,
   loudnessDb,
@@ -34,6 +39,7 @@ type StandOptions = {
   stored?: Record<string, string>;
   builtInIds?: string[];
   takesOutSong?: boolean;
+  openedInputId?: string;
 };
 
 const openStand = (options: StandOptions = {}) => {
@@ -65,7 +71,13 @@ const openStand = (options: StandOptions = {}) => {
       }),
     openMicrophone: async (request: EngineMicrophoneRequest) => {
       calls.push(`open ${request.deviceId ?? 'default'}`);
-      return Promise.resolve(fake<EngineMicrophone>({}));
+      return Promise.resolve(
+        fake<EngineMicrophone>({
+          getSettings: () => ({
+            deviceId: options.openedInputId ?? request.deviceId,
+          }),
+        }),
+      );
     },
     closeMicrophone: () => {
       calls.push('close');
@@ -98,7 +110,14 @@ const openStand = (options: StandOptions = {}) => {
       state.microphoneDeviceId = deviceId;
     });
   };
-  return { store, storage, calls, voiceLevel, singTake, choose };
+  const keepLevel = async (gainDb: number) => {
+    heard = sung(-16.5 - gainDb);
+    const listening = await voiceLevel.listen();
+    listening.sing();
+    await listening.finish();
+    expect(listening.keep()).toBe(true);
+  };
+  return { store, storage, calls, voiceLevel, singTake, choose, keepLevel };
 };
 
 afterEach(() => {
@@ -145,9 +164,38 @@ describe('the level of the voice', () => {
     expect(stand.store.get().voiceLevel.set).toBe(false);
   });
 
-  it('restores the level of each microphone when the input changes', () => {
+  it('preserves the previous microphone level when only 0.2 s pass the gate', async () => {
     const stand = openStand();
-    stand.voiceLevel.keep(12);
+    await stand.keepLevel(19.6);
+    expect(await stand.singTake(sung(-40, 0.2))).toEqual({
+      kind: 'short',
+      sungSeconds: 0.2,
+      singingSeconds: 8,
+    });
+    expect(stand.store.get().voiceLevel).toMatchObject({
+      gainDb: 19.6,
+      set: true,
+    });
+    expect(JSON.parse(stand.storage.get(voiceLevelStorageKey) ?? '')).toEqual({
+      'audioinput:left': { gainDb: 19.6 },
+    });
+  });
+
+  it('accepts exactly 3 seconds and sets a quieter singing style higher', async () => {
+    const stand = openStand();
+    expect(await stand.singTake(sung(-42, 3))).toMatchObject({
+      kind: 'measured',
+      gainDb: 25.5,
+    });
+    expect(await stand.singTake(sung(-32, 3))).toMatchObject({
+      kind: 'measured',
+      gainDb: 15.5,
+    });
+  });
+
+  it('restores the level of each microphone when the input changes', async () => {
+    const stand = openStand();
+    await stand.keepLevel(12);
     expect(stand.store.get().voiceLevel).toMatchObject({
       gainDb: 12,
       set: true,
@@ -162,6 +210,74 @@ describe('the level of the voice', () => {
     expect(JSON.parse(stand.storage.get(voiceLevelStorageKey) ?? '')).toEqual({
       'audioinput:left': { gainDb: 12 },
     });
+  });
+
+  it('refuses a level when the microphone changes during measurement', async () => {
+    const stand = openStand();
+    const listening = await stand.voiceLevel.listen();
+    listening.sing();
+    stand.choose('right');
+    stand.choose('left');
+    await expect(listening.finish()).rejects.toThrow('audio route changed');
+    expect(listening.keep()).toBe(false);
+    expect(stand.storage.has(voiceLevelStorageKey)).toBe(false);
+    expect(stand.calls).toContain('close');
+  });
+
+  it('refuses a level when the system opens a different microphone', async () => {
+    const stand = openStand({ openedInputId: 'right' });
+    await expect(stand.voiceLevel.listen()).rejects.toThrow(
+      'audio route changed',
+    );
+    expect(stand.storage.has(voiceLevelStorageKey)).toBe(false);
+    expect(stand.calls).toEqual(['open left', 'close']);
+  });
+
+  it.each(['', '0'])(
+    'does not treat an unknown opened input id %s as another microphone',
+    async (openedInputId) => {
+      const stand = openStand({ openedInputId });
+      const listening = await stand.voiceLevel.listen();
+      listening.sing();
+      await listening.finish();
+      expect(listening.keep()).toBe(true);
+    },
+  );
+
+  it('refuses a level when the output changes during measurement', async () => {
+    const stand = openStand();
+    const listening = await stand.voiceLevel.listen();
+    listening.sing();
+    stand.store.update((state) => {
+      state.audioOutputDeviceId = 'speaker';
+    });
+    await expect(listening.finish()).rejects.toThrow('audio route changed');
+    expect(listening.keep()).toBe(false);
+    expect(stand.storage.has(voiceLevelStorageKey)).toBe(false);
+  });
+
+  it('refuses a level when the default output changes during measurement', async () => {
+    const stand = openStand();
+    stand.store.update((state) => {
+      state.audioOutputDeviceId = undefined;
+    });
+    const listening = await stand.voiceLevel.listen();
+    listening.sing();
+    stand.store.update((state) => {
+      state.audioDevices = reverseOutputs(state.audioDevices);
+    });
+    await expect(listening.finish()).rejects.toThrow('audio route changed');
+    expect(listening.keep()).toBe(false);
+  });
+
+  it('cannot keep a measured level under another microphone', async () => {
+    const stand = openStand();
+    const listening = await stand.voiceLevel.listen();
+    listening.sing();
+    await listening.finish();
+    stand.choose('right');
+    expect(listening.keep()).toBe(false);
+    expect(stand.storage.has(voiceLevelStorageKey)).toBe(false);
   });
 
   it('raises the unset microphone of a phone by 18 dB', async () => {

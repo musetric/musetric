@@ -137,8 +137,8 @@ its worker or worklet.
   microphone, found once by singing, so the singing keeps its own dynamics:
   `engine.voiceLevel` keeps `voiceLevel` of `EngineState`, the gain in dB of the
   microphone the user chose, whether it was set, and `songReachesMicrophone`, a
-  built-in speaker with a built-in microphone, where the step is refused: the one
-  check that cancelling the song in the microphone would lift. `localStorage`
+  built-in speaker with a built-in microphone, where the step is refused unless
+  the engine can take the song out. `localStorage`
   `musetric.voiceLevel.byInput` keeps the gain by the input's key; a microphone
   never set gets 0 dB, or +18 dB when the phone names it its own, where ordinary
   singing into a phone sets it, and an entry of the earlier step of the
@@ -148,8 +148,8 @@ its worker or worklet.
   on the native engine's messenger; its `sing` marks where the singing begins
   after the room, and its `finish` answers the gain that puts the sung blocks at
   -16.5 LUFS, within -20 to +45 dB, beside the gain wanted and how far the voice
-  stood over the room; less than 3 s sung is answered short. `keep` keeps a gain
-  for the chosen microphone. The take is written 12 dB under it, with a gain of
+  stood over the room; less than 3 s sung is answered short. The listening's
+  `keep` keeps the result only for the microphone it measured. The take is written 12 dB under it, with a gain of
   +12 dB kept with each of its pieces, so that a peak louder than usual singing
   stays whole; the preview of a take is written as the take is, the input level
   of the audio settings shows the voice at the level, and the voice in the

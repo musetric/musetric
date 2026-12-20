@@ -19,6 +19,7 @@ import { settleLoopTry } from './loopTry.js';
 import { wakeOutput } from './outputWake.js';
 import { type EnginePlayback } from './playback.js';
 import { type EnginePosition } from './position.js';
+import { watchTakePreparation } from './preparation.js';
 import { playPressed, type Press } from './pressPlay.js';
 import { type EngineSeeks } from './seeks.js';
 import { openTakeMicrophone } from './takeMicrophone.js';
@@ -182,7 +183,21 @@ export const createEngineRecorder = (
     await session.stopPromise;
   };
 
+  const finishIfUnplayed = async (session: RecordingSession) => {
+    if (!getEnginePlayback().readPlaying()) {
+      await finishTake(session);
+      tellUnrecordedTake(store, 'stopped');
+      await settleTry(session);
+      session.started = false;
+    }
+  };
+
   const initializeSession = async (session: RecordingSession) => {
+    const unwatch = watchTakePreparation(store, () => {
+      if (!session.started) {
+        requestStop(session);
+      }
+    });
     try {
       if (!(await wakeOutput(store, outputClock)) || isStopRequested(session)) {
         return;
@@ -218,6 +233,10 @@ export const createEngineRecorder = (
         writtenGainOf(state.voiceLevel.gainDb),
       );
       session.connected = connected;
+      await Promise.race([connected.ready, session.stopped.promise]);
+      if (isStopRequested(session)) {
+        return;
+      }
       session.finishTake = await input.startTake(
         {
           takeId: session.takeId,
@@ -238,6 +257,11 @@ export const createEngineRecorder = (
         { project: getProject(), playback: getEnginePlayback(), microphone },
       );
       session.started = true;
+      if (isStopRequested(session)) {
+        await finishTake(session);
+        session.started = false;
+        return;
+      }
 
       session.unsubscribePlayback = store.subscribe(isPlaying, (playing) => {
         if (!playing && currentSession === session) {
@@ -249,25 +273,18 @@ export const createEngineRecorder = (
         connected.setGain,
       );
 
-      if (isStopRequested(session)) {
-        return;
-      }
-
       if (session.startPlayback) {
         await playPressed(session.startPlayback, getEnginePlayback());
       }
-      if (!getEnginePlayback().readPlaying()) {
-        await finishTake(session);
-        tellUnrecordedTake(store, 'stopped');
-        await settleTry(session);
-        session.started = false;
-      }
+      await finishIfUnplayed(session);
     } catch (error) {
       failSession(session);
       if (!isStopRequested(session)) {
         tellUnrecordedTake(store, 'unstarted');
       }
       throw error;
+    } finally {
+      unwatch();
     }
   };
 
