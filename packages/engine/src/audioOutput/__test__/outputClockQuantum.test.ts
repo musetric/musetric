@@ -123,16 +123,45 @@ describe('engine output clock by the render quantum', () => {
     expectHeard(fakeContext, clock.read(), quantum);
   });
 
+  it.each([60, 108, 400])(
+    'stops at the last rendered frame for %i ms and follows the first new sound',
+    (pauseMs) => {
+      const fakeContext = createWebKitContext();
+      const clock = createEngineOutputClock(fakeContext.context, 'quantum');
+      vi.advanceTimersByTime(3000);
+      vi.advanceTimersByTime(pauseMs);
+      expect(clock.readStand()).toBeUndefined();
+      const offset = clock.read()?.clockOffset;
+      fakeContext.stand();
+      const last = fakeContext.context.currentTime;
+      for (let elapsed = 0; elapsed < pauseMs; elapsed += 16) {
+        vi.advanceTimersByTime(Math.min(16, pauseMs - elapsed));
+        expect(clock.readStand()).toBe(last);
+        expect(clock.read()?.clockOffset).toBe(offset);
+      }
+      fakeContext.move();
+      vi.advanceTimersByTime(16);
+      expect(clock.readStand()).toBeUndefined();
+      expectHeard(fakeContext, clock.read(), quantum);
+    },
+  );
+
   it('keeps every offset it publishes within 30 ms when currentTime moves by 85 ms', () => {
     const fakeContext = createFakeContext(4096 / 48_000);
     fakeContext.setOutputLatency(speakers);
     const clock = createEngineOutputClock(fakeContext.context, 'quantum');
-    vi.advanceTimersByTime(10_000);
+    const expectMoving = (durationMs: number) => {
+      for (let passed = 0; passed < durationMs; passed += 16) {
+        vi.advanceTimersByTime(16);
+        expect(clock.readStand()).toBeUndefined();
+      }
+    };
+    expectMoving(10_000);
     const shifts: number[] = [];
     clock.subscribe((reading) => {
       shifts.push(reading.clockOffset - fakeContext.heardClockOffset(quantum));
     });
-    vi.advanceTimersByTime(20_000);
+    expectMoving(20_000);
 
     expect(shifts.length).toBeGreaterThan(0);
     expect(Math.max(...shifts) - Math.min(...shifts)).toBeLessThan(0.03);
