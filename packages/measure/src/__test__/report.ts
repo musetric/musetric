@@ -110,19 +110,30 @@ const formatRenderToSound = (result: TimingResult) =>
     ? 'none'
     : `${formatNumber(result.renderToSoundMs, 1)} ms`;
 
+const formatSavedPlacement = (result: TimingResult, take: string) => {
+  if (!result.take) return 'not measured: no take';
+  if (result.over) return 'not measured: overlaps an earlier take';
+  if (result.takeSource === 'saved') return take;
+  if (result.takeSource === 'possiblyCleaned') {
+    return 'not measured: the visible take may have been cleaned';
+  }
+  return 'not measured: the take source is unknown';
+};
+
 export const formatTimingTable = (results: readonly TimingResult[]) =>
   [
-    "| Tempo | Heard clicks | Playhead against the heard click | Render to sound | Take against the beats | Take's end against the cursor at Stop | Stop to silence |",
-    '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
+    "| Tempo | Heard clicks | Playhead against the heard click | Render to sound | Visible take against beats (diagnostic) | Saved take placement | Take's end against the cursor at Stop | Stop to silence |",
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
     ...results.map((result) => {
       const take = result.take
         ? `${formatSignedSpread(result.take)}, ${result.take.count} matched`
         : 'no take: this engine records nothing';
+      const placement = formatSavedPlacement(result, take);
       const heard =
         result.unheard === undefined
           ? `${result.heardClickCount}`
           : `${result.heardClickCount}, unheard: ${result.unheard}`;
-      return `| ${result.tempo} | ${heard} | ${formatSignedSpread(result.playhead)}, ${result.playhead.count} matched | ${formatRenderToSound(result)} | ${take} | ${result.over ? 'over an earlier take: ' : ''}${formatTakeEnd(result.takeEnd)} | ${formatStopToSilence(result.stopToSilence)} |`;
+      return `| ${result.tempo} | ${heard} | ${formatSignedSpread(result.playhead)}, ${result.playhead.count} matched | ${formatRenderToSound(result)} | ${take} | ${placement} | ${result.over ? 'over an earlier take: ' : ''}${formatTakeEnd(result.takeEnd)} | ${formatStopToSilence(result.stopToSilence)} |`;
     }),
   ].join('\n');
 

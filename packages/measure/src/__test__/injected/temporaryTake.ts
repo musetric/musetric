@@ -10,7 +10,13 @@ import {
   type SpectrogramViewMode,
 } from '@musetric/engine';
 import axios from 'axios';
-import { createTakeWindow, layTakePiece, type TakeWindow } from '../take.js';
+import {
+  createTakeWindow,
+  layTakePiece,
+  type TakeSource,
+  takeSource,
+  type TakeWindow,
+} from '../take.js';
 import { type PageHooks } from './hooks.js';
 import { type OutputMode, setOutput } from './output.js';
 import { epochNow, wait } from './samples.js';
@@ -31,11 +37,13 @@ export type TakePiece = {
   tempo: number;
 };
 
+type SourcedTakePiece = TakePiece & { songReachesMicrophone: boolean };
+
 export const readTakePieces = async (
   projectId: number,
   recordingId: number,
   sampleRate: number,
-): Promise<TakePiece[]> => {
+): Promise<SourcedTakePiece[]> => {
   const { pieces } = await requestWithAxios(
     axios,
     api.audio.recordingPieces.base,
@@ -46,6 +54,7 @@ export const readTakePieces = async (
     songStartFrame: (piece.songStartFrame * sampleRate) / piece.sampleRate,
     frameCount: (piece.frameCount * sampleRate) / piece.sampleRate,
     tempo: piece.tempo,
+    songReachesMicrophone: piece.songReachesMicrophone,
   }));
 };
 
@@ -57,6 +66,7 @@ type PieceSpan = {
 type LaidPieces = {
   hostFrameCount: number;
   spans: PieceSpan[];
+  source: TakeSource;
 };
 
 const layPieces = async (
@@ -86,7 +96,7 @@ const layPieces = async (
     const end = songStartFrame + channels[0].length * tempo;
     spans.push({ start: songStartFrame, end });
   }
-  return { hostFrameCount, spans };
+  return { hostFrameCount, spans, source: takeSource(pieces) };
 };
 
 const takeEnd = (
@@ -224,6 +234,7 @@ export type TemporaryTake = {
   hostFrameCount: number;
   endFrame?: number;
   cursorAtStop: CursorAtStop;
+  source: TakeSource;
 };
 
 export const recordTemporaryTake = async (
@@ -295,7 +306,7 @@ export const recordTemporaryTake = async (
         settings.startFrame +
           (settings.seconds * settings.tempo * sampleRate) / 2,
       );
-      const { hostFrameCount, spans } = await layPieces(
+      const { hostFrameCount, spans, source } = await layPieces(
         projectId,
         recordingId,
         sampleRate,
@@ -307,6 +318,7 @@ export const recordTemporaryTake = async (
         hostFrameCount,
         endFrame: takeEnd(spans, settings.under ? middle : undefined),
         cursorAtStop,
+        source,
       };
     } finally {
       applySettings(engine, saved);

@@ -1,7 +1,7 @@
 import { findClicks } from '../dsp/clicks.js';
 import { getMedian, getSpread, type Spread } from '../dsp/stats.js';
 import { type TimingRun } from '../runs.js';
-import { takeFrameOnSong } from '../take.js';
+import { takeFrameOnSong, type TakeSource } from '../take.js';
 
 const matchShare = 0.25;
 const stopWindowMs = 10;
@@ -173,6 +173,7 @@ export type TimingResult = {
   playhead: ClickErrors;
   renderToSoundMs: number;
   take?: ClickErrors;
+  takeSource?: TakeSource;
   takeEnd?: TakeEnd;
   stopToSilence?: StopToSilence;
 };
@@ -214,6 +215,7 @@ export const analyzeTiming = (run: TimingRun): TimingResult => {
           heardFramesPerMs,
         ),
       ),
+    takeSource: run.take && (run.take.source ?? 'unknown'),
     takeEnd: run.take && findTakeEnd(run.take, heardFramesPerMs),
     stopToSilence: run.stop && findStopToSilence(run.stop),
   };

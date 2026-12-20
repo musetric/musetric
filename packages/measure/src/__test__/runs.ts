@@ -83,6 +83,7 @@ export const timingRunSchema = z.object({
     .object({
       firstFrame: z.number(),
       samples: samplesSchema,
+      source: z.enum(['saved', 'possiblyCleaned', 'unknown']).optional(),
       endFrame: z.number().optional(),
       cursorAtStop: z
         .object({
