@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatTimingTable } from '../report.js';
-import { type TimingRun } from '../runs.js';
+import { type TimingRun, timingRunSchema } from '../runs.js';
+import { takeSource } from '../take.js';
 import { analyzeTiming } from './timing.js';
 
 const rate = 48_000;
@@ -64,4 +65,61 @@ describe('the timing report', () => {
       expect(() => analyzeTiming(value)).toThrow('non-finite samples');
     },
   );
+
+  it('classifies the pieces actually read, including an empty or mixed take', () => {
+    expect(takeSource([])).toBe('unknown');
+    expect(takeSource([{ songReachesMicrophone: false }])).toBe('saved');
+    expect(
+      takeSource([
+        { songReachesMicrophone: false },
+        { songReachesMicrophone: true },
+      ]),
+    ).toBe('possiblyCleaned');
+  });
+
+  it.each(['saved', 'possiblyCleaned', 'unknown'] as const)(
+    'keeps the visible diagnostic but only reports placement for %s',
+    (source) => {
+      const value = run();
+      if (!value.take) throw new Error('The test needs a take');
+      value.take.source = source;
+      for (let index = 0; index < rate * 0.05; index += 1) {
+        value.take.samples[24_000 + index] =
+          Math.sin((2 * Math.PI * 880 * index) / rate) *
+          Math.exp(-index / (rate * 0.015));
+      }
+      const result = analyzeTiming(value);
+      expect(result.take?.count).toBe(1);
+      const cells = formatTimingTable([result])
+        .split('\n')[2]
+        .split('|')
+        .map((cell) => cell.trim());
+      expect(cells[5]).toContain('1 matched');
+      if (source === 'saved') expect(cells[6]).toContain('1 matched');
+      else expect(cells[6]).toContain('not measured');
+      const over = analyzeTiming({ ...value, over: true });
+      expect(over.take).toEqual(result.take);
+      const overCells = formatTimingTable([over])
+        .split('\n')[2]
+        .split('|')
+        .map((cell) => cell.trim());
+      expect(overCells[5]).toBe(cells[5]);
+      expect(overCells[6]).toBe('not measured: overlaps an earlier take');
+      expect(overCells[7]).toContain('over an earlier take');
+    },
+  );
+
+  it('does not treat a legacy reanalysis without source metadata as placement', () => {
+    const value = run();
+    if (!value.take) throw new Error('The test needs a take');
+    const encoded = Buffer.from(value.take.samples.buffer).toString('base64');
+    const parsed = timingRunSchema.parse({
+      ...value,
+      captured: { ...value.captured, samples: encoded },
+      take: { ...value.take, samples: encoded },
+    });
+    expect(parsed.take?.source).toBeUndefined();
+    const report = formatTimingTable([analyzeTiming(parsed)]);
+    expect(report).toContain('not measured: the take source is unknown');
+  });
 });

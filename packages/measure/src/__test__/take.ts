@@ -1,5 +1,16 @@
 const tempoTolerance = 1e-6;
 
+export type TakeSource = 'saved' | 'possiblyCleaned' | 'unknown';
+
+type TakeSourcePiece = { songReachesMicrophone: boolean };
+
+export const takeSource = (pieces: readonly TakeSourcePiece[]): TakeSource => {
+  if (pieces.length === 0) return 'unknown';
+  return pieces.some((piece) => piece.songReachesMicrophone)
+    ? 'possiblyCleaned'
+    : 'saved';
+};
+
 export type TakeWindow = {
   firstFrame: number;
   tempo: number;
