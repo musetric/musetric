@@ -307,7 +307,8 @@ impl Player {
 
     pub fn stand_at(&mut self, output_frame: f64) {
         if self.playing {
-            self.timeline.stand(output_frame, self.range.as_ref());
+            self.timeline
+                .stand(output_frame, self.range.as_ref(), self.recording.active());
         }
     }
 
@@ -359,7 +360,10 @@ impl Player {
         self.recording
             .hear(Hearing { at, frames }, input, &mut self.outbox);
         self.recording.keep_silence(at, frames);
-        self.timeline.hold(at, frames, self.range.as_ref());
+        self.timeline.hold(at, frames);
+        if !self.held.lost || !self.recording.active() {
+            self.timeline.refresh(self.range.as_ref());
+        }
         self.publish_playing(at);
     }
 

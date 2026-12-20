@@ -224,10 +224,21 @@ fn stops_for_an_output_that_became_slower_than_the_round_trip() {
 #[test]
 fn stops_with_the_song_for_an_output_that_is_lost_and_keeps_the_microphone() {
     let session = record::<57>();
-    let song = first_heard(&session.studio);
-    STAGE[57].lose_output();
+    let heard = first_heard(&session.studio);
+    STAGE[57].lose_output_by(GONE);
     session.stops_with_the_song_and_keeps_the_microphone();
-    expect_sung_in_place(song, &session.shelf);
+    expect_sung_in_place(heard, &session.shelf);
+    let stopped = session.stopped_at().expect("the song stopped");
+    let sung = session.sung_to();
+    let last = session.shelf.last_sung_through_its_closing_fall() - heard;
+    assert!(
+        sung <= stopped,
+        "sung to {sung}, last frame {last}, stopped at {stopped}"
+    );
+    assert!(
+        (last + 1.0 - stopped).abs() < 1.0,
+        "last frame {last}, stopped at {stopped}"
+    );
 }
 
 #[test]

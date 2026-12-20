@@ -287,6 +287,12 @@ impl Recording {
         }
     }
 
+    pub(super) fn stop_after(&mut self, frames: f64) {
+        if self.active {
+            self.turns.stop_after(frames);
+        }
+    }
+
     fn begin(&mut self, frame: f64, placement: &Placement) {
         let run = self.plan(frame, placement);
         let latency = round_trip(placement.input_latency, placement.pending_output);

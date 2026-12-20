@@ -312,6 +312,20 @@ mod tests {
             self.pass(40);
         }
 
+        fn lose_output(&mut self, stand: Option<f64>) {
+            if let Some(frame) = stand {
+                self.player.stand_at(frame);
+            }
+            self.player.lose_output();
+            self.pass(1);
+            if let Some(frame) = stand {
+                self.player.stand_at(frame);
+            }
+            self.remote(Remote::Pause);
+            self.flush();
+            self.pass(40);
+        }
+
         fn sing(&self) -> Vec<f32> {
             if let Some(tone) = self.tone {
                 return (0..QUANTUM)
@@ -1056,6 +1070,100 @@ mod tests {
         let tap = singer.tapped?;
         let end = singer.runs.last()?.end();
         Some(end - (tap.start_frame + tap.offset))
+    }
+
+    #[test]
+    fn loses_the_output_while_a_stop_is_fading() {
+        ends_at_loss_during_fade(Singer::stop);
+    }
+
+    #[test]
+    fn loses_the_output_while_a_remote_pause_is_fading() {
+        ends_at_loss_during_fade(|singer| singer.remote(Remote::Pause));
+    }
+
+    fn ends_at_loss_during_fade(pause: fn(&mut Singer)) {
+        let mut singer = Singer::new();
+        singer.pass(200);
+        pause(&mut singer);
+        let heard = singer.at - to_frames(pending(-383.0));
+        singer.lose_output(Some(heard));
+        singer.expect_all_in_place(0..to_count(heard));
+        assert_eq!(
+            (singer.runs.last().map(Run::end), singer.cursor),
+            (Some(heard), heard)
+        );
+    }
+
+    #[test]
+    fn keeps_the_last_heard_place_when_the_lost_output_gives_no_position() {
+        let mut singer = Singer::new();
+        singer.pass(200);
+        let heard = singer.played.len() - pending(0.0);
+        singer.lose_output(None);
+        assert_eq!(
+            (singer.runs.last().map(Run::end), singer.cursor),
+            (Some(to_frames(heard)), to_frames(heard))
+        );
+        singer.expect_all_in_place(0..heard);
+    }
+
+    #[test]
+    fn keeps_no_voice_when_the_output_was_lost_before_the_first_sound() {
+        for late in [0, 1] {
+            let mut singer = Singer::resting();
+            singer.pass(4);
+            let start = singer.at;
+            singer.record();
+            singer.play();
+            singer.pass(pending(0.0) / QUANTUM);
+            let heard = singer.at - to_frames(pending(0.0));
+            assert!(heard < start);
+            singer.pass(late);
+            singer.lose_output(Some(heard));
+            assert!(singer.flushed);
+            assert_eq!(
+                (singer.runs.last().map(Run::end), singer.cursor),
+                (None, 0.0)
+            );
+        }
+    }
+
+    #[test]
+    fn ends_the_take_at_the_last_heard_frame_across_a_tempo_change_and_a_loop() {
+        for (tempo, looped) in [(None, false), (Some(0.75), false), (Some(1.5), true)] {
+            let mut singer = Singer::resting();
+            singer.keeps_played = true;
+            let span = Loop {
+                from: 0.0,
+                to: 16_000.0,
+            };
+            if looped {
+                let command = singer.next_command();
+                let range = PlayRange::new(span, true, None);
+                singer.order(Transport::SetRange { command, range });
+            }
+            singer.record();
+            singer.play();
+            singer.pass(80);
+            if let Some(rate) = tempo {
+                singer.order(Transport::Set(Setting::Tempo(rate)));
+            }
+            singer.pass(120);
+            let heard = singer.played.len() - pending(-383.0);
+            singer.lose_output(Some(to_frames(heard) + 0.25));
+            singer.expect_all_in_place(0..heard);
+            assert_eq!(singer.runs.len(), 1);
+            assert_eq!(singer.runs[0].sung.len(), heard);
+            assert_eq!(singer.played_runs[0].played.len(), heard);
+            if looped {
+                assert!(singer.cursor < span.to);
+            } else if tempo.is_some() {
+                assert!(singer.cursor < to_frames(heard));
+            } else {
+                assert_eq!(to_count(singer.cursor), heard);
+            }
+        }
     }
 
     #[test]

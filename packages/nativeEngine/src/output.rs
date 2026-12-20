@@ -197,10 +197,10 @@ impl AudioThread {
         (callback.delivered(), entry)
     }
 
-    pub(crate) fn leave_turn(&self) {
+    pub(crate) fn leave_turn(&self, stand: Option<f64>) {
         self.turn.taken.store(false, Ordering::Release);
         let mut callback = self.held_callback();
-        callback.lose_output();
+        callback.lose_output(stand);
         callback.take_changes();
     }
 
@@ -210,7 +210,7 @@ impl AudioThread {
             return false;
         }
         self.turn.taken.store(false, Ordering::Release);
-        callback.lose_output();
+        callback.lose_output(None);
         true
     }
 

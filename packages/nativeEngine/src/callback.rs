@@ -193,11 +193,14 @@ impl Callback {
         }
     }
 
-    pub(crate) fn lose_output(&mut self) {
-        if self.player.records()
-            && let Some(capture) = &mut self.capture
-        {
-            capture.keep_place(true);
+    pub(crate) fn lose_output(&mut self, stand: Option<f64>) {
+        if self.player.records() {
+            if let Some(capture) = &mut self.capture {
+                capture.keep_place(true);
+            }
+            if let Some(frame) = stand {
+                self.player.stand_at(frame);
+            }
         }
         self.player.lose_output();
     }

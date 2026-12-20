@@ -162,7 +162,13 @@ impl Player {
         self.request_window(self.timeline.frame(), true);
     }
 
-    fn halt(&mut self, frame: f64) {
+    fn halt(&mut self, asked: f64) {
+        let frame = if self.playing && self.held.lost && self.recording.active() {
+            self.recording.stop_at_loss(self.timeline.unheard_frames());
+            self.timeline.frame()
+        } else {
+            asked
+        };
         let sound_end = if self.playing && !self.held.any() {
             let started = self.glide.start(
                 self.heard(),

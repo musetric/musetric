@@ -92,6 +92,14 @@ impl Writing {
         self.take.tap(input_latency);
     }
 
+    pub(super) fn stop_at_loss(&mut self, unheard: f64) {
+        let left = (self.round_trip - unheard).max(0.0);
+        for lane in &mut self.played {
+            lane.stop_after(left);
+        }
+        self.take.stop_after(left);
+    }
+
     pub(super) fn hear(&mut self, hearing: Hearing, input: Option<Input<'_>>, outbox: &mut Outbox) {
         if self.played[0].active() {
             let lanes = lanes_of(&mut self.song, hearing.at - self.round_trip, input);

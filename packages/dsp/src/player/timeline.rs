@@ -127,6 +127,10 @@ impl Timeline {
         self.render_frame
     }
 
+    pub(super) fn unheard_frames(&self) -> f64 {
+        self.next_output_frame - js_round(self.heard_output_frame)
+    }
+
     pub(super) fn pending_output_frames(&self) -> f64 {
         let started = self
             .run_start_output_frame
@@ -163,9 +167,15 @@ impl Timeline {
         self.hear(entry, range);
     }
 
-    pub(super) fn stand(&mut self, output_frame: f64, range: Option<&PlayRange>) {
-        let stood = output_frame.min(self.next_output_frame);
-        let (Some(entry), Some(_)) = (self.history.find(stood), self.run_start_output_frame) else {
+    pub(super) fn stand(&mut self, output_frame: f64, range: Option<&PlayRange>, recording: bool) {
+        let Some(start) = self.run_start_output_frame else {
+            return;
+        };
+        let mut stood = output_frame.min(self.next_output_frame);
+        if recording {
+            stood = stood.max(start);
+        }
+        let Some(entry) = self.history.find(stood) else {
             return;
         };
         self.heard_output_frame = stood;
@@ -184,7 +194,7 @@ impl Timeline {
         self.run_start_output_frame.get_or_insert(output_frame);
     }
 
-    pub(super) fn hold(&mut self, output_frame: f64, frames: usize, range: Option<&PlayRange>) {
+    pub(super) fn hold(&mut self, output_frame: f64, frames: usize) {
         self.holding = true;
         self.start_quantum(output_frame, frames);
         self.history.push(Rendered {
@@ -192,7 +202,6 @@ impl Timeline {
             frame: self.render_frame,
             rate: 0.0,
         });
-        self.refresh(range);
     }
 
     pub(super) fn advance(&mut self, played: Played, range: Option<&PlayRange>) {
