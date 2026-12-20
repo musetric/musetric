@@ -17,11 +17,22 @@ pub(crate) struct Placed {
 }
 
 impl Unheard {
+    #[expect(
+        clippy::float_cmp,
+        reason = "the output counts whole frames exactly within the f64 mantissa"
+    )]
     pub(crate) fn follow(&mut self, busy: Busy) {
         let fresh = busy.frames - self.followed;
         if fresh > 0.0 {
             self.followed = busy.frames;
-            self.stretches.push_back([busy.end - fresh, busy.end]);
+            let start = busy.end - fresh;
+            if let Some(last) = self.stretches.back_mut()
+                && last[1] == start
+            {
+                last[1] = busy.end;
+            } else {
+                self.stretches.push_back([start, busy.end]);
+            }
         }
     }
 
