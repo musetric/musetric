@@ -287,6 +287,28 @@ impl Recording {
         }
     }
 
+    pub(super) fn stop_after(&mut self, mut frames: f64) {
+        if !self.active {
+            return;
+        }
+        let remaining = frames_to_f64(self.kept.len()) + frames;
+        if frames < 0.0
+            && self.turns.rolls()
+            && self.held.is_none()
+            && self.gather.is_none()
+            && !self.pass
+            && remaining >= 0.0
+            && (self.chunk_offset == 0.0 || remaining >= frames_to_f64(FADE))
+        {
+            while frames < 0.0 {
+                self.kept.pop();
+                self.write_offset -= 1.0;
+                frames += 1.0;
+            }
+        }
+        self.turns.stop_after(frames.max(0.0));
+    }
+
     fn begin(&mut self, frame: f64, placement: &Placement) {
         let run = self.plan(frame, placement);
         let latency = round_trip(placement.input_latency, placement.pending_output);

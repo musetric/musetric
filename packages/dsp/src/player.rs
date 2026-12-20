@@ -307,13 +307,24 @@ impl Player {
 
     pub fn stand_at(&mut self, output_frame: f64) {
         if self.playing {
-            self.timeline.stand(output_frame, self.range.as_ref());
+            self.timeline
+                .stand(output_frame, self.range.as_ref(), self.recording.active());
         }
     }
 
     pub const fn lose_output(&mut self) {
         self.held.lost = true;
         self.fade.mute();
+    }
+
+    pub fn lose_output_and_end_take(&mut self, stand: Option<f64>) {
+        if self.playing && self.recording.active() {
+            if let Some(frame) = stand {
+                self.stand_at(frame);
+            }
+            self.recording.stop_at_loss(self.timeline.unheard_frames());
+        }
+        self.lose_output();
     }
 
     pub fn take_output(&mut self, later: f64) {
@@ -359,7 +370,10 @@ impl Player {
         self.recording
             .hear(Hearing { at, frames }, input, &mut self.outbox);
         self.recording.keep_silence(at, frames);
-        self.timeline.hold(at, frames, self.range.as_ref());
+        self.timeline.hold(at, frames);
+        if !self.held.lost || !self.recording.active() {
+            self.timeline.refresh(self.range.as_ref());
+        }
         self.publish_playing(at);
     }
 

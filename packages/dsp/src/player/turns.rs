@@ -79,6 +79,19 @@ impl<Run> Turns<Run> {
         self.due.push_back(Due { at, turn });
     }
 
+    pub(super) fn stop_after(&mut self, frames: f64) {
+        let end = self.heard + frames;
+        self.rolls = false;
+        self.due.retain(|due| due.at < end);
+        let writes = self
+            .due
+            .back()
+            .map_or(self.writes, |due| matches!(due.turn, Turn::Go(_)));
+        if writes {
+            self.push(frames, Turn::Hold);
+        }
+    }
+
     pub(super) fn take(&mut self) -> Option<Turn<Run>> {
         let heard = self.heard;
         let Due { turn, .. } = self.due.pop_front_if(|next| next.at <= heard)?;

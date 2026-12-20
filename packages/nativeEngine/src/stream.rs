@@ -415,7 +415,7 @@ impl OutputThread {
     pub(crate) fn run<O: Output>(self, opened: impl FnOnce(Result<(), String>)) {
         let mut left = if O::REST == Some(Duration::ZERO) {
             opened(Ok(()));
-            self.audio.leave_turn();
+            self.audio.leave_turn(None);
             let start = Heard {
                 frame: 0.0,
                 nanos: O::clock_nanos(),
@@ -623,7 +623,7 @@ impl OutputThread {
             Some(before) => before.again(found),
             None => Loss::now(found),
         });
-        self.leave(&stream.audio);
+        self.leave(&stream.audio, stood);
         let change = told.map_or(OutputChange::Unknown, |found| found.change);
         let stopped = failed && self.meet_change(change, stood);
         let Some(found) = loss else {
@@ -635,8 +635,8 @@ impl OutputThread {
         self.open_again(closed, found.stopping(stopped))
     }
 
-    fn leave(&self, audio: &AudioThread) {
-        audio.leave_turn();
+    fn leave(&self, audio: &AudioThread, stand: Option<f64>) {
+        audio.leave_turn(stand);
         if let Ok(mut data) = self.data.lock() {
             data.control.set_output(None, false);
         }
@@ -695,7 +695,7 @@ impl OutputThread {
             heard: stream.heard,
             underruns: stream.all_underruns(),
         };
-        self.leave(&stream.audio);
+        self.leave(&stream.audio, None);
         let stopped = self.meet_change(OutputChange::TakenOver, None);
         if self.rests::<O>() {
             self.forget_started();
