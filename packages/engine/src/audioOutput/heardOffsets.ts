@@ -27,6 +27,7 @@ export const isToldElsewhere = async (
 export type HeardOffsets = {
   push: (heard: Heard) => boolean;
   read: () => number;
+  jitter: () => number | undefined;
   refills: () => boolean;
   setRefills: (refills: boolean) => void;
   clear: () => void;
@@ -46,6 +47,15 @@ export const createHeardOffsets = (byTimestamp: boolean): HeardOffsets => {
         offsets.length < refillCount ||
         isWithinSpread(offsets, offset, timestampMoveSeconds);
 
+  const jitter = () => {
+    if (byTimestamp) {
+      return 0;
+    }
+    return offsets.length < sampleWindow
+      ? undefined
+      : Math.max(...offsets) - Math.min(...offsets);
+  };
+
   return {
     push: (heard) => {
       if (offsets.length === 0 || heard.performanceMs !== heardMs) {
@@ -64,6 +74,7 @@ export const createHeardOffsets = (byTimestamp: boolean): HeardOffsets => {
       return settled && !refilling;
     },
     read: () => median(offsets),
+    jitter,
     refills: () => refilling,
     setRefills: (refills) => {
       refilling = refills;
