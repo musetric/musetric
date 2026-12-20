@@ -3,7 +3,7 @@ use std::{
     panic::{self, AssertUnwindSafe},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, TryLockError,
-        atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering},
     },
     thread::{self, Thread},
     time::{Duration, Instant},
@@ -21,6 +21,9 @@ const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
 const MOST_LOST_FRAMES: f64 = 60.0 * 48_000.0;
 const MOST_HELD_FRAMES: usize = 48_000;
 const MOST_CODES: usize = 8;
+// At least 682 ms of alternating one-frame busy and successful renders.
+// The callback never allocates or waits if the output thread falls further behind.
+const BUSY_HISTORY: usize = 16_384;
 const LOADS: [Load; 3] = [Load::Idle, Load::Plain, Load::Stretched];
 const LOW_BITS: u64 = 0xFFFF_FFFF;
 
@@ -147,19 +150,145 @@ pub(crate) struct Entry {
     pub(crate) later: f64,
 }
 
-#[derive(Default)]
 struct Turn {
     taken: AtomicBool,
     silent: AtomicU32,
     rendered: AtomicU64,
     busy: AtomicU64,
+    busy_total: AtomicU64,
+    busy_end: AtomicU64,
+    started: AtomicU64,
+    finished: AtomicU64,
+    overlaps: AtomicU64,
+    accepted: AtomicU64,
+    gaps: AtomicU64,
+    cleared_gaps: AtomicU64,
+    history: BusyHistory,
+}
+
+impl Default for Turn {
+    fn default() -> Self {
+        Self {
+            taken: AtomicBool::default(),
+            silent: AtomicU32::default(),
+            rendered: AtomicU64::default(),
+            busy: AtomicU64::default(),
+            busy_total: AtomicU64::default(),
+            busy_end: AtomicU64::default(),
+            started: AtomicU64::default(),
+            finished: AtomicU64::default(),
+            overlaps: AtomicU64::default(),
+            accepted: AtomicU64::default(),
+            gaps: AtomicU64::default(),
+            cleared_gaps: AtomicU64::default(),
+            history: BusyHistory::new(BUSY_HISTORY),
+        }
+    }
+}
+
+// One output callback writes, and its output thread reads. If the reader falls
+// behind, only the missing stretches are combined as in the original clock.
+struct BusyHistory {
+    slots: Box<[AtomicU64]>,
+    written: AtomicUsize,
+    read: AtomicUsize,
+    missed: AtomicU64,
+    missed_version: AtomicU64,
+}
+
+impl BusyHistory {
+    fn new(capacity: usize) -> Self {
+        assert!(capacity.is_power_of_two());
+        Self {
+            slots: std::iter::repeat_with(AtomicU64::default)
+                .take(capacity)
+                .collect(),
+            written: AtomicUsize::default(),
+            read: AtomicUsize::default(),
+            missed: AtomicU64::default(),
+            missed_version: AtomicU64::default(),
+        }
+    }
+
+    fn push(&self, packed: u64) {
+        let written = self.written.load(Ordering::Relaxed);
+        let read = self.read.load(Ordering::Acquire);
+        let version = self.missed_version.load(Ordering::Acquire);
+        if version != 0 || written.wrapping_sub(read) >= self.slots.len() {
+            self.missed.store(packed, Ordering::Release);
+            self.missed_version
+                .store(version.wrapping_add(1).max(1), Ordering::Release);
+        } else {
+            let index = written % self.slots.len();
+            self.slots[index].store(packed, Ordering::Relaxed);
+            self.written
+                .store(written.wrapping_add(1), Ordering::Release);
+        }
+    }
+
+    fn drain(&self, mut follow: impl FnMut(u64)) {
+        self.drain_slots(&mut follow);
+        let version = self.missed_version.load(Ordering::Acquire);
+        if version == 0 {
+            return;
+        }
+        // Once overflow is visible, all earlier queued stretches are visible.
+        self.drain_slots(&mut follow);
+        let missed = self.missed.load(Ordering::Acquire);
+        let _ =
+            self.missed_version
+                .compare_exchange(version, 0, Ordering::AcqRel, Ordering::Acquire);
+        follow(missed);
+    }
+
+    fn drain_slots(&self, follow: &mut impl FnMut(u64)) {
+        let mut read = self.read.load(Ordering::Relaxed);
+        let written = self.written.load(Ordering::Acquire);
+        while read != written {
+            let index = read % self.slots.len();
+            follow(self.slots[index].load(Ordering::Relaxed));
+            read = read.wrapping_add(1);
+        }
+        self.read.store(read, Ordering::Release);
+    }
 }
 
 impl Turn {
-    fn count_busy(&self, frames: u32, rendered: u64) {
-        let total = (self.busy.load(Ordering::Relaxed) >> 32) + u64::from(frames);
-        self.busy
-            .store((total << 32) | (rendered & LOW_BITS), Ordering::Release);
+    fn begin_render(&self) -> (u64, RenderFinished<'_>) {
+        let ticket = self.started.fetch_add(1, Ordering::AcqRel);
+        if ticket != self.finished.load(Ordering::Acquire) {
+            self.overlaps.fetch_add(1, Ordering::AcqRel);
+        }
+        (ticket, RenderFinished(&self.finished))
+    }
+
+    fn count_busy(&self, frames: u32, rendered: u64, ticket: u64) {
+        if frames == 0 {
+            return;
+        }
+        let total = self
+            .busy_total
+            .fetch_add(u64::from(frames), Ordering::AcqRel)
+            + u64::from(frames);
+        self.busy_end.fetch_max(rendered, Ordering::AcqRel);
+        let packed = (total << 32) | (rendered & LOW_BITS);
+        self.busy.store(packed, Ordering::Release);
+        if self.overlaps.load(Ordering::Acquire) == self.accepted.load(Ordering::Acquire)
+            && self.gaps.load(Ordering::Acquire) == self.cleared_gaps.load(Ordering::Acquire)
+            && self.started.load(Ordering::Acquire) == ticket.wrapping_add(1)
+        {
+            self.history.push(packed);
+        } else {
+            self.gaps.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+}
+
+struct RenderFinished<'a>(&'a AtomicU64);
+
+impl Drop for RenderFinished<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::Release);
     }
 }
 
@@ -167,6 +296,13 @@ impl Turn {
 pub(crate) struct Busy {
     pub(crate) frames: f64,
     pub(crate) end: f64,
+}
+
+pub(crate) struct BusyRecovery {
+    epoch: u64,
+    gaps: u64,
+    expected: u64,
+    replacement: u64,
 }
 
 impl AudioThread {
@@ -245,7 +381,8 @@ impl AudioThread {
     }
 
     pub(crate) fn silent(&self) -> f64 {
-        self.silent_without_turn() + self.busy().frames
+        self.silent_without_turn()
+            + count_to_f64(self.turn.busy_total.load(Ordering::Acquire) & LOW_BITS)
     }
 
     pub(crate) fn silent_without_turn(&self) -> f64 {
@@ -254,6 +391,84 @@ impl AudioThread {
 
     pub(crate) fn busy(&self) -> Busy {
         let packed = self.turn.busy.load(Ordering::Acquire);
+        self.busy_from(packed)
+    }
+
+    pub(crate) fn clock_busy(&self) -> Option<(Busy, Option<BusyRecovery>)> {
+        self.clock_busy_with(|| {})
+    }
+
+    fn clock_busy_with(&self, after_check: impl FnOnce()) -> Option<(Busy, Option<BusyRecovery>)> {
+        let epoch = self.turn.overlaps.load(Ordering::Acquire);
+        let gaps = self.turn.gaps.load(Ordering::Acquire);
+        if epoch == self.turn.accepted.load(Ordering::Acquire)
+            && gaps == self.turn.cleared_gaps.load(Ordering::Acquire)
+        {
+            let started = self.turn.started.load(Ordering::Acquire);
+            let finished = self.turn.finished.load(Ordering::Acquire);
+            if started.wrapping_sub(finished) > 1 {
+                return None;
+            }
+            after_check();
+            let busy = self.busy();
+            if self.turn.started.load(Ordering::Acquire) != started
+                || self.turn.overlaps.load(Ordering::Acquire) != epoch
+                || self.turn.gaps.load(Ordering::Acquire) != gaps
+            {
+                return None;
+            }
+            return Some((busy, None));
+        }
+        let started = self.turn.started.load(Ordering::Acquire);
+        if self.turn.finished.load(Ordering::Acquire) != started {
+            return None;
+        }
+        let total = self.turn.busy_total.load(Ordering::Acquire) & LOW_BITS;
+        let expected = self.turn.busy.load(Ordering::Acquire);
+        let end = self.turn.busy_end.load(Ordering::Acquire);
+        if self.turn.started.load(Ordering::Acquire) != started
+            || self.turn.overlaps.load(Ordering::Acquire) != epoch
+            || self.turn.gaps.load(Ordering::Acquire) != gaps
+        {
+            return None;
+        }
+        let replacement = (total << 32) | (end & LOW_BITS);
+        Some((
+            Busy {
+                frames: count_to_f64(total),
+                end: count_to_f64(end),
+            },
+            Some(BusyRecovery {
+                epoch,
+                gaps,
+                expected,
+                replacement,
+            }),
+        ))
+    }
+
+    pub(crate) fn accept_busy(&self, pending: Option<BusyRecovery>) {
+        if let Some(recovery) = pending {
+            let _ = self.turn.busy.compare_exchange(
+                recovery.expected,
+                recovery.replacement,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+            self.turn.accepted.store(recovery.epoch, Ordering::Release);
+            self.turn
+                .cleared_gaps
+                .store(recovery.gaps, Ordering::Release);
+        }
+    }
+
+    pub(crate) fn follow_busy(&self, mut follow: impl FnMut(Busy)) {
+        self.turn
+            .history
+            .drain(|packed| follow(self.busy_from(packed)));
+    }
+
+    fn busy_from(&self, packed: u64) -> Busy {
         let rendered = self.turn.rendered.load(Ordering::Acquire);
         let behind = rendered.wrapping_sub(packed) & LOW_BITS;
         Busy {
@@ -282,6 +497,13 @@ impl AudioThread {
         self.callback.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    #[cfg(test)]
+    pub(crate) fn while_held(&self, run: impl FnOnce()) {
+        let held = self.held_callback();
+        run();
+        drop(held);
+    }
+
     fn try_callback(&self) -> Option<MutexGuard<'_, Callback>> {
         match self.callback.try_lock() {
             Ok(callback) => Some(callback),
@@ -291,6 +513,7 @@ impl AudioThread {
     }
 
     pub fn render(&self, output: &mut [f32]) {
+        let (ticket, _finished) = self.turn.begin_render();
         let frames = u32::try_from(output.len()).unwrap_or(0) / CHANNELS;
         let counted = u64::from(frames);
         let rendered = self.turn.rendered.fetch_add(counted, Ordering::AcqRel) + counted;
@@ -300,7 +523,7 @@ impl AudioThread {
         }
         output.fill(0.0);
         if taken {
-            self.turn.count_busy(frames, rendered);
+            self.turn.count_busy(frames, rendered, ticket);
         } else {
             self.turn.silent.fetch_add(frames, Ordering::Relaxed);
         }
@@ -462,9 +685,14 @@ pub trait Output: Sized {
 
 #[cfg(test)]
 mod tests {
-    use std::{num::NonZeroI32, thread, time::Duration};
+    use std::{
+        num::NonZeroI32,
+        sync::{atomic::Ordering, mpsc},
+        thread,
+        time::Duration,
+    };
 
-    use super::{AudioThread, Busy, Clock, Entry, Failure, VolumeTurn};
+    use super::{AudioThread, Busy, BusyHistory, Clock, Entry, Failure, VolumeTurn};
 
     const BURST: usize = 96;
 
@@ -534,5 +762,338 @@ mod tests {
         };
         assert_eq!(audio.busy(), busy);
         assert!((audio.silent() - 288.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn places_a_buffered_position_between_two_separate_busy_stretches() {
+        let audio = opened();
+        audio.take_turn(Entry::default);
+        write_burst(&audio);
+        write_while_held(&audio, 4);
+        for _ in 0..50 {
+            write_burst(&audio);
+        }
+        write_while_held(&audio, 4);
+        for _ in 0..20 {
+            write_burst(&audio);
+        }
+
+        let busy = audio.busy();
+        assert_eq!(
+            busy,
+            Busy {
+                frames: 768.0,
+                end: 5664.0
+            }
+        );
+        let mut unheard = crate::unheard::Unheard::default();
+        audio.follow_busy(|heard| unheard.follow(heard));
+        unheard.follow(busy);
+        // At frame 480 the first four busy bursts have sounded. With 148 ms
+        // buffered, the second four are still ahead of the sounding position.
+        assert_eq!(unheard.place(96.0, None).frame, 96.0);
+        assert_eq!(unheard.place(480.0, None).frame, 96.0);
+        assert_eq!(unheard.place(480.0, None).told, Some(4896.0));
+        assert_eq!(unheard.place(480.0, Some(100.0)).stood, Some(96.0));
+        assert_eq!(unheard.place(5280.0, None).frame, 4896.0);
+        assert_eq!(unheard.place(5472.0, None).frame, 4896.0);
+        assert_eq!(unheard.place(5664.0, None).frame, 4896.0);
+        assert_eq!(unheard.place(7584.0, None).frame, 6816.0);
+    }
+
+    #[test]
+    fn keeps_the_count_after_a_stretch_is_heard_and_forgotten() {
+        let audio = opened();
+        audio.take_turn(Entry::default);
+        write_burst(&audio);
+        write_while_held(&audio, 1);
+        write_burst(&audio);
+        let mut unheard = crate::unheard::Unheard::default();
+        audio.follow_busy(|heard| unheard.follow(heard));
+        unheard.forget_until(250.0);
+
+        write_while_held(&audio, 1);
+        write_burst(&audio);
+        audio.follow_busy(|heard| unheard.follow(heard));
+        audio.follow_busy(|heard| unheard.follow(heard));
+        assert_eq!(unheard.place(480.0, None).frame, 288.0);
+        assert_eq!(audio.busy().frames, 192.0);
+    }
+
+    #[test]
+    fn keeps_queued_stretches_and_recovers_after_history_overflows() {
+        let history = BusyHistory::new(2);
+        let pack = |total: u64, end: u64| (total << 32) | end;
+        for (total, end) in [(96, 192), (192, 384), (288, 576), (384, 768)] {
+            history.push(pack(total, end));
+        }
+        let mut unheard = crate::unheard::Unheard::default();
+        let mut follow = |packed: u64| {
+            unheard.follow(Busy {
+                frames: super::count_to_f64(packed >> 32),
+                end: super::count_to_f64(packed & super::LOW_BITS),
+            });
+        };
+        history.drain(&mut follow);
+        // The queued stretches remain exact; only the missing stretches are
+        // combined into the original estimate, here [576, 768).
+        assert_eq!(unheard.place(250.0, None).frame, 154.0);
+        assert_eq!(unheard.place(550.0, None).frame, 358.0);
+
+        history.push(pack(480, 960));
+        history.drain(|packed| {
+            unheard.follow(Busy {
+                frames: super::count_to_f64(packed >> 32),
+                end: super::count_to_f64(packed & super::LOW_BITS),
+            });
+        });
+        // The complete silent-frame count is kept, and later stretches are
+        // exact again after the missed portion has passed.
+        assert_eq!(unheard.place(900.0, None).frame, 480.0);
+    }
+
+    #[test]
+    fn writing_busy_history_does_not_allocate_on_the_audio_thread() {
+        let audio = opened();
+        audio.take_turn(Entry::default);
+        let held = audio.held_callback();
+        let mut samples = [1.0; 2 * BURST];
+        let before = assert_no_alloc::violation_count();
+        assert_no_alloc::assert_no_alloc(|| audio.render(&mut samples));
+        let after = assert_no_alloc::violation_count();
+        drop(held);
+        assert_eq!(after, before);
+        assert_eq!(audio.busy().frames, 96.0);
+    }
+
+    #[test]
+    fn tracking_an_ordinary_render_does_not_allocate_on_the_audio_thread() {
+        let audio = opened();
+        audio.take_turn(Entry::default);
+        let mut samples = [1.0; 2 * BURST];
+        let before = assert_no_alloc::violation_count();
+        assert_no_alloc::assert_no_alloc(|| audio.render(&mut samples));
+        let after = assert_no_alloc::violation_count();
+        assert_eq!(after, before);
+        assert_eq!(audio.busy().frames, 0.0);
+    }
+
+    #[test]
+    fn keeps_the_order_when_a_history_index_wraps() {
+        let history = BusyHistory::new(2);
+        history.written.store(usize::MAX - 1, Ordering::Relaxed);
+        history.read.store(usize::MAX - 1, Ordering::Relaxed);
+        history.push(10);
+        history.push(20);
+        let mut found = Vec::new();
+        history.drain(|value| found.push(value));
+        assert_eq!(found, [10, 20]);
+        history.push(30);
+        history.drain(|value| found.push(value));
+        assert_eq!(found, [10, 20, 30]);
+    }
+
+    #[test]
+    fn keeps_an_overflow_that_grows_while_earlier_slots_are_read() {
+        let history = BusyHistory::new(2);
+        history.push(10);
+        history.push(20);
+        history.push(30);
+        let mut found = Vec::new();
+        let (read_first, read_wait) = mpsc::channel();
+        let (written, written_wait) = mpsc::channel();
+        let mut collect = |value| {
+            found.push(value);
+            if value == 10 {
+                read_first.send(()).expect("the writer is waiting");
+                written_wait
+                    .recv_timeout(Duration::from_secs(2))
+                    .expect("the writer reported the overflow");
+            }
+        };
+        thread::scope(|threads| {
+            let writer = &history;
+            threads.spawn(move || {
+                read_wait
+                    .recv_timeout(Duration::from_secs(2))
+                    .expect("the reader reached the first slot");
+                writer.push(40);
+                written.send(()).expect("the reader is waiting");
+            });
+            history.drain(&mut collect);
+        });
+        history.push(50);
+        history.drain(|value| found.push(value));
+        assert_eq!(found, [10, 20, 40, 50]);
+    }
+
+    #[test]
+    fn counts_overlapping_renders_and_recovers_ordered_history() {
+        let audio = opened();
+        let (first, finish_first) = audio.turn.begin_render();
+        let (second, finish_second) = audio.turn.begin_render();
+        audio.turn.rendered.store(192, Ordering::Relaxed);
+        audio.turn.count_busy(96, 192, second);
+        audio.turn.count_busy(96, 96, first);
+        assert!(audio.clock_busy().is_none());
+        drop(finish_second);
+        drop(finish_first);
+
+        let (initial_busy, initial_recovery) = audio.clock_busy().expect("the renders finished");
+        assert_eq!(
+            initial_busy,
+            Busy {
+                frames: 192.0,
+                end: 192.0
+            }
+        );
+        assert_eq!(audio.silent(), 192.0);
+        let mut unheard = crate::unheard::Unheard::default();
+        audio.follow_busy(|found| unheard.follow(found));
+        unheard.follow(initial_busy);
+        assert_eq!(unheard.place(96.0, None).frame, 0.0);
+        assert_eq!(unheard.place(96.0, Some(96.0)).stood, Some(0.0));
+        audio.accept_busy(initial_recovery);
+
+        let (third, finish_third) = audio.turn.begin_render();
+        audio.turn.rendered.store(384, Ordering::Relaxed);
+        audio.turn.count_busy(96, 384, third);
+        drop(finish_third);
+        let (later_busy, later_recovery) = audio.clock_busy().expect("the render finished");
+        audio.follow_busy(|found| unheard.follow(found));
+        unheard.follow(later_busy);
+        audio.accept_busy(later_recovery);
+        assert_eq!(later_busy.frames, 288.0);
+        assert_eq!(unheard.place(384.0, None).frame, 96.0);
+    }
+
+    #[test]
+    fn rejects_a_clock_snapshot_if_renders_overlap_after_the_fast_path_check() {
+        let audio = opened();
+        let result = audio.clock_busy_with(|| {
+            let (first, finish_first) = audio.turn.begin_render();
+            let (second, finish_second) = audio.turn.begin_render();
+            audio.turn.rendered.store(192, Ordering::Relaxed);
+            audio.turn.count_busy(96, 96, first);
+            audio.turn.count_busy(96, 192, second);
+            drop(finish_second);
+            drop(finish_first);
+        });
+        assert!(result.is_none());
+        let (busy, _) = audio.clock_busy().expect("the renders finished");
+        assert_eq!(
+            busy,
+            Busy {
+                frames: 192.0,
+                end: 192.0
+            }
+        );
+    }
+
+    #[test]
+    fn counts_a_render_that_finishes_on_another_thread_first() {
+        let audio = opened();
+        audio.take_turn(Entry::default);
+        let held = audio.held_callback();
+        let (first, finish_first) = audio.turn.begin_render();
+        audio.turn.rendered.store(96, Ordering::Relaxed);
+        let (finished, wait) = mpsc::channel();
+        thread::scope(|threads| {
+            let other = &audio;
+            threads.spawn(move || {
+                let mut samples = [1.0; 2 * BURST];
+                other.render(&mut samples);
+                finished.send(()).expect("the first render is waiting");
+            });
+            wait.recv_timeout(Duration::from_secs(2))
+                .expect("the second render finished");
+            audio.turn.count_busy(96, 96, first);
+            assert!(audio.clock_busy().is_none());
+        });
+        drop(finish_first);
+        drop(held);
+        let (busy, recovery) = audio.clock_busy().expect("both renders finished");
+        assert_eq!(
+            busy,
+            Busy {
+                frames: 192.0,
+                end: 192.0
+            }
+        );
+        assert_eq!(audio.silent(), 192.0);
+        audio.accept_busy(recovery);
+    }
+
+    #[test]
+    fn catches_a_render_that_finishes_during_overlap_recovery() {
+        let audio = opened();
+        let (first, finish_first) = audio.turn.begin_render();
+        let (second, finish_second) = audio.turn.begin_render();
+        audio.turn.rendered.store(192, Ordering::Relaxed);
+        audio.turn.count_busy(96, 96, first);
+        audio.turn.count_busy(96, 192, second);
+        drop(finish_second);
+        drop(finish_first);
+        let (initial_busy, initial_recovery) = audio.clock_busy().expect("the renders finished");
+        let mut unheard = crate::unheard::Unheard::default();
+        audio.follow_busy(|found| unheard.follow(found));
+        unheard.follow(initial_busy);
+
+        let (late, finish_late) = audio.turn.begin_render();
+        audio.turn.rendered.store(384, Ordering::Relaxed);
+        audio.turn.count_busy(96, 384, late);
+        drop(finish_late);
+        audio.accept_busy(initial_recovery);
+        let (late_busy, late_recovery) = audio.clock_busy().expect("the late render finished");
+        assert_eq!(late_busy.frames, 288.0);
+        assert!(late_recovery.is_some());
+        audio.follow_busy(|found| unheard.follow(found));
+        unheard.follow(late_busy);
+        audio.accept_busy(late_recovery);
+
+        let (last, finish_last) = audio.turn.begin_render();
+        audio.turn.rendered.store(576, Ordering::Relaxed);
+        audio.turn.count_busy(96, 576, last);
+        drop(finish_last);
+        let (last_busy, last_recovery) = audio.clock_busy().expect("the render finished");
+        audio.follow_busy(|found| unheard.follow(found));
+        unheard.follow(last_busy);
+        audio.accept_busy(last_recovery);
+        assert_eq!(last_busy.frames, 384.0);
+        assert_eq!(unheard.place(500.0, None).frame, 192.0);
+    }
+
+    #[test]
+    fn places_a_saved_burst_across_the_frame_counter_wrap() {
+        let audio = opened();
+        let wrapped_end = (1_u64 << 32) + 96;
+        audio
+            .turn
+            .rendered
+            .store(wrapped_end + 96, Ordering::Relaxed);
+        let packed = (96_u64 << 32) | 0x60;
+        assert_eq!(
+            audio.busy_from(packed),
+            Busy {
+                frames: 96.0,
+                end: super::count_to_f64(wrapped_end),
+            }
+        );
+    }
+
+    #[test]
+    fn keeps_the_existing_busy_count_boundary_consistent() {
+        let audio = opened();
+        audio
+            .turn
+            .busy_total
+            .store((1_u64 << 32) + 96, Ordering::Relaxed);
+        audio
+            .turn
+            .busy
+            .store((96_u64 << 32) | 0x60, Ordering::Relaxed);
+        audio.turn.rendered.store(96, Ordering::Relaxed);
+        assert_eq!(audio.silent(), audio.busy().frames);
+        assert_eq!(audio.silent(), 96.0);
     }
 }

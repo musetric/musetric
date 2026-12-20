@@ -168,7 +168,11 @@ on three threads of its own beside the platform's audio thread:
   is heard only when the output plays it: the clock takes it off the place heard
   as it sounds, not when it is written, and tells a stand where it begins, so the
   cursor waits through it rather than running on and stepping back
-  ([#1917](https://github.com/musetric/musetric/issues/1917)). A stream the
+  ([#1917](https://github.com/musetric/musetric/issues/1917)). A preallocated
+  history keeps up to 16,384 busy bursts apart. If it fills, or render calls
+  overlap, the clock combines the unavailable part as one stretch ending at
+  its last busy frame, then resumes the separate history. The count wraps after
+  2^32 busy frames in one turn. A stream the
   platform lost, as when headphones come or go, or whose position stood still
   for 500 ms, since a platform can stop one without a word, it closes and opens
   again by the same attempts, until one sounds; after 2 s without sound it

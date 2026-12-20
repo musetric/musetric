@@ -831,8 +831,16 @@ impl OutputThread {
         };
         stream.silence = Silence::follow(stream.silence, plays, &position, O::clock_nanos());
         let stand = stream.follow_stand(&position, plays);
-        let busy = stream.audio.busy();
+        let Some((busy, recovery)) = stream.audio.clock_busy() else {
+            return;
+        };
+        stream
+            .audio
+            .follow_busy(|stretch| stream.unheard.follow(stretch));
+        // The callback may have counted a burst but not published its history
+        // slot yet. Its aggregate still places that one unfinished burst.
         stream.unheard.follow(busy);
+        stream.audio.accept_busy(recovery);
         let at = frames_to_f64(position.frame);
         let heard = stream.unheard.place(at, stand);
         let asked = stream.asked.map_or(at, |last| last.heard);
@@ -877,5 +885,131 @@ impl OutputThread {
             told.clock = Some(clock);
             told.report = report.or_else(|| told.report.take());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        cell::{Cell, RefCell},
+        num::NonZeroI32,
+        sync::{Arc, Mutex, mpsc},
+        time::Instant,
+    };
+
+    use super::{Opened, OutputThread, Settling};
+    use crate::{
+        messenger::{Noted, Shared},
+        output::{AudioThread, Failure, Granted, Output, Position},
+        pages::Data,
+    };
+
+    struct PlacedOutput {
+        frame: Cell<i64>,
+        granted: Granted,
+    }
+
+    impl Output for PlacedOutput {
+        type Attempt = ();
+        const ATTEMPTS: &'static [()] = &[()];
+
+        fn clock_nanos() -> i64 {
+            0
+        }
+
+        fn open((): (), _: Option<&str>, _: AudioThread, _: Failure) -> Result<Self, String> {
+            Err("the test constructs its output".to_owned())
+        }
+
+        fn describe_failure(_: NonZeroI32) -> String {
+            "the test output failed".to_owned()
+        }
+        fn granted(&self) -> &Granted {
+            &self.granted
+        }
+        fn position(&self) -> Option<Position> {
+            Some(Position {
+                frame: self.frame.get(),
+                nanos: 0,
+                written: 7584,
+                written_nanos: 0,
+            })
+        }
+        fn underruns(&self) -> i32 {
+            0
+        }
+        fn widen(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    fn render(audio: &AudioThread, bursts: usize) {
+        let mut samples = [0.0; 192];
+        for _ in 0..bursts {
+            audio.render(&mut samples);
+        }
+    }
+
+    #[test]
+    fn publishes_the_sound_and_stand_across_separate_busy_stretches() {
+        let engine = crate::open(48_000);
+        let audio = AudioThread::new(engine.callback).next_turn();
+        let shared = Arc::new(Shared::default());
+        let (takes, _) = mpsc::channel();
+        let worker = OutputThread {
+            audio: audio.clone(),
+            shared: Arc::clone(&shared),
+            page: Arc::new(Noted::default()),
+            takes,
+            data: Arc::new(Mutex::new(Data {
+                control: engine.control,
+                layout_revision: 0,
+            })),
+            device_id: RefCell::new(None),
+            heard_through: RefCell::new(None),
+        };
+        let output = PlacedOutput {
+            frame: Cell::new(480),
+            granted: Granted {
+                path: "test".to_owned(),
+                device_id: None,
+                burst_frames: 96,
+                buffer_frames: 7584,
+                capacity_frames: 7584,
+                processed: false,
+            },
+        };
+        let opened = Opened {
+            output,
+            opening: 1,
+            audio: audio.clone(),
+            failure: Failure::of_this_thread(),
+        };
+        let mut stream = opened.start(
+            None,
+            Settling {
+                before: None,
+                until: Instant::now(),
+            },
+            Vec::new(),
+        );
+        render(&audio, 1);
+        audio.while_held(|| render(&audio, 4));
+        render(&audio, 50);
+        audio.while_held(|| render(&audio, 4));
+        render(&audio, 20);
+
+        worker.publish(&mut stream);
+        let first_clock = shared.clock().expect("the first clock is published");
+        assert_eq!(first_clock.frame, 96.0);
+        assert_eq!(first_clock.written, 6816.0);
+        assert_eq!(first_clock.stand, Some(4896.0));
+
+        stream.output.frame.set(5472);
+        worker.publish(&mut stream);
+        let second_clock = shared.clock().expect("the second clock is published");
+        assert_eq!(second_clock.frame, 4896.0);
+        assert_eq!(second_clock.stand, Some(4896.0));
+        assert_eq!(stream.stood, Some(4896.0));
     }
 }

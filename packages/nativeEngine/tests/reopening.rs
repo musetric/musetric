@@ -1354,6 +1354,61 @@ mod tests {
         stop_where_the_sound_stood::<HeldBeforeTheStand>(stand_after_a_held_lock, 100.0);
     }
 
+    fn stand_after_two_held_locks(stage: &Stage) -> f64 {
+        let (stream, audio) = stage.last_stream();
+        let before = locked(&stream).samples.len();
+        audio.hold(Duration::from_millis(10));
+        let first = locked(&stream).samples.len();
+        thread::sleep(Duration::from_millis(100));
+        let middle = locked(&stream).samples.len();
+        audio.hold(Duration::from_millis(10));
+        let second_end = locked(&stream).samples.len();
+        let (first_sounded, second_sounds) = {
+            let heard = locked(&stream);
+            let silent = |burst: &[f32]| burst.iter().all(|sample| *sample == 0.0);
+            let first_silent = heard.samples[before..first]
+                .as_chunks::<BURST>()
+                .0
+                .iter()
+                .rposition(|burst| silent(burst))
+                .expect("the first hold wrote a silent burst");
+            assert!(
+                heard.samples[first..middle]
+                    .iter()
+                    .any(|sample| *sample != 0.0),
+                "no sound was written between the holds"
+            );
+            let second_silent = heard.samples[middle..second_end]
+                .as_chunks::<BURST>()
+                .0
+                .iter()
+                .position(|burst| silent(burst))
+                .expect("the second hold wrote a silent burst");
+            let sounding =
+                |frame: usize| heard.opened + (frames(frame) + heard.delay) / FRAMES_PER_MS;
+            (
+                sounding(before + (first_silent + 1) * BURST),
+                sounding(middle + second_silent * BURST),
+            )
+        };
+        // The fake output sounds 180 ms after writing. Stop after the first
+        // held interval has sounded and while the second is still buffered.
+        thread::sleep(Duration::from_millis(110));
+        let lost = stage.stand_untold();
+        assert!(
+            (first_sounded..second_sounds).contains(&lost),
+            "the output stood outside the gap between the two silent bursts"
+        );
+        lost
+    }
+
+    scene!(HeldTwiceBeforeTheStand);
+
+    #[test]
+    fn stops_where_the_sound_stood_after_two_separate_held_locks() {
+        stop_where_the_sound_stood::<HeldTwiceBeforeTheStand>(stand_after_two_held_locks, 100.0);
+    }
+
     scene!(Pulled);
 
     #[test]
