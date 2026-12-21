@@ -1,4 +1,5 @@
 mod align;
+mod guard;
 mod hint;
 mod motion;
 mod path;
@@ -388,9 +389,7 @@ pub fn take_out_song(take: &Take<'_>, workers: &dyn Workers) -> Cleaned {
             synthesis.synthesize(frame, bins, &mut echo);
         }
     }
-    for (song, sample) in echo.iter_mut().zip(take.sung) {
-        *song = sample - *song;
-    }
+    guard::subtract(take.sung, &mut echo, take.sample_rate);
     Cleaned {
         take: echo,
         path: place.map(|found| SpeakerPath::solved(&equations, found.late)),

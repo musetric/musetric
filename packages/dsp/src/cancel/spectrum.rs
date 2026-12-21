@@ -95,3 +95,46 @@ impl Frames {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{BINS, Frames, frame_count};
+    use rustfft::num_complex::Complex32;
+
+    #[test]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the technical signal is bounded by 0.1"
+    )]
+    fn reconstructs_complete_and_partial_windows_at_both_edges() {
+        for length in [1, 127, 128, 255, 256, 257, 1_023, 1_024, 1_025, 156_283] {
+            let mut random = 7_u32;
+            let signal: Vec<f32> = (0..length)
+                .map(|_| {
+                    random ^= random << 13;
+                    random ^= random >> 17;
+                    random ^= random << 5;
+                    (f64::from(random) / f64::from(u32::MAX) * 0.2 - 0.1) as f32
+                })
+                .collect();
+            let mut analysis = Frames::new();
+            let mut synthesis = Frames::new();
+            let mut bins = vec![Complex32::default(); BINS];
+            let mut result = vec![0.0; length];
+            for frame in 0..frame_count(length) {
+                analysis.analyze(
+                    frame,
+                    |at| signal.get(at).copied().unwrap_or(0.0),
+                    &mut bins,
+                );
+                synthesis.synthesize(frame, |bin| bins[bin], &mut result);
+            }
+            for (index, (actual, expected)) in result.iter().zip(&signal).enumerate() {
+                assert!(
+                    (actual - expected).abs() < 2e-6,
+                    "length={length}, index={index}, actual={actual}, expected={expected}"
+                );
+            }
+        }
+    }
+}
