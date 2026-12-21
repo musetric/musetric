@@ -7,9 +7,10 @@ import { mutationOptions } from '../queryClient.js';
 export const wave = (projectId: number, recordingId: number) =>
   queryOptions({
     queryKey: ['recording', 'wave', projectId, recordingId],
-    queryFn: async () =>
+    queryFn: async (context) =>
       requestWithAxios(axios, api.audio.recordingWave.base, {
         params: { projectId, recordingId },
+        signal: context.signal,
       }),
   });
 
