@@ -83,6 +83,7 @@ export const createProjectWorkerRuntime = (
     onOpen: (projectId, reopened) => {
       port.methods.setRealtimeState({ status: 'success' });
       if (reopened) {
+        port.methods.recordingWaveChanged({ projectId });
         const { signal } = lifetime;
         recordingList.read(projectId, signal).catch((error: unknown) => {
           if (!signal.aborted) {
@@ -92,6 +93,15 @@ export const createProjectWorkerRuntime = (
       }
     },
     onEvent: (event) => {
+      if (event.type === 'recording.changed') {
+        const projectId = rooms.shown()?.projectId;
+        if (projectId !== undefined) {
+          port.methods.recordingWaveChanged({
+            projectId,
+            recordingId: event.recordingId,
+          });
+        }
+      }
       if (isRecordingListEvent(event)) {
         recordingList.applyEvent(event, finishedTakeId);
         return;

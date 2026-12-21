@@ -29,6 +29,9 @@ type Unmount = () => void;
 
 export type EngineProject = {
   port: ReturnType<typeof engineProjectChannel.outbound<Worker>>;
+  subscribeRecordingWave: (
+    listener: (event: { projectId: number; recordingId?: number }) => void,
+  ) => Unmount;
   boot: () => Promise<void>;
   connectPlayer: (playerPort: MessagePort) => Promise<boolean>;
   connectPlayhead: (playheadPort: MessagePort) => void;
@@ -96,6 +99,9 @@ export const createEngineProject = (
     onUnmounted,
   } = options;
   const worker = new Worker(projectWorkerUrl, { type: 'module' });
+  const waveListeners = new Set<
+    (event: { projectId: number; recordingId?: number }) => void
+  >();
   const port = engineProjectChannel.outbound(worker);
   const bootPromise = Promise.withResolvers<void>();
   let playerPromise: ControlledPromise<boolean> | undefined = undefined;
@@ -201,6 +207,11 @@ export const createEngineProject = (
     recordingContentChanged: (message) => {
       onRecordingContentChanged(message.recordingId);
     },
+    recordingWaveChanged: (message) => {
+      for (const listener of waveListeners) {
+        listener(message);
+      }
+    },
     loopTrySettled: (message) => {
       loopTrySettlePromise?.resolve(message.loopTry);
       loopTrySettlePromise = undefined;
@@ -213,6 +224,12 @@ export const createEngineProject = (
 
   return {
     port,
+    subscribeRecordingWave: (listener) => {
+      waveListeners.add(listener);
+      return () => {
+        waveListeners.delete(listener);
+      };
+    },
     boot: async () => {
       const [stretchModule, captureModule] = await Promise.all([
         options.compileStretch(),

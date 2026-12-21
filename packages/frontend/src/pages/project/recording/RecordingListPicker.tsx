@@ -1,11 +1,17 @@
 import { Box, Drawer, Popover, useMediaQuery } from '@mui/material';
 import { isRecording } from '@musetric/engine';
-import { type FC, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { type FC, useEffect, useLayoutEffect } from 'react';
+import { routes } from '../../../app/router/routes.js';
+import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
 import { RecordingList } from './RecordingList.js';
+import { refreshRecordingWaves } from './refreshRecordingWaves.js';
 
 export const RecordingListPicker: FC = () => {
+  const { projectId } = routes.project.useAssertMatch();
+  const queryClient = useQueryClient();
   const isDesktop = useMediaQuery(
     (theme) => `${theme.breakpoints.up('sm')} and (min-height: 600px)`,
   );
@@ -18,6 +24,11 @@ export const RecordingListPicker: FC = () => {
   );
   const recording = useEngineStore(isRecording);
   const open = anchorEl !== undefined;
+
+  useLayoutEffect(() => {
+    if (!open || recording) return;
+    return refreshRecordingWaves(engine.project, projectId, queryClient);
+  }, [open, recording, projectId, queryClient]);
 
   useEffect(() => {
     if (recording) {

@@ -122,6 +122,10 @@ export type EngineProjectInboundMethods = {
   }) => void;
   recordingsChanged: (message: { recordings: api.recording.Item[] }) => void;
   recordingContentChanged: (message: { recordingId: number }) => void;
+  recordingWaveChanged: (message: {
+    projectId: number;
+    recordingId?: number;
+  }) => void;
   loopTrySettled: (message: { loopTry?: SettledLoopTry }) => void;
   loopTryInserted: (message: { inserted: boolean }) => void;
 };
@@ -146,6 +150,7 @@ export const engineProjectChannel = createMessageChannel<
       'recordingPeaksChanged',
       'recordingsChanged',
       'recordingContentChanged',
+      'recordingWaveChanged',
       'loopTrySettled',
       'loopTryInserted',
     ],
