@@ -5,6 +5,7 @@ export const fragmentShader = `
 ${drawParamsStruct}
 
 @group(0) @binding(0) var<uniform> drawParams : DrawParams;
+@group(0) @binding(1) var spectrogramSampler : sampler;
 @group(0) @binding(2) var spectrogramTextures : texture_2d_array<f32>;
 @group(0) @binding(3) var<storage, read> referenceLine : array<f32>;
 @group(0) @binding(4) var<storage, read> targetLine : array<f32>;
@@ -252,12 +253,22 @@ fn slotForScreenX(baseSlot: u32, screenX: u32, width: u32) -> u32 {
   return (baseSlot + screenX) % width;
 }
 
-fn sampleSpectrogram(slot: u32, y: u32, layer: u32) -> f32 {
-  return textureLoad(spectrogramTextures, vec2u(slot, y), layer, 0).r;
+fn ringU(baseSlot: u32, phase: f32, positionX: f32, width: f32) -> f32 {
+  let column = clamp(positionX + phase, 0.5, width - 0.5);
+  return (f32(baseSlot) + column) / width;
+}
+
+fn sampleSpectrogram(u: f32, y: u32, layer: u32, textureHeight: u32) -> f32 {
+  let v = (f32(y) + 0.5) / f32(textureHeight);
+  return textureSampleLevel(spectrogramTextures, spectrogramSampler, vec2f(u, v), layer, 0.0).r;
+}
+
+fn columnAt(phase: f32, positionX: f32, width: u32) -> u32 {
+  return min(u32(max(positionX + phase, 0.0)), width - 1u);
 }
 
 fn sampleBandSpectrogram(
-  slot: u32,
+  u: f32,
   bandY: u32,
   bandHeight: u32,
   layer: u32,
@@ -275,7 +286,7 @@ fn sampleBandSpectrogram(
   );
   var value = 0.0;
   for (var row = firstRow; row < lastRow; row += 1u) {
-    value = max(value, sampleSpectrogram(slot, row, layer));
+    value = max(value, sampleSpectrogram(u, row, layer, textureHeight));
   }
   return value;
 }
@@ -285,13 +296,12 @@ fn main(@location(0) uv: vec2f, @builtin(position) position: vec4f) -> @location
   let dimensions = textureDimensions(spectrogramTextures);
   let width = dimensions.x;
   let textureHeight = dimensions.y;
-  let x = min(u32(position.x), width - 1u);
   let y = min(u32(position.y), textureHeight - 1u);
-  let layer0Slot = slotForScreenX(drawParams.ringSlots.x, x, width);
-  let layer1Slot = slotForScreenX(drawParams.ringSlots.y, x, width);
-  let referenceSlot = slotForScreenX(drawParams.ringSlots.z, x, width);
-  let targetSlot = slotForScreenX(drawParams.ringSlots.w, x, width);
-  let lineColumn = lineColumns[x];
+  let phases = drawParams.columnPhases;
+  let referenceX = columnAt(phases.z, position.x, width);
+  let targetX = columnAt(phases.w, position.x, width);
+  let referenceSlot = slotForScreenX(drawParams.ringSlots.z, referenceX, width);
+  let targetSlot = slotForScreenX(drawParams.ringSlots.w, targetX, width);
 
   let stacked = drawParams.visibility.x != 0u && drawParams.visibility.y != 0u;
   let laneGap = min(u32(drawParams.laneLayout.x), textureHeight);
@@ -322,7 +332,12 @@ fn main(@location(0) uv: vec2f, @builtin(position) position: vec4f) -> @location
   let recordingSpectrumShown = recordingShown && laneVisible != 0u;
   if (laneVisible != 0u) {
     let intensity = sampleBandSpectrogram(
-      select(layer0Slot, layer1Slot, recordingShown),
+      ringU(
+        select(drawParams.ringSlots.x, drawParams.ringSlots.y, recordingShown),
+        select(phases.x, phases.y, recordingShown),
+        position.x,
+        f32(width),
+      ),
       bandY,
       bandHeight,
       select(0u, 1u, recordingShown),
@@ -333,37 +348,39 @@ fn main(@location(0) uv: vec2f, @builtin(position) position: vec4f) -> @location
 
   let referenceLineWidthCents = drawParams.lineWidths.y;
   let targetLineWidthCents = drawParams.lineWidths.x;
-  let bandPoint = vec2f(position.x, position.y - f32(bandTop));
+  let bandPointY = position.y - f32(bandTop);
+  let referencePoint = vec2f(position.x + phases.z, bandPointY);
+  let targetPoint = vec2f(position.x + phases.w, bandPointY);
   let bandPixelHeight = f32(bandHeight);
 
   var referenceMask = 0.0;
   let referenceVisible =
     !recordingSpectrumShown && drawParams.visibility.z != 0u &&
     spanReachesPixel(
-      lineColumn.xy,
-      bandPoint.y,
+      lineColumns[referenceX].xy,
+      bandPointY,
       bandPixelHeight,
       maskReachPixels(referenceLineWidthCents, bandPixelHeight),
     );
   if (referenceVisible) {
     let referenceFrequency = referenceLine[referenceSlot];
     var referencePrev = 0.0;
-    if (x > 0u) {
+    if (referenceX > 0u) {
       referencePrev = referenceLine[
-        slotForScreenX(drawParams.ringSlots.z, x - 1u, width)
+        slotForScreenX(drawParams.ringSlots.z, referenceX - 1u, width)
       ];
     }
     var referenceNext = 0.0;
-    if (x + 1u < width) {
+    if (referenceX + 1u < width) {
       referenceNext = referenceLine[
-        slotForScreenX(drawParams.ringSlots.z, x + 1u, width)
+        slotForScreenX(drawParams.ringSlots.z, referenceX + 1u, width)
       ];
     }
     referenceMask = lineMaskAtPixel(
-      bandPoint,
+      referencePoint,
       width,
       bandPixelHeight,
-      x,
+      referenceX,
       referenceFrequency,
       referencePrev,
       referenceNext,
@@ -379,28 +396,33 @@ fn main(@location(0) uv: vec2f, @builtin(position) position: vec4f) -> @location
     laneVisible != 0u,
   );
   let targetVisible = !recordingSpectrumShown && drawParams.visibility.w != 0u &&
-    spanReachesPixel(lineColumn.zw, bandPoint.y, bandPixelHeight, targetReachPixels);
+    spanReachesPixel(
+      lineColumns[targetX].zw,
+      bandPointY,
+      bandPixelHeight,
+      targetReachPixels,
+    );
   var targetFrequency = 0.0;
   if (targetVisible) {
     targetFrequency = targetLine[targetSlot];
     var targetPrev = 0.0;
-    if (x > 0u) {
+    if (targetX > 0u) {
       targetPrev = targetLine[
-        slotForScreenX(drawParams.ringSlots.w, x - 1u, width)
+        slotForScreenX(drawParams.ringSlots.w, targetX - 1u, width)
       ];
     }
     var targetNext = 0.0;
-    if (x + 1u < width) {
+    if (targetX + 1u < width) {
       targetNext = targetLine[
-        slotForScreenX(drawParams.ringSlots.w, x + 1u, width)
+        slotForScreenX(drawParams.ringSlots.w, targetX + 1u, width)
       ];
     }
     if (laneVisible != 0u) {
       let distance = lineDistanceAtPixel(
-        bandPoint,
+        targetPoint,
         width,
         bandPixelHeight,
-        x,
+        targetX,
         targetFrequency,
         targetPrev,
         targetNext,
@@ -413,10 +435,10 @@ fn main(@location(0) uv: vec2f, @builtin(position) position: vec4f) -> @location
       );
     } else {
       targetMask = lineMaskAtPixel(
-        bandPoint,
+        targetPoint,
         width,
         bandPixelHeight,
-        x,
+        targetX,
         targetFrequency,
         targetPrev,
         targetNext,

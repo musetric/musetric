@@ -82,10 +82,7 @@ const encodeRenderCommand =
       ctx: { plans, runtime, work },
       markers: computeMarkers,
     });
-    runtime.draw.run(
-      encoder,
-      mapTrackKeys((key) => plans[key].baseSlot),
-    );
+    runtime.draw.run(encoder, plans);
     timer.resolve(encoder);
     return encoder.finish();
   };
@@ -187,7 +184,6 @@ export const createSpectrogramProcessor = (
   const residents = createTrackResidents();
   let reusableColumns: boolean[] = [];
   let lastConfig: SpectrogramRuntime['config'] | undefined = undefined;
-  let lastBaseSlots: Record<TrackKey, number> | undefined = undefined;
   let lastRuntime: SpectrogramRuntime | undefined = undefined;
   let lastPlans: Record<TrackKey, TrackRenderPlan> | undefined = undefined;
   let lastWork: Record<TrackKey, SpectrogramLaneWork> | undefined = undefined;
@@ -238,7 +234,7 @@ export const createSpectrogramProcessor = (
       if (
         !onMetrics &&
         !configChanged &&
-        isRenderNoop(plans, lastBaseSlots) &&
+        isRenderNoop(plans, lastPlans) &&
         !hasPendingPitch(runtime, work)
       ) {
         return { ok: true };
@@ -255,7 +251,6 @@ export const createSpectrogramProcessor = (
       await submitCommand(command);
       commitResidentPlans(residents, samples, plans, work);
       lastConfig = runtime.config;
-      lastBaseSlots = mapTrackKeys((key) => plans[key].baseSlot);
       lastRuntime = runtime;
       lastPlans = plans;
       lastWork = work;

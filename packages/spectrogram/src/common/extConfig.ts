@@ -23,15 +23,22 @@ export type ExtSpectrogramConfig = SpectrogramConfig & {
   columnStep: number;
 };
 
-export const computeBaseColumn = (
+export type ColumnPosition = {
+  baseColumn: number;
+  columnPhase: number;
+};
+
+export const computeColumnPosition = (
   config: ExtSpectrogramConfig,
   trackProgress: number,
   sampleLength: number,
-): number => {
+): ColumnPosition => {
   const beforePlayhead =
     config.visibleTime * config.playheadRatio * config.sampleRate;
   const anchor = trackProgress * sampleLength - beforePlayhead;
-  return Math.round(anchor / config.columnStep);
+  const position = anchor / config.columnStep;
+  const baseColumn = Math.round(position);
+  return { baseColumn, columnPhase: position - baseColumn };
 };
 
 export const windowStartForColumn = (
