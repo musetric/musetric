@@ -10,6 +10,7 @@ import {
   type EngineAudioSession,
   type NativePhone,
 } from '../audioSession/engineAudioSession.js';
+import { watchRoute } from '../common/routeWatch.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type VoiceLevelState } from '../state.js';
@@ -140,32 +141,20 @@ export const createEngineVoiceLevel = (
       if (store.get().voiceLevel.refused) {
         throw new Error(refused);
       }
-      const input = inputOf(store.get());
-      const inputKey = inputKeyOf(input);
-      const inputId = input?.deviceId;
       let changed = false;
       const routeChanged = () => changed;
-      const unwatchInput = store.subscribe(
-        (state) => inputOf(state)?.deviceId,
-        () => {
-          changed = true;
-        },
-      );
-      const unwatchOutput = store.subscribe(
-        (state) => {
-          const output = resolveAudioOutputDevice(state.audioDevices, {
-            explicitDeviceId: state.audioOutputDeviceId,
-          });
-          return output?.deviceId;
-        },
-        () => {
-          changed = true;
-        },
-      );
-      const unwatch = () => {
-        unwatchInput();
-        unwatchOutput();
-      };
+      const unwatch = watchRoute(store, () => {
+        changed = true;
+      });
+      const audioDevices = await audioSession
+        .enumerateDevices()
+        .catch((error: unknown) => {
+          unwatch();
+          throw error;
+        });
+      const input = inputOf({ ...store.get(), audioDevices });
+      const inputKey = inputKeyOf(input);
+      const inputId = input?.deviceId;
       const microphone = await audioSession
         .openMicrophone({ deviceId: input?.deviceId })
         .catch((error: unknown) => {
