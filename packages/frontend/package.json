@@ -9,6 +9,7 @@
     "check:translations": "i18next-cli extract --config ./i18next.config.ts --ci --dry-run",
     "fix:translations": "i18next-cli extract --config ./i18next.config.ts",
     "check:ts": "tsc --build",
+    "test": "vitest run",
     "check:lint": "eslint . --cache --cache-strategy content",
     "fix:lint": "eslint . --fix --cache --cache-strategy content"
   },
@@ -52,6 +53,7 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plugin-mkcert": "catalog:",
+    "vitest": "catalog:",
     "zod": "catalog:",
     "zustand": "catalog:"
   }

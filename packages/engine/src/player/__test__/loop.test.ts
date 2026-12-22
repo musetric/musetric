@@ -56,6 +56,7 @@ const listenToPasses = (
     },
     outputClosed: () => undefined,
     outputBroke: () => undefined,
+    outputReady: () => undefined,
     recordingFlushed: () => undefined,
     mounted: () => undefined,
     measured: () => undefined,

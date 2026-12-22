@@ -36,12 +36,17 @@ describe.each([128, 512])(
       opened = undefined;
     });
 
-    const playOverStand = async (standMs: number, shiftSeconds: number) => {
+    const playOverStand = async (
+      standMs: number,
+      shiftSeconds: number,
+      outputBreakMs?: number,
+    ) => {
       const stage = await createCursorStage({
         engine: 'browser',
         latencyFrames,
         burstFrames,
         tempo: 1,
+        outputBreakMs,
       });
       opened = stage;
       await stage.settle(stage.player.play());
@@ -98,6 +103,74 @@ describe.each([128, 512])(
         cursor: withSound,
         spectrogram: withSound,
       });
+    });
+
+    it('continues through a short stand that is not an output break', async () => {
+      const stage = await createCursorStage({
+        engine: 'browser',
+        latencyFrames,
+        burstFrames,
+        tempo: 1,
+        outputBreakMs: 40,
+      });
+      opened = stage;
+      await stage.settle(stage.player.play());
+      await stage.run(1000);
+      const before = readLast(stage.cursor).frameIndex;
+      stage.standOutput(20);
+      await stage.run(600);
+      expect(stage.playing()).toBe(true);
+      expect(readLast(stage.cursor).frameIndex).toBeGreaterThan(before);
+    });
+
+    it('plays again after Stop during a stand', async () => {
+      const stage = await createCursorStage({
+        engine: 'browser',
+        latencyFrames,
+        burstFrames,
+        tempo: 1,
+        outputBreakMs: 40,
+      });
+      opened = stage;
+      await stage.settle(stage.player.play());
+      await stage.run(1000);
+      stage.standOutput(1400);
+      await stage.run(100);
+      await stage.settle(stage.player.stop());
+      const held = readLast(stage.cursor).frameIndex;
+      await stage.settle(stage.player.play());
+      stage.player.unmute();
+      await stage.run(800);
+      expect(stage.playing()).toBe(true);
+      expect(readLast(stage.cursor).frameIndex).toBeGreaterThan(held);
+    });
+
+    it('does not run ahead and back when a broken output is muted and its messages are late', async () => {
+      const stage = await createCursorStage({
+        engine: 'browser',
+        latencyFrames,
+        burstFrames,
+        tempo: 1,
+        outputBreakMs: 40,
+      });
+      opened = stage;
+      await stage.settle(stage.player.play());
+      await stage.run(1000);
+      stage.delayAnswers(300);
+      const standAt = stage.now();
+      stage.standOutput(1400);
+      await stage.run(1900);
+      const sound = stage.soundFrames();
+      const during = stage.cursor.filter((at) => at.atMs >= standAt);
+      expect(readFarthestBack(during)).toBe(0);
+      await stage.run(200);
+      expect(stage.soundFrames()).toBe(sound);
+      stage.player.unmute();
+      await stage.run(800);
+      expect(stage.soundFrames()).toBeGreaterThan(sound);
+      expect(
+        readFarthestBack(stage.cursor.filter((at) => at.atMs >= standAt)),
+      ).toBe(0);
     });
   },
 );

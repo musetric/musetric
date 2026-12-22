@@ -132,6 +132,7 @@ describe('the player at a break of its output', () => {
       outputBroke: (message) => {
         breaks.push(message.sinceMs);
       },
+      outputReady: () => undefined,
       recordingFlushed: () => undefined,
       measured: () => undefined,
       setPlaying: () => undefined,

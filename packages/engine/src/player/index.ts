@@ -135,6 +135,9 @@ export const createEnginePlayer = (
   };
 
   const bootPlayback = async (): Promise<boolean> => {
+    store.update((state) => {
+      state.outputStanding = false;
+    });
     const ports = await options.connect();
     const audioThread = await options.openAudioThread();
     enginePlayback = createEnginePlayback({

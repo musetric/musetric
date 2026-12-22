@@ -318,6 +318,11 @@ export const createEngine = (): Engine => {
       },
       onSoundGap: (gap) => {
         spectrogram.port.methods.followGap(gap);
+        if (parts.kind === 'browser') {
+          store.update((state) => {
+            state.outputStanding = gap.offsetAfter === undefined;
+          });
+        }
       },
       rebuildOutput: async () => {
         const previous = context;
@@ -354,7 +359,6 @@ export const createEngine = (): Engine => {
       ]);
     },
   };
-
   captured.previewInto(ref.project.previewLiveTake);
 
   stopWhenHalted({

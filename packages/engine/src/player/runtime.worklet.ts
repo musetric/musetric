@@ -61,6 +61,7 @@ export const createPlayerRuntime = (
   let stream: RecordingStream | undefined = undefined;
   let sounding = false;
   let lost = false;
+  let outputCheck: number | undefined = undefined;
 
   const takeOutput = () => {
     if (lost) {
@@ -265,6 +266,9 @@ export const createPlayerRuntime = (
     unmute: () => {
       takeOutput();
     },
+    confirmOutput: (message) => {
+      outputCheck = message.sequence;
+    },
     measure: (message) => {
       options.measure?.(message);
     },
@@ -285,17 +289,19 @@ export const createPlayerRuntime = (
         port.methods.outputBroke({ sinceMs: brokeAtMs });
       }
       const channels = core.input(inputs[0], frameCount);
-      const rolling = core.begin(
-        options.getCurrentFrame(),
-        frameCount,
-        channels,
-      );
+      const outputFrame = options.getCurrentFrame();
+      const rolling = core.begin(outputFrame, frameCount, channels);
       post();
       sounding = rolling;
       if (rolling) {
         core.end();
         core.play(outputs, frameCount);
         post();
+        if (outputCheck !== undefined && !lost) {
+          // eslint-disable-next-line musetric/no-audio-thread-allocations -- once per requested confirmation after an output stand
+          port.methods.outputReady({ sequence: outputCheck, outputFrame });
+          outputCheck = undefined;
+        }
       }
     },
   };

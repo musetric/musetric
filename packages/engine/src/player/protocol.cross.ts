@@ -42,6 +42,7 @@ type BrowserCommandMethods = {
       EngineLatency & { notificationPort: MessagePort },
   ) => void;
   unmute: () => void;
+  confirmOutput: (message: { sequence: number }) => void;
   measure: (message: { fault?: EngineFault }) => void;
 };
 
@@ -54,6 +55,7 @@ export type PlayerOutboundMethods = Omit<
 type BrowserEventMethods = {
   booted: () => void;
   outputBroke: (message: { sinceMs: number }) => void;
+  outputReady: (message: { sequence: number; outputFrame: number }) => void;
   recordingFlushed: (message: { sequence: number }) => void;
   measured: (message: Omit<EngineMeasured, 'outputGainDb'>) => void;
 };
@@ -80,6 +82,7 @@ export const playerChannel = createSyncMessageChannel<
       'failed',
       'outputClosed',
       'outputBroke',
+      'outputReady',
       'measured',
     ],
   },
@@ -103,6 +106,7 @@ export const playerChannel = createSyncMessageChannel<
       'flushRecording',
       'moveRun',
       'unmute',
+      'confirmOutput',
       'measure',
     ],
     transfers: {

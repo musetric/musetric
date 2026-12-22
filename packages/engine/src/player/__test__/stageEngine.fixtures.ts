@@ -69,6 +69,7 @@ export type CreateStageEngineOptions = {
   outputClock: NativeOutputClock;
   frameCount: number;
   getCurrentFrame: () => number;
+  outputBreakMs?: number;
 };
 
 const createBrowserEngine = async (
@@ -88,6 +89,7 @@ const createBrowserEngine = async (
   return Promise.resolve({
     thread: {
       sampleRate: rate,
+      outputBreakMs: options.outputBreakMs,
       port: control.port1,
       createChannel: () => threads.link('audio', 'page'),
       stretchModule: new WebAssembly.Module(readFileSync(stretchPath)),

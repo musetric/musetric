@@ -6,6 +6,7 @@ export type MediaState = {
   durationMs: number;
   positionMs: number;
   playing: boolean;
+  stalled?: boolean;
   recording: boolean;
   speed: number;
 };

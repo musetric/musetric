@@ -241,6 +241,11 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
       unmute: () => {
         fail('The native engine mutes nothing at a break of its output');
       },
+      confirmOutput: () => {
+        fail(
+          'The native engine reports its output without a browser confirmation',
+        );
+      },
       measure: (message) => {
         bridge
           .measure(undefined, message.fault !== undefined)
