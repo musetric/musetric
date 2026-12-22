@@ -7,7 +7,9 @@ use axum::{
     body::Body,
     http::{
         HeaderMap, HeaderValue, StatusCode,
-        header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE},
+        header::{
+            CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, IF_NONE_MATCH, IF_RANGE,
+        },
     },
     response::Response,
 };
@@ -45,6 +47,23 @@ pub(crate) async fn send_cached(
     request: &HeaderMap,
     blob: CachedBlob,
 ) -> Result<Response<Body>, Failure> {
+    send_with_policy(storage, request, blob, false).await
+}
+
+pub(crate) async fn send_recording_piece(
+    storage: &Storage,
+    request: &HeaderMap,
+    blob: CachedBlob,
+) -> Result<Response<Body>, Failure> {
+    send_with_policy(storage, request, blob, true).await
+}
+
+async fn send_with_policy(
+    storage: &Storage,
+    request: &HeaderMap,
+    blob: CachedBlob,
+    recording: bool,
+) -> Result<Response<Body>, Failure> {
     let path = blob_path(&storage.blobs_path, &blob.blob_id);
     let stat = metadata(&path)
         .await
@@ -56,13 +75,25 @@ pub(crate) async fn send_cached(
     let file = CachedFile {
         filename: Some(blob.filename),
         content_type: blob.content_type,
-        cache_control: DOWNLOAD_CACHE,
+        cache_control: if recording { NO_STORE } else { DOWNLOAD_CACHE },
         size,
         modified,
     };
-    let headers = CachedHeaders::create(&file).map_err(Failure::failed)?;
-    if headers.is_not_modified(request) {
+    let mut headers = CachedHeaders::create(&file).map_err(Failure::failed)?;
+    if recording {
+        headers = headers.without_validators();
+        if request
+            .get(IF_NONE_MATCH)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.trim() == "*")
+        {
+            return Ok(headers.respond_not_modified());
+        }
+    } else if headers.is_not_modified(request) {
         return Ok(headers.respond_not_modified());
+    }
+    if recording && request.contains_key(IF_RANGE) {
+        return Ok(headers.respond(size, open_stream(&path).await?));
     }
     match parse(request, size) {
         ByteRange::Full => Ok(headers.respond(size, open_stream(&path).await?)),
@@ -149,4 +180,100 @@ fn unsatisfiable(size: u64) -> Result<Response<Body>, Failure> {
     *response.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
     response.headers_mut().insert(CONTENT_RANGE, range);
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{
+        HeaderMap, HeaderValue, StatusCode,
+        header::{
+            CACHE_CONTROL, CONTENT_RANGE, ETAG, IF_NONE_MATCH, IF_RANGE, LAST_MODIFIED, RANGE,
+        },
+    };
+    use http_body_util::BodyExt;
+
+    use super::{CachedBlob, send_cached, send_recording_piece};
+    use crate::test_workspace::Workspace;
+
+    fn blob() -> CachedBlob {
+        CachedBlob {
+            blob_id: "fixture-blob".to_owned(),
+            filename: "fixture.wav".to_owned(),
+            content_type: "audio/wav".to_owned(),
+            missing_message: "missing".to_owned(),
+        }
+    }
+
+    #[tokio::test]
+    async fn recording_ranges_do_not_reuse_unverified_validators() {
+        let workspace = Workspace::new();
+        workspace.add_blob("fixture-blob", "abcdefghij");
+        let storage = workspace.create_storage();
+        let mut request = HeaderMap::new();
+        request.insert(RANGE, HeaderValue::from_static("bytes=2-5"));
+        let partial = send_recording_piece(&storage, &request, blob())
+            .await
+            .unwrap();
+        assert_eq!(partial.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(partial.headers()[CONTENT_RANGE], "bytes 2-5/10");
+        assert_eq!(partial.headers()[CACHE_CONTROL], "no-store");
+        assert!(!partial.headers().contains_key(ETAG));
+        assert!(!partial.headers().contains_key(LAST_MODIFIED));
+        assert_eq!(
+            partial.into_body().collect().await.unwrap().to_bytes(),
+            "cdef"
+        );
+
+        for validator in [
+            "\"different\"",
+            "W/\"weak\"",
+            "Wed, 21 Oct 2015 07:28:00 GMT",
+            "legacy-unquoted",
+        ] {
+            request.insert(IF_RANGE, HeaderValue::from_str(validator).unwrap());
+            request.insert(IF_NONE_MATCH, HeaderValue::from_static("legacy-unquoted"));
+            let full = send_recording_piece(&storage, &request, blob())
+                .await
+                .unwrap();
+            assert_eq!(full.status(), StatusCode::OK);
+            assert!(!full.headers().contains_key(CONTENT_RANGE));
+            assert_eq!(
+                full.into_body().collect().await.unwrap().to_bytes(),
+                "abcdefghij"
+            );
+        }
+        request.remove(IF_RANGE);
+        let legacy = send_recording_piece(&storage, &request, blob())
+            .await
+            .unwrap();
+        assert_eq!(legacy.status(), StatusCode::PARTIAL_CONTENT);
+        request.insert(IF_NONE_MATCH, HeaderValue::from_static("*"));
+        let wildcard = send_recording_piece(&storage, &request, blob())
+            .await
+            .unwrap();
+        assert_eq!(wildcard.status(), StatusCode::NOT_MODIFIED);
+        request.remove(IF_NONE_MATCH);
+        request.insert(RANGE, HeaderValue::from_static("bytes=100-101"));
+        assert_eq!(
+            send_recording_piece(&storage, &request, blob())
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::RANGE_NOT_SATISFIABLE
+        );
+    }
+
+    #[tokio::test]
+    async fn cached_stem_policy_is_unchanged() {
+        let workspace = Workspace::new();
+        workspace.add_blob("fixture-blob", "abcdefghij");
+        let storage = workspace.create_storage();
+        let mut request = HeaderMap::new();
+        request.insert(RANGE, HeaderValue::from_static("bytes=2-5"));
+        let response = send_cached(&storage, &request, blob()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(response.headers()[CONTENT_RANGE], "bytes 2-5/10");
+        assert_eq!(response.headers()[CACHE_CONTROL], "public, max-age=86400");
+        assert!(response.headers().contains_key(ETAG));
+    }
 }

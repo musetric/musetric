@@ -2,6 +2,7 @@ import { api } from '@musetric/api';
 import { requestWithAxios } from '@musetric/api/dom';
 import { type StemType } from '@musetric/audio/es';
 import axios from 'axios';
+import { getRecordingRange } from './recordingRange.worker.js';
 
 type ByteRange = {
   from: number;
@@ -54,7 +55,8 @@ export const getMasterAudioRange = async (
   return bytes;
 };
 
-export type RecordingPieceRange = ByteRange & {
+export type RecordingPieceRange = Omit<ByteRange, 'to'> & {
+  to: number;
   projectId: number;
   recordingId: number;
   blobId: string;
@@ -64,9 +66,8 @@ export const getRecordingPieceRange = async (
   range: RecordingPieceRange,
 ): Promise<Uint8Array<ArrayBuffer> | undefined> => {
   const { projectId, recordingId, blobId } = range;
-  return await getRange(
+  return await getRecordingRange(
     api.audio.recordingPiece.base.endpoint({ projectId, recordingId, blobId }),
-    `The piece ${blobId} of recording ${recordingId}`,
     range,
   );
 };

@@ -12,7 +12,10 @@ use musetric_db::{MASTER_TYPES, MasterType};
 use serde_json::json;
 
 use crate::{
-    blob_response::{CachedBlob, StoredBlob, send_cached, send_generated, send_stored},
+    blob_response::{
+        CachedBlob, StoredBlob, send_cached, send_generated,
+        send_recording_piece as send_piece_blob, send_stored,
+    },
     failure::{Failure, finish, invalid_number, invalid_option},
     recording::{Sounding, holds_piece, read_sounding, read_wave_blob},
     routes::{
@@ -248,7 +251,7 @@ async fn send_recording_piece(
         filename: PIECE_FILENAME.to_owned(),
         content_type: wav::CONTENT_TYPE.to_owned(),
     };
-    send_cached(storage, request, blob).await
+    send_piece_blob(storage, request, blob).await
 }
 
 async fn send_recording_wave(

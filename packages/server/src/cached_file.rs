@@ -66,6 +66,12 @@ impl CachedHeaders {
             .is_some_and(|value| value.split(',').any(|tag| clear_tag(tag) == self.etag))
     }
 
+    pub(crate) fn without_validators(mut self) -> Self {
+        self.headers.remove(ETAG);
+        self.headers.remove(LAST_MODIFIED);
+        self
+    }
+
     pub(crate) fn respond_not_modified(self) -> Response<Body> {
         let mut response = Response::new(Body::empty());
         *response.status_mut() = StatusCode::NOT_MODIFIED;
