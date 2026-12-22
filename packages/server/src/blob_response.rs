@@ -211,16 +211,16 @@ mod tests {
         let storage = workspace.create_storage();
         let mut request = HeaderMap::new();
         request.insert(RANGE, HeaderValue::from_static("bytes=2-5"));
-        let response = send_recording_piece(&storage, &request, blob())
+        let partial = send_recording_piece(&storage, &request, blob())
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
-        assert_eq!(response.headers()[CONTENT_RANGE], "bytes 2-5/10");
-        assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
-        assert!(!response.headers().contains_key(ETAG));
-        assert!(!response.headers().contains_key(LAST_MODIFIED));
+        assert_eq!(partial.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(partial.headers()[CONTENT_RANGE], "bytes 2-5/10");
+        assert_eq!(partial.headers()[CACHE_CONTROL], "no-store");
+        assert!(!partial.headers().contains_key(ETAG));
+        assert!(!partial.headers().contains_key(LAST_MODIFIED));
         assert_eq!(
-            response.into_body().collect().await.unwrap().to_bytes(),
+            partial.into_body().collect().await.unwrap().to_bytes(),
             "cdef"
         );
 
@@ -232,26 +232,26 @@ mod tests {
         ] {
             request.insert(IF_RANGE, HeaderValue::from_str(validator).unwrap());
             request.insert(IF_NONE_MATCH, HeaderValue::from_static("legacy-unquoted"));
-            let response = send_recording_piece(&storage, &request, blob())
+            let full = send_recording_piece(&storage, &request, blob())
                 .await
                 .unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            assert!(!response.headers().contains_key(CONTENT_RANGE));
+            assert_eq!(full.status(), StatusCode::OK);
+            assert!(!full.headers().contains_key(CONTENT_RANGE));
             assert_eq!(
-                response.into_body().collect().await.unwrap().to_bytes(),
+                full.into_body().collect().await.unwrap().to_bytes(),
                 "abcdefghij"
             );
         }
         request.remove(IF_RANGE);
-        let response = send_recording_piece(&storage, &request, blob())
+        let legacy = send_recording_piece(&storage, &request, blob())
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(legacy.status(), StatusCode::PARTIAL_CONTENT);
         request.insert(IF_NONE_MATCH, HeaderValue::from_static("*"));
-        let response = send_recording_piece(&storage, &request, blob())
+        let wildcard = send_recording_piece(&storage, &request, blob())
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(wildcard.status(), StatusCode::NOT_MODIFIED);
         request.remove(IF_NONE_MATCH);
         request.insert(RANGE, HeaderValue::from_static("bytes=100-101"));
         assert_eq!(
