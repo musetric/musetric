@@ -80,6 +80,7 @@ export const createSpectrogramRuntime = async (
   let trackProgress = 0;
   let frameCount = 0;
   let playing = false;
+  let mounted = false;
   let rendering = false;
   const viewWindow = createViewWindowState();
   const viewJump = createViewJump();
@@ -210,7 +211,7 @@ export const createSpectrogramRuntime = async (
     fillLoop.start();
   };
   const retryWake = createRetryWake({
-    playing: () => playing,
+    canRender: () => mounted && !playing,
     nextRetryAt: recording.nextRetryAt,
     render: renderPaused,
   });
@@ -241,12 +242,8 @@ export const createSpectrogramRuntime = async (
       }
     },
     pageFailed: (message) => {
-      if (
-        recording.fail(message.key, message.index, message.requestId) &&
-        !playing
-      ) {
-        renderPaused();
-        retryWake.schedule();
+      if (recording.fail(message.key, message.index, message.requestId)) {
+        retryWake.failed();
       }
     },
     unmount: async () => {
@@ -281,6 +278,7 @@ export const createSpectrogramRuntime = async (
       playhead.connect(message.playheadPort);
     },
     mount: async (message) => {
+      mounted = true;
       awakeThread.setActive(true);
       try {
         trackProgress = message.trackProgress;
@@ -295,12 +293,14 @@ export const createSpectrogramRuntime = async (
         } else if (processor.hasPendingWork()) {
           fillLoop.start();
         }
+        retryWake.schedule();
       } catch (error) {
         console.error('Failed to render spectrogram', error);
         setStatus('error');
       }
     },
     unmount: () => {
+      mounted = false;
       retryWake.cancel();
       awakeThread.setActive(false);
       renderLoop.stop();

@@ -8,7 +8,7 @@ it('wakes the stopped renderer once at the retry deadline and cancels on play', 
   let playing = false;
   const render = vi.fn();
   const wake = createRetryWake({
-    playing: () => playing,
+    canRender: () => !playing,
     nextRetryAt: () => 2000,
     render,
   });
@@ -23,5 +23,23 @@ it('wakes the stopped renderer once at the retry deadline and cancels on play', 
   playing = true;
   wake.cancel();
   vi.runAllTimers();
+  expect(render).toHaveBeenCalledOnce();
+});
+
+it('ignores a late failure while unmounted and wakes after remount', () => {
+  vi.useFakeTimers();
+  let mounted = false;
+  const render = vi.fn();
+  const wake = createRetryWake({
+    canRender: () => mounted,
+    nextRetryAt: () => 2000,
+    render,
+  });
+  wake.failed();
+  vi.advanceTimersByTime(1000);
+  expect(render).not.toHaveBeenCalled();
+  mounted = true;
+  wake.schedule();
+  vi.advanceTimersByTime(1000);
   expect(render).toHaveBeenCalledOnce();
 });

@@ -1,5 +1,5 @@
 type RetryWakeOptions = {
-  playing: () => boolean;
+  canRender: () => boolean;
   nextRetryAt: (now: number) => number | undefined;
   render: () => void;
 };
@@ -10,21 +10,27 @@ export const createRetryWake = (options: RetryWakeOptions) => {
     clearTimeout(timer);
     timer = undefined;
   };
+  const schedule = () => {
+    cancel();
+    if (!options.canRender()) return;
+    const now = performance.now();
+    const at = options.nextRetryAt(now);
+    if (at === undefined) return;
+    timer = setTimeout(
+      () => {
+        timer = undefined;
+        if (options.canRender()) options.render();
+      },
+      Math.max(0, at - now),
+    );
+  };
   return {
     cancel,
-    schedule: () => {
-      cancel();
-      if (options.playing()) return;
-      const now = performance.now();
-      const at = options.nextRetryAt(now);
-      if (at === undefined) return;
-      timer = setTimeout(
-        () => {
-          timer = undefined;
-          if (!options.playing()) options.render();
-        },
-        Math.max(0, at - now),
-      );
+    schedule,
+    failed: () => {
+      if (!options.canRender()) return;
+      options.render();
+      schedule();
     },
   };
 };
