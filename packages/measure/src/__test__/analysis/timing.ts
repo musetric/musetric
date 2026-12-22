@@ -82,7 +82,12 @@ const matchBeats = (
 };
 
 type StopToSilence =
-  { ms: number; floorBelowDb: number } | { unmeasured: string };
+  | { ms: number; floorBelowDb: number }
+  | {
+      unmeasured: string;
+      reason:
+        'no-playing-capture' | 'short-tail' | 'level-unresolved' | 'no-silence';
+    };
 
 const findStopToSilence = (
   stop: NonNullable<TimingRun['stop']>,
@@ -110,11 +115,15 @@ const findStopToSilence = (
     .map((window) => window.rms);
   const tail = windows.filter((window) => window.epochMs >= stopEpochMs);
   if (playing.length === 0) {
-    return { unmeasured: 'nothing captured before Stop' };
+    return {
+      unmeasured: 'nothing captured before Stop',
+      reason: 'no-playing-capture',
+    };
   }
   if (tail.length * stopWindowMs < tailMs) {
     return {
       unmeasured: `a tail of ${tail.length * stopWindowMs} ms after Stop, under ${tailMs} ms`,
+      reason: 'short-tail',
     };
   }
   const floor = getMedian(
@@ -124,6 +133,7 @@ const findStopToSilence = (
   if (Number.isNaN(floorBelowDb) || floorBelowDb < floorBelowPlayingDb) {
     return {
       unmeasured: `the floor ${floorBelowDb.toFixed(1)} dB below playing, under ${floorBelowPlayingDb} dB`,
+      reason: 'level-unresolved',
     };
   }
   const silence = floor * 10 ** (silenceAboveFloorDb / 20);
@@ -134,7 +144,10 @@ const findStopToSilence = (
       tail.slice(index, index + hold).every((held) => held.rms <= silence),
   );
   return first < 0
-    ? { unmeasured: `never within ${silenceAboveFloorDb} dB of the floor` }
+    ? {
+        unmeasured: `never within ${silenceAboveFloorDb} dB of the floor`,
+        reason: 'no-silence',
+      }
     : { ms: tail[first].epochMs - stopEpochMs, floorBelowDb };
 };
 

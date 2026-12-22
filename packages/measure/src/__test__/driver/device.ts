@@ -10,6 +10,7 @@ export type DeviceKind = 'android' | 'chrome' | 'desktop' | 'mac' | 'iphone';
 export type MeasureDevice = {
   kind: DeviceKind;
   serial?: string;
+  packageId?: string;
   port: number;
   projectId?: number;
 };
@@ -22,7 +23,11 @@ const runAdb = (device: MeasureDevice, args: string[]) =>
   ).trim();
 
 const forwardAndroid = (device: MeasureDevice) => {
-  const pid = runAdb(device, ['shell', 'pidof', androidPackage]);
+  const pid = runAdb(device, [
+    'shell',
+    'pidof',
+    device.packageId ?? androidPackage,
+  ]);
   if (pid === '') {
     throw new Error('Musetric is not running on the phone');
   }

@@ -23,6 +23,14 @@ const messageSchema = z.object({
   error: z.object({ message: z.string() }).optional(),
 });
 
+const parseMessage = (data: string) => {
+  try {
+    return messageSchema.parse(JSON.parse(data));
+  } catch {
+    return undefined;
+  }
+};
+
 const foundSchema = z.object({
   result: z.object({ objectId: z.string().optional() }),
 });
@@ -46,10 +54,20 @@ const openInspector = async (url: string): Promise<Inspector> => {
   let lastId = 0;
   let reason = 'The debugging connection of the page closed';
   socket.on('message', (data) => {
-    const message = messageSchema.parse(JSON.parse(String(data)));
+    const message = parseMessage(String(data));
+    if (!message) {
+      reason = 'The debugging connection sent an invalid message';
+      socket.close();
+      return;
+    }
     if (message.id === undefined) {
-      if (message.method !== undefined) {
-        listener?.receive(message.method, message.params);
+      try {
+        if (message.method !== undefined) {
+          listener?.receive(message.method, message.params);
+        }
+      } catch {
+        reason = 'The debugging connection sent an invalid message';
+        socket.close();
       }
       return;
     }

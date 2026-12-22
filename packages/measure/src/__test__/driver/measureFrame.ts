@@ -72,7 +72,12 @@ const adb = async (device: MeasureDevice, args: string[]) => {
 
 const readWebViewTop = async (device: MeasureDevice) => {
   const hierarchy = String(
-    await adb(device, ['shell', 'dumpsys', 'activity', androidPackage]),
+    await adb(device, [
+      'shell',
+      'dumpsys',
+      'activity',
+      device.packageId ?? androidPackage,
+    ]),
   );
   const top = webViewPattern.exec(hierarchy)?.[1];
   if (top === undefined) {

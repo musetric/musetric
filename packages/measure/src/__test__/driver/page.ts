@@ -14,6 +14,14 @@ import { type LinkEnds } from './link.js';
 const describe = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+const parsePageMessage = (text: string) => {
+  try {
+    return pageMessageSchema.safeParse(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
+};
+
 type Waiting = PromiseWithResolvers<string> & { parts: string[] };
 
 const createCalls = () => {
@@ -66,7 +74,11 @@ const linkPage = async (device: MeasureDevice) => {
   const events = new EventEmitter<PageEvents>();
   const ends: LinkEnds = {
     deliver: (text) => {
-      const parsed = pageMessageSchema.safeParse(JSON.parse(text));
+      const parsed = parsePageMessage(text);
+      if (!parsed) {
+        calls.fail('The page sent an invalid message');
+        return;
+      }
       if (!parsed.success) {
         calls.fail('The page sent a message this command does not know');
         return;
