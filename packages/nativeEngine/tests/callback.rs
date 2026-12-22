@@ -479,6 +479,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn page_stop_silences_native_callback_after_the_fade() {
+        let song = song();
+        for before in [99, 100, 101] {
+            let mut engine = open(RATE);
+            mount(&mut engine, &song);
+            play(&mut engine, 7.0, 3.0);
+            assert!(loud(&fill_bursts(&mut engine, before)));
+            let stop = [kind(PlayerCommandKind::Stop), 8.0, 3.0, 0.0];
+            engine.control.send_words(&stop).expect("the stop is sent");
+            let output = fill_bursts(&mut engine, 40);
+            let ten_ms = usize::try_from(RATE / 100).expect("ten milliseconds fit");
+            assert!(!loud(&output[ten_ms * CHANNELS..]));
+            assert!(!loud(&fill_bursts(&mut engine, 10)));
+            let mut posted = Vec::new();
+            assert!(!engine.events.read(&mut posted));
+            assert!(acked(&posted, 8.0), "the stop was not acked");
+        }
+    }
+
     fn last_ack(engine: &mut Engine) -> Vec<f64> {
         let mut posted = Vec::new();
         assert!(!engine.events.read(&mut posted));
