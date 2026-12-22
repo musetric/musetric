@@ -2,6 +2,7 @@ import {
   createMappedSource,
   type SpectrogramSource,
 } from '@musetric/spectrogram';
+import { nextNumber } from '@musetric/utils';
 import {
   pieceGain,
   toRecordingSegments,
@@ -88,6 +89,7 @@ const gainAndTaper =
 export type TakePagesRequest = {
   key: string;
   indices: number[];
+  requestId: number;
 };
 
 export type RecordingSource = {
@@ -96,7 +98,10 @@ export type RecordingSource = {
     key: string,
     index: number,
     samples: Float32Array,
+    requestId?: number,
   ) => SongRange | undefined;
+  fail: (key: string, index: number, requestId: number) => boolean;
+  nextRetryAt: (now: number) => number | undefined;
   writeLiveTake: (
     offset: number,
     samples: Float32Array,
@@ -117,6 +122,7 @@ type LiveTail = {
 
 export const createRecordingSource = (): RecordingSource => {
   const tracks = new Map<string, TrackPages>();
+  let lastRequestId = 0;
   let drawn: SpectrogramTake[] = [];
   let target: SpectrogramTakes = { takes: [] };
   let changed = false;
@@ -221,12 +227,21 @@ export const createRecordingSource = (): RecordingSource => {
       }
       keepTracks();
     },
-    put: (key, index, samples) => {
-      const range = tracks.get(key)?.put(index, samples);
+    put: (key, index, samples, requestId) => {
+      const range = tracks.get(key)?.put(index, samples, requestId);
       const take = findTake(drawn, key);
       return range && take
         ? toSongRange(take, range.frameIndex, range.frameCount)
         : undefined;
+    },
+    fail: (key, index, requestId) =>
+      tracks.get(key)?.fail(index, requestId) ?? false,
+    nextRetryAt: (now) => {
+      const times = [...tracks.values()].flatMap((pages) => {
+        const at = pages.nextRetryAt(now);
+        return at === undefined ? [] : [at];
+      });
+      return times.length > 0 ? Math.min(...times) : undefined;
     },
     writeLiveTake: (offset, samples) => {
       const take = liveTake();
@@ -266,7 +281,10 @@ export const createRecordingSource = (): RecordingSource => {
       [...tracks].flatMap((entry) => {
         const [key, pages] = entry;
         const indices = pages.takeWanted();
-        return indices.length > 0 ? [{ key, indices }] : [];
+        if (indices.length === 0) return [];
+        lastRequestId = nextNumber(lastRequestId);
+        pages.identifyRequests(indices, lastRequestId);
+        return [{ key, indices, requestId: lastRequestId }];
       }),
     sweep: () => {
       for (const pages of tracks.values()) {

@@ -16,6 +16,7 @@ import {
 } from './protocol.cross.js';
 import { createRecordingSource } from './recordingSource.worker.js';
 import { type RenderListener } from './renderHook.worker.js';
+import { createRetryWake } from './retryWake.worker.js';
 import {
   createTrackPages,
   toPlainSource,
@@ -79,6 +80,7 @@ export const createSpectrogramRuntime = async (
   let trackProgress = 0;
   let frameCount = 0;
   let playing = false;
+  let mounted = false;
   let rendering = false;
   const viewWindow = createViewWindowState();
   const viewJump = createViewJump();
@@ -208,9 +210,15 @@ export const createSpectrogramRuntime = async (
     renderRequest += 1;
     fillLoop.start();
   };
+  const retryWake = createRetryWake({
+    canRender: () => mounted && !playing,
+    nextRetryAt: recording.nextRetryAt,
+    render: renderPaused,
+  });
 
   dataPort.bindHandlers({
     mount: async (message) => {
+      retryWake.cancel();
       const pages = createTrackPages(message.lead);
       lead = { pages, source: toPlainSource(message.lead.frameCount, pages) };
       viewJump.forget();
@@ -219,20 +227,27 @@ export const createSpectrogramRuntime = async (
       await render();
     },
     putPage: (message) => {
-      const { key, index, samples } = message;
+      const { key, index, samples, requestId } = message;
       const trackKey = key === spectrogramLeadKey ? 'lead' : 'recording';
       const range =
         trackKey === 'lead'
           ? lead?.pages.put(index, samples)
-          : recording.put(key, index, samples);
+          : recording.put(key, index, samples, requestId);
       if (range) {
         processor.invalidateSamples([{ trackKey, ...range }]);
       }
       if (!playing) {
         renderPaused();
+        retryWake.schedule();
+      }
+    },
+    pageFailed: (message) => {
+      if (recording.fail(message.key, message.index, message.requestId)) {
+        retryWake.failed();
       }
     },
     unmount: async () => {
+      retryWake.cancel();
       lead = undefined;
       viewJump.forget();
       recording.clear();
@@ -243,6 +258,7 @@ export const createSpectrogramRuntime = async (
       recording.setTakes(message);
       if (!playing) {
         renderPaused();
+        retryWake.schedule();
       }
     },
     writeLiveTake: (message) => {
@@ -262,6 +278,7 @@ export const createSpectrogramRuntime = async (
       playhead.connect(message.playheadPort);
     },
     mount: async (message) => {
+      mounted = true;
       awakeThread.setActive(true);
       try {
         trackProgress = message.trackProgress;
@@ -276,12 +293,15 @@ export const createSpectrogramRuntime = async (
         } else if (processor.hasPendingWork()) {
           fillLoop.start();
         }
+        retryWake.schedule();
       } catch (error) {
         console.error('Failed to render spectrogram', error);
         setStatus('error');
       }
     },
     unmount: () => {
+      mounted = false;
+      retryWake.cancel();
       awakeThread.setActive(false);
       renderLoop.stop();
       fillLoop.stop();
@@ -310,11 +330,13 @@ export const createSpectrogramRuntime = async (
     setPlaying: (message) => {
       playing = message.playing;
       if (playing) {
+        retryWake.cancel();
         renderLoop.start();
         return;
       }
       renderLoop.stop();
       renderPaused();
+      retryWake.schedule();
     },
     awaitStop: playhead.awaitStop,
     followGap: playhead.followGap,

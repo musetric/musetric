@@ -12,6 +12,7 @@ import {
 } from '../spectrogram/protocol.cross.js';
 import { type LivePreview } from './livePreview.worker.js';
 import { createPageReads, type PageReads } from './pageReads.worker.js';
+import { readSpectrogramTakePages } from './spectrogramTakeReads.worker.js';
 import {
   createStemPageReaders,
   type StemPageReaders,
@@ -212,35 +213,33 @@ export const createProjectAudio = (
 
   spectrogramPort.bindHandlers({
     requestPages: (message) => {
-      const { key, indices } = message;
+      const { key, indices, requestId } = message;
       if (key === spectrogramLeadKey) {
         pageReads?.requestLeadPages(indices);
         return;
       }
       const source = spectrogramSources.find((item) => item.key === key);
       if (!source || !mounted) {
+        if (mounted && requestId !== undefined) {
+          for (const index of indices) {
+            spectrogramPort.methods.pageFailed({ key, index, requestId });
+          }
+        }
         return;
       }
-      const { signal } = mounted;
-      for (const index of indices) {
-        source
-          .read(index, signal)
-          .then((page) => {
-            if (!page.samples) {
-              throw new Error(`The page ${String(index)} of ${key} is empty`);
-            }
-            spectrogramPort.methods.putPage({
-              key,
-              index,
-              samples: page.samples,
-            });
-          })
-          .catch((error: unknown) => {
-            if (!signal.aborted) {
-              console.error('Failed to read a page of a take', error);
-            }
-          });
-      }
+      const current = mounted;
+      const { signal } = current;
+      readSpectrogramTakePages({
+        key,
+        indices,
+        requestId,
+        source,
+        signal,
+        isCurrentProject: () => mounted === current,
+        isCurrentSource: () => spectrogramSources.includes(source),
+        put: spectrogramPort.methods.putPage,
+        failed: spectrogramPort.methods.pageFailed,
+      });
     },
   });
 
