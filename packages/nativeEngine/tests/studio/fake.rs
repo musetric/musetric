@@ -316,6 +316,19 @@ pub(crate) fn move_the_output_by<const N: usize>(code: NonZeroI32, device: i64) 
     thread::sleep(Duration::from_millis(100));
 }
 
+pub(crate) fn wait_for_the_microphone_to_follow_the_output<const N: usize>(studio: &Studio<N>) {
+    for _ in 0..2 {
+        let newest = nanos_at(STAGE[N].written_frames() + OUTPUT_LAG);
+        wait_for("a newer clock", || {
+            held(&studio.page.clock).filter(|clock| clock.nanos > newest)
+        });
+        let looks = STAGE[N].looks.load(SeqCst);
+        wait_for("the microphone to read the clock", || {
+            (STAGE[N].looks.load(SeqCst) >= looks + 2).then_some(())
+        });
+    }
+}
+
 pub(crate) fn wait_for<T>(what: &str, find: impl Fn() -> Option<T>) -> T {
     let deadline = Instant::now() + Duration::from_secs(10);
     wait_while(what, || Instant::now() < deadline, find)
