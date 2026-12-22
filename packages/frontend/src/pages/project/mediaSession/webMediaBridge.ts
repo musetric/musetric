@@ -70,7 +70,8 @@ export const createWebMediaBridge = (session: MediaSession): MediaBridge => {
 
   return {
     update: (state) => {
-      session.playbackState = state.playing ? 'playing' : 'paused';
+      session.playbackState =
+        state.playing && !state.stalled ? 'playing' : 'paused';
       session.setPositionState({
         duration: state.durationMs / 1000,
         playbackRate: state.speed,

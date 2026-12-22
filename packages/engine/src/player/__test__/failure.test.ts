@@ -107,6 +107,22 @@ const expectPlaysOnFrom = async (seam: Seam, held: number) => {
 };
 
 describe('play after a failure of the player', () => {
+  it('does not carry a standing output into the new player', async () => {
+    const seam = await open();
+    await seam.player.play();
+    await seam.run(quantaOfSeconds(0.5));
+    seam.store.update((state) => {
+      state.outputStanding = true;
+    });
+    seam.injectFault('caught');
+    await seam.run(1);
+    await seam.frame();
+    expectFailed(seam);
+    await seam.player.play();
+    expect(seam.store.get().outputStanding).toBe(false);
+    await expectPlaysOnFrom(seam, seam.position.read());
+  });
+
   it.each(['caught'] as const)(
     'waits for Play and plays on from where it stood after a %s fault',
     async (fault) => {

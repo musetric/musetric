@@ -28,7 +28,10 @@ const silent = async (): Promise<void> => Promise.resolve();
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
 
-export type CreateCursorStageOptions = StageOutput & { tempo: number };
+export type CreateCursorStageOptions = StageOutput & {
+  tempo: number;
+  outputBreakMs?: number;
+};
 
 export type DrawnCursor = { atMs: number; frameIndex: number };
 
@@ -64,6 +67,7 @@ export const createCursorStage = async (
   let blockedUntilMs = 0;
 
   vi.spyOn(performance, 'now').mockImplementation(threads.now);
+  vi.spyOn(Date, 'now').mockImplementation(threads.now);
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
     animationCallbacks.push(callback);
     return animationCallbacks.length;
@@ -80,6 +84,7 @@ export const createCursorStage = async (
     outputClock,
     frameCount,
     getCurrentFrame: () => contextFrame,
+    outputBreakMs: options.outputBreakMs,
   });
 
   const store = createStore(initialEngineState);

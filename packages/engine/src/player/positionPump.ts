@@ -41,6 +41,9 @@ export const createPositionPump = (
       pumpedFrameIndex = -1;
       loop.start();
     },
-    stop: loop.stop,
+    stop: () => {
+      loop.stop();
+      outputGap.cancel();
+    },
   };
 };

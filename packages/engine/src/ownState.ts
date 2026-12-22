@@ -68,6 +68,7 @@ export const initialEngineState: EngineStoreState = {
   tempoRatio: 1,
   audioDevices: [],
   outputRunning: false,
+  outputStanding: false,
   outputClosed: false,
   outputLatencyFrameCount: 0,
   outputLatencyFloorFrameCount: 0,

@@ -73,10 +73,11 @@ export const subscribeMediaSession = (
     }
     shown = true;
     const positionMs = toMilliseconds(engine.player.readHeardFrame());
+    const stalled = isPlaying(state) && state.outputStanding;
     published = {
       positionMs,
       at: performance.now(),
-      speed: isPlaying(state) ? state.tempoRatio : 0,
+      speed: isPlaying(state) && !stalled ? state.tempoRatio : 0,
     };
     tellBridge({
       title,
@@ -84,6 +85,7 @@ export const subscribeMediaSession = (
       durationMs: toMilliseconds(state.frameCount),
       positionMs,
       playing: isPlaying(state),
+      stalled,
       recording: isRecording(state),
       speed: state.tempoRatio,
     });
@@ -149,6 +151,7 @@ export const subscribeMediaSession = (
   const unsubscribes = [
     engine.store.subscribe(isPlaying, publish),
     engine.store.subscribe(isRecording, publish),
+    engine.store.subscribe((state) => state.outputStanding, publish),
     engine.store.subscribe((state) => state.tempoRatio, publish),
     engine.seeks.subscribe(publishPosition),
     engine.store.subscribe((state) => state.frozen, publishPosition),

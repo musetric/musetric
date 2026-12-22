@@ -71,6 +71,7 @@ it('answers a command without a task of the event loop, which a frozen page does
     },
     outputClosed: () => undefined,
     outputBroke: () => undefined,
+    outputReady: () => undefined,
     recordingFlushed: () => undefined,
     recordingPassStarted: () => undefined,
     recordingPassEnded: () => undefined,

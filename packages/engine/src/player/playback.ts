@@ -144,16 +144,22 @@ export const createEnginePlayback = (
     seeks.read().revision === revision;
 
   const outputDelay = createOutputDelay({ ...options, port, sampleRate });
+  const outputGap = createOutputGap({
+    ...options,
+    outputDelay,
+    playhead,
+    sampleRate,
+    verifyResume:
+      audioThread.outputBreakMs === undefined
+        ? undefined
+        : (sequence) => port.methods.confirmOutput({ sequence }),
+    readRevision: () => seeks.read().revision,
+  });
   const positionPump = createPositionPump({
     playhead,
     position,
     isCurrentRevision,
-    outputGap: createOutputGap({
-      ...options,
-      outputDelay,
-      playhead,
-      sampleRate,
-    }),
+    outputGap,
     isPlaying: () => isPlaying(store.get()),
   });
 
@@ -235,6 +241,9 @@ export const createEnginePlayback = (
         state.outputClosed = true;
         hideUnrecordedTake(state);
       });
+    },
+    outputReady: (message) => {
+      outputGap.confirm(message.sequence, message.outputFrame);
     },
     outputBroke: (message) => {
       options.onOutputBroke?.(message.sinceMs);
