@@ -86,6 +86,7 @@ export type SpectrogramTakes = {
 export type SpectrogramPage = {
   key: string;
   index: number;
+  requestId?: number;
   samples: Float32Array<ArrayBuffer>;
 };
 
@@ -93,6 +94,11 @@ export type SpectrogramDataMethods = {
   mount: (message: SpectrogramTakes & { lead: PlayerStemLayout }) => void;
   setTakes: (message: SpectrogramTakes) => void;
   putPage: (message: SpectrogramPage) => void;
+  pageFailed: (message: {
+    key: string;
+    index: number;
+    requestId: number;
+  }) => void;
   writeLiveTake: (message: {
     offset: number;
     samples: Float32Array<ArrayBuffer>;
@@ -101,7 +107,11 @@ export type SpectrogramDataMethods = {
 };
 
 export type SpectrogramDataInboundMethods = {
-  requestPages: (message: { key: string; indices: number[] }) => void;
+  requestPages: (message: {
+    key: string;
+    indices: number[];
+    requestId?: number;
+  }) => void;
 };
 
 export const spectrogramDataChannel = createMessageChannel<
@@ -112,7 +122,14 @@ export const spectrogramDataChannel = createMessageChannel<
     keys: ['requestPages'],
   },
   outbound: {
-    keys: ['mount', 'setTakes', 'putPage', 'writeLiveTake', 'unmount'],
+    keys: [
+      'mount',
+      'setTakes',
+      'putPage',
+      'pageFailed',
+      'writeLiveTake',
+      'unmount',
+    ],
     transfers: {
       putPage: (message) => [message.samples.buffer],
       writeLiveTake: (message) => [message.samples.buffer],

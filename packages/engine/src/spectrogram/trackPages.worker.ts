@@ -3,6 +3,8 @@ import { findPageIndex, pageEndFrame } from '../player/pageLayout.cross.js';
 import { type PlayerStemLayout } from '../player/protocol.cross.js';
 
 const staleRenderCount = 120;
+const retryDelayMs = 2000;
+const immediateRetries = 1;
 
 export type PageRange = {
   frameIndex: number;
@@ -11,7 +13,14 @@ export type PageRange = {
 
 export type TrackPages = {
   forEachRun: SpectrogramSource['forEachRun'];
-  put: (index: number, samples: Float32Array) => PageRange | undefined;
+  put: (
+    index: number,
+    samples: Float32Array,
+    requestId?: number,
+  ) => PageRange | undefined;
+  identifyRequests: (indices: number[], requestId: number) => void;
+  fail: (index: number, requestId: number) => boolean;
+  nextRetryAt: (now: number) => number | undefined;
   write: (offset: number, samples: Float32Array) => number;
   missingFrames: (from: number, to: number) => number;
   relayout: (layout: PlayerStemLayout) => void;
@@ -25,7 +34,8 @@ export const createTrackPages = (initial: PlayerStemLayout): TrackPages => {
     () => undefined,
   );
   let touched: number[] = layout.pageStarts.map(() => -1);
-  const requested = new Map<number, number>();
+  const requested = new Map<number, { at: number; id?: number }>();
+  const failures = new Map<number, { count: number; until: number }>();
   const wanted = new Set<number>();
   let render = 0;
 
@@ -34,7 +44,8 @@ export const createTrackPages = (initial: PlayerStemLayout): TrackPages => {
       index >= 0 &&
       index < pages.length &&
       !pages[index] &&
-      !requested.has(index)
+      !requested.has(index) &&
+      (failures.get(index)?.until ?? 0) <= performance.now()
     ) {
       wanted.add(index);
     }
@@ -76,8 +87,12 @@ export const createTrackPages = (initial: PlayerStemLayout): TrackPages => {
         run(undefined, 0, covered - from, from + count - covered);
       }
     },
-    put: (index, samples) => {
+    put: (index, samples, requestId) => {
+      if (requestId !== undefined && requested.get(index)?.id !== requestId) {
+        return undefined;
+      }
       requested.delete(index);
+      failures.delete(index);
       if (index < 0 || index >= pages.length) {
         return undefined;
       }
@@ -88,6 +103,31 @@ export const createTrackPages = (initial: PlayerStemLayout): TrackPages => {
         frameIndex,
         frameCount: pageEndFrame(layout, index) - frameIndex,
       };
+    },
+    identifyRequests: (indices, requestId) => {
+      for (const index of indices) {
+        const request = requested.get(index);
+        if (request) request.id = requestId;
+      }
+    },
+    fail: (index, requestId) => {
+      if (requested.get(index)?.id !== requestId) return false;
+      requested.delete(index);
+      const previous = failures.get(index);
+      const count = previous && previous.until === 0 ? previous.count + 1 : 1;
+      failures.set(
+        index,
+        count > immediateRetries
+          ? { count: 0, until: performance.now() + retryDelayMs }
+          : { count, until: 0 },
+      );
+      return true;
+    },
+    nextRetryAt: (now) => {
+      const times = [...failures.values()]
+        .map((failure) => failure.until)
+        .filter((until) => until > now);
+      return times.length > 0 ? Math.min(...times) : undefined;
     },
     write: (offset, samples) => {
       const end = Math.min(layout.frameCount, offset + samples.length);
@@ -140,6 +180,7 @@ export const createTrackPages = (initial: PlayerStemLayout): TrackPages => {
         if (index >= pages.length) {
           requested.delete(index);
           wanted.delete(index);
+          failures.delete(index);
         }
       }
     },
@@ -147,7 +188,7 @@ export const createTrackPages = (initial: PlayerStemLayout): TrackPages => {
       const indices = [...wanted];
       wanted.clear();
       for (const index of indices) {
-        requested.set(index, render);
+        requested.set(index, { at: render });
       }
       return indices;
     },
@@ -158,8 +199,8 @@ export const createTrackPages = (initial: PlayerStemLayout): TrackPages => {
           pages[index] = undefined;
         }
       }
-      for (const [index, at] of requested) {
-        if (at < render - staleRenderCount) {
+      for (const [index, request] of requested) {
+        if (request.at < render - staleRenderCount) {
           requested.delete(index);
         }
       }
