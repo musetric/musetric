@@ -7,13 +7,18 @@ import {
 } from '../config.cross.js';
 import { createBindGroupCell } from './bindGroup.js';
 import { createCanvasCell } from './canvas.js';
-import { createColorsCell, drawRingSlotsByteOffset } from './colors.js';
+import { createColorsCell, drawPositionByteOffset } from './colors.js';
 import { createColumnsCell } from './columns.js';
+
+export type DrawPosition = {
+  baseSlot: number;
+  columnPhase: number;
+};
 
 export type SpectrogramDraw = {
   run: (
     encoder: GPUCommandEncoder,
-    baseSlots: Record<TrackKey, number>,
+    positions: Record<TrackKey, DrawPosition>,
   ) => void;
 };
 
@@ -32,7 +37,9 @@ export const createSpectrogramDrawCell = (
   const colorsCell = createColorsCell(device);
   const bindGroupCell = createBindGroupCell(device);
   const columnsCell = createColumnsCell(device);
-  const ringSlotsScratch = new Uint32Array(4);
+  const positionScratch = new ArrayBuffer(32);
+  const ringSlots = new Uint32Array(positionScratch, 0, 4);
+  const columnPhases = new Float32Array(positionScratch, 16, 4);
 
   return {
     get: (arg) => {
@@ -58,15 +65,14 @@ export const createSpectrogramDrawCell = (
       });
 
       return {
-        run: (encoder, baseSlots) => {
-          ringSlotsScratch[0] = baseSlots[allTrackKeys[0]];
-          ringSlotsScratch[1] = baseSlots[allTrackKeys[1]];
-          ringSlotsScratch[2] = baseSlots[reference];
-          ringSlotsScratch[3] = baseSlots[target];
+        run: (encoder, positions) => {
+          const order = [allTrackKeys[0], allTrackKeys[1], reference, target];
+          ringSlots.set(order.map((key) => positions[key].baseSlot));
+          columnPhases.set(order.map((key) => positions[key].columnPhase));
           device.queue.writeBuffer(
             colors.buffer,
-            drawRingSlotsByteOffset,
-            ringSlotsScratch,
+            drawPositionByteOffset,
+            positionScratch,
           );
           const marker = getMarker?.();
           const columnsPass = encoder.beginComputePass({

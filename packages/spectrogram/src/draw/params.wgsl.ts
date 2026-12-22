@@ -14,4 +14,5 @@ export const drawParamsStruct = `struct DrawParams {
   visibility : vec4u,
   noteVisibility : vec4u,
   ringSlots : vec4u,
+  columnPhases : vec4f,
 };`;

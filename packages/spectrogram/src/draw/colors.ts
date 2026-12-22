@@ -16,7 +16,7 @@ const toVec4 = (hex: string): [number, number, number, number] => {
   return [red / 255, green / 255, blue / 255, 1];
 };
 
-export const drawRingSlotsByteOffset = 224;
+export const drawPositionByteOffset = 224;
 
 const noteGridStripeAmount = 0.12;
 const fundamentalLineMaskBoost = 1.18;
@@ -82,7 +82,7 @@ export type StateColors = {
 export const createColorsCell = (device: GPUDevice) =>
   createResourceCell({
     create: (config: SpectrogramConfig): StateColors => {
-      const arrayBuffer = new ArrayBuffer(240);
+      const arrayBuffer = new ArrayBuffer(256);
       const f32 = new Float32Array(arrayBuffer);
       const u32 = new Uint32Array(arrayBuffer);
       const { colors, lanes, comparison } = config;

@@ -4,7 +4,7 @@ import {
   toColumnRanges,
 } from '../common/columnRanges.js';
 import {
-  computeBaseColumn,
+  computeColumnPosition,
   floorMod,
   fullColumnRange,
   type SpectrogramColumnRange,
@@ -192,6 +192,7 @@ export type TrackRenderPlan = {
   remapAll: boolean;
   baseColumn: number;
   baseSlot: number;
+  columnPhase: number;
   ranges: readonly SpectrogramColumnRange[];
   forceFullUpload: boolean;
   invalidations: readonly SpectrogramSampleRange[];
@@ -215,13 +216,13 @@ export const createRenderPlans = (
     const trackSamples = samples[key];
     const resident = residents[key];
     const present = trackSamples !== undefined;
-    const baseColumn = present
-      ? computeBaseColumn(
+    const { baseColumn, columnPhase } = present
+      ? computeColumnPosition(
           runtime.config,
           trackProgress,
           trackSamples.songLength,
         )
-      : resident.baseColumn;
+      : { baseColumn: resident.baseColumn, columnPhase: 0 };
     const baseSlot = floorMod(baseColumn, runtime.config.windowCount);
     const invalidations = getTrackInvalidations(invalidatedSamples, key);
     const trackWork = work[key];
@@ -257,6 +258,7 @@ export const createRenderPlans = (
       remapAll: present && remapInvalidated,
       baseColumn,
       baseSlot,
+      columnPhase,
       ranges,
       forceFullUpload,
       invalidations,
@@ -364,9 +366,9 @@ export const commitResidentPlans = (
 
 export const isRenderNoop = (
   plans: Record<TrackKey, TrackRenderPlan>,
-  lastBaseSlots: Record<TrackKey, number> | undefined,
+  lastPlans: Record<TrackKey, TrackRenderPlan> | undefined,
 ): boolean => {
-  if (!lastBaseSlots) {
+  if (!lastPlans) {
     return false;
   }
   return allTrackKeys.every((key) => {
@@ -374,7 +376,8 @@ export const isRenderNoop = (
     return (
       plan.ranges.length === 0 &&
       !plan.clearMissing &&
-      plan.baseSlot === lastBaseSlots[key]
+      plan.baseSlot === lastPlans[key].baseSlot &&
+      plan.columnPhase === lastPlans[key].columnPhase
     );
   });
 };
