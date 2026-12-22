@@ -193,7 +193,7 @@ export const createEngineRecorder = (
   };
 
   const initializeSession = async (session: RecordingSession) => {
-    const unwatch = watchTakePreparation(store, () => {
+    const preparation = watchTakePreparation(store, () => {
       if (!session.started) {
         requestStop(session);
       }
@@ -227,6 +227,7 @@ export const createEngineRecorder = (
         return;
       }
 
+      preparation.watchLevel();
       const state = store.get();
       const connected = input.connect(
         microphone,
@@ -284,7 +285,7 @@ export const createEngineRecorder = (
       }
       throw error;
     } finally {
-      unwatch();
+      preparation.unwatch();
     }
   };
 

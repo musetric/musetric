@@ -226,6 +226,32 @@ describe('engine recorder', () => {
     expect(startTake).not.toHaveBeenCalled();
   });
 
+  it('starts the take during which the browser first shows the devices', async () => {
+    const { ready, startTake, connect, harness, record } = delayedGain();
+    const hide = (device: AudioDevice) => ({
+      ...device,
+      deviceId: '',
+      groupId: '',
+      label: '',
+    });
+    harness.store.update((state) => {
+      state.audioDevices = [hide(builtIn), hide(speakers)];
+    });
+    const recording = record();
+    harness.store.update((state) => {
+      state.audioDevices = [builtIn, speakers];
+      state.voiceLevel.gainDb = 19.6;
+    });
+    await vi.waitFor(() => {
+      expect(connect).toHaveBeenCalledOnce();
+    });
+    expect(connect.mock.calls[0][1]).toBeCloseTo(10 ** (7.6 / 20));
+    ready.resolve();
+    expect(await recording).toBe(true);
+    expect(startTake).toHaveBeenCalledOnce();
+    await harness.recorder.stop();
+  });
+
   it('ends a delayed start if the route changes before it returns', async () => {
     const { ready, startTake, connect, harness, record } = delayedGain();
     const opening = Promise.withResolvers<() => Promise<void>>();
