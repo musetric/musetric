@@ -49,6 +49,7 @@ export type MeasureRequest = {
   device: MeasureDevice;
   outDir: string;
   reanalyze: boolean;
+  summaryOnly: boolean;
   calibrate: boolean;
   takeOnly: boolean;
   noSignal: boolean;
@@ -97,7 +98,7 @@ export const openCalibratedPage = async (request: MeasureRequest) => {
           `The calibration failed: ${calibration.error ?? 'unknown'}`,
         );
       }
-      console.log(formatLatency(calibration.latency));
+      if (!request.summaryOnly) console.log(formatLatency(calibration.latency));
       return page;
     }
     const latency = calibrationSchema.shape.latency.parse(
@@ -109,11 +110,13 @@ export const openCalibratedPage = async (request: MeasureRequest) => {
           'This setup has no stored calibration: run the command once with --calibrate, which plays aloud',
         );
       }
-      console.log(
-        `No stored calibration: every delay below rests on the latency ${latency.latencySource}`,
-      );
+      if (!request.summaryOnly) {
+        console.log(
+          `No stored calibration: every delay below rests on the latency ${latency.latencySource}`,
+        );
+      }
     }
-    console.log(formatLatency(latency));
+    if (!request.summaryOnly) console.log(formatLatency(latency));
     return page;
   } catch (error) {
     page.close();

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { timingSummary } from '../driver/timingSummary.js';
 import { clickDetector } from '../dsp/clicks.js';
 import { formatTimingTable } from '../report.js';
 import { type TimingRun, timingRunSchema } from '../runs.js';
@@ -38,6 +39,48 @@ const run = (): TimingRun => ({
 });
 
 describe('the timing report', () => {
+  it('reports why Stop was not measured without saving captured samples', () => {
+    const value = run();
+    expect(timingSummary(value, analyzeTiming(value)).stopStatus).toBe(
+      'capture-unavailable',
+    );
+    const withStop = (length: number, stopEpochMs: number): TimingRun => ({
+      ...value,
+      stop: {
+        stopEpochMs,
+        captured: {
+          sampleRate: rate,
+          samples: new Float32Array(length),
+          chunks: [[0, 0]],
+        },
+      },
+    });
+    for (const [testRun, expected] of [
+      [withStop(rate * 2, 0), 'no-playing-capture'],
+      [withStop(rate * 1.2, 1000), 'short-tail'],
+      [withStop(rate * 2, 1000), 'level-unresolved'],
+    ] as const) {
+      const summary = timingSummary(testRun, analyzeTiming(testRun));
+      expect(summary.stopStatus).toBe(expected);
+      expect(JSON.stringify(summary)).not.toContain('samples');
+    }
+    const result = analyzeTiming(value);
+    const missing = timingSummary(value, {
+      ...result,
+      stopToSilence: { unmeasured: 'PRIVATE-MARKER', reason: 'no-silence' },
+    });
+    expect(missing).toMatchObject({ stopStatus: 'no-silence' });
+    expect(JSON.stringify(missing)).not.toContain('PRIVATE-MARKER');
+    const measured = timingSummary(value, {
+      ...result,
+      stopToSilence: { ms: 25, floorBelowDb: 20 },
+    });
+    expect(measured).toMatchObject({
+      stopStatus: 'measured',
+      stopToSilenceMs: 25,
+    });
+  });
+
   it('reports no heard clicks for silence', () => {
     const result = analyzeTiming(run());
     expect(result.heardClickCount).toBe(0);

@@ -37,11 +37,13 @@ type MeasureRequest = {
   device: {
     kind: DeviceKind;
     serial?: string;
+    packageId?: string;
     port: number;
     projectId?: number;
   };
   outDir: string;
   reanalyze: boolean;
+  summaryOnly: boolean;
   calibrate: boolean;
   takeOnly: boolean;
   noSignal: boolean;
@@ -107,10 +109,12 @@ const usage = `usage: pnpm --filter @musetric/measure measure:<timing|delay|soun
 options
   --device <android|chrome|desktop|mac|iphone>  the page to drive (default: android)
   --serial <serial>                  the phone, when adb sees several
+  --package <id>                     Android app package (default: com.musetric.client.dev)
   --port <n>                         the debugging port, not for the mac, whose build connects to 9336 (default: 9333, 9334, 9335, 9333 by device)
   --project <id>                     the project to open first (default: the one open in the page)
   --out <dir>                        where runs and report.md go (default: tmp/measure/<command>)
   --reanalyze                        analyze the runs already in --out, without a device
+  --summary-only                     timing: keep only numerical summaries, not recorded samples
   --calibrate                        timing, delay and sound: calibrate first, which plays aloud, instead of using the stored calibration
   --seconds <n>                      take length for timing, delay, speaker and cleaning, the time to the fault for failure (default: 20)
   --tempos <a,b>                     timing tempos; load: its one tempo (default: 1)
@@ -178,10 +182,12 @@ const parseOptions = (argv: string[]) => {
       options: {
         device: { type: 'string', default: 'android' },
         serial: { type: 'string' },
+        package: { type: 'string' },
         port: { type: 'string' },
         project: { type: 'string' },
         out: { type: 'string' },
         reanalyze: { type: 'boolean', default: false },
+        'summary-only': { type: 'boolean', default: false },
         calibrate: { type: 'boolean', default: false },
         'take-only': { type: 'boolean', default: false },
         'no-signal': { type: 'boolean', default: false },
@@ -248,6 +254,9 @@ const checkCommandOptions = (
   command: MeasureCommand,
   values: MeasureOptions,
 ) => {
+  if (values['summary-only'] && (command !== 'timing' || values.reanalyze)) {
+    throw new Error('--summary-only is for a new timing run');
+  }
   if (values.calibrate && !aloud.includes(command)) {
     throw new Error(
       `measure:${command} plays nothing aloud and uses no calibration: --calibrate is for timing, delay and sound`,
@@ -279,8 +288,13 @@ const readRequest = (argv: string[]): MeasureRequest => {
   const { values, positionals } = parseOptions(argv);
   const command = commands.find((candidate) => candidate === positionals[0]);
   const kind = devices.find((candidate) => candidate === values.device);
-  if (!command || !kind) {
-    throw new Error(usage);
+  if (!command || !kind) throw new Error(usage);
+  if (
+    values.package !== undefined &&
+    (kind !== 'android' ||
+      !/^[a-zA-Z]\w*(\.[a-zA-Z]\w*)+$/.test(values.package))
+  ) {
+    throw new Error('--package takes an Android package identifier');
   }
   checkCommandOptions(command, values);
   const route = readRoute(command, values);
@@ -294,12 +308,14 @@ const readRequest = (argv: string[]): MeasureRequest => {
     device: {
       kind,
       serial: values.serial,
+      packageId: values.package,
       port: Number(values.port ?? defaultPorts[kind]),
       projectId:
         values.project === undefined ? undefined : Number(values.project),
     },
     outDir: resolve(values.out ?? resolve(packageRoot, 'tmp/measure', command)),
     reanalyze: values.reanalyze,
+    summaryOnly: values['summary-only'],
     calibrate: values.calibrate,
     takeOnly: values['take-only'],
     noSignal: values['no-signal'],
@@ -338,15 +354,10 @@ const readRequest = (argv: string[]): MeasureRequest => {
 };
 
 const devNull = new Writable({
-  write: (_chunk, _encoding, callback) => {
-    callback();
-  },
+  write: (_chunk, _encoding, callback) => callback(),
 });
 
-type MeasureReporterLog = {
-  content: string;
-  type: string;
-};
+type MeasureReporterLog = { content: string; type: string };
 
 const measureReporter = {
   onUserConsoleLog: (log: MeasureReporterLog) => {
