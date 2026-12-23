@@ -2,6 +2,7 @@ import PauseRoundedIcon from '@mui/icons-material/PauseRounded';
 import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import { IconButton, Slider, Stack, Typography } from '@mui/material';
 import { type FC, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { formatDuration } from '../../../common/formatDuration.js';
 
 export type SongPlayerProps = {
@@ -9,6 +10,7 @@ export type SongPlayerProps = {
 };
 export const SongPlayer: FC<SongPlayerProps> = (props) => {
   const { url } = props;
+  const { t } = useTranslation();
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -46,6 +48,11 @@ export const SongPlayer: FC<SongPlayerProps> = (props) => {
       />
       <IconButton
         size='small'
+        aria-label={
+          playing
+            ? t('pages.projects.songPlayer.pause')
+            : t('pages.projects.songPlayer.play')
+        }
         onClick={() => {
           const audio = audioRef.current;
           if (!audio) return;
