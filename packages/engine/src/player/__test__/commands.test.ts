@@ -282,7 +282,6 @@ describe('the commands of the player', () => {
   it('stops when the microphone of a try begun while stopped fails to open', async () => {
     const seam = await open();
     seam.player.openLoop({ fromFrame: rate, toFrame: 3 * rate });
-    seam.player.lockLoop();
     const trying = seam.player.recordTry(1);
     await flush();
     expect(seam.store.get().take).toBe('arming');

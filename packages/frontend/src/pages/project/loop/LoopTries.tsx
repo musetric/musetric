@@ -1,14 +1,12 @@
 import { Stack, Typography } from '@mui/material';
-import { type LoopTry, type LoopTryPhase } from '@musetric/engine';
+import { isLoopFixed, type LoopTry, type LoopTryPhase } from '@musetric/engine';
 import { type TFunction } from 'i18next';
-import { type FC, useState } from 'react';
+import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { routes } from '../../../app/router/routes.js';
 import { engine } from '../../../engine/engine.js';
 import { useEnginePosition } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
-import { applyLoopTry, closeLoop } from './loopActions.js';
 import { getBeatsToFrom } from './loopCountdown.js';
 import { LoopFinishButton } from './LoopFinishButton.js';
 import { formatLoopTime } from './loopRange.js';
@@ -36,16 +34,12 @@ const getLoopCaption = (
     const number = (tries.at(-1)?.number ?? 0) + 1;
     return t('pages.project.loop.writing', { number, to });
   }
-  if (tries.length === 0) {
-    return t('pages.project.loop.empty');
-  }
   return undefined;
 };
 
 export const LoopTries: FC = () => {
-  const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
-  const singing = useEngineStore((state) => state.loopStage === 'sing');
+  const fixed = useEngineStore(isLoopFixed);
   const range = useEngineStore((state) => state.range);
   const tries = useEngineStore((state) => state.loopTries);
   const phase = useEngineStore((state) => state.loopTryPhase);
@@ -54,29 +48,21 @@ export const LoopTries: FC = () => {
       ? getBeatsToFrom(frameIndex, state, engine.opened.sampleRate)
       : undefined,
   );
-  const pending = useProjectStore((state) => state.insertingTry);
-  const setPending = useProjectStore((state) => state.setInsertingTry);
-  const [failed, setFailed] = useState(false);
+  const leaving = useProjectStore((state) => state.loopLeaving);
 
-  if (!singing || !range) {
+  if (!fixed || !range) {
     return undefined;
   }
 
   const { sampleRate } = engine.opened;
   const from = formatLoopTime(range.fromFrame / sampleRate);
   const to = formatLoopTime(range.toFrame / sampleRate);
-  const busy = pending || phase !== undefined;
+  const keeping = leaving === 'keeping';
+  const failed = leaving === 'failed';
+  const busy = keeping || phase !== undefined;
   const caption = failed
     ? t('pages.project.loop.insertFailed')
     : getLoopCaption(t, { phase, beats, tries, from, to });
-
-  const keepTry = async () => {
-    setPending(true);
-    setFailed(false);
-    const applied = await applyLoopTry(projectId);
-    setPending(false);
-    setFailed(!applied);
-  };
 
   return (
     <Stack
@@ -89,7 +75,7 @@ export const LoopTries: FC = () => {
         py: { xs: 1, sm: 2 },
       }}
     >
-      <LoopTakeSwitch disabled={pending} deletable={!busy} />
+      <LoopTakeSwitch disabled={keeping} deletable={!busy} />
       <Stack
         direction='row'
         sx={{ alignItems: 'center', gap: 2, flexGrow: 1, minWidth: 0 }}
@@ -105,16 +91,7 @@ export const LoopTries: FC = () => {
         >
           {caption}
         </Typography>
-        <LoopFinishButton
-          busy={busy}
-          onKeepTry={() => {
-            void keepTry();
-          }}
-          onKeepOriginal={() => {
-            setFailed(false);
-            closeLoop();
-          }}
-        />
+        <LoopFinishButton disabled={busy} />
       </Stack>
     </Stack>
   );

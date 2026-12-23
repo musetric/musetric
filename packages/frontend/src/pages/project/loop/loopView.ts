@@ -62,8 +62,8 @@ const animateTo = (getTarget: () => EngineViewWindow, hiding: boolean) => {
   const step = (now: number) => {
     const state = engine.store.get();
     const interrupted = hiding
-      ? state.loopStage === 'range'
-      : state.loopStage === undefined || !sameWindow(state.viewWindow, current);
+      ? state.range !== undefined
+      : state.range === undefined || !sameWindow(state.viewWindow, current);
     if (interrupted) {
       return;
     }

@@ -1,5 +1,6 @@
 import { Box } from '@mui/material';
 import { type api } from '@musetric/api';
+import { isLoopFixed } from '@musetric/engine';
 import { type FC, useLayoutEffect, useMemo, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
@@ -101,7 +102,7 @@ export type SubtitleLoopHandlesProps = {
 
 export const SubtitleLoopHandles: FC<SubtitleLoopHandlesProps> = (props) => {
   const { subtitle } = props;
-  const editable = useEngineStore((state) => state.loopStage === 'range');
+  const editable = !useEngineStore(isLoopFixed);
   const range = useEngineStore((state) => state.range);
   const edges = useMemo(
     () =>
