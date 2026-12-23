@@ -144,6 +144,8 @@ export type PitchSettings = {
   spikeMajorityFrames: number;
   repairBackFrames: number;
   repairAheadFrames: number;
+  reachBackFrames: number;
+  reachAheadFrames: number;
   ringFrames: number;
   batchSlots: number;
   maxRuns: number;
@@ -162,6 +164,10 @@ export const createPitchSettings = (sampleRate: number): PitchSettings => {
   const windowOffset = Math.floor(hop / 2);
   const foldReach = foldMaxFrames + foldGapFrames + foldAnchorFrames;
   const support = windowSize / 2 + windowOffset;
+  const repairBackFrames =
+    Math.max(foldReach, echoMaxFrames + echoWindowFrames) + fillGapFrames + 1;
+  const repairAheadFrames =
+    Math.max(foldReach, echoMaxFrames + echoGapFrames) + fillGapFrames + 1;
   const windowEnergy = windowFunctions[windowName](windowSize).reduce(
     (sum, value) => sum + value * value,
     0,
@@ -242,10 +248,10 @@ export const createPitchSettings = (sampleRate: number): PitchSettings => {
     spikeLimitCents,
     spikeAloneFrames,
     spikeMajorityFrames,
-    repairBackFrames:
-      Math.max(foldReach, echoMaxFrames + echoWindowFrames) + fillGapFrames + 1,
-    repairAheadFrames:
-      Math.max(foldReach, echoMaxFrames + echoGapFrames) + fillGapFrames + 1,
+    repairBackFrames,
+    repairAheadFrames,
+    reachBackFrames: historyFrames + smoothBackFrames + repairBackFrames,
+    reachAheadFrames: lookaheadFrames + smoothAheadFrames + repairAheadFrames,
     ringFrames,
     batchSlots,
     maxRuns,
