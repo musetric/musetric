@@ -13,6 +13,7 @@ import {
   defaultFrequencyRanges,
   type EngineRangeRepeat,
   type EngineState,
+  type LoopTry,
 } from './state.js';
 
 export type EngineOwnState = {
@@ -28,6 +29,7 @@ export type EngineOwnState = {
   audibleTrackVolumes: EngineState['trackVolumes'];
   rangeRepeat: EngineRangeRepeat;
   rangeStopFrame?: number;
+  loopTriesAside: LoopTry[];
 };
 
 export type EngineStoreState = EngineState & EngineOwnState;
@@ -116,4 +118,5 @@ export const initialEngineState: EngineStoreState = {
   metronomeDownbeats: [],
   rangeRepeat: 'cycle',
   loopTries: [],
+  loopTriesAside: [],
 };

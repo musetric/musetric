@@ -225,6 +225,7 @@ export const createSeam = async (
   const project = fake<EngineProject>({
     discardLoopTries: noop,
     selectLoopTry: noop,
+    deleteLoopTry: (tryId: string) => host.push(`try.delete ${tryId}`),
     requestTarget: noop,
     startRecordingStream,
     finishRecordingStream: async () => {

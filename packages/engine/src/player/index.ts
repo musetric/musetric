@@ -9,6 +9,7 @@ import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineMeasure, type EngineMeasured } from '../protocol.cross.js';
 import { isRecording } from '../state.js';
+import { createEnginePlayerAside, type EnginePlayerAside } from './aside.js';
 import { type OpenAudioThread } from './audioThread.js';
 import { createEngineCommandQueue } from './commandQueue.js';
 import { createHeldLoopTries } from './heldLoopTries.js';
@@ -36,7 +37,8 @@ import { createEngineStops, type EngineStops } from './stops.js';
 import { createEngineStubPlayback } from './stubPlayback.js';
 import { tellUnrecordedTake } from './unrecordedTake.js';
 
-export type EnginePlayer = EnginePlayerLoop &
+export type EnginePlayer = EnginePlayerAside &
+  EnginePlayerLoop &
   EnginePlayerMoves &
   EnginePlayerRange &
   EnginePlayerSettings & {
@@ -241,6 +243,11 @@ export const createEnginePlayer = (
     getEnginePlayback: () => enginePlayback,
   });
 
+  const settings = createEnginePlayerSettings({
+    store,
+    getEnginePlayback: () => enginePlayback,
+  });
+
   const ref: EnginePlayer = {
     boot: async () => {
       await bootPlayback();
@@ -302,9 +309,19 @@ export const createEnginePlayer = (
         }
       }),
     ...moves,
-    ...createEnginePlayerSettings({
+    ...settings,
+    ...createEnginePlayerAside({
       store,
-      getEnginePlayback: () => enginePlayback,
+      settings,
+      getProject,
+      readPosition: () => position.read(),
+      stop,
+      seek: (frameIndex) => {
+        moves.seek(frameIndex, 'player');
+      },
+      setRange: (range) => {
+        ref.setRange(range);
+      },
     }),
     ...createEnginePlayerRange({
       store,

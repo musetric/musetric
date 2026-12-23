@@ -48,6 +48,21 @@ describe('the tries the audio thread holds', () => {
     expect(kept).toEqual([[], ['second']]);
   });
 
+  it('stay while they are set aside', () => {
+    const { store, kept } = createStage();
+    store.update((state) => {
+      state.loopTries = [listed('first')];
+    });
+    store.update((state) => {
+      state.loopTriesAside = state.loopTries;
+      state.loopTries = [];
+    });
+    store.update((state) => {
+      state.loopTries = [listed('piece')];
+    });
+    expect(kept).toEqual([[], ['first'], ['first'], ['first', 'piece']]);
+  });
+
   it('are let go when a try ends that is not kept', () => {
     const { store, kept } = createStage();
     for (const phase of ['armed', undefined] as const) {
