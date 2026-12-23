@@ -1,8 +1,7 @@
 use rusqlite::{Connection, OptionalExtension, Result, Row, Transaction};
 
 const NAME_PREFIX: &str = "recording ";
-const RECORDING_COLUMNS: &str =
-    "id, projectId, name, active, freshApplied, waveBlobId, sampleRate, frameCount";
+const RECORDING_COLUMNS: &str = "id, projectId, name, active, waveBlobId, sampleRate, frameCount";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordingAudio {
@@ -17,39 +16,12 @@ pub struct Recording {
     pub project_id: i64,
     pub name: String,
     pub active: bool,
-    pub fresh_applied: bool,
     pub audio: Option<RecordingAudio>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RecordingLayer {
-    Base,
-    Fresh,
-}
-
-impl RecordingLayer {
-    #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "base" => Some(Self::Base),
-            "fresh" => Some(Self::Fresh),
-            _ => None,
-        }
-    }
-
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Base => "base",
-            Self::Fresh => "fresh",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordingPiece {
     pub blob_id: String,
-    pub layer: RecordingLayer,
     pub song_start_frame: i64,
     pub frame_count: i64,
     pub tempo: f64,
@@ -78,7 +50,7 @@ pub enum RecordingOutcome {
 
 fn read_row(row: &Row) -> Result<Recording> {
     let stored: (Option<String>, Option<i64>, Option<i64>) =
-        (row.get(5)?, row.get(6)?, row.get(7)?);
+        (row.get(4)?, row.get(5)?, row.get(6)?);
     let audio = match stored {
         (Some(wave_blob_id), Some(sample_rate), Some(frame_count)) => Some(RecordingAudio {
             wave_blob_id,
@@ -92,7 +64,6 @@ fn read_row(row: &Row) -> Result<Recording> {
         project_id: row.get(1)?,
         name: row.get(2)?,
         active: row.get(3)?,
-        fresh_applied: row.get(4)?,
         audio,
     })
 }
@@ -123,77 +94,44 @@ pub(crate) fn read_recording_pieces(
     recording_id: i64,
 ) -> Result<Vec<RecordingPiece>> {
     let mut statement = connection.prepare(
-        "SELECT blobId, layer, songStartFrame, frameCount, tempo, transpose, octave, gainDb,
+        "SELECT blobId, songStartFrame, frameCount, tempo, transpose, octave, gainDb,
            songReachesMicrophone
          FROM RecordingPiece
-         WHERE recordingId = ?1 ORDER BY songStartFrame, id",
+         WHERE recordingId = ?1 ORDER BY id",
     )?;
     let rows = statement.query_map([recording_id], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, i64>(2)?,
-            row.get::<_, i64>(3)?,
-            row.get::<_, f64>(4)?,
-            row.get::<_, i64>(5)?,
-            row.get::<_, i64>(6)?,
-            row.get::<_, f64>(7)?,
-            row.get::<_, bool>(8)?,
-        ))
+        Ok(RecordingPiece {
+            blob_id: row.get(0)?,
+            song_start_frame: row.get(1)?,
+            frame_count: row.get(2)?,
+            tempo: row.get(3)?,
+            transpose: row.get(4)?,
+            octave: row.get(5)?,
+            gain_db: row.get(6)?,
+            song_reaches_microphone: row.get(7)?,
+        })
     })?;
-    let mut pieces = Vec::new();
-    for row in rows {
-        let (
-            blob_id,
-            layer_name,
-            song_start_frame,
-            frame_count,
-            tempo,
-            transpose,
-            octave,
-            gain_db,
-            song_reaches_microphone,
-        ) = row?;
-        if let Some(layer) = RecordingLayer::parse(&layer_name) {
-            pieces.push(RecordingPiece {
-                blob_id,
-                layer,
-                song_start_frame,
-                frame_count,
-                tempo,
-                transpose,
-                octave,
-                gain_db,
-                song_reaches_microphone,
-            });
-        }
-    }
-    Ok(pieces)
+    rows.collect()
 }
 
-fn read_run(row: &Row) -> Result<Option<RecordingRun>> {
-    let layer_name: String = row.get(2)?;
-    let Some(layer) = RecordingLayer::parse(&layer_name) else {
-        return Ok(None);
-    };
-    Ok(Some(RecordingRun {
+fn read_run(row: &Row) -> Result<RecordingRun> {
+    Ok(RecordingRun {
         piece: RecordingPiece {
             blob_id: row.get(0)?,
-            layer,
-            song_start_frame: row.get(3)?,
-            frame_count: row.get(4)?,
-            tempo: row.get(5)?,
-            transpose: row.get(6)?,
-            octave: row.get(7)?,
-            gain_db: row.get(8)?,
+            song_start_frame: row.get(2)?,
+            frame_count: row.get(3)?,
+            tempo: row.get(4)?,
+            transpose: row.get(5)?,
+            octave: row.get(6)?,
+            gain_db: row.get(7)?,
             song_reaches_microphone: true,
         },
         played_blob_id: row.get(1)?,
-        cleaned: row.get(9)?,
-        cleaned_blob_id: row.get(10)?,
-        voice_blob_id: row.get(11)?,
-        voice_shown: row.get(12)?,
-    }))
+        cleaned: row.get(8)?,
+        cleaned_blob_id: row.get(9)?,
+        voice_blob_id: row.get(10)?,
+        voice_shown: row.get(11)?,
+    })
 }
 
 pub(crate) fn read_recording_runs(
@@ -201,13 +139,13 @@ pub(crate) fn read_recording_runs(
     recording_id: i64,
 ) -> Result<Vec<RecordingRun>> {
     let mut statement = connection.prepare(
-        "SELECT blobId, playedBlobId, layer, songStartFrame, frameCount, tempo, transpose, octave,
-           gainDb, cleaned, cleanedBlobId, voiceBlobId, voiceShown
+        "SELECT blobId, playedBlobId, songStartFrame, frameCount, tempo, transpose, octave, gainDb,
+           cleaned, cleanedBlobId, voiceBlobId, voiceShown
          FROM RecordingRun
          WHERE recordingId = ?1 ORDER BY id",
     )?;
     let rows = statement.query_map([recording_id], read_run)?;
-    rows.filter_map(Result::transpose).collect()
+    rows.collect()
 }
 
 pub(crate) fn read_uncleaned_recordings(connection: &Connection) -> Result<Vec<(i64, i64)>> {
@@ -355,18 +293,6 @@ pub(crate) fn write_recording_audio(
     Ok(())
 }
 
-pub(crate) fn write_fresh_applied(
-    transaction: &Transaction,
-    recording_id: i64,
-    fresh_applied: bool,
-) -> Result<()> {
-    transaction.execute(
-        "UPDATE Recording SET freshApplied = ?2 WHERE id = ?1",
-        (recording_id, fresh_applied),
-    )?;
-    Ok(())
-}
-
 pub(crate) fn read_speaker_path(
     connection: &Connection,
     recording_id: i64,
@@ -406,14 +332,13 @@ pub(crate) fn write_recording_runs(
         let piece = &run.piece;
         transaction.execute(
             "INSERT INTO RecordingRun
-               (recordingId, blobId, playedBlobId, layer, songStartFrame, frameCount, tempo,
-                transpose, octave, gainDb, cleaned, cleanedBlobId, voiceBlobId, voiceShown)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+               (recordingId, blobId, playedBlobId, songStartFrame, frameCount, tempo, transpose,
+                octave, gainDb, cleaned, cleanedBlobId, voiceBlobId, voiceShown)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             (
                 recording_id,
                 &piece.blob_id,
                 &run.played_blob_id,
-                piece.layer.name(),
                 piece.song_start_frame,
                 piece.frame_count,
                 piece.tempo,
@@ -442,13 +367,12 @@ pub(crate) fn write_recording_pieces(
     for piece in pieces {
         transaction.execute(
             "INSERT INTO RecordingPiece
-               (recordingId, blobId, layer, songStartFrame, frameCount, tempo, transpose, octave,
-                gainDb, songReachesMicrophone)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+               (recordingId, blobId, songStartFrame, frameCount, tempo, transpose, octave, gainDb,
+                songReachesMicrophone)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             (
                 recording_id,
                 &piece.blob_id,
-                piece.layer.name(),
                 piece.song_start_frame,
                 piece.frame_count,
                 piece.tempo,

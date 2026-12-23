@@ -206,7 +206,7 @@ it('keeps the newer list when the one it asked for comes later', async () => {
   });
   const [socket] = project.sockets;
   socket.open();
-  const recordings = [{ ...recordingOf(1), canUndo: true }];
+  const recordings = [{ ...recordingOf(1), name: 'Newer' }];
   socket.receive({ type: 'recording.list', recordings });
   requests[0].answer();
   await project.told('mounted');

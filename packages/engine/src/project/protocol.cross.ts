@@ -97,8 +97,6 @@ export type EngineProjectOutboundMethods = {
     sampleRate: number;
     frameCount: number;
   }) => void;
-  sendRecordingUndo: () => void;
-  sendRecordingRedo: () => void;
 };
 
 export type EngineProjectInboundMethods = {
@@ -176,8 +174,6 @@ export const engineProjectChannel = createMessageChannel<
       'deleteLoopTry',
       'discardLoopTries',
       'insertLoopTry',
-      'sendRecordingUndo',
-      'sendRecordingRedo',
     ],
     transfers: {
       boot: (message) => [message.spectrogramPort],

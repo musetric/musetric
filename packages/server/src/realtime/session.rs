@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use musetric_db::{BoxedError, RecordingAudio, RecordingLayer, RecordingPiece, blob_path};
+use musetric_db::{BoxedError, RecordingAudio, RecordingPiece, blob_path};
 use musetric_dsp::{gap::Gap, mix::decibels_to_gain, peaks::WAVE_PEAK_COUNT, render::CHANNELS};
 use tokio::{
     fs::{File, OpenOptions},
@@ -16,7 +16,7 @@ use crate::{
     blobs::{StagedBlob, stage_blob},
     realtime::TakeTap,
     recording::{
-        FinishedTake, HEAD_FRAMES, History, Layer, ManifestPlayed, ManifestRun, RunTap, TakeArea,
+        FinishedTake, HEAD_FRAMES, Layer, ManifestPlayed, ManifestRun, RunTap, TakeArea,
         TakeFormat, TakeManifest, TakeRun, commit_take, ensure_recording, find_shift,
         frames_per_peak, peak_index, read_sounding, require_earlier_takes, sample_value,
         settle_played, write_manifest,
@@ -567,10 +567,7 @@ impl Session {
         Ok(())
     }
 
-    pub(crate) async fn finish(
-        mut self,
-        storage: &Arc<Storage>,
-    ) -> Result<Option<History>, BoxedError> {
+    pub(crate) async fn finish(mut self, storage: &Arc<Storage>) -> Result<bool, BoxedError> {
         let _ = self.settle_landing(true).await;
         let manifest = self.manifest();
         let is_kept = manifest.is_some();
@@ -597,7 +594,7 @@ impl Session {
         &mut self,
         storage: &Arc<Storage>,
         manifest: Option<TakeManifest>,
-    ) -> Result<Option<History>, BoxedError> {
+    ) -> Result<bool, BoxedError> {
         let mut runs = Vec::with_capacity(self.runs.len());
         let mut songs: Vec<Option<Played>> = std::mem::take(&mut self.played)
             .into_iter()
@@ -631,7 +628,6 @@ impl Session {
                 played,
                 piece: RecordingPiece {
                     blob_id: run.blob.blob_id().to_owned(),
-                    layer: RecordingLayer::Fresh,
                     song_start_frame: run.start_frame + run.shift,
                     frame_count: run.end.frame_count,
                     tempo: self.tempo,
@@ -645,7 +641,7 @@ impl Session {
         }
         self.wave.flush().await?;
         if runs.is_empty() {
-            return Ok(None);
+            return Ok(false);
         }
         let area = self.area.path();
         if let Some(recorded) = &manifest {

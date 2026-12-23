@@ -504,7 +504,7 @@ mod tests {
     };
 
     use axum::extract::ws::Message;
-    use musetric_db::{RecordingLayer, RecordingPiece, RecordingRun, blob_path};
+    use musetric_db::{RecordingPiece, RecordingRun, blob_path};
     use musetric_dsp::{cancel::SpeakerPath, join::FADE};
     use serde_json::Value;
     use tokio::{
@@ -523,7 +523,7 @@ mod tests {
             session::to_pcm,
             spawn_cleaning,
         },
-        recording::{StorageFault, TakeFormat, recover_takes, set_fresh_applied},
+        recording::{StorageFault, TakeFormat, recover_takes},
         storage::Storage,
         test_workspace::Workspace,
     };
@@ -631,9 +631,12 @@ mod tests {
         fn heard(&self) -> Vec<(i64, Vec<i16>)> {
             self.pieces()
                 .iter()
-                .filter(|piece| piece.layer == RecordingLayer::Fresh)
                 .map(|piece| (piece.song_start_frame, self.read(&piece.blob_id)))
                 .collect()
+        }
+
+        fn laid_last(&self) -> (i64, Vec<i16>) {
+            self.heard().pop().expect("a piece should be heard")
         }
 
         fn read(&self, blob_id: &str) -> Vec<i16> {
@@ -919,8 +922,8 @@ mod tests {
         settle(&mut take).await;
 
         let heard = host.heard();
-        assert_eq!(heard.len(), 1, "the take should stay one piece");
-        let (start, samples) = &heard[0];
+        assert_eq!(heard.len(), 2, "the take should stay one piece");
+        let (start, samples) = &heard[1];
         assert_eq!(*start, 0);
         assert_eq!(samples.len(), 15_000);
         assert_eq!(samples[FADE..5000], stored(&voice(FADE..5000)));
@@ -949,17 +952,9 @@ mod tests {
 
     fn lay(host: &Host, frames: usize) -> Vec<i16> {
         let mut laid = vec![0_i16; frames];
-        let pieces = host.pieces();
-        let base = pieces
-            .iter()
-            .filter(|piece| piece.layer == RecordingLayer::Base);
-        let fresh = pieces
-            .iter()
-            .filter(|piece| piece.layer == RecordingLayer::Fresh);
-        for piece in base.chain(fresh) {
-            let samples = host.read(&piece.blob_id);
-            let start = usize::try_from(piece.song_start_frame)
-                .expect("a piece should start inside the song");
+        for (song_start_frame, samples) in host.heard() {
+            let start =
+                usize::try_from(song_start_frame).expect("a piece should start inside the song");
             let end = (start + samples.len()).min(frames);
             laid[start..end].copy_from_slice(&samples[..end - start]);
         }
@@ -972,9 +967,6 @@ mod tests {
         let mut first = host.start("first");
         sing_from(&first, 0, &voice(0..4_000));
         assert_eq!(settle(&mut first).await, SAVED);
-        set_fresh_applied(&host.storage, (1, 1), true)
-            .await
-            .expect("the first take should be applied");
         let mut second = host.start("second");
         let mut sung = voice(1_000..4_000);
         sung[1_000..].fill(0.0);
@@ -1052,11 +1044,13 @@ mod tests {
 
         let states: Vec<TakeState> = takes.iter().map(HostedTake::state).collect();
         assert_eq!(states, [SAVED; TAKES]);
-        let heard = host.heard();
         let last = 1000 + TAKES - 1;
-        assert_eq!(heard.len(), 1, "the last take should lie whole on top");
-        let (start, samples) = &heard[0];
-        assert_eq!((*start, samples.len()), (0, last));
+        let (start, samples) = host.laid_last();
+        assert_eq!(
+            (start, samples.len()),
+            (0, last),
+            "the last take should lie whole on top"
+        );
         assert_eq!(
             samples[FADE..last - FADE],
             stored(&voice(FADE..last - FADE))
@@ -1100,10 +1094,12 @@ mod tests {
         wait_for(&first, SAVED).await;
         wait_for(&second, SAVED).await;
 
-        let heard = host.heard();
-        assert_eq!(heard.len(), 1, "the later take should lie whole on top");
-        let (start, samples) = &heard[0];
-        assert_eq!((*start, samples.len()), (0, 1000));
+        let (start, samples) = host.laid_last();
+        assert_eq!(
+            (start, samples.len()),
+            (0, 1000),
+            "the later take should lie whole on top"
+        );
         assert_eq!(samples[FADE..1000 - FADE], stored(&[0.5; 1000 - 2 * FADE]));
         expect_one_after_another(
             &read_shown(&mut page),
@@ -1389,22 +1385,11 @@ mod tests {
         let mut next = host.start("next");
         next.write(20_000, 0, voice(0..5000));
         assert_eq!(settle(&mut next).await, SAVED);
-        let layers: Vec<(RecordingLayer, i64, Vec<i16>)> = host
-            .pieces()
-            .iter()
-            .map(|piece| {
-                (
-                    piece.layer,
-                    piece.song_start_frame,
-                    host.read(&piece.blob_id),
-                )
-            })
-            .collect();
         assert_eq!(
-            layers,
+            host.heard(),
             [
-                (RecordingLayer::Base, 0, stored(&voice(0..10_000))),
-                (RecordingLayer::Fresh, 20_000, stored(&voice(0..5000))),
+                (0, stored(&voice(0..10_000))),
+                (20_000, stored(&voice(0..5000))),
             ]
         );
     }
@@ -1469,20 +1454,11 @@ mod tests {
             .expect("the collector should run");
 
         let runs = host.runs();
-        let places: Vec<(RecordingLayer, i64, i64)> = runs
+        let places: Vec<(i64, i64)> = runs
             .iter()
-            .map(|run| {
-                let piece = &run.piece;
-                (piece.layer, piece.song_start_frame, piece.frame_count)
-            })
+            .map(|run| (run.piece.song_start_frame, run.piece.frame_count))
             .collect();
-        assert_eq!(
-            places,
-            [
-                (RecordingLayer::Base, 0, 10_000),
-                (RecordingLayer::Base, 96_000, 5_000)
-            ]
-        );
+        assert_eq!(places, [(0, 10_000), (96_000, 5_000)]);
         for (run, frames) in runs.iter().zip([10_000, 5_000]) {
             assert!(run.piece.song_reaches_microphone);
             assert_eq!(host.read(&run.piece.blob_id), stored(&voice(0..frames)));
@@ -1697,7 +1673,12 @@ mod tests {
             .speaker_path()
             .expect("the next take should leave its path");
         assert_ne!(kept, found);
-        let left = song_left(&host.heard()[0].1, &voice, &song, EDGE..CLEAN_FRAMES - EDGE);
+        let left = song_left(
+            &host.laid_last().1,
+            &voice,
+            &song,
+            EDGE..CLEAN_FRAMES - EDGE,
+        );
         assert!(left < -40.0, "the song left is {left:.1} dB");
     }
 
@@ -1846,29 +1827,6 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn cleans_an_undone_take_on_the_speaker_so_that_redo_brings_it_back_cleaned() {
-        let host = Host::create();
-        host.clean();
-        let turn = host.rooms.cleaning().take_turn().await;
-        let song = played_song(CLEAN_FRAMES, |_| 1.0);
-        let voice = sung_voice(0..CLEAN_FRAMES);
-        let mut take = host.start_on_the_speaker("speaker");
-        sing_with_the_song(&take, 0, &song, &voice);
-        assert_eq!(settle(&mut take).await, SAVED);
-        set_fresh_applied(&host.storage, (1, 1), false)
-            .await
-            .expect("the take should be undone");
-        drop(turn);
-        host.cleaned().await;
-        set_fresh_applied(&host.storage, (1, 1), true)
-            .await
-            .expect("the take should be redone");
-
-        let left = song_left(&host.heard()[0].1, &voice, &song, EDGE..CLEAN_FRAMES - EDGE);
-        assert!(left < -40.0, "the song left is {left:.1} dB");
-    }
-
     fn save_legacy_blob(host: &Host, id: &str, sample: i16) {
         let path = blob_path(&host.storage.blobs_path, id);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1880,27 +1838,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn keeps_legacy_pcm_and_versions_through_reopen_undo_redo_and_a_new_take() {
+    async fn keeps_legacy_pcm_and_versions_through_reopen_and_a_new_take() {
         let host = Host::create();
         host.workspace.seed("UPDATE Recording SET waveBlobId='legacy-wave', sampleRate=48000, frameCount=4800000 WHERE id=1;");
         for (id, sample) in [
-            ("base-shown", 1000),
-            ("fresh-shown", 2000),
-            ("base-raw", 3000),
-            ("fresh-raw", 4000),
-            ("base-played", 0),
-            ("fresh-played", 0),
-            ("base-cleaned", 5000),
-            ("fresh-cleaned", 6000),
-            ("base-voice", 1000),
-            ("fresh-voice", 2000),
+            ("earlier-shown", 1000),
+            ("later-shown", 2000),
+            ("earlier-raw", 3000),
+            ("later-raw", 4000),
+            ("earlier-played", 0),
+            ("later-played", 0),
+            ("earlier-cleaned", 5000),
+            ("later-cleaned", 6000),
+            ("earlier-voice", 1000),
+            ("later-voice", 2000),
             ("legacy-wave", 0),
         ] {
             save_legacy_blob(&host, id, sample);
         }
-        let piece = |id: &str, layer, start| RecordingPiece {
+        let piece = |id: &str, start| RecordingPiece {
             blob_id: id.to_owned(),
-            layer,
             song_start_frame: start,
             frame_count: 4_000,
             tempo: 1.0,
@@ -1909,52 +1866,36 @@ mod tests {
             gain_db: 0.0,
             song_reaches_microphone: true,
         };
-        let legacy_run = |name: &str, layer, start| RecordingRun {
-            piece: piece(&format!("{name}-raw"), layer, start),
+        let legacy_run = |name: &str, start| RecordingRun {
+            piece: piece(&format!("{name}-raw"), start),
             played_blob_id: format!("{name}-played"),
             cleaned: true,
             cleaned_blob_id: Some(format!("{name}-cleaned")),
             voice_blob_id: Some(format!("{name}-voice")),
             voice_shown: true,
         };
-        let pieces = [
-            piece("base-shown", RecordingLayer::Base, 0),
-            piece("fresh-shown", RecordingLayer::Fresh, 2_000),
-        ];
-        let runs = [
-            legacy_run("base", RecordingLayer::Base, 0),
-            legacy_run("fresh", RecordingLayer::Fresh, 2_000),
-        ];
+        let pieces = [piece("earlier-shown", 0), piece("later-shown", 2_000)];
+        let runs = [legacy_run("earlier", 0), legacy_run("later", 2_000)];
         host.storage
             .writer
-            .replace_recording_pieces(1, (&pieces, &runs), false)
+            .replace_recording_pieces(1, (&pieces, &runs))
             .unwrap();
         let reopened = host.workspace.create_storage();
-        for applied in [false, true, false, true] {
-            set_fresh_applied(&reopened, (1, 1), applied).await.unwrap();
-            let sounding = crate::recording::read_sounding(&reopened, 1, 1)
-                .await
-                .unwrap()
-                .unwrap();
-            assert_eq!(
-                sounding.pieces,
-                if applied {
-                    pieces.to_vec()
-                } else {
-                    pieces[..1].to_vec()
-                }
-            );
-            assert_eq!(host.read("base-shown"), vec![1000; 4_000]);
-            assert_eq!(host.read("fresh-shown"), vec![2000; 4_000]);
-        }
+        let sounding = crate::recording::read_sounding(&reopened, 1, 1)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(sounding.pieces, pieces);
+        assert_eq!(host.read("earlier-shown"), vec![1000; 4_000]);
+        assert_eq!(host.read("later-shown"), vec![2000; 4_000]);
         collect(&reopened, Duration::ZERO).await.unwrap();
         for id in [
-            "base-shown",
-            "fresh-shown",
-            "base-cleaned",
-            "fresh-cleaned",
-            "base-voice",
-            "fresh-voice",
+            "earlier-shown",
+            "later-shown",
+            "earlier-cleaned",
+            "later-cleaned",
+            "earlier-voice",
+            "later-voice",
         ] {
             assert!(host.has_blob(id), "{id} should survive collection");
         }
@@ -1969,7 +1910,12 @@ mod tests {
             && run.cleaned_blob_id.is_some()
             && run.voice_blob_id.is_some()));
         collect(&host.storage, Duration::ZERO).await.unwrap();
-        for id in ["base-cleaned", "fresh-cleaned", "base-voice", "fresh-voice"] {
+        for id in [
+            "earlier-cleaned",
+            "later-cleaned",
+            "earlier-voice",
+            "later-voice",
+        ] {
             assert!(
                 host.has_blob(id),
                 "{id} should survive the next take and collection"

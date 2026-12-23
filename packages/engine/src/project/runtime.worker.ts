@@ -316,21 +316,5 @@ export const createProjectWorkerRuntime = (
         }));
       port.methods.loopTryInserted({ inserted });
     },
-    sendRecordingUndo: () => {
-      const recordingId = recordingList.getActiveId();
-      if (recordingId !== undefined) {
-        rooms
-          .shown()
-          ?.realtime.sendJson({ type: 'recording.undo', recordingId });
-      }
-    },
-    sendRecordingRedo: () => {
-      const recordingId = recordingList.getActiveId();
-      if (recordingId !== undefined) {
-        rooms
-          .shown()
-          ?.realtime.sendJson({ type: 'recording.redo', recordingId });
-      }
-    },
   });
 };

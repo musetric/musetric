@@ -1,13 +1,11 @@
 import { api } from '@musetric/api';
 import { expect, it } from 'vitest';
 
-it('validates the recording list with its playback and history state', () => {
+it('validates the recording list with the state of each recording', () => {
   const recording = {
     id: 2,
     name: 'Take',
     active: true,
-    canUndo: true,
-    canRedo: false,
     empty: false,
     lost: false,
     unsaved: [],
@@ -18,7 +16,7 @@ it('validates the recording list with its playback and history state', () => {
   });
   expect(
     api.recording.listSchema.safeParse({
-      recordings: [{ ...recording, canUndo: 'true' }],
+      recordings: [{ ...recording, active: 'true' }],
     }).success,
   ).toBe(false);
 });

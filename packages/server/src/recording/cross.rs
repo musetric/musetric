@@ -231,7 +231,7 @@ fn add(sample: i16, added: f32) -> i16 {
 
 #[cfg(test)]
 mod tests {
-    use musetric_db::{RecordingLayer, RecordingPiece};
+    use musetric_db::RecordingPiece;
     use musetric_dsp::{
         join::{FADE, rise},
         mix::decibels_to_gain,
@@ -250,7 +250,6 @@ mod tests {
     ) -> RecordingPiece {
         RecordingPiece {
             blob_id: blob_id.to_owned(),
-            layer: RecordingLayer::Fresh,
             song_start_frame,
             frame_count: i64::try_from(frame_count).expect("the piece should fit"),
             tempo: 1.0,

@@ -1,4 +1,4 @@
-use musetric_db::{RecordingLayer, RecordingPiece};
+use musetric_db::RecordingPiece;
 
 const TEMPO_TOLERANCE: f64 = 1e-9;
 const TOUCH_TOLERANCE_FRAMES: f64 = 1.0;
@@ -175,56 +175,25 @@ fn coalesce(mut pieces: Vec<PlannedPiece>) -> Vec<PlannedPiece> {
     merged
 }
 
-pub(crate) fn plan_take(runs: &[RecordingPiece]) -> Vec<PlannedPiece> {
-    let mut pieces = Vec::new();
-    for run in runs {
-        let top = PlannedPiece::whole(run);
-        pieces = cut_under(pieces, &top);
-        pieces.push(top);
+pub(crate) fn lay_pieces(in_order: &[RecordingPiece]) -> Vec<PlannedPiece> {
+    let mut laid = Vec::new();
+    for piece in in_order {
+        let top = PlannedPiece::whole(piece);
+        laid = cut_under(laid, &top);
+        laid.push(top);
     }
-    coalesce(pieces)
-}
-
-pub(crate) fn merge_fresh(base: &[RecordingPiece], fresh: &[RecordingPiece]) -> Vec<PlannedPiece> {
-    let tops: Vec<PlannedPiece> = fresh.iter().map(PlannedPiece::whole).collect();
-    let mut pieces = keep_base(base);
-    for top in &tops {
-        pieces = cut_under(pieces, top);
-    }
-    pieces.extend(tops);
-    coalesce(pieces)
-}
-
-pub(crate) fn keep_base(base: &[RecordingPiece]) -> Vec<PlannedPiece> {
-    base.iter().map(PlannedPiece::whole).collect()
-}
-
-fn layer_pieces(pieces: &[RecordingPiece], layer: RecordingLayer) -> Vec<RecordingPiece> {
-    pieces
-        .iter()
-        .filter(|piece| piece.layer == layer)
-        .cloned()
-        .collect()
-}
-
-pub(crate) fn base_pieces(pieces: &[RecordingPiece]) -> Vec<RecordingPiece> {
-    layer_pieces(pieces, RecordingLayer::Base)
-}
-
-pub(crate) fn fresh_pieces(pieces: &[RecordingPiece]) -> Vec<RecordingPiece> {
-    layer_pieces(pieces, RecordingLayer::Fresh)
+    coalesce(laid)
 }
 
 #[cfg(test)]
 mod tests {
-    use musetric_db::{RecordingLayer, RecordingPiece};
+    use musetric_db::RecordingPiece;
 
-    use super::{PlannedPiece, SourceRange, merge_fresh, plan_take};
+    use super::{PlannedPiece, SourceRange, lay_pieces};
 
     fn piece(blob_id: &str, song_start_frame: i64, frame_count: i64, tempo: f64) -> RecordingPiece {
         RecordingPiece {
             blob_id: blob_id.to_owned(),
-            layer: RecordingLayer::Base,
             song_start_frame,
             frame_count,
             tempo,
@@ -244,12 +213,11 @@ mod tests {
     }
 
     #[test]
-    fn splits_the_base_where_the_key_changes() {
-        let base = [piece("a", 0, 60, 1.0)];
+    fn splits_an_earlier_piece_where_the_key_changes() {
         let mut transposed = piece("b", 10, 30, 1.0);
         transposed.transpose = 12;
 
-        let merged = merge_fresh(&base, &[transposed]);
+        let merged = lay_pieces(&[piece("a", 0, 60, 1.0), transposed]);
 
         assert_eq!(
             merged.iter().map(|plan| plan.transpose).collect::<Vec<_>>(),
@@ -266,11 +234,11 @@ mod tests {
 
     #[test]
     fn keeps_a_take_on_the_speaker_apart_from_one_in_headphones_that_it_meets() {
-        let in_headphones = [piece("a", 0, 30, 1.0)];
+        let in_headphones = piece("a", 0, 30, 1.0);
         let mut on_the_speaker = piece("b", 30, 30, 1.0);
         on_the_speaker.song_reaches_microphone = true;
 
-        let merged = merge_fresh(&in_headphones, &[on_the_speaker]);
+        let merged = lay_pieces(&[in_headphones, on_the_speaker]);
 
         assert_eq!(
             merged
@@ -282,12 +250,11 @@ mod tests {
     }
 
     #[test]
-    fn splits_the_base_where_the_octave_changes() {
-        let base = [piece("a", 0, 60, 1.0)];
+    fn splits_an_earlier_piece_where_the_octave_changes() {
         let mut lower = piece("b", 10, 30, 1.0);
         lower.octave = -1;
 
-        let merged = merge_fresh(&base, &[lower]);
+        let merged = lay_pieces(&[piece("a", 0, 60, 1.0), lower]);
 
         assert_eq!(
             merged.iter().map(|plan| plan.octave).collect::<Vec<_>>(),
@@ -296,11 +263,8 @@ mod tests {
     }
 
     #[test]
-    fn splits_the_base_where_the_tempo_changes() {
-        let base = [piece("a", 0, 60, 1.0)];
-        let fresh = [piece("b", 10, 60, 0.5)];
-
-        let merged = merge_fresh(&base, &fresh);
+    fn splits_an_earlier_piece_where_the_tempo_changes() {
+        let merged = lay_pieces(&[piece("a", 0, 60, 1.0), piece("b", 10, 60, 0.5)]);
 
         assert_eq!(
             merged,
@@ -341,10 +305,7 @@ mod tests {
 
     #[test]
     fn keeps_a_one_frame_gap_apart() {
-        let base = [piece("a", 0, 10, 1.0)];
-        let fresh = [piece("b", 11, 10, 1.0)];
-
-        let merged = merge_fresh(&base, &fresh);
+        let merged = lay_pieces(&[piece("a", 0, 10, 1.0), piece("b", 11, 10, 1.0)]);
 
         assert_eq!(merged.len(), 2);
         assert_eq!(merged[1].song_start_frame, 11);
@@ -352,10 +313,11 @@ mod tests {
 
     #[test]
     fn drops_a_piece_the_take_covers_entirely() {
-        let base = [piece("a", 20, 10, 1.0), piece("c", 50, 10, 0.5)];
-        let fresh = [piece("b", 0, 40, 1.0)];
-
-        let merged = merge_fresh(&base, &fresh);
+        let merged = lay_pieces(&[
+            piece("a", 20, 10, 1.0),
+            piece("c", 50, 10, 0.5),
+            piece("b", 0, 40, 1.0),
+        ]);
 
         assert_eq!(
             merged,
@@ -385,11 +347,12 @@ mod tests {
     }
 
     #[test]
-    fn lays_every_piece_of_a_take_over_the_base() {
-        let base = [piece("a", 0, 100, 1.0)];
-        let fresh = [piece("b", 10, 10, 1.0), piece("c", 60, 10, 1.0)];
-
-        let merged = merge_fresh(&base, &fresh);
+    fn lays_every_piece_of_a_take_over_what_was_sung_before() {
+        let merged = lay_pieces(&[
+            piece("a", 0, 100, 1.0),
+            piece("b", 10, 10, 1.0),
+            piece("c", 60, 10, 1.0),
+        ]);
 
         assert_eq!(
             merged,
@@ -416,7 +379,7 @@ mod tests {
     fn keeps_a_single_run_whole() {
         let runs = [piece("a", 30, 50, 0.5)];
 
-        let take = plan_take(&runs);
+        let take = lay_pieces(&runs);
 
         assert_eq!(
             take,
@@ -438,7 +401,7 @@ mod tests {
     fn splits_a_take_where_a_seek_skipped_ahead() {
         let runs = [piece("a", 0, 20, 1.0), piece("b", 50, 20, 1.0)];
 
-        let take = plan_take(&runs);
+        let take = lay_pieces(&runs);
 
         assert_eq!(take.len(), 2);
         assert_eq!(take[0].sources, [source("a", 0, 20)]);
@@ -450,7 +413,7 @@ mod tests {
     fn lets_the_last_run_win_where_runs_overlap() {
         let runs = [piece("a", 0, 100, 1.0), piece("b", 40, 30, 1.0)];
 
-        let take = plan_take(&runs);
+        let take = lay_pieces(&runs);
 
         assert_eq!(
             take,
@@ -471,7 +434,7 @@ mod tests {
     fn keeps_the_tail_of_an_earlier_try_from_the_same_start() {
         let runs = [piece("a", 10, 60, 1.0), piece("b", 10, 20, 1.0)];
 
-        let take = plan_take(&runs);
+        let take = lay_pieces(&runs);
 
         assert_eq!(
             take,
@@ -496,7 +459,7 @@ mod tests {
             piece("c", 20, 20, 1.0),
         ];
 
-        let take = plan_take(&runs);
+        let take = lay_pieces(&runs);
 
         assert_eq!(
             take,
@@ -517,7 +480,7 @@ mod tests {
     fn maps_slow_runs_onto_the_song() {
         let runs = [piece("a", 0, 200, 0.5), piece("b", 40, 20, 0.5)];
 
-        let take = plan_take(&runs);
+        let take = lay_pieces(&runs);
 
         assert_eq!(
             take,

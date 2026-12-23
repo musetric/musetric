@@ -31,9 +31,7 @@ pub use processing::{
 };
 pub use project::ProjectItem;
 pub use reader::{ProjectOverview, Reader};
-pub use recording::{
-    Recording, RecordingAudio, RecordingLayer, RecordingOutcome, RecordingPiece, RecordingRun,
-};
+pub use recording::{Recording, RecordingAudio, RecordingOutcome, RecordingPiece, RecordingRun};
 pub use runner::{MigrationReport, init_database, run_migrations};
 pub use schema::{MIGRATIONS, Migration};
 pub use writer::{NewPreview, NewProject, NewStem, NewStems, ProjectEdit, Writer};

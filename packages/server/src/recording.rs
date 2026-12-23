@@ -22,7 +22,7 @@ pub(crate) use manifest::{
 };
 pub use store::TakeFormat;
 pub(crate) use store::{
-    FinishedTake, History, RecordingSummary, Sounding, TakeRun, commit_take, ensure_recording,
+    FinishedTake, RecordingSummary, Sounding, TakeRun, commit_take, ensure_recording,
     frames_per_peak, holds_piece, is_active_recording, peak_index, read_recordings, read_sounding,
-    read_wave_blob, refresh_peaks, sample_value, set_fresh_applied,
+    read_wave_blob, refresh_peaks, sample_value,
 };

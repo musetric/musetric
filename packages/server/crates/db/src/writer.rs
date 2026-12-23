@@ -14,8 +14,8 @@ use crate::{
     project::{write_processing_paused, write_project_order, write_project_paused},
     recording::{
         RecordingAudio, RecordingOutcome, RecordingPiece, RecordingRun, delete_recording,
-        insert_recording, write_active_recording, write_fresh_applied, write_recording_audio,
-        write_recording_name, write_recording_pieces, write_recording_runs, write_speaker_path,
+        insert_recording, write_active_recording, write_recording_audio, write_recording_name,
+        write_recording_pieces, write_recording_runs, write_speaker_path,
     },
 };
 
@@ -169,34 +169,24 @@ impl Writer {
         &self,
         recording_id: i64,
         (pieces, runs): (&[RecordingPiece], &[RecordingRun]),
-        fresh_applied: bool,
     ) -> Result<(), BoxedError> {
-        self.replace_cleaned_pieces(recording_id, (pieces, runs), (fresh_applied, None))
+        self.replace_cleaned_pieces(recording_id, (pieces, runs), None)
     }
 
     pub fn replace_cleaned_pieces(
         &self,
         recording_id: i64,
         (pieces, runs): (&[RecordingPiece], &[RecordingRun]),
-        (fresh_applied, speaker_path): (bool, Option<&str>),
+        speaker_path: Option<&str>,
     ) -> Result<(), BoxedError> {
         self.write(|transaction| {
             write_recording_pieces(transaction, recording_id, pieces)?;
             write_recording_runs(transaction, recording_id, runs)?;
-            write_fresh_applied(transaction, recording_id, fresh_applied)?;
             match speaker_path {
                 Some(blob_id) => write_speaker_path(transaction, recording_id, blob_id),
                 None => Ok(()),
             }
         })
-    }
-
-    pub fn set_recording_fresh_applied(
-        &self,
-        recording_id: i64,
-        fresh_applied: bool,
-    ) -> Result<(), BoxedError> {
-        self.write(|transaction| write_fresh_applied(transaction, recording_id, fresh_applied))
     }
 
     pub fn remove_project(&self, project_id: i64) -> Result<bool, BoxedError> {

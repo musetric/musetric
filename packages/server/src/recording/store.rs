@@ -1,8 +1,6 @@
 use std::{collections::HashMap, io, path::Path, sync::Arc};
 
-use musetric_db::{
-    BoxedError, Recording, RecordingAudio, RecordingLayer, RecordingPiece, RecordingRun, blob_path,
-};
+use musetric_db::{BoxedError, Recording, RecordingAudio, RecordingPiece, RecordingRun, blob_path};
 use musetric_dsp::{mix::decibels_to_gain, peaks::WAVE_PEAK_COUNT};
 use tokio::fs::{
     create_dir_all, metadata, read as read_file, rename, try_exists, write as write_file,
@@ -16,21 +14,15 @@ use crate::{
         beside::keep_runs,
         cross::{PcmCache, cross_runs, end_at_tap, overlaps},
         manifest::{RunTap, TakeManifest, unsaved_recordings, write_manifest},
-        plan::{PlannedPiece, base_pieces, fresh_pieces, keep_base, merge_fresh, plan_take},
+        plan::{PlannedPiece, lay_pieces},
     },
-    storage::{Storage, read_database, write_database},
+    storage::{Storage, read_database},
     wav::{BYTES_PER_SAMPLE, HEADER_BYTE_LENGTH, create_header},
 };
 
 const FULL_SCALE: f64 = 32768.0;
 const PEAK_BYTE_LENGTH: usize = WAVE_PEAK_COUNT * 2 * 4;
 const MISSING_RECORDING: &str = "The recording is missing";
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct History {
-    pub(crate) can_undo: bool,
-    pub(crate) can_redo: bool,
-}
 
 #[derive(Clone, Copy, Debug)]
 pub struct TakeFormat {
@@ -75,7 +67,6 @@ pub(crate) struct RecordingSummary {
     pub(crate) id: i64,
     pub(crate) name: String,
     pub(crate) active: bool,
-    pub(crate) history: History,
     pub(crate) empty: bool,
     pub(crate) lost: bool,
     pub(crate) unsaved: Vec<StorageFault>,
@@ -105,16 +96,6 @@ pub(super) async fn read_project_state(
         .filter(|(recording, _)| recording.project_id == project_id))
 }
 
-fn history_of(recording: &Recording, pieces: &[RecordingPiece]) -> History {
-    let has_fresh = pieces
-        .iter()
-        .any(|piece| piece.layer == RecordingLayer::Fresh);
-    History {
-        can_undo: has_fresh && recording.fresh_applied,
-        can_redo: has_fresh && !recording.fresh_applied,
-    }
-}
-
 pub(crate) async fn read_recordings(
     storage: &Arc<Storage>,
     project_id: i64,
@@ -123,12 +104,8 @@ pub(crate) async fn read_recordings(
         let mut listed = Vec::new();
         for recording in database.recordings(project_id)? {
             let pieces = database.recording_pieces(recording.id)?;
-            let history = history_of(&recording, &pieces);
-            let heard: Vec<String> = sounding(&recording, &pieces)
-                .into_iter()
-                .map(|piece| piece.blob_id.clone())
-                .collect();
-            listed.push((recording, history, heard));
+            let heard: Vec<String> = pieces.into_iter().map(|piece| piece.blob_id).collect();
+            listed.push((recording, heard));
         }
         Ok(listed)
     })
@@ -136,7 +113,7 @@ pub(crate) async fn read_recordings(
     let mut left = unsaved_recordings(storage, project_id).await;
     let mut gone: HashMap<String, bool> = HashMap::new();
     let mut summaries = Vec::with_capacity(listed.len());
-    for (recording, history, heard) in listed {
+    for (recording, heard) in listed {
         let mut lost = false;
         for blob_id in &heard {
             let missing = if let Some(missing) = gone.get(blob_id) {
@@ -151,14 +128,11 @@ pub(crate) async fn read_recordings(
                 break;
             }
         }
-        let unsaved = left.remove(&recording.id).unwrap_or_default();
-        let waits = unsaved.iter().any(|fault| *fault != StorageFault::Damaged);
         summaries.push(RecordingSummary {
             id: recording.id,
-            history: if waits { History::default() } else { history },
             empty: heard.is_empty(),
             lost,
-            unsaved,
+            unsaved: left.remove(&recording.id).unwrap_or_default(),
             name: recording.name,
             active: recording.active,
         });
@@ -240,19 +214,6 @@ async fn present_pieces(
     Ok(present)
 }
 
-fn sounding<'piece>(
-    recording: &Recording,
-    pieces: &'piece [RecordingPiece],
-) -> Vec<&'piece RecordingPiece> {
-    let base = pieces
-        .iter()
-        .filter(|piece| piece.layer == RecordingLayer::Base);
-    let fresh = pieces
-        .iter()
-        .filter(|piece| recording.fresh_applied && piece.layer == RecordingLayer::Fresh);
-    base.chain(fresh).collect()
-}
-
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
@@ -302,7 +263,7 @@ fn place(samples: &mut [f32], piece: &RecordingPiece, source: &[i16]) {
     }
 }
 
-fn render(frame_count: i64, layers: &[&RecordingPiece], pcm: &PcmCache) -> Vec<f32> {
+fn render(frame_count: i64, layers: &[RecordingPiece], pcm: &PcmCache) -> Vec<f32> {
     let mut samples = vec![0.0_f32; usize::try_from(frame_count).unwrap_or(0)];
     for piece in layers {
         if let Some(source) = pcm.get(&piece.blob_id) {
@@ -314,7 +275,7 @@ fn render(frame_count: i64, layers: &[&RecordingPiece], pcm: &PcmCache) -> Vec<f
 
 async fn compose(
     storage: &Arc<Storage>,
-    layers: &[&RecordingPiece],
+    layers: &[RecordingPiece],
     frame_count: i64,
 ) -> Result<Vec<f32>, BoxedError> {
     let blob_ids = layers.iter().map(|piece| piece.blob_id.clone()).collect();
@@ -339,7 +300,7 @@ pub(crate) async fn read_sounding(
     };
     Ok(Some(Sounding {
         sample_rate: audio.sample_rate,
-        pieces: sounding(&recording, &pieces).into_iter().cloned().collect(),
+        pieces,
     }))
 }
 
@@ -348,9 +309,16 @@ pub(crate) async fn read_wave_blob(
     project_id: i64,
     recording_id: i64,
 ) -> Result<Option<Option<String>>, BoxedError> {
-    Ok(read_project_state(storage, project_id, recording_id)
-        .await?
-        .map(|(recording, _)| recording.audio.map(|audio| audio.wave_blob_id)))
+    let Some((recording, _)) = read_project_state(storage, project_id, recording_id).await? else {
+        return Ok(None);
+    };
+    let Some(audio) = recording.audio else {
+        return Ok(Some(None));
+    };
+    if !has_file(storage, &audio.wave_blob_id).await? {
+        refresh_peaks(storage, recording_id).await;
+    }
+    Ok(Some(Some(audio.wave_blob_id)))
 }
 
 pub(crate) async fn holds_piece(
@@ -407,7 +375,7 @@ fn peak_start(index: usize, frames_per_peak: f64) -> usize {
     frame
 }
 
-fn measure_peaks(samples: &[f32], layers: &[&RecordingPiece]) -> Vec<f32> {
+fn measure_peaks(samples: &[f32], layers: &[RecordingPiece]) -> Vec<f32> {
     let step = frames_per_peak(i64::try_from(samples.len()).unwrap_or(i64::MAX));
     let spans: Vec<(usize, usize)> = layers
         .iter()
@@ -454,14 +422,13 @@ async fn write_peaks(storage: &Arc<Storage>, recording_id: i64) -> Result<(), Bo
     let Some(audio) = recording.audio.as_ref() else {
         return Ok(());
     };
-    let layers = sounding(&recording, &pieces);
-    let samples = compose(storage, &layers, audio.frame_count).await?;
+    let samples = compose(storage, &pieces, audio.frame_count).await?;
     let path = blob_path(&storage.blobs_path, &audio.wave_blob_id);
     let staged = path.with_extension("next");
     if let Some(directory) = path.parent() {
         create_dir_all(directory).await?;
     }
-    write_file(&staged, encode_peaks(&measure_peaks(&samples, &layers))).await?;
+    write_file(&staged, encode_peaks(&measure_peaks(&samples, &pieces))).await?;
     rename(&staged, &path).await?;
     Ok(())
 }
@@ -480,7 +447,7 @@ pub(crate) async fn ensure_recording(
         .await?
         .ok_or(MISSING_RECORDING)?;
     if let Some(audio) = existing.audio {
-        if !try_exists(blob_path(&storage.blobs_path, &audio.wave_blob_id)).await? {
+        if !has_file(storage, &audio.wave_blob_id).await? {
             write_peaks(storage, recording_id).await?;
         }
         return Ok(audio);
@@ -584,7 +551,7 @@ fn keep_beside(
 async fn assemble_take(
     storage: &Arc<Storage>,
     take: FinishedTake<'_>,
-    (sample_rate, below): (i64, &[&RecordingPiece]),
+    (sample_rate, below): (i64, &[RecordingPiece]),
     #[cfg(feature = "measure")] measure: bool,
 ) -> Result<AssembledTake, BoxedError> {
     let mut runs: Vec<RecordingPiece> = take.runs.iter().map(|run| run.piece.clone()).collect();
@@ -596,11 +563,10 @@ async fn assemble_take(
     }
     let overlapping: Vec<&RecordingPiece> = below
         .iter()
-        .copied()
         .filter(|piece| overlaps(piece, &runs))
         .collect();
     let ended = end_at_tap(&mut runs, &mut pcm, take.tap.as_ref(), &overlapping);
-    let planned = plan_take(&runs);
+    let planned = lay_pieces(&runs);
     let below_ids = overlapping
         .iter()
         .map(|piece| piece.blob_id.clone())
@@ -650,7 +616,6 @@ async fn assemble_take(
         };
         pieces.push(RecordingPiece {
             blob_id: blob.blob_id().to_owned(),
-            layer: RecordingLayer::Fresh,
             song_start_frame: plan.song_start_frame,
             frame_count: plan.frame_count,
             tempo: plan.tempo,
@@ -785,9 +750,9 @@ pub(crate) async fn commit_take(
     storage: &Arc<Storage>,
     recording_id: i64,
     take: FinishedTake<'_>,
-) -> Result<Option<History>, BoxedError> {
+) -> Result<bool, BoxedError> {
     let Some((recording, stored)) = read_state(storage, recording_id).await? else {
-        return Ok(None);
+        return Ok(false);
     };
     let area = take.area;
     let manifest = take.manifest.clone();
@@ -801,10 +766,7 @@ pub(crate) async fn commit_take(
         }
         return Err(error);
     }
-    Ok(Some(History {
-        can_undo: true,
-        can_redo: false,
-    }))
+    Ok(true)
 }
 
 #[cfg(feature = "measure")]
@@ -836,14 +798,7 @@ async fn store_take(
     })
     .await?;
     let pieces = present_pieces(storage, stored).await?;
-    let below = sounding(&recording, &pieces);
-    let base = base_pieces(&pieces);
-    let fresh = fresh_pieces(&pieces);
-    let planned = if recording.fresh_applied && !fresh.is_empty() {
-        merge_fresh(&base, &fresh)
-    } else {
-        keep_base(&base)
-    };
+    let planned = lay_pieces(&pieces);
     let source_ids: Vec<String> = planned
         .iter()
         .filter(|plan| plan.reused_blob(&pieces).is_none())
@@ -864,7 +819,6 @@ async fn store_take(
         };
         next.push(RecordingPiece {
             blob_id,
-            layer: RecordingLayer::Base,
             song_start_frame: plan.song_start_frame,
             frame_count: plan.frame_count,
             tempo: plan.tempo,
@@ -883,7 +837,7 @@ async fn store_take(
     let assembled = assemble_take(
         storage,
         take,
-        (sample_rate, &below),
+        (sample_rate, &pieces),
         #[cfg(feature = "measure")]
         measure_take_id.is_some(),
     )
@@ -898,13 +852,13 @@ async fn store_take(
             .collect();
         write_manifest(area, &published).await?;
     }
-    let mut runs = keep_runs(kept_runs, recording.fresh_applied, &next);
+    let mut runs = keep_runs(kept_runs, &next);
     runs.extend(assembled.runs);
     next.extend(assembled.pieces);
     staged.extend(assembled.blobs);
     let committed: Vec<&StagedBlob> = staged.iter().collect();
     let published = publish(storage, &committed, move |writer| {
-        writer.replace_recording_pieces(recording_id, (&next, &runs), true)
+        writer.replace_recording_pieces(recording_id, (&next, &runs))
     })
     .await;
     #[cfg(feature = "measure")]
@@ -919,29 +873,6 @@ async fn store_take(
             .publish((recording.project_id, recording_id), &take_id, result);
     }
     published
-}
-
-pub(crate) async fn set_fresh_applied(
-    storage: &Arc<Storage>,
-    (project_id, recording_id): (i64, i64),
-    applied: bool,
-) -> Result<Option<History>, BoxedError> {
-    let Some((recording, pieces)) = read_project_state(storage, project_id, recording_id).await?
-    else {
-        return Ok(None);
-    };
-    if fresh_pieces(&pieces).is_empty() || recording.fresh_applied == applied {
-        return Ok(None);
-    }
-    write_database(storage, move |writer| {
-        writer.set_recording_fresh_applied(recording_id, applied)
-    })
-    .await?;
-    refresh_peaks(storage, recording_id).await;
-    Ok(Some(History {
-        can_undo: applied,
-        can_redo: !applied,
-    }))
 }
 
 #[cfg(all(test, feature = "measure"))]
@@ -1020,7 +951,7 @@ mod measure_snapshot_tests {
 
 #[cfg(test)]
 mod tests {
-    use musetric_db::{RecordingLayer, RecordingPiece};
+    use musetric_db::RecordingPiece;
 
     use musetric_dsp::peaks::WAVE_PEAK_COUNT;
 
@@ -1029,7 +960,6 @@ mod tests {
     fn piece(blob_id: &str, song_start_frame: i64, frame_count: i64, tempo: f64) -> RecordingPiece {
         RecordingPiece {
             blob_id: blob_id.to_owned(),
-            layer: RecordingLayer::Base,
             song_start_frame,
             frame_count,
             tempo,
@@ -1082,37 +1012,16 @@ mod tests {
     }
 
     #[test]
-    fn layers_the_fresh_take_over_the_base() {
-        let base = RecordingPiece {
-            blob_id: "base".to_owned(),
-            layer: RecordingLayer::Base,
-            song_start_frame: 0,
-            frame_count: 6,
-            tempo: 1.0,
-            transpose: 0,
-            octave: 0,
-            gain_db: 0.0,
-            song_reaches_microphone: false,
-        };
-        let fresh = RecordingPiece {
-            blob_id: "fresh".to_owned(),
-            layer: RecordingLayer::Fresh,
-            song_start_frame: 2,
-            frame_count: 2,
-            tempo: 1.0,
-            transpose: 0,
-            octave: 0,
-            gain_db: 0.0,
-            song_reaches_microphone: false,
-        };
+    fn lays_a_later_piece_over_an_earlier_one() {
+        let earlier = piece("earlier", 0, 6, 1.0);
+        let later = piece("later", 2, 2, 1.0);
         let mut pcm = PcmCache::new();
-        pcm.insert("base".to_owned(), vec![1; 6]);
-        pcm.insert("fresh".to_owned(), vec![9; 2]);
+        pcm.insert("earlier".to_owned(), vec![1; 6]);
+        pcm.insert("later".to_owned(), vec![9; 2]);
 
         let drawn = |samples: [i16; 8]| samples.map(|sample| sample_value(sample, 1.0));
-        assert_eq!(render(8, &[&base], &pcm), drawn([1, 1, 1, 1, 1, 1, 0, 0]));
         assert_eq!(
-            render(8, &[&base, &fresh], &pcm),
+            render(8, &[earlier, later], &pcm),
             drawn([1, 1, 9, 9, 1, 1, 0, 0])
         );
     }
@@ -1133,11 +1042,10 @@ mod tests {
                 let recorded = usize::try_from(layer.frame_count).expect("the piece should fit");
                 pcm.insert(layer.blob_id.clone(), noise(recorded - recorded / 7, seed));
             }
-            let sounding: Vec<&RecordingPiece> = layers.iter().collect();
-            let samples = render(length, &sounding, &pcm);
+            let samples = render(length, &layers, &pcm);
 
             assert_eq!(
-                bits(&measure_peaks(&samples, &sounding)),
+                bits(&measure_peaks(&samples, &layers)),
                 bits(&measure_every_frame(&samples))
             );
             assert_eq!(

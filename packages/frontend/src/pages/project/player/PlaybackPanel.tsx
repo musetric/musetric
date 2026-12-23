@@ -2,7 +2,6 @@ import { Box, Stack, type Theme } from '@mui/material';
 import { type FC } from 'react';
 import { MetronomeToggleButton } from '../buttons/MetronomeToggleButton.js';
 import { PlaybackControlsButton } from '../buttons/PlaybackControlsButton.js';
-import { RecordingHistoryButtons } from '../buttons/RecordingHistoryButtons.js';
 import { TempoButton } from '../buttons/TempoButton.js';
 import { TransposeButton } from '../buttons/TransposeButton.js';
 import { DetailsViewToggle } from '../buttons/viewToggle/DetailsViewToggle.js';
@@ -11,10 +10,9 @@ import { LoopTries } from '../loop/LoopTries.js';
 import { MixButton } from '../mix/MixButton.js';
 import { PlayerProgress } from './PlayerProgress.js';
 
-const desktopAreas =
-  '"details history . click mix transport key tempo . spectrogram"';
+const desktopAreas = '"details . click mix transport key tempo . spectrogram"';
 
-const desktopColumns = 'auto auto 1fr auto auto auto auto auto 1fr auto';
+const desktopColumns = 'auto 1fr auto auto auto auto auto 1fr auto';
 
 const singleRowMinWidth = 688;
 
@@ -51,9 +49,6 @@ export const PlaybackPanel: FC = () => (
       <Box sx={phoneRowSx}>
         <Box sx={{ gridArea: 'details', flex: '0 1 148px', minWidth: 0 }}>
           <DetailsViewToggle />
-        </Box>
-        <Box sx={{ gridArea: 'history', flexShrink: 0 }}>
-          <RecordingHistoryButtons />
         </Box>
         <Box sx={{ gridArea: 'spectrogram', flex: '0 1 148px', minWidth: 0 }}>
           <SpectrogramViewToggle />

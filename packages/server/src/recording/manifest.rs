@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use musetric_db::{BoxedError, RecordingLayer, RecordingPiece};
+use musetric_db::{BoxedError, RecordingPiece};
 use musetric_dsp::render::CHANNELS;
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -317,7 +317,6 @@ async fn recover_take(
             played,
             piece: RecordingPiece {
                 blob_id: run.blob_id.clone(),
-                layer: RecordingLayer::Fresh,
                 song_start_frame: run.start_frame + run.shift,
                 frame_count,
                 tempo: manifest.tempo,
@@ -339,10 +338,10 @@ async fn recover_take(
         manifest: Some(manifest),
     };
     let committed = commit_take(storage, recording_id, take).await?;
-    if committed.is_some() {
+    if committed {
         refresh_peaks(storage, recording_id).await;
     }
-    Ok(committed.is_some())
+    Ok(committed)
 }
 
 async fn reclaim_played(

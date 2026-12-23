@@ -21,9 +21,10 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
   with every changed file's sha256 and size, and the files go to the paths of
   `ModelBundle::cached` under the app's
   [`models` folder](../app/readme.md#data) before the step starts.
-- A recording is `RecordingPiece` rows in two layers, `base` and `fresh`
-  (`crates/db/src/schema.rs`); undo, redo and the next take are in
-  `src/recording/store.rs` and `src/recording/plan.rs`.
+- A recording is `RecordingPiece` rows in the order of their ids, where a later
+  piece sounds over an earlier one. The newest take lies on top as its own
+  pieces, and the next take joins it with what lies below (`lay_pieces` of
+  `src/recording/plan.rs`, `src/recording/store.rs`).
 - A run of a take sung on a phone's own speaker into its own microphone is
   also kept whole, as a `RecordingRun` row beside the pieces: the run as it
   was sung and, in a stereo file of the same frames, the song the speaker
@@ -117,12 +118,11 @@ The host keeps a project's files in two folders.
 A take's folder (`src/recording/area.rs`) holds its runs and `take.json`, which
 names them, and goes away once the recording has the take. A take that could
 not be saved, or whose host was killed, stays in it. The host saves it again at
-its start, when the project is opened, before and after the next take, and before an
-Undo, an export or an edit of the project (`save_left_takes` of
+its start, when the project is opened, before and after the next take, and before
+an export or an edit of the project (`save_left_takes` of
 `src/recording/manifest.rs`). The takes of a recording are saved in the order
 they were sung: while one of them waits, the later ones wait in folders of their
-own, and Undo and Redo change nothing, since a take that came later would lie
-over the newer ones. Until then the recording list names the cause in `unsaved`.
+own. Until then the recording list names the cause in `unsaved`.
 Removing a recording removes its folders. One whose `take.json` is damaged can
 never be saved: it holds up no other take and stays until then, with the cause
 `damaged`. A new folder is named later than every one that is there, also when

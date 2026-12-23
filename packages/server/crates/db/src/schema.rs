@@ -243,6 +243,101 @@ const V007_RECORDING_RUN_VERSIONS: Migration = &[
     ADD_RECORDING_RUN_VOICE_SHOWN,
 ];
 
+const FIND_UNDONE_TAKES: &str = "
+  CREATE TEMP TABLE UndoneTake AS
+    SELECT id AS recordingId,
+      (SELECT seq FROM sqlite_sequence WHERE name = 'Recording') + ROW_NUMBER() OVER (ORDER BY id)
+        AS ownRecordingId
+    FROM Recording
+    WHERE freshApplied = 0 AND EXISTS (
+      SELECT 1 FROM RecordingPiece
+      WHERE RecordingPiece.recordingId = Recording.id AND RecordingPiece.layer = 'fresh'
+    );
+";
+
+const CREATE_UNDONE_TAKE_RECORDINGS: &str = "
+  INSERT INTO Recording (id, projectId, name, active, waveBlobId, sampleRate, frameCount)
+    SELECT UndoneTake.ownRecordingId, Recording.projectId,
+      Recording.name || CASE
+        WHEN EXISTS (
+          SELECT 1 FROM Recording AS Other
+          WHERE Other.projectId = Recording.projectId
+            AND Other.name = Recording.name || ' (undone take)'
+        ) THEN ' (undone take ' || lower(hex(randomblob(8))) || ')'
+        ELSE ' (undone take)'
+      END,
+      0, lower(hex(randomblob(16))), Recording.sampleRate, Recording.frameCount
+    FROM UndoneTake JOIN Recording ON Recording.id = UndoneTake.recordingId;
+";
+
+const MOVE_UNDONE_PIECES: &str = "
+  UPDATE RecordingPiece SET recordingId = (
+    SELECT ownRecordingId FROM UndoneTake
+    WHERE UndoneTake.recordingId = RecordingPiece.recordingId
+  ) WHERE layer = 'fresh' AND recordingId IN (SELECT recordingId FROM UndoneTake);
+";
+
+const MOVE_UNDONE_RUNS: &str = "
+  UPDATE RecordingRun SET recordingId = (
+    SELECT ownRecordingId FROM UndoneTake
+    WHERE UndoneTake.recordingId = RecordingRun.recordingId
+  ) WHERE layer = 'fresh' AND recordingId IN (SELECT recordingId FROM UndoneTake);
+";
+
+const FORGET_UNDONE_TAKES: &str = "DROP TABLE UndoneTake;";
+
+const DROP_RECORDING_FRESH_APPLIED: &str = "ALTER TABLE Recording DROP COLUMN freshApplied;";
+
+const RENAME_LAYERED_PIECES: &str = "ALTER TABLE RecordingPiece RENAME TO LayeredPiece;";
+
+const DROP_LAYERED_PIECE_INDEX: &str = "DROP INDEX RecordingPiece_recordingId_index;";
+
+const CREATE_LAID_PIECE: &str = "
+  CREATE TABLE RecordingPiece (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recordingId INTEGER NOT NULL,
+    blobId TEXT NOT NULL UNIQUE,
+    songStartFrame INTEGER NOT NULL,
+    frameCount INTEGER NOT NULL,
+    tempo REAL NOT NULL,
+    transpose INTEGER NOT NULL,
+    octave INTEGER NOT NULL,
+    gainDb REAL NOT NULL DEFAULT 0,
+    songReachesMicrophone INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (recordingId) REFERENCES Recording(id) ON DELETE CASCADE
+  );
+";
+
+const LAY_PIECES_IN_ORDER: &str = "
+  INSERT INTO RecordingPiece
+      (recordingId, blobId, songStartFrame, frameCount, tempo, transpose, octave, gainDb,
+       songReachesMicrophone)
+    SELECT recordingId, blobId, songStartFrame, frameCount, tempo, transpose, octave, gainDb,
+      songReachesMicrophone
+    FROM LayeredPiece
+    ORDER BY recordingId, layer = 'fresh', songStartFrame, id;
+";
+
+const DROP_LAYERED_PIECES: &str = "DROP TABLE LayeredPiece;";
+
+const DROP_RECORDING_RUN_LAYER: &str = "ALTER TABLE RecordingRun DROP COLUMN layer;";
+
+const V008_PIECES_IN_ORDER: Migration = &[
+    FIND_UNDONE_TAKES,
+    CREATE_UNDONE_TAKE_RECORDINGS,
+    MOVE_UNDONE_PIECES,
+    MOVE_UNDONE_RUNS,
+    FORGET_UNDONE_TAKES,
+    DROP_RECORDING_FRESH_APPLIED,
+    RENAME_LAYERED_PIECES,
+    DROP_LAYERED_PIECE_INDEX,
+    CREATE_LAID_PIECE,
+    LAY_PIECES_IN_ORDER,
+    DROP_LAYERED_PIECES,
+    CREATE_RECORDING_PIECE_INDEX,
+    DROP_RECORDING_RUN_LAYER,
+];
+
 pub const MIGRATIONS: &[Migration] = &[
     V001_INITIAL,
     V002_RECORDING_PIECE_GAIN,
@@ -251,4 +346,5 @@ pub const MIGRATIONS: &[Migration] = &[
     V005_RECORDING_RUN_CLEANED,
     V006_RECORDING_SPEAKER_PATH,
     V007_RECORDING_RUN_VERSIONS,
+    V008_PIECES_IN_ORDER,
 ];
