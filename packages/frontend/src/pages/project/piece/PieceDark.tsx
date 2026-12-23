@@ -1,7 +1,7 @@
 import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import { Box, ButtonBase } from '@mui/material';
-import { type FC, type RefObject, useEffect } from 'react';
+import { type FC, type RefObject, useEffect, useEffectEvent } from 'react';
 import { type PieceEdge, type PieceStep } from './pieceModel.js';
 import { subscribeStillPress } from './subscribeStillPress.js';
 
@@ -21,10 +21,17 @@ export const PieceDark: FC<PieceDarkProps> = (props) => {
   const Icon =
     edge === 'from' ? ChevronLeftRoundedIcon : ChevronRightRoundedIcon;
 
+  const canStep = onStep !== undefined;
+  const pressDark = useEffectEvent(() => onStep?.());
+
   useEffect(() => {
     const element = ref.current;
-    return element && onStep ? subscribeStillPress(element, onStep) : undefined;
-  }, [ref, onStep]);
+    return element && canStep
+      ? subscribeStillPress(element, () => {
+          pressDark();
+        })
+      : undefined;
+  }, [ref, canStep]);
 
   return (
     <Box

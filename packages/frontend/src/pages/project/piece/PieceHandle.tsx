@@ -1,5 +1,11 @@
 import { Box } from '@mui/material';
-import { type FC, type RefObject, useEffect, useRef } from 'react';
+import {
+  type FC,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useRef,
+} from 'react';
 import { type PieceEdge, type PieceModel } from './pieceModel.js';
 import { subscribePieceEdgeDrag } from './subscribePieceEdgeDrag.js';
 
@@ -19,14 +25,24 @@ export const PieceHandle: FC<PieceHandleProps> = (props) => {
   const { ref, areaRef, edge, model, movable, color, onPressBeside } = props;
   const zoneRef = useRef<HTMLDivElement>(null);
 
+  const pressBeside = useEffectEvent(() => onPressBeside?.());
+
   useEffect(() => {
     const zone = zoneRef.current;
     const area = areaRef.current;
     if (!movable || !zone || !area) {
       return undefined;
     }
-    return subscribePieceEdgeDrag({ zone, area, edge, model, onPressBeside });
-  }, [areaRef, edge, model, movable, onPressBeside]);
+    return subscribePieceEdgeDrag({
+      zone,
+      area,
+      edge,
+      model,
+      onPressBeside: () => {
+        pressBeside();
+      },
+    });
+  }, [areaRef, edge, model, movable]);
 
   return (
     <Box
