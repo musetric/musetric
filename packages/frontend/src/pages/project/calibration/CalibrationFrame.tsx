@@ -11,7 +11,7 @@ import {
 import { type FC, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-const lowScreen = '@media (max-height: 480px)';
+const lowScreen = '@media (min-width: 600px) and (max-height: 480px)';
 const bodyLineHeight = 1.43;
 
 export type CalibrationDeviceState = {
