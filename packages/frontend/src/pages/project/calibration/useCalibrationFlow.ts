@@ -5,6 +5,7 @@ import { routes } from '../../../app/router/routes.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { type CalibrationPrompt, useProjectStore } from '../store.js';
+import { type CalibrationAction } from './CalibrationFrame.js';
 import { startTake } from './takeActions.js';
 
 export type CalibrationFailure =
@@ -40,11 +41,6 @@ const getPhase = (
     return getFailure(error);
   }
   return 'ask';
-};
-
-export type CalibrationAction = {
-  label: string;
-  onClick?: () => void;
 };
 
 export type CalibrationFlow = {

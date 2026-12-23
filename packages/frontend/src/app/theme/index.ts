@@ -96,6 +96,11 @@ export const appTheme = createTheme({
         },
       },
     },
+    MuiTooltip: {
+      defaultProps: {
+        disableInteractive: true,
+      },
+    },
     MuiDialog: {
       defaultProps: {
         scroll: 'body',
