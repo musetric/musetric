@@ -69,7 +69,7 @@ the added one given before the -120 dB of the page. A silence runs from the last
 is known to about 20 ms. `--route <kind>` makes the engine answer that kind for
 every output instead of asking the phone, so a phone with no headphones plugged
 in opens the voice, still at -120 dB. `--most-delay <ms>` hears a voice up to
-that late, where the app refuses it past 30 ms, so a slower phone runs its real
+that late, where the app refuses it past 60 ms, so a slower phone runs its real
 streams too. `--stall <seconds>` makes the voice's input read `--stall-ms` later
 from then on and stand that far behind, as AAudio's input does after a stall of
 the phone's DSP raises the lateness its clock model allows for. All three exist

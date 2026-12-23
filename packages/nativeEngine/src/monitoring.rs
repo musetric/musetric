@@ -791,7 +791,7 @@ impl MonitorThread {
     fn begin<F: FastInput>(&self, ask: &Ask, started: &Started) -> Result<Began<F>, Refusal> {
         let kind = route_of(ask, started)?;
         let mut voice = self.open_timed::<F>(ask).map_err(Refusal::Failed)?;
-        let latency_frames = match self.latency_of(&voice, ask) {
+        let latency_frames = match self.latency_of(&voice, ask, started) {
             Ok(found) => found,
             Err(reason) => {
                 self.take_back(voice);
@@ -1073,10 +1073,18 @@ impl MonitorThread {
         clippy::cast_precision_loss,
         reason = "a cushion is a few bursts, far below the f64 mantissa"
     )]
-    fn latency_of<F: FastInput>(&self, voice: &Voice<F>, ask: &Ask) -> Result<f64, Refusal> {
+    fn latency_of<F: FastInput>(
+        &self,
+        voice: &Voice<F>,
+        ask: &Ask,
+        started: &Started,
+    ) -> Result<f64, Refusal> {
         let input = voice.input.latency_frames().ok_or(Refusal::Untimed)?;
         let clock = self.clock().ok_or(Refusal::Untimed)?;
-        let output = output_frames(&clock) + ask.output_correction_frames.unwrap_or(0.0);
+        let beyond = ask
+            .output_correction_frames
+            .unwrap_or_else(|| f64::from(started.granted.untold_frames));
+        let output = output_frames(&clock) + beyond;
         let found = input + voice.cushion_frames as f64 + output;
         if found > ask.most_frames {
             return Err(Refusal::Late {
@@ -1240,7 +1248,7 @@ impl MonitorThread {
             if let Some(probed) = &followed.probed {
                 self.loop_of(probed)?;
             }
-            self.latency_of(voice, ask)
+            self.latency_of(voice, ask, &now)
         });
         followed.heard = verdict.is_ok();
         match verdict {

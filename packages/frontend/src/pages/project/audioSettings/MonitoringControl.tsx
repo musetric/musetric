@@ -21,6 +21,7 @@ import {
   type MonitoringUnavailable,
   monitorLevelOf,
   mostVoiceDelayMs,
+  noticedVoiceDelayMs,
 } from '@musetric/engine';
 import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -56,8 +57,7 @@ const useRefusalText = () => {
     }
     if (refusal.kind === 'late') {
       return t('pages.project.audioSettings.monitoring.late', {
-        value: refusal.delayMs.toFixed(1),
-        most: Math.round(refusal.mostMs),
+        value: Math.round(refusal.delayMs),
       });
     }
     if (refusal.kind === 'untimed') {
@@ -112,9 +112,11 @@ const useStatusText = (monitoring: MonitoringState): string | undefined => {
     return t('pages.project.audioSettings.monitoring.opening');
   }
   if (monitoring.status === 'heard') {
-    return t('pages.project.audioSettings.monitoring.delay', {
-      value: monitoring.delayMs.toFixed(1),
-    });
+    return monitoring.delayMs > noticedVoiceDelayMs
+      ? t('pages.project.audioSettings.monitoring.littleLate', {
+          value: Math.round(monitoring.delayMs),
+        })
+      : undefined;
   }
   if (monitoring.status === 'muted' || monitoring.status === 'refused') {
     return describeRefusal(monitoring.refusal);
