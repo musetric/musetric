@@ -7,7 +7,7 @@ export const mostVoicePercent = 150;
 const fullVoiceDb = 9;
 const storageKey = 'musetric.monitoring.voicePercent';
 
-const voicePercentSchema = z.number().min(0).max(mostVoicePercent);
+const voicePercentSchema = z.number().positive().max(mostVoicePercent);
 
 export const loadVoicePercent = (): number => {
   try {

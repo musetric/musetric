@@ -1,6 +1,6 @@
 import { type AudioOutputKind } from '@musetric/audio/recording';
 import { type NativePhone } from '../audioSession/engineAudioSession.js';
-import { type MonitoringRefusal } from '../state.js';
+import { type MonitoringRefusal } from './voiceState.js';
 
 export type MonitoringOpening =
   | { kind: 'heard'; deviceId: string; delayMs: number }

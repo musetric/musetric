@@ -40,6 +40,7 @@ const everythingOpened: Required<
   audioSettingsOpen: true,
   mixdownOpen: true,
   spectrogramSettingsOpen: true,
+  headphonesQuestionOpen: true,
   calibrationPrompt: 'record',
   calibrationOutputChange: 'outputChanged',
   pickerSide: 'end',

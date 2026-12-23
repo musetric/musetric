@@ -22,8 +22,11 @@ type Plugged = {
   inputId?: string;
 };
 
-export const openStand = () => {
+export const openStand = (keptPercent?: string) => {
   const storage = new Map<string, string>();
+  if (keptPercent !== undefined) {
+    storage.set('musetric.monitoring.voicePercent', keptPercent);
+  }
   vi.stubGlobal('localStorage', {
     getItem: storage.get.bind(storage),
     setItem: storage.set.bind(storage),
