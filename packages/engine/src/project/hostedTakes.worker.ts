@@ -1,7 +1,21 @@
 import { type LiveTakeChunk } from '../player/protocol.cross.js';
 import { type ProjectAudio } from './audio.worker.js';
 import { type HostedTakeStart } from './protocol.cross.js';
-import { createTakePages, type TakePages } from './takePages.worker.js';
+import {
+  createTakePages,
+  type HeldTake,
+  type TakePages,
+} from './takePages.worker.js';
+
+const heldTake = (start: HostedTakeStart, pages: TakePages): HeldTake => ({
+  takeId: start.takeId,
+  tempo: start.tempo,
+  transpose: start.transpose,
+  octave: start.octave,
+  gainDb: start.gainDb,
+  runs: pages.runs(),
+  read: pages.read,
+});
 
 export type HostedTakes = {
   follow: (start: HostedTakeStart) => void;
@@ -12,6 +26,7 @@ export type HostedTakes = {
     startFrame: number;
     shift: number;
   }) => void;
+  held: (takeId: string) => HeldTake | undefined;
   clear: () => void;
 };
 
@@ -34,21 +49,17 @@ export const createHostedTakes = (
       }
       const { start, pages } = followed;
       pages.push(chunk);
-      audio.patchLiveTake(chunk, {
-        takeId,
-        tempo: start.tempo,
-        transpose: start.transpose,
-        octave: start.octave,
-        gainDb: start.gainDb,
-        runs: pages.runs(),
-        read: pages.read,
-      });
+      audio.patchLiveTake(chunk, heldTake(start, pages));
     },
     move: (moved) => {
       if (followed?.start.takeId === moved.takeId) {
         followed.pages.move(moved.run, moved.startFrame, moved.shift);
       }
     },
+    held: (takeId) =>
+      followed?.start.takeId === takeId
+        ? heldTake(followed.start, followed.pages)
+        : undefined,
     clear: () => {
       followed = undefined;
     },

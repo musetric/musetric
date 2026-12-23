@@ -19,6 +19,7 @@ export type ProjectState = {
   spectrogramOpen: boolean;
   chordsOpen: boolean;
   audioSettingsOpen: boolean;
+  voiceLevelOpen: boolean;
   mixdownOpen: boolean;
   calibrationPrompt?: CalibrationPrompt;
   calibrationOutputChange?: CalibrationOutputChange;
@@ -40,6 +41,7 @@ const initialState: ProjectState = {
   spectrogramOpen: true,
   chordsOpen: false,
   audioSettingsOpen: false,
+  voiceLevelOpen: false,
   mixdownOpen: false,
   pickerSide: 'top',
   takeEndedInBackground: false,
@@ -51,6 +53,8 @@ export type ProjectActions = {
   setSpectrogramOpen: (value: boolean) => void;
   setChordsOpen: (value: boolean) => void;
   setAudioSettingsOpen: (value: boolean) => void;
+  openVoiceLevel: () => void;
+  closeVoiceLevel: () => void;
   setMixdownOpen: (value: boolean) => void;
   setCalibrationPrompt: (value: CalibrationPrompt | undefined) => void;
   setCalibrationOutputChange: (
@@ -85,7 +89,11 @@ export const useProjectStore = create<State>()(
     setDetailsView: (detailsView) => set({ detailsView }),
     setSpectrogramOpen: (spectrogramOpen) => set({ spectrogramOpen }),
     setChordsOpen: (chordsOpen) => set({ chordsOpen }),
-    setAudioSettingsOpen: (audioSettingsOpen) => set({ audioSettingsOpen }),
+    setAudioSettingsOpen: (audioSettingsOpen) =>
+      set({ audioSettingsOpen, voiceLevelOpen: false }),
+    openVoiceLevel: () =>
+      set({ audioSettingsOpen: true, voiceLevelOpen: true }),
+    closeVoiceLevel: () => set({ voiceLevelOpen: false }),
     setMixdownOpen: (mixdownOpen) => set({ mixdownOpen }),
     setCalibrationPrompt: (calibrationPrompt) => set({ calibrationPrompt }),
     setCalibrationOutputChange: (calibrationOutputChange) =>

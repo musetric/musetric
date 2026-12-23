@@ -46,7 +46,9 @@ export const createProject = () => {
   });
   const received: EngineMessage[] = [];
   control.port2.onmessage = (event: MessageEvent<EngineMessage>) => {
-    received.push(event.data);
+    if (event.data.type !== 'takeHeard') {
+      received.push(event.data);
+    }
   };
   let takes: { key: string }[] = [];
   spectrogram.port2.onmessage = (

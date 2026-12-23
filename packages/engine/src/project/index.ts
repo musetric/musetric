@@ -12,6 +12,7 @@ import { type EngineStoreState } from '../ownState.js';
 import { type PlayerWindow } from '../player/protocol.cross.js';
 import { type CompileStretch } from '../player/stretchModule.js';
 import { getInputCorrectionFrameCount, isRecording } from '../state.js';
+import { createHeardTakes } from '../takeLoudness/heardTakes.js';
 import { writtenGainOf } from '../voiceLevel/level.js';
 import projectWorkerUrl from './project.worker.ts?worker&url';
 import {
@@ -118,6 +119,8 @@ export const createEngineProject = (
     onLost: onRealtimeLost,
   });
 
+  const heardTakes = createHeardTakes(store);
+
   port.instance.onerror = () => {
     store.update((state) => {
       state.statuses.project = 'error';
@@ -169,6 +172,7 @@ export const createEngineProject = (
     },
     unmounted: () => {
       realtimeLoss.forget();
+      heardTakes.forget();
       store.update((state) => {
         state.statuses.project = 'pending';
         state.statuses.realtime = 'pending';
@@ -210,6 +214,9 @@ export const createEngineProject = (
       }
     },
     loopTrySettled: (message) => {
+      if (message.loopTry) {
+        heardTakes.expect(message.loopTry.id);
+      }
       loopTrySettlePromise?.resolve(message.loopTry);
       loopTrySettlePromise = undefined;
     },
@@ -217,6 +224,7 @@ export const createEngineProject = (
       loopTryInsertPromise?.resolve(message.inserted);
       loopTryInsertPromise = undefined;
     },
+    takeHeard: heardTakes.hear,
   });
 
   return {
@@ -289,6 +297,7 @@ export const createEngineProject = (
       if (streamingTakeId === takeId) {
         streamingTakeId = undefined;
       }
+      heardTakes.expect(takeId);
       const finish = createControlledPromise<void>();
       takeFinishes.set(takeId, finish);
       port.methods.finishRecordingStream({ takeId, sequence });
@@ -310,6 +319,7 @@ export const createEngineProject = (
       if (streaming) {
         streamingTakeId = undefined;
       }
+      heardTakes.expect(takeId);
       port.methods.endHostedTake({ takeId, kept });
       store.update((state) => {
         state.takeLostSeconds = lostSeconds;

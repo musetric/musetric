@@ -4,6 +4,7 @@ import {
   type LiveTakeStart,
   type PlayerWindow,
 } from '../player/protocol.cross.js';
+import { type HeardTake } from '../takeLoudness/protocol.cross.js';
 
 export type CapturedPreview = {
   capturedAt: number;
@@ -126,6 +127,7 @@ export type EngineProjectInboundMethods = {
   }) => void;
   loopTrySettled: (message: { loopTry?: SettledLoopTry }) => void;
   loopTryInserted: (message: { inserted: boolean }) => void;
+  takeHeard: (message: HeardTake) => void;
 };
 
 export const engineProjectChannel = createMessageChannel<
@@ -151,6 +153,7 @@ export const engineProjectChannel = createMessageChannel<
       'recordingWaveChanged',
       'loopTrySettled',
       'loopTryInserted',
+      'takeHeard',
     ],
   },
   outbound: {

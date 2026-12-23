@@ -53,6 +53,7 @@ export type LoopTries = {
   receive: (takeId: string, chunk: LiveTakeChunk) => void;
   endDraft: (end: LoopTryDraftEnd) => void;
   settle: (keep: boolean) => SettledLoopTry | undefined;
+  held: (tryId: string) => HeldTake | undefined;
   select: (tryId: string | undefined) => void;
   remove: (tryId: string) => void;
   discard: () => void;
@@ -155,6 +156,10 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
         startFrame: draft.startFrame,
         frameCount: draft.frameCount,
       };
+    },
+    held: (tryId) => {
+      const draft = kept.get(tryId);
+      return draft && heldTry(draft);
     },
     select: (tryId) => {
       if (tryId === liveTryId) {

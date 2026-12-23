@@ -177,13 +177,18 @@ export const heldSources = (take: HeldTake, place: StoredPlace): TakeSource[] =>
     ),
   );
 
+export const sungSources = (take: HeldTake, sampleRate: number): TakeSource[] =>
+  runSources(take, sampleRate, async (runIndex, from, to) =>
+    Promise.resolve(take.read(runIndex, from, to)),
+  );
+
 type LivePlace = Pick<RecordingPlace, 'sampleRate'> & {
   frameCount: number;
 };
 
 export const liveSources = (take: HeldTake, place: LivePlace): TakeSource[] => {
   const last = take.runs.length - 1;
-  return runSources(
+  return sungSources(
     {
       ...take,
       runs: take.runs.map((run, index) =>
@@ -199,7 +204,5 @@ export const liveSources = (take: HeldTake, place: LivePlace): TakeSource[] => {
       ),
     },
     place.sampleRate,
-    async (runIndex, from, to) =>
-      Promise.resolve(take.read(runIndex, from, to)),
   );
 };
