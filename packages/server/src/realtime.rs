@@ -1398,6 +1398,17 @@ mod tests {
         expect_cut_on_resume(&restarted, &storage).await;
     }
 
+    async fn open_session(storage: &Arc<Storage>, format: TakeFormat) -> Session {
+        Session::create(
+            storage,
+            (1, 1),
+            (OWNER_TAKE.to_owned(), format),
+            TakeSource::Microphone,
+        )
+        .await
+        .expect("the take should open")
+    }
+
     async fn open_left_take(storage: &Arc<Storage>) -> Session {
         let format = TakeFormat {
             sample_rate: 48000,
@@ -1408,14 +1419,7 @@ mod tests {
             gain_db: 0.0,
             song_reaches_microphone: false,
         };
-        Session::create(
-            storage,
-            (1, 1),
-            (OWNER_TAKE.to_owned(), format),
-            TakeSource::Microphone,
-        )
-        .await
-        .expect("the take should open")
+        open_session(storage, format).await
     }
 
     async fn expect_cut_on_resume(base: &str, storage: &Arc<Storage>) {
@@ -1788,14 +1792,7 @@ mod tests {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
-        let mut take = Session::create(
-            &storage,
-            (1, 1),
-            (OWNER_TAKE.to_owned(), note_format()),
-            TakeSource::Microphone,
-        )
-        .await
-        .expect("the take should open");
+        let mut take = open_session(&storage, note_format()).await;
         take.write_chunk(2_000, 0, &sung_run(2_000, 18_000))
             .await
             .expect("the run should reach the disk");
@@ -1978,14 +1975,7 @@ mod tests {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
-        let mut take = Session::create(
-            &storage,
-            (1, 1),
-            (OWNER_TAKE.to_owned(), note_format()),
-            TakeSource::Microphone,
-        )
-        .await
-        .expect("the take should open");
+        let mut take = open_session(&storage, note_format()).await;
         for (from, frames, delay) in [(2_000, 10_000, 0), (8_000, 12_000, 50)] {
             let start = u32::try_from(from).expect("a run starts inside the song");
             take.write_chunk(start, 0, &sung_late_run(from, frames, delay))
@@ -2005,14 +1995,7 @@ mod tests {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
-        let mut take = Session::create(
-            &storage,
-            (1, 1),
-            (OWNER_TAKE.to_owned(), note_format()),
-            TakeSource::Microphone,
-        )
-        .await
-        .expect("the take should open");
+        let mut take = open_session(&storage, note_format()).await;
         take.write_chunk(2_000, 0, &sung_run(2_000, 10_000))
             .await
             .expect("the run should reach the disk");
@@ -2552,14 +2535,7 @@ mod tests {
 
     async fn crash_take(storage: &Arc<Storage>, runs: &[(u32, [f32; 2])]) -> PathBuf {
         let before = left_folders(storage);
-        let mut crashed = Session::create(
-            storage,
-            (1, 1),
-            (OWNER_TAKE.to_owned(), song_format()),
-            TakeSource::Microphone,
-        )
-        .await
-        .expect("the take should open");
+        let mut crashed = open_session(storage, song_format()).await;
         for (start_frame, samples) in runs {
             crashed
                 .write_chunk(*start_frame, 0, samples)
