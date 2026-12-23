@@ -54,6 +54,7 @@ export const PieceHandle: FC<PieceHandleProps> = (props) => {
       {movable && (
         <Box
           ref={zoneRef}
+          data-control=''
           data-piece-edge={edge}
           sx={{
             position: 'absolute',
