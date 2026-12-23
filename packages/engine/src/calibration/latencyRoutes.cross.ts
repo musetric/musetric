@@ -3,15 +3,21 @@ export type LatencyRoute = {
   processed?: boolean;
 };
 
-const isSameRoute = (
+export const isSameLatencyRoute = (
   route: LatencyRoute,
-  outputLatencyFrameCount: number,
-  processed: boolean,
+  other: LatencyRoute,
   toleranceFrameCount: number,
-) =>
-  (route.processed ?? false) === processed &&
-  Math.abs(route.outputLatencyFrameCount - outputLatencyFrameCount) <=
-    toleranceFrameCount;
+): boolean => {
+  const processed = route.processed ?? false;
+  if (processed !== (other.processed ?? false)) {
+    return false;
+  }
+  return (
+    processed ||
+    Math.abs(route.outputLatencyFrameCount - other.outputLatencyFrameCount) <=
+      toleranceFrameCount
+  );
+};
 
 export type LatencyRouteOptions = {
   toleranceFrameCount: number;
@@ -25,10 +31,9 @@ export const findLatencyRoute = <Route extends LatencyRoute>(
   options: LatencyRouteOptions,
 ): Route | undefined =>
   routes.find((route) =>
-    isSameRoute(
+    isSameLatencyRoute(
       route,
-      outputLatencyFrameCount,
-      processed,
+      { outputLatencyFrameCount, processed },
       options.toleranceFrameCount,
     ),
   );
@@ -41,12 +46,6 @@ export const putLatencyRoute = <Route extends LatencyRoute>(
   [
     route,
     ...routes.filter(
-      (other) =>
-        !isSameRoute(
-          other,
-          route.outputLatencyFrameCount,
-          route.processed ?? false,
-          options.toleranceFrameCount,
-        ),
+      (other) => !isSameLatencyRoute(route, other, options.toleranceFrameCount),
     ),
   ].slice(0, options.maxCount);

@@ -292,6 +292,17 @@ describe.each<[string, OutputClockBasis | undefined, EngineKind]>([
 
     expect(stage.state().latencySource).toBe('estimated');
   });
+
+  it('is dropped when the output turns to a route 60 ms slower', () => {
+    const stage = createStage(basis, [calibrated(1440, 300)], engine);
+    stage.hear(1440);
+    stage.open();
+    expect(stage.heard()).toBe(1440 + 300);
+
+    stage.hear(1440 + 2880);
+    expect(stage.state().latencySource).toBe('estimated');
+    expect(stage.heard()).toBe(1440 + 2880);
+  });
 });
 
 describe('a calibration of the native engine on an output that its processing delays', () => {
@@ -319,5 +330,29 @@ describe('a calibration of the native engine on an output that its processing de
     expect(stage.heard()).toBe(1536 + 7296);
     stage.process(true);
     expect(stage.heard()).toBe(1536 + 10_128);
+  });
+
+  it('is found when the output opens with a delay of more than a burst of 1922 frames from it', () => {
+    const stored = { ...calibrated(8409, 3220), processed: true };
+    const stage = createStage(undefined, [stored], 'native');
+    stage.process(true);
+    stage.hear(10_797);
+    stage.open();
+
+    expect(stage.state().latencySource).toBe('calibrated');
+    expect(stage.heard()).toBe(10_797 + 3220);
+  });
+
+  it('stays when the delay moves by more than a burst while the song plays', () => {
+    const stored = { ...calibrated(8409, 3220), processed: true };
+    const stage = createStage(undefined, [stored], 'native');
+    stage.process(true);
+    stage.hear(8409);
+    stage.open();
+    stage.hear(10_797);
+
+    expect(stage.state().latencySource).toBe('calibrated');
+    expect(stage.heard()).toBe(10_797 + 3220);
+    expect(stage.saved()).toEqual({ [pairKey]: [stored] });
   });
 });
