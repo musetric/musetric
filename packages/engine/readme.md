@@ -74,7 +74,10 @@ clock reads, within 30 ms, and whether the output plays through the device's
 own processing, which the native engine tells with each reading of its clock.
 That processing delays the sound beyond what the clock reads, so a calibration
 taken without it is not taken for an output that has it, and the other way
-([#1581](https://github.com/musetric/musetric/issues/1581)).
+([#1581](https://github.com/musetric/musetric/issues/1581)). The processed path
+is one route whatever latency the clock reads: on a phone's speaker that latency
+moves by more than 30 ms from one opening to the next
+([#2005](https://github.com/musetric/musetric/issues/2005)).
 WebKitGTK of the Linux build has no `GestureEvent` and keeps the timestamp; it
 was not measured.
 
