@@ -263,10 +263,6 @@ fn sampleSpectrogram(u: f32, y: u32, layer: u32, textureHeight: u32) -> f32 {
   return textureSampleLevel(spectrogramTextures, spectrogramSampler, vec2f(u, v), layer, 0.0).r;
 }
 
-fn columnAt(phase: f32, positionX: f32, width: u32) -> u32 {
-  return min(u32(max(positionX + phase, 0.0)), width - 1u);
-}
-
 fn sampleBandSpectrogram(
   u: f32,
   bandY: u32,
@@ -291,6 +287,105 @@ fn sampleBandSpectrogram(
   return value;
 }
 
+struct ColumnBlend {
+  center: u32,
+  near: u32,
+  share: f32,
+};
+
+fn blendColumns(pointX: f32, width: u32) -> ColumnBlend {
+  let center = min(u32(max(pointX, 0.0)), width - 1u);
+  let offset = pointX - f32(center) - 0.5;
+  if (offset < 0.0) {
+    return ColumnBlend(center, max(center, 1u) - 1u, -offset);
+  }
+  return ColumnBlend(center, min(center + 1u, width - 1u), offset);
+}
+
+fn referenceFrequencyAt(x: i32, width: u32) -> f32 {
+  if (x < 0 || x >= i32(width)) {
+    return 0.0;
+  }
+  return referenceLine[slotForScreenX(drawParams.ringSlots.z, u32(x), width)];
+}
+
+fn targetFrequencyAt(x: i32, width: u32) -> f32 {
+  if (x < 0 || x >= i32(width)) {
+    return 0.0;
+  }
+  return targetLine[slotForScreenX(drawParams.ringSlots.w, u32(x), width)];
+}
+
+fn referenceMaskAt(x: u32, point: vec2f, width: u32, height: f32) -> f32 {
+  let widthCents = drawParams.lineWidths.y;
+  let reach = maskReachPixels(widthCents, height);
+  if (!spanReachesPixel(lineColumns[x].xy, point.y, height, reach)) {
+    return 0.0;
+  }
+  let column = i32(x);
+  return lineMaskAtPixel(
+    point,
+    width,
+    height,
+    x,
+    referenceFrequencyAt(column, width),
+    referenceFrequencyAt(column - 1, width),
+    referenceFrequencyAt(column + 1, width),
+    widthCents,
+  );
+}
+
+fn targetMasksAt(
+  x: u32,
+  point: vec2f,
+  width: u32,
+  height: f32,
+  outlined: bool,
+) -> vec2f {
+  let widthCents = drawParams.lineWidths.x;
+  let halfWidth = 0.5 * drawParams.lineWidths.z;
+  let outline = drawParams.lineWidths.w;
+  let reach = select(
+    maskReachPixels(widthCents, height),
+    halfWidth + outline + 2.0,
+    outlined,
+  );
+  if (!spanReachesPixel(lineColumns[x].zw, point.y, height, reach)) {
+    return vec2f(0.0);
+  }
+  let column = i32(x);
+  let frequency = targetFrequencyAt(column, width);
+  let previous = targetFrequencyAt(column - 1, width);
+  let next = targetFrequencyAt(column + 1, width);
+  if (outlined) {
+    let distance = lineDistanceAtPixel(
+      point,
+      width,
+      height,
+      x,
+      frequency,
+      previous,
+      next,
+    );
+    return vec2f(
+      stripeCoverage(distance, halfWidth),
+      stripeCoverage(distance, halfWidth + outline),
+    );
+  }
+  return vec2f(
+    lineMaskAtPixel(point, width, height, x, frequency, previous, next, widthCents),
+    0.0,
+  );
+}
+
+fn targetColorAt(x: u32, width: u32, weight: f32) -> vec3f {
+  if (weight <= 0.0) {
+    return vec3f(0.0);
+  }
+  let slot = slotForScreenX(drawParams.ringSlots.w, x, width);
+  return targetTint(targetVerdicts[slot]) * weight;
+}
+
 @fragment
 fn main(@location(0) uv: vec2f, @builtin(position) position: vec4f) -> @location(0) vec4f {
   let dimensions = textureDimensions(spectrogramTextures);
@@ -298,11 +393,6 @@ fn main(@location(0) uv: vec2f, @builtin(position) position: vec4f) -> @location
   let textureHeight = dimensions.y;
   let y = min(u32(position.y), textureHeight - 1u);
   let phases = drawParams.columnPhases;
-  let referenceX = columnAt(phases.z, position.x, width);
-  let targetX = columnAt(phases.w, position.x, width);
-  let referenceSlot = slotForScreenX(drawParams.ringSlots.z, referenceX, width);
-  let targetSlot = slotForScreenX(drawParams.ringSlots.w, targetX, width);
-
   let stacked = drawParams.visibility.x != 0u && drawParams.visibility.y != 0u;
   let laneGap = min(u32(drawParams.laneLayout.x), textureHeight);
   let splitRow = select(textureHeight, (textureHeight - laneGap) / 2u, stacked);
@@ -346,117 +436,40 @@ fn main(@location(0) uv: vec2f, @builtin(position) position: vec4f) -> @location
     color = min(color + drawParams.foreground.xyz * intensity, vec3f(1.0));
   }
 
-  let referenceLineWidthCents = drawParams.lineWidths.y;
-  let targetLineWidthCents = drawParams.lineWidths.x;
   let bandPointY = position.y - f32(bandTop);
-  let referencePoint = vec2f(position.x + phases.z, bandPointY);
-  let targetPoint = vec2f(position.x + phases.w, bandPointY);
   let bandPixelHeight = f32(bandHeight);
 
   var referenceMask = 0.0;
-  let referenceVisible =
-    !recordingSpectrumShown && drawParams.visibility.z != 0u &&
-    spanReachesPixel(
-      lineColumns[referenceX].xy,
-      bandPointY,
-      bandPixelHeight,
-      maskReachPixels(referenceLineWidthCents, bandPixelHeight),
-    );
-  if (referenceVisible) {
-    let referenceFrequency = referenceLine[referenceSlot];
-    var referencePrev = 0.0;
-    if (referenceX > 0u) {
-      referencePrev = referenceLine[
-        slotForScreenX(drawParams.ringSlots.z, referenceX - 1u, width)
-      ];
-    }
-    var referenceNext = 0.0;
-    if (referenceX + 1u < width) {
-      referenceNext = referenceLine[
-        slotForScreenX(drawParams.ringSlots.z, referenceX + 1u, width)
-      ];
-    }
-    referenceMask = lineMaskAtPixel(
-      referencePoint,
-      width,
-      bandPixelHeight,
-      referenceX,
-      referenceFrequency,
-      referencePrev,
-      referenceNext,
-      referenceLineWidthCents,
+  if (!recordingSpectrumShown && drawParams.visibility.z != 0u) {
+    let point = vec2f(position.x + phases.z, bandPointY);
+    let columns = blendColumns(point.x, width);
+    referenceMask = mix(
+      referenceMaskAt(columns.center, point, width, bandPixelHeight),
+      referenceMaskAt(columns.near, point, width, bandPixelHeight),
+      columns.share,
     );
   }
 
-  var targetMask = 0.0;
+  var targetWeights = vec2f(0.0);
   var targetOutlineMask = 0.0;
-  let targetReachPixels = select(
-    maskReachPixels(targetLineWidthCents, bandPixelHeight),
-    0.5 * drawParams.lineWidths.z + drawParams.lineWidths.w + 2.0,
-    laneVisible != 0u,
-  );
-  let targetVisible = !recordingSpectrumShown && drawParams.visibility.w != 0u &&
-    spanReachesPixel(
-      lineColumns[targetX].zw,
-      bandPointY,
-      bandPixelHeight,
-      targetReachPixels,
-    );
-  var targetFrequency = 0.0;
-  if (targetVisible) {
-    targetFrequency = targetLine[targetSlot];
-    var targetPrev = 0.0;
-    if (targetX > 0u) {
-      targetPrev = targetLine[
-        slotForScreenX(drawParams.ringSlots.w, targetX - 1u, width)
-      ];
-    }
-    var targetNext = 0.0;
-    if (targetX + 1u < width) {
-      targetNext = targetLine[
-        slotForScreenX(drawParams.ringSlots.w, targetX + 1u, width)
-      ];
-    }
-    if (laneVisible != 0u) {
-      let distance = lineDistanceAtPixel(
-        targetPoint,
-        width,
-        bandPixelHeight,
-        targetX,
-        targetFrequency,
-        targetPrev,
-        targetNext,
-      );
-      let halfWidth = 0.5 * drawParams.lineWidths.z;
-      targetMask = stripeCoverage(distance, halfWidth);
-      targetOutlineMask = stripeCoverage(
-        distance,
-        halfWidth + drawParams.lineWidths.w,
-      );
-    } else {
-      targetMask = lineMaskAtPixel(
-        targetPoint,
-        width,
-        bandPixelHeight,
-        targetX,
-        targetFrequency,
-        targetPrev,
-        targetNext,
-        targetLineWidthCents,
-      );
-    }
+  var targetColor = vec3f(0.0);
+  if (!recordingSpectrumShown && drawParams.visibility.w != 0u) {
+    let point = vec2f(position.x + phases.w, bandPointY);
+    let columns = blendColumns(point.x, width);
+    let outlined = laneVisible != 0u;
+    let center = targetMasksAt(columns.center, point, width, bandPixelHeight, outlined);
+    let near = targetMasksAt(columns.near, point, width, bandPixelHeight, outlined);
+    let shares = vec2f(1.0 - columns.share, columns.share);
+    targetWeights = vec2f(center.x, near.x) * shares;
+    targetOutlineMask = dot(vec2f(center.y, near.y), shares);
+    targetColor = targetColorAt(columns.center, width, targetWeights.x) +
+      targetColorAt(columns.near, width, targetWeights.y);
   }
 
   let referenceLineColor = vec3f(1.0);
   color = mix(color, referenceLineColor, referenceMask);
   color = mix(color, drawParams.background.xyz, targetOutlineMask);
-  if (targetMask > 0.0) {
-    var targetLineColor = drawParams.primary.xyz;
-    if (targetFrequency > 0.0) {
-      targetLineColor = targetTint(targetVerdicts[targetSlot]);
-    }
-    color = mix(color, targetLineColor, targetMask);
-  }
+  color = color * (1.0 - targetWeights.x - targetWeights.y) + targetColor;
 
   let coverage = bandCornerCoverage(
     position.xy,
