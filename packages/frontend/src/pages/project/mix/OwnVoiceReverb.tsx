@@ -34,16 +34,15 @@ export const OwnVoiceReverb: FC = () => {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState(false);
-  const percent = useEngineStore((state) =>
-    Math.round(state.monitorReverb * mostPercent),
-  );
+  const reverb = useEngineStore((state) => state.monitorReverb);
+  const { percent } = reverb;
   const idle = useEngineStore((state) => state.monitorPercent === 0);
 
   const change = (next: number) => {
     const asked = clampPercent(next);
     if (asked === percent) return;
     playVolumeTick(percent, asked);
-    engine.monitoring.setReverb(asked / mostPercent);
+    engine.monitoring.setReverb({ ...reverb, percent: asked });
   };
 
   const follow = useEffectEvent((element: HTMLElement, clientX: number) => {

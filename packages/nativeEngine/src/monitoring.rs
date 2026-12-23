@@ -14,9 +14,10 @@ use std::{
 #[cfg(feature = "measure")]
 mod stall;
 
+pub use musetric_dsp::reverb::Kind as ReverbKind;
 use musetric_dsp::{
     feedback::{self, Coupling, Echo, Evidence, MOST_DELAY_FRAMES, Probe, Verdict},
-    reverb::{self, Level},
+    reverb::{Choice, Level},
 };
 
 use crate::{
@@ -251,14 +252,14 @@ struct Simulated {
 
 struct Asked {
     level: AtomicU32,
-    reverb: AtomicU32,
+    wet: AtomicU32,
 }
 
 impl Asked {
     fn new() -> Self {
         Self {
             level: AtomicU32::new(1.0_f32.to_bits()),
-            reverb: AtomicU32::new(0.0_f32.to_bits()),
+            wet: AtomicU32::new(0.0_f32.to_bits()),
         }
     }
 
@@ -267,7 +268,7 @@ impl Asked {
     }
 
     fn rise(&self) -> f32 {
-        1.0 + f32::from_bits(self.reverb.load(Ordering::Acquire)) * reverb::LOUDEST_WET
+        1.0 + f32::from_bits(self.wet.load(Ordering::Acquire))
     }
 
     fn reach(&self) -> f32 {
@@ -363,13 +364,17 @@ impl Monitoring {
         Ok(())
     }
 
-    pub fn set_reverb(&self, level: f32) -> Result<(), String> {
-        let reverb = Level::new(level).map_err(|error| error.to_string())?;
+    pub fn set_reverb(&self, kind: ReverbKind, level: f32) -> Result<(), String> {
+        let reverb = Choice {
+            kind,
+            level: Level::new(level).map_err(|error| error.to_string())?,
+        };
         let mut data = self.data.lock().map_err(|_| POISONED)?;
         data.control
             .set_monitor_reverb(reverb)
             .map_err(|refused| refused.to_string())?;
-        self.asked.reverb.store(level.to_bits(), Ordering::Release);
+        let wet = level * kind.loudest_wet();
+        self.asked.wet.store(wet.to_bits(), Ordering::Release);
         Ok(())
     }
 
