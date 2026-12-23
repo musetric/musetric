@@ -4,14 +4,12 @@ import {
   goesOn,
   holds,
   jumpsBy,
-  keepsLeastLoop,
   keepsLine,
   movesByPicture,
   movesBySong,
   movesPitch,
   movesTo,
   neverHolds,
-  opensLoopAtStart,
   plays,
   seeksBeforeWord,
   seeksNowhere,
@@ -19,11 +17,16 @@ import {
   setsNoLoop,
   soundsWhereGlideStops,
   standsWhereGlideStops,
-  staysInLoop,
   staysSilent,
   stops,
   switchesAtOnce,
 } from './analysis/gestureChecks.js';
+import {
+  keepsLeastLoop,
+  movesLoopStart,
+  opensLoopAtStart,
+  staysInLoop,
+} from './analysis/loopChecks.js';
 import {
   clickMs,
   createLineBackCase,
@@ -210,6 +213,20 @@ const createWordCases = (pointer: PointerKind): GestureCase[] => [
   },
 ];
 
+const createEdgeUnderLineCase = (
+  pointer: PointerKind,
+  name: string,
+  stillMs: number,
+): GestureCase => ({
+  name,
+  gesture: on(
+    'loopStart',
+    drag(pointer, { x: 0, y: 0.5 }, { to: { x: 0.1, y: 0.5 }, stillMs }),
+    true,
+  ),
+  checks: [neverHolds, movesLoopStart],
+});
+
 const createLoopCases = (pointer: PointerKind): GestureCase[] => [
   ...[leftPoint, { x: 0.95, y: 0.35 }].map((to) => ({
     name: `The spectrogram dragged ${to === leftPoint ? 'ahead' : 'back'} in a loop`,
@@ -225,6 +242,11 @@ const createLoopCases = (pointer: PointerKind): GestureCase[] => [
     ),
     checks: [keepsLeastLoop],
   },
+  createEdgeUnderLineCase(
+    pointer,
+    "The loop's start dragged from under the cursor line",
+    0,
+  ),
 ];
 
 const key = (
@@ -256,6 +278,11 @@ const keyCases: GestureCase[] = [
 ];
 
 const fingerCases: GestureCase[] = [
+  createEdgeUnderLineCase(
+    'touch',
+    "A finger that rests on the loop's start under the cursor line, then drags it",
+    grabMs,
+  ),
   {
     name: 'A finger that moves at once on the cursor line',
     gesture: on(

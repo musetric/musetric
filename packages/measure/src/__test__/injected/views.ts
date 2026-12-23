@@ -84,13 +84,16 @@ export const findLine = (): Box | undefined => {
     );
 };
 
-const findLoopEnd = () =>
-  toBox(
+const findLoopEdge = (edge: 'from' | 'to', name: string): Box => {
+  const zone = toBox(
     assertFound(
-      document.querySelector('[data-piece-edge="to"]') ?? undefined,
-      "loop's end",
+      document.querySelector(`[data-piece-edge="${edge}"]`) ?? undefined,
+      name,
     ),
   );
+  const { width } = findSpectrogram();
+  return { ...zone, left: zone.left + zone.width / 2, width };
+};
 
 const isInside = (box: Box, outer: Box) =>
   box.left >= outer.left + controlMargin &&
@@ -239,11 +242,8 @@ const places: Record<GesturePlace, (engine: Engine) => Box> = {
   wordOutsideLoop: (engine) => findWord(engine, true),
   wordAtLineEnd: (engine) => findWord(engine, false),
   wordsOfLine: findWordsOfLine,
-  loopEnd: () => {
-    const end = findLoopEnd();
-    const { width } = findSpectrogram();
-    return { ...end, left: end.left + end.width / 2, width };
-  },
+  loopStart: () => findLoopEdge('from', "loop's start"),
+  loopEnd: () => findLoopEdge('to', "loop's end"),
 };
 
 export const findPlace = (engine: Engine, place: GesturePlace): Box =>
