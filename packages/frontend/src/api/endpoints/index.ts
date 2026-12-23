@@ -1,3 +1,4 @@
+export * as audio from './audio.js';
 export * as chords from './chords.js';
 export * as key from './key.js';
 export * as mixdown from './mixdown.js';

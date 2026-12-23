@@ -6,14 +6,19 @@ import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { PieceEdges, type PieceEdgesProps } from '../piece/PieceEdges.js';
-import { type PieceEdge } from '../piece/pieceModel.js';
+import { type PieceEdge, type PieceModel } from '../piece/pieceModel.js';
 import { canStepLoop, stepLoop } from './loopActions.js';
 import { loopPiece } from './loopPiece.js';
 
-export type LoopEdgesProps = Pick<PieceEdgesProps, 'arrowLift'>;
+export type LoopEdgesProps = Omit<
+  PieceEdgesProps,
+  'model' | 'steps' | 'movable' | 'color'
+> & {
+  model?: PieceModel;
+};
 
 export const LoopEdges: FC<LoopEdgesProps> = (props) => {
-  const { arrowLift } = props;
+  const { model = loopPiece, ...edgesProps } = props;
   const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
   const subtitleQuery = useQuery(endpoints.subtitle.get(projectId));
@@ -39,10 +44,10 @@ export const LoopEdges: FC<LoopEdgesProps> = (props) => {
 
   return (
     <PieceEdges
-      model={loopPiece}
+      {...edgesProps}
+      model={model}
       movable={!fixed}
       color={singing ? 'error.main' : 'primary.main'}
-      arrowLift={arrowLift}
       steps={{
         from: {
           label: hasLines

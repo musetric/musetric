@@ -1,9 +1,28 @@
 import { Box } from '@mui/material';
 import { type FC, type RefObject, useEffect, useRef } from 'react';
-import { type PieceEdge, type PieceModel } from './pieceModel.js';
+import {
+  type PieceEdge,
+  type PieceModel,
+  type PieceSize,
+} from './pieceModel.js';
 import { subscribePieceEdgeDrag } from './subscribePieceEdgeDrag.js';
 
 export type PieceColor = 'primary.main' | 'error.main';
+
+const zoneSx = {
+  full: { bottom: 0, height: 56 },
+  lane: { top: 0, bottom: 0 },
+} as const satisfies Record<PieceSize, object>;
+
+const knobSx = {
+  full: { bottom: 8, left: 14, width: 16, height: 40, borderRadius: 2 },
+  lane: { top: 3, bottom: 3, left: 17, width: 10, borderRadius: 1 },
+} as const satisfies Record<PieceSize, object>;
+
+const gripSx = {
+  full: { top: 14, left: 6, height: 12 },
+  lane: { top: 6, left: 3, height: 8 },
+} as const satisfies Record<PieceSize, object>;
 
 export type PieceHandleProps = {
   ref: RefObject<HTMLDivElement | null>;
@@ -12,11 +31,14 @@ export type PieceHandleProps = {
   model: PieceModel;
   movable: boolean;
   color: PieceColor;
+  size: PieceSize;
   onPressBeside?: () => void;
+  onPressInside?: (position: number) => void;
 };
 
 export const PieceHandle: FC<PieceHandleProps> = (props) => {
-  const { ref, areaRef, edge, model, movable, color, onPressBeside } = props;
+  const { ref, areaRef, edge, model, movable, color, size } = props;
+  const { onPressBeside, onPressInside } = props;
   const zoneRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -25,8 +47,15 @@ export const PieceHandle: FC<PieceHandleProps> = (props) => {
     if (!movable || !zone || !area) {
       return undefined;
     }
-    return subscribePieceEdgeDrag({ zone, area, edge, model, onPressBeside });
-  }, [areaRef, edge, model, movable, onPressBeside]);
+    return subscribePieceEdgeDrag({
+      zone,
+      area,
+      edge,
+      model,
+      onPressBeside,
+      onPressInside,
+    });
+  }, [areaRef, edge, model, movable, onPressBeside, onPressInside]);
 
   return (
     <Box
@@ -56,31 +85,24 @@ export const PieceHandle: FC<PieceHandleProps> = (props) => {
           ref={zoneRef}
           data-piece-edge={edge}
           sx={{
+            ...zoneSx[size],
             position: 'absolute',
-            bottom: 0,
             left: -22,
             width: 44,
-            height: 56,
             pointerEvents: 'auto',
             cursor: 'ew-resize',
           }}
         >
           <Box
             sx={{
+              ...knobSx[size],
               position: 'absolute',
-              bottom: 8,
-              left: 14,
-              width: 16,
-              height: 40,
-              borderRadius: 2,
               bgcolor: color,
               '&::after': {
                 content: '""',
+                ...gripSx[size],
                 position: 'absolute',
-                top: 14,
-                left: 6,
                 width: 4,
-                height: 12,
                 border: '1px solid rgba(0, 0, 0, 0.55)',
                 borderBlock: 'none',
                 boxSizing: 'border-box',
