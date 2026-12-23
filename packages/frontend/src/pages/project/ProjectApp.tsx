@@ -29,6 +29,7 @@ import { TakeLostNotice } from './recording/TakeLostNotice.js';
 import { TakeRefusedNotice } from './recording/TakeRefusedNotice.js';
 import { UnsavedTakes } from './recording/UnsavedTakes.js';
 import { RhythmMetronomeSync } from './rhythm/RhythmMetronomeSync.js';
+import { followScreenRate } from './screenRate.js';
 import { ProjectSettings } from './settings/field/ProjectSettings.js';
 import { subscribeSettingsStore } from './settings/store.js';
 import { ProjectShortcuts } from './shortcuts/ProjectShortcuts.js';
@@ -58,6 +59,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
   );
 
   useEffect(() => subscribeSettingsStore(), []);
+  useEffect(() => followScreenRate(), []);
   useEffect(() => subscribeTakeInterruptions(), []);
   useEffect(() => subscribeLoopBack(), []);
 
