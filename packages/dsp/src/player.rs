@@ -29,6 +29,7 @@ pub use range::{Loop, PlayRange};
 pub use recording::{Arm, CHUNK_FRAMES, INPUT_CHANNELS, Input, Placement};
 
 use crate::{
+    limiter::OutputLimiter,
     render::{CHANNELS, QUANTUM, Quantum, Renderer},
     stretch::Queued,
 };
@@ -79,6 +80,7 @@ pub struct Player {
     renderer: Renderer,
     fade: CutFade,
     metronome: Metronome,
+    limiter: OutputLimiter,
     output: Vec<f32>,
     timeline: Timeline,
     glide: Glide,
@@ -134,6 +136,7 @@ impl Player {
             renderer: Renderer::new(sample_rate),
             fade: CutFade::new(),
             metronome: Metronome::new(sample_rate),
+            limiter: OutputLimiter::new(sample_rate),
             output: Vec::with_capacity(CHANNELS * QUANTUM),
             timeline: Timeline::new(),
             glide: Glide::new(),
@@ -448,6 +451,7 @@ impl Player {
         };
         self.metronome.process(&span, &mut self.output);
         self.fade.apply(&mut self.output);
+        self.limiter.apply(&mut self.output);
         processed
     }
 

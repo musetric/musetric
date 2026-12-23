@@ -245,6 +245,9 @@ export const createPlayerRuntime = (
     setRecordingVolume: (message) => {
       apply(commandWords.setRecordingVolume(message));
     },
+    setLimiter: (message) => {
+      apply(commandWords.setLimiter(message));
+    },
     setMetronome: (message) => {
       core.setMetronome(message);
     },

@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     join::{self, FADE, TAIL_FRAMES},
-    limiter::Limiter,
+    limiter::{LIMIT, Limiter},
     render::js_round,
     seam::Seam,
 };
@@ -245,7 +245,7 @@ impl Recording {
     fn writing(sample_rate: u32, lane: Lane) -> Self {
         Self {
             lane,
-            limiter: Limiter::new(sample_rate),
+            limiter: Limiter::new(sample_rate, LIMIT),
             kept: Vec::with_capacity(KEPT_FRAMES),
             tail: Vec::with_capacity(TAIL_FRAMES),
             head: Vec::with_capacity(TAIL_FRAMES),
