@@ -8,7 +8,7 @@ import {
   type PlayerMotion,
   readTransport,
 } from '@musetric/transport';
-import { defaultHeadphones } from './monitoring/headphones.js';
+import { fullVoicePercent } from './monitoring/headphones.js';
 import {
   defaultFrequencyRanges,
   type EngineRangeRepeat,
@@ -92,8 +92,7 @@ export const initialEngineState: EngineStoreState = {
     refused: false,
   },
   monitoring: { status: 'off' },
-  monitorBoostDb: defaultHeadphones.boostDb,
-  monitorPercent: defaultHeadphones.percent,
+  monitorPercent: fullVoicePercent,
   monitorReverb: 0,
   sourceGainDb: 0,
   leadSpectrogramGainDb: defaultSpectrogramConfig.lanes.lead.gainDb,
