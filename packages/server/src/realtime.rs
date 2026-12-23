@@ -1317,7 +1317,7 @@ mod tests {
         sing(&mut listener, 4, &[0.5; 2]).await;
         send_json(&mut listener, json!({ "type": "recording.finish" })).await;
         expect_committed(&mut listener, finished(LISTENER_TAKE, false)).await;
-        assert_eq!(layout(&stored_pieces(&storage)), [(0, 2), (4, 2),]);
+        assert_eq!(layout(&stored_pieces(&storage)), [(0, 2), (4, 2)]);
         assert_eq!(
             composite(&storage).await,
             [QUARTER, QUARTER, 0, 0, HALF, HALF, 0, 0]
@@ -1558,7 +1558,7 @@ mod tests {
 
         recover_takes(&storage).await;
 
-        assert_eq!(layout(&stored_pieces(&storage)), [(0, 2), (4, 4),]);
+        assert_eq!(layout(&stored_pieces(&storage)), [(0, 2), (4, 4)]);
         assert_eq!(
             composite(&storage).await,
             [QUARTER, QUARTER, 0, 0, HALF, HALF, HALF, HALF]
@@ -2135,7 +2135,7 @@ mod tests {
         commit_take(&mut owner, &mut listener, THIRD_TAKE).await;
 
         let pieces = stored_pieces(&storage);
-        assert_eq!(layout(&pieces), [(0, 6), (6, 2),]);
+        assert_eq!(layout(&pieces), [(0, 6), (6, 2)]);
         assert!(pieces.iter().all(|stored| stored.blob_id != first));
         let crossed = over(HALF, QUARTER);
         expect_laid(
@@ -2172,7 +2172,7 @@ mod tests {
         sing(&mut owner, 6, &[0.5; 2]).await;
         commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
 
-        assert_eq!(layout(&stored_pieces(&storage)), [(2, 2), (6, 2),]);
+        assert_eq!(layout(&stored_pieces(&storage)), [(2, 2), (6, 2)]);
         assert_eq!(
             composite(&storage).await,
             [0, 0, QUARTER, QUARTER, 0, 0, HALF, HALF]
@@ -2197,7 +2197,7 @@ mod tests {
         sing(&mut owner, 6, &[0.75; 2]).await;
         commit_take(&mut owner, &mut listener, THIRD_TAKE).await;
 
-        assert_eq!(layout(&stored_pieces(&storage)), [(4, 2), (6, 2),]);
+        assert_eq!(layout(&stored_pieces(&storage)), [(4, 2), (6, 2)]);
         assert_eq!(
             composite(&storage).await,
             [0, 0, 0, 0, HALF, HALF, THREE_QUARTERS, THREE_QUARTERS]
@@ -2354,7 +2354,7 @@ mod tests {
         sing(&mut owner, 5, &[0.5; 2]).await;
         commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
 
-        assert_eq!(layout(&stored_pieces(&storage)), [(0, 2), (5, 2),]);
+        assert_eq!(layout(&stored_pieces(&storage)), [(0, 2), (5, 2)]);
         assert_eq!(
             composite(&storage).await,
             [QUARTER, QUARTER, 0, 0, 0, HALF, HALF, 0]
@@ -2421,7 +2421,7 @@ mod tests {
             QUARTER,
         ];
 
-        assert_eq!(layout(&stored_pieces(&storage)), [(0, 8), (1, 1), (5, 2),]);
+        assert_eq!(layout(&stored_pieces(&storage)), [(0, 8), (1, 1), (5, 2)]);
         expect_laid(&composite(&storage).await, &sung);
     }
     async fn read_wave(storage: &Storage) -> Vec<u8> {
