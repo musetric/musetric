@@ -19,7 +19,7 @@ export const SpectrumLanesIcon = (props: SpectrumLanesIconProps) => {
         height='7.5'
         rx='2'
         fill='currentColor'
-        opacity={expandedLane === 'lead' ? hiddenLaneOpacity : 1}
+        opacity={expandedLane === 'recording' ? hiddenLaneOpacity : 1}
       />
       <rect
         x='3'
@@ -28,7 +28,7 @@ export const SpectrumLanesIcon = (props: SpectrumLanesIconProps) => {
         height='7.5'
         rx='2'
         fill='currentColor'
-        opacity={expandedLane === 'recording' ? hiddenLaneOpacity : 1}
+        opacity={expandedLane === 'lead' ? hiddenLaneOpacity : 1}
       />
     </SvgIcon>
   );

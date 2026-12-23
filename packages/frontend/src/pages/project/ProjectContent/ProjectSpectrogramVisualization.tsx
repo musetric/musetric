@@ -28,7 +28,7 @@ const chordLaneGap = 4;
 
 const noteNamesInset = 16;
 
-const leadBandTop = `calc(50% + ${stackedLaneGap / 2}px)`;
+const recordingBandTop = `calc(50% + ${stackedLaneGap / 2}px)`;
 
 const loopControlsBottom = 64;
 
@@ -89,7 +89,10 @@ export const ProjectSpectrogramVisualization: FC = () => {
             <Box
               sx={{
                 position: 'absolute',
-                top: chordBlockInset,
+                top:
+                  spectrum && expandedLane === 'none'
+                    ? `calc(${recordingBandTop} + ${chordBlockInset}px)`
+                    : chordBlockInset,
                 left: noteNamesInset + 8,
                 display: 'flex',
                 zIndex: 1,
@@ -114,9 +117,9 @@ export const ProjectSpectrogramVisualization: FC = () => {
               <Box
                 sx={{
                   position: 'absolute',
-                  top: 0,
+                  top: expandedLane === 'none' ? recordingBandTop : 0,
                   right: 0,
-                  bottom: expandedLane === 'none' ? leadBandTop : 0,
+                  bottom: 0,
                   left: noteNamesInset,
                   pointerEvents: 'none',
                 }}
@@ -144,9 +147,9 @@ export const ProjectSpectrogramVisualization: FC = () => {
                 <Box
                   sx={{
                     position: 'absolute',
-                    top: expandedLane === 'none' ? leadBandTop : 0,
+                    top: 0,
                     right: 0,
-                    bottom: 0,
+                    bottom: expandedLane === 'none' ? recordingBandTop : 0,
                     left: noteNamesInset,
                     pointerEvents: 'none',
                   }}
