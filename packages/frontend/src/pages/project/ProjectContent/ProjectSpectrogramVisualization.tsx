@@ -10,7 +10,7 @@ import {
   chordLaneHeight,
 } from '../chords/ChordLane.js';
 import { ChordsToggleButton } from '../chords/ChordsToggleButton.js';
-import { LoopOverlay } from '../loop/LoopOverlay.js';
+import { LoopEdges } from '../loop/LoopEdges.js';
 import { RecordingPicker } from '../recording/RecordingPicker.js';
 import { SpectrogramCanvas } from '../spectrogram/SpectrogramCanvas.js';
 import { SpectrogramNoteScale } from '../spectrogram/SpectrogramNoteScale/index.js';
@@ -26,6 +26,8 @@ import { TrackLabel } from '../waveform/TrackLabel.js';
 const chordLaneGap = 4;
 
 const noteNamesInset = 16;
+
+const arrowLift = 28;
 
 const recordingBandTop = `calc(50% + ${stackedLaneGap / 2}px)`;
 
@@ -80,7 +82,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
           sx={{ height: '100%', position: 'relative' }}
         >
           <SpectrogramCanvas />
-          <LoopOverlay />
+          <LoopEdges arrowLift={arrowLift} />
           <SpectrogramNoteScale />
           {recordingBandShown && (
             <Box

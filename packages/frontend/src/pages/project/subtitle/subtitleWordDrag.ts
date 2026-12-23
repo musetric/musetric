@@ -8,9 +8,9 @@ import {
   getLoopForWords,
   isSameWord,
   isWordBefore,
-  type LoopEdge,
   type SubtitleWordRef,
 } from '../loop/loopRange.js';
+import { type PieceEdge } from '../piece/pieceModel.js';
 import { createSubtitleEdgeScroll } from './subtitleEdgeScroll.js';
 import { getSubtitleLoopEdges } from './subtitleLoopBands.js';
 import {
@@ -100,7 +100,7 @@ export const createSubtitleWordDrag = (
     listening = undefined;
   };
 
-  const getGrabbedWords = (edge: LoopEdge) => {
+  const getGrabbedWords = (edge: PieceEdge) => {
     const { range } = engine.store.get();
     const edges =
       range && getSubtitleLoopEdges(subtitle, range, engine.opened.sampleRate);

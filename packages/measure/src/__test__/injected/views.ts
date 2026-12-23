@@ -85,13 +85,11 @@ export const findLine = (): Box | undefined => {
 };
 
 const findLoopEnd = () =>
-  assertFound(
-    findGrips()
-      .filter((grip) => grip.style.transform.startsWith('translateX'))
-      .map(toBox)
-      .toSorted((left, right) => left.left - right.left)
-      .at(-1),
-    "loop's end",
+  toBox(
+    assertFound(
+      document.querySelector('[data-piece-edge="to"]') ?? undefined,
+      "loop's end",
+    ),
   );
 
 const isInside = (box: Box, outer: Box) =>
@@ -243,8 +241,8 @@ const places: Record<GesturePlace, (engine: Engine) => Box> = {
   wordsOfLine: findWordsOfLine,
   loopEnd: () => {
     const end = findLoopEnd();
-    const picture = findSpectrogram();
-    return { ...picture, left: end.left + end.width / 2 };
+    const { width } = findSpectrogram();
+    return { ...end, left: end.left + end.width / 2, width };
   },
 };
 
