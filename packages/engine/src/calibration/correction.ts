@@ -100,11 +100,11 @@ const hasHiddenInputs = (devices: AudioDevice[]) =>
 
 export type LatencyCorrection = {
   restore: (devicePairKey: string) => void;
-  save: (
-    targetLatencyFrameCount: number,
-    source: 'manual' | 'calibrated',
+  saveMeasured: (
+    latencyFrameCount: number,
     roundTripFrameCount?: number,
   ) => void;
+  saveOutputLatency: (outputLatencyFrameCount: number) => void;
 };
 
 export type CreateLatencyCorrectionOptions = {
@@ -139,36 +139,25 @@ export const createLatencyCorrection = (
   };
 
   const save = (
-    targetLatencyFrameCount: number,
-    source: 'manual' | 'calibrated',
-    roundTripFrameCount?: number,
+    found: Pick<
+      StoredLatency,
+      'latencyCorrectionFrameCount' | 'outputCorrectionFrameCount' | 'source'
+    >,
   ) => {
     const state = store.get();
-    const outputCorrectionFrameCount =
-      roundTripFrameCount === undefined
-        ? readKeptOutputCorrection(state, outputClockBasis)
-        : targetLatencyFrameCount - roundTripFrameCount;
-    const latencyCorrectionFrameCount =
-      roundTripFrameCount === undefined
-        ? targetLatencyFrameCount -
-          getInputLatencyFrameCount(state) -
-          getOutputLatencyFrameCount(state)
-        : 0;
     store.update((draft) => {
-      draft.latencyCorrectionFrameCount = latencyCorrectionFrameCount;
-      draft.outputCorrectionFrameCount = outputCorrectionFrameCount;
+      draft.latencyCorrectionFrameCount = found.latencyCorrectionFrameCount;
+      draft.outputCorrectionFrameCount = found.outputCorrectionFrameCount;
       draft.correctedOutputLatencyFrameCount = draft.outputLatencyFrameCount;
       draft.correctedOutputProcessed = draft.outputProcessed;
-      draft.latencySource = source;
+      draft.latencySource = found.source;
     });
     sendLatency();
     if (state.latencyDevicePairKey !== undefined) {
       latencyStore.set(state.latencyDevicePairKey, {
+        ...found,
         outputLatencyFrameCount: state.outputLatencyFrameCount,
-        latencyCorrectionFrameCount,
-        outputCorrectionFrameCount,
         ...(state.outputProcessed ? { processed: true } : {}),
-        source,
       });
     }
   };
@@ -216,5 +205,39 @@ export const createLatencyCorrection = (
     },
   );
 
-  return { restore, save };
+  return {
+    restore,
+    saveMeasured: (latencyFrameCount, roundTripFrameCount) => {
+      const state = store.get();
+      save(
+        roundTripFrameCount === undefined
+          ? {
+              latencyCorrectionFrameCount:
+                latencyFrameCount -
+                getInputLatencyFrameCount(state) -
+                getOutputLatencyFrameCount(state),
+              outputCorrectionFrameCount: readKeptOutputCorrection(
+                state,
+                outputClockBasis,
+              ),
+              source: 'calibrated',
+            }
+          : {
+              latencyCorrectionFrameCount: 0,
+              outputCorrectionFrameCount:
+                latencyFrameCount - roundTripFrameCount,
+              source: 'calibrated',
+            },
+      );
+    },
+    saveOutputLatency: (outputLatencyFrameCount) => {
+      const state = store.get();
+      save({
+        latencyCorrectionFrameCount: state.latencyCorrectionFrameCount,
+        outputCorrectionFrameCount:
+          outputLatencyFrameCount - state.outputLatencyFrameCount,
+        source: 'manual',
+      });
+    },
+  };
 };

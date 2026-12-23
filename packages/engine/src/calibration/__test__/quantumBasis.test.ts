@@ -73,6 +73,11 @@ const createStage = (
         state.outputProcessed = processed;
       });
     },
+    time: (roundTripFrameCount: number) => {
+      store.update((state) => {
+        state.timedRoundTripFrameCount = roundTripFrameCount;
+      });
+    },
     report: (frameCount: number) => {
       store.update((state) => {
         state.reportedOutputLatencyFrameCount = frameCount;
@@ -189,33 +194,11 @@ describe('a calibration restored on WebKit', () => {
     expect(stage.heard()).toBe(1354);
   });
 
-  it('pins a manual latency saved on the quantum at the estimate it was saved with', () => {
-    const stage = createStage('quantum', []);
-    stage.hear(quantum);
-    stage.open();
-    stage.report(224);
-    stage.correction.save(5000, 'manual');
-    stage.report(300);
-
-    expect(stage.heard()).toBe(224);
-    expect(stage.recording()).toBe(5000);
-    expect(stage.saved()).toEqual({
-      [pairKey]: [
-        {
-          outputLatencyFrameCount: quantum,
-          latencyCorrectionFrameCount: 5000 - 224,
-          outputCorrectionFrameCount: 224 - quantum,
-          source: 'manual',
-        },
-      ],
-    });
-  });
-
   it('saves a new calibration on the quantum', () => {
     const stage = createStage('quantum', [calibrated(888, 466)]);
     stage.hear(quantum);
     stage.open();
-    stage.correction.save(9600, 'calibrated', 9000);
+    stage.correction.saveMeasured(9600, 9000);
 
     expect(stage.saved()).toEqual({ [pairKey]: [calibrated(quantum, 600)] });
   });
@@ -266,25 +249,6 @@ describe.each<[string, OutputClockBasis | undefined, EngineKind]>([
     expect(stage.saved()).toEqual({ [pairKey]: [stored] });
   });
 
-  it('saves a manual latency with no output correction that follows the estimate', () => {
-    const stage = createStage(basis, [], engine);
-    stage.hear(224);
-    stage.open();
-    stage.correction.save(5000, 'manual');
-    stage.hear(300);
-
-    expect(stage.heard()).toBe(300);
-    expect(stage.saved()).toEqual({
-      [pairKey]: [
-        {
-          outputLatencyFrameCount: 224,
-          latencyCorrectionFrameCount: 5000 - 224,
-          source: 'manual',
-        },
-      ],
-    });
-  });
-
   it('is not found on an output far from it', () => {
     const stage = createStage(basis, [calibrated(9000, 300)], engine);
     stage.hear(quantum);
@@ -322,7 +286,7 @@ describe('a calibration of the native engine on an output that its processing de
     stage.hear(1536);
     stage.process(true);
     stage.open();
-    stage.correction.save(2000 + 10_128, 'calibrated', 2000);
+    stage.correction.saveMeasured(2000 + 10_128, 2000);
     const processed = { ...calibrated(1536, 10_128), processed: true };
     expect(stage.saved()).toEqual({ [pairKey]: [processed, raw] });
 
@@ -354,5 +318,36 @@ describe('a calibration of the native engine on an output that its processing de
     expect(stage.state().latencySource).toBe('calibrated');
     expect(stage.heard()).toBe(10_797 + 3220);
     expect(stage.saved()).toEqual({ [pairKey]: [stored] });
+  });
+});
+
+describe.each<[string, OutputClockBasis | undefined, EngineKind]>([
+  ['WebKit', 'quantum', 'browser'],
+  ['Chromium', 'timestamp', 'browser'],
+  ['the native engine', undefined, 'native'],
+])('an output latency set by hand on %s', (_, basis, engine) => {
+  const setByHand = (frameCount: number) => {
+    const stage = createStage(basis, [], engine);
+    stage.hear(quantum);
+    stage.open(bluetoothFloor);
+    stage.correction.saveOutputLatency(frameCount);
+    stage.report(9600);
+    return stage;
+  };
+
+  it('is what is heard, above the estimate and below it', () => {
+    expect(setByHand(12_000).heard()).toBe(12_000);
+    expect(setByHand(3000).heard()).toBe(3000);
+  });
+
+  it('moves the takes with the picture and is kept for the pair', () => {
+    const stage = setByHand(3000);
+    stage.time(4000);
+
+    expect(stage.recording()).toBe(3000 + (4000 - quantum));
+    expect(stage.state().latencySource).toBe('manual');
+    expect(stage.saved()).toEqual({
+      [pairKey]: [{ ...calibrated(quantum, 3000 - quantum), source: 'manual' }],
+    });
   });
 });
