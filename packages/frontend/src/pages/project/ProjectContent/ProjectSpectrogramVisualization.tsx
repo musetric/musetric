@@ -85,8 +85,8 @@ export const ProjectSpectrogramVisualization: FC = () => {
           sx={{ height: '100%', position: 'relative' }}
         >
           <SpectrogramCanvas />
-          <LoopEdges arrowLift={arrowLift} />
           <SpectrogramNoteScale />
+          <LoopEdges arrowLift={arrowLift} />
           {recordingBandShown && (
             <Box
               sx={{
