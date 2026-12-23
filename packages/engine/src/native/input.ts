@@ -70,7 +70,11 @@ const hostLoopTry = (
 
   const readSung = async (startFrame: number) => {
     try {
-      return { startFrame, samples: await bridge.readLoopTry(takeId) };
+      return {
+        startFrame,
+        samples: await bridge.readLoopTry(takeId),
+        played: await bridge.takeLoopTrySong(takeId),
+      };
     } catch (error) {
       console.error('The native engine did not give the try', error);
       return undefined;

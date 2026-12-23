@@ -39,6 +39,7 @@ const INACTIVE: &str = "A take goes into the active recording only";
 const INVALID_TAKE: &str = "body Invalid take";
 const TAKE_LIMIT: usize = 256 * 1024 * 1024;
 const SAMPLES_FIELD: &str = "samples";
+const PLAYED_FIELD: &str = "played";
 
 pub(crate) fn create_router() -> Router<RouteState> {
     Router::new()
@@ -308,9 +309,9 @@ fn read_number<Number: std::str::FromStr>(form: &Form, name: &str) -> Result<Num
         .map_err(|_| Failure::Invalid(INVALID_TAKE.to_owned()))
 }
 
-async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
-    let Field::File(file) = form.field(SAMPLES_FIELD) else {
-        return Err(Failure::Invalid(INVALID_TAKE.to_owned()));
+async fn read_samples(form: &Form, name: &str) -> Result<Option<Vec<f32>>, Failure> {
+    let Field::File(file) = form.field(name) else {
+        return Ok(None);
     };
     let bytes = tokio::fs::read(file.staged.path())
         .await
@@ -321,6 +322,14 @@ async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
         .iter()
         .map(|sample| f32::from_le_bytes(*sample))
         .collect();
+    Ok(Some(samples))
+}
+
+async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
+    let Some(samples) = read_samples(form, SAMPLES_FIELD).await? else {
+        return Err(Failure::Invalid(INVALID_TAKE.to_owned()));
+    };
+    let played = read_samples(form, PLAYED_FIELD).await?.unwrap_or_default();
     let format = TakeFormat {
         sample_rate: read_number(form, "sampleRate")?,
         frame_count: read_number(form, "frameCount")?,
@@ -328,7 +337,7 @@ async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
         transpose: read_number(form, "transpose")?,
         octave: read_number(form, "octave")?,
         gain_db: read_number(form, "gainDb")?,
-        song_reaches_microphone: false,
+        song_reaches_microphone: !played.is_empty(),
     };
     if !format.is_valid() {
         return Err(Failure::Invalid(INVALID_TAKE.to_owned()));
@@ -337,6 +346,7 @@ async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
         format,
         start_frame: read_number(form, "startFrame")?,
         samples,
+        played,
     })
 }
 

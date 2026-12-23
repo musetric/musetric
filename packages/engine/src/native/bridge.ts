@@ -193,6 +193,9 @@ export const readNativeEvent = (message: unknown): NativeEvent => {
       };
 };
 
+const readSamples = (answer: unknown) =>
+  new Float32Array(z.instanceof(ArrayBuffer).parse(answer));
+
 export type NativeLayout = {
   frameCount: number;
   pageStarts: number[];
@@ -268,6 +271,7 @@ export type NativeBridge = MonitoringBridge & {
     takeId: string,
   ) => Promise<void>;
   readLoopTry: (takeId: string) => Promise<Float32Array<ArrayBuffer>>;
+  takeLoopTrySong: (takeId: string) => Promise<Float32Array<ArrayBuffer>>;
   keepLoopTries: (takeIds: string[]) => Promise<void>;
   watchInputLevel: (watched: boolean) => Promise<void>;
   calibrate: (
@@ -376,11 +380,9 @@ export const createNativeBridge = (): NativeBridge => {
       await request('start_loop_try', { words, projectId, takeId });
     },
     readLoopTry: async (takeId) =>
-      new Float32Array(
-        z
-          .instanceof(ArrayBuffer)
-          .parse(await call('read_loop_try', { takeId })),
-      ),
+      readSamples(await call('read_loop_try', { takeId })),
+    takeLoopTrySong: async (takeId) =>
+      readSamples(await call('take_loop_try_song', { takeId })),
     keepLoopTries: async (takeIds) => {
       await request('keep_loop_tries', { takeIds });
     },

@@ -62,6 +62,7 @@ describe('a try of a loop that the host sings into its own memory', () => {
     const sung = {
       startFrame: 200,
       samples: new Float32Array([0.25, 0.375, 0.5, 0.75]),
+      played: new Float32Array(0),
     };
     tries.endDraft({ takeId: 'another', cut: false });
     tries.endDraft({ takeId: 'first', cut: false, sung });

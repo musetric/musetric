@@ -106,6 +106,7 @@ export namespace insertTake {
       sampleRate: z.number(),
       frameCount: z.number(),
       samples: z.file(),
+      played: z.file().optional(),
     }),
     responseSchema: listSchema,
     isMultipart: true,

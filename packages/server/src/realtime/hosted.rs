@@ -518,7 +518,8 @@ mod tests {
         blobs::recording_area,
         garbage::collect,
         realtime::{
-            Rooms, SAVE_POLL, TakeRefusal, TakeStart, TakeTap,
+            InsertedTake, Rooms, SAVE_POLL, TakeInsert, TakeRefusal, TakeStart, TakeTap,
+            insert_take,
             rooms::{Begin, LIVE_PACKETS, Outgoing},
             session::to_pcm,
             spawn_cleaning,
@@ -578,15 +579,7 @@ mod tests {
             let start = TakeStart {
                 take_id: take_id.to_owned(),
                 recording_id: 1,
-                format: TakeFormat {
-                    sample_rate: 48_000,
-                    frame_count: i64::try_from(SONG_FRAME_COUNT).expect("the song should fit"),
-                    tempo: 1.0,
-                    transpose: 0,
-                    octave: 0,
-                    gain_db: 0.0,
-                    song_reaches_microphone,
-                },
+                format: song_format(song_reaches_microphone),
             };
             let host = (Arc::clone(&self.rooms), Arc::clone(&self.storage));
             HostedTake::start(&Handle::current(), host, 1, start)
@@ -666,6 +659,18 @@ mod tests {
             let obstacle = newest.join("take.json.next");
             create_dir(&obstacle).expect("the obstacle should be created");
             obstacle
+        }
+    }
+
+    fn song_format(song_reaches_microphone: bool) -> TakeFormat {
+        TakeFormat {
+            sample_rate: 48_000,
+            frame_count: i64::try_from(SONG_FRAME_COUNT).expect("the song should fit"),
+            tempo: 1.0,
+            transpose: 0,
+            octave: 0,
+            gain_db: 0.0,
+            song_reaches_microphone,
         }
     }
 
@@ -1604,13 +1609,12 @@ mod tests {
         }
     }
 
-    fn microphone(song: &[[f32; 2]], voice: &[f32]) -> Vec<i16> {
-        let heard: Vec<f32> = through_the_room(song)
+    fn microphone(song: &[[f32; 2]], voice: &[f32]) -> Vec<f32> {
+        through_the_room(song)
             .iter()
             .zip(voice)
             .map(|(echo, voiced)| echo + voiced)
-            .collect();
-        stored(&heard)
+            .collect()
     }
 
     fn song_left(cleaned: &[i16], voice: &[f32], song: &[[f32; 2]], frames: Range<usize>) -> f64 {
@@ -1644,7 +1648,33 @@ mod tests {
         let left = song_left(&heard[0].1, &voice, &song, EDGE..CLEAN_FRAMES - EDGE);
         assert!(left < -40.0, "the song left is {left:.1} dB");
         let runs = host.runs();
-        assert_eq!(host.read(&runs[0].piece.blob_id), microphone(&song, &voice));
+        assert_eq!(
+            host.read(&runs[0].piece.blob_id),
+            stored(&microphone(&song, &voice))
+        );
+    }
+
+    #[tokio::test]
+    async fn takes_the_song_out_of_a_kept_loop_try_on_the_speaker() {
+        let host = Host::create();
+        host.clean();
+        let song = played_song(CLEAN_FRAMES, |_| 1.0);
+        let voice = sung_voice(0..CLEAN_FRAMES);
+        let kept = InsertedTake {
+            format: song_format(true),
+            start_frame: 48_000,
+            samples: microphone(&song, &voice),
+            played: song.concat(),
+        };
+
+        let outcome = insert_take(&host.rooms, &host.storage, (1, 1), kept).await;
+
+        assert_eq!(outcome.ok(), Some(TakeInsert::Inserted));
+        host.cleaned().await;
+        let (start_frame, cleaned) = host.laid_last();
+        assert_eq!(start_frame, 48_000);
+        let left = song_left(&cleaned, &voice, &song, EDGE..CLEAN_FRAMES - EDGE);
+        assert!(left < -40.0, "the song left is {left:.1} dB");
     }
 
     #[tokio::test]
@@ -1751,7 +1781,7 @@ mod tests {
         wait_for(&next, TakeState::Recording).await;
         wait_for(&speaker, SAVED).await;
         assert!(host.runs().iter().all(|run| !run.cleaned));
-        assert_eq!(host.heard()[0].1, microphone(&song, &singing));
+        assert_eq!(host.heard()[0].1, stored(&microphone(&song, &singing)));
         let after = u32::try_from(CLEAN_FRAMES).expect("the end of the take should fit");
         let next_voice = voice(0..SAMPLE_RATE);
         sing_from(&next, after, &next_voice);
@@ -1777,7 +1807,7 @@ mod tests {
         sing_with_the_song(&take, 0, &song, &voice);
         assert_eq!(settle(&mut take).await, SAVED);
         assert!(host.runs().iter().all(|run| !run.cleaned));
-        assert_eq!(host.heard()[0].1, microphone(&song, &voice));
+        assert_eq!(host.heard()[0].1, stored(&microphone(&song, &voice)));
 
         host.clean();
         host.cleaned().await;

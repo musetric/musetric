@@ -32,6 +32,7 @@ export type HostedLoopTryStart = LiveTakeStart & { projectId: number };
 export type SungLoopTry = {
   startFrame: number;
   samples: Float32Array<ArrayBuffer>;
+  played: Float32Array<ArrayBuffer>;
 };
 
 export type HostedLoopTryEnd = {
