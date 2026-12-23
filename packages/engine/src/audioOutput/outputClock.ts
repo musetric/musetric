@@ -143,12 +143,12 @@ export const createEngineOutputClock = (
   };
 
   const observeStand = (nowMs: number) => {
-    const last = published.read();
-    const jitter = offsets.jitter();
-    if (last && jitter !== undefined) {
-      const heard = (performance.timeOrigin + nowMs) / 1000 + last.clockOffset;
-      const slack = Math.max(0, jitter - last.renderAhead);
-      stand.observe(context.currentTime, heard - slack);
+    const last = stand.read() === undefined ? published.read() : undefined;
+    const { currentTime } = context;
+    const wallSeconds = (performance.timeOrigin + nowMs) / 1000;
+    if (last && offsets.fallsBehind(currentTime - wallSeconds)) {
+      const slack = Math.max(0, offsets.jitter() - last.renderAhead);
+      stand.observe(currentTime, wallSeconds + last.clockOffset - slack);
     }
   };
 
