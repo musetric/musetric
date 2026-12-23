@@ -53,6 +53,7 @@ export const LoopCountOnPicture: FC = () => {
   return (
     <Fade in={count !== undefined} timeout={200} unmountOnExit>
       <Box
+        data-control=''
         onPointerDown={() => {
           void engine.player.cancelTry();
         }}

@@ -4,6 +4,7 @@ import { engine } from '../../../engine/engine.js';
 import { subscribePlayheadDrag } from './subscribePlayheadDrag.js';
 import {
   alignPixel,
+  hideOutside,
   subscribeVisualizationRender,
 } from './visualizationRender.js';
 import { getVisualizationView } from './visualizationView.js';
@@ -49,6 +50,7 @@ export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
       );
 
       element.style.transform = `translateX(${cursorX}px)`;
+      hideOutside(element, cursorX, parentWidth);
     };
 
     const resize = () => {
