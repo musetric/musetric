@@ -222,13 +222,33 @@ describe('the player at a break of its output', () => {
     ).toBeLessThan(timingTolerance);
   });
 
-  it('is silent to the end of a stop and sounds at the next Play', async () => {
+  it('is silent after a Stop and a Play until the loss is answered', async () => {
     const player = await open();
     await player.play(1);
     player.loudest(100);
     player.breakOutput();
     player.loudest(1);
     await player.stop(2);
+    expect(player.loudest(100)).toBe(0);
+    await player.play(3);
+    expect(player.loudest(100)).toBe(0);
+    await player.stop(4);
+    await player.unmute();
+    expect(player.loudest(100)).toBe(0);
+    await player.play(5);
+    expect(player.loudest(100)).toBeGreaterThan(0.1);
+  });
+
+  it('gives nothing of a stop that came while the output stood', async () => {
+    const player = await open();
+    await player.play(1);
+    player.loudest(100);
+    await player.stop(2);
+    player.breakOutput();
+    expect(player.loudest(1)).toBe(0);
+    await settle();
+    expect(player.breaks).toEqual([brokeAtMs]);
+    await player.unmute();
     expect(player.loudest(100)).toBe(0);
     await player.play(3);
     expect(player.loudest(100)).toBeGreaterThan(0.1);

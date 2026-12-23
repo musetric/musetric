@@ -27,10 +27,11 @@ export const createPressRecord =
   (
     queue: EngineCommandQueue,
     getEnginePlayback: () => EnginePlayback,
+    lost: () => void,
   ): PressRecord =>
   async (command) => {
     const press = pressPlayback(getEnginePlayback());
-    return queue.run(async () => command(press));
+    return queue.runStart(async () => command(press), lost);
   };
 
 type Start = () => Promise<void>;
@@ -80,6 +81,6 @@ export const createPressPlay = (options: CreatePressPlayOptions): PressPlay => {
       }
     };
 
-    return queue.run(async () => command(start));
+    return queue.runStart(async () => command(start));
   };
 };

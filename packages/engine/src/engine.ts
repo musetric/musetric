@@ -342,7 +342,7 @@ export const createEngine = (): Engine => {
         if (outputHalt.haltedSince(sinceMs)) {
           ref.player.unmute();
         } else {
-          void ref.calibration.followOutputBreak();
+          void ref.player.answerBreak(sinceMs, ref.calibration.stopsAtBreak);
         }
       },
       tap: protocolTap,

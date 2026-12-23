@@ -194,8 +194,9 @@ export const createEngineRecorder = (
 
   const initializeSession = async (session: RecordingSession) => {
     const preparation = watchTakePreparation(store, () => {
-      if (!session.started) {
+      if (!session.started && !isStopRequested(session)) {
         requestStop(session);
+        tellUnrecordedTake(store, 'unstarted');
       }
     });
     try {

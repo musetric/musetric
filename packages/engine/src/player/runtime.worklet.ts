@@ -216,7 +216,6 @@ export const createPlayerRuntime = (
     },
     stop: (message) => {
       apply(commandWords.stop(message));
-      takeOutput();
     },
     setFrozen: (message) => {
       apply(commandWords.setFrozen(message));

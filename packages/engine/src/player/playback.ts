@@ -285,11 +285,10 @@ export const createEnginePlayback = (
     store.subscribe(getOutputLatencyFrameCount, outputDelay.publish),
   );
 
-  const createPlayingPromise = async (command: number) => {
-    const playingPromise = createControlledPromise<PlayingAck>();
-    playingWaiters.push({ command, resolve: playingPromise.resolve });
-    return playingPromise.promise;
-  };
+  const createPlayingPromise = async (command: number) =>
+    new Promise<PlayingAck>((resolve) => {
+      playingWaiters.push({ command, resolve });
+    });
 
   const ref: EnginePlayback = {
     boot: async () => {
@@ -389,6 +388,7 @@ export const createEnginePlayback = (
     },
     unmute: () => {
       port.methods.unmute();
+      if (!playing) outputGap.settle();
     },
     measure: async (command) =>
       workletMeasure.request(failed, () => {
