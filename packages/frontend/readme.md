@@ -24,11 +24,11 @@ shell.
   (`ProjectHeader.tsx`), and so do the view switches of the dock. On a phone,
   a row of controls is spread evenly across the width, never clustered
   (`space-between` in `PlaybackPanel.tsx`).
-- The recording comes first wherever it is listed with the tracks: the first
-  lane in Tracks, the band above the lead in Spectrum, the first slider in
-  Mix, which the export opens too. Mix has no choice of recording, only the
-  active one's name as plain text; a row of the recording list shows only the
-  name and the wave.
+- The recording comes first where it is listed with the tracks: the first
+  lane in Tracks and the first slider in Mix, which the export opens too. In
+  Spectrum the band of the lead is above the recording's. Mix has no choice of
+  recording, only the active one's name as plain text; a row of the recording
+  list shows only the name and the wave.
 - A control inside the spectrogram or another area with a pointer gesture
   stops the native `pointerdown` itself (`recording/useKeepFromGestures.ts`).
 
