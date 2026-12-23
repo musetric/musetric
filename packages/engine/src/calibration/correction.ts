@@ -11,6 +11,7 @@ import {
   getInputLatencyFrameCount,
   getOutputLatencyFrameCount,
 } from '../state.js';
+import { isSameLatencyRoute } from './latencyRoutes.cross.js';
 import {
   type CalibrationLatencyStore,
   createCalibrationLatencyStore,
@@ -18,16 +19,6 @@ import {
 } from './storage.js';
 
 const routeToleranceSeconds = 0.03;
-
-const isSameRoute = (
-  state: EngineStoreState,
-  outputLatencyFrameCount: number,
-  processed: boolean,
-  sampleRate: number,
-) =>
-  state.outputProcessed === processed &&
-  Math.abs(state.outputLatencyFrameCount - outputLatencyFrameCount) <=
-    routeToleranceSeconds * sampleRate;
 
 const clearCorrection = (state: EngineStoreState) => {
   state.latencyCorrectionFrameCount = 0;
@@ -128,8 +119,9 @@ export const createLatencyCorrection = (
   options: CreateLatencyCorrectionOptions,
 ): LatencyCorrection => {
   const { engine, outputClockBasis, sampleRate, store, sendLatency } = options;
+  const toleranceFrameCount = Math.round(routeToleranceSeconds * sampleRate);
   const latencyStore = createCalibrationLatencyStore(
-    Math.round(routeToleranceSeconds * sampleRate),
+    toleranceFrameCount,
     engine,
   );
 
@@ -201,7 +193,15 @@ export const createLatencyCorrection = (
         return;
       }
       const processed = state.correctedOutputProcessed ?? false;
-      if (isSameRoute(state, corrected, processed, sampleRate)) {
+      const isSame = isSameLatencyRoute(
+        {
+          outputLatencyFrameCount: state.outputLatencyFrameCount,
+          processed: state.outputProcessed,
+        },
+        { outputLatencyFrameCount: corrected, processed },
+        toleranceFrameCount,
+      );
+      if (isSame) {
         return;
       }
       store.update(clearCorrection);
