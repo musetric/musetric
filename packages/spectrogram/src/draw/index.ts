@@ -7,7 +7,7 @@ import {
 } from '../config.cross.js';
 import { createBindGroupCell } from './bindGroup.js';
 import { createCanvasCell } from './canvas.js';
-import { createColorsCell, drawPositionByteOffset } from './colors.js';
+import { createStateColors, drawPositionByteOffset } from './colors.js';
 import { createColumnsCell } from './columns.js';
 
 export type DrawPosition = {
@@ -34,7 +34,7 @@ export const createSpectrogramDrawCell = (
   getMarker?: () => GPUComputePassTimestampWrites | undefined,
 ): ResourceCell<SpectrogramDrawArg, SpectrogramDraw> => {
   const canvasCell = createCanvasCell(device);
-  const colorsCell = createColorsCell(device);
+  const colors = createStateColors(device);
   const bindGroupCell = createBindGroupCell(device);
   const columnsCell = createColumnsCell(device);
   const positionScratch = new ArrayBuffer(32);
@@ -47,7 +47,7 @@ export const createSpectrogramDrawCell = (
       const { reference, target } = config.comparison;
       const canvas = canvasCell.get(config.canvas);
       setOffscreenCanvasSize(config.canvas, config.viewSize);
-      const colors = colorsCell.get(config);
+      colors.write(config);
       const columns = columnsCell.get({
         width: config.viewSize.width,
         colors: colors.buffer,
@@ -61,7 +61,7 @@ export const createSpectrogramDrawCell = (
         verdict,
         lineColumns: columns.buffer,
         colors: colors.buffer,
-        layout: canvas.pipeline.getBindGroupLayout(0),
+        layout: canvas.layout,
       });
 
       return {
@@ -113,7 +113,7 @@ export const createSpectrogramDrawCell = (
       canvasCell.dispose();
       bindGroupCell.dispose();
       columnsCell.dispose();
-      colorsCell.dispose();
+      colors.dispose();
     },
   };
 };
