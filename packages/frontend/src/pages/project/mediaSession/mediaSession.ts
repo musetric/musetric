@@ -103,7 +103,12 @@ export const subscribeMediaSession = (
     }
     const actual = toMilliseconds(engine.player.readHeardFrame());
     if (published.speed === 0) {
-      if (actual !== published.positionMs) {
+      const backMs = published.positionMs - actual;
+      const dips =
+        isPlaying(engine.store.get()) &&
+        backMs > 0 &&
+        backMs <= driftMilliseconds;
+      if (backMs !== 0 && !dips) {
         publish();
       }
       return;
