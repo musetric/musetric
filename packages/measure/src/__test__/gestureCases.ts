@@ -13,6 +13,7 @@ import {
   neverHolds,
   opensLoopAtStart,
   plays,
+  returnsPitch,
   seeksBeforeWord,
   seeksNowhere,
   setsLoopOverWords,
@@ -44,6 +45,7 @@ import { mouseZoomCases, pinchCases } from './gestureZoomCases.js';
 import { type PointerKind } from './measureInput.js';
 
 const glidePressMs = 150;
+const comeBackMs = 7000;
 
 const createGlidePressCases = (
   pointer: PointerKind,
@@ -113,6 +115,17 @@ const createPictureCases = (pointer: PointerKind): GestureCase[] => [
       drag(pointer, { x: 0.7, y: 0.55 }, { to: picturePoint }),
     ),
     checks: [...still, movesPitch],
+  },
+  {
+    name: 'The spectrogram dragged across the pitches and left alone',
+    gesture: {
+      ...on(
+        'picture',
+        drag(pointer, picturePoint, { to: { x: 0.7, y: 0.55 } }),
+      ),
+      aloneMs: comeBackMs,
+    },
+    checks: [...still, returnsPitch],
   },
   {
     name: 'A press on a button over the spectrogram, let go beside it',

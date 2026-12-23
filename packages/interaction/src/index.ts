@@ -1,4 +1,5 @@
 export * from './followScrollController.js';
+export * from './lookAside.js';
 export * from './multiPointerGesture.js';
 export * from './pointerDrag.js';
 export * from './pointerType.js';

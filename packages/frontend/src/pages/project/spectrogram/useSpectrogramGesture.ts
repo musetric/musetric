@@ -1,5 +1,12 @@
-import { getFrequencyRange, getNoteShiftSemitones } from '@musetric/engine';
-import { type RefObject, useEffect } from 'react';
+import {
+  type EngineState,
+  getFrequencyRange,
+  getNoteShiftSemitones,
+  isPlaying,
+  isRecording,
+} from '@musetric/engine';
+import { createLookAside, type LookAside } from '@musetric/interaction';
+import { type RefObject, useCallback, useEffect, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { subscribeForeignSeek } from '../../../engine/foreignSeek.js';
 import { createInteractionFreeze } from '../../../engine/interactionFreeze.js';
@@ -12,9 +19,14 @@ import {
   type SpectrogramGestureControls,
 } from './createSpectrogramGesture.js';
 
+const isMoving = (state: EngineState): boolean =>
+  isPlaying(state) || isRecording(state);
+
 export const useSpectrogramGesture = (
   elementRef: RefObject<HTMLDivElement | null>,
 ) => {
+  const lookAsideRef = useRef<LookAside>(undefined);
+
   useEffect(() => {
     const element = elementRef.current;
     if (!element) return;
@@ -22,6 +34,14 @@ export const useSpectrogramGesture = (
     const { sampleRate } = engine.opened;
     const freeze = createInteractionFreeze();
     let requestedFrameIndex = Math.round(engine.position.read());
+
+    const lookAside = createLookAside({
+      readAside: () => engine.store.get().asideSemitones,
+      setAside: engine.view.setAsideSemitones,
+      isMoving: () => isMoving(engine.store.get()),
+      subscribeMoving: (callback) => engine.store.subscribe(isMoving, callback),
+    });
+    lookAsideRef.current = lookAside;
 
     const context: SpectrogramGestureContext = {
       getSampleRate: () => sampleRate,
@@ -48,12 +68,18 @@ export const useSpectrogramGesture = (
         if (settings.visibleTime !== visibleTime) {
           settings.setVisibleTime(visibleTime);
         }
+        lookAside.touch();
       },
       setViewWindow: (viewWindow) => {
         setLoopViewWindow(viewWindow);
+        lookAside.touch();
       },
-      setFrequencyRange: (minFrequency, maxFrequency) => {
-        engine.view.setFrequencyRange({ minFrequency, maxFrequency });
+      setFrequencyRange: (range, movement) => {
+        if (movement === 'pan') {
+          engine.view.moveFrequencyRange(range);
+        } else {
+          engine.view.chooseFrequencyRange(range);
+        }
       },
       seek: (frameIndex) => {
         const roundedFrameIndex = Math.round(frameIndex);
@@ -64,8 +90,10 @@ export const useSpectrogramGesture = (
       setFreeze: (shouldFreeze) => {
         if (!shouldFreeze) {
           freeze.release();
+          lookAside.release();
           return;
         }
+        lookAside.hold();
         if (freeze.freeze()) {
           requestedFrameIndex = Math.round(engine.position.read());
         }
@@ -84,6 +112,11 @@ export const useSpectrogramGesture = (
         if (!engine.store.get().viewWindow) {
           gesture.abort();
         }
+        if (seekEvent.origin === 'playhead') {
+          lookAside.touch();
+        } else if (seekEvent.origin !== 'playbackEnd') {
+          lookAside.end();
+        }
       },
     );
 
@@ -99,6 +132,12 @@ export const useSpectrogramGesture = (
       unsubscribeSeek();
       gesture.dispose();
       freeze.release();
+      lookAside.dispose();
+      lookAsideRef.current = undefined;
     };
   }, [elementRef]);
+
+  return useCallback(() => {
+    lookAsideRef.current?.comeBack();
+  }, []);
 };

@@ -297,6 +297,13 @@ export const movesPitch: GestureCheck = (result) => {
     : undefined;
 };
 
+export const returnsPitch: GestureCheck = (result) => {
+  const { before, after } = result.run;
+  return before.minFrequency === after.minFrequency
+    ? undefined
+    : 'the pitches did not come back';
+};
+
 export const getFramesPerPixel = (result: GestureResult) => {
   const { inputs } = result.run;
   const down = inputs.find((input) => input.type === 'pointerdown');

@@ -103,9 +103,13 @@ const isInside = (box: Box, outer: Box) =>
 const findControl = () => {
   const picture = findSpectrogram();
   const controls = [...document.querySelectorAll('button')]
-    .filter((button) => !button.disabled)
+    .filter(
+      (button) =>
+        !button.disabled &&
+        button.checkVisibility({ visibilityProperty: true }),
+    )
     .map(toBox)
-    .filter((box) => box.width > 0 && isInside(box, picture));
+    .filter((box) => isInside(box, picture));
   return assertFound(controls.at(0), 'control over the spectrogram');
 };
 
