@@ -25,7 +25,7 @@ export const LoopButton: FC = () => {
 
   return (
     <>
-      <Tooltip title={label} disableInteractive>
+      <Tooltip title={label}>
         <Box ref={setAnchorEl}>
           <IconButton
             size='small'

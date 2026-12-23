@@ -1,7 +1,6 @@
 import { alpha, Box, Typography } from '@mui/material';
-import { stemTypes } from '@musetric/audio';
 import { type FC, useEffect, useRef } from 'react';
-import { getTrackKey, type TrackVolumeTarget } from '../mix/trackVolume.js';
+import { getTrackKey, tracks } from '../mix/trackVolume.js';
 import { TrackVolumeCell } from '../mix/TrackVolumeCell.js';
 import { useSeekDrag } from '../player/useSeekDrag.js';
 import { keepSystemGesturesOut } from '../systemGestures.js';
@@ -13,11 +12,6 @@ import {
 } from './useTracksCursorTime.js';
 
 const nameColumnWidth = 116;
-
-const tracks: readonly TrackVolumeTarget[] = [
-  { kind: 'recording' },
-  ...stemTypes.map((stemType) => ({ kind: 'stem' as const, stemType })),
-];
 
 const rowsSx = {
   display: 'grid',
