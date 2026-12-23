@@ -17,6 +17,7 @@ use crate::fake::{
     BUILT_IN_SPEAKER, BURST, CODE, Chunk, GONE, MICROPHONE, OUTPUT_LAG, Plug, Rounds, STAGE, Shelf,
     Studio, TAKEN_OVER, UNPLUGGED, expect_in_place, expect_sung_in_place, first_heard, frame_at,
     heard_song, held, laid_frames, move_the_output_by, nanos_at, wait_for, wait_for_opening,
+    wait_for_the_microphone_to_follow_the_output,
 };
 
 struct Session<const N: usize> {
@@ -267,7 +268,7 @@ fn places_a_take_recorded_after_its_output_opened_again_where_the_new_one_plays(
         (!held(&studio.page.reports).is_empty()).then_some(())
     });
     STAGE[110].standing.store(false, SeqCst);
-    thread::sleep(Duration::from_millis(100));
+    wait_for_the_microphone_to_follow_the_output(&studio);
     let shelf = record_soon(&studio, heard.latency_frames);
     shelf.wait_for_frames(48_000);
     let flush = studio.send(PlayerCommandKind::FlushRecording, &[]);
