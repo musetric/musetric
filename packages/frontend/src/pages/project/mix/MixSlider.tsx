@@ -4,7 +4,6 @@ import { IconButton } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { playHaptic } from '../haptics.js';
 import { TrackLabel } from '../waveform/TrackLabel.js';
 import { useTrackName } from '../waveform/trackName.js';
 import { MixBar } from './MixBar.js';
@@ -43,7 +42,6 @@ export const MixSlider: FC<MixSliderProps> = (props) => {
             muted ? t('pages.project.mix.unmute') : t('pages.project.mix.mute')
           }
           onClick={() => {
-            playHaptic('detent');
             toggleTrackMute(target);
           }}
         >

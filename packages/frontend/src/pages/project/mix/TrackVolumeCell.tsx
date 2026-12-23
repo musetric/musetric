@@ -9,9 +9,10 @@ import { useTrackName } from '../waveform/trackName.js';
 import {
   playVolumeTick,
   setTrackVolume,
+  toggleTrackMute,
   type TrackVolumeTarget,
   useTrackVolume,
-  useTrackVolumeDrag,
+  useTrackVolumePress,
   volumeFullPercent,
   volumeTickEvery,
 } from './trackVolume.js';
@@ -31,7 +32,8 @@ export const TrackVolumeCell: FC<TrackVolumeCellProps> = (props) => {
     (state) => state.statuses.realtime === 'error',
   );
   const ref = useRef<HTMLDivElement>(null);
-  useTrackVolumeDrag(ref, target, realtimeFailed);
+  const focusedByKeyRef = useRef(false);
+  useTrackVolumePress(ref, target, realtimeFailed);
   const percent = Math.round(volume * volumeFullPercent);
   const muted = volume === 0;
 
@@ -52,12 +54,21 @@ export const TrackVolumeCell: FC<TrackVolumeCellProps> = (props) => {
         aria-valuemax={volumeFullPercent}
         aria-valuenow={percent}
         aria-disabled={realtimeFailed}
+        onFocus={(event) => {
+          focusedByKeyRef.current =
+            event.currentTarget.matches(':focus-visible');
+        }}
         onKeyDown={(event) => {
           if (realtimeFailed) return;
           if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
             changePercent(percent + volumeTickEvery);
           } else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
             changePercent(percent - volumeTickEvery);
+          } else if (
+            event.key === 'Enter' ||
+            (event.key === ' ' && focusedByKeyRef.current)
+          ) {
+            if (!event.repeat) toggleTrackMute(target);
           } else {
             return;
           }
