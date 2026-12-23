@@ -116,6 +116,20 @@ describe('confirming resumed output', () => {
     expect(s.events).toHaveLength(2);
   });
 
+  it('settles a stand that is over without a confirmation', () => {
+    const s = setup();
+    s.gap.follow();
+    s.gap.settle();
+    expect(s.events).toHaveLength(1);
+    s.setStand(undefined);
+    s.gap.settle();
+    expect(s.events).toHaveLength(2);
+    expect(s.events[1]).toHaveProperty('offsetAfter');
+    s.gap.follow();
+    expect(s.asked).toEqual([]);
+    expect(s.events).toHaveLength(2);
+  });
+
   it.each(['seek', 'stop', 'another stand'] as const)(
     'ignores an old response after %s',
     (change) => {

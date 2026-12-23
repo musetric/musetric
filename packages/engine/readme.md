@@ -320,6 +320,12 @@ The audio thread's part lies in the player's core of
   clock's `stand`: where the sound was heard when the output last asked for
   frames. Both readers wait there the same way
   ([#1832](https://github.com/musetric/musetric/issues/1832)).
+- A gap ends with the run it cut, so that the next Play waits only for its own
+  sound: if the output's clock was going again when the Stop was sent, the
+  worklet's answer to the Stop ends the gap for both readers and for the media
+  card. A Stop sent while the output still stands leaves the gap to the next
+  run, since the worklet can still find the output lost after it
+  ([#1988](https://github.com/musetric/musetric/issues/1988)).
 - The transport has one writer on each side: the session machine
   (`session.ts` of `@musetric/transport`) holds what the user asked for, and
   the core's motion what really sounds

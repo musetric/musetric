@@ -6,6 +6,7 @@ export type OutputGap = {
   follow: () => void;
   confirm: (sequence: number, outputFrame: number) => void;
   cancel: () => void;
+  settle: () => void;
 };
 
 export type CreateOutputGapOptions = {
@@ -99,6 +100,13 @@ export const createOutputGap = (options: CreateOutputGapOptions): OutputGap => {
       )
         return;
       confirmedFrame = outputFrame;
+    },
+    settle: () => {
+      const standsAt = outputClock.readStand();
+      const offset = outputDelay.readOffset();
+      if (standing && standsAt === undefined && offset !== undefined) {
+        finishStand(standing, offset);
+      }
     },
     follow: () => {
       const standsAt = outputClock.readStand();

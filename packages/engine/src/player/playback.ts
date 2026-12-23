@@ -343,6 +343,7 @@ export const createEnginePlayback = (
       const frameIndex = isCurrentRevision(playhead.read().revision)
         ? playhead.readFrameIndex()
         : position.read();
+      const stands = outputClock.readStand() !== undefined;
       const command = nextCommand();
       const playingPromise = createPlayingPromise(command);
       const sent = outputDelay.readStop(command);
@@ -351,6 +352,7 @@ export const createEnginePlayback = (
       port.methods.stop({ command, revision, frameIndex });
       const reply = await unlessHalted(playingPromise);
       if (reply) {
+        if (!stands) outputGap.settle();
         return reply.frameIndex;
       }
       positionPump.stop();
