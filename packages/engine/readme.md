@@ -93,8 +93,8 @@ its worker or worklet.
 
 - **Commands** are methods of `engine.player`, `engine.view`,
   `engine.calibration`, `engine.microphoneAccess` and `engine.project`, which
-  mounts a project and undoes and redoes its recording; `engine.spectrogram`
-  and `engine.waveform` mount their canvases.
+  mounts a project; `engine.spectrogram` and `engine.waveform` mount their
+  canvases.
 - **Readings**: the position from `engine.position`, which the views draw
   and which stands still while the page is hidden, the frame heard at any
   moment from `engine.player.readHeardFrame`, a seek from

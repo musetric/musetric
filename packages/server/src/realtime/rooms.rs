@@ -368,13 +368,9 @@ impl Rooms {
         self.begin(project_id, member, Stage::Opening)
     }
 
-    pub(crate) fn begin_saving(&self, project_id: i64, member: MemberId) -> Begin {
-        self.begin(project_id, member, Stage::Saving)
-    }
-
     pub(crate) fn begin_edit(&self, project_id: i64) -> Option<MemberId> {
         let editor = self.name_member();
-        (self.begin_saving(project_id, editor) == Begin::Started).then_some(editor)
+        (self.begin(project_id, editor, Stage::Saving) == Begin::Started).then_some(editor)
     }
 
     fn begin(&self, project_id: i64, owner: MemberId, stage: Stage) -> Begin {

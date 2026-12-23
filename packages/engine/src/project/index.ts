@@ -62,8 +62,6 @@ export type EngineProject = {
   deleteLoopTry: (tryId: string) => void;
   discardLoopTries: () => void;
   insertLoopTry: (projectId: number, tryId: string) => Promise<boolean>;
-  sendRecordingUndo: () => void;
-  sendRecordingRedo: () => void;
 };
 
 export type CreateEngineProjectOptions = {
@@ -368,12 +366,6 @@ export const createEngineProject = (
         frameCount: store.get().frameCount ?? 0,
       });
       return await promise;
-    },
-    sendRecordingUndo: () => {
-      port.methods.sendRecordingUndo();
-    },
-    sendRecordingRedo: () => {
-      port.methods.sendRecordingRedo();
     },
   };
 };

@@ -200,7 +200,6 @@ pub(crate) struct CleanedPieces {
     pub(super) seen: (Vec<RecordingPiece>, Vec<RecordingRun>),
     pub(super) pieces: Vec<RecordingPiece>,
     pub(super) runs: Vec<RecordingRun>,
-    pub(super) fresh_applied: bool,
     pub(super) speaker_path: Option<String>,
     pub(super) blobs: Vec<StagedBlob>,
 }
@@ -245,7 +244,6 @@ pub(crate) async fn stage_cleaned(
         seen: (pieces.clone(), runs.clone()),
         pieces: Vec::with_capacity(pieces.len()),
         runs,
-        fresh_applied: recording.fresh_applied,
         speaker_path: None,
         blobs: Vec::new(),
     };
@@ -277,7 +275,6 @@ pub(crate) async fn publish_cleaned(
         seen,
         pieces,
         runs,
-        fresh_applied,
         speaker_path,
         blobs,
     } = staged;
@@ -286,9 +283,7 @@ pub(crate) async fn publish_cleaned(
         database.recording_runs(recording_id)
     })
     .await?;
-    let unchanged = now.is_some_and(|(recording, stored_pieces)| {
-        recording.fresh_applied == fresh_applied && (stored_pieces, stored) == seen
-    });
+    let unchanged = now.is_some_and(|(_, stored_pieces)| (stored_pieces, stored) == seen);
     if !unchanged {
         for blob in &blobs {
             blob.discard().await;
@@ -297,11 +292,7 @@ pub(crate) async fn publish_cleaned(
     }
     let committed: Vec<&StagedBlob> = blobs.iter().collect();
     let published = publish(storage, &committed, move |writer| {
-        writer.replace_cleaned_pieces(
-            recording_id,
-            (&pieces, &runs),
-            (fresh_applied, speaker_path.as_deref()),
-        )
+        writer.replace_cleaned_pieces(recording_id, (&pieces, &runs), speaker_path.as_deref())
     })
     .await;
     if published.is_err() {
@@ -315,7 +306,7 @@ pub(crate) async fn publish_cleaned(
 
 #[cfg(test)]
 mod tests {
-    use musetric_db::{RecordingLayer, RecordingPiece, RecordingRun};
+    use musetric_db::{RecordingPiece, RecordingRun};
 
     use super::{CleanedRun, clean_run};
 
@@ -334,7 +325,6 @@ mod tests {
     fn piece(start: i64, length: usize, on_the_speaker: bool) -> RecordingPiece {
         RecordingPiece {
             blob_id: "piece".to_owned(),
-            layer: RecordingLayer::Base,
             song_start_frame: start,
             frame_count: i64::try_from(length).unwrap_or(0),
             tempo: 1.0,

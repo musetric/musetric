@@ -84,8 +84,6 @@ pub(crate) fn recording_item(recording: &RecordingSummary) -> Value {
         "id": recording.id,
         "name": recording.name,
         "active": recording.active,
-        "canUndo": recording.history.can_undo,
-        "canRedo": recording.history.can_redo,
         "empty": recording.empty,
         "lost": recording.lost,
         "unsaved": unsaved,

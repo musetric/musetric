@@ -27,7 +27,7 @@ use crate::{
     realtime::channel::{CLOSE_GOING_AWAY, CLOSE_POLICY, CLOSE_UNSUPPORTED, Channel},
     recording::{
         StorageFault, TakeFormat, has_left_takes, holds_take, is_active_recording, read_recordings,
-        recover_takes, refresh_peaks, require_earlier_takes, save_left_takes, set_fresh_applied,
+        recover_takes, refresh_peaks, save_left_takes,
     },
     routes::RouteState,
     storage::{Storage, read},
@@ -311,12 +311,6 @@ async fn handle_text(
             finish_recording(channel, rooms, connection, read_tap(event)).await;
             true
         }
-        "recording.undo" | "recording.redo" => {
-            if let Some(recording_id) = event.get("recordingId").and_then(read_integer) {
-                change_history(rooms, connection, recording_id, kind == "recording.redo").await;
-            }
-            true
-        }
         _ => true,
     }
 }
@@ -593,7 +587,7 @@ async fn save_take(
     );
     SavedTake {
         recording_id: take.recording_id,
-        has_sound: !matches!(finished, Ok(None)),
+        has_sound: !matches!(finished, Ok(false)),
         fault: finished.err().map(|error| StorageFault::of(&error)),
     }
 }
@@ -615,35 +609,6 @@ async fn settle_take(
         rooms
             .cleaning()
             .clean_later((project_id, saved.recording_id));
-    }
-}
-
-async fn change_history(rooms: &Rooms, connection: &Connection, recording_id: i64, applied: bool) {
-    #[cfg(feature = "measure")]
-    connection
-        .storage
-        .measure
-        .protect_recording(connection.project_id, recording_id);
-    let Connection {
-        project_id,
-        member,
-        storage,
-        ..
-    } = connection;
-    claim_room(rooms, storage, *project_id).await;
-    if !begin_after_save(|| rooms.begin_saving(*project_id, *member)).await {
-        return;
-    }
-    save_left(rooms, storage, *project_id).await;
-    let owner = (*project_id, recording_id);
-    let changed = match require_earlier_takes(storage, owner).await {
-        Ok(()) => set_fresh_applied(storage, owner, applied).await,
-        Err(earlier) => Err(earlier.into()),
-    };
-    rooms.end_session(*project_id, *member);
-    if let Ok(Some(_)) = changed {
-        rooms.broadcast_event(*project_id, &events::recording_changed(recording_id));
-        announce_recordings(rooms, storage, *project_id).await;
     }
 }
 
@@ -692,7 +657,7 @@ async fn write_inserted_take(
     session
         .write_chunk(take.start_frame, 0, &take.samples)
         .await?;
-    if session.finish(storage).await?.is_some() {
+    if session.finish(storage).await? {
         refresh_peaks(storage, recording_id).await;
     }
     Ok(TakeInsert::Inserted)
@@ -773,7 +738,7 @@ mod tests {
     };
     use tower::ServiceExt;
 
-    use musetric_db::{OpenOptions, RecordingLayer, RecordingPiece, open_database};
+    use musetric_db::{OpenOptions, RecordingPiece, open_database};
     use musetric_dsp::{
         gap::fade,
         join::{FADE, rise},
@@ -788,7 +753,7 @@ mod tests {
     };
     use crate::{
         blobs::recording_area,
-        recording::{TakeFormat, read_recordings, read_sounding, recover_takes},
+        recording::{TakeFormat, read_recordings, read_sounding, read_wave_blob, recover_takes},
         routes::{self, RouteState},
         storage::Storage,
         test_workspace::{Workspace, create_route_state},
@@ -971,26 +936,13 @@ mod tests {
         assert_eq!(receive_json(listener).await, finished(session_id, false));
     }
 
-    async fn expect_listed(socket: &mut ClientSocket, histories: &[(bool, bool)]) {
-        let listed = receive_json(socket).await;
-        assert_eq!(listed["type"], "recording.list");
-        let recordings = listed["recordings"]
-            .as_array()
-            .expect("the list should hold recordings");
-        let found: Vec<(bool, bool)> = recordings
-            .iter()
-            .map(|recording| (recording["canUndo"] == true, recording["canRedo"] == true))
-            .collect();
-        assert_eq!(found, histories);
-    }
-
-    async fn expect_changed(sockets: [&mut ClientSocket; 2], can_undo: bool, can_redo: bool) {
+    async fn expect_changed(sockets: [&mut ClientSocket; 2], recording_id: i64) {
         for socket in sockets {
             assert_eq!(
                 receive_json(socket).await,
-                json!({ "type": "recording.changed", "recordingId": 1 })
+                json!({ "type": "recording.changed", "recordingId": recording_id })
             );
-            expect_listed(socket, &[(can_undo, can_redo)]).await;
+            assert_eq!(receive_json(socket).await["type"], "recording.list");
         }
     }
 
@@ -1013,7 +965,7 @@ mod tests {
 
     async fn commit_take(owner: &mut ClientSocket, listener: &mut ClientSocket, session_id: &str) {
         finish_take(owner, listener, session_id).await;
-        expect_changed([owner, listener], true, false).await;
+        expect_changed([owner, listener], 1).await;
     }
 
     fn stored_audio(storage: &Storage) -> musetric_db::RecordingAudio {
@@ -1033,18 +985,10 @@ mod tests {
             .expect("the recording pieces should be readable")
     }
 
-    fn piece(
-        layer: RecordingLayer,
-        song_start_frame: i64,
-        frame_count: i64,
-    ) -> (RecordingLayer, i64, i64) {
-        (layer, song_start_frame, frame_count)
-    }
-
-    fn layout(pieces: &[RecordingPiece]) -> Vec<(RecordingLayer, i64, i64)> {
+    fn layout(pieces: &[RecordingPiece]) -> Vec<(i64, i64)> {
         pieces
             .iter()
-            .map(|stored| piece(stored.layer, stored.song_start_frame, stored.frame_count))
+            .map(|stored| (stored.song_start_frame, stored.frame_count))
             .collect()
     }
 
@@ -1131,7 +1075,7 @@ mod tests {
 
         commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
         let pieces = stored_pieces(&storage);
-        assert_eq!(layout(&pieces), [piece(RecordingLayer::Fresh, 0, 4)]);
+        assert_eq!(layout(&pieces), [(0, 4)]);
         assert_eq!(
             read_samples(&storage, &pieces[0].blob_id),
             [-32768, HALF, 32767, -8192]
@@ -1233,10 +1177,7 @@ mod tests {
         )
         .await
         .expect("the host should commit the take once its window ends");
-        assert_eq!(
-            layout(&stored_pieces(&storage)),
-            [piece(RecordingLayer::Fresh, 0, 4)]
-        );
+        assert_eq!(layout(&stored_pieces(&storage)), [(0, 4)]);
         assert_eq!(
             composite(&storage).await,
             [HALF, HALF, HALF, HALF, 0, 0, 0, 0]
@@ -1287,7 +1228,7 @@ mod tests {
         send_json(&mut resumed, json!({ "type": "recording.finish" })).await;
         expect_committed(&mut resumed, finished(OWNER_TAKE, false)).await;
         let pieces = stored_pieces(&storage);
-        assert_eq!(layout(&pieces), [piece(RecordingLayer::Fresh, 0, 8)]);
+        assert_eq!(layout(&pieces), [(0, 8)]);
         assert_eq!(
             read_samples(&storage, &pieces[0].blob_id),
             [QUARTER, QUARTER, QUARTER, QUARTER, HALF, HALF, HALF, HALF]
@@ -1319,7 +1260,7 @@ mod tests {
         send_json(&mut singing, json!({ "type": "recording.finish" })).await;
         expect_committed(&mut singing, finished(OWNER_TAKE, false)).await;
         let pieces = stored_pieces(&storage);
-        assert_eq!(layout(&pieces), [piece(RecordingLayer::Fresh, 0, 8)]);
+        assert_eq!(layout(&pieces), [(0, 8)]);
         assert_eq!(
             read_samples(&storage, &pieces[0].blob_id),
             [QUARTER, QUARTER, HALF, HALF, QUARTER, QUARTER, HALF, HALF]
@@ -1376,13 +1317,7 @@ mod tests {
         sing(&mut listener, 4, &[0.5; 2]).await;
         send_json(&mut listener, json!({ "type": "recording.finish" })).await;
         expect_committed(&mut listener, finished(LISTENER_TAKE, false)).await;
-        assert_eq!(
-            layout(&stored_pieces(&storage)),
-            [
-                piece(RecordingLayer::Base, 0, 2),
-                piece(RecordingLayer::Fresh, 4, 2),
-            ]
-        );
+        assert_eq!(layout(&stored_pieces(&storage)), [(0, 2), (4, 2)]);
         assert_eq!(
             composite(&storage).await,
             [QUARTER, QUARTER, 0, 0, HALF, HALF, 0, 0]
@@ -1623,13 +1558,7 @@ mod tests {
 
         recover_takes(&storage).await;
 
-        assert_eq!(
-            layout(&stored_pieces(&storage)),
-            [
-                piece(RecordingLayer::Fresh, 0, 2),
-                piece(RecordingLayer::Fresh, 4, 4),
-            ]
-        );
+        assert_eq!(layout(&stored_pieces(&storage)), [(0, 2), (4, 4)]);
         assert_eq!(
             composite(&storage).await,
             [QUARTER, QUARTER, 0, 0, HALF, HALF, HALF, HALF]
@@ -1794,7 +1723,7 @@ mod tests {
         send_json(owner, json!({ "type": "recording.finish", "tap": tapped })).await;
         assert_eq!(receive_json(owner).await, finished(session_id, false));
         assert_eq!(receive_json(listener).await, finished(session_id, false));
-        expect_changed([owner, listener], true, false).await;
+        expect_changed([owner, listener], 1).await;
     }
 
     #[tokio::test]
@@ -1826,10 +1755,7 @@ mod tests {
         sing_stopped(&mut owner, 6_000, 9_000).await;
         stop_take(&mut owner, &mut listener, OWNER_TAKE, 6_000).await;
 
-        assert_eq!(
-            layout(&stored_pieces(&storage)),
-            [piece(RecordingLayer::Fresh, 6_000, 9_000)]
-        );
+        assert_eq!(layout(&stored_pieces(&storage)), [(6_000, 9_000)]);
     }
 
     #[tokio::test]
@@ -2192,40 +2118,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn undoes_and_redoes_the_fresh_take_without_rewriting_it() {
-        let workspace = Workspace::new();
-        workspace.seed(PROJECT);
-        let storage = workspace.create_storage();
-        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
-        let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
-        sing(&mut owner, 0, &[0.5; 4]).await;
-        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
-        let recorded = stored_pieces(&storage);
-
-        send_json(
-            &mut owner,
-            json!({ "type": "recording.undo", "recordingId": 1 }),
-        )
-        .await;
-        expect_changed([&mut owner, &mut listener], false, true).await;
-        assert_eq!(composite(&storage).await, [0; SONG_FRAME_COUNT]);
-        assert_eq!(stored_pieces(&storage), recorded);
-
-        send_json(
-            &mut listener,
-            json!({ "type": "recording.redo", "recordingId": 1 }),
-        )
-        .await;
-        expect_changed([&mut owner, &mut listener], true, false).await;
-        assert_eq!(
-            composite(&storage).await,
-            [HALF, HALF, HALF, HALF, 0, 0, 0, 0]
-        );
-        assert_eq!(stored_pieces(&storage), recorded);
-    }
-
-    #[tokio::test]
-    async fn glues_takes_of_one_tempo_into_one_base_file() {
+    async fn glues_the_earlier_takes_of_one_tempo_into_one_file() {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
@@ -2242,13 +2135,7 @@ mod tests {
         commit_take(&mut owner, &mut listener, THIRD_TAKE).await;
 
         let pieces = stored_pieces(&storage);
-        assert_eq!(
-            layout(&pieces),
-            [
-                piece(RecordingLayer::Base, 0, 6),
-                piece(RecordingLayer::Fresh, 6, 2),
-            ]
-        );
+        assert_eq!(layout(&pieces), [(0, 6), (6, 2)]);
         assert!(pieces.iter().all(|stored| stored.blob_id != first));
         let crossed = over(HALF, QUARTER);
         expect_laid(
@@ -2285,27 +2172,15 @@ mod tests {
         sing(&mut owner, 6, &[0.5; 2]).await;
         commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
 
-        assert_eq!(
-            layout(&stored_pieces(&storage)),
-            [
-                piece(RecordingLayer::Base, 2, 2),
-                piece(RecordingLayer::Fresh, 6, 2),
-            ]
-        );
-        send_json(
-            &mut owner,
-            json!({ "type": "recording.undo", "recordingId": 1 }),
-        )
-        .await;
-        expect_changed([&mut owner, &mut listener], false, true).await;
+        assert_eq!(layout(&stored_pieces(&storage)), [(2, 2), (6, 2)]);
         assert_eq!(
             composite(&storage).await,
-            [0, 0, QUARTER, QUARTER, 0, 0, 0, 0]
+            [0, 0, QUARTER, QUARTER, 0, 0, HALF, HALF]
         );
     }
 
     #[tokio::test]
-    async fn keeps_recording_when_a_base_file_is_missing() {
+    async fn keeps_recording_when_the_file_of_an_earlier_take_is_missing() {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
@@ -2316,19 +2191,13 @@ mod tests {
         commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
         let lost = &stored_pieces(&storage)[0].blob_id;
         std::fs::remove_file(musetric_db::blob_path(&storage.blobs_path, lost))
-            .expect("the base file should be removable");
+            .expect("the file should be removable");
 
         restart_take(&mut owner, THIRD_TAKE).await;
         sing(&mut owner, 6, &[0.75; 2]).await;
         commit_take(&mut owner, &mut listener, THIRD_TAKE).await;
 
-        assert_eq!(
-            layout(&stored_pieces(&storage)),
-            [
-                piece(RecordingLayer::Base, 4, 2),
-                piece(RecordingLayer::Fresh, 6, 2),
-            ]
-        );
+        assert_eq!(layout(&stored_pieces(&storage)), [(4, 2), (6, 2)]);
         assert_eq!(
             composite(&storage).await,
             [0, 0, 0, 0, HALF, HALF, THREE_QUARTERS, THREE_QUARTERS]
@@ -2354,10 +2223,10 @@ mod tests {
         let patch = receive_json(&mut owner).await;
         assert_eq!(patch["type"], "recording.peaksChanged");
         finish_take(&mut owner, &mut listener, OWNER_TAKE).await;
-        expect_changed([&mut owner, &mut listener], true, false).await;
+        expect_changed([&mut owner, &mut listener], 1).await;
 
         let pieces = stored_pieces(&storage);
-        assert_eq!(layout(&pieces), [piece(RecordingLayer::Fresh, 0, 16)]);
+        assert_eq!(layout(&pieces), [(0, 16)]);
         assert!((pieces[0].tempo - 0.5).abs() < f64::EPSILON);
         assert_eq!(read_samples(&storage, &pieces[0].blob_id), [HALF; 16]);
     }
@@ -2382,10 +2251,10 @@ mod tests {
         let patch = receive_json(&mut owner).await;
         assert_eq!(patch["type"], "recording.peaksChanged");
         finish_take(&mut owner, &mut listener, OWNER_TAKE).await;
-        expect_changed([&mut owner, &mut listener], true, false).await;
+        expect_changed([&mut owner, &mut listener], 1).await;
 
         let pieces = stored_pieces(&storage);
-        assert_eq!(layout(&pieces), [piece(RecordingLayer::Fresh, 0, 8)]);
+        assert_eq!(layout(&pieces), [(0, 8)]);
         assert_eq!(pieces[0].transpose, 12);
         assert_eq!(pieces[0].octave, -1);
         assert_eq!(
@@ -2406,33 +2275,6 @@ mod tests {
 
         expect_silence(&mut listener).await;
         expect_silence(&mut late).await;
-    }
-
-    #[tokio::test]
-    async fn forgets_an_undone_take_once_the_next_one_finishes() {
-        let workspace = Workspace::new();
-        workspace.seed(PROJECT);
-        let storage = workspace.create_storage();
-        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
-        let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
-        sing(&mut owner, 0, &[0.25; 4]).await;
-        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
-        send_json(
-            &mut owner,
-            json!({ "type": "recording.undo", "recordingId": 1 }),
-        )
-        .await;
-        expect_changed([&mut owner, &mut listener], false, true).await;
-
-        restart_take(&mut owner, SECOND_TAKE).await;
-        sing(&mut owner, 4, &[0.5; 2]).await;
-        commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
-
-        assert_eq!(
-            layout(&stored_pieces(&storage)),
-            [piece(RecordingLayer::Fresh, 4, 2)]
-        );
-        assert_eq!(composite(&storage).await, [0, 0, 0, 0, HALF, HALF, 0, 0]);
     }
 
     async fn start_second_take(owner: &mut ClientSocket) {
@@ -2474,7 +2316,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn keeps_the_undo_of_each_recording_apart() {
+    async fn keeps_the_takes_of_each_recording_apart() {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         workspace.seed(SECOND_RECORDING);
@@ -2482,14 +2324,7 @@ mod tests {
         let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
         let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
         sing(&mut owner, 0, &[0.5; 4]).await;
-        finish_take(&mut owner, &mut listener, OWNER_TAKE).await;
-        for socket in [&mut owner, &mut listener] {
-            assert_eq!(
-                receive_json(socket).await,
-                json!({ "type": "recording.changed", "recordingId": 1 })
-            );
-            expect_listed(socket, &[(true, false), (false, false)]).await;
-        }
+        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
 
         storage
             .writer
@@ -2500,26 +2335,8 @@ mod tests {
         let patch = receive_json(&mut owner).await;
         assert_eq!(patch["recordingId"], 2);
         finish_take(&mut owner, &mut listener, SECOND_TAKE).await;
-        for socket in [&mut owner, &mut listener] {
-            assert_eq!(
-                receive_json(socket).await,
-                json!({ "type": "recording.changed", "recordingId": 2 })
-            );
-            expect_listed(socket, &[(true, false), (true, false)]).await;
-        }
+        expect_changed([&mut owner, &mut listener], 2).await;
 
-        send_json(
-            &mut owner,
-            json!({ "type": "recording.undo", "recordingId": 2 }),
-        )
-        .await;
-        for socket in [&mut owner, &mut listener] {
-            assert_eq!(
-                receive_json(socket).await,
-                json!({ "type": "recording.changed", "recordingId": 2 })
-            );
-            expect_listed(socket, &[(true, false), (false, true)]).await;
-        }
         assert_eq!(
             composite(&storage).await,
             [HALF, HALF, HALF, HALF, 0, 0, 0, 0]
@@ -2537,13 +2354,7 @@ mod tests {
         sing(&mut owner, 5, &[0.5; 2]).await;
         commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
 
-        assert_eq!(
-            layout(&stored_pieces(&storage)),
-            [
-                piece(RecordingLayer::Fresh, 0, 2),
-                piece(RecordingLayer::Fresh, 5, 2),
-            ]
-        );
+        assert_eq!(layout(&stored_pieces(&storage)), [(0, 2), (5, 2)]);
         assert_eq!(
             composite(&storage).await,
             [QUARTER, QUARTER, 0, 0, 0, HALF, HALF, 0]
@@ -2569,10 +2380,7 @@ mod tests {
         assert_eq!(middle["peaks"], json!(vec![half; 4]));
         assert_eq!(start["startPeakIndex"], 0);
         assert_eq!(start["peaks"], json!(vec![three_quarters; 2]));
-        assert_eq!(
-            layout(&stored_pieces(&storage)),
-            [piece(RecordingLayer::Fresh, 0, 6)]
-        );
+        assert_eq!(layout(&stored_pieces(&storage)), [(0, 6)]);
         let crossed = over(HALF, QUARTER);
         expect_laid(
             &composite(&storage).await,
@@ -2590,7 +2398,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn undoes_and_redoes_every_run_of_a_take_at_once() {
+    async fn lays_every_run_of_a_take_over_the_take_before() {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
@@ -2613,30 +2421,7 @@ mod tests {
             QUARTER,
         ];
 
-        assert_eq!(
-            layout(&stored_pieces(&storage)),
-            [
-                piece(RecordingLayer::Base, 0, 8),
-                piece(RecordingLayer::Fresh, 1, 1),
-                piece(RecordingLayer::Fresh, 5, 2),
-            ]
-        );
-        expect_laid(&composite(&storage).await, &sung);
-
-        send_json(
-            &mut owner,
-            json!({ "type": "recording.undo", "recordingId": 1 }),
-        )
-        .await;
-        expect_changed([&mut owner, &mut listener], false, true).await;
-        assert_eq!(composite(&storage).await, [QUARTER; SONG_FRAME_COUNT]);
-
-        send_json(
-            &mut owner,
-            json!({ "type": "recording.redo", "recordingId": 1 }),
-        )
-        .await;
-        expect_changed([&mut owner, &mut listener], true, false).await;
+        assert_eq!(layout(&stored_pieces(&storage)), [(0, 8), (1, 1), (5, 2)]);
         expect_laid(&composite(&storage).await, &sung);
     }
     async fn read_wave(storage: &Storage) -> Vec<u8> {
@@ -3012,16 +2797,6 @@ mod tests {
         leave_take(owner, session_id).await;
     }
 
-    async fn ask_history(owner: &mut ClientSocket, change: &str, changes: usize) {
-        expect_settled(owner).await;
-        send_json(owner, json!({ "type": change, "recordingId": 1 })).await;
-        let told = json!({ "type": "recording.changed", "recordingId": 1 });
-        for _ in 0..changes {
-            while receive_json(owner).await != told {}
-        }
-        expect_settled(owner).await;
-    }
-
     async fn expect_settled(owner: &mut ClientSocket) {
         while timeout(SILENCE, next_data(owner)).await.is_ok() {}
     }
@@ -3050,9 +2825,6 @@ mod tests {
         let crossed = over(HALF, QUARTER);
         let sung = [crossed, crossed, QUARTER, QUARTER, 0, 0, 0, 0];
         expect_laid(&composite(&storage).await, &sung);
-        ask_history(&mut owner, "recording.undo", 1).await;
-        let before = [QUARTER, QUARTER, QUARTER, QUARTER, 0, 0, 0, 0];
-        assert_eq!(composite(&storage).await, before);
         assert_eq!(left_folders(&storage).len(), 0);
     }
 
@@ -3146,9 +2918,6 @@ mod tests {
         let crossed = over(HALF, QUARTER);
         let sung = [QUARTER, QUARTER, crossed, crossed, HALF, HALF, 0, 0];
         expect_laid(&composite(&storage).await, &sung);
-        ask_history(&mut owner, "recording.undo", 1).await;
-        let before = [QUARTER, QUARTER, QUARTER, QUARTER, 0, 0, 0, 0];
-        assert_eq!(composite(&storage).await, before);
     }
 
     #[tokio::test]
@@ -3168,36 +2937,6 @@ mod tests {
 
         assert_eq!(skip_lists(&mut owner).await, finished(SECOND_TAKE, false));
         assert_eq!(left_folders(&storage), left);
-    }
-
-    #[tokio::test]
-    async fn undoes_nothing_while_a_take_waits_and_then_that_take() {
-        let workspace = Workspace::new();
-        workspace.seed(PROJECT);
-        let storage = workspace.create_storage();
-        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
-        let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
-        sing(&mut owner, 0, &[0.5; 2]).await;
-        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
-        workspace.seed(REFUSE_PIECES);
-        leave_take_at(&mut owner, SECOND_TAKE, (4, [0.25; 4])).await;
-
-        let kept = [HALF, HALF, 0, 0, 0, 0, 0, 0];
-        for change in ["recording.undo", "recording.redo"] {
-            ask_history(&mut owner, change, 0).await;
-            assert_eq!(composite(&storage).await, kept);
-        }
-        let listed = read_recordings(&storage, 1)
-            .await
-            .expect("the recordings should be readable");
-        assert!(!listed[0].history.can_undo && !listed[0].history.can_redo);
-
-        workspace.seed(ACCEPT_PIECES);
-        ask_history(&mut owner, "recording.undo", 2).await;
-        assert_eq!(composite(&storage).await, kept);
-        ask_history(&mut owner, "recording.redo", 1).await;
-        let both = [HALF, HALF, 0, 0, QUARTER, QUARTER, QUARTER, QUARTER];
-        assert_eq!(composite(&storage).await, both);
     }
 
     #[tokio::test]
@@ -3228,9 +2967,6 @@ mod tests {
         let doubled = over(HALF, HALF);
         let with_both = [QUARTER, QUARTER, crossed, HALF, HALF, doubled, HALF, 0];
         expect_laid(&composite(&storage).await, &with_both);
-        ask_history(&mut owner, "recording.undo", 1).await;
-        let with_second = [QUARTER, QUARTER, crossed, HALF, HALF, HALF, 0, 0];
-        expect_laid(&composite(&storage).await, &with_second);
     }
 
     #[tokio::test]
@@ -3258,10 +2994,6 @@ mod tests {
         let both = [0, 0, 0, 0, HALF, HALF, QUARTER, QUARTER];
         assert_eq!(composite(&storage).await, both);
         assert_eq!(list_paths(&folder), left);
-        let listed = read_recordings(&storage, 1)
-            .await
-            .expect("the recordings should be readable");
-        assert!(listed[0].history.can_undo);
 
         workspace.seed("DELETE FROM Recording WHERE id = 1;");
         recover_takes(&storage).await;
@@ -3298,8 +3030,8 @@ mod tests {
         let run = run_files(&folder).remove(0);
         workspace.seed(&format!(
             "INSERT INTO RecordingPiece
-               (recordingId, blobId, layer, songStartFrame, frameCount, tempo, transpose, octave)
-             VALUES (1, '{run}', 'fresh', 0, 2, 1.0, 0, 0);"
+               (recordingId, blobId, songStartFrame, frameCount, tempo, transpose, octave)
+             VALUES (1, '{run}', 0, 2, 1.0, 0, 0);"
         ));
         let listed = std::fs::read_to_string(folder.join("take.json"))
             .expect("the list should be readable")
@@ -3335,7 +3067,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn writes_a_lost_wave_again_from_the_takes_before_a_take_starts() {
+    async fn writes_a_lost_wave_again_when_it_is_read_and_before_a_take_starts() {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
@@ -3344,12 +3076,17 @@ mod tests {
         sing(&mut owner, 0, &[0.5; 4]).await;
         commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
         let kept = read_wave(&storage).await;
-        std::fs::remove_file(musetric_db::blob_path(
-            &storage.blobs_path,
-            &stored_audio(&storage).wave_blob_id,
-        ))
-        .expect("the wave should be removed");
+        let wave_blob_id = stored_audio(&storage).wave_blob_id;
+        let wave = musetric_db::blob_path(&storage.blobs_path, &wave_blob_id);
 
+        std::fs::remove_file(&wave).expect("the wave should be removed");
+        let found = read_wave_blob(&storage, 1, 1)
+            .await
+            .expect("the recording should be readable");
+        assert_eq!(found, Some(Some(wave_blob_id)));
+        assert_eq!(read_wave(&storage).await, kept);
+
+        std::fs::remove_file(&wave).expect("the wave should be removed");
         restart_take(&mut owner, SECOND_TAKE).await;
 
         assert_eq!(read_wave(&storage).await, kept);

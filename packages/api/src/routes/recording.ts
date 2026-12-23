@@ -12,8 +12,6 @@ export const itemSchema = z.object({
   id: z.number(),
   name: z.string(),
   active: z.boolean(),
-  canUndo: z.boolean(),
-  canRedo: z.boolean(),
   empty: z.boolean(),
   lost: z.boolean(),
   unsaved: z.array(unsavedCauseSchema),

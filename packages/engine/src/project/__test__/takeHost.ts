@@ -30,8 +30,6 @@ export const activeRecording = {
   id: 1,
   name: 'Take',
   active: true,
-  canUndo: false,
-  canRedo: false,
   empty: true,
   lost: false,
   unsaved: [],
