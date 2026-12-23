@@ -1,4 +1,4 @@
-import { alpha, Box, Stack, type Theme } from '@mui/material';
+import { alpha, Box, type Theme } from '@mui/material';
 import { keyframes } from '@mui/material/styles';
 import {
   type CalibrationClick,
@@ -10,7 +10,7 @@ import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { getLastJudgedClick } from './clicks.js';
 import { type CalibrationPhase } from './useCalibrationFlow.js';
 
-const size = 272;
+const size = 200;
 const center = 100;
 const arcRadius = 88;
 const innerRadius = 70;
@@ -88,11 +88,10 @@ const useClickFlash = (clicks: CalibrationClick[]) => {
 export type CalibrationGaugeProps = {
   phase: CalibrationPhase;
   figure: ReactNode;
-  gutter: number;
 };
 
 export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
-  const { phase, figure, gutter } = props;
+  const { phase, figure } = props;
   const { t } = useTranslation();
   const clicks = useEngineStore((state) => state.calibrationClicks);
   const clickIndex = useEngineStore((state) => state.calibrationClickIndex);
@@ -115,116 +114,120 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
   const liquidTop = center + innerRadius - level * 2 * innerRadius;
 
   return (
-    <Stack sx={{ px: gutter, pt: 3, alignItems: 'center' }}>
+    <Box
+      role='progressbar'
+      aria-label={t('pages.project.calibration.listening.label')}
+      aria-valuemin={0}
+      aria-valuemax={shownClicks.length}
+      aria-valuenow={judged}
+      sx={{
+        position: 'relative',
+        height: '100%',
+        maxHeight: 300,
+        aspectRatio: '1',
+        my: 'auto',
+      }}
+    >
       <Box
-        role='progressbar'
-        aria-label={t('pages.project.calibration.listening.label')}
-        aria-valuemin={0}
-        aria-valuemax={shownClicks.length}
-        aria-valuenow={judged}
-        sx={{ position: 'relative', width: size, height: size }}
+        sx={(theme) => ({
+          position: 'absolute',
+          inset: `${((center - innerRadius) / size) * 100}%`,
+          borderRadius: '50%',
+          overflow: 'hidden',
+          bgcolor: alpha(theme.palette.text.primary, 0.05),
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          opacity: figureOpacities[phase],
+          transition: 'opacity 300ms',
+          '& > svg': { width: '100%', height: '100%' },
+        })}
       >
-        <Box
-          sx={(theme) => ({
-            position: 'absolute',
-            inset: ((center - innerRadius) / 200) * size,
-            borderRadius: '50%',
-            overflow: 'hidden',
-            bgcolor: alpha(theme.palette.text.primary, 0.05),
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            opacity: figureOpacities[phase],
-            transition: 'opacity 300ms',
-            '& > svg': { width: '100%', height: '100%' },
-          })}
-        >
-          {figure}
-        </Box>
-        <Box
-          component='svg'
-          viewBox='0 0 200 200'
-          aria-hidden
-          sx={(theme) => ({
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
-            overflow: 'visible',
-            '& .arc': {
-              fill: 'none',
-              strokeWidth: 8,
-              strokeLinecap: 'round',
-              transition: 'stroke 250ms',
-            },
-            '& .listening': {
-              stroke: theme.palette.primary.main,
-              animation: `${pulse} 1s ease-in-out infinite`,
-            },
-            '& .wave': {
-              animation: `${drift} 1.6s linear infinite`,
-              transition: 'fill 250ms',
-            },
-            '@media (prefers-reduced-motion: reduce)': {
-              '& .listening, & .wave': { animation: 'none' },
-            },
-          })}
-        >
-          <defs>
-            <clipPath id='calibration-gauge-inner'>
-              <circle cx={center} cy={center} r={innerRadius} />
-            </clipPath>
-          </defs>
-          {measuring && (
-            <g clipPath='url(#calibration-gauge-inner)'>
-              <g transform={`translate(0 ${liquidTop})`}>
-                <Box
-                  component='path'
-                  className='wave'
-                  d={wavePath}
-                  sx={(theme) => ({
-                    fill: flash
-                      ? alpha(getClickColor(theme, flash), 0.6)
-                      : alpha(theme.palette.primary.main, 0.35),
-                  })}
-                />
-              </g>
-            </g>
-          )}
-          {shownClicks.map((click, index) => (
-            <Box
-              key={index}
-              component='path'
-              className={
-                measuring && click === 'pending' && index === clickIndex
-                  ? 'arc listening'
-                  : 'arc'
-              }
-              d={getArcPath(index, shownClicks.length)}
-              sx={(theme) => ({ stroke: getClickColor(theme, click) })}
-            />
-          ))}
-          {phase === 'done' && (
-            <Box
-              component='g'
-              sx={(theme) => ({
-                color: theme.palette.success.contrastText,
-                fill: theme.palette.success.main,
-              })}
-            >
-              <circle cx={center} cy={center} r={32} />
-              <path
-                d='M86 101 l9 9 l19 -21'
-                fill='none'
-                stroke='currentColor'
-                strokeWidth={5}
-                strokeLinecap='round'
-                strokeLinejoin='round'
-              />
-            </Box>
-          )}
-        </Box>
+        {figure}
       </Box>
-    </Stack>
+      <Box
+        component='svg'
+        viewBox={`0 0 ${size} ${size}`}
+        aria-hidden
+        sx={(theme) => ({
+          position: 'absolute',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+          overflow: 'visible',
+          '& .arc': {
+            fill: 'none',
+            strokeWidth: 8,
+            strokeLinecap: 'round',
+            transition: 'stroke 250ms',
+          },
+          '& .listening': {
+            stroke: theme.palette.primary.main,
+            animation: `${pulse} 1s ease-in-out infinite`,
+          },
+          '& .wave': {
+            animation: `${drift} 1.6s linear infinite`,
+            transition: 'fill 250ms',
+          },
+          '@media (prefers-reduced-motion: reduce)': {
+            '& .listening, & .wave': { animation: 'none' },
+          },
+        })}
+      >
+        <defs>
+          <clipPath id='calibration-gauge-inner'>
+            <circle cx={center} cy={center} r={innerRadius} />
+          </clipPath>
+        </defs>
+        {measuring && (
+          <g clipPath='url(#calibration-gauge-inner)'>
+            <g transform={`translate(0 ${liquidTop})`}>
+              <Box
+                component='path'
+                className='wave'
+                d={wavePath}
+                sx={(theme) => ({
+                  fill: flash
+                    ? alpha(getClickColor(theme, flash), 0.6)
+                    : alpha(theme.palette.primary.main, 0.35),
+                })}
+              />
+            </g>
+          </g>
+        )}
+        {shownClicks.map((click, index) => (
+          <Box
+            key={index}
+            component='path'
+            className={
+              measuring && click === 'pending' && index === clickIndex
+                ? 'arc listening'
+                : 'arc'
+            }
+            d={getArcPath(index, shownClicks.length)}
+            sx={(theme) => ({ stroke: getClickColor(theme, click) })}
+          />
+        ))}
+        {phase === 'done' && (
+          <Box
+            component='g'
+            sx={(theme) => ({
+              color: theme.palette.success.contrastText,
+              fill: theme.palette.success.main,
+            })}
+          >
+            <circle cx={center} cy={center} r={32} />
+            <path
+              d='M86 101 l9 9 l19 -21'
+              fill='none'
+              stroke='currentColor'
+              strokeWidth={5}
+              strokeLinecap='round'
+              strokeLinejoin='round'
+            />
+          </Box>
+        )}
+      </Box>
+    </Box>
   );
 };
