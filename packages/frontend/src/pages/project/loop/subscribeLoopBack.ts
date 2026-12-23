@@ -8,5 +8,5 @@ export const subscribeLoopBack = (): (() => void) =>
       return;
     }
     event.preventDefault();
-    leaveLoop();
+    void leaveLoop();
   });

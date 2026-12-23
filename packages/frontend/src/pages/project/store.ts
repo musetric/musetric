@@ -1,4 +1,4 @@
-import { type CalibrationErrorCode } from '@musetric/engine';
+import { type CalibrationErrorCode, type EngineRange } from '@musetric/engine';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { type PickerSide } from './pickerPlacement.js';
@@ -12,7 +12,10 @@ export type CalibrationOutputChange = Extract<
   'outputChanged' | 'outputLagGrew'
 >;
 
-export type LoopLeaving = 'asked' | 'keeping' | 'failed';
+export type LoopLeaving = {
+  phase: 'asked' | 'keeping' | 'failed';
+  next?: EngineRange;
+};
 
 export type ProjectState = {
   detailsView?: DetailsView;

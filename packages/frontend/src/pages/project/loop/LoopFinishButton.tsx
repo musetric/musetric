@@ -6,7 +6,7 @@ import { routes } from '../../../app/router/routes.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { getChosenTryNumber } from './chosenTry.js';
-import { closeLoop, keepChosenTry } from './loopActions.js';
+import { dropTries, keepChosenTry } from './loopActions.js';
 import { formatLoopTime } from './loopRange.js';
 
 export type LoopFinishButtonProps = {
@@ -48,7 +48,7 @@ export const LoopFinishButton: FC<LoopFinishButtonProps> = (props) => {
           disabled={disabled}
           onClick={() => {
             if (name === undefined) {
-              closeLoop();
+              dropTries();
             } else {
               void keepChosenTry(projectId);
             }
