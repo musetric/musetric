@@ -86,7 +86,7 @@
   "pages.project.audioSettings.timing.details": "Details",
   "pages.project.audioSettings.timing.manual": "{{seconds}} s, set manually",
   "pages.project.audioSettings.timing.needed": "Not set yet",
-  "pages.project.audioSettings.timing.offset": "Manual offset",
+  "pages.project.audioSettings.timing.offset": "Output lag, set manually",
   "pages.project.audioSettings.timing.title": "Timing",
   "pages.project.audioSettings.title": "Audio settings",
   "pages.project.audioSettings.voiceLevel.again": "Again",
