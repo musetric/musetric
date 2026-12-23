@@ -34,13 +34,15 @@ describe.each([128, 512])(
       opened = undefined;
     });
 
-    const openPlaying = async () => {
+    const openPlaying = async (answered: 'answered' | 'unanswered') => {
       const stage = await createCursorStage({
         engine: 'browser',
         latencyFrames,
         burstFrames,
         tempo: 1,
         outputBreakMs: 100,
+        readDevices:
+          answered === 'answered' ? async () => Promise.resolve([]) : undefined,
       });
       opened = stage;
       await stage.settle(stage.player.play());
@@ -81,7 +83,7 @@ describe.each([128, 512])(
     ])(
       'starts with its sound when the Stop came after %s',
       async (_name, standMs, answerMs) => {
-        const stage = await openPlaying();
+        const stage = await openPlaying('answered');
         const stoodAt = stage.now();
         stage.delayAnswers(answerMs);
         stage.standOutput(standMs);
@@ -107,8 +109,22 @@ describe.each([128, 512])(
       },
     );
 
+    it('starts with its sound when the Stop came inside the stand', async () => {
+      const stage = await openPlaying('answered');
+      stage.standOutput(lossMs);
+      await stage.run(100);
+      await stage.settle(stage.player.stop());
+      await stage.run(500);
+      const pressedAt = stage.now();
+      await stage.settle(stage.player.play());
+      await stage.run(1500);
+      expect(readFarthestBack(stage.cursor)).toBe(0);
+      expect(readHeardMs(stage)).toBeGreaterThan(pressedAt);
+      expect(follow(stage, pressedAt)).toEqual([withSound, withSound]);
+    });
+
     it('waits for its sound when the Stop and the Play came inside the stand', async () => {
-      const stage = await openPlaying();
+      const stage = await openPlaying('unanswered');
       stage.standOutput(lossMs);
       await stage.run(100);
       const pressedAt = stage.now();

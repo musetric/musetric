@@ -27,7 +27,9 @@ import {
   createEnginePlayerSettings,
   type EnginePlayerSettings,
 } from './settings.js';
+import { createEngineStops, type EngineStops } from './stops.js';
 import { createEngineStubPlayback } from './stubPlayback.js';
+import { tellUnrecordedTake } from './unrecordedTake.js';
 
 const heldRequestMs = 100;
 
@@ -48,6 +50,8 @@ export type EnginePlayer = EnginePlayerLoop &
     record: (projectId: number) => Promise<void>;
     stopRecording: () => Promise<void>;
     moveRun: (run: number, shift: number) => void;
+    leaveOutput: () => Promise<void>;
+    answerBreak: EngineStops['answerBreak'];
     unmute: () => void;
   };
 
@@ -85,7 +89,6 @@ export const createEnginePlayer = (
   let engineRecorder: EngineRecorder | undefined = undefined;
   let heldSeek: number | undefined = undefined;
   let heldRequest: ReturnType<typeof setTimeout> | undefined = undefined;
-  let armingStops = 0;
   let holds = 0;
   const session = createEngineSessionMachine(store, () => crypto.randomUUID());
   const queue = createEngineCommandQueue(store);
@@ -109,30 +112,16 @@ export const createEnginePlayer = (
     options.requestTarget?.(target);
   };
 
-  const stopInQueue = async () => {
-    const recording = isRecording(store.get());
-    session.beginStop();
-    try {
-      if (recording) {
-        await getEngineRecorder().stop();
-      } else {
-        await enginePlayback.stop();
-      }
-    } finally {
-      session.settleStop();
-    }
-  };
-
-  const stop = async () => {
-    const arming = store.get().take === 'arming';
-    if (arming || (import.meta.env.frontendMeasure === 'true' && measureGain)) {
-      armingStops += 1;
-    }
-    if (arming) {
-      getEngineRecorder().cancel();
-    }
-    return queue.runStop(stopInQueue);
-  };
+  const stops = createEngineStops({
+    store,
+    session,
+    queue,
+    countsEveryStop:
+      import.meta.env.frontendMeasure === 'true' && measureGain !== undefined,
+    getEngineRecorder,
+    getEnginePlayback: () => enginePlayback,
+  });
+  const { stop, stopInQueue, readStops } = stops;
 
   const bootPlayback = async (): Promise<boolean> => {
     store.update((state) => {
@@ -214,10 +203,10 @@ export const createEnginePlayer = (
     startPlayback: Press | false,
     pass: boolean,
   ) => {
-    const stops = armingStops;
+    const stopsBefore = readStops();
     return (
       (await revive()) &&
-      stops === armingStops &&
+      stopsBefore === readStops() &&
       (await getEngineRecorder().record({
         projectId,
         takeId,
@@ -227,14 +216,20 @@ export const createEnginePlayer = (
     );
   };
 
-  const pressRecord = createPressRecord(queue, () => enginePlayback);
+  const pressRecord = createPressRecord(
+    queue,
+    () => enginePlayback,
+    () => {
+      tellUnrecordedTake(store, 'stopped');
+    },
+  );
 
   const record = createRecord({
     store,
     session,
     pressRecord,
     recordTake,
-    readStops: () => armingStops,
+    readStops,
   });
 
   const pressPlay = createPressPlay({
@@ -338,11 +333,13 @@ export const createEnginePlayer = (
         : undefined,
     measureStopVersion:
       import.meta.env.frontendMeasure === 'true' && measureGain
-        ? () => armingStops
+        ? readStops
         : undefined,
     moveRun: (run, shift) => {
       enginePlayback.moveRun(run, shift);
     },
+    leaveOutput: stops.leaveOutput,
+    answerBreak: stops.answerBreak,
     unmute: () => {
       enginePlayback.unmute();
     },

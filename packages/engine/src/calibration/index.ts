@@ -40,28 +40,33 @@ const stopActivePlayback = async (
   }
 };
 
+const refuseTakeOutput = (store: Store<EngineStoreState>) => {
+  if (isRecording(store.get())) {
+    store.update((draft) => {
+      draft.takeRefusal = 'output';
+    });
+  }
+};
+
 const followOutputChange = async (
   store: Store<EngineStoreState>,
   player: EnginePlayer,
   change: OutputChange,
 ) => {
-  const recording = isRecording(store.get());
-  if (change === 'takenOver' && !recording) {
+  if (change === 'takenOver' && !isRecording(store.get())) {
     return;
   }
-  if (recording) {
-    store.update((draft) => {
-      draft.takeRefusal = 'output';
-    });
-  }
-  await stopActivePlayback(store, player);
+  refuseTakeOutput(store);
+  await (change === 'gone'
+    ? player.leaveOutput()
+    : stopActivePlayback(store, player));
 };
 
 export type EngineCalibration = {
   selectInputDevice: (deviceId: string | undefined) => Promise<void>;
   selectOutputDevice: (deviceId: string | undefined) => Promise<void>;
   setManualLatencyMs: (latencyMs: number) => void;
-  followOutputBreak: () => Promise<void>;
+  stopsAtBreak: (sinceMs: number) => Promise<boolean>;
   calibrate: () => Promise<boolean>;
   skip: () => void;
   subscribeOutputVolume: (
@@ -286,14 +291,14 @@ export const createEngineCalibration = (
       }
       correction.save(frameCount, 'manual');
     },
-    followOutputBreak: async () => {
-      const change = await devices.readOutputBreak();
+    stopsAtBreak: async (sinceMs) => {
+      const change = await devices.readOutputBreak(sinceMs);
       const songAlone = store.get().take === 'none';
-      if (change === 'gone' || (change === 'hidden' && songAlone)) {
-        await followOutputChange(store, getPlayer(), 'gone');
-      } else {
-        getPlayer().unmute();
+      const stops = change === 'gone' || (change === 'hidden' && songAlone);
+      if (stops) {
+        refuseTakeOutput(store);
       }
+      return stops;
     },
     calibrate: runCalibration,
     skip: () => {

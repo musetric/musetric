@@ -58,9 +58,9 @@ const withMicrophones = (
 ];
 
 const createStage = async (before: AudioDevice[]) => {
-  let devices = before;
+  let read = async () => Promise.resolve(before);
   const listeners = new Set<() => void>();
-  const orders: string[] = [];
+  let stops = 0;
   const storage = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: storage.get.bind(storage),
@@ -77,7 +77,7 @@ const createStage = async (before: AudioDevice[]) => {
     }),
     outputClock: fake<EngineOutputClock>({}),
     audioSession: fake<EngineAudioSession>({
-      enumerateDevices: async () => Promise.resolve(devices),
+      enumerateDevices: async () => read(),
       subscribeDevices: (listener: () => void) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
@@ -88,21 +88,22 @@ const createStage = async (before: AudioDevice[]) => {
       fake<EnginePlayer>({
         sendLatency: () => undefined,
         stop: async () => {
-          orders.push('stop');
+          stops += 1;
           return Promise.resolve();
         },
-        unmute: () => {
-          orders.push('unmute');
+        leaveOutput: async () => {
+          stops += 1;
+          return Promise.resolve();
         },
       }),
   });
   await settle();
   return {
     store,
-    orders,
-    stops: () => orders.filter((order) => order === 'stop').length,
-    breakOutput: calibration.followOutputBreak,
+    stops: () => stops,
+    stopsAtBreak: calibration.stopsAtBreak,
     chooseInput: calibration.selectInputDevice,
+    chooseOutput: calibration.selectOutputDevice,
     play: (take: 'none' | 'arming') => {
       store.update((draft) => {
         draft.session = take === 'none' ? 'playing' : 'taking';
@@ -112,10 +113,16 @@ const createStage = async (before: AudioDevice[]) => {
       });
     },
     replace: (next: AudioDevice[]) => {
-      devices = next;
+      read = async () => Promise.resolve(next);
+    },
+    hang: () => {
+      read = async () => new Promise(() => undefined);
+    },
+    fail: () => {
+      read = async () => Promise.reject(new Error('The list failed'));
     },
     list: async (next: AudioDevice[]) => {
-      devices = next;
+      read = async () => Promise.resolve(next);
       for (const listener of listeners) {
         listener();
       }
@@ -175,6 +182,28 @@ describe('the devices of a browser', () => {
     expect(stage.store.get().takeRefusal).toBe('output');
   });
 
+  it('stop a take with the output named when another output takes over', async () => {
+    const stage = await createStage([
+      ...withDefaultOutput('speakers'),
+      device('audiooutput', 'headphones', 'headphones'),
+    ]);
+    stage.play('arming');
+    await stage.list(withDefaultOutput('headphones'));
+    expect(stage.stops()).toBe(1);
+    expect(stage.store.get().takeRefusal).toBe('output');
+  });
+
+  it('stop a take but not a song when another output is chosen', async () => {
+    const stage = await createStage(withDefaultOutput('headphones'));
+    stage.play('none');
+    await stage.chooseOutput('speakers');
+    expect(stage.stops()).toBe(0);
+    stage.play('arming');
+    await stage.chooseOutput('headphones');
+    expect(stage.stops()).toBe(1);
+    expect(stage.store.get().takeRefusal).toBe('output');
+  });
+
   it('let the song follow an output that took over without a take', async () => {
     const stage = await createStage([
       ...withDefaultOutput('speakers'),
@@ -218,8 +247,7 @@ describe('the devices of a browser', () => {
     async (_browser, hidden) => {
       const stage = await createStage(hidden);
       stage.play('none');
-      await stage.breakOutput();
-      expect(stage.orders).toEqual(['stop']);
+      expect(await stage.stopsAtBreak(Date.now())).toBe(true);
       expect(stage.store.get().takeRefusal).toBeUndefined();
     },
   );
@@ -227,9 +255,18 @@ describe('the devices of a browser', () => {
   it('go on with a take after a break when its browser hides the outputs', async () => {
     const stage = await createStage(webKitRevealed);
     stage.play('arming');
-    await stage.breakOutput();
-    expect(stage.orders).toEqual(['unmute']);
+    expect(await stage.stopsAtBreak(Date.now())).toBe(false);
     expect(stage.store.get().takeRefusal).toBeUndefined();
+  });
+
+  it('stop a take with the output named when they cannot be read after a break', async () => {
+    const stage = await createStage(withDefaultOutput('headphones'));
+    stage.play('arming');
+    const answered = stage.stopsAtBreak(Date.now());
+    stage.hang();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await answered).toBe(true);
+    expect(stage.store.get().takeRefusal).toBe('output');
   });
 
   it('let the song sound again after a break when its output is still there', async () => {
@@ -238,22 +275,50 @@ describe('the devices of a browser', () => {
       device('audiooutput', 'headphones', 'headphones'),
     ]);
     stage.play('none');
-    const followed = stage.breakOutput();
+    const answered = stage.stopsAtBreak(Date.now());
     stage.replace(withDefaultOutput('headphones'));
     await settleList();
-    await followed;
-    expect(stage.orders).toEqual(['unmute']);
+    expect(await answered).toBe(false);
+    expect(stage.stops()).toBe(0);
   });
 
-  it('leave the song silent after a break when its output is gone', async () => {
+  it('let the song sound again after a break when the clock was set back', async () => {
     const stage = await createStage(withDefaultOutput('headphones'));
     stage.play('none');
-    const followed = stage.breakOutput();
+    vi.setSystemTime(Date.now() - 3_600_000);
+    const answered = stage.stopsAtBreak(Date.now());
+    await settleList();
+    expect(await answered).toBe(false);
+  });
+
+  it('stay shown when no list can be read after a break, and stop only one more song', async () => {
+    const shown = withDefaultOutput('headphones');
+    const stage = await createStage(shown);
+    stage.play('none');
+    stage.fail();
+    const failed = stage.stopsAtBreak(Date.now());
+    await settleList();
+    expect(await failed).toBe(true);
+    await settle();
+    expect(stage.store.get().audioDevices).toEqual(shown);
+    stage.replace(withDefaultOutput('speakers'));
+    expect(await stage.stopsAtBreak(Date.now())).toBe(true);
+    await settle();
+    expect(stage.store.get().audioDevices).toEqual(
+      withDefaultOutput('speakers'),
+    );
+    const answered = stage.stopsAtBreak(Date.now());
+    await settleList();
+    expect(await answered).toBe(false);
+  });
+
+  it('stop the song after a break when its output is gone', async () => {
+    const stage = await createStage(withDefaultOutput('headphones'));
+    stage.play('none');
+    const answered = stage.stopsAtBreak(Date.now());
     stage.replace(withDefaultOutput('speakers'));
     await settleList();
-    await followed;
-    expect(stage.stops()).toBeGreaterThan(0);
-    expect(stage.orders).not.toContain('unmute');
+    expect(await answered).toBe(true);
   });
 
   it('stop the song when another output takes over first and its own goes next', async () => {
@@ -266,7 +331,7 @@ describe('the devices of a browser', () => {
       ...both,
     ]);
     stage.play('none');
-    const followed = stage.breakOutput();
+    const answered = stage.stopsAtBreak(Date.now());
     await stage.list([
       device('audiooutput', 'default', 'Default', 'speakers'),
       ...both,
@@ -274,7 +339,6 @@ describe('the devices of a browser', () => {
     expect(stage.stops()).toBe(0);
     stage.replace(withDefaultOutput('speakers'));
     await settleList();
-    await followed;
-    expect(stage.orders).toEqual(['stop']);
+    expect(await answered).toBe(true);
   });
 });

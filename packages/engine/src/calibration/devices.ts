@@ -6,6 +6,7 @@ import {
   resolveAudioInputDevice,
   resolveAudioOutputDevice,
 } from '@musetric/audio/recording';
+import { waitWithTimeout } from '@musetric/utils/cross/waitWithTimeout';
 import { type EngineAudioOutput } from '../audioOutput/index.js';
 import { type EngineAudioSession } from '../audioSession/engineAudioSession.js';
 import { type Store } from '../common/store.js';
@@ -75,13 +76,6 @@ const resetLostDevices = async (
     outputSelectionAvailable,
   } = availability;
   const resetOutput = !outputDeviceAvailable || !outputSelectionAvailable;
-  if (resetOutput) {
-    try {
-      await audioOutput.setDeviceId(undefined);
-    } catch (outputError) {
-      console.error('Failed to reset audio output', outputError);
-    }
-  }
   store.update((draft) => {
     if (!inputDeviceAvailable) {
       draft.microphoneDeviceId = undefined;
@@ -90,6 +84,13 @@ const resetLostDevices = async (
       draft.audioOutputDeviceId = undefined;
     }
   });
+  if (resetOutput) {
+    try {
+      await audioOutput.setDeviceId(undefined);
+    } catch (outputError) {
+      console.error('Failed to reset audio output', outputError);
+    }
+  }
 };
 
 const isShownDeviceId = (deviceId: string | undefined): deviceId is string =>
@@ -108,6 +109,7 @@ const readOutputChange = (
 };
 
 const listSettleMs = 300;
+const listReadLimitMs = 1000;
 
 type ShownDevices = {
   inputDeviceId: string | undefined;
@@ -152,7 +154,7 @@ export type CalibrationDevicesOptions = {
 
 export type CalibrationDevices = {
   refresh: () => Promise<AudioDevice[]>;
-  readOutputBreak: () => Promise<OutputChange | 'hidden'>;
+  readOutputBreak: (sinceMs: number) => Promise<OutputChange | 'hidden'>;
   start: () => () => void;
 };
 
@@ -168,9 +170,23 @@ export const createCalibrationDevices = (
     onActiveDeviceChanged,
   } = options;
   let shown: ShownDevices | undefined = undefined;
+  let left: { devices: ShownDevices | undefined; untilMs: number }[] = [];
+  let reads = 0;
+  let forgottenReads = 0;
+
+  const listDevices = (audioDevices: AudioDevice[]) => {
+    store.update((draft) => {
+      draft.audioDevices = audioDevices;
+    });
+  };
 
   const apply = async (): Promise<AudioDevice[]> => {
+    reads += 1;
+    const read = reads;
     const devices = await audioSession.enumerateDevices();
+    if (read <= forgottenReads) {
+      return devices;
+    }
     const state = store.get();
     const availability = getDeviceAvailability(
       state,
@@ -196,10 +212,13 @@ export const createCalibrationDevices = (
       next,
       devices,
     );
-
-    store.update((draft) => {
-      draft.audioDevices = devices;
-    });
+    if (outputChange === 'gone') {
+      left = [];
+    } else if (!shown || outputChange) {
+      left = [...left, { devices: shown, untilMs: Date.now() }];
+    }
+    shown = next;
+    listDevices(devices);
 
     if (pairShown) {
       onDevicePairShown(nextDevicePairKey);
@@ -214,11 +233,10 @@ export const createCalibrationDevices = (
       !availability.outputDeviceAvailable ||
       !availability.outputSelectionAvailable;
     if (deviceLost) {
-      await resetLostDevices(audioOutput, store, availability);
+      const reset = resetLostDevices(audioOutput, store, availability);
       onDeviceLost(nextDevicePairKey);
+      await reset;
     }
-
-    shown = next;
     return devices;
   };
 
@@ -231,17 +249,51 @@ export const createCalibrationDevices = (
     }
   };
 
+  const readInTime = async (): Promise<AudioDevice[] | undefined> => {
+    try {
+      return await waitWithTimeout(apply(), listReadLimitMs);
+    } catch (error) {
+      console.error('Failed to enumerate audio devices', error);
+      return undefined;
+    }
+  };
+
   return {
     refresh,
-    readOutputBreak: async () => {
-      const outputDeviceId = shown?.outputDeviceId;
+    readOutputBreak: async (sinceMs) => {
+      const nowMs = Date.now();
+      const earlier = left.find(
+        (output) =>
+          output.untilMs <= nowMs &&
+          output.untilMs > sinceMs - (output.devices ? listSettleMs : 0),
+      );
+      const stood = earlier ? earlier.devices : shown;
+      if (!stood) {
+        void refresh();
+        return 'gone';
+      }
+      const { outputDeviceId } = stood;
       if (!isShownDeviceId(outputDeviceId)) {
         return 'hidden';
       }
       await new Promise((resolve) => {
         setTimeout(resolve, listSettleMs);
       });
-      return readOutputChange(outputDeviceId, await refresh());
+      const devices = await readInTime();
+      if (!devices) {
+        const { audioDevices } = store.get();
+        forgottenReads = reads;
+        shown = undefined;
+        listDevices([]);
+        void apply().catch((error: unknown) => {
+          console.error('Failed to enumerate audio devices', error);
+          if (!shown) {
+            listDevices(audioDevices);
+          }
+        });
+        return 'gone';
+      }
+      return readOutputChange(outputDeviceId, devices);
     },
     start: () => {
       const listener = () => {

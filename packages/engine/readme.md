@@ -330,7 +330,14 @@ The audio thread's part lies in the player's core of
   worklet's answer to the Stop ends the gap for both readers and for the media
   card. A Stop sent while the output still stands leaves the gap to the next
   run, since the worklet can still find the output lost after it
-  ([#1988](https://github.com/musetric/musetric/issues/1988)).
+  ([#1988](https://github.com/musetric/musetric/issues/1988)); the page's
+  answer to that loss then ends the gap.
+- When the worklet finds the output lost, it mutes itself, and only the page's
+  answer lifts the mute, `answerBreak` of `player/stops.ts`: a Stop goes
+  first when the output that was shown as the sound stopped is gone, hidden or
+  cannot be read in time. A Play or a Record pressed meanwhile waits in the
+  queue for the answer
+  ([#1991](https://github.com/musetric/musetric/issues/1991)).
 - The transport has one writer on each side: the session machine
   (`session.ts` of `@musetric/transport`) holds what the user asked for, and
   the core's motion what really sounds

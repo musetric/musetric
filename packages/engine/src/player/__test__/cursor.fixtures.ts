@@ -1,6 +1,8 @@
+import { type AudioDevice } from '@musetric/audio/recording';
 import { vi } from 'vitest';
 import { type EngineAudioOutput } from '../../audioOutput/index.js';
 import { type EngineAudioSession } from '../../audioSession/engineAudioSession.js';
+import { createEngineCalibration } from '../../calibration/index.js';
 import { createStore } from '../../common/store.js';
 import { initialEngineState } from '../../ownState.js';
 import { type EngineProject } from '../../project/index.js';
@@ -31,6 +33,7 @@ const fake = <Type>(value: object): Type => value as Type;
 export type CreateCursorStageOptions = StageOutput & {
   tempo: number;
   outputBreakMs?: number;
+  readDevices?: () => Promise<AudioDevice[]>;
 };
 
 export type DrawnCursor = { atMs: number; frameIndex: number };
@@ -48,6 +51,7 @@ export type CursorStage = {
   delayAnswers: (ms: number) => void;
   blockPage: (ms: number) => void;
   standOutput: (ms: number) => number;
+  changeDevices: () => void;
   shiftClock: (seconds: number) => void;
   run: (ms: number) => Promise<void>;
   settle: (command: Promise<void>) => Promise<void>;
@@ -79,6 +83,8 @@ export const createCursorStage = async (
     return animationCallbacks.length;
   });
   vi.stubGlobal('cancelAnimationFrame', noop);
+  vi.stubGlobal('localStorage', { getItem: noop, setItem: noop });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
   const stageOutput = createStageOutputClock(
     options,
@@ -109,11 +115,22 @@ export const createCursorStage = async (
   const position = createEnginePosition();
   const seeks = createEngineSeeks();
   const spectrogramPlayhead = createPlayhead(rate);
+  const audioOutput = fake<EngineAudioOutput>({ play: silent });
+  let tellDevicesChanged = noop;
+  const audioSession = fake<EngineAudioSession>({
+    enumerateDevices: options.readDevices,
+    subscribeDevices: (listener: () => void) => {
+      tellDevicesChanged = listener;
+      return noop;
+    },
+  });
+  let stopsAtBreak: ((sinceMs: number) => Promise<boolean>) | undefined =
+    undefined;
   const player = createEnginePlayer({
     openAudioThread: async () => Promise.resolve(engine.thread),
-    audioOutput: fake<EngineAudioOutput>({ play: silent }),
+    audioOutput,
     outputClock,
-    audioSession: fake<EngineAudioSession>({}),
+    audioSession,
     store,
     getProject: () => fake<EngineProject>({ requestTarget: noop }),
     position,
@@ -145,9 +162,25 @@ export const createCursorStage = async (
         spectrogramPlayhead.followGap(gap);
       });
     },
-    onOutputBroke: noop,
+    onOutputBroke: (sinceMs) => {
+      if (stopsAtBreak) {
+        void player.answerBreak(sinceMs, stopsAtBreak);
+      }
+    },
     rebuildOutput: silent,
   });
+  if (options.readDevices) {
+    const calibration = createEngineCalibration({
+      engine: options.engine,
+      sampleRate: rate,
+      audioOutput,
+      outputClock,
+      audioSession,
+      store,
+      getPlayer: () => player,
+    });
+    stopsAtBreak = calibration.stopsAtBreak;
+  }
 
   const sendPosition = () => {
     const frameIndex = position.read();
@@ -217,6 +250,7 @@ export const createCursorStage = async (
       await threads.deliver('page');
     }
     threads.pass(1);
+    vi.advanceTimersByTime(1);
   };
 
   const run = async (ms: number) => {
@@ -258,10 +292,14 @@ export const createCursorStage = async (
       blockedUntilMs = threads.now() + ms;
     },
     standOutput: stageOutput.stand,
+    changeDevices: () => {
+      tellDevicesChanged();
+    },
     shiftClock: stageOutput.shift,
     run,
     settle,
     close: () => {
+      vi.useRealTimers();
       vi.restoreAllMocks();
       vi.unstubAllGlobals();
     },
