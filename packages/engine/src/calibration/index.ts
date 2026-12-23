@@ -295,7 +295,8 @@ export const createEngineCalibration = (
     stopsAtBreak: async (sinceMs) => {
       const change = await devices.readOutputBreak(sinceMs);
       const { take, session } = store.get();
-      const songAlone = take === 'none' || session === 'stopping';
+      const songAlone =
+        take === 'none' || take === 'draining' || session === 'stopping';
       if (change === 'gone') {
         refuseTakeOutput(store);
       }

@@ -50,7 +50,7 @@ type RecordingSession = Required<TakeRequest> & {
 export type EngineRecorder = {
   isCurrentTake: (takeId: string) => boolean;
   record: (request: TakeRequest) => Promise<boolean>;
-  cancel: () => void;
+  cancel: () => boolean;
   stop: () => Promise<void>;
   finish: () => Promise<void>;
   handlePassStarted: () => void;
@@ -328,9 +328,11 @@ export const createEngineRecorder = (
       return session.started;
     },
     cancel: () => {
-      if (currentSession && !currentSession.started) {
-        requestStop(currentSession);
+      if (!currentSession || currentSession.started) {
+        return false;
       }
+      requestStop(currentSession);
+      return true;
     },
     stop: async () => {
       const session = currentSession;

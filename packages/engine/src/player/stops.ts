@@ -37,8 +37,8 @@ export const createEngineStops = (
     if (arming || countsEveryStop) {
       stops += 1;
     }
-    if (arming) {
-      getEngineRecorder().cancel();
+    if (arming && getEngineRecorder().cancel()) {
+      session.beginDrain();
     }
   };
 
