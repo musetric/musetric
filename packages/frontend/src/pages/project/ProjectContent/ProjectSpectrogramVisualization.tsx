@@ -10,6 +10,7 @@ import {
   chordLaneHeight,
 } from '../chords/ChordLane.js';
 import { ChordsToggleButton } from '../chords/ChordsToggleButton.js';
+import { LoopCountOnPicture } from '../loop/LoopCount.js';
 import { LoopEdges } from '../loop/LoopEdges.js';
 import { useLoopWindow } from '../loop/useLoopWindow.js';
 import { RecordingPicker } from '../recording/RecordingPicker.js';
@@ -169,6 +170,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
             top={chordsOpen ? -(chordLaneHeight + chordLaneGap) : 0}
             dragAreaRef={cursorAreaRef}
           />
+          <LoopCountOnPicture />
         </Box>
       </Box>
       <VisualizationTimeline />
