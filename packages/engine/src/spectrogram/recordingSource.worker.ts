@@ -5,6 +5,7 @@ import {
 import { nextNumber } from '@musetric/utils';
 import {
   pieceGain,
+  type RecordingSegment,
   toRecordingSegments,
 } from '../player/recordingPieces.cross.js';
 import { crossRuns } from './crossedRuns.worker.js';
@@ -110,6 +111,7 @@ export type RecordingSource = {
   prepare: (span: ViewSpan | undefined) => void;
   missingFrames: (span: ViewSpan) => number;
   get: (songLength: number) => SpectrogramSource | undefined;
+  segments: () => RecordingSegment<SpectrogramTake>[];
   takeWanted: () => TakePagesRequest[];
   sweep: () => void;
   clear: () => void;
@@ -120,7 +122,13 @@ type LiveTail = {
   written: number;
 };
 
-export const createRecordingSource = (): RecordingSource => {
+export type RecordingSourceOptions = {
+  keptSweeps?: number;
+};
+
+export const createRecordingSource = (
+  options: RecordingSourceOptions = {},
+): RecordingSource => {
   const tracks = new Map<string, TrackPages>();
   let lastRequestId = 0;
   let drawn: SpectrogramTake[] = [];
@@ -222,7 +230,7 @@ export const createRecordingSource = (): RecordingSource => {
         if (pages) {
           pages.relayout(take);
         } else {
-          tracks.set(take.key, createTrackPages(take));
+          tracks.set(take.key, createTrackPages(take, options.keptSweeps));
         }
       }
       keepTracks();
@@ -277,6 +285,7 @@ export const createRecordingSource = (): RecordingSource => {
       cached = { songLength, source };
       return source;
     },
+    segments: () => toRecordingSegments(drawn),
     takeWanted: () =>
       [...tracks].flatMap((entry) => {
         const [key, pages] = entry;
