@@ -274,6 +274,7 @@ export const createEngineCalibration = (
           draft.audioOutputDeviceId = deviceId;
         });
         restoreForCurrentDevices();
+        devices.followChoice();
       } catch (error) {
         console.error('Failed to select audio output', error);
         store.update((draft) => {

@@ -44,6 +44,12 @@ const speakersFirst = [
   output('speakers'),
 ];
 const headphonesGone = [output('default', 'speakers'), output('speakers')];
+const outputs = [output('headphones'), output('speakers'), output('usb')];
+const without = (...lost: string[]): AudioDevice[] => [
+  microphone,
+  output('default', lost.includes('headphones') ? 'speakers' : 'headphones'),
+  ...outputs.filter((device) => !lost.includes(device.deviceId)),
+];
 
 type Reset = () => Promise<void>;
 
@@ -106,6 +112,8 @@ const open = async (decidesOutputChanges = false) => {
     },
   };
 };
+
+type Stage = Awaited<ReturnType<typeof open>>;
 
 describe('a command around the loss of an output that the browser names', () => {
   beforeEach(() => {
@@ -246,5 +254,106 @@ describe('a command around the loss of an output that the browser names', () => 
     await answered;
     expect(stage.store.get().session).toBe('playing');
     slow.resolve();
+  });
+
+  it.each([0, 100, 400])(
+    'stops the song when the output chosen in it goes %d ms after the choice',
+    async (afterMs) => {
+      const stage = await open();
+      stage.list(without());
+      await flush();
+      await stage.player.play();
+      await stage.chooseOutput('usb');
+      await stage.pass(afterMs);
+      expect(stage.toWorklet).not.toContain('stop');
+      const answered = stage.lose();
+      stage.list(without('usb'));
+      await stage.pass(listSettleMs);
+      await answered;
+      expect(stage.store.get().audioOutputDeviceId).toBeUndefined();
+      expect(stage.store.get().session).toBe('idle');
+    },
+  );
+
+  it('stops the song when the output chosen in it goes while the browser switches to it', async () => {
+    const stage = await open();
+    stage.list(without());
+    await flush();
+    await stage.player.play();
+    const slow = Promise.withResolvers<void>();
+    stage.resetOutput(async () => slow.promise);
+    const chosen = stage.chooseOutput('usb');
+    stage.list(without('usb'));
+    slow.resolve();
+    await chosen;
+    const answered = stage.lose();
+    await stage.pass(listSettleMs);
+    await answered;
+    expect(stage.store.get().session).toBe('idle');
+  });
+
+  it.each([
+    [
+      'another output is chosen',
+      async (stage: Stage) => stage.chooseOutput('usb'),
+      'headphones',
+      'usb',
+    ],
+    [
+      'two are chosen in a row',
+      async (stage: Stage) => {
+        const first = stage.chooseOutput('usb');
+        await stage.chooseOutput('speakers');
+        await first;
+      },
+      'usb',
+      'speakers',
+    ],
+    [
+      'the default is chosen again',
+      async (stage: Stage) => {
+        await stage.chooseOutput('usb');
+        await stage.chooseOutput(undefined);
+      },
+      'usb',
+      'headphones',
+    ],
+    [
+      'a choice fails',
+      async (stage: Stage) => {
+        stage.resetOutput(async () => Promise.reject(new Error('No output')));
+        await stage.chooseOutput('usb');
+      },
+      'usb',
+      'headphones',
+    ],
+  ])(
+    'follows only the output in use after %s',
+    async (_after, choose, spare, used) => {
+      const stage = await open();
+      stage.list(without());
+      await flush();
+      await stage.player.play();
+      await choose(stage);
+      stage.list(without(spare));
+      await stage.pass(listSettleMs);
+      expect(stage.store.get().session).toBe('playing');
+      const answered = stage.lose();
+      stage.list(without(spare, used));
+      await stage.pass(listSettleMs);
+      await answered;
+      expect(stage.store.get().session).toBe('idle');
+    },
+  );
+
+  it('begins a take after a choice with no wait for a list, and the next list leaves it', async () => {
+    const stage = await open();
+    stage.readDevices(async () => new Promise(() => undefined));
+    await stage.chooseOutput('speakers');
+    await stage.record();
+    stage.list(without());
+    await stage.pass(0);
+    expect(stage.store.get().take).toBe('recording');
+    expect(stage.store.get().takeRefusal).toBeUndefined();
   });
 });
