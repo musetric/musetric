@@ -894,8 +894,11 @@ any other failure with its reason, so that the page can say each in its own word
 - Its number is the input's delay by its timestamps, the cushion, the output's
   delay by its position and `request.output_correction_frames`, the part of the
   output a calibration of the route measured beyond its position: a USB headset
-  holds more than its position shows. A route with no calibration has none, and
-  its number is then a floor. A voice later than `request.most_frames`, or one whose
+  holds more than its position shows. A route with no calibration takes
+  `Granted::untold_frames` in its place, what calibrations found on that kind of
+  path, so the number does not say too little: 10 ms on an MMAP output (the Galaxy
+  S24 Ultra in USB headphones), 16 ms on a legacy one (the speaker of the OnePlus
+  9RT), 0 on an iPhone, whose session counts it all. A voice later than `request.most_frames`, or one whose
   delay is unknown, is refused, and its input closed: the voice is heard only once
   its delay passed.
 

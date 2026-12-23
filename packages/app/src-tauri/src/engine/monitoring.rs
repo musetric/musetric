@@ -10,7 +10,7 @@ use super::{Engine, microphone::PhoneMessage};
 use crate::blocking::blocking;
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
-const MOST_DELAY_MS: f64 = 30.0;
+const MOST_DELAY_MS: f64 = 60.0;
 const FRAMES_PER_MS: f64 = 48.0;
 
 #[derive(Clone, Copy, Serialize)]
