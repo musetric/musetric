@@ -14,9 +14,7 @@ const edgeSx = {
 } as const;
 
 export const LoopProgressRange: FC = () => {
-  const range = useEngineStore((state) =>
-    state.loopStage === undefined ? undefined : state.range,
-  );
+  const range = useEngineStore((state) => state.range);
   const frameCount = useEngineStore((state) => state.frameCount);
 
   if (!range || !frameCount) {

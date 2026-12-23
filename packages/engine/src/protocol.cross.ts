@@ -85,6 +85,7 @@ export type EngineCommandMethods = {
   setTempoRatio: (message: { tempoRatio: number }) => void;
   setTrackVolume: (message: { stemType: StemType; volume: number }) => void;
   setRecordingVolume: (message: { volume: number }) => void;
+  setLimiter: (message: { enabled: boolean }) => void;
   setMetronome: (message: {
     beatsInSamples: Int32Array;
     downbeatMask: Uint8Array;

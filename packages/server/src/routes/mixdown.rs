@@ -417,7 +417,7 @@ fn read_label(label: &str) -> Result<&str, Failure> {
 }
 
 fn read_volume(volume: f32) -> Result<f32, Failure> {
-    if (0.0..=1.0).contains(&volume) {
+    if (0.0..=1.5).contains(&volume) {
         return Ok(volume);
     }
     Err(Failure::Invalid(INVALID_BODY.to_owned()))

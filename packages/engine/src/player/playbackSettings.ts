@@ -52,6 +52,13 @@ export const createPlaybackSettings = (
       volume: store.get().trackVolumes.recording,
     });
   };
+  const readRaised = () =>
+    Object.values(store.get().trackVolumes).some((volume) => volume > 1);
+  let sentRaised = false;
+  const sendLimiter = () => {
+    sentRaised = readRaised();
+    port.methods.setLimiter({ enabled: sentRaised });
+  };
   const readRange = () => {
     const { range, rangeRepeat, rangeStopFrame } = store.get();
     return { range, repeat: rangeRepeat, stopFrame: rangeStopFrame };
@@ -110,6 +117,9 @@ export const createPlaybackSettings = (
       });
     },
     sendTrackVolume: (track) => {
+      if (readRaised() !== sentRaised) {
+        sendLimiter();
+      }
       if (track === 'recording') {
         sendRecordingVolume();
         return;
@@ -117,6 +127,7 @@ export const createPlaybackSettings = (
       sendStemVolume(track);
     },
     sendTrackVolumes: () => {
+      sendLimiter();
       for (const stemType of stemTypes) {
         sendStemVolume(stemType);
       }

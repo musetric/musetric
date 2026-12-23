@@ -260,7 +260,7 @@ export const measureLoopLoad = async (
   const { player, store } = engine;
   await waitForProject(engine);
   const state = store.get();
-  if (state.loopStage !== undefined) {
+  if (state.range !== undefined) {
     throw new Error('A loop is open in the page: close it first');
   }
   const frames = readLoopFrames(engine, options);
@@ -270,7 +270,6 @@ export const measureLoopLoad = async (
     transposeSemitones: state.transposeSemitones,
     voiceOctave: state.voiceOctave,
     recordingVolume: state.trackVolumes.recording,
-    range: state.range,
   };
   if (isPlaying(state)) {
     await player.stop();
@@ -303,7 +302,7 @@ export const measureLoopLoad = async (
       if (isPlaying(store.get())) {
         await player.stop();
       }
-      player.setRange(saved.range);
+      player.setRange(undefined);
       player.setTempoRatio(saved.tempoRatio);
       player.setTransposeSemitones(saved.transposeSemitones);
       player.setVoiceOctave(saved.voiceOctave);

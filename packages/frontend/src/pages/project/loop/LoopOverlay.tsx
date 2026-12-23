@@ -1,4 +1,5 @@
 import { Box } from '@mui/material';
+import { isLoopFixed } from '@musetric/engine';
 import { type FC, useEffect, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
@@ -7,9 +8,8 @@ import { getXAtFrame } from './loopPointer.js';
 import { subscribeLoopEdgeDrag } from './subscribeLoopEdgeDrag.js';
 
 export const LoopOverlay: FC = () => {
-  const stage = useEngineStore((state) => state.loopStage);
-  const looping = stage !== undefined;
-  const editable = stage === 'range';
+  const looping = useEngineStore((state) => state.range !== undefined);
+  const editable = !useEngineStore(isLoopFixed);
   const rootRef = useRef<HTMLDivElement>(null);
   const beforeRef = useRef<HTMLDivElement>(null);
   const afterRef = useRef<HTMLDivElement>(null);

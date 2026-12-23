@@ -27,8 +27,7 @@ export const PlaybackRecordButton: FC = () => {
   const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
   const recording = useEngineStore(isRecording);
-  const stage = useEngineStore((state) => state.loopStage);
-  const looping = stage !== undefined;
+  const looping = useEngineStore((state) => state.range !== undefined);
   const phase = useEngineStore((state) => state.loopTryPhase);
   const preparing = useEngineStore(
     (state) => state.microphonePreparing && state.transport.recording,

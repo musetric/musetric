@@ -8,7 +8,6 @@ import {
 } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
 import { canStartPlayback } from '../buttons/playback.js';
-import { lockLoop } from '../loop/loopActions.js';
 import { type CalibrationPrompt, useProjectStore } from '../store.js';
 
 export type TakeKind = Exclude<CalibrationPrompt, 'settings'>;
@@ -17,9 +16,6 @@ export const startTake = (kind: TakeKind, projectId: number) => {
   if (kind === 'record') {
     void engine.player.record(projectId);
     return;
-  }
-  if (engine.store.get().loopStage === 'range') {
-    lockLoop();
   }
   void engine.player.recordTry(projectId);
 };
@@ -81,7 +77,7 @@ export const pressRecord = (projectId: number) => {
     setTakeWaiting(false);
     return;
   }
-  if (state.loopStage !== undefined) {
+  if (state.range) {
     if (state.loopTryPhase) {
       void engine.player.cancelTry();
       return;

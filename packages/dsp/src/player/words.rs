@@ -15,7 +15,7 @@ const NO_TAP: f64 = -1.0;
 const RECORDING_HEADER_WORDS: usize = 5;
 pub const PLAYER_EVENT_CAPACITY_WORDS: usize = RECORDING_HEADER_WORDS + CHANNELS * CHUNK_FRAMES;
 
-const COMMAND_KINDS: [PlayerCommandKind; 17] = [
+const COMMAND_KINDS: [PlayerCommandKind; 18] = [
     PlayerCommandKind::Play,
     PlayerCommandKind::Stop,
     PlayerCommandKind::SetFrozen,
@@ -33,6 +33,7 @@ const COMMAND_KINDS: [PlayerCommandKind; 17] = [
     PlayerCommandKind::SetVolumes,
     PlayerCommandKind::SetRecordingVolume,
     PlayerCommandKind::MoveRun,
+    PlayerCommandKind::SetLimiter,
 ];
 
 fn command_kind(word: f64) -> Option<PlayerCommandKind> {
@@ -92,6 +93,9 @@ fn setting(kind: PlayerCommandKind, fields: &[f64]) -> Option<Setting> {
         (PlayerCommandKind::SetRecordingVolume, &[volume]) => {
             Setting::RecordingVolume(gain(volume)?)
         }
+        (PlayerCommandKind::SetLimiter, &[enabled]) => Setting::Limiter {
+            enabled: flag(enabled)?,
+        },
         _ => return None,
     };
     Some(set)

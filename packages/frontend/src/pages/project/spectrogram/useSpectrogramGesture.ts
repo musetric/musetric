@@ -81,7 +81,7 @@ export const useSpectrogramGesture = (
       'spectrogramVisualization',
       (seekEvent) => {
         requestedFrameIndex = Math.round(seekEvent.frameIndex);
-        if (engine.store.get().loopStage !== 'range') {
+        if (!engine.store.get().viewWindow) {
           gesture.abort();
         }
       },

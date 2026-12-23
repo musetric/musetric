@@ -17,7 +17,7 @@ export const settleLoopTry = async (options: SettleLoopTryOptions) => {
     : undefined;
   store.update((state) => {
     state.loopTryPhase = undefined;
-    if (!loopTry) {
+    if (!loopTry || !state.range) {
       return;
     }
     state.loopTries.push({
