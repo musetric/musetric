@@ -1,4 +1,4 @@
-import { type StemType } from '@musetric/audio/es';
+import { type StemType, type WaveformSpan } from '@musetric/audio/es';
 import {
   type ControlledPromise,
   createControlledPromise,
@@ -33,6 +33,7 @@ export type EngineWaveform = {
     projectId: number;
     canvas: HTMLCanvasElement;
   }) => Unmount;
+  setView: (view: WaveformSpan) => void;
   refreshStem: (stemType: StemType) => void;
   refreshRecording: () => void;
   applyRecordingPeakPatch: (message: {
@@ -171,6 +172,9 @@ export const createEngineWaveform = (
           state.statuses.waveform.recording = 'pending';
         });
       };
+    },
+    setView: (view) => {
+      port.methods.setView({ view });
     },
     refreshStem: (stemType) => {
       port.methods.refreshStem({ stemType });

@@ -2,6 +2,7 @@ import {
   type StemType,
   stemTypes,
   type WaveformColors,
+  type WaveformSpan,
 } from '@musetric/audio/es';
 import {
   createWaveformProcessor,
@@ -49,6 +50,7 @@ export const createWaveformRuntime = (
   const stemWaveformItems: Partial<Record<StemType, WaveformItem>> = {};
   let recordingWaveformItem: WaveformItem | undefined = undefined;
   let sourceGainDb = 0;
+  let view: WaveformSpan | undefined = undefined;
 
   const followMounted = () => {
     awakeThread.setActive(
@@ -95,7 +97,7 @@ export const createWaveformRuntime = (
       return false;
     }
 
-    item.processor.render(item.wavePeaks, gain);
+    item.processor.render(item.wavePeaks, gain, view);
     return true;
   };
 
@@ -259,6 +261,10 @@ export const createWaveformRuntime = (
     setSourceGainDb: (message) => {
       sourceGainDb = message.gainDb;
       renderStemItems();
+    },
+    setView: (message) => {
+      ({ view } = message);
+      renderAll();
     },
     resizeStem: (message) => {
       const item = stemWaveformItems[message.stemType];

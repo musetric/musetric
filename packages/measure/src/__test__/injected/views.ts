@@ -84,15 +84,21 @@ export const findLine = (): Box | undefined => {
     );
 };
 
+const isOver = (box: Box, outer: Box) =>
+  box.top < outer.top + outer.height &&
+  box.top + box.height > outer.top &&
+  box.left < outer.left + outer.width &&
+  box.left + box.width > outer.left;
+
 const findLoopEdge = (edge: 'from' | 'to', name: string): Box => {
-  const zone = toBox(
-    assertFound(
-      document.querySelector(`[data-piece-edge="${edge}"]`) ?? undefined,
-      name,
-    ),
+  const picture = findSpectrogram();
+  const zone = assertFound(
+    [...document.querySelectorAll(`[data-piece-edge="${edge}"]`)]
+      .map(toBox)
+      .find((box) => isOver(box, picture)),
+    name,
   );
-  const { width } = findSpectrogram();
-  return { ...zone, left: zone.left + zone.width / 2, width };
+  return { ...zone, left: zone.left + zone.width / 2, width: picture.width };
 };
 
 const isInside = (box: Box, outer: Box) =>
