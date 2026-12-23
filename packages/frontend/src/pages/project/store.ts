@@ -12,6 +12,8 @@ export type CalibrationOutputChange = Extract<
   'outputChanged' | 'outputLagGrew'
 >;
 
+export type LoopLeaving = 'asked' | 'keeping' | 'failed';
+
 export type ProjectState = {
   detailsView?: DetailsView;
   spectrogramOpen: boolean;
@@ -28,7 +30,7 @@ export type ProjectState = {
   deletingRecordingId?: number;
   renamingRecordingId?: number;
   creatingRecordingId?: number;
-  insertingTry: boolean;
+  loopLeaving?: LoopLeaving;
   takeEndedInBackground: boolean;
   takeWaiting: boolean;
 };
@@ -40,7 +42,6 @@ const initialState: ProjectState = {
   audioSettingsOpen: false,
   mixdownOpen: false,
   pickerSide: 'top',
-  insertingTry: false,
   takeEndedInBackground: false,
   takeWaiting: false,
 };
@@ -71,7 +72,7 @@ export type ProjectActions = {
   setDeletingRecordingId: (recordingId: number | undefined) => void;
   setRenamingRecordingId: (recordingId: number | undefined) => void;
   setCreatingRecordingId: (recordingId: number | undefined) => void;
-  setInsertingTry: (value: boolean) => void;
+  setLoopLeaving: (value: LoopLeaving | undefined) => void;
   setTakeEndedInBackground: (value: boolean) => void;
   setTakeWaiting: (value: boolean) => void;
 };
@@ -119,7 +120,7 @@ export const useProjectStore = create<State>()(
         renamingRecordingId: creatingRecordingId,
         creatingRecordingId,
       }),
-    setInsertingTry: (insertingTry) => set({ insertingTry }),
+    setLoopLeaving: (loopLeaving) => set({ loopLeaving }),
     setTakeEndedInBackground: (takeEndedInBackground) =>
       set({ takeEndedInBackground }),
     setTakeWaiting: (takeWaiting) => set({ takeWaiting }),

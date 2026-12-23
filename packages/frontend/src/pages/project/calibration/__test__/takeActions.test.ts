@@ -66,11 +66,11 @@ describe('a Record pressed while the output still switches', () => {
 
   it.each([
     ['record', undefined],
-    ['recordTry', 'sing'],
+    ['recordTry', { fromFrame: 0, toFrame: 48000 }],
   ] as const)(
     'asks for the calibration of the chosen output, for a %s',
-    async (kind, loopStage) => {
-      const { player, press, change } = open({ ...calibrated, loopStage });
+    async (kind, range) => {
+      const { player, press, change } = open({ ...calibrated, range });
       await press();
       expect(player[kind]).not.toHaveBeenCalled();
       expect(useProjectStore.getState().takeWaiting).toBe(true);

@@ -317,7 +317,7 @@ export const measureGesture = async (
   const { player, store } = engine;
   const { gesture } = options;
   await waitForProject(engine);
-  if (store.get().loopStage !== undefined) {
+  if (store.get().range !== undefined) {
     throw new Error(
       'A loop is open in the page: close it first, a gesture would change it',
     );
@@ -330,7 +330,7 @@ export const measureGesture = async (
     await playFrom(hooks, options.startSeconds, gesture.stopped);
     return await play(hooks, gesture, input);
   } finally {
-    if (store.get().loopStage !== undefined) {
+    if (store.get().range !== undefined) {
       await input({ kind: 'key', key: 'KeyL', repeats: 0 });
     }
     if (isPlaying(store.get())) {

@@ -1,5 +1,5 @@
 import { type api } from '@musetric/api';
-import { isRecording } from '@musetric/engine';
+import { isLoopFixed, isRecording } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
 import { isSubtitleWordInRange } from '../subtitle/subtitleLoopBands.js';
 import { moveLoop } from './loopActions.js';
@@ -10,17 +10,14 @@ export const moveLoopToWord = (
   word: SubtitleWordRef,
 ): boolean => {
   const state = engine.store.get();
-  if (state.loopStage === undefined) {
+  if (!state.range) {
     return false;
   }
   const { sampleRate } = engine.opened;
-  if (
-    state.range &&
-    isSubtitleWordInRange(getWord(subtitle, word), state.range, sampleRate)
-  ) {
+  if (isSubtitleWordInRange(getWord(subtitle, word), state.range, sampleRate)) {
     return isRecording(state);
   }
-  if (state.loopStage === 'range') {
+  if (!isLoopFixed(state)) {
     moveLoop(
       getLoopOfLine(subtitle, word.segmentIndex, { ...state, sampleRate }),
     );

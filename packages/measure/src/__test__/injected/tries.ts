@@ -196,7 +196,7 @@ const keepFirstTry = async (steps: TriesSteps) => {
   const insertAt = epochNow();
   await input(tapAt(keep));
   run.inserted = await waitUntil(
-    () => engine.store.get().loopStage === undefined,
+    () => engine.store.get().range === undefined,
     insertMs,
   );
   run.insertMs = epochNow() - insertAt;
@@ -302,7 +302,7 @@ export const measureLoopTries = async (
   const { engine } = hooks;
   const { projectId } = options;
   await waitForProject(engine);
-  if (engine.store.get().loopStage !== undefined) {
+  if (engine.store.get().range !== undefined) {
     throw new Error(
       'A loop is open in the page: close it first, opening another would drop its tries',
     );
@@ -349,7 +349,7 @@ export const measureLoopTries = async (
       await reopenProject(steps, projectId);
       return { ...run, protocol };
     } finally {
-      if (engine.store.get().loopStage !== undefined) {
+      if (engine.store.get().range !== undefined) {
         engine.player.closeLoop();
       }
       applySettings(engine, saved);

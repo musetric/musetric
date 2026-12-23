@@ -177,7 +177,6 @@ export const createEngineProject = (
         state.frameCount = undefined;
         state.duration = 0;
         state.recordings = [];
-        state.loopStage = undefined;
         state.viewWindow = undefined;
         state.loopTries = [];
         state.loopSelectedTryId = undefined;

@@ -162,13 +162,11 @@ it('ends a Record whose song the system paused before it started', async () => {
 it('ends a try whose song the system paused before it started', async () => {
   const seam = await openStopped();
   seam.player.openLoop({ fromFrame: rate, toFrame: 3 * rate });
-  seam.player.lockLoop();
   await seam.run(6);
   await seam.refuseNextPlay();
   await seam.arm(seam.player.recordTry(1));
   await seam.run(Math.round((5 * rate) / 128));
   expect(seam.refusals).toEqual(['stopped']);
-  expect(seam.store.get().loopStage).toBe('sing');
   expect(seam.store.get().range).toBeDefined();
   expect(seam.rest()).toEqual(atRest);
   expect(seam.host).toEqual([

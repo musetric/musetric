@@ -5,6 +5,7 @@ import {
   clampToRange,
   type EngineRangePlay,
   type EngineRangeRepeat,
+  isLoopFixed,
   isPlaying,
 } from '../state.js';
 import { type PressPlay } from './pressPlay.js';
@@ -54,6 +55,9 @@ export const createEnginePlayerRange = (
 
   return {
     setRange: (range) => {
+      if (range && isLoopFixed(store.get())) {
+        return;
+      }
       store.update((draft) => {
         draft.range = range;
         if (!range) {

@@ -12,11 +12,11 @@ const isWordInRange = (word: api.subtitle.Word, from: number, to: number) => {
 
 export const getSubtitleLoopWordsKey = (
   segment: api.subtitle.Segment,
-  state: Pick<EngineState, 'range' | 'loopStage'>,
+  state: Pick<EngineState, 'range'>,
   sampleRate: number,
 ): string => {
   const { range } = state;
-  if (!range || state.loopStage === undefined) {
+  if (!range) {
     return '';
   }
   const from = range.fromFrame / sampleRate;
