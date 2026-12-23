@@ -8,6 +8,7 @@ use crate::audio::MasterType;
 pub enum Analysis {
     Chords,
     Key,
+    LeadLoudness,
     Rhythm,
     Subtitle,
     VoiceRange,
@@ -19,6 +20,7 @@ impl Analysis {
         match self {
             Self::Chords => "Chords",
             Self::Key => "Key",
+            Self::LeadLoudness => "LeadLoudness",
             Self::Rhythm => "Rhythm",
             Self::Subtitle => "Subtitle",
             Self::VoiceRange => "VoiceRange",
@@ -39,6 +41,22 @@ pub(crate) fn read_analysis_blob(
             |row| row.get(0),
         )
         .optional()
+}
+
+pub(crate) fn write_analysis_blob(
+    transaction: &Transaction,
+    analysis: Analysis,
+    project_id: i64,
+    blob_id: &str,
+) -> Result<usize> {
+    let table = analysis.table();
+    transaction.execute(
+        &format!(
+            "INSERT INTO {table} (projectId, blobId) VALUES (?1, ?2)
+             ON CONFLICT(projectId) DO UPDATE SET blobId = excluded.blobId"
+        ),
+        (project_id, blob_id),
+    )
 }
 
 pub struct StemLoudness {

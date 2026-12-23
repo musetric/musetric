@@ -28,6 +28,10 @@ pub(crate) fn create_router() -> Router<RouteState> {
         )
         .route("/api/key/project/{projectId}", create_route(Analysis::Key))
         .route(
+            "/api/lead-loudness/project/{projectId}",
+            create_route(Analysis::LeadLoudness),
+        )
+        .route(
             "/api/rhythm/project/{projectId}",
             create_route(Analysis::Rhythm),
         )
