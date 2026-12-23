@@ -20,6 +20,7 @@ import { routes } from '../../../app/router/routes.js';
 import { formatDuration } from '../../../common/formatDuration.js';
 import { useEnginePosition } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { chooseRecording } from '../loop/loopActions.js';
 import { useProjectStore } from '../store.js';
 import { getRecordingColumns, getRecordingLayout } from './recordingLayout.js';
 import { getRecordingNameFormId } from './recordingNameForm.js';
@@ -103,6 +104,19 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
     : undefined;
   const listRef = useRef<HTMLDivElement>(null);
   const keyboardKeeperRef = useRef<HTMLInputElement>(null);
+  const createRecording = () => {
+    keyboardKeeperRef.current?.focus();
+    created.mutate(undefined, {
+      onSuccess: (response) => {
+        setCreatingRecordingId(
+          response.recordings.find((recording) => recording.active)?.id,
+        );
+      },
+      onError: () => {
+        keyboardKeeperRef.current?.blur();
+      },
+    });
+  };
   const activeIndex = recordings.findIndex((recording) => recording.active);
 
   useLayoutEffect(() => {
@@ -257,18 +271,7 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
             startIcon={<AddRoundedIcon />}
             loading={created.isPending}
             onClick={() => {
-              keyboardKeeperRef.current?.focus();
-              created.mutate(undefined, {
-                onSuccess: (response) => {
-                  setCreatingRecordingId(
-                    response.recordings.find((recording) => recording.active)
-                      ?.id,
-                  );
-                },
-                onError: () => {
-                  keyboardKeeperRef.current?.blur();
-                },
-              });
+              chooseRecording(createRecording);
             }}
             sx={actionSx}
           >
