@@ -69,6 +69,8 @@ stays behind a change of the output
 of a device pair carries the rest of the delay, and a calibration taken on
 another basis moves onto the quantum when it is restored. Only the estimate of
 a pair with no calibration takes `outputLatency + baseLatency`, as a floor.
+A delay set by hand is kept as the clicks keep the one they find: it is the
+delay of the output, so the takes and the picture move by it together.
 A pair keeps a calibration for each route of its output: the latency the
 clock reads, within 30 ms, and whether the output plays through the device's
 own processing, which the native engine tells with each reading of its clock.

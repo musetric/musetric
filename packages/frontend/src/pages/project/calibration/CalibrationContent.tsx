@@ -10,7 +10,9 @@ import { type CalibrationPrompt } from '../store.js';
 import { CalibrationFigure } from './CalibrationFigure.js';
 import { CalibrationFrame } from './CalibrationFrame.js';
 import { CalibrationGauge } from './CalibrationGauge.js';
+import { CalibrationLegend } from './CalibrationLegend.js';
 import { CalibrationVolume } from './CalibrationVolume.js';
+import { CalibrationWaves } from './CalibrationWaves.js';
 import { TimingDetails } from './TimingDetails.js';
 import { useCalibrationFlow } from './useCalibrationFlow.js';
 import { useCalibrationMessage } from './useCalibrationMessage.js';
@@ -54,16 +56,26 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
         <CalibrationGauge
           phase={phase}
           figure={
-            <CalibrationFigure
-              spot={spot}
-              place={place}
-              animated={!measuring && phase !== 'done'}
-              label={texts.figure}
-            />
+            phase === 'done' ? (
+              <CalibrationWaves />
+            ) : (
+              <CalibrationFigure
+                spot={spot}
+                place={place}
+                animated={!measuring}
+                label={texts.figure}
+              />
+            )
           }
         />
       }
-      row={<CalibrationVolume phase={phase} />}
+      row={
+        phase === 'done' ? (
+          <CalibrationLegend />
+        ) : (
+          <CalibrationVolume phase={phase} />
+        )
+      }
       message={message}
       primary={primary}
       secondary={secondary}

@@ -88,12 +88,12 @@ export const TimingDetails: FC<TimingDetailsProps> = (props) => {
             min={minimumRecordingLatencyMs}
             max={maximumRecordingLatencyMs}
             step={10}
-            value={latencyMs}
+            value={outputLatencyMs}
             onChange={(_, value) => {
               if (Array.isArray(value)) {
                 return;
               }
-              engine.calibration.setManualLatencyMs(value);
+              engine.calibration.setOutputLatencyMs(value);
             }}
           />
         </Stack>

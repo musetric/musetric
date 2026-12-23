@@ -8,7 +8,11 @@ import { type FC, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { getLastJudgedClick } from './clicks.js';
-import { type CalibrationPhase } from './useCalibrationFlow.js';
+import { calibrationSuccessSeconds } from './successMotion.js';
+import {
+  type CalibrationFailure,
+  type CalibrationPhase,
+} from './useCalibrationFlow.js';
 
 const size = 200;
 const center = 100;
@@ -30,10 +34,75 @@ const drift = keyframes`
   }
 `;
 
-const wavePath = `M-40 0 q${wavePeriod / 4} -7 ${wavePeriod / 2} 0 ${Array.from(
-  { length: 8 },
-  () => `t${wavePeriod / 2} 0`,
-).join(' ')} V200 H-40 Z`;
+const close = keyframes`
+  0%, 78% {
+    opacity: 0;
+  }
+  92%, 100% {
+    opacity: 1;
+  }
+`;
+
+const spread = keyframes`
+  0%, 78% {
+    transform: none;
+    opacity: 0;
+  }
+  80% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.14);
+    opacity: 0;
+  }
+`;
+
+const shake = keyframes`
+  20% {
+    transform: translateX(-6px);
+  }
+  45% {
+    transform: translateX(5px);
+  }
+  70% {
+    transform: translateX(-3px);
+  }
+`;
+
+const toss = keyframes`
+  30% {
+    transform: translateY(-16px);
+  }
+  60% {
+    transform: translateY(9px);
+  }
+  100% {
+    transform: translateY(-6px);
+  }
+`;
+
+const getWavePath = (height: number) =>
+  `M-40 0 q${wavePeriod / 4} ${-height} ${wavePeriod / 2} 0 ${Array.from(
+    { length: 8 },
+    () => `t${wavePeriod / 2} 0`,
+  ).join(' ')} V200 H-40 Z`;
+
+type FailureLook = {
+  level: number;
+  color: 'warning' | 'error';
+  needed?: number;
+  restless?: boolean;
+};
+
+const failureLooks: Partial<Record<CalibrationPhase, FailureLook>> = {
+  silent: { level: 0.05, color: 'error' },
+  quiet: { level: 0.2, color: 'warning', needed: 0.42 },
+  noisy: { level: 0.62, color: 'warning', restless: true },
+  unsteady: { level: 0.3, color: 'warning' },
+} satisfies Partial<Record<CalibrationFailure, FailureLook>>;
+
+const toHeight = (level: number) =>
+  center + innerRadius - level * 2 * innerRadius;
 
 const toPoint = (degrees: number) => {
   const radians = (degrees * Math.PI) / 180;
@@ -56,6 +125,17 @@ const getClickColor = (theme: Theme, click: CalibrationClick) => {
     missed: theme.palette.error.main,
   };
   return colors[click];
+};
+
+const clickLines: Record<
+  CalibrationClick,
+  { strokeWidth: number; strokeDasharray?: string }
+> = {
+  pending: { strokeWidth: 8 },
+  clear: { strokeWidth: 8 },
+  faint: { strokeWidth: 3 },
+  stray: { strokeWidth: 3 },
+  missed: { strokeWidth: 5, strokeDasharray: '0 13' },
 };
 
 const pendingClicks: CalibrationClick[] = Array.from(
@@ -101,17 +181,8 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
   const shownClicks =
     phase === 'ask' || clicks.length === 0 ? pendingClicks : clicks;
   const judged = shownClicks.filter((click) => click !== 'pending').length;
-  const figureOpacities: Record<CalibrationPhase, number> = {
-    ask: 1,
-    measuring: 0.3,
-    done: 0,
-    noisy: 1,
-    quiet: 1,
-    unsteady: 1,
-    silent: 1,
-    failed: 1,
-  };
-  const liquidTop = center + innerRadius - level * 2 * innerRadius;
+  const failure = failureLooks[phase];
+  const failureColor = failure?.color ?? 'warning';
 
   return (
     <Box
@@ -126,6 +197,8 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
         maxHeight: 300,
         aspectRatio: '1',
         my: 'auto',
+        ...(failure && { animation: `${shake} 450ms ease-out` }),
+        '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
       }}
     >
       <Box
@@ -138,7 +211,7 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          opacity: figureOpacities[phase],
+          opacity: measuring ? 0.3 : 1,
           transition: 'opacity 300ms',
           '& > svg': { width: '100%', height: '100%' },
         })}
@@ -157,7 +230,6 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
           overflow: 'visible',
           '& .arc': {
             fill: 'none',
-            strokeWidth: 8,
             strokeLinecap: 'round',
             transition: 'stroke 250ms',
           },
@@ -169,8 +241,32 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
             animation: `${drift} 1.6s linear infinite`,
             transition: 'fill 250ms',
           },
+          '& .restless': {
+            animation: `${toss} 900ms ease-in-out infinite alternate`,
+          },
+          '& .restless .wave': { animationDuration: '500ms' },
+          '& .needed': {
+            fill: 'none',
+            stroke: alpha(theme.palette.text.primary, 0.7),
+            strokeWidth: 1.2,
+            strokeDasharray: '4 4',
+          },
+          '& .closed, & .spread': {
+            fill: 'none',
+            stroke: theme.palette.success.main,
+            strokeWidth: 8,
+            animation: `${close} ${calibrationSuccessSeconds}s linear both`,
+          },
+          '& .spread': {
+            strokeWidth: 3,
+            opacity: 0,
+            transformOrigin: 'center',
+            animationName: `${spread}`,
+          },
           '@media (prefers-reduced-motion: reduce)': {
-            '& .listening, & .wave': { animation: 'none' },
+            '& .listening, & .wave, & .restless, & .closed, & .spread': {
+              animation: 'none',
+            },
           },
         })}
       >
@@ -181,11 +277,11 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
         </defs>
         {measuring && (
           <g clipPath='url(#calibration-gauge-inner)'>
-            <g transform={`translate(0 ${liquidTop})`}>
+            <g transform={`translate(0 ${toHeight(level)})`}>
               <Box
                 component='path'
                 className='wave'
-                d={wavePath}
+                d={getWavePath(7)}
                 sx={(theme) => ({
                   fill: flash
                     ? alpha(getClickColor(theme, flash), 0.6)
@@ -193,6 +289,28 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
                 })}
               />
             </g>
+          </g>
+        )}
+        {failure && (
+          <g clipPath='url(#calibration-gauge-inner)'>
+            <g transform={`translate(0 ${toHeight(failure.level)})`}>
+              <g className={failure.restless ? 'restless' : undefined}>
+                <Box
+                  component='path'
+                  className='wave'
+                  d={getWavePath(failure.restless ? 13 : 7)}
+                  sx={(theme) => ({
+                    fill: alpha(theme.palette[failureColor].main, 0.32),
+                  })}
+                />
+              </g>
+            </g>
+            {failure.needed !== undefined && (
+              <path
+                className='needed'
+                d={`M${center - innerRadius} ${toHeight(failure.needed)}h${2 * innerRadius}`}
+              />
+            )}
           </g>
         )}
         {shownClicks.map((click, index) => (
@@ -205,27 +323,15 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
                 : 'arc'
             }
             d={getArcPath(index, shownClicks.length)}
+            {...clickLines[click]}
             sx={(theme) => ({ stroke: getClickColor(theme, click) })}
           />
         ))}
         {phase === 'done' && (
-          <Box
-            component='g'
-            sx={(theme) => ({
-              color: theme.palette.success.contrastText,
-              fill: theme.palette.success.main,
-            })}
-          >
-            <circle cx={center} cy={center} r={32} />
-            <path
-              d='M86 101 l9 9 l19 -21'
-              fill='none'
-              stroke='currentColor'
-              strokeWidth={5}
-              strokeLinecap='round'
-              strokeLinejoin='round'
-            />
-          </Box>
+          <>
+            <circle className='spread' cx={center} cy={center} r={arcRadius} />
+            <circle className='closed' cx={center} cy={center} r={arcRadius} />
+          </>
         )}
       </Box>
     </Box>
