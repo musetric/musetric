@@ -50,10 +50,10 @@ pub(crate) fn create(
             serve: Serve::Files,
             build: build_key,
         }),
-        ProcessingStep::VoiceRange => Some(BrowserAnalysis {
-            label: "Headless voice range analysis",
+        ProcessingStep::LeadPitch => Some(BrowserAnalysis {
+            label: "Headless lead pitch analysis",
             api: "musetricAiAnalyzeVoiceRange",
-            stored: Analysis::VoiceRange,
+            stored: Analysis::LeadPitch,
             sample_rate: VOICE_RANGE_SAMPLE_RATE,
             downmix: Downmix::Mean,
             require_shader_f16: false,

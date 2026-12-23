@@ -8,9 +8,9 @@ use crate::audio::MasterType;
 pub enum Analysis {
     Chords,
     Key,
+    LeadPitch,
     Rhythm,
     Subtitle,
-    VoiceRange,
 }
 
 impl Analysis {
@@ -19,9 +19,9 @@ impl Analysis {
         match self {
             Self::Chords => "Chords",
             Self::Key => "Key",
+            Self::LeadPitch => "LeadPitch",
             Self::Rhythm => "Rhythm",
             Self::Subtitle => "Subtitle",
-            Self::VoiceRange => "VoiceRange",
         }
     }
 }

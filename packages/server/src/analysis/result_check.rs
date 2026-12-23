@@ -108,7 +108,7 @@ pub(crate) fn check_result(
         Analysis::Key => read(result).and_then(|key| check_key(&key)),
         Analysis::Subtitle => read::<Vec<SubtitleSegment>>(result)
             .and_then(|segments| check_subtitles(&segments, duration)),
-        Analysis::VoiceRange => read(result).and_then(|range| check_voice_range(&range, duration)),
+        Analysis::LeadPitch => read(result).and_then(|range| check_voice_range(&range, duration)),
     };
     checked.map_err(|reason| format!("The {} result is invalid: {reason}", name(analysis)))
 }
@@ -119,7 +119,7 @@ const fn name(analysis: Analysis) -> &'static str {
         Analysis::Chords => "chords",
         Analysis::Key => "key",
         Analysis::Subtitle => "transcription",
-        Analysis::VoiceRange => "voice range",
+        Analysis::LeadPitch => "voice range",
     }
 }
 
