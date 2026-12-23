@@ -1,6 +1,7 @@
 import { type SpectrogramSource } from '@musetric/spectrogram';
 import {
   averageMetrics,
+  createPitchTracker,
   createSpectrogramProcessor,
   getGpuDevice,
   type SpectrogramProcessorMetrics,
@@ -14,6 +15,10 @@ import {
   type spectrogramDataChannel,
   spectrogramLeadKey,
 } from './protocol.cross.js';
+import {
+  createRecordingPitch,
+  trackedColumns,
+} from './recordingPitch.worker.js';
 import { createRecordingSource } from './recordingSource.worker.js';
 import { type RenderListener } from './renderHook.worker.js';
 import { createRetryWake } from './retryWake.worker.js';
@@ -85,6 +90,12 @@ export const createSpectrogramRuntime = async (
   const viewWindow = createViewWindowState();
   const viewJump = createViewJump();
   let holding = false;
+
+  const recordingPitch = createRecordingPitch({
+    createTracker: () =>
+      createPitchTracker({ device, columns: trackedColumns }),
+    requestPages: dataPort.methods.requestPages,
+  });
 
   const requestPages = () => {
     if (!lead) {
@@ -224,17 +235,24 @@ export const createSpectrogramRuntime = async (
       viewJump.forget();
       recording.clear();
       recording.setTakes(message);
+      recordingPitch.clear();
+      recordingPitch.setTakes(message);
       await render();
     },
     putPage: (message) => {
       const { key, index, samples, requestId } = message;
       const trackKey = key === spectrogramLeadKey ? 'lead' : 'recording';
+      const tracked =
+        trackKey === 'recording' &&
+        recordingPitch.put(key, index, samples, requestId);
       const range =
         trackKey === 'lead'
           ? lead?.pages.put(index, samples)
           : recording.put(key, index, samples, requestId);
       if (range) {
         processor.invalidateSamples([{ trackKey, ...range }]);
+      } else if (tracked) {
+        return;
       }
       if (!playing) {
         renderPaused();
@@ -242,6 +260,7 @@ export const createSpectrogramRuntime = async (
       }
     },
     pageFailed: (message) => {
+      recordingPitch.fail(message.key, message.index, message.requestId);
       if (recording.fail(message.key, message.index, message.requestId)) {
         retryWake.failed();
       }
@@ -251,11 +270,13 @@ export const createSpectrogramRuntime = async (
       lead = undefined;
       viewJump.forget();
       recording.clear();
+      recordingPitch.clear();
       setStatus('pending');
       await render();
     },
     setTakes: (message) => {
       recording.setTakes(message);
+      recordingPitch.setTakes(message);
       if (!playing) {
         renderPaused();
         retryWake.schedule();
@@ -346,6 +367,10 @@ export const createSpectrogramRuntime = async (
       if (!playing) {
         renderPaused();
       }
+    },
+    readRecordingPitch: async (message) => {
+      const line = mounted ? await recordingPitch.read(frameCount) : undefined;
+      port.methods.recordingPitchRead({ ...message, line });
     },
     setViewWindow: (message) => {
       const restore = viewWindow.set(message.window);
