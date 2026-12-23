@@ -1,28 +1,31 @@
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
-import { Slider, Stack, Typography } from '@mui/material';
-import { type FC } from 'react';
+import { Slider, Typography } from '@mui/material';
+import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { type CalibrationPhase } from './useCalibrationFlow.js';
 import { useOutputVolume } from './useOutputVolume.js';
 
 const loudEnoughVolume = 1 / 3;
 
 export type CalibrationVolumeProps = {
-  gutter: number;
+  phase: CalibrationPhase;
 };
 
 export const CalibrationVolume: FC<CalibrationVolumeProps> = (props) => {
+  const { phase } = props;
   const { t } = useTranslation();
   const { outputVolume, setVolume } = useOutputVolume();
+  const [turnedPhase, setTurnedPhase] = useState<CalibrationPhase>();
   if (!outputVolume) {
     return undefined;
   }
   const { volume, steps } = outputVolume;
   const low = volume < loudEnoughVolume;
+  if (!low && phase !== 'quiet' && phase !== turnedPhase) {
+    return undefined;
+  }
   return (
-    <Stack
-      direction='row'
-      sx={{ px: props.gutter, pt: 2, gap: 3, alignItems: 'center' }}
-    >
+    <>
       <VolumeUpIcon
         fontSize='small'
         sx={{ color: low ? 'warning.main' : 'text.secondary' }}
@@ -47,11 +50,12 @@ export const CalibrationVolume: FC<CalibrationVolumeProps> = (props) => {
           if (Array.isArray(value)) {
             return;
           }
+          setTurnedPhase(phase);
           setVolume(value / steps);
         }}
         sx={{
           flex: 1,
-          py: 3,
+          py: 4,
           '& .MuiSlider-mark': {
             width: 2,
             height: 12,
@@ -71,6 +75,6 @@ export const CalibrationVolume: FC<CalibrationVolumeProps> = (props) => {
           value: Math.round(volume * 100),
         })}
       </Typography>
-    </Stack>
+    </>
   );
 };
