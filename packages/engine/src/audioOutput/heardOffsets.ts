@@ -4,6 +4,8 @@ import { readClockOffset, readReportedOffsets } from './outputTimestamp.js';
 
 export const sampleWindow = 15;
 export const refillCount = 6;
+const seenWindow = 60;
+const clockStepSeconds = 0.002;
 export const timestampMoveSeconds = 0.005;
 const startupSampleSpacingMs = 3;
 export const startupSampleDelaysMs = Array.from(
@@ -27,7 +29,8 @@ export const isToldElsewhere = async (
 export type HeardOffsets = {
   push: (heard: Heard) => boolean;
   read: () => number;
-  jitter: () => number | undefined;
+  jitter: () => number;
+  fallsBehind: (contextOffset: number) => boolean;
   refills: () => boolean;
   setRefills: (refills: boolean) => void;
   clear: () => void;
@@ -35,6 +38,7 @@ export type HeardOffsets = {
 
 export const createHeardOffsets = (byTimestamp: boolean): HeardOffsets => {
   const offsets: number[] = [];
+  const seen: number[] = [];
   let refilling = false;
   let heardMs = 0;
   let settled = false;
@@ -47,13 +51,9 @@ export const createHeardOffsets = (byTimestamp: boolean): HeardOffsets => {
         offsets.length < refillCount ||
         isWithinSpread(offsets, offset, timestampMoveSeconds);
 
-  const jitter = () => {
-    if (byTimestamp) {
-      return 0;
-    }
-    return offsets.length < sampleWindow
-      ? undefined
-      : Math.max(...offsets) - Math.min(...offsets);
+  const clear = () => {
+    offsets.length = 0;
+    seen.length = 0;
   };
 
   return {
@@ -62,7 +62,7 @@ export const createHeardOffsets = (byTimestamp: boolean): HeardOffsets => {
         const offset = readClockOffset(heard);
         settled = isSettled(heard, offset);
         if (!settled && offsets.length > 0) {
-          offsets.length = 0;
+          clear();
           refilling = true;
         }
         pushWithin(offsets, offset, sampleWindow);
@@ -74,13 +74,23 @@ export const createHeardOffsets = (byTimestamp: boolean): HeardOffsets => {
       return settled && !refilling;
     },
     read: () => median(offsets),
-    jitter,
+    jitter: () =>
+      byTimestamp ? 0 : Math.max(...offsets) - Math.min(...offsets),
+    fallsBehind: (contextOffset) => {
+      if (byTimestamp) {
+        return true;
+      }
+      const least =
+        seen.length < sampleWindow
+          ? Number.NEGATIVE_INFINITY
+          : Math.min(...seen) - clockStepSeconds;
+      pushWithin(seen, Math.max(contextOffset, least), seenWindow);
+      return offsets.length >= sampleWindow && contextOffset < least;
+    },
     refills: () => refilling,
     setRefills: (refills) => {
       refilling = refills;
     },
-    clear: () => {
-      offsets.length = 0;
-    },
+    clear,
   };
 };

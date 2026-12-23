@@ -16,6 +16,7 @@ export const createFakeContext = (quantum = 0) => {
   let runStartMs = performance.now();
   let reportContextTime: ReportContextTime | undefined = undefined;
   let reporting = true;
+  let untoldMs = 0;
   let outputLatency = 0.05;
   let lateStateEvents = false;
   let callbackMs: number | undefined = undefined;
@@ -28,7 +29,7 @@ export const createFakeContext = (quantum = 0) => {
     }
     return standing
       ? standing.elapsed
-      : (performance.now() - runStartMs) / 1000;
+      : (performance.now() + untoldMs - runStartMs) / 1000;
   };
   const readRenderedTime = () => frozenTime + readElapsed();
   const readCurrentTime = () =>
@@ -120,6 +121,9 @@ export const createFakeContext = (quantum = 0) => {
     },
     tellOncePer: (ms: number) => {
       callbackMs = ms;
+    },
+    setUntold: (ms: number) => {
+      untoldMs = ms;
     },
     setReporting: (next: boolean) => {
       reporting = next;

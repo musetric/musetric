@@ -315,7 +315,12 @@ The audio thread's part lies in the player's core of
   WebKit the clock hears the sound one quantum behind `currentTime`. It
   allows for the spread of its recent offsets before it tells a gap, since
   a large buffer advances `currentTime` in large steps
-  ([#1869](https://github.com/musetric/musetric/issues/1869)).
+  ([#1869](https://github.com/musetric/musetric/issues/1869)). Those offsets
+  are sampled in step with the buffers and miss most of the spread, so a gap
+  must also lie more than 2 ms behind each of the last 60 readings: in WebKit
+  `performance.now()` goes in steps of 1 ms, and `performance.timeOrigin` can
+  move by 1 ms
+  ([#1987](https://github.com/musetric/musetric/issues/1987)).
   A native engine tells the place itself, in its
   clock's `stand`: where the sound was heard when the output last asked for
   frames. Both readers wait there the same way
