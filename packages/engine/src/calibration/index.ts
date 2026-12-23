@@ -294,12 +294,12 @@ export const createEngineCalibration = (
     },
     stopsAtBreak: async (sinceMs) => {
       const change = await devices.readOutputBreak(sinceMs);
-      const songAlone = store.get().take === 'none';
-      const stops = change === 'gone' || (change === 'hidden' && songAlone);
-      if (stops) {
+      const { take, session } = store.get();
+      const songAlone = take === 'none' || session === 'stopping';
+      if (change === 'gone') {
         refuseTakeOutput(store);
       }
-      return stops;
+      return change === 'gone' || (change === 'hidden' && songAlone);
     },
     calibrate: runCalibration,
     skip: () => {

@@ -11,6 +11,7 @@ import {
 import { type EngineAudioOutput } from '../../audioOutput/index.js';
 import { type EngineAudioSession } from '../../audioSession/engineAudioSession.js';
 import { createEngineCalibration } from '../../calibration/index.js';
+import { type EnginePlayer } from '../index.js';
 import { rate } from './player.fixtures.js';
 import { createSeam, flush } from './seam.fixtures.js';
 
@@ -222,6 +223,37 @@ describe('a command around the loss of an output that the browser names', () => 
     expect(stage.store.get().audioDevices).toEqual(speakersFirst);
     expect(stage.store.get().session).toBe('playing');
   });
+
+  it.each([
+    ['nothing', async () => Promise.resolve(), undefined],
+    ['a Play', async (player: EnginePlayer) => player.play(), undefined],
+    ['a Record', async (player: EnginePlayer) => player.record(1), 'stopped'],
+  ])(
+    'keeps a stopped take whole at a loss with its outputs hidden and drops %s that waited for it',
+    async (_waited, press, takeRefusal) => {
+      const finishTake = async (lost: boolean) => {
+        const stage = await open();
+        stage.list([]);
+        await flush();
+        await stage.record();
+        const stopping = stage.player.stop();
+        stage.microphone.open();
+        const pressed = press(stage.player);
+        const answered = lost ? stage.lose() : undefined;
+        await stopping;
+        const saved = stage.host.slice(0, 2);
+        const take = [stage.hostFrames(), stage.position.read(), saved];
+        await answered;
+        return { ...stage, pressed, take };
+      };
+      const whole = await finishTake(false);
+      const stage = await finishTake(true);
+      await stage.pressed;
+      expect(stage.take).toEqual(whole.take);
+      expect(stage.store.get().session).toBe('idle');
+      expect(stage.store.get().takeRefusal).toBe(takeRefusal);
+    },
+  );
 
   it('tells that a Record pressed before the loss was told is not recorded', async () => {
     const stage = await open();
