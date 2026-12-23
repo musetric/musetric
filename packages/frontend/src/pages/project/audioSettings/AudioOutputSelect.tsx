@@ -19,7 +19,7 @@ import {
   getRealAudioOutputDevices,
   resolveAudioOutputDevice,
 } from '@musetric/audio/recording';
-import { isRecording } from '@musetric/engine';
+import { getChosenOutputDeviceId, isRecording } from '@musetric/engine';
 import { type FC, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
@@ -39,13 +39,11 @@ export const AudioOutputSelect: FC = () => {
   const recording = useEngineStore(isRecording);
   const calibrating = useEngineStore((state) => state.calibrating);
   const audioDevices = useEngineStore((state) => state.audioDevices);
-  const audioOutputDeviceId = useEngineStore(
-    (state) => state.audioOutputDeviceId,
-  );
+  const chosenOutputDeviceId = useEngineStore(getChosenOutputDeviceId);
   const outputDevices = getRealAudioOutputDevices(audioDevices);
   const defaultOutputDevice = resolveAudioOutputDevice(audioDevices, {});
   const chosenOutputDevice = outputDevices.find(
-    (device) => device.deviceId === audioOutputDeviceId,
+    (device) => device.deviceId === chosenOutputDeviceId,
   );
   const outputSelectionSupported = engine.supports('outputChoice');
   const outputControlUnavailable =

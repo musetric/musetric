@@ -38,6 +38,7 @@ export const PlaybackRecordButton: FC = () => {
       ? getBeatsToFrom(frameIndex, state, engine.opened.sampleRate)
       : undefined,
   );
+  const waiting = useProjectStore((state) => state.takeWaiting);
   const calibrationNeeded = useEngineStore(getCalibrationNeeded);
   const recordingName = useEngineStore(
     (state) => getActiveRecording(state)?.name,
@@ -51,21 +52,21 @@ export const PlaybackRecordButton: FC = () => {
     setAudioSettingsOpen(true);
   });
 
+  const pressed = waiting || (looping ? phase !== undefined : recording);
   const getTitle = () => {
     if (preparing) {
       return t('pages.project.player.controls.preparingMicrophone');
     }
     if (looping) {
-      return phase
+      return pressed
         ? t('pages.project.loop.cancelTry')
         : t('pages.project.loop.recordTry');
     }
-    return recording
+    return pressed
       ? t('pages.project.player.controls.stopRecording')
       : t('pages.project.player.controls.record', { name: recordingName });
   };
   const title = getTitle();
-  const pressed = looping ? phase !== undefined : recording;
   const writing = recording && phase !== 'armed';
   const calibrationHint =
     calibrationNeeded && !pressed
@@ -121,7 +122,7 @@ export const PlaybackRecordButton: FC = () => {
           }}
         >
           <HoldRing holding={longPress.holding} />
-          {preparing && (
+          {(preparing || waiting) && (
             <CircularProgress
               size={40}
               thickness={3}

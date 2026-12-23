@@ -23,6 +23,7 @@ import { applyInputLatencyEstimate } from './estimate.js';
 import { clampRecordingLatencyFrameCount } from './limits.js';
 import { measureRecordingLatency } from './measurement.js';
 import { createCalibrationMeter } from './meter.js';
+import { createOutputChoice } from './outputChoice.js';
 import { watchCalibrationOutput } from './outputWatch.js';
 import {
   type CalibrationPreview,
@@ -122,10 +123,13 @@ export const createEngineCalibration = (
     restore(getRecordingLatencyDevicePairKey(inputDevice, outputDevice));
   };
 
+  const outputChoice = createOutputChoice({ store, audioOutput });
+
   const devices = createCalibrationDevices({
     store,
     audioOutput,
     audioSession,
+    resetOutput: outputChoice.reset,
     onDevicePairShown: restore,
     onDeviceLost: restore,
     onActiveDeviceChanged: (devicePairKey, outputChange) => {
@@ -263,28 +267,16 @@ export const createEngineCalibration = (
       restoreForCurrentDevices();
       await devices.refresh();
     },
-    selectOutputDevice: async (deviceId) => {
-      if (store.get().audioOutputDeviceId === deviceId) {
-        return;
-      }
-      store.update((draft) => {
-        draft.calibrationError = undefined;
-      });
-      await followOutputChange(store, getPlayer(), 'takenOver');
-      try {
-        await audioOutput.setDeviceId(deviceId);
-        store.update((draft) => {
-          draft.audioOutputDeviceId = deviceId;
-        });
-        restoreForCurrentDevices();
-        devices.followChoice();
-      } catch (error) {
-        console.error('Failed to select audio output', error);
-        store.update((draft) => {
-          draft.calibrationError = 'output';
-        });
-      }
-    },
+    selectOutputDevice: async (deviceId) =>
+      outputChoice.choose({
+        deviceId,
+        beforeSwitch: async () =>
+          followOutputChange(store, getPlayer(), 'takenOver'),
+        onSwitched: () => {
+          restoreForCurrentDevices();
+          devices.followChoice();
+        },
+      }),
     setManualLatencyMs: (latencyMs) => {
       const frameCount = clampRecordingLatencyFrameCount(
         Math.round((latencyMs / 1000) * sampleRate),

@@ -121,6 +121,8 @@ export type MonitoringState =
 export type RealtimeNotice =
   'unsteady' | 'lost' | 'restoring' | 'restored' | 'cut';
 
+export type AudioOutputChoice = { deviceId: string | undefined };
+
 export type EngineState = {
   statuses: EngineStatuses;
   realtimeDown: boolean;
@@ -142,6 +144,7 @@ export type EngineState = {
   tempoRatio: number;
   microphoneDeviceId?: string;
   audioOutputDeviceId?: string;
+  audioOutputChoice?: AudioOutputChoice;
   audioDevices: AudioDevice[];
   outputRunning: boolean;
   outputStanding: boolean;
@@ -258,6 +261,13 @@ export const getOutputDeviceId = (
   resolveAudioOutputDevice(state.audioDevices, {
     explicitDeviceId: state.audioOutputDeviceId,
   })?.deviceId;
+
+export const getChosenOutputDeviceId = (
+  state: Pick<EngineState, 'audioOutputChoice' | 'audioOutputDeviceId'>,
+): string | undefined =>
+  state.audioOutputChoice
+    ? state.audioOutputChoice.deviceId
+    : state.audioOutputDeviceId;
 
 export const getActiveRecording = (
   state: Pick<EngineState, 'recordings'>,
