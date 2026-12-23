@@ -98,6 +98,7 @@ export namespace insertTake {
     path: '/api/project/:projectId/recording/:recordingId/take',
     paramsSchema: recordingParamsSchema,
     requestSchema: z.object({
+      takeId: z.uuid(),
       startFrame: z.number(),
       tempo: z.number(),
       transpose: z.number(),
