@@ -237,6 +237,16 @@ const openLoop = async (engine: Engine, input: InputBridge['send']) => {
   await wait(playMs);
 };
 
+const standAtLoopStart = async (engine: Engine) => {
+  const { range } = engine.store.get();
+  if (!range) {
+    throw new Error('No loop is open');
+  }
+  await engine.player.stop();
+  engine.player.seek(range.fromFrame, 'player');
+  await wait(settleMs);
+};
+
 const scrollWaitMs = 20000;
 const scrollLeadSeconds = 0.05;
 
@@ -267,6 +277,9 @@ const play = async (
   }
   if (gesture.inLoop) {
     await openLoop(engine, input);
+  }
+  if (gesture.place === 'loopStart') {
+    await standAtLoopStart(engine);
   }
   const watch = watchGesture(hooks, gesture.place);
   try {
