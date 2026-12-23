@@ -1,137 +1,23 @@
 import { type AudioDevice } from '@musetric/audio/recording';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from 'vitest';
-import { type EngineAudioOutput } from '../../audioOutput/index.js';
-import { type EngineAudioSession } from '../../audioSession/engineAudioSession.js';
-import { createEngineCalibration } from '../../calibration/index.js';
+import { describe, expect, it } from 'vitest';
 import { type EnginePlayer } from '../index.js';
-import { rate } from './player.fixtures.js';
-import { createSeam, flush } from './seam.fixtures.js';
-
-const quantaOfSeconds = (seconds: number) => Math.round((seconds * rate) / 128);
-const listSettleMs = 300;
-const readLimitMs = 1000;
-
-// eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-const fake = <Type>(value: object): Type => value as Type;
-
-const output = (deviceId: string, groupId = deviceId): AudioDevice => ({
-  deviceId,
-  groupId,
-  kind: 'audiooutput',
-  label: deviceId,
-});
-
-const microphone: AudioDevice = {
-  ...output('microphone'),
-  kind: 'audioinput',
-};
-const headphones = [
-  microphone,
-  output('default', 'headphones'),
-  output('headphones'),
-  output('speakers'),
-];
-const speakersFirst = [
-  output('default', 'speakers'),
-  output('headphones'),
-  output('speakers'),
-];
-const headphonesGone = [output('default', 'speakers'), output('speakers')];
-const outputs = [output('headphones'), output('speakers'), output('usb')];
-const without = (...lost: string[]): AudioDevice[] => [
-  microphone,
-  output('default', lost.includes('headphones') ? 'speakers' : 'headphones'),
-  ...outputs.filter((device) => !lost.includes(device.deviceId)),
-];
-
-type Reset = () => Promise<void>;
-
-const open = async (decidesOutputChanges = false) => {
-  const seam = await createSeam();
-  onTestFinished(() => {
-    seam.close();
-  });
-  let read = async () => Promise.resolve(headphones);
-  let reset: Reset = async () => Promise.resolve();
-  const listeners = new Set<() => void>();
-  const calibration = createEngineCalibration({
-    engine: decidesOutputChanges ? 'native' : 'browser',
-    sampleRate: rate,
-    audioOutput: fake<EngineAudioOutput>({
-      supportsDeviceSelection: true,
-      decidesOutputChanges,
-      setDeviceId: async () => reset(),
-    }),
-    outputClock: seam.outputClock,
-    audioSession: fake<EngineAudioSession>({
-      enumerateDevices: async () => read(),
-      subscribeDevices: (listener: () => void) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      },
-    }),
-    store: seam.store,
-    getPlayer: () => seam.player,
-  });
-  await flush();
-  return {
-    ...seam,
-    chooseInput: calibration.selectInputDevice,
-    chooseOutput: calibration.selectOutputDevice,
-    lose: async () =>
-      seam.player.answerBreak(Date.now(), calibration.stopsAtBreak),
-    readDevices: (next: () => Promise<AudioDevice[]>) => {
-      read = next;
-    },
-    resetOutput: (next: Reset) => {
-      reset = next;
-    },
-    list: (devices: AudioDevice[]) => {
-      read = async () => Promise.resolve(devices);
-      for (const listener of listeners) {
-        listener();
-      }
-    },
-    pass: async (ms: number) => {
-      await vi.advanceTimersByTimeAsync(ms);
-      await seam.run(quantaOfSeconds(0.2));
-    },
-    record: async () => {
-      const recording = seam.player.record(1);
-      await flush();
-      seam.microphone.open();
-      await recording;
-      await seam.run(quantaOfSeconds(0.2));
-    },
-  };
-};
-
-type Stage = Awaited<ReturnType<typeof open>>;
+import {
+  fakeTimeAndStorage,
+  headphonesGone,
+  listSettleMs,
+  type LossStage,
+  openLossStage,
+  readLimitMs,
+  speakersFirst,
+  without,
+} from './lossStage.fixtures.js';
+import { flush } from './seam.fixtures.js';
 
 describe('a command around the loss of an output that the browser names', () => {
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    vi.stubGlobal('localStorage', {
-      getItem: () => undefined,
-      setItem: () => undefined,
-    });
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
+  fakeTimeAndStorage();
 
   it('begins the take of a Record held for the answer when the list comes while it arms', async () => {
-    const stage = await open();
+    const stage = await openLossStage();
     await stage.player.play();
     const late = Promise.withResolvers<AudioDevice[]>();
     stage.readDevices(async () => late.promise);
@@ -150,7 +36,7 @@ describe('a command around the loss of an output that the browser names', () => 
   });
 
   it('begins the take of a Record held for the answer when the reset of a chosen output is slow', async () => {
-    const stage = await open();
+    const stage = await openLossStage();
     await stage.chooseOutput('headphones');
     await stage.player.play();
     const slow = Promise.withResolvers<void>();
@@ -170,7 +56,7 @@ describe('a command around the loss of an output that the browser names', () => 
   });
 
   it('tells that the take is not recorded when the list that came late has not its microphone', async () => {
-    const stage = await open();
+    const stage = await openLossStage();
     await stage.chooseInput('microphone');
     await stage.player.play();
     const late = Promise.withResolvers<AudioDevice[]>();
@@ -196,7 +82,7 @@ describe('a command around the loss of an output that the browser names', () => 
   ])(
     'keeps a %s that waits for a take to finish when another output is chosen, the engine %s',
     async (command, engine, session) => {
-      const stage = await open(engine === 'native');
+      const stage = await openLossStage(engine === 'native');
       await stage.record();
       const stopping = stage.player.stop();
       stage.microphone.open();
@@ -213,7 +99,7 @@ describe('a command around the loss of an output that the browser names', () => 
   );
 
   it('keeps a Play that waits for a take to finish when another output takes over', async () => {
-    const stage = await open();
+    const stage = await openLossStage();
     await stage.record();
     const stopping = stage.player.stop();
     const playing = stage.player.play();
@@ -232,7 +118,7 @@ describe('a command around the loss of an output that the browser names', () => 
     'keeps a stopped take whole at a loss with its outputs hidden and drops %s that waited for it',
     async (_waited, press, takeRefusal) => {
       const finishTake = async (lost: boolean) => {
-        const stage = await open();
+        const stage = await openLossStage();
         stage.list([]);
         await flush();
         await stage.record();
@@ -256,7 +142,7 @@ describe('a command around the loss of an output that the browser names', () => 
   );
 
   it('tells that a Record pressed before the loss was told is not recorded', async () => {
-    const stage = await open();
+    const stage = await openLossStage();
     await stage.player.play();
     const stopping = stage.player.stop();
     const recording = stage.player.record(1);
@@ -271,7 +157,7 @@ describe('a command around the loss of an output that the browser names', () => 
   });
 
   it('keeps a Play pressed after the list told of the loss while the reset is slow', async () => {
-    const stage = await open();
+    const stage = await openLossStage();
     await stage.chooseOutput('headphones');
     await stage.player.play();
     const slow = Promise.withResolvers<void>();
@@ -291,7 +177,7 @@ describe('a command around the loss of an output that the browser names', () => 
   it.each([0, 100, 400])(
     'stops the song when the output chosen in it goes %d ms after the choice',
     async (afterMs) => {
-      const stage = await open();
+      const stage = await openLossStage();
       stage.list(without());
       await flush();
       await stage.player.play();
@@ -308,7 +194,7 @@ describe('a command around the loss of an output that the browser names', () => 
   );
 
   it('stops the song when the output chosen in it goes while the browser switches to it', async () => {
-    const stage = await open();
+    const stage = await openLossStage();
     stage.list(without());
     await flush();
     await stage.player.play();
@@ -327,13 +213,13 @@ describe('a command around the loss of an output that the browser names', () => 
   it.each([
     [
       'another output is chosen',
-      async (stage: Stage) => stage.chooseOutput('usb'),
+      async (stage: LossStage) => stage.chooseOutput('usb'),
       'headphones',
       'usb',
     ],
     [
       'two are chosen in a row',
-      async (stage: Stage) => {
+      async (stage: LossStage) => {
         const first = stage.chooseOutput('usb');
         await stage.chooseOutput('speakers');
         await first;
@@ -343,7 +229,7 @@ describe('a command around the loss of an output that the browser names', () => 
     ],
     [
       'the default is chosen again',
-      async (stage: Stage) => {
+      async (stage: LossStage) => {
         await stage.chooseOutput('usb');
         await stage.chooseOutput(undefined);
       },
@@ -352,7 +238,7 @@ describe('a command around the loss of an output that the browser names', () => 
     ],
     [
       'a choice fails',
-      async (stage: Stage) => {
+      async (stage: LossStage) => {
         stage.resetOutput(async () => Promise.reject(new Error('No output')));
         await stage.chooseOutput('usb');
       },
@@ -362,7 +248,7 @@ describe('a command around the loss of an output that the browser names', () => 
   ])(
     'follows only the output in use after %s',
     async (_after, choose, spare, used) => {
-      const stage = await open();
+      const stage = await openLossStage();
       stage.list(without());
       await flush();
       await stage.player.play();
@@ -379,7 +265,7 @@ describe('a command around the loss of an output that the browser names', () => 
   );
 
   it('begins a take after a choice with no wait for a list, and the next list leaves it', async () => {
-    const stage = await open();
+    const stage = await openLossStage();
     stage.readDevices(async () => new Promise(() => undefined));
     await stage.chooseOutput('speakers');
     await stage.record();

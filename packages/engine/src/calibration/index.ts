@@ -15,7 +15,6 @@ import {
   type EngineOutputVolume,
   getRecordingLatencyFrameCount,
   isPlaying,
-  isRecording,
 } from '../state.js';
 import { type CalibrationAudio } from './audio.js';
 import { createLatencyCorrection } from './correction.js';
@@ -40,8 +39,12 @@ const stopActivePlayback = async (
   }
 };
 
+const isTakeUnderWay = (state: EngineStoreState) =>
+  (state.take === 'arming' || state.take === 'recording') &&
+  state.session !== 'stopping';
+
 const refuseTakeOutput = (store: Store<EngineStoreState>) => {
-  if (isRecording(store.get())) {
+  if (isTakeUnderWay(store.get())) {
     store.update((draft) => {
       draft.takeRefusal = 'output';
     });
@@ -53,7 +56,7 @@ const followOutputChange = async (
   player: EnginePlayer,
   change: OutputChange,
 ) => {
-  if (change === 'takenOver' && !isRecording(store.get())) {
+  if (change === 'takenOver' && !isTakeUnderWay(store.get())) {
     return;
   }
   refuseTakeOutput(store);
