@@ -9,6 +9,7 @@ import { useEngineStore } from '../../../engine/useEngineStore.js';
 
 export type TimingStatus = {
   source: RecordingLatencySource;
+  seconds: string;
   text: string;
 };
 
@@ -18,14 +19,12 @@ export const useTimingStatus = (): TimingStatus => {
   const outputFrameCount = useEngineStore(getOutputLatencyFrameCount);
   const latencyFrameCount = useEngineStore(getRecordingLatencyFrameCount);
   const { sampleRate } = engine.opened;
+  const frameCount = source === 'manual' ? latencyFrameCount : outputFrameCount;
+  const seconds = (frameCount / sampleRate).toFixed(2);
   const texts: Record<RecordingLatencySource, string> = {
-    calibrated: t('pages.project.audioSettings.timing.calibrated', {
-      seconds: (outputFrameCount / sampleRate).toFixed(2),
-    }),
+    calibrated: t('pages.project.audioSettings.timing.calibrated', { seconds }),
     estimated: t('pages.project.audioSettings.timing.needed'),
-    manual: t('pages.project.audioSettings.timing.manual', {
-      value: Math.round((latencyFrameCount / sampleRate) * 1000),
-    }),
+    manual: t('pages.project.audioSettings.timing.manual', { seconds }),
   };
-  return { source, text: texts[source] };
+  return { source, seconds, text: texts[source] };
 };

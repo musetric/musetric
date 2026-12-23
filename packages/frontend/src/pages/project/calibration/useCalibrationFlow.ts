@@ -49,7 +49,6 @@ export type CalibrationAction = {
 
 export type CalibrationFlow = {
   phase: CalibrationPhase;
-  title: string;
   primary: CalibrationAction;
   secondary: CalibrationAction;
 };
@@ -138,18 +137,6 @@ export const useCalibrationFlow = (
     silent: { primary: retry, secondary: leave },
     failed: { primary: retry, secondary: leave },
   };
-  const titles: Record<CalibrationPhase, string> = {
-    ask: take
-      ? t('pages.project.calibration.title.take')
-      : t('pages.project.calibration.title.settings'),
-    measuring: t('pages.project.calibration.title.measuring'),
-    done: t('pages.project.calibration.title.done'),
-    noisy: t('pages.project.calibration.title.failed'),
-    quiet: t('pages.project.calibration.title.failed'),
-    unsteady: t('pages.project.calibration.title.failed'),
-    silent: t('pages.project.calibration.title.failed'),
-    failed: t('pages.project.calibration.title.failed'),
-  };
 
-  return { phase, title: titles[phase], ...actions[phase] };
+  return { phase, ...actions[phase] };
 };
