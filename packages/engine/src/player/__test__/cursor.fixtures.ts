@@ -34,6 +34,7 @@ export type CreateCursorStageOptions = StageOutput & {
 };
 
 export type DrawnCursor = { atMs: number; frameIndex: number };
+type ToldCard = { atMs: number; moves: boolean };
 
 export type CursorStage = {
   player: EnginePlayer;
@@ -41,7 +42,9 @@ export type CursorStage = {
   now: () => number;
   cursor: DrawnCursor[];
   spectrogram: DrawnCursor[];
+  card: ToldCard[];
   soundFrames: () => number;
+  heardStartsMs: number[];
   delayAnswers: (ms: number) => void;
   blockPage: (ms: number) => void;
   standOutput: (ms: number) => number;
@@ -54,16 +57,19 @@ export type CursorStage = {
 export const createCursorStage = async (
   options: CreateCursorStageOptions,
 ): Promise<CursorStage> => {
-  const { burstFrames } = options;
+  const { burstFrames, latencyFrames } = options;
   const frameCount = songSeconds * rate;
   const threads = createThreads();
   const cursor: DrawnCursor[] = [];
   const spectrogram: DrawnCursor[] = [];
+  const card: ToldCard[] = [];
+  const heardStartsMs: number[] = [];
   let animationCallbacks: FrameRequestCallback[] = [];
   let nextBurstMs = 0;
   let nextFrameMs = 0;
   let contextFrame = 0;
   let soundFrames = 0;
+  let sounded = false;
   let blockedUntilMs = 0;
 
   vi.spyOn(performance, 'now').mockImplementation(threads.now);
@@ -94,6 +100,12 @@ export const createCursorStage = async (
       (outputClock.read()?.renderAhead ?? 0) * rate;
     state.tempoRatio = options.tempo;
   });
+  store.subscribe(
+    (state) => isPlaying(state) && !state.outputStanding,
+    (moves) => {
+      card.push({ atMs: threads.now(), moves });
+    },
+  );
   const position = createEnginePosition();
   const seeks = createEngineSeeks();
   const spectrogramPlayhead = createPlayhead(rate);
@@ -126,6 +138,9 @@ export const createCursorStage = async (
       });
     },
     onSoundGap: (gap) => {
+      store.update((state) => {
+        state.outputStanding = gap.offsetAfter === undefined;
+      });
       threads.post('page', 'worker', () => {
         spectrogramPlayhead.followGap(gap);
       });
@@ -152,9 +167,16 @@ export const createCursorStage = async (
     for (let frames = 0; frames < burstFrames; frames += blockSize) {
       const output = [new Float32Array(blockSize), new Float32Array(blockSize)];
       engine.render(output);
-      if (output[0].some((sample) => sample !== 0)) {
+      const sounds = output[0].some((sample) => sample !== 0);
+      if (sounds) {
         soundFrames += blockSize;
       }
+      if (sounds && !sounded) {
+        heardStartsMs.push(
+          threads.now() + (frames + latencyFrames - burstFrames) / framesPerMs,
+        );
+      }
+      sounded = sounds;
       contextFrame += blockSize;
     }
   };
@@ -228,7 +250,9 @@ export const createCursorStage = async (
     now: threads.now,
     cursor,
     spectrogram,
+    card,
     soundFrames: () => soundFrames,
+    heardStartsMs,
     delayAnswers: threads.delayAnswers,
     blockPage: (ms) => {
       blockedUntilMs = threads.now() + ms;
