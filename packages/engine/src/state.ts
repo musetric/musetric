@@ -68,8 +68,6 @@ export type EngineRangePlay = {
   stopFrame?: number;
 };
 
-export type EngineLoopStage = 'range' | 'sing';
-
 export type EngineViewWindow = {
   startFrame: number;
   frameCount: number;
@@ -181,7 +179,6 @@ export type EngineState = {
   metronomeBeats: number[];
   metronomeDownbeats: number[];
   range?: EngineRange;
-  loopStage?: EngineLoopStage;
   loopTries: LoopTry[];
   loopSelectedTryId?: string;
   loopTryPhase?: LoopTryPhase;
@@ -349,6 +346,10 @@ export const isPlaying = (state: Pick<EngineState, 'transport'>): boolean =>
 
 export const isRecording = (state: Pick<EngineState, 'transport'>): boolean =>
   state.transport.recording;
+
+export const isLoopFixed = (
+  state: Pick<EngineState, 'loopTries' | 'loopTryPhase'>,
+): boolean => state.loopTries.length > 0 || state.loopTryPhase !== undefined;
 
 export const isMonitoring = (state: Pick<EngineState, 'monitoring'>): boolean =>
   state.monitoring.status === 'opening' ||

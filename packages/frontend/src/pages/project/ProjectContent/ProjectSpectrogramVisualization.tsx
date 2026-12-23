@@ -11,7 +11,6 @@ import {
 } from '../chords/ChordLane.js';
 import { ChordsToggleButton } from '../chords/ChordsToggleButton.js';
 import { LoopOverlay } from '../loop/LoopOverlay.js';
-import { LoopPictureControls } from '../loop/LoopPictureControls.js';
 import { RecordingPicker } from '../recording/RecordingPicker.js';
 import { SpectrogramCanvas } from '../spectrogram/SpectrogramCanvas.js';
 import { SpectrogramNoteScale } from '../spectrogram/SpectrogramNoteScale/index.js';
@@ -29,8 +28,6 @@ const chordLaneGap = 4;
 const noteNamesInset = 16;
 
 const recordingBandTop = `calc(50% + ${stackedLaneGap / 2}px)`;
-
-const loopControlsBottom = 64;
 
 export const ProjectSpectrogramVisualization: FC = () => {
   const { t } = useTranslation();
@@ -182,16 +179,6 @@ export const ProjectSpectrogramVisualization: FC = () => {
         }}
       >
         <ChordsToggleButton />
-      </Box>
-      <Box
-        sx={{
-          position: 'absolute',
-          right: 8,
-          bottom: loopControlsBottom,
-          zIndex: 2,
-        }}
-      >
-        <LoopPictureControls />
       </Box>
     </Box>
   );

@@ -1,6 +1,6 @@
 import { type api } from '@musetric/api';
 import { maxTransposeSemitones, minTransposeSemitones } from '@musetric/audio';
-import { type EngineState, isRecording } from '@musetric/engine';
+import { type EngineState, isLoopFixed, isRecording } from '@musetric/engine';
 import { findTopOverlay } from '../../../app/systemBack.js';
 import { engine } from '../../../engine/engine.js';
 import { togglePlayback } from '../buttons/playback.js';
@@ -17,7 +17,6 @@ import {
   leaveLoop,
   pickTry,
 } from '../loop/loopActions.js';
-import { useProjectStore } from '../store.js';
 
 const seekSeconds = 5;
 const digitPattern = /^(?:Digit|Numpad)(\d)$/;
@@ -63,17 +62,15 @@ const toggleLoop = (
   state: EngineState,
   subtitle: readonly api.subtitle.Segment[],
 ) => {
-  if (state.loopStage !== undefined) {
+  if (state.range) {
     leaveLoop();
-    return;
-  }
-  if (isLoopAvailable(state) && useProjectStore.getState().spectrogramOpen) {
+  } else if (isLoopAvailable(state)) {
     enterLoop(subtitle);
   }
 };
 
 const pressDigit = (state: EngineState, digit: number) => {
-  if (state.loopStage === 'sing') {
+  if (isLoopFixed(state)) {
     pickTry(digit === 0 ? undefined : digit);
     return;
   }
