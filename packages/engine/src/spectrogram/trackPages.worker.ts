@@ -2,7 +2,7 @@ import { type SpectrogramSource, visitSamples } from '@musetric/spectrogram';
 import { findPageIndex, pageEndFrame } from '../player/pageLayout.cross.js';
 import { type PlayerStemLayout } from '../player/protocol.cross.js';
 
-const staleRenderCount = 120;
+const staleSweeps = 120;
 const retryDelayMs = 2000;
 const immediateRetries = 1;
 
@@ -28,7 +28,10 @@ export type TrackPages = {
   sweep: () => void;
 };
 
-export const createTrackPages = (initial: PlayerStemLayout): TrackPages => {
+export const createTrackPages = (
+  initial: PlayerStemLayout,
+  keptSweeps = staleSweeps,
+): TrackPages => {
   let layout = initial;
   let pages: (Float32Array | undefined)[] = layout.pageStarts.map(
     () => undefined,
@@ -195,12 +198,12 @@ export const createTrackPages = (initial: PlayerStemLayout): TrackPages => {
     sweep: () => {
       render += 1;
       for (let index = 0; index < pages.length; index += 1) {
-        if (pages[index] && touched[index] < render - staleRenderCount) {
+        if (pages[index] && touched[index] < render - keptSweeps) {
           pages[index] = undefined;
         }
       }
       for (const [index, request] of requested) {
-        if (request.at < render - staleRenderCount) {
+        if (request.at < render - keptSweeps) {
           requested.delete(index);
         }
       }

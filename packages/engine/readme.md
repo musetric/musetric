@@ -101,6 +101,12 @@ its worker or worklet.
   `engine.seeks`, the transport through `isPlaying`, `isRecording`,
   `isTransportBusy` and `isBuffering`, and the rest of `EngineState` from
   `engine.store`, which the frontend can only read.
+- **The pitch of the recording**: `engine.spectrogram.readRecordingPitch`
+  gives the pitch the user sang every 10 ms of the song, in cents with A4 at
+  6900 and 0 where nobody sings, in the key and at the tempo of the song itself.
+  It is tracked only when asked for, and after a new take only where the
+  recording has changed. It gives nothing while a take is recorded, with the
+  picture closed, and when the recording changes meanwhile: ask again then.
 - **The engine itself**: `engine.opened` names the engine that answers, the
   rate of its frames and who holds the card of the system's player, `card`:
   the page, or the engine itself, as the native one does on macOS and iOS. There
