@@ -1,4 +1,4 @@
-import { alpha, Box, Stack, type Theme, Typography } from '@mui/material';
+import { alpha, Box, Stack, type Theme } from '@mui/material';
 import { keyframes } from '@mui/material/styles';
 import {
   type CalibrationClick,
@@ -74,7 +74,7 @@ const useClickFlash = (clicks: CalibrationClick[]) => {
     if (count <= previous || !last) {
       return undefined;
     }
-    setFlash(last.click);
+    setFlash(last);
     const timeout = window.setTimeout(() => {
       setFlash(undefined);
     }, flashMs);
@@ -118,7 +118,7 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
     <Stack sx={{ px: gutter, pt: 3, alignItems: 'center' }}>
       <Box
         role='progressbar'
-        aria-label={t('pages.project.calibration.measuring.label')}
+        aria-label={t('pages.project.calibration.listening.label')}
         aria-valuemin={0}
         aria-valuemax={shownClicks.length}
         aria-valuenow={judged}
@@ -224,34 +224,6 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
             </Box>
           )}
         </Box>
-        {measuring && (
-          <Stack
-            sx={{
-              position: 'absolute',
-              inset: 0,
-              alignItems: 'center',
-              justifyContent: 'center',
-              pointerEvents: 'none',
-            }}
-          >
-            <Typography
-              variant='h3'
-              component='span'
-              sx={{ fontWeight: 500, lineHeight: 1 }}
-            >
-              {clickIndex < 0
-                ? ''
-                : Math.min(shownClicks.length, clickIndex + 1)}
-            </Typography>
-            <Typography variant='body2' sx={{ color: 'text.secondary' }}>
-              {clickIndex < 0
-                ? ''
-                : t('pages.project.calibration.measuring.of', {
-                    total: shownClicks.length,
-                  })}
-            </Typography>
-          </Stack>
-        )}
       </Box>
     </Stack>
   );

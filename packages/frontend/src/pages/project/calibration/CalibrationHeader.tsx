@@ -7,6 +7,7 @@ import { alpha, Box, Chip, IconButton, Stack, Typography } from '@mui/material';
 import { type AudioOutputSourceKind } from '@musetric/audio/recording';
 import { type FC, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useTimingStatus } from '../audioSettings/useTimingStatus.js';
 
 const outputIconByKind: Record<AudioOutputSourceKind, ReactNode> = {
   bluetooth: <BluetoothIcon fontSize='small' />,
@@ -16,10 +17,8 @@ const outputIconByKind: Record<AudioOutputSourceKind, ReactNode> = {
 };
 
 export type CalibrationHeaderProps = {
-  title: string;
   kind: AudioOutputSourceKind;
   outputLabel: string;
-  calibrated: boolean;
   closeDisabled: boolean;
   sheet: boolean;
   details: ReactNode;
@@ -27,8 +26,10 @@ export type CalibrationHeaderProps = {
 };
 
 export const CalibrationHeader: FC<CalibrationHeaderProps> = (props) => {
-  const { title, kind, outputLabel, calibrated, closeDisabled, sheet } = props;
+  const { kind, outputLabel, closeDisabled, sheet } = props;
   const { t } = useTranslation();
+  const { source, seconds } = useTimingStatus();
+  const set = source !== 'estimated';
   const gutter = sheet ? 5 : 6;
   return (
     <>
@@ -43,7 +44,7 @@ export const CalibrationHeader: FC<CalibrationHeaderProps> = (props) => {
         }}
       >
         <Typography variant='h6' component='h2'>
-          {title}
+          {t('pages.project.audioSettings.timing.title')}
         </Typography>
         <IconButton
           aria-label={t('pages.project.calibration.close')}
@@ -70,12 +71,12 @@ export const CalibrationHeader: FC<CalibrationHeaderProps> = (props) => {
         <Chip
           size='small'
           label={
-            calibrated
-              ? t('pages.project.calibration.chip.done')
+            set
+              ? t('pages.project.calibration.chip.set', { seconds })
               : t('pages.project.calibration.chip.needed')
           }
           sx={(theme) => {
-            const color = calibrated
+            const color = set
               ? theme.palette.primary.main
               : theme.palette.warning.main;
             return { bgcolor: alpha(color, 0.18), color, fontWeight: 500 };
