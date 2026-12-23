@@ -41,7 +41,7 @@ pub(crate) fn create_router() -> Router<RouteState> {
         )
         .route(
             "/api/voice-range/project/{projectId}",
-            create_route(Analysis::VoiceRange),
+            create_route(Analysis::LeadPitch),
         )
 }
 

@@ -9,9 +9,9 @@ pub enum Analysis {
     Chords,
     Key,
     LeadLoudness,
+    LeadPitch,
     Rhythm,
     Subtitle,
-    VoiceRange,
 }
 
 impl Analysis {
@@ -21,9 +21,9 @@ impl Analysis {
             Self::Chords => "Chords",
             Self::Key => "Key",
             Self::LeadLoudness => "LeadLoudness",
+            Self::LeadPitch => "LeadPitch",
             Self::Rhythm => "Rhythm",
             Self::Subtitle => "Subtitle",
-            Self::VoiceRange => "VoiceRange",
         }
     }
 }

@@ -641,11 +641,7 @@ mod tests {
     fn count_pieces(database: &Path) -> i64 {
         open_database(database, &OpenOptions { foreign_keys: true })
             .expect("the database should open")
-            .query_row(
-                "SELECT COUNT(*) FROM RecordingPiece WHERE recordingId = 1",
-                [],
-                |row| row.get(0),
-            )
+            .query_row("SELECT COUNT(*) FROM RecordingPiece", [], |row| row.get(0))
             .expect("the pieces should be counted")
     }
 

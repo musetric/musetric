@@ -106,7 +106,7 @@ pub(crate) fn check_result(
         Analysis::LeadLoudness => Err("the host measures it itself".to_owned()),
         Analysis::Subtitle => read::<Vec<SubtitleSegment>>(result)
             .and_then(|segments| check_subtitles(&segments, duration)),
-        Analysis::VoiceRange => read(result).and_then(|range| check_voice_range(&range)),
+        Analysis::LeadPitch => read(result).and_then(|range| check_voice_range(&range)),
     };
     checked.map_err(|reason| format!("The {} result is invalid: {reason}", name(analysis)))
 }
@@ -118,7 +118,7 @@ const fn name(analysis: Analysis) -> &'static str {
         Analysis::Key => "key",
         Analysis::LeadLoudness => "lead loudness",
         Analysis::Subtitle => "transcription",
-        Analysis::VoiceRange => "voice range",
+        Analysis::LeadPitch => "voice range",
     }
 }
 

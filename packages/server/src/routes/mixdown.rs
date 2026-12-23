@@ -335,10 +335,10 @@ fn plan_takes(state: &RouteState, sounding: &Sounding) -> Result<Vec<MixdownTake
                 sample_rate,
                 song_start_frame: usize::try_from(piece.song_start_frame)
                     .map_err(Failure::failed)?,
-                tempo: piece.tempo,
-                transpose: i32::try_from(piece.transpose).map_err(Failure::failed)?,
-                octave: i32::try_from(piece.octave).map_err(Failure::failed)?,
-                gain_db: piece.gain_db,
+                tempo: piece.take.tempo,
+                transpose: i32::try_from(piece.take.transpose).map_err(Failure::failed)?,
+                octave: i32::try_from(piece.take.octave).map_err(Failure::failed)?,
+                gain_db: piece.take.gain_db,
             })
         })
         .collect()

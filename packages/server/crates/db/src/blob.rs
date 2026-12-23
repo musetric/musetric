@@ -9,14 +9,13 @@ const REFERENCED_BLOB_IDS: &str = "SELECT blobId FROM AudioMaster
      UNION ALL SELECT blobId FROM RecordingPiece
      UNION ALL SELECT blobId FROM RecordingRun
      UNION ALL SELECT playedBlobId AS blobId FROM RecordingRun
-     UNION ALL SELECT cleanedBlobId AS blobId FROM RecordingRun WHERE cleanedBlobId IS NOT NULL
-     UNION ALL SELECT voiceBlobId AS blobId FROM RecordingRun WHERE voiceBlobId IS NOT NULL
      UNION ALL SELECT blobId FROM Preview
      UNION ALL SELECT blobId FROM Subtitle
      UNION ALL SELECT blobId FROM Rhythm
      UNION ALL SELECT blobId FROM Key
      UNION ALL SELECT blobId FROM Chords
-     UNION ALL SELECT blobId FROM VoiceRange";
+     UNION ALL SELECT blobId FROM LeadPitch
+     UNION ALL SELECT blobId FROM LeadLoudness";
 
 #[must_use]
 pub fn blob_path(blobs_path: &Path, blob_id: &str) -> PathBuf {
