@@ -145,18 +145,18 @@ export const goToTime = (
   }
 };
 
-export const pickTry = (number: number | undefined) => {
-  const { loopTries } = engine.store.get();
-  if (isKeepingTry()) {
-    return;
-  }
-  if (number === undefined) {
-    engine.player.selectTry(undefined);
-    return;
-  }
+export const pickTry = async (number: number | undefined) => {
+  const { loopTries, loopSelectedTryId, loopTryPhase } = engine.store.get();
   const picked = loopTries.find((item) => item.number === number);
-  if (picked) {
-    engine.player.selectTry(picked.id);
+  if (isKeepingTry() || (number !== undefined && !picked)) {
+    return;
+  }
+  if (loopTryPhase) {
+    await engine.player.cancelTry();
+  }
+  engine.player.selectTry(picked?.id);
+  if (picked?.id === loopSelectedTryId) {
+    await engine.player.replayRange();
   }
 };
 
@@ -173,13 +173,16 @@ export const deleteChosenTry = () => {
 };
 
 export const keepChosenTry = async (projectId: number) => {
-  const { loopSelectedTryId } = engine.store.get();
+  const { loopSelectedTryId, loopTryPhase } = engine.store.get();
   if (loopSelectedTryId === undefined) {
     return;
   }
   const { loopLeaving, setLoopLeaving } = useProjectStore.getState();
   const next = loopLeaving?.next;
   setLoopLeaving({ phase: 'keeping', next });
+  if (loopTryPhase) {
+    await engine.player.cancelTry();
+  }
   if (await engine.player.insertTry(projectId, loopSelectedTryId)) {
     dropTries();
   } else {
