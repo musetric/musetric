@@ -9,7 +9,7 @@ import {
   toggleView,
   type ViewToggleTarget,
 } from '../buttons/viewToggle/viewToggle.js';
-import { pressRecord } from '../calibration/takeActions.js';
+import { pressRecord, type TakeSong } from '../calibration/takeActions.js';
 import {
   deleteChosenTry,
   enterLoop,
@@ -80,9 +80,7 @@ const pressDigit = (state: EngineState, digit: number) => {
   }
 };
 
-export type ProjectShortcutContext = {
-  projectId: number;
-  subtitle: readonly api.subtitle.Segment[];
+export type ProjectShortcutContext = TakeSong & {
   openList: () => void;
 };
 
@@ -119,7 +117,7 @@ const shortcutActions: Partial<Record<string, ShortcutAction>> = {
   KeyR: {
     repeats: false,
     run: (_state, context) => {
-      pressRecord(context.projectId);
+      pressRecord(context);
     },
   },
   BracketLeft: {

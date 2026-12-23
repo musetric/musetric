@@ -84,6 +84,11 @@ export type LoopTry = {
 
 export type LoopTryPhase = 'armed' | 'writing';
 
+export type LoopTryPlan = {
+  startFrame: number;
+  sungFrame: number;
+};
+
 export type FrequencyRange = {
   minFrequency: number;
   maxFrequency: number;

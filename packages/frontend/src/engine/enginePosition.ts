@@ -42,3 +42,15 @@ export const useEnginePosition = <Value>(
     () => select(selector),
     () => select(selector),
   );
+
+const selectClock = <Value>(selector: EnginePositionSelector<Value>): Value =>
+  selector(engine.position.readClock(), engine.store.get());
+
+export const useEngineClock = <Value>(
+  selector: EnginePositionSelector<Value>,
+): Value =>
+  useSyncExternalStore(
+    subscribeChange,
+    () => selectClock(selector),
+    () => selectClock(selector),
+  );

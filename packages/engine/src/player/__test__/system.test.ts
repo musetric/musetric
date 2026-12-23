@@ -1,6 +1,6 @@
 import { expect, it, onTestFinished } from 'vitest';
 import { isPlaying } from '../../state.js';
-import { rate } from './player.fixtures.js';
+import { rate, tryPlan } from './player.fixtures.js';
 import { createSeam, flush } from './seam.fixtures.js';
 
 type Ack = {
@@ -164,7 +164,7 @@ it('ends a try whose song the system paused before it started', async () => {
   seam.player.openLoop({ fromFrame: rate, toFrame: 3 * rate });
   await seam.run(6);
   await seam.refuseNextPlay();
-  await seam.arm(seam.player.recordTry(1));
+  await seam.arm(seam.player.recordTry(1, tryPlan));
   await seam.run(Math.round((5 * rate) / 128));
   expect(seam.refusals).toEqual(['stopped']);
   expect(seam.store.get().range).toBeDefined();
