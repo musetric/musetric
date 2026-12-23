@@ -23,6 +23,10 @@ const quantum = 128 / 48_000;
 const baseLatency = 0.02;
 const speakers = 0.0158;
 const headphones = 0.002;
+const pageFrameMs = 1000 / 60;
+const clockPhases = [0, 1, 2].flatMap((startMs) =>
+  [0, 0.3, 0.7, 0.9].map((untoldMs) => [startMs, untoldMs]),
+);
 
 const createWebKitContext = (
   readHeardTime = (renderedTime: number) => renderedTime - 0.001,
@@ -145,6 +149,54 @@ describe('engine output clock by the render quantum', () => {
       expectHeard(fakeContext, clock.read(), quantum);
     },
   );
+
+  it.each([
+    { name: 'whole milliseconds', originStepMs: 0 },
+    { name: 'a time origin that moves by 1 ms', originStepMs: 1 },
+  ])('tells no stand of an even output by a clock of $name', (clockCase) => {
+    const { timeOrigin } = performance;
+    const readOrigin = vi.spyOn(performance, 'timeOrigin', 'get');
+    const stands: string[] = [];
+    for (const [startMs, timerUntoldMs] of clockPhases) {
+      readOrigin.mockReturnValue(timeOrigin);
+      const fakeContext = createFakeContext(quantum);
+      vi.advanceTimersByTime(startMs);
+      const clock = createEngineOutputClock(fakeContext.context, 'quantum');
+      let playedMs = 0;
+      for (let frame = 1; frame <= 300; frame += 1) {
+        const frameMs = frame * pageFrameMs;
+        fakeContext.setUntold(timerUntoldMs);
+        vi.advanceTimersByTime(Math.floor(frameMs) - playedMs);
+        playedMs = Math.floor(frameMs);
+        fakeContext.setUntold(frameMs - playedMs);
+        if (frame === 200) {
+          readOrigin.mockReturnValue(timeOrigin + clockCase.originStepMs);
+        }
+        if (clock.readStand() !== undefined) {
+          stands.push(`${startMs} + ${timerUntoldMs} ms, frame ${frame}`);
+        }
+      }
+      vi.clearAllTimers();
+    }
+    expect(stands).toEqual([]);
+  });
+
+  it('tells a stand of an output of 128 frames a block within two frames of the page', () => {
+    for (let playedMs = 3000; playedMs < 3016; playedMs += 1) {
+      const fakeContext = createFakeContext(quantum);
+      const clock = createEngineOutputClock(fakeContext.context, 'quantum');
+      for (let passedMs = 0; passedMs < playedMs; passedMs += 16) {
+        vi.advanceTimersByTime(Math.min(16, playedMs - passedMs));
+        expect(clock.readStand()).toBeUndefined();
+      }
+      fakeContext.stand();
+      vi.advanceTimersByTime(16);
+      clock.readStand();
+      vi.advanceTimersByTime(16);
+      expect(clock.readStand()).toBe(fakeContext.context.currentTime);
+      vi.clearAllTimers();
+    }
+  });
 
   it('keeps every offset it publishes within 30 ms when currentTime moves by 85 ms', () => {
     const fakeContext = createFakeContext(4096 / 48_000);
