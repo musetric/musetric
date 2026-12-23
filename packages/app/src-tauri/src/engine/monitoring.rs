@@ -1,4 +1,7 @@
 #[cfg(feature = "measure")]
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[cfg(feature = "measure")]
 use musetric_native_engine::monitor::Loudness;
 use musetric_native_engine::monitoring::{
     Monitoring, MonitoringState, OpenedMonitoring, OutputKind, Refusal,
@@ -12,6 +15,9 @@ use crate::blocking::blocking;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 const MOST_DELAY_MS: f64 = 60.0;
 const FRAMES_PER_MS: f64 = 48.0;
+
+#[cfg(feature = "measure")]
+static HEADPHONES_SIMULATED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -224,6 +230,10 @@ pub(super) fn follow_outputs<R: Runtime>(app: &AppHandle<R>) {
     musetric_native_engine::follow_outputs(move |id| route::output_stays(&asked, id));
     let kinds = app.clone();
     musetric_native_engine::know_speakers(move |id| {
+        #[cfg(feature = "measure")]
+        if HEADPHONES_SIMULATED.load(Ordering::Acquire) {
+            return Some(false);
+        }
         route::output_kind(&kinds, &id.to_string()).map(|kind| kind == OutputKind::Speaker)
     });
 }
@@ -478,6 +488,13 @@ pub(super) fn simulate_monitoring_route<R: Runtime>(
     let simulated = kind
         .map(|name| output_kind_named(&name).ok_or(format!("{name} is no kind of output")))
         .transpose()?;
+    HEADPHONES_SIMULATED.store(
+        matches!(
+            simulated,
+            Some(OutputKind::Wired | OutputKind::Usb | OutputKind::UsbHeadset)
+        ),
+        Ordering::Release,
+    );
     app.state::<Engine>()
         .with(|native| native.monitoring().simulate_route(simulated))
 }
