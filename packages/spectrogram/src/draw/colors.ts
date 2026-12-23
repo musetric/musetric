@@ -1,4 +1,4 @@
-import { createResourceCell, parseHexColor } from '@musetric/utils';
+import { parseHexColor } from '@musetric/utils';
 import {
   stackedLaneGap,
   stackedLaneRadius,
@@ -17,6 +17,7 @@ const toVec4 = (hex: string): [number, number, number, number] => {
 };
 
 export const drawPositionByteOffset = 224;
+const colorsByteLength = 256;
 
 const noteGridStripeAmount = 0.12;
 const fundamentalLineMaskBoost = 1.18;
@@ -75,81 +76,89 @@ const areConfigsEqual = (
   );
 };
 
-export type StateColors = {
-  buffer: GPUBuffer;
+const toColorsData = (config: SpectrogramConfig): ArrayBuffer => {
+  const data = new ArrayBuffer(drawPositionByteOffset);
+  const f32 = new Float32Array(data);
+  const u32 = new Uint32Array(data);
+  const { colors, lanes, comparison } = config;
+  const frequencyMap = [
+    Math.log(config.minFrequency),
+    Math.log(config.maxFrequency) - Math.log(config.minFrequency),
+    0,
+    0,
+  ] as const;
+  const referenceLane = lanes[comparison.reference];
+  const targetLane = lanes[comparison.target];
+  const comparisonThresholds = [
+    comparison.matchThresholdCents,
+    comparison.closeThresholdCents,
+    comparison.missThresholdCents,
+    0,
+  ] as const;
+  const lineWidths = [
+    targetLane.lineWidthCents,
+    referenceLane.lineWidthCents,
+    stackedLineWidthPixels,
+    stackedLineOutlinePixels,
+  ] as const;
+  const overlayTuning = [
+    noteGridStripeAmount,
+    fundamentalLineMaskBoost,
+    maxSegmentSpanCents,
+    0,
+  ] as const;
+  const laneLayout = [stackedLaneGap, stackedLaneRadius, 0, 0] as const;
+  f32.set([
+    ...toVec4(colors.foreground),
+    ...toVec4(colors.background),
+    ...toVec4(colors.primary),
+    ...frequencyMap,
+    ...toVec4(colors.recordingMatch),
+    ...toVec4(colors.recordingClose),
+    ...toVec4(colors.recordingMiss),
+    ...toVec4(colors.recordingTimingMiss),
+    ...comparisonThresholds,
+    ...lineWidths,
+    ...overlayTuning,
+    ...laneLayout,
+  ]);
+  const isLayerDrawn = (key: TrackKey) =>
+    lanes[key].showSpectrogram &&
+    (config.expandedLane === 'none' || config.expandedLane === key);
+  u32[48] = isLayerDrawn(allTrackKeys[0]) ? 1 : 0;
+  u32[49] = isLayerDrawn(allTrackKeys[1]) ? 1 : 0;
+  u32[50] = referenceLane.showFundamental ? 1 : 0;
+  u32[51] = targetLane.showFundamental ? 1 : 0;
+  u32[52] = referenceLane.showNotes ? 1 : 0;
+  u32[53] = targetLane.showNotes ? 1 : 0;
+  return data;
 };
 
-export const createColorsCell = (device: GPUDevice) =>
-  createResourceCell({
-    create: (config: SpectrogramConfig): StateColors => {
-      const arrayBuffer = new ArrayBuffer(256);
-      const f32 = new Float32Array(arrayBuffer);
-      const u32 = new Uint32Array(arrayBuffer);
-      const { colors, lanes, comparison } = config;
-      const frequencyMap = [
-        Math.log(config.minFrequency),
-        Math.log(config.maxFrequency) - Math.log(config.minFrequency),
-        0,
-        0,
-      ] as const;
-      const referenceLane = lanes[comparison.reference];
-      const targetLane = lanes[comparison.target];
-      const comparisonThresholds = [
-        comparison.matchThresholdCents,
-        comparison.closeThresholdCents,
-        comparison.missThresholdCents,
-        0,
-      ] as const;
-      const lineWidths = [
-        targetLane.lineWidthCents,
-        referenceLane.lineWidthCents,
-        stackedLineWidthPixels,
-        stackedLineOutlinePixels,
-      ] as const;
-      const overlayTuning = [
-        noteGridStripeAmount,
-        fundamentalLineMaskBoost,
-        maxSegmentSpanCents,
-        0,
-      ] as const;
-      const laneLayout = [stackedLaneGap, stackedLaneRadius, 0, 0] as const;
-      f32.set([
-        ...toVec4(colors.foreground),
-        ...toVec4(colors.background),
-        ...toVec4(colors.primary),
-        ...frequencyMap,
-        ...toVec4(colors.recordingMatch),
-        ...toVec4(colors.recordingClose),
-        ...toVec4(colors.recordingMiss),
-        ...toVec4(colors.recordingTimingMiss),
-        ...comparisonThresholds,
-        ...lineWidths,
-        ...overlayTuning,
-        ...laneLayout,
-      ]);
-      const isLayerDrawn = (key: TrackKey) =>
-        lanes[key].showSpectrogram &&
-        (config.expandedLane === 'none' || config.expandedLane === key);
-      u32[48] = isLayerDrawn(allTrackKeys[0]) ? 1 : 0;
-      u32[49] = isLayerDrawn(allTrackKeys[1]) ? 1 : 0;
-      u32[50] = referenceLane.showFundamental ? 1 : 0;
-      u32[51] = targetLane.showFundamental ? 1 : 0;
-      u32[52] = referenceLane.showNotes ? 1 : 0;
-      u32[53] = targetLane.showNotes ? 1 : 0;
+export type StateColors = {
+  buffer: GPUBuffer;
+  write: (config: SpectrogramConfig) => void;
+  dispose: () => void;
+};
 
-      const buffer = device.createBuffer({
-        label: 'draw-colors-buffer',
-        size: arrayBuffer.byteLength,
-        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-      });
-      device.queue.writeBuffer(buffer, 0, arrayBuffer);
-
-      return {
-        buffer,
-      };
-    },
-    dispose: (state) => {
-      state.buffer.destroy();
-    },
-    equals: areConfigsEqual,
+export const createStateColors = (device: GPUDevice): StateColors => {
+  const buffer = device.createBuffer({
+    label: 'draw-colors-buffer',
+    size: colorsByteLength,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
+  let written: SpectrogramConfig | undefined = undefined;
+
+  return {
+    buffer,
+    write: (config) => {
+      if (written && areConfigsEqual(written, config)) {
+        return;
+      }
+      device.queue.writeBuffer(buffer, 0, toColorsData(config));
+      written = config;
+    },
+    dispose: () => {
+      buffer.destroy();
+    },
+  };
+};
