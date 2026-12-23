@@ -2,6 +2,7 @@ import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
 import PauseIcon from '@mui/icons-material/Pause';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import {
+  Button,
   Card,
   IconButton,
   LinearProgress,
@@ -13,8 +14,14 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../api/index.js';
-import { doneCount, runningStep, stepOrder } from './queue.js';
-import { stepTitles } from './stepTitles.js';
+import {
+  doneCount,
+  failedSteps,
+  runningStep,
+  songState,
+  stepOrder,
+} from './queue.js';
+import { failedTitle, stepTitles } from './stepTitles.js';
 
 const runningValue = (step: api.project.ProcessingStep): number | undefined => {
   const { unit, unitCount } = step;
@@ -36,11 +43,16 @@ export const ProcessingRow: FC<ProcessingRowProps> = (props) => {
   const pause = useMutation(
     endpoints.processing.pauseProject(queryClient, projectItem.id),
   );
+  const retry = useMutation(
+    endpoints.project.retry(queryClient, projectItem.id),
+  );
+  const state = songState(projectItem);
+  const failure = failedTitle(t, projectItem);
   const running = runningStep(projectItem);
   const progress = running && runningValue(running.step);
 
   return (
-    <Card sx={{ padding: 2, opacity: projectItem.paused ? 0.6 : 1 }}>
+    <Card sx={{ padding: 2, opacity: state === 'paused' ? 0.6 : 1 }}>
       <Stack direction='row' sx={{ alignItems: 'center', gap: 2 }}>
         {draggable && <DragIndicatorIcon sx={{ cursor: 'grab' }} />}
         <Stack sx={{ flexGrow: 1, gap: 0.5 }}>
@@ -53,20 +65,40 @@ export const ProcessingRow: FC<ProcessingRowProps> = (props) => {
                   total: stepOrder.length,
                 })}
           </Typography>
+          {failure !== undefined && (
+            <Typography variant='body2' color='error'>
+              {failure}
+            </Typography>
+          )}
         </Stack>
-        <IconButton
-          aria-label={
-            projectItem.paused
-              ? t('pages.processing.resumeProject')
-              : t('pages.processing.pauseProject')
-          }
-          disabled={pause.isPending}
-          onClick={() => {
-            pause.mutate({ paused: !projectItem.paused });
-          }}
-        >
-          {projectItem.paused ? <PlayArrowIcon /> : <PauseIcon />}
-        </IconButton>
+        {state === 'failed' ? (
+          <Button
+            size='small'
+            color='error'
+            loading={retry.isPending}
+            onClick={() => {
+              failedSteps(projectItem).forEach((step) => {
+                retry.mutate({ step });
+              });
+            }}
+          >
+            {t('pages.project.progress.retry')}
+          </Button>
+        ) : (
+          <IconButton
+            aria-label={
+              projectItem.paused
+                ? t('pages.processing.resumeProject')
+                : t('pages.processing.pauseProject')
+            }
+            disabled={pause.isPending}
+            onClick={() => {
+              pause.mutate({ paused: !projectItem.paused });
+            }}
+          >
+            {projectItem.paused ? <PlayArrowIcon /> : <PauseIcon />}
+          </IconButton>
+        )}
       </Stack>
       {progress !== undefined && (
         <LinearProgress
