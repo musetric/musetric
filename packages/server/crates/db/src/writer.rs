@@ -227,17 +227,6 @@ impl Writer {
         })
     }
 
-    pub fn set_stem_loudness(
-        &self,
-        project_id: i64,
-        measured: &StemLoudness,
-    ) -> Result<(), BoxedError> {
-        self.write(|transaction| {
-            write_stem_loudness(transaction, project_id, measured)?;
-            Ok(())
-        })
-    }
-
     pub fn set_step_status(&self, update: &StepUpdate) -> Result<bool, BoxedError> {
         self.write(|transaction| {
             let written = write_status(transaction, update)?;
