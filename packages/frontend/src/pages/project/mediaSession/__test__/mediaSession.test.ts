@@ -48,6 +48,7 @@ const setup = () => {
   let frame = 0;
   const listeners = new Set<() => void>();
   const updates = new Set<() => void>();
+  const seeks = new Set<() => void>();
   const store = {
     get: () => state,
     subscribe: (selector: (value: State) => unknown, listener: () => void) => {
@@ -63,20 +64,24 @@ const setup = () => {
       return () => listeners.delete(follow);
     },
   };
-  const emptySubscription = { subscribe: () => () => undefined };
+  const listenTo = (heard: Set<() => void>) => ({
+    subscribe: (listener: () => void) => {
+      heard.add(listener);
+      return () => heard.delete(listener);
+    },
+  });
   const stop = vi.fn();
   const play = vi.fn();
   holder.engine = {
     opened: { sampleRate: 48000 },
     store,
     player: { readHeardFrame: () => frame, stop, play },
-    seeks: emptySubscription,
-    position: {
-      subscribe: (listener: () => void) => {
-        updates.add(listener);
-        return () => updates.delete(listener);
-      },
-    },
+    seeks: listenTo(seeks),
+    position: listenTo(updates),
+  };
+  const move = (next: number) => {
+    frame = next;
+    for (const listener of updates) listener();
   };
   return {
     stop,
@@ -85,9 +90,11 @@ const setup = () => {
       state = { ...state, ...next };
       for (const listener of listeners) listener();
     },
-    move: (next: number) => {
+    move,
+    seek: (next: number) => {
+      move(frame);
       frame = next;
-      for (const listener of updates) listener();
+      for (const listener of seeks) listener();
     },
   };
 };
@@ -97,7 +104,59 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const transport = { recording: false, buffering: false };
+const playing = { ...transport, playing: true, busy: true };
+const stopped = { ...transport, playing: false, busy: false };
+
 describe('the media card during an output stand', () => {
+  it.each([
+    ['a dip of the heard place', 'move', 47_712, [1000, 1010]],
+    ['a short seek back', 'seek', 43_200, [1000, 900, 1010]],
+    ['the jump of a loop', 'move', 0, [1000, 0, 1010]],
+  ] as const)('is told the right places at %s', (_name, step, to, places) => {
+    vi.stubGlobal('window', new EventTarget());
+    const s = setup();
+    const told: number[] = [];
+    const clear = subscribeMediaSession(
+      {
+        update: (state) => {
+          told.push(state.positionMs);
+        },
+        clear: () => undefined,
+      },
+      'test',
+      undefined,
+    );
+    s.change({ transport: playing });
+    s.move(48_000);
+    told.length = 0;
+    s.change({ outputStanding: true });
+    s[step](to);
+    s.move(48_480);
+    expect(told).toEqual(places);
+    clear();
+  });
+
+  it('is told an earlier place once the song stopped', () => {
+    vi.stubGlobal('window', new EventTarget());
+    const s = setup();
+    const update = vi.fn();
+    const clear = subscribeMediaSession(
+      { update, clear: () => undefined },
+      'test',
+      undefined,
+    );
+    s.change({ transport: playing });
+    s.move(48_000);
+    s.change({ outputStanding: true });
+    s.change({ transport: stopped });
+    s.move(47_712);
+    expect(update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ positionMs: 994 }),
+    );
+    clear();
+  });
+
   it('holds the card and keeps the silent element playing until output resumes', () => {
     const page = new EventTarget();
     const audioEvents = new EventTarget();
