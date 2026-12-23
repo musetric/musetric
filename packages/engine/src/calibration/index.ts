@@ -176,6 +176,7 @@ export const createEngineCalibration = (
       );
       draft.calibrationClickIndex = -1;
       draft.calibrationLevel = 0;
+      draft.calibrationHeard = [];
       draft.calibrationError = undefined;
     });
     const meter = createCalibrationMeter(store);
