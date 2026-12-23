@@ -1,6 +1,8 @@
 use std::{collections::HashMap, io, path::Path, sync::Arc};
 
-use musetric_db::{BoxedError, Recording, RecordingAudio, RecordingPiece, RecordingRun, blob_path};
+use musetric_db::{
+    BoxedError, Recording, RecordingAudio, RecordingPiece, RecordingRun, RecordingTake, blob_path,
+};
 use musetric_dsp::{mix::decibels_to_gain, peaks::WAVE_PEAK_COUNT};
 use tokio::fs::{
     create_dir_all, metadata, read as read_file, rename, try_exists, write as write_file,
@@ -13,7 +15,7 @@ use crate::{
         area::StorageFault,
         beside::keep_runs,
         cross::{PcmCache, cross_runs, end_at_tap, overlaps},
-        manifest::{RunTap, TakeManifest, unsaved_recordings, write_manifest},
+        manifest::{RunTap, TakeManifest, unsaved_recordings},
         plan::{PlannedPiece, lay_pieces},
     },
     storage::{Storage, read_database},
@@ -42,6 +44,17 @@ impl TakeFormat {
             && self.tempo.is_finite()
             && self.tempo > 0.0
             && self.gain_db.is_finite()
+    }
+
+    pub(crate) fn take(self, id: String) -> RecordingTake {
+        RecordingTake {
+            id,
+            tempo: self.tempo,
+            transpose: self.transpose,
+            octave: self.octave,
+            gain_db: self.gain_db,
+            song_reaches_microphone: self.song_reaches_microphone,
+        }
     }
 }
 
@@ -222,7 +235,7 @@ async fn present_pieces(
 )]
 fn song_span(frame_count: usize, piece: &RecordingPiece) -> (usize, usize) {
     let start = piece.song_start_frame as f64;
-    let end = start + piece.frame_count as f64 * piece.tempo;
+    let end = start + piece.frame_count as f64 * piece.take.tempo;
     let first = start.max(0.0).ceil() as usize;
     let last = end.min(frame_count as f64).ceil().max(0.0) as usize;
     (first, last)
@@ -237,8 +250,8 @@ fn song_span(frame_count: usize, piece: &RecordingPiece) -> (usize, usize) {
 )]
 fn place(samples: &mut [f32], piece: &RecordingPiece, source: &[i16]) {
     let (first, last) = song_span(samples.len(), piece);
-    let gain = decibels_to_gain(piece.gain_db);
-    if piece.tempo == 1.0 {
+    let gain = decibels_to_gain(piece.take.gain_db);
+    if piece.take.tempo == 1.0 {
         let skip =
             usize::try_from(piece.song_start_frame.min(0).unsigned_abs()).unwrap_or(usize::MAX);
         let count = last
@@ -256,7 +269,7 @@ fn place(samples: &mut [f32], piece: &RecordingPiece, source: &[i16]) {
     }
     let start = piece.song_start_frame as f64;
     for (offset, sample) in samples.iter_mut().enumerate().take(last).skip(first) {
-        let recorded = ((offset as f64 - start) / piece.tempo).round() as usize;
+        let recorded = ((offset as f64 - start) / piece.take.tempo).round() as usize;
         if let Some(value) = source.get(recorded) {
             *sample = sample_value(*value, gain);
         }
@@ -539,9 +552,6 @@ fn keep_beside(
             piece: run.clone(),
             played_blob_id: song.blob_id().to_owned(),
             cleaned: false,
-            cleaned_blob_id: None,
-            voice_blob_id: None,
-            voice_shown: false,
         });
         blobs.push(song);
     }
@@ -615,14 +625,10 @@ async fn assemble_take(
             blob
         };
         pieces.push(RecordingPiece {
+            take: plan.take.clone(),
             blob_id: blob.blob_id().to_owned(),
             song_start_frame: plan.song_start_frame,
             frame_count: plan.frame_count,
-            tempo: plan.tempo,
-            transpose: plan.transpose,
-            octave: plan.octave,
-            gain_db: plan.gain_db,
-            song_reaches_microphone: plan.song_reaches_microphone,
         });
         blobs.push(blob);
     }
@@ -691,7 +697,7 @@ fn snapshot(
         .map_err(|_| Failure::Unavailable)?;
     let mut pieces = Vec::with_capacity(plans.len());
     let mut previous_end = 0_f64;
-    let tempo = plans[0].tempo;
+    let tempo = plans[0].take.tempo;
     if !tempo.is_finite() || tempo <= 0.0 {
         return Err(Failure::Unavailable);
     }
@@ -699,7 +705,10 @@ fn snapshot(
     let rate = f64::from(u32::try_from(sample_rate).map_err(|_| Failure::Unavailable)?);
     let maximum = f64::from(u32::try_from(MAX_FRAMES).map_err(|_| Failure::Unavailable)?);
     for plan in plans {
-        if plan.frame_count <= 0 || !plan.tempo.is_finite() || (plan.tempo - tempo).abs() > 1e-9 {
+        if plan.frame_count <= 0
+            || !plan.take.tempo.is_finite()
+            || (plan.take.tempo - tempo).abs() > 1e-9
+        {
             return Err(Failure::Unavailable);
         }
         let start = exact_frame(plan.song_start_frame).ok_or(Failure::Unavailable)?;
@@ -734,7 +743,7 @@ fn snapshot(
         pieces.push(SnapshotPiece {
             first_frame: plan.song_start_frame,
             frame_count: plan.frame_count,
-            tempo: plan.tempo,
+            tempo: plan.take.tempo,
         });
     }
     Ok(Snapshot {
@@ -818,14 +827,10 @@ async fn store_take(
             blob_id
         };
         next.push(RecordingPiece {
+            take: plan.take.clone(),
             blob_id,
             song_start_frame: plan.song_start_frame,
             frame_count: plan.frame_count,
-            tempo: plan.tempo,
-            transpose: plan.transpose,
-            octave: plan.octave,
-            gain_db: plan.gain_db,
-            song_reaches_microphone: plan.song_reaches_microphone,
         });
     }
     #[cfg(feature = "measure")]
@@ -844,14 +849,6 @@ async fn store_take(
     .await?;
     #[cfg(feature = "measure")]
     let snapshot = assembled.snapshot;
-    if let Some(mut published) = manifest {
-        published.published = assembled
-            .pieces
-            .iter()
-            .map(|piece| piece.blob_id.clone())
-            .collect();
-        write_manifest(area, &published).await?;
-    }
     let mut runs = keep_runs(kept_runs, &next);
     runs.extend(assembled.runs);
     next.extend(assembled.pieces);
@@ -877,11 +874,21 @@ async fn store_take(
 
 #[cfg(all(test, feature = "measure"))]
 mod measure_snapshot_tests {
+    use musetric_db::RecordingTake;
+
     use super::{PcmCache, PlannedPiece, exact_frame, snapshot};
     use crate::{measure_take::SnapshotFailure, recording::plan::SourceRange};
 
     fn piece(blob: &str, start: i64, frames: i64, tempo: f64) -> PlannedPiece {
         PlannedPiece {
+            take: RecordingTake {
+                id: "take".to_owned(),
+                tempo,
+                transpose: 0,
+                octave: 0,
+                gain_db: 0.0,
+                song_reaches_microphone: true,
+            },
             sources: vec![SourceRange {
                 blob_id: blob.to_owned(),
                 start_frame: 0,
@@ -889,11 +896,6 @@ mod measure_snapshot_tests {
             }],
             song_start_frame: start,
             frame_count: frames,
-            tempo,
-            transpose: 0,
-            octave: 0,
-            gain_db: 0.0,
-            song_reaches_microphone: true,
         }
     }
 
@@ -951,7 +953,7 @@ mod measure_snapshot_tests {
 
 #[cfg(test)]
 mod tests {
-    use musetric_db::RecordingPiece;
+    use musetric_db::{RecordingPiece, RecordingTake};
 
     use musetric_dsp::peaks::WAVE_PEAK_COUNT;
 
@@ -959,14 +961,17 @@ mod tests {
 
     fn piece(blob_id: &str, song_start_frame: i64, frame_count: i64, tempo: f64) -> RecordingPiece {
         RecordingPiece {
+            take: RecordingTake {
+                id: "take".to_owned(),
+                tempo,
+                transpose: 0,
+                octave: 0,
+                gain_db: 0.0,
+                song_reaches_microphone: false,
+            },
             blob_id: blob_id.to_owned(),
             song_start_frame,
             frame_count,
-            tempo,
-            transpose: 0,
-            octave: 0,
-            gain_db: 0.0,
-            song_reaches_microphone: false,
         }
     }
 

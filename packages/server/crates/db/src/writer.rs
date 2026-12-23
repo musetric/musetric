@@ -15,7 +15,7 @@ use crate::{
     recording::{
         RecordingAudio, RecordingOutcome, RecordingPiece, RecordingRun, delete_recording,
         insert_recording, write_active_recording, write_recording_audio, write_recording_name,
-        write_recording_pieces, write_recording_runs, write_speaker_path,
+        write_recording_pieces, write_speaker_path,
     },
 };
 
@@ -180,8 +180,7 @@ impl Writer {
         speaker_path: Option<&str>,
     ) -> Result<(), BoxedError> {
         self.write(|transaction| {
-            write_recording_pieces(transaction, recording_id, pieces)?;
-            write_recording_runs(transaction, recording_id, runs)?;
+            write_recording_pieces(transaction, recording_id, pieces, runs)?;
             match speaker_path {
                 Some(blob_id) => write_speaker_path(transaction, recording_id, blob_id),
                 None => Ok(()),

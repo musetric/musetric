@@ -6,7 +6,7 @@ use std::{
 
 use crate::{
     MIGRATIONS, Migration, MigrationFailure, MigrationReport, OpenOptions, RecordingPiece,
-    RecordingRun, create_backup_name, init_database, open_database, open_readonly,
+    RecordingRun, RecordingTake, create_backup_name, init_database, open_database, open_readonly,
     read_schema_version, run_migrations,
 };
 use rusqlite::Connection;
@@ -276,45 +276,6 @@ fn rejects_a_step_that_leaves_a_dangling_foreign_key() {
     assert_eq!(orphan, None);
 }
 
-const PIECE_BEFORE_ITS_GAIN: &str = "
-  INSERT INTO Project (name, sampleRate, frameCount) VALUES ('song', 44100, 100);
-  INSERT INTO Recording (projectId, name, active) VALUES (1, 'Recording 1', 1);
-  INSERT INTO RecordingPiece
-    (recordingId, blobId, layer, songStartFrame, frameCount, tempo, transpose, octave)
-    VALUES (1, 'sung', 'base', 10, 90, 0.5, 2, -1);
-";
-
-#[test]
-fn reads_a_piece_kept_before_pieces_had_a_gain_or_a_route_at_zero_decibels_and_without_the_song() {
-    let workspace = Workspace::new();
-    let path = workspace.database_path();
-    migrate(&workspace, &MIGRATIONS[..1]).unwrap();
-    open_database(&path, &OpenOptions { foreign_keys: true })
-        .unwrap()
-        .execute_batch(PIECE_BEFORE_ITS_GAIN)
-        .unwrap();
-
-    migrate(&workspace, MIGRATIONS).unwrap();
-
-    let pieces = crate::Reader::open(&path)
-        .unwrap()
-        .recording_pieces(1)
-        .unwrap();
-    assert_eq!(
-        pieces,
-        [RecordingPiece {
-            blob_id: "sung".to_owned(),
-            song_start_frame: 10,
-            frame_count: 90,
-            tempo: 0.5,
-            transpose: 2,
-            octave: -1,
-            gain_db: 0.0,
-            song_reaches_microphone: false,
-        }]
-    );
-}
-
 #[test]
 fn keeps_the_runs_sung_on_the_speaker_and_their_path_with_the_pieces_and_drops_them_with_the_recording()
  {
@@ -330,22 +291,22 @@ fn keeps_the_runs_sung_on_the_speaker_and_their_path_with_the_pieces_and_drops_t
         )
         .unwrap();
     let piece = |blob_id: &str| RecordingPiece {
+        take: RecordingTake {
+            id: "take".to_owned(),
+            tempo: 0.8,
+            transpose: -2,
+            octave: 1,
+            gain_db: 12.0,
+            song_reaches_microphone: true,
+        },
         blob_id: blob_id.to_owned(),
         song_start_frame: 4_800,
         frame_count: 96_000,
-        tempo: 0.8,
-        transpose: -2,
-        octave: 1,
-        gain_db: 12.0,
-        song_reaches_microphone: true,
     };
     let run = RecordingRun {
         piece: piece("sung"),
         played_blob_id: "played".to_owned(),
         cleaned: false,
-        cleaned_blob_id: None,
-        voice_blob_id: None,
-        voice_shown: false,
     };
 
     let writer = crate::Writer::open(&path).unwrap();
@@ -364,9 +325,6 @@ fn keeps_the_runs_sung_on_the_speaker_and_their_path_with_the_pieces_and_drops_t
 
     let cleaned = RecordingRun {
         cleaned: true,
-        cleaned_blob_id: Some("cleaned".to_owned()),
-        voice_blob_id: Some("voice".to_owned()),
-        voice_shown: true,
         ..run
     };
     assert_eq!(reader.speaker_path(1).unwrap(), None);
@@ -381,102 +339,18 @@ fn keeps_the_runs_sung_on_the_speaker_and_their_path_with_the_pieces_and_drops_t
     assert_eq!(reader.uncleaned_recordings().unwrap(), []);
     let mut kept = reader.referenced_blob_ids().unwrap();
     kept.sort();
-    assert_eq!(
-        kept,
-        ["clean", "cleaned", "path", "played", "sung", "voice"]
-    );
+    assert_eq!(kept, ["clean", "path", "played", "sung"]);
     assert_eq!(reader.speaker_path(1).unwrap().as_deref(), Some("path"));
     writer
         .replace_cleaned_pieces(1, (&[piece("clean")], &[]), None)
         .unwrap();
     assert_eq!(reader.speaker_path(1).unwrap().as_deref(), Some("path"));
 
+    assert_eq!(reader.take_owner("take").unwrap(), Some(1));
+
     writer.remove_recording(1, 1).unwrap();
     assert_eq!(reader.recording_runs(1).unwrap(), []);
-}
-
-const TAKES_IN_LAYERS: &str = "
-  INSERT INTO Project (name, sampleRate, frameCount) VALUES ('song', 48000, 960000);
-  INSERT INTO Recording (projectId, name, active, waveBlobId, sampleRate, frameCount, freshApplied)
-    VALUES (1, 'Kept', 1, 'kept-wave', 48000, 960000, 1),
-      (1, 'Undone', 0, 'undone-wave', 48000, 960000, 0);
-  INSERT INTO RecordingPiece
-    (recordingId, blobId, layer, songStartFrame, frameCount, tempo, transpose, octave, gainDb,
-     songReachesMicrophone)
-    VALUES (1, 'kept-later', 'fresh', 100, 50, 1.0, 0, 0, 12.0, 1),
-      (1, 'kept-second', 'base', 400, 200, 1.0, 0, 0, 0.0, 0),
-      (1, 'kept-first', 'base', 0, 300, 1.0, 0, 0, 0.0, 0),
-      (2, 'undone-later', 'fresh', 100, 50, 0.8, 2, -1, 6.0, 1),
-      (2, 'undone-first', 'base', 0, 300, 1.0, 0, 0, 0.0, 0);
-  INSERT INTO RecordingRun
-    (recordingId, blobId, playedBlobId, layer, songStartFrame, frameCount, tempo, transpose,
-     octave, gainDb, cleaned)
-    VALUES (2, 'undone-first-run', 'undone-first-played', 'base', 0, 300, 1.0, 0, 0, 0.0, 1),
-      (2, 'undone-later-run', 'undone-later-played', 'fresh', 100, 50, 0.8, 2, -1, 6.0, 0);
-";
-
-#[test]
-fn lays_the_takes_kept_in_layers_in_order_and_gives_an_undone_one_a_recording_of_its_own() {
-    let workspace = Workspace::new();
-    let path = workspace.database_path();
-    migrate(&workspace, &MIGRATIONS[..7]).unwrap();
-    open_database(&path, &OpenOptions { foreign_keys: true })
-        .unwrap()
-        .execute_batch(TAKES_IN_LAYERS)
-        .unwrap();
-    let held = || {
-        let reader = crate::Reader::open(&path).unwrap();
-        let mut blob_ids = reader.referenced_blob_ids().unwrap();
-        blob_ids.sort();
-        blob_ids
-    };
-    let before = held();
-
-    migrate(&workspace, MIGRATIONS).unwrap();
-
-    let reader = crate::Reader::open(&path).unwrap();
-    let recordings = reader.recordings(1).unwrap();
-    let listed: Vec<(i64, &str, bool)> = recordings
-        .iter()
-        .map(|recording| (recording.id, recording.name.as_str(), recording.active))
-        .collect();
-    assert_eq!(
-        listed,
-        [
-            (1, "Kept", true),
-            (2, "Undone", false),
-            (3, "Undone (undone take)", false),
-        ]
-    );
-    let laid = |recording_id| -> Vec<String> {
-        let pieces = reader.recording_pieces(recording_id).unwrap();
-        pieces.into_iter().map(|piece| piece.blob_id).collect()
-    };
-    assert_eq!(laid(1), ["kept-first", "kept-second", "kept-later"]);
-    assert_eq!(laid(2), ["undone-first"]);
-    let undone = RecordingPiece {
-        blob_id: "undone-later".to_owned(),
-        song_start_frame: 100,
-        frame_count: 50,
-        tempo: 0.8,
-        transpose: 2,
-        octave: -1,
-        gain_db: 6.0,
-        song_reaches_microphone: true,
-    };
-    assert_eq!(reader.recording_pieces(3).unwrap(), [undone]);
-    let runs = |recording_id| -> Vec<String> {
-        let kept = reader.recording_runs(recording_id).unwrap();
-        kept.into_iter().map(|run| run.piece.blob_id).collect()
-    };
-    assert_eq!(runs(2), ["undone-first-run"]);
-    assert_eq!(runs(3), ["undone-later-run"]);
-    assert_eq!(reader.uncleaned_recordings().unwrap(), [(1, 3)]);
-    let own = recordings[2].audio.clone().unwrap();
-    assert_eq!((own.sample_rate, own.frame_count), (48_000, 960_000));
-    let mut after = held();
-    after.retain(|blob_id| *blob_id != own.wave_blob_id);
-    assert_eq!(after, before);
+    assert_eq!(reader.take_owner("take").unwrap(), None);
 }
 
 #[test]
@@ -500,22 +374,21 @@ fn shards_a_blob_path_by_the_first_two_byte_pairs() {
     );
 }
 
-const BLOB_COLUMNS: [&str; 15] = [
+const BLOB_COLUMNS: [&str; 14] = [
     "AudioMaster.blobId",
     "AudioMaster.waveBlobId",
     "Chords.blobId",
     "Key.blobId",
+    "LeadLoudness.blobId",
+    "LeadPitch.blobId",
     "Preview.blobId",
     "Recording.speakerPathBlobId",
     "Recording.waveBlobId",
     "RecordingPiece.blobId",
     "RecordingRun.blobId",
-    "RecordingRun.cleanedBlobId",
     "RecordingRun.playedBlobId",
-    "RecordingRun.voiceBlobId",
     "Rhythm.blobId",
     "Subtitle.blobId",
-    "VoiceRange.blobId",
 ];
 
 const BLOB_SEED: &str = "
@@ -528,19 +401,19 @@ const BLOB_SEED: &str = "
   INSERT INTO Rhythm (projectId, blobId) VALUES (1, 'Rhythm.blobId');
   INSERT INTO Key (projectId, blobId) VALUES (1, 'Key.blobId');
   INSERT INTO Chords (projectId, blobId) VALUES (1, 'Chords.blobId');
-  INSERT INTO VoiceRange (projectId, blobId) VALUES (1, 'VoiceRange.blobId');
+  INSERT INTO LeadPitch (projectId, blobId) VALUES (1, 'LeadPitch.blobId');
+  INSERT INTO LeadLoudness (projectId, blobId) VALUES (1, 'LeadLoudness.blobId');
   INSERT INTO Recording
     (projectId, name, active, waveBlobId, sampleRate, frameCount, speakerPathBlobId)
     VALUES (1, 'Recording 1', 1, 'Recording.waveBlobId', 44100, 100, 'Recording.speakerPathBlobId');
   INSERT INTO Recording (projectId, name) VALUES (1, 'Recording 2');
-  INSERT INTO RecordingPiece
-    (recordingId, blobId, songStartFrame, frameCount, tempo, transpose, octave)
-    VALUES (1, 'RecordingPiece.blobId', 0, 100, 1.0, 0, 0);
-  INSERT INTO RecordingRun
-    (recordingId, blobId, playedBlobId, songStartFrame, frameCount, tempo, transpose, octave,
-     gainDb, cleanedBlobId, voiceBlobId)
-    VALUES (1, 'RecordingRun.blobId', 'RecordingRun.playedBlobId', 0, 100, 1.0, 0, 0, 12.0,
-      'RecordingRun.cleanedBlobId', 'RecordingRun.voiceBlobId');
+  INSERT INTO RecordingTake
+    (id, recordingId, tempo, transpose, octave, gainDb, songReachesMicrophone)
+    VALUES ('take', 1, 1.0, 0, 0, 12.0, 1);
+  INSERT INTO RecordingPiece (takeId, blobId, songStartFrame, frameCount)
+    VALUES ('take', 'RecordingPiece.blobId', 0, 100);
+  INSERT INTO RecordingRun (takeId, blobId, playedBlobId, songStartFrame, frameCount)
+    VALUES ('take', 'RecordingRun.blobId', 'RecordingRun.playedBlobId', 0, 100);
 ";
 
 fn schema_columns(path: &Path) -> Vec<(String, String)> {
@@ -586,7 +459,13 @@ fn blob_columns(path: &Path) -> Vec<String> {
         .collect()
 }
 
-const OTHER_ID_COLUMNS: [&str; 2] = ["ProcessingStep.attemptId", "ProcessingStep.computationId"];
+const OTHER_ID_COLUMNS: [&str; 5] = [
+    "ProcessingStep.attemptId",
+    "ProcessingStep.computationId",
+    "RecordingPiece.takeId",
+    "RecordingRun.takeId",
+    "RecordingTake.id",
+];
 
 #[test]
 fn names_every_text_id_column_that_holds_no_blob() {

@@ -1333,7 +1333,7 @@ mod tests {
         assert_eq!(snapshot.header.pieces[0].frame_count, pieces[0].frame_count);
         assert_eq!(
             snapshot.header.pieces[0].tempo.to_bits(),
-            pieces[0].tempo.to_bits()
+            pieces[0].take.tempo.to_bits()
         );
         assert_eq!(snapshot.pcm, original[crate::wav::HEADER_BYTE_LENGTH..]);
         cancel(&storage, &rooms, nonce, None).await.unwrap();

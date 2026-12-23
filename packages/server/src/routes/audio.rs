@@ -220,11 +220,11 @@ async fn send_recording_pieces(
                 "sampleRate": sample_rate,
                 "songStartFrame": piece.song_start_frame,
                 "frameCount": piece.frame_count,
-                "tempo": piece.tempo,
-                "transpose": piece.transpose,
-                "octave": piece.octave,
-                "gainDb": piece.gain_db,
-                "songReachesMicrophone": piece.song_reaches_microphone,
+                "tempo": piece.take.tempo,
+                "transpose": piece.take.transpose,
+                "octave": piece.take.octave,
+                "gainDb": piece.take.gain_db,
+                "songReachesMicrophone": piece.take.song_reaches_microphone,
             })
         })
         .collect();
