@@ -769,7 +769,7 @@ mod tests {
         channel::{HEARTBEAT, Heartbeat},
         insert_take, packet, recover_takes_as_cut,
         rooms::{Begin, TIMING, Timing},
-        session::Session,
+        session::{Session, TakeSource},
     };
     use crate::{
         blobs::recording_area,
