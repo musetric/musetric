@@ -10,7 +10,6 @@ import { type EngineRecorder } from './recorder.js';
 
 export type EnginePlayerLoop = {
   openLoop: (range: EngineRange) => void;
-  lockLoop: () => void;
   closeLoop: () => void;
   recordTry: (projectId: number) => Promise<void>;
   cancelTry: () => Promise<void>;
@@ -69,22 +68,11 @@ export const createEnginePlayerLoop = (
   return {
     openLoop: (range) => {
       discardTries();
-      store.update((draft) => {
-        draft.loopStage = 'range';
-      });
       setRange(range);
-    },
-    lockLoop: () => {
-      store.update((draft) => {
-        draft.loopStage = 'sing';
-      });
     },
     closeLoop: () => {
       void queue.run(cancelTry);
       discardTries();
-      store.update((draft) => {
-        draft.loopStage = undefined;
-      });
       setRange(undefined);
     },
     recordTry: async (projectId) =>
@@ -92,11 +80,7 @@ export const createEnginePlayerLoop = (
         const currentState = store.get();
         const { range } = currentState;
         const playing = isPlaying(currentState);
-        if (
-          !range ||
-          currentState.loopStage !== 'sing' ||
-          isRecording(currentState)
-        ) {
+        if (!range || isRecording(currentState)) {
           return;
         }
 

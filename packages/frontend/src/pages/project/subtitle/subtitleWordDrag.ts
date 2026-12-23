@@ -1,4 +1,5 @@
 import { type api } from '@musetric/api';
+import { isLoopFixed } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
 import { playHaptic } from '../haptics.js';
 import { isLoopAvailable, moveLoop, previewLoop } from '../loop/loopActions.js';
@@ -150,7 +151,7 @@ export const createSubtitleWordDrag = (
     const offset = getGrabOffset(press);
     clearPress();
     const state = engine.store.get();
-    if (state.loopStage === 'sing' || !isLoopAvailable(state)) {
+    if (isLoopFixed(state) || !isLoopAvailable(state)) {
       return;
     }
     const locked = pointerType !== 'mouse';

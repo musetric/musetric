@@ -1,4 +1,4 @@
-import { type EngineRange } from '@musetric/engine';
+import { type EngineRange, isLoopFixed } from '@musetric/engine';
 import { createPointerDrag } from '@musetric/interaction';
 import { engine } from '../../../engine/engine.js';
 import { playHaptic } from '../haptics.js';
@@ -67,7 +67,7 @@ export const subscribeLoopEdgeDrag = (
   };
   const drag = createPointerDrag(element, (press) => {
     press.stopPropagation();
-    if (engine.store.get().loopStage !== 'range') {
+    if (isLoopFixed(engine.store.get())) {
       return undefined;
     }
     pinned = false;

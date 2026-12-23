@@ -6,21 +6,24 @@ import { TempoButton } from '../buttons/TempoButton.js';
 import { TransposeButton } from '../buttons/TransposeButton.js';
 import { DetailsViewToggle } from '../buttons/viewToggle/DetailsViewToggle.js';
 import { SpectrogramViewToggle } from '../buttons/viewToggle/SpectrogramViewToggle.js';
+import { LoopButton } from '../loop/LoopButton.js';
 import { LoopTries } from '../loop/LoopTries.js';
 import { MixButton } from '../mix/MixButton.js';
 import { PlayerProgress } from './PlayerProgress.js';
 
-const desktopAreas = '"details . click mix transport key tempo . spectrogram"';
+const desktopAreas =
+  '"details . click mix transport key tempo loop spectrogram"';
 
 const desktopColumns = 'auto 1fr auto auto auto auto auto 1fr auto';
 
-const singleRowMinWidth = 688;
+const singleRowMinWidth = 720;
 
 const phoneRowSx = (theme: Theme) => ({
   display: 'flex',
   flexDirection: 'row',
   alignItems: 'center',
   justifyContent: 'space-between',
+  columnGap: 1,
   [theme.breakpoints.up(singleRowMinWidth)]: {
     display: 'contents',
     '& .MuiToggleButton-root': { minWidth: 68 },
@@ -49,6 +52,9 @@ export const PlaybackPanel: FC = () => (
       <Box sx={phoneRowSx}>
         <Box sx={{ gridArea: 'details', flex: '0 1 148px', minWidth: 0 }}>
           <DetailsViewToggle />
+        </Box>
+        <Box sx={{ gridArea: 'loop', justifySelf: 'end' }}>
+          <LoopButton />
         </Box>
         <Box sx={{ gridArea: 'spectrogram', flex: '0 1 148px', minWidth: 0 }}>
           <SpectrogramViewToggle />
