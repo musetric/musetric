@@ -4,6 +4,7 @@ import {
   type EngineMicrophone,
 } from '../audioSession/engineAudioSession.js';
 import { applyInputLatencyEstimate } from '../calibration/estimate.js';
+import { whenOutputChosen } from '../calibration/outputChosen.js';
 import { type Store } from '../common/store.js';
 import { type EngineProject } from '../project/index.js';
 import {
@@ -290,6 +291,13 @@ export const createEngineRecorder = (
     }
   };
 
+  const beginSession = async (session: RecordingSession) => {
+    await whenOutputChosen(store, session.stopped.promise);
+    if (!isStopRequested(session)) {
+      await initializeSession(session);
+    }
+  };
+
   const createSession = (request: TakeRequest): RecordingSession => ({
     ...request,
     pass: request.pass === true,
@@ -311,7 +319,7 @@ export const createEngineRecorder = (
       }
       const session = createSession(request);
       currentSession = session;
-      session.initializePromise = initializeSession(session);
+      session.initializePromise = beginSession(session);
 
       try {
         await session.initializePromise;

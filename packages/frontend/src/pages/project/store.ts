@@ -30,6 +30,7 @@ export type ProjectState = {
   creatingRecordingId?: number;
   insertingTry: boolean;
   takeEndedInBackground: boolean;
+  takeWaiting: boolean;
 };
 
 const initialState: ProjectState = {
@@ -41,6 +42,7 @@ const initialState: ProjectState = {
   pickerSide: 'top',
   insertingTry: false,
   takeEndedInBackground: false,
+  takeWaiting: false,
 };
 
 export type ProjectActions = {
@@ -71,6 +73,7 @@ export type ProjectActions = {
   setCreatingRecordingId: (recordingId: number | undefined) => void;
   setInsertingTry: (value: boolean) => void;
   setTakeEndedInBackground: (value: boolean) => void;
+  setTakeWaiting: (value: boolean) => void;
 };
 
 type State = ProjectState & ProjectActions;
@@ -119,5 +122,6 @@ export const useProjectStore = create<State>()(
     setInsertingTry: (insertingTry) => set({ insertingTry }),
     setTakeEndedInBackground: (takeEndedInBackground) =>
       set({ takeEndedInBackground }),
+    setTakeWaiting: (takeWaiting) => set({ takeWaiting }),
   })),
 );

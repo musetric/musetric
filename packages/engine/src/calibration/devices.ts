@@ -79,8 +79,8 @@ const resolveNextDevices = (
 };
 
 const resetLostDevices = async (
-  audioOutput: EngineAudioOutput,
   store: Store<EngineState>,
+  resetOutput: () => Promise<void>,
   availability: DeviceAvailability,
 ): Promise<void> => {
   const {
@@ -88,21 +88,17 @@ const resetLostDevices = async (
     outputDeviceAvailable,
     outputSelectionAvailable,
   } = availability;
-  const resetOutput = !outputDeviceAvailable || !outputSelectionAvailable;
+  const outputLost = !outputDeviceAvailable || !outputSelectionAvailable;
   store.update((draft) => {
     if (!inputDeviceAvailable) {
       draft.microphoneDeviceId = undefined;
     }
-    if (resetOutput) {
+    if (outputLost) {
       draft.audioOutputDeviceId = undefined;
     }
   });
-  if (resetOutput) {
-    try {
-      await audioOutput.setDeviceId(undefined);
-    } catch (outputError) {
-      console.error('Failed to reset audio output', outputError);
-    }
+  if (outputLost) {
+    await resetOutput();
   }
 };
 
@@ -151,6 +147,7 @@ export type CalibrationDevicesOptions = {
   store: Store<EngineState>;
   audioOutput: EngineAudioOutput;
   audioSession: EngineAudioSession;
+  resetOutput: () => Promise<void>;
   onDevicePairShown: (devicePairKey: string) => void;
   onDeviceLost: (devicePairKey: string) => void;
   onActiveDeviceChanged: (
@@ -233,7 +230,7 @@ export const createCalibrationDevices = (
       !availability.outputDeviceAvailable ||
       !availability.outputSelectionAvailable;
     if (deviceLost) {
-      const reset = resetLostDevices(audioOutput, store, availability);
+      const reset = resetLostDevices(store, options.resetOutput, availability);
       onDeviceLost(next.devicePairKey);
       await reset;
     }
