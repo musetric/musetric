@@ -137,6 +137,10 @@ export const commandWords = {
     PlayerCommandKind.SetRecordingVolume,
     message.volume,
   ],
+  setLimiter: (message: Command<'setLimiter'>) => [
+    PlayerCommandKind.SetLimiter,
+    message.enabled ? 1 : 0,
+  ],
   setRange: (message: Command<'setRange'>) => [
     PlayerCommandKind.SetRange,
     message.command,

@@ -122,6 +122,7 @@ impl Player {
                 renderer.refill();
             }
             Setting::RecordingVolume(volume) => renderer.set_recording_volume(volume),
+            Setting::Limiter { enabled } => self.limiter.enable(enabled),
         }
     }
 

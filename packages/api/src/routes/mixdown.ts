@@ -16,7 +16,7 @@ export const formatSchema = z.discriminatedUnion('format', [
 ]);
 export type Format = z.infer<typeof formatSchema>;
 
-const volumeSchema = z.number().min(0).max(1);
+const volumeSchema = z.number().min(0).max(1.5);
 
 export const volumesSchema = z.object({
   lead: volumeSchema,

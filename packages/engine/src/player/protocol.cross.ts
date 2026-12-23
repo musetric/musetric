@@ -100,6 +100,7 @@ export const playerChannel = createSyncMessageChannel<
       'setTempoRatio',
       'setTrackVolume',
       'setRecordingVolume',
+      'setLimiter',
       'setMetronome',
       'setRange',
       'startRecording',
