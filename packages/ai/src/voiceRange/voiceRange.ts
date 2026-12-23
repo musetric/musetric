@@ -1,4 +1,5 @@
 import { windowFunctions } from '@musetric/fft';
+import { type PitchTrack, toPitchLine } from '@musetric/spectrogram';
 import { fftInPlace } from '../transcription/spectralChunker.js';
 
 const pitchCoverage = 0.995;
@@ -11,22 +12,15 @@ const bandsPerOctave = 6;
 const bandOctaves = 4;
 const powerFloor = 1e-12;
 
-export type VoicePitchLine = {
-  hopSeconds: number;
-  firstFrame: number;
-  values: Float32Array;
-  confidence: Float32Array;
-};
-
 type WeightedPitch = {
   frequency: number;
   weight: number;
 };
 
-const voicedPitches = (line: VoicePitchLine): WeightedPitch[] => {
+const voicedPitches = (track: PitchTrack): WeightedPitch[] => {
   const pitches: WeightedPitch[] = [];
-  line.values.forEach((value, index) => {
-    const weight = line.confidence[index];
+  track.values.forEach((value, index) => {
+    const weight = track.confidence[index];
     if (value > 0 && weight > 0) {
       pitches.push({ frequency: value, weight });
     }
@@ -40,9 +34,9 @@ export type VoicePitchRange = {
 };
 
 export const measurePitchRange = (
-  line: VoicePitchLine,
+  track: PitchTrack,
 ): VoicePitchRange | undefined => {
-  const pitches = voicedPitches(line);
+  const pitches = voicedPitches(track);
   const total = pitches.reduce((sum, pitch) => sum + pitch.weight, 0);
   if (total <= 0) {
     return undefined;
@@ -135,18 +129,18 @@ const litLevel = (levels: number[]): number => {
 export type VoiceRangeInput = {
   samples: Float32Array;
   sampleRate: number;
-  line: VoicePitchLine;
+  track: PitchTrack;
 };
 
 export const measureSpectrumBands = (
   input: VoiceRangeInput,
 ): VoiceSpectrumBand[] => {
-  const { samples, sampleRate, line } = input;
-  const hop = Math.round(line.hopSeconds * sampleRate);
+  const { samples, sampleRate, track } = input;
+  const hop = Math.round(track.hopSeconds * sampleRate);
   const frames = createFrameLevels(samples, sampleRate);
   const levels: number[][] = frames.bins.map(() => []);
   let voiced = 0;
-  line.values.forEach((value, index) => {
+  track.values.forEach((value, index) => {
     if (value <= 0) {
       return;
     }
@@ -154,7 +148,7 @@ export const measureSpectrumBands = (
     if ((voiced - 1) % bandFrameStride !== 0) {
       return;
     }
-    frames.measure((line.firstFrame + index) * hop).forEach((level, band) => {
+    frames.measure((track.firstFrame + index) * hop).forEach((level, band) => {
       levels[band].push(level);
     });
   });
@@ -168,12 +162,14 @@ export const measureSpectrumBands = (
 };
 
 export type VoiceRange = {
+  line: number[];
   pitch?: VoicePitchRange;
   bands: VoiceSpectrumBand[];
 };
 
 export const measureVoiceRange = (input: VoiceRangeInput): VoiceRange => {
-  const pitch = measurePitchRange(input.line);
+  const line = Array.from(toPitchLine(input.track), Math.round);
+  const pitch = measurePitchRange(input.track);
   const bands = measureSpectrumBands(input);
-  return pitch ? { pitch, bands } : { bands };
+  return pitch ? { line, pitch, bands } : { line, bands };
 };

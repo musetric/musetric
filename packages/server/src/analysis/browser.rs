@@ -418,7 +418,7 @@ pub(crate) async fn store(
 }
 
 async fn write_payload(staged: &StagedBlob, result: &Value) -> Result<(), Failure> {
-    let payload = serde_json::to_string_pretty(result).map_err(|error| error.to_string())?;
+    let payload = serde_json::to_string(result).map_err(|error| error.to_string())?;
     write(staged.path(), payload)
         .await
         .map_err(|error| error.to_string())?;
