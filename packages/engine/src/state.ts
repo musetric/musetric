@@ -2,6 +2,7 @@ import { type api } from '@musetric/api';
 import { type StemType } from '@musetric/audio';
 import {
   type AudioDevice,
+  type AudioOutputKind,
   resolveAudioOutputDevice,
 } from '@musetric/audio/recording';
 import {
@@ -88,11 +89,8 @@ export type FrequencyRange = {
   maxFrequency: number;
 };
 
-export type MonitoringOutput =
-  'speaker' | 'wired' | 'usb' | 'usbHeadset' | 'bluetooth' | 'hdmi' | 'other';
-
 export type MonitoringRefusal =
-  | { kind: 'output'; output: MonitoringOutput }
+  | { kind: 'output'; output: AudioOutputKind }
   | { kind: 'unknownOutput' }
   | { kind: 'late'; delayMs: number; mostMs: number }
   | { kind: 'untimed' }
@@ -355,6 +353,28 @@ export const isMonitoring = (state: Pick<EngineState, 'monitoring'>): boolean =>
   state.monitoring.status === 'opening' ||
   state.monitoring.status === 'heard' ||
   state.monitoring.status === 'muted';
+
+const getVoiceRefusal = (
+  state: Pick<EngineState, 'monitoring'>,
+): MonitoringRefusal['kind'] | undefined => {
+  const { monitoring } = state;
+  return monitoring.status === 'muted' || monitoring.status === 'refused'
+    ? monitoring.refusal.kind
+    : undefined;
+};
+
+export const canTryVoice = (state: Pick<EngineState, 'monitoring'>): boolean =>
+  state.monitoring.status !== 'unavailable' &&
+  getVoiceRefusal(state) !== 'output';
+
+const measuredRefusals: readonly (MonitoringRefusal['kind'] | undefined)[] = [
+  'unknownOutput',
+  'late',
+  'untimed',
+];
+
+export const canHearVoice = (state: Pick<EngineState, 'monitoring'>): boolean =>
+  canTryVoice(state) && !measuredRefusals.includes(getVoiceRefusal(state));
 
 export const isTransportBusy = (
   state: Pick<EngineState, 'transport'>,

@@ -143,6 +143,12 @@ its worker or worklet.
   native input prepares, so the voice of a phone's built-in microphone passes the
   curve of its model, as its take does. Its reverb starts off, for the singer to
   turn on. `isMonitoring` tells whether the voice is on: opening, heard or muted.
+  With the voice off, the state is refused by the output's kind as soon as the devices
+  are listed, unless that is wired or USB headphones
+  ([#2037](https://github.com/musetric/musetric/issues/2037)), and then `canTryVoice`
+  says no. `canHearVoice` says no after a refusal that an opening measured too, late,
+  untimed or on an unknown output, until another microphone, another output, a
+  calibration or a new try that is heard.
 - **The voice level** (`voiceLevel/`,
   [#1886](https://github.com/musetric/musetric/issues/1886)) is one gain for each
   microphone, found once by singing, so the singing keeps its own dynamics:
@@ -253,7 +259,9 @@ own ids and names. On Android the phone is its model and its built-in inputs, gi
 once the permission is granted; on iOS a device is named by its port's UID, the
 phone is none and the volume is the system's alone; on Windows a device is named by
 its endpoint's id and on macOS by its UID, and on both the page itself opens the
-system's privacy settings.
+system's privacy settings. On Android and iOS the list says the kind of each output
+too, `outputKind`, as the system names it, so the page knows headphones from
+everything else with no microphone open.
 
 The access to the microphone is one state of the engine, `microphoneAccess`:
 allowed, not asked, or blocked by the app's permission, the system or the site, as
