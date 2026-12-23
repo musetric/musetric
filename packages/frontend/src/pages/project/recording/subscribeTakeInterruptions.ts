@@ -1,4 +1,4 @@
-import { isRecording } from '@musetric/engine';
+import { isPlaying, isRecording } from '@musetric/engine';
 import { subscribeSystemBack } from '../../../app/systemBack.js';
 import { engine } from '../../../engine/engine.js';
 import { getCalibrationDevice } from '../calibration/calibrationTexts.js';
@@ -17,6 +17,14 @@ export const subscribeTakeInterruptions = (): (() => void) => {
     }
   };
   document.addEventListener('visibilitychange', stopWhenHidden);
+  const unsubscribeStart = engine.store.subscribe(
+    (state) => isPlaying(state) || isRecording(state),
+    (started) => {
+      if (started) {
+        setTakeEndedInBackground(false);
+      }
+    },
+  );
   const unsubscribeBack = subscribeSystemBack((event) => {
     if (isRecording(engine.store.get())) {
       event.preventDefault();
@@ -25,6 +33,7 @@ export const subscribeTakeInterruptions = (): (() => void) => {
   });
   return () => {
     document.removeEventListener('visibilitychange', stopWhenHidden);
+    unsubscribeStart();
     unsubscribeBack();
     setTakeEndedInBackground(false);
   };
