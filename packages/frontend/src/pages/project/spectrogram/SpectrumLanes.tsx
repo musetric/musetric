@@ -20,7 +20,7 @@ import { SpectrumLanesIcon } from '../../../icons/SpectrumLanesIcon.js';
 import { useKeepFromGestures } from '../recording/useKeepFromGestures.js';
 import { pictureLabelHeight } from '../visualization/pictureLabel.js';
 
-const expandedLanes: SpectrogramExpandedLane[] = ['recording', 'lead', 'none'];
+const expandedLanes: SpectrogramExpandedLane[] = ['lead', 'recording', 'none'];
 
 export const SpectrumLanes: FC = () => {
   const { t } = useTranslation();
@@ -28,8 +28,8 @@ export const SpectrumLanes: FC = () => {
   const expandedLane = useEngineStore((state) => state.expandedSpectrumLane);
   const [anchorEl, setAnchorEl] = useState<HTMLElement>();
   const labels: Record<SpectrogramExpandedLane, string> = {
-    recording: t('pages.project.spectrum.lanes.recording'),
     lead: t('pages.project.spectrum.lanes.lead'),
+    recording: t('pages.project.spectrum.lanes.recording'),
     none: t('pages.project.spectrum.lanes.both'),
   };
   const title = t('pages.project.spectrum.lanes.title', {
