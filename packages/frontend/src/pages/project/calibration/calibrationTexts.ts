@@ -60,10 +60,12 @@ export const getCalibrationSpot = (
 };
 
 export type CalibrationTexts = {
+  ask: string;
   place: string;
   figure: string;
   quiet: string;
   silent: string;
+  clear: string;
   hold: string;
   faint: string;
   missed: string;
@@ -75,6 +77,19 @@ export const useCalibrationTexts = (
   spot: CalibrationSpot,
 ): CalibrationTexts => {
   const { t } = useTranslation();
+  const speakerAsks: Record<CalibrationDevice, string> = {
+    phone: t('pages.project.calibration.ask.speaker.phone'),
+    tablet: t('pages.project.calibration.ask.speaker.tablet'),
+    computer: t('pages.project.calibration.ask.speaker.computer'),
+  };
+  const asks: Record<CalibrationPlace, string> = {
+    headphones:
+      device === 'computer'
+        ? t('pages.project.calibration.ask.headphones.computer')
+        : t('pages.project.calibration.ask.headphones.mobile'),
+    speaker: speakerAsks[device],
+    unknown: t('pages.project.calibration.ask.unknown'),
+  };
   const headphonePlaces: Record<CalibrationSpot, string> = {
     phoneBottom: t('pages.project.calibration.place.headphones.phoneBottom'),
     phoneTop: t('pages.project.calibration.place.headphones.phoneTop'),
@@ -106,16 +121,10 @@ export const useCalibrationTexts = (
     tabletBottom: t('pages.project.calibration.figure.microphone.tabletBottom'),
     computer: t('pages.project.calibration.figure.microphone.computer'),
   };
-  const quietTexts: Record<CalibrationDevice, string> = {
-    phone: t('pages.project.calibration.quiet.headphones.phone'),
-    tablet: t('pages.project.calibration.quiet.headphones.tablet'),
-    computer: t('pages.project.calibration.quiet.headphones.computer'),
-  };
-  const silentTexts: Record<CalibrationDevice, string> = {
-    phone: t('pages.project.calibration.silent.headphones.phone'),
-    tablet: t('pages.project.calibration.silent.headphones.tablet'),
-    computer: t('pages.project.calibration.silent.headphones.computer'),
-  };
+  const silentHeadphones =
+    device === 'computer'
+      ? t('pages.project.calibration.silent.headphones.computer')
+      : t('pages.project.calibration.silent.headphones.mobile');
   const places: Record<CalibrationPlace, string> = {
     headphones: headphonePlaces[spot],
     speaker: speakerPlaces[device],
@@ -123,17 +132,21 @@ export const useCalibrationTexts = (
   };
   const headphones = place === 'headphones';
   return {
+    ask: asks[place],
     place: places[place],
     figure: headphones ? headphoneFigures[spot] : microphoneFigures[spot],
     quiet: headphones
-      ? quietTexts[device]
+      ? t('pages.project.calibration.quiet.headphones')
       : t('pages.project.calibration.quiet.output'),
     silent: headphones
-      ? silentTexts[device]
+      ? silentHeadphones
       : t('pages.project.calibration.silent.output'),
+    clear: headphones
+      ? t('pages.project.calibration.listening.clear.headphones')
+      : t('pages.project.calibration.listening.clear.output'),
     hold: headphones
       ? t('pages.project.calibration.listening.hold.headphones')
-      : t('pages.project.calibration.measuring.hint'),
+      : t('pages.project.calibration.listening.hold.output'),
     faint: headphones
       ? t('pages.project.calibration.listening.faint.headphones')
       : t('pages.project.calibration.listening.faint.output'),

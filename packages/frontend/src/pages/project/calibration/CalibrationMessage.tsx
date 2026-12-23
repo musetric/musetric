@@ -1,11 +1,7 @@
 import { Stack, Typography } from '@mui/material';
-import {
-  type CalibrationClick,
-  getOutputLatencyFrameCount,
-} from '@musetric/engine';
+import { type CalibrationClick } from '@musetric/engine';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { type CalibrationTexts } from './calibrationTexts.js';
 import { getLastJudgedClick } from './clicks.js';
@@ -39,7 +35,6 @@ const useListeningMessage = (texts: CalibrationTexts): Message => {
       color: 'text.primary',
     };
   }
-  const click = last.index + 1;
   const messages: Record<CalibrationClick, Message> = {
     pending: {
       headline: t('pages.project.calibration.listening.ready'),
@@ -47,14 +42,12 @@ const useListeningMessage = (texts: CalibrationTexts): Message => {
       color: 'text.primary',
     },
     clear: {
-      headline: t('pages.project.calibration.listening.clear', { click }),
+      headline: texts.clear,
       body: texts.hold,
       color: 'success.main',
     },
     faint: {
-      headline: t('pages.project.calibration.listening.faint.title', {
-        click,
-      }),
+      headline: t('pages.project.calibration.quiet.title'),
       body: texts.faint,
       color: 'warning.main',
     },
@@ -64,14 +57,12 @@ const useListeningMessage = (texts: CalibrationTexts): Message => {
       color: 'text.primary',
     },
     missed: {
-      headline: t('pages.project.calibration.listening.missed.title', {
-        click,
-      }),
+      headline: t('pages.project.calibration.silent.title'),
       body: texts.missed,
       color: 'error.light',
     },
   };
-  return messages[last.click];
+  return messages[last];
 };
 
 export type CalibrationMessageProps = {
@@ -85,11 +76,9 @@ export const CalibrationMessage: FC<CalibrationMessageProps> = (props) => {
   const { phase, texts, headphones, gutter } = props;
   const { t } = useTranslation();
   const listening = useListeningMessage(texts);
-  const outputFrameCount = useEngineStore(getOutputLatencyFrameCount);
-  const seconds = (outputFrameCount / engine.opened.sampleRate).toFixed(2);
   const result = headphones
-    ? t('pages.project.calibration.result.headphones', { seconds })
-    : t('pages.project.calibration.result.output', { seconds });
+    ? t('pages.project.calibration.result.headphones')
+    : t('pages.project.calibration.result.output');
   const failure = (headline: string, body: string): Message => ({
     headline,
     body,
@@ -97,7 +86,7 @@ export const CalibrationMessage: FC<CalibrationMessageProps> = (props) => {
   });
   const messages: Record<CalibrationPhase, Message> = {
     ask: {
-      headline: t('pages.project.calibration.ask.title'),
+      headline: texts.ask,
       body: texts.place,
       color: 'text.primary',
     },
