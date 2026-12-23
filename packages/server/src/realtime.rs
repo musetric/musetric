@@ -366,8 +366,8 @@ async fn take_back(rooms: &Rooms, connection: &mut Connection, start: &TakeStart
 }
 
 async fn read_take_owner(storage: &Arc<Storage>, take_id: &str) -> Result<Option<i64>, BoxedError> {
-    let take_id = take_id.to_owned();
-    read_database(storage, move |database| database.take_owner(&take_id)).await
+    let asked = take_id.to_owned();
+    read_database(storage, move |database| database.take_owner(&asked)).await
 }
 
 async fn open_take(
