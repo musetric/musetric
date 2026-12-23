@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use musetric_db::{BoxedError, RecordingPiece, RecordingTake};
+use musetric_db::{BoxedError, RecordingPiece, RecordingTake, TakeChange, TakeChanged};
 use musetric_dsp::render::CHANNELS;
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -37,6 +37,7 @@ pub(crate) struct TakeManifest {
     pub(crate) transpose: i64,
     pub(crate) octave: i64,
     pub(crate) gain_db: f64,
+    pub(crate) correction_db: f64,
     pub(crate) song_reaches_microphone: bool,
     pub(crate) runs: Vec<ManifestRun>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -76,6 +77,7 @@ impl TakeManifest {
             transpose: self.transpose,
             octave: self.octave,
             gain_db: self.gain_db,
+            correction_db: self.correction_db,
             song_reaches_microphone: self.song_reaches_microphone,
         }
     }
@@ -184,6 +186,30 @@ pub(crate) async fn holds_take(storage: &Storage, project_id: i64, take_id: &str
         }
     }
     false
+}
+
+pub(crate) async fn change_left_take(
+    storage: &Storage,
+    owner: (i64, i64),
+    take_id: &str,
+    change: TakeChange,
+) -> Result<Option<TakeChanged>, BoxedError> {
+    for area in left_areas_of(storage, owner).await {
+        let Ok(Some(mut manifest)) = read_manifest(&area).await else {
+            continue;
+        };
+        if manifest.take_id != take_id {
+            continue;
+        }
+        let before = manifest.take();
+        let after = change.of(before.clone());
+        manifest.octave = after.octave;
+        manifest.gain_db = after.gain_db;
+        manifest.correction_db = after.correction_db;
+        write_manifest(&area, &manifest).await?;
+        return Ok(Some(TakeChanged { before, after }));
+    }
+    Ok(None)
 }
 
 pub(crate) async fn recover_takes(storage: &Arc<Storage>) -> Vec<RecoveredTake> {
