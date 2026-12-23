@@ -50,6 +50,32 @@ describe('the level of the voice', () => {
     expect(inQuiet).toEqual(inLoud);
   });
 
+  it('brings a take heard off the singer onto the singer, in this song and the next', async () => {
+    const stand = openStand();
+    stand.voiceLevel.setLead(-14);
+    await stand.keepVoice(-40);
+    stand.voiceLevel.bringToSinger(-4.5);
+    expect(stand.store.get().voiceLevel.gainDb).toBe(30.5);
+    stand.voiceLevel.setLead(-20);
+    expect(stand.store.get().voiceLevel.gainDb).toBe(24.5);
+    stand.voiceLevel.bringToSinger(0);
+    expect(stand.store.get().voiceLevel.gainDb).toBe(24.5);
+  });
+
+  it('sets a microphone that had no level from the take it was heard in', () => {
+    const stand = openStand();
+    stand.voiceLevel.setLead(-14);
+    expect(stand.store.get().voiceLevel).toMatchObject({
+      gainDb: 0,
+      set: false,
+    });
+    stand.voiceLevel.bringToSinger(-12);
+    expect(stand.store.get().voiceLevel).toMatchObject({
+      gainDb: 12,
+      set: true,
+    });
+  });
+
   it('says how far a voice past +45 dB stays off rather than raising the room with it', async () => {
     const stand = openStand();
     expect(await stand.singTake(sung(-70))).toMatchObject({
