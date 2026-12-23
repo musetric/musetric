@@ -8,6 +8,7 @@ pub enum Setting {
     Voice { octave: i32, shifted: bool },
     Volumes([f32; STEM_COUNT]),
     RecordingVolume(f32),
+    Limiter { enabled: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

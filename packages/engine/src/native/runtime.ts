@@ -216,6 +216,9 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
       setRecordingVolume: (message) => {
         send(commandWords.setRecordingVolume(message));
       },
+      setLimiter: (message) => {
+        send(commandWords.setLimiter(message));
+      },
       setMetronome: (message) => {
         relay(
           bridge.metronome({
