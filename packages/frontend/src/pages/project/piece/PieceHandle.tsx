@@ -1,5 +1,11 @@
 import { Box } from '@mui/material';
-import { type FC, type RefObject, useEffect, useRef } from 'react';
+import {
+  type FC,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useRef,
+} from 'react';
 import {
   type PieceEdge,
   type PieceModel,
@@ -41,6 +47,11 @@ export const PieceHandle: FC<PieceHandleProps> = (props) => {
   const { onPressBeside, onPressInside } = props;
   const zoneRef = useRef<HTMLDivElement>(null);
 
+  const pressBeside = useEffectEvent(() => onPressBeside?.());
+  const pressInside = useEffectEvent((position: number) =>
+    onPressInside?.(position),
+  );
+
   useEffect(() => {
     const zone = zoneRef.current;
     const area = areaRef.current;
@@ -52,10 +63,14 @@ export const PieceHandle: FC<PieceHandleProps> = (props) => {
       area,
       edge,
       model,
-      onPressBeside,
-      onPressInside,
+      onPressBeside: () => {
+        pressBeside();
+      },
+      onPressInside: (position) => {
+        pressInside(position);
+      },
     });
-  }, [areaRef, edge, model, movable, onPressBeside, onPressInside]);
+  }, [areaRef, edge, model, movable]);
 
   return (
     <Box
