@@ -20,21 +20,25 @@ vi.mock('../../haptics.js', () => ({
 type Place = readonly [x: number, y: number];
 
 const press = (pointerType: string, places: Place[], last: string) => {
-  const captured = new Set<number>();
   const cell = Object.assign(new EventTarget(), {
     style: {},
-    setPointerCapture: (id: number) => captured.add(id),
-    releasePointerCapture: (id: number) => captured.delete(id),
-    hasPointerCapture: (id: number) => captured.has(id),
+    setPointerCapture: vi.fn(),
+    hasPointerCapture: () => false,
     getBoundingClientRect: () => ({ width: cellWidth }),
   });
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   const element = cell as unknown as HTMLElement;
   const dispose = subscribeTrackVolumePress(element, track);
-  const send = (type: string, [clientX, clientY]: Place) => {
-    const pointer = { pointerId: 1, pointerType, isPrimary: true, button: 0 };
+  const send = (type: string, place: Place) => {
     cell.dispatchEvent(
-      Object.assign(new Event(type), { ...pointer, clientX, clientY }),
+      Object.assign(new Event(type), {
+        pointerId: 1,
+        pointerType,
+        isPrimary: true,
+        button: 0,
+        clientX: place[0],
+        clientY: place[1],
+      }),
     );
   };
   send('pointerdown', [50, 10]);
@@ -48,7 +52,7 @@ const press = (pointerType: string, places: Place[], last: string) => {
 describe.each(['touch', 'mouse'])('a press on a track volume by %s', (type) => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal('Element', class extends EventTarget {});
+    vi.stubGlobal('Element', Blob);
   });
 
   it('toggles the volume once when it stays in its place', () => {
