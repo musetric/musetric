@@ -1,4 +1,5 @@
 import {
+  blockNextClick,
   isPointerInputType,
   isPrimaryPointerButton,
 } from '@musetric/interaction';
@@ -48,6 +49,7 @@ export const subscribeStillPress = (
       (event) => {
         stop();
         if (event.timeStamp - press.timeStamp < maxMilliseconds) {
+          blockNextClick(window);
           onPress();
         }
       },

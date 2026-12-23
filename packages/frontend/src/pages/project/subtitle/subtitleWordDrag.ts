@@ -1,5 +1,6 @@
 import { type api } from '@musetric/api';
 import { isLoopFixed } from '@musetric/engine';
+import { blockNextClick } from '@musetric/interaction';
 import { engine } from '../../../engine/engine.js';
 import { playHaptic } from '../haptics.js';
 import { isLoopAvailable, moveLoop, previewLoop } from '../loop/loopActions.js';
@@ -23,7 +24,6 @@ import {
 const longPressMs = 350;
 export const dragSlop = 6;
 const holdSlop = 12;
-const clickBlockMs = 400;
 
 const findTouch = (touches: TouchList, identifier: number | undefined) =>
   Array.from(touches).find((touch) => touch.identifier === identifier);
@@ -126,22 +126,6 @@ export const createSubtitleWordDrag = (
     };
   };
 
-  const blockNextClick = () => {
-    const controller = new AbortController();
-    element.addEventListener(
-      'click',
-      (event) => {
-        event.stopImmediatePropagation();
-        event.preventDefault();
-        controller.abort();
-      },
-      { capture: true, signal: controller.signal },
-    );
-    setTimeout(() => {
-      controller.abort();
-    }, clickBlockMs);
-  };
-
   const start = () => {
     if (!press) {
       return;
@@ -207,7 +191,7 @@ export const createSubtitleWordDrag = (
           )
         : undefined,
     );
-    blockNextClick();
+    blockNextClick(element);
   };
 
   const handlePointerMove = (event: PointerEvent) => {
