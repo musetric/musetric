@@ -1,6 +1,5 @@
 import { Stack } from '@mui/material';
 import { type FC } from 'react';
-import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { type CalibrationPrompt } from '../store.js';
 import { CalibrationActions } from './CalibrationActions.js';
 import { CalibrationFigure } from './CalibrationFigure.js';
@@ -20,7 +19,6 @@ export type CalibrationContentProps = {
 
 export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   const { prompt, sheet, onClose } = props;
-  const latencySource = useEngineStore((state) => state.latencySource);
   const flow = useCalibrationFlow(prompt, onClose);
   const { phase } = flow;
   const { kind, place, spot, texts, outputLabel } = useCalibrationSetup();
@@ -30,10 +28,8 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   return (
     <Stack>
       <CalibrationHeader
-        title={flow.title}
         kind={kind}
         outputLabel={outputLabel}
-        calibrated={phase === 'done' || latencySource === 'calibrated'}
         closeDisabled={measuring}
         sheet={sheet}
         details={<TimingDetails disabled={measuring} />}
