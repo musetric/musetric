@@ -1,3 +1,4 @@
+import { type api } from '@musetric/api';
 import { type AudioDevice } from '@musetric/audio/recording';
 import { expect, vi } from 'vitest';
 import {
@@ -112,10 +113,23 @@ export const openStand = (options: StandOptions = {}) => {
       });
     },
   };
-  const voiceLevel = createEngineVoiceLevel({ store, audioSession, audio });
-  const singTake = async (voice: HeardVoice) => {
+  let position = 0;
+  const voiceLevel = createEngineVoiceLevel({
+    store,
+    audioSession,
+    audio,
+    sampleRate: 48_000,
+    readPosition: () => position,
+  });
+  const seek = (seconds: number) => {
+    position = seconds * 48_000;
+  };
+  const singTake = async (
+    voice: HeardVoice,
+    lead?: api.leadLoudness.get.Response,
+  ) => {
     heard = voice;
-    const listening = await voiceLevel.listen();
+    const listening = await voiceLevel.listen(lead);
     listening.sing();
     return listening.finish();
   };
@@ -124,9 +138,9 @@ export const openStand = (options: StandOptions = {}) => {
       state.microphoneDeviceId = deviceId;
     });
   };
-  const keepLevel = async (gainDb: number) => {
-    heard = sung(-16.5 - gainDb);
-    const listening = await voiceLevel.listen();
+  const keepVoice = async (voiceDb: number) => {
+    heard = sung(voiceDb);
+    const listening = await voiceLevel.listen(undefined);
     listening.sing();
     await listening.finish();
     expect(listening.keep()).toBe(true);
@@ -136,9 +150,10 @@ export const openStand = (options: StandOptions = {}) => {
     storage,
     calls,
     voiceLevel,
+    seek,
     singTake,
     choose,
-    keepLevel,
+    keepVoice,
     showDevices,
   };
 };

@@ -66,7 +66,11 @@ export const createCalibrationPreview = (
 
     const showLevel = (level: number) => {
       store.update((draft) => {
-        draft.inputLevel = meterLevelOf(level, draft.voiceLevel.gainDb);
+        draft.inputLevel = meterLevelOf(
+          level,
+          draft.voiceLevel.gainDb,
+          draft.leadLoudnessDb,
+        );
       });
     };
 

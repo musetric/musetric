@@ -166,6 +166,7 @@ export type EngineState = {
   microphoneAccessBoxOpen: boolean;
   microphonePreparing: boolean;
   inputLevel: number;
+  leadLoudnessDb?: number;
   voiceLevel: VoiceLevelState;
   monitoring: MonitoringState;
   monitorBoostDb: number;
