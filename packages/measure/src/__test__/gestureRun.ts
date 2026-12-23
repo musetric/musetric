@@ -17,6 +17,7 @@ const placeSchema = z.enum([
   'wordOutsideLoop',
   'wordAtLineEnd',
   'wordsOfLine',
+  'loopStart',
   'loopEnd',
 ]);
 
