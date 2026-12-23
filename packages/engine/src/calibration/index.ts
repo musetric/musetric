@@ -13,7 +13,7 @@ import { type EnginePlayer } from '../player/index.js';
 import { type EngineKind } from '../protocol.cross.js';
 import {
   type EngineOutputVolume,
-  getRecordingLatencyFrameCount,
+  getOutputLatencyFrameCount,
   isPlaying,
 } from '../state.js';
 import { type CalibrationAudio } from './audio.js';
@@ -69,7 +69,7 @@ const followOutputChange = async (
 export type EngineCalibration = {
   selectInputDevice: (deviceId: string | undefined) => Promise<void>;
   selectOutputDevice: (deviceId: string | undefined) => Promise<void>;
-  setManualLatencyMs: (latencyMs: number) => void;
+  setOutputLatencyMs: (latencyMs: number) => void;
   stopsAtBreak: (sinceMs: number) => Promise<boolean>;
   calibrate: () => Promise<boolean>;
   skip: () => void;
@@ -227,9 +227,8 @@ export const createEngineCalibration = (
         microphone,
         sendLatency,
       });
-      correction.save(
+      correction.saveMeasured(
         result.latencyFrameCount,
-        'calibrated',
         result.roundTripFrameCount,
       );
 
@@ -278,15 +277,15 @@ export const createEngineCalibration = (
           devices.followChoice();
         },
       }),
-    setManualLatencyMs: (latencyMs) => {
+    setOutputLatencyMs: (latencyMs) => {
       const frameCount = clampRecordingLatencyFrameCount(
         Math.round((latencyMs / 1000) * sampleRate),
         sampleRate,
       );
-      if (frameCount === getRecordingLatencyFrameCount(store.get())) {
+      if (frameCount === getOutputLatencyFrameCount(store.get())) {
         return;
       }
-      correction.save(frameCount, 'manual');
+      correction.saveOutputLatency(frameCount);
     },
     stopsAtBreak: async (sinceMs) => {
       const change = await devices.readOutputBreak(sinceMs);
