@@ -90,7 +90,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
           },
         }}
       >
-        <Stack sx={{ gap: 1 }}>
+        <Stack sx={{ flexDirection: 'column', gap: 1 }}>
           <RealtimeNotice />
           <MicrophonePreparingNotice />
           {speakerTake && <SpeakerTakeNotice />}
