@@ -269,7 +269,7 @@ export const createEngine = (): Engine => {
           if (reason === 'microphone') {
             void ref.player.stop();
           } else {
-            void ref.player.stopRecording();
+            void ref.player.finishRecording();
           }
         },
         onRunMoved: (run, shift) => {
