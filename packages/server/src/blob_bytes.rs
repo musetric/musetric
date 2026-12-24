@@ -26,11 +26,8 @@ impl EmbeddedServer {
             .project(project_id)?
             .ok_or_else(|| format!("Project with id {project_id} not found"))?;
         let preview = project
-            .preview_id
-            .map(|preview_id| database.preview(preview_id))
-            .transpose()?
-            .flatten()
-            .map(|found| self.blob_bytes(&found.blob_id, ByteSpan { from: 0, to: None }))
+            .preview_blob_id
+            .map(|blob_id| self.blob_bytes(&blob_id, ByteSpan { from: 0, to: None }))
             .transpose()?;
         Ok(ProjectLabel {
             name: project.name,

@@ -1,7 +1,7 @@
 use rusqlite::{Connection, OptionalExtension, Result, Transaction};
 
 const PROJECT_COLUMNS: &str = "SELECT Project.id, Project.name, Project.sampleRate,
-     Project.frameCount, Preview.id, Project.paused, Project.position
+     Project.frameCount, Preview.blobId, Project.paused, Project.position
      FROM Project
      LEFT JOIN Preview ON Preview.projectId = Project.id";
 
@@ -10,7 +10,7 @@ pub struct ProjectItem {
     pub name: String,
     pub sample_rate: i64,
     pub frame_count: i64,
-    pub preview_id: Option<i64>,
+    pub preview_blob_id: Option<String>,
     pub paused: bool,
     pub position: i64,
 }
@@ -21,7 +21,7 @@ fn read_item(row: &rusqlite::Row) -> Result<ProjectItem> {
         name: row.get(1)?,
         sample_rate: row.get(2)?,
         frame_count: row.get(3)?,
-        preview_id: row.get(4)?,
+        preview_blob_id: row.get(4)?,
         paused: row.get(5)?,
         position: row.get(6)?,
     })

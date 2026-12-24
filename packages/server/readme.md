@@ -102,6 +102,13 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
 - The export is stretched by `stretch` of `packages/dsp`, the host's own Rust
   port of Signalsmith Stretch, which keeps it free of unsafe code and of a C++
   toolchain on every target.
+- What is large and never changes has an address that names its file: the
+  pictures, the stems and the pieces of takes. A browser may keep a picture and
+  a stem unasked, a take never. What is small and may change is asked for each
+  time, also by the page (`packages/api/src/common/requestWithAxios.dom.ts`):
+  the number of a project says nothing of its content, for a new database counts
+  from 1 again. A file that is read in ranges always has such an address, because
+  the host answers `If-Range` for a stem without looking at the mark.
 - A column that names a blob ends in `blobId`: the collector keeps exactly the
   files those columns name. `crates/db/src/tests.rs` checks that every such
   column is read by `REFERENCED_BLOB_IDS` of `crates/db/src/blob.rs`, and that

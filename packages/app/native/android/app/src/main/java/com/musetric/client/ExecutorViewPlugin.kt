@@ -11,17 +11,21 @@ import androidx.lifecycle.Lifecycle
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 
 @InvokeArg
 class OpenExecutorArgs {
   lateinit var url: String
+  lateinit var dismissed: Channel
 }
 
 @TauriPlugin
 class ExecutorViewPlugin(private val activity: Activity) : Plugin(activity) {
   private var url: String? = null
+  private var dismissed: Channel? = null
   private var host: Activity? = null
   private var view: WebView? = null
 
@@ -38,7 +42,9 @@ class ExecutorViewPlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun open(invoke: Invoke) {
-    url = invoke.parseArgs(OpenExecutorArgs::class.java).url
+    val args = invoke.parseArgs(OpenExecutorArgs::class.java)
+    url = args.url
+    dismissed = args.dismissed
     activity.runOnUiThread {
       if ((activity as AppCompatActivity).lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
         show(activity)
@@ -75,6 +81,7 @@ class ExecutorViewPlugin(private val activity: Activity) : Plugin(activity) {
   private fun detach() {
     val attached = view ?: return
     view = null
+    dismissed?.send(JSObject())
     (attached.parent as? ViewGroup)?.removeView(attached)
     attached.destroy()
   }

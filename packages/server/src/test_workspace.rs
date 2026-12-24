@@ -70,7 +70,11 @@ pub(crate) struct FakePage {
 
 impl FakePage {
     pub(crate) async fn attach(host: &ExecutorHost) -> Self {
-        let url = format!("{}/jobs", host.base_url().replacen("http", "ws", 1));
+        Self::connect(host.base_url()).await
+    }
+
+    pub(crate) async fn connect(executor_url: &str) -> Self {
+        let url = format!("{}/jobs", executor_url.replacen("http", "ws", 1));
         let (mut socket, _) = connect_async(url).await.expect("the page should connect");
         let ready = json!({ "type": "ready", "adapter": true, "shaderF16": true });
         socket

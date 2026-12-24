@@ -118,7 +118,11 @@ const openTake = async (links?: TakeLinks) => {
   });
   audio.setActiveRecording(2);
   await audio.mount(
-    { projectId: 1, sampleRate: rate },
+    {
+      projectId: 1,
+      sampleRate: rate,
+      stemBlobIds: { lead: 'lead', backing: 'backing', instrumental: 'song' },
+    },
     new AbortController().signal,
   );
   const takes = createStoredTakes(audio, (takeId) =>

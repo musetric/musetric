@@ -39,7 +39,7 @@ const serveStemPages = (): void => {
   };
 
   const openMaster = async (message: StemPagesOpen) => {
-    const { id, projectId, stem, sampleRate } = message;
+    const { id, projectId, stem, blobId, sampleRate } = message;
     const controller = new AbortController();
     requests.set(id, controller);
     try {
@@ -47,7 +47,14 @@ const serveStemPages = (): void => {
       opened = undefined;
       const pages = await openMasterPages(
         async (from, to, signal) =>
-          getMasterAudioRange({ projectId, type: stem, from, to, signal }),
+          getMasterAudioRange({
+            projectId,
+            type: stem,
+            blobId,
+            from,
+            to,
+            signal,
+          }),
         controller.signal,
       );
       if (pages.sampleRate !== sampleRate) {

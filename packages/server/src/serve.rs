@@ -110,6 +110,10 @@ impl EmbeddedServer {
         &self.executor_url
     }
 
+    pub fn dismiss_executor(&self) {
+        self.executor.dismiss_executor();
+    }
+
     pub async fn revive(&self) -> io::Result<()> {
         let page = self.reviver.revive().await;
         let executor = self.executor.revive().await;
@@ -469,7 +473,7 @@ async fn close_sessions(rooms: &Rooms) {
 #[cfg(test)]
 mod tests {
     use std::{
-        fs::remove_dir_all,
+        fs::{create_dir_all, remove_dir_all, write},
         path::{Path, PathBuf},
         process::id,
         sync::{
@@ -480,7 +484,10 @@ mod tests {
     };
 
     use futures_util::{SinkExt, StreamExt};
-    use musetric_db::{OpenOptions, init_database, lock_storage, open_database};
+    use musetric_db::{OpenOptions, blob_path, init_database, lock_storage, open_database};
+    use musetric_dsp::resample::SampleRates;
+    use musetric_media::encode_flac_from_raw;
+    use serde_json::json;
     use tokio::{sync::oneshot, time::timeout};
     use tokio_tungstenite::{connect_async, tungstenite::Message as ClientMessage};
 
@@ -490,7 +497,10 @@ mod tests {
     };
     use crate::{
         Asset, Assets, Bundle, Frontend, TakeEnd, TakeFormat, TakeKept, TakeStart, TakeState,
+        test_workspace::FakePage,
     };
+
+    const LEAVES: usize = 6;
 
     type ClientSocket = tokio_tungstenite::WebSocketStream<
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
@@ -684,6 +694,61 @@ mod tests {
             )
             .expect("the project should be stored");
         (server, database)
+    }
+
+    async fn start_with_a_pending_step(workspace: &Workspace) -> (EmbeddedServer, PathBuf) {
+        let options = EmbeddedServerOptions {
+            processing: true,
+            ..workspace.options()
+        };
+        let database = options.database.clone();
+        let raw = workspace.root.join("lead.raw");
+        create_dir_all(&workspace.root).expect("the workspace should be created");
+        write(&raw, vec![0; 8 * 4800]).expect("the silence should be written");
+        let rates = SampleRates {
+            input: 48_000,
+            output: 48_000,
+        };
+        encode_flac_from_raw(&raw, &blob_path(&options.blobs, "lead"), rates, 1.0)
+            .await
+            .expect("the lead should be encoded");
+        init_database(&database).expect("the database should be created");
+        open_database(&database, &OpenOptions { foreign_keys: true })
+            .expect("the database should open")
+            .execute_batch(
+                "INSERT INTO Project (id, name, sampleRate, frameCount)
+                 VALUES (1, 'Song', 48000, 4800);
+                 INSERT INTO AudioMaster (projectId, type, blobId) VALUES (1, 'lead', 'lead');
+                 INSERT INTO ProcessingStep (projectId, step, status)
+                 VALUES (1, 'leadPitch', 'pending');",
+            )
+            .expect("the pending step should be stored");
+        let server = start_embedded(options)
+            .await
+            .expect("the embedded server should start");
+        (server, database)
+    }
+
+    #[tokio::test]
+    async fn begins_a_step_anew_after_every_leave_of_the_app() {
+        let workspace = Workspace::new();
+        let (server, database) = start_with_a_pending_step(&workspace).await;
+
+        for _ in 0..LEAVES {
+            let mut page = FakePage::connect(server.executor_url()).await;
+            let job_id = page.take_job().await;
+            server.dismiss_executor();
+            page.say(json!({ "type": "failed", "jobId": job_id, "error": "Load failed" }))
+                .await;
+        }
+        let mut page = FakePage::connect(server.executor_url()).await;
+        page.take_job().await;
+
+        let status: String = open_database(&database, &OpenOptions { foreign_keys: true })
+            .expect("the database should open")
+            .query_row("SELECT status FROM ProcessingStep", [], |row| row.get(0))
+            .expect("the step should be readable");
+        assert_eq!(status, "processing");
     }
 
     fn count_pieces(database: &Path) -> i64 {
