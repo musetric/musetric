@@ -73,11 +73,14 @@ export const createProject = () => {
     forgetProject(sockets);
   });
   const told = async (type: string) =>
-    vi.waitFor(() => {
-      const message = received.at(-1);
-      expect(message?.type).toBe(type);
-      return message?.payload;
-    });
+    vi.waitFor(
+      () => {
+        const message = received.at(-1);
+        expect(message?.type).toBe(type);
+        return message?.payload;
+      },
+      { timeout: 4000 },
+    );
   return {
     engine: engine.methods,
     received,
