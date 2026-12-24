@@ -1,4 +1,3 @@
-import { noop } from '@tanstack/react-query';
 import {
   type MediaAction,
   type MediaBridge,
@@ -10,6 +9,7 @@ import { createSilentTrackUrl } from './silentTrack.js';
 const artist = 'Musetric';
 const defaultArtworkUrl = '/media-artwork.png';
 const positionToleranceSeconds = 0.25;
+const presses = ['click', 'keydown'] as const;
 
 const isAndroid = (): boolean => navigator.userAgent.includes('Android');
 
@@ -17,25 +17,55 @@ const sendAction = (detail: MediaAction) => {
   window.dispatchEvent(new CustomEvent(mediaEventName, { detail }));
 };
 
+const isRefusal = (error: unknown): boolean =>
+  error instanceof DOMException && error.name === 'NotAllowedError';
+
+const startAgain = () => {
+  sendAction({ action: 'refresh' });
+};
+
+const awaitPress = () => {
+  for (const press of presses) {
+    window.addEventListener(press, startAgain, { capture: true });
+  }
+};
+
+const leavePress = () => {
+  for (const press of presses) {
+    window.removeEventListener(press, startAgain, { capture: true });
+  }
+};
+
 export const createWebMediaBridge = (session: MediaSession): MediaBridge => {
   const silence = new Audio();
   let silenceUrl: string | undefined = undefined;
   let presented = false;
   let silenceWanted = false;
+  let refused = Promise.resolve(false);
 
   const playSilence = () => {
     silenceWanted = true;
-    silence.play().catch(noop);
+    refused = silence.play().then(() => false, isRefusal);
+    void refused.then((again) => {
+      if (again && silenceWanted) {
+        awaitPress();
+      } else {
+        leavePress();
+      }
+    });
   };
   const pauseSilence = () => {
     silenceWanted = false;
+    leavePress();
     silence.pause();
   };
 
   silence.addEventListener('pause', () => {
-    if (silenceWanted && silence.paused && !silence.ended) {
-      sendAction({ action: 'pause' });
-    }
+    void refused.then((ours) => {
+      if (!ours && silenceWanted && silence.paused && !silence.ended) {
+        sendAction({ action: 'pause' });
+      }
+    });
   });
   silence.addEventListener('play', () => {
     if (!silenceWanted) {
