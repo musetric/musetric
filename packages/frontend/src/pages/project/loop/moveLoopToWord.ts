@@ -17,8 +17,12 @@ export const moveLoopToWord = (
   if (isSubtitleWordInRange(getWord(subtitle, word), state.range, sampleRate)) {
     return isRecording(state);
   }
-  void leaveLoop(
-    getLoopOfLine(subtitle, word.segmentIndex, { ...state, sampleRate }),
-  );
+  void leaveLoop({
+    kind: 'loop',
+    range: getLoopOfLine(subtitle, word.segmentIndex, {
+      ...state,
+      sampleRate,
+    }),
+  });
   return true;
 };

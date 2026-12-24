@@ -21,6 +21,16 @@ fn frequencyAtPixel(pixelY: u32, height: f32) -> f32 {
   return exp(drawParams.frequencyMap.x + drawParams.frequencyMap.y * ratio);
 }
 
+fn evenRowShare(pixelY: u32, height: f32) -> f32 {
+  let rowsPerPixel = 12.0 * drawParams.frequencyMap.y /
+    (log(2.0) * max(1.0, height - 1.0));
+  let place = midiAtFrequency(frequencyAtPixel(pixelY, height)) + 0.5;
+  let row = floor(place);
+  let toEdge = min(place - row, row + 1.0 - place) / rowsPerPixel;
+  let own = min(1.0, 0.5 + toEdge);
+  return select(1.0 - own, own, i32(row) % 2 == 0);
+}
+
 fn pixelYAtFrequency(frequency: f32, height: f32) -> f32 {
   let ratio = (log(frequency) - drawParams.frequencyMap.x) /
     drawParams.frequencyMap.y;
@@ -405,12 +415,14 @@ fn main(@location(0) uv: vec2f, @builtin(position) position: vec4f) -> @location
   let bandHeight = select(splitRow, textureHeight - gapEnd, recordingBand);
   let bandY = y - bandTop;
 
-  let pixelFrequency = frequencyAtPixel(bandY, f32(bandHeight));
-  let pixelMidiRow = i32(floor(midiAtFrequency(pixelFrequency) + 0.5));
-
   var color = drawParams.background.xyz;
-  if (drawParams.noteVisibility.x != 0u && pixelMidiRow % 2 == 0) {
-    color = mix(color, drawParams.foreground.xyz, drawParams.overlayTuning.x);
+  if (drawParams.noteVisibility.x != 0u) {
+    let share = evenRowShare(bandY, f32(bandHeight));
+    color = mix(
+      color,
+      drawParams.foreground.xyz,
+      drawParams.overlayTuning.x * share,
+    );
   }
   let recordingShown = recordingBand || drawParams.visibility.x == 0u;
   let laneVisible = select(

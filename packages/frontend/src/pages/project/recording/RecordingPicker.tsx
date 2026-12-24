@@ -31,7 +31,7 @@ export const RecordingPicker: FC = () => {
     <Tooltip
       title={
         recording
-          ? t('pages.project.recording.locked')
+          ? t('pages.project.recording.locked', { name: active.name })
           : t('pages.project.recording.choose')
       }
     >
@@ -43,6 +43,13 @@ export const RecordingPicker: FC = () => {
         <Button
           size='small'
           disabled={recording}
+          aria-label={
+            recording
+              ? t('pages.project.recording.recordingInto', {
+                  name: active.name,
+                })
+              : undefined
+          }
           aria-haspopup='menu'
           aria-expanded={listAnchorEl !== undefined}
           endIcon={recording ? undefined : <ExpandMoreRoundedIcon />}
@@ -84,11 +91,7 @@ export const RecordingPicker: FC = () => {
             />
           )}
           <CompactCaption sx={{ fontWeight: 600 }}>
-            {recording
-              ? t('pages.project.recording.recordingInto', {
-                  name: active.name,
-                })
-              : active.name}
+            {active.name}
           </CompactCaption>
         </Button>
       </Box>
