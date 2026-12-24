@@ -1,17 +1,15 @@
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import { compileCapture } from './captureModule.js';
+import { openMicrophoneReader } from './microphoneReader.js';
 import {
   timedMicrophoneChannel,
   timedMicrophoneProcessorName,
 } from './protocol.cross.js';
-import {
-  type CapturedChunk,
-  createChunkPusher,
-  type TimedMicrophonePort,
-} from './timedChunkPusher.cross.js';
+import { type CapturedChunk } from './timedChunkPusher.cross.js';
 import timedMicrophoneWorkletUrl from './timedMicrophone.worklet.ts?worker&url';
 
 const readyTimeoutMs = 3000;
+const trackBufferChunks = 100;
 
 type TrackProcessor = {
   readable: ReadableStream<AudioData>;
@@ -19,6 +17,7 @@ type TrackProcessor = {
 
 type TrackProcessorConstructor = new (init: {
   track: MediaStreamTrack;
+  maxBufferSize: number;
 }) => TrackProcessor;
 
 type TrackProcessorWindow = Window & {
@@ -30,70 +29,23 @@ const readTrackProcessor = (): TrackProcessorConstructor | undefined => {
   return target.MediaStreamTrackProcessor;
 };
 
-const readMono = (data: AudioData) => {
-  const samples = new Float32Array(data.numberOfFrames);
-  if (data.numberOfChannels === 1) {
-    data.copyTo(samples, { planeIndex: 0, format: 'f32-planar' });
-    return samples;
-  }
-  const plane = new Float32Array(data.numberOfFrames);
-  for (
-    let planeIndex = 0;
-    planeIndex < data.numberOfChannels;
-    planeIndex += 1
-  ) {
-    data.copyTo(plane, { planeIndex, format: 'f32-planar' });
-    for (let index = 0; index < plane.length; index += 1) {
-      samples[index] += plane[index] / data.numberOfChannels;
-    }
-  }
-  return samples;
-};
-
-const pumpChunks = async (
-  reader: ReadableStreamDefaultReader<AudioData>,
-  push: (chunk: CapturedChunk) => void,
-) => {
-  for (
-    let result = await reader.read();
-    !result.done;
-    result = await reader.read()
-  ) {
-    const data = result.value;
-    push({
-      startMs: data.timestamp / 1000,
-      sampleRate: data.sampleRate,
-      samples: readMono(data),
-    });
-    data.close();
-  }
-};
-
-export type CapturedChunkSource = (
-  push: (chunk: CapturedChunk) => void,
-) => () => void;
+export type OpenTrackChunks = () => ReadableStream<AudioData>;
 
 export const readTrackChunks = (
   track: MediaStreamTrack,
-): CapturedChunkSource | undefined => {
+): OpenTrackChunks | undefined => {
   const TrackProcessorClass = readTrackProcessor();
-  if (!TrackProcessorClass) {
-    return undefined;
-  }
-  return (push) => {
-    const reader = new TrackProcessorClass({ track }).readable.getReader();
-    void pumpChunks(reader, push).catch((error: unknown) => {
-      console.error('Failed to read the microphone', error);
-    });
-    return () => {
-      void reader.cancel();
-    };
-  };
+  return (
+    TrackProcessorClass &&
+    (() =>
+      new TrackProcessorClass({ track, maxBufferSize: trackBufferChunks })
+        .readable)
+  );
 };
 
 const waitForReady = async (
   node: AudioWorkletNode,
-  port: TimedMicrophonePort,
+  port: ReturnType<typeof timedMicrophoneChannel.outbound<MessagePort>>,
 ) =>
   new Promise<boolean>((resolve) => {
     const timeout = window.setTimeout(() => {
@@ -122,7 +74,7 @@ export type TimedMicrophoneSource = {
 };
 
 export type TimedMicrophones = {
-  open: (source: CapturedChunkSource) => Promise<TimedMicrophoneSource>;
+  open: (openChunks: OpenTrackChunks) => Promise<TimedMicrophoneSource>;
 };
 
 export type CapturedChunkListener = (chunk: CapturedChunk) => void;
@@ -153,7 +105,7 @@ export const createTimedMicrophones = (
   };
 
   return {
-    open: async (source) => {
+    open: async (openChunks) => {
       const context = getContext();
       const captureModule = await loadModule(context);
       const node = new AudioWorkletNode(context, timedMicrophoneProcessorName, {
@@ -166,32 +118,25 @@ export const createTimedMicrophones = (
       node.connect(keepAlive);
       keepAlive.connect(context.destination);
       const port = timedMicrophoneChannel.outbound(node.port);
-      port.methods.boot({ captureModule });
+      const chunks = new MessageChannel();
+      port.methods.boot({ captureModule, chunks: chunks.port2 });
       const ready = waitForReady(node, port);
-      let settled = false;
-      void outputClock.whenSettled().then(() => {
-        settled = true;
-      });
-      const pusher = createChunkPusher({
+      const reader = openMicrophoneReader({
+        readable: openChunks(),
+        chunks: chunks.port1,
         contextSampleRate: context.sampleRate,
         outputClock,
-        port,
-        isSettled: () => settled,
-        now: () => performance.now(),
-      });
-      const unsubscribe = source((chunk) => {
-        onCaptured(chunk);
-        pusher.push(chunk);
+        onCaptured,
       });
       const close = () => {
-        unsubscribe();
+        reader.close();
         node.disconnect();
         keepAlive.disconnect();
         node.port.close();
       };
 
       const roundTripFrameCount = (await ready)
-        ? pusher.getRoundTripFrameCount()
+        ? reader.getRoundTripFrameCount()
         : undefined;
       if (roundTripFrameCount === undefined) {
         close();
