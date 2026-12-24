@@ -8,9 +8,9 @@ import {
   type PlayerMotion,
   readTransport,
 } from '@musetric/transport';
+import { defaultFrequencyRanges } from './frequencyRange.js';
 import { fullVoicePercent } from './monitoring/headphones.js';
 import {
-  defaultFrequencyRanges,
   type EngineRangeRepeat,
   type EngineState,
   type LoopTry,
@@ -53,7 +53,6 @@ export const initialEngineState: EngineStoreState = {
   expandedSpectrumLane: 'none',
   frequencyRanges: defaultFrequencyRanges,
   chosenFrequencyRanges: {},
-  asideSemitones: 0,
   duration: 0,
   session: 'idle',
   motion: 'stopped',

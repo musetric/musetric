@@ -1,7 +1,8 @@
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded';
-import { Box, IconButton, Stack, Tooltip, Typography } from '@mui/material';
+import { Box, IconButton, Stack, Tooltip } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CompactCaption } from '../../../components/CompactCaption.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
 
@@ -31,9 +32,7 @@ export const MixButton: FC = () => {
         >
           <Stack sx={{ alignItems: 'center', gap: 0.5 }}>
             <TuneRoundedIcon fontSize='small' />
-            <Typography variant='caption' noWrap sx={{ lineHeight: 1 }}>
-              {label}
-            </Typography>
+            <CompactCaption>{label}</CompactCaption>
           </Stack>
         </IconButton>
       </Box>

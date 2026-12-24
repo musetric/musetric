@@ -5,10 +5,12 @@ import axios from 'axios';
 
 export const get = (projectId: number) =>
   queryOptions({
-    queryKey: ['voiceRange', 'get', projectId],
-    queryFn: async () =>
-      requestWithAxios(axios, api.voiceRange.get.base, {
+    queryKey: ['leadPitch', 'get', projectId],
+    queryFn: async () => {
+      const leadPitch = await requestWithAxios(axios, api.leadPitch.get.base, {
         params: { projectId },
-      }),
+      });
+      return api.leadPitch.leadPitchSchema.parse(leadPitch);
+    },
     retry: false,
   });

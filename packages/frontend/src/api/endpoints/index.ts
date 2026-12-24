@@ -1,6 +1,8 @@
+export * as audio from './audio.js';
 export * as chords from './chords.js';
 export * as key from './key.js';
 export * as leadLoudness from './leadLoudness.js';
+export * as leadPitch from './leadPitch.js';
 export * as mixdown from './mixdown.js';
 export * as models from './models.js';
 export * as processing from './processing.js';
@@ -8,4 +10,3 @@ export * as project from './project.js';
 export * as recording from './recording.js';
 export * as rhythm from './rhythm.js';
 export * as subtitle from './subtitle.js';
-export * as voiceRange from './voiceRange.js';

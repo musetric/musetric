@@ -5,9 +5,9 @@ use std::{
 };
 
 use crate::{
-    MIGRATIONS, Migration, MigrationFailure, MigrationReport, OpenOptions, RecordingPiece,
-    RecordingRun, RecordingTake, create_backup_name, init_database, open_database, open_readonly,
-    read_schema_version, run_migrations,
+    FIRST_VERSION, MIGRATIONS, Migration, MigrationFailure, MigrationReport, OpenOptions,
+    RecordingPiece, RecordingRun, RecordingTake, create_backup_name, init_database, open_database,
+    open_readonly, read_schema_version, run_migrations,
 };
 use rusqlite::Connection;
 use time::macros::datetime;
@@ -17,6 +17,8 @@ const SCHEMA_QUERY: &str = "
   WHERE name NOT LIKE 'sqlite_%'
   ORDER BY type, name
 ";
+
+const NEWEST: usize = FIRST_VERSION - 1 + MIGRATIONS.len();
 
 const EXPECTED_FINGERPRINT: &str = include_str!("../schema.fingerprint.json");
 
@@ -159,9 +161,9 @@ fn creates_a_fresh_database_with_the_expected_physical_schema() {
     let report = init_database(&path).unwrap();
 
     assert_eq!(report.from_version, 0);
-    assert_eq!(report.to_version, MIGRATIONS.len());
+    assert_eq!(report.to_version, NEWEST);
     assert_eq!(report.backup_path, None);
-    assert_eq!(user_version(&path), MIGRATIONS.len());
+    assert_eq!(user_version(&path), NEWEST);
     assert_eq!(journal_mode(&path), "wal");
     assert_eq!(workspace.backups(), Vec::<String>::new());
 
@@ -176,8 +178,8 @@ fn does_nothing_on_a_database_that_is_already_up_to_date() {
 
     let report = migrate(&workspace, MIGRATIONS).unwrap();
 
-    assert_eq!(report.from_version, MIGRATIONS.len());
-    assert_eq!(report.to_version, MIGRATIONS.len());
+    assert_eq!(report.from_version, NEWEST);
+    assert_eq!(report.to_version, NEWEST);
     assert_eq!(workspace.backups(), Vec::<String>::new());
 }
 
@@ -189,11 +191,97 @@ fn refuses_a_database_newer_than_the_catalog_without_touching_it() {
     let failed = failure(&workspace, MIGRATIONS);
 
     assert_eq!(failed.backup_path(), None);
-    assert_eq!(
-        user_version(&workspace.database_path()),
-        MIGRATIONS.len() + 1
-    );
+    assert_eq!(user_version(&workspace.database_path()), NEWEST + 1);
     assert_eq!(workspace.backups(), Vec::<String>::new());
+}
+
+fn leave_as_after_a_crash(path: &Path, running: &Path, in_file: &str, in_journal: &str) {
+    let connection = open_database(running, &OpenOptions { foreign_keys: true }).unwrap();
+    connection.execute_batch(in_file).unwrap();
+    connection
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .unwrap();
+    connection.execute_batch(in_journal).unwrap();
+    create_dir_all(path.parent().unwrap()).unwrap();
+    copy(running, path).unwrap();
+    let journal = |database: &Path| database.with_extension("db-wal");
+    copy(journal(running), journal(path)).unwrap();
+}
+
+fn version_in_the_file(path: &Path) -> usize {
+    let bytes: [u8; 4] = std::fs::read(path).unwrap()[60..64].try_into().unwrap();
+    usize::try_from(u32::from_be_bytes(bytes)).unwrap()
+}
+
+fn songs(database: &Path) -> Vec<String> {
+    read(database, |opened| {
+        let mut statement = opened.prepare("SELECT name FROM Project").unwrap();
+        let names = statement.query_map([], |row| row.get(0)).unwrap();
+        names.map(Result::unwrap).collect()
+    })
+}
+
+#[test]
+fn begins_anew_beside_a_copy_of_a_database_of_an_earlier_version() {
+    let table = "CREATE TABLE Project (id INTEGER PRIMARY KEY, name TEXT NOT NULL);";
+    let song = "INSERT INTO Project (name) VALUES ('Song');";
+    let number = |version: usize| format!("PRAGMA user_version = {version};");
+    let last = FIRST_VERSION - 1;
+    let cases = [
+        (0, 0, format!("{table}{song}"), String::new()),
+        (0, 0, table.to_owned(), song.to_owned()),
+        (0, 0, String::new(), format!("{table}{song}")),
+        (
+            0,
+            last,
+            String::new(),
+            format!("{table}{song}{}", number(last)),
+        ),
+        (
+            last,
+            last,
+            format!("{table}{}", number(last)),
+            song.to_owned(),
+        ),
+        (
+            1,
+            last,
+            format!("{table}{}", number(1)),
+            format!("{song}{}", number(last)),
+        ),
+    ];
+    for (in_file, version, before, after) in cases {
+        let workspace = Workspace::new();
+        let path = workspace.database_path();
+        let running = workspace.directory.join("running").join("app.db");
+        leave_as_after_a_crash(&path, &running, &before, &after);
+        assert_eq!(version_in_the_file(&path), in_file);
+
+        let report = init_database(&path).unwrap();
+
+        assert_eq!(report.from_version, version);
+        assert_eq!(report.to_version, NEWEST);
+        let kept = report.backup_path.unwrap();
+        assert_eq!(user_version(&kept), version);
+        assert_eq!(songs(&kept), ["Song"]);
+        assert_eq!(user_version(&path), NEWEST);
+        assert_eq!(songs(&path), Vec::<String>::new());
+        let expected: Vec<String> = serde_json::from_str(EXPECTED_FINGERPRINT).unwrap();
+        assert_eq!(fingerprint(&path), expected);
+    }
+}
+
+#[test]
+fn begins_in_a_database_that_was_opened_and_never_filled() {
+    let workspace = Workspace::new();
+    let path = workspace.database_path();
+    drop(open_database(&path, &OpenOptions { foreign_keys: true }).unwrap());
+
+    let report = init_database(&path).unwrap();
+
+    assert_eq!(report.from_version, 0);
+    assert_eq!(report.backup_path, None);
+    assert_eq!(user_version(&path), NEWEST);
 }
 
 #[test]
@@ -217,8 +305,8 @@ fn rolls_a_failing_step_back_and_keeps_the_previous_version() {
 
     let failed = failure(&workspace, &with_steps(&[FAILING_SECOND_STEP]));
 
-    assert_eq!(failed.committed_version(), Some(MIGRATIONS.len()));
-    assert_eq!(user_version(&path), MIGRATIONS.len());
+    assert_eq!(failed.committed_version(), Some(NEWEST));
+    assert_eq!(user_version(&path), NEWEST);
     assert!(!project_columns(&path).contains(&"note".to_owned()));
     assert!(failed.backup_path().unwrap().exists());
 }
@@ -231,8 +319,8 @@ fn keeps_a_committed_earlier_step_when_a_later_step_fails() {
 
     let failed = failure(&workspace, &with_steps(&[SECOND_STEP, FAILING_THIRD_STEP]));
 
-    assert_eq!(failed.committed_version(), Some(MIGRATIONS.len() + 1));
-    assert_eq!(user_version(&path), MIGRATIONS.len() + 1);
+    assert_eq!(failed.committed_version(), Some(NEWEST + 1));
+    assert_eq!(user_version(&path), NEWEST + 1);
 
     let columns = project_columns(&path);
     assert!(columns.contains(&"note".to_owned()));
@@ -263,7 +351,7 @@ fn rejects_a_step_that_leaves_a_dangling_foreign_key() {
 
     failure(&workspace, &with_steps(&[DANGLING_STEP]));
 
-    assert_eq!(user_version(&path), MIGRATIONS.len());
+    assert_eq!(user_version(&path), NEWEST);
     let orphan: Option<i64> = read(&path, |connection| {
         connection
             .query_row(

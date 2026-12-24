@@ -14,24 +14,18 @@ import { createPointerDrag } from './pointerDrag.js';
 import {
   getViewportCoordinateAnchorRatio,
   getViewportDragZoomScale,
-  getViewportPointAnchorRatio,
   observeViewportAxisSizes,
 } from './viewportGeometry.js';
 import {
   type ActiveDragZoom,
   type ActivePan,
   type ActivePinchZoom,
-  type ActiveZoom,
   type ViewportGesture,
   type ViewportGestureMode,
   type ViewportGestureOptions,
 } from './viewportGestureState.js';
-import {
-  panViewportState,
-  type ViewportState,
-  zoomViewportState,
-} from './viewportState.js';
-import { createWheelHandler, type WheelUpdate } from './wheel.js';
+import { panViewportState } from './viewportState.js';
+import { createViewportWheel, createViewportZoom } from './viewportZoom.js';
 
 const isZoomDragModifier = (modifiers: GestureModifiers): boolean =>
   modifiers.shiftKey || modifiers.ctrlKey || modifiers.metaKey;
@@ -44,7 +38,6 @@ export const createViewportGesture = (
     readState,
     applyState,
     setFreeze,
-    readWheelAnchorRatio,
     zoomSensitivity = 0.002,
   } = options;
   const physics = createInertialDragPhysics();
@@ -55,6 +48,7 @@ export const createViewportGesture = (
   let activeDragZoom: ActiveDragZoom | undefined = undefined;
   let inertiaRunner: InertiaRunner<GestureAxis> | undefined = undefined;
   const axisSizes = observeViewportAxisSizes(element);
+  const zoom = createViewportZoom(options, axisSizes);
 
   const freeze = () => {
     if (pointerFrozen) return;
@@ -68,21 +62,6 @@ export const createViewportGesture = (
     setFreeze(false);
   };
 
-  const getStateAnchorRatio = (
-    state: ViewportState,
-    axis: GestureAxis,
-    coordinate: number,
-  ): number | undefined =>
-    getViewportCoordinateAnchorRatio(element, state, axis, coordinate);
-
-  const getPointAnchorRatio = (
-    state: ViewportState,
-    axis: GestureAxis,
-    clientX: number,
-    clientY: number,
-  ): number | undefined =>
-    getViewportPointAnchorRatio({ element, state, axis, clientX, clientY });
-
   const applyPan = (pan: ActivePan, delta: number): boolean => {
     const viewportSize = axisSizes.get(pan.axis);
     if (viewportSize <= 0) return true;
@@ -90,15 +69,6 @@ export const createViewportGesture = (
     pan.state = result.state;
     applyState(result.state, 'pan');
     return result.clamped;
-  };
-
-  const applyZoom = (zoom: ActiveZoom, scale: number) => {
-    const result = zoomViewportState({
-      state: zoom.startState,
-      anchorRatio: zoom.anchorRatio,
-      scale,
-    });
-    applyState(result.state, 'zoom');
   };
 
   const clearActiveGesture = () => {
@@ -152,6 +122,13 @@ export const createViewportGesture = (
     mode = 'pan';
   };
 
+  const readStartPoint = (event: GesturePanStart) => ({
+    axis: event.axis,
+    pointerType: event.pointerType,
+    clientX: event.startClientX,
+    clientY: event.startClientY,
+  });
+
   const startDragZoom = (event: GesturePanStart) => {
     const state = readState(event.axis);
     if (!state) {
@@ -160,12 +137,7 @@ export const createViewportGesture = (
       return;
     }
 
-    const anchorRatio = getPointAnchorRatio(
-      state,
-      event.axis,
-      event.startClientX,
-      event.startClientY,
-    );
+    const anchorRatio = zoom.getAnchorRatio(state, readStartPoint(event));
     if (anchorRatio === undefined) {
       activeDragZoom = undefined;
       mode = 'idle';
@@ -183,7 +155,10 @@ export const createViewportGesture = (
 
   const handlePanStart = (event: GesturePanStart) => {
     stopInertia();
-    if (isZoomDragModifier(event.modifiers)) {
+    if (
+      isZoomDragModifier(event.modifiers) ||
+      zoom.isOnScale(readStartPoint(event))
+    ) {
       startDragZoom(event);
     } else {
       startPan(event);
@@ -203,7 +178,7 @@ export const createViewportGesture = (
       activeDragZoom.axis === event.axis
     ) {
       activeDragZoom.totalDelta += event.delta;
-      applyZoom(
+      zoom.apply(
         activeDragZoom,
         getViewportDragZoomScale(
           activeDragZoom.axis,
@@ -251,7 +226,8 @@ export const createViewportGesture = (
       return;
     }
 
-    const anchorRatio = getStateAnchorRatio(
+    const anchorRatio = getViewportCoordinateAnchorRatio(
+      element,
       state,
       event.axis,
       event.startCenter,
@@ -265,6 +241,7 @@ export const createViewportGesture = (
     activePinchZoom = {
       axis: event.axis,
       anchorRatio,
+      startCenter: event.startCenter,
       startSpread: event.startSpread,
       startState: state,
     };
@@ -281,36 +258,17 @@ export const createViewportGesture = (
       return;
     }
 
-    applyZoom(activePinchZoom, event.spread / activePinchZoom.startSpread);
+    zoom.apply(
+      activePinchZoom,
+      event.spread / activePinchZoom.startSpread,
+      event.center - activePinchZoom.startCenter,
+    );
   };
 
   const handlePinchEnd = () => {
     mode = 'idle';
     activePinchZoom = undefined;
     releaseFrozen();
-  };
-
-  const handleWheel = (event: WheelUpdate) => {
-    if (inertiaRunner) {
-      stopInertia();
-      releaseFrozen();
-    }
-    const state = readState(event.axis);
-    if (!state) return;
-    const anchorRatio =
-      state.kind === 'position' && readWheelAnchorRatio
-        ? readWheelAnchorRatio(state)
-        : getPointAnchorRatio(state, event.axis, event.clientX, event.clientY);
-    if (anchorRatio === undefined) return;
-
-    applyZoom(
-      {
-        axis: event.axis,
-        anchorRatio,
-        startState: state,
-      },
-      Math.exp(-event.delta * zoomSensitivity),
-    );
   };
 
   const press = createPointerDrag(element, () => {
@@ -335,7 +293,17 @@ export const createViewportGesture = (
     onPinchUpdate: handlePinchUpdate,
     onPinchEnd: handlePinchEnd,
   });
-  const wheel = createWheelHandler(element, handleWheel);
+  const wheel = createViewportWheel({
+    gesture: options,
+    zoom,
+    zoomSensitivity,
+    onWheel: () => {
+      if (inertiaRunner) {
+        stopInertia();
+        releaseFrozen();
+      }
+    },
+  });
 
   const abort = () => {
     stopInertia();

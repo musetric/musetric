@@ -35,6 +35,5 @@ export const subscribeTakeInterruptions = (): (() => void) => {
     document.removeEventListener('visibilitychange', stopWhenHidden);
     unsubscribeStart();
     unsubscribeBack();
-    setTakeEndedInBackground(false);
   };
 };
