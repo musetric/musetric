@@ -16,6 +16,7 @@ export type EngineOwnState = {
   correctedOutputLatencyFrameCount?: number;
   outputProcessed: boolean;
   correctedOutputProcessed?: boolean;
+  delayWatchCount: number;
   sourceGainDb: number;
   leadSpectrogramGainDb: number;
   recordingPieces?: readonly RecordingPiece[];
@@ -70,6 +71,7 @@ export const initialEngineState: EngineStoreState = {
   outputLatencyFrameCount: 0,
   outputLatencyFloorFrameCount: 0,
   outputProcessed: false,
+  delayWatchCount: 0,
   latencyCorrectionFrameCount: 0,
   inputLatencyFrameCount: 0,
   latencySource: 'estimated',

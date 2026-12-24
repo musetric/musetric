@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type OutputClockBasis } from '../../audioOutput/outputClockBasis.js';
 import { type EngineKind } from '../../protocol.cross.js';
 import { getOutputLatencyFrameCount } from '../../state.js';
+import { delayStandMs } from '../delayDoubt.js';
 import { type StoredLatency } from '../storage.js';
 import {
   calibrated,
@@ -31,6 +32,7 @@ const restoreOnQuantum = (stored: StoredLatency) => {
 };
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -182,13 +184,15 @@ describe.each<[string, OutputClockBasis | undefined, EngineKind]>([
     expect(stage.state().latencySource).toBe('estimated');
   });
 
-  it('is dropped when the output turns to a route 60 ms slower', () => {
+  it('is dropped when the output turns to a route 60 ms slower and stays there', () => {
+    vi.useFakeTimers();
     const stage = createStage(basis, [calibrated(1440, 300)], engine);
     stage.hear(1440);
     stage.open();
     expect(stage.heard()).toBe(1440 + 300);
 
     stage.hear(1440 + 2880);
+    vi.advanceTimersByTime(delayStandMs);
     expect(stage.state().latencySource).toBe('estimated');
     expect(stage.heard()).toBe(1440 + 2880);
   });

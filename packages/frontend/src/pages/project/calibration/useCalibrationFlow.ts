@@ -10,6 +10,7 @@ import { type CalibrationPrompt, useProjectStore } from '../store.js';
 import { type CalibrationAction } from './CalibrationFrame.js';
 import { startTake } from './takeActions.js';
 import { type SungTakeState, useSungTake } from './useSungTake.js';
+import { useTimingBack } from './useTimingBack.js';
 
 export type CalibrationFailure =
   'noisy' | 'quiet' | 'unsteady' | 'silent' | 'failed';
@@ -27,7 +28,7 @@ const getFailure = (
 export type CalibrationPhase =
   'ask' | 'measuring' | 'done' | 'byHand' | CalibrationFailure;
 
-type Result = 'none' | 'asked' | 'done' | 'failed' | 'byHand';
+type Result = 'none' | 'back' | 'asked' | 'done' | 'failed' | 'byHand';
 
 const getPhase = (
   calibrating: boolean,
@@ -37,7 +38,10 @@ const getPhase = (
   if (calibrating || result === 'asked') {
     return 'measuring';
   }
-  if (result === 'done' || result === 'byHand') {
+  if (result === 'done' || result === 'back') {
+    return 'done';
+  }
+  if (result === 'byHand') {
     return result;
   }
   if (result === 'failed') {
@@ -69,6 +73,12 @@ export const useCalibrationFlow = (
   );
   const phase = getPhase(calibrating, result, error);
   const take = prompt === 'settings' || prompt === 'take' ? undefined : prompt;
+  useTimingBack(
+    take !== undefined && (result === 'none' || result === 'back'),
+    (back) => {
+      setResult(back ? 'back' : 'none');
+    },
+  );
   const shownRef = useRef(false);
   const isShown = () => shownRef.current;
   useEffect(() => {
