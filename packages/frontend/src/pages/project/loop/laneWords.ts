@@ -5,20 +5,6 @@ const wordGap = 4;
 const mostSlide = 26;
 const nameInset = 9;
 
-export type LaneText = {
-  text: string;
-  x: number;
-  inside: boolean;
-};
-
-export type LaneWordsPlace = {
-  subtitle: readonly api.subtitle.Segment[];
-  piece: PieceSpan;
-  width: number;
-  getX: (seconds: number) => number;
-  measure: (text: string) => number;
-};
-
 const cutToWidth = (
   text: string,
   width: number,
@@ -32,6 +18,20 @@ const cutToWidth = (
     length -= 1;
   }
   return length > 0 ? `${text.slice(0, length).trimEnd()}…` : '';
+};
+
+export type LaneText = {
+  text: string;
+  x: number;
+  inside: boolean;
+};
+
+export type LaneWordsPlace = {
+  subtitle: readonly api.subtitle.Segment[];
+  piece: PieceSpan;
+  width: number;
+  getX: (seconds: number) => number;
+  measure: (text: string) => number;
 };
 
 export const placeLaneWords = (place: LaneWordsPlace): LaneText[] => {

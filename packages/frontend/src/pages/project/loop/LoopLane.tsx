@@ -2,7 +2,14 @@ import { Box } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import { subscribeResizeObserver } from '@musetric/utils/dom';
 import { useQuery } from '@tanstack/react-query';
-import { type FC, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type FC,
+  type RefObject,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
@@ -120,6 +127,29 @@ const useLoopEnds = (): Record<'from' | 'to', string> => {
   );
 };
 
+type LaneTintProps = {
+  ref: RefObject<HTMLDivElement | null>;
+  tone: 'primary' | 'error';
+};
+
+const LaneTint: FC<LaneTintProps> = (props) => {
+  const { ref, tone } = props;
+
+  return (
+    <Box
+      ref={ref}
+      sx={(theme) => ({
+        position: 'absolute',
+        top: 0,
+        bottom: 0,
+        left: 0,
+        bgcolor: alpha(theme.palette[tone].main, 0.2),
+        pointerEvents: 'none',
+      })}
+    />
+  );
+};
+
 export const LoopLane: FC = () => {
   const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
@@ -185,20 +215,8 @@ export const LoopLane: FC = () => {
         cursor: 'ew-resize',
       }}
     >
-      {[insideRef, playedRef].map((ref, index) => (
-        <Box
-          key={index}
-          ref={ref}
-          sx={(theme) => ({
-            position: 'absolute',
-            top: 0,
-            bottom: 0,
-            left: 0,
-            bgcolor: alpha(theme.palette[tone].main, 0.2),
-            pointerEvents: 'none',
-          })}
-        />
-      ))}
+      <LaneTint ref={insideRef} tone={tone} />
+      <LaneTint ref={playedRef} tone={tone} />
       <Box
         ref={canvasRef}
         component='canvas'

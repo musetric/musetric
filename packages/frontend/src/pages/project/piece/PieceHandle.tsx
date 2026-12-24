@@ -13,8 +13,6 @@ import {
 } from './pieceModel.js';
 import { subscribePieceEdgeDrag } from './subscribePieceEdgeDrag.js';
 
-export type PieceColor = 'primary.main' | 'error.main';
-
 const zoneSx = {
   full: { bottom: 0, height: 56 },
   lane: { top: 0, bottom: 0 },
@@ -29,6 +27,8 @@ const gripSx = {
   full: { top: 14, left: 6, height: 12 },
   lane: { top: 6, left: 3, height: 8 },
 } as const satisfies Record<PieceSize, object>;
+
+export type PieceColor = 'primary.main' | 'error.main';
 
 export type PieceHandleProps = {
   ref: RefObject<HTMLDivElement | null>;
