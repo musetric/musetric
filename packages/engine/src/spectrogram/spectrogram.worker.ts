@@ -1,4 +1,5 @@
 import { createPlayhead } from '../player/playhead.cross.js';
+import { createPageFrames } from './pageFrames.worker.js';
 import {
   spectrogramChannel,
   spectrogramDataChannel,
@@ -34,6 +35,7 @@ port.bindBoot(async (message) => {
     sampleRate: message.sampleRate,
     profiling,
     keepAwake: message.keepAwake,
+    pageFrames: message.followPage ? createPageFrames() : undefined,
     onRendered: renderHook?.notify,
   });
   port.methods.booted();

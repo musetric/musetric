@@ -54,6 +54,7 @@ const holdTake = (runs: Sung[], gainDb: number): HeldTake => ({
   octave: 0,
   gainDb,
   correctionDb: 0,
+  movedFrames: 0,
   runs: runs.map((run) => ({
     startFrame: run.startFrame,
     frameCount: run.samples.length,

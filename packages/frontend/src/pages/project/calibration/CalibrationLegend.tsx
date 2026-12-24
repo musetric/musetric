@@ -1,19 +1,17 @@
 import { Box, Typography } from '@mui/material';
 import { type FC } from 'react';
-import { useTranslation } from 'react-i18next';
 import { playedColor } from './waves.js';
 
-export const CalibrationLegend: FC = () => {
-  const { t } = useTranslation();
+export type CalibrationLegendProps = {
+  gray: string;
+  blue: string;
+};
+
+export const CalibrationLegend: FC<CalibrationLegendProps> = (props) => {
+  const { gray, blue } = props;
   const waves = [
-    {
-      label: t('pages.project.calibration.waves.played'),
-      color: playedColor,
-    },
-    {
-      label: t('pages.project.calibration.waves.heard'),
-      color: 'primary.main',
-    },
+    { label: gray, color: playedColor },
+    { label: blue, color: 'primary.main' },
   ];
   return waves.map((wave) => (
     <Typography

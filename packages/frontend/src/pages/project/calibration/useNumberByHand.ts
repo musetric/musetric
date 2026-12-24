@@ -26,6 +26,11 @@ export const useNumberByHand = (
     value: Math.round((delay * 1000) / stepMs) * stepMs,
     max: mostMs,
     step: stepMs,
-    onChange: engine.calibration.setOutputLatencyMs,
+    onChange: (value) => {
+      const steps = Math.round(value / stepMs);
+      engine.calibration.setOutputLatencyMs(
+        Math.min(mostMs, Math.max(0, steps * stepMs)),
+      );
+    },
   };
 };

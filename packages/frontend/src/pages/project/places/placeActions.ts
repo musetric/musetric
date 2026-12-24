@@ -57,8 +57,8 @@ export const listenToPlace = (): void => {
   const { openedPlace } = useProjectStore.getState();
   if (openedPlace) {
     void engine.player.playSolo(getPlaceRange(openedPlace), [
-      'lead',
-      'recording',
+      ['lead'],
+      ['recording'],
     ]);
   }
 };

@@ -154,6 +154,7 @@ export const createPlayerCore = (
       .flatMap((take) => [
         take.track,
         take.songStartFrame,
+        take.movedFrames,
         take.tempo,
         take.transpose,
         take.octave,

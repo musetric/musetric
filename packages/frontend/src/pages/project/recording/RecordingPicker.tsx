@@ -1,6 +1,10 @@
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import { alpha, Box, Button, Tooltip } from '@mui/material';
-import { getActiveRecording, isRecording } from '@musetric/engine';
+import {
+  getActiveRecording,
+  isRecording,
+  isTakeWriting,
+} from '@musetric/engine';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CompactCaption } from '../../../components/CompactCaption.js';
@@ -18,6 +22,7 @@ export const RecordingPicker: FC = () => {
   const keepFromGestures = useKeepFromGestures();
   const active = useEngineStore(getActiveRecording);
   const recording = useEngineStore(isRecording);
+  const writing = useEngineStore(isTakeWriting);
   const listAnchorEl = useProjectStore((state) => state.recordingListAnchorEl);
   const setListAnchorEl = useProjectStore(
     (state) => state.setRecordingListAnchorEl,
@@ -27,14 +32,15 @@ export const RecordingPicker: FC = () => {
     return undefined;
   }
 
+  const getTitle = () => {
+    if (writing) {
+      return t('pages.project.recording.locked', { name: active.name });
+    }
+    return recording ? '' : t('pages.project.recording.choose');
+  };
+
   return (
-    <Tooltip
-      title={
-        recording
-          ? t('pages.project.recording.locked', { name: active.name })
-          : t('pages.project.recording.choose')
-      }
-    >
+    <Tooltip title={getTitle()}>
       <Box
         ref={keepFromGestures}
         component='span'
@@ -44,7 +50,7 @@ export const RecordingPicker: FC = () => {
           size='small'
           disabled={recording}
           aria-label={
-            recording
+            writing
               ? t('pages.project.recording.recordingInto', {
                   name: active.name,
                 })
@@ -52,7 +58,7 @@ export const RecordingPicker: FC = () => {
           }
           aria-haspopup='menu'
           aria-expanded={listAnchorEl !== undefined}
-          endIcon={recording ? undefined : <ExpandMoreRoundedIcon />}
+          endIcon={writing ? undefined : <ExpandMoreRoundedIcon />}
           onClick={(event) => {
             setListAnchorEl(event.currentTarget);
           }}
@@ -68,7 +74,9 @@ export const RecordingPicker: FC = () => {
             px: 0.75,
             borderRadius: 1,
             color: theme.palette.text.primary,
-            '&.Mui-disabled': { color: theme.palette.error.light },
+            '&.Mui-disabled': writing
+              ? { color: theme.palette.error.light }
+              : undefined,
             '@media (any-pointer: coarse)': {
               '&::after': {
                 content: '""',
@@ -78,7 +86,7 @@ export const RecordingPicker: FC = () => {
             },
           })}
         >
-          {recording && (
+          {writing && (
             <Box
               sx={{
                 width: 6,

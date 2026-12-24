@@ -91,7 +91,8 @@ pub struct MixdownTrack {
 pub struct MixdownTake {
     pub from: PathBuf,
     pub sample_rate: u32,
-    pub song_start_frame: usize,
+    pub song_start_frame: i64,
+    pub moved_frames: i64,
     pub tempo: f64,
     pub transpose: i32,
     pub octave: i32,
@@ -374,8 +375,8 @@ async fn rendered(
     clippy::cast_precision_loss,
     reason = "the frames of a song and the rates of audio are far below the f64 mantissa"
 )]
-fn song_frame(take: &MixdownTake, sample_rate: u32) -> f64 {
-    take.song_start_frame as f64 * f64::from(sample_rate) / f64::from(take.sample_rate)
+fn song_frames(frames: i64, take: &MixdownTake, sample_rate: u32) -> f64 {
+    frames as f64 * f64::from(sample_rate) / f64::from(take.sample_rate)
 }
 
 async fn read_pieces(
@@ -404,7 +405,8 @@ async fn read_pieces(
             .map(|value| f32::from_le_bytes(*value))
             .collect();
         pieces.push(Piece {
-            song_start: song_frame(take, mixdown.sample_rate),
+            song_start: song_frames(take.song_start_frame, take, mixdown.sample_rate),
+            moved: song_frames(take.moved_frames, take, mixdown.sample_rate),
             tempo: take.tempo,
             transpose: take.transpose,
             octave: take.octave,
@@ -665,11 +667,12 @@ mod tests {
         }
     }
 
-    fn take(from: &Path, song_start_frame: usize, tempo: f64) -> MixdownTake {
+    fn take(from: &Path, song_start_frame: i64, tempo: f64) -> MixdownTake {
         MixdownTake {
             from: from.to_owned(),
             sample_rate: RATE,
             song_start_frame,
+            moved_frames: 0,
             tempo,
             transpose: 0,
             octave: 0,

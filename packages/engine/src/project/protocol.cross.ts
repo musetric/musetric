@@ -6,6 +6,7 @@ import {
 } from '../player/protocol.cross.js';
 import { type HeardTake } from '../takeLoudness/protocol.cross.js';
 import { type TakeChange, type TakeChangeOutcome } from './takeChange.cross.js';
+import { type TakePiece } from './takePiece.cross.js';
 
 export type CapturedPreview = {
   capturedAt: number;
@@ -106,6 +107,9 @@ export type EngineProjectOutboundMethods = {
     takeId: string;
     change: TakeChange;
   }) => void;
+  layTake: (message: { takeId: string; movedFrames: number }) => void;
+  putTakeBack: () => void;
+  readTakePiece: (message: { readId: number; takeId: string }) => void;
 };
 
 export type TryWave = {
@@ -150,6 +154,7 @@ export type EngineProjectInboundMethods = {
     changeId: number;
     outcome: TakeChangeOutcome;
   }) => void;
+  takePieceRead: (message: { readId: number; piece?: TakePiece }) => void;
 };
 
 export const engineProjectChannel = createMessageChannel<
@@ -179,6 +184,7 @@ export const engineProjectChannel = createMessageChannel<
       'loopTryInserted',
       'takeHeard',
       'takeChanged',
+      'takePieceRead',
     ],
   },
   outbound: {
@@ -203,6 +209,9 @@ export const engineProjectChannel = createMessageChannel<
       'discardLoopTries',
       'insertLoopTry',
       'changeTake',
+      'layTake',
+      'putTakeBack',
+      'readTakePiece',
     ],
     transfers: {
       boot: (message) => [message.spectrogramPort],
