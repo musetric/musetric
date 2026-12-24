@@ -1,6 +1,7 @@
 use rustfft::num_complex::Complex32;
 
 use crate::stretch::{
+    block_clock::Entry,
     fourier::{HalfBinFft, fast_real_size_above},
     window::kaiser,
 };
@@ -26,6 +27,9 @@ pub(crate) struct Stft {
     time: Vec<f32>,
     window: Vec<f32>,
     window_square: Vec<f32>,
+    late_window: Vec<f32>,
+    late_square: Vec<f32>,
+    late: bool,
     fft: HalfBinFft,
 }
 
@@ -111,6 +115,9 @@ impl Stft {
                 .map(|weight| weight * weight * scale)
                 .collect(),
             window,
+            late_window: vec![0.0; block],
+            late_square: vec![0.0; block],
+            late: false,
             fft: HalfBinFft::new(fft_size),
         }
     }
@@ -152,6 +159,10 @@ impl Stft {
         self.move_output(self.interval);
     }
 
+    pub(crate) fn sound_after_silence(&mut self) {
+        self.window_products.fill(ALMOST_ZERO);
+    }
+
     pub(crate) fn sound_on(&mut self, channel: usize, samples: &[f32]) {
         let ring = &mut self.output[channel * self.output_length..][..self.output_length];
         for ((sounding, sample), product) in ring.iter_mut().zip(samples).zip(&self.window_products)
@@ -168,6 +179,7 @@ impl Stft {
         self.output.fill(0.0);
         self.spectrum.fill(Complex32::default());
         self.window_products.fill(0.0);
+        self.late = false;
         self.add_window_product();
         for index in (0..self.block - self.interval).rev() {
             self.window_products[index] += self.window_products[index + self.interval];
@@ -249,7 +261,7 @@ impl Stft {
         &mut self.spectrum[channel * bands..(channel + 1) * bands]
     }
 
-    pub(crate) fn capture(&mut self, lead: usize) {
+    pub(crate) fn capture(&mut self, entry: Entry) {
         let length = self.block + self.interval;
         let begin = (self.input_position + self.input_length - length) % self.input_length;
         let before_turn = length.min(self.input_length - begin);
@@ -262,7 +274,32 @@ impl Stft {
             first.copy_from_slice(&ring[begin..begin + before_turn]);
             rest.copy_from_slice(&ring[..length - before_turn]);
         }
-        self.synthesis_position = (self.output_position + lead) % self.output_length;
+        let Entry { delay, wait } = entry;
+        self.synthesis_position = (self.output_position + self.output_length + self.interval
+            - delay)
+            % self.output_length;
+        let from = (delay + wait).saturating_sub(self.interval);
+        self.late = from > 0;
+        if self.late {
+            self.enter_late(from, wait);
+        }
+    }
+
+    fn enter_late(&mut self, from: usize, rise: usize) {
+        let entering = self.late_window.iter_mut().zip(&mut self.late_square);
+        let whole = self.window.iter().zip(&self.window_square);
+        for (index, ((weight, square), (full, full_square))) in entering.zip(whole).enumerate() {
+            let risen = index.saturating_sub(from);
+            let share = if index < from {
+                0.0
+            } else if risen < rise {
+                to_float(risen) / to_float(rise)
+            } else {
+                1.0
+            };
+            *weight = full * share;
+            *square = full_square * share;
+        }
     }
 
     pub(crate) fn analyse(&mut self, channel: usize, samples_in_past: usize) {
@@ -297,7 +334,12 @@ impl Stft {
             &self.spectrum[channel * bands..(channel + 1) * bands],
             &mut self.time,
         );
-        let (early_weights, late_weights) = self.window.split_at(self.offset);
+        let window = if self.late {
+            &self.late_window
+        } else {
+            &self.window
+        };
+        let (early_weights, late_weights) = window.split_at(self.offset);
         let ring = &mut self.output[channel * self.output_length..][..self.output_length];
         Weighted {
             samples: &self.time[self.fft_size - self.offset..],
@@ -317,9 +359,13 @@ impl Stft {
     }
 
     pub(crate) fn add_window_product(&mut self) {
-        let (before_turn, after_turn) = self
-            .window_square
-            .split_at(self.block.min(self.output_length - self.synthesis_position));
+        let square = if self.late {
+            &self.late_square
+        } else {
+            &self.window_square
+        };
+        let (before_turn, after_turn) =
+            square.split_at(self.block.min(self.output_length - self.synthesis_position));
         add(
             &mut self.window_products[self.synthesis_position..],
             before_turn,
