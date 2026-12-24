@@ -3,9 +3,10 @@ import { heardBlockSeconds, type HeardRun } from './protocol.cross.js';
 
 const silentDb = -120;
 const silenceDb = -90;
-const leadGateDb = 20;
+const quietestUnderDb = 20;
 const overRoomDb = 6;
 const heldOverRoomDb = 9;
+const leastPauseBlocks = 5;
 const heldBlocks = 5;
 const leastHeldSeconds = 2;
 const leastLeadSeconds = 10;
@@ -41,14 +42,18 @@ const quantile = (values: readonly number[], share: number): number => {
   return sorted[low] + (sorted[high] - sorted[low]) * (at - low);
 };
 
-const findSinging = (lead: readonly number[]): boolean[] => {
-  const loud = lead.filter((level) => level > silenceDb + 20);
+const findQuietest = (levels: readonly number[]): number | undefined => {
+  const loud = levels.filter((level) => level > silenceDb + 20);
   if (loud.length === 0) {
-    return lead.map(() => false);
+    return undefined;
   }
   const gate = meanLevel(loud) - 10;
-  const level = meanLevel(loud.filter((value) => value > gate));
-  return lead.map((value) => value > level - leadGateDb);
+  return meanLevel(loud.filter((level) => level > gate)) - quietestUnderDb;
+};
+
+const findSinging = (lead: readonly number[]): boolean[] => {
+  const quietest = findQuietest(lead);
+  return lead.map((level) => quietest !== undefined && level > quietest);
 };
 
 const findRoom = (
@@ -59,11 +64,17 @@ const findRoom = (
   if (heard.length === 0) {
     return silenceDb;
   }
+  const pauses = voice.filter((_, block) => !leadSings[block]);
+  const pausesAreCut =
+    pauses.length >= leastPauseBlocks && quantile(pauses, 0.5) <= silenceDb;
+  if (pausesAreCut) {
+    return Math.max(silenceDb, (findQuietest(voice) ?? silenceDb) - overRoomDb);
+  }
   const low = quantile(heard, 0.1);
-  const pauses = voice.filter(
-    (level, block) => !leadSings[block] && level > silenceDb,
-  );
-  return pauses.length >= 5 ? Math.min(quantile(pauses, 0.5), low + 3) : low;
+  const heardPauses = pauses.filter((level) => level > silenceDb);
+  return heardPauses.length >= leastPauseBlocks
+    ? Math.min(quantile(heardPauses, 0.5), low + 3)
+    : low;
 };
 
 const findBumps = (

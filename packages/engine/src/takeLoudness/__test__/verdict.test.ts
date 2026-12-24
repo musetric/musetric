@@ -66,6 +66,16 @@ describe('the loudness of a take against the singer', () => {
     expect(judgeTakeLoudness({ lead, voice }).kind).toBe('far');
   });
 
+  it('hears a voice whose pauses the microphone cuts to silence', () => {
+    const voice = lead.map((level) => (level > roomDb ? -23 : -120));
+    const { kind, offset, sungSeconds } = judgeTakeLoudness({ lead, voice });
+    expect(kind).toBe('steady');
+    expect(offset?.offsetDb).toBeCloseTo(-3.7, 0);
+    expect(sungSeconds).toBeCloseTo(26, 0);
+    const knocked = lead.map((_, block) => (block % 90 < 3 ? -30 : -120));
+    expect(judgeTakeLoudness({ lead, voice: knocked }).kind).toBe('none');
+  });
+
   it('does not count a touch of the microphone', () => {
     const voice = singAlong(lead, () => 0);
     const touched = voice.with(100, 0).with(101, 5).with(200, 0);
