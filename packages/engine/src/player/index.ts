@@ -43,7 +43,7 @@ export type EnginePlayer = EnginePlayerLoop &
     boot: () => Promise<void>;
     play: () => Promise<void>;
     stop: () => Promise<void>;
-    recover: () => Promise<void>;
+    leaveSong: () => Promise<void>;
     readHeardFrame: () => number;
     sendLatency: () => void;
     measure?: (command: EngineMeasure) => Promise<EngineMeasured>;
@@ -258,7 +258,12 @@ export const createEnginePlayer = (
         await start();
       }),
     stop,
-    recover: async () => queue.run(async () => revive().then(() => undefined)),
+    leaveSong: async () => {
+      ref.setRange(undefined);
+      await queue.run(async () => {
+        await revive();
+      });
+    },
     readHeardFrame: () => enginePlayback.readHeardFrame(),
     sendLatency: () => {
       enginePlayback.sendLatency();

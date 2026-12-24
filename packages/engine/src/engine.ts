@@ -280,8 +280,7 @@ export const createEngine = (): Engine => {
           void ref.player.stop();
         },
         onUnmounted: () => {
-          ref.player.setRange(undefined);
-          void ref.player.recover();
+          void ref.player.leaveSong();
         },
       }),
       audioSession,
