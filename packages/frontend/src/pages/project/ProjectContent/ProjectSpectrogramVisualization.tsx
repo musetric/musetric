@@ -189,6 +189,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
               left: noteNamesInset + 24,
               bottom: buttonsPlace,
               zIndex: 1,
+              pointerEvents: 'none',
             }}
           >
             <BackToVoiceButton />
@@ -199,6 +200,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
               right: 8,
               bottom: buttonsPlace,
               zIndex: 1,
+              pointerEvents: 'none',
             }}
           >
             <UsualRangeButton />
