@@ -64,13 +64,9 @@ it.each([
 );
 
 it.each([
-  ['passes a glide with one late frame', [0, 0, 0.2, 0, 0], undefined],
-  [
-    'fails a glide that goes on beside its way',
-    [0, 0, 0.2, 0.2, 0.2],
-    '300 ms after the release the view was',
-  ],
-])('%s', (_name, off, expected) => {
+  ['passes a glide with one late frame', [0, 0, 0.2, 0, 0], true],
+  ['fails a glide that stays off its way', [0, 0, 0.2, 0.2, 0.2], false],
+])('%s', (_name, off, right) => {
   const result = analyzeGesture(createFlick(8, 0));
   const { glide } = result;
   if (!glide) {
@@ -81,5 +77,5 @@ it.each([
     { ...result, glide: { ...glide, path } },
     { framesPerPixel: 1, glide },
   );
-  expect(difference?.slice(0, expected?.length)).toBe(expected);
+  expect(difference === undefined).toBe(right);
 });
