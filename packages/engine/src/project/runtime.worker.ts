@@ -5,7 +5,6 @@ import { createAwakeThread } from '../common/awakeThread.cross.js';
 import { createPlayhead } from '../player/playhead.cross.js';
 import { playerDataChannel } from '../player/protocol.cross.js';
 import { type spectrogramDataChannel } from '../spectrogram/protocol.cross.js';
-import { measureTakeLoudness } from '../takeLoudness/measure.worker.js';
 import { createProjectAudio } from './audio.worker.js';
 import { createHostedTakes } from './hostedTakes.worker.js';
 import {
@@ -25,8 +24,8 @@ import {
 import { createProjectRooms, type ProjectRoom } from './rooms.worker.js';
 import { type TakeChangeOutcome } from './takeChange.cross.js';
 import { createStoredTakes } from './takeChange.worker.js';
-import { type HeldTake } from './takePages.worker.js';
-import { type RecordingPlace, sungSources } from './takeSources.worker.js';
+import { createTakeHearing } from './takeHearing.worker.js';
+import { type RecordingPlace } from './takeSources.worker.js';
 
 const measure = import.meta.env.frontendMeasure === 'true';
 
@@ -90,25 +89,12 @@ export const createProjectWorkerRuntime = (
   };
 
   let lifetime = new AbortController();
-  let hearing = new AbortController();
 
-  const hearTake = async (take: HeldTake | undefined) => {
-    if (!take) {
-      return;
-    }
-    hearing.abort();
-    hearing = new AbortController();
-    const signal = AbortSignal.any([hearing.signal, lifetime.signal]);
-    try {
-      const sources = sungSources(take, sampleRate);
-      const runs = await measureTakeLoudness(sources, sampleRate, signal);
-      port.methods.takeHeard({ takeId: take.takeId, runs });
-    } catch (error) {
-      if (!signal.aborted) {
-        console.error('Failed to measure the loudness of a take', error);
-      }
-    }
-  };
+  const hearTake = createTakeHearing({
+    sampleRate,
+    getSinger: audio.getSinger,
+    onHeard: port.methods.takeHeard,
+  });
 
   const rooms = createProjectRooms({
     onOpen: (projectId, reopened) => {
@@ -304,7 +290,7 @@ export const createProjectWorkerRuntime = (
         const held = await room.takes.finish(takeId, sequence);
         if (held && room === rooms.shown()) {
           audio.holdTake(held);
-          void hearTake(held);
+          void hearTake(held, lifetime.signal);
         }
       } else {
         await draft?.waitForFlush(sequence);
@@ -325,7 +311,7 @@ export const createProjectWorkerRuntime = (
       if (kept === 'recording' && finishedTakeId !== takeId) {
         showSavedTake(takeId);
       }
-      void hearTake(hostedTakes.held(takeId));
+      void hearTake(hostedTakes.held(takeId), lifetime.signal);
     },
     followHostedLoopTry: (message) => {
       enterRoom(message.projectId);
@@ -335,7 +321,7 @@ export const createProjectWorkerRuntime = (
     settleLoopTry: (message) => {
       const loopTry = loopTries.settle(message.keep);
       port.methods.loopTrySettled({ loopTry });
-      void hearTake(loopTry && loopTries.held(loopTry.id));
+      void hearTake(loopTry && loopTries.held(loopTry.id), lifetime.signal);
     },
     selectLoopTry: (message) => {
       loopTries.select(message.tryId);

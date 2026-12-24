@@ -10,8 +10,10 @@ import {
   type EngineState,
   getInputLatencyFrameCount,
   getOutputLatencyFrameCount,
+  getRecordingLatencyFrameCount,
 } from '../state.js';
 import { isSameLatencyRoute } from './latencyRoutes.cross.js';
+import { isSameRecordingLatency } from './limits.js';
 import {
   type CalibrationLatencyStore,
   createCalibrationLatencyStore,
@@ -26,6 +28,7 @@ const clearCorrection = (state: EngineStoreState) => {
   state.correctedOutputLatencyFrameCount = undefined;
   state.correctedOutputProcessed = undefined;
   state.latencySource = 'estimated';
+  state.latencyConfirmed = false;
 };
 
 const toQuantumBasis = (
@@ -87,6 +90,7 @@ const restoreLatencyState = (
       state.correctedOutputLatencyFrameCount = stored.outputLatencyFrameCount;
       state.correctedOutputProcessed = stored.processed ?? false;
       state.latencySource = stored.source;
+      state.latencyConfirmed = stored.confirmed ?? false;
     } else {
       clearCorrection(state);
     }
@@ -138,10 +142,22 @@ export const createLatencyCorrection = (
     sendLatency();
   };
 
+  const isConfirmedBy = (latencyFrameCount: number) => {
+    const state = store.get();
+    const kept = getRecordingLatencyFrameCount(state);
+    return (
+      state.latencySource === 'calibrated' &&
+      isSameRecordingLatency(latencyFrameCount, kept, sampleRate)
+    );
+  };
+
   const save = (
     found: Pick<
       StoredLatency,
-      'latencyCorrectionFrameCount' | 'outputCorrectionFrameCount' | 'source'
+      | 'latencyCorrectionFrameCount'
+      | 'outputCorrectionFrameCount'
+      | 'source'
+      | 'confirmed'
     >,
   ) => {
     const state = store.get();
@@ -151,6 +167,7 @@ export const createLatencyCorrection = (
       draft.correctedOutputLatencyFrameCount = draft.outputLatencyFrameCount;
       draft.correctedOutputProcessed = draft.outputProcessed;
       draft.latencySource = found.source;
+      draft.latencyConfirmed = found.confirmed ?? false;
     });
     sendLatency();
     if (state.latencyDevicePairKey !== undefined) {
@@ -209,6 +226,8 @@ export const createLatencyCorrection = (
     restore,
     saveMeasured: (latencyFrameCount, roundTripFrameCount) => {
       const state = store.get();
+      const source = 'calibrated';
+      const confirmed = isConfirmedBy(latencyFrameCount) || undefined;
       save(
         roundTripFrameCount === undefined
           ? {
@@ -220,13 +239,15 @@ export const createLatencyCorrection = (
                 state,
                 outputClockBasis,
               ),
-              source: 'calibrated',
+              source,
+              confirmed,
             }
           : {
               latencyCorrectionFrameCount: 0,
               outputCorrectionFrameCount:
                 latencyFrameCount - roundTripFrameCount,
-              source: 'calibrated',
+              source,
+              confirmed,
             },
       );
     },
