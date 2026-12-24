@@ -10,7 +10,7 @@ import {
   type PitchSpan,
   type SpectrogramExpandedLane,
 } from '@musetric/spectrogram';
-import { type EngineTransport } from '@musetric/transport';
+import { type EngineTransport, type PlayerMotion } from '@musetric/transport';
 import { type RecordingLatencyCalibrationClickVerdict } from './calibration/protocol.cross.js';
 import { type PitchGlide } from './pitchAxis/axis.cross.js';
 import { type PitchOpening } from './pitchAxis/opening.cross.js';
@@ -153,6 +153,7 @@ export type EngineState = {
   viewWindow?: EngineViewWindow;
   duration: number;
   transport: EngineTransport;
+  motion: PlayerMotion;
   frozen: boolean;
   takeRefusal?: TakeRefusal | 'stopped' | 'unstarted';
   takeLostSeconds: number;
@@ -322,6 +323,11 @@ export const isPlaying = (state: Pick<EngineState, 'transport'>): boolean =>
 
 export const isRecording = (state: Pick<EngineState, 'transport'>): boolean =>
   state.transport.recording;
+
+export const isSongWaiting = (
+  state: Pick<EngineState, 'transport' | 'motion'>,
+): boolean =>
+  isPlaying(state) && isRecording(state) && state.motion === 'stopped';
 
 export const isLoopFixed = (
   state: Pick<EngineState, 'loopTries' | 'loopTryPhase'>,
