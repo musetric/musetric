@@ -66,12 +66,16 @@ export type LoopSong = {
 export const enterLoop = (song: LoopSong) => {
   const { projectId, queryClient } = song;
   const press = { time: engine.position.read() / engine.opened.sampleRate };
-  useProjectStore.getState().setLoopPress(press);
+  const { loopPress: waiting, setLoopPress } = useProjectStore.getState();
+  setLoopPress(press);
   const lyrics = endpoints.subtitle.get(projectId);
   const read = queryClient.getQueryState(lyrics.queryKey);
   if (read && read.status !== 'pending') {
     openPressedLoop(press, read.data ?? []);
     return;
+  }
+  if (!waiting) {
+    void engine.player.wakeOutput();
   }
   void queryClient
     .query({ ...lyrics, staleTime: 'static' })

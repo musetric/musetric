@@ -8,13 +8,14 @@ import { type ProtocolTap } from '../measure/protocolTap.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineMeasure, type EngineMeasured } from '../protocol.cross.js';
-import { isRecording } from '../state.js';
+import { isPlaying, isRecording } from '../state.js';
 import { type OpenAudioThread } from './audioThread.js';
 import { createEngineCommandQueue } from './commandQueue.js';
 import { createHeldLoopTries } from './heldLoopTries.js';
 import { createEnginePlayerLoop, type EnginePlayerLoop } from './loop.js';
 import { createMeasureRecord, type MeasureRecord } from './measureRecord.js';
 import { createEnginePlayerMoves, type EnginePlayerMoves } from './moves.js';
+import { tryWakeOutput } from './outputWake.js';
 import { createEnginePlayback, type EnginePlayback } from './playback.js';
 import { type SentStop, type SoundGap } from './playhead.cross.js';
 import { type EnginePositionWriter } from './position.js';
@@ -52,6 +53,7 @@ export type EnginePlayer = EnginePlayerLoop &
     record: (projectId: number) => Promise<void>;
     stopRecording: () => Promise<void>;
     moveRun: (run: number, shift: number) => void;
+    wakeOutput: () => Promise<void>;
     leaveOutput: () => Promise<void>;
     answerBreak: EngineStops['answerBreak'];
     unmute: () => void;
@@ -285,6 +287,11 @@ export const createEnginePlayer = (
         : undefined,
     moveRun: (run, shift) => {
       enginePlayback.moveRun(run, shift);
+    },
+    wakeOutput: async () => {
+      if (!isPlaying(store.get())) {
+        await tryWakeOutput(outputClock);
+      }
     },
     leaveOutput: stops.leaveOutput,
     answerBreak: stops.answerBreak,

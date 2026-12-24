@@ -11,6 +11,7 @@ const song = vi.hoisted(() => ({
   state: {},
   setLoop: vi.fn(),
   play: vi.fn(async () => Promise.resolve()),
+  wake: vi.fn(async () => Promise.resolve()),
 }));
 vi.mock('../../../../engine/engine.js', () => ({
   engine: {
@@ -21,6 +22,7 @@ vi.mock('../../../../engine/engine.js', () => ({
       openLoop: song.setLoop,
       setRange: song.setLoop,
       replayRange: song.play,
+      wakeOutput: song.wake,
     },
     microphoneAccess: { closeBox: vi.fn() },
   },
@@ -78,6 +80,7 @@ beforeEach(() => {
   song.state = standing;
   song.setLoop.mockClear();
   song.play.mockClear();
+  song.wake.mockClear();
 });
 
 describe('a press on Loop with nothing to wait for', () => {
@@ -92,11 +95,23 @@ describe('a press on Loop with nothing to wait for', () => {
       press();
       expect(song.setLoop.mock.calls).toEqual([[range]]);
       expect(song.play).toHaveBeenCalledOnce();
+      expect(song.wake).not.toHaveBeenCalled();
     },
   );
 });
 
 describe('a press on Loop while the lyrics are being read', () => {
+  it('wakes the output once, inside the first press, and plays once they came', async () => {
+    const { press, settle } = open(1);
+    press();
+    expect(song.wake).toHaveBeenCalledOnce();
+    press();
+    expect(song.play).not.toHaveBeenCalled();
+    await settle(lyrics);
+    expect(song.wake).toHaveBeenCalledOnce();
+    expect(song.play).toHaveBeenCalledOnce();
+  });
+
   it('opens the line of the moment of the press', async () => {
     const { press, settle } = open(1);
     press();

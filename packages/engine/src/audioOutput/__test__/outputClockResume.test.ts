@@ -107,6 +107,22 @@ describe('engine output clock right after a rest resumes', () => {
     }
   });
 
+  it('runs on when a Play wakes it before an earlier wake is done, and rests when nothing plays', async () => {
+    const fakeContext = createFakeContext();
+    fakeContext.suspend();
+    const clock = createEngineOutputClock(fakeContext.context, 'timestamp');
+    clock.setActive(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    const suspend = vi.spyOn(fakeContext.context, 'suspend');
+    const waking = Promise.all([clock.wake(), clock.wake()]);
+    await vi.advanceTimersByTimeAsync(resumeMs + 10);
+    await waking;
+    expect(fakeContext.context.state).toBe('running');
+    expect(suspend).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30_000 + suspendMs);
+    expect(fakeContext.context.state).toBe('suspended');
+  });
+
   it('does not suspend and resume again when a Play wakes it twice before the state event, while its time stands where it was last seen', async () => {
     const fakeContext = createFakeContext();
     fakeContext.deferStateEvents();
