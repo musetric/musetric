@@ -10,6 +10,7 @@ import {
   chordLaneHeight,
 } from '../chords/ChordLane.js';
 import { ChordsToggleButton } from '../chords/ChordsToggleButton.js';
+import { LoopCountOnPicture, useLoopCount } from '../loop/LoopCount.js';
 import { LoopEdges } from '../loop/LoopEdges.js';
 import { RecordingPicker } from '../recording/RecordingPicker.js';
 import { BackToVoiceButton } from '../spectrogram/BackToVoiceButton.js';
@@ -54,6 +55,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
   const expandedLane = useEngineStore((state) => state.expandedSpectrumLane);
   const recordingBandShown = !spectrum || expandedLane !== 'lead';
   const comeBackToVoice = useSpectrogramGesture(spectrogramAreaRef);
+  const count = useLoopCount();
   useEffect(() => {
     const surface = spectrogramAreaRef.current;
     return surface ? keepSystemGesturesOut(surface) : undefined;
@@ -90,7 +92,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
         >
           <SpectrogramCanvas />
           <SpectrogramNoteScale />
-          <LoopEdges arrowLift={arrowLift} />
+          <LoopEdges arrowLift={arrowLift} arrowsHidden={count !== undefined} />
           {recordingBandShown && (
             <Box
               sx={{
@@ -186,6 +188,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
           >
             <BackToVoiceButton onClick={comeBackToVoice} />
           </Box>
+          <LoopCountOnPicture count={count} />
         </Box>
       </Box>
       <VisualizationTimeline />

@@ -1,6 +1,8 @@
 import { type CalibrationErrorCode } from '@musetric/engine';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
@@ -56,6 +58,7 @@ export const useCalibrationFlow = (
 ): CalibrationFlow => {
   const { t } = useTranslation();
   const { projectId } = routes.project.useAssertMatch();
+  const subtitleQuery = useQuery(endpoints.subtitle.get(projectId));
   const calibrating = useEngineStore((state) => state.calibrating);
   const error = useEngineStore((state) => state.calibrationError);
   const [result, setResult] = useState<Result>('none');
@@ -89,7 +92,7 @@ export const useCalibrationFlow = (
   const finish = () => {
     onClose();
     if (take) {
-      startTake(take, projectId);
+      startTake(take, { projectId, subtitle: subtitleQuery.data ?? [] });
     }
   };
   const finishByHand = () => {

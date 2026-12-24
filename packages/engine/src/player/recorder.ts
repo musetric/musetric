@@ -26,15 +26,19 @@ import { type EngineSeeks } from './seeks.js';
 import { openTakeMicrophone } from './takeMicrophone.js';
 import { tellUnrecordedTake } from './unrecordedTake.js';
 
-type TakeRequest = {
+export type TakePass = {
+  sungFrame: number;
+};
+
+export type TakeRequest = {
   projectId: number;
   takeId: string;
   startPlayback: Press | false;
-  pass?: boolean;
+  pass?: TakePass;
 };
 
-type RecordingSession = Required<TakeRequest> & {
-  passComplete: boolean;
+type RecordingSession = TakeRequest & {
+  passKept: boolean;
   tempoRatio: number;
   initializePromise: Promise<void>;
   stopPromise?: Promise<void>;
@@ -93,7 +97,7 @@ export const createEngineRecorder = (
       store,
       project: getProject(),
       settled: session.started,
-      keep: session.passComplete,
+      keep: session.passKept,
       tempoRatio: session.tempoRatio,
     });
   };
@@ -136,6 +140,10 @@ export const createEngineRecorder = (
 
     const frameIndex = await getEnginePlayback().stop();
     const { revision } = seeks.read();
+    session.passKept ||=
+      store.get().loopTryPhase === 'writing' &&
+      session.pass !== undefined &&
+      frameIndex >= session.pass.sungFrame;
 
     if (!session.started) {
       return;
@@ -247,7 +255,7 @@ export const createEngineRecorder = (
           recordingId: getActiveRecording(state)?.id,
           sampleRate: options.sampleRate,
           frameCount: state.frameCount ?? 0,
-          frameIndex: options.position.read(),
+          frameIndex: options.position.readClock(),
           revision: seeks.read().revision,
           latencyFrameCount: getRecordingLatencyFrameCount(state),
           inputLatencyFrameCount: getInputShareFrameCount(state),
@@ -255,7 +263,7 @@ export const createEngineRecorder = (
           transpose: state.transposeSemitones,
           octave: state.voiceOctave,
           gainDb: takeHeadroomDb,
-          pass: session.pass,
+          pass: session.pass !== undefined,
         },
         { project: getProject(), playback: getEnginePlayback(), microphone },
       );
@@ -300,8 +308,7 @@ export const createEngineRecorder = (
 
   const createSession = (request: TakeRequest): RecordingSession => ({
     ...request,
-    pass: request.pass === true,
-    passComplete: false,
+    passKept: false,
     tempoRatio: store.get().tempoRatio,
     initializePromise: Promise.resolve(),
     stopRequested: false,
@@ -336,8 +343,14 @@ export const createEngineRecorder = (
       return session.started;
     },
     cancel: () => {
-      if (currentSession && !currentSession.started) {
-        requestStop(currentSession);
+      if (!currentSession || currentSession.started) {
+        return;
+      }
+      requestStop(currentSession);
+      if (currentSession.pass) {
+        store.update((state) => {
+          state.loopTryPhase = undefined;
+        });
       }
     },
     stop: async () => {
@@ -368,7 +381,7 @@ export const createEngineRecorder = (
     handlePassEnded: (complete) => {
       const session = currentSession;
       if (session?.pass) {
-        session.passComplete = complete;
+        session.passKept ||= complete;
         void requestSessionStop(session, true);
       }
     },

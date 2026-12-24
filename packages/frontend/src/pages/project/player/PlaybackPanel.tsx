@@ -7,6 +7,7 @@ import { TransposeButton } from '../buttons/TransposeButton.js';
 import { DetailsViewToggle } from '../buttons/viewToggle/DetailsViewToggle.js';
 import { SpectrogramViewToggle } from '../buttons/viewToggle/SpectrogramViewToggle.js';
 import { LoopButton } from '../loop/LoopButton.js';
+import { LoopCountOverMicrophone } from '../loop/LoopCount.js';
 import { LoopTries } from '../loop/LoopTries.js';
 import { MixButton } from '../mix/MixButton.js';
 import { PlayerProgress } from './PlayerProgress.js';
@@ -31,7 +32,8 @@ const phoneRowSx = (theme: Theme) => ({
 });
 
 export const PlaybackPanel: FC = () => (
-  <Stack sx={{ width: '100%' }}>
+  <Stack sx={{ width: '100%', position: 'relative' }}>
+    <LoopCountOverMicrophone />
     <LoopTries />
     <PlayerProgress />
     <Box
