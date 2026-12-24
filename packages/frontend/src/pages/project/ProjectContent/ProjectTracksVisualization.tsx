@@ -1,4 +1,5 @@
 import { alpha, Box, Typography } from '@mui/material';
+import { keepNearbyTouches } from '@musetric/interaction';
 import { type FC, useEffect, useRef, useState } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { LoopEdges } from '../loop/LoopEdges.js';
@@ -49,6 +50,7 @@ export const ProjectTracksVisualization: FC = () => {
     setPiece(opened);
     return opened.dispose;
   }, []);
+  useEffect(() => keepNearbyTouches(lanesRef.current), []);
   useEffect(() => {
     const surface = surfaceRef.current;
     return surface ? keepSystemGesturesOut(surface) : undefined;
