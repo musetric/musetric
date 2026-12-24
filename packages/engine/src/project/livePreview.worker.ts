@@ -1,13 +1,23 @@
 import { type InitOutput } from '@musetric/dsp/capture';
 import { createSampleRing } from '../audioSession/sampleRing.cross.js';
 import { type Playhead } from '../player/playhead.cross.js';
-import { crossFrames, fade } from '../player/recordingPieces.cross.js';
+import { crossFrames } from '../player/recordingPieces.cross.js';
 import {
   alignFrames,
   lagOf,
   mostLagFrames,
 } from './previewAlignment.worker.js';
+import {
+  crossInto,
+  type Drawn,
+  endOf,
+  heardUnder,
+  joined,
+  keepOwn,
+  rise,
+} from './previewPieces.worker.js';
 import { type CapturedPreview } from './protocol.cross.js';
+import { createSteadyCapture } from './steadyCapture.worker.js';
 
 const kernelReach = 32;
 const keptMs = 2_000;
@@ -73,70 +83,6 @@ export const createPreviewConverter = (
   };
 };
 
-type Drawn = {
-  offset: number;
-  samples: Float32Array<ArrayBuffer>;
-};
-
-const endOf = (drawn: Drawn) => drawn.offset + drawn.samples.length;
-
-const joined = (first: Drawn, second: Drawn): Drawn => {
-  const samples = new Float32Array(
-    second.offset + second.samples.length - first.offset,
-  );
-  samples.set(first.samples);
-  samples.set(second.samples, second.offset - first.offset);
-  return { offset: first.offset, samples };
-};
-
-const rise = (samples: Float32Array) => {
-  const reach = Math.min(crossFrames, samples.length);
-  for (let index = 0; index < reach; index += 1) {
-    samples[index] *= 1 - fade(index, reach);
-  }
-};
-
-const drawnUnder = (ahead: readonly Drawn[], start: number, end: number) => {
-  const under = new Float32Array(end - start).fill(Number.NaN);
-  for (const drawn of ahead) {
-    const from = Math.max(start, drawn.offset);
-    const to = Math.min(end, endOf(drawn));
-    if (from < to) {
-      under.set(
-        drawn.samples.subarray(from - drawn.offset, to - drawn.offset),
-        from - start,
-      );
-    }
-  }
-  return under;
-};
-
-const crossInto = (laid: Drawn, ahead: readonly Drawn[]): boolean => {
-  const end = endOf(laid);
-  if (!ahead.some((drawn) => endOf(drawn) > end)) {
-    return false;
-  }
-  const reach = Math.min(crossFrames, laid.samples.length);
-  const base = laid.samples.length - reach;
-  const under = drawnUnder(ahead, end - reach, end);
-  for (let index = 0; index < reach; index += 1) {
-    const kept = fade(index, reach);
-    const drawn = Number.isNaN(under[index]) ? 0 : under[index];
-    laid.samples[base + index] =
-      laid.samples[base + index] * kept + drawn * (1 - kept);
-  }
-  return true;
-};
-
-const keepOwn = (own: Drawn | undefined, laid: Drawn): Drawn => {
-  const kept =
-    own && own.offset <= laid.offset && laid.offset <= endOf(own)
-      ? joined(own, laid)
-      : laid;
-  const from = Math.max(0, kept.samples.length - alignFrames);
-  return { offset: kept.offset + from, samples: kept.samples.slice(from) };
-};
-
 type Heard = {
   capturedAt: number;
   songFrame: number;
@@ -157,6 +103,7 @@ type PreviewTail = {
   caughtUp: boolean;
   written: number;
   previewEnd: number;
+  clockEnd: number;
   revision: number | undefined;
   joinAt: number | undefined;
   ahead: Drawn[];
@@ -184,22 +131,21 @@ export const createLivePreview = (
 ): LivePreview => {
   const { convert, playhead, write } = options;
   let tail: PreviewTail | undefined = undefined;
+  const steady = createSteadyCapture();
   let heard: Heard[] = [];
 
   const draw = (current: PreviewTail, drawn: Drawn) => {
-    current.ahead.push({
-      offset: drawn.offset,
-      samples: drawn.samples.slice(),
-    });
+    current.ahead.push({ ...drawn, samples: drawn.samples.slice() });
     write(drawn.offset, drawn.samples);
   };
 
   const lay = (current: PreviewTail, chunk: Heard): Drawn | undefined => {
     const { take } = current;
     const { samples } = chunk;
-    const placed =
-      Math.round((chunk.songFrame - take.startFrame) / take.tempo) +
-      current.shift;
+    const onClock = Math.round(
+      (chunk.songFrame - take.startFrame) / take.tempo,
+    );
+    const placed = onClock + current.shift;
     if (chunk.rate === 0) {
       current.joinAt ??= placed;
       return undefined;
@@ -222,11 +168,11 @@ export const createLivePreview = (
       return undefined;
     }
     const drawn = samples.slice(offset - start, end - start);
-    if (offset > Math.max(current.written, current.previewEnd)) {
-      rise(drawn);
-    }
+    const rising =
+      offset > Math.max(current.written, current.previewEnd) ? rise(drawn) : 0;
     current.previewEnd = start + samples.length;
-    return { offset, samples: drawn };
+    current.clockEnd = onClock + samples.length;
+    return { offset, samples: drawn, rising };
   };
 
   const catchUp = (current: PreviewTail) => {
@@ -251,8 +197,8 @@ export const createLivePreview = (
   };
 
   const move = (current: PreviewTail, lag: number) => {
-    current.shift -= lag;
     current.previewEnd -= lag;
+    current.shift = current.previewEnd - current.clockEnd;
     const left = Math.max(current.written, current.previewEnd);
     if (lag > 0 && left < current.previewEnd + lag) {
       write(left, new Float32Array(current.previewEnd + lag - left));
@@ -271,7 +217,7 @@ export const createLivePreview = (
     if (!own) {
       return;
     }
-    const under = drawnUnder(
+    const under = heardUnder(
       current.ahead,
       own.offset - mostLagFrames,
       endOf(own) + mostLagFrames,
@@ -306,6 +252,7 @@ export const createLivePreview = (
         caughtUp: false,
         written: 0,
         previewEnd: 0,
+        clockEnd: 0,
         revision: undefined,
         joinAt: undefined,
         ahead: [],
@@ -352,7 +299,7 @@ export const createLivePreview = (
       write(laid.offset, laid.samples);
     },
     capture: (chunk) => {
-      const preview = convert(chunk);
+      const preview = convert(steady(chunk));
       if (!preview) {
         return;
       }
