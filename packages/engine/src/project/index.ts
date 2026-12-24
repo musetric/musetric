@@ -13,6 +13,7 @@ import { type PlayerWindow } from '../player/protocol.cross.js';
 import { type CompileStretch } from '../player/stretchModule.js';
 import { getInputCorrectionFrameCount, isRecording } from '../state.js';
 import { writtenGainOf } from '../voiceLevel/level.js';
+import { type EngineWaveform } from '../waveform/index.js';
 import projectWorkerUrl from './project.worker.ts?worker&url';
 import {
   engineProjectChannel,
@@ -22,7 +23,6 @@ import {
   type HostedTakeStart,
   type SettledLoopTry,
   type TakeRefusal,
-  type TryWave,
 } from './protocol.cross.js';
 import { createRealtimeLoss } from './realtimeLoss.js';
 
@@ -70,13 +70,10 @@ export type CreateEngineProjectOptions = {
   store: Store<EngineStoreState>;
   sampleRate: number;
   spectrogramPort: MessagePort;
-  onRecordingPeaksChanged: (message: {
-    recordingId: number;
-    startPeakIndex: number;
-    peaks: Float32Array<ArrayBuffer>;
-  }) => void;
-  onTryWaveChanged: (wave: TryWave) => void;
-  onTryWaveHidden: (message: { tryId: string; inserted: boolean }) => void;
+  getWaveform: () => Pick<
+    EngineWaveform,
+    'applyRecordingPeakPatch' | 'drawTry' | 'hideTry'
+  >;
   onRecordingsChanged: (recordings: api.recording.Item[]) => void;
   onRecordingContentChanged: (recordingId: number) => void;
   onTakeRefused: (reason: TakeRefusal, streaming: boolean) => void;
@@ -91,9 +88,7 @@ export const createEngineProject = (
   const {
     store,
     spectrogramPort,
-    onRecordingPeaksChanged,
-    onTryWaveChanged,
-    onTryWaveHidden,
+    getWaveform,
     onRecordingsChanged,
     onRecordingContentChanged,
     onTakeRefused,
@@ -205,9 +200,15 @@ export const createEngineProject = (
         onRunMoved(message.run, message.shift);
       }
     },
-    recordingPeaksChanged: onRecordingPeaksChanged,
-    tryWaveChanged: onTryWaveChanged,
-    tryWaveHidden: onTryWaveHidden,
+    recordingPeaksChanged: (message) => {
+      getWaveform().applyRecordingPeakPatch(message);
+    },
+    tryWaveChanged: (wave) => {
+      getWaveform().drawTry(wave);
+    },
+    tryWaveHidden: (message) => {
+      getWaveform().hideTry(message);
+    },
     recordingsChanged: (message) => {
       onRecordingsChanged(message.recordings);
     },

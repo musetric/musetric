@@ -14,7 +14,7 @@ const drawn = vi.hoisted((): number[][] => []);
 vi.mock('@musetric/audio/waveform', () => ({
   createWaveformProcessor: () => ({
     render: (parts: readonly WaveformPart[]) => {
-      drawn.push(parts.flatMap(({ wavePeaks }) => [...wavePeaks]));
+      drawn.push(parts.flatMap((part) => [...part.wavePeaks]));
     },
     setColors: () => undefined,
   }),

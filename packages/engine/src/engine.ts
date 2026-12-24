@@ -252,15 +252,7 @@ export const createEngine = (): Engine => {
         store,
         sampleRate,
         spectrogramPort: spectrogramChannel.port1,
-        onRecordingPeaksChanged: (message) => {
-          ref.waveform.applyRecordingPeakPatch(message);
-        },
-        onTryWaveChanged: (wave) => {
-          ref.waveform.drawTry(wave);
-        },
-        onTryWaveHidden: (message) => {
-          ref.waveform.hideTry(message);
-        },
+        getWaveform: () => ref.waveform,
         onRecordingsChanged: (recordings) => {
           store.update((state) => {
             state.recordings = recordings;
