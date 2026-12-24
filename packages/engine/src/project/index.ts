@@ -229,11 +229,7 @@ export const createEngineProject = (
         listener(message);
       }
     },
-    loopTryHeard: (message) => {
-      store.update((state) => {
-        state.loopTryLoudness = message.heard;
-      });
-    },
+    loopTryHeard: heardTakes.hearTry,
     loopTrySettled: (message) => {
       if (message.loopTry) {
         heardTakes.expect(message.loopTry.id);
