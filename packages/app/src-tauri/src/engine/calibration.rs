@@ -50,12 +50,17 @@ pub(super) fn notice_message(notice: &Notice, latency_frames: Option<f64>) -> Va
             click_index,
             level,
             quiet,
-        } => json!({
-            "kind": "level",
-            "clickIndex": click_index.map_or(json!(-1), |index| json!(index)),
-            "level": level,
-            "quiet": quiet,
-        }),
+        } => {
+            let mut heard = json!({
+                "kind": "level",
+                "clickIndex": click_index.map_or(json!(-1), |index| json!(index)),
+                "level": level,
+            });
+            if let Some(room) = quiet {
+                heard["quiet"] = json!(room);
+            }
+            heard
+        }
         Notice::Heard {
             click_index,
             peak,

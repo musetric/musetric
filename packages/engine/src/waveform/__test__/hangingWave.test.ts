@@ -1,4 +1,5 @@
 import { stemTypes } from '@musetric/audio/es';
+import { type WaveformPart } from '@musetric/audio/waveform';
 import axios from 'axios';
 import { afterEach, expect, it, vi } from 'vitest';
 import { flushPorts } from '../../project/__test__/takeHost.js';
@@ -12,8 +13,8 @@ const drawn = vi.hoisted((): number[][] => []);
 
 vi.mock('@musetric/audio/waveform', () => ({
   createWaveformProcessor: () => ({
-    render: (wavePeaks: Float32Array) => {
-      drawn.push([...wavePeaks]);
+    render: (parts: readonly WaveformPart[]) => {
+      drawn.push(parts.flatMap((part) => [...part.wavePeaks]));
     },
     setColors: () => undefined,
   }),
@@ -178,4 +179,43 @@ it('keeps the live peaks that came while the wave of a recording was asked for',
 
   expect(drawn.at(-1)).toEqual([0.5, 0.5, 0.75, -0.75]);
   expect(waveform.states).toEqual(['recording success']);
+});
+
+it('draws a try over the recording until the recording holds it', async () => {
+  const requests = serveHost(() => true, false);
+  const waveform = openWaveform();
+  const isWave = [0.5, 0.5, 0.5, 0.5];
+  waveform.mountRecording(2, 7);
+  await vi.waitFor(() => {
+    expect(requests).toHaveLength(1);
+  });
+  requests[0].answer();
+  await flushPorts();
+
+  const patch = { tryId: 'sung', start: 0.25, pointLength: 0.125 };
+  waveform.send('drawTry', {
+    ...patch,
+    firstPoint: 0,
+    peaks: Float32Array.of(-0.25, 0.25, 0, 0),
+  });
+  waveform.send('drawTry', {
+    ...patch,
+    firstPoint: 1,
+    peaks: Float32Array.of(-0.75, 0.75),
+  });
+  await flushPorts();
+  const isSung = [...isWave, -0.25, 0.25, -0.75, 0.75];
+  expect(drawn.at(-1)).toEqual(isSung);
+
+  waveform.send('hideTry', { tryId: 'sung', inserted: true });
+  await vi.waitFor(() => {
+    expect(requests).toHaveLength(2);
+  });
+  waveform.send('setView', { view: { from: 0, to: 0.5 } });
+  await flushPorts();
+  expect(drawn.at(-1)).toEqual(isSung);
+  requests[1].answer();
+  await flushPorts();
+  waveform.send('unmountRecording');
+  expect(drawn.at(-1)).toEqual(isWave);
 });
