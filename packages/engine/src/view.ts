@@ -51,6 +51,7 @@ export type EngineView = {
   catchFrequencyGlide: () => void;
   endAside: () => void;
   setLeadVoice: (leadVoice: LeadVoice | undefined) => void;
+  readLeadLine: () => readonly number[];
   setLeadSpectrogramGainDb: (leadSpectrogramGainDb: number) => void;
 };
 
@@ -67,6 +68,7 @@ export const createEngineView = (
   const pitchAxis = createEnginePitchAxis(options);
   const notesPlace = createNotesPlace({ ...options, pitchAxis });
   const singerVoice = createSingerVoice({ store, pitchAxis });
+  let leadLine: readonly number[] = [];
 
   const endAside = (state: EngineStoreState) => {
     state.asideSpan = undefined;
@@ -177,7 +179,9 @@ export const createEngineView = (
           : defaultSpectrumSpan;
       });
       notesPlace.setLine(leadVoice?.line);
+      leadLine = leadVoice?.line ?? [];
     },
+    readLeadLine: () => leadLine,
     setLeadSpectrogramGainDb: (leadSpectrogramGainDb) => {
       store.update((state) => {
         state.leadSpectrogramGainDb = leadSpectrogramGainDb;

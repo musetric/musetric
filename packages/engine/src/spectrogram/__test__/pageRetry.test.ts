@@ -56,12 +56,12 @@ it('keeps request identities distinct after a recording source is replaced', () 
     pageStarts: [0],
   };
   source.setTakes({ takes: [take] });
-  source.prepare({ from: 0, to: 100 });
+  source.prepare({ from: 0, to: 100 }, 0);
   const [first] = source.takeWanted();
   expect(first).toBeDefined();
   source.clear();
   source.setTakes({ takes: [take] });
-  source.prepare({ from: 0, to: 100 });
+  source.prepare({ from: 0, to: 100 }, 0);
   const [second] = source.takeWanted();
   expect(second.requestId).not.toBe(first.requestId);
   expect(source.fail('same', 0, first.requestId)).toBe(false);

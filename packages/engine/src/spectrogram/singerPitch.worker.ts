@@ -5,6 +5,7 @@ import {
   type TrackKey,
 } from '@musetric/spectrogram';
 import { type SungPitch } from '../pitchAxis/axis.cross.js';
+import { type RecordingSource } from './recordingSource.worker.js';
 
 const readEveryMs = 100;
 const mostFrames = 40;
@@ -23,6 +24,7 @@ export type SingerPitchMoment = {
   source: SpectrogramSource;
   frameIndex: number;
   liveEnd: number | undefined;
+  recording: Pick<RecordingSource, 'liveOctave'>;
 };
 
 export type SingerPitch = {
@@ -73,6 +75,7 @@ export const createSingerPitch = (
         startSeconds: (firstFrame * hop) / sampleRate,
         stepSeconds: hop / sampleRate,
         semitones,
+        takeOctave: moment.recording.liveOctave(),
       });
     }
   };

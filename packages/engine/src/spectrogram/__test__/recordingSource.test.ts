@@ -29,7 +29,7 @@ const sing = (offset: number) =>
   [offset, new Float32Array(chunkFrames).fill(0.5)] as const;
 
 const readDrawn = (source: RecordingSource, songLength: number) => {
-  source.prepare(undefined);
+  source.prepare(undefined, 0);
   const drawn = new Float32Array(songLength);
   source
     .get(songLength)
@@ -288,7 +288,7 @@ describe('the drawn recording', () => {
     const before = liveRun('live', landing, songLength - landing);
     source.setTakes({ takes: [before], live: before.key });
     source.writeLiveTake(0, sungRun(landing + shift, 9_600));
-    source.prepare(undefined);
+    source.prepare(undefined, 0);
     const drawnBefore = source.get(songLength);
 
     const moved = { ...before, songStartFrame: landing + shift };

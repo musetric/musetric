@@ -133,7 +133,7 @@ export const createSpectrogramRuntime = async (
   const render = async () => {
     const frameIndex = trackProgress * frameCount;
     if (lead) {
-      recording.prepare(viewWindow.span(frameIndex));
+      recording.prepare(viewWindow.span(frameIndex), readEpochMs());
     }
     holding = holdsJump(frameIndex);
     if (holding) {
@@ -168,8 +168,8 @@ export const createSpectrogramRuntime = async (
     viewJump.drawn();
     setStatus('success');
     if (playing && samples.recording) {
-      const source = samples.recording;
-      void singerPitch.follow({ processor, source, frameIndex, liveEnd });
+      const sung = { source: samples.recording, frameIndex, liveEnd };
+      void singerPitch.follow({ ...sung, processor, recording });
     }
   };
 
@@ -223,6 +223,7 @@ export const createSpectrogramRuntime = async (
       processor.hasPendingWork() ||
       playhead.read().rate !== 0 ||
       pitchAxis?.isMoving(readEpochMs()) === true ||
+      recording.isGliding() ||
       holding
     );
   });

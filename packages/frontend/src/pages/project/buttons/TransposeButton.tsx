@@ -1,5 +1,4 @@
 import { Badge, Box, IconButton, Stack, Tooltip } from '@mui/material';
-import { isRecording } from '@musetric/engine';
 import { type FC } from 'react';
 import { CompactCaption } from '../../../components/CompactCaption.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
@@ -9,7 +8,6 @@ import { useKeyCaption } from './useKeyCaption.js';
 
 export const TransposeButton: FC = () => {
   const frameCount = useEngineStore((state) => state.frameCount);
-  const recording = useEngineStore(isRecording);
   const realtimeFailed = useEngineStore(
     (state) => state.statuses.realtime === 'error',
   );
@@ -23,7 +21,7 @@ export const TransposeButton: FC = () => {
       <Box>
         <IconButton
           size='small'
-          disabled={!frameCount || recording || realtimeFailed}
+          disabled={!frameCount || realtimeFailed}
           color={keyCaption.changed ? 'primary' : 'inherit'}
           aria-label={keyCaption.label}
           sx={{ borderRadius: 2, px: 2, py: 1, minWidth: 48 }}

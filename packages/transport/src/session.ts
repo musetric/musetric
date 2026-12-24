@@ -17,6 +17,7 @@ export type EngineSessionState = {
   take: EngineTake;
   motion: PlayerMotion;
   transport: EngineTransport;
+  takeId?: string;
   takeRefusal?: unknown;
   takeLostSeconds: number;
 };
@@ -105,13 +106,15 @@ export const createEngineSessionMachine = (
       });
     },
     beginTake: () => {
+      const takeId = mintTakeId();
       update((state) => {
         state.session = 'taking';
         state.take = 'arming';
+        state.takeId = takeId;
         state.takeRefusal = undefined;
         state.takeLostSeconds = 0;
       });
-      return mintTakeId();
+      return takeId;
     },
     settleTake: () => {
       update((state) => {

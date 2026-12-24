@@ -110,7 +110,7 @@ describe('the samples missing at a place', () => {
     };
     const source = createRecordingSource();
     source.setTakes({ takes: [take] });
-    source.prepare(undefined);
+    source.prepare(undefined, 0);
     const span = { from: 120_000, to: 168_000 };
 
     expect(source.missingFrames(span)).toBe(48_000);

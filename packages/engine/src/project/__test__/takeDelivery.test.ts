@@ -354,45 +354,36 @@ describe('take delivery', () => {
   });
 });
 
-const seedGroups = Array.from({ length: 12 }, (_, index) => [
-  index * 10 + 1,
-  index * 10 + 10,
-]);
+const seeds = Array.from({ length: 120 }, (_, index) => index + 1);
 
 describe('take orders', () => {
   it.each([
-    ...seedGroups.map((seeds) => ({
+    ...seeds.map((seed) => ({
       name: 'in one project',
       takeIds: ['first', 'second'],
       allowed: moves,
-      seeds,
+      seed,
     })),
-    ...seedGroups.map((seeds) => ({
+    ...seeds.map((seed) => ({
       name: 'when projects are left',
       takeIds: ['first', 'second', 'third', 'fourth'],
       allowed: [...moves, leaveAndOpen],
-      seeds,
+      seed,
     })),
   ])(
-    'lands every frame once in the take of its id $name, seeds $seeds',
+    'lands every frame once in the take of its id $name, seed $seed',
     async (orders) => {
-      const { takeIds, allowed, seeds } = orders;
-      const [firstSeed, lastSeed] = seeds;
-      for (let seed = firstSeed; seed <= lastSeed; seed += 1) {
-        const { host, taken } = await playOrders(seed, takeIds, allowed);
-        for (const takeId of taken) {
-          expect(host.stored.get(takeId), `seed ${seed}, ${takeId}`).toEqual(
-            host.sung(takeId),
-          );
-        }
-        expect(finishedTakes(host), `seed ${seed}`).toHaveLength(taken.length);
-        expect(finishedTakes(host)).toEqual(expect.arrayContaining(taken));
-        expect(host.faults, `seed ${seed}`).toEqual([]);
-        expect(host.refusals(), `seed ${seed}`).toEqual([]);
-        await host.close();
-        expect(host.openSockets(), `seed ${seed}`).toEqual([]);
-        vi.unstubAllGlobals();
+      const { takeIds, allowed, seed } = orders;
+      const { host, taken } = await playOrders(seed, takeIds, allowed);
+      for (const takeId of taken) {
+        expect(host.stored.get(takeId), takeId).toEqual(host.sung(takeId));
       }
+      expect(finishedTakes(host)).toHaveLength(taken.length);
+      expect(finishedTakes(host)).toEqual(expect.arrayContaining(taken));
+      expect(host.faults).toEqual([]);
+      expect(host.refusals()).toEqual([]);
+      await host.close();
+      expect(host.openSockets()).toEqual([]);
     },
   );
 });
