@@ -1,6 +1,7 @@
 import {
   type EngineSeekEvent,
   getActiveRecording,
+  isLoopFixed,
   isPlaying,
   isRecording,
   type Place,
@@ -71,10 +72,20 @@ export const followPlaces = (): (() => void) => {
     ),
     engine.store.subscribe(
       (state) =>
-        isPlaying(state) || isRecording(state) || state.range !== undefined,
+        (isPlaying(state) && !state.solo) ||
+        isRecording(state) ||
+        state.range !== undefined,
       (taken) => {
         if (taken) {
           closePlace();
+        }
+      },
+    ),
+    engine.store.subscribe(
+      (state) => state.range === undefined || isLoopFixed(state),
+      (sungOrLeft) => {
+        if (sungOrLeft) {
+          useProjectStore.getState().setLoopedPlace(undefined);
         }
       },
     ),
@@ -86,7 +97,9 @@ export const followPlaces = (): (() => void) => {
         }
       },
     ),
-    subscribeCardBeside(showOpenedPlace),
+    subscribeCardBeside(() => {
+      showOpenedPlace();
+    }),
     subscribeForeignSeek('place', closeWhenLeft),
     subscribeSystemBack((event) => {
       if (useProjectStore.getState().openedPlace) {

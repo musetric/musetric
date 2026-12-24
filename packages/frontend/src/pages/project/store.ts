@@ -52,6 +52,7 @@ export type ProjectState = {
   loopPress?: LoopPress;
   loopLeaving?: LoopLeaving;
   openedPlace?: Place;
+  loopedPlace?: Place;
   placesChange?: PlacesChange;
   takeEndedInBackground: boolean;
   takeWaiting: boolean;
@@ -99,6 +100,7 @@ export type ProjectActions = {
   setLoopPress: (value: LoopPress | undefined) => void;
   setLoopLeaving: (value: LoopLeaving | undefined) => void;
   setOpenedPlace: (value: Place | undefined) => void;
+  setLoopedPlace: (value: Place | undefined) => void;
   setPlacesChange: (value: PlacesChange | undefined) => void;
   setTakeEndedInBackground: (value: boolean) => void;
   setTakeWaiting: (value: boolean) => void;
@@ -152,6 +154,7 @@ export const useProjectStore = create<State>()(
     setLoopPress: (loopPress) => set({ loopPress }),
     setLoopLeaving: (loopLeaving) => set({ loopLeaving }),
     setOpenedPlace: (openedPlace) => set({ openedPlace }),
+    setLoopedPlace: (loopedPlace) => set({ loopedPlace }),
     setPlacesChange: (placesChange) => set({ placesChange }),
     setTakeEndedInBackground: (takeEndedInBackground) =>
       set({ takeEndedInBackground }),

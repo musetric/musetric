@@ -13,9 +13,9 @@ use crate::{
     },
     project::{write_processing_paused, write_project_order, write_project_paused},
     recording::{
-        RecordingAudio, RecordingOutcome, RecordingPiece, RecordingRun, delete_recording,
-        insert_recording, write_active_recording, write_recording_audio, write_recording_name,
-        write_recording_pieces, write_speaker_path,
+        RecordingAudio, RecordingOutcome, RecordingPiece, RecordingRun, TakeChange, TakeChanged,
+        delete_recording, insert_recording, write_active_recording, write_recording_audio,
+        write_recording_name, write_recording_pieces, write_speaker_path, write_take_change,
     },
 };
 
@@ -164,6 +164,15 @@ impl Writer {
         audio: &RecordingAudio,
     ) -> Result<(), BoxedError> {
         self.write(|transaction| write_recording_audio(transaction, recording_id, audio))
+    }
+
+    pub fn change_take(
+        &self,
+        owner: (i64, i64),
+        take_id: &str,
+        change: TakeChange,
+    ) -> Result<Option<TakeChanged>, BoxedError> {
+        self.write(|transaction| write_take_change(transaction, owner, take_id, change))
     }
 
     pub fn replace_recording_pieces(

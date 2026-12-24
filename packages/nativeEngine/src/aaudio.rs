@@ -38,6 +38,8 @@ const START_FRAMES: i32 = 288;
 const SET_CHANNEL_MASK: &CStr = c"AAudioStreamBuilder_setChannelMask";
 const IS_MMAP_USED: &CStr = c"AAudioStream_isMMapUsed";
 const GONE: NonZeroI32 = NonZeroI32::MAX;
+const MMAP_UNTOLD_FRAMES: i32 = 480;
+const LEGACY_UNTOLD_FRAMES: i32 = 768;
 const NOT_SPEAKER: &str = "the output is not the built-in speaker, the only one that plays through the maker's processing of the power saving path";
 
 type Stays = Box<dyn Fn(i32) -> Option<bool> + Send + Sync>;
@@ -504,8 +506,12 @@ unsafe fn refuse_format(stream: *mut sys::AAudioStream) -> Result<(), String> {
     Ok(())
 }
 
+unsafe fn is_mmap(stream: *mut sys::AAudioStream) -> Option<bool> {
+    find_is_mmap_used().map(|is_mmap_used| unsafe { is_mmap_used(stream) })
+}
+
 unsafe fn describe_path(stream: *mut sys::AAudioStream) -> String {
-    let path = match find_is_mmap_used().map(|is_mmap_used| unsafe { is_mmap_used(stream) }) {
+    let path = match unsafe { is_mmap(stream) } {
         Some(true) => "MMAP",
         Some(false) => "Legacy",
         None => "unknown path",
@@ -537,6 +543,11 @@ unsafe fn granted(stream: *mut sys::AAudioStream) -> Granted {
             burst_frames: sys::AAudioStream_getFramesPerBurst(stream),
             buffer_frames: sys::AAudioStream_getBufferSizeInFrames(stream),
             capacity_frames: sys::AAudioStream_getBufferCapacityInFrames(stream),
+            untold_frames: if is_mmap(stream) == Some(true) {
+                MMAP_UNTOLD_FRAMES
+            } else {
+                LEGACY_UNTOLD_FRAMES
+            },
             processed: sys::AAudioStream_getPerformanceMode(stream).cast_unsigned()
                 == sys::AAUDIO_PERFORMANCE_MODE_POWER_SAVING,
         }
