@@ -40,7 +40,8 @@ export const createAwakeOutput = (
     context.addEventListener('statechange', followState);
     followState();
     node = undefined;
-    void next.audioWorklet.addModule(awakeOutputWorkletUrl).then(() => {
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+    void next.audioWorklet?.addModule(awakeOutputWorkletUrl).then(() => {
       if (context !== next) {
         return;
       }

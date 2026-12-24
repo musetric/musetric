@@ -162,6 +162,7 @@ export type EngineState = {
   calibrationClicks: CalibrationClick[];
   calibrationClickIndex: number;
   calibrationLevel: number;
+  calibrationHeard: number[];
   calibrationError?: CalibrationErrorCode;
   calibrationSkippedPairKeys: string[];
   microphoneAccess: MicrophoneAccess;
@@ -170,7 +171,6 @@ export type EngineState = {
   inputLevel: number;
   voiceLevel: VoiceLevelState;
   monitoring: MonitoringState;
-  monitorBoostDb: number;
   monitorPercent: number;
   monitorReverb: number;
   trackVolumes: Record<StemType, number> & {
