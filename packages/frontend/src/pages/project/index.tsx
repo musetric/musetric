@@ -11,6 +11,7 @@ import { ProjectProgressFlow } from './Flow/ProjectProgressFlow.js';
 import { ProjectApp } from './ProjectApp.js';
 import { ProjectLayout } from './ProjectPageLayout.js';
 import { useThemeSpectrogramColors } from './settings/theme.js';
+import { SongVisit } from './SongVisit.js';
 
 export const ProjectPage: FC = () => {
   const queryClient = useQueryClient();
@@ -49,5 +50,9 @@ export const ProjectPage: FC = () => {
     return <ProjectProgressFlow project={project.data} />;
   }
 
-  return <ProjectApp project={project.data} />;
+  return (
+    <SongVisit projectId={project.data.id}>
+      <ProjectApp project={project.data} />
+    </SongVisit>
+  );
 };
