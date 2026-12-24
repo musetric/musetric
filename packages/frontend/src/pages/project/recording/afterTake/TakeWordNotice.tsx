@@ -1,11 +1,13 @@
-import { Alert, AlertTitle, Box, Button } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../../engine/useEngineStore.js';
 import { useProjectStore } from '../../store.js';
 import { useOpenVoiceCalibration } from '../../voiceCalibration/useOpenVoiceCalibration.js';
+import { TakeNotice } from '../TakeNotice.js';
 import { type TakeWord } from './takeWord.js';
 import { useShiftTexts } from './useShiftTexts.js';
+
+type SaidWord = Exclude<TakeWord, { kind: 'steady' }>;
 
 type WordTexts = {
   title: string;
@@ -24,7 +26,7 @@ const useWordTexts = () => {
       ? t('pages.project.take.loudness.quieter', { value })
       : t('pages.project.take.loudness.louder', { value });
   };
-  return (word: TakeWord): WordTexts => {
+  return (word: SaidWord): WordTexts => {
     if (word.kind === 'shift') {
       return describeShift(word);
     }
@@ -64,14 +66,13 @@ const useWordTexts = () => {
 export type TakeWordNoticeProps = {
   projectId: number;
   takeId: string;
-  word: TakeWord;
+  word: SaidWord;
   onClose: () => void;
 };
 
 export const TakeWordNotice: FC<TakeWordNoticeProps> = (props) => {
   const { projectId, takeId, word, onClose } = props;
-  const { t } = useTranslation();
-  const { title, text, action } = useWordTexts()(word);
+  const texts = useWordTexts()(word);
   const setAudioSettingsOpen = useProjectStore(
     (state) => state.setAudioSettingsOpen,
   );
@@ -84,30 +85,20 @@ export const TakeWordNotice: FC<TakeWordNoticeProps> = (props) => {
     word.kind === 'uneven' || (word.kind === 'shift' && word.calibrated);
 
   return (
-    <Alert
+    <TakeNotice
       severity={own ? 'info' : 'warning'}
-      closeText={t('pages.project.take.loudness.close')}
+      {...texts}
+      onAction={() => {
+        onClose();
+        if (word.kind === 'none') {
+          setAudioSettingsOpen(true);
+        } else if (word.kind === 'shift') {
+          setCalibrationPrompt(takeId === sungTakeId ? 'take' : 'settings');
+        } else {
+          openVoiceCalibration('take');
+        }
+      }}
       onClose={onClose}
-    >
-      <AlertTitle>{title}</AlertTitle>
-      <Box>{text}</Box>
-      <Button
-        color='inherit'
-        size='small'
-        sx={{ mt: 1, ml: -1.25 }}
-        onClick={() => {
-          onClose();
-          if (word.kind === 'none') {
-            setAudioSettingsOpen(true);
-          } else if (word.kind === 'shift') {
-            setCalibrationPrompt(takeId === sungTakeId ? 'take' : 'settings');
-          } else {
-            openVoiceCalibration('take');
-          }
-        }}
-      >
-        {action}
-      </Button>
-    </Alert>
+    />
   );
 };

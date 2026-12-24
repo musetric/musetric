@@ -10,6 +10,7 @@ import { OwnVoiceNotice } from './mix/OwnVoiceNotice.js';
 import { PlayerFailedNotice } from './player/PlayerFailedNotice.js';
 import { RealtimeNotice } from './RealtimeNotice.js';
 import { AfterTakeNotice } from './recording/afterTake/AfterTakeNotice.js';
+import { TakeCorrectedNotice } from './recording/afterTake/TakeCorrectedNotice.js';
 import { MicrophonePreparingNotice } from './recording/MicrophonePreparingNotice.js';
 import { SpeakerTakeNotice } from './recording/SpeakerTakeNotice.js';
 import { TakeBackgroundNotice } from './recording/TakeBackgroundNotice.js';
@@ -42,6 +43,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
     (state) => state.calibrationOutputChange,
   );
   const movedTake = useProjectStore((state) => state.movedTake);
+  const correctedTake = useProjectStore((state) => state.correctedTake);
   const placeOpened = useProjectStore(
     (state) => state.openedPlace !== undefined,
   );
@@ -73,6 +75,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
         <UnsavedTakes />
         {takeLost && <TakeLostNotice />}
         {movedTake && <TakeMovedNotice moved={movedTake} />}
+        {correctedTake && <TakeCorrectedNotice corrected={correctedTake} />}
         <OctaveNotice />
         <AfterTakeNotice project={project} />
         {calibrationOutputChange && (

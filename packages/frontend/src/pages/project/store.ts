@@ -19,6 +19,12 @@ export type MovedTake = {
   movedFrames: number;
 };
 
+export type CorrectedTake = {
+  recordingId?: number;
+  addedDb: number;
+  putBack: () => Promise<void>;
+};
+
 export type CalibrationOutputChange = Extract<
   CalibrationErrorCode,
   'outputChanged' | 'outputLagGrew'
@@ -71,6 +77,7 @@ export type ProjectState = {
   takeEndedInBackground: boolean;
   takeWaiting: boolean;
   movedTake?: MovedTake;
+  correctedTake?: CorrectedTake;
 };
 
 const initialState: ProjectState = {
@@ -129,6 +136,7 @@ export type ProjectActions = {
   setTakeEndedInBackground: (value: boolean) => void;
   setTakeWaiting: (value: boolean) => void;
   setMovedTake: (value: MovedTake | undefined) => void;
+  setCorrectedTake: (value: CorrectedTake | undefined) => void;
 };
 
 type State = ProjectState & ProjectActions;
@@ -195,5 +203,6 @@ export const useProjectStore = create<State>()(
       set({ takeEndedInBackground }),
     setTakeWaiting: (takeWaiting) => set({ takeWaiting }),
     setMovedTake: (movedTake) => set({ movedTake }),
+    setCorrectedTake: (correctedTake) => set({ correctedTake }),
   })),
 );
