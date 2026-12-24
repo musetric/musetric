@@ -1,5 +1,6 @@
-import { Box, Dialog, Drawer, useMediaQuery } from '@mui/material';
+import { Box, useMediaQuery } from '@mui/material';
 import { type FC, useState } from 'react';
+import { SheetDialog } from '../../../components/SheetDialog.js';
 import { useProjectStore } from '../store.js';
 import { MixdownContent } from './MixdownContent.js';
 
@@ -9,45 +10,23 @@ export const MixdownDialog: FC = () => {
   const setOpen = useProjectStore((state) => state.setMixdownOpen);
   const [paper, setPaper] = useState<HTMLDivElement | null>();
 
-  if (isDesktop) {
-    return (
-      <Dialog
-        open={open}
-        onClose={() => {
-          setOpen(false);
-        }}
-        slotProps={{
-          paper: {
-            ref: setPaper,
-            sx: { width: 400, my: 2, p: 6, borderRadius: 3 },
-          },
-        }}
-      >
-        <MixdownContent sideAnchor={paper ?? undefined} />
-      </Dialog>
-    );
-  }
-
   return (
-    <Drawer
-      anchor='bottom'
+    <SheetDialog
       open={open}
+      width={400}
+      paperRef={setPaper}
       onClose={() => {
         setOpen(false);
       }}
     >
       <Box
         sx={{
-          width: '100%',
-          maxWidth: 460,
-          mx: 'auto',
-          boxSizing: 'border-box',
-          p: 4,
-          pb: 'max(18px, env(safe-area-inset-bottom))',
+          p: { xs: 4, sm: 6 },
+          pb: { xs: 'max(18px, env(safe-area-inset-bottom))', sm: 6 },
         }}
       >
-        <MixdownContent />
+        <MixdownContent sideAnchor={(isDesktop && paper) || undefined} />
       </Box>
-    </Drawer>
+    </SheetDialog>
   );
 };

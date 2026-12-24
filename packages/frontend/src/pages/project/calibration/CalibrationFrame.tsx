@@ -15,6 +15,8 @@ import {
   type CalibrationNumberProps,
 } from './CalibrationNumber.js';
 
+export const calibrationWidth = 880;
+
 const lowScreen = '@media (min-width: 600px) and (max-height: 480px)';
 const lowTitleHeight = 44;
 const lowWindowMargin = 16;
@@ -95,6 +97,7 @@ export const CalibrationFrame: FC<CalibrationFrameProps> = (props) => {
     <Box
       sx={{
         display: 'grid',
+        pb: { xs: 'env(safe-area-inset-bottom)', sm: 0 },
         gridTemplateColumns: {
           xs: 'minmax(0, 1fr)',
           sm: 'minmax(0, 1fr) minmax(0, 400px)',
