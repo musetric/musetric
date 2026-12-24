@@ -13,6 +13,7 @@ export const voiceSpectrumBandSchema = z.object({
 });
 
 export const voiceRangeSchema = z.object({
+  line: z.array(z.number()),
   pitch: voicePitchRangeSchema.optional(),
   bands: z.array(voiceSpectrumBandSchema),
 });

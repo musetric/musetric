@@ -19,7 +19,7 @@ export const MixdownDialog: FC = () => {
         slotProps={{
           paper: {
             ref: setPaper,
-            sx: { width: 400, p: 6, borderRadius: 3 },
+            sx: { width: 400, my: 2, p: 6, borderRadius: 3 },
           },
         }}
       >

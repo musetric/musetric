@@ -3,6 +3,7 @@ import {
   type EngineRange,
   type EngineState,
   getTrackProgress,
+  isLoopFixed,
 } from '@musetric/engine';
 import { type FC, useLayoutEffect, useRef } from 'react';
 import { formatDuration } from '../../../common/formatDuration.js';
@@ -12,6 +13,8 @@ import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { LoopClosing, useClosedLoop } from '../loop/LoopClosing.js';
 import { LoopLane } from '../loop/LoopLane.js';
 import { LoopSongLine } from '../loop/LoopSongLine.js';
+import { LoopTries } from '../loop/LoopTries.js';
+import { useSingleRow } from './singleRow.js';
 import { useSeekDrag } from './useSeekDrag.js';
 
 const progressScale = 1000;
@@ -149,13 +152,20 @@ const SongProgress: FC<SongProgressProps> = (props) => {
 
 export const PlayerProgress: FC = () => {
   const looping = useEngineStore((state) => state.range !== undefined);
+  const fixed = useEngineStore(isLoopFixed);
+  const singleRow = useSingleRow();
   const { closed, forget } = useClosedLoop();
 
   return looping ? (
-    <Box sx={{ height: rowHeight }}>
-      <LoopSongLine />
-      <LoopLane />
-    </Box>
+    <Stack direction='row' sx={{ height: rowHeight, gap: 2 }}>
+      {(!fixed || singleRow) && (
+        <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
+          <LoopSongLine />
+          <LoopLane />
+        </Box>
+      )}
+      {fixed && <LoopTries />}
+    </Stack>
   ) : (
     <SongProgress closedLoop={closed} onLoopGone={forget} />
   );

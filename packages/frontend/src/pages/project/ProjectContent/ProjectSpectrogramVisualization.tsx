@@ -180,7 +180,6 @@ export const ProjectSpectrogramVisualization: FC = () => {
             </>
           )}
           <VisualizationCursor
-            mode='spectrogram'
             top={chordsOpen ? -(chordLaneHeight + chordLaneGap) : 0}
             dragAreaRef={cursorAreaRef}
           />
