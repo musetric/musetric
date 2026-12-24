@@ -73,7 +73,7 @@ describe('the words on the lane of a loop', () => {
   });
 
   it('leave the words outside the loop where they are', () => {
-    const words = place(50, { from: 1, to: 2.3 });
+    const words = place(50, { from: 1, to: 2.6 });
     expect(words.filter((item) => !item.inside).map((item) => item.x)).toEqual([
       200, 250, 300,
     ]);
