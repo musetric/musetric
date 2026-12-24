@@ -11,24 +11,6 @@ export type SongWord = {
   endsLine: boolean;
 };
 
-export type SongPiece = {
-  first: number;
-  last: number;
-  fromSeconds: number;
-  toSeconds: number;
-  sungSeconds: number;
-};
-
-export type SongPieceSide = 'before' | 'after';
-
-export type SongPieces = {
-  startingAt: (seconds: number) => SongPiece;
-  startingWithLineAt: (seconds: number) => SongPiece;
-  beside: (piece: SongPiece, side: SongPieceSide) => SongPiece | undefined;
-  withStartAt: (piece: SongPiece, seconds: number) => SongPiece;
-  withEndAt: (piece: SongPiece, seconds: number) => SongPiece;
-};
-
 const createSungCount = (
   words: readonly SongWord[],
   lead: api.leadLoudness.get.Response | undefined,
@@ -51,6 +33,24 @@ const createSungCount = (
     ];
   return (first: number, last: number) =>
     at(words[last].end) - at(words[first].start);
+};
+
+export type SongPiece = {
+  first: number;
+  last: number;
+  fromSeconds: number;
+  toSeconds: number;
+  sungSeconds: number;
+};
+
+export type SongPieceSide = 'before' | 'after';
+
+export type SongPieces = {
+  startingAt: (seconds: number) => SongPiece;
+  startingWithLineAt: (seconds: number) => SongPiece;
+  beside: (piece: SongPiece, side: SongPieceSide) => SongPiece | undefined;
+  withStartAt: (piece: SongPiece, seconds: number) => SongPiece;
+  withEndAt: (piece: SongPiece, seconds: number) => SongPiece;
 };
 
 export const createSongPieces = (

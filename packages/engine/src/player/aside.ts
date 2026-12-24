@@ -41,8 +41,14 @@ export const createEnginePlayerAside = (
     settings.setMetronomeEnabled(metronomeEnabled);
   };
 
+  let free: Promise<void> = Promise.resolve();
+
   return {
     setAside: async () => {
+      const before = free;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      free = promise;
+      await before;
       await stop();
       const kept = store.get();
       const frameIndex = options.readPosition();
@@ -55,7 +61,7 @@ export const createEnginePlayerAside = (
       setRange(undefined);
       mix(fullVolumes, false);
 
-      return async () => {
+      const putBack = async () => {
         await stop();
         for (const loopTry of store.get().loopTries) {
           getProject().deleteLoopTry(loopTry.id);
@@ -74,6 +80,7 @@ export const createEnginePlayerAside = (
         mix(kept.trackVolumes, kept.metronomeEnabled);
         seek(frameIndex);
       };
+      return async () => putBack().finally(resolve);
     },
   };
 };

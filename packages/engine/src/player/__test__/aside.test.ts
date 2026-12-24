@@ -1,6 +1,6 @@
 import { expect, it, onTestFinished } from 'vitest';
 import { rate } from './player.fixtures.js';
-import { createSeam, type CreateSeamOptions } from './seam.fixtures.js';
+import { createSeam, type CreateSeamOptions, flush } from './seam.fixtures.js';
 
 const line = { fromFrame: rate, toFrame: 3 * rate };
 const piece = { fromFrame: 4 * rate, toFrame: 6 * rate };
@@ -70,6 +70,24 @@ it('leaves the loop, its tries, the mixer and the place as they were', async () 
   });
   expect(position.read()).toBe(2 * rate);
   expect(seam.host).toEqual(['try.delete piece']);
+});
+
+it('waits until what was put aside before is back', async () => {
+  const { player, store } = await open();
+  player.setTrackVolume('lead', 0.2);
+  const putBack = await player.setAside();
+  let second = false;
+  const settingAside = player.setAside().then((putBackAgain) => {
+    second = true;
+    return putBackAgain;
+  });
+  await flush();
+  expect(second).toBe(false);
+  await putBack();
+  const putBackAgain = await settingAside;
+  expect(store.get().trackVolumes.lead).toBe(1);
+  await putBackAgain();
+  expect(store.get().trackVolumes.lead).toBe(0.2);
 });
 
 it('stops a song that plays before it is put aside', async () => {
