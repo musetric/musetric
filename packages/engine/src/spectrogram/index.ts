@@ -82,6 +82,11 @@ export const createEngineSpectrogram = (
         state.statuses.spectrogram = message.status;
       });
     },
+    setRecordingPieces: (message) => {
+      store.update((state) => {
+        state.recordingPieces = message.pieces;
+      });
+    },
     recordingPitchRead: (message) => {
       pitchReads.get(message.requestId)?.resolve(message.line);
       pitchReads.delete(message.requestId);
