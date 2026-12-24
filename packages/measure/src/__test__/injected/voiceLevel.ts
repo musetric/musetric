@@ -16,12 +16,13 @@ import { watchProtocol } from './protocol.js';
 import { epochNow, wait, waitUntil } from './samples.js';
 
 const settingsText = 'Audio settings';
-const titleText = 'Your voice level';
-const rowButtonTexts = ['Set your voice level', 'Set it again'];
+const titleText = 'Microphone volume';
+const rowButtonTexts = ['Calibrate', 'Calibrate again'];
 const startText = 'Start';
 const keepText = 'Keep';
 const cancelText = 'Cancel';
-const quietText = 'Stay silent: the room is heard first.';
+const quietText =
+  'Stay silent while the background is measured. The song keeps playing.';
 const singingPattern = /^Sing: \d+ s left$/m;
 
 const actionsSelector = '.MuiDialogActions-root button';
