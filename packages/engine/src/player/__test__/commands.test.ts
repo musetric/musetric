@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { microphoneAccessDenied } from '../../audioSession/engineAudioSession.js';
 import { isPlaying } from '../../state.js';
-import { rate } from './player.fixtures.js';
+import { rate, tryPlan } from './player.fixtures.js';
 import { createSeam, type CreateSeamOptions, flush } from './seam.fixtures.js';
 
 const open = async (options?: CreateSeamOptions) => {
@@ -282,7 +282,7 @@ describe('the commands of the player', () => {
   it('stops when the microphone of a try begun while stopped fails to open', async () => {
     const seam = await open();
     seam.player.openLoop({ fromFrame: rate, toFrame: 3 * rate });
-    const trying = seam.player.recordTry(1);
+    const trying = seam.player.recordTry(1, tryPlan);
     await flush();
     expect(seam.store.get().take).toBe('arming');
     seam.microphone.fail(new Error('microphone-failed'));

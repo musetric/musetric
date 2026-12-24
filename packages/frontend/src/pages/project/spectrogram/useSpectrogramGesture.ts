@@ -1,16 +1,28 @@
-import { getFrequencyRange, getNoteShiftSemitones } from '@musetric/engine';
+import {
+  type EngineState,
+  getFrequencyRange,
+  getMostSemitones,
+  getNoteShiftSemitones,
+  isPlaying,
+  isRecording,
+} from '@musetric/engine';
+import { createLookAside, isControlPress } from '@musetric/interaction';
 import { type RefObject, useEffect } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { subscribeForeignSeek } from '../../../engine/foreignSeek.js';
 import { createInteractionFreeze } from '../../../engine/interactionFreeze.js';
 import { playHaptic } from '../haptics.js';
-import { setLoopViewWindow } from '../loop/loopView.js';
+import { loopView } from '../loop/loopView.js';
 import { useSettingsStore } from '../settings/store.js';
 import {
   createSpectrogramGesture,
   type SpectrogramGestureContext,
   type SpectrogramGestureControls,
 } from './createSpectrogramGesture.js';
+import { noteNamesWidth } from './SpectrogramNoteScale/noteNamesWidth.js';
+
+const isMoving = (state: EngineState): boolean =>
+  isPlaying(state) || isRecording(state);
 
 export const useSpectrogramGesture = (
   elementRef: RefObject<HTMLDivElement | null>,
@@ -22,6 +34,15 @@ export const useSpectrogramGesture = (
     const { sampleRate } = engine.opened;
     const freeze = createInteractionFreeze();
     let requestedFrameIndex = Math.round(engine.position.read());
+
+    const lookAside = createLookAside({
+      isAside: () => engine.store.get().asideFrequencyRange !== undefined,
+      comeBack: () => {
+        engine.view.glideFromAside('itself');
+      },
+      isMoving: () => isMoving(engine.store.get()),
+      subscribeMoving: (callback) => engine.store.subscribe(isMoving, callback),
+    });
 
     const context: SpectrogramGestureContext = {
       getSampleRate: () => sampleRate,
@@ -40,6 +61,7 @@ export const useSpectrogramGesture = (
           ? 2
           : 1;
       },
+      getMostSemitones: () => getMostSemitones(engine.store.get()),
     };
 
     const controls: SpectrogramGestureControls = {
@@ -48,12 +70,18 @@ export const useSpectrogramGesture = (
         if (settings.visibleTime !== visibleTime) {
           settings.setVisibleTime(visibleTime);
         }
+        lookAside.touch();
       },
       setViewWindow: (viewWindow) => {
-        setLoopViewWindow(viewWindow);
+        loopView.setWindow(viewWindow);
+        lookAside.touch();
       },
-      setFrequencyRange: (minFrequency, maxFrequency) => {
-        engine.view.setFrequencyRange({ minFrequency, maxFrequency });
+      setFrequencyRange: (range, movement) => {
+        if (movement === 'pan') {
+          engine.view.moveFrequencyRange(range);
+        } else {
+          engine.view.chooseFrequencyRange(range);
+        }
       },
       seek: (frameIndex) => {
         const roundedFrameIndex = Math.round(frameIndex);
@@ -64,18 +92,43 @@ export const useSpectrogramGesture = (
       setFreeze: (shouldFreeze) => {
         if (!shouldFreeze) {
           freeze.release();
+          lookAside.release();
           return;
+        }
+        lookAside.hold();
+        if (isMoving(engine.store.get())) {
+          engine.view.catchFrequencyGlide();
         }
         if (freeze.freeze()) {
           requestedFrameIndex = Math.round(engine.position.read());
         }
       },
+      settleFrequencyRange: engine.view.settleFrequencyRange,
       onLimit: () => {
         playHaptic('detent');
       },
     };
 
-    const gesture = createSpectrogramGesture({ element, context, controls });
+    const isOnScale = (clientX: number) =>
+      clientX - element.getBoundingClientRect().left < noteNamesWidth;
+
+    const gesture = createSpectrogramGesture({
+      element,
+      context,
+      controls,
+      isOnScale,
+    });
+
+    const handleDoubleClick = (event: MouseEvent) => {
+      if (
+        engine.store.get().range === undefined &&
+        isOnScale(event.clientX) &&
+        !isControlPress(element, event)
+      ) {
+        engine.view.chooseUsualFrequencyRange();
+      }
+    };
+    element.addEventListener('dblclick', handleDoubleClick);
 
     const unsubscribeSeek = subscribeForeignSeek(
       'spectrogramVisualization',
@@ -83,6 +136,11 @@ export const useSpectrogramGesture = (
         requestedFrameIndex = Math.round(seekEvent.frameIndex);
         if (!engine.store.get().viewWindow) {
           gesture.abort();
+        }
+        if (seekEvent.origin === 'playhead') {
+          lookAside.touch();
+        } else if (seekEvent.origin !== 'playbackEnd') {
+          engine.view.endAside();
         }
       },
     );
@@ -97,8 +155,11 @@ export const useSpectrogramGesture = (
     return () => {
       unsubscribePitchAxis();
       unsubscribeSeek();
+      element.removeEventListener('dblclick', handleDoubleClick);
       gesture.dispose();
       freeze.release();
+      lookAside.dispose();
+      engine.view.endAside();
     };
   }, [elementRef]);
 };

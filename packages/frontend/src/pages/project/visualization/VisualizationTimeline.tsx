@@ -5,6 +5,7 @@ import { type FC, useEffect, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
 import {
   alignPixel,
+  hideOutside,
   subscribeVisualizationRender,
 } from './visualizationRender.js';
 import { getVisualizationView } from './visualizationView.js';
@@ -35,7 +36,8 @@ export const VisualizationTimeline: FC = () => {
     const render = () => {
       const { duration, frameCount } = engine.store.get();
       const frameIndex = engine.position.read();
-      const { visibleTime, playheadRatio } = getVisualizationView();
+      const { visibleTime, playheadRatio, cursorRatio } =
+        getVisualizationView();
 
       processor.updateConfig({
         duration,
@@ -47,11 +49,12 @@ export const VisualizationTimeline: FC = () => {
       processor.render();
 
       const cursorX = alignPixel(
-        playheadRatio * canvasWidth,
+        cursorRatio * canvasWidth,
         window.devicePixelRatio,
       );
 
       handle.style.transform = `translateX(${cursorX + 0.5}px) translateX(-50%)`;
+      hideOutside(handle, cursorX, canvasWidth);
     };
 
     const resize = () => {

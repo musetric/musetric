@@ -2,6 +2,8 @@ use rusqlite::{Connection, OptionalExtension, Result, Row, Transaction};
 
 const NAME_PREFIX: &str = "recording ";
 const RECORDING_COLUMNS: &str = "id, projectId, name, active, waveBlobId, sampleRate, frameCount";
+const PIECE_COLUMNS: &str = "RecordingTake.id, tempo, transpose, octave, gainDb,
+  songReachesMicrophone, blobId, songStartFrame, frameCount";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordingAudio {
@@ -20,10 +22,8 @@ pub struct Recording {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct RecordingPiece {
-    pub blob_id: String,
-    pub song_start_frame: i64,
-    pub frame_count: i64,
+pub struct RecordingTake {
+    pub id: String,
     pub tempo: f64,
     pub transpose: i64,
     pub octave: i64,
@@ -32,13 +32,18 @@ pub struct RecordingPiece {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct RecordingPiece {
+    pub take: RecordingTake,
+    pub blob_id: String,
+    pub song_start_frame: i64,
+    pub frame_count: i64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct RecordingRun {
     pub piece: RecordingPiece,
     pub played_blob_id: String,
     pub cleaned: bool,
-    pub cleaned_blob_id: Option<String>,
-    pub voice_blob_id: Option<String>,
-    pub voice_shown: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -89,69 +94,70 @@ pub(crate) fn read_recordings(connection: &Connection, project_id: i64) -> Resul
     rows.collect()
 }
 
+fn read_piece(row: &Row) -> Result<RecordingPiece> {
+    Ok(RecordingPiece {
+        take: RecordingTake {
+            id: row.get(0)?,
+            tempo: row.get(1)?,
+            transpose: row.get(2)?,
+            octave: row.get(3)?,
+            gain_db: row.get(4)?,
+            song_reaches_microphone: row.get(5)?,
+        },
+        blob_id: row.get(6)?,
+        song_start_frame: row.get(7)?,
+        frame_count: row.get(8)?,
+    })
+}
+
 pub(crate) fn read_recording_pieces(
     connection: &Connection,
     recording_id: i64,
 ) -> Result<Vec<RecordingPiece>> {
-    let mut statement = connection.prepare(
-        "SELECT blobId, songStartFrame, frameCount, tempo, transpose, octave, gainDb,
-           songReachesMicrophone
-         FROM RecordingPiece
-         WHERE recordingId = ?1 ORDER BY id",
-    )?;
-    let rows = statement.query_map([recording_id], |row| {
-        Ok(RecordingPiece {
-            blob_id: row.get(0)?,
-            song_start_frame: row.get(1)?,
-            frame_count: row.get(2)?,
-            tempo: row.get(3)?,
-            transpose: row.get(4)?,
-            octave: row.get(5)?,
-            gain_db: row.get(6)?,
-            song_reaches_microphone: row.get(7)?,
-        })
-    })?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT {PIECE_COLUMNS}
+         FROM RecordingPiece JOIN RecordingTake ON RecordingTake.id = takeId
+         WHERE recordingId = ?1 ORDER BY RecordingPiece.id"
+    ))?;
+    let rows = statement.query_map([recording_id], read_piece)?;
     rows.collect()
-}
-
-fn read_run(row: &Row) -> Result<RecordingRun> {
-    Ok(RecordingRun {
-        piece: RecordingPiece {
-            blob_id: row.get(0)?,
-            song_start_frame: row.get(2)?,
-            frame_count: row.get(3)?,
-            tempo: row.get(4)?,
-            transpose: row.get(5)?,
-            octave: row.get(6)?,
-            gain_db: row.get(7)?,
-            song_reaches_microphone: true,
-        },
-        played_blob_id: row.get(1)?,
-        cleaned: row.get(8)?,
-        cleaned_blob_id: row.get(9)?,
-        voice_blob_id: row.get(10)?,
-        voice_shown: row.get(11)?,
-    })
 }
 
 pub(crate) fn read_recording_runs(
     connection: &Connection,
     recording_id: i64,
 ) -> Result<Vec<RecordingRun>> {
-    let mut statement = connection.prepare(
-        "SELECT blobId, playedBlobId, songStartFrame, frameCount, tempo, transpose, octave, gainDb,
-           cleaned, cleanedBlobId, voiceBlobId, voiceShown
-         FROM RecordingRun
-         WHERE recordingId = ?1 ORDER BY id",
-    )?;
-    let rows = statement.query_map([recording_id], read_run)?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT {PIECE_COLUMNS}, playedBlobId, cleaned
+         FROM RecordingRun JOIN RecordingTake ON RecordingTake.id = takeId
+         WHERE recordingId = ?1 ORDER BY RecordingRun.id"
+    ))?;
+    let rows = statement.query_map([recording_id], |row| {
+        Ok(RecordingRun {
+            piece: read_piece(row)?,
+            played_blob_id: row.get(9)?,
+            cleaned: row.get(10)?,
+        })
+    })?;
     rows.collect()
+}
+
+pub(crate) fn read_take_owner(connection: &Connection, take_id: &str) -> Result<Option<i64>> {
+    connection
+        .query_row(
+            "SELECT recordingId FROM RecordingTake WHERE id = ?1",
+            [take_id],
+            |row| row.get(0),
+        )
+        .optional()
 }
 
 pub(crate) fn read_uncleaned_recordings(connection: &Connection) -> Result<Vec<(i64, i64)>> {
     let mut statement = connection.prepare(
         "SELECT DISTINCT Recording.projectId, Recording.id
-         FROM RecordingRun JOIN Recording ON Recording.id = RecordingRun.recordingId
+         FROM RecordingRun
+           JOIN RecordingTake ON RecordingTake.id = takeId
+           JOIN Recording ON Recording.id = recordingId
          WHERE RecordingRun.cleaned = 0
          ORDER BY Recording.id",
     )?;
@@ -319,39 +325,24 @@ pub(crate) fn write_speaker_path(
     Ok(())
 }
 
-pub(crate) fn write_recording_runs(
-    transaction: &Transaction,
-    recording_id: i64,
-    runs: &[RecordingRun],
-) -> Result<()> {
-    transaction.execute(
-        "DELETE FROM RecordingRun WHERE recordingId = ?1",
-        [recording_id],
-    )?;
-    for run in runs {
-        let piece = &run.piece;
-        transaction.execute(
-            "INSERT INTO RecordingRun
-               (recordingId, blobId, playedBlobId, songStartFrame, frameCount, tempo, transpose,
-                octave, gainDb, cleaned, cleanedBlobId, voiceBlobId, voiceShown)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-            (
-                recording_id,
-                &piece.blob_id,
-                &run.played_blob_id,
-                piece.song_start_frame,
-                piece.frame_count,
-                piece.tempo,
-                piece.transpose,
-                piece.octave,
-                piece.gain_db,
-                run.cleaned,
-                &run.cleaned_blob_id,
-                &run.voice_blob_id,
-                run.voice_shown,
-            ),
-        )?;
+fn write_take(transaction: &Transaction, recording_id: i64, take: &RecordingTake) -> Result<()> {
+    if read_take_owner(transaction, &take.id)? == Some(recording_id) {
+        return Ok(());
     }
+    transaction.execute(
+        "INSERT INTO RecordingTake
+           (id, recordingId, tempo, transpose, octave, gainDb, songReachesMicrophone)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        (
+            &take.id,
+            recording_id,
+            take.tempo,
+            take.transpose,
+            take.octave,
+            take.gain_db,
+            take.song_reaches_microphone,
+        ),
+    )?;
     Ok(())
 }
 
@@ -359,27 +350,48 @@ pub(crate) fn write_recording_pieces(
     transaction: &Transaction,
     recording_id: i64,
     pieces: &[RecordingPiece],
+    runs: &[RecordingRun],
 ) -> Result<()> {
-    transaction.execute(
-        "DELETE FROM RecordingPiece WHERE recordingId = ?1",
-        [recording_id],
-    )?;
-    for piece in pieces {
+    for table in ["RecordingPiece", "RecordingRun"] {
         transaction.execute(
-            "INSERT INTO RecordingPiece
-               (recordingId, blobId, songStartFrame, frameCount, tempo, transpose, octave, gainDb,
-                songReachesMicrophone)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            &format!(
+                "DELETE FROM {table}
+                 WHERE takeId IN (SELECT id FROM RecordingTake WHERE recordingId = ?1)"
+            ),
+            [recording_id],
+        )?;
+    }
+    for piece in pieces {
+        write_take(transaction, recording_id, &piece.take)?;
+        transaction.execute(
+            "INSERT INTO RecordingPiece (takeId, blobId, songStartFrame, frameCount)
+             VALUES (?1, ?2, ?3, ?4)",
             (
-                recording_id,
+                &piece.take.id,
                 &piece.blob_id,
                 piece.song_start_frame,
                 piece.frame_count,
-                piece.tempo,
-                piece.transpose,
-                piece.octave,
-                piece.gain_db,
-                piece.song_reaches_microphone,
+            ),
+        )?;
+    }
+    transaction.execute(
+        "DELETE FROM RecordingTake
+         WHERE recordingId = ?1 AND id NOT IN (SELECT takeId FROM RecordingPiece)",
+        [recording_id],
+    )?;
+    for run in runs {
+        let piece = &run.piece;
+        transaction.execute(
+            "INSERT INTO RecordingRun
+               (takeId, blobId, playedBlobId, songStartFrame, frameCount, cleaned)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            (
+                &piece.take.id,
+                &piece.blob_id,
+                &run.played_blob_id,
+                piece.song_start_frame,
+                piece.frame_count,
+                run.cleaned,
             ),
         )?;
     }

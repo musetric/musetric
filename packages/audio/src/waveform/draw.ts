@@ -1,17 +1,19 @@
 import { assertDefined } from '@musetric/utils';
 import { type WaveformColors } from './colors.es.js';
 import { type WaveformSegment } from './generateSegments.js';
+import { type WaveformSpan } from './span.es.js';
 
 type DrawWaveformOptions = {
   context: OffscreenCanvasRenderingContext2D;
   segments: WaveformSegment[];
+  span: WaveformSpan;
   width: number;
   height: number;
   color: string;
 };
 
 const drawWaveform = (options: DrawWaveformOptions): void => {
-  const { context, segments, width, height, color } = options;
+  const { context, segments, span, width, height, color } = options;
   context.strokeStyle = color;
   context.lineWidth = 1;
   context.beginPath();
@@ -31,7 +33,8 @@ const drawWaveform = (options: DrawWaveformOptions): void => {
     return;
   }
 
-  const getX = (index: number) => (width * index) / lastIndex;
+  const getX = (index: number) =>
+    (width * (index - span.from)) / (span.to - span.from);
 
   context.beginPath();
   for (let i = 0; i < segments.length; i++) {
@@ -53,7 +56,11 @@ const drawWaveform = (options: DrawWaveformOptions): void => {
 };
 
 export type WaveformDraw = {
-  run: (segments: WaveformSegment[], colors: WaveformColors) => void;
+  run: (
+    segments: WaveformSegment[],
+    span: WaveformSpan,
+    colors: WaveformColors,
+  ) => void;
 };
 
 export const createWaveformDraw = (canvas: OffscreenCanvas): WaveformDraw => {
@@ -63,7 +70,7 @@ export const createWaveformDraw = (canvas: OffscreenCanvas): WaveformDraw => {
   );
 
   const ref: WaveformDraw = {
-    run: (segments, colors) => {
+    run: (segments, span, colors) => {
       const { width, height } = canvas;
 
       context.clearRect(0, 0, width, height);
@@ -75,6 +82,7 @@ export const createWaveformDraw = (canvas: OffscreenCanvas): WaveformDraw => {
       drawWaveform({
         context,
         segments,
+        span,
         width,
         height,
         color: colors.foreground,

@@ -10,11 +10,11 @@ import {
 import { getCanvasSize, subscribeResizeObserver } from '@musetric/utils/dom';
 import { type Store } from '../common/store.js';
 import { isWebKit } from '../common/webKit.js';
+import { getFrequencyRange } from '../frequencyRange.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EnginePosition } from '../player/position.js';
 import { type EngineSeeks } from '../player/seeks.js';
 import {
-  getFrequencyRange,
   getNoteShiftSemitones,
   getTrackProgress,
   isPlaying,
@@ -57,7 +57,11 @@ export const createEngineSpectrogram = (
     ControlledPromise<Float32Array | undefined>
   >();
   let lastPitchRead = 0;
+  const failBoot = () => {
+    bootPromise.reject(new Error("The spectrogram's worker did not boot"));
+  };
   port.instance.onerror = () => {
+    failBoot();
     store.update((state) => {
       state.statuses.spectrogram = 'error';
     });
@@ -68,6 +72,9 @@ export const createEngineSpectrogram = (
       bootPromise.resolve();
     },
     setState: (message) => {
+      if (message.status === 'error') {
+        failBoot();
+      }
       store.update((state) => {
         state.statuses.spectrogram = message.status;
       });
@@ -135,9 +142,12 @@ export const createEngineSpectrogram = (
       port.methods.setFrameCount({ frameCount: store.get().frameCount ?? 0 });
     },
     connectPlayhead: (playheadPort) => {
-      void bootPromise.promise.then(() => {
-        port.methods.connectPlayhead({ playheadPort });
-      });
+      void bootPromise.promise.then(
+        () => {
+          port.methods.connectPlayhead({ playheadPort });
+        },
+        () => undefined,
+      );
     },
     mount: (canvas, config) => {
       const viewSize = getCanvasSize(canvas);

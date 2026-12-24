@@ -3,18 +3,14 @@ import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { isPlaying, isRecording } from '../state.js';
 import { bindMeasuredTake } from './measureRecord.js';
-import { type Press, type PressRecord } from './pressPlay.js';
+import { type PressRecord } from './pressPlay.js';
+import { type TakeRequest } from './recorder.js';
 
 type RecordOptions = {
   store: Store<EngineStoreState>;
   session: EngineSessionMachine;
   pressRecord: PressRecord;
-  recordTake: (
-    projectId: number,
-    takeId: string,
-    startPlayback: Press | false,
-    pass: boolean,
-  ) => Promise<boolean>;
+  recordTake: (request: TakeRequest) => Promise<boolean>;
   readStops: () => number;
 };
 
@@ -43,7 +39,8 @@ export const createRecord =
       const takeId = session.beginTake();
       try {
         if (measured) await bindMeasuredTake(measured, takeId, readStops);
-        if (await recordTake(projectId, takeId, !playing && press, false)) {
+        const startPlayback = !playing && press;
+        if (await recordTake({ projectId, takeId, startPlayback })) {
           session.settleTake();
           started = takeId;
         } else {

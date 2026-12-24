@@ -1,5 +1,6 @@
+import { type AudioOutputKind } from '@musetric/audio/recording';
 import { type NativePhone } from '../audioSession/engineAudioSession.js';
-import { type MonitoringOutput, type MonitoringRefusal } from '../state.js';
+import { type MonitoringRefusal } from '../state.js';
 
 export type MonitoringOpening =
   | { kind: 'heard'; deviceId: string; delayMs: number }
@@ -42,7 +43,7 @@ export type VoiceMeasure = {
 
 export type MonitoringMeasure = {
   levels: () => Promise<VoiceMeasure>;
-  simulateRoute: (output: MonitoringOutput | undefined) => Promise<void>;
+  simulateRoute: (output: AudioOutputKind | undefined) => Promise<void>;
   limitDelay: (mostMs: number | undefined) => Promise<void>;
   stallInput: (lagFrames: number) => Promise<void>;
   setLevel: (level: number) => Promise<void>;

@@ -8,6 +8,7 @@ use axum::{
 };
 use musetric_db::{BoxedError, RecordingOutcome, Writer};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::{
     blobs::upload_area,
@@ -36,9 +37,11 @@ const TAKEN_NAME: &str = "Another recording of this project already has this nam
 const LAST_RECORDING: &str = "A project keeps at least one recording";
 const BUSY: &str = "A take is being recorded or saved in this project";
 const INACTIVE: &str = "A take goes into the active recording only";
+const TAKE_ELSEWHERE: &str = "This take is in another recording";
 const INVALID_TAKE: &str = "body Invalid take";
 const TAKE_LIMIT: usize = 256 * 1024 * 1024;
 const SAMPLES_FIELD: &str = "samples";
+const TAKE_ID_FIELD: &str = "takeId";
 
 pub(crate) fn create_router() -> Router<RouteState> {
     Router::new()
@@ -334,6 +337,7 @@ async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
         return Err(Failure::Invalid(INVALID_TAKE.to_owned()));
     }
     Ok(InsertedTake {
+        id: read_number::<Uuid>(form, TAKE_ID_FIELD)?.to_string(),
         format,
         start_frame: read_number(form, "startFrame")?,
         samples,
@@ -357,5 +361,6 @@ async fn insert(
         TakeInsert::Inserted => respond_with_list(state, project_id).await,
         TakeInsert::Busy => Err(Failure::Conflict(BUSY.to_owned())),
         TakeInsert::Inactive => Err(Failure::Conflict(INACTIVE.to_owned())),
+        TakeInsert::Elsewhere => Err(Failure::Conflict(TAKE_ELSEWHERE.to_owned())),
     }
 }

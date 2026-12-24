@@ -1,5 +1,5 @@
 import { Box, Typography } from '@mui/material';
-import { getActiveRecording, isRecording } from '@musetric/engine';
+import { getActiveRecording, isLoopFixed, isRecording } from '@musetric/engine';
 import { stackedLaneGap } from '@musetric/spectrogram';
 import { type FC, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,12 +10,17 @@ import {
   chordLaneHeight,
 } from '../chords/ChordLane.js';
 import { ChordsToggleButton } from '../chords/ChordsToggleButton.js';
-import { LoopOverlay } from '../loop/LoopOverlay.js';
+import { LoopCountOnPicture, useLoopCount } from '../loop/LoopCount.js';
+import { LoopEdges } from '../loop/LoopEdges.js';
+import { useLoopWindow } from '../loop/useLoopWindow.js';
 import { RecordingPicker } from '../recording/RecordingPicker.js';
+import { BackToVoiceButton } from '../spectrogram/BackToVoiceButton.js';
 import { SpectrogramCanvas } from '../spectrogram/SpectrogramCanvas.js';
 import { SpectrogramNoteScale } from '../spectrogram/SpectrogramNoteScale/index.js';
+import { NoteNamesHandle } from '../spectrogram/SpectrogramNoteScale/NoteNamesHandle.js';
 import { SpectrumLanes } from '../spectrogram/SpectrumLanes.js';
 import { useSpectrogramGesture } from '../spectrogram/useSpectrogramGesture.js';
+import { UsualRangeButton } from '../spectrogram/UsualRangeButton.js';
 import { useProjectStore } from '../store.js';
 import { keepSystemGesturesOut } from '../systemGestures.js';
 import { pictureLabelHeight } from '../visualization/pictureLabel.js';
@@ -27,7 +32,12 @@ const chordLaneGap = 4;
 
 const noteNamesInset = 16;
 
+const arrowLift = 28;
+
 const recordingBandTop = `calc(50% + ${stackedLaneGap / 2}px)`;
+
+const buttonsBottom = 8;
+const buttonsBottomOverHandles = 64;
 
 export const ProjectSpectrogramVisualization: FC = () => {
   const { t } = useTranslation();
@@ -38,6 +48,12 @@ export const ProjectSpectrogramVisualization: FC = () => {
     const active = getActiveRecording(state);
     return active?.empty && !isRecording(state) ? active.name : undefined;
   });
+  const loopHandlesShown = useEngineStore(
+    (state) => state.range !== undefined && !isLoopFixed(state),
+  );
+  const buttonsPlace = loopHandlesShown
+    ? buttonsBottomOverHandles
+    : buttonsBottom;
   const chordsOpen = useProjectStore((state) => state.chordsOpen);
   const spectrum = useEngineStore(
     (state) => state.spectrogramView === 'spectrum',
@@ -45,6 +61,8 @@ export const ProjectSpectrogramVisualization: FC = () => {
   const expandedLane = useEngineStore((state) => state.expandedSpectrumLane);
   const recordingBandShown = !spectrum || expandedLane !== 'lead';
   useSpectrogramGesture(spectrogramAreaRef);
+  useLoopWindow(spectrogramAreaRef);
+  const count = useLoopCount();
   useEffect(() => {
     const surface = spectrogramAreaRef.current;
     return surface ? keepSystemGesturesOut(surface) : undefined;
@@ -80,8 +98,9 @@ export const ProjectSpectrogramVisualization: FC = () => {
           sx={{ height: '100%', position: 'relative' }}
         >
           <SpectrogramCanvas />
-          <LoopOverlay />
           <SpectrogramNoteScale />
+          <NoteNamesHandle />
+          <LoopEdges arrowLift={arrowLift} arrowsHidden={count !== undefined} />
           {recordingBandShown && (
             <Box
               sx={{
@@ -95,7 +114,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
                 zIndex: 1,
               }}
             >
-              <RecordingPicker variant='picture' />
+              <RecordingPicker />
             </Box>
           )}
           {spectrum && (
@@ -161,10 +180,30 @@ export const ProjectSpectrogramVisualization: FC = () => {
             </>
           )}
           <VisualizationCursor
-            mode='spectrogram'
             top={chordsOpen ? -(chordLaneHeight + chordLaneGap) : 0}
             dragAreaRef={cursorAreaRef}
           />
+          <Box
+            sx={{
+              position: 'absolute',
+              left: noteNamesInset + 24,
+              bottom: buttonsPlace,
+              zIndex: 1,
+            }}
+          >
+            <BackToVoiceButton />
+          </Box>
+          <Box
+            sx={{
+              position: 'absolute',
+              right: 8,
+              bottom: buttonsPlace,
+              zIndex: 1,
+            }}
+          >
+            <UsualRangeButton />
+          </Box>
+          <LoopCountOnPicture count={count} />
         </Box>
       </Box>
       <VisualizationTimeline />

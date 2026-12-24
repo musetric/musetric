@@ -4,17 +4,17 @@ import { analyzeChords } from './browserChords.js';
 import { describeLogged, startJobExecutor } from './browserExecutor.js';
 import { type BrowserJobApis } from './browserJob.js';
 import { analyzeKey } from './browserKey.js';
+import { analyzeLeadPitch } from './browserLeadPitch.js';
 import { analyzeRhythm } from './browserRhythm.js';
 import { separate } from './browserSeparation.js';
 import { transcribeAudio } from './browserTranscribe.js';
-import { analyzeVoiceRange } from './browserVoiceRange.js';
 import { analyzeChordsApiName } from './chordsApi.js';
 import { jobSocketPath } from './jobProtocol.js';
 import { analyzeKeyApiName } from './keyApi.js';
+import { analyzeLeadPitchApiName } from './leadPitchApi.js';
 import { analyzeRhythmApiName } from './rhythmApi.js';
 import { separateApiName } from './separationApi.js';
 import { transcribeAudioApiName } from './transcribeApi.js';
-import { analyzeVoiceRangeApiName } from './voiceRangeApi.js';
 
 declare const window: { location: { reload: () => void } };
 
@@ -26,7 +26,7 @@ const apis: BrowserJobApis = {
   [analyzeChordsApiName]: analyzeChords,
   [analyzeRhythmApiName]: analyzeRhythm,
   [analyzeKeyApiName]: analyzeKey,
-  [analyzeVoiceRangeApiName]: analyzeVoiceRange,
+  [analyzeLeadPitchApiName]: analyzeLeadPitch,
 };
 
 const readJobUrl = (): string => {

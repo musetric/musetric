@@ -1,3 +1,4 @@
+import { type api } from '@musetric/api';
 import {
   type EngineState,
   getActiveRecording,
@@ -8,16 +9,30 @@ import {
 } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
 import { canStartPlayback } from '../buttons/playback.js';
+import { getLoopTryPlan } from '../loop/loopTryPlan.js';
 import { type CalibrationPrompt, useProjectStore } from '../store.js';
 
 export type TakeKind = Exclude<CalibrationPrompt, 'settings'>;
 
-export const startTake = (kind: TakeKind, projectId: number) => {
+export type TakeSong = {
+  projectId: number;
+  subtitle: readonly api.subtitle.Segment[];
+};
+
+export const startTake = (kind: TakeKind, song: TakeSong) => {
+  const { projectId, subtitle } = song;
   if (kind === 'record') {
     void engine.player.record(projectId);
     return;
   }
-  void engine.player.recordTry(projectId);
+  const plan = getLoopTryPlan({
+    ...engine.store.get(),
+    subtitle,
+    sampleRate: engine.opened.sampleRate,
+  });
+  if (plan) {
+    void engine.player.recordTry(projectId, plan);
+  }
 };
 
 const waitForOutput = async (): Promise<boolean> => {
@@ -46,7 +61,7 @@ const waitForOutput = async (): Promise<boolean> => {
   return kept;
 };
 
-export const requestTake = async (kind: TakeKind, projectId: number) => {
+export const requestTake = async (kind: TakeKind, song: TakeSong) => {
   if (!(await engine.microphoneAccess.use())) {
     return;
   }
@@ -57,7 +72,7 @@ export const requestTake = async (kind: TakeKind, projectId: number) => {
     useProjectStore.getState().setCalibrationPrompt(kind);
     return;
   }
-  startTake(kind, projectId);
+  startTake(kind, song);
 };
 
 export const canPressRecord = (state: EngineState): boolean =>
@@ -67,7 +82,7 @@ export const canPressRecord = (state: EngineState): boolean =>
     isRecording(state) ||
     state.loopTryPhase !== undefined);
 
-export const pressRecord = (projectId: number) => {
+export const pressRecord = (song: TakeSong) => {
   const state = engine.store.get();
   if (!canPressRecord(state)) {
     return;
@@ -82,12 +97,12 @@ export const pressRecord = (projectId: number) => {
       void engine.player.cancelTry();
       return;
     }
-    void requestTake('recordTry', projectId);
+    void requestTake('recordTry', song);
     return;
   }
   if (isRecording(state)) {
     void engine.player.stopRecording();
     return;
   }
-  void requestTake('record', projectId);
+  void requestTake('record', song);
 };
