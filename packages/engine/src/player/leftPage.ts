@@ -9,7 +9,7 @@ export type StopWhenLeftOptions = {
   opened: Pick<EngineOpened, 'engine'>;
   store: ReadonlyStore<EngineState>;
   project: Pick<EngineProject, 'leavePage'>;
-  player: Pick<EnginePlayer, 'stop'>;
+  player: Pick<EnginePlayer, 'stop' | 'leavePage'>;
   outputClock: Pick<EngineOutputClock, 'leave' | 'comeBack'>;
 };
 
@@ -24,6 +24,7 @@ export const stopWhenLeft = (options: StopWhenLeftOptions): void => {
       void player.stop();
     }
     outputClock.leave();
+    player.leavePage();
   });
   window.addEventListener('pageshow', outputClock.comeBack);
 };

@@ -3,6 +3,7 @@ import { type EngineKind } from '../../protocol.cross.js';
 import { isPlaying } from '../../state.js';
 import { stopWhenLeft } from '../leftPage.js';
 import { rate, tryPlan } from './player.fixtures.js';
+import { losePost } from './posts.fixtures.js';
 import { createSeam, flush } from './seam.fixtures.js';
 
 const open = async (engine: EngineKind = 'browser') => {
@@ -39,6 +40,13 @@ const open = async (engine: EngineKind = 'browser') => {
     leave: async () => {
       page.dispatchEvent(new Event('pagehide'));
       await flush();
+    },
+    leaveAtPlay: () => {
+      seam.onPostToWorklet('play', () => {
+        queueMicrotask(() => {
+          page.dispatchEvent(new Event('pagehide'));
+        });
+      });
     },
     comeBack: async () => {
       page.dispatchEvent(new Event('pageshow'));
@@ -143,5 +151,25 @@ describe('a page that is left', () => {
     const gone = seam.player.readHeardFrame() - left;
     expect(gone).toBeGreaterThan(0);
     expect(gone).toBeLessThan(0.6 * rate);
+  });
+
+  it('ends a start whose answer was lost, and the next Play plays', async () => {
+    const seam = await open();
+    seam.onPostFromWorklet('setPlaying', losePost);
+    seam.leaveAtPlay();
+    await seam.player.play();
+    expect(seam.toWorklet.at(-1)).toBe('stop');
+    expect(seam.store.get().transport).toMatchObject({
+      playing: false,
+      busy: false,
+    });
+
+    await seam.comeBack();
+    seam.turnOutput('running');
+    await seam.runSeconds(0.5);
+    expect(seam.player.readHeardFrame()).toBe(0);
+    await seam.player.play();
+    await seam.runSeconds(0.5);
+    expect(seam.player.readHeardFrame()).toBeGreaterThan(0);
   });
 });

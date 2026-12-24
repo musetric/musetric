@@ -5,10 +5,16 @@ export const isPortMessage = (value: unknown): value is PortMessage =>
 
 export type PostHook = (payload: unknown) => void;
 
+export const losePost: PostHook = () => undefined;
+
 export const watchPosts = (port: MessagePort, posted: string[]) => {
   const hooks = new Map<string, PostHook>();
   const post = port.postMessage.bind(port);
   const postWatched = (message: unknown, transfer: Transferable[] = []) => {
+    if (isPortMessage(message) && hooks.get(message.type) === losePost) {
+      hooks.delete(message.type);
+      return;
+    }
     post(message, transfer);
     if (!isPortMessage(message)) {
       return;

@@ -18,6 +18,7 @@ export const createEngineStubPlayback = (
   flushRecording: async () => Promise.resolve(0),
   moveRun: noop,
   unmute: noop,
+  leavePage: noop,
   sendTempoRatio: noop,
   sendTranspose: noop,
   sendVoice: noop,

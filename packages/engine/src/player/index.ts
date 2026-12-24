@@ -64,6 +64,7 @@ export type EnginePlayer = EnginePlayerAside &
     leaveOutput: () => Promise<void>;
     answerBreak: EngineStops['answerBreak'];
     unmute: () => void;
+    leavePage: () => void;
   };
 
 export type EnginePlayerPorts = {
@@ -317,6 +318,9 @@ export const createEnginePlayer = (
     answerBreak: stops.answerBreak,
     unmute: () => {
       enginePlayback.unmute();
+    },
+    leavePage: () => {
+      enginePlayback.leavePage();
     },
     ...createRecordingEnd({ store, session, queue, stops, getEngineRecorder }),
     ...moves,
