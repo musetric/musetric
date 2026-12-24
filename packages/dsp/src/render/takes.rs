@@ -15,6 +15,7 @@ const UNIT_RATIO_TOLERANCE: f64 = 1e-6;
 const LANES: usize = 2;
 const RESERVED_PARTS: usize = 16;
 const CONTINUITY_FRAMES: f64 = 4.0;
+const TOUCH_FRAMES: f64 = 1.0;
 const SEMITONES_PER_OCTAVE: i32 = 12;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -55,6 +56,20 @@ impl Piece {
             song_start: self.song_start,
             tempo: self.tempo,
         }
+    }
+
+    #[expect(
+        clippy::float_cmp,
+        reason = "takes sung alike hold the same copy of a tempo"
+    )]
+    fn sung_as(&self, other: &Self) -> bool {
+        self.tempo == other.tempo
+            && self.transpose == other.transpose
+            && self.octave == other.octave
+    }
+
+    fn frame_at(&self, song_frame: f64) -> i64 {
+        whole_to_i64(js_round((song_frame - self.song_start) / self.tempo))
     }
 }
 
@@ -160,7 +175,10 @@ struct Part {
     from: usize,
     to: usize,
     segment: Segment,
+    index: usize,
     source: Source,
+    before: Option<Source>,
+    ends_in: Source,
     song_frame: f64,
     stretched: bool,
     sounding: bool,
@@ -169,7 +187,7 @@ struct Part {
 
 impl Part {
     fn follows(&self, played: &Played) -> bool {
-        played.source == self.source
+        (played.source == self.source || Some(played.source) == self.before)
             && (played.song_end - self.song_frame).abs() <= CONTINUITY_FRAMES
     }
 
@@ -177,10 +195,20 @@ impl Part {
         last.is_some_and(|played| played.stretched == self.stretched && self.follows(&played))
     }
 
+    const fn joins(&self, earlier: &Self) -> bool {
+        self.before.is_some() && self.stretched && earlier.stretched && earlier.to == self.from
+    }
+
+    const fn go_through(&mut self, later: &Self) {
+        self.to = later.to;
+        self.ends_in = later.ends_in;
+        self.goes_on = later.goes_on;
+    }
+
     fn played(&self, position: i64, tempo: f64) -> Played {
         let length = self.to - self.from;
         Played {
-            source: self.source,
+            source: self.ends_in,
             stretched: self.stretched,
             song_end: self.song_frame + frames_to_f64(length) * tempo,
             raw_end: position + i64::try_from(length).unwrap_or(0),
@@ -232,29 +260,113 @@ struct Lane {
     current: Option<Played>,
 }
 
+#[derive(Clone, Copy)]
+struct Link {
+    first: i64,
+    shift: i64,
+    gain: f32,
+    goes_on: bool,
+}
+
+fn link(pieces: &[Piece], segments: &mut [Segment]) -> Vec<Link> {
+    let mut links: Vec<Link> = Vec::with_capacity(segments.len());
+    for index in 0..segments.len() {
+        let segment = segments[index];
+        let piece = &pieces[segment.piece];
+        let at = piece.frame_at(segment.start);
+        let shift = whole_to_i64(js_round(piece.song_start / piece.tempo));
+        let mut link = Link {
+            first: shift + at,
+            shift,
+            gain: piece.gain(),
+            goes_on: false,
+        };
+        if let Some(before) = links.last() {
+            let last = index - 1;
+            let sung = &pieces[segments[last].piece];
+            let gap = segment.start - segments[last].end;
+            if piece.sung_as(sung) && gap <= TOUCH_FRAMES + piece.tempo {
+                let apart = ((piece.song_start - sung.song_start) / piece.tempo).round();
+                let end = before.shift + i64::try_from(sung.frame_count).unwrap_or(0);
+                link.first = (before.shift + whole_to_i64(apart) + at).min(end);
+                link.shift = link.first - at;
+                link.goes_on = true;
+                segments[last].end = segment.start;
+            }
+        }
+        links.push(link);
+    }
+    links
+}
+
+#[derive(Default)]
 pub struct LaidPieces {
     pieces: Vec<Piece>,
-    gains: Vec<f32>,
     segments: Vec<Segment>,
+    links: Vec<Link>,
 }
 
 impl LaidPieces {
     #[must_use]
     pub fn new(pieces: Vec<Piece>) -> Self {
-        let segments = lay_out(&pieces.iter().collect::<Vec<_>>());
-        let gains = pieces.iter().map(Piece::gain).collect();
+        let mut segments = lay_out(&pieces.iter().collect::<Vec<_>>());
+        let links = link(&pieces, &mut segments);
         Self {
             pieces,
-            gains,
             segments,
+            links,
+        }
+    }
+
+    fn piece_of(&self, segment: usize) -> &Piece {
+        &self.pieces[self.segments[segment].piece]
+    }
+
+    fn frame_at(&self, part: &Part) -> i64 {
+        self.links[part.index].shift + self.piece_of(part.index).frame_at(part.song_frame)
+    }
+
+    fn goes_on(&self, segment: usize) -> bool {
+        self.links.get(segment).is_some_and(|link| link.goes_on)
+    }
+
+    fn source_before(&self, segment: usize) -> Option<Source> {
+        self.goes_on(segment)
+            .then(|| self.piece_of(segment - 1).source())
+    }
+
+    fn read_piece(&self, mixer: &PageMixer, (segment, first): (usize, i64), samples: &mut [f32]) {
+        let link = &self.links[segment];
+        mixer.read_track(self.piece_of(segment).track, first - link.shift, samples);
+        amplify(samples, link.gain);
+    }
+
+    fn read(&self, mixer: &PageMixer, (near, first): (usize, i64), samples: &mut [f32]) {
+        let mut segment = near;
+        while self.goes_on(segment) && first < self.links[segment].first {
+            segment -= 1;
+        }
+        let mut frame = first;
+        let mut left = samples;
+        while !left.is_empty() {
+            let count = if self.goes_on(segment + 1) {
+                usize::try_from(self.links[segment + 1].first - frame)
+                    .unwrap_or(0)
+                    .min(left.len())
+            } else {
+                left.len()
+            };
+            let (block, rest) = left.split_at_mut(count);
+            self.read_piece(mixer, (segment, frame), block);
+            frame += i64::try_from(count).unwrap_or(0);
+            left = rest;
+            segment += 1;
         }
     }
 }
 
 pub struct Takes {
-    pieces: Vec<Piece>,
-    gains: Vec<f32>,
-    segments: Vec<Segment>,
+    laid: LaidPieces,
     lanes: [Lane; LANES],
     raw_previous: Option<Played>,
     raw_current: Option<Played>,
@@ -325,9 +437,7 @@ impl Takes {
         };
         let stream = StretchStream::new(1, sample_rate);
         Self {
-            pieces: Vec::new(),
-            gains: Vec::new(),
-            segments: Vec::new(),
+            laid: LaidPieces::default(),
             lanes: [lane(), lane()],
             raw_previous: None,
             raw_current: None,
@@ -340,38 +450,31 @@ impl Takes {
         }
     }
 
-    pub fn install(&mut self, mut laid: LaidPieces) -> LaidPieces {
-        mem::swap(&mut self.pieces, &mut laid.pieces);
-        mem::swap(&mut self.gains, &mut laid.gains);
-        mem::swap(&mut self.segments, &mut laid.segments);
-        laid
+    pub const fn install(&mut self, laid: LaidPieces) -> LaidPieces {
+        mem::replace(&mut self.laid, laid)
     }
 
     #[must_use]
     pub fn pieces(&self) -> &[Piece] {
-        &self.pieces
+        &self.laid.pieces
     }
 
-    #[must_use]
-    pub fn segments(&self) -> &[Segment] {
-        &self.segments
-    }
-
-    fn stretched(&self, piece: usize, mix: &TakeMix) -> bool {
-        self.pieces
-            .get(piece)
-            .is_some_and(|found| !mix.pace.settled || is_stretched(mix.target, found))
+    fn stretched(&self, segment: usize, mix: &TakeMix) -> bool {
+        !mix.pace.settled || is_stretched(mix.target, self.laid.piece_of(segment))
     }
 
     #[must_use]
     pub fn resident_near(&self, mixer: &PageMixer, song_frame: i64, until: i64) -> bool {
         let from = frame_to_f64(song_frame);
         let reach = frame_to_f64(until);
-        self.segments[first_ending_after(&self.segments, from)..]
+        let LaidPieces {
+            pieces, segments, ..
+        } = &self.laid;
+        segments[first_ending_after(segments, from)..]
             .iter()
             .take_while(|segment| segment.start < reach)
             .all(|segment| {
-                let piece = &self.pieces[segment.piece];
+                let piece = &pieces[segment.piece];
                 let at = segment.start.max(from);
                 mixer.track_resident(
                     piece.track,
@@ -385,9 +488,10 @@ impl Takes {
         let tempo = mix.target.tempo;
         let mut offset = 0.0_f64;
         let length = frames_to_f64(frames);
-        self.segments[first_ending_after(&self.segments, song_frame)..]
-            .iter()
-            .map_while(move |segment| {
+        let segments = &self.laid.segments;
+        (first_ending_after(segments, song_frame)..segments.len())
+            .map_while(move |index| {
+                let segment = segments[index];
                 let start = offset.max(((segment.start - song_frame) / tempo).ceil());
                 let end = length.min(((segment.end - song_frame) / tempo).ceil());
                 if start >= length {
@@ -397,10 +501,13 @@ impl Takes {
                 Some((end > start).then(|| Part {
                     from: to_index(start),
                     to: to_index(end),
-                    segment: *segment,
-                    source: self.pieces[segment.piece].source(),
+                    segment,
+                    index,
+                    source: self.laid.piece_of(index).source(),
+                    before: self.laid.source_before(index),
+                    ends_in: self.laid.piece_of(index).source(),
                     song_frame: song_frame + start * tempo,
-                    stretched: self.stretched(segment.piece, &mix),
+                    stretched: self.stretched(index, &mix),
                     sounding: true,
                     goes_on: end >= length,
                 }))
@@ -414,14 +521,13 @@ impl Takes {
         let length = frames_to_f64(frames);
         let span = frames_to_f64(self.lead) * tempo;
         let reach = song_frame + length * tempo + span;
-        let first = self
-            .segments
-            .partition_point(|segment| segment.start <= song_frame);
-        self.segments[first..]
-            .iter()
-            .take_while(move |segment| segment.start < reach)
-            .filter(move |segment| self.stretched(segment.piece, &mix))
-            .filter_map(move |segment| {
+        let segments = &self.laid.segments;
+        let first = segments.partition_point(|segment| segment.start <= song_frame);
+        (first..segments.len())
+            .take_while(move |index| segments[*index].start < reach)
+            .filter(move |index| !self.laid.goes_on(*index) && self.stretched(*index, &mix))
+            .filter_map(move |index| {
+                let segment = segments[index];
                 let start = ((segment.start - span - song_frame) / tempo)
                     .ceil()
                     .max(0.0);
@@ -429,8 +535,11 @@ impl Takes {
                 (end > start).then(|| Part {
                     from: to_index(start),
                     to: to_index(end),
-                    segment: *segment,
-                    source: self.pieces[segment.piece].source(),
+                    segment,
+                    index,
+                    source: self.laid.piece_of(index).source(),
+                    before: None,
+                    ends_in: self.laid.piece_of(index).source(),
                     song_frame: song_frame + start * tempo,
                     stretched: true,
                     sounding: false,
@@ -454,19 +563,24 @@ impl Takes {
             (frame_to_f64(bounds.from), frame_to_f64(bounds.to))
         });
         let turn = to - from;
-        let near = if to > from && reach > to {
-            &self.segments[first_ending_after(&self.segments, from)..]
+        let segments = &self.laid.segments;
+        let first = if to > from && reach > to {
+            first_ending_after(segments, from)
         } else {
-            &[]
+            segments.len()
         };
-        near.iter()
-            .map(move |segment| Segment {
-                start: segment.start.max(from),
-                ..*segment
+        (first..segments.len())
+            .map(move |index| {
+                let segment = Segment {
+                    start: segments[index].start.max(from),
+                    ..segments[index]
+                };
+                (index, segment)
             })
-            .take_while(move |segment| segment.start < to && segment.start + turn < reach)
-            .filter(move |segment| self.stretched(segment.piece, &mix))
-            .filter_map(move |segment| {
+            .take_while(move |(_, segment)| segment.start < to && segment.start + turn < reach)
+            .filter(move |(index, _)| *index == first || !self.laid.goes_on(*index))
+            .filter(move |(index, _)| self.stretched(*index, &mix))
+            .filter_map(move |(index, segment)| {
                 let start = ((segment.start + turn - span - song_frame) / tempo)
                     .ceil()
                     .max(0.0);
@@ -474,7 +588,10 @@ impl Takes {
                     from: to_index(start),
                     to: frames,
                     segment,
-                    source: self.pieces[segment.piece].source(),
+                    index,
+                    source: self.laid.piece_of(index).source(),
+                    before: None,
+                    ends_in: self.laid.piece_of(index).source(),
                     song_frame: song_frame + start * tempo - turn,
                     stretched: true,
                     sounding: false,
@@ -520,11 +637,10 @@ impl Takes {
             lane: chosen,
             continued,
         } = routed;
-        let Some(piece) = self.pieces.get(part.segment.piece) else {
-            return;
-        };
+        let piece = self.laid.piece_of(part.index);
         let (_, semitones) = target.shift(piece);
-        let position = whole_to_i64(js_round((part.song_frame - piece.song_start) / piece.tempo));
+        let pace = mix.pace.after(part.from).over(piece.tempo);
+        let position = self.laid.frame_at(&part);
         let silent = (part.segment.start - part.song_frame) / target.tempo;
         let lane = &mut self.lanes[chosen];
         lane.current = Some(part.played(position, target.tempo));
@@ -537,31 +653,26 @@ impl Takes {
                 None => lane.stretcher.reset(Start::AtOnce),
             }
         }
-        lane.stretcher
-            .set_pace(mix.pace.after(part.from).over(piece.tempo));
+        lane.stretcher.set_pace(pace);
         lane.stretcher.set_semitones(semitones);
-        let track = piece.track;
+        let laid = &self.laid;
         lane.stretcher
             .process(block, position, &mut |fill: Block<'_>| {
-                mixer.read_track(
-                    track,
-                    position + fill.offset,
+                laid.read(
+                    mixer,
+                    (part.index, position + fill.offset),
                     &mut fill.samples[..fill.count],
                 );
             });
     }
 
     fn render_raw(&mut self, mixer: &PageMixer, block: &mut [f32], (part, target): (Part, Target)) {
-        let Some(piece) = self.pieces.get(part.segment.piece) else {
-            return;
-        };
-        let mapped = whole_to_i64(js_round((part.song_frame - piece.song_start) / piece.tempo));
-        let position = match self.raw_previous {
-            Some(previous) if part.continues(Some(previous)) => previous.raw_end,
-            _ => mapped,
+        let position = match self.raw_current.or(self.raw_previous) {
+            Some(last) if part.continues(Some(last)) => last.raw_end,
+            _ => self.laid.frame_at(&part),
         };
         self.raw_current = Some(part.played(position, target.tempo));
-        mixer.read_track(piece.track, position, block);
+        self.laid.read(mixer, (part.index, position), block);
     }
 
     fn render(&mut self, mixer: &PageMixer, output: &mut [f32], mix: TakeMix) -> bool {
@@ -574,7 +685,12 @@ impl Takes {
         let frames = output.len();
         let mut parts = std::mem::take(&mut self.parts);
         parts.clear();
-        parts.extend(self.sounding_parts(mix, frames));
+        for part in self.sounding_parts(mix, frames) {
+            match parts.last_mut() {
+                Some(earlier) if part.joins(earlier) => earlier.go_through(&part),
+                _ => parts.push(part),
+            }
+        }
         let written = !parts.is_empty();
         parts.extend(self.lead_ins_past_the_turn(mix, frames));
         parts.extend(self.lead_ins(mix, frames));
@@ -595,9 +711,6 @@ impl Takes {
                 Step::Stretched(routed) => self.render_stretched(mixer, block, (routed, mix)),
                 Step::Waits => {}
             }
-            if let Some(gain) = self.gains.get(part.segment.piece) {
-                amplify(block, *gain);
-            }
         }
         self.lead_scratch = lead;
         self.parts = parts;
@@ -613,7 +726,7 @@ impl Takes {
 
     #[must_use]
     pub fn sounding(&self) -> bool {
-        !self.segments.is_empty()
+        !self.laid.segments.is_empty()
     }
 
     pub fn mix_into(&mut self, mixer: &PageMixer, output: &mut [f32], mix: TakeMix) {
