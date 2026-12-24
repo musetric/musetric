@@ -3,64 +3,66 @@ import { type WaveformColors } from './colors.es.js';
 import { type WaveformSegment } from './generateSegments.js';
 import { type WaveformSpan } from './span.es.js';
 
-type DrawWaveformOptions = {
-  context: OffscreenCanvasRenderingContext2D;
+export type WaveformDrawnPart = {
   segments: WaveformSegment[];
+  first: number;
+  count: number;
   span: WaveformSpan;
+};
+
+type DrawPartOptions = {
+  context: OffscreenCanvasRenderingContext2D;
+  part: WaveformDrawnPart;
   width: number;
   height: number;
   color: string;
 };
 
-const drawWaveform = (options: DrawWaveformOptions): void => {
-  const { context, segments, span, width, height, color } = options;
-  context.strokeStyle = color;
-  context.lineWidth = 1;
-  context.beginPath();
-  context.moveTo(0, height / 2);
-  context.lineTo(width, height / 2);
-  context.stroke();
-
-  context.fillStyle = color;
-  const lastIndex = segments.length - 1;
-  if (!lastIndex) {
-    const [segment] = segments;
-    const yStart = height * ((1 - segment.max) / 2);
-    const yEnd = height * ((1 - segment.min) / 2);
-    context.beginPath();
-    context.rect(0, yStart, width, yEnd - yStart);
-    context.fill();
+const drawPart = (options: DrawPartOptions): void => {
+  const { context, part, width, height, color } = options;
+  const { segments, first, count, span } = part;
+  const getX = (index: number) =>
+    (width * (index - span.from)) / (span.to - span.from);
+  const getY = (value: number) => (height * (1 - value)) / 2;
+  const left = Math.max(0, getX(0));
+  const right = Math.min(width, getX(count));
+  if (!segments.length || right <= left) {
     return;
   }
 
-  const getX = (index: number) =>
-    (width * (index - span.from)) / (span.to - span.from);
-
+  context.save();
   context.beginPath();
-  for (let i = 0; i < segments.length; i++) {
-    const x = getX(i);
-    const y = height * ((1 - segments[i].max) / 2);
-    if (i === 0) {
-      context.moveTo(x, y);
-    } else {
-      context.lineTo(x, y);
-    }
+  context.rect(left, 0, right - left, height);
+  context.clip();
+  context.clearRect(left, 0, right - left, height);
+
+  context.strokeStyle = color;
+  context.lineWidth = 1;
+  context.beginPath();
+  context.moveTo(left, height / 2);
+  context.lineTo(right, height / 2);
+  context.stroke();
+
+  context.fillStyle = color;
+  context.beginPath();
+  const points = segments.map(({ min, max }, index) => ({
+    x: getX(first + index + 0.5),
+    top: getY(max),
+    bottom: getY(min),
+  }));
+  for (const { x, top } of points) {
+    context.lineTo(x, top);
   }
-  for (let i = lastIndex; i >= 0; i--) {
-    const x = getX(i);
-    const y = height * ((1 - segments[i].min) / 2);
-    context.lineTo(x, y);
+  for (const { x, bottom } of points.toReversed()) {
+    context.lineTo(x, bottom);
   }
   context.closePath();
   context.fill();
+  context.restore();
 };
 
 export type WaveformDraw = {
-  run: (
-    segments: WaveformSegment[],
-    span: WaveformSpan,
-    colors: WaveformColors,
-  ) => void;
+  run: (parts: readonly WaveformDrawnPart[], colors: WaveformColors) => void;
 };
 
 export const createWaveformDraw = (canvas: OffscreenCanvas): WaveformDraw => {
@@ -70,23 +72,13 @@ export const createWaveformDraw = (canvas: OffscreenCanvas): WaveformDraw => {
   );
 
   const ref: WaveformDraw = {
-    run: (segments, span, colors) => {
+    run: (parts, colors) => {
       const { width, height } = canvas;
 
       context.clearRect(0, 0, width, height);
-
-      if (!segments.length) {
-        return;
+      for (const part of parts) {
+        drawPart({ context, part, width, height, color: colors.foreground });
       }
-
-      drawWaveform({
-        context,
-        segments,
-        span,
-        width,
-        height,
-        color: colors.foreground,
-      });
     },
   };
   return ref;
