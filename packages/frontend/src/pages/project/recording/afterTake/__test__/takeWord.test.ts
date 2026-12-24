@@ -55,6 +55,31 @@ describe('the word after a take', () => {
     ).toBeUndefined();
   });
 
+  it('names an even difference last, where the microphone can make up for it', () => {
+    const steady = heardAs('steady');
+    const inTime = sung({ lateSeconds: 0 });
+    const word = { kind: 'steady', offsetDb: 3 };
+
+    expect(findTakeWord(steady, inTime, { gainDb: 20 })).toEqual(word);
+    expect(findTakeWord(steady, sung({}), { gainDb: 20 })).toEqual(shift);
+    expect(findTakeWord(steady, inTime)).toBeUndefined();
+    expect(findTakeWord(steady, inTime, { gainDb: -18 })).toBeUndefined();
+  });
+
+  it('says the same even difference once in a song', () => {
+    const heard = (offsetDb: number, gainDb = 0): HeardWord => ({
+      takeId: String(offsetDb),
+      gainDb,
+      word: { kind: 'steady', offsetDb },
+    });
+    const nothing: HeardWord = { takeId: 'fine', gainDb: 0, word: undefined };
+
+    expect(isNews(heard(-2.5), [heard(-2.3), nothing])).toBe(false);
+    expect(isNews(heard(-4.5), [heard(-2.3), nothing])).toBe(true);
+    expect(isNews(heard(2.3), [heard(-2.3), nothing])).toBe(true);
+    expect(isNews(heard(-2.5, 4), [heard(-2.3), nothing])).toBe(true);
+  });
+
   it('says the same shift again only when it changed by 0.05 s', () => {
     const heard = (lateSeconds: number, gainDb = 0): HeardWord => ({
       takeId: String(lateSeconds),

@@ -10,6 +10,7 @@ import { type FC, useState } from 'react';
 import { endpoints } from '../../../../api/index.js';
 import { useEngineStore } from '../../../../engine/useEngineStore.js';
 import { useProjectStore } from '../../store.js';
+import { TakeCorrectionNotice } from './TakeCorrectionNotice.js';
 import { findTakeWord, type HeardWord, isNews } from './takeWord.js';
 import { TakeWordNotice } from './TakeWordNotice.js';
 
@@ -32,7 +33,7 @@ export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
       ? undefined
       : state.heardTake,
   );
-  const gainDb = useEngineStore((state) => state.voiceLevel.gainDb);
+  const voiceLevel = useEngineStore((state) => state.voiceLevel);
   const latencySource = useEngineStore((state) => state.latencySource);
   const latencyConfirmed = useEngineStore((state) => state.latencyConfirmed);
   const [heardWords, setHeardWords] = useState<HeardWord[]>([]);
@@ -42,12 +43,14 @@ export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
     const loudness = judgeTakeLoudness(
       hearLeadUnder(take.runs, lead, songGainDb),
     );
-    const word = findTakeWord(loudness, {
-      lateSeconds: take.lateSeconds,
-      latencySource,
-      latencyConfirmed,
-    });
-    setHeardWords([...heardWords, { takeId: take.takeId, gainDb, word }]);
+    const { takeId, lateSeconds, microphone } = take;
+    const word = findTakeWord(
+      loudness,
+      { lateSeconds, latencySource, latencyConfirmed },
+      microphone,
+    );
+    const { gainDb } = voiceLevel;
+    setHeardWords([...heardWords, { takeId, gainDb, word }]);
   }
 
   const heard = heardWords.at(-1);
@@ -60,14 +63,25 @@ export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
     return undefined;
   }
 
+  const { word } = heard;
+  const close = () => {
+    setClosedTakeId(heard.takeId);
+  };
+  if (word.kind === 'steady') {
+    return take.microphone === voiceLevel ? (
+      <TakeCorrectionNotice
+        correction={{ projectId: project.id, take, addedDb: -word.offsetDb }}
+        onClose={close}
+      />
+    ) : undefined;
+  }
+
   return (
     <TakeWordNotice
       projectId={project.id}
       takeId={heard.takeId}
-      word={heard.word}
-      onClose={() => {
-        setClosedTakeId(heard.takeId);
-      }}
+      word={word}
+      onClose={close}
     />
   );
 };

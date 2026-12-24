@@ -1,7 +1,12 @@
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
-import { isPlaying, isRecording } from '../state.js';
+import { isPlaying, isRecording, type VoiceLevelState } from '../state.js';
 import { type HeardRun, type HeardTake } from './protocol.cross.js';
+
+type EndedTake = {
+  takeId: string;
+  microphone?: VoiceLevelState;
+};
 
 export type HeardTakes = {
   expect: (takeId: string) => void;
@@ -14,10 +19,11 @@ export type HeardTakes = {
 export const createHeardTakes = (
   store: Store<EngineStoreState>,
 ): HeardTakes => {
-  let endedTakeId: string | undefined = undefined;
+  let endedTake: EndedTake | undefined = undefined;
+  let firstMicrophone: VoiceLevelState | undefined = undefined;
 
   const forget = () => {
-    endedTakeId = undefined;
+    endedTake = undefined;
     store.update((state) => {
       state.heardTake = undefined;
     });
@@ -32,16 +38,26 @@ export const createHeardTakes = (
     },
   );
 
+  store.subscribe(isRecording, (recording) => {
+    if (recording) {
+      firstMicrophone = store.get().voiceLevel;
+    }
+  });
+
   return {
     expect: (takeId) => {
-      endedTakeId = store.get().voiceLevel.songReachesMicrophone
+      const { voiceLevel } = store.get();
+      const microphone =
+        voiceLevel === firstMicrophone ? voiceLevel : undefined;
+      endedTake = voiceLevel.songReachesMicrophone
         ? undefined
-        : takeId;
+        : { takeId, microphone };
     },
     hear: (heard) => {
-      if (heard.takeId === endedTakeId) {
+      if (endedTake && heard.takeId === endedTake.takeId) {
+        const { microphone } = endedTake;
         store.update((state) => {
-          state.heardTake = heard;
+          state.heardTake = { ...heard, microphone };
           if (!state.songAside) {
             state.takeShift = {
               takeId: heard.takeId,
@@ -57,7 +73,7 @@ export const createHeardTakes = (
       });
     },
     drop: (takeId) => {
-      if (takeId === endedTakeId) {
+      if (takeId === endedTake?.takeId) {
         forget();
       }
     },

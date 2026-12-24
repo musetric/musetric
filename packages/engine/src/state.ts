@@ -114,6 +114,7 @@ export type LoopTryPlan = {
 };
 
 export type VoiceLevelState = {
+  inputKey: string;
   gainDb: number;
   set: boolean;
   songReachesMicrophone: boolean;
@@ -165,7 +166,7 @@ export type EngineState = {
   frozen: boolean;
   takeRefusal?: TakeRefusal | 'stopped' | 'unstarted';
   takeLostSeconds: number;
-  heardTake?: HeardTake;
+  heardTake?: HeardTake & { microphone?: VoiceLevelState };
   sungTake?: SungTake;
   takeShift?: TakeShift;
   recordings: api.recording.Item[];

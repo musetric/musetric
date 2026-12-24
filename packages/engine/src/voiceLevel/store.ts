@@ -18,7 +18,7 @@ const load = (): Entries => {
 
 export type VoiceLevelStore = {
   find: (input: string) => number | undefined;
-  keep: (input: string, voiceDb: number) => void;
+  keep: (input: string, voiceDb: number | undefined) => void;
 };
 
 export const createVoiceLevelStore = (): VoiceLevelStore => {
@@ -26,7 +26,7 @@ export const createVoiceLevelStore = (): VoiceLevelStore => {
   return {
     find: (input) => entries[input]?.voiceDb,
     keep: (input, voiceDb) => {
-      entries[input] = { voiceDb };
+      entries[input] = voiceDb === undefined ? undefined : { voiceDb };
       try {
         localStorage.setItem(voiceLevelStorageKey, JSON.stringify(entries));
       } catch (error) {

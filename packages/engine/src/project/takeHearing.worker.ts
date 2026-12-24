@@ -51,7 +51,8 @@ export const createTakeHearing = (
       const sources = sungSources(take, sampleRate);
       const runs = await measureTakeLoudness(sources, sampleRate, signal);
       const lateSeconds = await measureShift(sources, signal);
-      onHeard({ takeId: take.takeId, runs, lateSeconds });
+      const { takeId, gainDb } = take;
+      onHeard({ takeId, gainDb, runs, lateSeconds });
     } catch (error) {
       if (!signal.aborted) {
         console.error('Failed to measure the loudness of a take', error);

@@ -19,6 +19,9 @@ const wantedGainDb = (voiceDb: number, leadDb: number | undefined) =>
 export const voiceGainDb = (voiceDb: number, leadDb: number | undefined) =>
   Math.min(mostGainDb, Math.max(leastGainDb, wantedGainDb(voiceDb, leadDb)));
 
+export const canGiveGain = (gainDb: number) =>
+  gainDb >= leastGainDb && gainDb <= mostGainDb;
+
 export const voiceDbAt = (gainDb: number, leadDb: number | undefined) =>
   (leadDb ?? voiceWithoutLeadDb) - gainDb;
 
