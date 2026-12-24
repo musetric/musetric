@@ -29,6 +29,8 @@ const open = (state: object) => {
         recordings: [{ id: 1, active: true }],
         calibrationSkippedPairKeys: [],
         audioOutputChoice: { deviceId: 'chosen' },
+        metronomeBeats: [],
+        tempoRatio: 1,
         ...state,
       }),
     ),
@@ -37,6 +39,7 @@ const open = (state: object) => {
   holder.engine = {
     store: { get: store.getState, subscribe: store.subscribe },
     microphoneAccess: { use: async () => Promise.resolve(true) },
+    opened: { sampleRate: 48000 },
     player,
   };
   const settle = async () =>
@@ -46,7 +49,7 @@ const open = (state: object) => {
   return {
     player,
     press: async () => {
-      pressRecord(1);
+      pressRecord({ projectId: 1, subtitle: [] });
       await settle();
     },
     change: async (next: object) => {

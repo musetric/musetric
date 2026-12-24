@@ -4,6 +4,7 @@ import { engine } from '../../../engine/engine.js';
 import { subscribePlayheadDrag } from './subscribePlayheadDrag.js';
 import {
   alignPixel,
+  hideOutside,
   subscribeVisualizationRender,
 } from './visualizationRender.js';
 import { getVisualizationView } from './visualizationView.js';
@@ -39,16 +40,15 @@ export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
     const render = () => {
       const { frameCount } = engine.store.get();
       const frameIndex = engine.position.read();
-      const { playheadRatio } = getVisualizationView();
       const waveformCursorRatio = frameCount ? frameIndex / frameCount : 0;
-      const cursorRatio =
-        mode === 'tracks' ? waveformCursorRatio : playheadRatio;
-      const cursorX = alignPixel(
-        cursorRatio * parentWidth,
-        window.devicePixelRatio,
-      );
+      const ratio =
+        mode === 'tracks'
+          ? waveformCursorRatio
+          : getVisualizationView().cursorRatio;
+      const cursorX = alignPixel(ratio * parentWidth, window.devicePixelRatio);
 
       element.style.transform = `translateX(${cursorX}px)`;
+      hideOutside(element, cursorX, parentWidth);
     };
 
     const resize = () => {

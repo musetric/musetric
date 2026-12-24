@@ -11,14 +11,13 @@ import {
   getCalibrationNeeded,
   isRecording,
 } from '@musetric/engine';
+import { useQuery } from '@tanstack/react-query';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
-import { engine } from '../../../engine/engine.js';
-import { useEnginePosition } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { canPressRecord, pressRecord } from '../calibration/takeActions.js';
-import { getBeatsToFrom } from '../loop/loopCountdown.js';
 import { useProjectStore } from '../store.js';
 import { HoldRing } from './HoldRing.js';
 import { useLongPress } from './useLongPress.js';
@@ -26,16 +25,12 @@ import { useLongPress } from './useLongPress.js';
 export const PlaybackRecordButton: FC = () => {
   const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
+  const subtitleQuery = useQuery(endpoints.subtitle.get(projectId));
   const recording = useEngineStore(isRecording);
   const looping = useEngineStore((state) => state.range !== undefined);
   const phase = useEngineStore((state) => state.loopTryPhase);
   const preparing = useEngineStore(
     (state) => state.microphonePreparing && state.transport.recording,
-  );
-  const beats = useEnginePosition((frameIndex, state) =>
-    state.loopTryPhase === 'armed'
-      ? getBeatsToFrom(frameIndex, state, engine.opened.sampleRate)
-      : undefined,
   );
   const waiting = useProjectStore((state) => state.takeWaiting);
   const calibrationNeeded = useEngineStore(getCalibrationNeeded);
@@ -109,7 +104,7 @@ export const PlaybackRecordButton: FC = () => {
           disabled={disabled}
           {...longPress.handlers}
           onClick={() => {
-            pressRecord(projectId);
+            pressRecord({ projectId, subtitle: subtitleQuery.data ?? [] });
           }}
           sx={{
             borderRadius: '999px 0 0 999px',
@@ -130,26 +125,20 @@ export const PlaybackRecordButton: FC = () => {
             />
           )}
           {phase === 'armed' ? (
-            <Badge
-              badgeContent={beats}
-              color='error'
-              invisible={beats === undefined}
+            <Box
+              sx={{
+                width: 36,
+                height: 36,
+                borderRadius: '50%',
+                border: 2,
+                borderColor: 'error.main',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
             >
-              <Box
-                sx={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: '50%',
-                  border: 2,
-                  borderColor: 'error.main',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <MicRoundedIcon fontSize='small' />
-              </Box>
-            </Badge>
+              <MicRoundedIcon fontSize='small' />
+            </Box>
           ) : (
             <Badge
               variant='dot'

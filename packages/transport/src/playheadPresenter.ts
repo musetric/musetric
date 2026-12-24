@@ -66,7 +66,7 @@ const roll = (
   );
 
 const placeInSong = (frameIndex: number, loop: PlayheadLoop | undefined) =>
-  Math.round(Math.max(0, wrapLoop(frameIndex, loop)));
+  Math.round(wrapLoop(frameIndex, loop));
 
 export const extrapolatePlayhead = (
   value: PlayheadValue,
