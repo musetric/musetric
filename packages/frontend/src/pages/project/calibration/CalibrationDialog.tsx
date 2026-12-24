@@ -1,9 +1,10 @@
 import { type FC, useEffect } from 'react';
+import { SheetDialog } from '../../../components/SheetDialog.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
 import { CalibrationContent } from './CalibrationContent.js';
-import { CalibrationWindow } from './CalibrationWindow.js';
+import { calibrationWidth } from './CalibrationFrame.js';
 
 export const CalibrationDialog: FC = () => {
   const prompt = useProjectStore((state) => state.calibrationPrompt);
@@ -30,7 +31,11 @@ export const CalibrationDialog: FC = () => {
   };
 
   return (
-    <CalibrationWindow open={open} onClose={closeDisabled ? undefined : close}>
+    <SheetDialog
+      open={open}
+      width={calibrationWidth}
+      onClose={closeDisabled ? undefined : close}
+    >
       {prompt && (
         <CalibrationContent
           prompt={prompt}
@@ -38,6 +43,6 @@ export const CalibrationDialog: FC = () => {
           onClose={close}
         />
       )}
-    </CalibrationWindow>
+    </SheetDialog>
   );
 };

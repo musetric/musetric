@@ -2,6 +2,7 @@ import { Box, Typography } from '@mui/material';
 import { type api } from '@musetric/api';
 import { type FC, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { lowScreen } from '../../../components/lowScreen.js';
 import { LoopCountOnPicture, useLoopCount } from '../loop/LoopCount.js';
 import { PieceEdges } from '../piece/PieceEdges.js';
 import { createCalibrationPiece } from './calibrationPieces.js';
@@ -54,7 +55,7 @@ export const CalibrationPicture: FC<CalibrationPictureProps> = (props) => {
         position: 'relative',
         flex: 'none',
         height: { xs: 128, sm: 150 },
-        '@media (min-width: 600px) and (max-height: 480px)': { height: 108 },
+        [lowScreen]: { height: 108 },
         borderRadius: 2,
         bgcolor: 'background.default',
         overflow: 'hidden',

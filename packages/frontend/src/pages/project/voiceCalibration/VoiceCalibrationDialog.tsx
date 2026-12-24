@@ -2,7 +2,8 @@ import { type api } from '@musetric/api';
 import { useQuery } from '@tanstack/react-query';
 import { type FC, useEffect, useMemo } from 'react';
 import { endpoints } from '../../../api/index.js';
-import { CalibrationWindow } from '../calibration/CalibrationWindow.js';
+import { SheetDialog } from '../../../components/SheetDialog.js';
+import { calibrationWidth } from '../calibration/CalibrationFrame.js';
 import { useProjectStore } from '../store.js';
 import { createVoiceCalibration } from './voiceCalibration.js';
 import { VoiceCalibrationContent } from './VoiceCalibrationContent.js';
@@ -50,7 +51,7 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
   };
 
   return (
-    <CalibrationWindow open={open} onClose={close}>
+    <SheetDialog open={open} width={calibrationWidth} onClose={close}>
       {subtitle && lead && calibration && (
         <VoiceCalibrationContent
           calibration={calibration}
@@ -60,6 +61,6 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
           onClose={close}
         />
       )}
-    </CalibrationWindow>
+    </SheetDialog>
   );
 };

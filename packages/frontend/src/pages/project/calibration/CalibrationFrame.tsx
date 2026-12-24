@@ -10,12 +10,14 @@ import {
 } from '@mui/material';
 import { type FC, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { lowScreen } from '../../../components/lowScreen.js';
 import {
   CalibrationNumber,
   type CalibrationNumberProps,
 } from './CalibrationNumber.js';
 
-const lowScreen = '@media (min-width: 600px) and (max-height: 480px)';
+export const calibrationWidth = 880;
+
 const lowTitleHeight = 44;
 const lowWindowMargin = 16;
 const bodyLineHeight = 1.43;
@@ -95,6 +97,7 @@ export const CalibrationFrame: FC<CalibrationFrameProps> = (props) => {
     <Box
       sx={{
         display: 'grid',
+        pb: { xs: 'env(safe-area-inset-bottom)', sm: 0 },
         gridTemplateColumns: {
           xs: 'minmax(0, 1fr)',
           sm: 'minmax(0, 1fr) minmax(0, 400px)',
