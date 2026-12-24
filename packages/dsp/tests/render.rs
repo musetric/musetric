@@ -266,6 +266,82 @@ mod tests {
         }
     }
 
+    fn play_takes(target: Target, takes: Vec<Vec<f32>>, pieces: Vec<Piece>) -> Vec<f32> {
+        let song = Song {
+            sample_rate: RATE,
+            frame_count: 240_000,
+            volumes: [0.0; 3],
+            target,
+            recording_volume: 1.0,
+            pieces,
+        };
+        render(&mut Tracks::silent(200_000, takes), &song, Parts::TAKES)
+    }
+
+    #[test]
+    fn plays_takes_that_touch_as_the_one_take_they_make() {
+        let (first, over) = (noise(90_000, 41), noise(30_000, 42));
+        let mut whole = first.clone();
+        whole[40_000..70_000].copy_from_slice(&over);
+        for sung_tempo in [1.0, 0.8] {
+            for target in targets() {
+                let apart = play_takes(
+                    target,
+                    vec![first.clone(), over.clone()],
+                    vec![
+                        sung(20_000.0, &first, sung_tempo, 0),
+                        sung(20_000.0 + 40_000.0 * sung_tempo, &over, sung_tempo, 1),
+                    ],
+                );
+                let together = play_takes(
+                    target,
+                    vec![whole.clone()],
+                    vec![sung(20_000.0, &whole, sung_tempo, 0)],
+                );
+                assert_eq!(apart, together, "{sung_tempo} {target:?}");
+            }
+        }
+    }
+
+    const SLOW_AND_HIGH: Target = Target {
+        tempo: 0.8,
+        transpose: 2,
+        ..Target::ORIGINAL
+    };
+
+    fn tone(frames: u32) -> Vec<f32> {
+        (0..frames)
+            .map(|frame| {
+                let turn = f32::from(u16::try_from(frame % 240).unwrap()) / 240.0;
+                0.5 * libm::sinf(2.0 * PI * turn)
+            })
+            .collect()
+    }
+
+    fn bend(samples: &[f32]) -> f32 {
+        samples
+            .windows(3)
+            .map(|near| (near[0] - 2.0f32.mul_add(near[1], -near[2])).abs())
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn goes_through_a_join_that_a_tempo_puts_between_two_frames() {
+        let tone = tone(90_000);
+        for cut in 40_000..40_005_u32 {
+            let start = (20_000.0 + f64::from(cut) * 0.8).round();
+            let (first, second) = tone.split_at(usize::try_from(cut).unwrap());
+            let played = play_takes(
+                SLOW_AND_HIGH,
+                vec![first.to_vec(), second.to_vec()],
+                vec![sung(20_000.0, first, 0.8, 0), sung(start, second, 0.8, 1)],
+            );
+            let join = 25_000 + usize::try_from(cut).unwrap();
+            let sharpest = bend(&played[join - 4_800..join + 4_800]);
+            assert!(sharpest < 0.002, "{cut}: {sharpest}");
+        }
+    }
+
     fn scene_takes() -> Vec<Vec<f32>> {
         vec![noise(40_000, 11), noise(20_000, 12)]
     }
@@ -348,30 +424,40 @@ mod tests {
 
     #[test]
     fn plays_each_take_at_the_gain_of_its_piece() {
-        let at = |gains: [f64; 2]| {
-            let mut song = scene(Target::ORIGINAL);
-            song.recording_volume = 1.0;
-            for (piece, gain_db) in song.pieces.iter_mut().zip(gains) {
+        let takes = scene_takes();
+        let at = |target: Target, gains: [f64; 2]| {
+            let mut pieces = vec![
+                sung(30_000.0, &takes[0], 1.0, 0),
+                sung(50_000.0, &takes[1], 1.0, 1),
+            ];
+            for (piece, gain_db) in pieces.iter_mut().zip(gains) {
                 piece.gain_db = gain_db;
             }
-            song
+            (
+                pieces.iter().map(Piece::gain).collect::<Vec<_>>(),
+                play_takes(target, takes.clone(), pieces),
+            )
         };
-        let mut tracks = Tracks::new(120_000, scene_takes());
-        let plain = render(&mut tracks, &at([0.0, 0.0]), Parts::TAKES);
-        let song = at([12.0, -6.0]);
-        let gained = render(&mut tracks, &song, Parts::TAKES);
-
-        let gains = [song.pieces[0].gain(), song.pieces[1].gain()];
-        assert!((gains[0] - 3.981_071_7).abs() < 1e-6, "{gains:?}");
-        assert!((gains[1] - 0.501_187_2).abs() < 1e-6, "{gains:?}");
-        let expected: Vec<f32> = plain
-            .iter()
-            .enumerate()
-            .map(|(frame, value)| value * gains[usize::from(frame >= 50_000)])
-            .collect();
-        assert_eq!(gained, expected);
-        assert!(plain[30_000..50_000].iter().any(|sample| *sample != 0.0));
-        assert!(plain[50_000..70_000].iter().any(|sample| *sample != 0.0));
+        let level = |samples: &[f32]| {
+            samples
+                .iter()
+                .map(|sample| sample * sample)
+                .sum::<f32>()
+                .sqrt()
+        };
+        for (target, spans) in [
+            (Target::ORIGINAL, [32_000..48_000, 52_000..68_000]),
+            (SLOW_AND_HIGH, [40_000..60_000, 65_000..85_000]),
+        ] {
+            let (_, plain) = at(target, [0.0, 0.0]);
+            let (gains, gained) = at(target, [12.0, -6.0]);
+            assert!((gains[0] - 3.981_071_7).abs() < 1e-6, "{gains:?}");
+            assert!((gains[1] - 0.501_187_2).abs() < 1e-6, "{gains:?}");
+            for (span, gain) in spans.into_iter().zip(gains) {
+                let heard = level(&gained[span.clone()]) / level(&plain[span]);
+                assert!((heard / gain - 1.0).abs() < 0.05, "{target:?}: {heard}");
+            }
+        }
     }
 
     const SONG_FRAMES: usize = 240_000;
@@ -694,9 +780,13 @@ mod tests {
     #[test]
     fn primes_a_take_for_the_turn_of_the_loop_as_for_its_start_in_the_song() {
         let take = sung(10_000.0, &noise(80_000, 31), 1.0, 0);
-        let after = sung(TURN_TO, &noise(30_000, 32), 1.0, 1);
+        let other_key = |song_start: f64| Piece {
+            transpose: 1,
+            ..sung(song_start, &noise(30_000, 32), 1.0, 1)
+        };
+        let after = other_key(TURN_TO);
         let turned = sing_takes(true, vec![take, after], 50_000.0);
-        let cover = sung(10_000.0, &noise(30_000, 32), 1.0, 1);
+        let cover = other_key(10_000.0);
         let entered = sing_takes(false, vec![take, cover], 50_000.0 - (TURN_TO - TURN_FROM));
         let turns: Vec<usize> = (1..turned.len())
             .filter(|quantum| turned[*quantum].take_frame < turned[quantum - 1].take_frame)

@@ -11,7 +11,7 @@ them with `onnxruntime-web` and uploads the results.
 It serves separation (a Mel-Band RoFormer core whose two masks give the vocals
 and the backing vocals in one pass), transcription (Whisper large-v3 turbo
 through `@huggingface/transformers`), chords, rhythm and key (S-KEY), all on
-WebGPU except the key, and the voice range with the lead's pitch line, from the
+WebGPU except the key, and the pitch of the lead, its line and its range, from the
 pitch tracker of `@musetric/spectrogram`, without a model. The line is one whole
 number of cents every 10 ms from the start of the song, A4 at 6900 and 0 where
 nobody sings.

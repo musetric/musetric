@@ -6,6 +6,14 @@ import {
 import { type ViewSize } from '@musetric/utils';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
 
+export type WaveformTryPatch = {
+  tryId: string;
+  start: number;
+  pointLength: number;
+  firstPoint: number;
+  peaks: Float32Array<ArrayBuffer>;
+};
+
 export type WaveformOutboundMethods = {
   boot: (message: { keepAwake: boolean }) => void;
   mountStem: (message: {
@@ -39,6 +47,8 @@ export type WaveformOutboundMethods = {
     startPeakIndex: number;
     peaks: Float32Array<ArrayBuffer>;
   }) => void;
+  drawTry: (message: WaveformTryPatch) => void;
+  hideTry: (message: { tryId: string; inserted: boolean }) => void;
 };
 
 export type WaveformInboundMethods = {
@@ -73,6 +83,8 @@ export const waveformChannel = createMessageChannel<
       'refreshRecording',
       'setRecording',
       'applyRecordingPeakPatch',
+      'drawTry',
+      'hideTry',
     ],
     transfers: {
       mountStem: (message) => [message.canvas],
