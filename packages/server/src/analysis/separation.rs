@@ -39,8 +39,11 @@ use crate::{
     blobs::{StagedBlob, stage_blob},
     checkpoint::{CheckpointDir, area_root, computation_id, hex_digest, restore_refused},
     publish::publish,
-    storage::{read_database, write_database},
+    storage::{Storage, read_database, write_database},
 };
+
+#[cfg(test)]
+mod tests;
 
 const LABEL: &str = "Headless stem separation";
 pub(crate) const API_NAME: &str = "musetricAiSeparate";
@@ -142,7 +145,8 @@ async fn separate(
     let produced = process_stems(running, job, stems, sample_rate);
     let (source_loudness, scale) = tokio::try_join!(source_analysis, produced)?;
     store(
-        running,
+        &running.context.storage,
+        running.project_id,
         stems,
         sample_rate,
         source_loudness_at(source_loudness, scale),
@@ -412,13 +416,13 @@ async fn write_mixture(
 }
 
 async fn store(
-    running: &StageRun<'_>,
+    storage: &Arc<Storage>,
+    project_id: i64,
     stems: &Separated,
     sample_rate: u32,
     source: StemLoudness,
 ) -> Result<(), Failure> {
-    let context = running.context;
-    let pcm = context.storage.pcm.as_ref();
+    let pcm = storage.pcm.as_ref();
     let (instrumental, lead, backing) = tokio::try_join!(
         analyze_loudness(pcm, read_at(stems.instrumental.master_path(), sample_rate)),
         analyze_lead_loudness(pcm, read_at(stems.lead.master_path(), sample_rate)),
@@ -426,7 +430,7 @@ async fn store(
     )?;
     write_lead_loudness(&stems.lead_loudness, &lead.blocks).await?;
     let separated = NewStems {
-        project_id: running.project_id,
+        project_id,
         loudness: vec![
             source,
             plain_loudness(MasterType::Instrumental, instrumental),
@@ -440,7 +444,7 @@ async fn store(
             stems.backing.recorded(),
         ],
     };
-    publish(&context.storage, &stems.staged(), move |writer| {
+    publish(storage, &stems.staged(), move |writer| {
         writer.apply_stems_result(&separated)
     })
     .await?;
