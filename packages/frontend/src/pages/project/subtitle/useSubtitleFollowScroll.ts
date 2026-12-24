@@ -7,8 +7,8 @@ import {
 import { type RefObject, useCallback, useLayoutEffect, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { getWord } from '../loop/loopRange.js';
-import { moveLoopToWord } from '../loop/moveLoopToWord.js';
 import { type SubtitleCursor } from './subtitleCursor.js';
+import { type SubtitlePieces } from './subtitlePieces.js';
 import { getSubtitleSeekFrameIndex } from './subtitleSeek.js';
 import { createSubtitleWordDrag } from './subtitleWordDrag.js';
 import { subscribeSubtitleWordTap } from './subtitleWordTap.js';
@@ -17,6 +17,7 @@ export const useSubtitleFollowScroll = (
   subtitle: api.subtitle.Segment[],
   subtitleCursor: SubtitleCursor,
   subtitleListRef: RefObject<HTMLDivElement | null>,
+  pieces: SubtitlePieces,
 ) => {
   const controllerRef = useRef<FollowScrollController>(undefined);
 
@@ -24,7 +25,7 @@ export const useSubtitleFollowScroll = (
     const element = subtitleListRef.current;
     if (!element) return;
 
-    const wordDrag = createSubtitleWordDrag(element, subtitle);
+    const wordDrag = createSubtitleWordDrag(element, subtitle, pieces);
     const controller = createFollowScrollController({
       element,
       getActiveIndex: () => subtitleCursor.getActiveSegmentIndex(),
@@ -53,7 +54,7 @@ export const useSubtitleFollowScroll = (
         getWord(subtitle, word).start,
         engine.store.get(),
       );
-      if (frameIndex === undefined || moveLoopToWord(subtitle, word)) {
+      if (frameIndex === undefined || pieces.moveToWord(word)) {
         return;
       }
       engine.player.seek(frameIndex, 'subtitle');
@@ -67,7 +68,7 @@ export const useSubtitleFollowScroll = (
       wordDrag.dispose();
       controller.dispose();
     };
-  }, [subtitle, subtitleCursor, subtitleListRef]);
+  }, [subtitle, subtitleCursor, subtitleListRef, pieces]);
 
   return useCallback(() => {
     controllerRef.current?.showActive();

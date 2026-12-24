@@ -1,19 +1,12 @@
 import { type api } from '@musetric/api';
-import { isLoopFixed } from '@musetric/engine';
 import { blockNextClick } from '@musetric/interaction';
 import { engine } from '../../../engine/engine.js';
 import { playHaptic } from '../haptics.js';
-import { isLoopAvailable, moveLoop, previewLoop } from '../loop/loopActions.js';
-import {
-  getLoopEdgePreview,
-  getLoopForWords,
-  isSameWord,
-  isWordBefore,
-  type SubtitleWordRef,
-} from '../loop/loopRange.js';
+import { isSameWord, type SubtitleWordRef } from '../loop/loopRange.js';
 import { type PieceEdge } from '../piece/pieceModel.js';
 import { createSubtitleEdgeScroll } from './subtitleEdgeScroll.js';
 import { getSubtitleLoopEdges } from './subtitleLoopBands.js';
+import { type SubtitlePieces } from './subtitlePieces.js';
 import {
   findSubtitleLoopEdgeFromTarget,
   findSubtitleWordAt,
@@ -62,16 +55,11 @@ type Drag = {
 export const createSubtitleWordDrag = (
   element: HTMLElement,
   subtitle: readonly api.subtitle.Segment[],
+  pieces: SubtitlePieces,
 ): SubtitleWordDrag => {
   let press: Press | undefined = undefined;
   let drag: Drag | undefined = undefined;
   let listening: AbortController | undefined = undefined;
-
-  const getRange = (value: Drag) =>
-    getLoopForWords(subtitle, value.anchor, value.current, {
-      ...engine.store.get(),
-      sampleRate: engine.opened.sampleRate,
-    });
 
   const select = () => {
     if (!drag) {
@@ -84,7 +72,7 @@ export const createSubtitleWordDrag = (
     );
     if (current && !isSameWord(current, drag.current)) {
       drag.current = current;
-      previewLoop(getRange(drag));
+      pieces.select(drag.anchor, current, drag.grabbed);
     }
   };
 
@@ -134,8 +122,7 @@ export const createSubtitleWordDrag = (
     const { anchor, current, grabbed } = press;
     const offset = getGrabOffset(press);
     clearPress();
-    const state = engine.store.get();
-    if (isLoopFixed(state) || !isLoopAvailable(state)) {
+    if (!pieces.isMovable()) {
       return;
     }
     const locked = pointerType !== 'mouse';
@@ -156,7 +143,7 @@ export const createSubtitleWordDrag = (
       playHaptic('grab');
     }
     edgeScroll.begin(clientY);
-    previewLoop(getRange(drag));
+    pieces.select(anchor, current, grabbed);
   };
 
   const moveTo = (clientX: number, clientY: number) => {
@@ -174,23 +161,13 @@ export const createSubtitleWordDrag = (
       return;
     }
     const { anchor, current, grabbed, locked } = drag;
-    const range = getRange(drag);
     if (locked) {
       element.style.overflow = '';
     }
     drag = undefined;
     edgeScroll.stop();
     stopListening();
-    moveLoop(
-      range,
-      grabbed
-        ? getLoopEdgePreview(
-            range,
-            isWordBefore(current, anchor) ? 'from' : 'to',
-            engine.opened.sampleRate,
-          )
-        : undefined,
-    );
+    pieces.drop(anchor, current, grabbed);
     blockNextClick(element);
   };
 
