@@ -17,6 +17,10 @@ export type CalibrationOutputChange = Extract<
   'outputChanged' | 'outputLagGrew'
 >;
 
+export type LoopPress = {
+  time: number;
+};
+
 export type LoopNext =
   | { kind: 'loop'; range: EngineRange }
   | { kind: 'recording'; name?: string; go: () => void }
@@ -45,6 +49,7 @@ export type ProjectState = {
   deletingRecordingId?: number;
   renamingRecordingId?: number;
   creatingRecordingId?: number;
+  loopPress?: LoopPress;
   loopLeaving?: LoopLeaving;
   openedPlace?: Place;
   placesChange?: PlacesChange;
@@ -91,6 +96,7 @@ export type ProjectActions = {
   setDeletingRecordingId: (recordingId: number | undefined) => void;
   setRenamingRecordingId: (recordingId: number | undefined) => void;
   setCreatingRecordingId: (recordingId: number | undefined) => void;
+  setLoopPress: (value: LoopPress | undefined) => void;
   setLoopLeaving: (value: LoopLeaving | undefined) => void;
   setOpenedPlace: (value: Place | undefined) => void;
   setPlacesChange: (value: PlacesChange | undefined) => void;
@@ -143,6 +149,7 @@ export const useProjectStore = create<State>()(
         renamingRecordingId: creatingRecordingId,
         creatingRecordingId,
       }),
+    setLoopPress: (loopPress) => set({ loopPress }),
     setLoopLeaving: (loopLeaving) => set({ loopLeaving }),
     setOpenedPlace: (openedPlace) => set({ openedPlace }),
     setPlacesChange: (placesChange) => set({ placesChange }),

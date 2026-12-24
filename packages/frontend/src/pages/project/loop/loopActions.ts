@@ -6,6 +6,8 @@ import {
   isLoopFixed,
   isRecording,
 } from '@musetric/engine';
+import { type QueryClient } from '@tanstack/react-query';
+import { endpoints } from '../../../api/index.js';
 import { engine } from '../../../engine/engine.js';
 import { type PieceEdge } from '../piece/pieceModel.js';
 import { type LoopNext, useProjectStore } from '../store.js';
@@ -40,15 +42,36 @@ export const moveLoop = (range: EngineRange, play?: EngineRangePlay) => {
   void engine.player.replayRange(play);
 };
 
-export const enterLoop = (subtitle: readonly api.subtitle.Segment[]) => {
-  const state = engine.store.get();
+export type LoopSong = {
+  projectId: number;
+  queryClient: QueryClient;
+};
+
+const readLyrics = async (
+  song: LoopSong,
+): Promise<readonly api.subtitle.Segment[]> => {
+  const { projectId, queryClient } = song;
+  const lyrics = endpoints.subtitle.get(projectId);
+  const failed = queryClient.getQueryState(lyrics.queryKey)?.status === 'error';
+  return failed
+    ? []
+    : queryClient.query({ ...lyrics, staleTime: 'static' }).catch(() => []);
+};
+
+export const enterLoop = async (song: LoopSong) => {
+  const { setLoopPress } = useProjectStore.getState();
   const { sampleRate } = engine.opened;
-  moveLoop(
-    getLoopAtTime(subtitle, engine.position.read() / sampleRate, {
-      ...state,
-      sampleRate,
-    }),
-  );
+  const press = { time: engine.position.read() / sampleRate };
+  setLoopPress(press);
+  const subtitle = await readLyrics(song);
+  if (useProjectStore.getState().loopPress !== press) {
+    return;
+  }
+  setLoopPress(undefined);
+  const state = engine.store.get();
+  if (!state.range && isLoopAvailable(state)) {
+    moveLoop(getLoopAtTime(subtitle, press.time, { ...state, sampleRate }));
+  }
 };
 
 const closeLoop = () => {
