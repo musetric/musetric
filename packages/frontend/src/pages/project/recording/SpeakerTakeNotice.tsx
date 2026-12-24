@@ -1,5 +1,5 @@
 import { Alert } from '@mui/material';
-import { isRecording } from '@musetric/engine';
+import { isPlaying, isRecording } from '@musetric/engine';
 import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
@@ -12,7 +12,7 @@ export const SpeakerTakeNotice: FC = () => {
       return false;
     }
     return state.range
-      ? state.loopTries.length > 0 && !state.loopTryPhase
+      ? state.loopTries.length > 0 && !state.loopTryPhase && !isPlaying(state)
       : isRecording(state);
   });
   const [closed, setClosed] = useState(false);

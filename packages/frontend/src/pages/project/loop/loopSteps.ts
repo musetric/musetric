@@ -59,20 +59,21 @@ const getPartBeside = (
   const { sampleRate, duration, metronomeDownbeats } = timing;
   const length = (range.toFrame - range.fromFrame) / sampleRate;
   const near = (edge === 'from' ? range.fromFrame : range.toFrame) / sampleRate;
-  const far =
-    getBarBeside(range, edge, timing) ??
-    snapToBar(
-      edge === 'from' ? near - length : near + length,
-      metronomeDownbeats,
-    );
-  const from = Math.max(0, Math.min(near, far));
-  const to = Math.min(duration, Math.max(near, far));
-  return to - from < minLoopSeconds
-    ? undefined
-    : {
-        fromFrame: Math.round(from * sampleRate),
-        toFrame: Math.round(to * sampleRate),
-      };
+  const far = edge === 'from' ? near - length : near + length;
+  const bar =
+    getBarBeside(range, edge, timing) ?? snapToBar(far, metronomeDownbeats);
+
+  const getPart = (end: number): EngineRange | undefined => {
+    const from = Math.max(0, Math.min(near, end));
+    const to = Math.min(duration, Math.max(near, end));
+    const fromFrame = Math.round(from * sampleRate);
+    const toFrame = Math.round(to * sampleRate);
+    return toFrame - fromFrame < minLoopSeconds * sampleRate
+      ? undefined
+      : { fromFrame, toFrame };
+  };
+
+  return getPart(bar) ?? getPart(far);
 };
 
 export const getLoopBeside = (

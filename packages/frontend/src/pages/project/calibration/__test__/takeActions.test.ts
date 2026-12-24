@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { createStore } from 'zustand/vanilla';
 import { useProjectStore } from '../../store.js';
+import { visitSong } from '../../visitSong.js';
 import { pressRecord } from '../takeActions.js';
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
@@ -28,6 +29,7 @@ const open = (state: object) => {
         transport: { ...stopped, playing: true },
         recordings: [{ id: 1, active: true }],
         calibrationSkippedPairKeys: [],
+        microphoneAccess: { status: 'allowed' },
         audioOutputChoice: { deviceId: 'chosen' },
         metronomeBeats: [],
         tempoRatio: 1,
@@ -36,9 +38,10 @@ const open = (state: object) => {
     ),
   );
   const player = { record: vi.fn(), recordTry: vi.fn(), takeBackTry: vi.fn() };
+  const use = vi.fn(async () => Promise.resolve(true));
   holder.engine = {
     store: { get: store.getState, subscribe: store.subscribe },
-    microphoneAccess: { use: async () => Promise.resolve(true) },
+    microphoneAccess: { use, closeBox: vi.fn() },
     opened: { sampleRate: 48000 },
     player,
   };
@@ -48,6 +51,7 @@ const open = (state: object) => {
     });
   return {
     player,
+    use,
     press: async () => {
       pressRecord({ projectId: 1, subtitle: [] });
       await settle();
@@ -137,5 +141,57 @@ describe('a Record pressed while the output still switches', () => {
     expect(useProjectStore.getState().takeWaiting).toBe(true);
     await change({ audioOutputChoice: undefined });
     expect(player.record).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a Record pressed while the browser asks for the microphone', () => {
+  const openAsked = async () => {
+    visitSong(1);
+    const stage = open({
+      ...calibrated,
+      audioOutputChoice: undefined,
+      microphoneAccess: { status: 'unasked' },
+    });
+    const question = Promise.withResolvers<boolean>();
+    stage.use.mockReturnValueOnce(question.promise);
+    await stage.press();
+    return {
+      ...stage,
+      answer: async () => {
+        question.resolve(true);
+        await stage.change({ microphoneAccess: { status: 'allowed' } });
+      },
+    };
+  };
+
+  it('begins once with the answer', async () => {
+    const { player, answer } = await openAsked();
+    expect(player.record).not.toHaveBeenCalled();
+    await answer();
+    expect(player.record).toHaveBeenCalledOnce();
+  });
+
+  it.each<[string, (stage: ReturnType<typeof open>) => Promise<void>]>([
+    ['another press', async (stage) => stage.press()],
+    [
+      'a Stop',
+      async (stage) =>
+        stage.change({ transport: { ...stopped, playing: false } }),
+    ],
+    [
+      'a later visit of its song',
+      async (stage) => {
+        visitSong(1)();
+        visitSong(1);
+        await stage.change({});
+      },
+    ],
+  ])('is taken back by %s, and the next one begins', async (_by, takeBack) => {
+    const stage = await openAsked();
+    await takeBack(stage);
+    await stage.answer();
+    expect(stage.player.record).not.toHaveBeenCalled();
+    await stage.press();
+    expect(stage.player.record).toHaveBeenCalledOnce();
   });
 });

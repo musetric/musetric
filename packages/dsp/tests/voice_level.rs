@@ -122,6 +122,23 @@ mod tests {
     }
 
     #[test]
+    fn measures_a_voice_that_arrives_with_holes_as_loud_as_it_is() {
+        let mut seed = 5;
+        let floor = room(1.5, -75.0, &mut seed);
+        let mut singing = room(8.0, -75.0, &mut seed);
+        sing(&mut singing, -40.0);
+        for stretch in singing.chunks_mut(SECOND / 2) {
+            stretch[SECOND / 25..SECOND / 4].fill(0.0);
+        }
+        let heard = measure(&floor, &singing).expect("the voice is measured");
+        assert!(near(heard.sung_seconds, 3.2, 0.001), "{heard:?}");
+        assert!(
+            near(heard.loudness_db.expect("a loudness"), -40.0, 0.3),
+            "{heard:?}"
+        );
+    }
+
+    #[test]
     fn refuses_a_microphone_that_gave_nothing_or_no_room() {
         let silence = vec![0.0; sample_count(1.5)];
         assert!(measure(&silence, &silence).is_err());
