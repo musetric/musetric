@@ -25,6 +25,7 @@ export const TakeRefusedNotice: FC = () => {
       {reason === 'held' && t('pages.project.take.refused.held')}
       {reason === 'failed' && t('pages.project.take.refused.failed')}
       {reason === 'ended' && t('pages.project.take.refused.ended')}
+      {reason === 'gone' && t('pages.project.take.refused.gone')}
       {reason === 'microphone' &&
         (blocked
           ? t('pages.project.take.refused.access')

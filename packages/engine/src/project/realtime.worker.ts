@@ -1,7 +1,5 @@
 import { api } from '@musetric/api';
-
-const reconnectDelayMs = (attempt: number) =>
-  Math.min(500 * 2 ** attempt, 2000);
+import { hostRetryDelayMs } from './hostRetry.cross.js';
 
 const silenceMs = 4000;
 
@@ -81,7 +79,7 @@ export const createProjectRealtime = (
       if (!lose(socket)) {
         return;
       }
-      retry = setTimeout(connect, reconnectDelayMs(attempt));
+      retry = setTimeout(connect, hostRetryDelayMs(attempt));
       attempt += 1;
       onClose(code, heardAt);
     };
@@ -135,7 +133,7 @@ export const createProjectRealtime = (
 
   return {
     reconnect: () => {
-      if (!connection) {
+      if (!connection && !closed) {
         connect();
       }
     },

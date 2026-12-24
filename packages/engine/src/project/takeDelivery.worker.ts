@@ -81,6 +81,7 @@ export type TakeDelivery = {
   connect: () => void;
   disconnect: () => void;
   endAll: () => void;
+  loseAll: () => void;
   apply: (event: TakeEvent) => void;
   clear: () => void;
 };
@@ -291,6 +292,11 @@ export const createTakeDelivery = (
         if (take.link !== 'closing') {
           end(take);
         }
+      }
+    },
+    loseAll: () => {
+      for (const take of [...takes]) {
+        refuse(take, 'gone');
       }
     },
     apply: (event) => {

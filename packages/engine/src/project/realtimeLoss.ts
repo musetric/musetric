@@ -1,5 +1,6 @@
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
+import { isRecording } from '../state.js';
 
 const warningMs = 5000;
 const stopMs = 10_000;
@@ -12,6 +13,7 @@ export type RealtimeLoss = {
   open: () => void;
   restored: () => void;
   cut: () => void;
+  loseSong: () => void;
   forget: () => void;
 };
 
@@ -27,6 +29,7 @@ export const createRealtimeLoss = (
   const { store, reconnect, onLost } = options;
   let droppedAt: number | undefined = undefined;
   let lost = false;
+  let gone = false;
   let shownAt = Date.now();
   let pulsedAt = shownAt;
   let wokeAt = shownAt;
@@ -55,6 +58,7 @@ export const createRealtimeLoss = (
     if (
       droppedAt === undefined ||
       lost ||
+      gone ||
       timers.length > 0 ||
       document.visibilityState !== 'visible'
     ) {
@@ -99,6 +103,23 @@ export const createRealtimeLoss = (
       });
     }, noteMs);
   };
+
+  const tellGone = () => {
+    cancel();
+    window.clearTimeout(noteTimer);
+    store.update((state) => {
+      state.statuses.realtime = 'error';
+      state.realtimeDown = true;
+      state.realtimeNotice = 'gone';
+    });
+    onLost();
+  };
+
+  store.subscribe(isRecording, (recording) => {
+    if (gone && !recording) {
+      tellGone();
+    }
+  });
 
   setInterval(() => {
     if (pulse()) {
@@ -159,9 +180,16 @@ export const createRealtimeLoss = (
     cut: () => {
       note('cut');
     },
+    loseSong: () => {
+      gone = true;
+      if (!isRecording(store.get())) {
+        tellGone();
+      }
+    },
     forget: () => {
       droppedAt = undefined;
       lost = false;
+      gone = false;
       cancel();
       window.clearTimeout(noteTimer);
       store.update((state) => {
