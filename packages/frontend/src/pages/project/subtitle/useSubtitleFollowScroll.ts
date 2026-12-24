@@ -40,14 +40,17 @@ export const useSubtitleFollowScroll = (
             callback();
           }
         }),
-      locateElement: (index) =>
-        element.querySelector<HTMLElement>(
-          `[data-subtitle-segment-index="${index}"]`,
+      getLines: () =>
+        Array.from(
+          element.querySelectorAll<HTMLElement>(
+            '[data-subtitle-segment-index]',
+          ),
         ),
       isMoving: () => {
         const state = engine.store.get();
         return !wordDrag.isActive() && (isPlaying(state) || isRecording(state));
       },
+      isDragging: wordDrag.isActive,
     });
     const unsubscribeTap = subscribeSubtitleWordTap(element, (word) => {
       const frameIndex = getSubtitleSeekFrameIndex(

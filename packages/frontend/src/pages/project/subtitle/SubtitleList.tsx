@@ -51,6 +51,7 @@ export const SubtitleList: FC<SubtitleListProps> = (props) => {
           position: 'relative',
           overflowX: 'hidden',
           overflowY: 'auto',
+          overflowAnchor: 'none',
           scrollbarGutter: 'stable',
           '&[data-held] *': { transition: 'none' },
         }}
