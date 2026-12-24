@@ -76,7 +76,7 @@ it.each([
   if (!glide) {
     throw new Error('The flick did not glide');
   }
-  const path = glide.path.map((moved, index) => moved + (off[index] ?? 0));
+  const path = glide.path.map((moved, index) => moved + (off.at(index) ?? 0));
   const difference = glidesAsUnpressed(
     { ...result, glide: { ...glide, path } },
     { framesPerPixel: 1, glide },
