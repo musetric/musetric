@@ -1,3 +1,4 @@
+import { type SubtitlePlace } from './subtitlePlace.js';
 import { type SubtitleSegmentStatus } from './subtitleTiming.js';
 
 type UnsubscribeSubtitleCursor = () => void;
@@ -5,7 +6,7 @@ type UnsubscribeSubtitleCursor = () => void;
 export type SubtitleCursor = {
   getActiveSegmentIndex: () => number;
   getSegmentStatus: (segmentIndex: number) => SubtitleSegmentStatus;
-  setActiveSegmentIndex: (activeSegmentIndex: number) => void;
+  setPlace: (place: SubtitlePlace) => void;
   subscribeActiveSegmentIndex: (
     callback: () => void,
   ) => UnsubscribeSubtitleCursor;
@@ -16,9 +17,9 @@ export type SubtitleCursor = {
 };
 
 export const createSubtitleCursor = (
-  initialActiveSegmentIndex: number,
+  initialPlace: SubtitlePlace,
 ): SubtitleCursor => {
-  let activeSegmentIndex = initialActiveSegmentIndex;
+  let place = initialPlace;
   const activeSegmentIndexCallbacks = new Set<() => void>();
   const segmentStatusCallbacks = new Map<number, Set<() => void>>();
 
@@ -39,18 +40,19 @@ export const createSubtitleCursor = (
   };
 
   return {
-    getActiveSegmentIndex: () => activeSegmentIndex,
+    getActiveSegmentIndex: () => (place.lit ? place.pastCount : -1),
     getSegmentStatus: (segmentIndex) => {
-      if (segmentIndex === activeSegmentIndex) return 'active';
-      if (segmentIndex < activeSegmentIndex) return 'past';
+      if (segmentIndex < place.pastCount) return 'past';
+      if (segmentIndex === place.pastCount && place.lit) return 'active';
       return 'future';
     },
-    setActiveSegmentIndex: (nextActiveSegmentIndex) => {
-      if (nextActiveSegmentIndex === activeSegmentIndex) return;
+    setPlace: (nextPlace) => {
+      const { pastCount, lit } = nextPlace;
+      if (pastCount === place.pastCount && lit === place.lit) return;
 
-      const startIndex = Math.min(activeSegmentIndex, nextActiveSegmentIndex);
-      const endIndex = Math.max(activeSegmentIndex, nextActiveSegmentIndex);
-      activeSegmentIndex = nextActiveSegmentIndex;
+      const startIndex = Math.min(place.pastCount, pastCount);
+      const endIndex = Math.max(place.pastCount, pastCount);
+      place = nextPlace;
       activeSegmentIndexCallbacks.forEach((callback) => {
         callback();
       });
