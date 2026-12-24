@@ -6,7 +6,6 @@ import {
 } from '@musetric/audio/es';
 import {
   createWaveformProcessor,
-  type WaveformPart,
   type WaveformProcessor,
 } from '@musetric/audio/waveform';
 import { type ViewSize, waveformVisualPeakCeilingDb } from '@musetric/utils';
@@ -21,7 +20,6 @@ import {
   type waveformChannel,
   type WaveformOutboundMethods,
 } from './protocol.cross.js';
-import { createTryWave } from './tryWave.worker.js';
 
 export type CreateWaveformRuntimeOptions = {
   port: ReturnType<typeof waveformChannel.inbound<MessagePortLike>>;
@@ -53,7 +51,6 @@ export const createWaveformRuntime = (
   let recordingWaveformItem: WaveformItem | undefined = undefined;
   let sourceGainDb = 0;
   let view: WaveformSpan | undefined = undefined;
-  const tryWave = createTryWave();
 
   const followMounted = () => {
     awakeThread.setActive(
@@ -95,25 +92,17 @@ export const createWaveformRuntime = (
     );
   };
 
-  const renderStemItem = (item: WaveformItem | undefined) => {
-    if (item?.wavePeaks) {
-      const { wavePeaks } = item;
-      const gain = dbToGain(getLimitedSourceGainDb());
-      item.processor.render([{ wavePeaks, gain }], view);
+  const renderItem = (item: WaveformItem | undefined, gain = 1): boolean => {
+    if (!item || !item.wavePeaks) {
+      return false;
     }
+
+    item.processor.render(item.wavePeaks, gain, view);
+    return true;
   };
 
-  const renderRecording = () => {
-    const parts: WaveformPart[] = [];
-    if (recordingWaveformItem?.wavePeaks) {
-      parts.push({ wavePeaks: recordingWaveformItem.wavePeaks });
-    }
-    const sung = tryWave.read();
-    if (sung) {
-      parts.push(sung);
-    }
-    recordingWaveformItem?.processor.render(parts, view);
-  };
+  const renderStemItem = (item: WaveformItem | undefined): boolean =>
+    renderItem(item, dbToGain(getLimitedSourceGainDb()));
 
   const renderStemItems = () => {
     for (const stemType of stemTypes) {
@@ -123,7 +112,7 @@ export const createWaveformRuntime = (
 
   const renderAll = () => {
     renderStemItems();
-    renderRecording();
+    renderItem(recordingWaveformItem);
   };
 
   const startLoading = (item: WaveformItem): AbortSignal => {
@@ -171,7 +160,6 @@ export const createWaveformRuntime = (
     if (recordingId === undefined) {
       giveUp(item);
       item.patches = undefined;
-      renderRecording();
       port.methods.setRecordingState({ status: 'success' });
       return;
     }
@@ -192,8 +180,7 @@ export const createWaveformRuntime = (
       }
       item.patches = undefined;
       item.wavePeaks = wavePeaks;
-      tryWave.forgetInserted();
-      renderRecording();
+      renderItem(item);
       port.methods.setRecordingState({ status: 'success' });
     } catch (error) {
       if (signal.aborted) {
@@ -295,7 +282,7 @@ export const createWaveformRuntime = (
       }
 
       setOffscreenCanvasSize(item.canvas, message.viewSize);
-      renderRecording();
+      renderItem(item);
     },
     refreshStem: (message) => {
       const { stemType } = message;
@@ -334,23 +321,7 @@ export const createWaveformRuntime = (
         return;
       }
       applyPatch(item.wavePeaks, message);
-      renderRecording();
-    },
-    drawTry: (message) => {
-      tryWave.draw(message);
-      renderRecording();
-    },
-    hideTry: (message) => {
-      if (message.inserted && recordingWaveformItem) {
-        tryWave.markInserted(message.tryId);
-        void loadRecording(
-          recordingWaveformItem,
-          'Failed to refresh recording waveform',
-        );
-        return;
-      }
-      tryWave.hide(message.tryId);
-      renderRecording();
+      renderItem(item);
     },
   });
 };

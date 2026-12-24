@@ -65,15 +65,7 @@ export const createProjectWorkerRuntime = (
 
   const recordingList = createRecordingList({ port, audio });
 
-  const loopTries = createLoopTries({
-    audio,
-    wave: {
-      draw: port.methods.tryWaveChanged,
-      hide: (tryId, inserted) => {
-        port.methods.tryWaveHidden({ tryId, inserted });
-      },
-    },
-  });
+  const loopTries = createLoopTries({ audio });
 
   let draft: RecordingStream | undefined = undefined;
   let finishedTakeId: string | undefined = undefined;

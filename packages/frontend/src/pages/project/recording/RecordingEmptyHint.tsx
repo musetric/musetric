@@ -8,9 +8,7 @@ export const RecordingEmptyHint: FC = () => {
   const { t } = useTranslation();
   const recording = useEngineStore(isRecording);
   const empty = useEngineStore(
-    (state) =>
-      getActiveRecording(state)?.empty === true &&
-      state.loopSelectedTryId === undefined,
+    (state) => getActiveRecording(state)?.empty === true,
   );
 
   if (!empty || recording) {

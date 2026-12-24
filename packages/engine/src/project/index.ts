@@ -22,7 +22,6 @@ import {
   type HostedTakeStart,
   type SettledLoopTry,
   type TakeRefusal,
-  type TryWave,
 } from './protocol.cross.js';
 import { createRealtimeLoss } from './realtimeLoss.js';
 
@@ -75,8 +74,6 @@ export type CreateEngineProjectOptions = {
     startPeakIndex: number;
     peaks: Float32Array<ArrayBuffer>;
   }) => void;
-  onTryWaveChanged: (wave: TryWave) => void;
-  onTryWaveHidden: (message: { tryId: string; inserted: boolean }) => void;
   onRecordingsChanged: (recordings: api.recording.Item[]) => void;
   onRecordingContentChanged: (recordingId: number) => void;
   onTakeRefused: (reason: TakeRefusal, streaming: boolean) => void;
@@ -92,8 +89,6 @@ export const createEngineProject = (
     store,
     spectrogramPort,
     onRecordingPeaksChanged,
-    onTryWaveChanged,
-    onTryWaveHidden,
     onRecordingsChanged,
     onRecordingContentChanged,
     onTakeRefused,
@@ -205,8 +200,6 @@ export const createEngineProject = (
       }
     },
     recordingPeaksChanged: onRecordingPeaksChanged,
-    tryWaveChanged: onTryWaveChanged,
-    tryWaveHidden: onTryWaveHidden,
     recordingsChanged: (message) => {
       onRecordingsChanged(message.recordings);
     },

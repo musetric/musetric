@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { createLoopTries } from '../loopTries.worker.js';
-import { type TryWave } from '../protocol.cross.js';
 import { type HeldTake } from '../takePages.worker.js';
 
 const start = {
@@ -20,7 +19,6 @@ const createStage = () => {
   const live: HeldTake[] = [];
   const held: HeldTake[] = [];
   const hidden: string[] = [];
-  const waves: (TryWave | string)[] = [];
   const tries = createLoopTries({
     audio: {
       patchLiveTake: (_chunk, take) => {
@@ -34,14 +32,6 @@ const createStage = () => {
       },
       reloadRecording: async () => Promise.resolve(),
     },
-    wave: {
-      draw: (wave) => {
-        waves.push(wave);
-      },
-      hide: (tryId) => {
-        waves.push(tryId);
-      },
-    },
   });
   const sing = (takeId: string, offset: number, samples: number[]) => {
     tries.receive(takeId, {
@@ -50,7 +40,7 @@ const createStage = () => {
       samples: new Float32Array(samples),
     });
   };
-  return { tries, sing, live, held, hidden, waves };
+  return { tries, sing, live, held, hidden };
 };
 
 describe('a try of a loop that the host sings into its own memory', () => {
@@ -96,40 +86,5 @@ describe('a try of a loop that the host sings into its own memory', () => {
     tries.endDraft({ takeId: 'first', cut: true });
     expect(tries.settle(false)).toBeUndefined();
     expect(held).toHaveLength(1);
-  });
-
-  it('gives the wave of what is heard, louder or quieter as it was written', () => {
-    const { tries, sing, waves } = createStage();
-    tries.openDraft({ ...start, gainDb: 20 * Math.log10(2) });
-    sing(
-      'first',
-      0,
-      Array.from({ length: 512 }, () => 0.25),
-    );
-    sing('first', 512, [-0.5]);
-    expect(waves).toMatchObject([
-      {
-        tryId: 'first',
-        startFrame: 200,
-        firstPoint: 0,
-        peaks: Float32Array.of(0.5, 0.5),
-      },
-      {
-        tryId: 'first',
-        startFrame: 200,
-        firstPoint: 1,
-        peaks: Float32Array.of(-1, -1),
-      },
-    ]);
-
-    tries.endDraft({ takeId: 'first', cut: false });
-    tries.settle(true);
-    tries.select(undefined);
-    expect(waves.at(-1)).toBe('first');
-    tries.select('first');
-    expect(waves.at(-1)).toMatchObject({
-      firstPoint: 0,
-      peaks: Float32Array.of(0.5, 0.5, -1, -1),
-    });
   });
 });

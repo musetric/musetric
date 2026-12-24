@@ -255,12 +255,6 @@ export const createEngine = (): Engine => {
         onRecordingPeaksChanged: (message) => {
           ref.waveform.applyRecordingPeakPatch(message);
         },
-        onTryWaveChanged: (wave) => {
-          ref.waveform.drawTry(wave);
-        },
-        onTryWaveHidden: (message) => {
-          ref.waveform.hideTry(message);
-        },
         onRecordingsChanged: (recordings) => {
           store.update((state) => {
             state.recordings = recordings;
