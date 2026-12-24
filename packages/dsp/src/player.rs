@@ -732,7 +732,7 @@ mod tests {
         }
         let steady = &spent[QUANTA / 4..];
         let mean = steady.iter().sum::<usize>() / steady.len();
-        let most = steady.iter().copied().max().unwrap_or_default();
+        let most = spent[1..].iter().copied().max().unwrap_or_default();
         assert!(mean > 0 && most < 3 * mean, "{most} against {mean}");
     }
 }
