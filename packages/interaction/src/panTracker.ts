@@ -19,6 +19,19 @@ const resolveAxis = (
   return x >= y ? 'x' : 'y';
 };
 
+export type PanPlace = { x: number; y: number; time: number };
+
+const trackVelocity = (
+  tracker: InertialDragVelocityTracker | undefined,
+  axis: GestureAxis,
+  passed: readonly PanPlace[],
+): number =>
+  passed.reduce(
+    (velocity, place) =>
+      tracker?.add(axis === 'x' ? place.x : place.y, place.time) ?? velocity,
+    0,
+  );
+
 export type CreatePanVelocityTracker = (
   position: number,
   time: number,
@@ -38,8 +51,6 @@ type PanState = {
   lastPosition: number;
   velocityTracker: InertialDragVelocityTracker | undefined;
 };
-
-export type PanPlace = { x: number; y: number; time: number };
 
 export type PanPointer = PanPlace & {
   id: number;
@@ -71,17 +82,6 @@ export type PanTracker = {
   abort: () => boolean;
   pointerId: () => number | undefined;
 };
-
-const trackVelocity = (
-  tracker: InertialDragVelocityTracker | undefined,
-  axis: GestureAxis,
-  passed: readonly PanPlace[],
-): number =>
-  passed.reduce(
-    (velocity, place) =>
-      tracker?.add(axis === 'x' ? place.x : place.y, place.time) ?? velocity,
-    0,
-  );
 
 export const createPanTracker = (
   options: CreatePanTrackerOptions,

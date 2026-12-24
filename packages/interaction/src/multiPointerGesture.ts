@@ -35,7 +35,6 @@ const readModifiers = (event: PointerEvent): GestureModifiers => ({
   metaKey: event.metaKey,
 });
 
-// A page without a secure context has no getCoalescedEvents.
 const readPassedPlaces = (event: PointerEvent): PanPlace[] => {
   const moves = 'getCoalescedEvents' in event ? event.getCoalescedEvents() : [];
   return (moves.length > 0 ? moves : [event]).map((move) => ({

@@ -12,7 +12,11 @@ const letGoAfter = (moves: Move[], releasedAt: number, busy?: Move[]) => {
   const pointer = { id: 1, type: 'touch' as const, y: 0 };
   tracker.start({ ...pointer, x: startX, time: startTime });
   const hear = (heard: Move[]) => {
-    const places = heard.map(([x, time]) => ({ ...pointer, x, time }));
+    const places = heard.map((move) => ({
+      ...pointer,
+      x: move[0],
+      time: move[1],
+    }));
     tracker.update(places[places.length - 1], places);
   };
   for (const move of later) {
