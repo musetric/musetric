@@ -30,6 +30,8 @@ it('previews the voice with the gain its take is written with, 12 dB under its l
     spectrogramPort: new MessageChannel().port1,
     compileStretch: vi.fn(),
     onRecordingPeaksChanged: vi.fn(),
+    onTryWaveChanged: vi.fn(),
+    onTryWaveHidden: vi.fn(),
     onRecordingsChanged: vi.fn(),
     onRecordingContentChanged: vi.fn(),
     onTakeRefused: vi.fn(),

@@ -11,11 +11,6 @@ export type WaveformPart = {
   place?: WaveformSpan;
 };
 
-export type WaveformProcessor = {
-  setColors: (colors: WaveformColors) => void;
-  render: (parts: readonly WaveformPart[], view?: WaveformSpan) => void;
-};
-
 const getSegments = (part: WaveformPart, view: WaveformSpan) => {
   const { wavePeaks, gain, place = wholeSong } = part;
   const count = Math.floor(wavePeaks.length / 2);
@@ -35,6 +30,11 @@ const getSegments = (part: WaveformPart, view: WaveformSpan) => {
     count,
     span: { from, to },
   };
+};
+
+export type WaveformProcessor = {
+  setColors: (colors: WaveformColors) => void;
+  render: (parts: readonly WaveformPart[], view?: WaveformSpan) => void;
 };
 
 export const createWaveformProcessor = (

@@ -45,10 +45,10 @@ const drawPart = (options: DrawPartOptions): void => {
 
   context.fillStyle = color;
   context.beginPath();
-  const points = segments.map(({ min, max }, index) => ({
+  const points = segments.map((segment, index) => ({
     x: getX(first + index + 0.5),
-    top: getY(max),
-    bottom: getY(min),
+    top: getY(segment.max),
+    bottom: getY(segment.min),
   }));
   for (const { x, top } of points) {
     context.lineTo(x, top);
