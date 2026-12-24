@@ -795,8 +795,11 @@ fn takes_a_record_after_the_system_took_the_sound_of_a_take_where_the_output_res
     goes_on(&next);
 }
 
-fn refuse_outputs<const N: usize>() {
+fn refuse_outputs<const N: usize>(studio: &Studio<N>) {
     let stage = &STAGE[N];
+    wait_for("the first clock of the output", || {
+        *held(&studio.page.clock)
+    });
     stage.opening_refused.store(true, SeqCst);
     stage.lose_output_by(TAKEN_OVER);
     wait_for("openings that fail", || {
@@ -805,7 +808,7 @@ fn refuse_outputs<const N: usize>() {
 }
 
 fn listen_while_no_output_opens<const N: usize>(studio: &Studio<N>) -> f64 {
-    refuse_outputs::<N>();
+    refuse_outputs(studio);
     let asked = Rounds::start();
     let heard = studio.listen().expect("the microphone opens");
     let waited = asked.passed();
@@ -828,7 +831,7 @@ fn takes_a_record_whose_microphone_opened_while_no_output_did() {
 fn refuses_a_take_once_the_output_left_the_first_device_its_microphone_met() {
     let studio = Studio::<92>::open();
     studio.mount().expect("the song is mounted");
-    refuse_outputs::<92>();
+    refuse_outputs(&studio);
     let microphone = studio.native.microphone();
     let request = studio.request();
     let listening = thread::spawn(move || microphone.open::<Plug<92>>(request));
