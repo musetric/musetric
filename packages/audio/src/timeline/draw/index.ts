@@ -1,6 +1,10 @@
 import { type TimelineConfig } from '../config.js';
 import { createCanvasCell, type TimelineCanvasState } from './canvas.js';
-import { getTimelineMarkers } from './markers.js';
+import {
+  getTimelineMarkers,
+  getTimelineWindow,
+  timelinePrecision,
+} from './markers.js';
 
 const labelOffset = 4;
 const maxLabelMetricsCacheSize = 4096;
@@ -30,6 +34,25 @@ const formatTime = (timeInSeconds: number) => {
   const seconds = Math.floor(normalizedTime - minutes * 60);
 
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
+};
+
+const describePicture = (
+  config: TimelineConfig,
+  state: TimelineCanvasState,
+  pixelRatio: number,
+) => {
+  const { start, duration } = getTimelineWindow(config);
+  return [
+    Math.round(start / timelinePrecision),
+    duration,
+    config.duration,
+    state.width,
+    state.height,
+    pixelRatio,
+    config.markerColor,
+    config.labelColor,
+    config.font,
+  ].join();
 };
 
 export type TimelineDraw = {
@@ -76,6 +99,12 @@ export const createTimelineDraw = (): TimelineDraw => {
       const canvasState = canvasCell.get(canvas);
       const { context } = canvasState;
       const pixelRatio = window.devicePixelRatio;
+      const picture = describePicture(config, canvasState, pixelRatio);
+      if (picture === canvasState.drawnPicture) {
+        return;
+      }
+
+      canvasState.drawnPicture = picture;
       resizeCanvas(canvas, canvasState, pixelRatio);
 
       const { width, height } = canvasState;

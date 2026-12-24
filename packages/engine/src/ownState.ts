@@ -6,10 +6,9 @@ import {
 import {
   type EngineSession,
   type EngineTake,
-  type PlayerMotion,
   readTransport,
 } from '@musetric/transport';
-import { fullVoicePercent } from './monitoring/headphones.js';
+import { defaultMonitorReverb } from './monitoring/reverb.js';
 import { defaultNotesSpan, defaultSpectrumSpan } from './pitchAxis/spans.js';
 import { type RecordingPiece } from './places/phrases.es.js';
 import { type EngineRangeRepeat, type EngineState } from './state.js';
@@ -17,7 +16,6 @@ import { type EngineRangeRepeat, type EngineState } from './state.js';
 export type EngineOwnState = {
   colors: SpectrogramColors;
   session: EngineSession;
-  motion: PlayerMotion;
   take: EngineTake;
   correctedOutputLatencyFrameCount?: number;
   outputProcessed: boolean;
@@ -96,8 +94,8 @@ export const initialEngineState: EngineStoreState = {
     refused: false,
   },
   monitoring: { status: 'off' },
-  monitorPercent: fullVoicePercent,
-  monitorReverb: 0,
+  monitorPercent: 0,
+  monitorReverb: defaultMonitorReverb,
   sourceGainDb: 0,
   leadSpectrogramGainDb: defaultSpectrogramConfig.lanes.lead.gainDb,
   trackVolumes: {

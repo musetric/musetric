@@ -121,25 +121,25 @@ its worker or worklet.
   the page, or the engine itself, as the native one does on macOS and iOS. There
   the page makes no media session and no silent `<audio>`, which would interrupt
   the engine on iOS. `engine.supports(feature)` answers whether the engine can
-  monitor, choose the output, open a duplex stream or record; of the native
+  choose the output, open a duplex stream or record; of the native
   engines only the one on Windows chooses the output. The frontend asks
   these, never the platform, and reads no object of the browser.
-- **The voice in the headphones**: `engine.monitoring` opens and closes the
-  user's own voice, sets its volume in the mix and the level of its reverb, and
-  keeps `monitoring` of `EngineState` (unavailable with its
+- **The voice in the headphones**: `engine.monitoring` plays the user's own voice at
+  its volume in the mix, `setPercent`, with the kind and percent of its reverb,
+  `setReverb`, which `musetric.monitoring.reverb` keeps. 0 % closes
+  the microphone and anything over it opens it; the volume is 0 % at each start, and
+  `open` brings back the last one over 0 %, which
+  `musetric.monitoring.voicePercent` keeps, 100 % at first
+  ([#2038](https://github.com/musetric/musetric/issues/2038)). A voice lost or refused
+  by anything but the route goes back to 0 %, and one the route refuses keeps its
+  volume and opens by itself with other headphones. The engine keeps `monitoring` of `EngineState` (unavailable with its
   reason, off, opening, heard with its delay, muted or refused with the kind of the
   refusal, lost), `monitorPercent` and `monitorReverb`. Only the
   native engine on Android and iOS monitors ([#1496](https://github.com/musetric/musetric/issues/1496),
-  [#1497](https://github.com/musetric/musetric/issues/1497)); another engine
-  answers `supports('monitoring')` with no, and its `monitoring` says why: the
+  [#1497](https://github.com/musetric/musetric/issues/1497)); in another
+  engine `monitoring` is unavailable and says why: the
   voice needs the Android or iOS app, or the app runs on a computer, where it
   plays no voice ([#1775](https://github.com/musetric/musetric/issues/1775)).
-  There `getLateVoiceMs` tells how late the voice would come at least, once a
-  calibration of the route is kept: what the output reports and what the
-  calibration found beyond it, without the microphone's own delay. It tells
-  nothing up to 60 ms, the limit `MOST_DELAY_MS` sets on a phone, and asks the
-  engine nothing. Over `noticedVoiceDelayMs`, 30 ms, the page says that the voice
-  comes a little late, and under it nothing.
   The page passes the gate of `engine.microphoneAccess` before it opens the voice,
   as before a take, and the engine drops an opening the page
   closed at each step. It numbers each opening and follows only the changes of
@@ -149,37 +149,39 @@ its worker or worklet.
   new correction, once no take or calibration runs. It plays the voice
   at level zero while a calibration runs. It tells the engine the phone that the
   native input prepares, so the voice of a phone's built-in microphone passes the
-  curve of its model, as its take does. Its reverb starts off, for the singer to
-  turn on. `isMonitoring` tells whether the voice is on: opening, heard or muted.
+  curve of its model, as its take does. Its reverb starts as Room at
+  40 %. `isMonitoring` tells whether the voice is on: opening, heard or muted.
   With the voice off, the state is refused by the output's kind as soon as the devices
   are listed, unless that is wired or USB headphones
-  ([#2037](https://github.com/musetric/musetric/issues/2037)), and then `canTryVoice`
-  says no. `canHearVoice` says no after a refusal that an opening measured too, late,
-  untimed or on an unknown output, until another microphone, another output, a
-  calibration or a new try that is heard.
+  ([#2037](https://github.com/musetric/musetric/issues/2037)). `canHearVoice` says no
+  then, and after a refusal that an opening measured, late, untimed or on an unknown
+  output, until another microphone, another output, a calibration or a new try that is
+  heard.
 - **The voice level** (`voiceLevel/`,
-  [#1886](https://github.com/musetric/musetric/issues/1886)) is one gain for each
-  microphone, found once by singing, so the singing keeps its own dynamics:
-  `engine.voiceLevel` keeps `voiceLevel` of `EngineState`, the gain in dB of the
-  microphone the user chose, whether it was set, and `songReachesMicrophone`, a
-  built-in speaker with a built-in microphone, where the step is refused unless
-  the engine can take the song out. `localStorage`
-  `musetric.voiceLevel.byInput` keeps the gain by the input's key; a microphone
-  never set gets 0 dB, or +18 dB when the phone names it its own, where ordinary
-  singing into a phone sets it, and an entry of the earlier step of the
-  headphones, `musetric.monitoring.voiceLevelByInput`, is carried over once as
-  the gain it measured, then removed. `listen` opens the
-  microphone and the measure of the engine, in a worklet of the capture module or
-  on the native engine's messenger; its `sing` marks where the singing begins
-  after the room, and its `finish` answers the gain that puts the sung blocks at
-  -16.5 LUFS, within -20 to +45 dB, beside the gain wanted and how far the voice
-  stood over the room; less than 3 s sung is answered short. The listening's
+  [#1886](https://github.com/musetric/musetric/issues/1886)) brings a voice to
+  the singer of the open song with one gain for a whole take, so the singing
+  keeps its own dynamics. What is kept is the microphone's, not the song's:
+  `localStorage` `musetric.microphone.voiceByInput` holds, by the input's key,
+  how loud the voice comes in where the singer is as loud as in the whole song.
+  `setLead` tells how loud the singer of the open song plays, and the gain of
+  `voiceLevel` in `EngineState` is what lies between the two, within -20 to
+  +45 dB; a song with no singer puts the voice at -16.5 LUFS. A microphone never
+  set gets 0 dB, or +18 dB when the phone names it its own, where ordinary
+  singing into a phone sets it. `songReachesMicrophone` tells of a built-in
+  speaker with a built-in microphone, where the step is refused unless the
+  engine can take the song out. `listen` opens the microphone and the measure of
+  the engine, in a worklet of the capture module or on the native engine's
+  messenger, and takes the row of the singer's loudness along the song; its
+  `sing` marks where the singing begins after the room, and its `finish`
+  compares the loudness of the sung blocks with the singer in the same place, so
+  a quiet verse and a loud chorus give the same answer. It also tells how far
+  the voice stood over the room, and how far it stays off when the gain is at
+  its end; less than 3 s sung is answered short. The listening's
   `keep` keeps the result only for the microphone it measured. The take is written 12 dB under it, with a gain of
   +12 dB kept with each of its pieces, so that a peak louder than usual singing
   stays whole; the preview of a take is written as the take is, the input level
   of the audio settings shows the voice at the level, and the voice in the
-  headphones plays 9 dB over it at 100 %, its volume in the mix, which
-  `musetric.monitoring.voicePercent` keeps, 100 % at first and up to 150 %.
+  headphones plays 9 dB over it at 100 %, its volume in the mix, up to 150 %.
 
 ## The protocol
 
@@ -281,9 +283,10 @@ changes, and the app's from the engine's plugin. A session that cannot read it l
 the state as it is, to be learned at the first use. `engine.microphoneAccess.use()`
 is the one gate every use of the microphone passes, a take, a loop's try, a
 calibration, the voice and the choice of an input: it goes on, asks the system, or
-opens the access box, `microphoneAccessBoxOpen`, which nothing else opens. An
-opening that the system refuses sets the state and opens nothing, and one that
-succeeds sets it to allowed.
+opens the access box, `microphoneAccessBoxOpen`, which nothing else opens. Asking
+also wakes the output, in the same press: the answer may come after the time in which
+WebKit lets a press start the sound. An opening that the system refuses sets the state
+and opens nothing, and one that succeeds sets it to allowed.
 A microphone that the engine loses is told by the bridge's `microphoneLost`, and in a
 browser by the end of its track, which the browser ends when the site's permission is
 taken back or the device leaves. A take whose microphone is lost stops with the song and

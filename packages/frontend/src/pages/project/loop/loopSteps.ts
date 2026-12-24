@@ -27,11 +27,31 @@ const getLineBeside = (
     : subtitle.findIndex((segment) => segment.start >= middle);
 };
 
-const snapToBar = (time: number, downbeats: readonly number[]): number =>
-  downbeats.find((downbeat) => Math.abs(downbeat - time) < barTolerance) ??
-  time;
+const isAtBar =
+  (time: number) =>
+  (downbeat: number): boolean =>
+    Math.abs(downbeat - time) < barTolerance;
 
-const getLengthBeside = (
+const snapToBar = (time: number, downbeats: readonly number[]): number =>
+  downbeats.find(isAtBar(time)) ?? time;
+
+const getBarBeside = (
+  range: EngineRange,
+  edge: PieceEdge,
+  timing: LoopTiming,
+): number | undefined => {
+  const { sampleRate, metronomeDownbeats: downbeats } = timing;
+  const first = downbeats.findIndex(isAtBar(range.fromFrame / sampleRate));
+  const last = downbeats.findIndex(isAtBar(range.toFrame / sampleRate));
+  if (first < 0 || last < 0) {
+    return undefined;
+  }
+  const bars = last - first;
+  const beside = edge === 'from' ? first - bars : last + bars;
+  return beside < 0 ? undefined : downbeats.at(beside);
+};
+
+const getPartBeside = (
   range: EngineRange,
   edge: PieceEdge,
   timing: LoopTiming,
@@ -39,18 +59,21 @@ const getLengthBeside = (
   const { sampleRate, duration, metronomeDownbeats } = timing;
   const length = (range.toFrame - range.fromFrame) / sampleRate;
   const near = (edge === 'from' ? range.fromFrame : range.toFrame) / sampleRate;
-  const far = snapToBar(
-    edge === 'from' ? near - length : near + length,
-    metronomeDownbeats,
-  );
-  const from = Math.max(0, Math.min(near, far));
-  const to = Math.min(duration, Math.max(near, far));
-  return to - from < minLoopSeconds
-    ? undefined
-    : {
-        fromFrame: Math.round(from * sampleRate),
-        toFrame: Math.round(to * sampleRate),
-      };
+  const far = edge === 'from' ? near - length : near + length;
+  const bar =
+    getBarBeside(range, edge, timing) ?? snapToBar(far, metronomeDownbeats);
+
+  const getPart = (end: number): EngineRange | undefined => {
+    const from = Math.max(0, Math.min(near, end));
+    const to = Math.min(duration, Math.max(near, end));
+    const fromFrame = Math.round(from * sampleRate);
+    const toFrame = Math.round(to * sampleRate);
+    return toFrame - fromFrame < minLoopSeconds * sampleRate
+      ? undefined
+      : { fromFrame, toFrame };
+  };
+
+  return getPart(bar) ?? getPart(far);
 };
 
 export const getLoopBeside = (
@@ -60,7 +83,7 @@ export const getLoopBeside = (
   timing: LoopTiming,
 ): EngineRange | undefined => {
   if (subtitle.length === 0) {
-    return getLengthBeside(range, edge, timing);
+    return getPartBeside(range, edge, timing);
   }
   const line = getLineBeside(subtitle, range, edge, timing.sampleRate);
   return line >= 0 && line < subtitle.length

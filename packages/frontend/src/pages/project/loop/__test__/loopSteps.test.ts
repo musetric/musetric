@@ -75,5 +75,19 @@ describe('a step of the loop', () => {
     expect(getLoopBeside([], start, 'from', timing)).toBeUndefined();
     const end = toRange(32, 38);
     expect(getLoopBeside([], end, 'to', timing)).toEqual(toRange(38, 40));
+    expect(getLoopBeside([], toRange(9.1, 10.1), 'to', timing)).toBeDefined();
+  });
+
+  it('moves by its own bars where they differ in length, on and back', () => {
+    const uneven = { ...timing, metronomeDownbeats: [1, 4, 6, 10, 13, 18, 20] };
+    const first = toRange(1, 6);
+    const second = toRange(6, 13);
+    const third = toRange(13, 20);
+    expect(getLoopBeside([], first, 'to', uneven)).toEqual(second);
+    expect(getLoopBeside([], second, 'to', uneven)).toEqual(third);
+    expect(getLoopBeside([], third, 'from', uneven)).toEqual(second);
+    expect(getLoopBeside([], second, 'from', uneven)).toEqual(first);
+    expect(getLoopBeside([], third, 'to', uneven)).toEqual(toRange(20, 27));
+    expect(getLoopBeside([], first, 'from', uneven)).toEqual(toRange(0, 1));
   });
 });

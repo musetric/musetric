@@ -1,4 +1,5 @@
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
+import { tryWakeOutput } from '../player/outputWake.js';
 import {
   type EngineAudioSession,
   type EngineMicrophone,
@@ -11,6 +12,10 @@ export const keepOutputWhileListening = (
   const releases = new Map<EngineMicrophone, () => void>();
   return {
     ...session,
+    askMicrophoneAccess: async (request) => {
+      void tryWakeOutput(outputClock);
+      return session.askMicrophoneAccess(request);
+    },
     openMicrophone: async (request) => {
       const release = outputClock.keepRunning();
       try {

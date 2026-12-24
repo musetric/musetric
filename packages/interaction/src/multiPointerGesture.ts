@@ -1,6 +1,8 @@
 import {
   createPanTracker,
   type CreatePanVelocityTracker,
+  type PanPlace,
+  type PanPointer,
   type PanTracker,
 } from './panTracker.js';
 import {
@@ -32,6 +34,15 @@ const readModifiers = (event: PointerEvent): GestureModifiers => ({
   ctrlKey: event.ctrlKey,
   metaKey: event.metaKey,
 });
+
+const readPassedPlaces = (event: PointerEvent): PanPlace[] => {
+  const moves = 'getCoalescedEvents' in event ? event.getCoalescedEvents() : [];
+  return (moves.length > 0 ? moves : [event]).map((move) => ({
+    x: move.clientX,
+    y: move.clientY,
+    time: move.timeStamp,
+  }));
+};
 
 export type GestureAxis = 'x' | 'y';
 
@@ -120,13 +131,6 @@ export type MultiPointerGesture = {
   dispose: () => void;
 };
 
-type Pointer = {
-  id: number;
-  type: PointerInputType;
-  x: number;
-  y: number;
-};
-
 export const createMultiPointerGesture = (
   options: MultiPointerGestureOptions,
 ): MultiPointerGesture => {
@@ -147,7 +151,7 @@ export const createMultiPointerGesture = (
 
   const initialTouchAction = element.style.touchAction;
   const initialUserSelect = element.style.userSelect;
-  const pointers = new Map<number, Pointer>();
+  const pointers = new Map<number, PanPointer>();
   const panTracker: PanTracker = createPanTracker({
     createVelocityTracker,
   });
@@ -162,16 +166,15 @@ export const createMultiPointerGesture = (
     }
   };
 
-  const endPan = (): void => {
-    const endInfo = panTracker.end();
+  const endPan = (time: number): void => {
+    const endInfo = panTracker.end(time);
     if (endInfo) {
       onPanEnd({ axis: endInfo.axis, velocity: endInfo.velocity });
     }
   };
 
   const abortPan = (): void => {
-    const endInfo = panTracker.end();
-    if (endInfo) {
+    if (panTracker.abort()) {
       onPanAbort();
     }
   };
@@ -188,11 +191,12 @@ export const createMultiPointerGesture = (
     if (!isPrimaryPointerButton(event)) return;
     if (isControlPress(element, event)) return;
 
-    const pointer: Pointer = {
+    const pointer: PanPointer = {
       id: event.pointerId,
       type: event.pointerType,
       x: event.clientX,
       y: event.clientY,
+      time: event.timeStamp,
     };
     pointers.set(event.pointerId, pointer);
 
@@ -206,7 +210,7 @@ export const createMultiPointerGesture = (
       return;
     }
     if (list.length === 2) {
-      endPan();
+      endPan(event.timeStamp);
       pinchTracker.start(list[0], list[1]);
     }
   };
@@ -217,6 +221,7 @@ export const createMultiPointerGesture = (
     event.stopPropagation();
     pointer.x = event.clientX;
     pointer.y = event.clientY;
+    pointer.time = event.timeStamp;
 
     if (pinchTracker.matches(event.pointerId)) {
       const aId = pinchTracker.pointerA();
@@ -242,7 +247,7 @@ export const createMultiPointerGesture = (
     }
 
     if (event.pointerId !== panTracker.pointerId()) return;
-    const update = panTracker.update(pointer);
+    const update = panTracker.update(pointer, readPassedPlaces(event));
     if (!update) return;
 
     if (update.justLockedAxis) {
@@ -280,7 +285,7 @@ export const createMultiPointerGesture = (
     }
 
     if (event.pointerId === panTracker.pointerId()) {
-      endPan();
+      endPan(event.timeStamp);
       event.preventDefault();
     }
   };

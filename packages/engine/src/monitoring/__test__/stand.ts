@@ -22,8 +22,11 @@ type Plugged = {
   inputId?: string;
 };
 
-export const openStand = () => {
+export const openStand = (keptPercent?: string) => {
   const storage = new Map<string, string>();
+  if (keptPercent !== undefined) {
+    storage.set('musetric.monitoring.voicePercent', keptPercent);
+  }
   vi.stubGlobal('localStorage', {
     getItem: storage.get.bind(storage),
     setItem: storage.set.bind(storage),
@@ -50,8 +53,8 @@ export const openStand = () => {
       calls.push(`level ${level}`);
       return Promise.resolve();
     },
-    setMonitorReverb: async (level) => {
-      calls.push(`reverb ${level}`);
+    setMonitorReverb: async (reverb) => {
+      calls.push(`reverb ${reverb.kind} ${reverb.percent}`);
       return Promise.resolve();
     },
     listenMonitoring: (listener) => {

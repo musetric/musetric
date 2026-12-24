@@ -18,6 +18,8 @@ vi.mock('../silentTrack.js', () => ({
 type State = {
   frameCount: number;
   frozen: boolean;
+  motion: 'stopped' | 'rolling';
+  microphonePreparing: boolean;
   outputStanding: boolean;
   outputRunning: boolean;
   statuses: { realtime: 'success' };
@@ -34,6 +36,8 @@ const setup = () => {
   let state: State = {
     frameCount: 480000,
     frozen: false,
+    motion: 'stopped',
+    microphonePreparing: false,
     outputStanding: false,
     outputRunning: true,
     statuses: { realtime: 'success' },
@@ -257,5 +261,83 @@ describe('the media card during an output stand', () => {
     } finally {
       clear();
     }
+  });
+});
+
+describe('the media card while Record waits for the microphone', () => {
+  const arming = { ...playing, recording: true };
+  const taking = { ...arming, busy: false };
+  const standsAt1000 = expect.objectContaining({
+    positionMs: 1000,
+    playing: true,
+    stalled: true,
+  });
+
+  const tell = () => {
+    const page = new EventTarget();
+    vi.stubGlobal('window', page);
+    const s = setup();
+    const update = vi.fn();
+    const clear = subscribeMediaSession(
+      { update, clear: () => undefined },
+      'test',
+      undefined,
+    );
+    return { ...s, page, update, clear };
+  };
+
+  it('stands until the song starts, and is told so at that moment', () => {
+    const s = tell();
+    s.move(48_000);
+    s.change({ transport: arming });
+    s.change({ microphonePreparing: true });
+    s.change({ microphonePreparing: false });
+    for (const [state] of s.update.mock.calls) {
+      expect(state).toEqual(standsAt1000);
+    }
+    expect(s.update).toHaveBeenCalled();
+    s.update.mockClear();
+    s.change({ motion: 'rolling' });
+    expect(s.update).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        positionMs: 1000,
+        playing: true,
+        stalled: false,
+      }),
+    );
+    s.change({ transport: taking });
+    s.clear();
+  });
+
+  it('stays where the song stands when its pause takes Record back', () => {
+    const s = tell();
+    s.move(48_000);
+    s.change({ transport: arming });
+    s.change({ microphonePreparing: true });
+    expect(s.update).toHaveBeenLastCalledWith(standsAt1000);
+    s.page.dispatchEvent(
+      new CustomEvent('musetric:media', { detail: { action: 'pause' } }),
+    );
+    expect(s.stop).toHaveBeenCalledOnce();
+    s.change({ transport: stopped });
+    s.change({ microphonePreparing: false });
+    expect(s.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        positionMs: 1000,
+        playing: false,
+        stalled: false,
+      }),
+    );
+    s.clear();
+  });
+
+  it('runs on when Record is pressed in a song that plays', () => {
+    const s = tell();
+    s.change({ transport: playing, motion: 'rolling' });
+    s.change({ transport: arming, microphonePreparing: true });
+    expect(s.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ playing: true, stalled: false }),
+    );
+    s.clear();
   });
 });

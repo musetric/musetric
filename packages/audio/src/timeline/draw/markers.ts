@@ -1,6 +1,6 @@
 import { type TimelineConfig } from '../config.js';
 
-const timelinePrecision = 0.000_001;
+export const timelinePrecision = 0.000_001;
 const markerDivisionCount = 4;
 const targetLabelWidth = 96;
 const secondSteps = [
@@ -21,7 +21,7 @@ type TimelineWindow = {
   duration: number;
 };
 
-const getTimelineWindow = (config: TimelineConfig): TimelineWindow => {
+export const getTimelineWindow = (config: TimelineConfig): TimelineWindow => {
   const currentTime = getCurrentTime(config);
   const start = currentTime - config.visibleTime * config.playheadRatio;
 

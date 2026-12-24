@@ -25,18 +25,18 @@ const NEAR: f64 = 4_800.0;
 const FRAMES: usize = 9_600;
 
 #[derive(Default)]
-struct Told {
+pub(crate) struct Told {
     shown: AtomicUsize,
     end: Mutex<Option<(Option<LoopTry>, TakeReport)>>,
 }
 
 impl Told {
-    fn end(&self) -> (Option<LoopTry>, TakeReport) {
+    pub(crate) fn end(&self) -> (Option<LoopTry>, TakeReport) {
         wait_for("the end of the try", || held(&self.end).clone())
     }
 }
 
-struct Shown(Arc<Told>);
+pub(crate) struct Shown(pub(crate) Arc<Told>);
 
 impl LoopTryPage for Shown {
     fn show(&self, _: u32, _: u32, samples: &[f32]) {
@@ -66,7 +66,7 @@ fn sing<const N: usize>(from: f64) -> Session<N> {
     let told = Arc::new(Told::default());
     let page = Box::new(Shown(Arc::clone(&told)));
     let store = tries.record("first".to_owned(), page);
-    let started = studio.sing(latency_frames, 1.0, store);
+    let started = studio.sing(latency_frames, [0.0, 1.0], store);
     started.expect("the try starts");
     Session {
         studio,
@@ -125,6 +125,8 @@ fn holds_a_whole_pass_of_the_loop_and_plays_it() {
             transpose: 0,
             octave: 0,
             gain_db: 0.0,
+            correction_db: 0.0,
+            take: 0,
             track: STEM_COUNT,
             frame_count: FRAMES,
         },
@@ -167,6 +169,8 @@ fn plays_a_take_whose_track_comes_after_a_gap() {
             transpose: 0,
             octave: 0,
             gain_db: 0.0,
+            correction_db: 0.0,
+            take: 0,
             track,
             frame_count: FRAMES,
         },
