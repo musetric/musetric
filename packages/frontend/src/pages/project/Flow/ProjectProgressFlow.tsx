@@ -4,7 +4,7 @@ import { type api } from '@musetric/api';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ProcessingPause } from '../../processing/ProcessingPause.js';
-import { doneCount, stepOrder } from '../../processing/queue.js';
+import { doneCount, songState, stepOrder } from '../../processing/queue.js';
 import { stepTitles } from '../../processing/stepTitles.js';
 import { ProjectHomeButton } from '../buttons/ProjectHomeButton.js';
 import { ProjectLayout } from '../ProjectPageLayout.js';
@@ -29,7 +29,9 @@ export const ProjectProgressFlow: FC<ProjectProgressFlowProps> = (props) => {
             {project.name}
           </Typography>
           <Stack direction='row' sx={{ alignItems: 'center', gap: 1 }}>
-            <FlowPause projectId={project.id} paused={project.paused} />
+            {songState(project) !== 'failed' && (
+              <FlowPause projectId={project.id} paused={project.paused} />
+            )}
             <ProcessingPause />
           </Stack>
         </>
