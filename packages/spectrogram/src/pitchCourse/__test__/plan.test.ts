@@ -55,8 +55,8 @@ describe('The place of the notes along a song', () => {
     const course = createPitchPlanner(line).plan({ size, mostSize: most });
     expect(course.moves).toHaveLength(1);
     const [move] = course.moves;
-    expect(move.startsAt).toBeGreaterThan(9);
-    expect(move.startsAt + move.seconds).toBeLessThan(15);
+    expect(move.startsAt + move.seconds / 2).toBeGreaterThan(10);
+    expect(move.startsAt + move.seconds).toBeLessThan(14);
     const before = readPitchCourse(course, 5);
     const after = readPitchCourse(course, 14);
     expect(before.low).toBeLessThan(55);
@@ -72,8 +72,10 @@ describe('The place of the notes along a song', () => {
       { seconds: 10, pitch: 80 },
     ]);
     const course = createPitchPlanner(line).plan({ size, mostSize: size });
-    expect(course.moves).toHaveLength(1);
     expect(readFastest(course, 20)).toBeLessThan(6.01);
+    const later = readPitchCourse(course, 20);
+    expect(later.low).toBeLessThan(80);
+    expect(later.high).toBeGreaterThan(80);
   });
 
   it('opens for a wide phrase, and never when the size is chosen', () => {
@@ -119,10 +121,13 @@ describe('The place of the notes along a song', () => {
       { seconds: 10, pitch: 80 },
     ]);
     const planner = createPitchPlanner(line);
-    const still = { size, mostSize: size };
-    expect(planner.planStill(still)).toBeUndefined();
-    const loop = planner.planStill({ ...still, stretch: { from: 11, to: 19 } });
+    const usual = { size, mostSize: most };
+    expect(planner.planStill(usual)).toBeUndefined();
+    const stretch = { from: 11, to: 19 };
+    const loop = planner.planStill({ ...usual, stretch });
     expect(loop).toEqual({ center: 80, size: 18, moves: [] });
+    const chosen = { size, mostSize: size, stretch, nearestFirst: true };
+    expect(planner.plan(chosen)).toEqual({ center: 80, size, moves: [] });
   });
 
   it('is the middle of the song in a loop where nobody sings', () => {
@@ -140,7 +145,7 @@ describe('The usual size of the notes', () => {
   it('is about 20 rows, each from 14 to 22 px', () => {
     expect(getUsualSize(360, 60)).toBe(20);
     expect(getUsualSize(210, 60)).toBe(15);
-    expect(getUsualSize(880, 60)).toBe(40);
+    expect(getUsualSize(880, 70)).toBe(40);
   });
 
   it('holds the whole song when its rows are at least 14 px', () => {

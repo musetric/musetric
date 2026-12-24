@@ -1,6 +1,7 @@
 import { assertDefined, defaultSampleRate } from '@musetric/utils';
 import { createAudioContext } from './audioOutput/audioContext.js';
 import { createOutputHalt } from './audioOutput/outputHalt.js';
+import { followOutputLatency } from './audioOutput/outputLatency.js';
 import { createOutputSwitch } from './audioOutput/outputSwitch.js';
 import {
   createEngineMicrophoneAccess,
@@ -24,6 +25,7 @@ import {
   type MonitoringBridge,
   type MonitoringMeasure,
 } from './monitoring/protocol.js';
+import { type MonitoringUnavailable } from './monitoring/voiceState.js';
 import { nativeEngineChosen } from './native/bridge.js';
 import { createNativeEngineParts } from './native/nativeEngine.js';
 import { type EngineStoreState, initialEngineState } from './ownState.js';
@@ -52,7 +54,6 @@ import {
   getActiveRecording,
   getOutputDeviceId,
   isRecording,
-  type MonitoringUnavailable,
 } from './state.js';
 import { createEngineView, type EngineView } from './view.js';
 import {
@@ -155,7 +156,6 @@ export const createEngine = (): Engine => {
   const outputSwitch = createOutputSwitch();
   const audioOutput = parts.createAudioOutput(audioSession, outputSwitch);
   const features: Record<EngineFeature, boolean> = {
-    monitoring: typeof parts.monitoring !== 'string',
     outputChoice: audioOutput.supportsDeviceSelection,
     duplex: false,
     recording: !native || systemSession.prepareNativeInput !== undefined,
@@ -222,6 +222,8 @@ export const createEngine = (): Engine => {
       audio: whenRecording(features.recording, () =>
         parts.createVoiceLevel(audioOutput),
       ),
+      sampleRate,
+      readPosition: () => ref.position.read(),
     }),
     calibration: createEngineCalibration({
       engine: parts.kind,
@@ -270,7 +272,7 @@ export const createEngine = (): Engine => {
           if (reason === 'microphone') {
             void ref.player.stop();
           } else {
-            void ref.player.stopRecording();
+            void ref.player.finishRecording();
           }
         },
         onRunMoved: (run, shift) => {
@@ -280,8 +282,7 @@ export const createEngine = (): Engine => {
           void ref.player.stop();
         },
         onUnmounted: () => {
-          ref.player.setRange(undefined);
-          void ref.player.recover();
+          void ref.player.leaveSong();
         },
       }),
       audioSession,
@@ -364,26 +365,13 @@ export const createEngine = (): Engine => {
     },
   });
 
-  outputClock.subscribe((reading) => {
-    const frameCount = Math.round(reading.renderAhead * sampleRate);
-    const reportedFrameCount =
-      reading.reportedLatency === undefined
-        ? undefined
-        : Math.round(reading.reportedLatency * sampleRate);
-    const processed = reading.processed ?? false;
-    const current = store.get();
-    if (
-      frameCount !== current.outputLatencyFrameCount ||
-      reportedFrameCount !== current.reportedOutputLatencyFrameCount ||
-      processed !== current.outputProcessed
-    ) {
-      store.update((state) => {
-        state.outputLatencyFrameCount = frameCount;
-        state.reportedOutputLatencyFrameCount = reportedFrameCount;
-        state.outputProcessed = processed;
-      });
+  followOutputLatency({
+    store,
+    outputClock,
+    sampleRate,
+    onChanged: () => {
       ref.player.sendLatency();
-    }
+    },
   });
 
   if (measure) {

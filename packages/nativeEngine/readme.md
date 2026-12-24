@@ -114,7 +114,7 @@ the capture's, so the take reads what it read without it:
 - A run of another rate than 48 kHz is refused until a run of 48 kHz comes, and
   samples no microphone gives are silent. `control.set_monitor_level` sets its level,
   reached over one call; a failed engine plays it at zero. `control.set_monitor_reverb`
-  takes a `reverb::Level` of dsp and adds the reverb of
+  takes a `reverb::Choice` of dsp, a kind and a level, and adds that reverb of
   [#1496](https://github.com/musetric/musetric/issues/1496) to the voice before its
   level, reached over one call, or over its first 1024 frames in a longer one, since
   the reverb runs in pieces of 1024 frames: dry by default and at 0, kept when it
@@ -602,7 +602,9 @@ output the stream of power saving is closed before it starts, and the next
 attempt opens.
 A stream starts with at least 6 ms of buffer, at least two bursts: the Galaxy S24
 Ultra wakes its audio thread up to 5.5 ms late now and then, which the two
-bursts of 2 ms of its MMAP stream did not cover.
+bursts of 2 ms of its MMAP stream did not cover. On the OnePlus 9RT the two
+bursts, 8 ms, are the least: at 6 ms and at 4 ms its output underran within three
+minutes.
 A position timed before the stream started counts as none: after a silence the
 OnePlus 9RT first answers a new stream with the last time of the output from
 before its standby, seconds old.
@@ -891,11 +893,21 @@ any other failure with its reason, so that the page can say each in its own word
   of AAudio started before the output runs, or not read for 80 ms, runs over and
   stays its whole buffer behind. After 150 ms, an input behind by more than a call of
   the output and 4 of its bursts is closed and opened again, up to 3 times.
+- The fast input of the OnePlus 9RT gives no timestamps, so what it needs is known
+  from measurements on that phone (`UNTIMED_INPUTS` of `input.rs`): an age of 120
+  frames, the 1 ms after which a sound can be read and half of its burst of 3 ms, and
+  a cushion of two bursts, since with one the voice broke off 4 times in 9 minutes and
+  with two not once. The same input of another phone without timestamps is closed and a
+  timed one opened in its place, since its age is unknown: with another preset it was
+  60 ms on the same 9RT.
 - Its number is the input's delay by its timestamps, the cushion, the output's
   delay by its position and `request.output_correction_frames`, the part of the
   output a calibration of the route measured beyond its position: a USB headset
-  holds more than its position shows. A route with no calibration has none, and
-  its number is then a floor. A voice later than `request.most_frames`, or one whose
+  holds more than its position shows. A route with no calibration takes
+  `Granted::untold_frames` in its place, what calibrations found on that kind of
+  path, so the number does not say too little: 10 ms on an MMAP output (the Galaxy
+  S24 Ultra in USB headphones), 16 ms on a legacy one (the speaker of the OnePlus
+  9RT), 0 on an iPhone, whose session counts it all. A voice later than `request.most_frames`, or one whose
   delay is unknown, is refused, and its input closed: the voice is heard only once
   its delay passed.
 
@@ -923,8 +935,8 @@ Then it follows the voice every 20 ms:
 - `set_level` takes a level from 0 to 4096 (+72 dB) and refuses any other, since the
   level is the take's gain, up to +45 dB, raised by 9 dB and by the volume in the
   mix, up to 1.5 times,
-  `set_reverb` the level of the reverb, from 0 to 1, and `close` takes the monitor
-  back and closes its input. An output that rests stays open while monitoring runs,
+  `set_reverb` the kind of the reverb and its level, from 0 to 1, and `close` takes
+  the monitor back and closes its input. An output that rests stays open while monitoring runs,
   except while the voice waits muted by its route and `request.current`, the kind of
   the output the system plays to now, read with no output open, is not headphones:
   then it rests as with no monitoring. The monitor reads that kind every 100 ms, and
@@ -1003,7 +1015,8 @@ any other as another kind.
   while they fit under full scale, and with the song under full scale at the voice's
   own level against it when they do not, plays and measures a phone's built-in microphone through the
   curve of its take, the very samples of a quiet take that its dynamics leave alone,
-  rings on after the voice at a reverb of 1, and not at 0,
+  rings on after the voice at a reverb of 1, and not at 0, in each kind, changes
+  the kind under the voice without a click,
   silent and drained at a call too long for its ring, drops what
   a faster microphone heaps up, at once past 50 ms and after a stall, fades over the
   gaps of a slower one, over a break, a change of its level and its removal,

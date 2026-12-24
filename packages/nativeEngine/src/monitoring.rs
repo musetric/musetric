@@ -14,9 +14,10 @@ use std::{
 #[cfg(feature = "measure")]
 mod stall;
 
+pub use musetric_dsp::reverb::Kind as ReverbKind;
 use musetric_dsp::{
     feedback::{self, Coupling, Echo, Evidence, MOST_DELAY_FRAMES, Probe, Verdict},
-    reverb::{self, Level},
+    reverb::{Choice, Level},
 };
 
 use crate::{
@@ -49,6 +50,7 @@ const MOST_EVIDENCE_AGE: Duration = Duration::from_secs(60);
 const PROBE_PATIENCE: Duration = Duration::from_secs(3);
 const PROBE_TRIES: usize = 3;
 const REOPENINGS_WINDOW: Duration = Duration::from_secs(60);
+const CUSHION_BURSTS: usize = 1;
 const POISONED: &str = "the native engine's state is poisoned";
 const CLOSED: &str = "monitoring was closed while it opened";
 const BROKEN: &str = "the thread of monitoring failed";
@@ -250,14 +252,14 @@ struct Simulated {
 
 struct Asked {
     level: AtomicU32,
-    reverb: AtomicU32,
+    wet: AtomicU32,
 }
 
 impl Asked {
     fn new() -> Self {
         Self {
             level: AtomicU32::new(1.0_f32.to_bits()),
-            reverb: AtomicU32::new(0.0_f32.to_bits()),
+            wet: AtomicU32::new(0.0_f32.to_bits()),
         }
     }
 
@@ -266,7 +268,7 @@ impl Asked {
     }
 
     fn rise(&self) -> f32 {
-        1.0 + f32::from_bits(self.reverb.load(Ordering::Acquire)) * reverb::LOUDEST_WET
+        1.0 + f32::from_bits(self.wet.load(Ordering::Acquire))
     }
 
     fn reach(&self) -> f32 {
@@ -362,13 +364,17 @@ impl Monitoring {
         Ok(())
     }
 
-    pub fn set_reverb(&self, level: f32) -> Result<(), String> {
-        let reverb = Level::new(level).map_err(|error| error.to_string())?;
+    pub fn set_reverb(&self, kind: ReverbKind, level: f32) -> Result<(), String> {
+        let reverb = Choice {
+            kind,
+            level: Level::new(level).map_err(|error| error.to_string())?,
+        };
         let mut data = self.data.lock().map_err(|_| POISONED)?;
         data.control
             .set_monitor_reverb(reverb)
             .map_err(|refused| refused.to_string())?;
-        self.asked.reverb.store(level.to_bits(), Ordering::Release);
+        let wet = level * kind.loudest_wet();
+        self.asked.wet.store(wet.to_bits(), Ordering::Release);
         Ok(())
     }
 
@@ -394,6 +400,7 @@ struct Voice<F> {
     failure: Failure,
     watch: MonitorWatch,
     cushion_frames: usize,
+    untimed_age_frames: Option<f64>,
     #[cfg(feature = "measure")]
     stall: stall::Stall,
 }
@@ -402,6 +409,15 @@ impl<F: FastInput> Voice<F> {
     fn is_behind(&self, call_frames: i64) -> bool {
         let bursts = BEHIND_BURSTS * i64::from(self.input.granted().burst_frames);
         self.behind_frames() > call_frames + bursts
+    }
+
+    fn is_flowing(&self) -> bool {
+        self.watch.counts().played_frames > 0
+    }
+
+    fn latency_frames(&self) -> Option<f64> {
+        let known = self.untimed_age_frames.filter(|_| self.is_flowing());
+        self.input.latency_frames().or(known)
     }
 
     #[cfg(not(feature = "measure"))]
@@ -791,7 +807,7 @@ impl MonitorThread {
     fn begin<F: FastInput>(&self, ask: &Ask, started: &Started) -> Result<Began<F>, Refusal> {
         let kind = route_of(ask, started)?;
         let mut voice = self.open_timed::<F>(ask).map_err(Refusal::Failed)?;
-        let latency_frames = match self.latency_of(&voice, ask) {
+        let latency_frames = match self.latency_of(&voice, ask, started) {
             Ok(found) => found,
             Err(reason) => {
                 self.take_back(voice);
@@ -979,7 +995,7 @@ impl MonitorThread {
 
     fn open_timed<F: FastInput>(&self, ask: &Ask) -> Result<Voice<F>, String> {
         let fast = self.open_settled::<F>(ask, InputMode::LowLatency)?;
-        if fast.input.latency_frames().is_some() {
+        if fast.latency_frames().is_some() {
             return Ok(fast);
         }
         self.take_back(fast);
@@ -1018,8 +1034,7 @@ impl MonitorThread {
             if began.elapsed() >= SETTLE {
                 return Ok(ahead);
             }
-            let flowing = voice.watch.counts().played_frames > 0;
-            if ahead && flowing && voice.input.latency_frames().is_some() {
+            if ahead && voice.is_flowing() && voice.latency_frames().is_some() {
                 return Ok(true);
             }
             self.wait(SETTLE_POLL)?;
@@ -1036,10 +1051,15 @@ impl MonitorThread {
                 granted.sample_rate
             ));
         }
-        let cushion_frames = usize::try_from(granted.burst_frames)
+        let phone = ask.phone.as_ref();
+        let untimed = phone
+            .filter(|_| mode == InputMode::LowLatency)
+            .and_then(|known| known.untimed_input_of(granted));
+        let burst = usize::try_from(granted.burst_frames)
             .ok()
             .filter(|frames| *frames > 0)
             .ok_or_else(|| format!("{} gives a burst of {}", granted.path, granted.burst_frames))?;
+        let cushion_frames = burst * untimed.map_or(CUSHION_BURSTS, |known| known.cushion_bursts);
         let boxed: Box<dyn Reader> = Box::new(opened);
         #[cfg(feature = "measure")]
         let (reader, stall) = stall::stalled(boxed);
@@ -1050,7 +1070,7 @@ impl MonitorThread {
             run: Run::first(granted.sample_rate),
             cushion_frames,
             gate: Some(Arc::clone(&self.gate)),
-            curve: ask.phone.as_ref().and_then(|phone| phone.curve_of(granted)),
+            curve: phone.and_then(|known| known.curve_of(granted)),
         })
         .map_err(|error| error.to_string())?;
         let mut data = self.data.lock().map_err(|_| POISONED)?;
@@ -1064,6 +1084,7 @@ impl MonitorThread {
             failure,
             watch,
             cushion_frames,
+            untimed_age_frames: untimed.map(|known| known.age_frames),
             #[cfg(feature = "measure")]
             stall,
         })
@@ -1073,10 +1094,18 @@ impl MonitorThread {
         clippy::cast_precision_loss,
         reason = "a cushion is a few bursts, far below the f64 mantissa"
     )]
-    fn latency_of<F: FastInput>(&self, voice: &Voice<F>, ask: &Ask) -> Result<f64, Refusal> {
-        let input = voice.input.latency_frames().ok_or(Refusal::Untimed)?;
+    fn latency_of<F: FastInput>(
+        &self,
+        voice: &Voice<F>,
+        ask: &Ask,
+        started: &Started,
+    ) -> Result<f64, Refusal> {
+        let input = voice.latency_frames().ok_or(Refusal::Untimed)?;
         let clock = self.clock().ok_or(Refusal::Untimed)?;
-        let output = output_frames(&clock) + ask.output_correction_frames.unwrap_or(0.0);
+        let beyond = ask
+            .output_correction_frames
+            .unwrap_or_else(|| f64::from(started.granted.untold_frames));
+        let output = output_frames(&clock) + beyond;
         let found = input + voice.cushion_frames as f64 + output;
         if found > ask.most_frames {
             return Err(Refusal::Late {
@@ -1240,7 +1269,7 @@ impl MonitorThread {
             if let Some(probed) = &followed.probed {
                 self.loop_of(probed)?;
             }
-            self.latency_of(voice, ask)
+            self.latency_of(voice, ask, &now)
         });
         followed.heard = verdict.is_ok();
         match verdict {

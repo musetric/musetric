@@ -17,13 +17,16 @@ import {
 import { takeHeadroomDb, writtenGainOf } from '../voiceLevel/level.js';
 import { type AudioThreadInput, type ConnectedMicrophone } from './input.js';
 import { settleLoopTry } from './loopTry.js';
-import { wakeOutput } from './outputWake.js';
 import { type EnginePlayback } from './playback.js';
 import { type EnginePosition } from './position.js';
 import { watchTakePreparation } from './preparation.js';
 import { playPressed, type Press } from './pressPlay.js';
 import { type EngineSeeks } from './seeks.js';
-import { openTakeMicrophone } from './takeMicrophone.js';
+import {
+  closeTakeMicrophone,
+  isStopRequested,
+  prepareTakeMicrophone,
+} from './takeMicrophone.js';
 import { getCountedPass, type TakePass } from './takePass.js';
 import { tellUnrecordedTake } from './unrecordedTake.js';
 
@@ -81,8 +84,6 @@ export const createEngineRecorder = (
   const { getEnginePlayback, seeks } = options;
   let currentSession: RecordingSession | undefined = undefined;
 
-  const isStopRequested = (session: RecordingSession) => session.stopRequested;
-
   const requestStop = (session: RecordingSession) => {
     session.stopRequested = true;
     session.stopped.resolve();
@@ -108,10 +109,7 @@ export const createEngineRecorder = (
     session.unsubscribeRecordingGain = undefined;
     session.unsubscribePlayback?.();
     session.unsubscribePlayback = undefined;
-    if (session.microphone) {
-      audioSession.closeMicrophone(session.microphone);
-      session.microphone = undefined;
-    }
+    closeTakeMicrophone(audioSession, session);
   };
 
   const finishTake = async (session: RecordingSession) => {
@@ -200,7 +198,9 @@ export const createEngineRecorder = (
   const finishIfUnplayed = async (session: RecordingSession) => {
     if (!getEnginePlayback().readPlaying()) {
       await finishTake(session);
-      tellUnrecordedTake(store, 'stopped');
+      if (!isStopRequested(session)) {
+        tellUnrecordedTake(store, 'stopped');
+      }
       await settleTry(session);
       session.started = false;
     }
@@ -214,22 +214,16 @@ export const createEngineRecorder = (
       }
     });
     try {
-      if (!(await wakeOutput(store, outputClock)) || isStopRequested(session)) {
-        return;
-      }
-
-      const opened = await openTakeMicrophone(store, audioSession, session);
-      if (!opened || isStopRequested(session)) {
+      const opened = await prepareTakeMicrophone({
+        store,
+        audioSession,
+        outputClock,
+        holder: session,
+      });
+      if (!opened) {
         return;
       }
       const { microphone, devices } = opened;
-
-      await Promise.race([microphone.whenSettled?.(), session.stopped.promise]);
-      await outputClock.whenSettled();
-      await microphone.whenInputLatencyMeasured();
-      if (isStopRequested(session)) {
-        return;
-      }
       applyInputLatencyEstimate(store, {
         sampleRate: options.sampleRate,
         microphone,
@@ -321,6 +315,14 @@ export const createEngineRecorder = (
     started: false,
   });
 
+  const endCurrentTake = async (keepPlaying: boolean) => {
+    if (currentSession) {
+      await requestSessionStop(currentSession, keepPlaying);
+    } else {
+      options.endTake();
+    }
+  };
+
   const ref: EngineRecorder = {
     isCurrentTake: (takeId) => currentSession?.takeId === takeId,
     isCounting: () =>
@@ -352,34 +354,18 @@ export const createEngineRecorder = (
       return session.started;
     },
     cancel: () => {
-      if (!currentSession || currentSession.started) {
+      if (!currentSession) {
         return;
       }
       requestStop(currentSession);
-      if (currentSession.pass) {
+      if (currentSession.pass && !currentSession.started) {
         store.update((state) => {
           state.loopTryPhase = undefined;
         });
       }
     },
-    stop: async () => {
-      const session = currentSession;
-      if (!session) {
-        options.endTake();
-        return;
-      }
-
-      await requestSessionStop(session, false);
-    },
-    finish: async () => {
-      const session = currentSession;
-      if (!session) {
-        options.endTake();
-        return;
-      }
-
-      await requestSessionStop(session, true);
-    },
+    stop: async () => endCurrentTake(false),
+    finish: async () => endCurrentTake(true),
     handlePassStarted: () => {
       if (currentSession?.pass) {
         store.update((state) => {

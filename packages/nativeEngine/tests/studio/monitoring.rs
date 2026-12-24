@@ -8,23 +8,25 @@ use std::{
 use musetric_dsp::player::PlayerCommandKind;
 use musetric_native_engine::{
     capture::{Read, Reader, Run},
-    input::GrantedInput,
+    input::{GrantedInput, Phone},
     monitoring::{
         Current, FastInput, InputMode, MonitoringRequest, OpenedMonitoring, OutputKind, Refusal,
+        ReverbKind,
     },
     output::Failure,
 };
 
 use crate::fake::{
-    OUTPUT_LAG, Rounds, STAGE, Shelf, Stage, Studio, UNPLUGGED, held, wait_for, wait_in_song,
+    OUTPUT_LAG, Rounds, STAGE, Shelf, Stage, Studio, UNPLUGGED, UNTOLD, held, wait_for,
+    wait_in_song,
 };
 
 const FAST_BURST: i64 = 96;
 const FAST_LATENCY: f64 = 192.0;
-const NUMBER: f64 = FAST_LATENCY + FAST_BURST as f64 + OUTPUT_LAG as f64;
+const NUMBER: f64 = FAST_LATENCY + FAST_BURST as f64 + OUTPUT_LAG as f64 + UNTOLD as f64;
 const TIMED_BURST: i64 = 480;
 const TIMED_LATENCY: f64 = 960.0;
-const TIMED_NUMBER: f64 = TIMED_LATENCY + TIMED_BURST as f64 + OUTPUT_LAG as f64;
+const TIMED_NUMBER: f64 = TIMED_LATENCY + TIMED_BURST as f64 + OUTPUT_LAG as f64 + UNTOLD as f64;
 const HEADPHONES: &str = "3";
 const SPEAKER: &str = "4";
 const INTERFACE: &str = "8";
@@ -399,7 +401,7 @@ fn refuses_a_voice_later_than_its_rule() {
     assert!(
         refused
             .to_string()
-            .contains("36.0 ms late, more than 20.8 ms"),
+            .contains("37.0 ms late, more than 20.8 ms"),
         "{refused}"
     );
     let mut corrected = request(2_000.0, mpsc::channel().0, mpsc::channel().0);
@@ -618,7 +620,7 @@ fn cuts_the_reverb_of_a_voice_muted_on_a_new_output() {
     let monitoring = studio.native.monitoring();
     for refused in [-0.1, 1.1, f32::NAN] {
         assert!(
-            monitoring.set_reverb(refused).is_err(),
+            monitoring.set_reverb(ReverbKind::Room, refused).is_err(),
             "a reverb of {refused}"
         );
     }
@@ -628,7 +630,9 @@ fn cuts_the_reverb_of_a_voice_muted_on_a_new_output() {
             "a level of {refused}"
         );
     }
-    monitoring.set_reverb(1.0).expect("the reverb is set");
+    monitoring
+        .set_reverb(ReverbKind::Hall, 1.0)
+        .expect("the reverb is set");
     monitor(&studio, 2_000.0).expect("monitoring opens");
     wait_for_sound::<53>();
     let opened = reopen_output(&studio, SPEAKER);
@@ -674,8 +678,32 @@ fn takes_the_delay_from_a_timed_input_where_the_fast_one_has_none() {
     studio.native.monitoring().close().expect("it closes");
     let late = monitor(&studio, 2_000.0).expect_err("monitoring is refused");
     assert!(
-        late.to_string().contains("60.0 ms late, more than 41.7 ms"),
+        late.to_string().contains("61.0 ms late, more than 41.7 ms"),
         "{late}"
+    );
+}
+
+#[test]
+fn keeps_an_untimed_fast_input_whose_age_is_known_for_the_phone() {
+    let studio = Studio::<115>::open();
+    STAGE[115].fast_untimed.store(true, SeqCst);
+    let mut known = request(2_000.0, mpsc::channel().0, mpsc::channel().0);
+    known.phone = Some(Phone {
+        model: "MT2111".to_owned(),
+        built_in_ids: vec!["default".to_owned()],
+    });
+    let Ok(OpenedMonitoring::Heard {
+        granted,
+        latency_frames,
+    }) = studio.native.monitoring().open::<Mouth<115>>(known)
+    else {
+        panic!("monitoring is not heard");
+    };
+    assert_eq!(granted.path, "mouth");
+    let number = 120.0 + 2.0 * FAST_BURST as f64 + OUTPUT_LAG as f64 + f64::from(UNTOLD);
+    assert!(
+        (latency_frames - number).abs() < 1.0,
+        "the voice comes {latency_frames} frames late"
     );
 }
 

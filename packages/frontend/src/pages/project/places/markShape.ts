@@ -15,6 +15,9 @@ const edgeMargin = 2;
 const namesHeight = 30;
 const footHeight = 54;
 const wholeLaneArrowTop = 48;
+const turnMargin = 30;
+const turnHeight = 26;
+const lanesButtonEnd = 62;
 const centsInSemitone = 100;
 
 export type MarkFrame = {
@@ -121,6 +124,19 @@ const getSpectrumShape = (
       bottom: laneTop + laneHeight - edgeMargin,
     })),
     arrow: { x: middle, y: height / 2 },
+  };
+};
+
+export const getTurnPoint = (frame: MarkFrame, width: number): MarkPoint => {
+  const above = frame.top - turnHeight;
+  const { spectrogramView } = engine.store.get();
+  const namesEnd = spectrogramView === 'spectrum' ? lanesButtonEnd : 0;
+  return {
+    x: Math.min(
+      width - turnMargin,
+      Math.max(namesEnd, frame.left) + turnMargin,
+    ),
+    y: above < namesHeight ? frame.top + sideMargin : above,
   };
 };
 

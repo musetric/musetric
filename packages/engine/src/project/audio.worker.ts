@@ -13,11 +13,21 @@ import {
 import { type LivePreview } from './livePreview.worker.js';
 import { createPageReads, type PageReads } from './pageReads.worker.js';
 import { readSpectrogramTakePages } from './spectrogramTakeReads.worker.js';
+import { listSpectrogramTakes } from './spectrogramTakes.worker.js';
 import {
   createStemPageReaders,
   type StemPageReaders,
 } from './stemPageReaders.worker.js';
-import { crossedEdges } from './takeCrossing.worker.js';
+import {
+  changeTake,
+  type TakeChange,
+  type TakeValues,
+  valuesUnder,
+} from './takeChange.cross.js';
+import {
+  createTakeChanges,
+  type StartedTakeChange,
+} from './takeChanges.worker.js';
 import { type HeldTake } from './takePages.worker.js';
 import {
   heldSources,
@@ -51,6 +61,10 @@ export type ProjectAudio = {
   patchLiveTake: (chunk: LiveTakeChunk, take: HeldTake) => void;
   holdTake: (take: HeldTake) => void;
   hideTake: (takeId: string) => void;
+  changeTake: (
+    takeId: string,
+    change: TakeChange,
+  ) => (StartedTakeChange & { before: TakeChange }) | undefined;
   reloadRecording: (finishedTakeId?: string) => void;
   requestTarget: (window: PlayerWindow) => void;
   unmount: () => void;
@@ -62,6 +76,8 @@ type MountedAudio = RecordingPlace &
     layouts: PlayerStemLayouts;
     signal: AbortSignal;
   };
+
+type ChangedTake = TakeValues & { takeId: string; correctionDb: number };
 
 type Reload = {
   finishedTakeId?: string;
@@ -83,47 +99,26 @@ export const createProjectAudio = (
   let activeRecordingId: number | undefined = undefined;
   let reloading: Promise<void> = Promise.resolve();
   let reloadOnMount: Reload | undefined = undefined;
+  const changes = createTakeChanges();
 
-  const sources = (audio: MountedAudio): TakeSource[] => [
-    ...storedSources(audio),
-    ...(held ? heldSources(held, audio) : []),
-  ];
+  const withChange = <Take extends ChangedTake>(take: Take): Take =>
+    changeTake(take, changes.of(take.takeId));
+
+  const sources = (audio: MountedAudio): TakeSource[] => {
+    const place = { ...audio, pieces: audio.pieces.map(withChange) };
+    return [
+      ...storedSources(place),
+      ...(held ? heldSources(withChange(held), place) : []),
+    ];
+  };
 
   const spectrogramTakes = (audio: MountedAudio): SpectrogramTakes => {
     const liveRuns = live ? liveSources(live, audio) : [];
     const laid = sources(audio);
     spectrogramSources = [...laid, ...liveRuns];
-    const takes = spectrogramSources.map((source, index) => {
-      const run = index - laid.length;
-      const edges = live && run >= 0 ? crossedEdges(live, run) : undefined;
-      return {
-        key: source.key,
-        songStartFrame: source.songStartFrame,
-        tempo: source.tempo,
-        transpose: source.transpose,
-        octave: source.octave,
-        gainDb: source.gainDb,
-        frameCount: source.frameCount,
-        pageStarts: source.pageStarts,
-        crossing: edges && {
-          rose: edges.rose,
-          falls: edges.falls && run < liveRuns.length - 1,
-        },
-      };
-    });
-    const liveKey = liveRuns.at(-1)?.key;
-    const liveTake = takes.find((take) => take.key === liveKey);
-    const liveRun = live?.runs.at(-1);
-    livePreview.show(
-      liveTake &&
-        liveRun && {
-          key: liveTake.key,
-          startFrame: liveRun.startFrame,
-          tempo: liveTake.tempo,
-          frameCount: liveTake.frameCount,
-        },
-    );
-    return { takes, live: liveKey };
+    const listed = listSpectrogramTakes({ laid, live, liveRuns });
+    livePreview.show(listed.preview);
+    return listed.shown;
   };
 
   const showSpectrogramTakes = () => {
@@ -144,11 +139,13 @@ export const createProjectAudio = (
     if (reload.switched && current.recordingId === recordingId) {
       return;
     }
+    const forgetAccepted = changes.startReading();
     const stored = await loadStored(current, recordingId, current.signal);
     current.signal.throwIfAborted();
     if (activeRecordingId !== recordingId) {
       return;
     }
+    forgetAccepted(stored.pieces);
     const switched =
       Boolean(reload.switched) || current.recordingId !== recordingId;
     current.recordingId = stored.recordingId;
@@ -358,6 +355,17 @@ export const createProjectAudio = (
         showSpectrogramTakes();
       }
     },
+    changeTake: (takeId, change) => {
+      const take =
+        held?.takeId === takeId
+          ? held
+          : mounted?.pieces.find((piece) => piece.takeId === takeId);
+      if (!mounted || !take) {
+        return undefined;
+      }
+      const before = valuesUnder(withChange(take), change);
+      return { ...changes.start(takeId, change, showTakes), before };
+    },
     reloadRecording: (finishedTakeId) => {
       queueReload({ finishedTakeId });
     },
@@ -377,6 +385,7 @@ export const createProjectAudio = (
         }
       }
       reloadOnMount = undefined;
+      changes.clear();
       activeRecordingId = undefined;
       playerPort?.methods.unmount();
       livePreview.clear();

@@ -125,6 +125,7 @@ impl Renderer {
                 self.lead.reset(Start::AtOnce);
                 self.settle_voice()
             }
+            Some(voice) if voice.apart != apart && self.song.catches_up() => voice,
             Some(voice) if voice.apart != apart && (apart || !song_starts_over) => {
                 self.start_passage(song_starts_over)
             }

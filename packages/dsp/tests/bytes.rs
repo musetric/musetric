@@ -182,6 +182,8 @@ mod tests {
                 transpose: 2,
                 octave: -1,
                 gain_db: 0.0,
+                correction_db: 0.0,
+                take: 0,
                 track: STEM_COUNT,
                 frame_count: takes[0].len(),
             },
@@ -191,6 +193,8 @@ mod tests {
                 transpose: 0,
                 octave: 0,
                 gain_db: 0.0,
+                correction_db: 0.0,
+                take: 0,
                 track: STEM_COUNT + 1,
                 frame_count: takes[1].len(),
             },
@@ -277,9 +281,9 @@ mod tests {
         assert_digests(
             48_000,
             [
-                ("tempo 0.75", "3bbbf642ab41a188"),
-                ("+3 semitones", "c023dec3aa7b88a0"),
-                ("the lead an octave up", "c7cec9da4515d37b"),
+                ("tempo 0.75", "e01ffbb9db4a23d9"),
+                ("+3 semitones", "5f216af71ee1f690"),
+                ("the lead an octave up", "4ef92abbce4ae426"),
                 ("a loop's turn", "b5d8d677e062a251"),
                 ("two takes", "2ebeb32b4afec739"),
             ],
@@ -291,9 +295,9 @@ mod tests {
         assert_digests(
             44_100,
             [
-                ("tempo 0.75", "951ca7ebaa2e51cf"),
-                ("+3 semitones", "ea56d5d51a3bab2d"),
-                ("the lead an octave up", "dc57e4426b4ef5f8"),
+                ("tempo 0.75", "06593418ee4c047d"),
+                ("+3 semitones", "3e15419ee9a70345"),
+                ("the lead an octave up", "cbba6b651ab299c9"),
                 ("a loop's turn", "b5d8d677e062a251"),
                 ("two takes", "42bc0da9284845a1"),
             ],
@@ -420,7 +424,7 @@ mod tests {
         assert!(samples.iter().any(|sample| *sample != 0.0));
         assert_eq!(
             (digest(&samples), digest_words(&posted)),
-            ("542a4531772108cd".to_owned(), "fbbe47d3f24b06d7".to_owned())
+            ("e19d7569ccfec40e".to_owned(), "fbbe47d3f24b06d7".to_owned())
         );
     }
 

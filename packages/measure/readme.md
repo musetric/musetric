@@ -68,8 +68,10 @@ the added one given before the -120 dB of the page. A silence runs from the last
 20 ms in which the voice sounded to the first in which it sounded again, so it
 is known to about 20 ms. `--route <kind>` makes the engine answer that kind for
 every output instead of asking the phone, so a phone with no headphones plugged
-in opens the voice, still at -120 dB. `--most-delay <ms>` hears a voice up to
-that late, where the app refuses it past 30 ms, so a slower phone runs its real
+in opens the voice, still at -120 dB. A kind of headphones takes the low latency
+output too, which the built-in speaker does not get, once the output has rested
+for 30 s and opens anew. `--most-delay <ms>` hears a voice up to that late, where
+the app refuses it past 60 ms, so a slower phone runs its real
 streams too. `--stall <seconds>` makes the voice's input read `--stall-ms` later
 from then on and stand that far behind, as AAudio's input does after a stall of
 the phone's DSP raises the lateness its clock model allows for. All three exist
@@ -130,11 +132,12 @@ loop's edges in them, while the loop and its view stand. The
 drag of the cursor line gives the time the spectrogram shows, by which the
 drags of the picture and the zooms are judged. After a flick, a tap on Stop
 or Play, or Space, 150 ms into the glide is judged by what the audio thread
-sends to the output, and its glide by the flick with no press, both scaled by
-how far the view moved in the first 100 ms after the release; the song stands
-stopped before the flick that Play follows. The gestures over words need a
-project with lyrics near `--start`. The page is loaded anew at the end, which
-puts its views back.
+sends to the output, and its glide by the flick with no press, each step as a
+share of the glide's whole way; the song stands stopped before the flick that
+Play follows. A flick that takes over 100 ms longer than it should is a slow
+drag and is played again, up to 5 times. The gestures over words need a project
+with lyrics near `--start`. The page is loaded anew at the end, which puts its
+views back.
 
 `measure:presses` calls the player as the buttons do, since no finger is as
 fast. What a take must hold is taken from the cursor at each press, and a

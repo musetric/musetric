@@ -94,7 +94,7 @@ export type InputPointer = {
 };
 
 const playDrag = async (drag: DragInput, pointer: InputPointer) => {
-  const { fingers, durationMs } = drag;
+  const { fingers, durationMs, stayMs } = drag;
   const pointsAt = (ratio: number) =>
     fingers.map((finger) => ({
       x: finger.from.x + (finger.to.x - finger.from.x) * ratio,
@@ -103,13 +103,16 @@ const playDrag = async (drag: DragInput, pointer: InputPointer) => {
   await pointer.down(pointsAt(0));
   await wait(drag.stillMs);
   const steps = Math.round(durationMs / moveMs);
-  const movesFrom = performance.now();
-  for (let step = 1; step <= steps; step += 1) {
-    await wait(movesFrom + (durationMs * step) / steps - performance.now());
-    await pointer.move(pointsAt(step / steps));
-  }
-  await wait(drag.stayMs);
-  await pointer.up(pointsAt(1));
+  const moves = Array.from({ length: steps }, async (_, index) => {
+    const ratio = (index + 1) / steps;
+    await wait(durationMs * ratio);
+    await pointer.move(pointsAt(ratio));
+  });
+  const release = async () => {
+    await wait(durationMs + stayMs);
+    await pointer.up(pointsAt(1));
+  };
+  await Promise.all([...moves, release()]);
 };
 
 const wheelTurnMs = 120;

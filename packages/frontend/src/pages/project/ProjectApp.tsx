@@ -10,6 +10,7 @@ import { CalibrationDialog } from './calibration/CalibrationDialog.js';
 import { guardTries } from './loop/guardTries.js';
 import { subscribeLoopBack } from './loop/subscribeLoopBack.js';
 import { MediaSessionSync } from './mediaSession/MediaSessionSync.js';
+import { HeadphonesQuestion } from './mix/HeadphonesQuestion.js';
 import { MixPopover } from './mix/MixPopover.js';
 import { MixdownDialog } from './mixdown/MixdownDialog.js';
 import { PlacesSync } from './places/PlacesSync.js';
@@ -41,6 +42,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
 
   useEffect(() => {
     engine.player.setSourceGainDb(project.audioAnalysis?.sourceGainDb ?? 0);
+    engine.voiceLevel.setLead(project.audioAnalysis?.leadLoudnessDb);
     engine.view.setLeadSpectrogramGainDb(
       project.audioAnalysis?.leadSpectrogramGainDb ?? 0,
     );
@@ -67,11 +69,12 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
         }
       />
       <PlacesSync projectId={project.id} />
-      <AudioSettings />
+      <AudioSettings projectId={project.id} />
       <ProjectSettings />
       <TransposePicker />
       <TempoPicker />
       <MixPopover />
+      <HeadphonesQuestion />
       <MixdownDialog />
       <RecordingListPicker />
       <RecordingDeleteDialog />

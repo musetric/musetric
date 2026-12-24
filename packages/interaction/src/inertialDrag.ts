@@ -39,14 +39,13 @@ export type InertialDragPhysicsOptions = {
   inertiaTimeConstantMs?: number;
   inertiaMinimumVelocity?: number;
   inertiaVelocityMultiplier?: number;
-  stationaryDistance?: number;
   stationaryVelocityResetMs?: number;
   velocitySampleDurationMs?: number;
 };
 
 export type InertialDragVelocityTracker = {
   add: (position: number, time: number) => number;
-  release: (position: number, time: number) => number;
+  release: (time: number) => number;
 };
 
 export type InertialDragInertiaState = {
@@ -83,7 +82,6 @@ export const createInertialDragPhysics = (
     inertiaTimeConstantMs = 280,
     inertiaMinimumVelocity = 36,
     inertiaVelocityMultiplier = 1.25,
-    stationaryDistance = 0.5,
     stationaryVelocityResetMs = 80,
     velocitySampleDurationMs = 90,
   } = options;
@@ -103,20 +101,16 @@ export const createInertialDragPhysics = (
           );
           return getVelocity(samples);
         },
-        release: (releasePosition, releaseTime) => {
+        release: (releaseTime) => {
           const lastSample = samples[samples.length - 1];
 
-          if (
-            Math.abs(releasePosition - lastSample.position) <=
-              stationaryDistance &&
-            releaseTime - lastSample.time >= stationaryVelocityResetMs
-          ) {
+          if (releaseTime - lastSample.time >= stationaryVelocityResetMs) {
             return 0;
           }
 
           appendPointerSample(
             samples,
-            releasePosition,
+            lastSample.position,
             releaseTime,
             velocitySampleDurationMs,
           );

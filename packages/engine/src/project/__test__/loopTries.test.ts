@@ -72,6 +72,7 @@ describe('a try of a loop that the host sings into its own memory', () => {
     const sung = {
       startFrame: 200,
       samples: new Float32Array([0.25, 0.375, 0.5, 0.75]),
+      played: new Float32Array(0),
     };
     tries.endDraft({ takeId: 'another', cut: false });
     tries.endDraft({ takeId: 'first', cut: false, sung });
@@ -81,6 +82,21 @@ describe('a try of a loop that the host sings into its own memory', () => {
       frameCount: 4,
     });
     expect(readAll(held[0]).samples).toEqual([...sung.samples]);
+  });
+
+  it('changes its octave and gain, and is heard with them at once', () => {
+    const { tries, sing, held } = createStage();
+    tries.openDraft(start);
+    sing('first', 0, [0.25]);
+    tries.endDraft({ takeId: 'first', cut: false });
+    tries.settle(true);
+
+    expect(tries.change('another', { gainDb: 3 })).toBeUndefined();
+    expect(tries.change('first', { gainDb: 3 })).toEqual({
+      status: 'changed',
+      before: { gainDb: 0 },
+    });
+    expect(held.at(-1)).toMatchObject({ ...start, gainDb: 3 });
   });
 
   it('is kept when the host cut it, and not when the person did', () => {

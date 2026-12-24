@@ -299,6 +299,8 @@ struct TakeMessage {
     transpose: i32,
     octave: i32,
     gain_db: f64,
+    correction_db: f64,
+    take: usize,
     sounding: bool,
 }
 
@@ -314,6 +316,8 @@ impl TakeMessage {
                 transpose: self.transpose,
                 octave: self.octave,
                 gain_db: self.gain_db,
+                correction_db: self.correction_db,
+                take: self.take,
                 track: self.track,
                 frame_count: frames,
             },
@@ -694,6 +698,7 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             calibration::stop_calibration,
             loop_tries::start_loop_try,
             loop_tries::read_loop_try,
+            loop_tries::take_loop_try_song,
             loop_tries::keep_loop_tries,
             take::start_take,
             take::answer,

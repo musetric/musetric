@@ -3,6 +3,8 @@ import { type FC } from 'react';
 import { useEngineStore } from '../../engine/useEngineStore.js';
 import { CalibrationOutputChangeNotice } from './calibration/CalibrationOutputChangeNotice.js';
 import { LoopKeepFailedNotice } from './loop/LoopKeepFailedNotice.js';
+import { OwnVoiceInvite } from './mix/OwnVoiceInvite.js';
+import { OwnVoiceNotice } from './mix/OwnVoiceNotice.js';
 import { PlayerFailedNotice } from './player/PlayerFailedNotice.js';
 import { RealtimeNotice } from './RealtimeNotice.js';
 import { MicrophonePreparingNotice } from './recording/MicrophonePreparingNotice.js';
@@ -63,7 +65,9 @@ export const ProjectNotices: FC = () => {
         {calibrationOutputChange && (
           <CalibrationOutputChangeNotice change={calibrationOutputChange} />
         )}
+        <OwnVoiceNotice />
         <SpeakerTakeNotice />
+        <OwnVoiceInvite />
       </Stack>
     </Snackbar>
   );

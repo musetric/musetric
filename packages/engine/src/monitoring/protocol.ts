@@ -1,6 +1,7 @@
 import { type AudioOutputKind } from '@musetric/audio/recording';
 import { type NativePhone } from '../audioSession/engineAudioSession.js';
-import { type MonitoringRefusal } from '../state.js';
+import { type MonitorReverb } from './reverb.js';
+import { type MonitoringRefusal } from './voiceState.js';
 
 export type MonitoringOpening =
   | { kind: 'heard'; deviceId: string; delayMs: number }
@@ -58,7 +59,7 @@ export type MonitoringBridge = {
   ) => Promise<MonitoringOpening>;
   closeMonitoring: () => Promise<void>;
   setMonitorLevel: (level: number) => Promise<void>;
-  setMonitorReverb: (level: number) => Promise<void>;
+  setMonitorReverb: (reverb: MonitorReverb) => Promise<void>;
   listenMonitoring: (
     listener: (change: MonitoringChange) => void,
   ) => () => void;

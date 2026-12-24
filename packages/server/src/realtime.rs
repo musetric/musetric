@@ -1,3 +1,4 @@
+mod change;
 mod channel;
 mod cleaning;
 mod cut;
@@ -33,6 +34,7 @@ use crate::{
     storage::{Storage, read, read_database},
 };
 
+pub(crate) use change::{TakeOutcome, begin_settled_edit, change_take};
 pub use cleaning::CleaningCounts;
 pub(crate) use cleaning::spawn_cleaning;
 pub(crate) use events::recording_item;
@@ -625,6 +627,7 @@ pub(crate) struct InsertedTake {
     pub(crate) format: TakeFormat,
     pub(crate) start_frame: u32,
     pub(crate) samples: Vec<f32>,
+    pub(crate) played: Vec<f32>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -650,6 +653,7 @@ pub(crate) async fn insert_take(
     if outcome == TakeInsert::Inserted {
         rooms.broadcast_event(project_id, &events::recording_changed(recording_id));
         announce_recordings(rooms, storage, project_id).await;
+        rooms.cleaning().clean_later((project_id, recording_id));
     }
     Ok(outcome)
 }
@@ -677,6 +681,9 @@ async fn write_inserted_take(
     session
         .write_chunk(take.start_frame, 0, &take.samples)
         .await?;
+    session
+        .write_played(take.start_frame, 0, &take.played)
+        .await;
     if session.finish(storage).await? {
         refresh_peaks(storage, recording_id).await;
     }
@@ -738,6 +745,7 @@ fn read_integer(json_value: &Value) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use std::{
+        collections::HashMap,
         mem::replace,
         path::{Path, PathBuf},
         sync::Arc,
@@ -2009,6 +2017,7 @@ mod tests {
             format: note_format(),
             start_frame: 8_000,
             samples: sung.clone(),
+            played: Vec::new(),
         };
 
         let outcome = insert_take(&rooms, &storage, (1, 1), inserted).await;
@@ -2814,6 +2823,144 @@ mod tests {
         assert_eq!(left_folders(&storage).len(), 0);
     }
 
+    async fn ask_change(
+        state: &RouteState,
+        (recording_id, take_id): (i64, &str),
+        change: &Value,
+    ) -> (StatusCode, Option<Value>) {
+        let uri = format!("/api/project/1/recording/{recording_id}/take/{take_id}");
+        let request = Request::patch(uri)
+            .body(Body::from(change.to_string()))
+            .expect("the request should be valid");
+        let answer = routes::create_router(state.clone())
+            .oneshot(request)
+            .await
+            .expect("the router should answer");
+        let status = answer.status();
+        let bytes = axum::body::to_bytes(answer.into_body(), usize::MAX)
+            .await
+            .expect("the answer should be readable");
+        (status, serde_json::from_slice(&bytes).ok())
+    }
+
+    fn values(octave: i64, gain_db: f64) -> (StatusCode, Option<Value>) {
+        let answer = json!({ "octave": octave, "gainDb": gain_db });
+        (StatusCode::OK, Some(answer))
+    }
+
+    fn stored_files(storage: &Storage) -> Vec<Vec<u8>> {
+        stored_pieces(storage)
+            .iter()
+            .map(|piece| {
+                let path = musetric_db::blob_path(&storage.blobs_path, &piece.blob_id);
+                std::fs::read(path).expect("the sound of a take should be readable")
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn changes_a_stored_take_and_nothing_of_its_sound() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let state = create_route_state(&workspace, Arc::clone(&storage)).await;
+        let (base, _server) = serve_state(state.clone()).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
+        sing(&mut owner, 0, &[0.125; 8]).await;
+        commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
+        restart_take(&mut owner, SECOND_TAKE).await;
+        sing(&mut owner, 2, &[0.25; 2]).await;
+        commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
+        let (sound, wave) = (stored_files(&storage), read_wave(&storage).await);
+        let change = json!({ "octave": -1, "gainDb": 6.0 });
+
+        let changed = ask_change(&state, (1, OWNER_TAKE), &change).await;
+
+        assert_eq!(changed, values(-1, 6.0));
+        let told = json!({ "type": "recording.changed", "recordingId": 1 });
+        assert_eq!(collect_events(&mut listener).await, [told]);
+        let stored: HashMap<_, _> = stored_pieces(&storage)
+            .into_iter()
+            .map(|piece| piece.take)
+            .map(|take| (take.id, (take.octave, take.gain_db, take.correction_db)))
+            .collect();
+        let expected = [(OWNER_TAKE, (-1, 6.0, 6.0)), (SECOND_TAKE, (0, 0.0, 0.0))];
+        assert_eq!(
+            stored,
+            expected.map(|(id, set)| (id.to_owned(), set)).into()
+        );
+        assert_ne!(read_wave(&storage).await, wave);
+        assert_eq!(
+            ask_change(&state, (1, OWNER_TAKE), &change).await,
+            values(-1, 6.0)
+        );
+        expect_silence(&mut listener).await;
+
+        let back = json!({ "octave": 0, "gainDb": 0.0 });
+        assert_eq!(
+            ask_change(&state, (1, OWNER_TAKE), &back).await,
+            values(0, 0.0)
+        );
+        assert_eq!(read_wave(&storage).await, wave);
+        assert_eq!(stored_files(&storage), sound);
+    }
+
+    #[tokio::test]
+    async fn keeps_a_change_of_a_take_that_is_not_saved_yet() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let state = create_route_state(&workspace, Arc::clone(&storage)).await;
+        let (base, _server) = serve_state(state.clone()).await;
+        let mut owner = connect(&base).await;
+        restart_take(&mut owner, OWNER_TAKE).await;
+        sing(&mut owner, 0, &[0.125; 4]).await;
+        workspace.seed(REFUSE_PIECES);
+        leave_take(&mut owner, OWNER_TAKE).await;
+
+        let changed = ask_change(&state, (1, OWNER_TAKE), &json!({ "octave": 1 })).await;
+
+        assert_eq!(changed, values(1, 0.0));
+        workspace.seed(ACCEPT_PIECES);
+        let _opened = connect(&base).await;
+        expect_settled(&mut owner).await;
+        let pieces = stored_pieces(&storage);
+        assert_eq!(pieces.len(), 1);
+        assert_eq!(pieces[0].take.octave, 1);
+    }
+
+    #[tokio::test]
+    async fn refuses_a_change_out_of_bounds_or_of_a_take_that_is_not_there() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        workspace.seed(SECOND_RECORDING);
+        let storage = workspace.create_storage();
+        let mut take = open_session(&storage, song_format()).await;
+        take.write_chunk(0, 0, &[0.5; 4])
+            .await
+            .expect("the run should reach the disk");
+        take.finish(&storage)
+            .await
+            .expect("the take should be saved");
+        let state = create_route_state(&workspace, Arc::clone(&storage)).await;
+
+        for change in [
+            json!({}),
+            json!({ "octave": 2 }),
+            json!({ "octave": 0.5 }),
+            json!({ "gainDb": 24.5 }),
+            json!({ "gainDb": 3.0, "tempo": 0.5 }),
+        ] {
+            let (status, _) = ask_change(&state, (1, OWNER_TAKE), &change).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{change}");
+        }
+        for taken in [(1, SECOND_TAKE), (2, OWNER_TAKE)] {
+            let (status, _) = ask_change(&state, taken, &json!({ "octave": 1 })).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{taken:?}");
+        }
+        assert_eq!(stored_pieces(&storage)[0].take.octave, 0);
+    }
+
     struct HiddenList {
         list: PathBuf,
         kept: PathBuf,
@@ -2848,6 +2995,7 @@ mod tests {
                 format: song_format(),
                 start_frame: 1,
                 samples: vec![0.5; 2],
+                played: Vec::new(),
             };
             insert_take(&rooms, &storage, (1, 1), inserted)
         };

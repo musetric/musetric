@@ -1,7 +1,10 @@
 #[cfg(feature = "measure")]
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[cfg(feature = "measure")]
 use musetric_native_engine::monitor::Loudness;
 use musetric_native_engine::monitoring::{
-    Monitoring, MonitoringState, OpenedMonitoring, OutputKind, Refusal,
+    Monitoring, MonitoringState, OpenedMonitoring, OutputKind, Refusal, ReverbKind,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
@@ -10,8 +13,11 @@ use super::{Engine, microphone::PhoneMessage};
 use crate::blocking::blocking;
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
-const MOST_DELAY_MS: f64 = 30.0;
+const MOST_DELAY_MS: f64 = 60.0;
 const FRAMES_PER_MS: f64 = 48.0;
+
+#[cfg(feature = "measure")]
+static HEADPHONES_SIMULATED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -156,6 +162,15 @@ fn output_kind_named(name: &str) -> Option<OutputKind> {
     }
 }
 
+fn reverb_kind_named(name: &str) -> Option<ReverbKind> {
+    match name {
+        "room" => Some(ReverbKind::Room),
+        "plate" => Some(ReverbKind::Plate),
+        "hall" => Some(ReverbKind::Hall),
+        _ => None,
+    }
+}
+
 #[cfg(target_os = "android")]
 mod route {
     use std::time::Duration;
@@ -224,6 +239,10 @@ pub(super) fn follow_outputs<R: Runtime>(app: &AppHandle<R>) {
     musetric_native_engine::follow_outputs(move |id| route::output_stays(&asked, id));
     let kinds = app.clone();
     musetric_native_engine::know_speakers(move |id| {
+        #[cfg(feature = "measure")]
+        if HEADPHONES_SIMULATED.load(Ordering::Acquire) {
+            return Some(false);
+        }
         route::output_kind(&kinds, &id.to_string()).map(|kind| kind == OutputKind::Speaker)
     });
 }
@@ -378,9 +397,14 @@ pub(super) fn set_monitor_level<R: Runtime>(app: AppHandle<R>, level: f32) -> Re
 }
 
 #[tauri::command]
-pub(super) fn set_monitor_reverb<R: Runtime>(app: AppHandle<R>, level: f32) -> Result<(), String> {
+pub(super) fn set_monitor_reverb<R: Runtime>(
+    app: AppHandle<R>,
+    kind: String,
+    level: f32,
+) -> Result<(), String> {
+    let reverb = reverb_kind_named(&kind).ok_or(format!("{kind} is no kind of reverb"))?;
     app.state::<Engine>()
-        .with(|native| native.monitoring().set_reverb(level))
+        .with(|native| native.monitoring().set_reverb(reverb, level))
 }
 
 #[tauri::command]
@@ -478,6 +502,13 @@ pub(super) fn simulate_monitoring_route<R: Runtime>(
     let simulated = kind
         .map(|name| output_kind_named(&name).ok_or(format!("{name} is no kind of output")))
         .transpose()?;
+    HEADPHONES_SIMULATED.store(
+        matches!(
+            simulated,
+            Some(OutputKind::Wired | OutputKind::Usb | OutputKind::UsbHeadset)
+        ),
+        Ordering::Release,
+    );
     app.state::<Engine>()
         .with(|native| native.monitoring().simulate_route(simulated))
 }

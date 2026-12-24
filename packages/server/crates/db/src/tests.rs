@@ -365,6 +365,50 @@ fn rejects_a_step_that_leaves_a_dangling_foreign_key() {
 }
 
 #[test]
+fn lists_the_pieces_in_the_order_their_takes_were_laid() {
+    let workspace = Workspace::new();
+    let path = workspace.database_path();
+    init_database(&path).unwrap();
+    open_database(&path, &OpenOptions { foreign_keys: true })
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO Project (name, sampleRate, frameCount) VALUES ('song', 48000, 960000);
+             INSERT INTO Recording (projectId, name, active) VALUES (1, 'Recording 1', 1);",
+        )
+        .unwrap();
+    let piece = |take: &str, blob_id: &str| RecordingPiece {
+        take: RecordingTake {
+            id: take.to_owned(),
+            tempo: 1.0,
+            transpose: 0,
+            octave: 0,
+            gain_db: 0.0,
+            correction_db: 0.0,
+            song_reaches_microphone: false,
+        },
+        blob_id: blob_id.to_owned(),
+        song_start_frame: 0,
+        frame_count: 4_800,
+    };
+    let writer = crate::Writer::open(&path).unwrap();
+    for pieces in [
+        vec![piece("under", "whole")],
+        vec![piece("under", "a"), piece("under", "c"), piece("over", "b")],
+        vec![piece("under", "a"), piece("over", "b"), piece("under", "c")],
+    ] {
+        writer.replace_recording_pieces(1, (&pieces, &[])).unwrap();
+    }
+
+    let listed = crate::Reader::open(&path)
+        .unwrap()
+        .recording_pieces(1)
+        .unwrap();
+
+    let blobs: Vec<&str> = listed.iter().map(|held| held.blob_id.as_str()).collect();
+    assert_eq!(blobs, ["a", "c", "b"]);
+}
+
+#[test]
 fn keeps_the_runs_sung_on_the_speaker_and_their_path_with_the_pieces_and_drops_them_with_the_recording()
  {
     let workspace = Workspace::new();
@@ -385,6 +429,7 @@ fn keeps_the_runs_sung_on_the_speaker_and_their_path_with_the_pieces_and_drops_t
             transpose: -2,
             octave: 1,
             gain_db: 12.0,
+            correction_db: 0.0,
             song_reaches_microphone: true,
         },
         blob_id: blob_id.to_owned(),

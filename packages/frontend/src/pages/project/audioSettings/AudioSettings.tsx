@@ -9,11 +9,16 @@ import { AudioSettingsHeader } from './AudioSettingsHeader.js';
 import { AudioSettingsLifecycle } from './AudioSettingsLifecycle.js';
 import { InputLevelMeter } from './InputLevelMeter.js';
 import { MicrophoneAccessRow } from './MicrophoneAccessRow.js';
-import { MonitoringControl } from './MonitoringControl.js';
+import { OwnVoiceCaption } from './OwnVoiceCaption.js';
 import { TimingRow } from './TimingRow.js';
 import { VoiceLevelRow } from './VoiceLevelRow.js';
 
-export const AudioSettings: FC = () => {
+export type AudioSettingsProps = {
+  projectId: number;
+};
+
+export const AudioSettings: FC<AudioSettingsProps> = (props) => {
+  const { projectId } = props;
   const isDesktop = useMediaQuery((theme) => theme.breakpoints.up('sm'));
   const open = useProjectStore((state) => state.audioSettingsOpen);
   const setOpen = useProjectStore((state) => state.setAudioSettingsOpen);
@@ -45,13 +50,13 @@ export const AudioSettings: FC = () => {
             <AudioSettingsHeader />
             <AudioSettingsError />
             <AudioOutputSelect />
+            <OwnVoiceCaption under='output' />
             {access.status === 'allowed' ? (
               <>
                 <AudioInputSelect />
+                <OwnVoiceCaption under='microphone' />
                 <InputLevelMeter />
-                <VoiceLevelRow />
-                <Divider />
-                <MonitoringControl />
+                <VoiceLevelRow projectId={projectId} />
                 <Divider />
                 <TimingRow />
               </>

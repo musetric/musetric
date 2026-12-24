@@ -143,7 +143,7 @@ describe('play after a failure of the player', () => {
     },
   );
 
-  it('starts again without playing when it is recovered', async () => {
+  it('starts again without playing when the song is left', async () => {
     const seam = await open();
     await seam.player.play();
     await seam.run(quantaOfSeconds(0.2));
@@ -151,7 +151,7 @@ describe('play after a failure of the player', () => {
     await seam.run(1);
     await seam.frame();
     expectFailed(seam);
-    await seam.player.recover();
+    await seam.player.leaveSong();
     const state = seam.store.get();
     expect(state.statuses.player).toBe('success');
     expect(isPlaying(state)).toBe(false);
@@ -241,7 +241,7 @@ describe('play after a failure of the player', () => {
     });
     seam.holdBoots(1);
     const boots = countBoots(seam);
-    const recovering = seam.player.recover();
+    const recovering = seam.player.leaveSong();
     for (let tries = 0; countBoots(seam) === boots && tries < 100; tries += 1) {
       await flush();
     }

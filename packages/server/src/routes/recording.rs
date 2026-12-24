@@ -6,8 +6,10 @@ use axum::{
     response::Response,
     routing::{delete, get, patch, post},
 };
-use musetric_db::{BoxedError, RecordingOutcome, Writer};
+use musetric_db::{BoxedError, RecordingOutcome, TakeChange, Writer};
+use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::spawn;
 use uuid::Uuid;
 
 use crate::{
@@ -15,7 +17,8 @@ use crate::{
     failure::{Failure, finish, invalid_number},
     form::{Field, Form, UploadTarget, read_form},
     realtime::{
-        InsertedTake, TakeInsert, announce_recordings, begin_edit, insert_take, recording_item,
+        InsertedTake, TakeInsert, TakeOutcome, announce_recordings, begin_edit, change_take,
+        insert_take, recording_item,
     },
     recording::{TakeFormat, read_recordings, remove_left_takes},
     routes::{
@@ -41,7 +44,11 @@ const TAKE_ELSEWHERE: &str = "This take is in another recording";
 const INVALID_TAKE: &str = "body Invalid take";
 const TAKE_LIMIT: usize = 256 * 1024 * 1024;
 const SAMPLES_FIELD: &str = "samples";
+const PLAYED_FIELD: &str = "played";
 const TAKE_ID_FIELD: &str = "takeId";
+const INVALID_CHANGE: &str = "body Invalid change of a take";
+const OCTAVES: std::ops::RangeInclusive<i64> = -1..=1;
+const GAINS_DB: std::ops::RangeInclusive<f64> = -24.0..=24.0;
 
 pub(crate) fn create_router() -> Router<RouteState> {
     Router::new()
@@ -65,6 +72,10 @@ pub(crate) fn create_router() -> Router<RouteState> {
         .route(
             "/api/project/{projectId}/recording/{recordingId}/take",
             post(handle_insert_take),
+        )
+        .route(
+            "/api/project/{projectId}/recording/{recordingId}/take/{takeId}",
+            patch(handle_change_take),
         )
         .layer(DefaultBodyLimit::max(TAKE_LIMIT))
 }
@@ -311,9 +322,9 @@ fn read_number<Number: std::str::FromStr>(form: &Form, name: &str) -> Result<Num
         .map_err(|_| Failure::Invalid(INVALID_TAKE.to_owned()))
 }
 
-async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
-    let Field::File(file) = form.field(SAMPLES_FIELD) else {
-        return Err(Failure::Invalid(INVALID_TAKE.to_owned()));
+async fn read_samples(form: &Form, name: &str) -> Result<Option<Vec<f32>>, Failure> {
+    let Field::File(file) = form.field(name) else {
+        return Ok(None);
     };
     let bytes = tokio::fs::read(file.staged.path())
         .await
@@ -324,6 +335,14 @@ async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
         .iter()
         .map(|sample| f32::from_le_bytes(*sample))
         .collect();
+    Ok(Some(samples))
+}
+
+async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
+    let Some(samples) = read_samples(form, SAMPLES_FIELD).await? else {
+        return Err(Failure::Invalid(INVALID_TAKE.to_owned()));
+    };
+    let played = read_samples(form, PLAYED_FIELD).await?.unwrap_or_default();
     let format = TakeFormat {
         sample_rate: read_number(form, "sampleRate")?,
         frame_count: read_number(form, "frameCount")?,
@@ -331,7 +350,7 @@ async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
         transpose: read_number(form, "transpose")?,
         octave: read_number(form, "octave")?,
         gain_db: read_number(form, "gainDb")?,
-        song_reaches_microphone: false,
+        song_reaches_microphone: !played.is_empty(),
     };
     if !format.is_valid() {
         return Err(Failure::Invalid(INVALID_TAKE.to_owned()));
@@ -341,6 +360,7 @@ async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
         format,
         start_frame: read_number(form, "startFrame")?,
         samples,
+        played,
     })
 }
 
@@ -362,5 +382,70 @@ async fn insert(
         TakeInsert::Busy => Err(Failure::Conflict(BUSY.to_owned())),
         TakeInsert::Inactive => Err(Failure::Conflict(INACTIVE.to_owned())),
         TakeInsert::Elsewhere => Err(Failure::Conflict(TAKE_ELSEWHERE.to_owned())),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AskedChange {
+    octave: Option<i64>,
+    gain_db: Option<f64>,
+}
+
+fn read_take_change(payload: &[u8]) -> Result<TakeChange, Failure> {
+    serde_json::from_slice::<AskedChange>(payload)
+        .ok()
+        .filter(|asked| asked.octave.is_some() || asked.gain_db.is_some())
+        .filter(|asked| asked.octave.is_none_or(|octave| OCTAVES.contains(&octave)))
+        .filter(|asked| asked.gain_db.is_none_or(|gain| GAINS_DB.contains(&gain)))
+        .map(|asked| TakeChange {
+            octave: asked.octave,
+            gain_db: asked.gain_db,
+        })
+        .ok_or_else(|| Failure::Invalid(INVALID_CHANGE.to_owned()))
+}
+
+async fn handle_change_take(
+    State(state): State<RouteState>,
+    Path((raw_project_id, raw_recording_id, take_id)): Path<(String, String, String)>,
+    request: Request<Body>,
+) -> Response<Body> {
+    let ids = match read_ids(&raw_project_id, &raw_recording_id) {
+        Ok(ids) => ids,
+        Err(failure) => return finish(Err(failure)),
+    };
+    let payload = match to_bytes(request.into_body(), BODY_LIMIT).await {
+        Ok(payload) => payload,
+        Err(error) => return finish(Err(Failure::failed(error))),
+    };
+    let change = match read_take_change(&payload) {
+        Ok(change) => change,
+        Err(failure) => return finish(Err(failure)),
+    };
+    finish(change_stored(state, ids, (take_id, change)).await)
+}
+
+async fn change_stored(
+    state: RouteState,
+    ids: (i64, i64),
+    (take_id, change): (String, TakeChange),
+) -> Result<Response<Body>, Failure> {
+    #[cfg(feature = "measure")]
+    state.storage.measure.protect_recording(ids.0, ids.1);
+    let missing = format!("Take {take_id} of recording {} not found", ids.1);
+    let changing =
+        spawn(
+            async move { change_take(&state.rooms, &state.storage, ids, (take_id, change)).await },
+        );
+    let outcome = changing
+        .await
+        .map_err(Failure::failed)?
+        .map_err(Failure::failed)?;
+    match outcome {
+        TakeOutcome::Changed(take) => Ok(json_response(
+            &json!({ "octave": take.octave, "gainDb": take.gain_db }),
+        )),
+        TakeOutcome::Missing => Err(Failure::NotFound(missing)),
+        TakeOutcome::Busy => Err(Failure::Conflict(BUSY.to_owned())),
     }
 }

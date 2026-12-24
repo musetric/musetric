@@ -2,8 +2,9 @@ use rusqlite::{Connection, OptionalExtension, Result, Row, Transaction};
 
 const NAME_PREFIX: &str = "recording ";
 const RECORDING_COLUMNS: &str = "id, projectId, name, active, waveBlobId, sampleRate, frameCount";
-const PIECE_COLUMNS: &str = "RecordingTake.id, tempo, transpose, octave, gainDb,
-  songReachesMicrophone, blobId, songStartFrame, frameCount";
+const TAKE_COLUMNS: &str = "RecordingTake.id, tempo, transpose, octave, gainDb, correctionDb,
+  songReachesMicrophone";
+const PIECE_COLUMNS: &str = "blobId, songStartFrame, frameCount";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordingAudio {
@@ -28,7 +29,33 @@ pub struct RecordingTake {
     pub transpose: i64,
     pub octave: i64,
     pub gain_db: f64,
+    pub correction_db: f64,
     pub song_reaches_microphone: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TakeChange {
+    pub octave: Option<i64>,
+    pub gain_db: Option<f64>,
+}
+
+impl TakeChange {
+    #[must_use]
+    pub fn of(self, take: RecordingTake) -> RecordingTake {
+        let gain_db = self.gain_db.unwrap_or(take.gain_db);
+        RecordingTake {
+            octave: self.octave.unwrap_or(take.octave),
+            correction_db: take.correction_db + (gain_db - take.gain_db),
+            gain_db,
+            ..take
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TakeChanged {
+    pub before: RecordingTake,
+    pub after: RecordingTake,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -94,19 +121,24 @@ pub(crate) fn read_recordings(connection: &Connection, project_id: i64) -> Resul
     rows.collect()
 }
 
+fn read_take(row: &Row) -> Result<RecordingTake> {
+    Ok(RecordingTake {
+        id: row.get(0)?,
+        tempo: row.get(1)?,
+        transpose: row.get(2)?,
+        octave: row.get(3)?,
+        gain_db: row.get(4)?,
+        correction_db: row.get(5)?,
+        song_reaches_microphone: row.get(6)?,
+    })
+}
+
 fn read_piece(row: &Row) -> Result<RecordingPiece> {
     Ok(RecordingPiece {
-        take: RecordingTake {
-            id: row.get(0)?,
-            tempo: row.get(1)?,
-            transpose: row.get(2)?,
-            octave: row.get(3)?,
-            gain_db: row.get(4)?,
-            song_reaches_microphone: row.get(5)?,
-        },
-        blob_id: row.get(6)?,
-        song_start_frame: row.get(7)?,
-        frame_count: row.get(8)?,
+        take: read_take(row)?,
+        blob_id: row.get(7)?,
+        song_start_frame: row.get(8)?,
+        frame_count: row.get(9)?,
     })
 }
 
@@ -115,9 +147,9 @@ pub(crate) fn read_recording_pieces(
     recording_id: i64,
 ) -> Result<Vec<RecordingPiece>> {
     let mut statement = connection.prepare(&format!(
-        "SELECT {PIECE_COLUMNS}
+        "SELECT {TAKE_COLUMNS}, {PIECE_COLUMNS}
          FROM RecordingPiece JOIN RecordingTake ON RecordingTake.id = takeId
-         WHERE recordingId = ?1 ORDER BY RecordingPiece.id"
+         WHERE recordingId = ?1 ORDER BY RecordingTake.rowid, RecordingPiece.id"
     ))?;
     let rows = statement.query_map([recording_id], read_piece)?;
     rows.collect()
@@ -128,15 +160,15 @@ pub(crate) fn read_recording_runs(
     recording_id: i64,
 ) -> Result<Vec<RecordingRun>> {
     let mut statement = connection.prepare(&format!(
-        "SELECT {PIECE_COLUMNS}, playedBlobId, cleaned
+        "SELECT {TAKE_COLUMNS}, {PIECE_COLUMNS}, playedBlobId, cleaned
          FROM RecordingRun JOIN RecordingTake ON RecordingTake.id = takeId
          WHERE recordingId = ?1 ORDER BY RecordingRun.id"
     ))?;
     let rows = statement.query_map([recording_id], |row| {
         Ok(RecordingRun {
             piece: read_piece(row)?,
-            played_blob_id: row.get(9)?,
-            cleaned: row.get(10)?,
+            played_blob_id: row.get(10)?,
+            cleaned: row.get(11)?,
         })
     })?;
     rows.collect()
@@ -331,8 +363,8 @@ fn write_take(transaction: &Transaction, recording_id: i64, take: &RecordingTake
     }
     transaction.execute(
         "INSERT INTO RecordingTake
-           (id, recordingId, tempo, transpose, octave, gainDb, songReachesMicrophone)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+           (id, recordingId, tempo, transpose, octave, gainDb, correctionDb, songReachesMicrophone)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         (
             &take.id,
             recording_id,
@@ -340,10 +372,39 @@ fn write_take(transaction: &Transaction, recording_id: i64, take: &RecordingTake
             take.transpose,
             take.octave,
             take.gain_db,
+            take.correction_db,
             take.song_reaches_microphone,
         ),
     )?;
     Ok(())
+}
+
+pub(crate) fn write_take_change(
+    transaction: &Transaction,
+    (project_id, recording_id): (i64, i64),
+    take_id: &str,
+    change: TakeChange,
+) -> Result<Option<TakeChanged>> {
+    let found = transaction
+        .query_row(
+            &format!(
+                "SELECT {TAKE_COLUMNS}
+                 FROM RecordingTake JOIN Recording ON Recording.id = recordingId
+                 WHERE RecordingTake.id = ?1 AND recordingId = ?2 AND projectId = ?3"
+            ),
+            (take_id, recording_id, project_id),
+            read_take,
+        )
+        .optional()?;
+    let Some(before) = found else {
+        return Ok(None);
+    };
+    let after = change.of(before.clone());
+    transaction.execute(
+        "UPDATE RecordingTake SET octave = ?2, gainDb = ?3, correctionDb = ?4 WHERE id = ?1",
+        (take_id, after.octave, after.gain_db, after.correction_db),
+    )?;
+    Ok(Some(TakeChanged { before, after }))
 }
 
 pub(crate) fn write_recording_pieces(
