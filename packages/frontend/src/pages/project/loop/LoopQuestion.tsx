@@ -7,9 +7,9 @@ import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { pickerPlacements } from '../pickerPlacement.js';
 import { useProjectStore } from '../store.js';
-import { getChosenTryNumber } from './chosenTry.js';
 import { dropTries, keepChosenTry } from './loopActions.js';
 import { formatLoopTime } from './loopRange.js';
+import { getChosenTry } from './loopTryName.js';
 
 const answerSx = { height: 40, borderRadius: 4, fontSize: 14 } as const;
 
@@ -23,8 +23,7 @@ export const LoopQuestion: FC<LoopQuestionProps> = (props) => {
   const { t } = useTranslation();
   const leaving = useProjectStore((state) => state.loopLeaving);
   const setLoopLeaving = useProjectStore((state) => state.setLoopLeaving);
-  const number = useEngineStore(getChosenTryNumber);
-  const singing = useEngineStore((state) => state.loopTryPhase !== undefined);
+  const number = useEngineStore((state) => getChosenTry(state)?.number);
   const recording = useEngineStore((state) => getActiveRecording(state)?.name);
   const formatFrame = (frame: number) =>
     formatLoopTime(frame / engine.opened.sampleRate);
@@ -46,7 +45,6 @@ export const LoopQuestion: FC<LoopQuestionProps> = (props) => {
         {number !== undefined && (
           <Button
             variant='contained'
-            disabled={singing}
             sx={answerSx}
             onClick={() => {
               void keepChosenTry(projectId);

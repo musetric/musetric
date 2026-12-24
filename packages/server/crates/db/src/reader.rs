@@ -75,10 +75,6 @@ impl Reader {
         })
     }
 
-    pub fn projects(&self) -> Result<Vec<ProjectItem>, BoxedError> {
-        self.read(read_projects)
-    }
-
     pub fn project_ids(&self) -> Result<Vec<i64>, BoxedError> {
         self.read(read_project_ids)
     }

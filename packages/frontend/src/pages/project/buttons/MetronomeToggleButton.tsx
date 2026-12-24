@@ -1,6 +1,7 @@
-import { IconButton, Stack, Tooltip, Typography } from '@mui/material';
+import { IconButton, Stack, Tooltip } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CompactCaption } from '../../../components/CompactCaption.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { MetronomeIcon } from '../../../icons/MetronomeIcon.js';
@@ -25,9 +26,9 @@ export const MetronomeToggleButton: FC = () => {
       >
         <Stack sx={{ alignItems: 'center', gap: 0.5 }}>
           <MetronomeIcon fontSize='small' />
-          <Typography variant='caption' noWrap sx={{ lineHeight: 1 }}>
+          <CompactCaption>
             {t('pages.project.detailsMode.metronomeCaption')}
-          </Typography>
+          </CompactCaption>
         </Stack>
       </IconButton>
     </Tooltip>

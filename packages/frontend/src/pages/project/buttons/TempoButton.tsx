@@ -1,13 +1,7 @@
-import {
-  Badge,
-  Box,
-  IconButton,
-  Stack,
-  Tooltip,
-  Typography,
-} from '@mui/material';
+import { Badge, Box, IconButton, Stack, Tooltip } from '@mui/material';
 import { isRecording } from '@musetric/engine';
 import { type FC } from 'react';
+import { CompactCaption } from '../../../components/CompactCaption.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { TempoIcon } from '../../../icons/TempoIcon.js';
 import { useProjectStore } from '../store.js';
@@ -53,9 +47,7 @@ export const TempoButton: FC = () => {
             >
               <TempoIcon fontSize='small' />
             </Badge>
-            <Typography variant='caption' noWrap sx={{ lineHeight: 1 }}>
-              {tempoCaption.caption}
-            </Typography>
+            <CompactCaption>{tempoCaption.caption}</CompactCaption>
           </Stack>
         </IconButton>
       </Box>

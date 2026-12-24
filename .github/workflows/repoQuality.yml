@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: repoQuality-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   js-quality:
@@ -41,18 +46,18 @@ jobs:
           fetch-depth: 2
       - id: changes
         env:
-          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
         shell: bash
         run: |
-          if [ "$EVENT" != pull_request ]; then
+          if ! changed=$(git diff --no-renames --name-only "$BASE" HEAD); then
+            echo "What has changed cannot be read, so the Rust checks run"
             echo "rust=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          changed=$(git diff --name-only HEAD^1 HEAD)
-          if printf '%s\n' "$changed" | grep -Eq '^(packages/server/|packages/dsp/|packages/nativeEngine/|packages/app/notices/crates\.md$|packages/ai/src/runtime/[^/]+/pin\.json$|packages/app/src-tauri/|packages/app/rust-toolchain\.toml$|\.github/actions/(rustQuality|buildDsp|setupWasmBindgen)/|\.github/workflows/repoQuality\.yml$)'; then
+          if grep -Eq '^(packages/server/|packages/dsp/|packages/nativeEngine/|packages/app/notices/crates\.md$|packages/ai/src/runtime/[^/]+/pin\.json$|packages/app/src-tauri/|packages/app/rust-toolchain\.toml$|\.github/actions/(rustQuality|buildDsp|setupWasmBindgen)/|\.github/workflows/repoQuality\.yml$)' <<< "$changed"; then
             echo "rust=true" >> "$GITHUB_OUTPUT"
           else
-            echo "The pull request changes nothing the Rust checks read:"
+            echo "Nothing the Rust checks read has changed:"
             printf '%s\n' "$changed"
             echo "rust=false" >> "$GITHUB_OUTPUT"
           fi
@@ -64,12 +69,9 @@ jobs:
       fail-fast: false
       matrix:
         part: [native, wasm, android, notices, apple, windows]
-        include:
-          - part: apple
-            os: xcode-27
-          - part: windows
-            os: windows-latest
-    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
+        exclude:
+          - part: ${{ github.event.pull_request.draft && 'apple' || 'none' }}
+    runs-on: ${{ matrix.part == 'apple' && 'xcode-27' || matrix.part == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -87,12 +89,17 @@ jobs:
       - env:
           RUST: ${{ needs.rust-changes.outputs.rust }}
           RESULT: ${{ needs.rust-quality.result }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           if [ "$RUST" = false ]; then
-            echo "The pull request changes nothing the Rust checks read"
+            echo "Nothing the Rust checks read has changed"
             exit 0
           fi
           echo "the parts of the Rust checks: $RESULT"
+          if [ "$DRAFT" = true ]; then
+            echo "::error::Apple runs when the pull request leaves the draft"
+            exit 1
+          fi
           test "$RESULT" = success
   check-base-quality:
     runs-on: ubuntu-latest

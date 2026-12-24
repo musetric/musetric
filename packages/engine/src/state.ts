@@ -2,12 +2,10 @@ import { type api } from '@musetric/api';
 import { type StemType } from '@musetric/audio';
 import {
   type AudioDevice,
+  type AudioOutputKind,
   resolveAudioOutputDevice,
 } from '@musetric/audio/recording';
-import {
-  defaultSpectrogramConfig,
-  type SpectrogramExpandedLane,
-} from '@musetric/spectrogram';
+import { type SpectrogramExpandedLane } from '@musetric/spectrogram';
 import { type EngineTransport } from '@musetric/transport';
 import { type RecordingLatencyCalibrationClickVerdict } from './calibration/protocol.cross.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
@@ -83,16 +81,24 @@ export type LoopTry = {
 
 export type LoopTryPhase = 'armed' | 'writing';
 
+export type LoopTryPlan = {
+  startFrame: number;
+  sungFrame: number;
+};
+
 export type FrequencyRange = {
   minFrequency: number;
   maxFrequency: number;
 };
 
-export type MonitoringOutput =
-  'speaker' | 'wired' | 'usb' | 'usbHeadset' | 'bluetooth' | 'hdmi' | 'other';
+export type FrequencyGlide = {
+  low: number;
+  high: number;
+  left: number;
+};
 
 export type MonitoringRefusal =
-  | { kind: 'output'; output: MonitoringOutput }
+  | { kind: 'output'; output: AudioOutputKind }
   | { kind: 'unknownOutput' }
   | { kind: 'late'; delayMs: number; mostMs: number }
   | { kind: 'untimed' }
@@ -129,6 +135,9 @@ export type EngineState = {
   spectrogramView: SpectrogramViewMode;
   expandedSpectrumLane: SpectrogramExpandedLane;
   frequencyRanges: Record<SpectrogramViewMode, FrequencyRange>;
+  chosenFrequencyRanges: Partial<Record<SpectrogramViewMode, FrequencyRange>>;
+  asideFrequencyRange?: FrequencyRange;
+  frequencyGlide?: FrequencyGlide;
   viewWindow?: EngineViewWindow;
   duration: number;
   transport: EngineTransport;
@@ -276,35 +285,6 @@ export const getNoteShiftSemitones = (
   state: Pick<EngineState, 'transposeSemitones' | 'voiceOctave'>,
 ): number => 12 * state.voiceOctave + state.transposeSemitones;
 
-const getNoteShiftScale = (
-  state: Pick<EngineState, 'transposeSemitones' | 'voiceOctave'>,
-) => 2 ** (getNoteShiftSemitones(state) / 12);
-
-export const getFrequencyRange = (
-  state: Pick<
-    EngineState,
-    'frequencyRanges' | 'spectrogramView' | 'transposeSemitones' | 'voiceOctave'
-  >,
-): FrequencyRange => {
-  const range = state.frequencyRanges[state.spectrogramView];
-  const scale = getNoteShiftScale(state);
-  return {
-    minFrequency: range.minFrequency * scale,
-    maxFrequency: range.maxFrequency * scale,
-  };
-};
-
-export const toStoredFrequencyRange = (
-  state: Pick<EngineState, 'transposeSemitones' | 'voiceOctave'>,
-  range: FrequencyRange,
-): FrequencyRange => {
-  const scale = getNoteShiftScale(state);
-  return {
-    minFrequency: range.minFrequency / scale,
-    maxFrequency: range.maxFrequency / scale,
-  };
-};
-
 export const getTrackProgress = (
   frameIndex: number,
   frameCount: number | undefined,
@@ -326,22 +306,6 @@ export const clampToRange = (
     ? Math.min(range.toFrame - 1, Math.max(range.fromFrame, frameIndex))
     : frameIndex;
 
-const notesMaxFrequency = 1100;
-
-export const defaultFrequencyRanges: Record<
-  SpectrogramViewMode,
-  FrequencyRange
-> = {
-  notes: {
-    minFrequency: defaultSpectrogramConfig.minFrequency,
-    maxFrequency: notesMaxFrequency,
-  },
-  spectrum: {
-    minFrequency: defaultSpectrogramConfig.minFrequency,
-    maxFrequency: defaultSpectrogramConfig.maxFrequency,
-  },
-};
-
 export const isPlaying = (state: Pick<EngineState, 'transport'>): boolean =>
   state.transport.playing;
 
@@ -356,6 +320,28 @@ export const isMonitoring = (state: Pick<EngineState, 'monitoring'>): boolean =>
   state.monitoring.status === 'opening' ||
   state.monitoring.status === 'heard' ||
   state.monitoring.status === 'muted';
+
+const getVoiceRefusal = (
+  state: Pick<EngineState, 'monitoring'>,
+): MonitoringRefusal['kind'] | undefined => {
+  const { monitoring } = state;
+  return monitoring.status === 'muted' || monitoring.status === 'refused'
+    ? monitoring.refusal.kind
+    : undefined;
+};
+
+export const canTryVoice = (state: Pick<EngineState, 'monitoring'>): boolean =>
+  state.monitoring.status !== 'unavailable' &&
+  getVoiceRefusal(state) !== 'output';
+
+const measuredRefusals: readonly (MonitoringRefusal['kind'] | undefined)[] = [
+  'unknownOutput',
+  'late',
+  'untimed',
+];
+
+export const canHearVoice = (state: Pick<EngineState, 'monitoring'>): boolean =>
+  canTryVoice(state) && !measuredRefusals.includes(getVoiceRefusal(state));
 
 export const isTransportBusy = (
   state: Pick<EngineState, 'transport'>,

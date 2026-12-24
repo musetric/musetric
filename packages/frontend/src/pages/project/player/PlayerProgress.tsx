@@ -1,14 +1,24 @@
 import { Box, Slider, sliderClasses, Stack, Typography } from '@mui/material';
-import { type EngineState, getTrackProgress } from '@musetric/engine';
+import {
+  type EngineRange,
+  type EngineState,
+  getTrackProgress,
+  isLoopFixed,
+} from '@musetric/engine';
 import { type FC, useLayoutEffect, useRef } from 'react';
 import { formatDuration } from '../../../common/formatDuration.js';
 import { engine } from '../../../engine/engine.js';
 import { subscribeEnginePosition } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { LoopProgressRange } from '../loop/LoopProgressRange.js';
+import { LoopClosing, useClosedLoop } from '../loop/LoopClosing.js';
+import { LoopLane } from '../loop/LoopLane.js';
+import { LoopSongLine } from '../loop/LoopSongLine.js';
+import { LoopTries } from '../loop/LoopTries.js';
+import { useSingleRow } from './singleRow.js';
 import { useSeekDrag } from './useSeekDrag.js';
 
 const progressScale = 1000;
+const rowHeight = 40;
 
 const getPosition = (frameIndex: number, state: EngineState) =>
   Math.round(getTrackProgress(frameIndex, state.frameCount) * progressScale);
@@ -31,7 +41,13 @@ const writePosition = (slider: HTMLElement, position: number) => {
   }
 };
 
-export const PlayerProgress: FC = () => {
+type SongProgressProps = {
+  closedLoop: EngineRange | undefined;
+  onLoopGone: () => void;
+};
+
+const SongProgress: FC<SongProgressProps> = (props) => {
+  const { closedLoop, onLoopGone } = props;
   const ref = useRef<HTMLDivElement>(null);
   const sliderRef = useRef<HTMLSpanElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
@@ -41,7 +57,7 @@ export const PlayerProgress: FC = () => {
     (state) => state.statuses.realtime === 'error',
   );
   const disabled = !frameCount || realtimeFailed;
-  useSeekDrag(ref, 'playerProgress', disabled);
+  useSeekDrag({ elementRef: ref, origin: 'playerProgress', disabled });
 
   useLayoutEffect(() => {
     const slider = sliderRef.current;
@@ -81,7 +97,10 @@ export const PlayerProgress: FC = () => {
   }, []);
 
   return (
-    <Stack direction='row' sx={{ alignItems: 'center', gap: 2 }}>
+    <Stack
+      direction='row'
+      sx={{ alignItems: 'center', gap: 2, height: rowHeight }}
+    >
       <Typography
         ref={timeRef}
         variant='caption'
@@ -115,7 +134,7 @@ export const PlayerProgress: FC = () => {
             },
           }}
         />
-        <LoopProgressRange />
+        {closedLoop && <LoopClosing range={closedLoop} onEnd={onLoopGone} />}
       </Box>
       <Typography
         variant='caption'
@@ -128,5 +147,26 @@ export const PlayerProgress: FC = () => {
         {formatDuration(duration)}
       </Typography>
     </Stack>
+  );
+};
+
+export const PlayerProgress: FC = () => {
+  const looping = useEngineStore((state) => state.range !== undefined);
+  const fixed = useEngineStore(isLoopFixed);
+  const singleRow = useSingleRow();
+  const { closed, forget } = useClosedLoop();
+
+  return looping ? (
+    <Stack direction='row' sx={{ height: rowHeight, gap: 2 }}>
+      {(!fixed || singleRow) && (
+        <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
+          <LoopSongLine />
+          <LoopLane />
+        </Box>
+      )}
+      {fixed && <LoopTries />}
+    </Stack>
+  ) : (
+    <SongProgress closedLoop={closed} onLoopGone={forget} />
   );
 };

@@ -1,5 +1,6 @@
-import { Box, IconButton, Stack, Tooltip, Typography } from '@mui/material';
+import { Box, IconButton, Stack, Tooltip } from '@mui/material';
 import { type FC, type ReactNode } from 'react';
+import { CompactCaption } from './CompactCaption.js';
 
 export type PauseToggleButtonProps = {
   paused: boolean;
@@ -26,9 +27,7 @@ export const PauseToggleButton: FC<PauseToggleButtonProps> = (props) => {
         >
           <Stack sx={{ alignItems: 'center', gap: 0.5 }}>
             {icon}
-            <Typography variant='caption' noWrap sx={{ lineHeight: 1 }}>
-              {caption}
-            </Typography>
+            <CompactCaption>{caption}</CompactCaption>
           </Stack>
         </IconButton>
       </Box>

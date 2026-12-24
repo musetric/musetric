@@ -13,8 +13,8 @@ import {
   toggleTrackMute,
   type TrackVolumeTarget,
   useTrackVolume,
-  volumeFullPercent,
 } from './trackVolume.js';
+import { volumeFullPercent } from './volumeStop.js';
 
 export type MixSliderProps = {
   target: TrackVolumeTarget;
@@ -54,7 +54,6 @@ export const MixSlider: FC<MixSliderProps> = (props) => {
       }
       label={t('pages.project.mix.trackVolume', { name })}
       percent={Math.round(trackVolume * volumeFullPercent)}
-      mostPercent={volumeFullPercent}
       disabled={realtimeFailed}
       onPress={() => {
         rememberTrackVolume(target);
