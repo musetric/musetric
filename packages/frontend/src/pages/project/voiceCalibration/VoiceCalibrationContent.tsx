@@ -47,6 +47,13 @@ const useStepActions = (
     },
     secondary: leave,
   };
+  const singing: StepActions = {
+    primary: { label: t('pages.project.calibration.listening.button') },
+    secondary: {
+      label: t('pages.project.voiceCalibration.stop'),
+      onClick: calibration.stop,
+    },
+  };
   const actions: Record<VoiceCalibrationStep, StepActions> = {
     ask: {
       primary: {
@@ -55,13 +62,8 @@ const useStepActions = (
       },
       secondary: leave,
     },
-    singing: {
-      primary: { label: t('pages.project.calibration.listening.button') },
-      secondary: {
-        label: t('pages.project.voiceCalibration.stop'),
-        onClick: calibration.stop,
-      },
-    },
+    singing,
+    measuring: singing,
     done: {
       primary: {
         label: t('pages.project.calibration.done'),

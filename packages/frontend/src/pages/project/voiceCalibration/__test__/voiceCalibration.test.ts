@@ -65,6 +65,7 @@ const createStage = (state: object = {}) => {
     ),
   );
   const putBack = vi.fn(async () => Promise.resolve());
+  let moved: (frameIndex: number) => void = vi.fn();
   const player = {
     setAside: vi.fn(async () => {
       await settle();
@@ -94,7 +95,13 @@ const createStage = (state: object = {}) => {
   const use = vi.fn(async () => Promise.resolve(true));
   holder.engine = {
     store: { get: store.getState, subscribe: store.subscribe },
-    position: { read: () => 11 * sampleRate },
+    position: {
+      read: () => 11 * sampleRate,
+      subscribe: (listener: (frameIndex: number) => void) => {
+        moved = listener;
+        return vi.fn();
+      },
+    },
     opened: { sampleRate },
     microphoneAccess: { use },
     view: { setViewWindow: vi.fn() },
@@ -118,13 +125,16 @@ const createStage = (state: object = {}) => {
   if (!calibration) {
     throw new Error('The song has no piece');
   }
-  const endTry = (level: number, sungFor = Infinity) => {
+  const finishTry = () => {
     store.setState({
       loopTryPhase: undefined,
       loopTries: [
         { id: 'try', number: 1, startFrame: 0, frameCount: 0, tempoRatio: 1 },
       ],
     });
+  };
+  const endTry = (level: number, sungFor = Infinity) => {
+    finishTry();
     const { piece } = calibration.store.getState();
     const songSeconds = piece?.fromSeconds ?? 0;
     const seconds = (piece?.toSeconds ?? 0) - songSeconds;
@@ -146,7 +156,19 @@ const createStage = (state: object = {}) => {
       },
     });
   };
-  return { calibration, store, player, use, putBack, endTry };
+  const moveTo = (seconds: number) => {
+    moved(seconds * sampleRate);
+  };
+  return {
+    calibration,
+    store,
+    player,
+    use,
+    putBack,
+    moveTo,
+    finishTry,
+    endTry,
+  };
 };
 
 const open = async (state?: object) => {
@@ -183,6 +205,31 @@ describe('the calibration by a sung piece', () => {
     const last = player.setTrackVolume.mock.calls.at(-1);
     expect(last?.at(0)).toBe('recording');
     expect(last?.at(1)).toBeCloseTo(10 ** (12 / 20), 1);
+  });
+
+  it('measures from the end of the piece until its answer', async () => {
+    const { calibration, store, player, moveTo, finishTry, endTry } =
+      await open();
+    await calibration.sing();
+    moveTo(12);
+    moveTo(7);
+    expect(calibration.store.getState().step).toBe('singing');
+    store.setState({ loopTryPhase: 'writing' });
+    moveTo(20);
+    expect(calibration.store.getState().step).toBe('singing');
+    moveTo(9.7);
+    expect(calibration.store.getState().step).toBe('measuring');
+    player.stop.mockClear();
+    finishTry();
+    expect(player.stop).toHaveBeenCalled();
+    expect(calibration.store.getState().step).toBe('measuring');
+    vi.clearAllMocks();
+    calibration.goTo(0);
+    await calibration.sing();
+    expect(player.setRange).not.toHaveBeenCalled();
+    expect(player.recordTry).not.toHaveBeenCalled();
+    endTry(-32);
+    expect(calibration.store.getState().step).toBe('done');
   });
 
   it('says that too little was heard when only a part was sung', async () => {

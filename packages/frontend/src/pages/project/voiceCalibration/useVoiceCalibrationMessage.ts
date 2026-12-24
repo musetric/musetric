@@ -116,6 +116,13 @@ export const useVoiceCalibrationMessage = (
   if (piece && step === 'singing') {
     return describeSinging(t, piece, passed);
   }
+  if (step === 'measuring') {
+    return {
+      headline: t('pages.project.audioSettings.voiceLevel.measuring'),
+      body: '',
+      color: calm,
+    };
+  }
   if (heard && step === 'done') {
     return describeHeard(t, heard);
   }

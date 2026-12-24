@@ -58,6 +58,7 @@ export const createEnginePlayerAside = (
       state.rangeRepeat = songAside.rangeRepeat;
       state.loopTries = songAside.loopTries;
       state.loopSelectedTryId = songAside.loopSelectedTryId;
+      state.loopTryLoudness = undefined;
       state.songAside = undefined;
     });
     getProject().selectLoopTry(songAside.loopSelectedTryId);

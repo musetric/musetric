@@ -7,6 +7,7 @@ import { PieceEdges } from '../piece/PieceEdges.js';
 import { createCalibrationPiece } from './calibrationPieces.js';
 import { PieceWaves } from './PieceWaves.js';
 import {
+  isSinging,
   type VoiceCalibration,
   type VoiceCalibrationState,
 } from './voiceCalibration.js';
@@ -27,7 +28,7 @@ export const CalibrationPicture: FC<CalibrationPictureProps> = (props) => {
     [calibration],
   );
   const count = useLoopCount();
-  const singing = step === 'singing';
+  const singing = isSinging(step);
   const legend = [
     {
       label: t('pages.project.voiceCalibration.listen.singer'),

@@ -18,7 +18,7 @@ import { useProjectStore } from '../store.js';
 import { getSongWords } from './songWords.js';
 
 export type VoiceCalibrationStep =
-  'ask' | 'singing' | 'done' | 'short' | 'silent';
+  'ask' | 'singing' | 'measuring' | 'done' | 'short' | 'silent';
 
 export type VoiceListening = 'both' | 'you' | 'singer';
 
@@ -52,6 +52,9 @@ const setMix = (stems: number, lead: number, recording: number) => {
 const dropWaitingTake = () => {
   useProjectStore.getState().setTakeWaiting(false);
 };
+
+export const isSinging = (step: VoiceCalibrationStep): boolean =>
+  step === 'singing' || step === 'measuring';
 
 const getLastTry = (state: EngineState) => state.loopTries.at(-1);
 
@@ -103,7 +106,7 @@ export const createVoiceCalibration = (
 
   const canChange = () =>
     songIsAside &&
-    store.getState().step !== 'singing' &&
+    !isSinging(store.getState().step) &&
     engine.store.get().loopTryPhase === undefined;
 
   const choose = (piece: SongPiece | undefined, dragged: boolean) => {
@@ -138,19 +141,33 @@ export const createVoiceCalibration = (
   };
 
   const endSinging = () => {
-    if (!songIsAside || store.getState().step !== 'singing') {
+    if (!songIsAside || !isSinging(store.getState().step)) {
       return;
     }
     stopSong();
-    if (!getLastTry(engine.store.get())) {
-      store.setState({ step: 'ask' });
-    }
+    const loopTry = getLastTry(engine.store.get());
+    store.setState({ step: loopTry ? 'measuring' : 'ask' });
+  };
+
+  const watchPieceEnd = () => {
+    let sungTo = 0;
+    return engine.position.subscribe((frameIndex) => {
+      const turned = frameIndex < sungTo - sampleRate / 2;
+      sungTo = frameIndex;
+      if (
+        turned &&
+        store.getState().step === 'singing' &&
+        engine.store.get().loopTryPhase === 'writing'
+      ) {
+        store.setState({ step: 'measuring' });
+      }
+    });
   };
 
   const hear = (state: EngineState) => {
     const { heardTake, voiceLevel } = state;
     if (
-      store.getState().step !== 'singing' ||
+      !isSinging(store.getState().step) ||
       !heardTake ||
       heardTake.takeId !== getLastTry(state)?.id
     ) {
@@ -191,6 +208,7 @@ export const createVoiceCalibration = (
         return putBack;
       });
       const unsubscribes = [
+        watchPieceEnd(),
         engine.store.subscribe(
           (state) => state.loopTryPhase,
           (phase) => {

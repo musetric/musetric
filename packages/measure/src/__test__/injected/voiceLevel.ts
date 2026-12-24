@@ -21,6 +21,7 @@ const rowButtonTexts = ['Calibrate', 'Calibrate again'];
 const keepText = 'Keep';
 const cancelText = 'Cancel';
 const doneText = 'Done';
+const measuringText = 'Measuring your voice…';
 const leaveText = 'Not now';
 const pollMs = 50;
 const transitionMs = 500;
@@ -54,7 +55,6 @@ type VoiceStepWindow = {
   startText: string;
   quietText: string;
   singingPattern: RegExp;
-  measuringText?: string;
   answerMs: number;
   closeTexts: (keep: boolean) => string[];
 };
@@ -67,7 +67,6 @@ const roomStep: VoiceStepWindow = {
   quietText:
     'Stay silent while the background is measured. The song keeps playing.',
   singingPattern: /^Sing: \d+ s left$/m,
-  measuringText: 'Measuring your voice…',
   answerMs,
   closeTexts: (keep) => (keep ? [keepText, cancelText] : [cancelText]),
 };
@@ -115,7 +114,7 @@ const classify = (
   if (texts.includes(step.quietText)) {
     return 'quiet';
   }
-  if (step.measuringText && texts.includes(step.measuringText)) {
+  if (texts.includes(measuringText)) {
     return 'measuring';
   }
   return step.singingPattern.test(texts.join('\n')) ? 'singing' : 'answer';
