@@ -1,5 +1,6 @@
 export * from './blockNextClick.js';
 export * from './followScrollController.js';
+export * from './keepNearbyTouches.js';
 export * from './lookAside.js';
 export * from './multiPointerGesture.js';
 export * from './pointerDrag.js';
