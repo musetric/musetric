@@ -232,8 +232,12 @@ export const createLatencyCorrection = (
     },
     saveOutputLatency: (outputLatencyFrameCount) => {
       const state = store.get();
+      const unsplitFrameCount = state.latencyCorrectionFrameCount;
+      const movedFrameCount =
+        outputLatencyFrameCount - getOutputLatencyFrameCount(state);
       save({
-        latencyCorrectionFrameCount: state.latencyCorrectionFrameCount,
+        latencyCorrectionFrameCount:
+          unsplitFrameCount === 0 ? 0 : unsplitFrameCount - movedFrameCount,
         outputCorrectionFrameCount:
           outputLatencyFrameCount - state.outputLatencyFrameCount,
         source: 'manual',
