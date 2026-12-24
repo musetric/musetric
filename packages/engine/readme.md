@@ -81,7 +81,11 @@ taken without it is not taken for an output that has it, and the other way
 ([#1581](https://github.com/musetric/musetric/issues/1581)). The processed path
 is one route whatever latency the clock reads: on a phone's speaker that latency
 moves by more than 30 ms from one opening to the next
-([#2005](https://github.com/musetric/musetric/issues/2005)).
+([#2005](https://github.com/musetric/musetric/issues/2005)). Any other route is
+left only after the clock has read another latency for 3 s, and the clock goes on
+reading for that time though nothing plays, since Chrome can tell a wrong latency
+for a moment. A calibration that was let go is looked for once more when a take
+asks for it ([#2198](https://github.com/musetric/musetric/issues/2198)).
 WebKitGTK of the Linux build has no `GestureEvent` and keeps the timestamp; it
 was not measured.
 

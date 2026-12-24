@@ -49,6 +49,7 @@ export const createStage = (
     sendLatency: () => undefined,
   });
   return {
+    store,
     correction,
     open: (floorFrameCount = 0) => {
       store.update((state) => {

@@ -168,6 +168,22 @@ describe('reading the microphone in a worker', () => {
     expect(opened.roundTrips).toEqual([quickRoundTrip]);
   });
 
+  it('leaves the place of lost chunks empty', async () => {
+    const opened = openReading();
+    await opened.answerPageTime();
+    opened.reading.setClock({ renderAhead, heardOffset });
+    const given = Array.from({ length: 60 }, (_, index) =>
+      index < 40 ? index : index + 25,
+    );
+    for (const index of given) {
+      await opened.give(index);
+    }
+    await whenPlayed(opened.played, 60 - warmupChunks);
+    expect(opened.played.map((chunk) => chunk.frame)).toEqual(
+      given.slice(warmupChunks).map((index) => index * chunkFrames),
+    );
+  });
+
   it('plays nothing before the clock of the output is known', async () => {
     const opened = openReading();
     await opened.answerPageTime();

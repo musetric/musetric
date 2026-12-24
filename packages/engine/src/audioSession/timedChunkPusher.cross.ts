@@ -2,6 +2,7 @@ import {
   type HeardClock,
   type TimedMicrophoneChunk,
 } from './protocol.cross.js';
+import { createSoundGaps } from './soundGaps.es.js';
 
 const warmupMs = 300;
 const headroomMs = 150;
@@ -23,9 +24,9 @@ type CreateChunkPusherOptions = {
 
 export const createChunkPusher = (options: CreateChunkPusherOptions) => {
   const { contextSampleRate, readClock, play, now } = options;
+  const gaps = createSoundGaps();
   let frame = 0;
   let firstFrame: number | undefined = undefined;
-  let endMs: number | undefined = undefined;
   let warmupEndMs: number | undefined = undefined;
   let deliveryMs = 0;
   let roundTripFrameCount: number | undefined = undefined;
@@ -41,8 +42,9 @@ export const createChunkPusher = (options: CreateChunkPusherOptions) => {
     if (chunk.frame !== undefined) {
       firstFrame ??= chunk.frame;
       frame = chunk.frame - firstFrame;
-    } else if (endMs !== undefined && startMs - endMs > durationMs / 2) {
-      frame += Math.round(((startMs - endMs) * sampleRate) / 1000);
+    } else {
+      const gapMs = gaps.readGapMs(startMs, durationMs);
+      frame += Math.round((gapMs * sampleRate) / 1000);
     }
     const clock = startMs >= warmupEndMs ? readClock() : undefined;
     if (clock) {
@@ -60,7 +62,6 @@ export const createChunkPusher = (options: CreateChunkPusherOptions) => {
       });
     }
     frame += frameCount;
-    endMs = startMs + durationMs;
   };
 
   return { push, getRoundTripFrameCount: () => roundTripFrameCount };
