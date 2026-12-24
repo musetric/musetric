@@ -107,6 +107,8 @@ export const createStageOutputClock = (
       setActive: noop,
       keepRunning: () => noop,
       rests: () => false,
+      leave: noop,
+      comeBack: noop,
       changeOutput: noop,
       readStand: () => {
         if (native) {

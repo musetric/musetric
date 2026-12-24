@@ -26,6 +26,7 @@ type FakeContextOptions = {
 const createFakeContext = (options: FakeContextOptions = {}) => {
   const listeners: (() => void)[] = [];
   let state: AudioContextState = 'running';
+  let suspends = 0;
   const setState = (next: AudioContextState) => {
     state = next;
     for (const listener of listeners) {
@@ -42,6 +43,7 @@ const createFakeContext = (options: FakeContextOptions = {}) => {
       }
     },
     suspend: async () => {
+      suspends += 1;
       await new Promise((resolve) => {
         setTimeout(resolve, suspendMs);
       });
@@ -51,9 +53,14 @@ const createFakeContext = (options: FakeContextOptions = {}) => {
       setState('suspended');
     },
     resume: async () => {
+      const suspendsBefore = suspends;
       await new Promise((resolve) => {
         if (!options.hanging) {
-          setTimeout(resolve, resumeMs);
+          setTimeout(() => {
+            if (suspends === suspendsBefore) {
+              resolve(undefined);
+            }
+          }, resumeMs);
         }
       });
       setState('running');
@@ -235,5 +242,31 @@ describe('output rest', () => {
     expect(context.state).toBe('running');
     await vi.advanceTimersByTimeAsync(1 + suspendMs);
     expect(context.state).toBe('suspended');
+  });
+
+  it('brings an output back only once its suspend has ended', async () => {
+    const { context } = createFakeContext();
+    const rest = createOutputRest(() => context, readNothing);
+    rest.leave();
+    rest.comeBack();
+    await vi.advanceTimersByTimeAsync(suspendMs);
+    expect(context.state).toBe('suspended');
+    await vi.advanceTimersByTimeAsync(resumeMs);
+    expect(context.state).toBe('running');
+  });
+
+  it('ends a wake as the page is left and begins it anew after the return', async () => {
+    const { context, setState } = createFakeContext();
+    setState('suspended');
+    const rest = createOutputRest(() => context, readNothing);
+    const waking = rest.resume();
+    await vi.advanceTimersByTimeAsync(resumeMs / 2);
+    rest.leave();
+    await vi.advanceTimersByTimeAsync(restMs);
+    expect(context.state).toBe('suspended');
+    rest.comeBack();
+    await vi.advanceTimersByTimeAsync(resumeMs);
+    expect(context.state).toBe('running');
+    expect(await waking).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { type EngineKind } from '../../protocol.cross.js';
 import { isPlaying } from '../../state.js';
-import { endTakeWhenLeft } from '../leftPage.js';
+import { stopWhenLeft } from '../leftPage.js';
 import { rate, tryPlan } from './player.fixtures.js';
 import { createSeam, flush } from './seam.fixtures.js';
 
@@ -12,7 +12,7 @@ const open = async (engine: EngineKind = 'browser') => {
   });
   const page = new EventTarget();
   vi.stubGlobal('window', page);
-  endTakeWhenLeft({
+  stopWhenLeft({
     opened: { engine },
     store: seam.store,
     project: {
@@ -21,6 +21,15 @@ const open = async (engine: EngineKind = 'browser') => {
       },
     },
     player: seam.player,
+    outputClock: {
+      leave: () => {
+        seam.host.push('rest');
+        seam.turnOutput('suspended');
+      },
+      comeBack: () => {
+        seam.host.push('wake');
+      },
+    },
   });
   const runSeconds = async (seconds: number) =>
     seam.run(Math.round((seconds * rate) / 128));
@@ -29,7 +38,11 @@ const open = async (engine: EngineKind = 'browser') => {
     runSeconds,
     leave: async () => {
       page.dispatchEvent(new Event('pagehide'));
-      await runSeconds(0.2);
+      await flush();
+    },
+    comeBack: async () => {
+      page.dispatchEvent(new Event('pageshow'));
+      await flush();
     },
   };
 };
@@ -44,7 +57,12 @@ describe('a page that is left', () => {
     await recording;
     await seam.leave();
 
-    expect(seam.host).toEqual(['recording.start', 'left', 'recording.finish']);
+    expect(seam.host).toEqual([
+      'recording.start',
+      'left',
+      'rest',
+      'recording.finish',
+    ]);
     expect(seam.store.get().take).toBe('none');
     expect(isPlaying(seam.store.get())).toBe(false);
   });
@@ -57,7 +75,7 @@ describe('a page that is left', () => {
     seam.microphone.open();
     await recording;
 
-    expect(seam.host).toEqual(['left']);
+    expect(seam.host).toEqual(['left', 'rest']);
     expect(seam.store.get().take).toBe('none');
   });
 
@@ -89,6 +107,7 @@ describe('a page that is left', () => {
 
     expect(seam.host.slice(1)).toEqual([
       'left',
+      'rest',
       'recording.finish',
       'try.drop',
     ]);
@@ -98,12 +117,31 @@ describe('a page that is left', () => {
     expect(seam.position.read()).toBe(line.fromFrame);
   });
 
-  it('lets a song without a take play on', async () => {
+  it('stands a song where it was left, and a Play goes on from there', async () => {
     const seam = await open();
     await seam.player.play();
+    await seam.runSeconds(2);
+    const heard = seam.player.readHeardFrame();
     await seam.leave();
 
-    expect(seam.host).toEqual(['left']);
+    expect(seam.host).toEqual(['left', 'rest']);
+    expect(seam.store.get().transport).toMatchObject({
+      playing: false,
+      busy: false,
+    });
+    const left = seam.position.read();
+    expect(Math.abs(left - heard)).toBeLessThan(0.05 * rate);
+
+    await seam.comeBack();
+    expect(seam.host).toEqual(['left', 'rest', 'wake']);
+    expect(seam.position.read()).toBe(left);
+
+    seam.turnOutput('running');
+    await seam.player.play();
+    await seam.runSeconds(0.5);
     expect(isPlaying(seam.store.get())).toBe(true);
+    const gone = seam.player.readHeardFrame() - left;
+    expect(gone).toBeGreaterThan(0);
+    expect(gone).toBeLessThan(0.6 * rate);
   });
 });

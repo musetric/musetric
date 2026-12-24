@@ -17,7 +17,7 @@ import { createOutputContextOffset } from './outputContextOffset.js';
 import { createOutputDoubt } from './outputDoubt.js';
 import { createOutputHold } from './outputHold.js';
 import { createOutputRender } from './outputRender.js';
-import { createOutputRest, resumeLimitMs } from './outputRest.js';
+import { createOutputRest, type OutputStay } from './outputRest.js';
 import { createOutputStand } from './outputStand.js';
 import {
   createPublishedReading,
@@ -30,15 +30,13 @@ const restObserveMs = 500;
 const settleMs = 1000;
 const stallMs = 500;
 
-export type EngineOutputClock = {
+export type EngineOutputClock = OutputStay & {
   read: () => OutputClockReading | undefined;
   subscribe: (listener: (reading: OutputClockReading) => void) => () => void;
   whenSettled: () => Promise<void>;
   whenRead: () => Promise<void>;
   wake: () => Promise<void>;
   setActive: (active: boolean) => void;
-  keepRunning: () => () => void;
-  rests: () => boolean;
   changeOutput: () => void;
   readStand: () => number | undefined;
   attach: (context: AudioContext) => void;
@@ -341,7 +339,7 @@ export const createEngineOutputClock = (
         });
       }
       if (context.state === 'running') {
-        await render.whenRenders(resumeLimitMs);
+        await render.whenRenders();
       }
       sample();
     },
@@ -376,6 +374,8 @@ export const createEngineOutputClock = (
     },
     keepRunning: outputRest.keepRunning,
     rests: outputRest.rests,
+    leave: outputRest.leave,
+    comeBack: outputRest.comeBack,
     changeOutput: forgetOutput,
     readStand: () => {
       if (stand.read() === undefined) {

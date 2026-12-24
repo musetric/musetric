@@ -20,11 +20,16 @@ const resumeWithin = async (context: AudioContext) => {
   }
 };
 
-export type OutputRest = {
-  setNeeded: (needed: boolean) => void;
+export type OutputStay = {
   keepRunning: () => () => void;
-  resume: () => Promise<boolean>;
   rests: () => boolean;
+  leave: () => void;
+  comeBack: () => void;
+};
+
+export type OutputRest = OutputStay & {
+  setNeeded: (needed: boolean) => void;
+  resume: () => Promise<boolean>;
   attach: (context: AudioContext) => void;
 };
 
@@ -39,18 +44,13 @@ export const createOutputRest = (
   let reading: Promise<void> | undefined = undefined;
   let resting: AudioContext | undefined = undefined;
   let suspending: Promise<void> | undefined = undefined;
+  let away: PromiseWithResolvers<void> | undefined = undefined;
+  const wakes = new Set<() => void>();
 
   const isDue = () =>
     !needed && keepers === 0 && readContext().state === 'running';
 
-  const rest = async () => {
-    timer = undefined;
-    const restTurn = turn;
-    await reading;
-    const context = readContext();
-    if (restTurn !== turn || !isDue()) {
-      return;
-    }
+  const suspend = (context: AudioContext) => {
     resting = context;
     suspending = context
       .suspend()
@@ -61,6 +61,44 @@ export const createOutputRest = (
       .finally(() => {
         suspending = undefined;
       });
+  };
+
+  const wakeUntilLeft = async (context: AudioContext) => {
+    const left = Promise.withResolvers<false>();
+    const endWake = () => {
+      left.resolve(false);
+    };
+    wakes.add(endWake);
+    try {
+      return await Promise.race([
+        resumeWithin(context).then(() => true),
+        left.promise,
+      ]);
+    } finally {
+      wakes.delete(endWake);
+    }
+  };
+
+  const resume = async (): Promise<boolean> => {
+    const held = away?.promise ?? suspending;
+    if (held) {
+      await held;
+      return resume();
+    }
+    const context = readContext();
+    if (context.state === 'running') {
+      return false;
+    }
+    return (await wakeUntilLeft(context)) || resume();
+  };
+
+  const rest = async () => {
+    timer = undefined;
+    const restTurn = turn;
+    await reading;
+    if (restTurn === turn && isDue()) {
+      suspend(readContext());
+    }
   };
 
   const prepare = () => {
@@ -117,21 +155,38 @@ export const createOutputRest = (
         }
       };
     },
-    resume: async () => {
-      await suspending;
-      const context = readContext();
-      if (context.state === 'running') {
-        return false;
-      }
-      await resumeWithin(context);
-      return true;
-    },
+    resume,
     rests: () => {
       const context = readContext();
       return (
         resting === context &&
         (suspending !== undefined || context.state === 'suspended')
       );
+    },
+    leave: () => {
+      away ??= Promise.withResolvers<void>();
+      turn += 1;
+      clearTimeout(timer);
+      const context = readContext();
+      const runs = context.state === 'running' || wakes.size > 0;
+      if (runs && !suspending) {
+        suspend(context);
+      }
+      for (const endWake of wakes) {
+        endWake();
+      }
+    },
+    comeBack: () => {
+      if (!away) {
+        return;
+      }
+      away.resolve();
+      away = undefined;
+      if (needed || keepers > 0) {
+        void resume().catch((error: unknown) => {
+          console.error('The output did not wake', error);
+        });
+      }
     },
     attach,
   };
