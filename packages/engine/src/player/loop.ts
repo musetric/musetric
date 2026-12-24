@@ -169,7 +169,10 @@ export const createEnginePlayerLoop = (
     cancelTry,
     takeBackTry: async () => {
       const { range, loopTryPhase } = store.get();
-      if (!range || !loopTryPhase || !getEngineRecorder().isCounting()) {
+      const counting =
+        loopTryPhase === 'armed' ||
+        (loopTryPhase === 'writing' && getEngineRecorder().isCounting());
+      if (!range || !counting) {
         await cancelTry();
       } else if (playedBefore) {
         await playAsBefore(range.fromFrame, playedBefore);

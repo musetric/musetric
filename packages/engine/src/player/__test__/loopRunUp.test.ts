@@ -160,6 +160,18 @@ it.each(
   },
 );
 
+it('gives back a loop that stood when the count is taken back at once', async () => {
+  const seam = await open();
+  const recording = seam.player.recordTry(1, tryPlan);
+  const back = seam.player.takeBackTry();
+  seam.microphone.open();
+  await seam.runSeconds(0.4);
+  await Promise.all([recording, back]);
+  expect(seam.host).toEqual([]);
+  expect(isPlaying(seam.store.get())).toBe(false);
+  expect(seam.position.readClock()).toBe(line.fromFrame);
+});
+
 it('plays a loop once more when it played once before the count', async () => {
   const seam = await open();
   await seam.player.replayRange();
