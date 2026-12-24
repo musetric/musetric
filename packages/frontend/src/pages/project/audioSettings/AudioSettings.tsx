@@ -9,7 +9,7 @@ import { AudioSettingsHeader } from './AudioSettingsHeader.js';
 import { AudioSettingsLifecycle } from './AudioSettingsLifecycle.js';
 import { InputLevelMeter } from './InputLevelMeter.js';
 import { MicrophoneAccessRow } from './MicrophoneAccessRow.js';
-import { MonitoringControl } from './MonitoringControl.js';
+import { OwnVoiceCaption } from './OwnVoiceCaption.js';
 import { TimingRow } from './TimingRow.js';
 import { VoiceLevelRow } from './VoiceLevelRow.js';
 
@@ -45,13 +45,12 @@ export const AudioSettings: FC = () => {
             <AudioSettingsHeader />
             <AudioSettingsError />
             <AudioOutputSelect />
+            <OwnVoiceCaption />
             {access.status === 'allowed' ? (
               <>
                 <AudioInputSelect />
                 <InputLevelMeter />
                 <VoiceLevelRow />
-                <Divider />
-                <MonitoringControl />
                 <Divider />
                 <TimingRow />
               </>
