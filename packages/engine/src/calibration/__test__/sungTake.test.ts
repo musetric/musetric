@@ -1,7 +1,12 @@
 import { expect, it } from 'vitest';
 import { initialEngineState } from '../../ownState.js';
 import { type EngineState } from '../../state.js';
-import { getSungTakeMove, isSungSteadily, readSungTake } from '../sungTake.js';
+import {
+  getFittingOutputLatency,
+  getSungTakeMove,
+  isSungSteadily,
+  readSungTake,
+} from '../sungTake.js';
 
 const rate = 48000;
 
@@ -43,4 +48,20 @@ it('takes no number from a take whose output changed its delay', () => {
     );
   expect(isSteadyAt(0.11)).toBe(true);
   expect(isSteadyAt(0.15)).toBe(false);
+});
+
+it('names the delay with which the take would lie on the singer', () => {
+  const state = play({
+    sungTake: readSungTake(play({}), 'take'),
+    outputCorrectionFrameCount: 0.2 * rate,
+    takeShift: { takeId: 'take', lateSeconds: 0.15 },
+  });
+
+  expect(getFittingOutputLatency(state, rate)).toBeCloseTo(0.25 * rate);
+  expect(
+    getFittingOutputLatency(
+      { ...state, takeShift: { takeId: 'another', lateSeconds: 0.15 } },
+      rate,
+    ),
+  ).toBeUndefined();
 });

@@ -1,96 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type OutputClockBasis } from '../../audioOutput/outputClockBasis.js';
-import { createStore } from '../../common/store.js';
-import { initialEngineState } from '../../ownState.js';
 import { type EngineKind } from '../../protocol.cross.js';
-import {
-  getOutputLatencyFrameCount,
-  getRecordingLatencyFrameCount,
-} from '../../state.js';
-import { createLatencyCorrection } from '../correction.js';
+import { getOutputLatencyFrameCount } from '../../state.js';
+import { delayStandMs } from '../delayDoubt.js';
 import { type StoredLatency } from '../storage.js';
+import {
+  calibrated,
+  createStage,
+  pairKey,
+  quantum,
+} from './correction.fixtures.js';
 
-const latencyKeys: Record<EngineKind, string> = {
-  browser: 'musetric.calibration.latencyByDevicePair',
-  native: 'musetric.calibration.native.latencyByDevicePair',
-};
-const pairKey = 'audioinput:microphone|audiooutput:speakers';
-const quantum = 128;
 const bluetoothFloor = 8640;
-
-const calibrated = (
-  outputLatencyFrameCount: number,
-  outputCorrectionFrameCount: number,
-): StoredLatency => ({
-  outputLatencyFrameCount,
-  latencyCorrectionFrameCount: 0,
-  outputCorrectionFrameCount,
-  source: 'calibrated',
-});
 
 const manual: StoredLatency = {
   outputLatencyFrameCount: 888,
   latencyCorrectionFrameCount: 2000,
   source: 'manual',
-};
-
-const createStage = (
-  basis: OutputClockBasis | undefined,
-  routes: StoredLatency[],
-  engine: EngineKind = 'browser',
-) => {
-  const latencyKey = latencyKeys[engine];
-  const storage = new Map([
-    [latencyKey, JSON.stringify({ [pairKey]: routes })],
-  ]);
-  vi.stubGlobal('localStorage', {
-    getItem: storage.get.bind(storage),
-    setItem: storage.set.bind(storage),
-  });
-  const store = createStore(initialEngineState);
-  const correction = createLatencyCorrection({
-    engine,
-    outputClockBasis: basis,
-    sampleRate: 48_000,
-    store,
-    sendLatency: () => undefined,
-  });
-  return {
-    correction,
-    open: (floorFrameCount = 0) => {
-      store.update((state) => {
-        state.outputLatencyFloorFrameCount = floorFrameCount;
-        state.latencyDevicePairKey = pairKey;
-      });
-    },
-    hear: (frameCount: number) => {
-      store.update((state) => {
-        state.outputLatencyFrameCount = frameCount;
-      });
-    },
-    process: (processed: boolean) => {
-      store.update((state) => {
-        state.outputProcessed = processed;
-      });
-    },
-    time: (roundTripFrameCount: number) => {
-      store.update((state) => {
-        state.timedRoundTripFrameCount = roundTripFrameCount;
-      });
-    },
-    report: (frameCount: number) => {
-      store.update((state) => {
-        state.reportedOutputLatencyFrameCount = frameCount;
-      });
-    },
-    state: () => store.get(),
-    heard: () => getOutputLatencyFrameCount(store.get()),
-    recording: () => getRecordingLatencyFrameCount(store.get()),
-    saved: (): unknown => {
-      const saved: unknown = JSON.parse(storage.get(latencyKey) ?? '{}');
-      return saved;
-    },
-  };
 };
 
 const restoreOnQuantum = (stored: StoredLatency) => {
@@ -106,6 +32,7 @@ const restoreOnQuantum = (stored: StoredLatency) => {
 };
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -257,13 +184,15 @@ describe.each<[string, OutputClockBasis | undefined, EngineKind]>([
     expect(stage.state().latencySource).toBe('estimated');
   });
 
-  it('is dropped when the output turns to a route 60 ms slower', () => {
+  it('is dropped when the output turns to a route 60 ms slower and stays there', () => {
+    vi.useFakeTimers();
     const stage = createStage(basis, [calibrated(1440, 300)], engine);
     stage.hear(1440);
     stage.open();
     expect(stage.heard()).toBe(1440 + 300);
 
     stage.hear(1440 + 2880);
+    vi.advanceTimersByTime(delayStandMs);
     expect(stage.state().latencySource).toBe('estimated');
     expect(stage.heard()).toBe(1440 + 2880);
   });

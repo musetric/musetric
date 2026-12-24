@@ -21,6 +21,9 @@ const getWhatThen = (t: TFunction, next: LoopNext | undefined): string => {
   if (next.kind === 'away') {
     return t('pages.project.loop.askThenLeave');
   }
+  if (next.kind === 'close') {
+    return t('pages.project.loop.askThenClose');
+  }
   if (next.kind === 'recording') {
     return next.name === undefined
       ? t('pages.project.loop.askThenNew')

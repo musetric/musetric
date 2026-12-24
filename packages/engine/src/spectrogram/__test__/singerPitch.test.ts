@@ -6,6 +6,7 @@ import { createSingerPitch, type SungFrames } from '../singerPitch.worker.js';
 const sampleRate = 48000;
 const hop = 240;
 const takeShift = -12;
+const takeOctave = -1;
 
 const openVoice = (semitone: number) => {
   const heard: SungPitch[] = [];
@@ -35,6 +36,9 @@ const openVoice = (semitone: number) => {
       source,
       frameIndex: frame * hop,
       liveEnd: liveFrame === undefined ? undefined : liveFrame * hop,
+      recording: {
+        liveOctave: () => (liveFrame === undefined ? undefined : takeOctave),
+      },
     });
   };
   return { heard, asked, follow };
@@ -82,6 +86,17 @@ describe('The pitch of the singer at the cursor', () => {
     expect(heard).toHaveLength(1);
     expect(heard[0].startSeconds).toBeCloseTo(961 * 0.005);
     expect(heard[0].semitones[0]).toBeCloseTo(60, 3);
+  });
+
+  it('comes with the octave of the take that is written', async () => {
+    const { heard, follow } = openVoice(48);
+    await follow(1000);
+    vi.advanceTimersByTime(200);
+    await follow(1040, 1040);
+    expect(heard.map((sung) => sung.takeOctave)).toEqual([
+      undefined,
+      takeOctave,
+    ]);
   });
 
   it('says nothing while nobody sings', async () => {

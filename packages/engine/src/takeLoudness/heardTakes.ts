@@ -40,6 +40,10 @@ export const createHeardTakes = (
       if (heard.takeId === endedTakeId) {
         store.update((state) => {
           state.heardTake = heard;
+          state.takeShift = {
+            takeId: heard.takeId,
+            lateSeconds: heard.lateSeconds,
+          };
         });
       }
     },

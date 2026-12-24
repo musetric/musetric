@@ -3,6 +3,7 @@ import { type api } from '@musetric/api';
 import { type FC } from 'react';
 import { useEngineStore } from '../../engine/useEngineStore.js';
 import { CalibrationOutputChangeNotice } from './calibration/CalibrationOutputChangeNotice.js';
+import { OctaveNotice } from './key/OctaveNotice.js';
 import { LoopKeepFailedNotice } from './loop/LoopKeepFailedNotice.js';
 import { OwnVoiceInvite } from './mix/OwnVoiceInvite.js';
 import { OwnVoiceNotice } from './mix/OwnVoiceNotice.js';
@@ -72,6 +73,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
         <UnsavedTakes />
         {takeLost && <TakeLostNotice />}
         {movedTake && <TakeMovedNotice moved={movedTake} />}
+        <OctaveNotice />
         <AfterTakeNotice project={project} />
         {calibrationOutputChange && (
           <CalibrationOutputChangeNotice change={calibrationOutputChange} />

@@ -10,8 +10,12 @@ import {
   type EngineState,
   getInputLatencyFrameCount,
   getOutputLatencyFrameCount,
+  getRecordingLatencyFrameCount,
 } from '../state.js';
+import { createDelayDoubt } from './delayDoubt.js';
+import { recheckDelay } from './delayWatch.js';
 import { isSameLatencyRoute } from './latencyRoutes.cross.js';
+import { isSameRecordingLatency } from './limits.js';
 import {
   type CalibrationLatencyStore,
   createCalibrationLatencyStore,
@@ -26,6 +30,7 @@ const clearCorrection = (state: EngineStoreState) => {
   state.correctedOutputLatencyFrameCount = undefined;
   state.correctedOutputProcessed = undefined;
   state.latencySource = 'estimated';
+  state.latencyConfirmed = false;
 };
 
 const toQuantumBasis = (
@@ -87,6 +92,7 @@ const restoreLatencyState = (
       state.correctedOutputLatencyFrameCount = stored.outputLatencyFrameCount;
       state.correctedOutputProcessed = stored.processed ?? false;
       state.latencySource = stored.source;
+      state.latencyConfirmed = stored.confirmed ?? false;
     } else {
       clearCorrection(state);
     }
@@ -105,6 +111,7 @@ export type LatencyCorrection = {
     roundTripFrameCount?: number,
   ) => void;
   saveOutputLatency: (outputLatencyFrameCount: number) => void;
+  recheck: () => Promise<void>;
 };
 
 export type CreateLatencyCorrectionOptions = {
@@ -125,7 +132,10 @@ export const createLatencyCorrection = (
     engine,
   );
 
+  const doubt = createDelayDoubt(store);
+
   const restore = (devicePairKey: string) => {
+    doubt.end();
     const lastDevicePairKey = hasHiddenInputs(store.get().audioDevices)
       ? latencyStore.getLastDevicePairKey()
       : undefined;
@@ -138,12 +148,35 @@ export const createLatencyCorrection = (
     sendLatency();
   };
 
+  const isConfirmedBy = (latencyFrameCount: number) => {
+    const state = store.get();
+    const kept = getRecordingLatencyFrameCount(state);
+    return (
+      state.latencySource === 'calibrated' &&
+      isSameRecordingLatency(latencyFrameCount, kept, sampleRate)
+    );
+  };
+
+  const letGo = () => {
+    store.update(clearCorrection);
+    const { latencyDevicePairKey } = store.get();
+    if (latencyDevicePairKey === undefined) {
+      sendLatency();
+    } else {
+      restore(latencyDevicePairKey);
+    }
+  };
+
   const save = (
     found: Pick<
       StoredLatency,
-      'latencyCorrectionFrameCount' | 'outputCorrectionFrameCount' | 'source'
+      | 'latencyCorrectionFrameCount'
+      | 'outputCorrectionFrameCount'
+      | 'source'
+      | 'confirmed'
     >,
   ) => {
+    doubt.end();
     const state = store.get();
     store.update((draft) => {
       draft.latencyCorrectionFrameCount = found.latencyCorrectionFrameCount;
@@ -151,6 +184,7 @@ export const createLatencyCorrection = (
       draft.correctedOutputLatencyFrameCount = draft.outputLatencyFrameCount;
       draft.correctedOutputProcessed = draft.outputProcessed;
       draft.latencySource = found.source;
+      draft.latencyConfirmed = found.confirmed ?? false;
     });
     sendLatency();
     if (state.latencyDevicePairKey !== undefined) {
@@ -174,10 +208,11 @@ export const createLatencyCorrection = (
     (state) => `${state.outputLatencyFrameCount} ${state.outputProcessed}`,
     () => {
       const state = store.get();
+      const { latencyDevicePairKey } = state;
       const corrected = state.correctedOutputLatencyFrameCount;
       if (corrected === undefined) {
-        if (state.latencyDevicePairKey !== undefined) {
-          restore(state.latencyDevicePairKey);
+        if (latencyDevicePairKey !== undefined) {
+          restore(latencyDevicePairKey);
         }
         return;
       }
@@ -191,24 +226,36 @@ export const createLatencyCorrection = (
         toleranceFrameCount,
       );
       if (isSame) {
+        doubt.end();
         return;
       }
-      store.update(clearCorrection);
-      if (
-        state.outputProcessed !== processed &&
-        state.latencyDevicePairKey !== undefined
-      ) {
-        restore(state.latencyDevicePairKey);
-        return;
+      const other =
+        latencyDevicePairKey !== undefined &&
+        findStored(latencyStore, latencyDevicePairKey, state, outputClockBasis);
+      if (other || state.outputProcessed !== processed) {
+        letGo();
+      } else {
+        doubt.begin(letGo);
       }
-      sendLatency();
     },
   );
 
   return {
+    recheck: async () => {
+      const { latencySource, latencyDevicePairKey } = store.get();
+      if (
+        latencySource === 'estimated' &&
+        latencyDevicePairKey !== undefined &&
+        latencyStore.findLatest(latencyDevicePairKey)
+      ) {
+        await recheckDelay(store);
+      }
+    },
     restore,
     saveMeasured: (latencyFrameCount, roundTripFrameCount) => {
       const state = store.get();
+      const source = 'calibrated';
+      const confirmed = isConfirmedBy(latencyFrameCount) || undefined;
       save(
         roundTripFrameCount === undefined
           ? {
@@ -220,13 +267,15 @@ export const createLatencyCorrection = (
                 state,
                 outputClockBasis,
               ),
-              source: 'calibrated',
+              source,
+              confirmed,
             }
           : {
               latencyCorrectionFrameCount: 0,
               outputCorrectionFrameCount:
                 latencyFrameCount - roundTripFrameCount,
-              source: 'calibrated',
+              source,
+              confirmed,
             },
       );
     },

@@ -1,5 +1,6 @@
 import { assertDefined, defaultSampleRate } from '@musetric/utils';
 import { createAudioContext } from './audioOutput/audioContext.js';
+import { followClockNeed } from './audioOutput/clockNeed.js';
 import { createOutputHalt } from './audioOutput/outputHalt.js';
 import { followOutputLatency } from './audioOutput/outputLatency.js';
 import { createOutputSwitch } from './audioOutput/outputSwitch.js';
@@ -28,7 +29,7 @@ import {
 import { type MonitoringUnavailable } from './monitoring/voiceState.js';
 import { nativeEngineChosen } from './native/bridge.js';
 import { createNativeEngineParts } from './native/nativeEngine.js';
-import { type EngineStoreState, initialEngineState } from './ownState.js';
+import { initialEngineState } from './ownState.js';
 import { createEnginePlaces, type EnginePlaces } from './places/index.js';
 import { stopWhenHalted } from './player/haltedStop.js';
 import { createEnginePlayer, type EnginePlayer } from './player/index.js';
@@ -60,6 +61,10 @@ import {
   createEngineVoiceLevel,
   type EngineVoiceLevel,
 } from './voiceLevel/index.js';
+import {
+  createEngineVoiceOctave,
+  type EngineVoiceOctave,
+} from './voiceOctave/index.js';
 import { createEngineWaveform, type EngineWaveform } from './waveform/index.js';
 
 const whenRecording = <T>(recording: boolean, create: () => T) =>
@@ -104,6 +109,7 @@ export type Engine = {
   microphoneAccess: EngineMicrophoneAccess;
   monitoring: EngineMonitoring;
   voiceLevel: EngineVoiceLevel;
+  voiceOctave: EngineVoiceOctave;
   project: EngineProject;
   spectrogram: EngineSpectrogram;
   waveform: EngineWaveform;
@@ -176,10 +182,7 @@ export const createEngine = (): Engine => {
   context?.addEventListener('statechange', followOutputState);
   const outputHalt = createOutputHalt(context);
   outputSwitch.onSettled(followOutputState);
-  const isClockNeeded = (state: EngineStoreState) =>
-    state.session !== 'idle' || state.take !== 'none' || state.calibrating;
-  outputClock.setActive(isClockNeeded(store.get()));
-  store.subscribe(isClockNeeded, outputClock.setActive);
+  followClockNeed(store, outputClock);
   store.subscribe(getOutputDeviceId, () => {
     outputClock.changeOutput();
   });
@@ -237,6 +240,12 @@ export const createEngine = (): Engine => {
       audioSession,
       store,
       getPlayer: () => ref.player,
+    }),
+    voiceOctave: createEngineVoiceOctave({
+      store,
+      readLeadLine: view.readLeadLine,
+      getPlayer: () => ref.player,
+      getProject: () => ref.project,
     }),
     spectrogram,
     waveform: createEngineWaveform(store),
@@ -356,6 +365,8 @@ export const createEngine = (): Engine => {
     },
   };
   captured.previewInto(ref.project.previewLiveTake);
+  spectrogram.listenToSinger(view.hearSinger);
+  spectrogram.listenToSinger(ref.voiceOctave.hear);
 
   stopWhenHalted({
     store,

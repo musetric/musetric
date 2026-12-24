@@ -18,6 +18,7 @@ import {
 } from '../state.js';
 import { type CalibrationAudio } from './audio.js';
 import { createLatencyCorrection } from './correction.js';
+import { watchDelay } from './delayWatch.js';
 import { createCalibrationDevices, type OutputChange } from './devices.js';
 import { applyInputLatencyEstimate } from './estimate.js';
 import { clampRecordingLatencyFrameCount } from './limits.js';
@@ -74,6 +75,8 @@ export type EngineCalibration = {
   selectInputDevice: (deviceId: string | undefined) => Promise<void>;
   selectOutputDevice: (deviceId: string | undefined) => Promise<void>;
   setOutputLatencyMs: (latencyMs: number) => void;
+  watchDelay: () => () => void;
+  recheckDelay: () => Promise<void>;
   stopsAtBreak: (sinceMs: number) => Promise<boolean>;
   calibrate: () => Promise<boolean>;
   skip: () => void;
@@ -291,6 +294,8 @@ export const createEngineCalibration = (
       }
       correction.saveOutputLatency(frameCount);
     },
+    watchDelay: () => watchDelay(store),
+    recheckDelay: correction.recheck,
     stopsAtBreak: async (sinceMs) => {
       const change = await devices.readOutputBreak(sinceMs);
       const { take, session } = store.get();

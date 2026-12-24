@@ -39,9 +39,12 @@ const open = (state: object) => {
   );
   const player = { record: vi.fn(), recordTry: vi.fn(), takeBackTry: vi.fn() };
   const use = vi.fn(async () => Promise.resolve(true));
+  const recheckDelay = vi.fn(async () => Promise.resolve());
   holder.engine = {
     store: { get: store.getState, subscribe: store.subscribe },
     microphoneAccess: { use, closeBox: vi.fn() },
+    voiceOctave: { open: () => vi.fn() },
+    calibration: { recheckDelay },
     opened: { sampleRate: 48000 },
     player,
   };
@@ -52,6 +55,7 @@ const open = (state: object) => {
   return {
     player,
     use,
+    recheckDelay,
     press: async () => {
       pressRecord({ projectId: 1, subtitle: [] });
       await settle();
@@ -193,5 +197,51 @@ describe('a Record pressed while the browser asks for the microphone', () => {
     expect(stage.player.record).not.toHaveBeenCalled();
     await stage.press();
     expect(stage.player.record).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a Record pressed after the calibration was let go', () => {
+  const openLetGo = async () => {
+    useProjectStore.setState({
+      calibrationPrompt: undefined,
+      takeWaiting: false,
+    });
+    const stage = open({ ...uncalibrated, audioOutputChoice: undefined });
+    const reading = Promise.withResolvers<undefined>();
+    stage.recheckDelay.mockReturnValueOnce(reading.promise);
+    await stage.press();
+    return {
+      ...stage,
+      answer: async (next: object) => {
+        await stage.change(next);
+        reading.resolve(undefined);
+        await stage.change({});
+      },
+    };
+  };
+
+  it.each([
+    ['begins without a question when it is found again', calibrated, 1],
+    ['asks for a calibration when it is not', {}, 0],
+  ])('%s', async (_, next, records) => {
+    const { player, answer } = await openLetGo();
+    expect(useProjectStore.getState().takeWaiting).toBe(true);
+    expect(useProjectStore.getState().calibrationPrompt).toBeUndefined();
+    await answer(next);
+
+    expect(player.record).toHaveBeenCalledTimes(records);
+    expect(useProjectStore.getState().takeWaiting).toBe(false);
+    expect(useProjectStore.getState().calibrationPrompt).toBe(
+      records === 0 ? 'record' : undefined,
+    );
+  });
+
+  it('is taken back by another press', async () => {
+    const { player, press, answer } = await openLetGo();
+    await press();
+    await answer(calibrated);
+
+    expect(player.record).not.toHaveBeenCalled();
+    expect(useProjectStore.getState().calibrationPrompt).toBeUndefined();
   });
 });
