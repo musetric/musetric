@@ -1,16 +1,19 @@
 import { Skeleton, Stack, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { type FC } from 'react';
+import { type FC, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { ViewError } from '../../../components/ViewError.js';
+import { createLoopWords } from '../loop/loopWords.js';
 import { SubtitleList } from './SubtitleList.js';
 
 export const Subtitle: FC = () => {
   const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
   const subtitleQuery = useQuery(endpoints.subtitle.get(projectId));
+  const subtitle = subtitleQuery.data;
+  const pieces = useMemo(() => createLoopWords(subtitle ?? []), [subtitle]);
 
   if (subtitleQuery.status === 'pending') {
     return (
@@ -69,5 +72,5 @@ export const Subtitle: FC = () => {
     );
   }
 
-  return <SubtitleList subtitle={subtitleQuery.data} />;
+  return <SubtitleList subtitle={subtitleQuery.data} pieces={pieces} />;
 };

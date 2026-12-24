@@ -25,6 +25,7 @@ import { type Place } from './places/places.es.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
 import { type EngineRange } from './protocol.cross.js';
 import {
+  type HeardRun,
   type HeardTake,
   type TakeShift,
 } from './takeLoudness/protocol.cross.js';
@@ -131,6 +132,14 @@ export type EngineSolo = {
   tracks: readonly EngineTrackKey[];
 };
 
+export type SongAside = {
+  range?: EngineRange;
+  rangeRepeat: EngineRangeRepeat;
+  loopTries: LoopTry[];
+  loopSelectedTryId?: string;
+  frameIndex: number;
+};
+
 export type EngineState = {
   statuses: EngineStatuses;
   realtimeDown: boolean;
@@ -209,6 +218,8 @@ export type EngineState = {
   loopTries: LoopTry[];
   loopSelectedTryId?: string;
   loopTryPhase?: LoopTryPhase;
+  loopTryLoudness?: HeardRun;
+  songAside?: SongAside;
 };
 
 type LatencyState = Pick<

@@ -59,6 +59,13 @@ const openSong = () => {
         state.range = { fromFrame: 0, toFrame: 100 };
       });
     },
+    setAside: (aside: boolean) => {
+      store.update((state) => {
+        state.songAside = aside
+          ? { rangeRepeat: 'cycle', loopTries: [], frameIndex: 0 }
+          : undefined;
+      });
+    },
     beginTake: (takeId: string) => {
       store.update((state) => {
         state.takeId = takeId;
@@ -109,6 +116,22 @@ describe('The octave the user sings in', () => {
     const song = openSong();
     song.sing(-12, 5);
     expect(song.readHint()).toBeUndefined();
+  });
+
+  it('is not judged by a piece sung for the microphone', () => {
+    const song = openSong();
+    song.beginTake('take');
+    song.sing(-12, 5);
+    song.voice.passNotice();
+    song.setAside(true);
+    song.setRange();
+    song.stop();
+    song.beginTake('piece');
+    song.sing(12, 5);
+    song.stop();
+    expect(song.readHint()).toEqual({ octave: -1 });
+    song.setAside(false);
+    expect(song.readHint()).toEqual({ octave: -1 });
   });
 
   it('moves the notes and the take that records at one press', async () => {

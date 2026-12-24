@@ -11,11 +11,18 @@ const next: LoopNext = {
 };
 
 const holdWindow = (): boolean => {
-  const { loopLeaving, setLoopLeaving } = useProjectStore.getState();
+  const { loopLeaving, setLoopLeaving, setVoiceCalibrationPrompt } =
+    useProjectStore.getState();
+  const { loopTries, songAside } = engine.store.get();
+  const ownTries = songAside?.loopTries ?? loopTries;
   const isSecondPress =
     loopLeaving?.next?.kind === 'close' && loopLeaving.phase !== 'failed';
-  if (isSecondPress || engine.store.get().loopTries.length === 0) {
+  if (isSecondPress || ownTries.length === 0) {
     return false;
+  }
+  if (songAside) {
+    setVoiceCalibrationPrompt(undefined);
+    return true;
   }
   if (loopLeaving?.phase === 'keeping') {
     setLoopLeaving({ phase: 'keeping', next });

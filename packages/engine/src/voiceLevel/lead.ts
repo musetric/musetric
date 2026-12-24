@@ -24,6 +24,17 @@ const readLoudness = (blocks: readonly number[]): number | undefined => {
   return meanDb(heard.filter((level) => level > gate));
 };
 
+const isSung = (level: number, whole: number) => level > whole - pauseDb;
+
+export const readSungBlocks = (
+  lead: api.leadLoudness.get.Response,
+): boolean[] | undefined => {
+  const whole = readLoudness(lead.lufs);
+  return whole === undefined
+    ? undefined
+    : lead.lufs.map((level) => isSung(level, whole));
+};
+
 export type SongPlace = {
   fromSeconds: number;
   seconds: number;
@@ -42,7 +53,7 @@ export const readLeadOffsetDb = (
   const count = Math.round(place.seconds / blockSeconds);
   const sung = lufs
     .slice(from, from + count)
-    .filter((level) => level > whole - pauseDb);
+    .filter((level) => isSung(level, whole));
   if (sung.length * blockSeconds < leastLeadSeconds) {
     return 0;
   }

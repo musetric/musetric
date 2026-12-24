@@ -18,14 +18,11 @@ import { epochNow, wait, waitUntil } from './samples.js';
 const settingsText = 'Audio settings';
 const titleText = 'Microphone volume';
 const rowButtonTexts = ['Calibrate', 'Calibrate again'];
-const startText = 'Start';
 const keepText = 'Keep';
 const cancelText = 'Cancel';
-const quietText =
-  'Stay silent while the background is measured. The song keeps playing.';
-const singingPattern = /^Sing: \d+ s left$/m;
-
-const actionsSelector = '.MuiDialogActions-root button';
+const doneText = 'Done';
+const measuringText = 'Measuring your voice…';
+const leaveText = 'Not now';
 const pollMs = 50;
 const transitionMs = 500;
 const settleMs = 300;
@@ -34,6 +31,7 @@ const listenMs = 5000;
 const answerSlackMs = 5000;
 const answerMs =
   listenMs + (floorSeconds + singingSeconds) * 1000 + answerSlackMs;
+const pieceAnswerMs = 60_000;
 
 const describe = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -50,33 +48,76 @@ const findSettings = () =>
     '.MuiDrawer-paper',
   ) ?? undefined;
 
-const findDialog = () =>
-  findByText(
-    document,
-    '.MuiDialog-paper .MuiDialogTitle-root',
-    titleText,
-  )?.closest('.MuiDialog-paper') ?? undefined;
+type VoiceStepWindow = {
+  titleSelector: string;
+  textSelector: string;
+  buttonSelector: string;
+  startText: string;
+  quietText: string;
+  singingPattern: RegExp;
+  answerMs: number;
+  closeTexts: (keep: boolean) => string[];
+};
 
-const findDialogButton = (dialog: Element, text: string) => {
-  const button = findByText(dialog, actionsSelector, text);
+const roomStep: VoiceStepWindow = {
+  titleSelector: '.MuiDialogTitle-root',
+  textSelector: '.MuiDialogContent-root .MuiTypography-root',
+  buttonSelector: '.MuiDialogActions-root button',
+  startText: 'Start',
+  quietText:
+    'Stay silent while the background is measured. The song keeps playing.',
+  singingPattern: /^Sing: \d+ s left$/m,
+  answerMs,
+  closeTexts: (keep) => (keep ? [keepText, cancelText] : [cancelText]),
+};
+
+const pieceStep: VoiceStepWindow = {
+  titleSelector: 'h2:not(.MuiDialogTitle-root)',
+  textSelector: '[role="status"] .MuiTypography-root',
+  buttonSelector: 'button.MuiButton-sizeLarge',
+  startText: 'Sing',
+  quietText: 'Get ready',
+  singingPattern: /^(Sing now|Keep singing, \d+ s more)$/m,
+  answerMs: pieceAnswerMs,
+  closeTexts: () => [doneText, leaveText],
+};
+
+const paperSelector = '.MuiDialog-paper, .MuiDrawer-paper';
+
+const findDialog = (step: VoiceStepWindow) =>
+  [...document.querySelectorAll(paperSelector)].find((paper) =>
+    findByText(paper, step.titleSelector, titleText),
+  );
+
+type ShownStep = {
+  dialog: Element;
+  step: VoiceStepWindow;
+};
+
+const findStepButton = (shown: ShownStep, text: string) => {
+  const button = findByText(shown.dialog, shown.step.buttonSelector, text);
   if (!button) {
     throw new Error(`The dialog of the voice level shows no ${text}`);
   }
   return button;
 };
 
-const readDialogTexts = (dialog: Element) =>
-  [
-    ...dialog.querySelectorAll('.MuiDialogContent-root .MuiTypography-root'),
-  ].map(readText);
+const readStepTexts = (shown: ShownStep) =>
+  [...shown.dialog.querySelectorAll(shown.step.textSelector)].map(readText);
 
 type VoiceStep = VoiceRun['steps'][number];
 
-const classify = (texts: string[]): VoiceStep['kind'] => {
-  if (texts.includes(quietText)) {
+const classify = (
+  step: VoiceStepWindow,
+  texts: string[],
+): VoiceStep['kind'] => {
+  if (texts.includes(step.quietText)) {
     return 'quiet';
   }
-  return singingPattern.test(texts.join('\n')) ? 'singing' : 'answer';
+  if (texts.includes(measuringText)) {
+    return 'measuring';
+  }
+  return step.singingPattern.test(texts.join('\n')) ? 'singing' : 'answer';
 };
 
 const findRowButton = (settings: Element) => {
@@ -134,22 +175,23 @@ type VoiceSteps = {
   run: Omit<VoiceRun, 'protocol'>;
 };
 
-const startAndWatch = async (steps: VoiceSteps, dialog: Element) => {
+const startAndWatch = async (steps: VoiceSteps, shown: ShownStep) => {
   const { hooks, input, run } = steps;
-  const start = findDialogButton(dialog, startText);
-  let shown = readDialogTexts(dialog).join('\n');
+  const { dialog, step } = shown;
+  const start = findStepButton(shown, step.startText);
+  let last = readStepTexts(shown).join('\n');
   await setOutput(hooks, 'silent');
   const { clickedAt, tapped } = await tapClicked(input, start);
   await tapped;
   if (clickedAt === undefined) {
-    throw new Error('A tap on Start did not click it');
+    throw new Error(`A tap on ${step.startText} did not click it`);
   }
-  while (dialog.isConnected && epochNow() - clickedAt < answerMs) {
-    const texts = readDialogTexts(dialog);
+  while (dialog.isConnected && epochNow() - clickedAt < step.answerMs) {
+    const texts = readStepTexts(shown);
     const joined = texts.join('\n');
-    if (joined !== shown) {
-      shown = joined;
-      const kind = classify(texts);
+    if (joined !== last) {
+      last = joined;
+      const kind = classify(step, texts);
       run.steps.push({ atMs: epochNow() - clickedAt, kind, texts });
       if (kind === 'answer') {
         return;
@@ -159,21 +201,28 @@ const startAndWatch = async (steps: VoiceSteps, dialog: Element) => {
   }
   throw new Error(
     dialog.isConnected
-      ? `The dialog gave no answer ${answerMs / 1000} s after Start`
+      ? `The dialog gave no answer ${step.answerMs / 1000} s after ${step.startText}`
       : 'The dialog closed before its answer',
   );
 };
 
-const closeDialog = async (steps: VoiceSteps, dialog: Element) => {
+const closeStep = async (steps: VoiceSteps, shown: ShownStep) => {
   const { input, run } = steps;
+  const { dialog, step } = shown;
   if (!dialog.isConnected) {
     return;
   }
-  run.offered = [...dialog.querySelectorAll(actionsSelector)].map(readText);
-  const chosen =
-    run.keep && run.offered.includes(keepText) ? keepText : cancelText;
+  run.offered = [...dialog.querySelectorAll(step.buttonSelector)].map(readText);
+  const chosen = step
+    .closeTexts(run.keep)
+    .find((text) => findByText(dialog, step.buttonSelector, text));
+  if (chosen === undefined) {
+    throw new Error(
+      `The dialog offers nothing to close it: ${run.offered.join(', ')}`,
+    );
+  }
   run.closedWith = chosen;
-  await input(tapAt(findDialogButton(dialog, chosen)));
+  await input(tapAt(findStepButton(shown, chosen)));
   if (!(await waitUntil(() => !dialog.isConnected, closeMs))) {
     throw new Error(`A tap on ${chosen} left the dialog open`);
   }
@@ -181,12 +230,17 @@ const closeDialog = async (steps: VoiceSteps, dialog: Element) => {
 
 const singInDialog = async (steps: VoiceSteps, settings: Element) => {
   await steps.input(tapAt(findRowButton(settings)));
-  const dialog = await waitForElement(findDialog, `dialog ${titleText}`);
+  const dialog = await waitForElement(
+    () => findDialog(roomStep) ?? findDialog(pieceStep),
+    `dialog ${titleText}`,
+  );
+  const step = findDialog(roomStep) === dialog ? roomStep : pieceStep;
+  const shown = { dialog, step };
   await wait(transitionMs);
   try {
-    await startAndWatch(steps, dialog);
+    await startAndWatch(steps, shown);
   } finally {
-    await closeDialog(steps, dialog);
+    await closeStep(steps, shown);
   }
 };
 
@@ -195,7 +249,7 @@ const setVoiceLevel = async (steps: VoiceSteps, settings: Element) => {
   try {
     await singInDialog(steps, settings);
     await wait(settleMs);
-    run.after = readRow(settings);
+    run.after = readRow(findSettings() ?? settings);
   } catch (error) {
     run.failed = describe(error);
   }
@@ -225,7 +279,7 @@ export const measureVoiceLevel = async (
     }
     return { ...run, protocol: await finishProtocol() };
   } finally {
-    await closeSettings(input, settings);
+    await closeSettings(input, findSettings() ?? settings);
     if (isPlaying(engine.store.get())) {
       await engine.player.stop();
     }

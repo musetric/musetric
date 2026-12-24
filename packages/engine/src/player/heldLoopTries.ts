@@ -1,8 +1,8 @@
 import { type Store } from '../common/store.js';
-import { type EngineState } from '../state.js';
+import { type EngineStoreState } from '../ownState.js';
 import { type AudioThreadInput } from './input.js';
 
-const readSettledTries = (state: EngineState) =>
+const readSettledTries = (state: EngineStoreState) =>
   state.loopTryPhase === undefined ? state.loopTries : undefined;
 
 export type HeldLoopTries = {
@@ -10,14 +10,19 @@ export type HeldLoopTries = {
 };
 
 export const createHeldLoopTries = (
-  store: Store<EngineState>,
+  store: Store<EngineStoreState>,
 ): HeldLoopTries => {
   let followed: AudioThreadInput | undefined = undefined;
 
   const tell = () => {
-    const tries = readSettledTries(store.get());
+    const state = store.get();
+    const tries = readSettledTries(state);
     if (tries) {
-      followed?.keepLoopTries?.(tries.map((loopTry) => loopTry.id));
+      followed?.keepLoopTries?.(
+        [...(state.songAside?.loopTries ?? []), ...tries].map(
+          (loopTry) => loopTry.id,
+        ),
+      );
     }
   };
 

@@ -45,6 +45,17 @@ pub fn hear_loudness(handle: usize, samples: &[f32]) {
     });
 }
 
+#[wasm_bindgen(js_name = readLoudness)]
+#[must_use]
+pub fn read_loudness(handle: usize, from: usize) -> Vec<f64> {
+    HEARD.with_borrow(|open| match open.get(handle) {
+        Some(Some(Heard {
+            blocks: Ok(blocks), ..
+        })) => blocks.measured().iter().skip(from).copied().collect(),
+        _ => Vec::new(),
+    })
+}
+
 #[wasm_bindgen(js_name = finishLoudness)]
 #[must_use]
 pub fn finish_loudness(handle: usize) -> Option<Vec<f64>> {

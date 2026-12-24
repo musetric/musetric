@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 import { isPreviousEntry, pushHistoryEntry } from '../common/historyEntry.js';
-import { isHeldByGuard } from '../common/leaveGuard.js';
+import { askGuard } from '../common/leaveGuard.js';
 import { onChangeLocation, useMemoLocation } from '../common/locationEvent.js';
 import { createLink, type LinkFC } from '../components/Link.js';
 import { createMatch, type MatchFC } from '../components/Match.js';
@@ -59,9 +59,8 @@ export const createRoute = <Params extends object, NativeParams>(
       pushHistoryEntry(url);
       onChangeLocation();
     };
-    if (!isHeldByGuard(go)) {
-      go();
-    }
+    const act = askGuard(go) ?? go;
+    act();
   };
   const replace = (params: Params = {} as Params) => {
     const nativeParams = toNativeParams(params);

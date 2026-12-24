@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { type FC, useState } from 'react';
 import { endpoints } from '../../../../api/index.js';
 import { useEngineStore } from '../../../../engine/useEngineStore.js';
+import { useProjectStore } from '../../store.js';
 import { findTakeWord, type HeardWord, isNews } from './takeWord.js';
 import { TakeWordNotice } from './TakeWordNotice.js';
 
@@ -20,8 +21,14 @@ export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
   const { project } = props;
   const songGainDb = project.audioAnalysis?.sourceGainDb ?? 0;
   const lead = useQuery(endpoints.leadLoudness.get(project.id)).data;
+  const calibrating = useProjectStore(
+    (state) => state.voiceCalibrationPrompt !== undefined,
+  );
   const take = useEngineStore((state) =>
-    isPlaying(state) || isRecording(state) || state.octaveHint?.notice
+    calibrating ||
+    isPlaying(state) ||
+    isRecording(state) ||
+    state.octaveHint?.notice
       ? undefined
       : state.heardTake,
   );
@@ -55,6 +62,7 @@ export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
 
   return (
     <TakeWordNotice
+      projectId={project.id}
       takeId={heard.takeId}
       word={heard.word}
       onClose={() => {

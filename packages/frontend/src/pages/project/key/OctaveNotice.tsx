@@ -6,11 +6,13 @@ import { OctaveOffer } from './OctaveOffer.js';
 
 export const OctaveNotice: FC = () => {
   const octaveHint = useEngineStore((state) => state.octaveHint);
-  const pickerOpen = useProjectStore(
-    (state) => state.transposeAnchorEl !== undefined,
+  const covered = useProjectStore(
+    (state) =>
+      state.transposeAnchorEl !== undefined ||
+      state.voiceCalibrationPrompt !== undefined,
   );
 
-  if (!octaveHint?.notice || pickerOpen) {
+  if (!octaveHint?.notice || covered) {
     return undefined;
   }
   const { octave, notice } = octaveHint;

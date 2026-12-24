@@ -20,6 +20,7 @@ import { readLeadOffsetDb } from './lead.js';
 import {
   measureVoiceLevel,
   phoneMicrophoneGainDb,
+  voiceDbAt,
   voiceGainDb,
   type VoiceLevelMeasure,
 } from './level.js';
@@ -75,6 +76,7 @@ export type EngineVoiceListening = {
 
 export type EngineVoiceLevel = {
   setLead: (leadDb: number | undefined) => void;
+  bringToSinger: (heardOffsetDb: number) => void;
   listen: (
     lead: api.leadLoudness.get.Response | undefined,
   ) => Promise<EngineVoiceListening>;
@@ -151,6 +153,17 @@ export const createEngineVoiceLevel = (
       store.update((state) => {
         state.leadLoudnessDb = leadDb;
       });
+      refresh();
+    },
+    bringToSinger: (heardOffsetDb) => {
+      const state = store.get();
+      kept.keep(
+        inputKeyOf(inputOf(state)),
+        voiceDbAt(
+          state.voiceLevel.gainDb - heardOffsetDb,
+          state.leadLoudnessDb,
+        ),
+      );
       refresh();
     },
     listen: async (lead) => {

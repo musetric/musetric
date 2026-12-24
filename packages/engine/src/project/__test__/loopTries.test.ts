@@ -11,6 +11,8 @@ const start = {
   gainDb: 0,
 };
 
+const startOf = (heardLive: boolean) => ({ ...start, heardLive });
+
 const readAll = (take: HeldTake) => ({
   ...take.runs[0],
   samples: [...take.read(0, 0, take.runs[0].frameCount)],
@@ -20,6 +22,7 @@ const createStage = () => {
   const live: HeldTake[] = [];
   const held: HeldTake[] = [];
   const hidden: string[] = [];
+  const loudness: string[] = [];
   const waves: (TryWave | string)[] = [];
   const tries = createLoopTries({
     audio: {
@@ -37,6 +40,17 @@ const createStage = () => {
       },
       reloadRecording: async () => Promise.resolve(),
     },
+    loudness: {
+      begin: (take) => {
+        loudness.push(`begin ${take.takeId}`);
+      },
+      hear: (chunk) => {
+        loudness.push(`hear ${chunk.offset}`);
+      },
+      end: () => {
+        loudness.push('end');
+      },
+    },
     wave: {
       draw: (wave) => {
         waves.push(wave);
@@ -53,13 +67,32 @@ const createStage = () => {
       samples: new Float32Array(samples),
     });
   };
-  return { tries, sing, live, held, hidden, waves };
+  return { tries, sing, live, held, hidden, loudness, waves };
 };
 
 describe('a try of a loop that the host sings into its own memory', () => {
+  it('tells how loud it is only while it is sung', () => {
+    const { tries, sing, loudness } = createStage();
+    tries.openDraft(startOf(true));
+    sing('first', 0, [0.25]);
+    sing('another', 1, [1]);
+    sing('first', 1, [0.5]);
+    tries.settle(true);
+    sing('first', 2, [0.5]);
+    expect(loudness).toEqual(['begin first', 'hear 0', 'hear 1', 'end']);
+  });
+
+  it('begins to tell its loudness only when somebody reads it', () => {
+    const { tries, sing, loudness } = createStage();
+    tries.openDraft(startOf(false));
+    sing('first', 0, [0.25]);
+    tries.settle(true);
+    expect(loudness).not.toContain('begin first');
+  });
+
   it('is drawn while it is sung and then is what the host holds', () => {
     const { tries, sing, live, held } = createStage();
-    tries.openDraft(start);
+    tries.openDraft(startOf(true));
     sing('first', 0, [0.25]);
     sing('another', 1, [1]);
     sing('first', 2, [0.5]);
@@ -89,7 +122,7 @@ describe('a try of a loop that the host sings into its own memory', () => {
 
   it('changes its octave and gain, and is heard with them at once', () => {
     const { tries, sing, held } = createStage();
-    tries.openDraft(start);
+    tries.openDraft(startOf(true));
     sing('first', 0, [0.25]);
     tries.endDraft({ takeId: 'first', cut: false });
     tries.settle(true);
@@ -104,7 +137,7 @@ describe('a try of a loop that the host sings into its own memory', () => {
 
   it('changes its octave while it is sung, and keeps it after', () => {
     const { tries, sing, live, held } = createStage();
-    tries.openDraft(start);
+    tries.openDraft(startOf(true));
     sing('first', 0, [0.25]);
 
     expect(tries.change('first', { octave: 1 })).toEqual({
@@ -126,12 +159,12 @@ describe('a try of a loop that the host sings into its own memory', () => {
 
   it('is kept when the host cut it, and not when the person did', () => {
     const { tries, sing, held } = createStage();
-    tries.openDraft(start);
+    tries.openDraft(startOf(true));
     sing('first', 0, [0.25]);
     tries.endDraft({ takeId: 'first', cut: true });
     expect(tries.settle(false)).toMatchObject({ id: 'first', frameCount: 1 });
 
-    tries.openDraft({ ...start, takeId: 'second' });
+    tries.openDraft({ ...startOf(true), takeId: 'second' });
     sing('second', 0, [0.25]);
     tries.endDraft({ takeId: 'second', cut: false });
     tries.endDraft({ takeId: 'first', cut: true });
@@ -141,7 +174,7 @@ describe('a try of a loop that the host sings into its own memory', () => {
 
   it('gives the wave of what is heard, louder or quieter as it was written', () => {
     const { tries, sing, waves } = createStage();
-    tries.openDraft({ ...start, gainDb: 20 * Math.log10(2) });
+    tries.openDraft({ ...startOf(true), gainDb: 20 * Math.log10(2) });
     sing(
       'first',
       0,

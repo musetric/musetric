@@ -111,7 +111,7 @@ export const createSeam = async (
   let worklet: FakeWorklet | undefined = undefined;
   let onPostToWorklet: Seam['onPostToWorklet'] = noop;
   let onPostFromWorklet: Seam['onPostFromWorklet'] = noop;
-  let animationCallbacks: FrameRequestCallback[] = [];
+  const animationCallbacks: FrameRequestCallback[] = [];
   let wakeFailure: Error | undefined = undefined;
 
   class FakeAudioWorkletNode {
@@ -225,6 +225,7 @@ export const createSeam = async (
   const project = fake<EngineProject>({
     discardLoopTries: noop,
     selectLoopTry: noop,
+    deleteLoopTry: (tryId: string) => host.push(`try.delete ${tryId}`),
     requestTarget: noop,
     startRecordingStream,
     finishRecordingStream: async () => {
@@ -380,9 +381,7 @@ export const createSeam = async (
     run,
     frame: async () => {
       await flush();
-      const callbacks = animationCallbacks;
-      animationCallbacks = [];
-      for (const callback of callbacks) {
+      for (const callback of animationCallbacks.splice(0)) {
         callback(contextFrame / rate);
       }
       await flush();

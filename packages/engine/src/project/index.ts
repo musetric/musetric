@@ -208,6 +208,7 @@ export const createEngineProject = (
       onRecordingContentChanged(message.recordingId);
     },
     recordingWaveChanged: recordingWaves.tell,
+    loopTryHeard: heardTakes.hearTry,
     loopTrySettled: (message) => {
       if (message.loopTry) {
         heardTakes.expect(message.loopTry.id);
@@ -284,7 +285,8 @@ export const createEngineProject = (
     },
     startRecordingStream: (recording) => {
       streamingTakeId = recording.draft ? undefined : recording.takeId;
-      port.methods.startRecordingStream(recording);
+      const heardLive = store.get().songAside !== undefined;
+      port.methods.startRecordingStream({ ...recording, heardLive });
     },
     finishRecordingStream: async (takeId, sequence) => {
       if (streamingTakeId === takeId) {
@@ -325,7 +327,8 @@ export const createEngineProject = (
       store.update((state) => {
         state.takeLostSeconds = 0;
       });
-      port.methods.followHostedLoopTry(start);
+      const heardLive = store.get().songAside !== undefined;
+      port.methods.followHostedLoopTry({ ...start, heardLive });
     },
     endHostedLoopTry: (end) => {
       const { takeId, sung, refusal, lostSeconds } = end;
@@ -353,6 +356,7 @@ export const createEngineProject = (
       port.methods.selectLoopTry({ tryId });
     },
     deleteLoopTry: (tryId) => {
+      heardTakes.drop(tryId);
       port.methods.deleteLoopTry({ tryId });
     },
     discardLoopTries: () => {

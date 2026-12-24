@@ -1,6 +1,6 @@
 import { createStore } from 'zustand/vanilla';
 
-export type LeaveGuard = (leave: () => void) => boolean;
+export type LeaveGuard = (leave: () => void) => (() => void) | undefined;
 
 type LeaveGuardState = {
   guard?: LeaveGuard;
@@ -17,5 +17,5 @@ export const guardLeaving = (guard: LeaveGuard): (() => void) => {
   };
 };
 
-export const isHeldByGuard = (leave: () => void): boolean =>
-  leaveGuardStore.getState().guard?.(leave) ?? false;
+export const askGuard = (leave: () => void): (() => void) | undefined =>
+  leaveGuardStore.getState().guard?.(leave);

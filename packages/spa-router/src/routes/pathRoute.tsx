@@ -5,6 +5,7 @@ import {
   makePath,
   type NativeParams,
 } from '../common/common.js';
+import { readShownAddress } from '../common/shownLocation.js';
 import { createRoute, type Route } from './route.js';
 
 export type PathRouteOptions<
@@ -37,7 +38,7 @@ export const createPathRoute = <
     }
 
     const locationNativeParams = () => {
-      const path = window.location.pathname;
+      const path = readShownAddress().pathname;
       const nativeParams = extractPathParams(path, pattern);
       if (!nativeParams) {
         throw new Error(`Path "${path}" does not match pattern "${pattern}"`);

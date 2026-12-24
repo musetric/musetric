@@ -84,8 +84,11 @@ export const createEngineVoiceOctave = (
     },
   );
   store.subscribe(isRecording, (recording) => {
-    const { octaveHint } = store.get();
-    if (recording || !song || !octaveHint || song.closed || song.told) {
+    const { octaveHint, songAside } = store.get();
+    if (recording || songAside || !song || !octaveHint) {
+      return;
+    }
+    if (song.closed || song.told) {
       return;
     }
     song.told = true;
@@ -108,6 +111,9 @@ export const createEngineVoiceOctave = (
       const state = store.get();
       const { takeOctave } = sung;
       if (!song || takeOctave === undefined || !isRecording(state)) {
+        return;
+      }
+      if (state.songAside) {
         return;
       }
       const semitones = sung.semitones.map((semitone) =>

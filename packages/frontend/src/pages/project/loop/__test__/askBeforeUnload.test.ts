@@ -8,7 +8,11 @@ vi.mock('../../../../engine/engine.js', () => ({
   },
 }));
 
-type State = { loopTries: object[]; loopTryPhase?: 'armed' | 'writing' };
+type State = {
+  loopTries: object[];
+  loopTryPhase?: 'armed' | 'writing';
+  songAside?: { loopTries: object[] };
+};
 
 const setup = (first: State) => {
   let state = first;
@@ -66,6 +70,19 @@ describe('a reload or a closed tab', () => {
     expect(page.asks()).toBe(true);
     page.change({ loopTries: [] });
     expect(page.asks()).toBe(false);
+  });
+
+  it('asks about the tries under the calibration, not about its piece', () => {
+    const page = setup({ loopTries: [{}], songAside: { loopTries: [] } });
+    expect(page.asks()).toBe(false);
+    page.change({
+      loopTries: [],
+      loopTryPhase: 'writing',
+      songAside: { loopTries: [] },
+    });
+    expect(page.asks()).toBe(false);
+    page.change({ loopTries: [], songAside: { loopTries: [{}] } });
+    expect(page.asks()).toBe(true);
   });
 
   it('asks nothing once the song is left', () => {

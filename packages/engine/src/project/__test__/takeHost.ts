@@ -262,6 +262,7 @@ export const createTakeHost = async (): Promise<TakeHost> => {
         octave: 0,
         gainDb: 0,
         draft: false,
+        heardLive: false,
         port: stream.port1,
       });
       await flushPorts();

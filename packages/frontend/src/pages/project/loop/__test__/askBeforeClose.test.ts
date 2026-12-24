@@ -12,6 +12,7 @@ import { askBeforeClose } from '../askBeforeClose.js';
 
 type Holder = {
   tries: object[];
+  songAside?: { loopTries: object[] };
   close: Mock;
   leaveLoop: Mock;
 };
@@ -24,14 +25,19 @@ vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({ close: holder.close }),
 }));
 vi.mock('../../../../engine/engine.js', () => ({
-  engine: { store: { get: () => ({ loopTries: holder.tries }) } },
+  engine: {
+    store: {
+      get: () => ({ loopTries: holder.tries, songAside: holder.songAside }),
+    },
+  },
 }));
 vi.mock('../loopActions.js', () => ({ leaveLoop: holder.leaveLoop }));
 
 type Page = { musetricHoldsWindow?: () => boolean };
 
-const setup = (tries: object[]) => {
+const setup = (tries: object[], songAside?: Holder['songAside']) => {
   holder.tries = tries;
+  holder.songAside = songAside;
   holder.leaveLoop.mockImplementation((next: LoopLeaving['next']) => {
     useProjectStore.getState().setLoopLeaving({ phase: 'asked', next });
   });
@@ -110,6 +116,19 @@ describe("the close button of the app's window", () => {
     const next = getLeaving()?.next;
     useProjectStore.getState().setLoopLeaving({ phase: 'failed', next });
     expect(press()).toBe(true);
+  });
+
+  it('closes over a piece sung for the microphone', () => {
+    const { press } = setup([{}], { loopTries: [] });
+    expect(press()).toBe(false);
+  });
+
+  it('closes only the calibration over finished tries', () => {
+    const { press } = setup([], { loopTries: [{}] });
+    useProjectStore.getState().setVoiceCalibrationPrompt('settings');
+    expect(press()).toBe(true);
+    expect(useProjectStore.getState().voiceCalibrationPrompt).toBeUndefined();
+    expect(holder.leaveLoop).not.toHaveBeenCalled();
   });
 
   it('holds nothing once the song is left', () => {

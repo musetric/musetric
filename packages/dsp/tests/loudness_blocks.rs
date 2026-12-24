@@ -54,6 +54,20 @@ mod tests {
     }
 
     #[test]
+    fn tells_each_block_as_soon_as_it_is_heard() {
+        let samples = tone(&[-20.0; 3]);
+        let mut blocks = LoudnessBlocks::create(RATE).expect("the rate should be taken");
+        blocks.push(&samples[..BLOCK_FRAMES * 2 - 2]);
+        assert_eq!(blocks.measured(), &[] as &[f64]);
+        blocks.push(&samples[BLOCK_FRAMES * 2 - 2..BLOCK_FRAMES * 5]);
+        let told = blocks.measured().to_vec();
+        assert_eq!(told.len(), 2);
+        blocks.push(&samples[BLOCK_FRAMES * 5..]);
+        assert_eq!(blocks.measured()[..2], told);
+        assert_eq!(blocks.measured().len(), 3);
+    }
+
+    #[test]
     fn agrees_with_the_loudness_of_the_whole() {
         let samples = tone(&[-23.0; 40]);
         let mut meter = LoudnessMeter::create(RATE).expect("the rate should be taken");

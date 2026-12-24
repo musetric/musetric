@@ -299,6 +299,41 @@ describe('engine recorder', () => {
     expect(harness.started()).toBe(2);
   });
 
+  it('stops the song when Stop comes as a try ends by itself', async () => {
+    let playing = true;
+    const { recorder, store } = createRecorderHarness({
+      readPlaying: () => playing,
+      stop: async () => {
+        playing = false;
+        return Promise.resolve(0);
+      },
+    });
+    store.update((state) => {
+      state.loopTryPhase = 'armed';
+    });
+    await recorder.record({
+      projectId: 1,
+      takeId: 'try',
+      startPlayback: false,
+      pass: { fromFrame: 0, singFrame: 0, sungFrame: 48000 },
+    });
+    const stopped = new Promise<void>((resolve) => {
+      store.subscribe(
+        (state) => state.loopTryPhase,
+        (phase) => {
+          if (phase === undefined) {
+            void recorder.stop().then(resolve);
+          }
+        },
+      );
+    });
+    recorder.handlePassStarted();
+    recorder.handlePassEnded(true);
+    await stopped;
+
+    expect(playing).toBe(false);
+  });
+
   it('opens a microphone for every take, so that each has the pair of its own output', async () => {
     const { recorder, store, log } = createMovingHarness(builtIn.deviceId);
     const request = { projectId: 1, startPlayback: false } as const;

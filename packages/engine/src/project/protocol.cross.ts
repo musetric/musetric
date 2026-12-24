@@ -4,7 +4,10 @@ import {
   type LiveTakeStart,
   type PlayerWindow,
 } from '../player/protocol.cross.js';
-import { type HeardTake } from '../takeLoudness/protocol.cross.js';
+import {
+  type HeardRun,
+  type HeardTake,
+} from '../takeLoudness/protocol.cross.js';
 import { type TakeChange, type TakeChangeOutcome } from './takeChange.cross.js';
 import { type TakePiece } from './takePiece.cross.js';
 
@@ -31,6 +34,8 @@ export type HostedTakeEnd = {
 };
 
 export type HostedLoopTryStart = LiveTakeStart & { projectId: number };
+
+export type LoopTryStart = LiveTakeStart & { heardLive: boolean };
 
 export type SungLoopTry = {
   startFrame: number;
@@ -77,6 +82,7 @@ export type EngineProjectOutboundMethods = {
     octave: number;
     gainDb: number;
     draft: boolean;
+    heardLive: boolean;
     port: MessagePort;
   }) => void;
   finishRecordingStream: (message: {
@@ -85,7 +91,7 @@ export type EngineProjectOutboundMethods = {
   }) => void;
   followHostedTake: (message: HostedTakeStart) => void;
   endHostedTake: (message: { takeId: string; kept: HostedTakeKept }) => void;
-  followHostedLoopTry: (message: HostedLoopTryStart) => void;
+  followHostedLoopTry: (message: HostedLoopTryStart & LoopTryStart) => void;
   endHostedLoopTry: (message: {
     takeId: string;
     cut: boolean;
@@ -145,6 +151,7 @@ export type EngineProjectInboundMethods = {
     projectId: number;
     recordingId?: number;
   }) => void;
+  loopTryHeard: (message: { heard?: HeardRun }) => void;
   tryWaveChanged: (message: TryWave) => void;
   tryWaveHidden: (message: { tryId: string; inserted: boolean }) => void;
   loopTrySettled: (message: { loopTry?: SettledLoopTry }) => void;
@@ -178,6 +185,7 @@ export const engineProjectChannel = createMessageChannel<
       'recordingsChanged',
       'recordingContentChanged',
       'recordingWaveChanged',
+      'loopTryHeard',
       'tryWaveChanged',
       'tryWaveHidden',
       'loopTrySettled',

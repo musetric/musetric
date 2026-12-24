@@ -98,6 +98,7 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
 
   return (
     <CalibrationFrame
+      layout='gauge'
       title={t('pages.project.audioSettings.timing.title')}
       device={{
         icon: outputIcons[kind],

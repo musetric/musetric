@@ -3,6 +3,7 @@ import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../../engine/useEngineStore.js';
 import { useProjectStore } from '../../store.js';
+import { useOpenVoiceCalibration } from '../../voiceCalibration/useOpenVoiceCalibration.js';
 import { type TakeWord } from './takeWord.js';
 import { useShiftTexts } from './useShiftTexts.js';
 
@@ -61,19 +62,20 @@ const useWordTexts = () => {
 };
 
 export type TakeWordNoticeProps = {
+  projectId: number;
   takeId: string;
   word: TakeWord;
   onClose: () => void;
 };
 
 export const TakeWordNotice: FC<TakeWordNoticeProps> = (props) => {
-  const { takeId, word, onClose } = props;
+  const { projectId, takeId, word, onClose } = props;
   const { t } = useTranslation();
   const { title, text, action } = useWordTexts()(word);
   const setAudioSettingsOpen = useProjectStore(
     (state) => state.setAudioSettingsOpen,
   );
-  const openVoiceLevel = useProjectStore((state) => state.openVoiceLevel);
+  const openVoiceCalibration = useOpenVoiceCalibration(projectId);
   const setCalibrationPrompt = useProjectStore(
     (state) => state.setCalibrationPrompt,
   );
@@ -100,7 +102,7 @@ export const TakeWordNotice: FC<TakeWordNoticeProps> = (props) => {
           } else if (word.kind === 'shift') {
             setCalibrationPrompt(takeId === sungTakeId ? 'take' : 'settings');
           } else {
-            openVoiceLevel();
+            openVoiceCalibration('take');
           }
         }}
       >

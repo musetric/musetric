@@ -24,6 +24,8 @@ export type CalibrationOutputChange = Extract<
   'outputChanged' | 'outputLagGrew'
 >;
 
+export type VoiceCalibrationPrompt = 'settings' | 'take';
+
 export type LoopPress = {
   time: number;
 };
@@ -46,6 +48,7 @@ export type ProjectState = {
   chordsOpen: boolean;
   audioSettingsOpen: boolean;
   voiceLevelOpen: boolean;
+  voiceCalibrationPrompt?: VoiceCalibrationPrompt;
   mixdownOpen: boolean;
   spectrogramSettingsOpen: boolean;
   headphonesQuestionOpen: boolean;
@@ -91,6 +94,9 @@ export type ProjectActions = {
   setAudioSettingsOpen: (value: boolean) => void;
   openVoiceLevel: () => void;
   closeVoiceLevel: () => void;
+  setVoiceCalibrationPrompt: (
+    value: VoiceCalibrationPrompt | undefined,
+  ) => void;
   setMixdownOpen: (value: boolean) => void;
   setSpectrogramSettingsOpen: (value: boolean) => void;
   setHeadphonesQuestionOpen: (value: boolean) => void;
@@ -138,6 +144,8 @@ export const useProjectStore = create<State>()(
     openVoiceLevel: () =>
       set({ audioSettingsOpen: true, voiceLevelOpen: true }),
     closeVoiceLevel: () => set({ voiceLevelOpen: false }),
+    setVoiceCalibrationPrompt: (voiceCalibrationPrompt) =>
+      set({ voiceCalibrationPrompt }),
     setMixdownOpen: (mixdownOpen) => set({ mixdownOpen }),
     setSpectrogramSettingsOpen: (spectrogramSettingsOpen) =>
       set({ spectrogramSettingsOpen }),

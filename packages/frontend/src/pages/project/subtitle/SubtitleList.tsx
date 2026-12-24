@@ -4,22 +4,25 @@ import { type FC, useEffect, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { SubtitleCurrentLineButton } from './SubtitleCurrentLineButton.js';
 import { SubtitleLoopHandles } from './SubtitleLoopHandles.js';
+import { type SubtitlePieces } from './subtitlePieces.js';
 import { SubtitleSegment } from './SubtitleSegment.js';
 import { useSubtitleCursor } from './useSubtitleCursor.js';
 import { useSubtitleFollowScroll } from './useSubtitleFollowScroll.js';
 
 export type SubtitleListProps = {
   subtitle: api.subtitle.Segment[];
+  pieces: SubtitlePieces;
 };
 
 export const SubtitleList: FC<SubtitleListProps> = (props) => {
-  const { subtitle } = props;
+  const { subtitle, pieces } = props;
   const subtitleListRef = useRef<HTMLDivElement>(null);
   const subtitleCursor = useSubtitleCursor(subtitle);
   const centerCurrentLine = useSubtitleFollowScroll(
     subtitle,
     subtitleCursor,
     subtitleListRef,
+    pieces,
   );
 
   useEffect(

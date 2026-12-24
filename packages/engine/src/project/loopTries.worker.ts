@@ -6,8 +6,10 @@ import {
   type LiveTakeStart,
 } from '../player/protocol.cross.js';
 import { recordingStreamChannel } from '../player/recordingStream.cross.js';
+import { type LiveLoudness } from '../takeLoudness/liveLoudness.worker.js';
 import { type ProjectAudio } from './audio.worker.js';
 import {
+  type LoopTryStart,
   type SettledLoopTry,
   type SungLoopTry,
   type TryWave,
@@ -67,7 +69,7 @@ export type LoopTryTarget = {
 };
 
 export type LoopTries = {
-  openDraft: (start: LiveTakeStart) => void;
+  openDraft: (start: LoopTryStart) => void;
   receiveStream: (port: MessagePort) => RecordingStream;
   receive: (takeId: string, chunk: LiveTakeChunk) => void;
   endDraft: (end: LoopTryDraftEnd) => void;
@@ -90,6 +92,7 @@ export type CreateLoopTriesOptions = {
     | 'hideTake'
     | 'reloadRecording'
   >;
+  loudness: LiveLoudness;
   wave: {
     draw: (wave: TryWave) => void;
     hide: (tryId: string, inserted: boolean) => void;
@@ -97,7 +100,7 @@ export type CreateLoopTriesOptions = {
 };
 
 export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
-  const { audio, wave } = options;
+  const { audio, loudness, wave } = options;
   const kept = new Map<string, LoopTryDraft>();
   let pending: LoopTryDraft | undefined = undefined;
   let liveTryId: string | undefined = undefined;
@@ -137,6 +140,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
     draft.samples.set(chunk.samples, chunk.offset);
     draft.frameCount = Math.max(draft.frameCount, end);
     audio.patchLiveTake(chunk, heldTry(draft));
+    loudness.hear(chunk);
     wave.draw(measureTryWave(draft, chunk.offset, end));
   };
 
@@ -157,6 +161,9 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
         cut: false,
       };
       liveTryId = start.takeId;
+      if (start.heardLive) {
+        loudness.begin(start);
+      }
     },
     receiveStream: (port) =>
       createRecordingStream({
@@ -185,6 +192,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
     settle: (keep) => {
       const draft = pending;
       pending = undefined;
+      loudness.end();
       if (!draft || !(keep || draft.cut) || draft.frameCount === 0) {
         return undefined;
       }
@@ -280,6 +288,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
       return true;
     },
     clear: () => {
+      loudness.end();
       kept.clear();
       pending = undefined;
       if (liveTryId !== undefined) {

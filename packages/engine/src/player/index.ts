@@ -8,7 +8,8 @@ import { type ProtocolTap } from '../measure/protocolTap.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineMeasure, type EngineMeasured } from '../protocol.cross.js';
-import { isPlaying, isRecording } from '../state.js';
+import { isPlaying } from '../state.js';
+import { createEnginePlayerAside, type EnginePlayerAside } from './aside.js';
 import { type OpenAudioThread } from './audioThread.js';
 import { createEngineCommandQueue } from './commandQueue.js';
 import { createHeldLoopTries } from './heldLoopTries.js';
@@ -28,6 +29,7 @@ import {
   type EngineRecorder,
   type TakeRequest,
 } from './recorder.js';
+import { createRecordingEnd } from './recordingEnd.js';
 import { type EngineSeeksWriter } from './seeks.js';
 import {
   createEnginePlayerSettings,
@@ -39,7 +41,8 @@ import { createEngineStops, type EngineStops } from './stops.js';
 import { createEngineStubPlayback } from './stubPlayback.js';
 import { tellUnrecordedTake } from './unrecordedTake.js';
 
-export type EnginePlayer = EnginePlayerLoop &
+export type EnginePlayer = EnginePlayerAside &
+  EnginePlayerLoop &
   EnginePlayerMoves &
   EnginePlayerRange &
   EnginePlayerSettings &
@@ -252,19 +255,10 @@ export const createEnginePlayer = (
     getEnginePlayback: () => enginePlayback,
   });
 
-  const finishRecording = async () =>
-    queue.run(async () => {
-      if (!isRecording(store.get())) {
-        return;
-      }
-
-      session.beginDrain();
-      try {
-        await getEngineRecorder().finish();
-      } finally {
-        session.settleDrain();
-      }
-    });
+  const settings = createEnginePlayerSettings({
+    store,
+    getEnginePlayback: () => enginePlayback,
+  });
 
   const ref: EnginePlayer = {
     boot: async () => {
@@ -324,19 +318,9 @@ export const createEnginePlayer = (
     unmute: () => {
       enginePlayback.unmute();
     },
-    stopRecording: async () => {
-      const { take, motion } = store.get();
-      if (take === 'arming') {
-        if (motion === 'stopped') {
-          await stop();
-          return;
-        }
-        stops.cancelArming();
-      }
-      await finishRecording();
-    },
-    finishRecording,
+    ...createRecordingEnd({ store, session, queue, stops, getEngineRecorder }),
     ...moves,
+    ...settings,
     ...createEnginePlayerSolo({
       store,
       seeks,
@@ -345,9 +329,18 @@ export const createEnginePlayer = (
       pressPlay,
       getEnginePlayback: () => enginePlayback,
     }),
-    ...createEnginePlayerSettings({
+    ...createEnginePlayerAside({
       store,
-      getEnginePlayback: () => enginePlayback,
+      settings,
+      getProject,
+      readPosition: () => position.read(),
+      stop,
+      seek: (frameIndex) => {
+        moves.seek(frameIndex, 'player');
+      },
+      setRange: (range) => {
+        ref.setRange(range);
+      },
     }),
     ...createEnginePlayerRange({
       store,

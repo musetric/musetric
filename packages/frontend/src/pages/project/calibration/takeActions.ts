@@ -60,7 +60,7 @@ const waitUnlessCancelled = async (wait: Wait): Promise<boolean> => {
   return waited && kept;
 };
 
-const waitForTake = async (): Promise<boolean> => {
+export const waitForTake = async (): Promise<boolean> => {
   const { store, microphoneAccess } = engine;
   const current = store.get();
   if (

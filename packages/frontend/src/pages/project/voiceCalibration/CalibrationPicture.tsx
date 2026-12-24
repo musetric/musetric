@@ -1,0 +1,133 @@
+import { Box, Typography } from '@mui/material';
+import { type api } from '@musetric/api';
+import { type FC, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { LoopCountOnPicture, useLoopCount } from '../loop/LoopCount.js';
+import { PieceEdges } from '../piece/PieceEdges.js';
+import { createCalibrationPiece } from './calibrationPieces.js';
+import { PieceWaves } from './PieceWaves.js';
+import {
+  isSinging,
+  type VoiceCalibration,
+  type VoiceCalibrationState,
+} from './voiceCalibration.js';
+
+export type CalibrationPictureProps = {
+  calibration: VoiceCalibration;
+  state: VoiceCalibrationState;
+  lead: api.leadLoudness.get.Response;
+  songGainDb: number;
+};
+
+export const CalibrationPicture: FC<CalibrationPictureProps> = (props) => {
+  const { calibration, state, lead, songGainDb } = props;
+  const { step, heard, listening } = state;
+  const { t } = useTranslation();
+  const model = useMemo(
+    () => createCalibrationPiece(calibration),
+    [calibration],
+  );
+  const count = useLoopCount();
+  const singing = isSinging(step);
+  const legend = [
+    {
+      label: t('pages.project.voiceCalibration.listen.singer'),
+      color: 'rgb(141 141 141)',
+      shown: true,
+    },
+    {
+      label: t('pages.project.voiceCalibration.listen.you'),
+      color: 'primary.main',
+      shown: singing || heard !== undefined,
+    },
+  ];
+  const goBefore = () => {
+    calibration.goBeside('before');
+  };
+  const goAfter = () => {
+    calibration.goBeside('after');
+  };
+
+  return (
+    <Box
+      sx={{
+        position: 'relative',
+        flex: 'none',
+        height: { xs: 128, sm: 150 },
+        '@media (min-width: 600px) and (max-height: 480px)': { height: 108 },
+        borderRadius: 2,
+        bgcolor: 'background.default',
+        overflow: 'hidden',
+      }}
+    >
+      <PieceWaves
+        lead={lead}
+        songGainDb={songGainDb}
+        heard={heard}
+        singing={singing}
+        listening={listening}
+      />
+      <PieceEdges
+        model={model}
+        movable={!singing && step !== 'done'}
+        color={singing ? 'error.main' : 'primary.main'}
+        steps={{
+          from: {
+            label: t('pages.project.voiceCalibration.piece.before'),
+            onStep:
+              !singing && calibration.hasBeside('before')
+                ? goBefore
+                : undefined,
+          },
+          to: {
+            label: t('pages.project.voiceCalibration.piece.after'),
+            onStep:
+              !singing && calibration.hasBeside('after') ? goAfter : undefined,
+          },
+        }}
+      />
+      <Box
+        sx={{
+          position: 'absolute',
+          zIndex: 1,
+          left: 6,
+          top: 6,
+          px: 2,
+          py: 0.5,
+          display: 'flex',
+          gap: 2.5,
+          borderRadius: 2.5,
+          bgcolor: 'rgba(18, 18, 18, 0.85)',
+          pointerEvents: 'none',
+        }}
+      >
+        {legend
+          .filter((wave) => wave.shown)
+          .map((wave) => (
+            <Typography
+              key={wave.label}
+              variant='caption'
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1.5,
+                color: 'text.secondary',
+              }}
+            >
+              <Box
+                component='span'
+                sx={{
+                  width: 10,
+                  height: 10,
+                  borderRadius: 0.5,
+                  bgcolor: wave.color,
+                }}
+              />
+              {wave.label}
+            </Typography>
+          ))}
+      </Box>
+      <LoopCountOnPicture count={count} />
+    </Box>
+  );
+};
