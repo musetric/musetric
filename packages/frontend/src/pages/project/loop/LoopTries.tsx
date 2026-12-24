@@ -35,8 +35,11 @@ export const LoopTries: FC = () => {
   const tries = useEngineStore((state) => state.loopTries);
   const phase = useEngineStore((state) => state.loopTryPhase);
   const leaving = useProjectStore((state) => state.loopLeaving);
+  const calibrating = useProjectStore(
+    (state) => state.voiceCalibrationPrompt !== undefined,
+  );
 
-  if (!fixed || !range) {
+  if (!fixed || !range || calibrating) {
     return undefined;
   }
 
