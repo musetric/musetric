@@ -13,6 +13,7 @@ import {
 import { type EngineTransport } from '@musetric/transport';
 import { type RecordingLatencyCalibrationClickVerdict } from './calibration/protocol.cross.js';
 import { type PitchGlide } from './pitchAxis/axis.cross.js';
+import { type Place } from './places/places.es.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
 import { type EngineRange } from './protocol.cross.js';
 
@@ -88,6 +89,7 @@ export type LoopTryPhase = 'armed' | 'writing';
 
 export type LoopTryPlan = {
   startFrame: number;
+  singFrame: number;
   sungFrame: number;
 };
 
@@ -142,6 +144,7 @@ export type EngineState = {
   takeRefusal?: TakeRefusal | 'stopped' | 'unstarted';
   takeLostSeconds: number;
   recordings: api.recording.Item[];
+  places?: Place[];
   transposeSemitones: number;
   voiceOctave: VoiceOctave;
   singerVoice: SingerVoice;

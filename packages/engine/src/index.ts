@@ -8,6 +8,7 @@ export * from './monitoring/headphones.js';
 export * from './monitoring/lateVoice.js';
 export * from './pitchAxis/axis.cross.js';
 export * from './pitchAxis/spans.js';
+export * from './places/places.es.js';
 export * from './player/seeks.js';
 export * from './player/wav.js';
 export * from './protocol.cross.js';

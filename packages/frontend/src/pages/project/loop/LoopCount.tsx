@@ -61,7 +61,7 @@ export const LoopCountOnPicture: FC<LoopCountOnPictureProps> = (props) => {
       <Box
         data-control=''
         onPointerDown={() => {
-          void engine.player.cancelTry();
+          void engine.player.takeBackTry();
         }}
         sx={{
           ...plateSx,
