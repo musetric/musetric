@@ -21,7 +21,8 @@ use crate::{
     },
     recording::{
         Recording, RecordingPiece, RecordingRun, read_recording, read_recording_pieces,
-        read_recording_runs, read_recordings, read_speaker_path, read_uncleaned_recordings,
+        read_recording_runs, read_recordings, read_speaker_path, read_take_owner,
+        read_uncleaned_recordings,
     },
 };
 
@@ -72,10 +73,6 @@ impl Reader {
                 states: read_all_states(connection)?,
             })
         })
-    }
-
-    pub fn projects(&self) -> Result<Vec<ProjectItem>, BoxedError> {
-        self.read(read_projects)
     }
 
     pub fn project_ids(&self) -> Result<Vec<i64>, BoxedError> {
@@ -140,6 +137,10 @@ impl Reader {
 
     pub fn recording_runs(&self, recording_id: i64) -> Result<Vec<RecordingRun>, BoxedError> {
         self.read(|connection| read_recording_runs(connection, recording_id))
+    }
+
+    pub fn take_owner(&self, take_id: &str) -> Result<Option<i64>, BoxedError> {
+        self.read(|connection| read_take_owner(connection, take_id))
     }
 
     pub fn speaker_path(&self, recording_id: i64) -> Result<Option<String>, BoxedError> {

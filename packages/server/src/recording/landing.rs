@@ -34,7 +34,7 @@ impl Layer {
             path: blob_path(blobs_path, &piece.blob_id),
             song_start_frame: piece.song_start_frame as f64,
             frame_count: piece.frame_count,
-            tempo: piece.tempo,
+            tempo: piece.take.tempo,
         }
     }
 

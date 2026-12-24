@@ -203,6 +203,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
         await requestWithAxios(axios, api.recording.insertTake.base, {
           params: { projectId, recordingId },
           data: {
+            takeId: draft.takeId,
             startFrame: draft.startFrame,
             tempo: draft.tempo,
             transpose: draft.transpose,

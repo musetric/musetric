@@ -24,7 +24,6 @@ use crate::{
     analysis::{
         AnalysisContext, AnalysisRunner, ExecutorTurn, STEP_IDLE_LIMIT,
         models::{ModelPins, remove_unpinned},
-        spawn_stems_sum,
     },
     blobs::clear_upload_area,
     executor_browser::{ExecutorBrowser, ExecutorBrowserOptions, find_browser},
@@ -383,7 +382,6 @@ fn create_storage(
         measure: crate::measure_take::MeasureTake::default(),
     });
     spawn_collector(Arc::clone(&storage));
-    spawn_stems_sum(Arc::clone(&storage));
     Ok(storage)
 }
 
@@ -641,11 +639,7 @@ mod tests {
     fn count_pieces(database: &Path) -> i64 {
         open_database(database, &OpenOptions { foreign_keys: true })
             .expect("the database should open")
-            .query_row(
-                "SELECT COUNT(*) FROM RecordingPiece WHERE recordingId = 1",
-                [],
-                |row| row.get(0),
-            )
+            .query_row("SELECT COUNT(*) FROM RecordingPiece", [], |row| row.get(0))
             .expect("the pieces should be counted")
     }
 
