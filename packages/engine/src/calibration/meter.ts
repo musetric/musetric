@@ -13,7 +13,7 @@ const riseSeconds = 0.05;
 const fallSeconds = 0.35;
 
 const toLevel = (message: RecordingLatencyCalibrationLevel) => {
-  if (message.level <= 0 || message.quiet <= 0) {
+  if (message.level <= 0 || message.clickIndex < 0) {
     return 0;
   }
   const levelDb = 20 * Math.log10(message.level / message.quiet);
@@ -29,6 +29,7 @@ export const createCalibrationMeter = (
 ): CalibrationMeter => {
   let level = 0;
   const recentLevels: number[] = [];
+  const clickLevels: number[][] = [];
   let clickIndex = -1;
   let lastTime: number | undefined = undefined;
   let frame: number | undefined = undefined;
@@ -56,15 +57,27 @@ export const createCalibrationMeter = (
 
   return {
     onLevel: (message) => {
-      recentLevels.push(toLevel(message));
+      const messageLevel = toLevel(message);
+      recentLevels.push(messageLevel);
       if (recentLevels.length > averageLength) {
         recentLevels.shift();
       }
       clickIndex = message.clickIndex;
+      if (clickIndex >= 0) {
+        clickLevels[clickIndex] ??= [];
+        clickLevels[clickIndex].push(messageLevel);
+      }
       frame ??= requestAnimationFrame(flush);
     },
     onHeard: judge,
-    onClosed: judge,
+    onClosed: (message) => {
+      judge(message);
+      if (message.verdict === 'clear') {
+        store.update((draft) => {
+          draft.calibrationHeard = clickLevels[message.clickIndex] ?? [];
+        });
+      }
+    },
     stop: () => {
       if (frame !== undefined) {
         cancelAnimationFrame(frame);
