@@ -128,6 +128,23 @@ export const stepLoop = (
   }
 };
 
+export const goToTime = (
+  subtitle: readonly api.subtitle.Segment[],
+  time: number,
+) => {
+  const state = engine.store.get();
+  const { range } = state;
+  const { sampleRate } = engine.opened;
+  const frame = time * sampleRate;
+  if (!range || (frame >= range.fromFrame && frame <= range.toFrame)) {
+    return;
+  }
+  const next = getLoopAtTime(subtitle, time, { ...state, sampleRate });
+  if (next.fromFrame !== range.fromFrame) {
+    void leaveLoop(next);
+  }
+};
+
 export const pickTry = (number: number | undefined) => {
   const { loopTries } = engine.store.get();
   if (isKeepingTry()) {
