@@ -4,9 +4,17 @@ export type AnimationFrameLoop = {
   restart: () => void;
 };
 
+export type AnimationFrames = {
+  request: (run: () => void) => number;
+  cancel: (handle: number) => void;
+};
+
 export const createAnimationFrameLoop = (
   run: () => Promise<boolean | void> | boolean | void,
+  frames?: AnimationFrames,
 ): AnimationFrameLoop => {
+  const request = frames?.request ?? requestAnimationFrame;
+  const cancel = frames?.cancel ?? cancelAnimationFrame;
   let handle: number | undefined = undefined;
   let started = false;
 
@@ -23,7 +31,7 @@ export const createAnimationFrameLoop = (
       return;
     }
 
-    handle = requestAnimationFrame(tick);
+    handle = request(tick);
   };
 
   const ref: AnimationFrameLoop = {
@@ -33,7 +41,7 @@ export const createAnimationFrameLoop = (
       }
 
       started = true;
-      handle = requestAnimationFrame(tick);
+      handle = request(tick);
     },
     stop: () => {
       started = false;
@@ -41,7 +49,7 @@ export const createAnimationFrameLoop = (
         return;
       }
 
-      cancelAnimationFrame(handle);
+      cancel(handle);
       handle = undefined;
     },
     restart: () => {
