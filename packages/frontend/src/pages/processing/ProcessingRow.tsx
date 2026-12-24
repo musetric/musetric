@@ -92,6 +92,7 @@ export const ProcessingRow: FC<ProcessingRowProps> = (props) => {
                 : t('pages.processing.pauseProject')
             }
             disabled={pause.isPending}
+            sx={{ visibility: state === 'done' ? 'hidden' : 'visible' }}
             onClick={() => {
               pause.mutate({ paused: !projectItem.paused });
             }}
