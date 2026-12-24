@@ -12,6 +12,7 @@ import { routes } from '../../../app/router/routes.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { loadAboutPlacesRead, saveAboutPlacesRead } from './aboutPlaces.js';
 import { closePlace, stepPlace } from './placeActions.js';
+import { PlaceButtons } from './PlaceButtons.js';
 import { getPlaceSeen, getPlaceTitle, quotePlace } from './placeWords.js';
 
 export type PlaceCardProps = {
@@ -97,22 +98,20 @@ export const PlaceCard: FC<PlaceCardProps> = (props) => {
           <CloseRoundedIcon fontSize='small' />
         </IconButton>
       </Stack>
-      <Stack direction='row' sx={{ alignItems: 'flex-end' }}>
-        <Typography
-          variant='body2'
-          sx={{
-            flexGrow: 1,
-            minWidth: 0,
-            minHeight: 40,
-            pr: 2,
-            color: 'text.secondary',
-          }}
-        >
-          <Box component='b' sx={{ color: 'text.primary', fontWeight: 500 }}>
-            {quotePlace(place, line)}
-          </Box>
-          {`: ${getPlaceSeen(t, place)}`}
-        </Typography>
+      <Typography
+        variant='body2'
+        sx={{ minHeight: 40, pr: 2, color: 'text.secondary' }}
+      >
+        <Box component='b' sx={{ color: 'text.primary', fontWeight: 500 }}>
+          {quotePlace(place, line)}
+        </Box>
+        {`: ${getPlaceSeen(t, place)}`}
+      </Typography>
+      <Stack
+        direction='row'
+        sx={{ alignItems: 'center', justifyContent: 'space-between', ml: -2 }}
+      >
+        <PlaceButtons place={place} subtitle={subtitleQuery.data ?? []} />
         <IconButton
           size='small'
           aria-label={t('pages.project.places.about.name')}

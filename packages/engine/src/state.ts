@@ -126,6 +126,13 @@ export type RealtimeNotice =
 
 export type AudioOutputChoice = { deviceId: string | undefined };
 
+export type EngineTrackKey = StemType | 'recording';
+
+export type EngineSolo = {
+  range: EngineRange;
+  track: EngineTrackKey;
+};
+
 export type EngineState = {
   statuses: EngineStatuses;
   realtimeDown: boolean;
@@ -186,14 +193,13 @@ export type EngineState = {
   monitoring: MonitoringState;
   monitorPercent: number;
   monitorReverb: number;
-  trackVolumes: Record<StemType, number> & {
-    recording: number;
-  };
+  trackVolumes: Record<EngineTrackKey, number>;
   metronomeEnabled: boolean;
   metronomeVolume: number;
   metronomeBeats: number[];
   metronomeDownbeats: number[];
   range?: EngineRange;
+  solo?: EngineSolo;
   loopTries: LoopTry[];
   loopSelectedTryId?: string;
   loopTryPhase?: LoopTryPhase;
