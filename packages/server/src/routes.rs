@@ -149,6 +149,7 @@ mod tests {
         let boundary = "loop-try";
         let mut body = Vec::new();
         let fields = [
+            ("takeId", "0b7c1f7e-4a43-4c0e-9d55-0f3a51c1f0aa".to_owned()),
             ("startFrame", start_frame.to_string()),
             ("tempo", "1".to_owned()),
             ("transpose", "0".to_owned()),

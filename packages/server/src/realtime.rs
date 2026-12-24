@@ -366,8 +366,8 @@ async fn take_back(rooms: &Rooms, connection: &mut Connection, start: &TakeStart
 }
 
 async fn read_take_owner(storage: &Arc<Storage>, take_id: &str) -> Result<Option<i64>, BoxedError> {
-    let take_id = take_id.to_owned();
-    read_database(storage, move |database| database.take_owner(&take_id)).await
+    let asked = take_id.to_owned();
+    read_database(storage, move |database| database.take_owner(&asked)).await
 }
 
 async fn open_take(
@@ -769,7 +769,7 @@ mod tests {
         channel::{HEARTBEAT, Heartbeat},
         insert_take, packet, recover_takes_as_cut,
         rooms::{Begin, TIMING, Timing},
-        session::Session,
+        session::{Session, TakeSource},
     };
     use crate::{
         blobs::recording_area,
@@ -2139,7 +2139,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn glues_the_earlier_takes_of_one_tempo_into_one_file() {
+    async fn keeps_every_take_in_a_file_of_its_own() {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
@@ -2156,12 +2156,17 @@ mod tests {
         commit_take(&mut owner, &mut listener, THIRD_TAKE).await;
 
         let pieces = stored_pieces(&storage);
-        assert_eq!(layout(&pieces), [(0, 6), (6, 2)]);
+        assert_eq!(layout(&pieces), [(0, 2), (2, 4), (6, 2)]);
         assert!(pieces.iter().all(|stored| stored.blob_id != first));
+        let takes: Vec<&str> = pieces
+            .iter()
+            .map(|stored| stored.take.id.as_str())
+            .collect();
+        assert_eq!(takes, [OWNER_TAKE, SECOND_TAKE, THIRD_TAKE]);
         let crossed = over(HALF, QUARTER);
         expect_laid(
-            &read_samples(&storage, &pieces[0].blob_id),
-            &[QUARTER, QUARTER, crossed, crossed, HALF, HALF],
+            &read_samples(&storage, &pieces[1].blob_id),
+            &[crossed, crossed, HALF, HALF],
         );
         expect_laid(
             &composite(&storage).await,

@@ -39,14 +39,12 @@ export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
     const render = () => {
       const { frameCount } = engine.store.get();
       const frameIndex = engine.position.read();
-      const { playheadRatio } = getVisualizationView();
       const waveformCursorRatio = frameCount ? frameIndex / frameCount : 0;
-      const cursorRatio =
-        mode === 'tracks' ? waveformCursorRatio : playheadRatio;
-      const cursorX = alignPixel(
-        cursorRatio * parentWidth,
-        window.devicePixelRatio,
-      );
+      const ratio =
+        mode === 'tracks'
+          ? waveformCursorRatio
+          : getVisualizationView().cursorRatio;
+      const cursorX = alignPixel(ratio * parentWidth, window.devicePixelRatio);
 
       element.style.transform = `translateX(${cursorX}px)`;
     };
