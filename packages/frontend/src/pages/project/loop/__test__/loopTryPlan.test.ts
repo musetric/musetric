@@ -33,6 +33,7 @@ describe('the plan of a try', () => {
     expect(getLoopRunUp({ ...song, range })?.singAt).toBe(10);
     expect(getLoopTryPlan({ ...song, range })).toEqual({
       startFrame: 7000,
+      singFrame: 10000,
       sungFrame: 12800,
     });
   });
