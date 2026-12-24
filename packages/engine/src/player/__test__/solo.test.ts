@@ -14,7 +14,7 @@ type Pass = { frames: number; level: number };
 const readPasses = (sound: readonly Float32Array[]): Pass[] => {
   const passes: Pass[] = [];
   let sounding = false;
-  for (const sample of sound.flatMap((block) => Array.from(block))) {
+  for (const sample of sound.flatMap((block) => [...block])) {
     const last = passes.at(-1);
     if (sample === 0) {
       sounding = false;
@@ -30,7 +30,7 @@ const readPasses = (sound: readonly Float32Array[]): Pass[] => {
 };
 
 const readSteepest = (sound: readonly Float32Array[]): number => {
-  const samples = sound.flatMap((block) => Array.from(block));
+  const samples = sound.flatMap((block) => [...block]);
   return samples.reduce(
     (steepest, sample, index) =>
       Math.max(steepest, Math.abs(sample - (samples[index - 1] ?? 0))),

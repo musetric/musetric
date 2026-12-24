@@ -1,7 +1,3 @@
-import {
-  type ControlledPromise,
-  createControlledPromise,
-} from '@musetric/utils';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineRange } from '../protocol.cross.js';
@@ -11,8 +7,11 @@ import {
   isPlaying,
   isRecording,
 } from '../state.js';
+import { type EnginePlayerMoves } from './moves.js';
+import { type EnginePlayback } from './playback.js';
 import { type PressPlay } from './pressPlay.js';
 import { type EngineSeeks } from './seeks.js';
+import { type SoloPass } from './soloPass.js';
 
 export type EnginePlayerSolo = {
   playSolo: (
@@ -24,21 +23,23 @@ export type EnginePlayerSolo = {
 export type CreateEnginePlayerSoloOptions = {
   store: Store<EngineStoreState>;
   seeks: EngineSeeks;
-  seek: (frameIndex: number) => void;
+  pass: SoloPass;
+  seek: EnginePlayerMoves['seek'];
   pressPlay: PressPlay;
-  sendSolo: () => void;
-};
-
-type OwnPlayerSolo = {
-  solo: EnginePlayerSolo;
-  endPass: () => void;
+  getEnginePlayback: () => EnginePlayback;
 };
 
 export const createEnginePlayerSolo = (
   options: CreateEnginePlayerSoloOptions,
-): OwnPlayerSolo => {
-  const { store, seeks, seek, pressPlay, sendSolo } = options;
-  let pass: ControlledPromise<boolean> | undefined = undefined;
+): EnginePlayerSolo => {
+  const { store, seeks, pass, seek, pressPlay, getEnginePlayback } = options;
+
+  const sendSolo = () => {
+    const enginePlayback = getEnginePlayback();
+    enginePlayback.sendRange();
+    enginePlayback.sendTrackVolumes();
+    enginePlayback.sendMetronome();
+  };
 
   const leave = () => {
     store.update((state) => {
@@ -48,21 +49,19 @@ export const createEnginePlayerSolo = (
   };
 
   const interrupt = () => {
-    pass?.resolve(false);
+    pass.interrupt();
     if (store.get().solo) {
       leave();
     }
   };
 
   const playPass = async (range: EngineRange, track: EngineTrackKey) => {
-    pass?.resolve(false);
-    const own = createControlledPromise<boolean>();
-    pass = own;
+    const own = pass.begin();
     await pressPlay(async (start) => {
       store.update((state) => {
         state.solo = { range, track };
       });
-      seek(range.fromFrame);
+      seek(range.fromFrame, 'player');
       sendSolo();
       await start();
     });
@@ -74,7 +73,7 @@ export const createEnginePlayerSolo = (
 
   store.subscribe(isPlaying, (playing) => {
     if (!playing) {
-      pass?.resolve(false);
+      pass.interrupt();
     }
   });
   store.subscribe(
@@ -85,31 +84,29 @@ export const createEnginePlayerSolo = (
       }
     },
   );
-  seeks.subscribe(({ frameIndex }) => {
+  seeks.subscribe((event) => {
     const { solo } = store.get();
-    if (solo && clampToRange(frameIndex, solo.range) !== frameIndex) {
+    if (
+      solo &&
+      clampToRange(event.frameIndex, solo.range) !== event.frameIndex
+    ) {
       interrupt();
     }
   });
 
   return {
-    endPass: () => {
-      pass?.resolve(true);
-    },
-    solo: {
-      playSolo: async (range, tracks) => {
-        try {
-          for (const track of tracks) {
-            if (!(await playPass(range, track))) {
-              break;
-            }
-          }
-        } finally {
-          if (store.get().solo?.range === range) {
-            leave();
+    playSolo: async (range, tracks) => {
+      try {
+        for (const track of tracks) {
+          if (!(await playPass(range, track))) {
+            break;
           }
         }
-      },
+      } finally {
+        if (store.get().solo?.range === range) {
+          leave();
+        }
+      }
     },
   };
 };
