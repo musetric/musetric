@@ -177,14 +177,18 @@ impl Follower {
     }
 
     fn show(&mut self, at: Instant) {
+        let now = NowPlaying {
+            seconds: self.now.seconds.max(0.0),
+            ..self.now
+        };
         let told = self
             .shown
-            .map_or(!self.now.playing, |shown| shown.holds(&self.now, at));
+            .map_or(!now.playing, |shown| shown.holds(&now, at));
         if told {
             return;
         }
-        self.shown = Some(Shown { now: self.now, at });
-        self.card.show(&self.now);
+        self.shown = Some(Shown { now, at });
+        self.card.show(&now);
     }
 
     fn clear(&mut self) {
@@ -279,6 +283,16 @@ mod tests {
                 speed: 0.5,
                 duration: 10.0,
             })
+        );
+    }
+
+    #[test]
+    fn stands_at_the_start_until_the_song_begins() {
+        let before = line_told(heard(-96_000.0, 1.0));
+        let counted = last_shown(&[told(true, -96_000.0), before], 144_000.0);
+        assert_eq!(
+            counted.map(|now| (now.playing, now.seconds)),
+            Some((true, 0.0))
         );
     }
 }
