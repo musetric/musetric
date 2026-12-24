@@ -6,7 +6,6 @@ import {
 import {
   type EngineSession,
   type EngineTake,
-  type PlayerMotion,
   readTransport,
 } from '@musetric/transport';
 import { defaultNotesSpan, defaultSpectrumSpan } from './pitchAxis/spans.js';
@@ -16,7 +15,6 @@ import { type EngineRangeRepeat, type EngineState } from './state.js';
 export type EngineOwnState = {
   colors: SpectrogramColors;
   session: EngineSession;
-  motion: PlayerMotion;
   take: EngineTake;
   correctedOutputLatencyFrameCount?: number;
   outputProcessed: boolean;
