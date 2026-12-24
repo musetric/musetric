@@ -136,6 +136,25 @@ describe('the devices with the native engine', () => {
     },
   );
 
+  it('tell the kind of the output that sounds, by its id and by default', async () => {
+    const { session } = openApp('Android', {
+      inputs: [],
+      outputs: [
+        { id: '2', label: 'Speaker', outputKind: 'speaker' },
+        { id: '7', label: 'Wired headset', outputKind: 'wired' },
+      ],
+      defaultOutput: '7',
+    });
+    const devices = await session.enumerateDevices();
+    expect(
+      devices.map((device) => [device.deviceId, device.outputKind]),
+    ).toEqual([
+      ['default', 'wired'],
+      ['2', 'speaker'],
+      ['7', 'wired'],
+    ]);
+  });
+
   it('shows the volume the moment the system changes it, without asking again', async () => {
     const { session, asked, send } = openApp('Android');
     const shown: EngineOutputVolume[] = [];
