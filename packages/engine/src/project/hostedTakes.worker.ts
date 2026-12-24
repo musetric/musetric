@@ -41,6 +41,7 @@ export const createHostedTakes = (
         octave: start.octave,
         gainDb: start.gainDb,
         correctionDb: 0,
+        movedFrames: 0,
         runs: pages.runs(),
         read: pages.read,
       });

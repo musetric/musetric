@@ -13,7 +13,7 @@ import { createTakeDelivery } from '../takeDelivery.worker.js';
 const rate = 48000;
 
 const host = vi.hoisted(() => ({
-  take: { octave: 0, gainDb: 0 },
+  take: { octave: 0, gainDb: 0, movedFrames: 0 },
   list: vi.fn(),
 }));
 
@@ -97,7 +97,7 @@ const holdRequests = () => {
   return { requests, next };
 };
 
-type ShownTake = TakeChange & { transpose?: number };
+type ShownTake = TakeChange & { transpose?: number; songStartFrame?: number };
 
 const openTake = async (links?: TakeLinks) => {
   const spectrogram = new MessageChannel();
@@ -141,7 +141,7 @@ beforeEach(() => {
       createRequire(import.meta.url).resolve('@musetric/dsp/stretch.wasm'),
     ),
   });
-  host.take = { octave: 0, gainDb: 0 };
+  host.take = { octave: 0, gainDb: 0, movedFrames: 0 };
   host.list.mockImplementation(listTake);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
@@ -185,6 +185,17 @@ it('keeps what a later change has set when an earlier one is refused', async () 
   await take.shows({ octave: 0 });
 });
 
+it('shows a moved take where it lies now, and back when the host refuses', async () => {
+  const { next } = holdRequests();
+  const take = await openTake();
+  const move = take.change({ movedFrames: -480 });
+  await take.shows({ songStartFrame: -480 });
+
+  (await next(1)).refuse(409);
+  expect(await move).toEqual({ status: 'failed' });
+  await take.shows({ songStartFrame: 0 });
+});
+
 it('lays a change over a list that was asked for before the host had it', async () => {
   const { next } = holdRequests();
   const take = await openTake();
@@ -208,7 +219,7 @@ it('lays a change over a list that was asked for before the host had it', async 
   asked.resolve(undefined);
   await take.shows({ octave: 1, gainDb: 6 });
 
-  host.take = { octave: -1, gainDb: 3 };
+  host.take = { octave: -1, gainDb: 3, movedFrames: 0 };
   take.audio.reloadRecording();
   await take.shows({ octave: -1, gainDb: 3 });
 });
@@ -257,7 +268,7 @@ const openSungTake = async (open: boolean) => {
   return {
     ...take,
     sent,
-    change: async (octave: number) => take.change({ octave }, 'sung'),
+    change: async (change: TakeChange) => take.change(change, 'sung'),
     lose: () => {
       link.open = false;
       delivery.disconnect();
@@ -288,12 +299,12 @@ it('changes the octave of a take that is still sung', async () => {
   const take = await openSungTake(true);
   take.hostHolds(0, false);
 
-  const lower = take.change(-1);
+  const lower = take.change({ octave: -1 });
   await take.shows({ octave: -1 });
   (await next(1)).accept();
   expect(await lower).toEqual({ status: 'changed', before: { octave: 0 } });
 
-  const upper = take.change(1);
+  const upper = take.change({ octave: 1 });
   await take.shows({ octave: 1 });
   (await next(2)).refuse(500);
   expect(await upper).toEqual({ status: 'failed' });
@@ -304,7 +315,7 @@ it('starts a take on the host in the octave it was given without a connection', 
   const { requests } = holdRequests();
   const take = await openSungTake(false);
 
-  const lower = take.change(-1);
+  const lower = take.change({ octave: -1 });
   await take.shows({ octave: -1 });
   take.connect();
   expect(take.sent).toMatchObject([{ type: 'recording.start', octave: -1 }]);
@@ -319,7 +330,7 @@ it('tells the host the octave again when the connection was lost meanwhile', asy
   const take = await openSungTake(true);
   take.hostHolds(0, false);
 
-  const lower = take.change(-1);
+  const lower = take.change({ octave: -1 });
   (await next(1)).lose();
   take.lose();
   await take.shows({ octave: -1 });
@@ -333,4 +344,22 @@ it('tells the host the octave again when the connection was lost meanwhile', asy
   again.accept();
   expect(await lower).toEqual({ status: 'changed', before: { octave: 0 } });
   await take.shows({ octave: -1 });
+});
+
+it('tells the host the new place of a take that waited for the connection', async () => {
+  const { next } = holdRequests();
+  const take = await openSungTake(false);
+
+  const moved = take.change({ octave: -1, movedFrames: 480 });
+  await take.shows({ octave: -1, songStartFrame: 480 });
+  take.connect();
+  const [start] = take.sent;
+  expect(start).toMatchObject({ type: 'recording.start', octave: -1 });
+  expect(start).not.toHaveProperty('movedFrames');
+  take.hostHolds(-1, false);
+
+  const asked = await next(1);
+  expect(asked.data).toEqual({ octave: -1, movedFrames: 480 });
+  asked.accept();
+  expect(await moved).toMatchObject({ status: 'changed' });
 });

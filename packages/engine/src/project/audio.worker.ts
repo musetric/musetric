@@ -19,9 +19,9 @@ import {
   type StemPageReaders,
 } from './stemPageReaders.worker.js';
 import {
+  changePiece,
   changeTake,
   type TakeChange,
-  type TakeValues,
   valuesUnder,
 } from './takeChange.cross.js';
 import {
@@ -78,8 +78,6 @@ type MountedAudio = RecordingPlace &
     signal: AbortSignal;
   };
 
-type ChangedTake = TakeValues & { takeId: string; correctionDb: number };
-
 type Reload = {
   finishedTakeId?: string;
   switched?: boolean;
@@ -102,15 +100,16 @@ export const createProjectAudio = (
   let reloadOnMount: Reload | undefined = undefined;
   const changes = createTakeChanges();
 
-  const withChange = <Take extends ChangedTake>(take: Take): Take =>
+  const withChange = (take: HeldTake) =>
     changeTake(take, changes.of(take.takeId));
 
   const sources = (audio: MountedAudio): TakeSource[] => {
-    const place = { ...audio, pieces: audio.pieces.map(withChange) };
-    return [
-      ...storedSources(place),
-      ...(held ? heldSources(withChange(held), place) : []),
-    ];
+    const pieces = audio.pieces.map((piece) =>
+      changePiece(piece, changes.of(piece.takeId)),
+    );
+    const place = { ...audio, pieces };
+    const finished = held ? heldSources(withChange(held), place) : [];
+    return [...storedSources(place), ...finished];
   };
 
   const spectrogramTakes = (audio: MountedAudio): SpectrogramTakes => {
@@ -368,7 +367,7 @@ export const createProjectAudio = (
       if (!mounted || !take) {
         return undefined;
       }
-      const before = valuesUnder(withChange(take), change);
+      const before = valuesUnder({ ...take, ...changes.of(takeId) }, change);
       return { ...changes.start(takeId, change, showTakes), before };
     },
     reloadRecording: (finishedTakeId) => {

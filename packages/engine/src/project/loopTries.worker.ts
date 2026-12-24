@@ -27,8 +27,10 @@ import { measureTryWave } from './tryWave.worker.js';
 
 type LoopTryDraft = LiveTakeStart & {
   correctionDb: number;
+  movedFrames: number;
   startFrame: number;
   samples: Float32Array<ArrayBuffer>;
+  played?: Float32Array<ArrayBuffer>;
   frameCount: number;
   cut: boolean;
 };
@@ -40,11 +42,15 @@ const heldTry = (draft: LoopTryDraft): HeldTake => ({
   octave: draft.octave,
   gainDb: draft.gainDb,
   correctionDb: draft.correctionDb,
+  movedFrames: draft.movedFrames,
   runs: [
     { startFrame: draft.startFrame, frameCount: draft.frameCount, shift: 0 },
   ],
   read: (_run, from, to) => draft.samples.slice(from, to),
 });
+
+const createSoundFile = (samples: Float32Array<ArrayBuffer>, name: string) =>
+  new File([samples], name, { type: 'application/octet-stream' });
 
 export type LoopTryDraftEnd = {
   takeId: string;
@@ -143,6 +149,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
         octave: start.octave,
         gainDb: start.gainDb,
         correctionDb: 0,
+        movedFrames: 0,
         startFrame: 0,
         samples: new Float32Array(0),
         frameCount: 0,
@@ -169,6 +176,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
       if (sung) {
         pending.startFrame = sung.startFrame;
         pending.samples = sung.samples;
+        pending.played = sung.played.length > 0 ? sung.played : undefined;
         pending.frameCount = sung.samples.length;
         drawWhole(pending);
       }
@@ -244,13 +252,14 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
             transpose: draft.transpose,
             octave: draft.octave,
             gainDb: draft.gainDb,
+            movedFrames: draft.movedFrames,
             sampleRate: target.sampleRate,
             frameCount: target.frameCount,
-            samples: new File(
-              [draft.samples.slice(0, draft.frameCount)],
+            samples: createSoundFile(
+              draft.samples.slice(0, draft.frameCount),
               'take.f32',
-              { type: 'application/octet-stream' },
             ),
+            played: draft.played && createSoundFile(draft.played, 'played.f32'),
           },
         });
       } catch (error) {

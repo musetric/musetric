@@ -56,6 +56,9 @@ export const PlaybackRecordButton: FC = () => {
         ? t('pages.project.loop.cancelTry')
         : t('pages.project.loop.recordTry');
     }
+    if (waiting) {
+      return t('pages.project.player.controls.waitingToRecord');
+    }
     return pressed
       ? t('pages.project.player.controls.stopRecording')
       : t('pages.project.player.controls.record', { name: recordingName });

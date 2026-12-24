@@ -8,6 +8,7 @@ use std::{
 };
 
 use musetric_dsp::{
+    CHANNELS,
     join::FADE,
     player::{PlayerCommandKind, PlayerEventKind},
     render::STEM_COUNT,
@@ -19,7 +20,9 @@ use musetric_native_engine::{
     take::{Cut, TakeReport},
 };
 
-use crate::fake::{CODE, STAGE, Studio, held, wait_for};
+use crate::fake::{
+    BUILT_IN_SPEAKER, CODE, STAGE, Studio, TAKEN_OVER, held, move_the_output_by, wait_for,
+};
 
 const NEAR: f64 = 4_800.0;
 const FRAMES: usize = 9_600;
@@ -58,6 +61,10 @@ struct Session<const N: usize> {
 fn sing<const N: usize>(from: f64) -> Session<N> {
     let studio = Studio::<N>::open();
     let latency_frames = studio.listen().expect("the input opens").latency_frames;
+    sing_in(studio, latency_frames, from)
+}
+
+fn sing_in<const N: usize>(studio: Studio<N>, latency_frames: f64, from: f64) -> Session<N> {
     let range = [1.0, 1.0, from, from + FRAMES as f64, 0.0, 0.0, 0.0];
     let ranged = studio.send(PlayerCommandKind::SetRange, &range);
     ranged.expect("the loop is set");
@@ -76,6 +83,14 @@ fn sing<const N: usize>(from: f64) -> Session<N> {
 }
 
 impl<const N: usize> Session<N> {
+    fn wait_for_the_pass(&self) -> Vec<f64> {
+        wait_for("the end of the pass", || {
+            self.studio
+                .events(PlayerEventKind::RecordingPassEnded)
+                .pop()
+        })
+    }
+
     fn finish(&self) {
         let flush = self.studio.send(PlayerCommandKind::FlushRecording, &[]);
         flush.expect("the try ends");
@@ -85,12 +100,7 @@ impl<const N: usize> Session<N> {
 #[test]
 fn holds_a_whole_pass_of_the_loop_and_plays_it() {
     let session = sing::<37>(NEAR);
-    let ended = wait_for("the end of the pass", || {
-        session
-            .studio
-            .events(PlayerEventKind::RecordingPassEnded)
-            .pop()
-    });
+    let ended = session.wait_for_the_pass();
     assert!(ended[1] > 0.0, "the pass is whole");
     let started = session.studio.events(PlayerEventKind::RecordingPassStarted);
     assert_eq!(started.len(), 1);
@@ -108,6 +118,7 @@ fn holds_a_whole_pass_of_the_loop_and_plays_it() {
     assert!((rise - unfaded).abs() < 2.0, "it rose by {rise} frames");
     let found = session.tries.find("first").expect("the try is held");
     assert!(Arc::ptr_eq(&found.samples, &samples));
+    assert_eq!(session.tries.take_played("first"), None);
 
     session.tries.keep(&[]);
     assert_eq!(session.tries.find("first"), None);
@@ -127,6 +138,7 @@ fn holds_a_whole_pass_of_the_loop_and_plays_it() {
             gain_db: 0.0,
             correction_db: 0.0,
             take: 0,
+            moved: 0.0,
             track: STEM_COUNT,
             frame_count: FRAMES,
         },
@@ -145,6 +157,21 @@ fn holds_a_whole_pass_of_the_loop_and_plays_it() {
     let loudest = samples.iter().copied().fold(0.0, f32::max) * 1.01;
     assert!(played <= loudest, "{played} is louder than it was sung");
     assert!(held(&session.studio.page.failures).is_empty());
+}
+
+#[test]
+fn holds_the_song_beside_a_pass_sung_on_the_devices_own_speaker() {
+    let studio = Studio::<9>::open();
+    move_the_output_by::<9>(TAKEN_OVER, BUILT_IN_SPEAKER);
+    let latency_frames = studio.listen_to_the_built_in().latency_frames;
+    let session = sing_in(studio, latency_frames, NEAR);
+    session.wait_for_the_pass();
+    session.finish();
+    let (sung, _) = session.told.end();
+    assert_eq!(sung.expect("the try has a sound").samples.len(), FRAMES);
+    let played = session.tries.take_played("first");
+    let frames = played.map(|samples| samples.len() / CHANNELS);
+    assert_eq!(frames, Some(FRAMES));
 }
 
 #[test]
@@ -171,6 +198,7 @@ fn plays_a_take_whose_track_comes_after_a_gap() {
             gain_db: 0.0,
             correction_db: 0.0,
             take: 0,
+            moved: 0.0,
             track,
             frame_count: FRAMES,
         },

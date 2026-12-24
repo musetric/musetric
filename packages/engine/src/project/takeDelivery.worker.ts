@@ -7,7 +7,6 @@ import {
   createRecordingStream,
   type RecordingStream,
 } from './recordingStream.worker.js';
-import { type TakeChange } from './takeChange.cross.js';
 import {
   createTakePages,
   type HeldTake,
@@ -48,6 +47,7 @@ const toHeldTake = (take: Take): HeldTake => ({
   octave: take.start.octave,
   gainDb: take.start.gainDb,
   correctionDb: 0,
+  movedFrames: 0,
   runs: take.pages.runs(),
   read: take.pages.read,
 });
@@ -73,7 +73,7 @@ export type TakeDelivery = {
   delivered: () => boolean;
   latest: (recordingId: number) => HeldTake | undefined;
   finish: (takeId: string, sequence: number) => Promise<HeldTake | undefined>;
-  setOctave: (takeId: string, change: Pick<TakeChange, 'octave'>) => void;
+  setOctave: (takeId: string, octave: number) => void;
   isLinked: (takeId: string) => boolean;
   nextLink: (takeId: string) => Promise<number | undefined>;
   connect: () => void;
@@ -240,10 +240,10 @@ export const createTakeDelivery = (
       pump();
       return toHeldTake(take);
     },
-    setOctave: (takeId, change) => {
+    setOctave: (takeId, octave) => {
       const take = find(takeId);
       if (take) {
-        take.start = { ...take.start, ...change };
+        take.start = { ...take.start, octave };
       }
     },
     isLinked: (takeId) => {

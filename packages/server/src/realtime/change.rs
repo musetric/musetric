@@ -46,9 +46,9 @@ pub(crate) async fn change_take(
     (take_id, change): (String, TakeChange),
 ) -> Result<TakeOutcome, BoxedError> {
     if let Some(running) = rooms.running_take((project_id, recording_id), &take_id)
-        && let Some(outcome) = running.change(change).await?
+        && let Some(changed) = running.change(change).await?
     {
-        return Ok(outcome);
+        return Ok(TakeOutcome::Changed(changed));
     }
     let Some(editor) = begin_settled_edit(rooms, storage, project_id).await else {
         return Ok(TakeOutcome::Busy);
@@ -78,7 +78,9 @@ async fn write_change(
         let left = change_left_take(storage, owner, &take_id, change).await?;
         return Ok(left.map(|changed| (changed.after, false)));
     };
-    if before.gain_db.to_bits() != after.gain_db.to_bits() {
+    if before.gain_db.to_bits() != after.gain_db.to_bits()
+        || before.moved_frames != after.moved_frames
+    {
         refresh_peaks(storage, owner.1).await;
     }
     let tells = before != after;

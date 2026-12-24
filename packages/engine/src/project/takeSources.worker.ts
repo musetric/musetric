@@ -119,6 +119,7 @@ export const storedSources = (place: StoredPlace): TakeSource[] =>
         key: blobTakeKey(piece.blobId),
         takeId: piece.takeId,
         songStartFrame: piece.songStartFrame,
+        movedFrames: piece.movedFrames,
         tempo: piece.tempo,
         transpose: piece.transpose,
         octave: piece.octave,
@@ -154,7 +155,8 @@ const runSources = (
       {
         key: heldTakeKey(take.takeId, runIndex),
         takeId: take.takeId,
-        songStartFrame: laidStart(run),
+        songStartFrame: laidStart(run) + take.movedFrames,
+        movedFrames: take.movedFrames,
         tempo: take.tempo,
         transpose: take.transpose,
         octave: take.octave,

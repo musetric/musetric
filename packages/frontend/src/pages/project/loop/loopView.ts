@@ -10,6 +10,8 @@ const minMarginRatio = 1 / 6;
 const followMilliseconds = 450;
 const glideMilliseconds = 500;
 const showMilliseconds = 350;
+const farViews = 7;
+const nearViews = 1;
 
 const easeOut = (share: number) => 1 - (1 - share) ** 3;
 const easeInOut = (share: number) =>
@@ -76,6 +78,19 @@ const mixWindows = (
     startFrame: Math.round(center - frameCount / 2),
     frameCount: Math.round(frameCount),
   };
+};
+
+const bringNear = (
+  from: EngineViewWindow,
+  to: EngineViewWindow,
+): EngineViewWindow => {
+  const center = to.startFrame + (to.frameCount - from.frameCount) / 2;
+  const distance = from.startFrame - center;
+  if (Math.abs(distance) <= farViews * to.frameCount) {
+    return from;
+  }
+  const near = Math.sign(distance) * nearViews * to.frameCount;
+  return { ...from, startFrame: Math.round(center + near) };
 };
 
 const getWindowNow = () => engine.store.get().viewWindow ?? getFollowWindow();
@@ -180,7 +195,7 @@ const createLoopView = () => {
       });
     },
     show: (to: EngineViewWindow, onShown?: () => void) => {
-      const from = getWindowNow();
+      const from = bringNear(getWindowNow(), to);
       stop();
       engine.view.setViewWindow(from);
       run(showMilliseconds, isWindowGone, (share) => {

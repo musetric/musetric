@@ -36,6 +36,9 @@ const sendChange = async (
   }
 };
 
+const isOnlyOctave = (change: TakeChange) =>
+  change.gainDb === undefined && change.movedFrames === undefined;
+
 export type TakeLinks = Pick<
   TakeDelivery,
   'holds' | 'setOctave' | 'isLinked' | 'nextLink'
@@ -49,7 +52,7 @@ const sendWhileSung = async (
 ): Promise<TakeStatus> => {
   if (link) {
     const octave = await link;
-    if (change.gainDb === undefined && change.octave === octave) {
+    if (isOnlyOctave(change) && change.octave === octave) {
       return 'changed';
     }
   }
@@ -90,7 +93,9 @@ export const createStoredTakes = (
       }
       const { before } = started;
       const links = linksOf(takeId);
-      links?.setOctave(takeId, change);
+      if (change.octave !== undefined) {
+        links?.setOctave(takeId, change.octave);
+      }
       const send = async () => {
         if (!links) {
           return sendOnce(take, change);
@@ -102,9 +107,14 @@ export const createStoredTakes = (
       const sent = (lastSent.get(takeId) ?? Promise.resolve()).then(send);
       lastSent.set(takeId, sent);
       const status = await sent;
+      if (lastSent.get(takeId) === sent) {
+        lastSent.delete(takeId);
+      }
       if (status !== 'changed') {
         started.refuse();
-        links?.setOctave(takeId, before);
+        if (before.octave !== undefined) {
+          links?.setOctave(takeId, before.octave);
+        }
         return { status };
       }
       started.accept();

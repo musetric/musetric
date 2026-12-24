@@ -1,16 +1,19 @@
 import { getOutputKind } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
 import { useProjectStore } from '../store.js';
-import {
-  loadHeadphonesAnswer,
-  saveHeadphonesAnswer,
-} from './headphonesAnswer.js';
+import { headphonesAreOn } from './keptAnswer.js';
+import { useOwnVoiceKnown } from './ownVoiceKnown.js';
 
 const mayPlayToSpeakers = () =>
-  getOutputKind(engine.store.get()) === 'usb' && !loadHeadphonesAnswer();
+  getOutputKind(engine.store.get()) === 'usb' && !headphonesAreOn.load();
 
 const createOwnVoice = () => {
   let asking = false;
+
+  const turnOn = () => {
+    useOwnVoiceKnown.getState().setKnown();
+    void engine.monitoring.open();
+  };
 
   const open = async () => {
     if (asking) {
@@ -26,15 +29,15 @@ const createOwnVoice = () => {
       useProjectStore.getState().setHeadphonesQuestionOpen(true);
       return;
     }
-    await engine.monitoring.open();
+    turnOn();
   };
 
   return {
     open,
     confirmHeadphones: () => {
-      saveHeadphonesAnswer();
+      headphonesAreOn.save();
       useProjectStore.getState().setHeadphonesQuestionOpen(false);
-      void engine.monitoring.open();
+      turnOn();
     },
     setPercent: (percent: number) => {
       const { monitorPercent, microphoneAccess } = engine.store.get();
@@ -46,6 +49,9 @@ const createOwnVoice = () => {
         void open();
         return;
       }
+      if (opens) {
+        useOwnVoiceKnown.getState().setKnown();
+      }
       void engine.monitoring.setPercent(percent);
     },
     toggle: () => {
@@ -54,6 +60,13 @@ const createOwnVoice = () => {
         return;
       }
       void open();
+    },
+    openMix: () => {
+      const { mixButtonEl, setMixAnchorEl } = useProjectStore.getState();
+      setMixAnchorEl(mixButtonEl);
+      if (engine.store.get().monitorPercent === 0) {
+        void open();
+      }
     },
   };
 };

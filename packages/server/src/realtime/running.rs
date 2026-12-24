@@ -9,13 +9,14 @@ use std::{
 use musetric_db::{BoxedError, RecordingTake, TakeChange};
 use tokio::sync::Mutex;
 
-use super::{TakeOutcome, TakeStart};
+use super::TakeStart;
 use crate::recording::{TakeManifest, change_manifest, write_manifest};
 
 pub(crate) struct RunningTake {
     pub(super) project_id: i64,
     start: TakeStart,
     octave: AtomicI64,
+    moved_frames: i64,
     area: OnceLock<PathBuf>,
     changeable: Mutex<bool>,
 }
@@ -25,9 +26,17 @@ impl RunningTake {
         Self {
             project_id,
             octave: AtomicI64::new(start.format.octave),
+            moved_frames: 0,
             start,
             area: OnceLock::new(),
             changeable: Mutex::new(true),
+        }
+    }
+
+    pub(super) fn moved_by(self, frames: i64) -> Self {
+        Self {
+            moved_frames: frames,
+            ..self
         }
     }
 
@@ -51,7 +60,10 @@ impl RunningTake {
 
     pub(super) fn take(&self) -> RecordingTake {
         let start = self.start();
-        start.format.take(start.take_id)
+        RecordingTake {
+            moved_frames: self.moved_frames,
+            ..start.format.take(start.take_id)
+        }
     }
 
     pub(super) async fn keep(
@@ -73,20 +85,24 @@ impl RunningTake {
     pub(super) async fn change(
         &self,
         change: TakeChange,
-    ) -> Result<Option<TakeOutcome>, BoxedError> {
+    ) -> Result<Option<RecordingTake>, BoxedError> {
+        let TakeChange {
+            octave: Some(octave),
+            gain_db: None,
+            moved_frames: None,
+        } = change
+        else {
+            return Ok(None);
+        };
         let changeable = self.changeable.lock().await;
         if !*changeable {
             return Ok(None);
         }
-        if change.gain_db.is_some() {
-            return Ok(Some(TakeOutcome::Busy));
-        }
         if let Some(area) = self.area.get() {
             change_manifest(area, self.id(), change).await?;
         }
-        let changed = change.of(self.take());
-        self.octave.store(changed.octave, Ordering::SeqCst);
+        self.octave.store(octave, Ordering::SeqCst);
         drop(changeable);
-        Ok(Some(TakeOutcome::Changed(changed)))
+        Ok(Some(self.take()))
     }
 }

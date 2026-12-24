@@ -151,6 +151,7 @@ mod tests {
         let fields = [
             ("takeId", "0b7c1f7e-4a43-4c0e-9d55-0f3a51c1f0aa".to_owned()),
             ("startFrame", start_frame.to_string()),
+            ("movedFrames", "0".to_owned()),
             ("tempo", "1".to_owned()),
             ("transpose", "0".to_owned()),
             ("octave", "0".to_owned()),

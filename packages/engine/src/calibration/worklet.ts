@@ -2,6 +2,7 @@ import { waitWithTimeout } from '@musetric/utils/cross/waitWithTimeout';
 import { type EngineAudioOutput } from '../audioOutput/index.js';
 import { compileCapture } from '../audioSession/captureModule.js';
 import { type CalibrationAudio } from './audio.js';
+import { watchClockLoss } from './clockLoss.js';
 import microphoneCalibrationWorkletUrl from './microphone.worklet.ts?worker&url';
 import {
   microphoneCalibrationChannel,
@@ -73,17 +74,22 @@ export const createWorkletCalibration = (
     const context = options.getContext();
     await options.audioOutput.play();
     const captureModule = await loadCalibration(context);
-    const source = microphone.createSource();
     const node = new AudioWorkletNode(
       context,
       microphoneCalibrationProcessorName,
       { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] },
     );
+    const clock =
+      microphone.exactRoundTripLatency === undefined
+        ? watchClockLoss(() => context.currentTime)
+        : undefined;
+    const source = microphone.createSource();
     source.connect(node);
     node.connect(options.audioOutput.getOutputNode());
 
     const port = microphoneCalibrationChannel.outbound(node.port);
     const release = () => {
+      clock?.stop();
       port.methods.release();
       source.disconnect();
       node.disconnect();
@@ -94,7 +100,18 @@ export const createWorkletCalibration = (
       booted.reject(new Error(failure.message));
       handlers.failed(failure);
     };
-    port.bindHandlers({ ...handlers, ready: booted.resolve, failed: fail });
+    const done: typeof handlers.done = (message) => {
+      const lost = message.outcome.kind === 'measured' && clock?.isLost();
+      handlers.done(
+        lost ? { ...message, outcome: { kind: 'unsteady' } } : message,
+      );
+    };
+    port.bindHandlers({
+      ...handlers,
+      ready: booted.resolve,
+      done,
+      failed: fail,
+    });
     node.onprocessorerror = fail;
     try {
       port.methods.boot({ captureModule });

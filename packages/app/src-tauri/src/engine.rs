@@ -295,6 +295,7 @@ struct TakeMessage {
     frame_count: i64,
     page_starts: Vec<i64>,
     song_start_frame: f64,
+    moved_frames: f64,
     tempo: f64,
     transpose: i32,
     octave: i32,
@@ -312,6 +313,7 @@ impl TakeMessage {
             sound,
             piece: Piece {
                 song_start: self.song_start_frame,
+                moved: self.moved_frames,
                 tempo: self.tempo,
                 transpose: self.transpose,
                 octave: self.octave,
@@ -698,6 +700,7 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             calibration::stop_calibration,
             loop_tries::start_loop_try,
             loop_tries::read_loop_try,
+            loop_tries::take_loop_try_song,
             loop_tries::keep_loop_tries,
             take::start_take,
             take::answer,

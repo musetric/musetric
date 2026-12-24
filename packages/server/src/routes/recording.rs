@@ -44,10 +44,12 @@ const TAKE_ELSEWHERE: &str = "This take is in another recording";
 const INVALID_TAKE: &str = "body Invalid take";
 const TAKE_LIMIT: usize = 256 * 1024 * 1024;
 const SAMPLES_FIELD: &str = "samples";
+const PLAYED_FIELD: &str = "played";
 const TAKE_ID_FIELD: &str = "takeId";
 const INVALID_CHANGE: &str = "body Invalid change of a take";
 const OCTAVES: std::ops::RangeInclusive<i64> = -1..=1;
 const GAINS_DB: std::ops::RangeInclusive<f64> = -24.0..=24.0;
+const MOVES: std::ops::RangeInclusive<i64> = -96_000..=96_000;
 
 pub(crate) fn create_router() -> Router<RouteState> {
     Router::new()
@@ -321,9 +323,9 @@ fn read_number<Number: std::str::FromStr>(form: &Form, name: &str) -> Result<Num
         .map_err(|_| Failure::Invalid(INVALID_TAKE.to_owned()))
 }
 
-async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
-    let Field::File(file) = form.field(SAMPLES_FIELD) else {
-        return Err(Failure::Invalid(INVALID_TAKE.to_owned()));
+async fn read_samples(form: &Form, name: &str) -> Result<Option<Vec<f32>>, Failure> {
+    let Field::File(file) = form.field(name) else {
+        return Ok(None);
     };
     let bytes = tokio::fs::read(file.staged.path())
         .await
@@ -334,6 +336,14 @@ async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
         .iter()
         .map(|sample| f32::from_le_bytes(*sample))
         .collect();
+    Ok(Some(samples))
+}
+
+async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
+    let Some(samples) = read_samples(form, SAMPLES_FIELD).await? else {
+        return Err(Failure::Invalid(INVALID_TAKE.to_owned()));
+    };
+    let played = read_samples(form, PLAYED_FIELD).await?.unwrap_or_default();
     let format = TakeFormat {
         sample_rate: read_number(form, "sampleRate")?,
         frame_count: read_number(form, "frameCount")?,
@@ -341,7 +351,7 @@ async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
         transpose: read_number(form, "transpose")?,
         octave: read_number(form, "octave")?,
         gain_db: read_number(form, "gainDb")?,
-        song_reaches_microphone: false,
+        song_reaches_microphone: !played.is_empty(),
     };
     if !format.is_valid() {
         return Err(Failure::Invalid(INVALID_TAKE.to_owned()));
@@ -350,7 +360,9 @@ async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
         id: read_number::<Uuid>(form, TAKE_ID_FIELD)?.to_string(),
         format,
         start_frame: read_number(form, "startFrame")?,
+        moved_frames: read_number(form, "movedFrames")?,
         samples,
+        played,
     })
 }
 
@@ -380,17 +392,26 @@ async fn insert(
 struct AskedChange {
     octave: Option<i64>,
     gain_db: Option<f64>,
+    moved_frames: Option<i64>,
 }
 
 fn read_take_change(payload: &[u8]) -> Result<TakeChange, Failure> {
     serde_json::from_slice::<AskedChange>(payload)
         .ok()
-        .filter(|asked| asked.octave.is_some() || asked.gain_db.is_some())
+        .filter(|asked| {
+            asked.octave.is_some() || asked.gain_db.is_some() || asked.moved_frames.is_some()
+        })
         .filter(|asked| asked.octave.is_none_or(|octave| OCTAVES.contains(&octave)))
         .filter(|asked| asked.gain_db.is_none_or(|gain| GAINS_DB.contains(&gain)))
+        .filter(|asked| {
+            asked
+                .moved_frames
+                .is_none_or(|frames| MOVES.contains(&frames))
+        })
         .map(|asked| TakeChange {
             octave: asked.octave,
             gain_db: asked.gain_db,
+            moved_frames: asked.moved_frames,
         })
         .ok_or_else(|| Failure::Invalid(INVALID_CHANGE.to_owned()))
 }
@@ -432,9 +453,11 @@ async fn change_stored(
         .map_err(Failure::failed)?
         .map_err(Failure::failed)?;
     match outcome {
-        TakeOutcome::Changed(take) => Ok(json_response(
-            &json!({ "octave": take.octave, "gainDb": take.gain_db }),
-        )),
+        TakeOutcome::Changed(take) => Ok(json_response(&json!({
+            "octave": take.octave,
+            "gainDb": take.gain_db,
+            "movedFrames": take.moved_frames,
+        }))),
         TakeOutcome::Missing => Err(Failure::NotFound(missing)),
         TakeOutcome::Busy => Err(Failure::Conflict(BUSY.to_owned())),
     }

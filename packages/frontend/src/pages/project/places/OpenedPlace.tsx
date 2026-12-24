@@ -9,7 +9,7 @@ const cardWidth = 400;
 
 const overDetailsLayout = {
   gridColumn: { md: 1 },
-  gridRow: { md: 2 },
+  gridRow: { xs: '1 / 3', md: 2 },
   mt: { md: 1 },
   [oneLineScreen]: {
     gridColumn: 1,
@@ -19,8 +19,15 @@ const overDetailsLayout = {
   },
 };
 
-const besidePlaceLayout = {
-  [besideScreen]: { justifySelf: 'end', width: 'calc(40% - 8px)' },
+const overPictureLayout = {
+  gridRow: 1,
+  maxHeight: '50dvh',
+  [besideScreen]: {
+    gridRow: '1 / -1',
+    justifySelf: 'end',
+    width: 'calc(40% - 8px)',
+    maxHeight: '100%',
+  },
 };
 
 export type OpenedPlaceProps = {
@@ -49,7 +56,7 @@ export const OpenedPlace: FC<OpenedPlaceProps> = (props) => {
           maxHeight: '100%',
           zIndex: 2,
         },
-        overDetails ? overDetailsLayout : besidePlaceLayout,
+        overDetails ? overDetailsLayout : overPictureLayout,
       ]}
     >
       <PlaceCard place={openedPlace} />

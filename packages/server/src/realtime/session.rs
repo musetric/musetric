@@ -474,6 +474,7 @@ impl Session {
             octave: take.octave,
             gain_db: take.gain_db,
             correction_db: take.correction_db,
+            moved_frames: take.moved_frames,
             song_reaches_microphone: take.song_reaches_microphone,
             runs: self
                 .runs
@@ -623,7 +624,7 @@ impl Session {
                 piece: RecordingPiece {
                     take: take.clone(),
                     blob_id: run.blob.blob_id().to_owned(),
-                    song_start_frame: run.start_frame + run.shift,
+                    song_start_frame: run.start_frame + run.shift + take.moved_frames,
                     frame_count: run.end.frame_count,
                 },
                 blob: run.blob,

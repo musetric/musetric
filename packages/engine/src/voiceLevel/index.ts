@@ -1,3 +1,4 @@
+import { type api } from '@musetric/api';
 import {
   type AudioDevice,
   classifyAudioInputDevice,
@@ -15,9 +16,11 @@ import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type VoiceLevelState } from '../state.js';
 import { type VoiceLevelAudio } from './audio.js';
+import { readLeadOffsetDb } from './lead.js';
 import {
   measureVoiceLevel,
   phoneMicrophoneGainDb,
+  voiceGainDb,
   type VoiceLevelMeasure,
 } from './level.js';
 import { createVoiceLevelStore } from './store.js';
@@ -71,29 +74,39 @@ export type EngineVoiceListening = {
 };
 
 export type EngineVoiceLevel = {
-  listen: () => Promise<EngineVoiceListening>;
+  setLead: (leadDb: number | undefined) => void;
+  listen: (
+    lead: api.leadLoudness.get.Response | undefined,
+  ) => Promise<EngineVoiceListening>;
 };
 
 export type CreateEngineVoiceLevelOptions = {
   store: Store<EngineStoreState>;
   audioSession: EngineAudioSession;
   audio: VoiceLevelAudio | undefined;
+  sampleRate: number;
+  readPosition: () => number;
 };
 
 export const createEngineVoiceLevel = (
   options: CreateEngineVoiceLevelOptions,
 ): EngineVoiceLevel => {
-  const { store, audioSession, audio } = options;
+  const { store, audioSession, audio, sampleRate, readPosition } = options;
   const kept = createVoiceLevelStore();
   let phone = noPhone;
 
-  const levelOf = (state: Route): VoiceLevelState => {
+  const unsetGainDb = (input: AudioDevice | undefined) =>
+    isPhoneMicrophone(input, phone) ? phoneMicrophoneGainDb : 0;
+
+  const levelOf = (state: EngineStoreState): VoiceLevelState => {
     const input = inputOf(state);
     const found = kept.find(inputKeyOf(input));
     const reaches = songReachesMicrophone(state, phone);
     return {
       gainDb:
-        found ?? (isPhoneMicrophone(input, phone) ? phoneMicrophoneGainDb : 0),
+        found === undefined
+          ? unsetGainDb(input)
+          : voiceGainDb(found, state.leadLoudnessDb),
       set: found !== undefined,
       songReachesMicrophone: reaches,
       refused: reaches && audio?.takesOutSong !== true,
@@ -134,7 +147,13 @@ export const createEngineVoiceLevel = (
   store.subscribe((state) => state.audioOutputDeviceId, refresh);
 
   return {
-    listen: async () => {
+    setLead: (leadDb) => {
+      store.update((state) => {
+        state.leadLoudnessDb = leadDb;
+      });
+      refresh();
+    },
+    listen: async (lead) => {
       if (!audio) {
         throw new Error(unrecorded);
       }
@@ -178,8 +197,19 @@ export const createEngineVoiceLevel = (
           throw new Error('The audio route changed during the voice level');
         }
         let measured: VoiceLevelMeasure | undefined = undefined;
+        let fromSeconds = 0;
+        const readOffsetDb = (seconds: number) =>
+          lead
+            ? readLeadOffsetDb(lead, {
+                fromSeconds,
+                seconds: seconds * store.get().tempoRatio,
+              })
+            : 0;
         return {
-          sing: listening.sing,
+          sing: () => {
+            fromSeconds = readPosition() / sampleRate;
+            listening.sing();
+          },
           finish: async () => {
             try {
               const heard = await listening.finish();
@@ -188,7 +218,10 @@ export const createEngineVoiceLevel = (
                   'The audio route changed during the voice level',
                 );
               }
-              measured = measureVoiceLevel(heard);
+              measured = measureVoiceLevel(heard, {
+                leadDb: store.get().leadLoudnessDb,
+                offsetDb: readOffsetDb(heard.singingSeconds),
+              });
               return measured;
             } finally {
               unwatch();
@@ -202,7 +235,7 @@ export const createEngineVoiceLevel = (
             ) {
               return false;
             }
-            kept.keep(inputKey, measured.gainDb);
+            kept.keep(inputKey, measured.voiceDb);
             refresh();
             return true;
           },

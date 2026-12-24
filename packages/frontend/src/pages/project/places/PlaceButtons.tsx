@@ -14,7 +14,7 @@ import { listenToPlace, singPlaceAgain } from './placeActions.js';
 
 const buttonSx: SxProps<Theme> = {
   minWidth: 0,
-  px: 2,
+  px: 1,
   fontSize: '0.875rem',
   whiteSpace: 'nowrap',
 };

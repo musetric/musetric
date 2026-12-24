@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-use musetric_dsp::gap::Gap;
+use musetric_dsp::{CHANNELS, gap::Gap};
 
 use crate::take::{TakeReport, TakeStore};
 
@@ -22,6 +22,7 @@ pub trait LoopTryPage: Send {
 #[derive(Default)]
 struct Held {
     tries: HashMap<String, LoopTry>,
+    played: HashMap<String, Vec<f32>>,
     laid: Vec<String>,
     let_go: HashSet<String>,
 }
@@ -45,14 +46,21 @@ impl LoopTries {
         lock(&self.0).tries.get(id).cloned()
     }
 
+    #[must_use]
+    pub fn take_played(&self, id: &str) -> Option<Vec<f32>> {
+        lock(&self.0).played.remove(id)
+    }
+
     pub fn keep(&self, ids: &[String]) {
         let mut held = lock(&self.0);
         let Held {
             tries,
+            played,
             laid,
             let_go,
         } = &mut *held;
         let_go.clear();
+        played.retain(|id, _| ids.contains(id));
         tries.retain(|id, _| {
             if ids.contains(id) {
                 return true;
@@ -71,6 +79,7 @@ impl LoopTries {
             tries,
             laid,
             let_go,
+            ..
         } = &mut *held;
         *laid = ids.to_vec();
         let_go.retain(|id| {
@@ -87,6 +96,7 @@ impl LoopTries {
 struct Sung {
     start_frame: u32,
     samples: Vec<f32>,
+    played: Vec<f32>,
 }
 
 impl Sung {
@@ -107,6 +117,17 @@ impl Sung {
             .extend((0..gap.frames).map(|frame| gap.sample(frame)));
         self.samples.extend_from_slice(samples);
     }
+
+    fn write_played(&mut self, offset: u32, samples: &[f32]) {
+        let Ok(from) = usize::try_from(offset).map(|frames| frames * CHANNELS) else {
+            return;
+        };
+        let end = from + samples.len();
+        if self.played.len() < end {
+            self.played.resize(end, 0.0);
+        }
+        self.played[from..end].copy_from_slice(samples);
+    }
 }
 
 struct Singing {
@@ -120,6 +141,10 @@ impl TakeStore for Singing {
     fn write(&self, start_frame: u32, offset: u32, samples: Vec<f32>) {
         self.page.show(start_frame, offset, &samples);
         lock(&self.sung).write((start_frame, offset), &samples);
+    }
+
+    fn write_played(&self, _start_frame: u32, offset: u32, samples: Vec<f32>) {
+        lock(&self.sung).write_played(offset, &samples);
     }
 
     fn unstored_frames(&self) -> u64 {
@@ -140,13 +165,19 @@ impl TakeStore for Singing {
         let Sung {
             start_frame,
             samples,
+            mut played,
         } = sung.into_inner().unwrap_or_else(PoisonError::into_inner);
         let held = (!samples.is_empty()).then(|| LoopTry {
             start_frame,
             samples: samples.into(),
         });
         if let Some(sound) = held.clone() {
-            lock(&tries.0).tries.insert(id, sound);
+            let mut kept_sound = lock(&tries.0);
+            if !played.is_empty() {
+                played.resize(sound.samples.len() * CHANNELS, 0.0);
+                kept_sound.played.insert(id.clone(), played);
+            }
+            kept_sound.tries.insert(id, sound);
         }
         page.ended(held.as_ref(), report);
     }
@@ -186,15 +217,28 @@ mod tests {
     }
 
     #[test]
+    fn lays_the_song_beside_the_frames_it_was_heard_at() {
+        let mut sung = Sung::default();
+        sung.write_played(2, &[0.25, -0.25]);
+        sung.write_played(1, &[0.5, -0.5]);
+        assert_eq!(sung.played, [0.0, 0.0, 0.5, -0.5, 0.25, -0.25]);
+    }
+
+    #[test]
     fn holds_the_tries_it_is_told_to_keep() {
         let tries = LoopTries::default();
         for id in ["first", "second"] {
-            lock(&tries.0).tries.insert(id.to_owned(), held(&[0.5]));
+            let mut kept_sound = lock(&tries.0);
+            kept_sound.tries.insert(id.to_owned(), held(&[0.5]));
+            kept_sound.played.insert(id.to_owned(), vec![0.25; 2]);
         }
         tries.keep(&["second".to_owned(), "another".to_owned()]);
         assert_eq!(tries.find("first"), None);
         assert_eq!(tries.find("second"), Some(held(&[0.5])));
         assert_eq!(tries.find("another"), None);
+        assert_eq!(tries.take_played("first"), None);
+        assert_eq!(tries.take_played("second"), Some(vec![0.25; 2]));
+        assert_eq!(tries.take_played("second"), None);
     }
 
     #[test]
