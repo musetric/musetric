@@ -6,16 +6,20 @@ import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { calibrationSuccessSeconds } from './successMotion.js';
+import {
+  getBarsPath,
+  getDistancePath,
+  getPlayedLevel,
+  type LevelAt,
+  playedColor,
+  wavesMiddle,
+  wavesSize,
+} from './waves.js';
 
-const size = 140;
-const middle = 80;
-const tallest = 30;
-const barStep = 3.4;
 const start = 56;
 const comesFrom = -20;
 const widestGap = 46;
 const widestSecond = 420;
-const clickSeconds = 0.08;
 const levelSeconds = 0.01;
 
 const come = keyframes`
@@ -53,23 +57,10 @@ const ripen = keyframes`
   92%, 100% { color: var(--after); }
 `;
 
-const getBars = (getLevel: (seconds: number) => number, second: number) => {
-  const count = Math.floor((size - start) / barStep);
-  return Array.from({ length: count }, (_, index) => {
-    const height = getLevel((index * barStep) / second) * tallest;
-    const x = start + index * barStep;
-    return height > 0.6 ? `M${x} ${middle - height}V${middle + height}` : '';
-  }).join('');
-};
-
-const getPlayedLevel = (seconds: number) =>
-  seconds < clickSeconds ? 1 - (0.3 * seconds) / clickSeconds : 0;
-
-const createHeardLevel = (levels: number[]) => {
+const createHeardLevel = (levels: number[]): LevelAt => {
   const loudest = Math.max(0, ...levels);
   const onset = levels.findIndex((level) => level >= loudest / 2);
-  return (seconds: number) =>
-    levels[onset + Math.round(seconds / levelSeconds)] ?? 0;
+  return (seconds) => levels[onset + Math.round(seconds / levelSeconds)] ?? 0;
 };
 
 export const CalibrationWaves: FC = () => {
@@ -80,13 +71,13 @@ export const CalibrationWaves: FC = () => {
   const second = Math.min(widestSecond, widestGap / delay);
   const gap = delay * second;
   const end = start + gap;
-  const heard = getBars(createHeardLevel(levels), second);
+  const heard = getBarsPath(createHeardLevel(levels), { start, second });
   const seconds = delay.toFixed(2);
 
   return (
     <Box
       component='svg'
-      viewBox={`0 0 ${size} ${size}`}
+      viewBox={`0 0 ${wavesSize} ${wavesSize}`}
       role='img'
       aria-label={t('pages.project.calibration.waves.label', { seconds })}
       sx={(theme) => {
@@ -112,7 +103,7 @@ export const CalibrationWaves: FC = () => {
           '& .waves': { animation: `${come} ${motion}` },
           '& .center': { animation: `${center} ${motion}` },
           '& .played': {
-            ...ripening('rgb(125,125,125)', 'rgb(112,159,115)'),
+            ...ripening(playedColor, 'rgb(112,159,115)'),
             strokeWidth: 2.6,
           },
           '& .ghost': {
@@ -148,20 +139,23 @@ export const CalibrationWaves: FC = () => {
         };
       }}
     >
-      <path className='rest' d={`M0 ${middle}H${size}V${size}H0Z`} />
-      <path className='line' d={`M0 ${middle}H${size}`} />
+      <path
+        className='rest'
+        d={`M0 ${wavesMiddle}H${wavesSize}V${wavesSize}H0Z`}
+      />
+      <path className='line' d={`M0 ${wavesMiddle}H${wavesSize}`} />
       <g className='waves'>
         <g className='center'>
           <path className='ghost' d={heard} transform={`translate(${gap} 0)`} />
-          <path className='played' d={getBars(getPlayedLevel, second)} />
+          <path
+            className='played'
+            d={getBarsPath(getPlayedLevel, { start, second })}
+          />
           <g className='slide'>
             <path className='heard' d={heard} />
           </g>
           <g className='distance'>
-            <path
-              className='span'
-              d={`M${start} 37V45M${start} 41H${end}M${end} 37V45`}
-            />
+            <path className='span' d={getDistancePath(start, end)} />
             <path
               className='arrow'
               d={`M${start + 5} 37.5L${start + 1} 41L${start + 5} 44.5`}
@@ -169,7 +163,7 @@ export const CalibrationWaves: FC = () => {
           </g>
         </g>
         <g className='distance'>
-          <text className='number' x={size / 2} y={30} textAnchor='middle'>
+          <text className='number' x={wavesSize / 2} y={30} textAnchor='middle'>
             {t('pages.project.calibration.chip.set', { seconds })}
           </text>
         </g>
