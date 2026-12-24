@@ -1,8 +1,10 @@
 use std::io;
 
+use musetric_server::EmbeddedServer;
 use serde_json::{Value, json};
 use tauri::{
     AppHandle, Manager, Runtime,
+    ipc::Channel,
     plugin::{Builder, PluginHandle, TauriPlugin},
 };
 
@@ -31,9 +33,14 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
 }
 
 pub(crate) fn open<R: Runtime>(app: &AppHandle<R>, url: &str) -> tauri::Result<()> {
+    let served = app.clone();
+    let dismissed = Channel::<Value>::new(move |_| {
+        served.state::<EmbeddedServer>().dismiss_executor();
+        Ok(())
+    });
     app.state::<ExecutorView<R>>()
         .0
-        .run_mobile_plugin::<Value>("open", json!({ "url": url }))
+        .run_mobile_plugin::<Value>("open", json!({ "url": url, "dismissed": dismissed }))
         .map_err(|error| io::Error::other(error.to_string()))?;
     Ok(())
 }
