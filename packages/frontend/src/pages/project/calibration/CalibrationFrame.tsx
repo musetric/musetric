@@ -16,6 +16,8 @@ import {
 } from './CalibrationNumber.js';
 
 const lowScreen = '@media (min-width: 600px) and (max-height: 480px)';
+const lowTitleHeight = 44;
+const lowWindowMargin = 16;
 const bodyLineHeight = 1.43;
 
 const songHeight = 'clamp(230px, calc(100vh - 318px), 430px)';
@@ -108,7 +110,7 @@ export const CalibrationFrame: FC<CalibrationFrameProps> = (props) => {
         '& > *': { px: { xs: 5, sm: 6 } },
         [lowScreen]: {
           gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 368px)',
-          gridTemplateRows: '44px 40px 78px 36px 1fr',
+          gridTemplateRows: `${lowTitleHeight}px 40px 78px 36px 1fr`,
           '& > *': { px: 4 },
         },
       }}
@@ -169,7 +171,10 @@ export const CalibrationFrame: FC<CalibrationFrameProps> = (props) => {
           pb: { sm: 5 },
           display: 'flex',
           justifyContent: 'center',
-          [lowScreen]: { height: sizes.lowFigure, pb: 3 },
+          [lowScreen]: {
+            height: `min(${sizes.lowFigure}px, calc(100dvh - ${lowTitleHeight + lowWindowMargin}px))`,
+            pb: 3,
+          },
         }}
       >
         {figure}
