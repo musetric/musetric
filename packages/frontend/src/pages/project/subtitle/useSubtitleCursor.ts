@@ -1,43 +1,43 @@
 import { type api } from '@musetric/api';
+import { type EngineState } from '@musetric/engine';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { subscribeEnginePosition } from '../../../engine/enginePosition.js';
 import { createSubtitleCursor, type SubtitleCursor } from './subtitleCursor.js';
+import { getSubtitlePlace } from './subtitlePlace.js';
 import { getSubtitlePlaybackTime } from './subtitlePlayback.js';
-import { getSubtitleActiveSegmentIndex } from './subtitleTiming.js';
 
-const getCurrentSubtitleActiveSegmentIndex = (
+const getPlaceAt = (
   subtitle: api.subtitle.Segment[],
+  frameIndex: number,
+  state: EngineState,
 ) =>
-  getSubtitleActiveSegmentIndex(
+  getSubtitlePlace(
     subtitle,
-    getSubtitlePlaybackTime(engine.position.read(), engine.store.get()),
+    getSubtitlePlaybackTime(frameIndex, state),
+    state.range,
+    engine.opened.sampleRate,
   );
+
+const getCurrentPlace = (subtitle: api.subtitle.Segment[]) =>
+  getPlaceAt(subtitle, engine.position.read(), engine.store.get());
 
 export const useSubtitleCursor = (
   subtitle: api.subtitle.Segment[],
 ): SubtitleCursor => {
   const [subtitleCursor] = useState(() =>
-    createSubtitleCursor(getCurrentSubtitleActiveSegmentIndex(subtitle)),
+    createSubtitleCursor(getCurrentPlace(subtitle)),
   );
 
   useLayoutEffect(() => {
-    subtitleCursor.setActiveSegmentIndex(
-      getCurrentSubtitleActiveSegmentIndex(subtitle),
-    );
+    subtitleCursor.setPlace(getCurrentPlace(subtitle));
   }, [subtitle, subtitleCursor]);
 
   useEffect(
     () =>
       subscribeEnginePosition(
-        (frameIndex, state) =>
-          getSubtitleActiveSegmentIndex(
-            subtitle,
-            getSubtitlePlaybackTime(frameIndex, state),
-          ),
-        (activeSegmentIndex) => {
-          subtitleCursor.setActiveSegmentIndex(activeSegmentIndex);
-        },
+        (frameIndex, state) => getPlaceAt(subtitle, frameIndex, state),
+        subtitleCursor.setPlace,
       ),
     [subtitle, subtitleCursor],
   );

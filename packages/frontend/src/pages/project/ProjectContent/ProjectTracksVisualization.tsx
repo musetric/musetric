@@ -25,7 +25,7 @@ export const ProjectTracksVisualization: FC = () => {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const lanesRef = useRef<HTMLDivElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
-  useSeekDrag(lanesRef, 'tracksVisualization', false);
+  useSeekDrag({ elementRef: lanesRef, origin: 'tracksVisualization' });
   useTracksCursorTime(lanesRef, timeRef);
   useEffect(() => {
     const surface = surfaceRef.current;

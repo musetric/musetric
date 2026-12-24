@@ -20,9 +20,7 @@ export type SettingsState = Pick<
   | 'windowName'
   | 'minDecibel'
   | 'visual'
-> & {
-  open: boolean;
-};
+>;
 
 const initialState: SettingsState = {
   fourierMode: defaultSpectrogramConfig.fourierMode,
@@ -34,7 +32,6 @@ const initialState: SettingsState = {
   windowName: defaultSpectrogramConfig.windowName,
   minDecibel: defaultSpectrogramConfig.minDecibel,
   visual: defaultSpectrogramConfig.visual,
-  open: false,
 };
 
 export type SettingsActions = {
@@ -45,7 +42,6 @@ export type SettingsActions = {
   setVisibleTime: (value: number) => void;
   setPlayheadRatio: (value: number) => void;
   setZeroPaddingFactor: (value: SpectrogramZeroPaddingFactor) => void;
-  setOpen: (value: boolean) => void;
 };
 
 type State = SettingsState & SettingsActions;
@@ -59,7 +55,6 @@ export const useSettingsStore = create<State>()(
     setVisibleTime: (visibleTime) => set({ visibleTime }),
     setPlayheadRatio: (playheadRatio) => set({ playheadRatio }),
     setZeroPaddingFactor: (zeroPaddingFactor) => set({ zeroPaddingFactor }),
-    setOpen: (open) => set({ open }),
   })),
 );
 
