@@ -4,6 +4,7 @@ import {
   type EngineRangePlay,
   type EngineState,
 } from '@musetric/engine';
+import { type PieceEdge } from '../piece/pieceModel.js';
 import {
   getSubtitleActiveSegmentIndex,
   getSubtitleSegmentEndTime,
@@ -168,11 +169,9 @@ export const getLoopForWords = (
   );
 };
 
-export type LoopEdge = 'from' | 'to';
-
 export const getLoopEdgePreview = (
   range: EngineRange,
-  edge: LoopEdge,
+  edge: PieceEdge,
   sampleRate: number,
 ): EngineRangePlay => {
   const frames = edgePreviewSeconds * sampleRate;

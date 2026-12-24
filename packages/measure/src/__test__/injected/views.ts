@@ -16,7 +16,6 @@ export const toBox = (element: Element): Box => {
 
 const progressMax = 1000;
 const lineMostWidth = 1.5;
-const controlMargin = 4;
 const otherWordSeconds = 1;
 
 const assertFound = <Value>(value: Value | undefined, what: string): Value => {
@@ -84,21 +83,22 @@ export const findLine = (): Box | undefined => {
     );
 };
 
-const findLoopEnd = () =>
-  assertFound(
-    findGrips()
-      .filter((grip) => grip.style.transform.startsWith('translateX'))
-      .map(toBox)
-      .toSorted((left, right) => left.left - right.left)
-      .at(-1),
-    "loop's end",
+const findLoopEdge = (edge: 'from' | 'to', name: string): Box => {
+  const zone = toBox(
+    assertFound(
+      document.querySelector(`[data-piece-edge="${edge}"]`) ?? undefined,
+      name,
+    ),
   );
+  const { width } = findSpectrogram();
+  return { ...zone, left: zone.left + zone.width / 2, width };
+};
 
 const isInside = (box: Box, outer: Box) =>
-  box.left >= outer.left + controlMargin &&
-  box.top >= outer.top + controlMargin &&
-  box.left + box.width <= outer.left + outer.width - controlMargin &&
-  box.top + box.height <= outer.top + outer.height - controlMargin;
+  box.left >= outer.left &&
+  box.top >= outer.top &&
+  box.left + box.width <= outer.left + outer.width &&
+  box.top + box.height <= outer.top + outer.height;
 
 const findControl = () => {
   const picture = findSpectrogram();
@@ -241,11 +241,8 @@ const places: Record<GesturePlace, (engine: Engine) => Box> = {
   wordOutsideLoop: (engine) => findWord(engine, true),
   wordAtLineEnd: (engine) => findWord(engine, false),
   wordsOfLine: findWordsOfLine,
-  loopEnd: () => {
-    const end = findLoopEnd();
-    const picture = findSpectrogram();
-    return { ...picture, left: end.left + end.width / 2 };
-  },
+  loopStart: () => findLoopEdge('from', "loop's start"),
+  loopEnd: () => findLoopEdge('to', "loop's end"),
 };
 
 export const findPlace = (engine: Engine, place: GesturePlace): Box =>
