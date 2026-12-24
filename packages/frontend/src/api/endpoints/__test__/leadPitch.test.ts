@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queryClient } from '../../queryClient.js';
-import { get } from '../voiceRange.js';
+import { get } from '../leadPitch.js';
 
 const withoutLine = {
   pitch: { minFrequency: 110, maxFrequency: 440 },
@@ -13,12 +13,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the voice range of a song', () => {
+describe('the lead pitch of a song', () => {
   it('comes with the pitch line of the lead', async () => {
-    const voiceRange = { line: [0, 6900, 0], ...withoutLine };
-    vi.spyOn(axios, 'request').mockResolvedValue({ data: voiceRange });
+    const leadPitch = { line: [0, 6900, 0], ...withoutLine };
+    vi.spyOn(axios, 'request').mockResolvedValue({ data: leadPitch });
 
-    await expect(queryClient.query(get(1))).resolves.toEqual(voiceRange);
+    await expect(queryClient.query(get(1))).resolves.toEqual(leadPitch);
   });
 
   it('is refused at once when it was kept without the line', async () => {
