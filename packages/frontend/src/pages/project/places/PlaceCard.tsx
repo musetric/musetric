@@ -48,7 +48,7 @@ export const PlaceCard: FC<PlaceCardProps> = (props) => {
         py: 1,
       }}
     >
-      <Stack direction='row' sx={{ alignItems: 'center', minHeight: 36 }}>
+      <Stack direction='row' sx={{ alignItems: 'center', minHeight: '2.6rem' }}>
         <Typography
           sx={{ flexGrow: 1, minWidth: 0, fontWeight: 500, lineHeight: 1.3 }}
         >
@@ -109,7 +109,12 @@ export const PlaceCard: FC<PlaceCardProps> = (props) => {
       </Typography>
       <Stack
         direction='row'
-        sx={{ alignItems: 'center', justifyContent: 'space-between', ml: -2 }}
+        sx={{
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          ml: -1,
+        }}
       >
         <PlaceButtons place={place} subtitle={subtitleQuery.data ?? []} />
         <IconButton

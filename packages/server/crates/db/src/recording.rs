@@ -149,7 +149,7 @@ pub(crate) fn read_recording_pieces(
     let mut statement = connection.prepare(&format!(
         "SELECT {TAKE_COLUMNS}, {PIECE_COLUMNS}
          FROM RecordingPiece JOIN RecordingTake ON RecordingTake.id = takeId
-         WHERE recordingId = ?1 ORDER BY RecordingPiece.id"
+         WHERE recordingId = ?1 ORDER BY RecordingTake.rowid, RecordingPiece.id"
     ))?;
     let rows = statement.query_map([recording_id], read_piece)?;
     rows.collect()

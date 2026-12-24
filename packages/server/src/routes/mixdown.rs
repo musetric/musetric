@@ -313,6 +313,7 @@ async fn read_active_sounding(
 
 fn plan_takes(state: &RouteState, sounding: &Sounding) -> Result<Vec<MixdownTake>, Failure> {
     let sample_rate = u32::try_from(sounding.sample_rate).map_err(Failure::failed)?;
+    let take_of = |id: &str| sounding.pieces.iter().position(|piece| piece.take.id == id);
     sounding
         .pieces
         .iter()
@@ -326,6 +327,8 @@ fn plan_takes(state: &RouteState, sounding: &Sounding) -> Result<Vec<MixdownTake
                 transpose: i32::try_from(piece.take.transpose).map_err(Failure::failed)?,
                 octave: i32::try_from(piece.take.octave).map_err(Failure::failed)?,
                 gain_db: piece.take.gain_db,
+                correction_db: piece.take.correction_db,
+                take: take_of(&piece.take.id).unwrap_or_default(),
             })
         })
         .collect()

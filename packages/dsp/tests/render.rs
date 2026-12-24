@@ -4,6 +4,7 @@ mod tests {
 
     use musetric_dsp::{
         BoxedError,
+        join::CrossedEdges,
         page_mix::{LoopRange, PageShape},
         render::{
             CHANNELS, Parts, Piece, QUANTUM, Quantum, Renderer, STEM_COUNT, Song, StemLayout,
@@ -34,6 +35,8 @@ mod tests {
             transpose: 0,
             octave: 0,
             gain_db: 0.0,
+            correction_db: 0.0,
+            take: 0,
             track: STEM_COUNT,
             frame_count: frames,
         }
@@ -155,6 +158,8 @@ mod tests {
             transpose: 0,
             octave: 0,
             gain_db: 0.0,
+            correction_db: 0.0,
+            take: 0,
             track: STEM_COUNT + track,
             frame_count: samples.len(),
         }
@@ -339,6 +344,86 @@ mod tests {
             let join = 25_000 + usize::try_from(cut).unwrap();
             let sharpest = bend(&played[join - 4_800..join + 4_800]);
             assert!(sharpest < 0.002, "{cut}: {sharpest}");
+        }
+    }
+
+    fn play_a_take_raised_halfway(target: Target, take: Vec<f32>) -> Vec<f32> {
+        let mut piece = sung(0.0, &take, 1.0, 0);
+        let mut renderer = loaded_renderer(vec![take]);
+        renderer.set_tempo(target.tempo);
+        renderer.set_transpose(target.transpose);
+        let (mut heard, mut output) = (Vec::new(), vec![0.0; CHANNELS * QUANTUM]);
+        let step = target.tempo * song_frame_of(i64::try_from(QUANTUM).unwrap());
+        for index in 0..200 {
+            if index % 100 == 0 {
+                piece.gain_db = f64::from(index / 100) * 6.0;
+                renderer.set_takes(vec![piece]).unwrap();
+            }
+            let quantum = Quantum {
+                frame: 0,
+                take_frame: Some(step * f64::from(index)),
+            };
+            renderer.render_parts(Parts::TAKES, quantum, &mut output);
+            heard.extend_from_slice(&output[..QUANTUM]);
+        }
+        heard
+    }
+
+    #[test]
+    fn glides_to_the_new_gain_of_a_take_that_sounds() {
+        for target in [Target::ORIGINAL, SLOW_AND_HIGH] {
+            let heard = play_a_take_raised_halfway(target, tone(48_000));
+            let sharpest = bend(&heard[40 * QUANTUM..]);
+            assert!(sharpest < 0.01, "{target:?}: {sharpest}");
+            let peak = |from: usize| {
+                let sounding = heard[from * QUANTUM..(from + 20) * QUANTUM].iter();
+                sounding.fold(0.0_f32, |most, sample| most.max(sample.abs()))
+            };
+            let raised = peak(180) / peak(60);
+            assert!((raised - 1.995).abs() < 0.05, "{target:?}: {raised}");
+        }
+    }
+
+    #[test]
+    fn keeps_the_edges_of_a_take_whose_gain_is_corrected() {
+        let first = tone(90_000);
+        let mut over = vec![0.0; 30_000];
+        let edges = CrossedEdges {
+            rose: true,
+            falls: true,
+        };
+        for (frame, sample) in over.iter_mut().enumerate() {
+            let own = edges.own_share(i64::try_from(frame).unwrap(), 30_000);
+            *sample = 1.5f32.mul_add(own, 1.0 - own) * first[40_000 + frame];
+        }
+        let corrected = Piece {
+            gain_db: 8.0,
+            correction_db: 8.0,
+            take: 1,
+            ..sung(60_000.0, &over, 1.0, 1)
+        };
+        let (before, after) = (first[..40_000].to_vec(), first[70_000..].to_vec());
+        let laid = vec![sung(20_000.0, &first, 1.0, 0), corrected];
+        let stored = vec![
+            sung(20_000.0, &before, 1.0, 0),
+            sung(90_000.0, &after, 1.0, 2),
+            corrected,
+        ];
+        for (takes, pieces) in [
+            (vec![first, over.clone()], laid),
+            (vec![before, over, after], stored),
+        ] {
+            let heard = play_takes(Target::ORIGINAL, takes.clone(), pieces.clone());
+            for end in [60_000, 90_000] {
+                let sharpest = bend(&heard[end - 2_400..end + 2_400]);
+                assert!(sharpest < 0.004, "{end}: {sharpest}");
+            }
+            let whole = heard[20_000..110_000].to_vec();
+            let alone = vec![sung(20_000.0, &whole, 1.0, 0)];
+            assert_eq!(
+                play_takes(SLOW_AND_HIGH, takes, pieces),
+                play_takes(SLOW_AND_HIGH, vec![whole], alone)
+            );
         }
     }
 

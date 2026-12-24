@@ -49,9 +49,11 @@ export const still = [holds, stands, goesOn];
 export const picturePoint = { x: 0.7, y: 0.35 };
 export const leftPoint = { x: 0.45, y: 0.35 };
 export const zero = { x: 0, y: 0 };
+const flickFrom = { x: 0.8, y: 0.35 };
+const flickTo = { x: 0.3, y: 0.35 };
 
 export const flick = (pointer: PointerKind): GestureAction =>
-  drag(pointer, picturePoint, { to: leftPoint, durationMs: 90, stayMs: 0 });
+  drag(pointer, flickFrom, { to: flickTo, durationMs: 180, stayMs: 0 });
 
 export type GestureCase = {
   name: string;

@@ -99,15 +99,24 @@ fn build_item(project: &ProjectItem, measured: &[StemLoudness], processing: &Pro
 }
 
 fn build_analysis(gains: &Gains) -> Value {
-    json!({
-        "sourceGainDb": gains.source,
-        "leadSpectrogramGainDb": gains.lead_spectrogram,
-        "practiceGainsDb": {
+    let mut analysis = Map::new();
+    analysis.insert("sourceGainDb".to_owned(), json!(gains.source));
+    if let Some(loudness) = gains.lead_loudness {
+        analysis.insert("leadLoudnessDb".to_owned(), json!(loudness));
+    }
+    analysis.insert(
+        "leadSpectrogramGainDb".to_owned(),
+        json!(gains.lead_spectrogram),
+    );
+    analysis.insert(
+        "practiceGainsDb".to_owned(),
+        json!({
             "lead": gains.lead,
             "backing": gains.backing,
             "instrumental": gains.instrumental,
-        },
-    })
+        }),
+    );
+    Value::Object(analysis)
 }
 
 pub(crate) fn build_processing(processing: &Processing) -> Value {

@@ -17,9 +17,10 @@ export const tryWakeOutput = async (
 export const wakeOutput = async (
   store: Store<EngineState>,
   outputClock: Pick<EngineOutputClock, 'wake'>,
+  isWanted = () => true,
 ) => {
   const woken = await tryWakeOutput(outputClock);
-  if (!woken) {
+  if (!woken && isWanted()) {
     store.update((state) => {
       state.outputClosed = true;
     });
