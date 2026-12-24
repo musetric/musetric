@@ -1,4 +1,5 @@
 import { Snackbar, Stack } from '@mui/material';
+import { type api } from '@musetric/api';
 import { type FC } from 'react';
 import { useEngineStore } from '../../engine/useEngineStore.js';
 import { CalibrationOutputChangeNotice } from './calibration/CalibrationOutputChangeNotice.js';
@@ -7,6 +8,7 @@ import { OwnVoiceInvite } from './mix/OwnVoiceInvite.js';
 import { OwnVoiceNotice } from './mix/OwnVoiceNotice.js';
 import { PlayerFailedNotice } from './player/PlayerFailedNotice.js';
 import { RealtimeNotice } from './RealtimeNotice.js';
+import { AfterTakeNotice } from './recording/afterTake/AfterTakeNotice.js';
 import { MicrophonePreparingNotice } from './recording/MicrophonePreparingNotice.js';
 import { SpeakerTakeNotice } from './recording/SpeakerTakeNotice.js';
 import { TakeBackgroundNotice } from './recording/TakeBackgroundNotice.js';
@@ -16,7 +18,12 @@ import { TakeRefusedNotice } from './recording/TakeRefusedNotice.js';
 import { UnsavedTakes } from './recording/UnsavedTakes.js';
 import { useProjectStore } from './store.js';
 
-export const ProjectNotices: FC = () => {
+export type ProjectNoticesProps = {
+  project: api.project.Item;
+};
+
+export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
+  const { project } = props;
   const playerFailed = useEngineStore(
     (state) => state.statuses.player === 'error' || state.outputClosed,
   );
@@ -65,6 +72,7 @@ export const ProjectNotices: FC = () => {
         <UnsavedTakes />
         {takeLost && <TakeLostNotice />}
         {movedTake && <TakeMovedNotice moved={movedTake} />}
+        <AfterTakeNotice project={project} />
         {calibrationOutputChange && (
           <CalibrationOutputChangeNotice change={calibrationOutputChange} />
         )}

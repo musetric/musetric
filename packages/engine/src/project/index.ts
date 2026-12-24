@@ -12,8 +12,10 @@ import { type EngineStoreState } from '../ownState.js';
 import { type PlayerWindow } from '../player/protocol.cross.js';
 import { type CompileStretch } from '../player/stretchModule.js';
 import { getInputCorrectionFrameCount, isRecording } from '../state.js';
+import { createHeardTakes } from '../takeLoudness/heardTakes.js';
 import { writtenGainOf } from '../voiceLevel/level.js';
 import { type EngineWaveform } from '../waveform/index.js';
+import { forgetSong } from './forgetSong.js';
 import projectWorkerUrl from './project.worker.ts?worker&url';
 import {
   engineProjectChannel,
@@ -123,6 +125,8 @@ export const createEngineProject = (
     onLost: onRealtimeLost,
   });
 
+  const heardTakes = createHeardTakes(store);
+
   port.instance.onerror = () => {
     store.update((state) => {
       state.statuses.project = 'error';
@@ -174,26 +178,8 @@ export const createEngineProject = (
     },
     unmounted: () => {
       realtimeLoss.forget();
-      store.update((state) => {
-        state.statuses.project = 'pending';
-        state.statuses.realtime = 'pending';
-        state.takeRefusal = undefined;
-        state.takeLostSeconds = 0;
-        state.sungTake = undefined;
-        state.frameCount = undefined;
-        state.duration = 0;
-        state.recordings = [];
-        state.viewWindow = undefined;
-        state.notesZoom = undefined;
-        state.chosenSpectrumSpan = undefined;
-        state.asideSpan = undefined;
-        state.pitchGlide = undefined;
-        state.voiceOpening = undefined;
-        state.voiceBeyond = undefined;
-        state.loopTries = [];
-        state.loopSelectedTryId = undefined;
-        state.loopTryPhase = undefined;
-      });
+      heardTakes.forget();
+      store.update(forgetSong);
       onUnmounted();
     },
     recordingStreamFinished: (message) => {
@@ -230,6 +216,9 @@ export const createEngineProject = (
       }
     },
     loopTrySettled: (message) => {
+      if (message.loopTry) {
+        heardTakes.expect(message.loopTry.id);
+      }
       loopTrySettlePromise?.resolve(message.loopTry);
       loopTrySettlePromise = undefined;
     },
@@ -237,6 +226,7 @@ export const createEngineProject = (
       loopTryInsertPromise?.resolve(message.inserted);
       loopTryInsertPromise = undefined;
     },
+    takeHeard: heardTakes.hear,
     takeChanged: takeChanges.answer,
     takePieceRead: takeByEar.receive,
   });
@@ -312,6 +302,7 @@ export const createEngineProject = (
       if (streamingTakeId === takeId) {
         streamingTakeId = undefined;
       }
+      heardTakes.expect(takeId);
       const finish = createControlledPromise<void>();
       takeFinishes.set(takeId, finish);
       port.methods.finishRecordingStream({ takeId, sequence });
@@ -333,6 +324,7 @@ export const createEngineProject = (
       if (streaming) {
         streamingTakeId = undefined;
       }
+      heardTakes.expect(takeId);
       port.methods.endHostedTake({ takeId, kept });
       store.update((state) => {
         state.takeLostSeconds = lostSeconds;

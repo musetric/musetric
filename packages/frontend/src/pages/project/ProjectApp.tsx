@@ -58,7 +58,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
         <ProjectContent />
         <PlaybackPanel />
       </Stack>
-      <ProjectNotices />
+      <ProjectNotices project={project} />
       <RhythmMetronomeSync projectId={project.id} />
       <MediaSessionSync title={project.name} coverUrl={project.previewUrl} />
       <ProjectShortcuts projectId={project.id} />
