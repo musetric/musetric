@@ -81,17 +81,17 @@ const pieceStep: VoiceStepWindow = {
   closeTexts: () => [doneText, leaveText],
 };
 
-type ShownStep = {
-  dialog: Element;
-  step: VoiceStepWindow;
-};
-
 const paperSelector = '.MuiDialog-paper, .MuiDrawer-paper';
 
 const findDialog = (step: VoiceStepWindow) =>
   [...document.querySelectorAll(paperSelector)].find((paper) =>
     findByText(paper, step.titleSelector, titleText),
   );
+
+type ShownStep = {
+  dialog: Element;
+  step: VoiceStepWindow;
+};
 
 const findStepButton = (shown: ShownStep, text: string) => {
   const button = findByText(shown.dialog, shown.step.buttonSelector, text);
@@ -208,16 +208,13 @@ const closeStep = async (steps: VoiceSteps, shown: ShownStep) => {
   if (!dialog.isConnected) {
     return;
   }
-  const offered = [...dialog.querySelectorAll(step.buttonSelector)].map(
-    readText,
-  );
+  run.offered = [...dialog.querySelectorAll(step.buttonSelector)].map(readText);
   const chosen = step
     .closeTexts(run.keep)
-    .find((text) => offered.includes(text));
-  run.offered = offered;
+    .find((text) => findByText(dialog, step.buttonSelector, text));
   if (chosen === undefined) {
     throw new Error(
-      `The dialog offers nothing to close it: ${offered.join(', ')}`,
+      `The dialog offers nothing to close it: ${run.offered.join(', ')}`,
     );
   }
   run.closedWith = chosen;
@@ -248,7 +245,7 @@ const setVoiceLevel = async (steps: VoiceSteps, settings: Element) => {
   try {
     await singInDialog(steps, settings);
     await wait(settleMs);
-    run.after = readRow(settings);
+    run.after = readRow(findSettings() ?? settings);
   } catch (error) {
     run.failed = describe(error);
   }
@@ -278,7 +275,7 @@ export const measureVoiceLevel = async (
     }
     return { ...run, protocol: await finishProtocol() };
   } finally {
-    await closeSettings(input, settings);
+    await closeSettings(input, findSettings() ?? settings);
     if (isPlaying(engine.store.get())) {
       await engine.player.stop();
     }
