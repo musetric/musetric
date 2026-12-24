@@ -6,8 +6,8 @@ use std::{
 use clap::{Parser, Subcommand};
 use musetric_dsp::resample::SampleRates;
 use musetric_media::{
-    BoxedError, PcmRequest, SymphoniaPcm, WavePeaks, analyze_lead_visual_loudness,
-    analyze_loudness, convert_to_flac, encode_flac_from_raw, generate_wave_peaks, read_frame_count,
+    BoxedError, PcmRequest, SymphoniaPcm, WavePeaks, analyze_lead_loudness, analyze_loudness,
+    convert_to_flac, encode_flac_from_raw, generate_wave_peaks, read_frame_count,
 };
 
 #[derive(Parser)]
@@ -134,12 +134,12 @@ async fn run(media: &Media, operation: Operation) -> Result<String, BoxedError> 
             .to_string())
         }
         Operation::LeadLoudness { from, sample_rate } => {
-            let lead =
-                analyze_lead_visual_loudness(&media.pcm, read_at(&from, sample_rate)).await?;
+            let lead = analyze_lead_loudness(&media.pcm, read_at(&from, sample_rate)).await?;
             Ok(serde_json::json!({
-                "integratedLoudnessDb": lead.loudness.integrated_loudness_db,
-                "truePeakDb": lead.loudness.true_peak_db,
-                "p95RmsDb": lead.p95_rms_db,
+                "integratedLoudnessDb": lead.whole.loudness.integrated_loudness_db,
+                "truePeakDb": lead.whole.loudness.true_peak_db,
+                "p95RmsDb": lead.whole.p95_rms_db,
+                "lufs": lead.blocks,
             })
             .to_string())
         }
