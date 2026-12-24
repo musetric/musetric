@@ -206,7 +206,7 @@ const CREATE_PROCESSING: &str = "
 
 const INSERT_PROCESSING: &str = "INSERT INTO Processing (id, paused) VALUES (1, 0);";
 
-const V001_INITIAL: Migration = &[
+const V009_INITIAL: Migration = &[
     CREATE_PROJECT,
     CREATE_PROCESSING_STEP,
     CREATE_PROCESSING_STEP_INDEX,
@@ -232,4 +232,6 @@ const V001_INITIAL: Migration = &[
     INSERT_PROCESSING,
 ];
 
-pub const MIGRATIONS: &[Migration] = &[V001_INITIAL];
+pub const FIRST_VERSION: usize = 9;
+
+pub const MIGRATIONS: &[Migration] = &[V009_INITIAL];
