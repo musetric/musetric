@@ -3,7 +3,7 @@ import { type PieceSpan } from '../piece/pieceModel.js';
 
 const wordGap = 4;
 const mostSlide = 26;
-const nameInset = 9;
+const edgeInset = 9;
 
 const cutToWidth = (
   text: string,
@@ -36,30 +36,31 @@ export type LaneWordsPlace = {
 
 export const placeLaneWords = (place: LaneWordsPlace): LaneText[] => {
   const { subtitle, piece, width, getX, measure } = place;
+  const from = Math.max(0, getX(piece.from)) + edgeInset;
+  const to = Math.min(width, getX(piece.to)) - edgeInset;
+  const names: string[] = [];
   let free = -Infinity;
-  let slide = 0;
+  let fits = true;
   const words = subtitle
     .flatMap((segment) => segment.words)
     .map((word): LaneText => {
-      const text = word.text.trim();
+      const name = word.text.trim();
       const middle = (word.start + word.end) / 2;
       const inside = middle >= piece.from && middle <= piece.to;
-      const own = getX(word.start);
+      const start = getX(word.start);
+      const own = inside ? Math.max(start, from) : start;
       const x = Math.max(own, free);
+      const text = inside ? cutToWidth(name, to - x, measure) : name;
+      if (inside) {
+        names.push(name);
+        fits &&= text !== '' && x - own <= mostSlide;
+      }
       free = x + measure(text) + wordGap;
-      slide = inside ? Math.max(slide, x - own) : slide;
       return { text, x, inside };
     });
-  if (slide <= mostSlide) {
+  if (fits) {
     return words;
   }
-  const from = Math.max(0, getX(piece.from)) + nameInset;
-  const to = Math.min(width, getX(piece.to)) - nameInset;
-  const name = words
-    .filter((word) => word.inside)
-    .map((word) => word.text)
-    .join(' ');
-  return [
-    { text: cutToWidth(name, to - from, measure), x: from, inside: true },
-  ];
+  const name = cutToWidth(names.join(' '), to - from, measure);
+  return [{ text: name, x: from, inside: true }];
 };
