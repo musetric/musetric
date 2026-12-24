@@ -7,14 +7,12 @@ use std::{
     time::Duration,
 };
 
-use axum::{Router, serve::ListenerExt};
+use axum::Router;
 use axum_server::{Handle, accept::NoDelayAcceptor, tls_rustls::RustlsConfig};
 use musetric_db::{
     BoxedError, MigrationFailure, MigrationReport, Reader, Writer, init_database, lock_storage,
 };
-use musetric_gpu::{
-    Bundle, ExecutorHost, ListenerReviver, RevivingListener, create_client, send_at_once,
-};
+use musetric_gpu::{Bundle, ExecutorHost, ListenerReviver, RevivingListener, create_client};
 use musetric_jobs::{Queue, QueueOptions};
 use musetric_media::SymphoniaPcm;
 use rcgen::generate_simple_self_signed;
@@ -199,26 +197,38 @@ pub async fn serve(options: ServerOptions) -> Result<(), BoxedError> {
         None if options.tls_self_signed => Some(self_signed_config().await?),
         None => None,
     };
+    let scheme = if tls.is_some() { "https" } else { "http" };
+    announce_ready(scheme, address);
+    serve_until(stop_requested(), (socket, tls), app, rooms).await?;
+    Ok(())
+}
+
+async fn serve_until(
+    stop: impl Future<Output = ()> + Send + 'static,
+    (socket, tls): (StdTcpListener, Option<RustlsConfig>),
+    app: Router,
+    rooms: Arc<Rooms>,
+) -> io::Result<()> {
+    let handle = Handle::<SocketAddr>::new();
+    let stopping = handle.clone();
+    tokio::spawn(async move {
+        stop.await;
+        close_sessions(&rooms).await;
+        stopping.graceful_shutdown(Some(SHUTDOWN_GRACE));
+    });
+    let service = app.into_make_service();
     if let Some(config) = tls {
-        let handle = Handle::<SocketAddr>::new();
-        tokio::spawn(shutdown_on_signal(handle.clone(), rooms));
-        announce_ready("https", address);
-        axum_server::from_tcp_rustls(socket, config)?
+        return axum_server::from_tcp_rustls(socket, config)?
             .map(|acceptor| acceptor.acceptor(NoDelayAcceptor::new()))
             .handle(handle)
-            .serve(app.into_make_service())
-            .await?;
-        return Ok(());
+            .serve(service)
+            .await;
     }
-    let listener = TcpListener::from_std(socket)?.tap_io(|stream| send_at_once(stream));
-    announce_ready("http", address);
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            stop_requested().await;
-            close_sessions(&rooms).await;
-        })
-        .await?;
-    Ok(())
+    axum_server::from_tcp(socket)?
+        .acceptor(NoDelayAcceptor::new())
+        .handle(handle)
+        .serve(service)
+        .await
 }
 
 pub async fn start_embedded(options: EmbeddedServerOptions) -> Result<EmbeddedServer, BoxedError> {
@@ -452,12 +462,6 @@ fn report_migration_failure(failure: &MigrationFailure) {
     let _ = writeln!(io::stderr().lock(), "{}", lines.join("\n"));
 }
 
-async fn shutdown_on_signal(handle: Handle<SocketAddr>, rooms: Arc<Rooms>) {
-    stop_requested().await;
-    close_sessions(&rooms).await;
-    handle.graceful_shutdown(Some(SHUTDOWN_GRACE));
-}
-
 async fn close_sessions(rooms: &Rooms) {
     let _ = timeout(SESSION_CLOSE_LIMIT, rooms.close()).await;
 }
@@ -472,14 +476,18 @@ mod tests {
             Arc,
             atomic::{AtomicUsize, Ordering},
         },
-        time::{SystemTime, UNIX_EPOCH},
+        time::{Duration, SystemTime, UNIX_EPOCH},
     };
 
     use futures_util::{SinkExt, StreamExt};
     use musetric_db::{OpenOptions, init_database, lock_storage, open_database};
+    use tokio::{sync::oneshot, time::timeout};
     use tokio_tungstenite::{connect_async, tungstenite::Message as ClientMessage};
 
-    use super::{EmbeddedServer, EmbeddedServerOptions, ServerOptions, serve, start_embedded};
+    use super::{
+        AppOptions, CreatedApp, EmbeddedServer, EmbeddedServerOptions, SHUTDOWN_GRACE,
+        ServerOptions, bind, create_app, create_storage, serve, serve_until, start_embedded,
+    };
     use crate::{
         Asset, Assets, Bundle, Frontend, TakeEnd, TakeFormat, TakeKept, TakeStart, TakeState,
     };
@@ -593,6 +601,48 @@ mod tests {
 
         assert!(refused.is_err());
         assert_eq!(status, "processing");
+    }
+
+    #[tokio::test]
+    async fn ends_over_plain_http_while_a_page_reads_the_status_stream() {
+        let workspace = Workspace::new();
+        let options = workspace.options();
+        init_database(&options.database).expect("the database should be created");
+        let storage = create_storage(&options.database, options.blobs, options.work)
+            .expect("the storage should open");
+        let CreatedApp { router, rooms, .. } = create_app(AppOptions {
+            storage,
+            models: options.models,
+            browser_bundle: options.browser_bundle,
+            frontend: options.frontend,
+            processing: options.processing,
+        })
+        .await
+        .expect("the app should be created");
+        let socket = bind(&options.listen).expect("the port should bind");
+        let address = socket
+            .local_addr()
+            .expect("the port should have an address");
+        let (stop, stopped) = oneshot::channel::<()>();
+        let stopping = async move {
+            let _ = stopped.await;
+        };
+        let served = tokio::spawn(serve_until(stopping, (socket, None), router, rooms));
+        let mut page = reqwest::get(format!("http://{address}/api/project/status/stream"))
+            .await
+            .expect("the stream should open");
+        page.chunk()
+            .await
+            .expect("the stream should be readable")
+            .expect("the stream should begin");
+
+        stop.send(()).expect("the server should wait for the stop");
+
+        timeout(SHUTDOWN_GRACE + Duration::from_secs(2), served)
+            .await
+            .expect("the server should end while the page is open")
+            .expect("the server should not panic")
+            .expect("the server should end without an error");
     }
 
     fn read_close_code(received: ClientMessage) -> Option<u16> {
