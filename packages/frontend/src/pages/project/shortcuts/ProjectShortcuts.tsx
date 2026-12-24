@@ -64,6 +64,10 @@ export const ProjectShortcuts: FC<ProjectShortcutsProps> = (props) => {
       action: t('pages.project.shortcuts.loop.action'),
     },
     {
+      keys: t('pages.project.shortcuts.stepLoop.keys'),
+      action: t('pages.project.shortcuts.stepLoop.action'),
+    },
+    {
       keys: t('pages.project.shortcuts.record.keys'),
       action: t('pages.project.shortcuts.record.action'),
     },

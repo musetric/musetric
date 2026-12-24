@@ -101,7 +101,7 @@ export const createEngineProject = (
     (event: { projectId: number; recordingId?: number }) => void
   >();
   const port = engineProjectChannel.outbound(worker);
-  const bootPromise = Promise.withResolvers<void>();
+  const bootPromise = createControlledPromise<void>();
   let playerPromise: ControlledPromise<boolean> | undefined = undefined;
   let mountPromise: ControlledPromise<void> | undefined = undefined;
   const takeFinishes = new Map<string, ControlledPromise<void>>();
@@ -178,6 +178,8 @@ export const createEngineProject = (
         state.duration = 0;
         state.recordings = [];
         state.viewWindow = undefined;
+        state.chosenFrequencyRanges = {};
+        state.asideSemitones = 0;
         state.loopTries = [];
         state.loopSelectedTryId = undefined;
         state.loopTryPhase = undefined;

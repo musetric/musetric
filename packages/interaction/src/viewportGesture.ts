@@ -88,7 +88,7 @@ export const createViewportGesture = (
     if (viewportSize <= 0) return true;
     const result = panViewportState({ state: pan.state, delta, viewportSize });
     pan.state = result.state;
-    applyState(result.state);
+    applyState(result.state, 'pan');
     return result.clamped;
   };
 
@@ -98,7 +98,7 @@ export const createViewportGesture = (
       anchorRatio: zoom.anchorRatio,
       scale,
     });
-    applyState(result.state);
+    applyState(result.state, 'zoom');
   };
 
   const clearActiveGesture = () => {

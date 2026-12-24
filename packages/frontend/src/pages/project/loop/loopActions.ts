@@ -7,9 +7,11 @@ import {
   isRecording,
 } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
+import { type PieceEdge } from '../piece/pieceModel.js';
 import { useProjectStore } from '../store.js';
 import { getLoopAtTime } from './loopRange.js';
-import { hideLoopView, showLoopView } from './loopView.js';
+import { getLoopBeside } from './loopSteps.js';
+import { loopView } from './loopView.js';
 
 export const isLoopAvailable = (state: EngineState): boolean =>
   Boolean(state.frameCount) &&
@@ -27,7 +29,7 @@ export const previewLoop = (range: EngineRange) => {
     useProjectStore.getState().setLoopLeaving(undefined);
     engine.player.openLoop(range);
   }
-  showLoopView(range);
+  loopView.follow(range);
 };
 
 export const moveLoop = (range: EngineRange, play?: EngineRangePlay) => {
@@ -49,27 +51,81 @@ export const enterLoop = (subtitle: readonly api.subtitle.Segment[]) => {
   );
 };
 
-export const closeLoop = () => {
-  useProjectStore.getState().setLoopLeaving(undefined);
+const closeLoop = () => {
   engine.player.closeLoop();
-  hideLoopView();
+  loopView.leave();
 };
 
-const isKeepingTry = () => useProjectStore.getState().loopLeaving === 'keeping';
+const goToLoop = (range: EngineRange) => {
+  loopView.glideTo(range);
+  engine.player.openLoop(range);
+  void engine.player.replayRange();
+};
 
-export const leaveLoop = () => {
+export const dropTries = () => {
+  const { loopLeaving, setLoopLeaving } = useProjectStore.getState();
+  setLoopLeaving(undefined);
+  if (loopLeaving?.next) {
+    goToLoop(loopLeaving.next);
+  } else {
+    closeLoop();
+  }
+};
+
+const isKeepingTry = () =>
+  useProjectStore.getState().loopLeaving?.phase === 'keeping';
+
+export const leaveLoop = async (next?: EngineRange) => {
   const { range, loopTries, loopTryPhase } = engine.store.get();
   if (!range || isKeepingTry()) {
     return;
   }
+  const { setLoopLeaving } = useProjectStore.getState();
   if (loopTries.length === 0) {
-    closeLoop();
-    return;
-  }
-  if (loopTryPhase) {
+    setLoopLeaving(undefined);
+    if (!next) {
+      closeLoop();
+      return;
+    }
+    await engine.player.cancelTry();
+    if (engine.store.get().range !== range) {
+      return;
+    }
+    if (engine.store.get().loopTries.length === 0) {
+      goToLoop(next);
+      return;
+    }
+  } else if (loopTryPhase) {
     void engine.player.cancelTry();
   }
-  useProjectStore.getState().setLoopLeaving('asked');
+  setLoopLeaving({ phase: 'asked', next });
+};
+
+const getStep = (
+  subtitle: readonly api.subtitle.Segment[],
+  state: EngineState,
+  edge: PieceEdge,
+): EngineRange | undefined =>
+  state.range &&
+  getLoopBeside(subtitle, state.range, edge, {
+    ...state,
+    sampleRate: engine.opened.sampleRate,
+  });
+
+export const canStepLoop = (
+  subtitle: readonly api.subtitle.Segment[],
+  state: EngineState,
+  edge: PieceEdge,
+): boolean => getStep(subtitle, state, edge) !== undefined;
+
+export const stepLoop = (
+  subtitle: readonly api.subtitle.Segment[],
+  edge: PieceEdge,
+) => {
+  const next = getStep(subtitle, engine.store.get(), edge);
+  if (next) {
+    void leaveLoop(next);
+  }
 };
 
 export const pickTry = (number: number | undefined) => {
@@ -104,11 +160,12 @@ export const keepChosenTry = async (projectId: number) => {
   if (loopSelectedTryId === undefined) {
     return;
   }
-  const { setLoopLeaving } = useProjectStore.getState();
-  setLoopLeaving('keeping');
+  const { loopLeaving, setLoopLeaving } = useProjectStore.getState();
+  const next = loopLeaving?.next;
+  setLoopLeaving({ phase: 'keeping', next });
   if (await engine.player.insertTry(projectId, loopSelectedTryId)) {
-    closeLoop();
+    dropTries();
   } else {
-    setLoopLeaving('failed');
+    setLoopLeaving({ phase: 'failed', next });
   }
 };
