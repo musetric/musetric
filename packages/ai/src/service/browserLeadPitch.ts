@@ -1,13 +1,13 @@
 import { trackPitch } from '@musetric/spectrogram/gpu';
 import { defaultSampleRate } from '@musetric/utils';
+import { measureLeadPitch } from '../leadPitch/leadPitch.js';
 import { getMusetricWebGpuDevice } from '../runtime/webgpuDevice.js';
-import { measureVoiceRange } from '../voiceRange/voiceRange.js';
 import { createBrowserJobApi } from './browserJob.js';
 import { floatsFromBytes, jsonBytes } from './browserShared.js';
-import { type BrowserAnalyzeVoiceRangeRequest } from './voiceRangeApi.js';
+import { type BrowserAnalyzeLeadPitchRequest } from './leadPitchApi.js';
 
-export const analyzeVoiceRange =
-  createBrowserJobApi<BrowserAnalyzeVoiceRangeRequest>(
+export const analyzeLeadPitch =
+  createBrowserJobApi<BrowserAnalyzeLeadPitchRequest>(
     async (request, context) => {
       const { device } = await getMusetricWebGpuDevice();
       await context.serveUnits({
@@ -16,9 +16,13 @@ export const analyzeVoiceRange =
         outputs: request.outputs,
         run: async (bytes) => {
           const samples = floatsFromBytes(bytes);
-          const line = await trackPitch({ device, samples });
+          const track = await trackPitch({ device, samples });
           return jsonBytes(
-            measureVoiceRange({ samples, sampleRate: defaultSampleRate, line }),
+            measureLeadPitch({
+              samples,
+              sampleRate: defaultSampleRate,
+              track,
+            }),
           );
         },
       });

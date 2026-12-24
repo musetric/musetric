@@ -12,7 +12,8 @@ export const voiceSpectrumBandSchema = z.object({
   levelDb: z.number(),
 });
 
-export const voiceRangeSchema = z.object({
+export const leadPitchSchema = z.object({
+  line: z.array(z.number()),
   pitch: voicePitchRangeSchema.optional(),
   bands: z.array(voiceSpectrumBandSchema),
 });
@@ -20,12 +21,12 @@ export const voiceRangeSchema = z.object({
 export namespace get {
   export const base = createApiRoute({
     method: 'get',
-    path: '/api/voice-range/project/:projectId',
+    path: '/api/lead-pitch/project/:projectId',
     paramsSchema: z.object({
       projectId: z.number(),
     }),
     requestSchema: z.void(),
-    responseSchema: voiceRangeSchema,
+    responseSchema: leadPitchSchema,
   });
   export type Params = z.infer<typeof base.paramsSchema>;
   export type Request = z.infer<typeof base.requestSchema>;

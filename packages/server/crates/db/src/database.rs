@@ -1,4 +1,8 @@
-use std::{fs::create_dir_all, path::Path, time::Duration};
+use std::{
+    fs::{create_dir_all, remove_file},
+    path::Path,
+    time::Duration,
+};
 
 use rusqlite::{Connection, Error, OpenFlags, Result};
 
@@ -24,6 +28,20 @@ pub fn open_database(
     Ok(connection)
 }
 
+pub(crate) fn remove_database(
+    connection: Connection,
+    database_path: &Path,
+) -> Result<(), BoxedError> {
+    let journal: String =
+        connection.pragma_update_and_check(None, "journal_mode", "DELETE", |row| row.get(0))?;
+    if journal != "delete" {
+        return Err(format!("the database still keeps its journal as {journal}").into());
+    }
+    connection.close().map_err(|(_, error)| error)?;
+    remove_file(database_path)?;
+    Ok(())
+}
+
 pub fn open_readonly(database_path: &Path) -> Result<Connection> {
     Connection::open_with_flags(database_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
 }
@@ -31,6 +49,12 @@ pub fn open_readonly(database_path: &Path) -> Result<Connection> {
 pub fn read_schema_version(connection: &Connection) -> Result<usize> {
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     usize::try_from(version).map_err(|_| Error::IntegralValueOutOfRange(0, version))
+}
+
+pub(crate) fn has_schema(connection: &Connection) -> Result<bool> {
+    connection.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_schema)", [], |row| {
+        row.get(0)
+    })
 }
 
 pub(crate) fn write_schema_version(connection: &Connection, version: usize) -> Result<()> {

@@ -13,18 +13,18 @@ export type VoiceRangeSyncProps = {
 
 export const VoiceRangeSync: FC<VoiceRangeSyncProps> = (props) => {
   const { projectId, leadSpectrogramGainDb } = props;
-  const voiceRangeQuery = useQuery(endpoints.voiceRange.get(projectId));
+  const leadPitchQuery = useQuery(endpoints.leadPitch.get(projectId));
   const appliedRef = useRef(false);
 
   useEffect(() => {
     if (appliedRef.current) return;
-    if (voiceRangeQuery.status === 'pending') return;
+    if (leadPitchQuery.status === 'pending') return;
     appliedRef.current = true;
     const { minDecibel, visual } = useSettingsStore.getState();
     const ranges =
-      voiceRangeQuery.status === 'success'
+      leadPitchQuery.status === 'success'
         ? voiceViewRanges({
-            voiceRange: voiceRangeQuery.data,
+            voiceRange: leadPitchQuery.data,
             gainDb: leadSpectrogramGainDb,
             minDecibel,
             visual,
@@ -32,7 +32,7 @@ export const VoiceRangeSync: FC<VoiceRangeSyncProps> = (props) => {
           })
         : defaultFrequencyRanges;
     engine.view.setFrequencyRanges(ranges);
-  }, [voiceRangeQuery.status, voiceRangeQuery.data, leadSpectrogramGainDb]);
+  }, [leadPitchQuery.status, leadPitchQuery.data, leadSpectrogramGainDb]);
 
   return undefined;
 };

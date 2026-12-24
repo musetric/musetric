@@ -151,7 +151,7 @@ fn step_index(step: ProcessingStep) -> usize {
     match step {
         ProcessingStep::Separation => 0,
         ProcessingStep::Transcription => 1,
-        ProcessingStep::VoiceRange => 2,
+        ProcessingStep::LeadPitch => 2,
         ProcessingStep::Rhythm => 3,
         ProcessingStep::Key => 4,
         ProcessingStep::Chords => 5,

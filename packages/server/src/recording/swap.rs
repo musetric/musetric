@@ -32,11 +32,7 @@ impl Swap<'_> {
     }
 
     pub(super) fn holds_sound_of(&self, piece: &RecordingPiece) -> bool {
-        let run = self.run;
-        piece.song_reaches_microphone
-            && piece.tempo.to_bits() == run.tempo.to_bits()
-            && piece.transpose == run.transpose
-            && piece.octave == run.octave
+        piece.take.id == self.run.take.id
     }
 
     #[expect(
@@ -46,8 +42,8 @@ impl Swap<'_> {
     )]
     fn offset_in(&self, piece: &RecordingPiece, samples: &[i16]) -> Option<i64> {
         let run = self.run;
-        let expected =
-            ((piece.song_start_frame - run.song_start_frame) as f64 / run.tempo).round() as i64;
+        let expected = ((piece.song_start_frame - run.song_start_frame) as f64 / run.take.tempo)
+            .round() as i64;
         (expected - OFFSET_REACH..=expected + OFFSET_REACH)
             .map(|offset| {
                 let same = (0..samples.len())
