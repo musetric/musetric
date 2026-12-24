@@ -6,6 +6,11 @@ import { apiMultipart } from './apiMultipart.dom.js';
 import { type ApiRoute, type RequestMethod } from './apiRoute.js';
 import { getArrayBufferViewConstructor } from './arrayBufferView.js';
 
+const revalidated: AxiosRequestConfig = {
+  adapter: 'fetch',
+  fetchOptions: { cache: 'no-cache' },
+};
+
 type AxiosParams<ParamsSchema> = ParamsSchema extends z.ZodVoid
   ? {}
   : { params: z.infer<ParamsSchema> };
@@ -45,6 +50,7 @@ export const requestWithAxios = async <
     responseType: arrayConstructor ? 'arraybuffer' : 'json',
     signal,
     onUploadProgress,
+    ...(route.method === 'get' && revalidated),
   });
 
   if (arrayConstructor) {

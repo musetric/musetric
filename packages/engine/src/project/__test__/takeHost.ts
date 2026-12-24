@@ -26,6 +26,12 @@ const retryLimitMs = 2000;
 const beatMs = 1000;
 const settleRounds = 100;
 
+export const stemBlobIds = {
+  lead: 'lead-file',
+  backing: 'backing-file',
+  instrumental: 'instrumental-file',
+};
+
 export const activeRecording = {
   id: 1,
   name: 'Take',

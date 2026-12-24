@@ -34,18 +34,30 @@ const getRange = async (
   return new Uint8Array(await response.arrayBuffer());
 };
 
+export const getStemBlobIds = async (
+  projectId: number,
+  signal: AbortSignal,
+): Promise<Record<StemType, string>> =>
+  await requestWithAxios(axios, api.audio.stems.base, {
+    params: {
+      projectId,
+    },
+    signal,
+  });
+
 export type MasterAudioRange = ByteRange & {
   projectId: number;
   type: StemType;
+  blobId: string;
 };
 
 export const getMasterAudioRange = async (
   range: MasterAudioRange,
 ): Promise<Uint8Array> => {
-  const { projectId, type } = range;
+  const { projectId, type, blobId } = range;
   const name = `The ${type} master of project ${projectId}`;
   const bytes = await getRange(
-    api.audio.masterContent.base.endpoint({ projectId, type }),
+    api.audio.masterContent.base.endpoint({ projectId, type, blobId }),
     name,
     range,
   );

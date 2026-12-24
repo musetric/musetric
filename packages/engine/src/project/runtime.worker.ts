@@ -1,5 +1,6 @@
 import { initSync } from '@musetric/dsp/stretch';
 import { type MessagePortLike } from '@musetric/utils/cross/messagePort';
+import { getStemBlobIds } from '../audioRequest/audioRequest.worker.js';
 import { loadCapture } from '../audioSession/sampleRing.cross.js';
 import { createAwakeThread } from '../common/awakeThread.cross.js';
 import { createPlayhead } from '../player/playhead.cross.js';
@@ -193,8 +194,11 @@ export const createProjectWorkerRuntime = (
   const openProject = async (message: RecordingPlace, signal: AbortSignal) => {
     try {
       const room = rooms.enter(message.projectId);
-      await recordingList.read(message.projectId, signal);
-      const mounted = await audio.mount(message, signal);
+      const [stemBlobIds] = await Promise.all([
+        getStemBlobIds(message.projectId, signal),
+        recordingList.read(message.projectId, signal),
+      ]);
+      const mounted = await audio.mount({ ...message, stemBlobIds }, signal);
       holdLatestTake(room);
       port.methods.mounted({ frameCount: mounted.frameCount });
     } catch (error) {

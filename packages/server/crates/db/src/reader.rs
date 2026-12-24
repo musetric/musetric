@@ -147,8 +147,8 @@ impl Reader {
         self.read(|connection| read_speaker_path(connection, recording_id))
     }
 
-    pub fn preview(&self, preview_id: i64) -> Result<Option<Preview>, BoxedError> {
-        self.read(|connection| read_preview(connection, preview_id))
+    pub fn preview(&self, blob_id: &str) -> Result<Option<Preview>, BoxedError> {
+        self.read(|connection| read_preview(connection, blob_id))
     }
 
     pub fn uncleaned_recordings(&self) -> Result<Vec<(i64, i64)>, BoxedError> {

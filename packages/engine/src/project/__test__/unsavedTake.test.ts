@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { activeRecording, createTakeHost } from './takeHost.js';
+import { activeRecording, createTakeHost, stemBlobIds } from './takeHost.js';
 
 const audio = vi.hoisted(() => ({
   connectPlayer: vi.fn(() => false),
@@ -15,6 +15,7 @@ const audio = vi.hoisted(() => ({
 vi.mock('../audio.worker.js', () => ({ createProjectAudio: () => audio }));
 
 vi.mock('../../audioRequest/audioRequest.worker.js', () => ({
+  getStemBlobIds: async () => Promise.resolve(stemBlobIds),
   getRecordingList: async () =>
     Promise.resolve({ recordings: [activeRecording] }),
 }));
