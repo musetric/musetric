@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOutputGap } from '../outputGap.js';
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
@@ -63,6 +63,13 @@ const setup = () => {
 };
 
 describe('confirming resumed output', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it.each([-4800, 0, 4800])(
     'uses the corrected clock with a %i-frame output adjustment',
     (adjustment) => {
