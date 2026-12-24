@@ -65,6 +65,34 @@ describe('the seam of the player', () => {
     expect(isPlaying(current.store.get())).toBe(false);
   });
 
+  it.each([
+    ['an earlier line', { fromFrame: rate, toFrame: 2 * rate }],
+    ['a later line', { fromFrame: 6 * rate, toFrame: 7 * rate }],
+  ])('plays on in %s taken before the loop went round', async (_name, line) => {
+    const current = await open();
+    current.player.openLoop({ fromFrame: 3 * rate, toFrame: 5 * rate });
+    await current.player.replayRange();
+    await shownAfter(current, 0.5);
+    current.player.openLoop(line);
+    await current.player.replayRange();
+    const shown = await shownAfter(current, 0.5);
+    expect(isPlaying(current.store.get())).toBe(true);
+    expect(shown).toBeGreaterThan(line.fromFrame + 0.4 * rate);
+    expect(shown).toBeLessThan(line.toFrame);
+  });
+
+  it('plays on to an earlier place where the one pass of a loop ends', async () => {
+    const current = await open();
+    const from = 3 * rate;
+    current.player.openLoop({ fromFrame: from, toFrame: 6 * rate });
+    await current.player.replayRange();
+    await shownAfter(current, 2);
+    await current.player.replayRange({ stopFrame: from + rate });
+    const shown = await shownAfter(current, 0.5);
+    expect(isPlaying(current.store.get())).toBe(true);
+    expect(shown).toBeGreaterThan(from + 0.4 * rate);
+  });
+
   it('race 5: keeps a Stop pressed while a take prepares', async () => {
     const current = await open();
     const recording = current.player.record(1);
