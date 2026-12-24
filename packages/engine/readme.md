@@ -28,7 +28,8 @@ code in WebAssembly, `getUserMedia` and Web Audio, and nothing else: it runs in
 a browser, in the Linux app, which has no native engine and so marks no page,
 and in an app built without the feature `native-engine`. Its microphone comes
 only from `getUserMedia` (`audioSession/web.ts`); where the track tells its
-capture time, as in Chrome, the timed microphone aligns the take by it. The
+capture time, as in Chrome, the timed microphone aligns the take by it, and a
+worker of its own reads the track, so that a busy page loses no sound. The
 native engine of the apps opens the microphone itself, and the session takes the
 system's devices from its plugin (`audioSession/engineDevices.ts`). Each
 workaround of a browser, such as the output clock and the alignment of the
