@@ -1,5 +1,6 @@
 import { type SpectrogramConfig } from '@musetric/spectrogram';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
+import { type PitchAxis } from '../pitchAxis/axis.cross.js';
 import { type SentStop, type SoundGap } from '../player/playhead.cross.js';
 import {
   type PlayerStemLayout,
@@ -21,6 +22,7 @@ export type SpectrogramOutboundMethods = {
   connectPlayhead: (message: { playheadPort: MessagePort }) => void;
   mount: (message: {
     config: Partial<SpectrogramConfig>;
+    axis: PitchAxis;
     trackProgress: number;
   }) => void;
   unmount: () => void;
@@ -33,6 +35,7 @@ export type SpectrogramOutboundMethods = {
   awaitStop: (message: SentStop) => void;
   followGap: (message: SoundGap) => void;
   updateConfig: (message: { patch: Partial<SpectrogramConfig> }) => void;
+  setPitchAxis: (message: { axis: PitchAxis }) => void;
   setViewWindow: (message: { window?: SpectrogramViewWindow }) => void;
   readRecordingPitch: (message: { requestId: number }) => void;
 };
@@ -69,6 +72,7 @@ export const spectrogramChannel = createMessageChannel<
       'awaitStop',
       'followGap',
       'updateConfig',
+      'setPitchAxis',
       'setViewWindow',
       'readRecordingPitch',
     ],

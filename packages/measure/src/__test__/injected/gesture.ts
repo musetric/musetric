@@ -1,4 +1,4 @@
-import { type Engine, getFrequencyRange, isPlaying } from '@musetric/engine';
+import { type Engine, isPlaying } from '@musetric/engine';
 import { type MeasureCalls } from '../calls.js';
 import {
   type Gesture,
@@ -66,7 +66,7 @@ const showDetails = async (place: GesturePlace, input: InputBridge['send']) => {
 
 const readView = (engine: Engine): GestureView => {
   const state = engine.store.get();
-  const { minFrequency, maxFrequency } = getFrequencyRange(state);
+  const { minFrequency, maxFrequency } = engine.view.pitchAxis.read();
   return {
     lineX: findLine()?.left,
     minFrequency,

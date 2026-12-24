@@ -126,14 +126,14 @@ const litLevel = (levels: number[]): number => {
   return sorted[Math.floor((sorted.length - 1) * (1 - bandLitShare))];
 };
 
-export type VoiceRangeInput = {
+export type LeadPitchInput = {
   samples: Float32Array;
   sampleRate: number;
   track: PitchTrack;
 };
 
 export const measureSpectrumBands = (
-  input: VoiceRangeInput,
+  input: LeadPitchInput,
 ): VoiceSpectrumBand[] => {
   const { samples, sampleRate, track } = input;
   const hop = Math.round(track.hopSeconds * sampleRate);
@@ -161,13 +161,13 @@ export const measureSpectrumBands = (
   }));
 };
 
-export type VoiceRange = {
+export type LeadPitch = {
   line: number[];
   pitch?: VoicePitchRange;
   bands: VoiceSpectrumBand[];
 };
 
-export const measureVoiceRange = (input: VoiceRangeInput): VoiceRange => {
+export const measureLeadPitch = (input: LeadPitchInput): LeadPitch => {
   const line = Array.from(toPitchLine(input.track), Math.round);
   const pitch = measurePitchRange(input.track);
   const bands = measureSpectrumBands(input);
