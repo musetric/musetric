@@ -53,8 +53,8 @@ export const openStand = (keptPercent?: string) => {
       calls.push(`level ${level}`);
       return Promise.resolve();
     },
-    setMonitorReverb: async (level) => {
-      calls.push(`reverb ${level}`);
+    setMonitorReverb: async (reverb) => {
+      calls.push(`reverb ${reverb.kind} ${reverb.percent}`);
       return Promise.resolve();
     },
     listenMonitoring: (listener) => {

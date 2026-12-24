@@ -42,6 +42,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
 
   useEffect(() => {
     engine.player.setSourceGainDb(project.audioAnalysis?.sourceGainDb ?? 0);
+    engine.voiceLevel.setLead(project.audioAnalysis?.leadLoudnessDb);
     engine.view.setLeadSpectrogramGainDb(
       project.audioAnalysis?.leadSpectrogramGainDb ?? 0,
     );
@@ -68,7 +69,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
         }
       />
       <PlacesSync projectId={project.id} />
-      <AudioSettings />
+      <AudioSettings projectId={project.id} />
       <ProjectSettings />
       <TransposePicker />
       <TempoPicker />

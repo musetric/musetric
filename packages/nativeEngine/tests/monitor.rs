@@ -22,7 +22,7 @@ mod tests {
         page_mix::PageShape,
         player::{Command, PlayerCommandKind},
         render::{CHANNELS, STEM_COUNT},
-        reverb::Level,
+        reverb::{Choice, Kind, Level},
     };
     use musetric_native_engine::{
         Callback, Engine,
@@ -384,8 +384,11 @@ mod tests {
                 .expect("the level is sent");
         }
 
-        fn set_reverb(&mut self, level: f32) {
-            let reverb = Level::new(level).expect("the level is between 0 and 1");
+        fn set_reverb(&mut self, kind: Kind, level: f32) {
+            let reverb = Choice {
+                kind,
+                level: Level::new(level).expect("the level is between 0 and 1"),
+            };
             self.engine
                 .control
                 .set_monitor_reverb(reverb)
@@ -620,7 +623,7 @@ mod tests {
             96,
         );
         stand.set_level(TAKE_GAIN);
-        stand.set_reverb(0.0);
+        stand.set_reverb(Kind::Room, 0.0);
         stand.watch.listen(true);
         let mut listened = Vec::new();
         for step in 1..=20 {
@@ -693,7 +696,8 @@ mod tests {
 
     #[test]
     fn rings_on_after_the_voice_at_its_reverb() {
-        for (level, rings) in [(0.0_f32, false), (1.0, true)] {
+        let cases = Kind::ALL.map(|kind| [(kind, 0.0_f32, false), (kind, 1.0, true)]);
+        for (kind, level, rings) in cases.into_iter().flatten() {
             let mut stand = Stand::open(
                 Weather {
                     sound: Sound::Sine,
@@ -703,15 +707,38 @@ mod tests {
                 192,
                 96,
             );
-            stand.set_reverb(level);
+            stand.set_reverb(kind, level);
             stand.play(2.0);
             let tail = loudest(&stand.output[CHANNELS * 50_000..CHANNELS * 60_000]);
             assert_eq!(
                 tail > 0.0,
                 rings,
-                "the tail at a reverb of {level} is {tail}"
+                "the tail of {kind:?} at a reverb of {level} is {tail}"
             );
         }
+    }
+
+    #[test]
+    fn switches_its_reverbs_under_a_voice_without_a_click_or_an_allocation() {
+        let mut stand = Stand::open(
+            Weather {
+                sound: Sound::Sine,
+                ..Weather::fair(144)
+            },
+            192,
+            144,
+        );
+        stand.set_level(0.3);
+        for (order, kind) in Kind::ALL.into_iter().cycle().take(17).enumerate() {
+            stand.set_reverb(kind, 1.0);
+            let pause = if order % 3 == 0 { 0.02 } else { 0.4 };
+            stand.play((stand.callbacks * stand.callback_frames) as f64 / f64::from(RATE) + pause);
+        }
+        assert!(
+            stand.steepest() < STEEPEST,
+            "a switch of the reverb clicked"
+        );
+        assert_eq!(stand.counts().gaps, 0);
     }
 
     #[test]

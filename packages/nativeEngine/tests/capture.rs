@@ -21,7 +21,7 @@ mod tests {
             CHUNK_FRAMES, Command, Latency, PlayerCommandKind, PlayerEventKind, Transport, words,
         },
         render::{CHANNELS, QUANTUM, STEM_COUNT},
-        reverb::Level,
+        reverb::{Choice, Kind, Level},
     };
     use musetric_native_engine::{
         Callback, Engine, Refused,
@@ -520,7 +520,10 @@ mod tests {
                 .expect("the monitor is sent");
             self.engine
                 .control
-                .set_monitor_reverb(Level::new(1.0).expect("the level is between 0 and 1"))
+                .set_monitor_reverb(Choice {
+                    kind: Kind::Hall,
+                    level: Level::new(1.0).expect("the level is between 0 and 1"),
+                })
                 .expect("the reverb is sent");
         }
 

@@ -12,6 +12,11 @@ import {
   monitorLevelOf,
 } from './headphones.js';
 import { type MonitoringBridge, type MonitoringChange } from './protocol.js';
+import {
+  keepMonitorReverb,
+  loadMonitorReverb,
+  type MonitorReverb,
+} from './reverb.js';
 import { findOutputRefusal, getVoiceRoute } from './voiceRoute.js';
 import {
   canHearVoice,
@@ -37,7 +42,7 @@ export type EngineMonitoring = {
   rememberPercent: () => void;
   open: () => Promise<void>;
   close: () => void;
-  setReverb: (level: number) => void;
+  setReverb: (reverb: MonitorReverb) => void;
 };
 
 export type CreateEngineMonitoringOptions = {
@@ -281,6 +286,9 @@ export const createEngineMonitoring = (
       void start(bridge);
     }
   });
+  store.update((state) => {
+    state.monitorReverb = loadMonitorReverb();
+  });
   store.subscribe(levelOf, sendLevel);
   store.subscribe((state) => state.microphoneDeviceId, followRoute);
   store.subscribe((state) => state.outputCorrectionFrameCount, followRoute);
@@ -297,11 +305,12 @@ export const createEngineMonitoring = (
       await openVoice();
     },
     close,
-    setReverb: (level) => {
+    setReverb: (reverb) => {
       store.update((state) => {
-        state.monitorReverb = level;
+        state.monitorReverb = reverb;
       });
-      bridge?.setMonitorReverb(level).catch(report);
+      keepMonitorReverb(reverb);
+      bridge?.setMonitorReverb(reverb).catch(report);
     },
   };
 };
