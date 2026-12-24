@@ -138,7 +138,9 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   a device made by software is on `ROOT`, and the endpoint's form. A microphone in
   the headphone jack looks like the built-in one by these, and the data source on
   macOS and the description of the jack on Windows tell them apart. The page tells
-  an input without a `sourceKind` by the words in its name. On iOS and macOS
+  an input without a `sourceKind` by the words in its name. On Android and iOS each
+  output has its `outputKind`, the kind by which the native engine lets the voice
+  into headphones or refuses it. On iOS and macOS
   the plugin also reads the permission to record and asks for it, and on Windows
   the system's privacy settings of the microphone (`microphone_access`,
   `ask_microphone`), through `access.rs` of the native engine; `open_microphone`
