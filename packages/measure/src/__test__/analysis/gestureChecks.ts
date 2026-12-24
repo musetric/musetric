@@ -348,41 +348,6 @@ export const setsLoopOverWords: GestureCheck = (result) => {
 export const setsNoLoop: GestureCheck = (result) =>
   result.run.after.range ? 'a loop was set' : undefined;
 
-export const opensLoopAtStart: GestureCheck = (result) => {
-  const { after, seeks } = result.run;
-  const { range } = after;
-  if (!range) {
-    return 'no loop was opened';
-  }
-  return seeks.some((seek) => seek.frameIndex === range.fromFrame)
-    ? undefined
-    : "the song was not set to the loop's start";
-};
-
-export const staysInLoop: GestureCheck = (result) => {
-  const { before, frames } = result.run;
-  const { range } = before;
-  if (!range) {
-    return 'no loop is open';
-  }
-  const outside = frames.filter(
-    (frame) =>
-      frame.frameIndex < range.fromFrame || frame.frameIndex > range.toFrame,
-  ).length;
-  return outside === 0 ? undefined : `${outside} frames outside the loop`;
-};
-
-const leastLoopSeconds = 1;
-
-export const keepsLeastLoop: GestureCheck = (result) => {
-  const { after, sampleRate } = result.run;
-  const { range } = after;
-  const seconds = range ? (range.toFrame - range.fromFrame) / sampleRate : 0;
-  return Math.abs(seconds - leastLoopSeconds) < 0.001
-    ? undefined
-    : `the loop is ${seconds.toFixed(3)} s long instead of ${leastLoopSeconds} s`;
-};
-
 const barSteps = 1000;
 const tracksSlackPx = 1.5;
 

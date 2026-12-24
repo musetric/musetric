@@ -10,7 +10,7 @@ import {
   chordLaneHeight,
 } from '../chords/ChordLane.js';
 import { ChordsToggleButton } from '../chords/ChordsToggleButton.js';
-import { LoopOverlay } from '../loop/LoopOverlay.js';
+import { LoopEdges } from '../loop/LoopEdges.js';
 import { RecordingPicker } from '../recording/RecordingPicker.js';
 import { BackToVoiceButton } from '../spectrogram/BackToVoiceButton.js';
 import { SpectrogramCanvas } from '../spectrogram/SpectrogramCanvas.js';
@@ -28,10 +28,12 @@ const chordLaneGap = 4;
 
 const noteNamesInset = 16;
 
+const arrowLift = 28;
+
 const recordingBandTop = `calc(50% + ${stackedLaneGap / 2}px)`;
 
 const backToVoiceBottom = 8;
-const backToVoiceBottomOverLoopEdges = 44;
+const backToVoiceBottomOverHandles = 64;
 
 export const ProjectSpectrogramVisualization: FC = () => {
   const { t } = useTranslation();
@@ -42,7 +44,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
     const active = getActiveRecording(state);
     return active?.empty && !isRecording(state) ? active.name : undefined;
   });
-  const loopEdgesShown = useEngineStore(
+  const loopHandlesShown = useEngineStore(
     (state) => state.range !== undefined && !isLoopFixed(state),
   );
   const chordsOpen = useProjectStore((state) => state.chordsOpen);
@@ -87,8 +89,8 @@ export const ProjectSpectrogramVisualization: FC = () => {
           sx={{ height: '100%', position: 'relative' }}
         >
           <SpectrogramCanvas />
-          <LoopOverlay />
           <SpectrogramNoteScale />
+          <LoopEdges arrowLift={arrowLift} />
           {recordingBandShown && (
             <Box
               sx={{
@@ -176,8 +178,8 @@ export const ProjectSpectrogramVisualization: FC = () => {
             sx={{
               position: 'absolute',
               left: noteNamesInset + 24,
-              bottom: loopEdgesShown
-                ? backToVoiceBottomOverLoopEdges
+              bottom: loopHandlesShown
+                ? backToVoiceBottomOverHandles
                 : backToVoiceBottom,
               zIndex: 1,
             }}

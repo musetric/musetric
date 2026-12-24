@@ -35,7 +35,8 @@ export const VisualizationTimeline: FC = () => {
     const render = () => {
       const { duration, frameCount } = engine.store.get();
       const frameIndex = engine.position.read();
-      const { visibleTime, playheadRatio } = getVisualizationView();
+      const { visibleTime, playheadRatio, cursorRatio } =
+        getVisualizationView();
 
       processor.updateConfig({
         duration,
@@ -47,7 +48,7 @@ export const VisualizationTimeline: FC = () => {
       processor.render();
 
       const cursorX = alignPixel(
-        playheadRatio * canvasWidth,
+        cursorRatio * canvasWidth,
         window.devicePixelRatio,
       );
 
