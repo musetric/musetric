@@ -35,6 +35,7 @@ export type CalibrationPreview = {
 };
 
 type Visit = {
+  open?: () => Promise<void>;
   opening?: Promise<void>;
   closed: Promise<void>;
 };
@@ -47,14 +48,25 @@ export const createCalibrationPreview = (
   let activeMicrophone: EngineMicrophone | undefined = undefined;
   let visit: Visit | undefined = undefined;
 
-  const whenOpened = async (): Promise<EngineMicrophone | undefined> => {
-    const asked = visit;
-    const opening = asked?.opening;
-    await Promise.race([opening, asked?.closed]);
-    if (!asked || visit !== asked) {
+  const settle = async (
+    asked: Visit,
+  ): Promise<EngineMicrophone | undefined> => {
+    const { opening } = asked;
+    await Promise.race([opening, asked.closed]);
+    if (visit !== asked) {
       return undefined;
     }
-    return asked.opening === opening ? activeMicrophone : whenOpened();
+    return asked.opening && asked.opening !== opening
+      ? settle(asked)
+      : activeMicrophone;
+  };
+
+  const whenOpened = async (): Promise<EngineMicrophone | undefined> => {
+    if (!visit) {
+      return undefined;
+    }
+    visit.opening ??= visit.open?.();
+    return settle(visit);
   };
 
   const open = () => {
@@ -88,9 +100,13 @@ export const createCalibrationPreview = (
       });
     };
 
-    const failInput = (error: unknown) => {
+    const failInput = (error: unknown, generation: number) => {
+      if (lifecycle.cancelled || generation !== lifecycle.generation) {
+        return;
+      }
       console.error('Failed to open microphone preview', error);
-      if (lifecycle.cancelled || refuseMicrophone(store, audioSession, error)) {
+      own.opening = undefined;
+      if (refuseMicrophone(store, audioSession, error)) {
         return;
       }
       store.update((draft) => {
@@ -193,10 +209,11 @@ export const createCalibrationPreview = (
           teardown();
           failInput(
             new Error(`The microphone opened again is lost: ${reason}`),
+            current,
           );
         });
       } catch (error) {
-        failInput(error);
+        failInput(error, current);
       }
     };
 
@@ -212,7 +229,8 @@ export const createCalibrationPreview = (
       own.opening = openInput();
     });
 
-    own.opening = openInput();
+    own.open = openInput;
+    own.opening = own.open();
     visit = own;
 
     return () => {

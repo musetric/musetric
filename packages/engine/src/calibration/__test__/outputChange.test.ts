@@ -181,19 +181,21 @@ describe('a calibration asked for before its microphone is there', () => {
 
   const askEarly = () => {
     const answer = Promise.withResolvers<void>();
-    const stage = createStage(undefined, async () => answer.promise);
+    const ask = vi.fn(async () => answer.promise);
+    const stage = createStage(undefined, ask);
     const close = stage.openPreview();
-    return { stage, answer, close, calibrated: stage.start() };
+    return { stage, ask, answer, close, calibrated: stage.start() };
   };
 
   it('begins when the microphone opens', async () => {
-    const { stage, answer, calibrated } = askEarly();
+    const { stage, ask, answer, calibrated } = askEarly();
     await tick();
     expect(stage.store.get().calibrating).toBe(false);
 
     answer.resolve();
     await until('the clicks', stage.clicks);
     expect(stage.store.get().calibrating).toBe(true);
+    expect(ask).toHaveBeenCalledTimes(1);
     stage.finish();
     await expect(calibrated).resolves.toBe(true);
   });
@@ -204,6 +206,31 @@ describe('a calibration asked for before its microphone is there', () => {
 
     await expect(calibrated).resolves.toBe(false);
     expect(stage.store.get().calibrationError).toBe('preview');
+  });
+
+  it('asks once more for a microphone that did not open', async () => {
+    const answer = Promise.withResolvers<void>();
+    const ask = vi
+      .fn(async () => answer.promise)
+      .mockRejectedValueOnce(new Error('another app holds the device'))
+      .mockRejectedValueOnce(new Error('another app holds the device'));
+    const stage = createStage(undefined, ask);
+    stage.openPreview();
+    await until(
+      'the failure',
+      () => stage.store.get().calibrationError === 'preview',
+    );
+    await expect(stage.start()).resolves.toBe(false);
+    expect(stage.store.get().calibrationError).toBe('preview');
+
+    const calibrated = stage.start();
+    await tick();
+    expect(ask).toHaveBeenCalledTimes(3);
+    answer.resolve();
+    await until('the clicks', stage.clicks);
+    expect(ask).toHaveBeenCalledTimes(3);
+    stage.finish();
+    await expect(calibrated).resolves.toBe(true);
   });
 
   it('ends with its window while the question about the microphone stays open', async () => {
