@@ -174,8 +174,7 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   `EnginePlugin.kt` tells the engine the kind of the output's device, within 1 s
   or the output counts as unknown; a USB accessory, often a dock or a car with
   speakers, counts as an output of another kind. iOS plays the voice too. On macOS
-  and Windows the app plays none, and the page never asks for it: it says so, and
-  how late the voice would come where it knows.
+  and Windows the app plays none, and the page never asks for it.
 - The native engine closes with the main window, and on Windows, macOS and iOS also
   when the page's process died, since no page is left to stop the song
   (`src-tauri/src/dead_page.rs`). A take in progress is kept, and the page is loaded

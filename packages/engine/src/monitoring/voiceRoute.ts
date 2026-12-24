@@ -1,9 +1,13 @@
 import {
   type AudioOutputKind,
   resolveAudioInputDevice,
-  resolveAudioOutputDevice,
 } from '@musetric/audio/recording';
-import { type EngineState, type MonitoringRefusal } from '../state.js';
+import {
+  type EngineState,
+  getOutputDeviceId,
+  getOutputKind,
+} from '../state.js';
+import { type MonitoringRefusal } from './voiceState.js';
 
 const headphones: readonly AudioOutputKind[] = ['wired', 'usb', 'usbHeadset'];
 
@@ -15,20 +19,14 @@ type VoiceRouteState = Pick<
   | 'outputCorrectionFrameCount'
 >;
 
-const outputOf = (state: VoiceRouteState) =>
-  resolveAudioOutputDevice(state.audioDevices, {
-    explicitDeviceId: state.audioOutputDeviceId,
-  });
-
 export const getVoiceRoute = (state: VoiceRouteState): string => {
   const input = resolveAudioInputDevice(state.audioDevices, {
     explicitDeviceId: state.microphoneDeviceId,
   });
-  const output = outputOf(state);
   return [
     input?.deviceId,
-    output?.deviceId,
-    output?.outputKind,
+    getOutputDeviceId(state),
+    getOutputKind(state),
     state.outputCorrectionFrameCount,
   ].join(' ');
 };
@@ -36,7 +34,7 @@ export const getVoiceRoute = (state: VoiceRouteState): string => {
 export const findOutputRefusal = (
   state: VoiceRouteState,
 ): MonitoringRefusal | undefined => {
-  const output = outputOf(state)?.outputKind;
+  const output = getOutputKind(state);
   return output === undefined || headphones.includes(output)
     ? undefined
     : { kind: 'output', output };

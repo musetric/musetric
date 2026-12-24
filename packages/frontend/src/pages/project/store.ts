@@ -39,6 +39,7 @@ export type ProjectState = {
   audioSettingsOpen: boolean;
   mixdownOpen: boolean;
   spectrogramSettingsOpen: boolean;
+  headphonesQuestionOpen: boolean;
   calibrationPrompt?: CalibrationPrompt;
   calibrationOutputChange?: CalibrationOutputChange;
   pickerSide: PickerSide;
@@ -65,6 +66,7 @@ const initialState: ProjectState = {
   audioSettingsOpen: false,
   mixdownOpen: false,
   spectrogramSettingsOpen: false,
+  headphonesQuestionOpen: false,
   pickerSide: 'top',
   takeEndedInBackground: false,
   takeWaiting: false,
@@ -77,6 +79,7 @@ export type ProjectActions = {
   setAudioSettingsOpen: (value: boolean) => void;
   setMixdownOpen: (value: boolean) => void;
   setSpectrogramSettingsOpen: (value: boolean) => void;
+  setHeadphonesQuestionOpen: (value: boolean) => void;
   setCalibrationPrompt: (value: CalibrationPrompt | undefined) => void;
   setCalibrationOutputChange: (
     value: CalibrationOutputChange | undefined,
@@ -118,6 +121,8 @@ export const useProjectStore = create<State>()(
     setMixdownOpen: (mixdownOpen) => set({ mixdownOpen }),
     setSpectrogramSettingsOpen: (spectrogramSettingsOpen) =>
       set({ spectrogramSettingsOpen }),
+    setHeadphonesQuestionOpen: (headphonesQuestionOpen) =>
+      set({ headphonesQuestionOpen }),
     setCalibrationPrompt: (calibrationPrompt) => set({ calibrationPrompt }),
     setCalibrationOutputChange: (calibrationOutputChange) =>
       set({ calibrationOutputChange }),
