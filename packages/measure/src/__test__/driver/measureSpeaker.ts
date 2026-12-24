@@ -47,9 +47,7 @@ const formatReport = (run: SpeakerRun) => {
     (piece) =>
       `| A piece at ${toSeconds(piece.songStartFrame)} s, ${toSeconds(piece.frameCount)} s long | ${piece.songReachesMicrophone ? 'heard with the song' : 'heard without the song'} |`,
   );
-  const skipped = run.calibrationSkipped
-    ? ['| Calibration | skipped as its Skip does |']
-    : [];
+  const skipped = run.calibrationSkipped ? ['| Calibration | skipped |'] : [];
   return [
     '| Step | Result |',
     '| --- | --- |',

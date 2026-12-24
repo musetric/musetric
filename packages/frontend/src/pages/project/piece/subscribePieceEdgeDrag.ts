@@ -12,12 +12,20 @@ export type PieceEdgeDragOptions = {
   edge: PieceEdge;
   model: PieceModel;
   onPressBeside?: () => void;
+  onPressInside?: (position: number) => void;
 };
 
 export const subscribePieceEdgeDrag = (
   options: PieceEdgeDragOptions,
 ): (() => void) => {
-  const { zone, area, edge, model, onPressBeside } = options;
+  const { zone, area, edge, model, onPressBeside, onPressInside } = options;
+
+  const getPositionAt = (clientX: number): number => {
+    const { left, width } = area.getBoundingClientRect();
+    const view = model.getView();
+    const ratio = Math.min(1, Math.max(0, (clientX - left) / width));
+    return view.from + ratio * (view.to - view.from);
+  };
 
   const getEdgeX = (): number | undefined => {
     const piece = model.getPiece();
@@ -41,13 +49,7 @@ export const subscribePieceEdgeDrag = (
     let limited = false;
 
     const moveEdge = () => {
-      const { left, width } = area.getBoundingClientRect();
-      const view = model.getView();
-      const ratio = Math.min(1, Math.max(0, (clientX - left) / width));
-      const result = model.moveEdge(
-        edge,
-        view.from + ratio * (view.to - view.from),
-      );
+      const result = model.moveEdge(edge, getPositionAt(clientX));
       if (result.limited && !limited) {
         playHaptic('detent');
       }
@@ -79,9 +81,14 @@ export const subscribePieceEdgeDrag = (
       },
       end: () => {
         drop();
+        if (moved) {
+          return;
+        }
         const beside = edge === 'from' ? offset : -offset;
-        if (!moved && beside > knobHalfWidth) {
+        if (beside > knobHalfWidth) {
           onPressBeside?.();
+        } else if (beside < -knobHalfWidth) {
+          onPressInside?.(getPositionAt(press.clientX));
         }
       },
       cancel: drop,

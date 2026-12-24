@@ -10,12 +10,13 @@ import {
   Switch,
   Typography,
 } from '@mui/material';
+import { type AudioOutputKind } from '@musetric/audio/recording';
 import {
+  canTryVoice,
   createLateVoiceReader,
   fullVoicePercent,
   isMonitoring,
   isRecording,
-  type MonitoringOutput,
   type MonitoringRefusal,
   type MonitoringState,
   type MonitoringUnavailable,
@@ -37,7 +38,7 @@ const useRefusalText = () => {
   const fullLevel = useEngineStore((state) =>
     monitorLevelOf(state.voiceLevel.gainDb, fullVoicePercent),
   );
-  const outputs: Record<MonitoringOutput, () => string> = {
+  const outputs: Record<AudioOutputKind, () => string> = {
     speaker: () => t('pages.project.audioSettings.monitoring.output.speaker'),
     bluetooth: () =>
       t('pages.project.audioSettings.monitoring.output.bluetooth'),
@@ -133,7 +134,9 @@ export const MonitoringControl: FC = () => {
   const timing = useEngineStore((state) => state.calibrating);
   const [asking, setAsking] = useState(false);
   const status = useStatusText(monitoring);
-  const supported = engine.supports('monitoring');
+  const tryable = useEngineStore(canTryVoice);
+  const noHeadphones =
+    monitoring.status === 'refused' && monitoring.refusal.kind === 'output';
   const on = useEngineStore(isMonitoring);
   const reverbPercent = Math.round(reverb * 100);
 
@@ -143,7 +146,7 @@ export const MonitoringControl: FC = () => {
         label={t('pages.project.audioSettings.monitoring.title')}
         labelPlacement='start'
         sx={{ mx: 0, justifyContent: 'space-between' }}
-        disabled={!supported || recording || timing}
+        disabled={(!tryable && !on) || recording || timing}
         control={
           <Switch
             checked={on}
@@ -179,7 +182,8 @@ export const MonitoringControl: FC = () => {
             color:
               monitoring.status === 'opening' ||
               monitoring.status === 'heard' ||
-              monitoring.status === 'unavailable'
+              monitoring.status === 'unavailable' ||
+              noHeadphones
                 ? 'text.secondary'
                 : 'warning.main',
           }}

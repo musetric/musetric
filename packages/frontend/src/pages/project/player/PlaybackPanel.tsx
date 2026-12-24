@@ -7,16 +7,15 @@ import { TransposeButton } from '../buttons/TransposeButton.js';
 import { DetailsViewToggle } from '../buttons/viewToggle/DetailsViewToggle.js';
 import { SpectrogramViewToggle } from '../buttons/viewToggle/SpectrogramViewToggle.js';
 import { LoopButton } from '../loop/LoopButton.js';
-import { LoopTries } from '../loop/LoopTries.js';
+import { LoopCountOverMicrophone } from '../loop/LoopCount.js';
 import { MixButton } from '../mix/MixButton.js';
 import { PlayerProgress } from './PlayerProgress.js';
+import { singleRowMinWidth } from './singleRow.js';
 
 const desktopAreas =
   '"details . click mix transport key tempo loop spectrogram"';
 
 const desktopColumns = 'auto 1fr auto auto auto auto auto 1fr auto';
-
-const singleRowMinWidth = 720;
 
 const phoneRowSx = (theme: Theme) => ({
   display: 'flex',
@@ -31,8 +30,8 @@ const phoneRowSx = (theme: Theme) => ({
 });
 
 export const PlaybackPanel: FC = () => (
-  <Stack sx={{ width: '100%' }}>
-    <LoopTries />
+  <Stack sx={{ width: '100%', position: 'relative' }}>
+    <LoopCountOverMicrophone />
     <PlayerProgress />
     <Box
       sx={(theme) => ({

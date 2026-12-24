@@ -8,7 +8,7 @@ import {
 
 const measure = import.meta.env.frontendMeasure === 'true';
 
-const outputSchema = z.enum([
+export const outputKindSchema = z.enum([
   'speaker',
   'wired',
   'usb',
@@ -21,7 +21,7 @@ const outputSchema = z.enum([
 const refusalSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('output'),
-    output: outputSchema,
+    output: outputKindSchema,
   }),
   z.object({ kind: z.literal('unknownOutput') }),
   z.object({

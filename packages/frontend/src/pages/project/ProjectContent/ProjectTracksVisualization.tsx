@@ -1,17 +1,19 @@
 import { alpha, Box, Typography } from '@mui/material';
-import { type FC, useEffect, useRef } from 'react';
+import { type FC, useEffect, useRef, useState } from 'react';
+import { engine } from '../../../engine/engine.js';
+import { LoopEdges } from '../loop/LoopEdges.js';
+import {
+  createZoomedLoopPiece,
+  type ZoomedLoopPiece,
+} from '../loop/zoomedLoopPiece.js';
 import { getTrackKey, tracks } from '../mix/trackVolume.js';
 import { TrackVolumeCell } from '../mix/TrackVolumeCell.js';
 import { useSeekDrag } from '../player/useSeekDrag.js';
 import { keepSystemGesturesOut } from '../systemGestures.js';
-import { VisualizationCursor } from '../visualization/VisualizationCursor.js';
 import { WaveformCanvas } from '../waveform/WaveformCanvas.js';
-import {
-  playedWidthVariable,
-  useTracksCursorTime,
-} from './useTracksCursorTime.js';
+import { playedWidthVariable, useTracksWindow } from './useTracksWindow.js';
 
-const nameColumnWidth = 116;
+const volumeColumnWidth = 150;
 
 const rowsSx = {
   display: 'grid',
@@ -21,12 +23,32 @@ const rowsSx = {
   minHeight: 0,
 } as const;
 
+const seekInside = (position: number) => {
+  engine.player.seek(Math.round(position), 'tracksVisualization');
+};
+
 export const ProjectTracksVisualization: FC = () => {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const lanesRef = useRef<HTMLDivElement>(null);
+  const cursorRef = useRef<HTMLDivElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
-  useSeekDrag(lanesRef, 'tracksVisualization', false);
-  useTracksCursorTime(lanesRef, timeRef);
+  const [piece, setPiece] = useState<ZoomedLoopPiece>();
+  useSeekDrag({
+    elementRef: lanesRef,
+    origin: 'tracksVisualization',
+    disabled: !piece,
+    model: piece,
+  });
+  useTracksWindow({ lanesRef, cursorRef, timeRef, piece });
+  useEffect(() => {
+    const lanes = lanesRef.current;
+    if (!lanes) {
+      return undefined;
+    }
+    const opened = createZoomedLoopPiece(lanes, false);
+    setPiece(opened);
+    return opened.dispose;
+  }, []);
   useEffect(() => {
     const surface = surfaceRef.current;
     return surface ? keepSystemGesturesOut(surface) : undefined;
@@ -37,7 +59,7 @@ export const ProjectTracksVisualization: FC = () => {
       ref={surfaceRef}
       sx={{
         display: 'grid',
-        gridTemplateColumns: `minmax(0, 1fr) ${nameColumnWidth}px`,
+        gridTemplateColumns: `minmax(0, 1fr) ${volumeColumnWidth}px`,
         columnGap: 1,
         height: '100%',
         overflow: 'hidden',
@@ -70,7 +92,20 @@ export const ProjectTracksVisualization: FC = () => {
             />
           </Box>
         ))}
-        <VisualizationCursor mode='tracks' />
+        <Box
+          ref={cursorRef}
+          sx={{
+            position: 'absolute',
+            top: 0,
+            bottom: 0,
+            left: 0,
+            width: '1px',
+            bgcolor: 'primary.main',
+            pointerEvents: 'none',
+            willChange: 'transform',
+          }}
+        />
+        {piece && <LoopEdges model={piece} onPressInside={seekInside} />}
         <Typography
           ref={timeRef}
           variant='caption'
@@ -83,6 +118,7 @@ export const ProjectTracksVisualization: FC = () => {
             bgcolor: 'common.black',
             color: 'primary.main',
             lineHeight: 1.2,
+            zIndex: 1,
             pointerEvents: 'none',
             willChange: 'transform',
           }}

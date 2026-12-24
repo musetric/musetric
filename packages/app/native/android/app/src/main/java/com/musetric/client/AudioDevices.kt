@@ -79,12 +79,8 @@ private fun outputKind(type: Int): String =
     else -> "other"
   }
 
-private fun ports(devices: List<AudioDeviceInfo>, label: (AudioDeviceInfo) -> String?) =
-  JSArray(
-    devices.map { device ->
-      JSObject().put("id", device.id.toString()).put("label", label(device))
-    },
-  )
+private fun port(device: AudioDeviceInfo, label: String?) =
+  JSObject().put("id", device.id.toString()).put("label", label)
 
 internal class AudioDevices(private val audioManager: AudioManager) {
   private fun inputs() =
@@ -115,8 +111,11 @@ internal class AudioDevices(private val audioManager: AudioManager) {
     val inputs = inputs()
     val outputs = outputs()
     return JSObject()
-      .put("inputs", ports(inputs, ::inputLabel))
-      .put("outputs", ports(outputs, ::outputLabel))
+      .put("inputs", JSArray(inputs.map { port(it, inputLabel(it)) }))
+      .put(
+        "outputs",
+        JSArray(outputs.map { port(it, outputLabel(it)).put("outputKind", outputKind(it.type)) }),
+      )
       .put("defaultInput", defaultInput(inputs)?.id?.toString())
       .put("defaultOutput", defaultOutput(outputs)?.id?.toString())
   }
