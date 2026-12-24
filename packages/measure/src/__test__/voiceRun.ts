@@ -13,7 +13,7 @@ export const voiceRunSchema = z.object({
   steps: z.array(
     z.object({
       atMs: z.number(),
-      kind: z.enum(['quiet', 'singing', 'answer']),
+      kind: z.enum(['quiet', 'singing', 'measuring', 'answer']),
       texts: z.array(z.string()),
     }),
   ),
