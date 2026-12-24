@@ -113,6 +113,12 @@ struct Resumed {
     state: PathBuf,
 }
 
+struct SeparatedSong {
+    project_id: i64,
+    sample_rate: u32,
+    loudness: StemLoudness,
+}
+
 struct SeparationJob<'job> {
     models: &'job [(String, PathBuf)],
     mixture: &'job Mixture,
@@ -146,10 +152,12 @@ async fn separate(
     let (source_loudness, scale) = tokio::try_join!(source_analysis, produced)?;
     store(
         &running.context.storage,
-        running.project_id,
         stems,
-        sample_rate,
-        source_loudness_at(source_loudness, scale),
+        SeparatedSong {
+            project_id: running.project_id,
+            sample_rate,
+            loudness: source_loudness_at(source_loudness, scale),
+        },
     )
     .await
 }
@@ -417,11 +425,14 @@ async fn write_mixture(
 
 async fn store(
     storage: &Arc<Storage>,
-    project_id: i64,
     stems: &Separated,
-    sample_rate: u32,
-    source: StemLoudness,
+    song: SeparatedSong,
 ) -> Result<(), Failure> {
+    let SeparatedSong {
+        project_id,
+        sample_rate,
+        loudness,
+    } = song;
     let pcm = storage.pcm.as_ref();
     let (instrumental, lead, backing) = tokio::try_join!(
         analyze_loudness(pcm, read_at(stems.instrumental.master_path(), sample_rate)),
@@ -432,7 +443,7 @@ async fn store(
     let separated = NewStems {
         project_id,
         loudness: vec![
-            source,
+            loudness,
             plain_loudness(MasterType::Instrumental, instrumental),
             lead_loudness(&lead.whole),
             plain_loudness(MasterType::Backing, backing),

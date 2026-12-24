@@ -6,7 +6,7 @@ use std::{
 use musetric_db::{Analysis, BoxedError, MasterType, StemLoudness, blob_path};
 use serde_json::{Value, from_slice};
 
-use super::{Separated, store};
+use super::{Separated, SeparatedSong, store};
 use crate::{analysis::stage_attempt::StepStems, test_workspace::Workspace, wav::create_header};
 
 const PROJECT: i64 = 1;
@@ -14,6 +14,8 @@ const SAMPLE_RATE: u32 = 44_100;
 const SUNG_FRAMES: u32 = 2 * SAMPLE_RATE;
 const FRAMES: u32 = 3 * SAMPLE_RATE;
 const SUNG_BLOCKS: usize = 20;
+const GATED_BLOCKS: usize = 4;
+const HEARD_POWER: f64 = 0.001;
 const ROUNDING_DB: f64 = 0.1;
 
 #[expect(
@@ -30,6 +32,21 @@ fn sung_then_silent(amplitude: f64) -> Vec<u8> {
     bytes
 }
 
+fn integrated(blocks: &[f64]) -> f64 {
+    let (power, count) = blocks
+        .windows(GATED_BLOCKS)
+        .map(|window| {
+            window
+                .iter()
+                .map(|lufs| libm::exp10(lufs / 10.0))
+                .sum::<f64>()
+                / 4.0
+        })
+        .filter(|&power| power > HEARD_POWER)
+        .fold((0.0, 0.0), |(sum, count), power| (sum + power, count + 1.0));
+    10.0 * libm::log10(power / count)
+}
+
 #[tokio::test]
 async fn keeps_how_loud_the_lead_is_along_the_song_with_its_stems() -> Result<(), BoxedError> {
     let workspace = Workspace::new();
@@ -42,19 +59,19 @@ async fn keeps_how_loud_the_lead_is_along_the_song_with_its_stems() -> Result<()
     for blob in stems.staged() {
         write(blob.path(), sung_then_silent(0.25))?;
     }
-    let source = StemLoudness {
-        stem: MasterType::Source,
-        integrated_lufs: -14.0,
-        true_peak_db: -1.0,
-        p95_rms_db: None,
+    let song = SeparatedSong {
+        project_id: PROJECT,
+        sample_rate: SAMPLE_RATE,
+        loudness: StemLoudness {
+            stem: MasterType::Source,
+            integrated_lufs: -14.0,
+            true_peak_db: -1.0,
+            p95_rms_db: None,
+        },
     };
     let storage = workspace.create_storage();
 
-    assert!(
-        store(&storage, PROJECT, &stems, SAMPLE_RATE, source)
-            .await
-            .is_ok()
-    );
+    assert!(store(&storage, &stems, song).await.is_ok());
 
     let blob_id = storage
         .database
@@ -77,11 +94,15 @@ async fn keeps_how_loud_the_lead_is_along_the_song_with_its_stems() -> Result<()
     assert_eq!(kept["blockSeconds"], 0.1);
     assert_eq!(lufs.len(), 30);
     assert!(
-        lufs[1..SUNG_BLOCKS]
-            .iter()
-            .all(|block| (block - lead.integrated_lufs).abs() < ROUNDING_DB),
+        (integrated(&lufs) - lead.integrated_lufs).abs() < ROUNDING_DB,
         "{lufs:?} beside {}",
         lead.integrated_lufs
+    );
+    assert!(
+        lufs[1..SUNG_BLOCKS]
+            .iter()
+            .all(|block| (block - lufs[1]).abs() < ROUNDING_DB),
+        "{lufs:?}"
     );
     assert!(
         lufs[SUNG_BLOCKS + 1..].iter().all(|&block| block < -70.0),
