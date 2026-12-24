@@ -1,5 +1,6 @@
 import { type api } from '@musetric/api';
 import { type TFunction } from 'i18next';
+import { failedSteps } from './queue.js';
 
 export const stepTitles = (
   t: TFunction,
@@ -11,3 +12,17 @@ export const stepTitles = (
   key: t('pages.project.progress.steps.key'),
   chords: t('pages.project.progress.steps.chords'),
 });
+
+export const failedTitle = (
+  t: TFunction,
+  projectItem: api.project.Item,
+): string | undefined => {
+  const names = failedSteps(projectItem);
+  if (names.length === 0) {
+    return undefined;
+  }
+  return t('pages.processing.stepsFailed', {
+    count: names.length,
+    step: stepTitles(t)[names[0]],
+  });
+};
