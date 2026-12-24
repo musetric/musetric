@@ -69,11 +69,12 @@ const holdRequests = () => {
     refuse: (status: number) => void;
   }[] = [];
   vi.spyOn(axios, 'request').mockImplementation(async (config) => {
+    const data: TakeChange = JSON.parse(JSON.stringify(config.data));
     const answer = Promise.withResolvers<{ data: undefined }>();
     requests.push({
-      data: config.data,
+      data,
       accept: () => {
-        host.take = { ...host.take, ...config.data };
+        host.take = { ...host.take, ...data };
         answer.resolve({ data: undefined });
       },
       refuse: (status) => {
