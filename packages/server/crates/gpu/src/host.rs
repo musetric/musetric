@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     fmt::{Display, Formatter},
+    mem::take,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -110,6 +111,7 @@ pub(crate) struct SessionState {
     answers: Answers,
     active: Mutex<Option<String>>,
     executor: Mutex<Option<Outgoing>>,
+    dismissed: AtomicBool,
 }
 
 impl SessionState {
@@ -124,6 +126,7 @@ impl SessionState {
             answers: Mutex::new(HashMap::new()),
             active: Mutex::new(None),
             executor: Mutex::new(None),
+            dismissed: AtomicBool::new(false),
         }
     }
 
@@ -217,20 +220,35 @@ impl SessionState {
     }
 
     fn abandon(&self) {
+        if let Some(outgoing) = self.end() {
+            stop_page(&outgoing);
+        }
+    }
+
+    fn dismiss(&self) {
+        self.dismissed.store(true, Ordering::Relaxed);
+        self.end();
+    }
+
+    fn end(&self) -> Option<Outgoing> {
+        let outgoing = self.executor.lock().ok().and_then(|mut held| held.take());
         if let Ok(mut answers) = self.answers.lock() {
             for (_, sender) in answers.drain() {
-                let _ = sender.send(Err(ExecutorFailure::Lost));
+                let _ = sender.send(Err(self.ended()));
             }
         }
         let running = self
             .active
             .lock()
             .is_ok_and(|mut active| active.take().is_some());
-        if let Ok(mut held) = self.executor.lock() {
-            if let (true, Some(outgoing)) = (running, held.as_ref()) {
-                stop_page(outgoing);
-            }
-            *held = None;
+        outgoing.filter(|_| running)
+    }
+
+    fn ended(&self) -> ExecutorFailure {
+        if self.dismissed.load(Ordering::Relaxed) {
+            ExecutorFailure::Absent
+        } else {
+            ExecutorFailure::Lost
         }
     }
 
@@ -239,7 +257,7 @@ impl SessionState {
             .executor
             .lock()
             .map_err(|_| ExecutorFailure::Refused(POISONED.to_owned()))?;
-        let outgoing = held.as_ref().ok_or(ExecutorFailure::Lost)?;
+        let outgoing = held.as_ref().ok_or_else(|| self.ended())?;
         outgoing
             .send(Message::Text(message.into()))
             .map_err(|_| ExecutorFailure::Lost)?;
@@ -275,6 +293,9 @@ pub(crate) struct HostState {
 
 impl HostState {
     fn accept(&self, message: &str, outgoing: &Outgoing) {
+        if !self.holds(outgoing) {
+            return;
+        }
         let Some(read) = read_executor_message(message) else {
             return;
         };
@@ -383,6 +404,29 @@ impl HostState {
         }
     }
 
+    fn holds(&self, outgoing: &Outgoing) -> bool {
+        self.connections.lock().is_ok_and(|connections| {
+            connections
+                .iter()
+                .any(|connection| connection.outgoing.same_channel(outgoing))
+        })
+    }
+
+    fn dismiss(&self) {
+        let dismissed = self
+            .connections
+            .lock()
+            .map_or_default(|mut connections| take(&mut *connections));
+        self.publish_leader();
+        if let Some(session) = self.session()
+            && dismissed
+                .iter()
+                .any(|connection| session.serves(&connection.outgoing))
+        {
+            session.dismiss();
+        }
+    }
+
     fn detach(&self, outgoing: &Outgoing) {
         if let Ok(mut connections) = self.connections.lock() {
             connections.retain(|connection| !connection.outgoing.same_channel(outgoing));
@@ -488,6 +532,10 @@ impl ExecutorHost {
         self.state.reload_executor_now();
     }
 
+    pub fn dismiss_executor(&self) {
+        self.state.dismiss();
+    }
+
     #[must_use]
     pub fn has_executor(&self) -> bool {
         self.state.leader.borrow().is_some()
@@ -546,7 +594,12 @@ impl ExecutorSession {
         };
         let leader = announced.ok_or(ExecutorFailure::Lost)?;
         self.state.accept_capabilities(leader.capabilities)?;
-        self.state.capture(leader.outgoing)
+        self.state.capture(leader.outgoing.clone())?;
+        if self.host.state.holds(&leader.outgoing) {
+            Ok(())
+        } else {
+            Err(ExecutorFailure::Absent)
+        }
     }
 
     #[must_use]
@@ -641,7 +694,7 @@ impl ExecutorSession {
             .lock()
             .map_err(|_| ExecutorFailure::Refused(POISONED.to_owned()))?
             .clone()
-            .ok_or(ExecutorFailure::Lost)
+            .ok_or_else(|| self.state.ended())
     }
 }
 
