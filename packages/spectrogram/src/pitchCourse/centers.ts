@@ -71,9 +71,10 @@ export type CentersOptions = {
 
 export const chooseCenters = (options: CentersOptions): number[] => {
   const { whole, needs, sizes, isSung, start } = options;
-  const lowest = Math.floor(whole.low) - spareSemitones;
-  const reach = whole.high - whole.low + 2 * spareSemitones;
-  const cells = Math.ceil(reach / cellSemitones) + 1;
+  const lowest =
+    Math.floor(Math.min(whole.low, start ?? whole.low)) - spareSemitones;
+  const highest = Math.max(whole.high, start ?? whole.high) + spareSemitones;
+  const cells = Math.ceil((highest - lowest) / cellSemitones) + 1;
   const toCenter = (cell: number) => lowest + cell * cellSemitones;
   const toCell = (center: number) =>
     Math.min(
