@@ -157,6 +157,7 @@ const CREATE_RECORDING_TAKE: &str = "
     transpose INTEGER NOT NULL,
     octave INTEGER NOT NULL,
     gainDb REAL NOT NULL,
+    correctionDb REAL NOT NULL DEFAULT 0,
     movedFrames INTEGER NOT NULL DEFAULT 0,
     songReachesMicrophone INTEGER NOT NULL,
     FOREIGN KEY (recordingId) REFERENCES Recording(id) ON DELETE CASCADE

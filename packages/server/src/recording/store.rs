@@ -792,11 +792,10 @@ fn measured_take_id(
 async fn store_take(
     storage: &Arc<Storage>,
     (recording, stored): (Recording, Vec<RecordingPiece>),
-    mut take: FinishedTake<'_>,
+    take: FinishedTake<'_>,
     staged: &mut Vec<StagedBlob>,
 ) -> Result<(), BoxedError> {
     let recording_id = recording.id;
-    let manifest = take.manifest.take();
     let sample_rate = recording
         .audio
         .as_ref()
@@ -837,7 +836,7 @@ async fn store_take(
     let measure_take_id = measured_take_id(
         storage,
         (recording.project_id, recording_id),
-        manifest.as_ref(),
+        take.manifest.as_ref(),
     );
     let assembled = assemble_take(
         storage,
