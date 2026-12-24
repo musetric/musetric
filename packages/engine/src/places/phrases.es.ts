@@ -2,7 +2,7 @@ import { getCommonSeconds, type SongSpan } from './coverage.es.js';
 import { findSteadyLateness, type LaidPhrase } from './lateness.es.js';
 import { leastSungShare, type PitchPair, type StepSpan } from './pitch.es.js';
 
-const leastSteadySeconds = 8;
+const leastSteadyPhrases = 3;
 
 const isSung = (span: StepSpan, pair: PitchPair): boolean => {
   let lead = 0;
@@ -54,11 +54,8 @@ export const listSungPhrases = (
   const takeIds = new Set(taken.map((phrase) => phrase.takeId));
   return [...takeIds].flatMap((takeId) => {
     const own = taken.filter((phrase) => phrase.takeId === takeId);
-    const steps = own.reduce((sum, phrase) => sum + phrase.to - phrase.from, 0);
     const steadySteps =
-      steps * pair.stepSeconds >= leastSteadySeconds
-        ? findSteadyLateness(own, pair)
-        : common;
+      own.length >= leastSteadyPhrases ? findSteadyLateness(own, pair) : common;
     return own.map((phrase) => ({ ...phrase, steadySteps }));
   });
 };
