@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
 import { readHistoryDepth } from './historyEntry.js';
-import { isHeldByGuard } from './leaveGuard.js';
+import { askGuard } from './leaveGuard.js';
 
 type LocationState = {
   shownDepth: number;
@@ -15,10 +15,14 @@ export const onChangeLocation = () => {
 
 const onPopState = () => {
   const step = readHistoryDepth() - useLocationStore.getState().shownDepth;
-  const leave = () => {
-    window.history.go(step);
-  };
-  if (step !== 0 && isHeldByGuard(leave)) {
+  const stay =
+    step === 0
+      ? undefined
+      : askGuard(() => {
+          window.history.go(step);
+        });
+  if (stay) {
+    window.addEventListener('popstate', stay, { once: true });
     window.history.go(-step);
   } else {
     onChangeLocation();

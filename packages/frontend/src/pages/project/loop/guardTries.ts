@@ -8,13 +8,15 @@ export const guardTries = (): (() => void) =>
     const { voiceCalibrationPrompt, setVoiceCalibrationPrompt } =
       useProjectStore.getState();
     if (voiceCalibrationPrompt) {
-      setVoiceCalibrationPrompt(undefined);
-      return true;
+      return () => {
+        setVoiceCalibrationPrompt(undefined);
+      };
     }
     const { loopTries, loopTryPhase } = engine.store.get();
     if (loopTries.length === 0 && loopTryPhase === undefined) {
-      return false;
+      return undefined;
     }
-    void leaveLoop({ kind: 'away', go });
-    return true;
+    return () => {
+      void leaveLoop({ kind: 'away', go });
+    };
   });
