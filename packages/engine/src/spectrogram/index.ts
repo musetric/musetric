@@ -10,11 +10,11 @@ import {
 import { getCanvasSize, subscribeResizeObserver } from '@musetric/utils/dom';
 import { type Store } from '../common/store.js';
 import { isWebKit } from '../common/webKit.js';
+import { getFrequencyRange } from '../frequencyRange.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EnginePosition } from '../player/position.js';
 import { type EngineSeeks } from '../player/seeks.js';
 import {
-  getFrequencyRange,
   getNoteShiftSemitones,
   getTrackProgress,
   isPlaying,
