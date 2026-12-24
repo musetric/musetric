@@ -21,7 +21,9 @@ export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
   const songGainDb = project.audioAnalysis?.sourceGainDb ?? 0;
   const lead = useQuery(endpoints.leadLoudness.get(project.id)).data;
   const take = useEngineStore((state) =>
-    isPlaying(state) || isRecording(state) ? undefined : state.heardTake,
+    isPlaying(state) || isRecording(state) || state.octaveHint?.notice
+      ? undefined
+      : state.heardTake,
   );
   const gainDb = useEngineStore((state) => state.voiceLevel.gainDb);
   const latencySource = useEngineStore((state) => state.latencySource);

@@ -44,6 +44,14 @@ export const isPitchGliding = (
 ): glide is PitchGlide =>
   glide !== undefined && epochMs < glide.startedAt + glide.durationMs;
 
+export const getGlideLeft = (
+  glide: Pick<PitchGlide, 'startedAt' | 'durationMs'>,
+  epochMs: number,
+): number => {
+  const progress = Math.max(0, epochMs - glide.startedAt) / glide.durationMs;
+  return 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, progress));
+};
+
 const addGlide = (
   span: PitchSpan,
   glide: PitchGlide | undefined,
@@ -52,8 +60,7 @@ const addGlide = (
   if (!isPitchGliding(glide, epochMs)) {
     return span;
   }
-  const progress = Math.max(0, epochMs - glide.startedAt) / glide.durationMs;
-  const left = 0.5 + 0.5 * Math.cos(Math.PI * progress);
+  const left = getGlideLeft(glide, epochMs);
   return {
     low: span.low + glide.low * left,
     high: span.high + glide.high * left,
@@ -90,6 +97,7 @@ export type SungPitch = {
   startSeconds: number;
   stepSeconds: number;
   semitones: number[];
+  takeOctave?: number;
 };
 
 export type PitchMoment = {

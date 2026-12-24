@@ -11,6 +11,7 @@ export type ColumnScaleWrite = {
 
 type Written = ColumnScaleWrite & {
   length: number;
+  shownStamp: number;
 };
 
 const isWritten = (
@@ -20,6 +21,7 @@ const isWritten = (
   written !== undefined &&
   written.source === next.source &&
   written.length === next.source.length &&
+  written.shownStamp === next.source.readShownStamp() &&
   written.baseColumn === next.baseColumn &&
   written.columnStep === next.columnStep &&
   written.transposeSemitones === next.transposeSemitones;
@@ -52,7 +54,11 @@ export const createColumnScaleCell = (device: GPUDevice) =>
             isWritten({ ...written, baseColumn: next.baseColumn }, next)
               ? written.baseColumn
               : undefined;
-          written = { ...next, length: next.source.length };
+          written = {
+            ...next,
+            length: next.source.length,
+            shownStamp: next.source.readShownStamp(),
+          };
           for (let index = 0; index < windowCount; index += 1) {
             const column = next.baseColumn + index;
             if (
@@ -64,7 +70,7 @@ export const createColumnScaleCell = (device: GPUDevice) =>
             }
             const shift =
               next.transposeSemitones -
-              next.source.transposeAt(column * next.columnStep);
+              next.source.shownTransposeAt(column * next.columnStep);
             scales[floorMod(column, windowCount)] = 2 ** (shift / 12);
           }
           device.queue.writeBuffer(buffer, 0, scales);

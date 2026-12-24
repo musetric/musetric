@@ -25,6 +25,7 @@ vi.mock('../../../../engine/engine.js', () => ({
       wakeOutput: song.wake,
     },
     microphoneAccess: { closeBox: vi.fn() },
+    voiceOctave: { open: () => vi.fn() },
   },
 }));
 vi.mock('../loopView.js', () => ({ loopView: { follow: vi.fn() } }));
