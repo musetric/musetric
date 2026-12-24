@@ -91,7 +91,7 @@ const frameSchema = z.object({
   frameIndex: z.number(),
   playing: z.boolean(),
   held: z.boolean(),
-  bar: z.number(),
+  bar: z.number().optional(),
   tracks: z.number().optional(),
 });
 
