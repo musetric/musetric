@@ -18,7 +18,7 @@ const findLayout = () => {
         box.top >= spectrogram.top + spectrogram.height - 1,
     );
   const rail = findProgressInput()
-    .closest('.MuiSlider-root')
+    ?.closest('.MuiSlider-root')
     ?.querySelector('.MuiSlider-rail');
   if (!ruler || !rail) {
     throw new Error('The page shows no time ruler or rail of the progress bar');
