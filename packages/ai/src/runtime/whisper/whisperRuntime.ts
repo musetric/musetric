@@ -38,12 +38,12 @@ import {
   spanText,
   type WordChunk,
 } from './whisperSegments.js';
+import { whisperSessions } from './whisperSessions.js';
 import {
   isFirstStep,
   routeFirstStep,
   type StepSession,
 } from './whisperStep.js';
-import { presentOnGpu } from './whisperStepOutputs.js';
 
 const sampleRate = 16000;
 
@@ -110,27 +110,21 @@ export const createWhisperRuntime = async (
       'the whisper generation config',
     ).then(async (response): Promise<unknown> => response.json()),
   ]);
-  const graphs = [
-    { file: 'encoder_model_q4.onnx', outputs: {} },
-    {
-      file: 'decoder_model_merged_fp16.onnx',
-      outputs: { preferredOutputLocation: presentOnGpu(config) },
-    },
-    {
-      file: 'cross_kv_fp16.onnx',
-      outputs: { preferredOutputLocation: 'gpu-buffer' as const },
-    },
-  ];
+  const { device } = await getMusetricWebGpuDevice(whisperDeviceOptions);
+  const sessions = whisperSessions(config, device.adapterInfo);
   const provider = await musetricWebGpuProvider(whisperDeviceOptions);
   const [encoderSession, decoderSession, cross] = await loadModelFilesInTurn(
-    graphs.map((graph) => [fileUrl(graph.file), fileUrl(`${graph.file}_data`)]),
+    sessions.map((session) => [
+      fileUrl(session.file),
+      fileUrl(`${session.file}_data`),
+    ]),
     options.report,
     async (files, index) => {
       const [graph, data] = files;
       return createOrtSession(graph, {
-        ...graphs[index].outputs,
+        ...sessions[index].options,
         executionProviders: [provider],
-        externalData: [{ path: `${graphs[index].file}_data`, data }],
+        externalData: [{ path: `${sessions[index].file}_data`, data }],
       });
     },
   );
@@ -150,7 +144,6 @@ export const createWhisperRuntime = async (
   const internals = transcriber as unknown as WhisperPipelineInternals;
 
   const step: StepSession = internals.model.sessions.decoder_model_merged;
-  const { device } = await getMusetricWebGpuDevice(whisperDeviceOptions);
   const pacer = createGpuPacer(device);
   const encoder = internals.model.sessions.model;
   const runEncoder = encoder.run.bind(encoder);
