@@ -13,6 +13,7 @@ import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
+import { chooseRecording } from '../loop/loopActions.js';
 import { useProjectStore } from '../store.js';
 import {
   getRecordingColumns,
@@ -95,7 +96,9 @@ export const RecordingRow: FC<RecordingRowProps> = (props) => {
       aria-current={recording.active}
       onClick={() => {
         if (!recording.active) {
-          activated.mutate(recording.id);
+          chooseRecording(() => {
+            activated.mutate(recording.id);
+          }, recording.name);
         }
       }}
       sx={(theme) => ({
