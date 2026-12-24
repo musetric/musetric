@@ -47,6 +47,26 @@ describe('the run-up before singing', () => {
     expect(beats).toEqual([-1.5, -1, -0.5, 0, 0.5, 1]);
   });
 
+  it.each([
+    { singAt: 0, expected: [-3.4, -2.4, -1.4, -0.4] },
+    { singAt: 0.5, expected: [-3.4, -2.4, -1.4, -0.4] },
+    { singAt: 0.6, expected: [-2.4, -1.4, -0.4] },
+  ])(
+    'keeps the pace and the beats of a song sung from $singAt s on',
+    (place) => {
+      const { singAt, expected } = place;
+      const { beats } = getRunUp({
+        beats: beatsAt(60, 0.6, 40),
+        singAt,
+        startBefore: singAt,
+        tempoRatio: 1,
+      });
+      expect(beats.map((beat) => Math.round(beat * 1000) / 1000)).toEqual(
+        expected,
+      );
+    },
+  );
+
   it('counts at a pace of its own where no beat is known', () => {
     const { beats } = getRunUp({
       beats: [],
