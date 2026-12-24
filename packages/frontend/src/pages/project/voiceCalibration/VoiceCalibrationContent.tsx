@@ -1,5 +1,5 @@
 import MicIcon from '@mui/icons-material/Mic';
-import { Box, Stack } from '@mui/material';
+import { Box, Stack, useMediaQuery } from '@mui/material';
 import { type api } from '@musetric/api';
 import { resolveAudioInputDevice } from '@musetric/audio/recording';
 import { type FC, useMemo } from 'react';
@@ -95,6 +95,7 @@ export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
   const { t } = useTranslation();
   const state = useStore(calibration.store);
   const { step, listening } = state;
+  const upright = useMediaQuery((theme) => theme.breakpoints.down('sm'));
   const message = useVoiceCalibrationMessage(state);
   const actions = useStepActions(calibration, step, onClose);
   const set = useEngineStore((engineState) => engineState.voiceLevel.set);
@@ -137,7 +138,11 @@ export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
             songGainDb={songGainDb}
           />
           <Box sx={{ flex: 1, minHeight: 0, pt: 1 }}>
-            <SubtitleList subtitle={subtitle} pieces={words} />
+            <SubtitleList
+              key={upright ? 'upright' : 'wide'}
+              subtitle={subtitle}
+              pieces={words}
+            />
           </Box>
         </Stack>
       }

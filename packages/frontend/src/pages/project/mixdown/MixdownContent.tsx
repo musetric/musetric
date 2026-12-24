@@ -17,6 +17,7 @@ import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
+import { lowScreen } from '../../../components/lowScreen.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
@@ -92,7 +93,7 @@ export const MixdownContent: FC<MixdownContentProps> = (props) => {
   );
 
   return (
-    <Stack sx={{ gap: 5 }}>
+    <Stack sx={{ gap: 5, [lowScreen]: { gap: 4 } }}>
       <Stack
         direction='row'
         sx={{ alignItems: 'center', justifyContent: 'space-between' }}
