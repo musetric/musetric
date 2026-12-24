@@ -110,6 +110,7 @@ const seedTakes = async (
     await requestWithAxios(axios, api.recording.insertTake.base, {
       params: { projectId, recordingId },
       data: {
+        takeId: crypto.randomUUID(),
         startFrame: span.startFrame,
         tempo: 1,
         transpose: 0,
