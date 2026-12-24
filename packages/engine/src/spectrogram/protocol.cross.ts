@@ -34,11 +34,16 @@ export type SpectrogramOutboundMethods = {
   followGap: (message: SoundGap) => void;
   updateConfig: (message: { patch: Partial<SpectrogramConfig> }) => void;
   setViewWindow: (message: { window?: SpectrogramViewWindow }) => void;
+  readRecordingPitch: (message: { requestId: number }) => void;
 };
 
 export type SpectrogramInboundMethods = {
   booted: () => void;
   setState: (message: { status: 'pending' | 'error' | 'success' }) => void;
+  recordingPitchRead: (message: {
+    requestId: number;
+    line?: Float32Array<ArrayBuffer>;
+  }) => void;
 };
 
 export const spectrogramChannel = createMessageChannel<
@@ -46,7 +51,11 @@ export const spectrogramChannel = createMessageChannel<
   SpectrogramOutboundMethods
 >({
   inbound: {
-    keys: ['booted', 'setState'],
+    keys: ['booted', 'setState', 'recordingPitchRead'],
+    transfers: {
+      recordingPitchRead: (message) =>
+        message.line ? [message.line.buffer] : [],
+    },
   },
   outbound: {
     keys: [
@@ -61,6 +70,7 @@ export const spectrogramChannel = createMessageChannel<
       'followGap',
       'updateConfig',
       'setViewWindow',
+      'readRecordingPitch',
     ],
     transfers: {
       boot: (message) => [message.dataPort],

@@ -41,8 +41,8 @@ export const LoopTries: FC = () => {
   }
 
   const to = formatLoopTime(range.toFrame / engine.opened.sampleRate);
-  const keeping = leaving === 'keeping';
-  const failed = leaving === 'failed';
+  const keeping = leaving?.phase === 'keeping';
+  const failed = leaving?.phase === 'failed';
   const busy = keeping || phase !== undefined;
   const caption = failed
     ? t('pages.project.loop.insertFailed')

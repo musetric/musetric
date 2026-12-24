@@ -1,6 +1,5 @@
 import {
   getOutputLatencyFrameCount,
-  getRecordingLatencyFrameCount,
   type RecordingLatencySource,
 } from '@musetric/engine';
 import { useTranslation } from 'react-i18next';
@@ -16,11 +15,8 @@ export type TimingStatus = {
 export const useTimingStatus = (): TimingStatus => {
   const { t } = useTranslation();
   const source = useEngineStore((state) => state.latencySource);
-  const outputFrameCount = useEngineStore(getOutputLatencyFrameCount);
-  const latencyFrameCount = useEngineStore(getRecordingLatencyFrameCount);
-  const { sampleRate } = engine.opened;
-  const frameCount = source === 'manual' ? latencyFrameCount : outputFrameCount;
-  const seconds = (frameCount / sampleRate).toFixed(2);
+  const frameCount = useEngineStore(getOutputLatencyFrameCount);
+  const seconds = (frameCount / engine.opened.sampleRate).toFixed(2);
   const texts: Record<RecordingLatencySource, string> = {
     calibrated: t('pages.project.audioSettings.timing.calibrated', { seconds }),
     estimated: t('pages.project.audioSettings.timing.needed'),

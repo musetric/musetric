@@ -16,7 +16,9 @@ import {
   isLoopAvailable,
   leaveLoop,
   pickTry,
+  stepLoop,
 } from '../loop/loopActions.js';
+import { type PieceEdge } from '../piece/pieceModel.js';
 
 const seekSeconds = 5;
 const digitPattern = /^(?:Digit|Numpad)(\d)$/;
@@ -63,7 +65,7 @@ const toggleLoop = (
   subtitle: readonly api.subtitle.Segment[],
 ) => {
   if (state.range) {
-    leaveLoop();
+    void leaveLoop();
   } else if (isLoopAvailable(state)) {
     enterLoop(subtitle);
   }
@@ -153,7 +155,7 @@ const shortcutActions: Partial<Record<string, ShortcutAction>> = {
   Escape: {
     repeats: false,
     run: () => {
-      leaveLoop();
+      void leaveLoop();
     },
   },
 };
@@ -165,6 +167,25 @@ const isIgnored = (event: KeyboardEvent): boolean =>
   event.altKey ||
   isField(event.target) ||
   findTopOverlay() !== undefined;
+
+const stepEdges: Partial<Record<string, PieceEdge>> = {
+  ArrowLeft: 'from',
+  ArrowRight: 'to',
+};
+
+const pressShifted = (
+  event: KeyboardEvent,
+  context: ProjectShortcutContext,
+): boolean => {
+  const edge = stepEdges[event.code];
+  if (!edge || isSlider(event.target) || !engine.store.get().range) {
+    return false;
+  }
+  if (!event.repeat) {
+    stepLoop(context.subtitle, edge);
+  }
+  return true;
+};
 
 export const handleProjectShortcut = (
   event: KeyboardEvent,
@@ -180,7 +201,7 @@ export const handleProjectShortcut = (
     return true;
   }
   if (event.shiftKey) {
-    return false;
+    return pressShifted(event, context);
   }
   const digit = digitPattern.exec(event.code)?.[1];
   if (digit !== undefined) {

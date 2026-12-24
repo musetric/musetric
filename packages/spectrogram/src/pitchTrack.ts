@@ -1,54 +1,46 @@
+import { type SpectrogramSourceInput } from './common/source.js';
 import { type SpectrogramConfig } from './config.cross.js';
 import { defaultSpectrogramConfig } from './defaultConfig.cross.js';
 import { createPitchSettings } from './fundamentalFrequency/settings.es.js';
+import {
+  type PitchFrames,
+  type PitchTrack,
+  type PitchTracker,
+} from './pitchLine.js';
 import {
   createSpectrogramProcessor,
   type SpectrogramProcessor,
 } from './processor.js';
 
 const { sampleRate } = defaultSpectrogramConfig;
+const { hop } = createPitchSettings(sampleRate);
 const defaultColumns = 4096;
 
 const renderUntilComplete = async (
   processor: SpectrogramProcessor,
-  samples: Float32Array,
+  source: SpectrogramSourceInput,
   progress: number,
 ): Promise<void> => {
-  await processor.render({ lead: samples }, progress);
+  await processor.render({ lead: source }, progress);
   while (processor.hasPendingWork()) {
-    await processor.render({ lead: samples }, progress);
+    await processor.render({ lead: source }, progress);
   }
 };
 
-export type PitchTrackOptions = {
+const countSongFrames = (source: SpectrogramSourceInput): number =>
+  source instanceof Float32Array ? source.length : source.songLength;
+
+export type PitchTrackerOptions = {
   device: GPUDevice;
-  samples: Float32Array;
-  firstFrame?: number;
-  frameCount?: number;
   columns?: number;
   windowSize?: number;
   zeroPaddingFactor?: SpectrogramConfig['zeroPaddingFactor'];
 };
 
-export type PitchTrack = {
-  hopSeconds: number;
-  firstFrame: number;
-  values: Float32Array;
-  confidence: Float32Array;
-};
-
-export const trackPitch = async (
-  options: PitchTrackOptions,
-): Promise<PitchTrack> => {
-  const { device, samples } = options;
-  const { hop } = createPitchSettings(sampleRate);
-  const firstFrame = options.firstFrame ?? 0;
-  const frameCount =
-    options.frameCount ?? Math.floor(samples.length / hop) - firstFrame;
-  const columns = options.columns ?? defaultColumns;
-  const windowSize = options.windowSize ?? defaultSpectrogramConfig.windowSize;
-  const values = new Float32Array(Math.max(0, frameCount));
-  const confidence = new Float32Array(values.length);
+export const createPitchTracker = (
+  options: PitchTrackerOptions,
+): PitchTracker => {
+  const { device, columns = defaultColumns } = options;
   const processor = createSpectrogramProcessor({
     device,
     config: {
@@ -57,7 +49,7 @@ export const trackPitch = async (
       viewSize: { width: columns, height: 8 },
       visibleTime: (hop * (columns - 1)) / sampleRate,
       playheadRatio: 0,
-      windowSize,
+      windowSize: options.windowSize ?? defaultSpectrogramConfig.windowSize,
       zeroPaddingFactor:
         options.zeroPaddingFactor ?? defaultSpectrogramConfig.zeroPaddingFactor,
       lanes: {
@@ -76,25 +68,55 @@ export const trackPitch = async (
       },
     },
   });
-  try {
-    for (let offset = 0; offset < values.length; offset += columns) {
-      const baseColumn = firstFrame + offset;
-      const progress = (baseColumn * hop) / samples.length;
-      await renderUntilComplete(processor, samples, progress);
-      const frames = await processor.readFundamentalFrames(
-        'lead',
-        baseColumn,
-        columns,
-      );
-      if (!frames) {
-        throw new Error('the fundamental frames were not rendered');
+
+  return {
+    track: async (source, frames) => {
+      const { firstFrame } = frames;
+      const values = new Float32Array(Math.max(0, frames.frameCount));
+      const confidence = new Float32Array(values.length);
+      const songFrameCount = countSongFrames(source);
+      for (let offset = 0; offset < values.length; offset += columns) {
+        const baseColumn = firstFrame + offset;
+        await renderUntilComplete(
+          processor,
+          source,
+          (baseColumn * hop) / songFrameCount,
+        );
+        const read = await processor.readFundamentalFrames(
+          'lead',
+          baseColumn,
+          columns,
+        );
+        if (!read) {
+          throw new Error('the fundamental frames were not rendered');
+        }
+        const count = Math.min(columns, values.length - offset);
+        values.set(read.values.subarray(0, count), offset);
+        confidence.set(read.confidence.subarray(0, count), offset);
       }
-      const count = Math.min(columns, values.length - offset);
-      values.set(frames.values.subarray(0, count), offset);
-      confidence.set(frames.confidence.subarray(0, count), offset);
-    }
+      return { hopSeconds: hop / sampleRate, firstFrame, values, confidence };
+    },
+    dispose: processor.dispose,
+  };
+};
+
+export type PitchTrackOptions = PitchTrackerOptions &
+  Partial<PitchFrames> & {
+    samples: Float32Array;
+  };
+
+export const trackPitch = async (
+  options: PitchTrackOptions,
+): Promise<PitchTrack> => {
+  const { samples, firstFrame = 0 } = options;
+  const tracker = createPitchTracker(options);
+  try {
+    return await tracker.track(samples, {
+      firstFrame,
+      frameCount:
+        options.frameCount ?? Math.floor(samples.length / hop) - firstFrame,
+    });
   } finally {
-    processor.dispose();
+    tracker.dispose();
   }
-  return { hopSeconds: hop / sampleRate, firstFrame, values, confidence };
 };

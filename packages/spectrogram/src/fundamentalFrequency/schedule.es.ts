@@ -144,20 +144,15 @@ const observationRange = (
   settings: PitchSettings,
   input: PitchScheduleInput,
 ): PitchFrameRange => {
-  const { historyFrames, lookaheadFrames, hop, support } = settings;
-  const { smoothBackFrames, smoothAheadFrames } = settings;
-  const { repairBackFrames, repairAheadFrames } = settings;
-  const first = Math.max(
-    0,
-    input.visibleFirst - smoothBackFrames - repairBackFrames - historyFrames,
-  );
+  const { hop, support, reachBackFrames, reachAheadFrames } = settings;
+  const first = Math.max(0, input.visibleFirst - reachBackFrames);
   const recorded = input.truncated
     ? Math.floor((input.availableSamples + support - 1) / hop)
     : input.trackFrames - 1;
   const last = Math.min(
     input.trackFrames - 1,
     recorded,
-    input.visibleLast + smoothAheadFrames + repairAheadFrames + lookaheadFrames,
+    input.visibleLast + reachAheadFrames,
   );
   return { first, count: last - first + 1 };
 };

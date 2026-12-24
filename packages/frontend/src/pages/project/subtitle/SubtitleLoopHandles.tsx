@@ -4,7 +4,8 @@ import { isLoopFixed } from '@musetric/engine';
 import { type FC, useLayoutEffect, useMemo, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { type LoopEdge, type SubtitleWordRef } from '../loop/loopRange.js';
+import { type SubtitleWordRef } from '../loop/loopRange.js';
+import { type PieceEdge } from '../piece/pieceModel.js';
 import { getSubtitleLoopEdges, wordInset } from './subtitleLoopBands.js';
 import { findSubtitleWordElement } from './subtitleWordHit.js';
 
@@ -14,7 +15,7 @@ const hitWidth = 40;
 const hitOverhang = 20;
 
 type SubtitleLoopHandleProps = {
-  edge: LoopEdge;
+  edge: PieceEdge;
   word: SubtitleWordRef;
 };
 

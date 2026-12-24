@@ -25,7 +25,7 @@ export const LoopButton: FC = () => {
 
   return (
     <>
-      <Tooltip title={label} disableInteractive>
+      <Tooltip title={label}>
         <Box ref={setAnchorEl}>
           <IconButton
             size='small'
@@ -34,7 +34,7 @@ export const LoopButton: FC = () => {
             aria-label={label}
             onClick={() => {
               if (looping) {
-                leaveLoop();
+                void leaveLoop();
               } else {
                 enterLoop(subtitleQuery.data ?? []);
               }
