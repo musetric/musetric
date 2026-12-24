@@ -1,6 +1,5 @@
-use musetric_db::RecordingPiece;
+use musetric_db::{RecordingPiece, RecordingTake};
 
-const TEMPO_TOLERANCE: f64 = 1e-9;
 const TOUCH_TOLERANCE_FRAMES: f64 = 1.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -12,19 +11,16 @@ pub(crate) struct SourceRange {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PlannedPiece {
+    pub(crate) take: RecordingTake,
     pub(crate) sources: Vec<SourceRange>,
     pub(crate) song_start_frame: i64,
     pub(crate) frame_count: i64,
-    pub(crate) tempo: f64,
-    pub(crate) transpose: i64,
-    pub(crate) octave: i64,
-    pub(crate) gain_db: f64,
-    pub(crate) song_reaches_microphone: bool,
 }
 
 impl PlannedPiece {
     fn whole(piece: &RecordingPiece) -> Self {
         Self {
+            take: piece.take.clone(),
             sources: vec![SourceRange {
                 blob_id: piece.blob_id.clone(),
                 start_frame: 0,
@@ -32,11 +28,6 @@ impl PlannedPiece {
             }],
             song_start_frame: piece.song_start_frame,
             frame_count: piece.frame_count,
-            tempo: piece.tempo,
-            transpose: piece.transpose,
-            octave: piece.octave,
-            gain_db: piece.gain_db,
-            song_reaches_microphone: piece.song_reaches_microphone,
         }
     }
 
@@ -57,18 +48,14 @@ impl PlannedPiece {
             source_start += source.frame_count;
         }
         Self {
+            take: self.take.clone(),
             sources,
             song_start_frame: round_frame(song_frame(
                 self.song_start_frame,
                 start_frame,
-                self.tempo,
+                self.take.tempo,
             )),
             frame_count,
-            tempo: self.tempo,
-            transpose: self.transpose,
-            octave: self.octave,
-            gain_db: self.gain_db,
-            song_reaches_microphone: self.song_reaches_microphone,
         }
     }
 
@@ -90,11 +77,11 @@ impl PlannedPiece {
     }
 
     fn song_start(&self) -> f64 {
-        song_frame(self.song_start_frame, 0, self.tempo)
+        song_frame(self.song_start_frame, 0, self.take.tempo)
     }
 
     fn song_end(&self) -> f64 {
-        song_frame(self.song_start_frame, self.frame_count, self.tempo)
+        song_frame(self.song_start_frame, self.frame_count, self.take.tempo)
     }
 
     #[expect(
@@ -102,7 +89,7 @@ impl PlannedPiece {
         reason = "frame positions stay far below 2^53"
     )]
     fn recorded_frame(&self, song_frame_position: f64) -> i64 {
-        let offset = (song_frame_position - self.song_start_frame as f64) / self.tempo;
+        let offset = (song_frame_position - self.song_start_frame as f64) / self.take.tempo;
         round_frame(offset).clamp(0, self.frame_count)
     }
 }
@@ -147,16 +134,8 @@ fn cut_under(pieces: Vec<PlannedPiece>, top: &PlannedPiece) -> Vec<PlannedPiece>
         .collect()
 }
 
-#[expect(
-    clippy::float_cmp,
-    reason = "a gain is copied from the start of a take, so the pieces of one gain hold the same number"
-)]
 fn touches(previous: &PlannedPiece, next: &PlannedPiece) -> bool {
-    (previous.tempo - next.tempo).abs() < TEMPO_TOLERANCE
-        && previous.transpose == next.transpose
-        && previous.octave == next.octave
-        && previous.gain_db == next.gain_db
-        && previous.song_reaches_microphone == next.song_reaches_microphone
+    previous.take.id == next.take.id
         && (previous.song_end() - next.song_start()).abs() < TOUCH_TOLERANCE_FRAMES
 }
 
@@ -187,20 +166,28 @@ pub(crate) fn lay_pieces(in_order: &[RecordingPiece]) -> Vec<PlannedPiece> {
 
 #[cfg(test)]
 mod tests {
-    use musetric_db::RecordingPiece;
+    use musetric_db::{RecordingPiece, RecordingTake};
 
     use super::{PlannedPiece, SourceRange, lay_pieces};
 
-    fn piece(blob_id: &str, song_start_frame: i64, frame_count: i64, tempo: f64) -> RecordingPiece {
-        RecordingPiece {
-            blob_id: blob_id.to_owned(),
-            song_start_frame,
-            frame_count,
+    fn take_at(tempo: f64) -> RecordingTake {
+        RecordingTake {
+            id: format!("take at {tempo}"),
             tempo,
             transpose: 0,
             octave: 0,
             gain_db: 0.0,
+            correction_db: 0.0,
             song_reaches_microphone: false,
+        }
+    }
+
+    fn piece(blob_id: &str, song_start_frame: i64, frame_count: i64, tempo: f64) -> RecordingPiece {
+        RecordingPiece {
+            take: take_at(tempo),
+            blob_id: blob_id.to_owned(),
+            song_start_frame,
+            frame_count,
         }
     }
 
@@ -213,52 +200,26 @@ mod tests {
     }
 
     #[test]
-    fn splits_an_earlier_piece_where_the_key_changes() {
-        let mut transposed = piece("b", 10, 30, 1.0);
-        transposed.transpose = 12;
+    fn keeps_the_pieces_of_two_takes_sung_alike_apart() {
+        let other = |blob_id: &str, start| {
+            let mut sung = piece(blob_id, start, 30, 1.0);
+            sung.take.id = "another take".to_owned();
+            sung
+        };
 
-        let merged = lay_pieces(&[piece("a", 0, 60, 1.0), transposed]);
-
-        assert_eq!(
-            merged.iter().map(|plan| plan.transpose).collect::<Vec<_>>(),
-            [0, 12, 0]
-        );
-        assert_eq!(
-            merged
-                .iter()
-                .map(|plan| plan.frame_count)
-                .collect::<Vec<_>>(),
-            [10, 30, 20]
-        );
-    }
-
-    #[test]
-    fn keeps_a_take_on_the_speaker_apart_from_one_in_headphones_that_it_meets() {
-        let in_headphones = piece("a", 0, 30, 1.0);
-        let mut on_the_speaker = piece("b", 30, 30, 1.0);
-        on_the_speaker.song_reaches_microphone = true;
-
-        let merged = lay_pieces(&[in_headphones, on_the_speaker]);
+        let merged = lay_pieces(&[piece("a", 0, 60, 1.0), other("b", 10), other("c", 60)]);
 
         assert_eq!(
             merged
                 .iter()
-                .map(|plan| (plan.song_reaches_microphone, plan.frame_count))
+                .map(|plan| (plan.take.id.as_str(), plan.frame_count))
                 .collect::<Vec<_>>(),
-            [(false, 30), (true, 30)]
-        );
-    }
-
-    #[test]
-    fn splits_an_earlier_piece_where_the_octave_changes() {
-        let mut lower = piece("b", 10, 30, 1.0);
-        lower.octave = -1;
-
-        let merged = lay_pieces(&[piece("a", 0, 60, 1.0), lower]);
-
-        assert_eq!(
-            merged.iter().map(|plan| plan.octave).collect::<Vec<_>>(),
-            [0, -1, 0]
+            [
+                ("take at 1", 10),
+                ("another take", 30),
+                ("take at 1", 20),
+                ("another take", 30)
+            ]
         );
     }
 
@@ -270,34 +231,22 @@ mod tests {
             merged,
             [
                 PlannedPiece {
+                    take: take_at(1.0),
                     sources: vec![source("a", 0, 10)],
                     song_start_frame: 0,
                     frame_count: 10,
-                    tempo: 1.0,
-                    transpose: 0,
-                    octave: 0,
-                    gain_db: 0.0,
-                    song_reaches_microphone: false,
                 },
                 PlannedPiece {
+                    take: take_at(0.5),
                     sources: vec![source("b", 0, 60)],
                     song_start_frame: 10,
                     frame_count: 60,
-                    tempo: 0.5,
-                    transpose: 0,
-                    octave: 0,
-                    gain_db: 0.0,
-                    song_reaches_microphone: false,
                 },
                 PlannedPiece {
+                    take: take_at(1.0),
                     sources: vec![source("a", 40, 20)],
                     song_start_frame: 40,
                     frame_count: 20,
-                    tempo: 1.0,
-                    transpose: 0,
-                    octave: 0,
-                    gain_db: 0.0,
-                    song_reaches_microphone: false,
                 },
             ]
         );
@@ -323,24 +272,16 @@ mod tests {
             merged,
             [
                 PlannedPiece {
+                    take: take_at(1.0),
                     sources: vec![source("b", 0, 40)],
                     song_start_frame: 0,
                     frame_count: 40,
-                    tempo: 1.0,
-                    transpose: 0,
-                    octave: 0,
-                    gain_db: 0.0,
-                    song_reaches_microphone: false,
                 },
                 PlannedPiece {
+                    take: take_at(0.5),
                     sources: vec![source("c", 0, 10)],
                     song_start_frame: 50,
                     frame_count: 10,
-                    tempo: 0.5,
-                    transpose: 0,
-                    octave: 0,
-                    gain_db: 0.0,
-                    song_reaches_microphone: false,
                 },
             ]
         );
@@ -357,6 +298,7 @@ mod tests {
         assert_eq!(
             merged,
             [PlannedPiece {
+                take: take_at(1.0),
                 sources: vec![
                     source("a", 0, 10),
                     source("b", 0, 10),
@@ -366,11 +308,6 @@ mod tests {
                 ],
                 song_start_frame: 0,
                 frame_count: 100,
-                tempo: 1.0,
-                transpose: 0,
-                octave: 0,
-                gain_db: 0.0,
-                song_reaches_microphone: false,
             }]
         );
     }
@@ -384,14 +321,10 @@ mod tests {
         assert_eq!(
             take,
             [PlannedPiece {
+                take: take_at(0.5),
                 sources: vec![source("a", 0, 50)],
                 song_start_frame: 30,
                 frame_count: 50,
-                tempo: 0.5,
-                transpose: 0,
-                octave: 0,
-                gain_db: 0.0,
-                song_reaches_microphone: false,
             }]
         );
         assert_eq!(take[0].reused_blob(&runs), Some("a"));
@@ -418,14 +351,10 @@ mod tests {
         assert_eq!(
             take,
             [PlannedPiece {
+                take: take_at(1.0),
                 sources: vec![source("a", 0, 40), source("b", 0, 30), source("a", 70, 30)],
                 song_start_frame: 0,
                 frame_count: 100,
-                tempo: 1.0,
-                transpose: 0,
-                octave: 0,
-                gain_db: 0.0,
-                song_reaches_microphone: false,
             }]
         );
     }
@@ -439,14 +368,10 @@ mod tests {
         assert_eq!(
             take,
             [PlannedPiece {
+                take: take_at(1.0),
                 sources: vec![source("b", 0, 20), source("a", 20, 40)],
                 song_start_frame: 10,
                 frame_count: 60,
-                tempo: 1.0,
-                transpose: 0,
-                octave: 0,
-                gain_db: 0.0,
-                song_reaches_microphone: false,
             }]
         );
     }
@@ -464,14 +389,10 @@ mod tests {
         assert_eq!(
             take,
             [PlannedPiece {
+                take: take_at(1.0),
                 sources: vec![source("a", 0, 20), source("c", 0, 20), source("b", 10, 30)],
                 song_start_frame: 0,
                 frame_count: 70,
-                tempo: 1.0,
-                transpose: 0,
-                octave: 0,
-                gain_db: 0.0,
-                song_reaches_microphone: false,
             }]
         );
     }
@@ -485,6 +406,7 @@ mod tests {
         assert_eq!(
             take,
             [PlannedPiece {
+                take: take_at(0.5),
                 sources: vec![
                     source("a", 0, 80),
                     source("b", 0, 20),
@@ -492,11 +414,6 @@ mod tests {
                 ],
                 song_start_frame: 0,
                 frame_count: 200,
-                tempo: 0.5,
-                transpose: 0,
-                octave: 0,
-                gain_db: 0.0,
-                song_reaches_microphone: false,
             }]
         );
     }

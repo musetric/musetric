@@ -35,23 +35,37 @@ const listSungSteps = (span: StepSpan, pair: PitchPair): number[] => {
   return steps;
 };
 
+const measureMoved = (
+  steps: readonly number[],
+  move: number,
+  pair: PitchPair,
+): number => {
+  const sum = steps.reduce((total, step) => {
+    const cents = readDifference(pair, step, move);
+    return (
+      total +
+      (cents === undefined
+        ? unitCents
+        : Math.min(steadyFarCents, Math.abs(cents)))
+    );
+  }, 0);
+  return sum / steps.length;
+};
+
 export const findSteadyLateness = (
   phrases: readonly StepSpan[],
   pair: PitchPair,
 ): number => {
-  const steps = phrases.flatMap((phrase) => listSungSteps(phrase, pair));
+  const sung = phrases
+    .map((phrase) => listSungSteps(phrase, pair))
+    .filter((steps) => steps.length > 0);
   let least = Infinity;
   let found = 0;
   for (const move of listMoves(steadyReachSeconds, pair.stepSeconds)) {
-    const sum = steps.reduce((total, step) => {
-      const cents = readDifference(pair, step, move);
-      return (
-        total +
-        (cents === undefined
-          ? unitCents
-          : Math.min(steadyFarCents, Math.abs(cents)))
-      );
-    }, 0);
+    const sum = sung.reduce(
+      (total, steps) => total + measureMoved(steps, move, pair),
+      0,
+    );
     if (sum < least * steadyGain) {
       least = sum;
       found = move;

@@ -3,7 +3,7 @@ import { type FC, type PropsWithChildren } from 'react';
 
 export type CalibrationWindowProps = PropsWithChildren<{
   open: boolean;
-  onClose: () => void;
+  onClose?: () => void;
 }>;
 
 export const CalibrationWindow: FC<CalibrationWindowProps> = (props) => {

@@ -28,7 +28,7 @@ const EVENT_CAPACITY: usize = 64;
 const ATTACH_LIMIT: u32 = 5;
 const QUEUE_ORDER: [ProcessingStep; 6] = [
     ProcessingStep::Transcription,
-    ProcessingStep::VoiceRange,
+    ProcessingStep::LeadPitch,
     ProcessingStep::Rhythm,
     ProcessingStep::Key,
     ProcessingStep::Chords,

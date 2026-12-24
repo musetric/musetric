@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use axum::{
     Router,
@@ -15,11 +15,7 @@ use musetric_media::{
 };
 use serde::Deserialize;
 use serde_json::json;
-use tokio::{
-    fs::remove_file,
-    spawn,
-    time::{Instant, sleep},
-};
+use tokio::{fs::remove_file, spawn};
 
 use crate::{
     analysis::read_gains,
@@ -28,7 +24,7 @@ use crate::{
     failure::{Failure, finish, invalid_number},
     form::{Field, Form, UploadTarget, read_form},
     mixdown::{MixdownFile, MixdownState, Removal},
-    realtime::begin_edit,
+    realtime::begin_settled_edit,
     recording::{Sounding, read_sounding},
     routes::{
         RouteState,
@@ -42,8 +38,6 @@ const VOLUMES_FIELD: &str = "volumes";
 const PLAYBACK_FIELD: &str = "playback";
 const LABEL_FIELD: &str = "label";
 const PROJECT_ID: &str = "projectId";
-const TAKE_WAIT: Duration = Duration::from_secs(10);
-const TAKE_POLL: Duration = Duration::from_millis(100);
 const BUSY: &str = "A take is being recorded or saved in this project";
 const INVALID_BODY: &str = "body Invalid mixdown request";
 const KILOBIT: u32 = 1000;
@@ -296,15 +290,8 @@ async fn read_settled_sounding(
     state: &RouteState,
     project_id: i64,
 ) -> Result<Option<Sounding>, Failure> {
-    let waited = Instant::now();
-    let editor = loop {
-        if let Some(editor) = begin_edit(&state.rooms, &state.storage, project_id).await {
-            break editor;
-        }
-        if waited.elapsed() >= TAKE_WAIT {
-            return Err(Failure::Conflict(BUSY.to_owned()));
-        }
-        sleep(TAKE_POLL).await;
+    let Some(editor) = begin_settled_edit(&state.rooms, &state.storage, project_id).await else {
+        return Err(Failure::Conflict(BUSY.to_owned()));
     };
     let sounding = read_active_sounding(state, project_id).await;
     state.rooms.end_session(project_id, editor);
@@ -335,10 +322,10 @@ fn plan_takes(state: &RouteState, sounding: &Sounding) -> Result<Vec<MixdownTake
                 sample_rate,
                 song_start_frame: usize::try_from(piece.song_start_frame)
                     .map_err(Failure::failed)?,
-                tempo: piece.tempo,
-                transpose: i32::try_from(piece.transpose).map_err(Failure::failed)?,
-                octave: i32::try_from(piece.octave).map_err(Failure::failed)?,
-                gain_db: piece.gain_db,
+                tempo: piece.take.tempo,
+                transpose: i32::try_from(piece.take.transpose).map_err(Failure::failed)?,
+                octave: i32::try_from(piece.take.octave).map_err(Failure::failed)?,
+                gain_db: piece.take.gain_db,
             })
         })
         .collect()

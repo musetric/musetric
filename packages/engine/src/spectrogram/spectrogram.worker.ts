@@ -31,6 +31,7 @@ port.bindBoot(async (message) => {
     port,
     dataPort: spectrogramDataChannel.inbound(message.dataPort),
     playhead: createPlayhead(message.sampleRate),
+    sampleRate: message.sampleRate,
     profiling,
     keepAwake: message.keepAwake,
     onRendered: renderHook?.notify,

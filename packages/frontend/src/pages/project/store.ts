@@ -1,7 +1,12 @@
-import { type CalibrationErrorCode, type EngineRange } from '@musetric/engine';
+import {
+  type CalibrationErrorCode,
+  type EngineRange,
+  type Place,
+} from '@musetric/engine';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { type PickerSide } from './pickerPlacement.js';
+import { type PlacesChange } from './places/comparePlaces.js';
 
 export type DetailsView = 'text' | 'tracks';
 
@@ -12,17 +17,28 @@ export type CalibrationOutputChange = Extract<
   'outputChanged' | 'outputLagGrew'
 >;
 
+export type LoopPress = {
+  time: number;
+};
+
+export type LoopNext =
+  | { kind: 'loop'; range: EngineRange }
+  | { kind: 'recording'; name?: string; go: () => void }
+  | { kind: 'away'; go: () => void };
+
 export type LoopLeaving = {
   phase: 'asked' | 'keeping' | 'failed';
-  next?: EngineRange;
+  next?: LoopNext;
 };
 
 export type ProjectState = {
+  visitedProjectId?: number;
   detailsView?: DetailsView;
   spectrogramOpen: boolean;
   chordsOpen: boolean;
   audioSettingsOpen: boolean;
   mixdownOpen: boolean;
+  spectrogramSettingsOpen: boolean;
   calibrationPrompt?: CalibrationPrompt;
   calibrationOutputChange?: CalibrationOutputChange;
   pickerSide: PickerSide;
@@ -33,7 +49,11 @@ export type ProjectState = {
   deletingRecordingId?: number;
   renamingRecordingId?: number;
   creatingRecordingId?: number;
+  loopPress?: LoopPress;
   loopLeaving?: LoopLeaving;
+  openedPlace?: Place;
+  loopedPlace?: Place;
+  placesChange?: PlacesChange;
   takeEndedInBackground: boolean;
   takeWaiting: boolean;
 };
@@ -44,6 +64,7 @@ const initialState: ProjectState = {
   chordsOpen: false,
   audioSettingsOpen: false,
   mixdownOpen: false,
+  spectrogramSettingsOpen: false,
   pickerSide: 'top',
   takeEndedInBackground: false,
   takeWaiting: false,
@@ -55,6 +76,7 @@ export type ProjectActions = {
   setChordsOpen: (value: boolean) => void;
   setAudioSettingsOpen: (value: boolean) => void;
   setMixdownOpen: (value: boolean) => void;
+  setSpectrogramSettingsOpen: (value: boolean) => void;
   setCalibrationPrompt: (value: CalibrationPrompt | undefined) => void;
   setCalibrationOutputChange: (
     value: CalibrationOutputChange | undefined,
@@ -75,7 +97,11 @@ export type ProjectActions = {
   setDeletingRecordingId: (recordingId: number | undefined) => void;
   setRenamingRecordingId: (recordingId: number | undefined) => void;
   setCreatingRecordingId: (recordingId: number | undefined) => void;
+  setLoopPress: (value: LoopPress | undefined) => void;
   setLoopLeaving: (value: LoopLeaving | undefined) => void;
+  setOpenedPlace: (value: Place | undefined) => void;
+  setLoopedPlace: (value: Place | undefined) => void;
+  setPlacesChange: (value: PlacesChange | undefined) => void;
   setTakeEndedInBackground: (value: boolean) => void;
   setTakeWaiting: (value: boolean) => void;
 };
@@ -90,6 +116,8 @@ export const useProjectStore = create<State>()(
     setChordsOpen: (chordsOpen) => set({ chordsOpen }),
     setAudioSettingsOpen: (audioSettingsOpen) => set({ audioSettingsOpen }),
     setMixdownOpen: (mixdownOpen) => set({ mixdownOpen }),
+    setSpectrogramSettingsOpen: (spectrogramSettingsOpen) =>
+      set({ spectrogramSettingsOpen }),
     setCalibrationPrompt: (calibrationPrompt) => set({ calibrationPrompt }),
     setCalibrationOutputChange: (calibrationOutputChange) =>
       set({ calibrationOutputChange }),
@@ -123,7 +151,11 @@ export const useProjectStore = create<State>()(
         renamingRecordingId: creatingRecordingId,
         creatingRecordingId,
       }),
+    setLoopPress: (loopPress) => set({ loopPress }),
     setLoopLeaving: (loopLeaving) => set({ loopLeaving }),
+    setOpenedPlace: (openedPlace) => set({ openedPlace }),
+    setLoopedPlace: (loopedPlace) => set({ loopedPlace }),
+    setPlacesChange: (placesChange) => set({ placesChange }),
     setTakeEndedInBackground: (takeEndedInBackground) =>
       set({ takeEndedInBackground }),
     setTakeWaiting: (takeWaiting) => set({ takeWaiting }),

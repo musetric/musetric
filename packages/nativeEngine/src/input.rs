@@ -29,6 +29,13 @@ const ROUND_TRIP_MARGIN_FRAMES: f64 = 7_200.0;
 const INPUT_LATENCY_FRAMES: f64 = 960.0;
 const OUTRUN_TIME: Duration = Duration::from_millis(500);
 const FRAMES_PER_NANO: f64 = SAMPLE_RATE as f64 / 1e9;
+const UNTIMED_INPUTS: [(&str, UntimedInput); 1] = [(
+    "MT2111",
+    UntimedInput {
+        age_frames: 120.0,
+        cushion_bursts: 2,
+    },
+)];
 const POISONED: &str = "the native engine's state is poisoned";
 const CLOSED: &str = "the microphone was closed while it opened";
 const OUTRUN: &str = "the output became slower than the round trip of the take";
@@ -62,6 +69,12 @@ pub trait Input: Sized {
     fn overruns(&self) -> i32;
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct UntimedInput {
+    pub(crate) age_frames: f64,
+    pub(crate) cushion_bursts: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Phone {
     pub model: String,
@@ -80,6 +93,14 @@ impl Phone {
     pub(crate) fn curve_of(&self, granted: &GrantedInput) -> Option<MicrophoneCurve> {
         self.built_in(granted)
             .then(|| MicrophoneCurve::new(&self.model))
+    }
+
+    pub(crate) fn untimed_input_of(&self, granted: &GrantedInput) -> Option<UntimedInput> {
+        let model = self.processed_as(granted)?;
+        UNTIMED_INPUTS
+            .iter()
+            .find(|(prefix, _)| model.starts_with(prefix))
+            .map(|(_, known)| *known)
     }
 }
 

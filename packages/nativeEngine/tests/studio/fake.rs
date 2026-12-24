@@ -49,6 +49,7 @@ pub(crate) const MICROPHONE: u64 = 1;
 pub(crate) const BURST: i64 = 96;
 const BURST_TIME: Duration = Duration::from_micros(BURST.unsigned_abs() * 1_000 / 48);
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
+pub(crate) const UNTOLD: i32 = 48;
 const INPUT_LAG: i64 = 576;
 pub(crate) const MARGIN: i64 = 7_200;
 const FIRST_FRAME: i64 = 1_000_000_000;
@@ -529,6 +530,7 @@ impl<const N: usize> Output for Speaker<N> {
                 burst_frames: BURST as i32,
                 buffer_frames: BURST as i32,
                 capacity_frames: BURST as i32,
+                untold_frames: UNTOLD,
                 processed: false,
             },
             origin,

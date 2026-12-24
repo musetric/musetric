@@ -5,6 +5,8 @@ export type PieceSpan = {
 
 export type PieceEdge = keyof PieceSpan;
 
+export type PieceSize = 'full' | 'lane';
+
 export type PieceStep = {
   label: string;
   onStep?: () => void;

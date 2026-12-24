@@ -3,6 +3,7 @@ import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import SwapVertRoundedIcon from '@mui/icons-material/SwapVertRounded';
 import {
   Box,
+  Divider,
   IconButton,
   ListItemIcon,
   ListItemText,
@@ -11,26 +12,43 @@ import {
   ToggleButton,
   Tooltip,
 } from '@mui/material';
+import { getSpectrumPart, type SpectrumPart } from '@musetric/engine';
 import { type SpectrogramExpandedLane } from '@musetric/spectrogram';
-import { type FC, useState } from 'react';
+import { type FC, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { SpectrumLanesIcon } from '../../../icons/SpectrumLanesIcon.js';
+import { SpectrumPartIcon } from '../../../icons/SpectrumPartIcon.js';
 import { useKeepFromGestures } from '../recording/useKeepFromGestures.js';
 import { pictureLabelHeight } from '../visualization/pictureLabel.js';
 
 const expandedLanes: SpectrogramExpandedLane[] = ['lead', 'recording', 'none'];
+const parts: SpectrumPart[] = ['whole', 'low', 'high'];
+
+type Choice = {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  checked: boolean;
+  choose: () => void;
+};
 
 export const SpectrumLanes: FC = () => {
   const { t } = useTranslation();
   const keepFromGestures = useKeepFromGestures();
   const expandedLane = useEngineStore((state) => state.expandedSpectrumLane);
+  const shownPart = useEngineStore(getSpectrumPart);
   const [anchorEl, setAnchorEl] = useState<HTMLElement>();
   const labels: Record<SpectrogramExpandedLane, string> = {
     lead: t('pages.project.spectrum.lanes.lead'),
     recording: t('pages.project.spectrum.lanes.recording'),
     none: t('pages.project.spectrum.lanes.both'),
+  };
+  const partLabels: Record<SpectrumPart, string> = {
+    whole: t('pages.project.spectrum.parts.whole'),
+    low: t('pages.project.spectrum.parts.low'),
+    high: t('pages.project.spectrum.parts.high'),
   };
   const title = t('pages.project.spectrum.lanes.title', {
     lanes: labels[expandedLane],
@@ -40,6 +58,25 @@ export const SpectrumLanes: FC = () => {
     otherLane === 'lead'
       ? t('pages.project.spectrum.lanes.showLead')
       : t('pages.project.spectrum.lanes.showRecording');
+
+  const renderChoice = (choice: Choice) => (
+    <MenuItem
+      key={choice.key}
+      role='menuitemradio'
+      aria-checked={choice.checked}
+      selected={choice.checked}
+      onClick={() => {
+        setAnchorEl(undefined);
+        choice.choose();
+      }}
+    >
+      <ListItemIcon>{choice.icon}</ListItemIcon>
+      <ListItemText primary={choice.label} />
+      {choice.checked && (
+        <CheckRoundedIcon fontSize='small' color='primary' sx={{ ml: 2 }} />
+      )}
+    </MenuItem>
+  );
 
   return (
     <>
@@ -129,30 +166,29 @@ export const SpectrumLanes: FC = () => {
           setAnchorEl(undefined);
         }}
       >
-        {expandedLanes.map((lane) => (
-          <MenuItem
-            key={lane}
-            role='menuitemradio'
-            aria-checked={lane === expandedLane}
-            selected={lane === expandedLane}
-            onClick={() => {
-              setAnchorEl(undefined);
+        {expandedLanes.map((lane) =>
+          renderChoice({
+            key: lane,
+            label: labels[lane],
+            icon: <SpectrumLanesIcon expandedLane={lane} fontSize='small' />,
+            checked: lane === expandedLane,
+            choose: () => {
               engine.view.setExpandedSpectrumLane(lane);
-            }}
-          >
-            <ListItemIcon>
-              <SpectrumLanesIcon expandedLane={lane} fontSize='small' />
-            </ListItemIcon>
-            <ListItemText primary={labels[lane]} />
-            {lane === expandedLane && (
-              <CheckRoundedIcon
-                fontSize='small'
-                color='primary'
-                sx={{ ml: 2 }}
-              />
-            )}
-          </MenuItem>
-        ))}
+            },
+          }),
+        )}
+        <Divider />
+        {parts.map((part) =>
+          renderChoice({
+            key: part,
+            label: partLabels[part],
+            icon: <SpectrumPartIcon part={part} fontSize='small' />,
+            checked: part === shownPart,
+            choose: () => {
+              engine.view.chooseSpectrumPart(part);
+            },
+          }),
+        )}
       </Menu>
     </>
   );

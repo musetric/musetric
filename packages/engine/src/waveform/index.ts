@@ -1,4 +1,4 @@
-import { type StemType } from '@musetric/audio/es';
+import { type StemType, type WaveformSpan } from '@musetric/audio/es';
 import {
   type ControlledPromise,
   createControlledPromise,
@@ -12,6 +12,7 @@ import {
 import { type Store } from '../common/store.js';
 import { isWebKit } from '../common/webKit.js';
 import { type EngineStoreState } from '../ownState.js';
+import { type TryWave } from '../project/protocol.cross.js';
 import { getActiveRecording } from '../state.js';
 import { waveformChannel } from './protocol.cross.js';
 import waveformWorkerUrl from './waveform.worker.ts?worker&url';
@@ -33,6 +34,7 @@ export type EngineWaveform = {
     projectId: number;
     canvas: HTMLCanvasElement;
   }) => Unmount;
+  setView: (view: WaveformSpan) => void;
   refreshStem: (stemType: StemType) => void;
   refreshRecording: () => void;
   applyRecordingPeakPatch: (message: {
@@ -40,6 +42,8 @@ export type EngineWaveform = {
     startPeakIndex: number;
     peaks: Float32Array<ArrayBuffer>;
   }) => void;
+  drawTry: (wave: TryWave) => void;
+  hideTry: (message: { tryId: string; inserted: boolean }) => void;
 };
 
 export const createEngineWaveform = (
@@ -172,6 +176,9 @@ export const createEngineWaveform = (
         });
       };
     },
+    setView: (view) => {
+      port.methods.setView({ view });
+    },
     refreshStem: (stemType) => {
       port.methods.refreshStem({ stemType });
     },
@@ -181,5 +188,18 @@ export const createEngineWaveform = (
     applyRecordingPeakPatch: (message) => {
       port.methods.applyRecordingPeakPatch(message);
     },
+    drawTry: (wave) => {
+      const { frameCount } = store.get();
+      if (frameCount) {
+        port.methods.drawTry({
+          tryId: wave.tryId,
+          start: wave.startFrame / frameCount,
+          pointLength: wave.pointFrameCount / frameCount,
+          firstPoint: wave.firstPoint,
+          peaks: wave.peaks,
+        });
+      }
+    },
+    hideTry: port.methods.hideTry,
   };
 };

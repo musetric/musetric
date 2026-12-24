@@ -290,6 +290,13 @@ export const zoomsPitch =
     return compareZoom('the pitches', found, ratio);
   };
 
+export const narrowsPitch: GestureCheck = (result) => {
+  const { before, after } = result.run;
+  return getOctaves(after) < getOctaves(before)
+    ? undefined
+    : 'the pitches did not come closer';
+};
+
 export const movesPitch: GestureCheck = (result) => {
   const { before, after } = result.run;
   return before.minFrequency === after.minFrequency
@@ -353,6 +360,9 @@ const tracksSlackPx = 1.5;
 
 export const viewsFollow: GestureCheck = (result) => {
   const { bar, tracksPx } = result.off;
+  if (bar === undefined) {
+    return 'the progress bar showed no place of the song';
+  }
   if (bar > 1 / barSteps) {
     return `the progress bar was ${round(bar * barSteps)} thousandths of the song off`;
   }

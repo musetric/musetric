@@ -1,6 +1,11 @@
 import { alpha, Box } from '@mui/material';
-import { type FC, type RefObject, useEffect, useRef } from 'react';
-import { engine } from '../../../engine/engine.js';
+import {
+  type FC,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+} from 'react';
 import { subscribePlayheadDrag } from './subscribePlayheadDrag.js';
 import {
   alignPixel,
@@ -10,13 +15,13 @@ import {
 import { getVisualizationView } from './visualizationView.js';
 
 export type VisualizationCursorProps = {
-  mode: 'spectrogram' | 'tracks';
   top?: number;
   dragAreaRef?: RefObject<HTMLElement | null>;
+  children?: ReactNode;
 };
 
 export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
-  const { mode, top = 0, dragAreaRef } = props;
+  const { top = 0, dragAreaRef, children } = props;
   const ref = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLDivElement>(null);
 
@@ -38,14 +43,11 @@ export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
     let parentWidth = parentElement.getBoundingClientRect().width;
 
     const render = () => {
-      const { frameCount } = engine.store.get();
-      const frameIndex = engine.position.read();
-      const waveformCursorRatio = frameCount ? frameIndex / frameCount : 0;
-      const ratio =
-        mode === 'tracks'
-          ? waveformCursorRatio
-          : getVisualizationView().cursorRatio;
-      const cursorX = alignPixel(ratio * parentWidth, window.devicePixelRatio);
+      const { cursorRatio } = getVisualizationView();
+      const cursorX = alignPixel(
+        cursorRatio * parentWidth,
+        window.devicePixelRatio,
+      );
 
       element.style.transform = `translateX(${cursorX}px)`;
       hideOutside(element, cursorX, parentWidth);
@@ -68,7 +70,7 @@ export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
       resizeTarget: parentElement,
       onResize: resize,
       render,
-      engineKeys: ['frameCount', 'viewWindow'],
+      engineKeys: ['viewWindow'],
       settingsKeys: ['playheadRatio'],
     });
 
@@ -76,7 +78,7 @@ export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
       unsubscribeDrag?.();
       unsubscribeRender();
     };
-  }, [mode, dragAreaRef]);
+  }, [dragAreaRef]);
 
   return (
     <Box
@@ -112,6 +114,7 @@ export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
           }}
         />
       )}
+      {children}
     </Box>
   );
 };
