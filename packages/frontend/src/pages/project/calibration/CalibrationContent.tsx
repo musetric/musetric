@@ -26,6 +26,7 @@ import { useCalibrationMessage } from './useCalibrationMessage.js';
 import { useCalibrationSetup } from './useCalibrationSetup.js';
 import { useLastTake } from './useLastTake.js';
 import { useNumberByHand } from './useNumberByHand.js';
+import { useSungTakeMessages } from './useSungTakeMessages.js';
 
 const outputIcons: Record<AudioOutputSourceKind, ReactNode> = {
   bluetooth: <BluetoothIcon fontSize='small' />,
@@ -44,9 +45,12 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   const { prompt, closeDisabled, onClose } = props;
   const { t } = useTranslation();
   const flow = useCalibrationFlow(prompt, onClose);
-  const { phase, primary, secondary, toggleByHand } = flow;
+  const { phase, sungTake, primary, secondary, toggleByHand } = flow;
   const { kind, place, spot, texts, outputLabel } = useCalibrationSetup();
-  const message = useCalibrationMessage(phase, texts, place === 'headphones');
+  const headphones = place === 'headphones';
+  const usual = useCalibrationMessage(phase, texts, headphones);
+  const takeMessages = useSungTakeMessages(headphones);
+  const message = sungTake ? takeMessages[sungTake] : usual;
   const { source, seconds } = useTimingStatus();
   const set = source !== 'estimated';
   const measuring = phase === 'measuring';

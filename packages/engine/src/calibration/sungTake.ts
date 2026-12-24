@@ -58,6 +58,17 @@ export const watchSungTake = (
         };
 };
 
+export const getSungTakeLaterSeconds = (
+  state: EngineState,
+  sampleRate: number,
+): number | undefined => {
+  const later = state.sungTake && readLaterFrames(state, state.sungTake);
+  if (later === undefined) {
+    return undefined;
+  }
+  return isSameRecordingLatency(later, 0, sampleRate) ? 0 : later / sampleRate;
+};
+
 export const getSungTakeMove = (state: EngineState): number | undefined => {
   const { sungTake } = state;
   const later = sungTake && readLaterFrames(state, sungTake);
