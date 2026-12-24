@@ -200,7 +200,9 @@ export const createEngineRecorder = (
   const finishIfUnplayed = async (session: RecordingSession) => {
     if (!getEnginePlayback().readPlaying()) {
       await finishTake(session);
-      tellUnrecordedTake(store, 'stopped');
+      if (!isStopRequested(session)) {
+        tellUnrecordedTake(store, 'stopped');
+      }
       await settleTry(session);
       session.started = false;
     }
@@ -352,11 +354,11 @@ export const createEngineRecorder = (
       return session.started;
     },
     cancel: () => {
-      if (!currentSession || currentSession.started) {
+      if (!currentSession) {
         return;
       }
       requestStop(currentSession);
-      if (currentSession.pass) {
+      if (currentSession.pass && !currentSession.started) {
         store.update((state) => {
           state.loopTryPhase = undefined;
         });

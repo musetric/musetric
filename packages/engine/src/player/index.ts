@@ -259,6 +259,7 @@ export const createEnginePlayer = (
       }),
     stop,
     leaveSong: async () => {
+      void stop();
       ref.setRange(undefined);
       await queue.run(async () => {
         await revive();
