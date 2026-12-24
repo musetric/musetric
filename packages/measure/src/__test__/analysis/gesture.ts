@@ -1,4 +1,4 @@
-import { getMedian } from '../dsp/stats.js';
+import { getMean, getMedian } from '../dsp/stats.js';
 import { type GestureFrame, type GestureRun } from '../gestureRun.js';
 
 const pressSettleMs = 60;
@@ -92,13 +92,25 @@ const readFrameAt = (frames: readonly GestureFrame[], at: number) => {
 
 export type GlideShape = { path: number[]; length: number };
 
+export const glideStartMs = 150;
+const glideStartStepMs = 10;
+
+const readGlideStart = (run: GestureRun, releasedAt: number) => {
+  const places = Array.from(
+    { length: glideStartMs / glideStartStepMs },
+    (_, index) =>
+      readFrameAt(run.frames, releasedAt + (index + 1) * glideStartStepMs),
+  ).filter((place) => place !== undefined);
+  return places.length === 0 ? undefined : getMean(places);
+};
+
 const readGlide = (
   run: GestureRun,
   releasedAt: number,
   lastHeld: GestureFrame | undefined,
 ): GlideShape | undefined => {
   const from = run.seeks.findLast((seek) => seek.at <= releasedAt)?.frameIndex;
-  const early = readFrameAt(run.frames, releasedAt + glideStepMs);
+  const early = readGlideStart(run, releasedAt);
   if (!lastHeld || from === undefined || early === undefined) {
     return undefined;
   }
