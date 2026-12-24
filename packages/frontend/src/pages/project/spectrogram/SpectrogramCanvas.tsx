@@ -1,4 +1,5 @@
 import { Box } from '@mui/material';
+import { keepNearbyTouches } from '@musetric/interaction';
 import { extractSpectrogramConfig } from '@musetric/spectrogram';
 import { type FC, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,7 +30,10 @@ export const SpectrogramCanvas: FC = () => {
   }
 
   return (
-    <Box sx={{ position: 'relative', width: '100%', height: '100%' }}>
+    <Box
+      ref={keepNearbyTouches}
+      sx={{ position: 'relative', width: '100%', height: '100%' }}
+    >
       <Box
         component='canvas'
         ref={setCanvas}

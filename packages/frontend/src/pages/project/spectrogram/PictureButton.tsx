@@ -30,6 +30,13 @@ export const PictureButton: FC<PictureButtonProps> = (props) => {
         transition: shown
           ? 'opacity 200ms linear'
           : 'opacity 200ms linear, visibility 0s linear 200ms',
+        '@media (any-pointer: coarse)': {
+          '&::after': {
+            content: '""',
+            position: 'absolute',
+            inset: '-8px 0',
+          },
+        },
       }}
     >
       {label}
