@@ -1,7 +1,9 @@
+import { type FrequencyRange } from '@musetric/engine';
 import {
   createViewportGesture,
   type GestureAxis,
   type ViewportGesture,
+  type ViewportMovement,
   type ViewportPositionState,
   type ViewportRangeState,
   type ViewportState,
@@ -97,7 +99,10 @@ const readState = (
 export type SpectrogramGestureControls = {
   setVisibleTime: (visibleTime: number) => void;
   setViewWindow: (viewWindow: SpectrogramViewWindow) => void;
-  setFrequencyRange: (minFrequency: number, maxFrequency: number) => void;
+  setFrequencyRange: (
+    range: FrequencyRange,
+    movement: ViewportMovement,
+  ) => void;
   seek: (frameIndex: number) => void;
   setFreeze: (freeze: boolean) => void;
   onLimit: () => void;
@@ -107,6 +112,7 @@ const applyState = (
   context: SpectrogramGestureContext,
   controls: SpectrogramGestureControls,
   state: ViewportState,
+  movement: ViewportMovement,
 ) => {
   if (state.kind === 'position') {
     if (context.getViewWindow()) {
@@ -123,7 +129,13 @@ const applyState = (
     return;
   }
 
-  controls.setFrequencyRange(Math.exp(state.lower), Math.exp(state.upper));
+  controls.setFrequencyRange(
+    {
+      minFrequency: Math.exp(state.lower),
+      maxFrequency: Math.exp(state.upper),
+    },
+    movement,
+  );
 };
 
 const readSize = (state: ViewportState): number =>
@@ -165,9 +177,9 @@ export const createSpectrogramGesture = (
   return createViewportGesture({
     element,
     readState: (axis) => readState(context, axis),
-    applyState: (state) => {
+    applyState: (state, movement) => {
       const before = readState(context, state.kind === 'position' ? 'x' : 'y');
-      applyState(context, controls, state);
+      applyState(context, controls, state, movement);
       if (reachesZoomLimit(before, state) || reachesEdge(previous, state)) {
         controls.onLimit();
       }

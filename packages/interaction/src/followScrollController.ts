@@ -1,4 +1,4 @@
-const freeMs = 5000;
+import { freeMs } from './freeTime.js';
 
 type Unsubscribe = () => void;
 

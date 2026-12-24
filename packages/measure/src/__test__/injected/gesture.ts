@@ -1,4 +1,4 @@
-import { type Engine, isPlaying } from '@musetric/engine';
+import { type Engine, getFrequencyRange, isPlaying } from '@musetric/engine';
 import { type MeasureCalls } from '../calls.js';
 import {
   type Gesture,
@@ -68,8 +68,7 @@ const showDetails = async (place: GesturePlace, input: InputBridge['send']) => {
 
 const readView = (engine: Engine): GestureView => {
   const state = engine.store.get();
-  const { minFrequency, maxFrequency } =
-    state.frequencyRanges[state.spectrogramView];
+  const { minFrequency, maxFrequency } = getFrequencyRange(state);
   return {
     lineX: findLine()?.left,
     minFrequency,
@@ -237,6 +236,16 @@ const openLoop = async (engine: Engine, input: InputBridge['send']) => {
   await wait(playMs);
 };
 
+const standAtLoopStart = async (engine: Engine) => {
+  const { range } = engine.store.get();
+  if (!range) {
+    throw new Error('No loop is open');
+  }
+  await engine.player.stop();
+  engine.player.seek(range.fromFrame, 'player');
+  await wait(settleMs);
+};
+
 const scrollWaitMs = 20000;
 const scrollLeadSeconds = 0.05;
 
@@ -268,6 +277,9 @@ const play = async (
   if (gesture.inLoop) {
     await openLoop(engine, input);
   }
+  if (gesture.place === 'loopStart') {
+    await standAtLoopStart(engine);
+  }
   const watch = watchGesture(hooks, gesture.place);
   try {
     if (!(await waitUntil(() => watch.seen.frames.length > 0, viewMs))) {
@@ -291,7 +303,7 @@ const play = async (
     if (!(await waitUntil(() => !store.get().frozen, releaseMs))) {
       throw new Error('The gesture still holds the song');
     }
-    await wait(afterMs);
+    await wait(gesture.aloneMs ?? afterMs);
     return {
       ...watch.seen,
       pressedAt,
