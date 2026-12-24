@@ -18,6 +18,7 @@ const logMinFrequency = Math.log(minimumSpectrogramFrequency);
 const logMaxFrequency = Math.log(maximumSpectrogramFrequency);
 const logMinRange = Math.log(minimumSpectrogramFrequencyRatio);
 const logMaxRange = logMaxFrequency - logMinFrequency;
+const logSemitone = Math.LN2 / 12;
 const clamp = (value: number, minimum: number, maximum: number) =>
   Math.min(maximum, Math.max(minimum, value));
 
@@ -47,6 +48,7 @@ export type SpectrogramGestureContext = {
   getMinFrequency: () => number;
   getMaxFrequency: () => number;
   getFrequencyBandCount: () => number;
+  getMostSemitones: () => number | undefined;
 };
 
 const readPositionState = (
@@ -77,18 +79,22 @@ const readPositionState = (
 
 const readRangeState = (
   context: SpectrogramGestureContext,
-): ViewportRangeState => ({
-  kind: 'range',
-  lower: Math.log(context.getMinFrequency()),
-  upper: Math.log(context.getMaxFrequency()),
-  minimumValue: logMinFrequency,
-  maximumValue: logMaxFrequency,
-  minimumSize: logMinRange,
-  maximumSize: logMaxRange,
-  panDirection: 1,
-  reverse: true,
-  bandCount: context.getFrequencyBandCount(),
-});
+): ViewportRangeState => {
+  const mostSemitones = context.getMostSemitones();
+  return {
+    kind: 'range',
+    lower: Math.log(context.getMinFrequency()),
+    upper: Math.log(context.getMaxFrequency()),
+    minimumValue: logMinFrequency,
+    maximumValue: logMaxFrequency,
+    minimumSize: logMinRange,
+    maximumSize:
+      mostSemitones === undefined ? logMaxRange : mostSemitones * logSemitone,
+    panDirection: 1,
+    reverse: true,
+    bandCount: context.getFrequencyBandCount(),
+  };
+};
 
 const readState = (
   context: SpectrogramGestureContext,
@@ -105,6 +111,7 @@ export type SpectrogramGestureControls = {
   ) => void;
   seek: (frameIndex: number) => void;
   setFreeze: (freeze: boolean) => void;
+  settleFrequencyRange: () => void;
   onLimit: () => void;
 };
 
@@ -166,13 +173,14 @@ export type SpectrogramGestureOptions = {
   element: HTMLElement;
   context: SpectrogramGestureContext;
   controls: SpectrogramGestureControls;
+  isOnScale?: (clientX: number) => boolean;
   zoomSensitivity?: number;
 };
 
 export const createSpectrogramGesture = (
   options: SpectrogramGestureOptions,
 ): ViewportGesture => {
-  const { element, context, controls, zoomSensitivity } = options;
+  const { element, context, controls, isOnScale, zoomSensitivity } = options;
   let previous: ViewportState | undefined = undefined;
   return createViewportGesture({
     element,
@@ -190,7 +198,12 @@ export const createSpectrogramGesture = (
         previous = undefined;
       }
       controls.setFreeze(shouldFreeze);
+      if (!shouldFreeze) {
+        controls.settleFrequencyRange();
+      }
     },
+    onWheelEnd: controls.settleFrequencyRange,
+    isOnScale,
     readWheelAnchorRatio: (state) =>
       clamp(
         (context.getFrameIndex() - state.position) / state.size +
