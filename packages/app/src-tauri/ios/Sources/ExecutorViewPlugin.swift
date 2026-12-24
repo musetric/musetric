@@ -4,12 +4,14 @@ import WebKit
 
 struct OpenExecutorArgs: Decodable {
   let url: String
+  let dismissed: Channel
 }
 
 private let reloadDelay: TimeInterval = 1
 
 class ExecutorViewPlugin: Plugin, WKNavigationDelegate {
   private var url: URL?
+  private var dismissed: Channel?
   private var shown = false
   private var view: WKWebView?
 
@@ -29,7 +31,9 @@ class ExecutorViewPlugin: Plugin, WKNavigationDelegate {
   }
 
   @objc func open(_ invoke: Invoke) throws {
-    url = URL(string: try invoke.parseArgs(OpenExecutorArgs.self).url)
+    let args = try invoke.parseArgs(OpenExecutorArgs.self)
+    url = URL(string: args.url)
+    dismissed = args.dismissed
     DispatchQueue.main.async { self.attach() }
     invoke.resolve()
   }
@@ -74,6 +78,7 @@ class ExecutorViewPlugin: Plugin, WKNavigationDelegate {
       return
     }
     view = nil
+    dismissed?.send(JsonObject())
     attached.stopLoading()
     attached.removeFromSuperview()
   }
