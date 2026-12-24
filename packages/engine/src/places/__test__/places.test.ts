@@ -172,6 +172,28 @@ describe('findPlaces', () => {
     ]);
   });
 
+  it('takes most phrases of a take for steady, not the longest one', () => {
+    const cut = phrases[5].start - 0.5;
+    const long = { start: phrases[5].start, end: phrases[7].end };
+    const recording = sing({
+      lateAt: (phrase) => (phrase >= 5 && phrase <= 7 ? 0.3 : 0),
+    });
+
+    const found = findPlaces({
+      stepSeconds,
+      lead,
+      recording,
+      phrases: [...phrases.slice(0, 5), long, ...phrases.slice(8)],
+      pieces: [
+        { start: 0, end: cut, takeId: 'second' },
+        { start: cut, end: songSeconds, takeId: 'first' },
+      ],
+    });
+
+    expect(found.map((place) => place.phraseIndex)).toEqual([5]);
+    expect(found[0].lateSeconds).toBeCloseTo(0.3, 1);
+  });
+
   it('finds a bad phrase of a singer who is never exact', () => {
     const seeds = Array.from({ length: 20 }, (_, index) => index + 11);
 
