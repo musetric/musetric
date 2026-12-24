@@ -22,6 +22,7 @@ use crate::{
         Rooms, SAVE_POLL, Take, TakeRefusal, TakeStart, TakeTap, claim_room, events, open_take,
         packet::{self, MAX_FRAMES, StreamPacket},
         rooms::{Begin, MemberId, Turn},
+        running::RunningTake,
         save_left, save_take, settle_take,
     },
     recording::StorageFault,
@@ -106,9 +107,9 @@ impl LiveTake {
         }
     }
 
-    fn open(&self, start: &TakeStart) {
+    fn open(&self, running: &Arc<RunningTake>) {
         let mut held = lock(&self.held);
-        self.rooms.run_hosted_take(self.project_id, start);
+        self.rooms.run_hosted_take(running);
         for chunk in held.take().into_iter().flatten() {
             self.send(&chunk);
         }
@@ -175,10 +176,12 @@ impl HostedTake {
             },
             played: heard,
         };
+        let running = Arc::new(RunningTake::create(project_id, start));
+        rooms.follow_take(&running);
         let turn = rooms.queue_take(project_id);
         let entered = rooms.enter();
         runtime.spawn(async move {
-            recorder.record(turn, &start).await;
+            recorder.record(turn, &running).await;
             drop(entered);
         });
         Self {
@@ -258,10 +261,10 @@ struct Recorder {
 }
 
 impl Recorder {
-    async fn record(mut self, mut turn: Turn, start: &TakeStart) {
-        let ended = match self.open(&mut turn, start).await {
+    async fn record(mut self, mut turn: Turn, running: &Arc<RunningTake>) {
+        let ended = match self.open(&mut turn, running).await {
             Ok(take) => {
-                self.live.open(start);
+                self.live.open(running);
                 TakeState::Ended(self.run(take).await)
             }
             Err(unopened) => unopened,
@@ -270,8 +273,12 @@ impl Recorder {
         turn.pass();
     }
 
-    async fn open(&mut self, turn: &mut Turn, start: &TakeStart) -> Result<Take, TakeState> {
-        if !start.format.is_valid() {
+    async fn open(
+        &mut self,
+        turn: &mut Turn,
+        running: &Arc<RunningTake>,
+    ) -> Result<Take, TakeState> {
+        if !running.start().format.is_valid() {
             return Err(TakeState::Refused(TakeRefusal::Invalid));
         }
         let (project_id, member) = self.owner;
@@ -283,7 +290,7 @@ impl Recorder {
         save_left(&self.rooms, &self.storage, project_id).await;
         let deadline = Instant::now() + STORE_LIMIT;
         let opened = loop {
-            let opened = open_take(&self.storage, project_id, start).await;
+            let opened = open_take(&self.storage, running).await;
             if opened.is_ok() || !self.tries_again(deadline).await {
                 break opened;
             }
@@ -328,7 +335,7 @@ impl Recorder {
             let _ = take.session.end_at_tap(found).await;
         }
         for moved in take.session.settle().await {
-            let event = events::run_moved(&take.id, moved);
+            let event = events::run_moved(take.running.id(), moved);
             self.rooms.broadcast_event(self.owner.0, &event);
         }
         self.progress.enter(TakeState::Saving);
@@ -357,7 +364,7 @@ impl Recorder {
         while let Some(chunk) = self.intake.next().await {
             let written = self.write(take, &chunk).await?;
             for moved in take.session.take_moved() {
-                let event = events::run_moved(&take.id, moved);
+                let event = events::run_moved(take.running.id(), moved);
                 self.rooms.broadcast_event(self.owner.0, &event);
             }
             self.progress
@@ -415,8 +422,11 @@ impl Recorder {
             .patch_peaks(chunk.start_frame, chunk.offset, &chunk.samples[..written])
             .await;
         if let Ok(Some(patch)) = patched {
-            let changed =
-                events::peaks_changed(take.recording_id, patch.start_peak_index, &patch.peaks);
+            let changed = events::peaks_changed(
+                take.running.recording_id(),
+                patch.start_peak_index,
+                &patch.peaks,
+            );
             self.rooms.broadcast_event(self.owner.0, &changed);
         }
     }
@@ -504,7 +514,7 @@ mod tests {
     };
 
     use axum::extract::ws::Message;
-    use musetric_db::{RecordingPiece, RecordingRun, blob_path};
+    use musetric_db::{RecordingPiece, RecordingRun, TakeChange, blob_path};
     use musetric_dsp::{cancel::SpeakerPath, join::FADE};
     use serde_json::Value;
     use tokio::{
@@ -518,8 +528,8 @@ mod tests {
         blobs::recording_area,
         garbage::collect,
         realtime::{
-            InsertedTake, Rooms, SAVE_POLL, TakeInsert, TakeRefusal, TakeStart, TakeTap,
-            insert_take,
+            InsertedTake, Rooms, SAVE_POLL, TakeInsert, TakeOutcome, TakeRefusal, TakeStart,
+            TakeTap, change_take, insert_take,
             rooms::{Begin, LIVE_PACKETS, Outgoing},
             session::to_pcm,
             spawn_cleaning,
@@ -1079,6 +1089,55 @@ mod tests {
             })
             .collect();
         assert_eq!(order, expected);
+    }
+
+    #[tokio::test]
+    async fn changes_the_octave_of_a_take_in_line_and_of_one_that_runs() {
+        let host = Host::create();
+        let saving = host.rooms.begin_edit(1).expect("the room should be free");
+        let mut take = host.start("take");
+        take.write(0, 0, vec![0.25; 1000]);
+        change_octave(&host, 1).await;
+
+        host.rooms.end_session(1, saving);
+        wait_for(&take, TakeState::Recording).await;
+        assert_eq!(told_octave(&host), 1);
+        change_octave(&host, -1).await;
+        assert_eq!(told_octave(&host), -1);
+
+        assert_eq!(settle(&mut take).await, SAVED);
+        assert_eq!(host.pieces()[0].take.octave, -1);
+        assert_eq!(host.heard(), [(0, stored(&[0.25; 1000]))]);
+    }
+
+    async fn change_octave(host: &Host, octave: i64) {
+        let change = TakeChange {
+            octave: Some(octave),
+            ..TakeChange::default()
+        };
+        let changed = change_take(
+            &host.rooms,
+            &host.storage,
+            (1, 1),
+            ("take".to_owned(), change),
+        )
+        .await
+        .expect("the change should be written");
+        let TakeOutcome::Changed(take) = changed else {
+            panic!("the take should take the octave, not {changed:?}");
+        };
+        assert_eq!(take.octave, octave);
+    }
+
+    fn told_octave(host: &Host) -> i64 {
+        let (_, mut page) = host.rooms.join(1);
+        let told = page.try_recv().expect("the page should hear of the take");
+        let Message::Text(text) = told.message else {
+            panic!("the page should hear of the take by an event");
+        };
+        let event: Value = serde_json::from_str(&text).expect("the event should be json");
+        assert_eq!(event["type"], "recording.started");
+        event["octave"].as_i64().expect("the event has the octave")
     }
 
     #[tokio::test]

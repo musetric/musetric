@@ -32,7 +32,7 @@ pub(crate) fn recording_started(start: &TakeStart) -> Value {
     })
 }
 
-pub(crate) fn recording_resumed(session_id: &str, recording_id: i64, runs: &[HeldRun]) -> Value {
+pub(crate) fn recording_resumed(start: &TakeStart, runs: &[HeldRun]) -> Value {
     let held: Vec<Value> = runs
         .iter()
         .map(|run| {
@@ -45,8 +45,9 @@ pub(crate) fn recording_resumed(session_id: &str, recording_id: i64, runs: &[Hel
         .collect();
     json!({
         "type": "recording.resumed",
-        "sessionId": session_id,
-        "recordingId": recording_id,
+        "sessionId": start.take_id,
+        "recordingId": start.recording_id,
+        "octave": start.format.octave,
         "runs": held,
     })
 }
