@@ -1,17 +1,92 @@
-import { leastPieceSungSeconds } from '@musetric/engine';
+import { leastPieceSungSeconds, type SongPiece } from '@musetric/engine';
+import { type TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineClock } from '../../../engine/enginePosition.js';
 import { type CalibrationMessage } from '../calibration/CalibrationFrame.js';
-import { type VoiceCalibrationState } from './voiceCalibration.js';
+import {
+  type HeardPiece,
+  type VoiceCalibrationState,
+} from './voiceCalibration.js';
 
 const leastMargin = 0.6;
 const beginningSeconds = 1.5;
 const audibleRestDb = 0.75;
+const calm = 'text.primary';
 
 const formatDb = (db: number) => {
   const size = Math.abs(db);
   return size.toFixed(size >= 10 ? 0 : 1);
+};
+
+const describePiece = (t: TFunction, piece: SongPiece): CalibrationMessage => ({
+  headline: t('pages.project.voiceCalibration.piece.title', {
+    seconds: piece.sungSeconds.toFixed(0),
+  }),
+  body:
+    piece.sungSeconds < leastPieceSungSeconds + leastMargin
+      ? t('pages.project.voiceCalibration.piece.least')
+      : t('pages.project.voiceCalibration.piece.enough', {
+          seconds: leastPieceSungSeconds,
+        }),
+  color: calm,
+});
+
+const describeSinging = (
+  t: TFunction,
+  piece: SongPiece,
+  passed: number,
+): CalibrationMessage => {
+  if (passed < 0) {
+    return {
+      headline: t('pages.project.voiceCalibration.runUp.title'),
+      body: t('pages.project.voiceCalibration.runUp.text'),
+      color: calm,
+    };
+  }
+  const left = Math.ceil(piece.toSeconds - piece.fromSeconds) - passed;
+  return {
+    headline:
+      passed < beginningSeconds
+        ? t('pages.project.voiceCalibration.sing.now')
+        : t('pages.project.voiceCalibration.sing.title', {
+            seconds: Math.max(1, left),
+          }),
+    body: t('pages.project.voiceCalibration.sing.text'),
+    color: calm,
+  };
+};
+
+const describeRest = (t: TFunction, restDb: number): CalibrationMessage => {
+  const value = formatDb(restDb);
+  return restDb < 0
+    ? {
+        headline: t('pages.project.voiceCalibration.rest.quieter', { value }),
+        body: t('pages.project.voiceCalibration.rest.closer'),
+        color: 'warning.main',
+      }
+    : {
+        headline: t('pages.project.voiceCalibration.rest.louder', { value }),
+        body: t('pages.project.voiceCalibration.rest.further'),
+        color: 'warning.main',
+      };
+};
+
+const describeHeard = (t: TFunction, heard: HeardPiece): CalibrationMessage => {
+  const { offsetDb, addedDb } = heard;
+  const restDb = offsetDb + addedDb;
+  if (Math.abs(restDb) >= audibleRestDb) {
+    return describeRest(t, restDb);
+  }
+  const value = formatDb(offsetDb);
+  return {
+    headline: t('pages.project.voiceCalibration.done.title'),
+    body:
+      offsetDb < 0
+        ? t('pages.project.voiceCalibration.done.quieter', { value })
+        : t('pages.project.voiceCalibration.done.louder', { value }),
+    color: 'success.main',
+  };
 };
 
 export const useVoiceCalibrationMessage = (
@@ -23,68 +98,15 @@ export const useVoiceCalibrationMessage = (
   const passed = useEngineClock((clock) =>
     piece ? Math.floor(clock / sampleRate - piece.fromSeconds) : 0,
   );
-  const calm = 'text.primary';
 
   if (piece && dragged) {
-    return {
-      headline: t('pages.project.voiceCalibration.piece.title', {
-        seconds: piece.sungSeconds.toFixed(0),
-      }),
-      body:
-        piece.sungSeconds < leastPieceSungSeconds + leastMargin
-          ? t('pages.project.voiceCalibration.piece.least')
-          : t('pages.project.voiceCalibration.piece.enough', {
-              seconds: leastPieceSungSeconds,
-            }),
-      color: calm,
-    };
+    return describePiece(t, piece);
   }
   if (piece && step === 'singing') {
-    if (passed < 0) {
-      return {
-        headline: t('pages.project.voiceCalibration.runUp.title'),
-        body: t('pages.project.voiceCalibration.runUp.text'),
-        color: calm,
-      };
-    }
-    const left = Math.ceil(piece.toSeconds - piece.fromSeconds) - passed;
-    return {
-      headline:
-        passed < beginningSeconds
-          ? t('pages.project.voiceCalibration.sing.now')
-          : t('pages.project.voiceCalibration.sing.title', {
-              seconds: Math.max(1, left),
-            }),
-      body: t('pages.project.voiceCalibration.sing.text'),
-      color: calm,
-    };
+    return describeSinging(t, piece, passed);
   }
-  if (step === 'done' && heard) {
-    const { offsetDb, addedDb } = heard;
-    const restDb = offsetDb + addedDb;
-    if (Math.abs(restDb) >= audibleRestDb) {
-      const value = formatDb(restDb);
-      return {
-        headline:
-          restDb < 0
-            ? t('pages.project.voiceCalibration.rest.quieter', { value })
-            : t('pages.project.voiceCalibration.rest.louder', { value }),
-        body:
-          restDb < 0
-            ? t('pages.project.voiceCalibration.rest.closer')
-            : t('pages.project.voiceCalibration.rest.further'),
-        color: 'warning.main',
-      };
-    }
-    const value = formatDb(offsetDb);
-    return {
-      headline: t('pages.project.voiceCalibration.done.title'),
-      body:
-        offsetDb < 0
-          ? t('pages.project.voiceCalibration.done.quieter', { value })
-          : t('pages.project.voiceCalibration.done.louder', { value }),
-      color: 'success.main',
-    };
+  if (heard && step === 'done') {
+    return describeHeard(t, heard);
   }
   if (step === 'silent') {
     return {

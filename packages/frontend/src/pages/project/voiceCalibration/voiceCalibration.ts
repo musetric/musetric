@@ -3,8 +3,8 @@ import {
   createSongPieces,
   type EngineState,
   gainOfDb,
-  hearLeadUnder,
   type HeardRun,
+  hearLeadUnder,
   judgeTakeLoudness,
   type SongPiece,
   type SongPieceSide,
@@ -33,6 +33,21 @@ export type VoiceCalibrationState = {
   listening: VoiceListening;
 };
 
+const initialState: VoiceCalibrationState = {
+  step: 'ask',
+  dragged: false,
+  listening: 'both',
+};
+
+const setMix = (stems: number, lead: number, recording: number) => {
+  engine.player.setTrackVolume('instrumental', stems);
+  engine.player.setTrackVolume('backing', stems);
+  engine.player.setTrackVolume('lead', lead);
+  engine.player.setTrackVolume('recording', recording);
+};
+
+const getLastTry = (state: EngineState) => state.loopTries.at(-1);
+
 export type VoiceCalibrationSong = {
   projectId: number;
   subtitle: readonly api.subtitle.Segment[];
@@ -55,23 +70,6 @@ export type VoiceCalibration = {
   again: () => void;
   listen: (listening: VoiceListening) => void;
 };
-
-const initialState: VoiceCalibrationState = {
-  step: 'ask',
-  dragged: false,
-  listening: 'both',
-};
-
-let settled: Promise<void> = Promise.resolve();
-
-const setMix = (stems: number, lead: number, recording: number) => {
-  engine.player.setTrackVolume('instrumental', stems);
-  engine.player.setTrackVolume('backing', stems);
-  engine.player.setTrackVolume('lead', lead);
-  engine.player.setTrackVolume('recording', recording);
-};
-
-const getLastTry = (state: EngineState) => state.loopTries.at(-1);
 
 export const createVoiceCalibration = (
   song: VoiceCalibrationSong,
@@ -171,14 +169,13 @@ export const createVoiceCalibration = (
     store,
     open: () => {
       let closed = false;
-      let putBack: (() => Promise<void>) | undefined = undefined;
       store.setState(initialState, true);
-      const opened = settled.then(async () => {
-        const seconds = engine.position.read() / sampleRate;
-        putBack = await engine.player.setAside();
+      const opened = engine.player.setAside().then((putBack) => {
         if (!closed) {
+          const seconds = engine.position.read() / sampleRate;
           choose(pieces.startingWithLineAt(seconds), false);
         }
+        return putBack;
       });
       const unsubscribes = [
         engine.store.subscribe(
@@ -202,8 +199,8 @@ export const createVoiceCalibration = (
           unsubscribe();
         }
         dropTry();
-        settled = opened
-          .then(async () => putBack?.())
+        void opened
+          .then(async (putBack) => putBack())
           .then(() => {
             const { range } = engine.store.get();
             if (range) {

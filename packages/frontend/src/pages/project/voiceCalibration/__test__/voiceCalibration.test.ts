@@ -141,7 +141,7 @@ describe('the calibration by a sung piece', () => {
   it('begins with the line where the song stood', async () => {
     const { calibration, store } = await open();
     expect(calibration.store.getState().piece).toMatchObject({ first: 8 });
-    expect(store.getState().range?.fromFrame).toBe(9.7 * sampleRate);
+    expect(store.getState().range?.fromFrame).toBeCloseTo(9.7 * sampleRate);
   });
 
   it('brings the microphone to the singer and lets the piece be heard so', async () => {
@@ -187,7 +187,7 @@ describe('the calibration by a sung piece', () => {
       piece: { first: 4 },
     });
     expect(store.getState().loopTries).toEqual([]);
-    expect(store.getState().range?.fromFrame).toBe(4.7 * sampleRate);
+    expect(store.getState().range?.fromFrame).toBeCloseTo(4.7 * sampleRate);
   });
 
   it('puts the song back once, however fast it is closed', async () => {

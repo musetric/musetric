@@ -12,8 +12,8 @@ import {
   CalibrationFrame,
 } from '../calibration/CalibrationFrame.js';
 import { SubtitleList } from '../subtitle/SubtitleList.js';
-import { createCalibrationWords } from './calibrationPieces.js';
 import { CalibrationPicture } from './CalibrationPicture.js';
+import { createCalibrationWords } from './calibrationPieces.js';
 import { PieceListening } from './PieceListening.js';
 import { SongLine } from './SongLine.js';
 import { useVoiceCalibrationMessage } from './useVoiceCalibrationMessage.js';
