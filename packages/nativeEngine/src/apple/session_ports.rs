@@ -26,6 +26,7 @@ pub struct SessionPort {
     pub id: String,
     pub label: String,
     pub kind: EndpointKind,
+    pub output_kind: OutputKind,
 }
 
 pub struct Ports {
@@ -45,6 +46,7 @@ fn port_of(port: &AVAudioSessionPortDescription) -> SessionPort {
             name
         },
         kind: endpoint_kind(&kind),
+        output_kind: kind_of_output(&kind),
     }
 }
 
