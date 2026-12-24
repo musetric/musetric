@@ -9,9 +9,9 @@ const slowingMs = 280;
 const frameMs = 16;
 const glideMs = 1200;
 
-type Flick = { firstFrameMs: number; stoppedMs?: number };
-
 const getGlided = (ms: number) => 1 - Math.exp(-ms / slowingMs);
+
+type Flick = { firstFrameMs: number; stoppedMs?: number };
 
 const createFlick = (flick: Flick): GestureRun => {
   const { firstFrameMs, stoppedMs = glideMs } = flick;
