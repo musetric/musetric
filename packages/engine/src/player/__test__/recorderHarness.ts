@@ -85,6 +85,8 @@ export const createRecorderHarness = (
       finished.push(sequence);
       return Promise.resolve();
     },
+    settleLoopTry: async () => Promise.resolve(undefined),
+    selectLoopTry: noop,
   });
   const store = createStore<EngineStoreState>(initialEngineState);
   const position = createEnginePosition();

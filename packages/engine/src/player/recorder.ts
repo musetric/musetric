@@ -42,6 +42,7 @@ type RecordingSession = TakeRequest & {
   tempoRatio: number;
   initializePromise: Promise<void>;
   stopPromise?: Promise<void>;
+  playsOn?: boolean;
   stopRequested: boolean;
   stopped: PromiseWithResolvers<void>;
   started: boolean;
@@ -189,6 +190,7 @@ export const createEngineRecorder = (
     session: RecordingSession,
     keepPlaying: boolean,
   ) => {
+    session.playsOn ??= keepPlaying;
     session.stopPromise ??= stopSession(session, keepPlaying).finally(() => {
       session.stopPromise = undefined;
     });
@@ -323,6 +325,13 @@ export const createEngineRecorder = (
     }
   };
 
+  const stopTake = async () => {
+    if (!currentSession || currentSession.playsOn) {
+      await getEnginePlayback().stop();
+    }
+    await endCurrentTake(false);
+  };
+
   const ref: EngineRecorder = {
     isCurrentTake: (takeId) => currentSession?.takeId === takeId,
     isCounting: () =>
@@ -364,7 +373,7 @@ export const createEngineRecorder = (
         });
       }
     },
-    stop: async () => endCurrentTake(false),
+    stop: stopTake,
     finish: async () => endCurrentTake(true),
     handlePassStarted: () => {
       if (currentSession?.pass) {
