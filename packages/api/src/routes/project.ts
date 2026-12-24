@@ -87,6 +87,7 @@ export const processingSchema = z.object({
 
 export const audioAnalysisSchema = z.object({
   sourceGainDb: z.number(),
+  leadLoudnessDb: z.number().optional(),
   leadSpectrogramGainDb: z.number(),
   practiceGainsDb: z.object({
     lead: z.number(),

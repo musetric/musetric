@@ -15,12 +15,14 @@ export const MixButton: FC = () => {
     Object.values(state.trackVolumes).some((volume) => volume !== 1),
   );
   const setMixAnchorEl = useProjectStore((state) => state.setMixAnchorEl);
+  const setMixButtonEl = useProjectStore((state) => state.setMixButtonEl);
   const label = t('pages.project.mix.title');
 
   return (
     <Tooltip title={label}>
       <Box>
         <IconButton
+          ref={setMixButtonEl}
           size='small'
           disabled={realtimeFailed}
           color={mixChanged ? 'primary' : 'inherit'}
