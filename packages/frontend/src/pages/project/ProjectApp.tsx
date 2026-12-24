@@ -24,6 +24,7 @@ import { ProjectSettings } from './settings/field/ProjectSettings.js';
 import { subscribeSettingsStore } from './settings/store.js';
 import { ProjectShortcuts } from './shortcuts/ProjectShortcuts.js';
 import { VoiceRangeSync } from './spectrogram/VoiceRangeSync.js';
+import { VoiceCalibrationDialog } from './voiceCalibration/VoiceCalibrationDialog.js';
 
 export type ProjectAppProps = {
   project: api.project.Item;
@@ -73,6 +74,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
       <RecordingListPicker />
       <RecordingDeleteDialog />
       <CalibrationDialog />
+      <VoiceCalibrationDialog project={project} />
       <MicrophoneAccessDialog />
     </ProjectLayout>
   );

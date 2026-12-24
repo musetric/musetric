@@ -12,6 +12,8 @@ export type CalibrationOutputChange = Extract<
   'outputChanged' | 'outputLagGrew'
 >;
 
+export type VoiceCalibrationPrompt = 'settings' | 'take';
+
 export type LoopLeaving = {
   phase: 'asked' | 'keeping' | 'failed';
   next?: EngineRange;
@@ -23,6 +25,7 @@ export type ProjectState = {
   chordsOpen: boolean;
   audioSettingsOpen: boolean;
   voiceLevelOpen: boolean;
+  voiceCalibrationPrompt?: VoiceCalibrationPrompt;
   mixdownOpen: boolean;
   calibrationPrompt?: CalibrationPrompt;
   calibrationOutputChange?: CalibrationOutputChange;
@@ -58,6 +61,9 @@ export type ProjectActions = {
   setAudioSettingsOpen: (value: boolean) => void;
   openVoiceLevel: () => void;
   closeVoiceLevel: () => void;
+  setVoiceCalibrationPrompt: (
+    value: VoiceCalibrationPrompt | undefined,
+  ) => void;
   setMixdownOpen: (value: boolean) => void;
   setCalibrationPrompt: (value: CalibrationPrompt | undefined) => void;
   setCalibrationOutputChange: (
@@ -97,6 +103,8 @@ export const useProjectStore = create<State>()(
     openVoiceLevel: () =>
       set({ audioSettingsOpen: true, voiceLevelOpen: true }),
     closeVoiceLevel: () => set({ voiceLevelOpen: false }),
+    setVoiceCalibrationPrompt: (voiceCalibrationPrompt) =>
+      set({ voiceCalibrationPrompt }),
     setMixdownOpen: (mixdownOpen) => set({ mixdownOpen }),
     setCalibrationPrompt: (calibrationPrompt) => set({ calibrationPrompt }),
     setCalibrationOutputChange: (calibrationOutputChange) =>

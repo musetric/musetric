@@ -14,6 +14,38 @@ import { useTranslation } from 'react-i18next';
 const lowScreen = '@media (min-width: 600px) and (max-height: 480px)';
 const bodyLineHeight = 1.43;
 
+const songHeight = 'clamp(230px, calc(100vh - 318px), 430px)';
+
+export type CalibrationLayout = 'gauge' | 'song';
+
+type LayoutSizes = {
+  upright: string;
+  uprightAreas: string;
+  figure: number;
+  lowFigure: number;
+};
+
+const getLayoutSizes = (
+  layout: CalibrationLayout,
+  hasRow: boolean,
+): LayoutSizes => {
+  if (layout === 'gauge') {
+    return {
+      upright: '52px 40px 240px 36px 76px auto',
+      uprightAreas: '"title" "device" "figure" "row" "words" "actions"',
+      figure: 388,
+      lowFigure: 308,
+    };
+  }
+  const row = hasRow ? '36px' : '0px';
+  return {
+    upright: `52px 40px 76px calc(${songHeight} - ${row}) ${row} auto`,
+    uprightAreas: '"title" "device" "words" "figure" "row" "actions"',
+    figure: 444,
+    lowFigure: 288,
+  };
+};
+
 export type CalibrationDeviceState = {
   icon: ReactNode;
   name: string;
@@ -33,6 +65,7 @@ export type CalibrationAction = {
 };
 
 export type CalibrationFrameProps = {
+  layout: CalibrationLayout;
   title: string;
   device: CalibrationDeviceState;
   details: ReactNode;
@@ -46,9 +79,11 @@ export type CalibrationFrameProps = {
 };
 
 export const CalibrationFrame: FC<CalibrationFrameProps> = (props) => {
-  const { title, device, details, figure, row, message } = props;
+  const { layout, title, device, details, figure, row, message } = props;
   const { primary, secondary, closeDisabled, onClose } = props;
   const { t } = useTranslation();
+  const sizes = getLayoutSizes(layout, Boolean(row));
+
   return (
     <Box
       sx={{
@@ -58,11 +93,11 @@ export const CalibrationFrame: FC<CalibrationFrameProps> = (props) => {
           sm: 'minmax(0, 1fr) minmax(0, 400px)',
         },
         gridTemplateRows: {
-          xs: '52px 40px 240px 36px 76px auto',
+          xs: sizes.upright,
           sm: '60px 40px 84px 44px 1fr',
         },
         gridTemplateAreas: {
-          xs: '"title" "device" "figure" "row" "words" "actions"',
+          xs: sizes.uprightAreas,
           sm: '"title title" "figure device" "figure words" "figure row" "figure actions"',
         },
         '& > *': { px: { xs: 5, sm: 6 } },
@@ -124,12 +159,12 @@ export const CalibrationFrame: FC<CalibrationFrameProps> = (props) => {
       <Box
         sx={{
           gridArea: 'figure',
-          height: { sm: 388 },
+          height: { sm: sizes.figure },
           pt: { xs: 2, sm: 0 },
           pb: { sm: 5 },
           display: 'flex',
           justifyContent: 'center',
-          [lowScreen]: { height: 308, pb: 3 },
+          [lowScreen]: { height: sizes.lowFigure, pb: 3 },
         }}
       >
         {figure}

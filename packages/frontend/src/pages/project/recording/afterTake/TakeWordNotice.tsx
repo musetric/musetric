@@ -2,6 +2,7 @@ import { Alert, AlertTitle, Box, Button } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useProjectStore } from '../../store.js';
+import { useOpenVoiceCalibration } from '../../voiceCalibration/useOpenVoiceCalibration.js';
 import { type TakeWord } from './takeWord.js';
 
 type WordTexts = {
@@ -49,18 +50,19 @@ const useWordTexts = () => {
 };
 
 export type TakeWordNoticeProps = {
+  projectId: number;
   word: TakeWord;
   onClose: () => void;
 };
 
 export const TakeWordNotice: FC<TakeWordNoticeProps> = (props) => {
-  const { word, onClose } = props;
+  const { projectId, word, onClose } = props;
   const { t } = useTranslation();
   const { title, text } = useWordTexts()(word);
   const setAudioSettingsOpen = useProjectStore(
     (state) => state.setAudioSettingsOpen,
   );
-  const openVoiceLevel = useProjectStore((state) => state.openVoiceLevel);
+  const openVoiceCalibration = useOpenVoiceCalibration(projectId);
 
   return (
     <Alert
@@ -79,7 +81,7 @@ export const TakeWordNotice: FC<TakeWordNoticeProps> = (props) => {
           if (word.kind === 'none') {
             setAudioSettingsOpen(true);
           } else {
-            openVoiceLevel();
+            openVoiceCalibration('take');
           }
         }}
       >
