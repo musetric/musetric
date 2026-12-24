@@ -6,6 +6,7 @@ import {
   type LiveTakeStart,
 } from '../player/protocol.cross.js';
 import { recordingStreamChannel } from '../player/recordingStream.cross.js';
+import { type LiveLoudness } from '../takeLoudness/liveLoudness.worker.js';
 import { type ProjectAudio } from './audio.worker.js';
 import { type SettledLoopTry, type SungLoopTry } from './protocol.cross.js';
 import {
@@ -66,10 +67,11 @@ export type CreateLoopTriesOptions = {
     ProjectAudio,
     'patchLiveTake' | 'holdTake' | 'hideTake' | 'reloadRecording'
   >;
+  loudness: LiveLoudness;
 };
 
 export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
-  const { audio } = options;
+  const { audio, loudness } = options;
   const kept = new Map<string, LoopTryDraft>();
   let pending: LoopTryDraft | undefined = undefined;
   let liveTryId: string | undefined = undefined;
@@ -103,6 +105,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
     draft.samples.set(chunk.samples, chunk.offset);
     draft.frameCount = Math.max(draft.frameCount, end);
     audio.patchLiveTake(chunk, heldTry(draft));
+    loudness.hear(chunk);
   };
 
   return {
@@ -120,6 +123,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
         cut: false,
       };
       liveTryId = start.takeId;
+      loudness.begin(start);
     },
     receiveStream: (port) =>
       createRecordingStream({
@@ -146,6 +150,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
     settle: (keep) => {
       const draft = pending;
       pending = undefined;
+      loudness.end();
       if (!draft || !(keep || draft.cut) || draft.frameCount === 0) {
         return undefined;
       }
@@ -218,6 +223,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
       return true;
     },
     clear: () => {
+      loudness.end();
       kept.clear();
       pending = undefined;
       liveTryId = undefined;

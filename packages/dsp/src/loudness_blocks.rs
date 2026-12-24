@@ -44,6 +44,11 @@ impl LoudnessBlocks {
         }
     }
 
+    #[must_use]
+    pub fn measured(&self) -> &[f64] {
+        &self.blocks
+    }
+
     pub fn finish(self) -> Result<Vec<f64>, BoxedError> {
         match self.failure {
             Some(failure) => Err(failure.into()),

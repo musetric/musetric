@@ -19,6 +19,7 @@ const createStage = () => {
   const live: HeldTake[] = [];
   const held: HeldTake[] = [];
   const hidden: string[] = [];
+  const loudness: string[] = [];
   const tries = createLoopTries({
     audio: {
       patchLiveTake: (_chunk, take) => {
@@ -32,6 +33,17 @@ const createStage = () => {
       },
       reloadRecording: async () => Promise.resolve(),
     },
+    loudness: {
+      begin: (take) => {
+        loudness.push(`begin ${take.takeId}`);
+      },
+      hear: (chunk) => {
+        loudness.push(`hear ${chunk.offset}`);
+      },
+      end: () => {
+        loudness.push('end');
+      },
+    },
   });
   const sing = (takeId: string, offset: number, samples: number[]) => {
     tries.receive(takeId, {
@@ -40,10 +52,21 @@ const createStage = () => {
       samples: new Float32Array(samples),
     });
   };
-  return { tries, sing, live, held, hidden };
+  return { tries, sing, live, held, hidden, loudness };
 };
 
 describe('a try of a loop that the host sings into its own memory', () => {
+  it('tells how loud it is only while it is sung', () => {
+    const { tries, sing, loudness } = createStage();
+    tries.openDraft(start);
+    sing('first', 0, [0.25]);
+    sing('another', 1, [1]);
+    sing('first', 1, [0.5]);
+    tries.settle(true);
+    sing('first', 2, [0.5]);
+    expect(loudness).toEqual(['begin first', 'hear 0', 'hear 1', 'end']);
+  });
+
   it('is drawn while it is sung and then is what the host holds', () => {
     const { tries, sing, live, held } = createStage();
     tries.openDraft(start);

@@ -185,6 +185,7 @@ export const createEngineProject = (
         state.loopTries = [];
         state.loopSelectedTryId = undefined;
         state.loopTryPhase = undefined;
+        state.loopTryLoudness = undefined;
       });
       onUnmounted();
     },
@@ -212,6 +213,11 @@ export const createEngineProject = (
       for (const listener of waveListeners) {
         listener(message);
       }
+    },
+    loopTryHeard: (message) => {
+      store.update((state) => {
+        state.loopTryLoudness = message.heard;
+      });
     },
     loopTrySettled: (message) => {
       if (message.loopTry) {
@@ -360,6 +366,7 @@ export const createEngineProject = (
       port.methods.selectLoopTry({ tryId });
     },
     deleteLoopTry: (tryId) => {
+      heardTakes.drop(tryId);
       port.methods.deleteLoopTry({ tryId });
     },
     discardLoopTries: () => {

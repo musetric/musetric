@@ -5,6 +5,7 @@ import { createAwakeThread } from '../common/awakeThread.cross.js';
 import { createPlayhead } from '../player/playhead.cross.js';
 import { playerDataChannel } from '../player/protocol.cross.js';
 import { type spectrogramDataChannel } from '../spectrogram/protocol.cross.js';
+import { createLiveLoudness } from '../takeLoudness/liveLoudness.worker.js';
 import { measureTakeLoudness } from '../takeLoudness/measure.worker.js';
 import { createProjectAudio } from './audio.worker.js';
 import { createHostedTakes } from './hostedTakes.worker.js';
@@ -67,7 +68,15 @@ export const createProjectWorkerRuntime = (
 
   const recordingList = createRecordingList({ port, audio });
 
-  const loopTries = createLoopTries({ audio });
+  const loopTries = createLoopTries({
+    audio,
+    loudness: createLiveLoudness({
+      sampleRate,
+      onHeard: (heard) => {
+        port.methods.loopTryHeard({ heard });
+      },
+    }),
+  });
 
   let draft: RecordingStream | undefined = undefined;
   let finishedTakeId: string | undefined = undefined;

@@ -6,6 +6,7 @@ import { type HeardTake } from './protocol.cross.js';
 export type HeardTakes = {
   expect: (takeId: string) => void;
   hear: (heard: HeardTake) => void;
+  drop: (takeId: string) => void;
   forget: () => void;
 };
 
@@ -41,6 +42,11 @@ export const createHeardTakes = (
         store.update((state) => {
           state.heardTake = heard;
         });
+      }
+    },
+    drop: (takeId) => {
+      if (takeId === endedTakeId) {
+        forget();
       }
     },
     forget,

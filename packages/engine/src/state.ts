@@ -12,7 +12,10 @@ import { type EngineTransport } from '@musetric/transport';
 import { type RecordingLatencyCalibrationClickVerdict } from './calibration/protocol.cross.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
 import { type EngineRange } from './protocol.cross.js';
-import { type HeardTake } from './takeLoudness/protocol.cross.js';
+import {
+  type HeardRun,
+  type HeardTake,
+} from './takeLoudness/protocol.cross.js';
 
 export type PortStatus = 'pending' | 'success' | 'error';
 
@@ -191,6 +194,7 @@ export type EngineState = {
   loopTries: LoopTry[];
   loopSelectedTryId?: string;
   loopTryPhase?: LoopTryPhase;
+  loopTryLoudness?: HeardRun;
 };
 
 type LatencyState = Pick<
