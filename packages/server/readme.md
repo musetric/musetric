@@ -62,6 +62,10 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
 - A page that comes back asks for its take with `recording.resume`. The host takes
   it from the page's old socket, also from one it has not found dead yet, and only a
   take that nobody writes is answered with `recording.finished`.
+- A page that is left says `recording.finish` itself, and one whose socket closes
+  with 1001 (going away) and a take still open counts as left too: its take is
+  stored at once and remembered as cut. After any other end of the socket the take
+  waits for its page, and for 10 s a new one is refused with `held`.
 - Every page of the project, one that joins later too, gets `recording.started` of a
   take of the process and then its sound as it is sung, in packets of `live` in `src/realtime/packet.rs`. What was
   sung before the take was accepted comes joined into a few large ones, so a page

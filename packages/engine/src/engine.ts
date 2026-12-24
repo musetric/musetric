@@ -33,6 +33,7 @@ import { initialEngineState } from './ownState.js';
 import { createEnginePlaces, type EnginePlaces } from './places/index.js';
 import { stopWhenHalted } from './player/haltedStop.js';
 import { createEnginePlayer, type EnginePlayer } from './player/index.js';
+import { endTakeWhenLeft } from './player/leftPage.js';
 import {
   createEnginePosition,
   type EnginePosition,
@@ -384,6 +385,8 @@ export const createEngine = (): Engine => {
       ref.player.sendLatency();
     },
   });
+
+  endTakeWhenLeft(ref);
 
   if (measure) {
     // eslint-disable-next-line musetric/no-global-state -- the measure build gives the external driver one entry point

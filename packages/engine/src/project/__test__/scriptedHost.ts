@@ -45,7 +45,7 @@ export type ScriptedHost = {
   idle: () => boolean;
   drop: (expire: boolean) => void;
   recordElsewhere: (sessionId: string) => void;
-  refuseNextStart: () => void;
+  refuseNextStart: (held: boolean) => void;
   leaveNextTake: () => void;
   saveLeftTakes: () => void;
   moveRun: (run: number, shift: number) => void;
@@ -63,7 +63,7 @@ export const createScriptedHost = (
   let open: HostTake | undefined = undefined;
   let parked: HostTake | undefined = undefined;
   let refused: string | undefined = undefined;
-  let refusals = 0;
+  let refusals: { held: boolean }[] = [];
   let failures = 0;
   let left: HostTake[] = [];
   const cut = new Set<string>();
@@ -133,10 +133,11 @@ export const createScriptedHost = (
       commit(parked);
       parked = undefined;
     }
-    if (refusals > 0) {
-      refusals -= 1;
+    const [refusal, ...later] = refusals;
+    if (refusals.length > 0) {
+      refusals = later;
       refused = sessionId;
-      outbox.push(finished(sessionId));
+      outbox.push({ ...finished(sessionId), ...refusal });
       return;
     }
     refused = undefined;
@@ -207,6 +208,7 @@ export const createScriptedHost = (
     attach: (next) => {
       socket = next;
       processed = 0;
+      outbox = [];
     },
     serve: (count = Number.POSITIVE_INFINITY) => {
       for (
@@ -245,8 +247,8 @@ export const createScriptedHost = (
       start(sessionId);
       outbox = outbox.slice(0, answered);
     },
-    refuseNextStart: () => {
-      refusals += 1;
+    refuseNextStart: (held) => {
+      refusals.push({ held });
     },
     leaveNextTake: () => {
       failures += 1;

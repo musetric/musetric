@@ -284,9 +284,9 @@ impl Recorder {
         let (project_id, member) = self.owner;
         let waited = turn.come().await;
         let claimed = claim_room(&self.rooms, &self.storage, project_id).await;
-        if !self.begin(waited || claimed).await {
-            return Err(TakeState::Refused(TakeRefusal::Busy));
-        }
+        self.begin(waited || claimed)
+            .await
+            .map_err(TakeState::Refused)?;
         save_left(&self.rooms, &self.storage, project_id).await;
         let deadline = Instant::now() + STORE_LIMIT;
         let opened = loop {
@@ -308,20 +308,21 @@ impl Recorder {
         }
     }
 
-    async fn begin(&self, mut waited: bool) -> bool {
+    async fn begin(&self, mut waited: bool) -> Result<(), TakeRefusal> {
         let (project_id, member) = self.owner;
         loop {
             match self.rooms.begin_session(project_id, member) {
                 Begin::Started => break,
-                Begin::Busy if !waited => return false,
-                Begin::Busy | Begin::Saving => sleep(SAVE_POLL).await,
+                Begin::Busy if !waited => return Err(TakeRefusal::Busy),
+                Begin::Held if !waited => return Err(TakeRefusal::Held),
+                Begin::Busy | Begin::Held | Begin::Saving => sleep(SAVE_POLL).await,
             }
             waited = true;
         }
         if self.progress.finished.load(Ordering::SeqCst) {
             self.rooms.save_session(project_id, member);
         }
-        true
+        Ok(())
     }
 
     async fn run(&mut self, mut take: Take) -> TakeEnd {
@@ -1177,7 +1178,7 @@ mod tests {
             match host.rooms.begin_session(1, singer) {
                 Begin::Started => return true,
                 Begin::Saving => sleep(Duration::from_millis(1)).await,
-                Begin::Busy => return false,
+                Begin::Busy | Begin::Held => return false,
             }
         }
     }

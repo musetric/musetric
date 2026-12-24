@@ -127,6 +127,7 @@ pub(super) enum Resumption {
 pub(crate) enum Begin {
     Started,
     Saving,
+    Held,
     Busy,
 }
 
@@ -397,6 +398,10 @@ impl Rooms {
                 stage: Stage::Saving,
                 ..
             }) => Begin::Saving,
+            Some(Writer {
+                stage: Stage::Parked { .. },
+                ..
+            }) => Begin::Held,
             Some(_) => Begin::Busy,
             None => {
                 room.writer = Some(Writer { owner, stage });

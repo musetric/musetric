@@ -31,7 +31,9 @@ const createFakeSocket = (url: string): FakeSocket => {
       listeners.set(type, [...(listeners.get(type) ?? []), listener]);
     },
     send: (message) => {
-      socket.sent.push(message);
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.sent.push(message);
+      }
     },
     close: () => {
       socket.readyState = WebSocket.CLOSING;

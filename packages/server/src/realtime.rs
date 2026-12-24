@@ -92,17 +92,32 @@ async fn serve(
         let live = state.rooms.enter();
         tokio::spawn(save_left_on_opening(live, state.clone(), project_id));
     }
-    let dropped = opened && run_connection(&mut channel, &state.rooms, &mut connection).await;
+    let parting = if opened {
+        run_connection(&mut channel, &state.rooms, &mut connection).await
+    } else {
+        Parting::Ended
+    };
     state.rooms.leave(project_id, member);
-    if dropped && !state.rooms.is_closing() {
+    if parting != Parting::Ended && !state.rooms.is_closing() {
         let since = channel.heard();
         drop(channel);
-        park_take(&state.rooms, connection, since).await;
+        if parting == Parting::Left {
+            commit_left(&state.rooms, connection).await;
+        } else {
+            park_take(&state.rooms, connection, since).await;
+        }
         return;
     }
     finish_session(&mut channel, &state.rooms, &mut connection).await;
     if state.rooms.is_closing() {
         channel.close(CLOSE_GOING_AWAY, "The host is closing").await;
+    }
+}
+
+async fn commit_left(rooms: &Rooms, connection: Connection) {
+    if let Some(take) = connection.take {
+        let owner = (connection.project_id, connection.member);
+        commit_cut(rooms, &connection.storage, owner, take).await;
     }
 }
 
@@ -119,7 +134,7 @@ async fn park_take(rooms: &Rooms, connection: Connection, dropped: tokio::time::
         _ = released => {}
     }
     if let Some(parked) = rooms.unpark(owner.0, owner.1) {
-        commit_parked(rooms, &connection.storage, owner, *parked).await;
+        commit_cut(rooms, &connection.storage, owner, *parked).await;
     }
 }
 
@@ -127,11 +142,11 @@ async fn claim_room(rooms: &Rooms, storage: &Arc<Storage>, project_id: i64) -> b
     let Some((member, parked)) = rooms.claim_parked(project_id) else {
         return false;
     };
-    commit_parked(rooms, storage, (project_id, member), *parked).await;
+    commit_cut(rooms, storage, (project_id, member), *parked).await;
     true
 }
 
-async fn commit_parked(rooms: &Rooms, storage: &Arc<Storage>, owner: (i64, MemberId), take: Take) {
+async fn commit_cut(rooms: &Rooms, storage: &Arc<Storage>, owner: (i64, MemberId), take: Take) {
     rooms
         .remember_cut(&storage.work_path, take.running.id())
         .await;
@@ -203,16 +218,30 @@ async fn open_project(channel: &mut Channel, storage: &Arc<Storage>, project_id:
     false
 }
 
-async fn run_connection(channel: &mut Channel, rooms: &Rooms, connection: &mut Connection) -> bool {
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Parting {
+    Ended,
+    Left,
+    Dropped,
+}
+
+async fn run_connection(
+    channel: &mut Channel,
+    rooms: &Rooms,
+    connection: &mut Connection,
+) -> Parting {
     while let Some(incoming) = channel.receive().await {
-        if matches!(incoming, Message::Close(_)) {
-            return true;
+        if let Message::Close(frame) = incoming {
+            return match frame {
+                Some(close) if close.code == CLOSE_GOING_AWAY => Parting::Left,
+                _ => Parting::Dropped,
+            };
         }
         if !receive_message(channel, rooms, connection, incoming).await {
-            return false;
+            return Parting::Ended;
         }
     }
-    true
+    Parting::Dropped
 }
 
 struct Connection {
@@ -240,6 +269,7 @@ pub struct TakeTap {
 pub enum TakeRefusal {
     Invalid,
     Busy,
+    Held,
     Inactive,
 }
 
@@ -333,9 +363,10 @@ async fn start_recording(
         return;
     }
     claim_room(rooms, &connection.storage, project_id).await;
-    if !begin_after_save(|| rooms.begin_session(project_id, member)).await {
+    let begun = begin_after_save(|| rooms.begin_session(project_id, member)).await;
+    if begun != Begin::Started {
         if !take_back(rooms, connection, &start).await {
-            refuse_recording(rooms, connection, start.take_id);
+            refuse_recording(rooms, connection, start.take_id, begun == Begin::Held);
         }
         return;
     }
@@ -349,7 +380,7 @@ async fn start_recording(
         }
         Ok(None) => {
             rooms.end_session(project_id, member);
-            refuse_recording(rooms, connection, running.id().to_owned());
+            refuse_recording(rooms, connection, running.id().to_owned(), false);
         }
         Err(error) => {
             rooms.end_session(project_id, member);
@@ -447,24 +478,22 @@ async fn resume_once_let_go(
     }
 }
 
-async fn begin_after_save(begin: impl Fn() -> Begin) -> bool {
+async fn begin_after_save(begin: impl Fn() -> Begin) -> Begin {
     let deadline = Instant::now() + SAVE_WAIT;
     loop {
-        match begin() {
-            Begin::Started => return true,
-            Begin::Saving if Instant::now() < deadline => {
-                tokio::time::sleep(SAVE_POLL).await;
-            }
-            Begin::Saving | Begin::Busy => return false,
+        let answer = begin();
+        if answer != Begin::Saving || Instant::now() >= deadline {
+            return answer;
         }
+        tokio::time::sleep(SAVE_POLL).await;
     }
 }
 
-fn refuse_recording(rooms: &Rooms, connection: &mut Connection, session_id: String) {
+fn refuse_recording(rooms: &Rooms, connection: &mut Connection, session_id: String, held: bool) {
     rooms.send_to(
         connection.project_id,
         connection.member,
-        &events::recording_finished(&session_id, false, false),
+        &events::recording_refused(&session_id, held),
     );
     connection.refused = Some(session_id);
 }
@@ -760,7 +789,10 @@ mod tests {
     use tokio::{net::TcpListener, runtime::Handle, task::JoinHandle, time::timeout};
     use tokio_tungstenite::{
         connect_async,
-        tungstenite::{Message as ClientMessage, Utf8Bytes},
+        tungstenite::{
+            Message as ClientMessage, Utf8Bytes,
+            protocol::{CloseFrame, frame::coding::CloseCode},
+        },
     };
     use tower::ServiceExt;
 
@@ -771,7 +803,7 @@ mod tests {
     };
 
     use super::{
-        HostedTake, InsertedTake, Rooms, TakeInsert, TakeStart, TakeState, TakeTap,
+        HostedTake, InsertedTake, Rooms, TakeInsert, TakeRefusal, TakeStart, TakeState, TakeTap,
         channel::{HEARTBEAT, Heartbeat},
         insert_take, packet, recover_takes_as_cut,
         rooms::{Begin, TIMING, Timing},
@@ -955,6 +987,10 @@ mod tests {
 
     fn cut(session_id: &str) -> Value {
         json!({ "type": "recording.finished", "sessionId": session_id, "unsaved": false, "cut": true })
+    }
+
+    fn held(session_id: &str) -> Value {
+        json!({ "type": "recording.finished", "sessionId": session_id, "unsaved": false, "cut": false, "held": true })
     }
 
     async fn finish_take(owner: &mut ClientSocket, listener: &mut ClientSocket, session_id: &str) {
@@ -1153,10 +1189,25 @@ mod tests {
         storage: Arc<Storage>,
         window: Duration,
     ) -> (String, TestServer, Arc<Rooms>) {
+        serve_timed(workspace, storage, (window, Duration::ZERO)).await
+    }
+
+    async fn serve_holding(
+        workspace: &Workspace,
+        storage: Arc<Storage>,
+    ) -> (String, TestServer, Arc<Rooms>) {
+        serve_timed(workspace, storage, (LONG_WINDOW, LONG_WINDOW)).await
+    }
+
+    async fn serve_timed(
+        workspace: &Workspace,
+        storage: Arc<Storage>,
+        (parking_window, hold): (Duration, Duration),
+    ) -> (String, TestServer, Arc<Rooms>) {
         let mut state = create_route_state(workspace, storage).await;
         state.rooms = Arc::new(Rooms::with_timing(Timing {
-            parking_window: window,
-            hold: Duration::ZERO,
+            parking_window,
+            hold,
             ..TIMING
         }));
         let rooms = Arc::clone(&state.rooms);
@@ -1361,14 +1412,7 @@ mod tests {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
-        let mut state = create_route_state(&workspace, Arc::clone(&storage)).await;
-        state.rooms = Arc::new(Rooms::with_timing(Timing {
-            parking_window: LONG_WINDOW,
-            hold: LONG_WINDOW,
-            ..TIMING
-        }));
-        let rooms = Arc::clone(&state.rooms);
-        let (base, _server) = serve_state(state).await;
+        let (base, _server, rooms) = serve_holding(&workspace, Arc::clone(&storage)).await;
         let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
         sing(&mut owner, 0, &[0.25; 2]).await;
 
@@ -1376,12 +1420,85 @@ mod tests {
         wait_for_parked(&rooms).await;
         let start = start_message(LISTENER_TAKE, SONG_FRAME_COUNT);
         send_json(&mut listener, start).await;
+        assert_eq!(receive_json(&mut listener).await, held(LISTENER_TAKE));
 
-        assert_eq!(
-            receive_json(&mut listener).await,
-            finished(LISTENER_TAKE, false)
-        );
+        let hosted = start_hosted_take(&rooms, &storage);
+        while hosted.state() == TakeState::Opening {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(hosted.state(), TakeState::Refused(TakeRefusal::Held));
         assert!(rooms.holds_parked_take(1), "the dropped take stays open");
+    }
+
+    #[tokio::test]
+    async fn stores_the_whole_take_of_a_page_that_ends_it_and_is_gone() {
+        const PACKETS: u32 = 3;
+        const PACKET_FRAMES: u32 = 2400;
+        let frames = PACKETS * PACKET_FRAMES;
+        let song = usize::try_from(frames).expect("the song should fit");
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server, _) = serve_holding(&workspace, Arc::clone(&storage)).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, song).await;
+
+        for packet in 0..PACKETS {
+            let samples = [0.5; PACKET_FRAMES as usize];
+            sing_packet(&mut owner, chunk_at(0, packet * PACKET_FRAMES, &samples)).await;
+        }
+        send_json(&mut owner, json!({ "type": "recording.finish" })).await;
+        owner.close(None).await.expect("the socket should close");
+        drop(owner);
+
+        expect_committed(&mut listener, finished(OWNER_TAKE, false)).await;
+        assert_eq!(layout(&stored_pieces(&storage)), [(0, i64::from(frames))]);
+        restart_take(&mut listener, LISTENER_TAKE).await;
+    }
+
+    #[tokio::test]
+    async fn stores_the_take_of_a_page_that_goes_away_at_once_and_calls_it_cut() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server, _) = serve_holding(&workspace, Arc::clone(&storage)).await;
+        let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
+        sing(&mut owner, 0, &[0.5; 4]).await;
+
+        let away = CloseFrame {
+            code: CloseCode::Away,
+            reason: Utf8Bytes::default(),
+        };
+        owner
+            .close(Some(away))
+            .await
+            .expect("the socket should close");
+        drop(owner);
+
+        let committed = expect_committed(&mut listener, cut(OWNER_TAKE));
+        timeout(Duration::from_secs(5), committed)
+            .await
+            .expect("the host should not hold the take of a page that went away");
+        assert_eq!(layout(&stored_pieces(&storage)), [(0, 4)]);
+        restart_take(&mut listener, LISTENER_TAKE).await;
+    }
+
+    #[tokio::test]
+    async fn holds_the_take_of_a_page_that_closes_its_socket_and_does_not_go_away() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server, rooms) = serve_holding(&workspace, storage).await;
+        let (mut owner, _listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
+        sing(&mut owner, 0, &[0.5; 4]).await;
+
+        owner.close(None).await.expect("the socket should close");
+        drop(owner);
+        wait_for_parked(&rooms).await;
+
+        let mut back = connect(&base).await;
+        let resume = json!({ "type": "recording.resume", "sessionId": OWNER_TAKE });
+        send_json(&mut back, resume).await;
+        assert_eq!(receive_json(&mut back).await["type"], "recording.resumed");
     }
 
     #[tokio::test]

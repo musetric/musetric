@@ -75,6 +75,14 @@ pub(crate) fn recording_finished(session_id: &str, unsaved: bool, cut: bool) -> 
     })
 }
 
+pub(crate) fn recording_refused(session_id: &str, held: bool) -> Value {
+    let mut refused = recording_finished(session_id, false, false);
+    if held {
+        refused["held"] = Value::Bool(true);
+    }
+    refused
+}
+
 pub(crate) fn recording_changed(recording_id: i64) -> Value {
     json!({ "type": "recording.changed", "recordingId": recording_id })
 }

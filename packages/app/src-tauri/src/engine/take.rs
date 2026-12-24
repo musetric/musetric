@@ -50,6 +50,7 @@ impl TakeStartMessage {
 #[serde(rename_all = "camelCase")]
 pub(super) enum Refusal {
     Busy,
+    Held,
     Failed,
     Ended,
     Microphone,
@@ -78,6 +79,7 @@ fn refusal_of(ended: Result<TakeEnd, TakeRefusal>, cut: Option<&Cut>) -> Option<
     match ended {
         Err(TakeRefusal::Invalid) => Some(Refusal::Failed),
         Err(TakeRefusal::Busy | TakeRefusal::Inactive) => Some(Refusal::Busy),
+        Err(TakeRefusal::Held) => Some(Refusal::Held),
         Ok(end) if matches!(end.kept, TakeKept::Nothing) && end.fault.is_some() => {
             Some(Refusal::Failed)
         }

@@ -17,7 +17,8 @@ export type CapturedPreview = {
   samples: Float32Array<ArrayBuffer>;
 };
 
-export type TakeRefusal = 'busy' | 'failed' | 'ended' | 'microphone' | 'output';
+export type TakeRefusal =
+  'busy' | 'held' | 'failed' | 'ended' | 'microphone' | 'output';
 
 export type HostedTakeStart = LiveTakeStart & {
   projectId: number;
@@ -69,6 +70,7 @@ export type EngineProjectOutboundMethods = {
   previewLiveTake: (message: CapturedPreview) => void;
   mount: (message: { projectId: number; sampleRate: number }) => void;
   unmount: () => void;
+  leavePage: () => void;
   reconnectRealtime: () => void;
   requestTarget: (message: PlayerWindow) => void;
   startRecordingStream: (message: {
@@ -203,6 +205,7 @@ export const engineProjectChannel = createMessageChannel<
       'previewLiveTake',
       'mount',
       'unmount',
+      'leavePage',
       'reconnectRealtime',
       'requestTarget',
       'startRecordingStream',
