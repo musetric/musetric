@@ -46,6 +46,7 @@ const everythingOpened: Required<
   calibrationOutputChange: 'outputChanged',
   pickerSide: 'end',
   mixAnchorEl: anchor,
+  mixButtonEl: anchor,
   transposeAnchorEl: anchor,
   tempoAnchorEl: anchor,
   recordingListAnchorEl: anchor,

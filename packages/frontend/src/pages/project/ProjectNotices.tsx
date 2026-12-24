@@ -4,6 +4,7 @@ import { type FC } from 'react';
 import { useEngineStore } from '../../engine/useEngineStore.js';
 import { CalibrationOutputChangeNotice } from './calibration/CalibrationOutputChangeNotice.js';
 import { LoopKeepFailedNotice } from './loop/LoopKeepFailedNotice.js';
+import { OwnVoiceInvite } from './mix/OwnVoiceInvite.js';
 import { OwnVoiceNotice } from './mix/OwnVoiceNotice.js';
 import { PlayerFailedNotice } from './player/PlayerFailedNotice.js';
 import { RealtimeNotice } from './RealtimeNotice.js';
@@ -74,6 +75,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
         )}
         <OwnVoiceNotice />
         <SpeakerTakeNotice />
+        <OwnVoiceInvite />
       </Stack>
     </Snackbar>
   );

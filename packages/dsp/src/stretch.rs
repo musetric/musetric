@@ -1,3 +1,4 @@
+mod block_clock;
 mod fourier;
 mod frames;
 pub(crate) mod schedule;
@@ -79,6 +80,21 @@ impl StretchStream {
     }
 
     #[must_use]
+    pub const fn most_input(frames: usize) -> usize {
+        2 * frames
+    }
+
+    #[must_use]
+    pub fn input_frames(&self, frames: usize) -> usize {
+        self.engine.input_frames(frames)
+    }
+
+    #[must_use]
+    pub const fn catches_up(&self) -> bool {
+        self.engine.catches_up()
+    }
+
+    #[must_use]
     pub const fn next_block(&self) -> Range<usize> {
         self.engine.next_block()
     }
@@ -106,6 +122,10 @@ impl StretchStream {
 
     pub fn go_on_after_copy(&mut self, song: &Planar<'_>) {
         self.engine.go_on_after_copy(song);
+    }
+
+    pub fn catch_up(&mut self) {
+        self.engine.catch_up();
     }
 
     pub fn sound_at_once(&mut self) {

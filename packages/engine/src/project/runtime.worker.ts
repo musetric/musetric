@@ -23,6 +23,8 @@ import {
   type RecordingStream,
 } from './recordingStream.worker.js';
 import { createProjectRooms, type ProjectRoom } from './rooms.worker.js';
+import { type TakeChangeOutcome } from './takeChange.cross.js';
+import { createStoredTakes } from './takeChange.worker.js';
 import { type HeldTake } from './takePages.worker.js';
 import { type RecordingPlace, sungSources } from './takeSources.worker.js';
 
@@ -76,6 +78,8 @@ export const createProjectWorkerRuntime = (
       },
     },
   });
+
+  const storedTakes = createStoredTakes(audio);
 
   let draft: RecordingStream | undefined = undefined;
   let finishedTakeId: string | undefined = undefined;
@@ -350,6 +354,21 @@ export const createProjectWorkerRuntime = (
           frameCount: message.frameCount,
         }));
       port.methods.loopTryInserted({ inserted });
+    },
+    changeTake: (message) => {
+      const { changeId, projectId, takeId, change } = message;
+      const recordingId = recordingList.getActiveId();
+      const answer = (outcome: TakeChangeOutcome) => {
+        port.methods.takeChanged({ changeId, outcome });
+      };
+      const tried = loopTries.change(takeId, change);
+      if (tried || recordingId === undefined) {
+        answer(tried ?? { status: 'missing' });
+        return;
+      }
+      void storedTakes
+        .change({ projectId, recordingId, takeId }, change)
+        .then(answer);
     },
   });
 };

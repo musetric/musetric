@@ -10,6 +10,7 @@ type StopsAtBreak = (sinceMs: number) => Promise<boolean>;
 
 export type EngineStops = {
   readStops: () => number;
+  cancelArming: () => void;
   stopInQueue: () => Promise<void>;
   stop: () => Promise<void>;
   leaveOutput: () => Promise<void>;
@@ -78,6 +79,7 @@ export const createEngineStops = (
 
   return {
     readStops: () => stops,
+    cancelArming,
     stopInQueue,
     stop: async () => {
       cancelArming();

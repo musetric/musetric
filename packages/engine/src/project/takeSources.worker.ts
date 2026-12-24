@@ -117,11 +117,13 @@ export const storedSources = (place: StoredPlace): TakeSource[] =>
     pagedSource(
       {
         key: blobTakeKey(piece.blobId),
+        takeId: piece.takeId,
         songStartFrame: piece.songStartFrame,
         tempo: piece.tempo,
         transpose: piece.transpose,
         octave: piece.octave,
         gainDb: piece.gainDb,
+        correctionDb: piece.correctionDb,
         frameCount: piece.frameCount,
       },
       place.sampleRate,
@@ -151,11 +153,13 @@ const runSources = (
     pagedSource(
       {
         key: heldTakeKey(take.takeId, runIndex),
+        takeId: take.takeId,
         songStartFrame: laidStart(run),
         tempo: take.tempo,
         transpose: take.transpose,
         octave: take.octave,
         gainDb: take.gainDb,
+        correctionDb: take.correctionDb,
         frameCount: run.frameCount,
       },
       sampleRate,

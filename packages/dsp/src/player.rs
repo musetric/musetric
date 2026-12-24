@@ -609,6 +609,8 @@ mod tests {
             transpose: 0,
             octave: 0,
             gain_db: 0.0,
+            correction_db: 0.0,
+            take: 0,
             track: STEM_COUNT,
             frame_count: SONG_FRAMES,
         };
@@ -730,7 +732,7 @@ mod tests {
         }
         let steady = &spent[QUANTA / 4..];
         let mean = steady.iter().sum::<usize>() / steady.len();
-        let most = steady.iter().copied().max().unwrap_or_default();
+        let most = spent[1..].iter().copied().max().unwrap_or_default();
         assert!(mean > 0 && most < 3 * mean, "{most} against {mean}");
     }
 }

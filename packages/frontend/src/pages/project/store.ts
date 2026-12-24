@@ -45,6 +45,7 @@ export type ProjectState = {
   calibrationOutputChange?: CalibrationOutputChange;
   pickerSide: PickerSide;
   mixAnchorEl?: HTMLElement;
+  mixButtonEl?: HTMLElement;
   transposeAnchorEl?: HTMLElement;
   tempoAnchorEl?: HTMLElement;
   recordingListAnchorEl?: HTMLElement;
@@ -92,6 +93,7 @@ export type ProjectActions = {
     anchorEl: HTMLElement | undefined,
     side?: PickerSide,
   ) => void;
+  setMixButtonEl: (mixButtonEl: HTMLElement | null) => void;
   setTransposeAnchorEl: (
     anchorEl: HTMLElement | undefined,
     side?: PickerSide,
@@ -136,6 +138,8 @@ export const useProjectStore = create<State>()(
       set({ calibrationOutputChange }),
     setMixAnchorEl: (mixAnchorEl, side = 'top') =>
       set(mixAnchorEl ? { mixAnchorEl, pickerSide: side } : { mixAnchorEl }),
+    setMixButtonEl: (mixButtonEl) =>
+      set({ mixButtonEl: mixButtonEl ?? undefined }),
     setTransposeAnchorEl: (transposeAnchorEl, side = 'top') =>
       set(
         transposeAnchorEl

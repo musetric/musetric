@@ -2,6 +2,7 @@ export const alignFrames = 1_024;
 export const mostLagFrames = 1_024;
 const nearLagFrames = 16;
 const searchSpacingFrames = 16_384;
+const leastCompared = alignFrames / 2;
 const keptLikeness = 0.95;
 const leastLikeness = 0.9;
 const quietLevel = 1e-4;
@@ -18,11 +19,18 @@ const likenessAt = (own: Float32Array, under: Float32Array, at: number) => {
   let product = 0;
   let ownPower = 0;
   let underPower = 0;
+  let compared = 0;
   for (let index = 0; index < own.length; index += 1) {
-    const drawn = Number.isNaN(under[at + index]) ? 0 : under[at + index];
-    product += own[index] * drawn;
-    ownPower += own[index] * own[index];
-    underPower += drawn * drawn;
+    if (!Number.isNaN(under[at + index])) {
+      const drawn = under[at + index];
+      product += own[index] * drawn;
+      ownPower += own[index] * own[index];
+      underPower += drawn * drawn;
+      compared += 1;
+    }
+  }
+  if (compared < leastCompared) {
+    return undefined;
   }
   return ownPower > 0 && underPower > 0
     ? product / Math.sqrt(ownPower * underPower)
@@ -30,29 +38,26 @@ const likenessAt = (own: Float32Array, under: Float32Array, at: number) => {
 };
 
 const bestWithin = (own: Float32Array, under: Float32Array, reach: number) => {
-  let best = { lag: 0, likeness: likenessAt(own, under, mostLagFrames) };
-  for (let lag = -reach; lag <= reach; lag += 1) {
+  const kept = likenessAt(own, under, mostLagFrames) ?? 0;
+  let best = { lag: 0, likeness: kept };
+  for (let lag = reach; lag >= -reach; lag -= 1) {
     const likeness = likenessAt(own, under, mostLagFrames + lag);
+    if (likeness === undefined) {
+      return undefined;
+    }
     if (likeness > best.likeness) {
       best = { lag, likeness };
     }
   }
-  return best;
+  return { ...best, kept };
 };
 
-const nearLag = (own: Float32Array, under: Float32Array) => {
-  if (own.length < alignFrames || levelOf(own) < quietLevel) {
-    return 0;
-  }
-  const kept = likenessAt(own, under, mostLagFrames);
-  const best = bestWithin(own, under, nearLagFrames);
-  if (best.likeness < keptLikeness) {
-    return undefined;
-  }
-  return 1 - kept > 2 * (1 - best.likeness) ? best.lag : 0;
-};
+const isClearlyMoreAlike = (likeness: number, other: number) =>
+  1 - other > 2 * (1 - likeness);
 
-export type LagSearch = {
+export type AlignedPreview = {
+  previewEnd: number;
+  clockEnd: number;
   searchedAt: number | undefined;
 };
 
@@ -60,22 +65,37 @@ export const lagOf = (
   own: Float32Array,
   under: Float32Array,
   end: number,
-  search: LagSearch,
+  preview: AlignedPreview,
 ) => {
-  const near = nearLag(own, under);
-  if (near !== undefined) {
-    return near;
+  if (own.length < alignFrames || levelOf(own) < quietLevel) {
+    return 0;
+  }
+  const staysByClock = (lag: number) =>
+    Math.abs(preview.previewEnd - lag - preview.clockEnd) <= mostLagFrames;
+  const near = bestWithin(own, under, nearLagFrames);
+  if (!near) {
+    return 0;
+  }
+  if (near.likeness >= keptLikeness) {
+    return isClearlyMoreAlike(near.likeness, near.kept) &&
+      staysByClock(near.lag)
+      ? near.lag
+      : 0;
   }
   if (
-    Number.isNaN(under[0]) ||
-    Number.isNaN(under[under.length - 1]) ||
-    (search.searchedAt !== undefined &&
-      end - search.searchedAt < searchSpacingFrames)
+    preview.searchedAt !== undefined &&
+    end - preview.searchedAt < searchSpacingFrames
   ) {
     return 0;
   }
-  const best = bestWithin(own, under, mostLagFrames);
-  const moved = best.likeness >= leastLikeness && best.lag !== 0;
-  search.searchedAt = moved ? undefined : end;
-  return moved ? best.lag : 0;
+  const far = bestWithin(own, under, mostLagFrames);
+  if (!far) {
+    return 0;
+  }
+  const isFound =
+    far.likeness >= leastLikeness &&
+    isClearlyMoreAlike(far.likeness, near.likeness) &&
+    staysByClock(far.lag);
+  preview.searchedAt = isFound ? undefined : end;
+  return isFound ? far.lag : 0;
 };

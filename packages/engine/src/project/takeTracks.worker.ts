@@ -8,7 +8,11 @@ import {
   type TrackReads,
 } from './trackReads.worker.js';
 
-export type TakeSource = Omit<PlayerTakeTrack, 'track' | 'sounding'> & {
+export type TakeSource = Omit<
+  PlayerTakeTrack,
+  'track' | 'sounding' | 'take'
+> & {
+  takeId: string;
   read: (index: number, signal: AbortSignal) => Promise<TrackPage>;
 };
 
@@ -60,6 +64,8 @@ export const createTakeTracks = (options: TakeTracksOptions): TakeTracks => {
     return sources.map((source) => {
       const found = known.get(source.key);
       if (found) {
+        const { octave, gainDb, correctionDb } = source;
+        found.source = { ...found.source, octave, gainDb, correctionDb };
         return found;
       }
       let track = stemTypes.length;
@@ -84,8 +90,9 @@ export const createTakeTracks = (options: TakeTracksOptions): TakeTracks => {
 
   return {
     held: () => held().map((take) => take.state),
-    layouts: () =>
-      held().map((take) => ({
+    layouts: () => {
+      const takeIds = held().map((take) => take.source.takeId);
+      return held().map((take) => ({
         track: take.state.track,
         key: take.source.key,
         frameCount: take.source.frameCount,
@@ -95,8 +102,11 @@ export const createTakeTracks = (options: TakeTracksOptions): TakeTracks => {
         transpose: take.source.transpose,
         octave: take.source.octave,
         gainDb: take.source.gainDb,
+        correctionDb: take.source.correctionDb,
+        take: takeIds.indexOf(take.source.takeId),
         sounding: sounding.includes(take),
-      })),
+      }));
+    },
     pageLimit: () =>
       pageWindow.takePages(
         held().map((take) => ({

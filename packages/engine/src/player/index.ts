@@ -55,6 +55,7 @@ export type EnginePlayer = EnginePlayerLoop &
     measureStopVersion?: () => number;
     record: (projectId: number) => Promise<void>;
     stopRecording: () => Promise<void>;
+    finishRecording: () => Promise<void>;
     moveRun: (run: number, shift: number) => void;
     wakeOutput: () => Promise<void>;
     leaveOutput: () => Promise<void>;
@@ -251,6 +252,20 @@ export const createEnginePlayer = (
     getEnginePlayback: () => enginePlayback,
   });
 
+  const finishRecording = async () =>
+    queue.run(async () => {
+      if (!isRecording(store.get())) {
+        return;
+      }
+
+      session.beginDrain();
+      try {
+        await getEngineRecorder().finish();
+      } finally {
+        session.settleDrain();
+      }
+    });
+
   const ref: EnginePlayer = {
     boot: async () => {
       await bootPlayback();
@@ -309,19 +324,18 @@ export const createEnginePlayer = (
     unmute: () => {
       enginePlayback.unmute();
     },
-    stopRecording: async () =>
-      queue.run(async () => {
-        if (!isRecording(store.get())) {
+    stopRecording: async () => {
+      const { take, motion } = store.get();
+      if (take === 'arming') {
+        if (motion === 'stopped') {
+          await stop();
           return;
         }
-
-        session.beginDrain();
-        try {
-          await getEngineRecorder().finish();
-        } finally {
-          session.settleDrain();
-        }
-      }),
+        stops.cancelArming();
+      }
+      await finishRecording();
+    },
+    finishRecording,
     ...moves,
     ...createEnginePlayerSolo({
       store,
