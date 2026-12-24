@@ -102,5 +102,6 @@ export const takeStart = (port: MessagePort) => ({
   octave: 0,
   gainDb: 0,
   draft: false,
+  heardLive: false,
   port,
 });

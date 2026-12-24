@@ -9,6 +9,7 @@ import { recordingStreamChannel } from '../player/recordingStream.cross.js';
 import { type LiveLoudness } from '../takeLoudness/liveLoudness.worker.js';
 import { type ProjectAudio } from './audio.worker.js';
 import {
+  type LoopTryStart,
   type SettledLoopTry,
   type SungLoopTry,
   type TryWave,
@@ -68,7 +69,7 @@ export type LoopTryTarget = {
 };
 
 export type LoopTries = {
-  openDraft: (start: LiveTakeStart) => void;
+  openDraft: (start: LoopTryStart) => void;
   receiveStream: (port: MessagePort) => RecordingStream;
   receive: (takeId: string, chunk: LiveTakeChunk) => void;
   endDraft: (end: LoopTryDraftEnd) => void;
@@ -160,7 +161,9 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
         cut: false,
       };
       liveTryId = start.takeId;
-      loudness.begin(start);
+      if (start.heardLive) {
+        loudness.begin(start);
+      }
     },
     receiveStream: (port) =>
       createRecordingStream({

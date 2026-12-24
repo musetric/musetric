@@ -35,6 +35,8 @@ export type HostedTakeEnd = {
 
 export type HostedLoopTryStart = LiveTakeStart & { projectId: number };
 
+export type LoopTryStart = LiveTakeStart & { heardLive: boolean };
+
 export type SungLoopTry = {
   startFrame: number;
   samples: Float32Array<ArrayBuffer>;
@@ -80,6 +82,7 @@ export type EngineProjectOutboundMethods = {
     octave: number;
     gainDb: number;
     draft: boolean;
+    heardLive: boolean;
     port: MessagePort;
   }) => void;
   finishRecordingStream: (message: {
@@ -88,7 +91,7 @@ export type EngineProjectOutboundMethods = {
   }) => void;
   followHostedTake: (message: HostedTakeStart) => void;
   endHostedTake: (message: { takeId: string; kept: HostedTakeKept }) => void;
-  followHostedLoopTry: (message: HostedLoopTryStart) => void;
+  followHostedLoopTry: (message: HostedLoopTryStart & LoopTryStart) => void;
   endHostedLoopTry: (message: {
     takeId: string;
     cut: boolean;
