@@ -8,7 +8,7 @@ const createLine = (...words: [start: number, end: number][]) => ({
   text: '',
   start: words[0][0],
   end: words[words.length - 1][1],
-  words: words.map(([start, end]) => ({ text: '', start, end })),
+  words: words.map((word) => ({ text: '', start: word[0], end: word[1] })),
 });
 
 const lines = [
