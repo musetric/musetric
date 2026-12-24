@@ -17,7 +17,11 @@ export const timingTolerance = rate * 0.003;
 export const burstSeconds = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 export const burstLength = 480;
 export const loopbackLevel = 0.5;
-export const tryPlan = { startFrame: -2 * rate, sungFrame: 2.5 * rate };
+export const tryPlan = {
+  startFrame: -2 * rate,
+  singFrame: 1.5 * rate,
+  sungFrame: 2.5 * rate,
+};
 const fadeFrameCount = 256;
 const songSeconds = 8;
 const burstFrequency = 1000;

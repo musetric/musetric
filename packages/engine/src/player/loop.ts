@@ -5,7 +5,7 @@ import { type EngineProject } from '../project/index.js';
 import { type EngineRange } from '../protocol.cross.js';
 import { isPlaying, isRecording, type LoopTryPlan } from '../state.js';
 import { type EngineCommandQueue } from './commandQueue.js';
-import { type PressRecord } from './pressPlay.js';
+import { type PressPlay, type PressRecord } from './pressPlay.js';
 import { type EngineRecorder, type TakeRequest } from './recorder.js';
 
 export type EnginePlayerLoop = {
@@ -13,6 +13,7 @@ export type EnginePlayerLoop = {
   closeLoop: () => void;
   recordTry: (projectId: number, plan: LoopTryPlan) => Promise<void>;
   cancelTry: () => Promise<void>;
+  takeBackTry: () => Promise<void>;
   selectTry: (tryId: string | undefined) => void;
   deleteTry: (tryId: string) => void;
   insertTry: (projectId: number, tryId: string) => Promise<boolean>;
@@ -27,6 +28,8 @@ export type CreateEnginePlayerLoopOptions = {
   getEngineRecorder: () => EngineRecorder;
   recordTake: (request: TakeRequest) => Promise<boolean>;
   pressRecord: PressRecord;
+  pressPlay: PressPlay;
+  stop: () => Promise<void>;
   readClock: () => number;
   stopSong: () => Promise<void>;
   moveTo: (frameIndex: number) => void;
@@ -35,12 +38,15 @@ export type CreateEnginePlayerLoopOptions = {
   sendRange: () => void;
 };
 
+type PlayedRange = Pick<EngineStoreState, 'rangeRepeat' | 'rangeStopFrame'>;
+
 export const createEnginePlayerLoop = (
   options: CreateEnginePlayerLoopOptions,
 ): EnginePlayerLoop => {
   const { store, session, queue, getProject, getEngineRecorder } = options;
   const { recordTake, pressRecord } = options;
   const { readClock, stopSong, moveTo, seek, setRange } = options;
+  let playedBefore: PlayedRange | undefined = undefined;
 
   const discardTries = () => {
     store.update((draft) => {
@@ -79,6 +85,24 @@ export const createEnginePlayerLoop = (
     }
   };
 
+  const cancelTry = async () => {
+    enterLoop();
+    await queue.run(finishTry);
+  };
+
+  const playAsBefore = async (fromFrame: number, played: PlayedRange) => {
+    seek(fromFrame);
+    await options.pressPlay(async (start) => {
+      await finishTry();
+      store.update((draft) => {
+        draft.rangeRepeat = played.rangeRepeat;
+        draft.rangeStopFrame = played.rangeStopFrame;
+      });
+      options.sendRange();
+      await start();
+    });
+  };
+
   return {
     openLoop: (range) => {
       discardTries();
@@ -93,12 +117,13 @@ export const createEnginePlayerLoop = (
     recordTry: async (projectId, plan) =>
       pressRecord(async (press) => {
         const currentState = store.get();
-        const { range } = currentState;
+        const { range, rangeRepeat, rangeStopFrame } = currentState;
         const playing = isPlaying(currentState);
         if (!range || isRecording(currentState)) {
           return;
         }
 
+        playedBefore = playing ? { rangeRepeat, rangeStopFrame } : undefined;
         const takeId = session.beginTake();
         const failTry = () => {
           store.update((draft) => {
@@ -125,7 +150,11 @@ export const createEnginePlayerLoop = (
             projectId,
             takeId,
             startPlayback: press,
-            pass: { sungFrame: plan.sungFrame },
+            pass: {
+              fromFrame: range.fromFrame,
+              singFrame: plan.singFrame,
+              sungFrame: plan.sungFrame,
+            },
           });
           if (started) {
             session.settleTake();
@@ -137,9 +166,16 @@ export const createEnginePlayerLoop = (
           throw error;
         }
       }),
-    cancelTry: async () => {
-      enterLoop();
-      await queue.run(finishTry);
+    cancelTry,
+    takeBackTry: async () => {
+      const { range, loopTryPhase } = store.get();
+      if (!range || !loopTryPhase || !getEngineRecorder().isCounting()) {
+        await cancelTry();
+      } else if (playedBefore) {
+        await playAsBefore(range.fromFrame, playedBefore);
+      } else {
+        await options.stop();
+      }
     },
     selectTry: (tryId) => {
       store.update((draft) => {
