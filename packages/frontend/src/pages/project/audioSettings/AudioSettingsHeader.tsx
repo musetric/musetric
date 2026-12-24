@@ -13,7 +13,11 @@ export const AudioSettingsHeader: FC = () => {
       <Typography variant='h6' sx={{ flexGrow: 1 }}>
         {t('pages.project.audioSettings.title')}
       </Typography>
-      <IconButton size='small' onClick={() => setOpen(false)}>
+      <IconButton
+        size='small'
+        aria-label={t('pages.project.audioSettings.close')}
+        onClick={() => setOpen(false)}
+      >
         <CloseIcon />
       </IconButton>
     </Stack>

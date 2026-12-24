@@ -1,64 +1,86 @@
-import { Stack } from '@mui/material';
-import { type FC } from 'react';
+import BluetoothIcon from '@mui/icons-material/Bluetooth';
+import HeadphonesIcon from '@mui/icons-material/Headphones';
+import SpeakerIcon from '@mui/icons-material/Speaker';
+import VolumeUpIcon from '@mui/icons-material/VolumeUp';
+import { type AudioOutputSourceKind } from '@musetric/audio/recording';
+import { type FC, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useTimingStatus } from '../audioSettings/useTimingStatus.js';
 import { type CalibrationPrompt } from '../store.js';
-import { CalibrationActions } from './CalibrationActions.js';
 import { CalibrationFigure } from './CalibrationFigure.js';
+import { CalibrationFrame } from './CalibrationFrame.js';
 import { CalibrationGauge } from './CalibrationGauge.js';
-import { CalibrationHeader } from './CalibrationHeader.js';
-import { CalibrationMessage } from './CalibrationMessage.js';
+import { CalibrationLegend } from './CalibrationLegend.js';
 import { CalibrationVolume } from './CalibrationVolume.js';
+import { CalibrationWaves } from './CalibrationWaves.js';
 import { TimingDetails } from './TimingDetails.js';
 import { useCalibrationFlow } from './useCalibrationFlow.js';
+import { useCalibrationMessage } from './useCalibrationMessage.js';
 import { useCalibrationSetup } from './useCalibrationSetup.js';
+
+const outputIcons: Record<AudioOutputSourceKind, ReactNode> = {
+  bluetooth: <BluetoothIcon fontSize='small' />,
+  wiredHeadset: <HeadphonesIcon fontSize='small' />,
+  builtIn: <SpeakerIcon fontSize='small' />,
+  unknown: <VolumeUpIcon fontSize='small' />,
+};
 
 export type CalibrationContentProps = {
   prompt: CalibrationPrompt;
-  sheet: boolean;
   onClose: () => void;
 };
 
 export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
-  const { prompt, sheet, onClose } = props;
-  const flow = useCalibrationFlow(prompt, onClose);
-  const { phase } = flow;
+  const { prompt, onClose } = props;
+  const { t } = useTranslation();
+  const { phase, primary, secondary } = useCalibrationFlow(prompt, onClose);
   const { kind, place, spot, texts, outputLabel } = useCalibrationSetup();
-  const gutter = sheet ? 5 : 6;
+  const message = useCalibrationMessage(phase, texts, place === 'headphones');
+  const { source, seconds } = useTimingStatus();
+  const set = source !== 'estimated';
   const measuring = phase === 'measuring';
 
   return (
-    <Stack>
-      <CalibrationHeader
-        kind={kind}
-        outputLabel={outputLabel}
-        closeDisabled={measuring}
-        sheet={sheet}
-        details={<TimingDetails disabled={measuring} />}
-        onClose={onClose}
-      />
-      <CalibrationGauge
-        phase={phase}
-        figure={
-          <CalibrationFigure
-            spot={spot}
-            place={place}
-            animated={!measuring && phase !== 'done'}
-            label={texts.figure}
-          />
-        }
-        gutter={gutter}
-      />
-      <CalibrationMessage
-        phase={phase}
-        texts={texts}
-        headphones={place === 'headphones'}
-        gutter={gutter}
-      />
-      <CalibrationVolume gutter={gutter} />
-      <CalibrationActions
-        primary={flow.primary}
-        secondary={flow.secondary}
-        gutter={gutter}
-      />
-    </Stack>
+    <CalibrationFrame
+      title={t('pages.project.audioSettings.timing.title')}
+      device={{
+        icon: outputIcons[kind],
+        name: outputLabel,
+        state: set
+          ? t('pages.project.calibration.chip.set', { seconds })
+          : t('pages.project.calibration.chip.needed'),
+        set,
+      }}
+      details={<TimingDetails disabled={measuring} />}
+      figure={
+        <CalibrationGauge
+          phase={phase}
+          figure={
+            phase === 'done' ? (
+              <CalibrationWaves />
+            ) : (
+              <CalibrationFigure
+                spot={spot}
+                place={place}
+                animated={!measuring}
+                label={texts.figure}
+              />
+            )
+          }
+        />
+      }
+      row={
+        phase === 'done' ? (
+          <CalibrationLegend />
+        ) : (
+          <CalibrationVolume phase={phase} />
+        )
+      }
+      message={message}
+      primary={primary}
+      secondary={secondary}
+      closeDisabled={measuring}
+      onClose={onClose}
+    />
   );
 };
