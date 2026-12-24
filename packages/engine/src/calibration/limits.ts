@@ -12,3 +12,12 @@ export const clampRecordingLatencyFrameCount = (
       frameCount,
     ),
   );
+
+const sameRecordingLatencyMs = 30;
+
+export const isSameRecordingLatency = (
+  one: number,
+  other: number,
+  sampleRate: number,
+): boolean =>
+  Math.abs(one - other) <= (sameRecordingLatencyMs / 1000) * sampleRate;
