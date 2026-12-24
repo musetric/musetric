@@ -1,19 +1,16 @@
 import { Stack, Typography } from '@mui/material';
-import { getActiveRecording, isRecording } from '@musetric/engine';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { getShownEmptyRecording } from './emptyRecording.js';
 
 export const RecordingEmptyHint: FC = () => {
   const { t } = useTranslation();
-  const recording = useEngineStore(isRecording);
   const empty = useEngineStore(
-    (state) =>
-      getActiveRecording(state)?.empty === true &&
-      state.loopSelectedTryId === undefined,
+    (state) => getShownEmptyRecording(state) !== undefined,
   );
 
-  if (!empty || recording) {
+  if (!empty) {
     return undefined;
   }
 

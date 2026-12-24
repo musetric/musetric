@@ -25,6 +25,7 @@ const recordingPieceParamsSchema = z.object({
 });
 
 export const recordingPieceSchema = z.object({
+  takeId: z.string(),
   blobId: z.string(),
   sampleRate: z.number(),
   songStartFrame: z.number(),

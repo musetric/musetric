@@ -9,16 +9,16 @@ use std::{
 };
 
 use musetric_db::{MasterType, NewStems, PendingJob, StemLoudness, blob_path};
-use musetric_dsp::resample::SampleRates;
+use musetric_dsp::{loudness_blocks::BLOCK_SECONDS, resample::SampleRates};
 use musetric_gpu::{
     ExecutorPhase, ExecutorSession, ExecutorSessionOptions, PhaseSink, UnitSession,
 };
 use musetric_jobs::{StepAnswer, StepPhase, StepReport};
-use musetric_media::{analyze_lead_visual_loudness, analyze_loudness};
+use musetric_media::{BoxedError, analyze_lead_loudness, analyze_loudness};
 use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use tokio::sync::mpsc;
+use tokio::{fs::write, sync::mpsc};
 use uuid::Uuid;
 
 use crate::{
@@ -36,11 +36,14 @@ use crate::{
         stage_attempt::{StageRun, StepStems, cached_model, run_step},
         stem_files::{StemFiles, read_at},
     },
-    blobs::StagedBlob,
+    blobs::{StagedBlob, stage_blob},
     checkpoint::{CheckpointDir, area_root, computation_id, hex_digest, restore_refused},
     publish::publish,
-    storage::{read_database, write_database},
+    storage::{Storage, read_database, write_database},
 };
+
+#[cfg(test)]
+mod tests;
 
 const LABEL: &str = "Headless stem separation";
 pub(crate) const API_NAME: &str = "musetricAiSeparate";
@@ -60,6 +63,7 @@ struct Separated {
     instrumental: StemFiles,
     lead: StemFiles,
     backing: StemFiles,
+    lead_loudness: StagedBlob,
 }
 
 impl StepStems for Separated {
@@ -68,6 +72,7 @@ impl StepStems for Separated {
             instrumental: StemFiles::create(area, blobs_path, MasterType::Instrumental),
             lead: StemFiles::create(area, blobs_path, MasterType::Lead),
             backing: StemFiles::create(area, blobs_path, MasterType::Backing),
+            lead_loudness: stage_blob(area, blobs_path),
         }
     }
 
@@ -76,6 +81,7 @@ impl StepStems for Separated {
             self.instrumental.staged(),
             self.lead.staged(),
             self.backing.staged(),
+            vec![&self.lead_loudness],
         ]
         .concat()
     }
@@ -105,6 +111,12 @@ struct Resumed {
     cursor: SinkCursor,
     unit_count: u32,
     state: PathBuf,
+}
+
+struct SeparatedSong {
+    project_id: i64,
+    sample_rate: u32,
+    loudness: StemLoudness,
 }
 
 struct SeparationJob<'job> {
@@ -139,10 +151,13 @@ async fn separate(
     let produced = process_stems(running, job, stems, sample_rate);
     let (source_loudness, scale) = tokio::try_join!(source_analysis, produced)?;
     store(
-        running,
+        &running.context.storage,
         stems,
-        sample_rate,
-        source_loudness_at(source_loudness, scale),
+        SeparatedSong {
+            project_id: running.project_id,
+            sample_rate,
+            loudness: source_loudness_at(source_loudness, scale),
+        },
     )
     .await
 }
@@ -409,35 +424,50 @@ async fn write_mixture(
 }
 
 async fn store(
-    running: &StageRun<'_>,
+    storage: &Arc<Storage>,
     stems: &Separated,
-    sample_rate: u32,
-    source: StemLoudness,
+    song: SeparatedSong,
 ) -> Result<(), Failure> {
-    let context = running.context;
-    let pcm = context.storage.pcm.as_ref();
+    let SeparatedSong {
+        project_id,
+        sample_rate,
+        loudness,
+    } = song;
+    let pcm = storage.pcm.as_ref();
     let (instrumental, lead, backing) = tokio::try_join!(
         analyze_loudness(pcm, read_at(stems.instrumental.master_path(), sample_rate)),
-        analyze_lead_visual_loudness(pcm, read_at(stems.lead.master_path(), sample_rate)),
+        analyze_lead_loudness(pcm, read_at(stems.lead.master_path(), sample_rate)),
         analyze_loudness(pcm, read_at(stems.backing.master_path(), sample_rate)),
     )?;
+    write_lead_loudness(&stems.lead_loudness, &lead.blocks).await?;
     let separated = NewStems {
-        project_id: running.project_id,
+        project_id,
         loudness: vec![
-            source,
+            loudness,
             plain_loudness(MasterType::Instrumental, instrumental),
-            lead_loudness(&lead),
+            lead_loudness(&lead.whole),
             plain_loudness(MasterType::Backing, backing),
         ],
+        lead_loudness_blob_id: stems.lead_loudness.blob_id().to_owned(),
         stems: vec![
             stems.instrumental.recorded(),
             stems.lead.recorded(),
             stems.backing.recorded(),
         ],
     };
-    publish(&context.storage, &stems.staged(), move |writer| {
+    publish(storage, &stems.staged(), move |writer| {
         writer.apply_stems_result(&separated)
     })
     .await?;
+    Ok(())
+}
+
+async fn write_lead_loudness(blob: &StagedBlob, blocks: &[f64]) -> Result<(), BoxedError> {
+    let lufs: Vec<f64> = blocks
+        .iter()
+        .map(|block| (block * 10.0).round() / 10.0)
+        .collect();
+    let written = serde_json::to_vec(&json!({ "blockSeconds": BLOCK_SECONDS, "lufs": lufs }))?;
+    write(blob.path(), written).await?;
     Ok(())
 }
