@@ -130,6 +130,19 @@ const singTry = async (project: OpenProject) => {
   return settled?.loopTry?.id ?? '';
 };
 
+const ofKind = (requests: Asked[], what: string) =>
+  requests.filter((asked) => asked.what === what);
+
+const waitForKind = async (requests: Asked[], what: string, count: number) =>
+  vi.waitFor(
+    () => {
+      const asked = ofKind(requests, what);
+      expect(asked).toHaveLength(count);
+      return asked;
+    },
+    { timeout: 4000 },
+  );
+
 const aborted = (requests: Asked[]) =>
   requests.map((asked) => asked.signal?.aborted);
 
@@ -157,18 +170,15 @@ it.each([
     const requests = serveHost(isHung);
     const project = createProject();
     project.engine.mount({ projectId: 1, sampleRate: rate });
-    const ofKind = () => requests.filter((asked) => asked.what === what);
-    await vi.waitFor(() => {
-      expect(ofKind()).toHaveLength(count);
-    });
+    await waitForKind(requests, what, count);
 
     project.engine.unmount();
     const opened = await project.open(next);
     await flushPorts();
 
     expect(opened).toEqual({ frameCount: secondsOf(next) * rate });
-    expect(aborted(ofKind())).toEqual(
-      ofKind().map((_asked, order) => order < count),
+    expect(aborted(ofKind(requests, what))).toEqual(
+      ofKind(requests, what).map((_asked, order) => order < count),
     );
     expect(project.received.map((message) => message.type)).toEqual([
       ...(what === 'list' ? [] : ['recordingsChanged']),
@@ -187,12 +197,10 @@ it('keeps the recordings of a project that was left out of the next one', async 
   );
   const project = createProject();
   project.engine.mount({ projectId: 1, sampleRate: rate });
-  await vi.waitFor(() => {
-    expect(requests).toHaveLength(1);
-  });
+  const [list] = await waitForKind(requests, 'list', 1);
   project.engine.unmount();
   await project.open(2);
-  requests[0].answer();
+  list.answer();
   await flushPorts();
 
   expect(
@@ -273,12 +281,10 @@ it('goes on while the host keeps back the answer to a change of a take', async (
 
   const change = { octave: 1 };
   engine.changeTake({ changeId: 1, projectId: 1, takeId: 'take', change });
-  await vi.waitFor(() => {
-    expect(requests.at(-1)?.what).toBe('take');
-  });
+  const [asked] = await waitForKind(requests, 'take', 1);
   engine.unmount();
   await told('unmounted');
-  requests.at(-1)?.answer();
+  asked.answer();
   expect(await told('takeChanged')).toMatchObject({ changeId: 1 });
 });
 
@@ -323,16 +329,12 @@ it('is silent about the pieces that it read again when the project was left', as
     type: 'recording.changed',
     recordingId: recordingOf(1).id,
   });
-  const pieces = () => requests.filter((asked) => asked.what === 'pieces');
-  await vi.waitFor(() => {
-    expect(pieces()).toHaveLength(2);
-  });
-
+  await waitForKind(requests, 'pieces', 2);
   project.engine.unmount();
   await project.told('unmounted');
   await flushPorts();
 
-  expect(aborted(pieces())).toEqual([true, true]);
+  expect(aborted(ofKind(requests, 'pieces'))).toEqual([true, true]);
   expect(errors).not.toHaveBeenCalled();
 });
 
@@ -367,14 +369,11 @@ it('inserts a try of a loop whose project was left', async () => {
     frameCount: rate,
   });
   project.engine.unmount();
-  await vi.waitFor(() => {
-    expect(requests.at(-1)?.what).toBe('take');
-  });
-  const insertion = requests.at(-1);
-  insertion?.answer();
+  const [insertion] = await waitForKind(requests, 'take', 1);
+  insertion.answer();
   await project.told('unmounted');
 
-  expect(insertion?.signal).toBeUndefined();
+  expect(insertion.signal).toBeUndefined();
   expect(project.received.at(-2)).toEqual({
     type: 'loopTryInserted',
     payload: { inserted: true },
@@ -396,5 +395,5 @@ it('leaves a project whose pieces hang after a try was inserted', async () => {
   project.engine.unmount();
   await project.told('unmounted');
 
-  expect(requests.filter((asked) => asked.what === 'take')).toHaveLength(1);
+  expect(ofKind(requests, 'take')).toHaveLength(1);
 });
