@@ -28,6 +28,17 @@ Every value of the input tells its row and column, so a wrong value in the outpu
 
 The address takes `?five=1` (step 5 in any case), `runs=<n>`, `only=<steps>` and `plant=1` (wrong values put in by hand, which the verdict has to name).
 
+## Our own shaders
+
+`own.html` is a second page with the same server, heat rules and report (`reports/own-<time>.txt`): `adb shell am start -a android.intent.action.VIEW -d http://localhost:4766/own.html`. Seven things run 20 times each, with two inputs in turn, so that old values cannot pass for right ones:
+
+- **A, C, F:** the FFT of `packages/fft` as Stems, the pitch line and the low band of Spectrum use it, there and, where the product does it, back, against a transform in double precision on the CPU. **B**, the control: 1024 samples, the only size here with groups of 64.
+- **D:** the pitch line's `spectrum` pass alone, against the same formula on the CPU. **E:** `trackPitch` whole, with a tone and a glide.
+- **H:** the shader of the Transpose with one thing changed at a time. **I:** the same exchange written like our shaders, with one thing changed at a time.
+- **A128, A64, D128, ...** only if a step is wrong: the same with at most 128 and 64 invocations in a group.
+
+The tolerances stand at the top of `own.js`. For a wrong step of H and I the report counts the wrong values by quarters of a group: who read, and who had stored the value.
+
 ## How to read it
 
 | Seen                                             | Then                                                                                            |

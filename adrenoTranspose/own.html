@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Our own shaders with a barrier</title>
+    <style>
+      body {
+        font: 13px/1.4 monospace;
+        margin: 12px;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "@musetric/fft": "/packages/fft/src/index.es.js",
+          "@musetric/fft/gpu": "/packages/fft/src/index.js",
+          "@musetric/spectrogram/gpu": "/packages/spectrogram/src/gpu.js",
+          "@musetric/utils": "/packages/utils/src/index.js",
+          "@musetric/utils/gpu": "/packages/utils/src/index.gpu.js",
+          "@musetric/utils/cross/offscreenCanvas": "/packages/utils/src/offscreenCanvas.cross.js",
+          "onnxruntime-web/webgpu": "/empty.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <pre id="told"></pre>
+    <script type="module" src="own.js"></script>
+  </body>
+</html>

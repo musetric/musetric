@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 
 const here = import.meta.dirname;
@@ -39,8 +40,21 @@ const types = {
   wgsl: 'text/plain',
 };
 const files = new Map([['/', path.join(here, 'index.html')]]);
-for (const name of ['main.js', 'graphs.js', 'values.js'])
+for (const name of [
+  'main.js',
+  'graphs.js',
+  'values.js',
+  'own.html',
+  'own.js',
+  'reference.js',
+  'exchange.js',
+])
   files.set(`/${name}`, path.join(here, name));
+const sourceOf = (pathname) => {
+  if (!/^\/packages\/\w+\/src\/[\w./]+\.js$/.test(pathname)) return undefined;
+  const file = path.join(path.dirname(here), pathname.replace(/\.js$/, '.ts'));
+  return fs.existsSync(file) ? file : undefined;
+};
 for (const name of fs.readdirSync(path.join(here, 'shaders')))
   files.set(`/shaders/${name}`, path.join(here, 'shaders', name));
 const told = [];
@@ -93,7 +107,7 @@ const readHeat = async () => {
 fs.mkdirSync(path.join(here, 'reports'), { recursive: true });
 let report;
 const serve = async (request, response) => {
-  const { pathname } = new URL(request.url, 'http://localhost');
+  const { pathname, searchParams } = new URL(request.url, 'http://localhost');
   const answer = (code, type, body) =>
     response
       .writeHead(code, { 'content-type': type, 'cache-control': 'no-store' })
@@ -106,7 +120,7 @@ const serve = async (request, response) => {
       report = path.join(
         here,
         'reports',
-        `proof-${new Date().toISOString().replace(/[:.]/g, '-')}.txt`,
+        `${searchParams.get('page') === 'own' ? 'own' : 'proof'}-${new Date().toISOString().replace(/[:.]/g, '-')}.txt`,
       );
       console.log(`writing ${path.relative(process.cwd(), report)}`);
     }
@@ -131,6 +145,15 @@ const serve = async (request, response) => {
         told,
         versions: packages.map(({ version }) => version),
       }),
+    );
+  if (pathname === '/empty.js')
+    return answer(200, 'text/javascript', 'export {};');
+  const source = sourceOf(pathname);
+  if (source)
+    return answer(
+      200,
+      'text/javascript',
+      stripTypeScriptTypes(fs.readFileSync(source, 'utf8')),
     );
   const file = files.get(pathname);
   if (request.method !== 'GET' || !file)
