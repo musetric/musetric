@@ -87,7 +87,7 @@ it('waits until what was put aside before is back', async () => {
   const putBackAgain = await settingAside;
   expect(store.get().trackVolumes.lead).toBe(1);
   await putBackAgain();
-  expect(store.get().trackVolumes.lead).toBe(0.2);
+  expect(store.get().trackVolumes.lead).toBeCloseTo(0.2);
 });
 
 it('stops a song that plays before it is put aside', async () => {

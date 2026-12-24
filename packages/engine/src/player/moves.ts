@@ -1,11 +1,6 @@
 import { type Store } from '../common/store.js';
-import {
-  clampToRange,
-  clampToSong,
-  type EngineState,
-  isPlaying,
-  isRecording,
-} from '../state.js';
+import { type EngineState, isPlaying, isRecording } from '../state.js';
+import { clampToRange, clampToSong } from './clamp.js';
 import { type EnginePlayback } from './playback.js';
 import { type EnginePositionWriter } from './position.js';
 import { type EngineSeekOrigin, type EngineSeeksWriter } from './seeks.js';

@@ -6,6 +6,7 @@ export * from './common/webKit.js';
 export * from './engine.js';
 export * from './monitoring/headphones.js';
 export * from './monitoring/lateVoice.js';
+export * from './player/clamp.js';
 export * from './player/seeks.js';
 export * from './player/wav.js';
 export * from './protocol.cross.js';
