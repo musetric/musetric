@@ -6,7 +6,11 @@ export type HeardRun = {
   lufs: number[];
 };
 
-export type HeardTake = {
+export type TakeShift = {
   takeId: string;
+  lateSeconds?: number;
+};
+
+export type HeardTake = TakeShift & {
   runs: HeardRun[];
 };

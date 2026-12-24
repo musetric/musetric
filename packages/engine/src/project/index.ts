@@ -27,6 +27,7 @@ import {
   type TakeRefusal,
 } from './protocol.cross.js';
 import { createRealtimeLoss } from './realtimeLoss.js';
+import { createRecordingWaves, type RecordingWaves } from './recordingWaves.js';
 import { createTakeByEar, type TakeByEar } from './takeByEar.js';
 import { type ChangeTake, createAskedTakeChanges } from './takeChanges.js';
 
@@ -34,9 +35,7 @@ type Unmount = () => void;
 
 export type EngineProject = TakeByEar & {
   port: ReturnType<typeof engineProjectChannel.outbound<Worker>>;
-  subscribeRecordingWave: (
-    listener: (event: { projectId: number; recordingId?: number }) => void,
-  ) => Unmount;
+  subscribeRecordingWave: RecordingWaves['subscribe'];
   boot: () => Promise<void>;
   connectPlayer: (playerPort: MessagePort) => Promise<boolean>;
   connectPlayhead: (playheadPort: MessagePort) => void;
@@ -102,9 +101,7 @@ export const createEngineProject = (
     onUnmounted,
   } = options;
   const worker = new Worker(projectWorkerUrl, { type: 'module' });
-  const waveListeners = new Set<
-    (event: { projectId: number; recordingId?: number }) => void
-  >();
+  const recordingWaves = createRecordingWaves();
   const port = engineProjectChannel.outbound(worker);
   const bootPromise = createControlledPromise<void>();
   let playerPromise: ControlledPromise<boolean> | undefined = undefined;
@@ -210,11 +207,7 @@ export const createEngineProject = (
     recordingContentChanged: (message) => {
       onRecordingContentChanged(message.recordingId);
     },
-    recordingWaveChanged: (message) => {
-      for (const listener of waveListeners) {
-        listener(message);
-      }
-    },
+    recordingWaveChanged: recordingWaves.tell,
     loopTryHeard: heardTakes.hearTry,
     loopTrySettled: (message) => {
       if (message.loopTry) {
@@ -235,12 +228,7 @@ export const createEngineProject = (
   return {
     ...takeByEar.methods,
     port,
-    subscribeRecordingWave: (listener) => {
-      waveListeners.add(listener);
-      return () => {
-        waveListeners.delete(listener);
-      };
-    },
+    subscribeRecordingWave: recordingWaves.subscribe,
     boot: async () => {
       const [stretchModule, captureModule] = await Promise.all([
         options.compileStretch(),

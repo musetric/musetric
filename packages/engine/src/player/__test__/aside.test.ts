@@ -1,6 +1,6 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { createStore } from '../../common/store.js';
-import { initialEngineState } from '../../ownState.js';
+import { type EngineStoreState, initialEngineState } from '../../ownState.js';
 import { type EngineProject } from '../../project/index.js';
 import { createEnginePlayerAside } from '../aside.js';
 import { rate } from './player.fixtures.js';
@@ -138,7 +138,7 @@ it('stops a song that plays before it is put aside', async () => {
 });
 
 it('comes back even when the last stop fails', async () => {
-  const store = createStore({
+  const store = createStore<EngineStoreState>({
     ...initialEngineState,
     range: line,
     loopTries: [sung('first', 1)],

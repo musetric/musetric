@@ -30,6 +30,8 @@ export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
       : state.heardTake,
   );
   const gainDb = useEngineStore((state) => state.voiceLevel.gainDb);
+  const latencySource = useEngineStore((state) => state.latencySource);
+  const latencyConfirmed = useEngineStore((state) => state.latencyConfirmed);
   const [heardWords, setHeardWords] = useState<HeardWord[]>([]);
   const [closedTakeId, setClosedTakeId] = useState<string>();
 
@@ -37,10 +39,12 @@ export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
     const loudness = judgeTakeLoudness(
       hearLeadUnder(take.runs, lead, songGainDb),
     );
-    setHeardWords([
-      ...heardWords,
-      { takeId: take.takeId, gainDb, word: findTakeWord(loudness) },
-    ]);
+    const word = findTakeWord(loudness, {
+      lateSeconds: take.lateSeconds,
+      latencySource,
+      latencyConfirmed,
+    });
+    setHeardWords([...heardWords, { takeId: take.takeId, gainDb, word }]);
   }
 
   const heard = heardWords.at(-1);
@@ -56,6 +60,7 @@ export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
   return (
     <TakeWordNotice
       projectId={project.id}
+      takeId={heard.takeId}
       word={heard.word}
       onClose={() => {
         setClosedTakeId(heard.takeId);

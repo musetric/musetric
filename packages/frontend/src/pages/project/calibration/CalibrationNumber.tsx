@@ -13,12 +13,13 @@ export type CalibrationNumberProps = {
   value: number;
   max: number;
   step: number;
+  mark?: number;
   onChange: (value: number) => void;
 };
 
 export const CalibrationNumber: FC<CalibrationNumberProps> = (props) => {
   const { text, source, note, label, lessLabel, moreLabel } = props;
-  const { value, max, step, onChange } = props;
+  const { value, max, step, mark, onChange } = props;
   return (
     <>
       <Stack direction='row' sx={{ gap: 2.5, alignItems: 'baseline' }}>
@@ -59,12 +60,22 @@ export const CalibrationNumber: FC<CalibrationNumberProps> = (props) => {
           max={max}
           step={step}
           value={value}
+          marks={mark === undefined ? undefined : [{ value: mark }]}
           onChange={(_, next) => {
             if (!Array.isArray(next)) {
               onChange(next);
             }
           }}
-          sx={{ py: 4 }}
+          sx={{
+            py: 4,
+            '& .MuiSlider-mark': {
+              width: 3,
+              height: 14,
+              borderRadius: 1,
+              bgcolor: 'text.primary',
+              opacity: 1,
+            },
+          }}
         />
         <IconButton
           size='small'

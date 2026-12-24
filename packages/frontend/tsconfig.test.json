@@ -2,6 +2,7 @@
   "extends": "../../tsconfigs/tsconfig.test.json",
   "references": [{ "path": "./tsconfig.src.json" }],
   "compilerOptions": {
+    "jsx": "react-jsx",
     "lib": ["ES2024", "DOM"],
     "types": ["node", "vite/client"]
   }

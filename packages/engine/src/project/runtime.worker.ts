@@ -96,8 +96,10 @@ export const createProjectWorkerRuntime = (
   };
 
   let lifetime = new AbortController();
+
   const hearTake = createTakeHearing({
     sampleRate,
+    getSinger: audio.getSinger,
     onHeard: port.methods.takeHeard,
   });
 
@@ -106,6 +108,7 @@ export const createProjectWorkerRuntime = (
       port.methods.setRealtimeState({ status: 'success' });
       if (reopened) {
         port.methods.recordingWaveChanged({ projectId });
+        audio.reloadRecording(finishedTakeId);
         const { signal } = lifetime;
         recordingList.read(projectId, signal).catch((error: unknown) => {
           if (!signal.aborted) {
@@ -325,8 +328,7 @@ export const createProjectWorkerRuntime = (
     settleLoopTry: (message) => {
       const loopTry = loopTries.settle(message.keep);
       port.methods.loopTrySettled({ loopTry });
-      const held = loopTry && loopTries.held(loopTry.id);
-      void hearTake(held, lifetime.signal);
+      void hearTake(loopTry && loopTries.held(loopTry.id), lifetime.signal);
     },
     selectLoopTry: (message) => {
       loopTries.select(message.tryId);
