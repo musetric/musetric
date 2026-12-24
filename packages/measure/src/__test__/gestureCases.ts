@@ -247,6 +247,15 @@ const createLoopCases = (pointer: PointerKind): GestureCase[] => [
     checks: [holds, staysInLoop, plays],
   })),
   {
+    name: 'The tracks dragged in a loop',
+    gesture: on(
+      'tracks',
+      drag(pointer, { x: 0.4, y: 0.5 }, { to: { x: 0.55, y: 0.5 } }),
+      true,
+    ),
+    checks: [holds, staysInLoop, plays],
+  },
+  {
     name: "The loop's end dragged onto its start",
     gesture: on(
       'loopEnd',
