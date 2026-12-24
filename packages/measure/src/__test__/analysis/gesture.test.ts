@@ -1,25 +1,29 @@
 import { expect, it } from 'vitest';
-import { getMean } from '../dsp/stats.js';
 import { type GestureRun } from '../gestureRun.js';
-import { analyzeGesture, glideStartMs } from './gesture.js';
+import { analyzeGesture } from './gesture.js';
 import { glidesAsUnpressed } from './gestureChecks.js';
 
 const releasedAt = 1000;
 const glideFrames = 48_000;
 const slowingMs = 280;
 const frameMs = 16;
+const glideMs = 1200;
+
+type Flick = { firstFrameMs: number; stoppedMs?: number };
 
 const getGlided = (ms: number) => 1 - Math.exp(-ms / slowingMs);
 
-const createFlick = (firstFrameAfterMs: number, lateMs: number): GestureRun => {
+const createFlick = (flick: Flick): GestureRun => {
+  const { firstFrameMs, stoppedMs = glideMs } = flick;
   const view = { minFrequency: 0, maxFrequency: 0 };
-  const frames = Array.from({ length: 80 }, (_, index) => {
-    const since = firstFrameAfterMs + (index - 4) * frameMs;
+  const frames = Array.from({ length: 90 }, (_, index) => {
+    const since = firstFrameMs + (index - 4) * frameMs;
+    const glided = getGlided(Math.min(since, stoppedMs));
     return {
-      at: releasedAt + since + (index === 10 ? lateMs : 0),
-      frameIndex: glideFrames * (since < 0 ? since / 200 : getGlided(since)),
+      at: releasedAt + since,
+      frameIndex: glideFrames * (since < 0 ? since / 200 : glided),
       playing: false,
-      held: index < 75,
+      held: since < glideMs,
     };
   });
   return {
@@ -42,40 +46,32 @@ const createFlick = (firstFrameAfterMs: number, lateMs: number): GestureRun => {
   };
 };
 
-const getUnpressedPath = (ms: number) => {
-  const start = Array.from({ length: glideStartMs / 10 }, (_, index) =>
-    getGlided((index + 1) * 10),
-  );
-  return getGlided(ms) / getMean(start);
+const reference = {
+  framesPerPixel: 1,
+  glide: analyzeGesture(createFlick({ firstFrameMs: 8 })).glide,
 };
 
-it.each([
-  [1, 0],
-  [8, 0],
-  [15, 0],
-  [8, 5],
-])(
-  'reads the same glide with its first frame %i ms after the release and one %i ms late',
-  (firstFrameAfterMs, lateMs) => {
-    const { glide } = analyzeGesture(createFlick(firstFrameAfterMs, lateMs));
-    const path = glide?.path[4] ?? 0;
-    expect(Math.abs(path / getUnpressedPath(500) - 1)).toBeLessThan(0.01);
+const compare = (run: GestureRun) =>
+  glidesAsUnpressed(analyzeGesture(run), reference);
+
+it.each([1, 15])(
+  'reads the same glide with its first frame %i ms after the release',
+  (firstFrameMs) => {
+    const { glide = [] } = analyzeGesture(createFlick({ firstFrameMs }));
+    const { glide: unpressed = [] } = reference;
+    expect(glide[0]).toBeCloseTo(unpressed[0], 2);
+    expect(glide[4]).toBeCloseTo(unpressed[4], 2);
   },
 );
 
-it.each([
-  ['passes a glide with one late frame', [0, 0, 0.2, 0, 0], true],
-  ['fails a glide that stays off its way', [0, 0, 0.2, 0.2, 0.2], false],
-])('%s', (_name, off, right) => {
-  const result = analyzeGesture(createFlick(8, 0));
-  const { glide } = result;
-  if (!glide) {
-    throw new Error('The flick did not glide');
-  }
-  const path = glide.path.map((moved, index) => moved + (off.at(index) ?? 0));
-  const difference = glidesAsUnpressed(
-    { ...result, glide: { ...glide, path } },
-    { framesPerPixel: 1, glide },
-  );
-  expect(difference === undefined).toBe(right);
+it('passes a glide whose view is late for one frame', () => {
+  const run = createFlick({ firstFrameMs: 8 });
+  const [shown, , , late] = run.frames.splice(19, 4);
+  run.frames.splice(19, 0, shown, { ...late, frameIndex: shown.frameIndex });
+  expect(compare(run)).toBeUndefined();
+});
+
+it('fails a glide that a press cuts short', () => {
+  const run = createFlick({ firstFrameMs: 8, stoppedMs: 300 });
+  expect(compare(run)).toMatch(/^100 ms after the release the view was/);
 });

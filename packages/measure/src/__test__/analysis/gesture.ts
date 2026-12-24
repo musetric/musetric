@@ -1,4 +1,4 @@
-import { getMean, getMedian } from '../dsp/stats.js';
+import { getMedian } from '../dsp/stats.js';
 import { type GestureFrame, type GestureRun } from '../gestureRun.js';
 
 const pressSettleMs = 60;
@@ -90,62 +90,37 @@ const readFrameAt = (frames: readonly GestureFrame[], at: number) => {
   );
 };
 
-export const glideStartMs = 150;
-const glideStartStepMs = 10;
-
-const readGlideStart = (run: GestureRun, releasedAt: number) => {
-  const places = Array.from(
-    { length: glideStartMs / glideStartStepMs },
-    (_, index) =>
-      readFrameAt(run.frames, releasedAt + (index + 1) * glideStartStepMs),
-  ).filter((place) => place !== undefined);
-  return places.length === 0 ? undefined : getMean(places);
-};
-
-export type GlideShape = { path: number[]; length: number };
-
 const readGlide = (
   run: GestureRun,
   releasedAt: number,
   lastHeld: GestureFrame | undefined,
-): GlideShape | undefined => {
+): number[] | undefined => {
   const from = run.seeks.findLast((seek) => seek.at <= releasedAt)?.frameIndex;
-  const early = readGlideStart(run, releasedAt);
-  if (!lastHeld || from === undefined || early === undefined) {
-    return undefined;
-  }
-  const scale = early - from;
-  if (scale === 0) {
+  if (!lastHeld || from === undefined || lastHeld.frameIndex === from) {
     return undefined;
   }
   const steps = Math.floor((lastHeld.at - releasedAt) / glideStepMs);
-  return {
-    path: Array.from(
-      { length: steps },
-      (_, index) =>
-        ((readFrameAt(run.frames, releasedAt + (index + 1) * glideStepMs) ??
-          from) -
-          from) /
-        scale,
-    ),
-    length: (lastHeld.frameIndex - from) / scale,
-  };
+  return Array.from(
+    { length: steps },
+    (_, index) =>
+      ((readFrameAt(run.frames, releasedAt + (index + 1) * glideStepMs) ??
+        from) -
+        from) /
+      (lastHeld.frameIndex - from),
+  );
 };
 
 export const readGlideReference = (
-  shapes: readonly (GlideShape | undefined)[],
-): GlideShape | undefined => {
-  const found = shapes.filter((shape) => shape !== undefined);
+  glides: readonly (number[] | undefined)[],
+): number[] | undefined => {
+  const found = glides.filter((glide) => glide !== undefined);
   if (found.length === 0) {
     return undefined;
   }
-  const steps = Math.min(...found.map((shape) => shape.path.length));
-  return {
-    path: Array.from({ length: steps }, (_, index) =>
-      getMedian(found.map((shape) => shape.path[index])),
-    ),
-    length: getMedian(found.map((shape) => shape.length)),
-  };
+  const steps = Math.min(...found.map((glide) => glide.length));
+  return Array.from({ length: steps }, (_, index) =>
+    getMedian(found.map((glide) => glide[index])),
+  );
 };
 
 export const analyzeGesture = (run: GestureRun) => {

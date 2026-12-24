@@ -15,9 +15,6 @@ export const getPercentile = (
 export const getMedian = (values: readonly number[]): number =>
   getPercentile(values, 50);
 
-export const getMean = (values: readonly number[]): number =>
-  values.reduce((sum, value) => sum + value, 0) / values.length;
-
 export const getMaximum = (values: ArrayLike<number>): number => {
   let maximum = -Infinity;
   for (let index = 0; index < values.length; index += 1) {

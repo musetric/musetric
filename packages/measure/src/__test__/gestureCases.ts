@@ -1,4 +1,3 @@
-import { glideStartMs } from './analysis/gesture.js';
 import {
   glides,
   glidesAsUnpressed,
@@ -48,13 +47,14 @@ import { type GesturePress } from './gestureRun.js';
 import { mouseZoomCases, pinchCases } from './gestureZoomCases.js';
 import { type PointerKind } from './measureInput.js';
 
+const glidePressMs = 150;
 const comeBackMs = 7000;
 
 const createGlidePressCases = (
   pointer: PointerKind,
   by: GesturePress['by'],
 ): GestureCase[] => {
-  const press = { by, afterMs: glideStartMs };
+  const press = { by, afterMs: glidePressMs };
   const how = by === 'space' ? 'Space pressed' : 'tapped';
   return [
     {
