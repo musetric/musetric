@@ -17,8 +17,10 @@ import {
   singingSeconds,
   type VoiceLevelMeasure,
 } from '@musetric/engine';
+import { useQuery } from '@tanstack/react-query';
 import { type FC, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { endpoints } from '../../../api/index.js';
 import { engine } from '../../../engine/engine.js';
 import { signedDb } from './signedDb.js';
 
@@ -32,24 +34,20 @@ type Measured = Extract<VoiceLevelMeasure, { kind: 'measured' }>;
 const useMeasureTexts = () => {
   const { t } = useTranslation();
   return (measure: Measured): string[] => {
-    const texts = [
-      t('pages.project.audioSettings.voiceLevel.measured', {
-        value: signedDb(measure.gainDb),
-      }),
-    ];
-    if (measure.wantedGainDb > mostGainDb) {
+    const texts = [t('pages.project.audioSettings.voiceLevel.measured')];
+    if (measure.offDb < 0) {
       texts.push(
         t('pages.project.audioSettings.voiceLevel.quiet', {
           most: signedDb(mostGainDb),
-          value: (measure.wantedGainDb - mostGainDb).toFixed(1),
+          value: (-measure.offDb).toFixed(1),
         }),
       );
     }
-    if (measure.wantedGainDb < leastGainDb) {
+    if (measure.offDb > 0) {
       texts.push(
         t('pages.project.audioSettings.voiceLevel.loud', {
           least: signedDb(leastGainDb),
-          value: (leastGainDb - measure.wantedGainDb).toFixed(1),
+          value: measure.offDb.toFixed(1),
         }),
       );
     }
@@ -149,13 +147,15 @@ const StepText: FC<StepTextProps> = (props) => {
 };
 
 export type VoiceLevelDialogProps = {
+  projectId: number;
   open: boolean;
   onClose: () => void;
 };
 
 export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
-  const { open, onClose } = props;
+  const { projectId, open, onClose } = props;
   const { t } = useTranslation();
+  const leadQuery = useQuery(endpoints.leadLoudness.get(projectId));
   const [step, setStep] = useState<Step>({ kind: 'ready' });
   const cancelledRef = useRef(false);
   const isCancelled = () => cancelledRef.current;
@@ -192,7 +192,7 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
     }
     setStep({ kind: 'quiet' });
     try {
-      const listening = await engine.voiceLevel.listen();
+      const listening = await engine.voiceLevel.listen(leadQuery.data);
       const sung = await singAlong(listening.sing).then(
         () => true,
         (error: unknown) => {

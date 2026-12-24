@@ -75,6 +75,7 @@ describe('a step of the loop', () => {
     expect(getLoopBeside([], start, 'from', timing)).toBeUndefined();
     const end = toRange(32, 38);
     expect(getLoopBeside([], end, 'to', timing)).toEqual(toRange(38, 40));
+    expect(getLoopBeside([], toRange(9.1, 10.1), 'to', timing)).toBeDefined();
   });
 
   it('moves by its own bars where they differ in length, on and back', () => {

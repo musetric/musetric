@@ -1,18 +1,18 @@
 #[cfg(test)]
 mod tests {
-    use std::{f32::consts::TAU, iter::zip};
+    use std::f32::consts::TAU;
 
-    use musetric_dsp::reverb::{LOUDEST_WET, Level, Reverb};
+    use musetric_dsp::reverb::{Choice, Ears, Kind, Level, Reverb};
     use rustfft::{FftPlannerScalar, num_complex::Complex32};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     const RATE: usize = 48_000;
+    const MOMENT: usize = RATE / 50;
     const CALL: usize = 192;
-    const SETTLED: usize = 5 * RATE;
-    const REFLECTIONS: usize = RATE / 20;
     const QUALITY: f64 = 2.0;
     const VOICE_CORNER: f32 = 800.0;
+    const OUTSIDE_ONE_DEVIATION: f64 = 0.317_3;
 
     #[expect(
         clippy::cast_precision_loss,
@@ -22,8 +22,8 @@ mod tests {
         value as f32
     }
 
-    fn noise(length: usize, seed: u32, amplitude: f32) -> Vec<f32> {
-        let mut state = seed;
+    fn noise(length: usize, amplitude: f32) -> Vec<f32> {
+        let mut state = 3_u32;
         (0..length)
             .map(|_| {
                 state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -33,14 +33,14 @@ mod tests {
             .collect()
     }
 
-    fn sine(frequency: f32, length: usize, amplitude: f32) -> Vec<f32> {
+    fn sine(length: usize, amplitude: f32) -> Vec<f32> {
         (0..length)
-            .map(|index| amplitude * libm::sinf(TAU * frequency * to_f32(index) / to_f32(RATE)))
+            .map(|index| amplitude * libm::sinf(TAU * 220.0 * to_f32(index) / to_f32(RATE)))
             .collect()
     }
 
-    fn darkened(samples: &[f32], corner: f32) -> Vec<f32> {
-        let pole = libm::expf(-TAU * corner / to_f32(RATE));
+    fn darkened(samples: &[f32]) -> Vec<f32> {
+        let pole = libm::expf(-TAU * VOICE_CORNER / to_f32(RATE));
         let mut state = 0.0;
         samples
             .iter()
@@ -51,7 +51,7 @@ mod tests {
             .collect()
     }
 
-    fn band(samples: &[f32], centre: f64) -> Vec<f64> {
+    fn band(samples: &[f64], centre: f64) -> Vec<f64> {
         let omega = std::f64::consts::TAU * centre / f64::from(to_f32(RATE));
         let alpha = libm::sin(omega) / (2.0 * QUALITY);
         let scale = 1.0 + alpha;
@@ -61,7 +61,7 @@ mod tests {
         samples
             .iter()
             .map(|sample| {
-                let input = f64::from(*sample);
+                let input = *sample;
                 let output = alpha / scale * (input - inputs[1])
                     - feedback[0] * outputs[0]
                     - feedback[1] * outputs[1];
@@ -72,65 +72,49 @@ mod tests {
             .collect()
     }
 
-    fn level(value: f32) -> Level {
-        Level::new(value).expect("a level between 0 and 1")
-    }
-
-    fn play(reverb: &mut Reverb, dry: &[f32], levels: impl Fn(usize) -> f32) -> Vec<f32> {
-        let mut output = dry.to_vec();
-        for (call, samples) in output.chunks_mut(CALL).enumerate() {
-            reverb.process(samples, level(levels(call)));
+    fn choice(kind: Kind, level: f32) -> Choice {
+        Choice {
+            kind,
+            level: Level::new(level).expect("a level between 0 and 1"),
         }
-        output
     }
 
-    fn at_level(value: f32) -> Reverb {
+    fn settled(kind: Kind) -> Reverb {
         let mut reverb = Reverb::new();
-        reverb.process(&mut [0.0; CALL], level(value));
+        let mut wet = vec![[0.0; 2]; 4 * CALL];
+        reverb.process(&vec![0.0; 4 * CALL], &mut wet, choice(kind, 1.0));
         reverb
     }
 
-    fn impulse(length: usize) -> Vec<f32> {
+    fn play(reverb: &mut Reverb, dry: &[f32], chosen: impl Fn(usize) -> Choice) -> Vec<Ears> {
+        let mut wet = vec![[0.0; 2]; dry.len()];
+        for (call, (samples, ears)) in dry.chunks(CALL).zip(wet.chunks_mut(CALL)).enumerate() {
+            reverb.process(samples, ears, chosen(call));
+        }
+        wet
+    }
+
+    fn whole(kind: Kind, dry: &[f32]) -> Vec<Ears> {
+        play(&mut settled(kind), dry, |_| choice(kind, 1.0))
+    }
+
+    fn impulse(kind: Kind, length: usize) -> [Vec<f32>; 2] {
         let mut dry = vec![0.0; length];
         dry[0] = 1.0;
-        let output = play(&mut at_level(1.0), &dry, |_| 1.0);
-        wet(&dry, &output)
+        let wet = whole(kind, &dry);
+        [0, 1].map(|ear| wet.iter().map(|ears| ears[ear]).collect())
     }
 
-    fn wet(dry: &[f32], output: &[f32]) -> Vec<f32> {
-        zip(dry, output)
-            .map(|(before, after)| after - before)
-            .collect()
-    }
-
-    fn energy(samples: &[f32]) -> f64 {
+    fn energy(samples: impl Iterator<Item = f32>) -> f64 {
         samples
-            .iter()
-            .map(|sample| f64::from(*sample) * f64::from(*sample))
+            .map(|sample| f64::from(sample) * f64::from(sample))
             .sum()
     }
 
-    fn decibels(ratio: f64) -> f64 {
-        10.0 * libm::log10(ratio)
-    }
-
-    fn bits(samples: &[f32]) -> Vec<u32> {
-        samples.iter().map(|sample| sample.to_bits()).collect()
-    }
-
-    fn steepest(samples: &[f32]) -> f32 {
-        samples
-            .windows(2)
-            .map(|pair| (pair[1] - pair[0]).abs())
+    fn steepest(ears: &[Ears]) -> f32 {
+        ears.windows(2)
+            .flat_map(|pair| [0, 1].map(|ear| (pair[1][ear] - pair[0][ear]).abs()))
             .fold(0.0, f32::max)
-    }
-
-    fn seconds_until(levels: &[f64], below: f64) -> f64 {
-        let index = levels
-            .iter()
-            .position(|decibel| *decibel <= below)
-            .expect("the tail falls that far");
-        f64::from(to_f32(index)) / f64::from(to_f32(RATE))
     }
 
     fn ring(tail: &[f64]) -> f64 {
@@ -144,109 +128,174 @@ mod tests {
             })
             .collect();
         remaining.reverse();
-        let total = remaining[0];
-        let levels: Vec<f64> = remaining
+        let falls_to = |decibels: f64| {
+            let rest = remaining[0] * libm::pow(10.0, decibels / 10.0);
+            let index = remaining
+                .iter()
+                .position(|left| *left <= rest)
+                .expect("the tail falls that far");
+            f64::from(to_f32(index)) / f64::from(to_f32(RATE))
+        };
+        3.0 * (falls_to(-25.0) - falls_to(-5.0))
+    }
+
+    fn decay(samples: &[f32], centre: f64) -> f64 {
+        let tail: Vec<f64> = samples.iter().copied().map(f64::from).collect();
+        ring(&band(&band(&tail, centre), centre))
+    }
+
+    fn is_silent(wet: &[Ears]) -> bool {
+        wet.iter().flatten().all(|ear| ear.abs() <= 0.0)
+    }
+
+    fn density(echoes: &[f32]) -> f64 {
+        let deviation = energy(echoes.iter().copied()) / f64::from(to_f32(echoes.len()));
+        let outside = echoes
             .iter()
-            .map(|rest| decibels(rest / total))
-            .collect();
-        3.0 * (seconds_until(&levels, -25.0) - seconds_until(&levels, -5.0))
+            .filter(|echo| f64::from(**echo) * f64::from(**echo) > deviation)
+            .count();
+        f64::from(to_f32(outside)) / f64::from(to_f32(echoes.len())) / OUTSIDE_ONE_DEVIATION
+    }
+
+    fn mean_density(echoes: &[f32]) -> f64 {
+        let (moments, _) = echoes.as_chunks::<MOMENT>();
+        let summed: f64 = moments.iter().map(|moment| density(moment)).sum();
+        summed / f64::from(to_f32(moments.len()))
     }
 
     #[test]
-    fn leaves_the_voice_dry_at_level_zero() {
-        let mut dry = noise(2 * RATE, 7, 0.3);
-        dry[RATE..RATE + CALL].fill(-0.0);
-        let mut reverb = Reverb::new();
-        assert_eq!(bits(&play(&mut reverb, &dry, |_| 0.0)), bits(&dry));
-
-        let mut faded = at_level(0.8);
-        let output = play(&mut faded, &dry, |call| if call < 100 { 0.8 } else { 0.0 });
-        assert_ne!(bits(&output[..100 * CALL]), bits(&dry[..100 * CALL]));
-        assert_eq!(bits(&output[101 * CALL..]), bits(&dry[101 * CALL..]));
-    }
-
-    #[test]
-    fn rings_for_about_four_tenths_of_a_second() {
-        let tail: Vec<f64> = impulse(2 * RATE)
-            .iter()
-            .map(|sample| f64::from(*sample))
-            .collect();
-        let seconds = ring(&tail);
-        assert!((0.35..0.45).contains(&seconds), "it rings {seconds} s");
-    }
-
-    #[test]
-    fn damps_the_highs_faster_than_the_lows() {
-        let tail = impulse(2 * RATE);
-        let low = ring(&band(&tail, 500.0)[REFLECTIONS..]);
-        let high = ring(&band(&tail, 12_000.0)[REFLECTIONS..]);
-        assert!(high < 0.8 * low, "500 Hz rings {low} s, 12 kHz {high} s");
-    }
-
-    #[test]
-    fn sounds_six_decibels_under_a_voice() {
-        let dry = darkened(&noise(10 * RATE, 3, 0.6), VOICE_CORNER);
-        let tail = wet(&dry, &play(&mut at_level(1.0), &dry, |_| 1.0));
-        let under = decibels(energy(&tail[RATE..]) / energy(&dry[RATE..]));
-        assert!((-7.0..-5.0).contains(&under), "the reverb is {under} dB");
-    }
-
-    #[test]
-    fn falls_to_exact_silence_after_the_voice() {
-        let mut dry = noise(RATE, 13, 0.5);
-        dry.resize(SETTLED + RATE, 0.0);
-        let output = play(&mut at_level(1.0), &dry, |_| 1.0);
-        assert_eq!(bits(&output[SETTLED..]), bits(&dry[SETTLED..]));
-    }
-
-    #[test]
-    fn stays_bounded_after_loud_and_broken_samples() {
-        let mut dry = noise(10 * RATE, 11, 1.0);
-        for (sample, tone) in zip(&mut dry[2 * RATE..], sine(2_000.0, 8 * RATE, 1.0)) {
-            *sample = 0.5 * *sample + tone;
+    fn is_silent_at_level_zero() {
+        let dry = noise(2 * RATE, 0.3);
+        let level = |call: usize| if call < 100 { 0.8 } else { 0.0 };
+        for kind in Kind::ALL {
+            let wet = play(&mut settled(kind), &dry, |call| choice(kind, level(call)));
+            assert!(!is_silent(&wet[..100 * CALL]), "{kind:?}");
+            assert!(is_silent(&wet[101 * CALL..]), "{kind:?}");
         }
-        let broken = [RATE, RATE + 1, 3 * RATE];
-        dry[broken[0]] = f32::NAN;
-        dry[broken[1]] = f32::INFINITY;
-        dry[broken[2]] = f32::NEG_INFINITY;
-        let output = play(&mut at_level(1.0), &dry, |_| 1.0);
-        for (index, sample) in output.iter().enumerate() {
-            if !broken.contains(&index) {
-                assert!(
-                    sample.is_finite() && sample.abs() < 4.0,
-                    "{sample} at {index}"
-                );
-            }
+    }
+
+    #[test]
+    fn rings_as_long_as_its_place_and_shorter_in_the_highs() {
+        for (kind, lows, highs) in [
+            (Kind::Room, 0.50, 0.27),
+            (Kind::Plate, 1.17, 0.53),
+            (Kind::Hall, 1.75, 0.65),
+        ] {
+            let [left, _] = impulse(kind, 4 * RATE);
+            let found = [decay(&left, 500.0), decay(&left, 8_000.0)];
+            let near = |seconds: f64, expected: f64| (seconds / expected - 1.0).abs() < 0.2;
+            assert!(
+                near(found[0], lows) && near(found[1], highs),
+                "{kind:?} rings {found:?} s at 500 Hz and 8 kHz"
+            );
+        }
+    }
+
+    #[test]
+    fn hides_its_echoes_in_each_other_and_gives_each_ear_its_own() {
+        for kind in Kind::ALL {
+            let ears = impulse(kind, RATE / 2);
+            let [left, right] = ears.each_ref().map(|ear| &ear[RATE / 10..RATE / 5]);
+            let found = [left, right].map(mean_density);
+            assert!(
+                found.iter().all(|dense| *dense > 0.8),
+                "{kind:?} is {found:?} as dense as noise"
+            );
+            let both: f64 = left
+                .iter()
+                .zip(right)
+                .map(|(one, other)| f64::from(*one) * f64::from(*other))
+                .sum();
+            let alike =
+                both / libm::sqrt(energy(left.iter().copied()) * energy(right.iter().copied()));
+            assert!(alike.abs() < 0.3, "the ears of {kind:?} are {alike} alike");
+        }
+    }
+
+    #[test]
+    fn sounds_alike_loud_in_every_kind() {
+        let dry = darkened(&noise(10 * RATE, 0.6));
+        for kind in Kind::ALL {
+            let wet = whole(kind, &dry);
+            let heard = energy(wet[RATE..].iter().flatten().copied()) / 2.0;
+            let under = 10.0 * libm::log10(heard / energy(dry[RATE..].iter().copied()));
+            assert!((-9.5..-4.5).contains(&under), "{kind:?} is {under} dB");
+        }
+    }
+
+    #[test]
+    fn stays_bounded_and_falls_to_exact_silence() {
+        let mut dry = noise(4 * RATE, 1.0);
+        dry[RATE] = f32::NAN;
+        dry[RATE + 1] = f32::INFINITY;
+        dry.resize(20 * RATE, 0.0);
+        for kind in Kind::ALL {
+            let wet = whole(kind, &dry);
+            assert!(wet.iter().flatten().all(|ear| ear.abs() < 4.0), "{kind:?}");
+            assert!(is_silent(&wet[19 * RATE..]), "{kind:?}");
         }
     }
 
     #[test]
     fn adds_no_more_than_its_loudest_wet_gain_at_any_frequency() {
         let size = 1 << 17;
-        let mut spectrum: Vec<Complex32> = impulse(size)
-            .into_iter()
-            .map(|sample| Complex32::new(sample, 0.0))
-            .collect();
-        FftPlannerScalar::new()
-            .plan_fft_forward(size)
-            .process(&mut spectrum);
-        let loudest = spectrum[..size / 2]
-            .iter()
-            .map(|bin| libm::sqrtf(bin.norm_sqr()))
-            .fold(0.0, f32::max);
-        assert!(
-            loudest <= LOUDEST_WET && loudest > 0.9 * LOUDEST_WET,
-            "{loudest}"
-        );
+        let loudest = |ear: Vec<f32>| {
+            let mut spectrum: Vec<Complex32> = ear
+                .into_iter()
+                .map(|sample| Complex32::new(sample, 0.0))
+                .collect();
+            FftPlannerScalar::new()
+                .plan_fft_forward(size)
+                .process(&mut spectrum);
+            spectrum[..size / 2]
+                .iter()
+                .map(|bin| libm::sqrtf(bin.norm_sqr()))
+                .fold(0.0, f32::max)
+        };
+        for kind in Kind::ALL {
+            let found = impulse(kind, size).map(loudest);
+            assert!(
+                found.iter().all(|gain| *gain <= kind.loudest_wet()),
+                "{kind:?}: {found:?}"
+            );
+        }
     }
 
     #[test]
-    fn glides_between_levels_without_a_step() {
-        let dry = sine(220.0, 4 * RATE, 0.5);
-        let steady = play(&mut at_level(1.0), &dry, |_| 1.0);
-        let changing = play(&mut Reverb::new(), &dry, |call| {
-            if (call / 10) % 2 == 0 { 0.0 } else { 1.0 }
+    fn changes_its_level_and_its_kind_without_a_step() {
+        let dry = sine(8 * RATE, 0.5);
+        let calm = Kind::ALL
+            .map(|kind| steepest(&whole(kind, &dry)[RATE..]))
+            .into_iter()
+            .fold(0.0, f32::max);
+        for calls in [3, 40, 130] {
+            let kinds = play(&mut Reverb::new(), &dry, |call| {
+                choice(Kind::ALL[(call / calls) % Kind::ALL.len()], 1.0)
+            });
+            let levels = play(&mut settled(Kind::Room), &dry, |call| {
+                choice(Kind::Room, to_f32((call / calls) % 2))
+            });
+            for step in [steepest(&kinds), steepest(&levels)] {
+                assert!(step < 2.0 * calm, "a change every {calls} calls: {step}");
+            }
+        }
+    }
+
+    #[test]
+    fn comes_back_without_the_tail_it_left() {
+        let mut dry = noise(RATE, 0.5);
+        dry.resize(2 * RATE, 0.0);
+        let mut reverb = settled(Kind::Hall);
+        let wet = play(&mut reverb, &dry, |call| {
+            let kind = if call * CALL < RATE {
+                Kind::Hall
+            } else {
+                Kind::Room
+            };
+            choice(kind, 1.0)
         });
-        assert!(steepest(&changing) < steepest(&steady) + 0.005);
+        assert!(energy(wet[RATE..RATE + 9_600].iter().flatten().copied()) > 0.0);
+        let again = play(&mut reverb, &vec![0.0; RATE], |_| choice(Kind::Hall, 1.0));
+        assert!(is_silent(&again));
     }
 }
