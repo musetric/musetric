@@ -1,6 +1,7 @@
 import {
   defaultSpectrogramConfig,
   type SpectrogramColors,
+  toStillCourse,
 } from '@musetric/spectrogram';
 import {
   type EngineSession,
@@ -8,8 +9,9 @@ import {
   type PlayerMotion,
   readTransport,
 } from '@musetric/transport';
-import { defaultFrequencyRanges } from './frequencyRange.js';
 import { fullVoicePercent } from './monitoring/headphones.js';
+import { defaultNotesSpan, defaultSpectrumSpan } from './pitchAxis/spans.js';
+import { type RecordingPiece } from './places/phrases.es.js';
 import { type EngineRangeRepeat, type EngineState } from './state.js';
 
 export type EngineOwnState = {
@@ -22,6 +24,7 @@ export type EngineOwnState = {
   correctedOutputProcessed?: boolean;
   sourceGainDb: number;
   leadSpectrogramGainDb: number;
+  recordingPieces?: readonly RecordingPiece[];
   audibleTrackVolumes: EngineState['trackVolumes'];
   rangeRepeat: EngineRangeRepeat;
   rangeStopFrame?: number;
@@ -46,8 +49,9 @@ export const initialEngineState: EngineStoreState = {
   colors: defaultSpectrogramConfig.colors,
   spectrogramView: 'notes',
   expandedSpectrumLane: 'none',
-  frequencyRanges: defaultFrequencyRanges,
-  chosenFrequencyRanges: {},
+  notesCourse: toStillCourse(defaultNotesSpan),
+  notesUsualSize: defaultNotesSpan.high - defaultNotesSpan.low,
+  spectrumSpan: defaultSpectrumSpan,
   duration: 0,
   session: 'idle',
   motion: 'stopped',

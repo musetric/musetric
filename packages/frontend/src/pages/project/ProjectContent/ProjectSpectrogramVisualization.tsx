@@ -13,6 +13,8 @@ import { ChordsToggleButton } from '../chords/ChordsToggleButton.js';
 import { LoopCountOnPicture, useLoopCount } from '../loop/LoopCount.js';
 import { LoopEdges } from '../loop/LoopEdges.js';
 import { useLoopWindow } from '../loop/useLoopWindow.js';
+import { PlaceMark } from '../places/PlaceMark.js';
+import { PlacesButton } from '../places/PlacesButton.js';
 import { RecordingPicker } from '../recording/RecordingPicker.js';
 import { BackToVoiceButton } from '../spectrogram/BackToVoiceButton.js';
 import { SpectrogramCanvas } from '../spectrogram/SpectrogramCanvas.js';
@@ -101,6 +103,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
           <SpectrogramNoteScale />
           <NoteNamesHandle />
           <LoopEdges arrowLift={arrowLift} arrowsHidden={count !== undefined} />
+          <PlaceMark />
           {recordingBandShown && (
             <Box
               sx={{
@@ -111,10 +114,12 @@ export const ProjectSpectrogramVisualization: FC = () => {
                     : chordBlockInset,
                 left: noteNamesInset + 8,
                 display: 'flex',
+                gap: 1.5,
                 zIndex: 1,
               }}
             >
               <RecordingPicker />
+              <PlacesButton />
             </Box>
           )}
           {spectrum && (
@@ -189,6 +194,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
               left: noteNamesInset + 24,
               bottom: buttonsPlace,
               zIndex: 1,
+              pointerEvents: 'none',
             }}
           >
             <BackToVoiceButton />
@@ -199,6 +205,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
               right: 8,
               bottom: buttonsPlace,
               zIndex: 1,
+              pointerEvents: 'none',
             }}
           >
             <UsualRangeButton />

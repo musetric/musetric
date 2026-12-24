@@ -1,6 +1,5 @@
 import {
   type EngineState,
-  getFrequencyRange,
   getMostSemitones,
   getNoteShiftSemitones,
   isPlaying,
@@ -36,7 +35,7 @@ export const useSpectrogramGesture = (
     let requestedFrameIndex = Math.round(engine.position.read());
 
     const lookAside = createLookAside({
-      isAside: () => engine.store.get().asideFrequencyRange !== undefined,
+      isAside: () => engine.store.get().asideSpan !== undefined,
       comeBack: () => {
         engine.view.glideFromAside('itself');
       },
@@ -52,8 +51,8 @@ export const useSpectrogramGesture = (
       getPlayheadRatio: () => useSettingsStore.getState().playheadRatio,
       getViewWindow: () => engine.store.get().viewWindow,
       getRange: () => engine.store.get().range,
-      getMinFrequency: () => getFrequencyRange(engine.store.get()).minFrequency,
-      getMaxFrequency: () => getFrequencyRange(engine.store.get()).maxFrequency,
+      getMinFrequency: () => engine.view.pitchAxis.read().minFrequency,
+      getMaxFrequency: () => engine.view.pitchAxis.read().maxFrequency,
       getFrequencyBandCount: () => {
         const state = engine.store.get();
         return state.spectrogramView === 'spectrum' &&

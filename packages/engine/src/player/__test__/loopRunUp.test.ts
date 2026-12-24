@@ -11,8 +11,10 @@ const open = async () => {
     seam.close();
   });
   seam.player.openLoop(line);
-  const runSeconds = async (seconds: number) =>
-    seam.run(Math.round((seconds * rate) / 128));
+  const runSeconds = async (seconds: number) => {
+    await seam.run(Math.round((seconds * rate) / 128));
+    await seam.frame();
+  };
   return {
     ...seam,
     runSeconds,
@@ -72,16 +74,22 @@ it.each([
   expect(isPlaying(seam.store.get())).toBe(false);
 });
 
-it('puts the song at the start of the loop when the count is stopped', async () => {
-  const seam = await open();
-  await seam.recordTry();
-  await seam.runSeconds(1);
-  const stopping = seam.player.stop();
-  await seam.runSeconds(0.2);
-  await stopping;
-  expect(seam.phase()).toBeUndefined();
-  expect(seam.position.readClock()).toBe(line.fromFrame);
-});
+it.each([
+  ['before the loop', 1],
+  ['in the loop before its first word', 3.3],
+])(
+  'puts the song at the start of the loop when the count is stopped %s',
+  async (_name, seconds) => {
+    const seam = await open();
+    await seam.recordTry();
+    await seam.runSeconds(seconds);
+    const stopping = seam.player.stop();
+    await seam.runSeconds(0.2);
+    await stopping;
+    expect(seam.phase()).toBeUndefined();
+    expect(seam.position.readClock()).toBe(line.fromFrame);
+  },
+);
 
 it.each([
   ['before the microphone is open', false],
@@ -105,4 +113,88 @@ it.each([
   expect(seam.host).not.toContain('try.keep');
   expect(seam.readClock()).toBeGreaterThanOrEqual(2);
   expect(isPlaying(seam.store.get())).toBe(counts);
+});
+
+const pressed = [
+  { when: 'before the microphone is open', seconds: undefined },
+  { when: 'before the loop', seconds: 1 },
+  { when: 'in the loop before its first word', seconds: 3.3 },
+];
+
+it.each(
+  pressed.flatMap((press) => [
+    { ...press, song: 'stood', plays: false },
+    { ...press, song: 'played', plays: true },
+  ]),
+)(
+  'gives back a loop that $song when the count is taken back $when',
+  async (press) => {
+    const { seconds, plays } = press;
+    const seam = await open();
+    if (plays) {
+      await seam.player.play();
+      await seam.runSeconds(0.5);
+    }
+    let recording = Promise.resolve();
+    if (seconds === undefined) {
+      recording = seam.player.recordTry(1, tryPlan);
+      await seam.runSeconds(0.1);
+      expect(seam.phase()).toBe('armed');
+    } else {
+      await seam.recordTry();
+      await seam.runSeconds(seconds);
+    }
+    const back = seam.player.takeBackTry();
+    seam.microphone.open();
+    await seam.runSeconds(0.4);
+    await Promise.all([recording, back]);
+    expect(seam.phase()).toBeUndefined();
+    expect(seam.host).not.toContain('try.keep');
+    expect(isPlaying(seam.store.get())).toBe(plays);
+    if (plays) {
+      expect(seam.readClock()).toBeGreaterThan(1.1);
+      expect(seam.readClock()).toBeLessThan(1.5);
+    } else {
+      expect(seam.position.readClock()).toBe(line.fromFrame);
+    }
+  },
+);
+
+it('gives back a loop that stood when the count is taken back at once', async () => {
+  const seam = await open();
+  const recording = seam.player.recordTry(1, tryPlan);
+  const back = seam.player.takeBackTry();
+  seam.microphone.open();
+  await seam.runSeconds(0.4);
+  await Promise.all([recording, back]);
+  expect(seam.host).toEqual([]);
+  expect(isPlaying(seam.store.get())).toBe(false);
+  expect(seam.position.readClock()).toBe(line.fromFrame);
+});
+
+it('plays a loop once more when it played once before the count', async () => {
+  const seam = await open();
+  await seam.player.replayRange();
+  await seam.runSeconds(0.5);
+  await seam.recordTry();
+  await seam.runSeconds(1);
+  const back = seam.player.takeBackTry();
+  await seam.runSeconds(1);
+  await back;
+  expect(isPlaying(seam.store.get())).toBe(true);
+  await seam.runSeconds(1.5);
+  expect(isPlaying(seam.store.get())).toBe(false);
+});
+
+it('lets the song go on when a try is dropped after its first word', async () => {
+  const seam = await open();
+  await seam.recordTry();
+  await seam.runSeconds(3.8);
+  const sungTo = seam.readClock();
+  const back = seam.player.takeBackTry();
+  await seam.runSeconds(0.2);
+  await back;
+  expect(seam.host.at(-1)).toBe('try.drop');
+  expect(isPlaying(seam.store.get())).toBe(true);
+  expect(seam.readClock()).toBeGreaterThan(sungTo);
 });

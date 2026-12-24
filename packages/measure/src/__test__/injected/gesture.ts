@@ -1,4 +1,4 @@
-import { type Engine, getFrequencyRange, isPlaying } from '@musetric/engine';
+import { type Engine, isPlaying } from '@musetric/engine';
 import { type MeasureCalls } from '../calls.js';
 import {
   type Gesture,
@@ -19,17 +19,15 @@ import { type InputBridge } from './input.js';
 import { setOutput } from './output.js';
 import { waitForProject } from './project.js';
 import { epochNow, wait, waitUntil } from './samples.js';
+import { watchShownPlaces } from './shownPlaces.js';
 import {
   type Box,
   findLine,
   findPlace,
-  findProgressInput,
   findSpectrogram,
   findTracks,
   readNextScroll,
-  readProgressRatio,
   readTouchedWords,
-  readTracksRatio,
   readWords,
 } from './views.js';
 
@@ -68,7 +66,7 @@ const showDetails = async (place: GesturePlace, input: InputBridge['send']) => {
 
 const readView = (engine: Engine): GestureView => {
   const state = engine.store.get();
-  const { minFrequency, maxFrequency } = getFrequencyRange(state);
+  const { minFrequency, maxFrequency } = engine.view.pitchAxis.read();
   return {
     lineX: findLine()?.left,
     minFrequency,
@@ -135,9 +133,7 @@ const watchGesture = (hooks: PageHooks, place: GesturePlace) => {
   const inputs: GestureRun['inputs'] = [];
   const seeks: GestureRun['seeks'] = [];
   const frames: GestureFrame[] = [];
-  const bar = findProgressInput();
-  const tracks = findTracks();
-  const tracksWidth = tracks?.getBoundingClientRect().width;
+  const places = watchShownPlaces(engine);
   const listening = new AbortController();
   const listen = { capture: true, signal: listening.signal };
   for (const type of watchedInputs) {
@@ -181,18 +177,20 @@ const watchGesture = (hooks: PageHooks, place: GesturePlace) => {
       frameIndex: engine.position.read(),
       playing: isPlaying(state),
       held: state.frozen,
-      bar: readProgressRatio(bar),
-      tracks:
-        tracks && tracksWidth !== undefined
-          ? readTracksRatio(tracks, tracksWidth)
-          : undefined,
+      ...places.read(),
     });
     requestAnimationFrame(read);
   };
   requestAnimationFrame(read);
   return {
     touched,
-    seen: { inputs, seeks, sounds: sounds.sounds, frames, tracksWidth },
+    seen: {
+      inputs,
+      seeks,
+      sounds: sounds.sounds,
+      frames,
+      tracksWidth: places.tracksWidth,
+    },
     endInputs: () => {
       listening.abort();
     },

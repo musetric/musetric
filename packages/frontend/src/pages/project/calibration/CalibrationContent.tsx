@@ -33,11 +33,12 @@ const outputIcons: Record<AudioOutputSourceKind, ReactNode> = {
 
 export type CalibrationContentProps = {
   prompt: CalibrationPrompt;
+  closeDisabled: boolean;
   onClose: () => void;
 };
 
 export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
-  const { prompt, onClose } = props;
+  const { prompt, closeDisabled, onClose } = props;
   const { t } = useTranslation();
   const flow = useCalibrationFlow(prompt, onClose);
   const { phase, primary, secondary, toggleByHand } = flow;
@@ -103,7 +104,7 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
       number={byHand ? number : undefined}
       primary={primary}
       secondary={secondary}
-      closeDisabled={measuring}
+      closeDisabled={closeDisabled}
       onClose={onClose}
     />
   );

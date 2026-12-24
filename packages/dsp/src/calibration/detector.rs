@@ -22,7 +22,7 @@ pub enum Event {
     Level {
         click_index: Option<usize>,
         level: f64,
-        quiet: f64,
+        quiet: Option<f64>,
     },
     Heard {
         click_index: usize,
@@ -76,7 +76,7 @@ struct Quiet {
     warm_up: f64,
     step: f64,
     frames: f64,
-    value: f64,
+    value: Option<f64>,
 }
 
 impl Quiet {
@@ -85,18 +85,25 @@ impl Quiet {
             warm_up: js_round(QUIET_WARM_UP_SECONDS * sample_rate),
             step: 1.0 / (QUIET_TIME_SECONDS * sample_rate),
             frames: 0.0,
-            value: 0.0,
+            value: None,
         }
     }
 
     fn add(&mut self, level: f64) {
+        let Some(value) = &mut self.value else {
+            if level > 0.0 {
+                self.frames = 1.0;
+                self.value = Some(level);
+            }
+            return;
+        };
         if self.frames < self.warm_up {
             self.frames += 1.0;
-            self.value += (level - self.value) / self.frames;
+            *value += (level - *value) / self.frames;
             return;
         }
-        if level < self.value * QUIET_GATE_RATIO {
-            self.value += (level - self.value) * self.step;
+        if level < *value * QUIET_GATE_RATIO {
+            *value += (level - *value) * self.step;
         }
     }
 }

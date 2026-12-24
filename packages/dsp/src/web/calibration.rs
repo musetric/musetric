@@ -72,7 +72,7 @@ fn push_notice(words: &mut Vec<f64>, notice: &Notice) {
             event_kind(CalibrationEventKind::Level),
             click_index.map_or(-1.0, to_f64),
             *level,
-            *quiet,
+            quiet.unwrap_or(f64::NAN),
         ]),
         Notice::Heard {
             click_index,
