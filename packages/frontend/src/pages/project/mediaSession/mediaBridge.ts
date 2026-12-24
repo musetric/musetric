@@ -17,6 +17,6 @@ export type MediaBridge = {
 };
 
 export type MediaAction = {
-  action: 'play' | 'pause' | 'seek';
+  action: 'play' | 'pause' | 'seek' | 'refresh';
   positionMs?: number;
 };

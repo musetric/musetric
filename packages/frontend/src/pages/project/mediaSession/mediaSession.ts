@@ -134,6 +134,10 @@ export const subscribeMediaSession = (
       return;
     }
     const { action, positionMs } = event.detail;
+    if (action === 'refresh') {
+      publishPosition();
+      return;
+    }
     if (action === 'play') {
       if (
         canStartPlayback(engine.store.get()) &&
