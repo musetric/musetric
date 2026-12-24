@@ -4,9 +4,11 @@ import {
   type EngineRangePlay,
   type EngineState,
 } from '@musetric/engine';
+import { type PieceEdge } from '../piece/pieceModel.js';
 import {
   getSubtitleActiveSegmentIndex,
   getSubtitleSegmentEndTime,
+  getSubtitleSegmentStartTime,
 } from '../subtitle/subtitleTiming.js';
 
 const edgeSeconds = 0.5;
@@ -14,9 +16,6 @@ const edgePreviewSeconds = 1;
 const fallbackSeconds = 8;
 const fallbackBars = 4;
 export const minLoopSeconds = 1;
-
-const getFirstWordStart = (segment: api.subtitle.Segment) =>
-  segment.words.at(0)?.start ?? segment.start;
 
 export type LoopTiming = Pick<
   EngineState,
@@ -31,13 +30,11 @@ type LoopTimes = {
 };
 
 const toLoopRange = (times: LoopTimes, timing: LoopTiming): EngineRange => {
-  const { sampleRate } = timing;
-  const to = Math.min(
-    timing.duration,
-    Math.max(times.to, times.from + minLoopSeconds),
-  );
+  const { duration, sampleRate } = timing;
+  const from = Math.max(0, Math.min(times.from, duration - minLoopSeconds));
+  const to = Math.min(duration, Math.max(times.to, from + minLoopSeconds));
   return {
-    fromFrame: Math.round(times.from * sampleRate),
+    fromFrame: Math.round(from * sampleRate),
     toFrame: Math.round(to * sampleRate),
   };
 };
@@ -48,13 +45,13 @@ const getLineTimes = (
   duration: number,
 ): LoopTimes => {
   const segment = subtitle[index];
-  const first = getFirstWordStart(segment);
+  const first = getSubtitleSegmentStartTime(segment);
   const last = getSubtitleSegmentEndTime(segment);
   const previous = subtitle.at(index - 1);
   const next = subtitle.at(index + 1);
   const previousEnd =
     index > 0 && previous ? getSubtitleSegmentEndTime(previous) : 0;
-  const nextStart = next ? getFirstWordStart(next) : duration;
+  const nextStart = next ? getSubtitleSegmentStartTime(next) : duration;
   return {
     from: Math.min(
       first,
@@ -168,11 +165,9 @@ export const getLoopForWords = (
   );
 };
 
-export type LoopEdge = 'from' | 'to';
-
 export const getLoopEdgePreview = (
   range: EngineRange,
-  edge: LoopEdge,
+  edge: PieceEdge,
   sampleRate: number,
 ): EngineRangePlay => {
   const frames = edgePreviewSeconds * sampleRate;

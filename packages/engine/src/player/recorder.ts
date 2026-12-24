@@ -24,17 +24,18 @@ import { watchTakePreparation } from './preparation.js';
 import { playPressed, type Press } from './pressPlay.js';
 import { type EngineSeeks } from './seeks.js';
 import { openTakeMicrophone } from './takeMicrophone.js';
+import { getCountedPass, type TakePass } from './takePass.js';
 import { tellUnrecordedTake } from './unrecordedTake.js';
 
-type TakeRequest = {
+export type TakeRequest = {
   projectId: number;
   takeId: string;
   startPlayback: Press | false;
-  pass?: boolean;
+  pass?: TakePass;
 };
 
-type RecordingSession = Required<TakeRequest> & {
-  passComplete: boolean;
+type RecordingSession = TakeRequest & {
+  passKept: boolean;
   tempoRatio: number;
   initializePromise: Promise<void>;
   stopPromise?: Promise<void>;
@@ -50,6 +51,7 @@ type RecordingSession = Required<TakeRequest> & {
 
 export type EngineRecorder = {
   isCurrentTake: (takeId: string) => boolean;
+  isCounting: () => boolean;
   record: (request: TakeRequest) => Promise<boolean>;
   cancel: () => void;
   stop: () => Promise<void>;
@@ -67,6 +69,7 @@ export type CreateEngineRecorderOptions = {
   position: EnginePosition;
   seeks: EngineSeeks;
   endTake: () => void;
+  moveTo: (frameIndex: number) => void;
   getProject: () => EngineProject;
   getEnginePlayback: () => EnginePlayback;
 };
@@ -93,7 +96,7 @@ export const createEngineRecorder = (
       store,
       project: getProject(),
       settled: session.started,
-      keep: session.passComplete,
+      keep: session.passKept,
       tempoRatio: session.tempoRatio,
     });
   };
@@ -136,13 +139,23 @@ export const createEngineRecorder = (
 
     const frameIndex = await getEnginePlayback().stop();
     const { revision } = seeks.read();
+    session.passKept ||=
+      store.get().loopTryPhase === 'writing' &&
+      session.pass !== undefined &&
+      frameIndex >= session.pass.sungFrame;
 
     if (!session.started) {
       return;
     }
 
     await finishTake(session);
-    if (seeks.read().revision === revision) {
+    if (seeks.read().revision !== revision) {
+      return;
+    }
+    const counted = getCountedPass(session, frameIndex);
+    if (counted) {
+      options.moveTo(counted.fromFrame);
+    } else {
       getEnginePlayback().seek(frameIndex);
     }
   };
@@ -187,7 +200,9 @@ export const createEngineRecorder = (
   const finishIfUnplayed = async (session: RecordingSession) => {
     if (!getEnginePlayback().readPlaying()) {
       await finishTake(session);
-      tellUnrecordedTake(store, 'stopped');
+      if (!isStopRequested(session)) {
+        tellUnrecordedTake(store, 'stopped');
+      }
       await settleTry(session);
       session.started = false;
     }
@@ -247,7 +262,7 @@ export const createEngineRecorder = (
           recordingId: getActiveRecording(state)?.id,
           sampleRate: options.sampleRate,
           frameCount: state.frameCount ?? 0,
-          frameIndex: options.position.read(),
+          frameIndex: options.position.readClock(),
           revision: seeks.read().revision,
           latencyFrameCount: getRecordingLatencyFrameCount(state),
           inputLatencyFrameCount: getInputShareFrameCount(state),
@@ -255,7 +270,7 @@ export const createEngineRecorder = (
           transpose: state.transposeSemitones,
           octave: state.voiceOctave,
           gainDb: takeHeadroomDb,
-          pass: session.pass,
+          pass: session.pass !== undefined,
         },
         { project: getProject(), playback: getEnginePlayback(), microphone },
       );
@@ -300,8 +315,7 @@ export const createEngineRecorder = (
 
   const createSession = (request: TakeRequest): RecordingSession => ({
     ...request,
-    pass: request.pass === true,
-    passComplete: false,
+    passKept: false,
     tempoRatio: store.get().tempoRatio,
     initializePromise: Promise.resolve(),
     stopRequested: false,
@@ -309,8 +323,20 @@ export const createEngineRecorder = (
     started: false,
   });
 
+  const endCurrentTake = async (keepPlaying: boolean) => {
+    if (currentSession) {
+      await requestSessionStop(currentSession, keepPlaying);
+    } else {
+      options.endTake();
+    }
+  };
+
   const ref: EngineRecorder = {
     isCurrentTake: (takeId) => currentSession?.takeId === takeId,
+    isCounting: () =>
+      currentSession !== undefined &&
+      getCountedPass(currentSession, options.position.readClock()) !==
+        undefined,
     record: async (request) => {
       if (currentSession) {
         const running = currentSession;
@@ -336,28 +362,18 @@ export const createEngineRecorder = (
       return session.started;
     },
     cancel: () => {
-      if (currentSession && !currentSession.started) {
-        requestStop(currentSession);
-      }
-    },
-    stop: async () => {
-      const session = currentSession;
-      if (!session) {
-        options.endTake();
+      if (!currentSession) {
         return;
       }
-
-      await requestSessionStop(session, false);
-    },
-    finish: async () => {
-      const session = currentSession;
-      if (!session) {
-        options.endTake();
-        return;
+      requestStop(currentSession);
+      if (currentSession.pass && !currentSession.started) {
+        store.update((state) => {
+          state.loopTryPhase = undefined;
+        });
       }
-
-      await requestSessionStop(session, true);
     },
+    stop: async () => endCurrentTake(false),
+    finish: async () => endCurrentTake(true),
     handlePassStarted: () => {
       if (currentSession?.pass) {
         store.update((state) => {
@@ -368,7 +384,7 @@ export const createEngineRecorder = (
     handlePassEnded: (complete) => {
       const session = currentSession;
       if (session?.pass) {
-        session.passComplete = complete;
+        session.passKept ||= complete;
         void requestSessionStop(session, true);
       }
     },

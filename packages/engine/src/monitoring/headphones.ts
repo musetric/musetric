@@ -1,41 +1,35 @@
 import { z } from 'zod';
 import { gainOfDb } from '../voiceLevel/level.js';
 
-export const mostBoostDb = 18;
-export const mostVoicePercent = 200;
+export const fullVoicePercent = 100;
+export const mostVoicePercent = 150;
 
-const storageKey = 'musetric.monitoring.voiceGain';
+const fullVoiceDb = 9;
+const storageKey = 'musetric.monitoring.voicePercent';
 
-const headphonesSchema = z.object({
-  boostDb: z.number().int().min(0).max(mostBoostDb),
-  percent: z.number().min(0).max(mostVoicePercent),
-});
+const voicePercentSchema = z.number().positive().max(mostVoicePercent);
 
-export type Headphones = z.infer<typeof headphonesSchema>;
-
-export const defaultHeadphones: Headphones = { boostDb: 6, percent: 100 };
-
-export const loadHeadphones = (): Headphones => {
+export const loadVoicePercent = (): number => {
   try {
     const raw = localStorage.getItem(storageKey);
     if (!raw) {
-      return defaultHeadphones;
+      return fullVoicePercent;
     }
-    const parsed = headphonesSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : defaultHeadphones;
+    const parsed = voicePercentSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : fullVoicePercent;
   } catch (error) {
     console.error('Failed to load the voice in the headphones', error);
-    return defaultHeadphones;
+    return fullVoicePercent;
   }
 };
 
-export const keepHeadphones = (headphones: Headphones) => {
+export const keepVoicePercent = (percent: number) => {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(headphones));
+    localStorage.setItem(storageKey, JSON.stringify(percent));
   } catch (error) {
     console.error('Failed to keep the voice in the headphones', error);
   }
 };
 
-export const monitorLevelOf = (gainDb: number, headphones: Headphones) =>
-  (gainOfDb(gainDb + headphones.boostDb) * headphones.percent) / 100;
+export const monitorLevelOf = (gainDb: number, percent: number) =>
+  (gainOfDb(gainDb + fullVoiceDb) * percent) / fullVoicePercent;

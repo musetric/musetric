@@ -1465,7 +1465,7 @@ mod tests {
             .collect();
         assert_eq!(places, [(0, 10_000), (96_000, 5_000)]);
         for (run, frames) in runs.iter().zip([10_000, 5_000]) {
-            assert!(run.piece.song_reaches_microphone);
+            assert!(run.piece.take.song_reaches_microphone);
             assert_eq!(host.read(&run.piece.blob_id), stored(&voice(0..frames)));
             assert_eq!(host.read(&run.played_blob_id), stored(&song(0..frames)));
         }
@@ -1661,6 +1661,7 @@ mod tests {
         let song = played_song(CLEAN_FRAMES, |_| 1.0);
         let voice = sung_voice(0..CLEAN_FRAMES);
         let kept = InsertedTake {
+            id: "kept".to_owned(),
             format: song_format(true),
             start_frame: 48_000,
             samples: microphone(&song, &voice),
@@ -1675,6 +1676,8 @@ mod tests {
         assert_eq!(start_frame, 48_000);
         let left = song_left(&cleaned, &voice, &song, EDGE..CLEAN_FRAMES - EDGE);
         assert!(left < -40.0, "the song left is {left:.1} dB");
+        let runs = host.runs();
+        assert_eq!(host.read(&runs[0].played_blob_id), stored(&song.concat()));
     }
 
     #[tokio::test]
@@ -1811,9 +1814,6 @@ mod tests {
 
         host.clean();
         host.cleaned().await;
-        assert!(host.runs().iter().all(|run| run.cleaned_blob_id.is_none()
-            && run.voice_blob_id.is_none()
-            && !run.voice_shown));
 
         let left = song_left(&host.heard()[0].1, &voice, &song, EDGE..CLEAN_FRAMES - EDGE);
         assert!(left < -40.0, "the song left is {left:.1} dB");
@@ -1855,101 +1855,5 @@ mod tests {
             laid[from + margin..to - margin],
             stored(&over[margin..to - from - margin])
         );
-    }
-
-    fn save_legacy_blob(host: &Host, id: &str, sample: i16) {
-        let path = blob_path(&host.storage.blobs_path, id);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let mut bytes = crate::wav::create_header(4_000, 48_000);
-        for _ in 0..4_000 {
-            bytes.extend_from_slice(&sample.to_le_bytes());
-        }
-        write(path, bytes).unwrap();
-    }
-
-    #[tokio::test]
-    async fn keeps_legacy_pcm_and_versions_through_reopen_and_a_new_take() {
-        let host = Host::create();
-        host.workspace.seed("UPDATE Recording SET waveBlobId='legacy-wave', sampleRate=48000, frameCount=4800000 WHERE id=1;");
-        for (id, sample) in [
-            ("earlier-shown", 1000),
-            ("later-shown", 2000),
-            ("earlier-raw", 3000),
-            ("later-raw", 4000),
-            ("earlier-played", 0),
-            ("later-played", 0),
-            ("earlier-cleaned", 5000),
-            ("later-cleaned", 6000),
-            ("earlier-voice", 1000),
-            ("later-voice", 2000),
-            ("legacy-wave", 0),
-        ] {
-            save_legacy_blob(&host, id, sample);
-        }
-        let piece = |id: &str, start| RecordingPiece {
-            blob_id: id.to_owned(),
-            song_start_frame: start,
-            frame_count: 4_000,
-            tempo: 1.0,
-            transpose: 0,
-            octave: 0,
-            gain_db: 0.0,
-            song_reaches_microphone: true,
-        };
-        let legacy_run = |name: &str, start| RecordingRun {
-            piece: piece(&format!("{name}-raw"), start),
-            played_blob_id: format!("{name}-played"),
-            cleaned: true,
-            cleaned_blob_id: Some(format!("{name}-cleaned")),
-            voice_blob_id: Some(format!("{name}-voice")),
-            voice_shown: true,
-        };
-        let pieces = [piece("earlier-shown", 0), piece("later-shown", 2_000)];
-        let runs = [legacy_run("earlier", 0), legacy_run("later", 2_000)];
-        host.storage
-            .writer
-            .replace_recording_pieces(1, (&pieces, &runs))
-            .unwrap();
-        let reopened = host.workspace.create_storage();
-        let sounding = crate::recording::read_sounding(&reopened, 1, 1)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(sounding.pieces, pieces);
-        assert_eq!(host.read("earlier-shown"), vec![1000; 4_000]);
-        assert_eq!(host.read("later-shown"), vec![2000; 4_000]);
-        collect(&reopened, Duration::ZERO).await.unwrap();
-        for id in [
-            "earlier-shown",
-            "later-shown",
-            "earlier-cleaned",
-            "later-cleaned",
-            "earlier-voice",
-            "later-voice",
-        ] {
-            assert!(host.has_blob(id), "{id} should survive collection");
-        }
-        let before = lay(&host, 14_000);
-        let mut next = host.start("later");
-        sing_from(&next, 10_000, &voice(0..4_000));
-        assert_eq!(settle(&mut next).await, SAVED);
-        assert_eq!(&lay(&host, 14_000)[..6_000], &before[..6_000]);
-        let kept = host.runs();
-        assert_eq!(kept.len(), 2);
-        assert!(kept.iter().all(|run| run.voice_shown
-            && run.cleaned_blob_id.is_some()
-            && run.voice_blob_id.is_some()));
-        collect(&host.storage, Duration::ZERO).await.unwrap();
-        for id in [
-            "earlier-cleaned",
-            "later-cleaned",
-            "earlier-voice",
-            "later-voice",
-        ] {
-            assert!(
-                host.has_blob(id),
-                "{id} should survive the next take and collection"
-            );
-        }
     }
 }

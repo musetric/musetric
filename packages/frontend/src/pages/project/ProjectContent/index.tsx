@@ -1,5 +1,6 @@
 import { Box } from '@mui/material';
 import { type FC } from 'react';
+import { OpenedPlace } from '../places/OpenedPlace.js';
 import { useProjectStore } from '../store.js';
 import { ProjectDetails } from './ProjectDetails.js';
 import { ProjectHeader } from './ProjectHeader.js';
@@ -67,6 +68,7 @@ export const ProjectContent: FC = () => {
     >
       <ProjectHeader />
       <ProjectDetails />
+      <OpenedPlace overDetails={detailsOpen && spectrogramOpen} />
       {spectrogramOpen && <ProjectSpectrogramVisualization />}
     </Box>
   );

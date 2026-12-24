@@ -178,7 +178,7 @@ export const createEnginePlayback = (
     if (booted && isCurrentRevision(playhead.read().revision)) {
       position.write(playhead.readFrameIndex());
     }
-    const frameIndex = position.read();
+    const frameIndex = position.readClock();
     for (const waiter of playingWaiters.splice(0)) {
       waiter.resolve({ frameIndex, playing: false });
     }
@@ -264,11 +264,11 @@ export const createEnginePlayback = (
       playing = message.playing;
       systemOrders.followPlace(message);
       const currentRevision = isCurrentRevision(message.revision);
-      if (message.command === sentCommand) {
-        followReply(message, currentRevision);
-      }
       if (currentRevision && !message.playing && message.positionJump) {
         onPlaybackEnded?.();
+      }
+      if (message.command === sentCommand) {
+        followReply(message, currentRevision);
       }
       for (const waiter of playingWaiters.splice(0)) {
         if (waiter.command <= message.command) {
@@ -321,7 +321,7 @@ export const createEnginePlayback = (
         return false;
       }
       if (store.get().frozen) {
-        sendSeek(position.read());
+        sendSeek(position.readClock());
       }
       const { revision } = seeks.read();
       const command = nextCommand();
@@ -336,12 +336,12 @@ export const createEnginePlayback = (
     },
     stop: async () => {
       if (failed) {
-        return position.read();
+        return position.readClock();
       }
       const { revision } = seeks.read();
       const frameIndex = isCurrentRevision(playhead.read().revision)
         ? playhead.readFrameIndex()
-        : position.read();
+        : position.readClock();
       const stands = outputClock.readStand() !== undefined;
       const command = nextCommand();
       const playingPromise = createPlayingPromise(command);
@@ -361,7 +361,7 @@ export const createEnginePlayback = (
     },
     readHeardFrame: () =>
       !failed && isCurrentRevision(playhead.read().revision)
-        ? playhead.readFrameIndexAt(readEpochMs())
+        ? Math.max(0, playhead.readFrameIndexAt(readEpochMs()))
         : position.read(),
     setFrozen: (frozen) => {
       store.update((state) => {

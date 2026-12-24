@@ -18,6 +18,7 @@ import { type CapturedChunkListener } from './audioSession/timedMicrophone.js';
 import { type CalibrationAudio } from './calibration/audio.js';
 import { createWorkletCalibration } from './calibration/worklet.js';
 import { type MonitoringBridge } from './monitoring/protocol.js';
+import { type MonitoringUnavailable } from './monitoring/voiceState.js';
 import {
   createWorkletAudioThread,
   type OpenAudioThread,
@@ -25,7 +26,6 @@ import {
 import { type PlayerWindow } from './player/protocol.cross.js';
 import { type CompileStretch } from './player/stretchModule.js';
 import { type EngineCard, type EngineKind } from './protocol.cross.js';
-import { type MonitoringUnavailable } from './state.js';
 import { type VoiceLevelAudio } from './voiceLevel/audio.js';
 import { createWorkletVoiceLevel } from './voiceLevel/worklet.js';
 

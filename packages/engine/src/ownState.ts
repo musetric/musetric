@@ -1,30 +1,27 @@
 import {
   defaultSpectrogramConfig,
   type SpectrogramColors,
+  toStillCourse,
 } from '@musetric/spectrogram';
 import {
   type EngineSession,
   type EngineTake,
-  type PlayerMotion,
   readTransport,
 } from '@musetric/transport';
-import { defaultHeadphones } from './monitoring/headphones.js';
-import {
-  defaultFrequencyRanges,
-  type EngineRangeRepeat,
-  type EngineState,
-} from './state.js';
+import { defaultNotesSpan, defaultSpectrumSpan } from './pitchAxis/spans.js';
+import { type RecordingPiece } from './places/phrases.es.js';
+import { type EngineRangeRepeat, type EngineState } from './state.js';
 
 export type EngineOwnState = {
   colors: SpectrogramColors;
   session: EngineSession;
-  motion: PlayerMotion;
   take: EngineTake;
   correctedOutputLatencyFrameCount?: number;
   outputProcessed: boolean;
   correctedOutputProcessed?: boolean;
   sourceGainDb: number;
   leadSpectrogramGainDb: number;
+  recordingPieces?: readonly RecordingPiece[];
   audibleTrackVolumes: EngineState['trackVolumes'];
   rangeRepeat: EngineRangeRepeat;
   rangeStopFrame?: number;
@@ -49,7 +46,10 @@ export const initialEngineState: EngineStoreState = {
   colors: defaultSpectrogramConfig.colors,
   spectrogramView: 'notes',
   expandedSpectrumLane: 'none',
-  frequencyRanges: defaultFrequencyRanges,
+  notesCourse: toStillCourse(defaultNotesSpan),
+  notesUsualSize: defaultNotesSpan.high - defaultNotesSpan.low,
+  notesMostSize: defaultNotesSpan.high - defaultNotesSpan.low,
+  spectrumSpan: defaultSpectrumSpan,
   duration: 0,
   session: 'idle',
   motion: 'stopped',
@@ -80,6 +80,7 @@ export const initialEngineState: EngineStoreState = {
   calibrationClicks: [],
   calibrationClickIndex: -1,
   calibrationLevel: 0,
+  calibrationHeard: [],
   calibrationSkippedPairKeys: [],
   microphoneAccess: { status: 'unasked' },
   microphoneAccessBoxOpen: false,
@@ -92,8 +93,7 @@ export const initialEngineState: EngineStoreState = {
     refused: false,
   },
   monitoring: { status: 'off' },
-  monitorBoostDb: defaultHeadphones.boostDb,
-  monitorPercent: defaultHeadphones.percent,
+  monitorPercent: 0,
   monitorReverb: 0,
   sourceGainDb: 0,
   leadSpectrogramGainDb: defaultSpectrogramConfig.lanes.lead.gainDb,

@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { subscribeTrackVolumePress } from '../trackVolume.js';
+import { createVolumeStop } from '../volumeStop.js';
 
 const track = 'lead';
-const cellWidth = 100;
+const cellWidth = 150;
+const onBlue = 50;
+const onYellow = 120;
 
 const player = vi.hoisted(() => ({
   setTrackVolume: vi.fn(),
@@ -19,16 +22,25 @@ vi.mock('../../haptics.js', () => ({
 
 type Place = readonly [x: number, y: number];
 
-const press = (pointerType: string, places: Place[], last: string) => {
+const press = (
+  pointerType: string,
+  places: Place[],
+  last: string,
+  startX = onBlue,
+) => {
   const cell = Object.assign(new EventTarget(), {
     style: {},
     setPointerCapture: vi.fn(),
     hasPointerCapture: () => false,
-    getBoundingClientRect: () => ({ width: cellWidth }),
+    getBoundingClientRect: () => ({ left: 0, width: cellWidth }),
   });
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   const element = cell as unknown as HTMLElement;
-  const dispose = subscribeTrackVolumePress(element, track);
+  const dispose = subscribeTrackVolumePress(
+    element,
+    track,
+    createVolumeStop({ onPush: vi.fn(), onHint: vi.fn() }),
+  );
   const send = (type: string, place: Place) => {
     cell.dispatchEvent(
       Object.assign(new Event(type), {
@@ -41,11 +53,11 @@ const press = (pointerType: string, places: Place[], last: string) => {
       }),
     );
   };
-  send('pointerdown', [50, 10]);
+  send('pointerdown', [startX, 10]);
   for (const place of places) {
     send('pointermove', place);
   }
-  send(last, places.at(-1) ?? [50, 10]);
+  send(last, places.at(-1) ?? [startX, 10]);
   dispose();
 };
 
@@ -73,12 +85,30 @@ describe.each(['touch', 'mouse'])('a press on a track volume by %s', (type) => {
       'pointerup',
     );
 
+    const speed = type === 'touch' ? 2 : 1;
     expect(player.setTrackVolume.mock.calls).toEqual([
       [track, 0.4],
-      [track, 0.6],
-      [track, 0.2],
+      [track, (40 + 10 * speed) / 100],
+      [track, (40 - 10 * speed) / 100],
     ]);
     expect(player.toggleTrackMute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ends at 100 % when it begins under it', onBlue, 1],
+    ['goes to 150 % when it begins over 100 %', onYellow, 1.5],
+  ])('%s', (_case, startX, most) => {
+    press(
+      type,
+      [
+        [startX + 10, 10],
+        [startX + 200, 10],
+      ],
+      'pointerup',
+      startX,
+    );
+
+    expect(player.setTrackVolume).toHaveBeenLastCalledWith(track, most);
   });
 
   it.each([

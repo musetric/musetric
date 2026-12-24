@@ -1,13 +1,18 @@
 export type SubtitleTimedWord = {
+  start: number;
   end: number;
 };
 
 export type SubtitleTimedSegment = {
+  start: number;
   end: number;
   words: readonly SubtitleTimedWord[];
 };
 
 export type SubtitleSegmentStatus = 'active' | 'future' | 'past';
+
+export const getSubtitleSegmentStartTime = (segment: SubtitleTimedSegment) =>
+  segment.words.at(0)?.start ?? segment.start;
 
 export const getSubtitleSegmentEndTime = <Segment extends SubtitleTimedSegment>(
   segment: Segment,
@@ -26,10 +31,6 @@ export const getSubtitleActiveSegmentIndex = <
   subtitle: readonly Segment[],
   playbackTime: number,
 ): number => {
-  if (subtitle.length === 0) {
-    return -1;
-  }
-
   let startIndex = 0;
   let endIndex = subtitle.length;
 

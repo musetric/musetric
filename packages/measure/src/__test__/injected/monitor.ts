@@ -1,4 +1,4 @@
-import { gainOfDb, isPlaying } from '@musetric/engine';
+import { isPlaying, monitorLevelOf } from '@musetric/engine';
 import { type MeasureCalls } from '../calls.js';
 import { type MonitorRun } from '../monitorRun.js';
 import { type DelayRun, recordDelayTake } from './delay.js';
@@ -36,15 +36,12 @@ export const measureMonitor = async (
   })[] = [];
   let stalledAtMs: number | undefined = undefined;
   const startFrame = Math.round(call.startSeconds * sampleRate);
-  const { monitorBoostDb, monitorPercent } = store.get();
 
   const openVoice = async () => {
-    engine.monitoring.setBoost(0);
-    engine.monitoring.setPercent(
-      (call.level / gainOfDb(store.get().voiceLevel.gainDb)) * 100,
-    );
     const openedAt = epochNow();
-    await engine.monitoring.open();
+    await engine.monitoring.setPercent(
+      call.level / monitorLevelOf(store.get().voiceLevel.gainDb, 1),
+    );
     const opened = store.get().monitoring;
     const openMs = epochNow() - openedAt;
     return { opened, openMs };
@@ -109,8 +106,6 @@ export const measureMonitor = async (
     };
   } finally {
     engine.monitoring.close();
-    engine.monitoring.setBoost(monitorBoostDb);
-    engine.monitoring.setPercent(monitorPercent);
     await monitoring.simulateRoute(undefined);
     await monitoring.limitDelay(undefined);
     if (isPlaying(store.get())) {

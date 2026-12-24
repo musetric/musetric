@@ -3,16 +3,17 @@ import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineRange } from '../protocol.cross.js';
-import { isPlaying, isRecording } from '../state.js';
+import { isPlaying, isRecording, type LoopTryPlan } from '../state.js';
 import { type EngineCommandQueue } from './commandQueue.js';
-import { type Press, type PressRecord } from './pressPlay.js';
-import { type EngineRecorder } from './recorder.js';
+import { type PressPlay, type PressRecord } from './pressPlay.js';
+import { type EngineRecorder, type TakeRequest } from './recorder.js';
 
 export type EnginePlayerLoop = {
   openLoop: (range: EngineRange) => void;
   closeLoop: () => void;
-  recordTry: (projectId: number) => Promise<void>;
+  recordTry: (projectId: number, plan: LoopTryPlan) => Promise<void>;
   cancelTry: () => Promise<void>;
+  takeBackTry: () => Promise<void>;
   selectTry: (tryId: string | undefined) => void;
   deleteTry: (tryId: string) => void;
   insertTry: (projectId: number, tryId: string) => Promise<boolean>;
@@ -25,24 +26,27 @@ export type CreateEnginePlayerLoopOptions = {
   queue: EngineCommandQueue;
   getProject: () => EngineProject;
   getEngineRecorder: () => EngineRecorder;
-  recordTake: (
-    projectId: number,
-    takeId: string,
-    startPlayback: Press | false,
-    pass: boolean,
-  ) => Promise<boolean>;
+  recordTake: (request: TakeRequest) => Promise<boolean>;
   pressRecord: PressRecord;
+  pressPlay: PressPlay;
+  stop: () => Promise<void>;
+  readClock: () => number;
+  stopSong: () => Promise<void>;
+  moveTo: (frameIndex: number) => void;
   seek: (frameIndex: number) => void;
   setRange: (range: EngineRange | undefined) => void;
   sendRange: () => void;
 };
+
+type PlayedRange = Pick<EngineStoreState, 'rangeRepeat' | 'rangeStopFrame'>;
 
 export const createEnginePlayerLoop = (
   options: CreateEnginePlayerLoopOptions,
 ): EnginePlayerLoop => {
   const { store, session, queue, getProject, getEngineRecorder } = options;
   const { recordTake, pressRecord } = options;
-  const { seek, setRange } = options;
+  const { readClock, stopSong, moveTo, seek, setRange } = options;
+  let playedBefore: PlayedRange | undefined = undefined;
 
   const discardTries = () => {
     store.update((draft) => {
@@ -52,7 +56,23 @@ export const createEnginePlayerLoop = (
     getProject().discardLoopTries();
   };
 
-  const cancelTry = async () => {
+  const enterLoop = () => {
+    const { range } = store.get();
+    if (range && readClock() < range.fromFrame) {
+      seek(range.fromFrame);
+    }
+  };
+
+  store.subscribe(
+    (state) => state.loopTryPhase,
+    (phase) => {
+      if (phase === undefined) {
+        enterLoop();
+      }
+    },
+  );
+
+  const finishTry = async () => {
     if (store.get().loopTryPhase === undefined) {
       return;
     }
@@ -65,34 +85,45 @@ export const createEnginePlayerLoop = (
     }
   };
 
+  const cancelTry = async () => {
+    enterLoop();
+    await queue.run(finishTry);
+  };
+
+  const playAsBefore = async (fromFrame: number, played: PlayedRange) => {
+    seek(fromFrame);
+    await options.pressPlay(async (start) => {
+      await finishTry();
+      store.update((draft) => {
+        draft.rangeRepeat = played.rangeRepeat;
+        draft.rangeStopFrame = played.rangeStopFrame;
+      });
+      options.sendRange();
+      await start();
+    });
+  };
+
   return {
     openLoop: (range) => {
       discardTries();
       setRange(range);
     },
     closeLoop: () => {
-      void queue.run(cancelTry);
+      enterLoop();
+      void queue.run(finishTry);
       discardTries();
       setRange(undefined);
     },
-    recordTry: async (projectId) =>
+    recordTry: async (projectId, plan) =>
       pressRecord(async (press) => {
         const currentState = store.get();
-        const { range } = currentState;
+        const { range, rangeRepeat, rangeStopFrame } = currentState;
         const playing = isPlaying(currentState);
         if (!range || isRecording(currentState)) {
           return;
         }
 
-        if (!playing) {
-          seek(range.fromFrame);
-        }
-        store.update((draft) => {
-          draft.rangeRepeat = 'cycle';
-          draft.rangeStopFrame = undefined;
-          draft.loopTryPhase = 'armed';
-        });
-        options.sendRange();
+        playedBefore = playing ? { rangeRepeat, rangeStopFrame } : undefined;
         const takeId = session.beginTake();
         const failTry = () => {
           store.update((draft) => {
@@ -101,7 +132,31 @@ export const createEnginePlayerLoop = (
           session.failTake();
         };
         try {
-          if (await recordTake(projectId, takeId, !playing && press, true)) {
+          if (playing) {
+            await stopSong();
+          }
+          if (store.get().range !== range) {
+            failTry();
+            return;
+          }
+          store.update((draft) => {
+            draft.rangeRepeat = 'cycle';
+            draft.rangeStopFrame = undefined;
+            draft.loopTryPhase = 'armed';
+          });
+          options.sendRange();
+          moveTo(plan.startFrame);
+          const started = await recordTake({
+            projectId,
+            takeId,
+            startPlayback: press,
+            pass: {
+              fromFrame: range.fromFrame,
+              singFrame: plan.singFrame,
+              sungFrame: plan.sungFrame,
+            },
+          });
+          if (started) {
             session.settleTake();
           } else {
             failTry();
@@ -111,7 +166,20 @@ export const createEnginePlayerLoop = (
           throw error;
         }
       }),
-    cancelTry: async () => queue.run(cancelTry),
+    cancelTry,
+    takeBackTry: async () => {
+      const { range, loopTryPhase } = store.get();
+      const counting =
+        loopTryPhase === 'armed' ||
+        (loopTryPhase === 'writing' && getEngineRecorder().isCounting());
+      if (!range || !counting) {
+        await cancelTry();
+      } else if (playedBefore) {
+        await playAsBefore(range.fromFrame, playedBefore);
+      } else {
+        await options.stop();
+      }
+    },
     selectTry: (tryId) => {
       store.update((draft) => {
         draft.loopSelectedTryId = tryId;

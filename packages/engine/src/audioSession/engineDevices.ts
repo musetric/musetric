@@ -6,6 +6,7 @@ import {
 import { Channel } from '@tauri-apps/api/core';
 import { z } from 'zod';
 import { call } from '../native/bridge.js';
+import { outputKindSchema } from '../native/monitoringBridge.js';
 import {
   type EngineOutputVolume,
   type MicrophoneAccess,
@@ -30,6 +31,7 @@ const portSchema = z.object({
   sourceKind: z
     .enum(['builtIn', 'wiredHeadset', 'bluetooth', 'virtual', 'unknown'])
     .optional(),
+  outputKind: outputKindSchema.optional(),
 });
 
 const devicesSchema = z.object({
@@ -116,6 +118,7 @@ const toAudioDevice = (
   kind,
   label: port.label,
   sourceKind: port.sourceKind,
+  outputKind: port.outputKind,
 });
 
 const toAudioDevices = (

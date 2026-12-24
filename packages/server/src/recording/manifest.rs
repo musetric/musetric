@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use musetric_db::{BoxedError, RecordingPiece};
+use musetric_db::{BoxedError, RecordingPiece, RecordingTake, TakeChange, TakeChanged};
 use musetric_dsp::render::CHANNELS;
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -36,14 +36,12 @@ pub(crate) struct TakeManifest {
     pub(crate) tempo: f64,
     pub(crate) transpose: i64,
     pub(crate) octave: i64,
-    #[serde(default)]
     pub(crate) gain_db: f64,
-    #[serde(default)]
+    pub(crate) correction_db: f64,
     pub(crate) song_reaches_microphone: bool,
     pub(crate) runs: Vec<ManifestRun>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) played: Vec<Option<ManifestPlayed>>,
-    pub(crate) published: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tap: Option<RunTap>,
 }
@@ -60,7 +58,6 @@ pub(crate) struct RunTap {
 pub(crate) struct ManifestRun {
     pub(crate) blob_id: String,
     pub(crate) start_frame: i64,
-    #[serde(default)]
     pub(crate) shift: i64,
     pub(crate) frame_count: i64,
 }
@@ -73,6 +70,18 @@ pub(crate) struct ManifestPlayed {
 }
 
 impl TakeManifest {
+    fn take(&self) -> RecordingTake {
+        RecordingTake {
+            id: self.take_id.clone(),
+            tempo: self.tempo,
+            transpose: self.transpose,
+            octave: self.octave,
+            gain_db: self.gain_db,
+            correction_db: self.correction_db,
+            song_reaches_microphone: self.song_reaches_microphone,
+        }
+    }
+
     pub(super) async fn sweep(&self, area: &Path) {
         let mut kept = vec![MANIFEST];
         kept.extend(self.runs.iter().map(|run| run.blob_id.as_str()));
@@ -108,14 +117,6 @@ async fn read_manifest(area: &Path) -> Result<Option<TakeManifest>, BoxedError> 
     }
 }
 
-async fn read_recording_id(area: &Path) -> Option<i64> {
-    if let Some(recording_id) = recording_of(area) {
-        return Some(recording_id);
-    }
-    let manifest = read_manifest(area).await.ok()??;
-    Some(manifest.recording_id)
-}
-
 fn is_damaged(error: &BoxedError) -> bool {
     error.is::<serde_json::Error>()
 }
@@ -136,7 +137,7 @@ pub(crate) async fn unsaved_recordings(
         if matches!(try_exists(area.join(MANIFEST)).await, Ok(false)) {
             continue;
         }
-        if let Some(recording_id) = read_recording_id(&area).await {
+        if let Some(recording_id) = recording_of(&area) {
             let fault = if can_be_saved(&area).await {
                 storage.takes.fault(&area)
             } else {
@@ -149,12 +150,8 @@ pub(crate) async fn unsaved_recordings(
 }
 
 async fn left_areas_of(storage: &Storage, (project_id, recording_id): (i64, i64)) -> Vec<PathBuf> {
-    let mut areas = Vec::new();
-    for area in left_areas(storage, project_id).await {
-        if read_recording_id(&area).await == Some(recording_id) {
-            areas.push(area);
-        }
-    }
+    let mut areas = left_areas(storage, project_id).await;
+    areas.retain(|area| recording_of(area) == Some(recording_id));
     areas
 }
 
@@ -191,6 +188,30 @@ pub(crate) async fn holds_take(storage: &Storage, project_id: i64, take_id: &str
     false
 }
 
+pub(crate) async fn change_left_take(
+    storage: &Storage,
+    owner: (i64, i64),
+    take_id: &str,
+    change: TakeChange,
+) -> Result<Option<TakeChanged>, BoxedError> {
+    for area in left_areas_of(storage, owner).await {
+        let Ok(Some(mut manifest)) = read_manifest(&area).await else {
+            continue;
+        };
+        if manifest.take_id != take_id {
+            continue;
+        }
+        let before = manifest.take();
+        let after = change.of(before.clone());
+        manifest.octave = after.octave;
+        manifest.gain_db = after.gain_db;
+        manifest.correction_db = after.correction_db;
+        write_manifest(&area, &manifest).await?;
+        return Ok(Some(TakeChanged { before, after }));
+    }
+    Ok(None)
+}
+
 pub(crate) async fn recover_takes(storage: &Arc<Storage>) -> Vec<RecoveredTake> {
     let mut recovered = Vec::new();
     let Ok(mut entries) = read_dir(&storage.work_path).await else {
@@ -209,7 +230,7 @@ pub(crate) async fn save_left_takes(storage: &Arc<Storage>, project_id: i64) -> 
     let mut recovered = Vec::new();
     let mut waiting: HashMap<i64, StorageFault> = HashMap::new();
     for area in left_areas(storage, project_id).await {
-        let recording_id = read_recording_id(&area).await;
+        let recording_id = recording_of(&area);
         let earlier = recording_id.and_then(|id| waiting.get(&id).copied());
         let saved = match earlier {
             Some(fault) => Err(EarlierTake(fault).into()),
@@ -264,7 +285,7 @@ async fn is_published(storage: &Arc<Storage>, manifest: &TakeManifest) -> Result
     .await?;
     let mut published = false;
     for piece in stored {
-        if !manifest.published.contains(&piece.blob_id) {
+        if piece.take.id != manifest.take_id {
             continue;
         }
         if !has_file(storage, &piece.blob_id).await? {
@@ -316,14 +337,10 @@ async fn recover_take(
         runs.push(TakeRun {
             played,
             piece: RecordingPiece {
+                take: manifest.take(),
                 blob_id: run.blob_id.clone(),
                 song_start_frame: run.start_frame + run.shift,
                 frame_count,
-                tempo: manifest.tempo,
-                transpose: manifest.transpose,
-                octave: manifest.octave,
-                gain_db: manifest.gain_db,
-                song_reaches_microphone: manifest.song_reaches_microphone,
             },
             blob,
         });

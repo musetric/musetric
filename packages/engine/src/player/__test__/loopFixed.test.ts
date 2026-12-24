@@ -3,7 +3,7 @@ import { createStore } from '../../common/store.js';
 import { type EngineStoreState, initialEngineState } from '../../ownState.js';
 import { type EngineProject } from '../../project/index.js';
 import { settleLoopTry } from '../loopTry.js';
-import { rate } from './player.fixtures.js';
+import { rate, tryPlan } from './player.fixtures.js';
 import { createSeam, flush } from './seam.fixtures.js';
 
 const line = { fromFrame: rate, toFrame: 3 * rate };
@@ -31,7 +31,7 @@ it('moves the range of a loop until a try begins, and again once it is cancelled
   const seam = await open();
   expect(seam.moveTo(nextLine)).toEqual(nextLine);
   expect(seam.moveTo(line)).toEqual(line);
-  const recording = seam.player.recordTry(1);
+  const recording = seam.player.recordTry(1, tryPlan);
   await flush();
   expect(seam.moveTo(nextLine)).toEqual(line);
   seam.microphone.open();

@@ -19,6 +19,19 @@ const resolveAxis = (
   return x >= y ? 'x' : 'y';
 };
 
+export type PanPlace = { x: number; y: number; time: number };
+
+const trackVelocity = (
+  tracker: InertialDragVelocityTracker | undefined,
+  axis: GestureAxis,
+  passed: readonly PanPlace[],
+): number =>
+  passed.reduce(
+    (velocity, place) =>
+      tracker?.add(axis === 'x' ? place.x : place.y, place.time) ?? velocity,
+    0,
+  );
+
 export type CreatePanVelocityTracker = (
   position: number,
   time: number,
@@ -33,16 +46,15 @@ type PanState = {
   pointerType: PointerInputType;
   startX: number;
   startY: number;
+  startTime: number;
   axis: GestureAxis | undefined;
   lastPosition: number;
   velocityTracker: InertialDragVelocityTracker | undefined;
 };
 
-type PanPointer = {
+export type PanPointer = PanPlace & {
   id: number;
   type: PointerInputType;
-  x: number;
-  y: number;
 };
 
 export type PanTrackerUpdate = {
@@ -62,8 +74,12 @@ export type PanTrackerEnd = {
 
 export type PanTracker = {
   start: (pointer: PanPointer) => void;
-  update: (pointer: PanPointer) => PanTrackerUpdate | undefined;
-  end: () => PanTrackerEnd | undefined;
+  update: (
+    pointer: PanPointer,
+    passed: readonly PanPlace[],
+  ) => PanTrackerUpdate | undefined;
+  end: (time: number) => PanTrackerEnd | undefined;
+  abort: () => boolean;
   pointerId: () => number | undefined;
 };
 
@@ -80,12 +96,13 @@ export const createPanTracker = (
         pointerType: pointer.type,
         startX: pointer.x,
         startY: pointer.y,
+        startTime: pointer.time,
         axis: undefined,
         lastPosition: 0,
         velocityTracker: undefined,
       };
     },
-    update: (pointer) => {
+    update: (pointer, passed) => {
       const current = state;
       if (current === undefined || pointer.id !== current.pointerId) {
         return undefined;
@@ -100,9 +117,10 @@ export const createPanTracker = (
         current.axis = axis;
         current.lastPosition = lockPosition;
         current.velocityTracker = createVelocityTracker?.(
-          lockPosition,
-          performance.now(),
+          axis === 'x' ? current.startX : current.startY,
+          current.startTime,
         );
+        trackVelocity(current.velocityTracker, axis, passed);
         return {
           justLockedAxis: true,
           axis,
@@ -118,8 +136,7 @@ export const createPanTracker = (
       const currentPosition = axis === 'x' ? pointer.x : pointer.y;
       const delta = currentPosition - current.lastPosition;
       current.lastPosition = currentPosition;
-      const velocity =
-        current.velocityTracker?.add(currentPosition, performance.now()) ?? 0;
+      const velocity = trackVelocity(current.velocityTracker, axis, passed);
       return {
         justLockedAxis: false,
         axis,
@@ -130,16 +147,17 @@ export const createPanTracker = (
         velocity,
       };
     },
-    end: () => {
+    end: (time) => {
       const current = state;
       state = undefined;
       if (!current || current.axis === undefined) return undefined;
-      const velocity =
-        current.velocityTracker?.release(
-          current.lastPosition,
-          performance.now(),
-        ) ?? 0;
+      const velocity = current.velocityTracker?.release(time) ?? 0;
       return { axis: current.axis, velocity };
+    },
+    abort: () => {
+      const panned = state?.axis !== undefined;
+      state = undefined;
+      return panned;
     },
     pointerId: () => state?.pointerId,
   };

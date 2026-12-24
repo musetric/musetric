@@ -306,7 +306,7 @@ pub(crate) async fn publish_cleaned(
 
 #[cfg(test)]
 mod tests {
-    use musetric_db::{RecordingPiece, RecordingRun};
+    use musetric_db::{RecordingPiece, RecordingRun, RecordingTake};
 
     use super::{CleanedRun, clean_run};
 
@@ -322,16 +322,20 @@ mod tests {
             .collect()
     }
 
-    fn piece(start: i64, length: usize, on_the_speaker: bool) -> RecordingPiece {
+    fn piece(start: i64, length: usize, take_id: &str) -> RecordingPiece {
         RecordingPiece {
+            take: RecordingTake {
+                id: take_id.to_owned(),
+                tempo: 1.0,
+                transpose: 0,
+                octave: 0,
+                gain_db: 0.0,
+                correction_db: 0.0,
+                song_reaches_microphone: true,
+            },
             blob_id: "piece".to_owned(),
             song_start_frame: start,
             frame_count: i64::try_from(length).unwrap_or(0),
-            tempo: 1.0,
-            transpose: 0,
-            octave: 0,
-            gain_db: 0.0,
-            song_reaches_microphone: on_the_speaker,
         }
     }
 
@@ -339,12 +343,9 @@ mod tests {
         let cleaned = raw.iter().map(|sample| sample / 2).collect();
         CleanedRun {
             run: RecordingRun {
-                piece: piece(1_000, raw.len(), true),
+                piece: piece(1_000, raw.len(), "take"),
                 played_blob_id: "played".to_owned(),
                 cleaned: false,
-                cleaned_blob_id: None,
-                voice_blob_id: None,
-                voice_shown: false,
             },
             raw,
             cleaned,
@@ -361,7 +362,7 @@ mod tests {
 
         let put = run
             .swap()
-            .put_into(&piece(2_000, samples.len(), true), &samples)
+            .put_into(&piece(2_000, samples.len(), "take"), &samples)
             .expect("the piece holds part of the run");
 
         assert_eq!(put[..500], later);
@@ -369,17 +370,18 @@ mod tests {
     }
 
     #[test]
-    fn leaves_a_piece_sung_in_headphones_or_by_another_take_as_it_is() {
+    fn leaves_a_piece_of_another_take_or_of_another_sound_as_it_is() {
         let run = cleaned_run(hiss(4_000, 1));
         let held = run.raw[1_000..2_000].to_vec();
 
         assert_eq!(
-            run.swap().put_into(&piece(2_000, 1_000, false), &held),
+            run.swap()
+                .put_into(&piece(2_000, 1_000, "another take"), &held),
             None
         );
         assert_eq!(
             run.swap()
-                .put_into(&piece(2_000, 1_000, true), &hiss(1_000, 3)),
+                .put_into(&piece(2_000, 1_000, "take"), &hiss(1_000, 3)),
             None
         );
     }

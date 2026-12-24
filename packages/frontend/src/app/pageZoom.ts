@@ -1,5 +1,6 @@
 const zoomKeys = new Set(['+', '=', '-', '_', '0']);
-const safariGestures = ['gesturestart', 'gesturechange', 'gestureend'];
+const touchScreenGestures = ['gesturestart', 'gesturechange', 'gestureend'];
+const trackpadGestures = ['gesturestart', 'gestureend'];
 
 export const blockPageZoom = (): void => {
   window.addEventListener(
@@ -16,6 +17,8 @@ export const blockPageZoom = (): void => {
       event.preventDefault();
     }
   });
+  const safariGestures =
+    navigator.maxTouchPoints > 1 ? touchScreenGestures : trackpadGestures;
   for (const type of safariGestures) {
     document.addEventListener(type, (event) => {
       event.preventDefault();

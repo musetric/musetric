@@ -2,25 +2,27 @@ export type PositionListener = (frameIndex: number) => void;
 
 export type EnginePosition = {
   read: () => number;
+  readClock: () => number;
   subscribe: (listener: PositionListener) => () => void;
 };
 
 export type EnginePositionWriter = EnginePosition & {
-  write: (frameIndex: number) => void;
+  write: (clock: number) => void;
 };
 
 export const createEnginePosition = (): EnginePositionWriter => {
-  let frameIndex = 0;
+  let clock = 0;
   const listeners = new Set<PositionListener>();
   return {
-    read: () => frameIndex,
+    read: () => Math.max(0, clock),
+    readClock: () => clock,
     write: (next) => {
-      if (next === frameIndex) {
+      if (next === clock) {
         return;
       }
-      frameIndex = next;
+      clock = next;
       for (const listener of listeners) {
-        listener(next);
+        listener(Math.max(0, next));
       }
     },
     subscribe: (listener) => {

@@ -5,42 +5,38 @@ import {
 } from '../audioSession/engineAudioSession.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
+import { isRecording } from '../state.js';
 import {
-  isMonitoring,
-  isRecording,
-  type MonitoringState,
-  type MonitoringUnavailable,
-} from '../state.js';
-import {
-  type Headphones,
-  keepHeadphones,
-  loadHeadphones,
+  keepVoicePercent,
+  loadVoicePercent,
   monitorLevelOf,
 } from './headphones.js';
 import { type MonitoringBridge, type MonitoringChange } from './protocol.js';
+import { findOutputRefusal, getVoiceRoute } from './voiceRoute.js';
+import {
+  canHearVoice,
+  isMonitoring,
+  type MonitoringState,
+  type MonitoringUnavailable,
+} from './voiceState.js';
 
 const isBusy = (state: EngineStoreState) =>
   isRecording(state) || state.calibrating;
 
-const headphonesOf = (state: EngineStoreState): Headphones => ({
-  boostDb: state.monitorBoostDb,
-  percent: state.monitorPercent,
-});
-
 const levelOf = (state: EngineStoreState) =>
   state.calibrating
     ? 0
-    : monitorLevelOf(state.voiceLevel.gainDb, headphonesOf(state));
+    : monitorLevelOf(state.voiceLevel.gainDb, state.monitorPercent);
 
 const report = (error: unknown) => {
   console.error('The native engine did not take a change of the voice', error);
 };
 
 export type EngineMonitoring = {
+  setPercent: (percent: number) => Promise<void>;
+  rememberPercent: () => void;
   open: () => Promise<void>;
   close: () => void;
-  setBoost: (boostDb: number) => void;
-  setPercent: (percent: number) => void;
   setReverb: (level: number) => void;
 };
 
@@ -58,7 +54,9 @@ export const createEngineMonitoring = (
   let opening = 0;
   let openedDeviceId: string | undefined = undefined;
   let openedCorrection: number | undefined = undefined;
+  let refusedRoute: string | undefined = undefined;
   let early: MonitoringChange | undefined = undefined;
+  let keptPercent = loadVoicePercent();
 
   const takeEarly = (): MonitoringChange | undefined => {
     const told = early;
@@ -76,18 +74,24 @@ export const createEngineMonitoring = (
     setMonitoring({ status: 'unavailable', reason: part });
   }
 
+  const rememberPercent = () => {
+    keptPercent = store.get().monitorPercent || keptPercent;
+  };
+
+  const endVoice = (monitoring: MonitoringState) => {
+    rememberPercent();
+    store.update((state) => {
+      state.monitoring = monitoring;
+      if (canHearVoice(state)) {
+        state.monitorPercent = 0;
+      }
+    });
+  };
+
   const sendLevel = () => {
     if (isMonitoring(store.get())) {
       bridge?.setMonitorLevel(levelOf(store.get())).catch(report);
     }
-  };
-
-  const keep = (headphones: Headphones) => {
-    store.update((state) => {
-      state.monitorBoostDb = headphones.boostDb;
-      state.monitorPercent = headphones.percent;
-    });
-    keepHeadphones(headphones);
   };
 
   const follow = (change: MonitoringChange) => {
@@ -104,7 +108,7 @@ export const createEngineMonitoring = (
     }
     if (change.type === 'monitoringLost') {
       console.error('The voice is lost:', change.reason);
-      setMonitoring({ status: 'lost' });
+      endVoice({ status: 'lost' });
       return;
     }
     if (change.muted) {
@@ -162,7 +166,8 @@ export const createEngineMonitoring = (
         if (answer.refusal.kind === 'failed') {
           console.error('The voice is refused:', answer.refusal.reason);
         }
-        setMonitoring({ status: 'refused', refusal: answer.refusal });
+        refusedRoute = getVoiceRoute(store.get());
+        endVoice({ status: 'refused', refusal: answer.refusal });
         return;
       }
       setMonitoring(
@@ -178,29 +183,78 @@ export const createEngineMonitoring = (
       if (stale()) {
         return;
       }
-      setMonitoring({ status: 'off' });
-      if (!refuseMicrophone(store, audioSession, error)) {
-        console.error('The native engine did not open the voice', error);
+      if (refuseMicrophone(store, audioSession, error)) {
+        endVoice({ status: 'off' });
+        return;
       }
+      console.error('The native engine did not open the voice', error);
+      endVoice({
+        status: 'refused',
+        refusal: { kind: 'failed', reason: String(error) },
+      });
     }
   };
 
-  const close = () => {
-    opening += 1;
-    early = undefined;
-    const { monitoring } = store.get();
-    if (monitoring.status === 'off' || monitoring.status === 'unavailable') {
-      return;
-    }
-    bridge?.closeMonitoring().catch(report);
-    setMonitoring({ status: 'off' });
-  };
-
-  const open = async () => {
+  const openVoice = async () => {
     if (!bridge || isMonitoring(store.get())) {
       return;
     }
     await start(bridge);
+  };
+
+  const meetRoute = () => {
+    const state = store.get();
+    const { monitoring } = state;
+    if (!bridge || isMonitoring(state)) {
+      return;
+    }
+    const refusal = findOutputRefusal(state);
+    if (refusal) {
+      setMonitoring({ status: 'refused', refusal });
+      return;
+    }
+    if (
+      monitoring.status === 'refused' &&
+      (monitoring.refusal.kind === 'output' ||
+        getVoiceRoute(state) !== refusedRoute)
+    ) {
+      setMonitoring({ status: 'off' });
+    }
+    if (store.get().monitoring.status === 'off' && state.monitorPercent > 0) {
+      void openVoice();
+    }
+  };
+
+  const closeVoice = () => {
+    opening += 1;
+    early = undefined;
+    const state = store.get();
+    const standsRefused = !isMonitoring(state) && !canHearVoice(state);
+    if (state.monitoring.status === 'off' || standsRefused) {
+      return;
+    }
+    bridge?.closeMonitoring().catch(report);
+    setMonitoring({ status: 'off' });
+    meetRoute();
+  };
+
+  const putPercent = (percent: number) => {
+    store.update((state) => {
+      state.monitorPercent = percent;
+    });
+    keepVoicePercent(percent || keptPercent);
+  };
+
+  const setPercent = async (percent: number) => {
+    const { monitorPercent } = store.get();
+    putPercent(percent);
+    if (percent === 0) {
+      closeVoice();
+      return;
+    }
+    if (monitorPercent === 0) {
+      await openVoice();
+    }
   };
 
   const followRoute = () => {
@@ -213,8 +267,12 @@ export const createEngineMonitoring = (
     ) {
       return;
     }
-    close();
-    void open();
+    closeVoice();
+  };
+
+  const close = () => {
+    rememberPercent();
+    void setPercent(0);
   };
 
   bridge?.listenMonitoring(follow);
@@ -223,25 +281,22 @@ export const createEngineMonitoring = (
       void start(bridge);
     }
   });
-  const loaded = loadHeadphones();
-  store.update((state) => {
-    state.monitorBoostDb = loaded.boostDb;
-    state.monitorPercent = loaded.percent;
-  });
   store.subscribe(levelOf, sendLevel);
   store.subscribe((state) => state.microphoneDeviceId, followRoute);
   store.subscribe((state) => state.outputCorrectionFrameCount, followRoute);
   store.subscribe(isBusy, followRoute);
+  store.subscribe(getVoiceRoute, meetRoute);
+  meetRoute();
 
   return {
-    open,
+    setPercent,
+    rememberPercent,
+    open: async () => {
+      rememberPercent();
+      putPercent(keptPercent);
+      await openVoice();
+    },
     close,
-    setBoost: (boostDb) => {
-      keep({ ...headphonesOf(store.get()), boostDb });
-    },
-    setPercent: (percent) => {
-      keep({ ...headphonesOf(store.get()), percent });
-    },
     setReverb: (level) => {
       store.update((state) => {
         state.monitorReverb = level;

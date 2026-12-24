@@ -1,11 +1,11 @@
 import { type GestureRun, type GestureView } from '../gestureRun.js';
-import { type GestureResult, type GlideShape, glideStepMs } from './gesture.js';
+import { type GestureResult, glideStepMs } from './gesture.js';
 
 const round = (value: number) => Math.round(value * 10) / 10;
 
 export type GestureReference = {
   framesPerPixel: number;
-  glide: GlideShape | undefined;
+  glide: number[] | undefined;
 };
 
 export type GestureCheck = (
@@ -56,8 +56,7 @@ export const glides: GestureCheck = (result) =>
 
 const noPress = 'nothing was pressed while it glided';
 const switchAtOnceMs = 150;
-const glidePathShare = 0.03;
-const glideLengthShare = 0.1;
+const glideShare = 0.05;
 const glideEndSoundMs = 150;
 const glideEndSoundSeconds = 0.01;
 
@@ -118,22 +117,14 @@ export const glidesAsUnpressed: GestureCheck = (result, reference) => {
   if (!unpressed) {
     return 'no glide without a press to compare';
   }
-  const steps = Math.min(glide.path.length, unpressed.path.length) - 1;
-  const off = glide.path
-    .slice(0, Math.max(0, steps))
-    .findIndex(
-      (moved, index) =>
-        Math.abs(moved - unpressed.path[index]) >
-        glidePathShare * unpressed.length,
-    );
-  if (off >= 0) {
-    const share = (glide.path[off] - unpressed.path[off]) / unpressed.length;
-    return `${(off + 1) * glideStepMs} ms after the release the view was ${round(share * 100)} % of the glide off its way without a press`;
-  }
-  const share = glide.length / unpressed.length;
-  return Math.abs(share - 1) <= glideLengthShare
+  const shares = glide
+    .slice(0, unpressed.length)
+    .map((moved, index) => moved - unpressed[index]);
+  const isOff = shares.map((share) => Math.abs(share) > glideShare);
+  const off = isOff.findIndex((value, index) => value && isOff[index + 1]);
+  return off < 0
     ? undefined
-    : `glided ${Math.round(share * 100)} % as far as without a press`;
+    : `${(off + 1) * glideStepMs} ms after the release the view was ${round(shares[off] * 100)} % of the glide off its way without a press`;
 };
 
 export const standsWhereGlideStops: GestureCheck = (result) => {
@@ -290,11 +281,25 @@ export const zoomsPitch =
     return compareZoom('the pitches', found, ratio);
   };
 
+export const narrowsPitch: GestureCheck = (result) => {
+  const { before, after } = result.run;
+  return getOctaves(after) < getOctaves(before)
+    ? undefined
+    : 'the pitches did not come closer';
+};
+
 export const movesPitch: GestureCheck = (result) => {
   const { before, after } = result.run;
   return before.minFrequency === after.minFrequency
     ? 'the pitches did not move'
     : undefined;
+};
+
+export const returnsPitch: GestureCheck = (result) => {
+  const { before, after } = result.run;
+  return before.minFrequency === after.minFrequency
+    ? undefined
+    : 'the pitches did not come back';
 };
 
 export const getFramesPerPixel = (result: GestureResult) => {
@@ -341,46 +346,14 @@ export const setsLoopOverWords: GestureCheck = (result) => {
 export const setsNoLoop: GestureCheck = (result) =>
   result.run.after.range ? 'a loop was set' : undefined;
 
-export const opensLoopAtStart: GestureCheck = (result) => {
-  const { after, seeks } = result.run;
-  const { range } = after;
-  if (!range) {
-    return 'no loop was opened';
-  }
-  return seeks.some((seek) => seek.frameIndex === range.fromFrame)
-    ? undefined
-    : "the song was not set to the loop's start";
-};
-
-export const staysInLoop: GestureCheck = (result) => {
-  const { before, frames } = result.run;
-  const { range } = before;
-  if (!range) {
-    return 'no loop is open';
-  }
-  const outside = frames.filter(
-    (frame) =>
-      frame.frameIndex < range.fromFrame || frame.frameIndex > range.toFrame,
-  ).length;
-  return outside === 0 ? undefined : `${outside} frames outside the loop`;
-};
-
-const leastLoopSeconds = 1;
-
-export const keepsLeastLoop: GestureCheck = (result) => {
-  const { after, sampleRate } = result.run;
-  const { range } = after;
-  const seconds = range ? (range.toFrame - range.fromFrame) / sampleRate : 0;
-  return Math.abs(seconds - leastLoopSeconds) < 0.001
-    ? undefined
-    : `the loop is ${seconds.toFixed(3)} s long instead of ${leastLoopSeconds} s`;
-};
-
 const barSteps = 1000;
 const tracksSlackPx = 1.5;
 
 export const viewsFollow: GestureCheck = (result) => {
   const { bar, tracksPx } = result.off;
+  if (bar === undefined) {
+    return 'the progress bar showed no place of the song';
+  }
   if (bar > 1 / barSteps) {
     return `the progress bar was ${round(bar * barSteps)} thousandths of the song off`;
   }

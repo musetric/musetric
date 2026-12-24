@@ -8,7 +8,7 @@ use std::{
 };
 
 use musetric_db::{BoxedError, is_disk_full};
-use tokio::fs::{create_dir_all, read_dir, remove_dir, remove_file, try_exists};
+use tokio::fs::{create_dir_all, read_dir, remove_dir, remove_file};
 use uuid::Uuid;
 
 use crate::{blobs::recording_area, storage::Storage};
@@ -150,14 +150,10 @@ pub(super) fn recording_of(area: &Path) -> Option<i64> {
 }
 
 pub(super) async fn take_areas(storage: &Storage, project_id: i64) -> Vec<PathBuf> {
-    let takes = recording_area(&storage.work_path, project_id);
-    let Ok(mut entries) = read_dir(&takes).await else {
+    let Ok(mut entries) = read_dir(recording_area(&storage.work_path, project_id)).await else {
         return Vec::new();
     };
     let mut areas = Vec::new();
-    if !matches!(try_exists(takes.join(MANIFEST)).await, Ok(false)) {
-        areas.push(takes);
-    }
     while let Ok(Some(entry)) = entries.next_entry().await {
         let area = entry.path();
         if recording_of(&area).is_some() {
@@ -217,8 +213,10 @@ mod tests {
             "tempo": 1.0,
             "transpose": 0,
             "octave": 0,
+            "gainDb": 0.0,
+            "correctionDb": 0.0,
+            "songReachesMicrophone": false,
             "runs": [],
-            "published": [],
         });
         write(area.path().join(MANIFEST), listed.to_string())
             .await

@@ -26,7 +26,7 @@ export type ProcessingStepStatus = z.infer<typeof processingStepStatusSchema>;
 export const processingStepNameSchema = z.enum([
   'separation',
   'transcription',
-  'voiceRange',
+  'leadPitch',
   'rhythm',
   'key',
   'chords',
@@ -74,7 +74,7 @@ export type ProcessingStep = z.infer<typeof processingStepSchema>;
 export const processingStepsSchema = z.object({
   separation: processingStepSchema,
   transcription: processingStepSchema,
-  voiceRange: processingStepSchema,
+  leadPitch: processingStepSchema,
   rhythm: processingStepSchema,
   key: processingStepSchema,
   chords: processingStepSchema,

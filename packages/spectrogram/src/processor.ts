@@ -25,6 +25,7 @@ import {
   createSpectrogramConfigurator,
   type SpectrogramRuntime,
 } from './configurator.js';
+import { readDecodedPitchFrames } from './fundamentalFrequency/readFrames.js';
 import { type SpectrogramLaneWork } from './lane/index.js';
 import {
   type ComputeMarkers,
@@ -326,29 +327,14 @@ export const createSpectrogramProcessor = (
       }
       const { lane } = lastRuntime.tracks[trackKey];
       const { ringFrames, hop, sampleRate } = lane.pitchSettings;
-      const reader = createGpuBufferReader({
+      const frames = await readDecodedPitchFrames({
         device,
-        typeSize: Int32Array.BYTES_PER_ELEMENT,
-        size: ringFrames * 4,
+        buffer: lane.fundamentalDecodedBuffer,
+        ringFrames,
+        firstFrame,
+        frameCount,
       });
-      try {
-        const bytes = await reader.read(lane.fundamentalDecodedBuffer);
-        const floats = new Float32Array(bytes);
-        const ints = new Int32Array(bytes);
-        const values = new Float32Array(frameCount);
-        const confidence = new Float32Array(frameCount);
-        for (let index = 0; index < frameCount; index += 1) {
-          const frame = firstFrame + index;
-          const slot = ((frame % ringFrames) + ringFrames) % ringFrames;
-          if (ints[slot * 4 + 2] === frame) {
-            values[index] = floats[slot * 4];
-            confidence[index] = floats[slot * 4 + 1];
-          }
-        }
-        return { hopSeconds: hop / sampleRate, firstFrame, values, confidence };
-      } finally {
-        reader.destroy();
-      }
+      return { hopSeconds: hop / sampleRate, firstFrame, ...frames };
     },
     hasPendingWork: () =>
       lastRuntime !== undefined &&

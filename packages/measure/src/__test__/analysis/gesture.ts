@@ -62,21 +62,17 @@ const readRelease = (run: GestureRun, releasedAt: number) => {
 
 const getViewsOff = (run: GestureRun) => {
   const { frames, frameCount, tracksWidth = 0 } = run;
+  const getOff = (view: 'bar' | 'tracks') =>
+    frames.flatMap((frame) => {
+      const shown = frame[view];
+      return shown === undefined
+        ? []
+        : [Math.abs(shown - frame.frameIndex / frameCount)];
+    });
+  const bar = getOff('bar');
   return {
-    bar: getMost(
-      frames.map((frame) =>
-        Math.abs(frame.bar - frame.frameIndex / frameCount),
-      ),
-    ),
-    tracksPx: getMost(
-      frames.map(
-        (frame) =>
-          Math.abs(
-            (frame.tracks ?? frame.frameIndex / frameCount) -
-              frame.frameIndex / frameCount,
-          ) * tracksWidth,
-      ),
-    ),
+    bar: bar.length > 0 ? getMost(bar) : undefined,
+    tracksPx: getMost(getOff('tracks')) * tracksWidth,
   };
 };
 
@@ -94,50 +90,37 @@ const readFrameAt = (frames: readonly GestureFrame[], at: number) => {
   );
 };
 
-export type GlideShape = { path: number[]; length: number };
-
 const readGlide = (
   run: GestureRun,
   releasedAt: number,
   lastHeld: GestureFrame | undefined,
-): GlideShape | undefined => {
-  const from = readFrameAt(run.frames, releasedAt);
-  const early = readFrameAt(run.frames, releasedAt + glideStepMs);
-  if (!lastHeld || from === undefined || early === undefined) {
-    return undefined;
-  }
-  const scale = early - from;
-  if (scale === 0) {
+): number[] | undefined => {
+  const from = run.seeks.findLast((seek) => seek.at <= releasedAt)?.frameIndex;
+  if (!lastHeld || from === undefined || lastHeld.frameIndex === from) {
     return undefined;
   }
   const steps = Math.floor((lastHeld.at - releasedAt) / glideStepMs);
-  return {
-    path: Array.from(
-      { length: steps },
-      (_, index) =>
-        ((readFrameAt(run.frames, releasedAt + (index + 1) * glideStepMs) ??
-          from) -
-          from) /
-        scale,
-    ),
-    length: (lastHeld.frameIndex - from) / scale,
-  };
+  return Array.from(
+    { length: steps },
+    (_, index) =>
+      ((readFrameAt(run.frames, releasedAt + (index + 1) * glideStepMs) ??
+        from) -
+        from) /
+      (lastHeld.frameIndex - from),
+  );
 };
 
 export const readGlideReference = (
-  shapes: readonly (GlideShape | undefined)[],
-): GlideShape | undefined => {
-  const found = shapes.filter((shape) => shape !== undefined);
+  glides: readonly (number[] | undefined)[],
+): number[] | undefined => {
+  const found = glides.filter((glide) => glide !== undefined);
   if (found.length === 0) {
     return undefined;
   }
-  const steps = Math.min(...found.map((shape) => shape.path.length));
-  return {
-    path: Array.from({ length: steps }, (_, index) =>
-      getMedian(found.map((shape) => shape.path[index])),
-    ),
-    length: getMedian(found.map((shape) => shape.length)),
-  };
+  const steps = Math.min(...found.map((glide) => glide.length));
+  return Array.from({ length: steps }, (_, index) =>
+    getMedian(found.map((glide) => glide[index])),
+  );
 };
 
 export const analyzeGesture = (run: GestureRun) => {

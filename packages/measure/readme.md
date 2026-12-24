@@ -68,8 +68,10 @@ the added one given before the -120 dB of the page. A silence runs from the last
 20 ms in which the voice sounded to the first in which it sounded again, so it
 is known to about 20 ms. `--route <kind>` makes the engine answer that kind for
 every output instead of asking the phone, so a phone with no headphones plugged
-in opens the voice, still at -120 dB. `--most-delay <ms>` hears a voice up to
-that late, where the app refuses it past 30 ms, so a slower phone runs its real
+in opens the voice, still at -120 dB. A kind of headphones takes the low latency
+output too, which the built-in speaker does not get, once the output has rested
+for 30 s and opens anew. `--most-delay <ms>` hears a voice up to that late, where
+the app refuses it past 60 ms, so a slower phone runs its real
 streams too. `--stall <seconds>` makes the voice's input read `--stall-ms` later
 from then on and stand that far behind, as AAudio's input does after a stall of
 the phone's DSP raises the lateness its clock model allows for. All three exist
@@ -124,7 +126,9 @@ trusted events of the mouse and of touch where the page has a debugging port,
 and as events of the page on the Mac and the iPhone, which play no pinch. A
 gesture is judged by its rule in
 [player.md](https://github.com/musetric/headquarters/blob/main/player.md#input-comes-before-playback),
-and the last column says what differed. The
+and the last column says what differed. The bar and the tracks are held to the
+place of the song in every gesture; in a loop their cursor is read against the
+loop's edges in them, while the loop and its view stand. The
 drag of the cursor line gives the time the spectrogram shows, by which the
 drags of the picture and the zooms are judged. After a flick, a tap on Stop
 or Play, or Space, 150 ms into the glide is judged by what the audio thread

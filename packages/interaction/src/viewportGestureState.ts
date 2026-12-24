@@ -4,11 +4,15 @@ import {
   type ViewportState,
 } from './viewportState.js';
 
+export type ViewportMovement = 'pan' | 'zoom';
+
 export type ViewportGestureOptions = {
   element: HTMLElement;
   readState: (axis: GestureAxis) => ViewportState | undefined;
-  applyState: (state: ViewportState) => void;
+  applyState: (state: ViewportState, movement: ViewportMovement) => void;
   setFreeze: (freeze: boolean) => void;
+  onWheelEnd?: () => void;
+  isOnScale?: (clientX: number) => boolean;
   readWheelAnchorRatio?: (state: ViewportPositionState) => number;
   zoomSensitivity?: number;
 };
@@ -31,6 +35,7 @@ export type ActiveZoom = {
 };
 
 export type ActivePinchZoom = ActiveZoom & {
+  startCenter: number;
   startSpread: number;
 };
 

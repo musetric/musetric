@@ -5,7 +5,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FC, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
@@ -18,6 +18,7 @@ export type ProjectShortcutsProps = {
 export const ProjectShortcuts: FC<ProjectShortcutsProps> = (props) => {
   const { projectId } = props;
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const subtitleQuery = useQuery(endpoints.subtitle.get(projectId));
   const subtitle = subtitleQuery.data;
   const [listOpen, setListOpen] = useState(false);
@@ -27,6 +28,7 @@ export const ProjectShortcuts: FC<ProjectShortcutsProps> = (props) => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const handled = handleProjectShortcut(event, {
         projectId,
+        queryClient,
         subtitle: subtitle ?? [],
         openList: () => {
           setListOpen(true);
@@ -48,7 +50,7 @@ export const ProjectShortcuts: FC<ProjectShortcutsProps> = (props) => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [projectId, subtitle]);
+  }, [projectId, queryClient, subtitle]);
 
   const rows = [
     {
@@ -62,6 +64,10 @@ export const ProjectShortcuts: FC<ProjectShortcutsProps> = (props) => {
     {
       keys: t('pages.project.shortcuts.loop.keys'),
       action: t('pages.project.shortcuts.loop.action'),
+    },
+    {
+      keys: t('pages.project.shortcuts.stepLoop.keys'),
+      action: t('pages.project.shortcuts.stepLoop.action'),
     },
     {
       keys: t('pages.project.shortcuts.record.keys'),

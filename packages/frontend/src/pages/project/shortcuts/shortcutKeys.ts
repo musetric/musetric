@@ -1,4 +1,3 @@
-import { type api } from '@musetric/api';
 import { maxTransposeSemitones, minTransposeSemitones } from '@musetric/audio';
 import { type EngineState, isLoopFixed, isRecording } from '@musetric/engine';
 import { findTopOverlay } from '../../../app/systemBack.js';
@@ -9,14 +8,18 @@ import {
   toggleView,
   type ViewToggleTarget,
 } from '../buttons/viewToggle/viewToggle.js';
-import { pressRecord } from '../calibration/takeActions.js';
+import { pressRecord, type TakeSong } from '../calibration/takeActions.js';
 import {
   deleteChosenTry,
   enterLoop,
   isLoopAvailable,
   leaveLoop,
+  type LoopSong,
   pickTry,
+  stepLoop,
 } from '../loop/loopActions.js';
+import { type PieceEdge } from '../piece/pieceModel.js';
+import { closePlace } from '../places/placeActions.js';
 
 const seekSeconds = 5;
 const digitPattern = /^(?:Digit|Numpad)(\d)$/;
@@ -58,20 +61,17 @@ const stepKey = (state: EngineState, semitones: number) => {
   engine.player.setTransposeSemitones(next);
 };
 
-const toggleLoop = (
-  state: EngineState,
-  subtitle: readonly api.subtitle.Segment[],
-) => {
+const toggleLoop = (state: EngineState, song: LoopSong) => {
   if (state.range) {
-    leaveLoop();
+    void leaveLoop();
   } else if (isLoopAvailable(state)) {
-    enterLoop(subtitle);
+    enterLoop(song);
   }
 };
 
 const pressDigit = (state: EngineState, digit: number) => {
   if (isLoopFixed(state)) {
-    pickTry(digit === 0 ? undefined : digit);
+    void pickTry(digit === 0 ? undefined : digit);
     return;
   }
   const target = shortcutViews.at(digit - 1);
@@ -80,11 +80,10 @@ const pressDigit = (state: EngineState, digit: number) => {
   }
 };
 
-export type ProjectShortcutContext = {
-  projectId: number;
-  subtitle: readonly api.subtitle.Segment[];
-  openList: () => void;
-};
+export type ProjectShortcutContext = TakeSong &
+  LoopSong & {
+    openList: () => void;
+  };
 
 type ShortcutAction = {
   repeats: boolean;
@@ -113,13 +112,13 @@ const shortcutActions: Partial<Record<string, ShortcutAction>> = {
   KeyL: {
     repeats: false,
     run: (state, context) => {
-      toggleLoop(state, context.subtitle);
+      toggleLoop(state, context);
     },
   },
   KeyR: {
     repeats: false,
     run: (_state, context) => {
-      pressRecord(context.projectId);
+      pressRecord(context);
     },
   },
   BracketLeft: {
@@ -155,7 +154,8 @@ const shortcutActions: Partial<Record<string, ShortcutAction>> = {
   Escape: {
     repeats: false,
     run: () => {
-      leaveLoop();
+      closePlace();
+      void leaveLoop();
     },
   },
 };
@@ -167,6 +167,25 @@ const isIgnored = (event: KeyboardEvent): boolean =>
   event.altKey ||
   isField(event.target) ||
   findTopOverlay() !== undefined;
+
+const stepEdges: Partial<Record<string, PieceEdge>> = {
+  ArrowLeft: 'from',
+  ArrowRight: 'to',
+};
+
+const pressShifted = (
+  event: KeyboardEvent,
+  context: ProjectShortcutContext,
+): boolean => {
+  const edge = stepEdges[event.code];
+  if (!edge || isSlider(event.target) || !engine.store.get().range) {
+    return false;
+  }
+  if (!event.repeat) {
+    stepLoop(context.subtitle, edge);
+  }
+  return true;
+};
 
 export const handleProjectShortcut = (
   event: KeyboardEvent,
@@ -182,7 +201,7 @@ export const handleProjectShortcut = (
     return true;
   }
   if (event.shiftKey) {
-    return false;
+    return pressShifted(event, context);
   }
   const digit = digitPattern.exec(event.code)?.[1];
   if (digit !== undefined) {

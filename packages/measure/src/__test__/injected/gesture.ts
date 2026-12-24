@@ -16,20 +16,19 @@ import {
 import { pressWhileGliding, watchSounds } from './glidePress.js';
 import { type PageHooks } from './hooks.js';
 import { type InputBridge } from './input.js';
+import { isLateFlick } from './lateFlick.js';
 import { setOutput } from './output.js';
 import { waitForProject } from './project.js';
 import { epochNow, wait, waitUntil } from './samples.js';
+import { watchShownPlaces } from './shownPlaces.js';
 import {
   type Box,
   findLine,
   findPlace,
-  findProgressInput,
   findSpectrogram,
   findTracks,
   readNextScroll,
-  readProgressRatio,
   readTouchedWords,
-  readTracksRatio,
   readWords,
 } from './views.js';
 
@@ -68,8 +67,7 @@ const showDetails = async (place: GesturePlace, input: InputBridge['send']) => {
 
 const readView = (engine: Engine): GestureView => {
   const state = engine.store.get();
-  const { minFrequency, maxFrequency } =
-    state.frequencyRanges[state.spectrogramView];
+  const { minFrequency, maxFrequency } = engine.view.pitchAxis.read();
   return {
     lineX: findLine()?.left,
     minFrequency,
@@ -136,9 +134,7 @@ const watchGesture = (hooks: PageHooks, place: GesturePlace) => {
   const inputs: GestureRun['inputs'] = [];
   const seeks: GestureRun['seeks'] = [];
   const frames: GestureFrame[] = [];
-  const bar = findProgressInput();
-  const tracks = findTracks();
-  const tracksWidth = tracks?.getBoundingClientRect().width;
+  const places = watchShownPlaces(engine);
   const listening = new AbortController();
   const listen = { capture: true, signal: listening.signal };
   for (const type of watchedInputs) {
@@ -182,18 +178,20 @@ const watchGesture = (hooks: PageHooks, place: GesturePlace) => {
       frameIndex: engine.position.read(),
       playing: isPlaying(state),
       held: state.frozen,
-      bar: readProgressRatio(bar),
-      tracks:
-        tracks && tracksWidth !== undefined
-          ? readTracksRatio(tracks, tracksWidth)
-          : undefined,
+      ...places.read(),
     });
     requestAnimationFrame(read);
   };
   requestAnimationFrame(read);
   return {
     touched,
-    seen: { inputs, seeks, sounds: sounds.sounds, frames, tracksWidth },
+    seen: {
+      inputs,
+      seeks,
+      sounds: sounds.sounds,
+      frames,
+      tracksWidth: places.tracksWidth,
+    },
     endInputs: () => {
       listening.abort();
     },
@@ -237,6 +235,16 @@ const openLoop = async (engine: Engine, input: InputBridge['send']) => {
   await wait(playMs);
 };
 
+const standAtLoopStart = async (engine: Engine) => {
+  const { range } = engine.store.get();
+  if (!range) {
+    throw new Error('No loop is open');
+  }
+  await engine.player.stop();
+  engine.player.seek(range.fromFrame, 'player');
+  await wait(settleMs);
+};
+
 const scrollWaitMs = 20000;
 const scrollLeadSeconds = 0.05;
 
@@ -258,7 +266,7 @@ const play = async (
   hooks: PageHooks,
   gesture: Gesture,
   input: InputBridge['send'],
-): Promise<GestureRun> => {
+): Promise<GestureRun | undefined> => {
   const { engine } = hooks;
   const { store } = engine;
   const { frameCount } = store.get();
@@ -267,6 +275,9 @@ const play = async (
   }
   if (gesture.inLoop) {
     await openLoop(engine, input);
+  }
+  if (gesture.place === 'loopStart') {
+    await standAtLoopStart(engine);
   }
   const watch = watchGesture(hooks, gesture.place);
   try {
@@ -280,7 +291,16 @@ const play = async (
     const box = findPlace(engine, gesture.place);
     await input(toInput(gesture.action, box));
     watch.endInputs();
-    const pressedAt = await pressWhileGliding(engine, gesture, input);
+    if (isLateFlick(gesture.action, watch.seen.inputs)) {
+      await waitUntil(() => !store.get().frozen, releaseMs);
+      return undefined;
+    }
+    const pressedAt = await pressWhileGliding(
+      engine,
+      gesture,
+      input,
+      watch.seen,
+    );
     const [pressed, released] = watch.touched;
     if (
       gesture.place === 'wordAtLineEnd' &&
@@ -291,7 +311,7 @@ const play = async (
     if (!(await waitUntil(() => !store.get().frozen, releaseMs))) {
       throw new Error('The gesture still holds the song');
     }
-    await wait(afterMs);
+    await wait(gesture.aloneMs ?? afterMs);
     return {
       ...watch.seen,
       pressedAt,
@@ -308,11 +328,11 @@ const play = async (
   }
 };
 
-export const measureGesture = async (
+const measureOnce = async (
   hooks: PageHooks,
   options: MeasureCalls['gesture'],
   input: InputBridge['send'],
-): Promise<GestureRun> => {
+): Promise<GestureRun | undefined> => {
   const { engine } = hooks;
   const { player, store } = engine;
   const { gesture } = options;
@@ -337,4 +357,22 @@ export const measureGesture = async (
       await player.stop();
     }
   }
+};
+
+const flickAttempts = 5;
+
+export const measureGesture = async (
+  hooks: PageHooks,
+  options: MeasureCalls['gesture'],
+  input: InputBridge['send'],
+): Promise<GestureRun> => {
+  for (let count = 0; count < flickAttempts; count += 1) {
+    const run = await measureOnce(hooks, options, input);
+    if (run) {
+      return run;
+    }
+  }
+  throw new Error(
+    `The flick came late ${flickAttempts} times: the driver is too busy to measure a glide`,
+  );
 };

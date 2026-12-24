@@ -1,5 +1,6 @@
 import { type api } from '@musetric/api';
 import { isLoopFixed } from '@musetric/engine';
+import { blockNextClick } from '@musetric/interaction';
 import { engine } from '../../../engine/engine.js';
 import { playHaptic } from '../haptics.js';
 import { isLoopAvailable, moveLoop, previewLoop } from '../loop/loopActions.js';
@@ -8,9 +9,9 @@ import {
   getLoopForWords,
   isSameWord,
   isWordBefore,
-  type LoopEdge,
   type SubtitleWordRef,
 } from '../loop/loopRange.js';
+import { type PieceEdge } from '../piece/pieceModel.js';
 import { createSubtitleEdgeScroll } from './subtitleEdgeScroll.js';
 import { getSubtitleLoopEdges } from './subtitleLoopBands.js';
 import {
@@ -23,7 +24,6 @@ import {
 const longPressMs = 350;
 export const dragSlop = 6;
 const holdSlop = 12;
-const clickBlockMs = 400;
 
 const findTouch = (touches: TouchList, identifier: number | undefined) =>
   Array.from(touches).find((touch) => touch.identifier === identifier);
@@ -100,7 +100,7 @@ export const createSubtitleWordDrag = (
     listening = undefined;
   };
 
-  const getGrabbedWords = (edge: LoopEdge) => {
+  const getGrabbedWords = (edge: PieceEdge) => {
     const { range } = engine.store.get();
     const edges =
       range && getSubtitleLoopEdges(subtitle, range, engine.opened.sampleRate);
@@ -124,22 +124,6 @@ export const createSubtitleWordDrag = (
       offsetX: rect.left + rect.width / 2 - value.clientX,
       offsetY: rect.top + rect.height / 2 - value.clientY,
     };
-  };
-
-  const blockNextClick = () => {
-    const controller = new AbortController();
-    element.addEventListener(
-      'click',
-      (event) => {
-        event.stopImmediatePropagation();
-        event.preventDefault();
-        controller.abort();
-      },
-      { capture: true, signal: controller.signal },
-    );
-    setTimeout(() => {
-      controller.abort();
-    }, clickBlockMs);
   };
 
   const start = () => {
@@ -207,7 +191,7 @@ export const createSubtitleWordDrag = (
           )
         : undefined,
     );
-    blockNextClick();
+    blockNextClick(element);
   };
 
   const handlePointerMove = (event: PointerEvent) => {

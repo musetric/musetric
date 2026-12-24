@@ -13,7 +13,7 @@ import { type EnginePlayer } from '../player/index.js';
 import { type EngineKind } from '../protocol.cross.js';
 import {
   type EngineOutputVolume,
-  getRecordingLatencyFrameCount,
+  getOutputLatencyFrameCount,
   isPlaying,
 } from '../state.js';
 import { type CalibrationAudio } from './audio.js';
@@ -21,9 +21,13 @@ import { createLatencyCorrection } from './correction.js';
 import { createCalibrationDevices, type OutputChange } from './devices.js';
 import { applyInputLatencyEstimate } from './estimate.js';
 import { clampRecordingLatencyFrameCount } from './limits.js';
-import { measureRecordingLatency } from './measurement.js';
+import {
+  type CalibrationMeasurementResult,
+  measureRecordingLatency,
+} from './measurement.js';
 import { createCalibrationMeter } from './meter.js';
 import { createOutputChoice } from './outputChoice.js';
+import { wakeCalibrationOutput } from './outputWake.js';
 import { watchCalibrationOutput } from './outputWatch.js';
 import {
   type CalibrationPreview,
@@ -69,7 +73,7 @@ const followOutputChange = async (
 export type EngineCalibration = {
   selectInputDevice: (deviceId: string | undefined) => Promise<void>;
   selectOutputDevice: (deviceId: string | undefined) => Promise<void>;
-  setManualLatencyMs: (latencyMs: number) => void;
+  setOutputLatencyMs: (latencyMs: number) => void;
   stopsAtBreak: (sinceMs: number) => Promise<boolean>;
   calibrate: () => Promise<boolean>;
   skip: () => void;
@@ -158,12 +162,10 @@ export const createEngineCalibration = (
   };
 
   const runCalibration = async (): Promise<boolean> => {
-    const microphone = preview?.getMicrophone();
+    const microphone = await preview?.whenOpened();
     if (!audio || !microphone) {
       store.update((draft) => {
-        if (draft.microphoneAccess.status === 'allowed') {
-          draft.calibrationError = 'calibration';
-        }
+        draft.calibrationClicks = [];
       });
       return false;
     }
@@ -176,6 +178,7 @@ export const createEngineCalibration = (
       );
       draft.calibrationClickIndex = -1;
       draft.calibrationLevel = 0;
+      draft.calibrationHeard = [];
       draft.calibrationError = undefined;
     });
     const meter = createCalibrationMeter(store);
@@ -185,31 +188,33 @@ export const createEngineCalibration = (
       lost.told = true;
     });
 
-    try {
-      await outputClock.wake();
-      await outputClock.whenSettled();
+    const measure = async (): Promise<CalibrationMeasurementResult> => {
+      if (!(await wakeCalibrationOutput(outputClock))) {
+        return { kind: 'unanswered' };
+      }
       await microphone.whenSettled?.();
-
-      const result = await measureRecordingLatency({
+      return measureRecordingLatency({
         audio,
         sampleRate,
         microphone,
         onLevel: meter.onLevel,
         onHeard: meter.onHeard,
         onClosed: meter.onClosed,
+        onDone: meter.onDone,
         stop: whenLost
           ? Promise.race([output.changed, whenLost])
           : output.changed,
       });
-      store.update((draft) => {
-        draft.calibrationClicks = result.verdicts;
-      });
+    };
 
+    try {
+      const result = await measure();
       const changed = await output.hasChanged();
-      if (changed || lost.told || result.kind === 'stopped') {
+      const failed = lost.told || result.kind === 'unanswered';
+      if (changed || failed || result.kind === 'stopped') {
         store.update((draft) => {
           draft.calibrationError =
-            changed || !lost.told ? 'outputChanged' : 'calibration';
+            changed || !failed ? 'outputChanged' : 'calibration';
         });
         return false;
       }
@@ -226,9 +231,8 @@ export const createEngineCalibration = (
         microphone,
         sendLatency,
       });
-      correction.save(
+      correction.saveMeasured(
         result.latencyFrameCount,
-        'calibrated',
         result.roundTripFrameCount,
       );
 
@@ -277,15 +281,15 @@ export const createEngineCalibration = (
           devices.followChoice();
         },
       }),
-    setManualLatencyMs: (latencyMs) => {
+    setOutputLatencyMs: (latencyMs) => {
       const frameCount = clampRecordingLatencyFrameCount(
         Math.round((latencyMs / 1000) * sampleRate),
         sampleRate,
       );
-      if (frameCount === getRecordingLatencyFrameCount(store.get())) {
+      if (frameCount === getOutputLatencyFrameCount(store.get())) {
         return;
       }
-      correction.save(frameCount, 'manual');
+      correction.saveOutputLatency(frameCount);
     },
     stopsAtBreak: async (sinceMs) => {
       const change = await devices.readOutputBreak(sinceMs);

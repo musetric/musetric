@@ -100,6 +100,14 @@ export type EngineProjectOutboundMethods = {
   }) => void;
 };
 
+export type TryWave = {
+  tryId: string;
+  startFrame: number;
+  pointFrameCount: number;
+  firstPoint: number;
+  peaks: Float32Array<ArrayBuffer>;
+};
+
 export type EngineProjectInboundMethods = {
   booted: () => void;
   bootFailed: (message: { message: string }) => void;
@@ -125,6 +133,8 @@ export type EngineProjectInboundMethods = {
     projectId: number;
     recordingId?: number;
   }) => void;
+  tryWaveChanged: (message: TryWave) => void;
+  tryWaveHidden: (message: { tryId: string; inserted: boolean }) => void;
   loopTrySettled: (message: { loopTry?: SettledLoopTry }) => void;
   loopTryInserted: (message: { inserted: boolean }) => void;
 };
@@ -150,6 +160,8 @@ export const engineProjectChannel = createMessageChannel<
       'recordingsChanged',
       'recordingContentChanged',
       'recordingWaveChanged',
+      'tryWaveChanged',
+      'tryWaveHidden',
       'loopTrySettled',
       'loopTryInserted',
     ],

@@ -8,7 +8,7 @@ type Span = (f64, f64);
 )]
 fn span_of(piece: &RecordingPiece) -> Span {
     let start = piece.song_start_frame as f64;
-    (start, start + piece.frame_count as f64 * piece.tempo)
+    (start, start + piece.frame_count as f64 * piece.take.tempo)
 }
 
 fn uncovered(span: Span, later: &[Span]) -> Vec<Span> {
@@ -28,40 +28,52 @@ fn meets(span: Span, other: Span) -> bool {
 }
 
 pub(super) fn keep_runs(stored: Vec<RecordingRun>, pieces: &[RecordingPiece]) -> Vec<RecordingRun> {
-    let spans: Vec<Span> = stored.iter().map(|run| span_of(&run.piece)).collect();
-    let heard: Vec<Span> = pieces
+    let kept: Vec<bool> = stored
         .iter()
-        .filter(|piece| piece.song_reaches_microphone)
-        .map(span_of)
+        .enumerate()
+        .map(|(index, run)| {
+            let take_id = &run.piece.take.id;
+            let later: Vec<Span> = stored[index + 1..]
+                .iter()
+                .filter(|other| &other.piece.take.id == take_id)
+                .map(|other| span_of(&other.piece))
+                .collect();
+            uncovered(span_of(&run.piece), &later)
+                .into_iter()
+                .any(|shown| {
+                    pieces
+                        .iter()
+                        .any(|piece| &piece.take.id == take_id && meets(shown, span_of(piece)))
+                })
+        })
         .collect();
     stored
         .into_iter()
-        .enumerate()
-        .filter(|(index, _)| {
-            uncovered(spans[*index], &spans[index + 1..])
-                .into_iter()
-                .any(|shown| heard.iter().any(|piece| meets(shown, *piece)))
-        })
-        .map(|(_, run)| run)
+        .zip(kept)
+        .filter_map(|(run, sounds)| sounds.then_some(run))
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use musetric_db::{RecordingPiece, RecordingRun};
+    use musetric_db::{RecordingPiece, RecordingRun, RecordingTake};
 
     use super::keep_runs;
 
     fn piece(blob_id: &str, start: i64, frames: i64) -> RecordingPiece {
         RecordingPiece {
+            take: RecordingTake {
+                id: "take".to_owned(),
+                tempo: 0.5,
+                transpose: 0,
+                octave: 0,
+                gain_db: 0.0,
+                correction_db: 0.0,
+                song_reaches_microphone: true,
+            },
             blob_id: blob_id.to_owned(),
             song_start_frame: start,
             frame_count: frames,
-            tempo: 0.5,
-            transpose: 0,
-            octave: 0,
-            gain_db: 0.0,
-            song_reaches_microphone: true,
         }
     }
 
@@ -70,9 +82,6 @@ mod tests {
             piece: piece(blob_id, start, frames),
             played_blob_id: format!("{blob_id} played"),
             cleaned: false,
-            cleaned_blob_id: None,
-            voice_blob_id: None,
-            voice_shown: false,
         }
     }
 
@@ -93,31 +102,12 @@ mod tests {
     }
 
     #[test]
-    fn drops_a_run_whose_song_was_sung_over_in_headphones() {
-        let stored = vec![run("covered", 0, 2_000)];
-        let headphones = RecordingPiece {
-            song_reaches_microphone: false,
-            ..piece("headphones", 0, 2_000)
-        };
+    fn drops_a_run_sung_over_by_another_take() {
+        let stored = vec![run("covered", 0, 2_000), run("partly", 2_000, 2_000)];
+        let mut over = piece("over", 0, 2_500);
+        over.take.id = "another take".to_owned();
+        let left = piece("left", 2_250, 1_500);
 
-        assert_eq!(kept(&keep_runs(stored, &[headphones])), [""; 0]);
-    }
-
-    #[test]
-    fn keeps_legacy_versions_when_a_new_take_leaves_audible_parts() {
-        let mut old = run("old", 0, 4_000);
-        old.cleaned = true;
-        old.cleaned_blob_id = Some("old-cleaned".to_owned());
-        old.voice_blob_id = Some("old-voice".to_owned());
-        old.voice_shown = true;
-        let mut newer = run("newer", 1_000, 4_000);
-        newer.cleaned = true;
-        newer.cleaned_blob_id = Some("newer-cleaned".to_owned());
-        newer.voice_blob_id = Some("newer-voice".to_owned());
-        newer.voice_shown = true;
-        let base = [piece("old-shown", 0, 7_000)];
-
-        let kept = keep_runs(vec![old.clone(), newer.clone()], &base);
-        assert_eq!(kept, [old, newer]);
+        assert_eq!(kept(&keep_runs(stored, &[over, left])), ["partly"]);
     }
 }

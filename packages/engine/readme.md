@@ -12,6 +12,7 @@ from the frontend. What the player must do for the user is in headquarters'
 | Folder         | What it holds                                                                                                                                                                                          |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `player`       | Play, Stop, seeks, holds, the range, the loop and its tries, takes, tempo, key and volumes: the commands on the main thread, and the worklet that renders and plays the song                           |
+| `places`       | The rule that finds the places of a recording worth singing again, and the worker it runs in                                                                                                           |
 | `project`      | The worker of the open project: the pages of the stems and takes it reads from the host, its socket and the takes sent over it, also once it was left, the recordings, the tries                       |
 | `audioSession` | The microphone of each platform: `getUserMedia` in the browser, the system's devices the engine's plugin lists in the apps                                                                             |
 | `audioOutput`  | The output device, its rest after 30 s unused, the idle node that keeps it on the device while the page is visible, the output clock that reads how far the sound sent runs ahead of the sound heard   |
@@ -69,6 +70,8 @@ stays behind a change of the output
 of a device pair carries the rest of the delay, and a calibration taken on
 another basis moves onto the quantum when it is restored. Only the estimate of
 a pair with no calibration takes `outputLatency + baseLatency`, as a floor.
+A delay set by hand is kept as the clicks keep the one they find: it is the
+delay of the output, so the takes and the picture move by it together.
 A pair keeps a calibration for each route of its output: the latency the
 clock reads, within 30 ms, and whether the output plays through the device's
 own processing, which the native engine tells with each reading of its clock.
@@ -101,29 +104,41 @@ its worker or worklet.
   `engine.seeks`, the transport through `isPlaying`, `isRecording`,
   `isTransportBusy` and `isBuffering`, and the rest of `EngineState` from
   `engine.store`, which the frontend can only read.
+- **The pitch of the recording**: `engine.spectrogram.readRecordingPitch`
+  gives the pitch the user sang every 10 ms of the song, in cents with A4 at
+  6900 and 0 where nobody sings, in the key and at the tempo of the song itself.
+  It is tracked only when asked for, and after a new take only where the
+  recording has changed. It gives nothing while a take is recorded, with the
+  picture closed, and when the recording changes meanwhile: ask again then.
+- **The places to sing again**: `engine.places.follow` takes the lead's pitch,
+  in the same form, and the lines of the lyrics, and keeps `places` of
+  `EngineState` true to the recording that plays until it is left: at most
+  three, the worst first. They are looked for when the picture has been drawn
+  and the recording is another one, never while a take is recorded, in a loop or
+  below 15 s sung over the lines. No `places` means that nobody knows yet.
 - **The engine itself**: `engine.opened` names the engine that answers, the
   rate of its frames and who holds the card of the system's player, `card`:
   the page, or the engine itself, as the native one does on macOS and iOS. There
   the page makes no media session and no silent `<audio>`, which would interrupt
   the engine on iOS. `engine.supports(feature)` answers whether the engine can
-  monitor, choose the output, open a duplex stream or record; of the native
+  choose the output, open a duplex stream or record; of the native
   engines only the one on Windows chooses the output. The frontend asks
   these, never the platform, and reads no object of the browser.
-- **The voice in the headphones**: `engine.monitoring` opens and closes the
-  user's own voice, sets the boost of the headphones, the mix's knob and the level
-  of its reverb, and keeps `monitoring` of `EngineState` (unavailable with its
+- **The voice in the headphones**: `engine.monitoring` plays the user's own voice at
+  its volume in the mix, `setPercent`, and sets the level of its reverb. 0 % closes
+  the microphone and anything over it opens it; the volume is 0 % at each start, and
+  `open` brings back the last one over 0 %, which
+  `musetric.monitoring.voicePercent` keeps, 100 % at first
+  ([#2038](https://github.com/musetric/musetric/issues/2038)). A voice lost or refused
+  by anything but the route goes back to 0 %, and one the route refuses keeps its
+  volume and opens by itself with other headphones. The engine keeps `monitoring` of `EngineState` (unavailable with its
   reason, off, opening, heard with its delay, muted or refused with the kind of the
-  refusal, lost), `monitorBoostDb`, `monitorPercent` and `monitorReverb`. Only the
+  refusal, lost), `monitorPercent` and `monitorReverb`. Only the
   native engine on Android and iOS monitors ([#1496](https://github.com/musetric/musetric/issues/1496),
-  [#1497](https://github.com/musetric/musetric/issues/1497)); another engine
-  answers `supports('monitoring')` with no, and its `monitoring` says why: the
+  [#1497](https://github.com/musetric/musetric/issues/1497)); in another
+  engine `monitoring` is unavailable and says why: the
   voice needs the Android or iOS app, or the app runs on a computer, where it
   plays no voice ([#1775](https://github.com/musetric/musetric/issues/1775)).
-  There `getLateVoiceMs` tells how late the voice would come at least, once a
-  calibration of the route is kept: what the output reports and what the
-  calibration found beyond it, without the microphone's own delay. It tells
-  nothing up to 30 ms, the limit `MOST_DELAY_MS` sets on a phone, and asks the
-  engine nothing.
   The page passes the gate of `engine.microphoneAccess` before it opens the voice,
   as before a take, and the engine drops an opening the page
   closed at each step. It numbers each opening and follows only the changes of
@@ -135,6 +150,12 @@ its worker or worklet.
   native input prepares, so the voice of a phone's built-in microphone passes the
   curve of its model, as its take does. Its reverb starts off, for the singer to
   turn on. `isMonitoring` tells whether the voice is on: opening, heard or muted.
+  With the voice off, the state is refused by the output's kind as soon as the devices
+  are listed, unless that is wired or USB headphones
+  ([#2037](https://github.com/musetric/musetric/issues/2037)). `canHearVoice` says no
+  then, and after a refusal that an opening measured, late, untimed or on an unknown
+  output, until another microphone, another output, a calibration or a new try that is
+  heard.
 - **The voice level** (`voiceLevel/`,
   [#1886](https://github.com/musetric/musetric/issues/1886)) is one gain for each
   microphone, found once by singing, so the singing keeps its own dynamics:
@@ -156,9 +177,7 @@ its worker or worklet.
   +12 dB kept with each of its pieces, so that a peak louder than usual singing
   stays whole; the preview of a take is written as the take is, the input level
   of the audio settings shows the voice at the level, and the voice in the
-  headphones plays at it, raised by the boost that
-  `musetric.monitoring.voiceGain` keeps, +6 dB at first and up to +18 dB, and by
-  the mix's knob, 100 % at first and up to 200 %.
+  headphones plays 9 dB over it at 100 %, its volume in the mix, up to 150 %.
 
 ## The protocol
 
@@ -246,7 +265,9 @@ own ids and names. On Android the phone is its model and its built-in inputs, gi
 once the permission is granted; on iOS a device is named by its port's UID, the
 phone is none and the volume is the system's alone; on Windows a device is named by
 its endpoint's id and on macOS by its UID, and on both the page itself opens the
-system's privacy settings.
+system's privacy settings. On Android and iOS the list says the kind of each output
+too, `outputKind`, as the system names it, so the page knows headphones from
+everything else with no microphone open.
 
 The access to the microphone is one state of the engine, `microphoneAccess`:
 allowed, not asked, or blocked by the app's permission, the system or the site, as

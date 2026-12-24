@@ -138,7 +138,9 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   a device made by software is on `ROOT`, and the endpoint's form. A microphone in
   the headphone jack looks like the built-in one by these, and the data source on
   macOS and the description of the jack on Windows tell them apart. The page tells
-  an input without a `sourceKind` by the words in its name. On iOS and macOS
+  an input without a `sourceKind` by the words in its name. On Android and iOS each
+  output has its `outputKind`, the kind by which the native engine lets the voice
+  into headphones or refuses it. On iOS and macOS
   the plugin also reads the permission to record and asks for it, and on Windows
   the system's privacy settings of the microphone (`microphone_access`,
   `ask_microphone`), through `access.rs` of the native engine; `open_microphone`
@@ -160,7 +162,7 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   (`src-tauri/src/engine/monitoring.rs`,
   [#1496](https://github.com/musetric/musetric/issues/1496)): `open_monitoring`
   opens it with the phone a take is opened with, the output's correction the calibration of the route measured, and a
-  rule of 30 ms, and answers `heard` with how late the voice comes,
+  rule of 60 ms, and answers `heard` with how late the voice comes,
   `muted` while it waits for headphones, or `refused`, each with a kind the page
   puts in its own words: an output that is not headphones, one of no known kind, a
   delay over the rule, a delay that is unknown, or a failure. It tells the page
@@ -172,8 +174,7 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   `EnginePlugin.kt` tells the engine the kind of the output's device, within 1 s
   or the output counts as unknown; a USB accessory, often a dock or a car with
   speakers, counts as an output of another kind. iOS plays the voice too. On macOS
-  and Windows the app plays none, and the page never asks for it: it says so, and
-  how late the voice would come where it knows.
+  and Windows the app plays none, and the page never asks for it.
 - The native engine closes with the main window, and on Windows, macOS and iOS also
   when the page's process died, since no page is left to stop the song
   (`src-tauri/src/dead_page.rs`). A take in progress is kept, and the page is loaded

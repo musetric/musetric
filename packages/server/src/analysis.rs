@@ -8,7 +8,6 @@ mod separation;
 mod separation_sink;
 mod stage_attempt;
 mod stem_files;
-mod stems_sum;
 mod steps;
 mod transcribe;
 mod transcribe_units;
@@ -20,7 +19,6 @@ use musetric_db::{PendingJob, ProcessingStep};
 pub(crate) use gains::{Gains, read_gains};
 use musetric_jobs::{StepOutcome, StepPhase, StepReport, StepRunner};
 use reqwest::Client;
-pub(crate) use stems_sum::spawn_stems_sum;
 
 use musetric_gpu::ExecutorHost;
 use tokio::{

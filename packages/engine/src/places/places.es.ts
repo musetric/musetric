@@ -1,0 +1,89 @@
+import {
+  countSungSeconds,
+  leastSungSeconds,
+  type SongSpan,
+} from './coverage.es.js';
+import { type Miss } from './distance.es.js';
+import { findNoteMiss } from './noteMiss.es.js';
+import { splitNotes } from './notes.es.js';
+import {
+  listSungPhrases,
+  type RecordingPiece,
+  type SungPhrase,
+} from './phrases.es.js';
+import {
+  type CentsSpan,
+  measureHeight,
+  type PitchPair,
+  type StepSpan,
+} from './pitch.es.js';
+import { listRuns, type MissKind, type MissRun } from './runs.es.js';
+
+const mostPlaces = 3;
+const leastPlaceSeconds = 0.3;
+const longestPlaceSeconds = 1.5;
+const leastWeight = 0.8;
+
+export type Place = SongSpan &
+  Miss &
+  CentsSpan & {
+    phraseIndex: number;
+    kind: MissKind;
+    weight: number;
+  };
+
+const toPlace = (
+  run: MissRun,
+  phraseIndex: number,
+  pair: PitchPair,
+): Place => ({
+  ...measureHeight(run, pair),
+  phraseIndex,
+  kind: run.kind,
+  start: run.from * pair.stepSeconds,
+  end: run.to * pair.stepSeconds,
+  cents: run.cents,
+  lateSeconds: run.lateSeconds,
+  weight:
+    run.distance *
+    Math.min(run.sungSteps * pair.stepSeconds, longestPlaceSeconds),
+});
+
+const sortWorstFirst = (places: readonly Place[]): Place[] =>
+  places.toSorted((left, right) => right.weight - left.weight);
+
+const findPhrasePlaces = (
+  phrase: SungPhrase,
+  notes: readonly StepSpan[],
+  pair: PitchPair,
+): Place[] => {
+  const { stepSeconds } = pair;
+  const misses = notes
+    .filter((note) => {
+      const middle = (note.from + note.to) / 2;
+      return middle >= phrase.from && middle < phrase.to;
+    })
+    .map((note) => findNoteMiss(note, phrase, pair))
+    .filter((miss) => miss !== undefined);
+  return listRuns(misses, stepSeconds)
+    .filter((run) => run.sungSteps * stepSeconds >= leastPlaceSeconds)
+    .map((run) => toPlace(run, phrase.index, pair))
+    .filter((place) => place.weight >= leastWeight);
+};
+
+export type PlacesInput = PitchPair & {
+  phrases: readonly SongSpan[];
+  pieces: readonly RecordingPiece[];
+};
+
+export const findPlaces = (input: PlacesInput): Place[] => {
+  const { phrases, pieces } = input;
+  if (countSungSeconds(phrases, pieces) < leastSungSeconds) {
+    return [];
+  }
+  const notes = splitNotes(input.lead, input.stepSeconds);
+  const worst = listSungPhrases(phrases, pieces, input).flatMap((phrase) =>
+    sortWorstFirst(findPhrasePlaces(phrase, notes, input)).slice(0, 1),
+  );
+  return sortWorstFirst(worst).slice(0, mostPlaces);
+};

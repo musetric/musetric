@@ -1,22 +1,31 @@
 import { type SpectrogramSource } from '@musetric/spectrogram';
 import {
-  averageMetrics,
+  createPitchTracker,
   createSpectrogramProcessor,
   getGpuDevice,
-  type SpectrogramProcessorMetrics,
 } from '@musetric/spectrogram/gpu';
 import { createAnimationFrameLoop } from '@musetric/utils/cross/animationFrameLoop';
-import { createThrottleTime } from '@musetric/utils/cross/throttleTime';
 import { createAwakeThread } from '../common/awakeThread.cross.js';
-import { type Playhead } from '../player/playhead.cross.js';
+import {
+  createPitchAxisReader,
+  type PitchAxisReader,
+  toFrequencyRange,
+} from '../pitchAxis/axis.cross.js';
+import { type Playhead, readEpochMs } from '../player/playhead.cross.js';
 import {
   type spectrogramChannel,
   type spectrogramDataChannel,
   spectrogramLeadKey,
 } from './protocol.cross.js';
+import {
+  createRecordingPitch,
+  trackedColumns,
+} from './recordingPitch.worker.js';
 import { createRecordingSource } from './recordingSource.worker.js';
 import { type RenderListener } from './renderHook.worker.js';
+import { createRenderMetrics } from './renderMetrics.worker.js';
 import { createRetryWake } from './retryWake.worker.js';
+import { createSingerPitch } from './singerPitch.worker.js';
 import {
   createTrackPages,
   toPlainSource,
@@ -31,6 +40,7 @@ export type CreateSpectrogramRuntimeOptions = {
   >;
   dataPort: ReturnType<typeof spectrogramDataChannel.inbound<MessagePort>>;
   playhead: Playhead;
+  sampleRate: number;
   profiling?: boolean;
   keepAwake: boolean;
   onRendered?: RenderListener;
@@ -39,8 +49,8 @@ export type CreateSpectrogramRuntimeOptions = {
 export const createSpectrogramRuntime = async (
   options: CreateSpectrogramRuntimeOptions,
 ) => {
-  const { port, dataPort, playhead, profiling, keepAwake, onRendered } =
-    options;
+  const { port, dataPort, playhead, sampleRate } = options;
+  const { profiling, keepAwake, onRendered } = options;
 
   let lastStatus: 'pending' | 'error' | 'success' | undefined = undefined;
   const setStatus = (status: 'pending' | 'error' | 'success') => {
@@ -54,23 +64,13 @@ export const createSpectrogramRuntime = async (
   const device = await getGpuDevice(profiling);
   const awakeThread = createAwakeThread(keepAwake);
 
-  const metricsBuffer: SpectrogramProcessorMetrics[] = [];
-  let lastMetrics: SpectrogramProcessorMetrics | undefined = undefined;
-  const logMetrics = createThrottleTime(() => {
-    console.table(averageMetrics(metricsBuffer.splice(0)));
-  }, 500);
+  const metrics = createRenderMetrics(profiling === true);
 
   const createProcessor = () =>
     createSpectrogramProcessor({
       device,
       framesInFlight: 2,
-      onMetrics: profiling
-        ? (metrics) => {
-            lastMetrics = metrics;
-            metricsBuffer.push(metrics);
-            logMetrics();
-          }
-        : undefined,
+      onMetrics: metrics.onMetrics,
     });
 
   let processor = createProcessor();
@@ -85,6 +85,15 @@ export const createSpectrogramRuntime = async (
   const viewWindow = createViewWindowState();
   const viewJump = createViewJump();
   let holding = false;
+  let pitchAxis: PitchAxisReader | undefined = undefined;
+  const singerPitch = createSingerPitch(sampleRate, port.methods.singerHeard);
+
+  const recordingPitch = createRecordingPitch({
+    createTracker: () =>
+      createPitchTracker({ device, columns: trackedColumns }),
+    requestPages: dataPort.methods.requestPages,
+    setPieces: port.methods.setRecordingPieces,
+  });
 
   const requestPages = () => {
     if (!lead) {
@@ -139,6 +148,11 @@ export const createSpectrogramRuntime = async (
     if (view) {
       processor.updateConfig(view);
     }
+    if (pitchAxis) {
+      const seconds = frameIndex / sampleRate;
+      const span = pitchAxis.read({ seconds, epochMs: readEpochMs(), playing });
+      processor.updateConfig(toFrequencyRange(span));
+    }
     const liveEnd = recording.liveEnd();
     const ok = await processor.render(
       samples,
@@ -151,6 +165,10 @@ export const createSpectrogramRuntime = async (
     }
     viewJump.drawn();
     setStatus('success');
+    if (playing && samples.recording) {
+      const source = samples.recording;
+      void singerPitch.follow({ processor, source, frameIndex, liveEnd });
+    }
   };
 
   const playheadTrackProgress = () => {
@@ -169,13 +187,13 @@ export const createSpectrogramRuntime = async (
       trackProgress = playheadTrackProgress();
       const startedAt = performance.timeOrigin + performance.now();
       const writtenEnd = recording.liveEnd();
-      lastMetrics = undefined;
+      metrics.forget();
       await render();
       if (onRendered && !holding) {
         await onRendered({
           processor,
           device,
-          metrics: lastMetrics,
+          metrics: metrics.last(),
           startedAt,
           playing,
           playheadFrame: trackProgress * frameCount,
@@ -202,6 +220,7 @@ export const createSpectrogramRuntime = async (
       request !== renderRequest ||
       processor.hasPendingWork() ||
       playhead.read().rate !== 0 ||
+      pitchAxis?.isMoving(readEpochMs()) === true ||
       holding
     );
   });
@@ -209,6 +228,11 @@ export const createSpectrogramRuntime = async (
   const renderPaused = () => {
     renderRequest += 1;
     fillLoop.start();
+  };
+  const renderIfPaused = () => {
+    if (!playing) {
+      renderPaused();
+    }
   };
   const retryWake = createRetryWake({
     canRender: () => mounted && !playing,
@@ -224,17 +248,24 @@ export const createSpectrogramRuntime = async (
       viewJump.forget();
       recording.clear();
       recording.setTakes(message);
+      recordingPitch.clear();
+      recordingPitch.setTakes(message);
       await render();
     },
     putPage: (message) => {
       const { key, index, samples, requestId } = message;
       const trackKey = key === spectrogramLeadKey ? 'lead' : 'recording';
+      const tracked =
+        trackKey === 'recording' &&
+        recordingPitch.put(key, index, samples, requestId);
       const range =
         trackKey === 'lead'
           ? lead?.pages.put(index, samples)
           : recording.put(key, index, samples, requestId);
       if (range) {
         processor.invalidateSamples([{ trackKey, ...range }]);
+      } else if (tracked) {
+        return;
       }
       if (!playing) {
         renderPaused();
@@ -242,6 +273,7 @@ export const createSpectrogramRuntime = async (
       }
     },
     pageFailed: (message) => {
+      recordingPitch.fail(message.key, message.index, message.requestId);
       if (recording.fail(message.key, message.index, message.requestId)) {
         retryWake.failed();
       }
@@ -251,11 +283,13 @@ export const createSpectrogramRuntime = async (
       lead = undefined;
       viewJump.forget();
       recording.clear();
+      recordingPitch.clear();
       setStatus('pending');
       await render();
     },
     setTakes: (message) => {
       recording.setTakes(message);
+      recordingPitch.setTakes(message);
       if (!playing) {
         renderPaused();
         retryWake.schedule();
@@ -267,9 +301,7 @@ export const createSpectrogramRuntime = async (
         return;
       }
       processor.invalidateSamples([{ trackKey: 'recording', ...range }]);
-      if (!playing) {
-        renderPaused();
-      }
+      renderIfPaused();
     },
   });
 
@@ -282,6 +314,7 @@ export const createSpectrogramRuntime = async (
       awakeThread.setActive(true);
       try {
         trackProgress = message.trackProgress;
+        pitchAxis = createPitchAxisReader(message.axis, message.opening);
         viewWindow.remember(message.config);
         viewJump.forget();
         processor.dispose();
@@ -320,9 +353,7 @@ export const createSpectrogramRuntime = async (
           message.revision,
         );
       }
-      if (!playing) {
-        renderPaused();
-      }
+      renderIfPaused();
     },
     setFrameCount: (message) => {
       frameCount = message.frameCount;
@@ -343,18 +374,26 @@ export const createSpectrogramRuntime = async (
     updateConfig: (message) => {
       viewWindow.remember(message.patch);
       processor.updateConfig(viewWindow.filter(message.patch));
-      if (!playing) {
-        renderPaused();
-      }
+      renderIfPaused();
+    },
+    readRecordingPitch: async (message) => {
+      const line = mounted ? await recordingPitch.read(frameCount) : undefined;
+      port.methods.recordingPitchRead({ ...message, line });
+    },
+    setPitchAxis: (message) => {
+      pitchAxis?.setAxis(message.axis);
+      renderIfPaused();
+    },
+    setPitchOpening: (message) => {
+      pitchAxis?.setOpening(message.opening);
+      renderIfPaused();
     },
     setViewWindow: (message) => {
       const restore = viewWindow.set(message.window);
       if (restore) {
         processor.updateConfig(restore);
       }
-      if (!playing) {
-        renderPaused();
-      }
+      renderIfPaused();
     },
   });
 };
