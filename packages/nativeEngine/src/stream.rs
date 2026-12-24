@@ -974,6 +974,7 @@ mod tests {
                 burst_frames: 96,
                 buffer_frames: 7584,
                 capacity_frames: 7584,
+                untold_frames: 0,
                 processed: false,
             },
         };

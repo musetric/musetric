@@ -141,7 +141,7 @@ options
   --record                           monitor: record a take while the voice is on, and report how far its newest audio trails the playhead
   --level <n>                        monitor: the level of the voice, 0 to 64 (default: 1)
   --route <kind>                     monitor: answer this kind for every output instead of the phone, one of speaker, wired, usb, usbHeadset, bluetooth, hdmi, other
-  --most-delay <ms>                  monitor: hear a voice up to this late instead of the app's 30 ms, for a phone whose voice the app refuses as late
+  --most-delay <ms>                  monitor: hear a voice up to this late instead of the app's 60 ms, for a phone whose voice the app refuses as late
   --stall <seconds>                  monitor: make the voice's input read late this many seconds after it opens, as a stall of the phone's DSP does
   --stall-ms <ms>                    monitor: how late the stalled input reads from then on (default: 65)
   --keep                             voice: tap Keep where the dialog offers it, instead of Cancel
