@@ -422,6 +422,8 @@
   "pages.project.shortcuts.views.keys": "1 / 2 / 3 / 4",
   "pages.project.spectrogram.autoSize": "Auto size",
   "pages.project.spectrogram.backToVoice": "Back to the voice",
+  "pages.project.spectrogram.voiceAbove": "Your voice is above the view",
+  "pages.project.spectrogram.voiceBelow": "Your voice is below the view",
   "pages.project.spectrogram.zoomByNames": "Drag to zoom, double-click for the usual size",
   "pages.project.spectrum.lanes.both": "Lead and recording",
   "pages.project.spectrum.lanes.lead": "Lead vocal only",

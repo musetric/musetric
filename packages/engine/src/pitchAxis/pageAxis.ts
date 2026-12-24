@@ -1,9 +1,4 @@
-import {
-  getSpanMiddle,
-  type PitchCourse,
-  type PitchSpan,
-  readPitchCourse,
-} from '@musetric/spectrogram';
+import { getSpanMiddle, type PitchSpan } from '@musetric/spectrogram';
 import { createAnimationFrameLoop } from '@musetric/utils/cross/animationFrameLoop';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
@@ -15,9 +10,10 @@ import {
   createPitchGlide,
   type FrequencyRange,
   type PitchAxis,
+  readPitchPlace,
   toFrequencyRange,
 } from './axis.cross.js';
-import { getPitchAxis, getPlaceCourse, type PitchAxisState } from './spans.js';
+import { getPitchAxis, type PitchAxisState } from './spans.js';
 
 const readInputs = (state: PitchAxisState) => [
   state.spectrogramView,
@@ -26,6 +22,8 @@ const readInputs = (state: PitchAxisState) => [
   state.chosenSpectrumSpan,
   state.asideSpan,
   state.pitchGlide,
+  state.notesZoom,
+  state.notesMostSize,
   state.transposeSemitones,
   state.voiceOctave,
   state.range === undefined,
@@ -82,8 +80,12 @@ export const createEnginePitchAxis = (
     epochMs: readEpochMs(),
     playing: isPlaying(store.get()),
   });
-  const readPlace = (course: PitchCourse) =>
-    readPitchCourse(course, readSeconds());
+  const readHome = (state: EngineStoreState) =>
+    readPitchPlace(
+      getPitchAxis({ ...state, asideSpan: undefined }),
+      state.voiceOpening,
+      readMoment(),
+    );
 
   const tell = () => {
     if (listeners.size === 0) return;
@@ -96,11 +98,11 @@ export const createEnginePitchAxis = (
   };
   const glideLoop = createAnimationFrameLoop(() => {
     tell();
-    return listeners.size > 0 && reader.isGliding(readEpochMs());
+    return listeners.size > 0 && reader.isMoving(readEpochMs());
   });
   const follow = () => {
     tell();
-    if (reader.isGliding(readEpochMs())) {
+    if (reader.isMoving(readEpochMs())) {
       glideLoop.start();
     }
   };
@@ -109,6 +111,13 @@ export const createEnginePitchAxis = (
     reader.setAxis(axis);
     follow();
   });
+  store.subscribe(
+    (state) => state.voiceOpening,
+    (opening) => {
+      reader.setOpening(opening);
+      follow();
+    },
+  );
   position.subscribe(follow);
 
   return {
@@ -116,9 +125,9 @@ export const createEnginePitchAxis = (
     readStoredSpan: () => reader.readStored(readMoment()),
     readAsideSemitones: () => {
       const state = store.get();
-      if (!state.asideSpan) return 0;
-      const place = readPlace(getPlaceCourse(state));
-      return getSpanMiddle(state.asideSpan) - getSpanMiddle(place);
+      return state.asideSpan
+        ? getSpanMiddle(state.asideSpan) - getSpanMiddle(readHome(state))
+        : 0;
     },
     subscribe: (listener) => {
       listeners.add(listener);
@@ -135,11 +144,10 @@ export const createEnginePitchAxis = (
       store.update((state) => {
         choose(state);
         state.asideSpan = undefined;
-        state.pitchGlide = createPitchGlide(
-          shown,
-          readPlace(getPlaceCourse(state)),
-          { startedAt: readEpochMs(), durationMs },
-        );
+        state.pitchGlide = createPitchGlide(shown, readHome(state), {
+          startedAt: readEpochMs(),
+          durationMs,
+        });
       });
     },
   };
