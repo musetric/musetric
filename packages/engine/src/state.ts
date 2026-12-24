@@ -10,7 +10,11 @@ import {
   type PitchSpan,
   type SpectrogramExpandedLane,
 } from '@musetric/spectrogram';
-import { type EngineTransport, type PlayerMotion } from '@musetric/transport';
+import {
+  type EngineTake,
+  type EngineTransport,
+  type PlayerMotion,
+} from '@musetric/transport';
 import { type RecordingLatencyCalibrationClickVerdict } from './calibration/protocol.cross.js';
 import { type MonitorReverb } from './monitoring/reverb.js';
 import { type MonitoringState } from './monitoring/voiceState.js';
@@ -137,6 +141,7 @@ export type EngineState = {
   viewWindow?: EngineViewWindow;
   duration: number;
   transport: EngineTransport;
+  take: EngineTake;
   motion: PlayerMotion;
   frozen: boolean;
   takeRefusal?: TakeRefusal | 'stopped' | 'unstarted';
@@ -315,6 +320,16 @@ export const isPlaying = (state: Pick<EngineState, 'transport'>): boolean =>
 
 export const isRecording = (state: Pick<EngineState, 'transport'>): boolean =>
   state.transport.recording;
+
+export const isTakeArming = (state: Pick<EngineState, 'take'>): boolean =>
+  state.take === 'arming';
+
+export const isTakeRunning = (state: Pick<EngineState, 'take'>): boolean =>
+  state.take === 'recording' || state.take === 'draining';
+
+export const isTakeWriting = (
+  state: Pick<EngineState, 'take' | 'loopTryPhase'>,
+): boolean => isTakeRunning(state) && state.loopTryPhase !== 'armed';
 
 export const isSongWaiting = (
   state: Pick<EngineState, 'transport' | 'motion'>,
