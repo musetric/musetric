@@ -2,7 +2,7 @@ import { Box, Typography } from '@mui/material';
 import { type api } from '@musetric/api';
 import { type FC, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LoopCountOnPicture } from '../loop/LoopCount.js';
+import { LoopCountOnPicture, useLoopCount } from '../loop/LoopCount.js';
 import { PieceEdges } from '../piece/PieceEdges.js';
 import { createCalibrationPiece } from './calibrationPieces.js';
 import { PieceWaves } from './PieceWaves.js';
@@ -26,6 +26,7 @@ export const CalibrationPicture: FC<CalibrationPictureProps> = (props) => {
     () => createCalibrationPiece(calibration),
     [calibration],
   );
+  const count = useLoopCount();
   const singing = step === 'singing';
   const legend = [
     {
@@ -125,7 +126,7 @@ export const CalibrationPicture: FC<CalibrationPictureProps> = (props) => {
             </Typography>
           ))}
       </Box>
-      <LoopCountOnPicture />
+      <LoopCountOnPicture count={count} />
     </Box>
   );
 };

@@ -1,5 +1,5 @@
 import { Box, Typography } from '@mui/material';
-import { getActiveRecording, isRecording } from '@musetric/engine';
+import { getActiveRecording, isLoopFixed, isRecording } from '@musetric/engine';
 import { stackedLaneGap } from '@musetric/spectrogram';
 import { type FC, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,9 +10,10 @@ import {
   chordLaneHeight,
 } from '../chords/ChordLane.js';
 import { ChordsToggleButton } from '../chords/ChordsToggleButton.js';
-import { LoopCountOnPicture } from '../loop/LoopCount.js';
+import { LoopCountOnPicture, useLoopCount } from '../loop/LoopCount.js';
 import { LoopEdges } from '../loop/LoopEdges.js';
 import { RecordingPicker } from '../recording/RecordingPicker.js';
+import { BackToVoiceButton } from '../spectrogram/BackToVoiceButton.js';
 import { SpectrogramCanvas } from '../spectrogram/SpectrogramCanvas.js';
 import { SpectrogramNoteScale } from '../spectrogram/SpectrogramNoteScale/index.js';
 import { SpectrumLanes } from '../spectrogram/SpectrumLanes.js';
@@ -32,6 +33,9 @@ const arrowLift = 28;
 
 const recordingBandTop = `calc(50% + ${stackedLaneGap / 2}px)`;
 
+const backToVoiceBottom = 8;
+const backToVoiceBottomOverHandles = 64;
+
 export const ProjectSpectrogramVisualization: FC = () => {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
@@ -41,13 +45,17 @@ export const ProjectSpectrogramVisualization: FC = () => {
     const active = getActiveRecording(state);
     return active?.empty && !isRecording(state) ? active.name : undefined;
   });
+  const loopHandlesShown = useEngineStore(
+    (state) => state.range !== undefined && !isLoopFixed(state),
+  );
   const chordsOpen = useProjectStore((state) => state.chordsOpen);
   const spectrum = useEngineStore(
     (state) => state.spectrogramView === 'spectrum',
   );
   const expandedLane = useEngineStore((state) => state.expandedSpectrumLane);
   const recordingBandShown = !spectrum || expandedLane !== 'lead';
-  useSpectrogramGesture(spectrogramAreaRef);
+  const comeBackToVoice = useSpectrogramGesture(spectrogramAreaRef);
+  const count = useLoopCount();
   useEffect(() => {
     const surface = spectrogramAreaRef.current;
     return surface ? keepSystemGesturesOut(surface) : undefined;
@@ -84,7 +92,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
         >
           <SpectrogramCanvas />
           <SpectrogramNoteScale />
-          <LoopEdges arrowLift={arrowLift} />
+          <LoopEdges arrowLift={arrowLift} arrowsHidden={count !== undefined} />
           {recordingBandShown && (
             <Box
               sx={{
@@ -98,7 +106,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
                 zIndex: 1,
               }}
             >
-              <RecordingPicker variant='picture' />
+              <RecordingPicker />
             </Box>
           )}
           {spectrum && (
@@ -168,7 +176,19 @@ export const ProjectSpectrogramVisualization: FC = () => {
             top={chordsOpen ? -(chordLaneHeight + chordLaneGap) : 0}
             dragAreaRef={cursorAreaRef}
           />
-          <LoopCountOnPicture />
+          <Box
+            sx={{
+              position: 'absolute',
+              left: noteNamesInset + 24,
+              bottom: loopHandlesShown
+                ? backToVoiceBottomOverHandles
+                : backToVoiceBottom,
+              zIndex: 1,
+            }}
+          >
+            <BackToVoiceButton onClick={comeBackToVoice} />
+          </Box>
+          <LoopCountOnPicture count={count} />
         </Box>
       </Box>
       <VisualizationTimeline />

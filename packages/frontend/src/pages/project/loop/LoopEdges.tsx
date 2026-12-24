@@ -10,10 +10,13 @@ import { type PieceEdge } from '../piece/pieceModel.js';
 import { canStepLoop, stepLoop } from './loopActions.js';
 import { loopPiece } from './loopPiece.js';
 
-export type LoopEdgesProps = Pick<PieceEdgesProps, 'arrowLift'>;
+export type LoopEdgesProps = Pick<
+  PieceEdgesProps,
+  'arrowLift' | 'arrowsHidden'
+>;
 
 export const LoopEdges: FC<LoopEdgesProps> = (props) => {
-  const { arrowLift } = props;
+  const { arrowLift, arrowsHidden } = props;
   const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
   const subtitleQuery = useQuery(endpoints.subtitle.get(projectId));
@@ -43,6 +46,7 @@ export const LoopEdges: FC<LoopEdgesProps> = (props) => {
       movable={!fixed}
       color={singing ? 'error.main' : 'primary.main'}
       arrowLift={arrowLift}
+      arrowsHidden={arrowsHidden}
       steps={{
         from: {
           label: hasLines
