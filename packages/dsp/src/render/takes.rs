@@ -6,6 +6,7 @@ use super::{
     time_pitch::{Block, Start, TimePitch, frame_to_f64, frames_to_f64, js_round, whole_to_i64},
 };
 use crate::{
+    join::CrossedEdges,
     mix::{amplify, decibels_to_gain},
     page_mix::{LoopRange, PageMixer},
     stretch::{Queued, StretchStream},
@@ -32,6 +33,8 @@ pub struct Piece {
     pub transpose: i32,
     pub octave: i32,
     pub gain_db: f64,
+    pub correction_db: f64,
+    pub take: usize,
     pub track: usize,
     pub frame_count: usize,
 }
@@ -44,6 +47,14 @@ impl Piece {
     )]
     pub fn gain(&self) -> f32 {
         decibels_to_gain(self.gain_db) as f32
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a gain of a few dozen decibels is far inside the f32 range"
+    )]
+    fn gain_before_correction(&self) -> f32 {
+        decibels_to_gain(-self.correction_db) as f32
     }
 
     fn song_end(&self) -> f64 {
@@ -272,6 +283,8 @@ struct Link {
     first: i64,
     shift: i64,
     gain: f32,
+    before_correction: f32,
+    edges: CrossedEdges,
     goes_on: bool,
 }
 
@@ -286,13 +299,20 @@ fn link(pieces: &[Piece], segments: &mut [Segment]) -> Vec<Link> {
             first: shift + at,
             shift,
             gain: piece.gain(),
+            before_correction: piece.gain_before_correction(),
+            edges: CrossedEdges::default(),
             goes_on: false,
         };
-        if let Some(before) = links.last() {
+        if let Some(before) = links.last_mut() {
             let last = index - 1;
             let sung = &pieces[segments[last].piece];
-            let gap = segment.start - segments[last].end;
-            if piece.sung_as(sung) && gap <= TOUCH_FRAMES + piece.tempo {
+            let touches = segment.start - segments[last].end <= TOUCH_FRAMES + piece.tempo;
+            if touches && piece.take != sung.take {
+                let over = segment.piece > segments[last].piece;
+                link.edges.rose = over && segment.start <= piece.song_start;
+                before.edges.falls = !over && segments[last].end >= sung.song_end();
+            }
+            if touches && piece.sung_as(sung) {
                 let apart = ((piece.song_start - sung.song_start) / piece.tempo).round();
                 let end = before.shift + i64::try_from(sung.frame_count).unwrap_or(0);
                 link.first = (before.shift + whole_to_i64(apart) + at).min(end);
@@ -304,6 +324,23 @@ fn link(pieces: &[Piece], segments: &mut [Segment]) -> Vec<Link> {
         links.push(link);
     }
     links
+}
+
+impl Link {
+    #[expect(
+        clippy::float_cmp,
+        reason = "a take that was not corrected has a factor of exactly one"
+    )]
+    fn keep_edges(&self, (first, frame_count): (i64, usize), samples: &mut [f32]) {
+        if !self.edges.any() || self.before_correction == 1.0 {
+            return;
+        }
+        let length = i64::try_from(frame_count).unwrap_or(i64::MAX);
+        for (sample, frame) in samples.iter_mut().zip(first..) {
+            let own = self.edges.own_share(frame, length);
+            *sample *= (1.0 - self.before_correction).mul_add(own, self.before_correction);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -348,10 +385,12 @@ impl LaidPieces {
         (segment, first, last): (usize, i64, Option<Read>),
         samples: &mut [f32],
     ) -> Read {
-        let Link { shift, gain, .. } = self.links[segment];
+        let link = &self.links[segment];
+        let gain = link.gain;
         let piece = self.piece_of(segment);
         let source = piece.source();
-        mixer.read_track(piece.track, first - shift, samples);
+        mixer.read_track(piece.track, first - link.shift, samples);
+        link.keep_edges((first - link.shift, piece.frame_count), samples);
         let from = last
             .filter(|read| read.source == source)
             .map_or(gain, |read| read.gain);

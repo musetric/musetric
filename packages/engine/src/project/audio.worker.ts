@@ -19,6 +19,7 @@ import {
   type StemPageReaders,
 } from './stemPageReaders.worker.js';
 import {
+  changeTake,
   type TakeChange,
   type TakeValues,
   valuesOf,
@@ -71,7 +72,7 @@ type MountedAudio = RecordingPlace &
     signal: AbortSignal;
   };
 
-type ChangedTake = TakeValues & { takeId: string };
+type ChangedTake = TakeValues & { takeId: string; correctionDb: number };
 
 type Reload = {
   finishedTakeId?: string;
@@ -95,10 +96,8 @@ export const createProjectAudio = (
   let reloadOnMount: Reload | undefined = undefined;
   const changes = createTakeChanges();
 
-  const withChange = <Take extends ChangedTake>(take: Take): Take => ({
-    ...take,
-    ...changes.of(take.takeId),
-  });
+  const withChange = <Take extends ChangedTake>(take: Take): Take =>
+    changeTake(take, changes.of(take.takeId));
 
   const sources = (audio: MountedAudio): TakeSource[] => [
     ...storedSources(audio),

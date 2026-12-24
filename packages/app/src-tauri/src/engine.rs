@@ -299,6 +299,8 @@ struct TakeMessage {
     transpose: i32,
     octave: i32,
     gain_db: f64,
+    correction_db: f64,
+    take: usize,
     sounding: bool,
 }
 
@@ -314,6 +316,8 @@ impl TakeMessage {
                 transpose: self.transpose,
                 octave: self.octave,
                 gain_db: self.gain_db,
+                correction_db: self.correction_db,
+                take: self.take,
                 track: self.track,
                 frame_count: frames,
             },

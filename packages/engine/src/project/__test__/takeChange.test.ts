@@ -4,7 +4,7 @@ import { initSync } from '@musetric/dsp/stretch';
 import axios, { AxiosError, AxiosHeaders } from 'axios';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createPageWindow } from '../pageWindow.worker.js';
-import { type TakeChange } from '../takeChange.cross.js';
+import { changeTake, type TakeChange } from '../takeChange.cross.js';
 import { changeStoredTake } from '../takeChange.worker.js';
 import { createTakeChanges } from '../takeChanges.worker.js';
 import { createTakeTracks, type TakeSource } from '../takeTracks.worker.js';
@@ -13,11 +13,13 @@ const rate = 48000;
 
 const source: TakeSource = {
   key: 'blob:piece',
+  takeId: 'take',
   songStartFrame: 0,
   tempo: 1,
   transpose: 0,
   octave: 0,
   gainDb: 12,
+  correctionDb: 0,
   frameCount: rate,
   pageStarts: [0],
   read: async () => Promise.reject(new Error('No page is read here')),
@@ -70,10 +72,11 @@ it('keeps the pages of a take whose octave and gain change', () => {
   });
   const [before] = takes.layouts();
 
-  takes.set([{ ...source, octave: -1, gainDb: 6 }]);
+  const change = { octave: -1, gainDb: 6 };
+  takes.set([changeTake(source, change)]);
 
   expect(takes.waiting()).toEqual([]);
-  expect(takes.layouts()).toEqual([{ ...before, octave: -1, gainDb: 6 }]);
+  expect(takes.layouts()).toEqual([{ ...before, ...change, correctionDb: -6 }]);
 });
 
 it('gives a take its values back when the host refuses a change', async () => {
