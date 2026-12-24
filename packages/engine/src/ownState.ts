@@ -50,6 +50,8 @@ export const initialEngineState: EngineStoreState = {
   spectrogramView: 'notes',
   expandedSpectrumLane: 'none',
   frequencyRanges: defaultFrequencyRanges,
+  chosenFrequencyRanges: {},
+  asideSemitones: 0,
   duration: 0,
   session: 'idle',
   motion: 'stopped',

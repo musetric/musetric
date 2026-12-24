@@ -68,6 +68,7 @@ export const gestureSchema = z.strictObject({
   stopped: z.boolean(),
   action: actionSchema,
   press: gesturePressSchema.optional(),
+  aloneMs: z.number().optional(),
 });
 
 export type Gesture = z.infer<typeof gestureSchema>;
