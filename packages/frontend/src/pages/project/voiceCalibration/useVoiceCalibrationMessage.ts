@@ -11,7 +11,7 @@ import {
 
 const leastMargin = 0.6;
 const beginningSeconds = 1.5;
-const audibleRestDb = 0.75;
+const audibleDb = 0.75;
 const calm = 'text.primary';
 
 const formatDb = (db: number) => {
@@ -75,8 +75,15 @@ const describeRest = (t: TFunction, restDb: number): CalibrationMessage => {
 const describeHeard = (t: TFunction, heard: HeardPiece): CalibrationMessage => {
   const { offsetDb, addedDb } = heard;
   const restDb = offsetDb + addedDb;
-  if (Math.abs(restDb) >= audibleRestDb) {
+  if (Math.abs(restDb) >= audibleDb) {
     return describeRest(t, restDb);
+  }
+  if (Math.abs(offsetDb) < audibleDb) {
+    return {
+      headline: t('pages.project.voiceCalibration.done.title'),
+      body: t('pages.project.voiceCalibration.done.same'),
+      color: 'success.main',
+    };
   }
   const value = formatDb(offsetDb);
   return {

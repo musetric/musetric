@@ -6,6 +6,7 @@ const tallestShare = 0.92;
 const tallestDb = 6.5;
 const dbPerTen = 26;
 const quietestDb = -40;
+const mostAddedDb = 20;
 const leastBarStep = 1.9;
 const singerWidth = 0.7;
 const voiceWidth = 0.4;
@@ -39,7 +40,9 @@ export const getVoiceLevels = (
   runs: readonly HeardRun[],
   blockSeconds: number,
   offsetDb: number,
+  addedDb = mostAddedDb,
 ): Levels => {
+  const quietestVoiceDb = quietestDb - addedDb;
   const levels: (number | undefined)[] = [];
   for (const run of runs) {
     for (const [block, lufs] of run.lufs.entries()) {
@@ -47,7 +50,7 @@ export const getVoiceLevels = (
         run.songSeconds + (block + 0.5) * heardBlockSeconds * run.tempo;
       const index = Math.floor(seconds / blockSeconds);
       const level = lufs + offsetDb;
-      if (index >= 0 && level > Math.max(quietestDb, levels[index] ?? -120)) {
+      if (index >= 0 && level > (levels[index] ?? quietestVoiceDb)) {
         levels[index] = level;
       }
     }

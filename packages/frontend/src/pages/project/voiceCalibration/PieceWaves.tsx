@@ -48,7 +48,9 @@ export const PieceWaves: FC<PieceWavesProps> = (props) => {
     const readVoice = (state: EngineState) => {
       const { loopTryLoudness } = state;
       const sung = singing && loopTryLoudness ? [loopTryLoudness] : [];
-      return getVoiceLevels(heard?.runs ?? sung, blockSeconds, -leadDb);
+      return heard
+        ? getVoiceLevels(heard.runs, blockSeconds, -leadDb, heard.addedDb)
+        : getVoiceLevels(sung, blockSeconds, -leadDb);
     };
     let voice = readVoice(engine.store.get());
     if (heardAtRef.current.heard !== heard) {

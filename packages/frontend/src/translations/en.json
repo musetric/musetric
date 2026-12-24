@@ -412,6 +412,7 @@
   "pages.project.voiceCalibration.chip.set": "0 dB",
   "pages.project.voiceCalibration.done.louder": "You come in {{value}} dB louder, and the microphone makes up for it.",
   "pages.project.voiceCalibration.done.quieter": "You come in {{value}} dB quieter, and the microphone makes up for it.",
+  "pages.project.voiceCalibration.done.same": "The microphone was set right already.",
   "pages.project.voiceCalibration.done.title": "You are as loud as the singer",
   "pages.project.voiceCalibration.listen.both": "Together",
   "pages.project.voiceCalibration.listen.play": "Listen",
