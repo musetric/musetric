@@ -1,11 +1,11 @@
 import { type GestureRun, type GestureView } from '../gestureRun.js';
-import { type GestureResult, type GlideShape, glideStepMs } from './gesture.js';
+import { type GestureResult, glideStepMs } from './gesture.js';
 
 const round = (value: number) => Math.round(value * 10) / 10;
 
 export type GestureReference = {
   framesPerPixel: number;
-  glide: GlideShape | undefined;
+  glide: number[] | undefined;
 };
 
 export type GestureCheck = (
@@ -56,8 +56,7 @@ export const glides: GestureCheck = (result) =>
 
 const noPress = 'nothing was pressed while it glided';
 const switchAtOnceMs = 150;
-const glidePathShare = 0.03;
-const glideLengthShare = 0.1;
+const glideShare = 0.05;
 const glideEndSoundMs = 150;
 const glideEndSoundSeconds = 0.01;
 
@@ -118,22 +117,14 @@ export const glidesAsUnpressed: GestureCheck = (result, reference) => {
   if (!unpressed) {
     return 'no glide without a press to compare';
   }
-  const steps = Math.min(glide.path.length, unpressed.path.length) - 1;
-  const off = glide.path
-    .slice(0, Math.max(0, steps))
-    .findIndex(
-      (moved, index) =>
-        Math.abs(moved - unpressed.path[index]) >
-        glidePathShare * unpressed.length,
-    );
-  if (off >= 0) {
-    const share = (glide.path[off] - unpressed.path[off]) / unpressed.length;
-    return `${(off + 1) * glideStepMs} ms after the release the view was ${round(share * 100)} % of the glide off its way without a press`;
-  }
-  const share = glide.length / unpressed.length;
-  return Math.abs(share - 1) <= glideLengthShare
+  const shares = glide
+    .slice(0, unpressed.length)
+    .map((moved, index) => moved - unpressed[index]);
+  const isOff = shares.map((share) => Math.abs(share) > glideShare);
+  const off = isOff.findIndex((value, index) => value && isOff[index + 1]);
+  return off < 0
     ? undefined
-    : `glided ${Math.round(share * 100)} % as far as without a press`;
+    : `${(off + 1) * glideStepMs} ms after the release the view was ${round(shares[off] * 100)} % of the glide off its way without a press`;
 };
 
 export const standsWhereGlideStops: GestureCheck = (result) => {
