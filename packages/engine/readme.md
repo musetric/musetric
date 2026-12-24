@@ -279,9 +279,10 @@ changes, and the app's from the engine's plugin. A session that cannot read it l
 the state as it is, to be learned at the first use. `engine.microphoneAccess.use()`
 is the one gate every use of the microphone passes, a take, a loop's try, a
 calibration, the voice and the choice of an input: it goes on, asks the system, or
-opens the access box, `microphoneAccessBoxOpen`, which nothing else opens. An
-opening that the system refuses sets the state and opens nothing, and one that
-succeeds sets it to allowed.
+opens the access box, `microphoneAccessBoxOpen`, which nothing else opens. Asking
+also wakes the output, in the same press: the answer may come after the time in which
+WebKit lets a press start the sound. An opening that the system refuses sets the state
+and opens nothing, and one that succeeds sets it to allowed.
 A microphone that the engine loses is told by the bridge's `microphoneLost`, and in a
 browser by the end of its track, which the browser ends when the site's permission is
 taken back or the device leaves. A take whose microphone is lost stops with the song and
