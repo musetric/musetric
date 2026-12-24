@@ -32,6 +32,7 @@ import {
   createEnginePlayerSettings,
   type EnginePlayerSettings,
 } from './settings.js';
+import { createEnginePlayerSolo, type EnginePlayerSolo } from './solo.js';
 import { createEngineStops, type EngineStops } from './stops.js';
 import { createEngineStubPlayback } from './stubPlayback.js';
 import { tellUnrecordedTake } from './unrecordedTake.js';
@@ -39,7 +40,8 @@ import { tellUnrecordedTake } from './unrecordedTake.js';
 export type EnginePlayer = EnginePlayerLoop &
   EnginePlayerMoves &
   EnginePlayerRange &
-  EnginePlayerSettings & {
+  EnginePlayerSettings &
+  EnginePlayerSolo & {
     boot: () => Promise<void>;
     play: () => Promise<void>;
     stop: () => Promise<void>;
@@ -153,6 +155,7 @@ export const createEnginePlayer = (
       onSoundGap: options.onSoundGap,
       onSystemSeek: requestTarget,
       onOutputBroke: options.onOutputBroke,
+      onPlaybackEnded: endPass,
       onRecordingPassStarted: () => {
         engineRecorder?.handlePassStarted();
       },
@@ -244,6 +247,20 @@ export const createEnginePlayer = (
     getEnginePlayback: () => enginePlayback,
   });
 
+  const { solo, endPass } = createEnginePlayerSolo({
+    store,
+    seeks,
+    seek: (frameIndex) => {
+      moves.seek(frameIndex, 'player');
+    },
+    pressPlay,
+    sendSolo: () => {
+      enginePlayback.sendRange();
+      enginePlayback.sendTrackVolumes();
+      enginePlayback.sendMetronome();
+    },
+  });
+
   const ref: EnginePlayer = {
     boot: async () => {
       await bootPlayback();
@@ -305,6 +322,7 @@ export const createEnginePlayer = (
         }
       }),
     ...moves,
+    ...solo,
     ...createEnginePlayerSettings({
       store,
       getEnginePlayback: () => enginePlayback,
