@@ -77,8 +77,6 @@ export const createProjectWorkerRuntime = (
     },
   });
 
-  const storedTakes = createStoredTakes(audio);
-
   let draft: RecordingStream | undefined = undefined;
   let finishedTakeId: string | undefined = undefined;
 
@@ -156,6 +154,11 @@ export const createProjectWorkerRuntime = (
       audio.holdTake(take);
     },
   });
+
+  const storedTakes = createStoredTakes(
+    audio,
+    (takeId) => rooms.delivering(takeId)?.takes,
+  );
 
   const enterRoom = (projectId: number) => {
     if (rooms.shown()?.projectId !== projectId) {

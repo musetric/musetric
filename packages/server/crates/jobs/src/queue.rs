@@ -126,8 +126,8 @@ fn stuck_message(idle_limit: Duration) -> String {
 
 fn attach_message(attempts: u32) -> String {
     format!(
-        "The gpu executor stopped {attempts} times in a row before the step saved any progress; \
-         the device may lack the memory this step needs"
+        "This step stopped {attempts} times in a row before it saved any progress. \
+         The device may lack the memory it needs."
     )
 }
 
