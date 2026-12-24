@@ -5,6 +5,7 @@ import { type FC, useEffect, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
 import {
   alignPixel,
+  hideOutside,
   subscribeVisualizationRender,
 } from './visualizationRender.js';
 import { getVisualizationView } from './visualizationView.js';
@@ -53,6 +54,7 @@ export const VisualizationTimeline: FC = () => {
       );
 
       handle.style.transform = `translateX(${cursorX + 0.5}px) translateX(-50%)`;
+      hideOutside(handle, cursorX, canvasWidth);
     };
 
     const resize = () => {
