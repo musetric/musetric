@@ -1,13 +1,14 @@
 import { Box, Typography } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import { playedColor } from './waves.js';
 
 export const CalibrationLegend: FC = () => {
   const { t } = useTranslation();
   const waves = [
     {
       label: t('pages.project.calibration.waves.played'),
-      color: 'rgb(125,125,125)',
+      color: playedColor,
     },
     {
       label: t('pages.project.calibration.waves.heard'),
