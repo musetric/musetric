@@ -1,10 +1,11 @@
-import { Box, Typography } from '@mui/material';
+import { Box } from '@mui/material';
 import { type api } from '@musetric/api';
 import { getTrackProgress } from '@musetric/engine';
 import { useQuery } from '@tanstack/react-query';
 import { type FC, useEffect, useMemo, useRef } from 'react';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
+import { CompactCaption } from '../../../components/CompactCaption.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import {
@@ -153,14 +154,9 @@ export const ChordLane: FC = () => {
               }),
             ]}
           >
-            <Typography
-              data-chord-label=''
-              variant='caption'
-              noWrap
-              sx={{ fontWeight: 600, lineHeight: 1, px: 1 }}
-            >
+            <CompactCaption data-chord-label='' sx={{ fontWeight: 600, px: 1 }}>
               {block.label}
-            </Typography>
+            </CompactCaption>
           </Box>
         ))}
       </Box>

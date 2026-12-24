@@ -148,8 +148,8 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
         aria-hidden
         sx={{
           position: 'absolute',
-          width: 1,
-          height: 1,
+          width: '1px',
+          height: '1px',
           opacity: 0,
           pointerEvents: 'none',
         }}
