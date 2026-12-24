@@ -1,4 +1,4 @@
-export const takeLoudnessDb = -16.5;
+export const voiceWithoutLeadDb = -16.5;
 export const floorSeconds = 1.5;
 export const singingSeconds = 8;
 export const leastSungSeconds = 3;
@@ -13,6 +13,12 @@ export const gainOfDb = (db: number) => 10 ** (db / 20);
 export const writtenGainOf = (gainDb: number) =>
   gainOfDb(gainDb - takeHeadroomDb);
 
+const wantedGainDb = (voiceDb: number, leadDb: number | undefined) =>
+  (leadDb ?? voiceWithoutLeadDb) - voiceDb;
+
+export const voiceGainDb = (voiceDb: number, leadDb: number | undefined) =>
+  Math.min(mostGainDb, Math.max(leastGainDb, wantedGainDb(voiceDb, leadDb)));
+
 export type HeardVoice = {
   floorDb: number;
   loudnessDb?: number;
@@ -22,16 +28,24 @@ export type HeardVoice = {
   lostSeconds: number;
 };
 
+export type SungLead = {
+  leadDb: number | undefined;
+  offsetDb: number;
+};
+
 export type VoiceLevelMeasure =
   | { kind: 'short'; sungSeconds: number; singingSeconds: number }
   | {
       kind: 'measured';
-      gainDb: number;
-      wantedGainDb: number;
+      voiceDb: number;
+      offDb: number;
       overFloorDb: number;
     };
 
-export const measureVoiceLevel = (heard: HeardVoice): VoiceLevelMeasure => {
+export const measureVoiceLevel = (
+  heard: HeardVoice,
+  lead: SungLead,
+): VoiceLevelMeasure => {
   const { loudnessDb, overFloorDb, sungSeconds } = heard;
   if (
     sungSeconds < leastSungSeconds ||
@@ -40,21 +54,29 @@ export const measureVoiceLevel = (heard: HeardVoice): VoiceLevelMeasure => {
   ) {
     return { kind: 'short', sungSeconds, singingSeconds: heard.singingSeconds };
   }
-  const wantedGainDb = takeLoudnessDb - loudnessDb;
+  const voiceDb = loudnessDb - lead.offsetDb;
   return {
     kind: 'measured',
-    gainDb: Math.min(mostGainDb, Math.max(leastGainDb, wantedGainDb)),
-    wantedGainDb,
+    voiceDb,
+    offDb:
+      voiceGainDb(voiceDb, lead.leadDb) - wantedGainDb(voiceDb, lead.leadDb),
     overFloorDb,
   };
 };
 
 const meterScale = 8;
 
-export const meterLevelOf = (rms: number, gainDb: number) =>
-  Math.min(1, rms * gainOfDb(gainDb) * meterScale);
+export const meterLevelOf = (
+  rms: number,
+  gainDb: number,
+  leadDb: number | undefined,
+) => {
+  const besideLeadDb = gainDb - wantedGainDb(voiceWithoutLeadDb, leadDb);
+  return Math.min(1, rms * gainOfDb(besideLeadDb) * meterScale);
+};
 
 export const usualSingingMeterLevel = meterLevelOf(
   Math.SQRT1_2,
-  takeLoudnessDb,
+  voiceWithoutLeadDb,
+  undefined,
 );

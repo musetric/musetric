@@ -3,6 +3,7 @@ use crate::{BoxedError, loudness::LoudnessMeter};
 pub const OVER_FLOOR_DB: f64 = 12.0;
 const BLOCKS_PER_SECOND: u32 = 10;
 const DIGITAL_FLOOR_POWER: f64 = 1.0e-10;
+const HOLE_FRAMES: usize = 128;
 const NOTHING: &str = "the microphone gave nothing to measure";
 const NO_ROOM: &str = "the room was not heard before the singing";
 
@@ -33,6 +34,12 @@ pub struct VoiceLevelMeter {
 
 fn power_db(power: f64) -> f64 {
     10.0 * libm::log10(power)
+}
+
+fn has_hole(block: &[f32]) -> bool {
+    block
+        .chunk_by(|&left, &right| (left == 0.0) == (right == 0.0))
+        .any(|run| run.len() >= HOLE_FRAMES && run[0] == 0.0)
 }
 
 fn median(values: &mut [f64]) -> Option<f64> {
@@ -113,6 +120,7 @@ impl VoiceLevelMeter {
             self.floor.push(power);
         } else if let Some(floor) = self.floor_of()
             && power >= floor * libm::pow(10.0, OVER_FLOOR_DB / 10.0)
+            && !has_hole(&self.block)
         {
             self.pairs.clear();
             self.pairs
