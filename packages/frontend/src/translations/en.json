@@ -1,4 +1,11 @@
 {
+  "app.bootFailure.noWebGpu.app": "This device does not offer it.",
+  "app.bootFailure.noWebGpu.browser": "This browser or device does not offer it. Try a current Chrome, Edge or Safari.",
+  "app.bootFailure.noWebGpu.insecurePage": "Open this page over HTTPS.",
+  "app.bootFailure.noWebGpu.title": "Musetric needs WebGPU",
+  "app.bootFailure.unknown.app": "Close the app and open it again.",
+  "app.bootFailure.unknown.browser": "Reload the page.",
+  "app.bootFailure.unknown.title": "Musetric did not start",
   "app.receivedSong.add": "Add",
   "app.receivedSong.close": "Close",
   "app.receivedSong.failed": "Could not open the shared file",
