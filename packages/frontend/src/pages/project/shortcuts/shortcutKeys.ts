@@ -65,7 +65,7 @@ const toggleLoop = (state: EngineState, song: LoopSong) => {
   if (state.range) {
     void leaveLoop();
   } else if (isLoopAvailable(state)) {
-    void enterLoop(song);
+    enterLoop(song);
   }
 };
 

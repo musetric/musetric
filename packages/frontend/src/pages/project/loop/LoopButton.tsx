@@ -36,7 +36,7 @@ export const LoopButton: FC = () => {
               if (looping) {
                 void leaveLoop();
               } else {
-                void enterLoop({ projectId, queryClient });
+                enterLoop({ projectId, queryClient });
               }
             }}
             sx={(theme) => ({

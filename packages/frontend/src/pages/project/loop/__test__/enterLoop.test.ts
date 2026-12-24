@@ -10,6 +10,7 @@ const song = vi.hoisted(() => ({
   position: 0,
   state: {},
   setLoop: vi.fn(),
+  play: vi.fn(async () => Promise.resolve()),
 }));
 vi.mock('../../../../engine/engine.js', () => ({
   engine: {
@@ -19,7 +20,7 @@ vi.mock('../../../../engine/engine.js', () => ({
     player: {
       openLoop: song.setLoop,
       setRange: song.setLoop,
-      replayRange: async () => Promise.resolve(),
+      replayRange: song.play,
     },
     microphoneAccess: { closeBox: vi.fn() },
   },
@@ -56,7 +57,7 @@ const open = (projectId: number) => {
   return {
     leave: visitSong(projectId),
     press: () => {
-      void enterLoop({ projectId, queryClient });
+      enterLoop({ projectId, queryClient });
     },
     settle: async (result: api.subtitle.Segment[] | 'failed') => {
       if (result === 'failed') {
@@ -72,13 +73,30 @@ const open = (projectId: number) => {
   };
 };
 
-describe('a press on Loop while the lyrics are being read', () => {
-  beforeEach(() => {
-    song.position = 12_000;
-    song.state = standing;
-    song.setLoop.mockClear();
-  });
+beforeEach(() => {
+  song.position = 12_000;
+  song.state = standing;
+  song.setLoop.mockClear();
+  song.play.mockClear();
+});
 
+describe('a press on Loop with nothing to wait for', () => {
+  it.each([
+    ['the lyrics are read', lyrics, lineRange],
+    ['the lyrics could not be read', 'failed' as const, barsRange],
+  ])(
+    'opens and plays inside the press when %s',
+    async (_when, result, range) => {
+      const { press, settle } = open(1);
+      await settle(result);
+      press();
+      expect(song.setLoop.mock.calls).toEqual([[range]]);
+      expect(song.play).toHaveBeenCalledOnce();
+    },
+  );
+});
+
+describe('a press on Loop while the lyrics are being read', () => {
   it('opens the line of the moment of the press', async () => {
     const { press, settle } = open(1);
     press();

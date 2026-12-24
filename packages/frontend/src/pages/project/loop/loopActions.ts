@@ -10,7 +10,7 @@ import { type QueryClient } from '@tanstack/react-query';
 import { endpoints } from '../../../api/index.js';
 import { engine } from '../../../engine/engine.js';
 import { type PieceEdge } from '../piece/pieceModel.js';
-import { type LoopNext, useProjectStore } from '../store.js';
+import { type LoopNext, type LoopPress, useProjectStore } from '../store.js';
 import { getLoopAtTime } from './loopRange.js';
 import { getLoopBeside } from './loopSteps.js';
 import { loopView } from './loopView.js';
@@ -42,36 +42,43 @@ export const moveLoop = (range: EngineRange, play?: EngineRangePlay) => {
   void engine.player.replayRange(play);
 };
 
-export type LoopSong = {
-  projectId: number;
-  queryClient: QueryClient;
-};
-
-const readLyrics = async (
-  song: LoopSong,
-): Promise<readonly api.subtitle.Segment[]> => {
-  const { projectId, queryClient } = song;
-  const lyrics = endpoints.subtitle.get(projectId);
-  const failed = queryClient.getQueryState(lyrics.queryKey)?.status === 'error';
-  return failed
-    ? []
-    : queryClient.query({ ...lyrics, staleTime: 'static' }).catch(() => []);
-};
-
-export const enterLoop = async (song: LoopSong) => {
-  const { setLoopPress } = useProjectStore.getState();
-  const { sampleRate } = engine.opened;
-  const press = { time: engine.position.read() / sampleRate };
-  setLoopPress(press);
-  const subtitle = await readLyrics(song);
-  if (useProjectStore.getState().loopPress !== press) {
+const openPressedLoop = (
+  press: LoopPress,
+  subtitle: readonly api.subtitle.Segment[],
+) => {
+  const { loopPress, setLoopPress } = useProjectStore.getState();
+  if (loopPress !== press) {
     return;
   }
   setLoopPress(undefined);
   const state = engine.store.get();
   if (!state.range && isLoopAvailable(state)) {
+    const { sampleRate } = engine.opened;
     moveLoop(getLoopAtTime(subtitle, press.time, { ...state, sampleRate }));
   }
+};
+
+export type LoopSong = {
+  projectId: number;
+  queryClient: QueryClient;
+};
+
+export const enterLoop = (song: LoopSong) => {
+  const { projectId, queryClient } = song;
+  const press = { time: engine.position.read() / engine.opened.sampleRate };
+  useProjectStore.getState().setLoopPress(press);
+  const lyrics = endpoints.subtitle.get(projectId);
+  const read = queryClient.getQueryState(lyrics.queryKey);
+  if (read && read.status !== 'pending') {
+    openPressedLoop(press, read.data ?? []);
+    return;
+  }
+  void queryClient
+    .query({ ...lyrics, staleTime: 'static' })
+    .catch(() => [])
+    .then((subtitle) => {
+      openPressedLoop(press, subtitle);
+    });
 };
 
 const closeLoop = () => {
