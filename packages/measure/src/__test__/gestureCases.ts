@@ -308,6 +308,14 @@ const fingerCases: GestureCase[] = [
     ),
     checks: [holds, movesBySong(0.2, lockPx), goesOn],
   },
+  {
+    name: 'A finger that drags from beside a button over the spectrogram',
+    gesture: on(
+      'control',
+      drag('touch', { x: 1.07, y: 0.5 }, { to: { x: 1.07, y: 4 } }),
+    ),
+    checks: [...still, movesPitch],
+  },
   createEdgeUnderLineCase(
     'touch',
     "A finger that rests on the loop's start under the cursor line, then drags it",

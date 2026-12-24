@@ -1,4 +1,5 @@
 import { Box, Tooltip } from '@mui/material';
+import { keepNearbyTouches } from '@musetric/interaction';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../../engine/useEngineStore.js';
@@ -16,6 +17,7 @@ export const NoteNamesHandle: FC = () => {
       disableTouchListener
     >
       <Box
+        ref={keepNearbyTouches}
         sx={{
           position: 'absolute',
           top: 0,
