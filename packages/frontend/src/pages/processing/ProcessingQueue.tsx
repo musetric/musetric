@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../api/index.js';
 import { QueryError } from '../../components/QueryView/QueryError.js';
 import { ProcessingRow } from './ProcessingRow.js';
-import { finished, queued } from './queue.js';
+import { failed, finished, queued } from './queue.js';
 
 export const ProcessingQueue: FC = () => {
   const { t } = useTranslation();
@@ -21,7 +21,10 @@ export const ProcessingQueue: FC = () => {
     return <QueryError error={projectList.error} />;
   }
 
-  const done = finished(projects);
+  const settled = [
+    { title: t('pages.processing.failed'), items: failed(projects) },
+    { title: t('pages.processing.finished'), items: finished(projects) },
+  ];
 
   return (
     <Stack sx={{ gap: 3 }}>
@@ -40,7 +43,7 @@ export const ProcessingQueue: FC = () => {
             queryClient.setQueryData(endpoints.project.list().queryKey, () =>
               reordered
                 .map((item, index) => ({ ...item, position: index }))
-                .concat(done),
+                .concat(settled.flatMap((section) => section.items)),
             );
             order.mutate({ projectIds: reordered.map((item) => item.id) });
           }}
@@ -53,18 +56,20 @@ export const ProcessingQueue: FC = () => {
           ))}
         </Reorder.Group>
       </Stack>
-      {done.length > 0 && (
-        <Stack sx={{ gap: 1 }}>
-          <Typography variant='h6'>{t('pages.processing.finished')}</Typography>
-          {done.map((projectItem) => (
-            <ProcessingRow
-              key={projectItem.id}
-              projectItem={projectItem}
-              draggable={false}
-            />
-          ))}
-        </Stack>
-      )}
+      {settled
+        .filter((section) => section.items.length > 0)
+        .map((section) => (
+          <Stack key={section.title} sx={{ gap: 1 }}>
+            <Typography variant='h6'>{section.title}</Typography>
+            {section.items.map((projectItem) => (
+              <ProcessingRow
+                key={projectItem.id}
+                projectItem={projectItem}
+                draggable={false}
+              />
+            ))}
+          </Stack>
+        ))}
     </Stack>
   );
 };
