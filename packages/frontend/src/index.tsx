@@ -4,6 +4,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { endpoints } from './api/index.js';
 import { queryClient } from './api/queryClient.js';
+import { readBootFailure } from './app/bootFailure.js';
 import { blockContextMenu } from './app/contextMenu.js';
 import { App } from './app/index.js';
 import { trackKeyboardInset } from './app/keyboardInset.js';
@@ -33,13 +34,21 @@ const runApp = async () => {
     'Splash screen not found',
   );
   await initI18next();
-  await engine.boot();
-  await queryClient.query(endpoints.project.list()).catch(noop);
-  holdScreenWhileWorking(queryClient);
+  const bootFailure = await engine
+    .boot()
+    .then(noop)
+    .catch(async (error: unknown) => {
+      console.error('Musetric did not start', error);
+      return readBootFailure();
+    });
+  if (!bootFailure) {
+    await queryClient.query(endpoints.project.list()).catch(noop);
+    holdScreenWhileWorking(queryClient);
+  }
 
   createRoot(rootElement).render(
     <StrictMode>
-      <App />
+      <App bootFailure={bootFailure} />
     </StrictMode>,
   );
   splashScreen.remove();
