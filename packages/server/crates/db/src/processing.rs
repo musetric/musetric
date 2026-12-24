@@ -8,7 +8,7 @@ use crate::audio::MasterType;
 pub enum ProcessingStep {
     Separation,
     Transcription,
-    VoiceRange,
+    LeadPitch,
     Rhythm,
     Key,
     Chords,
@@ -17,7 +17,7 @@ pub enum ProcessingStep {
 pub const PROCESSING_STEPS: [ProcessingStep; 6] = [
     ProcessingStep::Separation,
     ProcessingStep::Transcription,
-    ProcessingStep::VoiceRange,
+    ProcessingStep::LeadPitch,
     ProcessingStep::Rhythm,
     ProcessingStep::Key,
     ProcessingStep::Chords,
@@ -29,7 +29,7 @@ impl ProcessingStep {
         match value {
             "separation" => Some(Self::Separation),
             "transcription" => Some(Self::Transcription),
-            "voiceRange" => Some(Self::VoiceRange),
+            "leadPitch" => Some(Self::LeadPitch),
             "rhythm" => Some(Self::Rhythm),
             "key" => Some(Self::Key),
             "chords" => Some(Self::Chords),
@@ -42,7 +42,7 @@ impl ProcessingStep {
         match self {
             Self::Separation => "separation",
             Self::Transcription => "transcription",
-            Self::VoiceRange => "voiceRange",
+            Self::LeadPitch => "leadPitch",
             Self::Rhythm => "rhythm",
             Self::Key => "key",
             Self::Chords => "chords",
@@ -53,7 +53,7 @@ impl ProcessingStep {
     pub fn source(self) -> MasterType {
         match self {
             Self::Separation => MasterType::Source,
-            Self::Transcription | Self::VoiceRange => MasterType::Lead,
+            Self::Transcription | Self::LeadPitch => MasterType::Lead,
             Self::Rhythm | Self::Key | Self::Chords => MasterType::Instrumental,
         }
     }

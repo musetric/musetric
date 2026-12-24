@@ -1,7 +1,7 @@
 # @musetric/spectrogram
 
 The frequency spectrogram and the pitch line on WebGPU. The engine draws them
-in its spectrogram worker, and the voice range step of `@musetric/ai` runs the
+in its spectrogram worker, and the lead pitch step of `@musetric/ai` runs the
 same pitch tracker through `trackPitch`. A tracker that is used again and again,
 as for the recording, is kept: `createPitchTracker`, since building its
 pipelines holds the picture for up to 0.1 s on a phone. `toPitchLine` turns what

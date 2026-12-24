@@ -1,6 +1,6 @@
 import { type PitchTrack } from '@musetric/spectrogram';
 import { describe, expect, it } from 'vitest';
-import { measureVoiceRange } from '../voiceRange.js';
+import { measureLeadPitch } from '../leadPitch.js';
 
 const sampleRate = 48_000;
 const hop = 240;
@@ -13,7 +13,7 @@ const trackOf = (values: number[]): PitchTrack => ({
 });
 
 const measure = (values: number[]) =>
-  measureVoiceRange({
+  measureLeadPitch({
     samples: new Float32Array(values.length * hop),
     sampleRate,
     track: trackOf(values),
