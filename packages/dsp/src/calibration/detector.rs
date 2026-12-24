@@ -1,11 +1,9 @@
-use std::f64::consts::PI;
-
 use super::{
     analysis::{Peak, Verdict, verdict},
     frames::{to_f64, to_index, to_sample},
     schedule::{CLICK_COUNT, CLICK_FREQUENCY, longest_window},
 };
-use crate::render::js_round;
+use crate::{band_pass::BandPass, render::js_round};
 
 const ONSET_RATIO: f64 = 0.5;
 const BAND_QUALITY: f64 = 3.0;
@@ -34,42 +32,6 @@ pub enum Event {
     },
     Done,
     Failed,
-}
-
-struct BandPass {
-    b0: f64,
-    a1: f64,
-    a2: f64,
-    x1: f64,
-    x2: f64,
-    y1: f64,
-    y2: f64,
-}
-
-impl BandPass {
-    fn new(frequency: f64, sample_rate: f64) -> Self {
-        let w0 = (2.0 * PI * frequency) / sample_rate;
-        let alpha = libm::sin(w0) / (2.0 * BAND_QUALITY);
-        let a0 = 1.0 + alpha;
-        Self {
-            b0: alpha / a0,
-            a1: (-2.0 * libm::cos(w0)) / a0,
-            a2: (1.0 - alpha) / a0,
-            x1: 0.0,
-            x2: 0.0,
-            y1: 0.0,
-            y2: 0.0,
-        }
-    }
-
-    fn filter(&mut self, x: f64) -> f64 {
-        let y = self.b0 * (x - self.x2) - self.a1 * self.y1 - self.a2 * self.y2;
-        self.x2 = self.x1;
-        self.x1 = x;
-        self.y2 = self.y1;
-        self.y1 = y;
-        y
-    }
 }
 
 struct Quiet {
@@ -227,7 +189,7 @@ impl Detector {
             click_frames: [0.0; CLICK_COUNT],
             end_frame: 0.0,
             windows: (0..CLICK_COUNT).map(|_| Window::new(capacity)).collect(),
-            band_pass: BandPass::new(CLICK_FREQUENCY, sample_rate),
+            band_pass: BandPass::new(CLICK_FREQUENCY, BAND_QUALITY, sample_rate),
             quiet: Quiet::new(sample_rate),
             level_period: js_round(LEVEL_PERIOD_SECONDS * sample_rate),
             fade_limit: js_round(FADE_LIMIT_SECONDS * sample_rate),
@@ -249,7 +211,7 @@ impl Detector {
             let search_end = click_frames.get(index + 1).copied().unwrap_or(end_frame);
             window.reset(click_frame, to_index((search_end - click_frame).max(0.0)));
         }
-        self.band_pass = BandPass::new(CLICK_FREQUENCY, self.sample_rate);
+        self.band_pass = BandPass::new(CLICK_FREQUENCY, BAND_QUALITY, self.sample_rate);
         self.quiet = Quiet::new(self.sample_rate);
         self.click_index = 0;
         self.closed_count = 0;

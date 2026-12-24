@@ -321,8 +321,8 @@ fn plan_takes(state: &RouteState, sounding: &Sounding) -> Result<Vec<MixdownTake
             Ok(MixdownTake {
                 from: blob_path(&state.storage.blobs_path, &piece.blob_id),
                 sample_rate,
-                song_start_frame: usize::try_from(piece.song_start_frame)
-                    .map_err(Failure::failed)?,
+                song_start_frame: piece.song_start_frame,
+                moved_frames: piece.take.moved_frames,
                 tempo: piece.take.tempo,
                 transpose: i32::try_from(piece.take.transpose).map_err(Failure::failed)?,
                 octave: i32::try_from(piece.take.octave).map_err(Failure::failed)?,

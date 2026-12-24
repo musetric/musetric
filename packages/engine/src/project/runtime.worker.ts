@@ -377,5 +377,24 @@ export const createProjectWorkerRuntime = (
         .change({ projectId, recordingId, takeId }, change)
         .then(answer);
     },
+    layTake: audio.layTake,
+    putTakeBack: () => {
+      audio.layTake(undefined);
+    },
+    readTakePiece: (message) => {
+      const { readId, takeId } = message;
+      const { signal } = lifetime;
+      void audio
+        .readTakePiece(takeId)
+        .catch((error: unknown) => {
+          if (!signal.aborted) {
+            console.error('Failed to read a piece of a take', error);
+          }
+          return undefined;
+        })
+        .then((piece) => {
+          port.methods.takePieceRead({ readId, piece });
+        });
+    },
   });
 };

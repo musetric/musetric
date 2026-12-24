@@ -13,6 +13,7 @@ import { MicrophonePreparingNotice } from './recording/MicrophonePreparingNotice
 import { SpeakerTakeNotice } from './recording/SpeakerTakeNotice.js';
 import { TakeBackgroundNotice } from './recording/TakeBackgroundNotice.js';
 import { TakeLostNotice } from './recording/TakeLostNotice.js';
+import { TakeMovedNotice } from './recording/TakeMovedNotice.js';
 import { TakeRefusedNotice } from './recording/TakeRefusedNotice.js';
 import { UnsavedTakes } from './recording/UnsavedTakes.js';
 import { useProjectStore } from './store.js';
@@ -39,6 +40,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
   const calibrationOutputChange = useProjectStore(
     (state) => state.calibrationOutputChange,
   );
+  const movedTake = useProjectStore((state) => state.movedTake);
   const placeOpened = useProjectStore(
     (state) => state.openedPlace !== undefined,
   );
@@ -69,6 +71,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
         {takeEndedInBackground && <TakeBackgroundNotice />}
         <UnsavedTakes />
         {takeLost && <TakeLostNotice />}
+        {movedTake && <TakeMovedNotice moved={movedTake} />}
         <AfterTakeNotice project={project} />
         {calibrationOutputChange && (
           <CalibrationOutputChangeNotice change={calibrationOutputChange} />

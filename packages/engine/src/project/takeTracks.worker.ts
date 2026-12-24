@@ -16,6 +16,13 @@ export type TakeSource = Omit<
   read: (index: number, signal: AbortSignal) => Promise<TrackPage>;
 };
 
+const toWords = (source: TakeSource) =>
+  trackWords(source, {
+    take: true,
+    songStartFrame: source.songStartFrame,
+    tempo: source.tempo,
+  });
+
 type Take = {
   source: TakeSource;
   state: TrackReads;
@@ -25,11 +32,7 @@ const openTake = (source: TakeSource, track: number): Take => ({
   source,
   state: {
     ...createTrackReads(track, source, source.read),
-    words: trackWords(source, {
-      take: true,
-      songStartFrame: source.songStartFrame,
-      tempo: source.tempo,
-    }),
+    words: toWords(source),
   },
 });
 
@@ -64,8 +67,17 @@ export const createTakeTracks = (options: TakeTracksOptions): TakeTracks => {
     return sources.map((source) => {
       const found = known.get(source.key);
       if (found) {
-        const { octave, gainDb, correctionDb } = source;
-        found.source = { ...found.source, octave, gainDb, correctionDb };
+        const { songStartFrame, movedFrames, octave, gainDb, correctionDb } =
+          source;
+        found.source = {
+          ...found.source,
+          songStartFrame,
+          movedFrames,
+          octave,
+          gainDb,
+          correctionDb,
+        };
+        found.state.words = toWords(found.source);
         return found;
       }
       let track = stemTypes.length;
@@ -98,6 +110,7 @@ export const createTakeTracks = (options: TakeTracksOptions): TakeTracks => {
         frameCount: take.source.frameCount,
         pageStarts: take.source.pageStarts,
         songStartFrame: take.source.songStartFrame,
+        movedFrames: take.source.movedFrames,
         tempo: take.source.tempo,
         transpose: take.source.transpose,
         octave: take.source.octave,

@@ -135,6 +135,7 @@ export type PlayerTakeTrack = PlayerStemLayout & {
   track: number;
   key: string;
   songStartFrame: number;
+  movedFrames: number;
   tempo: number;
   transpose: number;
   octave: number;

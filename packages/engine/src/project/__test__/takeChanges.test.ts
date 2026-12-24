@@ -11,7 +11,7 @@ import { createStoredTakes } from '../takeChange.worker.js';
 const rate = 48000;
 
 const host = vi.hoisted(() => ({
-  take: { octave: 0, gainDb: 0 },
+  take: { octave: 0, gainDb: 0, movedFrames: 0 },
   list: vi.fn(),
 }));
 
@@ -91,11 +91,13 @@ const holdRequests = () => {
   return { requests, next };
 };
 
+type ShownTake = TakeChange & { songStartFrame?: number };
+
 const openTake = async () => {
   const spectrogram = new MessageChannel();
-  let shown: TakeChange | undefined = undefined;
+  let shown: ShownTake | undefined = undefined;
   spectrogram.port2.onmessage = (
-    event: MessageEvent<{ payload?: { takes?: TakeChange[] } }>,
+    event: MessageEvent<{ payload?: { takes?: ShownTake[] } }>,
   ) => {
     shown = event.data.payload?.takes?.[0] ?? shown;
   };
@@ -118,7 +120,7 @@ const openTake = async () => {
     audio,
     change: async (change: TakeChange) =>
       takes.change({ projectId: 1, recordingId: 2, takeId: 'take' }, change),
-    shows: async (values: TakeChange) =>
+    shows: async (values: ShownTake) =>
       vi.waitFor(() => {
         expect(shown).toMatchObject(values);
       }),
@@ -131,7 +133,7 @@ beforeEach(() => {
       createRequire(import.meta.url).resolve('@musetric/dsp/stretch.wasm'),
     ),
   });
-  host.take = { octave: 0, gainDb: 0 };
+  host.take = { octave: 0, gainDb: 0, movedFrames: 0 };
   host.list.mockImplementation(listTake);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
@@ -175,6 +177,32 @@ it('keeps what a later change has set when an earlier one is refused', async () 
   await take.shows({ octave: 0 });
 });
 
+it('shows a moved take where it lies now, and back when the host refuses', async () => {
+  const { next } = holdRequests();
+  const take = await openTake();
+  const move = take.change({ movedFrames: -480 });
+  await take.shows({ songStartFrame: -480 });
+
+  (await next(1)).refuse(409);
+  expect(await move).toEqual({ status: 'failed' });
+  await take.shows({ songStartFrame: 0 });
+});
+
+it('lays a take elsewhere only until it is put back, and tells the host nothing', async () => {
+  const { next, requests } = holdRequests();
+  const take = await openTake();
+  const move = take.change({ movedFrames: -480 });
+  (await next(1)).accept();
+  await move;
+
+  take.audio.layTake({ takeId: 'take', movedFrames: 960 });
+  await take.shows({ songStartFrame: 960 });
+  take.audio.layTake(undefined);
+  await take.shows({ songStartFrame: -480 });
+
+  expect(requests).toHaveLength(1);
+});
+
 it('lays a change over a list that was asked for before the host had it', async () => {
   const { next } = holdRequests();
   const take = await openTake();
@@ -198,7 +226,7 @@ it('lays a change over a list that was asked for before the host had it', async 
   asked.resolve(undefined);
   await take.shows({ octave: 1, gainDb: 6 });
 
-  host.take = { octave: -1, gainDb: 3 };
+  host.take = { octave: -1, gainDb: 3, movedFrames: 0 };
   take.audio.reloadRecording();
   await take.shows({ octave: -1, gainDb: 3 });
 });

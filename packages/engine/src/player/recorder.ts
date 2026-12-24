@@ -5,6 +5,7 @@ import {
 } from '../audioSession/engineAudioSession.js';
 import { applyInputLatencyEstimate } from '../calibration/estimate.js';
 import { whenOutputChosen } from '../calibration/outputChosen.js';
+import { watchSungTake } from '../calibration/sungTake.js';
 import { type Store } from '../common/store.js';
 import { type EngineProject } from '../project/index.js';
 import {
@@ -240,6 +241,7 @@ export const createEngineRecorder = (
 
       preparation.watchLevel();
       const state = store.get();
+      const keepSung = watchSungTake(store, options.sampleRate, session);
       const connected = input.connect(
         microphone,
         writtenGainOf(state.voiceLevel.gainDb),
@@ -249,7 +251,7 @@ export const createEngineRecorder = (
       if (isStopRequested(session)) {
         return;
       }
-      session.finishTake = await input.startTake(
+      const finish = await input.startTake(
         {
           takeId: session.takeId,
           projectId: session.projectId,
@@ -268,6 +270,7 @@ export const createEngineRecorder = (
         },
         { project: getProject(), playback: getEnginePlayback(), microphone },
       );
+      session.finishTake = keepSung(finish);
       session.started = true;
       if (isStopRequested(session)) {
         await finishTake(session);

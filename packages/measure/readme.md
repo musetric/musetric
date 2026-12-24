@@ -136,11 +136,12 @@ loop's edges in them, while the loop and its view stand. The
 drag of the cursor line gives the time the spectrogram shows, by which the
 drags of the picture and the zooms are judged. After a flick, a tap on Stop
 or Play, or Space, 150 ms into the glide is judged by what the audio thread
-sends to the output, and its glide by the flick with no press, both scaled by
-how far the view moved in the first 100 ms after the release; the song stands
-stopped before the flick that Play follows. The gestures over words need a
-project with lyrics near `--start`. The page is loaded anew at the end, which
-puts its views back.
+sends to the output, and its glide by the flick with no press, each step as a
+share of the glide's whole way; the song stands stopped before the flick that
+Play follows. A flick that takes over 100 ms longer than it should is a slow
+drag and is played again, up to 5 times. The gestures over words need a project
+with lyrics near `--start`. The page is loaded anew at the end, which puts its
+views back.
 
 `measure:presses` calls the player as the buttons do, since no finger is as
 fast. What a take must hold is taken from the cursor at each press, and a

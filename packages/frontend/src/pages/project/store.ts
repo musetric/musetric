@@ -10,7 +10,14 @@ import { type PlacesChange } from './places/comparePlaces.js';
 
 export type DetailsView = 'text' | 'tracks';
 
-export type CalibrationPrompt = 'record' | 'recordTry' | 'settings';
+export type CalibrationPrompt = 'record' | 'recordTry' | 'settings' | 'take';
+
+export type MovedTake = {
+  projectId: number;
+  takeId: string;
+  laterSeconds: number;
+  movedFrames: number;
+};
 
 export type CalibrationOutputChange = Extract<
   CalibrationErrorCode,
@@ -62,6 +69,7 @@ export type ProjectState = {
   placesChange?: PlacesChange;
   takeEndedInBackground: boolean;
   takeWaiting: boolean;
+  movedTake?: MovedTake;
 };
 
 const initialState: ProjectState = {
@@ -119,6 +127,7 @@ export type ProjectActions = {
   setPlacesChange: (value: PlacesChange | undefined) => void;
   setTakeEndedInBackground: (value: boolean) => void;
   setTakeWaiting: (value: boolean) => void;
+  setMovedTake: (value: MovedTake | undefined) => void;
 };
 
 type State = ProjectState & ProjectActions;
@@ -184,5 +193,6 @@ export const useProjectStore = create<State>()(
     setTakeEndedInBackground: (takeEndedInBackground) =>
       set({ takeEndedInBackground }),
     setTakeWaiting: (takeWaiting) => set({ takeWaiting }),
+    setMovedTake: (movedTake) => set({ movedTake }),
   })),
 );

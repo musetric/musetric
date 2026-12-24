@@ -89,6 +89,7 @@ mod tests {
             gain_db: 0.0,
             correction_db: 0.0,
             take: 0,
+            moved: 0.0,
             track: TAKE,
             frame_count: SONG_FRAMES,
         };

@@ -1664,6 +1664,7 @@ mod tests {
             id: "kept".to_owned(),
             format: song_format(true),
             start_frame: 48_000,
+            moved_frames: 0,
             samples: microphone(&song, &voice),
             played: song.concat(),
         };

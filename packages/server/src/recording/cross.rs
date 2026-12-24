@@ -265,6 +265,7 @@ mod tests {
                 octave: 0,
                 gain_db,
                 correction_db: 0.0,
+                moved_frames: 0,
                 song_reaches_microphone: false,
             },
             blob_id: blob_id.to_owned(),

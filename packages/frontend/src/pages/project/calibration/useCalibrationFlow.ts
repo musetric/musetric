@@ -9,6 +9,7 @@ import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { type CalibrationPrompt, useProjectStore } from '../store.js';
 import { type CalibrationAction } from './CalibrationFrame.js';
 import { startTake } from './takeActions.js';
+import { type SungTakeState, useSungTake } from './useSungTake.js';
 
 export type CalibrationFailure =
   'noisy' | 'quiet' | 'unsteady' | 'silent' | 'failed';
@@ -47,6 +48,7 @@ const getPhase = (
 
 export type CalibrationFlow = {
   phase: CalibrationPhase;
+  sungTake?: SungTakeState;
   primary: CalibrationAction;
   secondary: CalibrationAction;
   toggleByHand: () => void;
@@ -66,8 +68,7 @@ export const useCalibrationFlow = (
     (state) => state.setCalibrationOutputChange,
   );
   const phase = getPhase(calibrating, result, error);
-  const take = prompt === 'settings' ? undefined : prompt;
-
+  const take = prompt === 'settings' || prompt === 'take' ? undefined : prompt;
   const shownRef = useRef(false);
   const isShown = () => shownRef.current;
   useEffect(() => {
@@ -76,6 +77,13 @@ export const useCalibrationFlow = (
       shownRef.current = false;
     };
   }, []);
+
+  const sung = useSungTake(projectId, () => {
+    if (isShown()) {
+      onClose();
+    }
+  });
+  const shownTake = prompt === 'take' && phase === 'done' ? sung : undefined;
 
   const measure = () => {
     setResult('asked');
@@ -146,13 +154,25 @@ export const useCalibrationFlow = (
       primary: { label: t('pages.project.calibration.listening.button') },
       secondary: { label: byHand.label },
     },
-    done: {
-      primary: { label: finishLabel, onClick: finish },
-      secondary: {
-        label: t('pages.project.calibration.again'),
-        onClick: measure,
-      },
-    },
+    done:
+      shownTake && shownTake.state !== 'same'
+        ? {
+            primary: {
+              label: t('pages.project.calibration.take.move'),
+              onClick: shownTake.moving ? undefined : shownTake.move,
+            },
+            secondary: {
+              label: t('pages.project.calibration.take.leave'),
+              onClick: shownTake.moving ? undefined : finish,
+            },
+          }
+        : {
+            primary: { label: finishLabel, onClick: finish },
+            secondary: {
+              label: t('pages.project.calibration.again'),
+              onClick: measure,
+            },
+          },
     byHand: {
       primary: { label: finishLabel, onClick: finishByHand },
       secondary: {
@@ -167,5 +187,10 @@ export const useCalibrationFlow = (
     failed: { primary: retry, secondary: byHand },
   };
 
-  return { phase, ...actions[phase], toggleByHand };
+  return {
+    phase,
+    sungTake: shownTake?.state,
+    ...actions[phase],
+    toggleByHand,
+  };
 };

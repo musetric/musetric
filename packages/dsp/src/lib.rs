@@ -1,4 +1,5 @@
 pub mod aac;
+pub mod band_pass;
 pub mod calibration;
 pub mod cancel;
 pub mod capture;
@@ -28,6 +29,7 @@ pub mod resample;
 pub mod reverb;
 pub mod seam;
 pub mod stretch;
+pub mod take_shift;
 pub mod voice_level;
 pub mod wav;
 #[cfg(target_arch = "wasm32")]

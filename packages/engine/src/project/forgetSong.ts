@@ -5,6 +5,7 @@ export const forgetSong = (state: EngineStoreState): void => {
   state.statuses.realtime = 'pending';
   state.takeRefusal = undefined;
   state.takeLostSeconds = 0;
+  state.sungTake = undefined;
   state.frameCount = undefined;
   state.duration = 0;
   state.recordings = [];

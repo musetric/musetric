@@ -12,11 +12,12 @@ export type LevelAt = (seconds: number) => number;
 export type WavesPlace = {
   start: number;
   second: number;
+  end?: number;
 };
 
 export const getBarsPath = (levelAt: LevelAt, place: WavesPlace): string => {
-  const { start, second } = place;
-  const count = Math.floor((wavesSize - start) / barStep);
+  const { start, second, end = wavesSize } = place;
+  const count = Math.floor((end - start) / barStep);
   return Array.from({ length: count }, (_, index) => {
     const height = levelAt((index * barStep) / second) * tallest;
     const x = start + index * barStep;
