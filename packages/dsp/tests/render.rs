@@ -342,6 +342,43 @@ mod tests {
         }
     }
 
+    fn play_a_take_raised_halfway(target: Target, take: Vec<f32>) -> Vec<f32> {
+        let mut piece = sung(0.0, &take, 1.0, 0);
+        let mut renderer = loaded_renderer(vec![take]);
+        renderer.set_tempo(target.tempo);
+        renderer.set_transpose(target.transpose);
+        let (mut heard, mut output) = (Vec::new(), vec![0.0; CHANNELS * QUANTUM]);
+        let step = target.tempo * song_frame_of(i64::try_from(QUANTUM).unwrap());
+        for index in 0..200 {
+            if index % 100 == 0 {
+                piece.gain_db = f64::from(index / 100) * 6.0;
+                renderer.set_takes(vec![piece]).unwrap();
+            }
+            let quantum = Quantum {
+                frame: 0,
+                take_frame: Some(step * f64::from(index)),
+            };
+            renderer.render_parts(Parts::TAKES, quantum, &mut output);
+            heard.extend_from_slice(&output[..QUANTUM]);
+        }
+        heard
+    }
+
+    #[test]
+    fn glides_to_the_new_gain_of_a_take_that_sounds() {
+        for target in [Target::ORIGINAL, SLOW_AND_HIGH] {
+            let heard = play_a_take_raised_halfway(target, tone(48_000));
+            let sharpest = bend(&heard[40 * QUANTUM..]);
+            assert!(sharpest < 0.01, "{target:?}: {sharpest}");
+            let peak = |from: usize| {
+                let sounding = heard[from * QUANTUM..(from + 20) * QUANTUM].iter();
+                sounding.fold(0.0_f32, |most, sample| most.max(sample.abs()))
+            };
+            let raised = peak(180) / peak(60);
+            assert!((raised - 1.995).abs() < 0.05, "{target:?}: {raised}");
+        }
+    }
+
     fn scene_takes() -> Vec<Vec<f32>> {
         vec![noise(40_000, 11), noise(20_000, 12)]
     }

@@ -16,6 +16,11 @@ import {
   createRecordingStream,
   type RecordingStream,
 } from './recordingStream.worker.js';
+import {
+  type TakeChange,
+  type TakeChangeOutcome,
+  valuesOf,
+} from './takeChange.cross.js';
 import { type HeldTake } from './takePages.worker.js';
 import { measureTryWave } from './tryWave.worker.js';
 
@@ -59,6 +64,7 @@ export type LoopTries = {
   endDraft: (end: LoopTryDraftEnd) => void;
   settle: (keep: boolean) => SettledLoopTry | undefined;
   select: (tryId: string | undefined) => void;
+  change: (tryId: string, change: TakeChange) => TakeChangeOutcome | undefined;
   remove: (tryId: string) => void;
   discard: () => void;
   insert: (target: LoopTryTarget) => Promise<boolean>;
@@ -182,6 +188,19 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
       if (draft) {
         show(draft);
       }
+    },
+    change: (tryId, change) => {
+      const draft = kept.get(tryId);
+      if (!draft) {
+        return undefined;
+      }
+      const before = valuesOf(draft);
+      const changed = { ...draft, ...change };
+      kept.set(tryId, changed);
+      if (tryId === liveTryId) {
+        show(changed);
+      }
+      return { status: 'changed', before };
     },
     remove: (tryId) => {
       if (tryId === liveTryId) {

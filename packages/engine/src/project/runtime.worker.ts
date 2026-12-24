@@ -22,6 +22,7 @@ import {
   type RecordingStream,
 } from './recordingStream.worker.js';
 import { createProjectRooms, type ProjectRoom } from './rooms.worker.js';
+import { changeStoredTake } from './takeChange.worker.js';
 import { type RecordingPlace } from './takeSources.worker.js';
 
 const measure = import.meta.env.frontendMeasure === 'true';
@@ -323,6 +324,20 @@ export const createProjectWorkerRuntime = (
           frameCount: message.frameCount,
         }));
       port.methods.loopTryInserted({ inserted });
+    },
+    changeTake: async (message) => {
+      const { changeId, projectId, takeId, change } = message;
+      const recordingId = recordingList.getActiveId();
+      const outcome =
+        loopTries.change(takeId, change) ??
+        (recordingId === undefined
+          ? { status: 'missing' }
+          : await changeStoredTake(
+              audio,
+              { projectId, recordingId, takeId },
+              change,
+            ));
+      port.methods.takeChanged({ changeId, outcome });
     },
   });
 };

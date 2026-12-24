@@ -258,6 +258,13 @@ struct Lane {
     stretcher: TimePitch,
     previous: Option<Played>,
     current: Option<Played>,
+    read: Option<Read>,
+}
+
+#[derive(Clone, Copy)]
+struct Read {
+    source: Source,
+    gain: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -335,13 +342,30 @@ impl LaidPieces {
             .then(|| self.piece_of(segment - 1).source())
     }
 
-    fn read_piece(&self, mixer: &PageMixer, (segment, first): (usize, i64), samples: &mut [f32]) {
-        let link = &self.links[segment];
-        mixer.read_track(self.piece_of(segment).track, first - link.shift, samples);
-        amplify(samples, link.gain);
+    fn read_piece(
+        &self,
+        mixer: &PageMixer,
+        (segment, first, last): (usize, i64, Option<Read>),
+        samples: &mut [f32],
+    ) -> Read {
+        let Link { shift, gain, .. } = self.links[segment];
+        let piece = self.piece_of(segment);
+        let source = piece.source();
+        mixer.read_track(piece.track, first - shift, samples);
+        let from = last
+            .filter(|read| read.source == source)
+            .map_or(gain, |read| read.gain);
+        glide(samples, from, gain);
+        Read { source, gain }
     }
 
-    fn read(&self, mixer: &PageMixer, (near, first): (usize, i64), samples: &mut [f32]) {
+    fn read(
+        &self,
+        mixer: &PageMixer,
+        (near, first, last): (usize, i64, Option<Read>),
+        samples: &mut [f32],
+    ) -> Option<Read> {
+        let mut read = last;
         let mut segment = near;
         while self.goes_on(segment) && first < self.links[segment].first {
             segment -= 1;
@@ -357,11 +381,14 @@ impl LaidPieces {
                 left.len()
             };
             let (block, rest) = left.split_at_mut(count);
-            self.read_piece(mixer, (segment, frame), block);
+            if count > 0 {
+                read = Some(self.read_piece(mixer, (segment, frame, read), block));
+            }
             frame += i64::try_from(count).unwrap_or(0);
             left = rest;
             segment += 1;
         }
+        read
     }
 }
 
@@ -370,6 +397,7 @@ pub struct Takes {
     lanes: [Lane; LANES],
     raw_previous: Option<Played>,
     raw_current: Option<Played>,
+    raw_read: Option<Read>,
     lead: usize,
     interval: usize,
     scratch: Vec<f32>,
@@ -409,6 +437,23 @@ const fn to_index(offset: f64) -> usize {
     offset as usize
 }
 
+fn glide(samples: &mut [f32], from: f32, to: f32) {
+    amplify(samples, to);
+    if from.to_bits() == to.to_bits() {
+        return;
+    }
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a quantum is far below the f32 mantissa"
+    )]
+    let step = 1.0 / samples.len() as f32;
+    let mut left = 1.0;
+    for sample in samples {
+        *sample *= (from / to - 1.0).mul_add(left, 1.0);
+        left -= step;
+    }
+}
+
 type Put = fn(&mut [f32], &[f32], f32);
 
 fn add_gained_into(channel: &mut [f32], take: &[f32], volume: f32) {
@@ -433,6 +478,7 @@ impl Takes {
                 stretcher,
                 previous: None,
                 current: None,
+                read: None,
             }
         };
         let stream = StretchStream::new(1, sample_rate);
@@ -441,6 +487,7 @@ impl Takes {
             lanes: [lane(), lane()],
             raw_previous: None,
             raw_current: None,
+            raw_read: None,
             lead: stream.output_latency(),
             interval: stream.interval(),
             scratch: Vec::with_capacity(QUANTUM),
@@ -644,6 +691,7 @@ impl Takes {
         let silent = (part.segment.start - part.song_frame) / target.tempo;
         let lane = &mut self.lanes[chosen];
         lane.current = Some(part.played(position, target.tempo));
+        let mut read = lane.read.filter(|_| continued);
         if !continued {
             match self.raw_previous.filter(|last| part.follows(last)) {
                 Some(last) => lane.stretcher.reset_after_copy(last.raw_end),
@@ -658,21 +706,24 @@ impl Takes {
         let laid = &self.laid;
         lane.stretcher
             .process(block, position, &mut |fill: Block<'_>| {
-                laid.read(
+                read = laid.read(
                     mixer,
-                    (part.index, position + fill.offset),
+                    (part.index, position + fill.offset, read),
                     &mut fill.samples[..fill.count],
                 );
             });
+        lane.read = read;
     }
 
     fn render_raw(&mut self, mixer: &PageMixer, block: &mut [f32], (part, target): (Part, Target)) {
-        let position = match self.raw_current.or(self.raw_previous) {
-            Some(last) if part.continues(Some(last)) => last.raw_end,
-            _ => self.laid.frame_at(&part),
-        };
+        let going = self
+            .raw_current
+            .or(self.raw_previous)
+            .filter(|last| part.continues(Some(*last)));
+        let position = going.map_or_else(|| self.laid.frame_at(&part), |last| last.raw_end);
         self.raw_current = Some(part.played(position, target.tempo));
-        self.laid.read(mixer, (part.index, position), block);
+        let last = self.raw_read.filter(|_| going.is_some());
+        self.raw_read = self.laid.read(mixer, (part.index, position, last), block);
     }
 
     fn render(&mut self, mixer: &PageMixer, output: &mut [f32], mix: TakeMix) -> bool {

@@ -25,6 +25,7 @@ import {
   type TakeRefusal,
 } from './protocol.cross.js';
 import { createRealtimeLoss } from './realtimeLoss.js';
+import { type TakeChange, type TakeChangeOutcome } from './takeChange.cross.js';
 
 type Unmount = () => void;
 
@@ -63,6 +64,11 @@ export type EngineProject = {
   deleteLoopTry: (tryId: string) => void;
   discardLoopTries: () => void;
   insertLoopTry: (projectId: number, tryId: string) => Promise<boolean>;
+  changeTake: (
+    projectId: number,
+    takeId: string,
+    change: TakeChange,
+  ) => Promise<TakeChangeOutcome>;
 };
 
 export type CreateEngineProjectOptions = {
@@ -109,6 +115,8 @@ export const createEngineProject = (
   let loopTrySettlePromise:
     ControlledPromise<SettledLoopTry | undefined> | undefined = undefined;
   let loopTryInsertPromise: ControlledPromise<boolean> | undefined = undefined;
+  const takeChanges = new Map<number, ControlledPromise<TakeChangeOutcome>>();
+  let lastChangeId = 0;
   const runtimeSampleRate = options.sampleRate;
   const realtimeLoss = createRealtimeLoss({
     store,
@@ -230,6 +238,10 @@ export const createEngineProject = (
     loopTryInserted: (message) => {
       loopTryInsertPromise?.resolve(message.inserted);
       loopTryInsertPromise = undefined;
+    },
+    takeChanged: (message) => {
+      takeChanges.get(message.changeId)?.resolve(message.outcome);
+      takeChanges.delete(message.changeId);
     },
   });
 
@@ -379,6 +391,14 @@ export const createEngineProject = (
         frameCount: store.get().frameCount ?? 0,
       });
       return await promise;
+    },
+    changeTake: async (projectId, takeId, change) => {
+      lastChangeId += 1;
+      const changeId = lastChangeId;
+      const outcome = createControlledPromise<TakeChangeOutcome>();
+      takeChanges.set(changeId, outcome);
+      port.methods.changeTake({ changeId, projectId, takeId, change });
+      return await outcome.promise;
     },
   };
 };

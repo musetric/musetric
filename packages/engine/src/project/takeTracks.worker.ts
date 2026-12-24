@@ -60,6 +60,8 @@ export const createTakeTracks = (options: TakeTracksOptions): TakeTracks => {
     return sources.map((source) => {
       const found = known.get(source.key);
       if (found) {
+        const { octave, gainDb } = source;
+        found.source = { ...found.source, octave, gainDb };
         return found;
       }
       let track = stemTypes.length;
