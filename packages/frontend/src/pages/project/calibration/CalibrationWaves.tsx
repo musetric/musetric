@@ -9,6 +9,7 @@ import { calibrationSuccessSeconds } from './successMotion.js';
 import {
   getBarsPath,
   getDistancePath,
+  getHeardLevel,
   getPlayedLevel,
   type LevelAt,
   playedColor,
@@ -58,6 +59,9 @@ const ripen = keyframes`
 `;
 
 const createHeardLevel = (levels: number[]): LevelAt => {
+  if (levels.length === 0) {
+    return getHeardLevel;
+  }
   const loudest = Math.max(0, ...levels);
   const onset = levels.findIndex((level) => level >= loudest / 2);
   return (seconds) => levels[onset + Math.round(seconds / levelSeconds)] ?? 0;

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { delayStandMs } from '../delayDoubt.js';
 import { type StoredLatency } from '../storage.js';
 import { calibrated, createStage } from './correction.fixtures.js';
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -49,6 +51,7 @@ describe('a calibration taken once more', () => {
   });
 
   it('is found confirmed when its devices come back', () => {
+    vi.useFakeTimers();
     const stage = createStage('timestamp', [
       { ...calibrated(1000, 5000), confirmed: true },
     ]);
@@ -57,6 +60,7 @@ describe('a calibration taken once more', () => {
     expect(stage.state().latencyConfirmed).toBe(true);
 
     stage.hear(9000);
+    vi.advanceTimersByTime(delayStandMs);
     expect(stage.state().latencyConfirmed).toBe(false);
   });
 });

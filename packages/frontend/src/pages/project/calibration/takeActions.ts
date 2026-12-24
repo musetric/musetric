@@ -35,15 +35,10 @@ export const startTake = (kind: TakeKind, song: TakeSong) => {
   }
 };
 
-const waitForTake = async (): Promise<boolean> => {
-  const { store, microphoneAccess } = engine;
-  const current = store.get();
-  if (
-    current.microphoneAccess.status !== 'unasked' &&
-    !current.audioOutputChoice
-  ) {
-    return microphoneAccess.use();
-  }
+type Wait = (cancelled: Promise<void>) => Promise<boolean>;
+
+const waitUnlessCancelled = async (wait: Wait): Promise<boolean> => {
+  const { store } = engine;
   const { setTakeWaiting } = useProjectStore.getState();
   const cancelled = Promise.withResolvers<void>();
   let kept = true;
@@ -57,22 +52,41 @@ const waitForTake = async (): Promise<boolean> => {
     store.subscribe(isPlaying, cancel),
     store.subscribe((state) => state.frameCount, cancel),
   ];
-  const allowed = await Promise.race([
-    microphoneAccess.use(),
-    cancelled.promise,
-  ]);
-  if (allowed) {
-    await whenOutputChosen(store, cancelled.promise);
-  }
+  const waited = await wait(cancelled.promise);
   for (const unwatch of watches) {
     unwatch();
   }
   setTakeWaiting(false);
-  return allowed === true && kept;
+  return waited && kept;
 };
 
+const waitForTake = async (): Promise<boolean> => {
+  const { store, microphoneAccess } = engine;
+  const current = store.get();
+  if (
+    current.microphoneAccess.status !== 'unasked' &&
+    !current.audioOutputChoice
+  ) {
+    return microphoneAccess.use();
+  }
+  return waitUnlessCancelled(async (cancelled) => {
+    const allowed = await Promise.race([microphoneAccess.use(), cancelled]);
+    if (allowed) {
+      await whenOutputChosen(store, cancelled);
+    }
+    return allowed === true;
+  });
+};
+
+const waitForTiming = async (): Promise<boolean> =>
+  !getCalibrationNeeded(engine.store.get()) ||
+  waitUnlessCancelled(async (cancelled) => {
+    await Promise.race([engine.calibration.recheckDelay(), cancelled]);
+    return true;
+  });
+
 export const requestTake = async (kind: TakeKind, song: TakeSong) => {
-  if (!(await waitForTake())) {
+  if (!(await waitForTake()) || !(await waitForTiming())) {
     return;
   }
   if (getCalibrationNeeded(engine.store.get())) {
