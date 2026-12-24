@@ -72,7 +72,7 @@ struct VoiceBand {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct VoiceRange {
+struct LeadPitch {
     line: Vec<u32>,
     pitch: Option<VoicePitch>,
     bands: Vec<VoiceBand>,
@@ -108,7 +108,7 @@ pub(crate) fn check_result(
         Analysis::Key => read(result).and_then(|key| check_key(&key)),
         Analysis::Subtitle => read::<Vec<SubtitleSegment>>(result)
             .and_then(|segments| check_subtitles(&segments, duration)),
-        Analysis::LeadPitch => read(result).and_then(|range| check_voice_range(&range, duration)),
+        Analysis::LeadPitch => read(result).and_then(|pitch| check_lead_pitch(&pitch, duration)),
     };
     checked.map_err(|reason| format!("The {} result is invalid: {reason}", name(analysis)))
 }
@@ -119,7 +119,7 @@ const fn name(analysis: Analysis) -> &'static str {
         Analysis::Chords => "chords",
         Analysis::Key => "key",
         Analysis::Subtitle => "transcription",
-        Analysis::LeadPitch => "voice range",
+        Analysis::LeadPitch => "lead pitch",
     }
 }
 
@@ -219,13 +219,13 @@ fn check_key(key: &Key) -> Result<(), String> {
     Ok(())
 }
 
-fn check_voice_range(range: &VoiceRange, duration: f64) -> Result<(), String> {
-    check_pitch_line(&range.line, duration)?;
-    if let Some(pitch) = &range.pitch {
+fn check_lead_pitch(lead: &LeadPitch, duration: f64) -> Result<(), String> {
+    check_pitch_line(&lead.line, duration)?;
+    if let Some(pitch) = &lead.pitch {
         check_frequencies("pitch", pitch.min_frequency, pitch.max_frequency)?;
     }
     let mut previous_max = 0.0;
-    for band in &range.bands {
+    for band in &lead.bands {
         check_frequencies("band", band.min_frequency, band.max_frequency)?;
         if band.min_frequency >= band.max_frequency {
             return Err(format!("the band at {} Hz is empty", band.min_frequency));

@@ -36,7 +36,7 @@ pub(crate) fn create_router() -> Router<RouteState> {
             create_route(Analysis::Subtitle),
         )
         .route(
-            "/api/voice-range/project/{projectId}",
+            "/api/lead-pitch/project/{projectId}",
             create_route(Analysis::LeadPitch),
         )
 }
