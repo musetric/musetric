@@ -58,7 +58,7 @@ mod tests {
         let samples = tone(&[-20.0; 3]);
         let mut blocks = LoudnessBlocks::create(RATE).expect("the rate should be taken");
         blocks.push(&samples[..BLOCK_FRAMES * 2 - 2]);
-        assert!(blocks.measured().is_empty());
+        assert_eq!(blocks.measured(), &[] as &[f64]);
         blocks.push(&samples[BLOCK_FRAMES * 2 - 2..BLOCK_FRAMES * 5]);
         let told = blocks.measured().to_vec();
         assert_eq!(told.len(), 2);
