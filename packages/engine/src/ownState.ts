@@ -6,10 +6,8 @@ import {
 import {
   type EngineSession,
   type EngineTake,
-  type PlayerMotion,
   readTransport,
 } from '@musetric/transport';
-import { fullVoicePercent } from './monitoring/headphones.js';
 import { defaultNotesSpan, defaultSpectrumSpan } from './pitchAxis/spans.js';
 import { type RecordingPiece } from './places/phrases.es.js';
 import { type EngineRange } from './protocol.cross.js';
@@ -30,7 +28,6 @@ export type SongAside = {
 export type EngineOwnState = {
   colors: SpectrogramColors;
   session: EngineSession;
-  motion: PlayerMotion;
   take: EngineTake;
   correctedOutputLatencyFrameCount?: number;
   outputProcessed: boolean;
@@ -65,6 +62,7 @@ export const initialEngineState: EngineStoreState = {
   expandedSpectrumLane: 'none',
   notesCourse: toStillCourse(defaultNotesSpan),
   notesUsualSize: defaultNotesSpan.high - defaultNotesSpan.low,
+  notesMostSize: defaultNotesSpan.high - defaultNotesSpan.low,
   spectrumSpan: defaultSpectrumSpan,
   duration: 0,
   session: 'idle',
@@ -109,7 +107,7 @@ export const initialEngineState: EngineStoreState = {
     refused: false,
   },
   monitoring: { status: 'off' },
-  monitorPercent: fullVoicePercent,
+  monitorPercent: 0,
   monitorReverb: 0,
   sourceGainDb: 0,
   leadSpectrogramGainDb: defaultSpectrogramConfig.lanes.lead.gainDb,

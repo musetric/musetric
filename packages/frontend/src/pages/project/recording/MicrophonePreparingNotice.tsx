@@ -2,15 +2,18 @@ import { Alert } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { type AwaitedStart, getAwaitedStart } from './awaitedStart.js';
 
 export const MicrophonePreparingNotice: FC = () => {
   const { t } = useTranslation();
-  const preparing = useEngineStore(
-    (state) => state.microphonePreparing && state.transport.recording,
-  );
+  const awaited = useEngineStore(getAwaitedStart);
+  const texts: Record<AwaitedStart, string> = {
+    song: t('pages.project.take.preparing.song'),
+    recording: t('pages.project.take.preparing.recording'),
+  };
 
-  if (!preparing) {
+  if (!awaited) {
     return undefined;
   }
-  return <Alert severity='info'>{t('pages.project.take.preparing')}</Alert>;
+  return <Alert severity='info'>{texts[awaited]}</Alert>;
 };

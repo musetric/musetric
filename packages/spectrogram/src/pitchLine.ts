@@ -18,6 +18,9 @@ export const pitchReachSteps = {
   ahead: toReachSteps(settings.reachAheadFrames),
 };
 
+export const getPitchHop = (sampleRate: number): number =>
+  createPitchSettings(sampleRate).hop;
+
 export const toPitchCents = (frequency: number): number =>
   frequency > 0
     ? concertCents + octaveCents * Math.log2(frequency / concertFrequency)

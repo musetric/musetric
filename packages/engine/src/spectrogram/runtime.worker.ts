@@ -25,6 +25,7 @@ import { createRecordingSource } from './recordingSource.worker.js';
 import { type RenderListener } from './renderHook.worker.js';
 import { createRenderMetrics } from './renderMetrics.worker.js';
 import { createRetryWake } from './retryWake.worker.js';
+import { createSingerPitch } from './singerPitch.worker.js';
 import {
   createTrackPages,
   toPlainSource,
@@ -85,6 +86,7 @@ export const createSpectrogramRuntime = async (
   const viewJump = createViewJump();
   let holding = false;
   let pitchAxis: PitchAxisReader | undefined = undefined;
+  const singerPitch = createSingerPitch(sampleRate, port.methods.singerHeard);
 
   const recordingPitch = createRecordingPitch({
     createTracker: () =>
@@ -147,11 +149,8 @@ export const createSpectrogramRuntime = async (
       processor.updateConfig(view);
     }
     if (pitchAxis) {
-      const span = pitchAxis.read({
-        seconds: frameIndex / sampleRate,
-        epochMs: readEpochMs(),
-        playing,
-      });
+      const seconds = frameIndex / sampleRate;
+      const span = pitchAxis.read({ seconds, epochMs: readEpochMs(), playing });
       processor.updateConfig(toFrequencyRange(span));
     }
     const liveEnd = recording.liveEnd();
@@ -166,6 +165,10 @@ export const createSpectrogramRuntime = async (
     }
     viewJump.drawn();
     setStatus('success');
+    if (playing && samples.recording) {
+      const source = samples.recording;
+      void singerPitch.follow({ processor, source, frameIndex, liveEnd });
+    }
   };
 
   const playheadTrackProgress = () => {
@@ -217,7 +220,7 @@ export const createSpectrogramRuntime = async (
       request !== renderRequest ||
       processor.hasPendingWork() ||
       playhead.read().rate !== 0 ||
-      pitchAxis?.isGliding(readEpochMs()) === true ||
+      pitchAxis?.isMoving(readEpochMs()) === true ||
       holding
     );
   });
@@ -225,6 +228,11 @@ export const createSpectrogramRuntime = async (
   const renderPaused = () => {
     renderRequest += 1;
     fillLoop.start();
+  };
+  const renderIfPaused = () => {
+    if (!playing) {
+      renderPaused();
+    }
   };
   const retryWake = createRetryWake({
     canRender: () => mounted && !playing,
@@ -293,9 +301,7 @@ export const createSpectrogramRuntime = async (
         return;
       }
       processor.invalidateSamples([{ trackKey: 'recording', ...range }]);
-      if (!playing) {
-        renderPaused();
-      }
+      renderIfPaused();
     },
   });
 
@@ -308,7 +314,7 @@ export const createSpectrogramRuntime = async (
       awakeThread.setActive(true);
       try {
         trackProgress = message.trackProgress;
-        pitchAxis = createPitchAxisReader(message.axis);
+        pitchAxis = createPitchAxisReader(message.axis, message.opening);
         viewWindow.remember(message.config);
         viewJump.forget();
         processor.dispose();
@@ -347,9 +353,7 @@ export const createSpectrogramRuntime = async (
           message.revision,
         );
       }
-      if (!playing) {
-        renderPaused();
-      }
+      renderIfPaused();
     },
     setFrameCount: (message) => {
       frameCount = message.frameCount;
@@ -370,9 +374,7 @@ export const createSpectrogramRuntime = async (
     updateConfig: (message) => {
       viewWindow.remember(message.patch);
       processor.updateConfig(viewWindow.filter(message.patch));
-      if (!playing) {
-        renderPaused();
-      }
+      renderIfPaused();
     },
     readRecordingPitch: async (message) => {
       const line = mounted ? await recordingPitch.read(frameCount) : undefined;
@@ -380,18 +382,18 @@ export const createSpectrogramRuntime = async (
     },
     setPitchAxis: (message) => {
       pitchAxis?.setAxis(message.axis);
-      if (!playing) {
-        renderPaused();
-      }
+      renderIfPaused();
+    },
+    setPitchOpening: (message) => {
+      pitchAxis?.setOpening(message.opening);
+      renderIfPaused();
     },
     setViewWindow: (message) => {
       const restore = viewWindow.set(message.window);
       if (restore) {
         processor.updateConfig(restore);
       }
-      if (!playing) {
-        renderPaused();
-      }
+      renderIfPaused();
     },
   });
 };

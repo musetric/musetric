@@ -1,4 +1,4 @@
-import { Skeleton, Stack } from '@mui/material';
+import { Skeleton, Stack, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { type FC, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -48,6 +48,26 @@ export const Subtitle: FC = () => {
         }}
       >
         <ViewError message={t('pages.project.progress.error.lyrics')} />
+      </Stack>
+    );
+  }
+
+  if (subtitleQuery.data.length === 0) {
+    return (
+      <Stack
+        sx={{
+          width: '100%',
+          height: '100%',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Typography
+          variant='body2'
+          sx={{ color: 'text.secondary', textAlign: 'center' }}
+        >
+          {t('pages.project.subtitle.empty')}
+        </Typography>
       </Stack>
     );
   }

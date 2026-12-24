@@ -3,6 +3,16 @@ import { keyframes } from '@mui/material/styles';
 import { createPointerDrag } from '@musetric/interaction';
 import { type FC, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+  fullWidth,
+  gapWidth,
+  getNotchedMask,
+  overLeft,
+  overWidth,
+  toShare,
+  volumeBarWidth,
+} from './barParts.js';
+import { BarThumb } from './BarThumb.js';
 import { playVolumeTick } from './trackVolume.js';
 import { useVolumeStop } from './useVolumeStop.js';
 import {
@@ -12,14 +22,8 @@ import {
   volumeTickEvery,
 } from './volumeStop.js';
 
-const fullWidth = 190;
-const gapWidth = 11;
-const overWidth = 95;
-const overLeft = fullWidth + gapWidth;
 const overPercent = volumeMostPercent - volumeFullPercent;
 const thumbReach = 14;
-
-export const volumeBarWidth = overLeft + overWidth;
 
 const placeOf = (percent: number): number => {
   if (percent === volumeFullPercent) {
@@ -42,20 +46,6 @@ const percentAt = (place: number): number => {
   );
 };
 
-const toShare = (width: number) => `${(width / volumeBarWidth) * 100}%`;
-
-const solid = 'linear-gradient(black, black)';
-
-const getNotchedMask = (percent: number) => {
-  const every = `${(volumeTickEvery / percent) * 100}%`;
-  return {
-    maskImage: `${solid}, ${solid}, repeating-linear-gradient(to right, transparent 0 1px, black 1px calc(${every} - 1px), transparent calc(${every} - 1px) ${every})`,
-    maskPosition: 'left, right, center',
-    maskSize: '2px 100%, 2px 100%, 100% 100%',
-    maskRepeat: 'no-repeat',
-  };
-};
-
 const strike = keyframes`
   0%, 60% { background-color: white; }
 `;
@@ -67,7 +57,7 @@ export type VolumeBarProps = {
   label: string;
   percent: number;
   disabled?: boolean;
-  onPress?: () => void;
+  onPress: () => void;
   onChange: (percent: number) => void;
 };
 
@@ -104,7 +94,7 @@ export const VolumeBar: FC<VolumeBarProps> = (props) => {
         setHeld(false);
         stop.release();
       };
-      onPress?.();
+      onPress();
       setHeld(true);
       element.focus({ preventScroll: true });
       follow(event.clientX);
@@ -169,7 +159,7 @@ export const VolumeBar: FC<VolumeBarProps> = (props) => {
           borderRadius: 0.5,
           overflow: 'hidden',
           bgcolor: 'action.selected',
-          ...getNotchedMask(volumeFullPercent),
+          ...getNotchedMask(volumeFullPercent, volumeTickEvery),
         }}
       >
         <Box
@@ -187,7 +177,9 @@ export const VolumeBar: FC<VolumeBarProps> = (props) => {
           transform: 'translateY(-50%)',
           borderRadius: hinted ? 2 : 0.5,
           overflow: 'hidden',
-          ...(hinted ? undefined : getNotchedMask(overPercent)),
+          ...(hinted
+            ? undefined
+            : getNotchedMask(overPercent, volumeTickEvery)),
         }}
       >
         <Box
@@ -243,22 +235,7 @@ export const VolumeBar: FC<VolumeBarProps> = (props) => {
           {t('pages.project.mix.yellowPart')}
         </Typography>
       )}
-      <Box
-        style={{ left: toShare(placeOf(percent)) }}
-        sx={{
-          position: 'absolute',
-          top: 'calc(50% - 9px)',
-          width: 18,
-          height: 18,
-          ml: '-9px',
-          borderRadius: '50%',
-          bgcolor: color,
-          color,
-          boxShadow: held
-            ? '0 0 0 10px color-mix(in srgb, currentColor 16%, transparent)'
-            : undefined,
-        }}
-      />
+      <BarThumb place={placeOf(percent)} color={color} held={held} />
     </Box>
   );
 };

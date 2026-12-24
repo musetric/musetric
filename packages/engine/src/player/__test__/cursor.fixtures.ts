@@ -46,6 +46,7 @@ export type CursorStage = {
   cursor: DrawnCursor[];
   spectrogram: DrawnCursor[];
   card: ToldCard[];
+  sound: Float32Array[];
   soundFrames: () => number;
   heardStartsMs: number[];
   delayAnswers: (ms: number) => void;
@@ -68,6 +69,7 @@ export const createCursorStage = async (
   const spectrogram: DrawnCursor[] = [];
   const card: ToldCard[] = [];
   const heardStartsMs: number[] = [];
+  const sound: Float32Array[] = [];
   let animationCallbacks: FrameRequestCallback[] = [];
   let nextBurstMs = 0;
   let nextFrameMs = 0;
@@ -200,6 +202,7 @@ export const createCursorStage = async (
     for (let frames = 0; frames < burstFrames; frames += blockSize) {
       const output = [new Float32Array(blockSize), new Float32Array(blockSize)];
       engine.render(output);
+      sound.push(output[0]);
       const sounds = output[0].some((sample) => sample !== 0);
       if (sounds) {
         soundFrames += blockSize;
@@ -285,6 +288,7 @@ export const createCursorStage = async (
     cursor,
     spectrogram,
     card,
+    sound,
     soundFrames: () => soundFrames,
     heardStartsMs,
     delayAnswers: threads.delayAnswers,

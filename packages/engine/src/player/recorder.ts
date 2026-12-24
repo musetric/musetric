@@ -200,7 +200,9 @@ export const createEngineRecorder = (
   const finishIfUnplayed = async (session: RecordingSession) => {
     if (!getEnginePlayback().readPlaying()) {
       await finishTake(session);
-      tellUnrecordedTake(store, 'stopped');
+      if (!isStopRequested(session)) {
+        tellUnrecordedTake(store, 'stopped');
+      }
       await settleTry(session);
       session.started = false;
     }
@@ -321,6 +323,14 @@ export const createEngineRecorder = (
     started: false,
   });
 
+  const endCurrentTake = async (keepPlaying: boolean) => {
+    if (currentSession) {
+      await requestSessionStop(currentSession, keepPlaying);
+    } else {
+      options.endTake();
+    }
+  };
+
   const ref: EngineRecorder = {
     isCurrentTake: (takeId) => currentSession?.takeId === takeId,
     isCounting: () =>
@@ -352,34 +362,18 @@ export const createEngineRecorder = (
       return session.started;
     },
     cancel: () => {
-      if (!currentSession || currentSession.started) {
+      if (!currentSession) {
         return;
       }
       requestStop(currentSession);
-      if (currentSession.pass) {
+      if (currentSession.pass && !currentSession.started) {
         store.update((state) => {
           state.loopTryPhase = undefined;
         });
       }
     },
-    stop: async () => {
-      const session = currentSession;
-      if (!session) {
-        options.endTake();
-        return;
-      }
-
-      await requestSessionStop(session, false);
-    },
-    finish: async () => {
-      const session = currentSession;
-      if (!session) {
-        options.endTake();
-        return;
-      }
-
-      await requestSessionStop(session, true);
-    },
+    stop: async () => endCurrentTake(false),
+    finish: async () => endCurrentTake(true),
     handlePassStarted: () => {
       if (currentSession?.pass) {
         store.update((state) => {
