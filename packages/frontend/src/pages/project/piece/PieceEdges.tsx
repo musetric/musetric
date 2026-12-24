@@ -17,10 +17,12 @@ export type PieceEdgesProps = {
   movable: boolean;
   color?: PieceColor;
   arrowLift?: number;
+  arrowsHidden?: boolean;
 };
 
 export const PieceEdges: FC<PieceEdgesProps> = (props) => {
-  const { model, steps, movable, color = 'primary.main', arrowLift } = props;
+  const { model, steps, movable, color = 'primary.main' } = props;
+  const { arrowLift, arrowsHidden } = props;
   const areaRef = useRef<HTMLDivElement>(null);
   const beforeRef = useRef<HTMLDivElement>(null);
   const afterRef = useRef<HTMLDivElement>(null);
@@ -72,6 +74,7 @@ export const PieceEdges: FC<PieceEdgesProps> = (props) => {
     };
   }, [model]);
 
+  const darkProps = { arrowLift, arrowsHidden };
   const handleProps = { areaRef, model, movable, color };
 
   return (
@@ -87,18 +90,8 @@ export const PieceEdges: FC<PieceEdgesProps> = (props) => {
         pointerEvents: 'none',
       }}
     >
-      <PieceDark
-        ref={beforeRef}
-        edge='from'
-        step={steps.from}
-        arrowLift={arrowLift}
-      />
-      <PieceDark
-        ref={afterRef}
-        edge='to'
-        step={steps.to}
-        arrowLift={arrowLift}
-      />
+      <PieceDark ref={beforeRef} edge='from' step={steps.from} {...darkProps} />
+      <PieceDark ref={afterRef} edge='to' step={steps.to} {...darkProps} />
       <PieceHandle
         ref={fromRef}
         edge='from'
