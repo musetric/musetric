@@ -22,9 +22,12 @@ import {
   changeTake,
   type TakeChange,
   type TakeValues,
-  valuesOf,
+  valuesUnder,
 } from './takeChange.cross.js';
-import { createTakeChanges } from './takeChanges.worker.js';
+import {
+  createTakeChanges,
+  type StartedTakeChange,
+} from './takeChanges.worker.js';
 import { type HeldTake } from './takePages.worker.js';
 import {
   heldSources,
@@ -58,8 +61,10 @@ export type ProjectAudio = {
   patchLiveTake: (chunk: LiveTakeChunk, take: HeldTake) => void;
   holdTake: (take: HeldTake) => void;
   hideTake: (takeId: string) => void;
-  changeTake: (takeId: string, change: TakeChange) => TakeValues | undefined;
-  settleTake: (takeId: string) => void;
+  changeTake: (
+    takeId: string,
+    change: TakeChange,
+  ) => (StartedTakeChange & { before: TakeChange }) | undefined;
   reloadRecording: (finishedTakeId?: string) => void;
   requestTarget: (window: PlayerWindow) => void;
   unmount: () => void;
@@ -99,10 +104,13 @@ export const createProjectAudio = (
   const withChange = <Take extends ChangedTake>(take: Take): Take =>
     changeTake(take, changes.of(take.takeId));
 
-  const sources = (audio: MountedAudio): TakeSource[] => [
-    ...storedSources(audio),
-    ...(held ? heldSources(held, audio) : []),
-  ];
+  const sources = (audio: MountedAudio): TakeSource[] => {
+    const place = { ...audio, pieces: audio.pieces.map(withChange) };
+    return [
+      ...storedSources(place),
+      ...(held ? heldSources(withChange(held), place) : []),
+    ];
+  };
 
   const spectrogramTakes = (audio: MountedAudio): SpectrogramTakes => {
     const liveRuns = live ? liveSources(live, audio) : [];
@@ -131,17 +139,17 @@ export const createProjectAudio = (
     if (reload.switched && current.recordingId === recordingId) {
       return;
     }
-    const forgetSettled = changes.startReading();
+    const forgetAccepted = changes.startReading();
     const stored = await loadStored(current, recordingId, current.signal);
     current.signal.throwIfAborted();
-    forgetSettled();
     if (activeRecordingId !== recordingId) {
       return;
     }
+    forgetAccepted(stored.pieces);
     const switched =
       Boolean(reload.switched) || current.recordingId !== recordingId;
     current.recordingId = stored.recordingId;
-    current.pieces = stored.pieces.map(withChange);
+    current.pieces = stored.pieces;
     if (switched || (held && held.takeId === reload.finishedTakeId)) {
       held = undefined;
     }
@@ -331,7 +339,7 @@ export const createProjectAudio = (
       livePreview.place(chunk.offset, chunk.samples.slice());
     },
     holdTake: (take) => {
-      held = withChange(take);
+      held = take;
       if (live?.takeId === take.takeId) {
         live = undefined;
       }
@@ -355,14 +363,9 @@ export const createProjectAudio = (
       if (!mounted || !take) {
         return undefined;
       }
-      const before = valuesOf(take);
-      changes.keep(takeId, change);
-      mounted.pieces = mounted.pieces.map(withChange);
-      held &&= withChange(held);
-      showTakes();
-      return before;
+      const before = valuesUnder(withChange(take), change);
+      return { ...changes.start(takeId, change, showTakes), before };
     },
-    settleTake: changes.settle,
     reloadRecording: (finishedTakeId) => {
       queueReload({ finishedTakeId });
     },

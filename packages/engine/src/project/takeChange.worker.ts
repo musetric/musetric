@@ -12,30 +12,49 @@ export type StoredTake = {
   takeId: string;
 };
 
-export const changeStoredTake = async (
-  audio: Pick<ProjectAudio, 'changeTake' | 'settleTake'>,
+const sendChange = async (
   take: StoredTake,
   change: TakeChange,
-): Promise<TakeChangeOutcome> => {
-  const { projectId, recordingId, takeId } = take;
-  const before = audio.changeTake(takeId, change);
-  if (!before) {
-    return { status: 'missing' };
-  }
+): Promise<TakeChangeOutcome['status']> => {
   try {
     await requestWithAxios(axios, api.recording.changeTake.base, {
-      params: { projectId, recordingId, takeId },
+      params: take,
       data: change,
     });
-    return { status: 'changed', before };
+    return 'changed';
   } catch (error) {
-    audio.changeTake(takeId, before);
     if (axios.isAxiosError(error) && error.response?.status === notFound) {
-      return { status: 'missing' };
+      return 'missing';
     }
     console.error('Failed to change a take', error);
-    return { status: 'failed' };
-  } finally {
-    audio.settleTake(takeId);
+    return 'failed';
   }
+};
+
+export type StoredTakes = {
+  change: (take: StoredTake, change: TakeChange) => Promise<TakeChangeOutcome>;
+};
+
+export const createStoredTakes = (
+  audio: Pick<ProjectAudio, 'changeTake'>,
+): StoredTakes => {
+  let lastSent: Promise<unknown> = Promise.resolve();
+
+  return {
+    change: async (take, change) => {
+      const started = audio.changeTake(take.takeId, change);
+      if (!started) {
+        return { status: 'missing' };
+      }
+      const sent = lastSent.then(async () => sendChange(take, change));
+      lastSent = sent;
+      const status = await sent;
+      if (status !== 'changed') {
+        started.refuse();
+        return { status };
+      }
+      started.accept();
+      return { status, before: started.before };
+    },
+  };
 };

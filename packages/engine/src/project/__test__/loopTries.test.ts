@@ -93,7 +93,7 @@ describe('a try of a loop that the host sings into its own memory', () => {
     expect(tries.change('another', { gainDb: 3 })).toBeUndefined();
     expect(tries.change('first', { gainDb: 3 })).toEqual({
       status: 'changed',
-      before: { octave: -1, gainDb: 0 },
+      before: { gainDb: 0 },
     });
     expect(held.at(-1)).toMatchObject({ ...start, gainDb: 3 });
   });

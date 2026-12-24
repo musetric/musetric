@@ -1,39 +1,63 @@
 import { type TakeChange } from './takeChange.cross.js';
 
+type KeptChange = {
+  takeId: string;
+  change: TakeChange;
+  accepted: boolean;
+};
+
+export type StartedTakeChange = {
+  accept: () => void;
+  refuse: () => void;
+};
+
 export type TakeChanges = {
   of: (takeId: string) => TakeChange;
-  keep: (takeId: string, change: TakeChange) => void;
-  settle: (takeId: string) => void;
-  startReading: () => () => void;
+  start: (
+    takeId: string,
+    change: TakeChange,
+    show: () => void,
+  ) => StartedTakeChange;
+  startReading: () => (takes: readonly { takeId: string }[]) => void;
   clear: () => void;
 };
 
 export const createTakeChanges = (): TakeChanges => {
-  const changes = new Map<string, TakeChange>();
-  const settled = new Set<string>();
+  let kept: KeptChange[] = [];
 
   return {
-    of: (takeId) => changes.get(takeId) ?? {},
-    keep: (takeId, change) => {
-      changes.set(takeId, { ...changes.get(takeId), ...change });
-      settled.delete(takeId);
+    of: (takeId) => {
+      const own = kept.filter((item) => item.takeId === takeId);
+      return own.reduce<TakeChange>(
+        (laid, item) => ({ ...laid, ...item.change }),
+        {},
+      );
     },
-    settle: (takeId) => {
-      settled.add(takeId);
+    start: (takeId, change, show) => {
+      const started = { takeId, change, accepted: false };
+      kept = [...kept, started];
+      show();
+      return {
+        accept: () => {
+          started.accepted = true;
+        },
+        refuse: () => {
+          kept = kept.filter((item) => item !== started);
+          show();
+        },
+      };
     },
     startReading: () => {
-      const known = [...settled];
-      return () => {
-        for (const takeId of known) {
-          if (settled.delete(takeId)) {
-            changes.delete(takeId);
-          }
-        }
+      const accepted = kept.filter((item) => item.accepted);
+      return (takes) => {
+        const read = new Set(takes.map((take) => take.takeId));
+        kept = kept.filter(
+          (item) => !accepted.includes(item) || !read.has(item.takeId),
+        );
       };
     },
     clear: () => {
-      changes.clear();
-      settled.clear();
+      kept = [];
     },
   };
 };

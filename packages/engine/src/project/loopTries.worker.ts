@@ -20,7 +20,7 @@ import {
   changeTake,
   type TakeChange,
   type TakeChangeOutcome,
-  valuesOf,
+  valuesUnder,
 } from './takeChange.cross.js';
 import { type HeldTake } from './takePages.worker.js';
 import { measureTryWave } from './tryWave.worker.js';
@@ -198,7 +198,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
       if (!draft) {
         return undefined;
       }
-      const before = valuesOf(draft);
+      const before = valuesUnder(draft, change);
       const changed = changeTake(draft, change);
       kept.set(tryId, changed);
       if (tryId === liveTryId) {
