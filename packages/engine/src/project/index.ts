@@ -14,6 +14,7 @@ import { type CompileStretch } from '../player/stretchModule.js';
 import { getInputCorrectionFrameCount, isRecording } from '../state.js';
 import { createHeardTakes } from '../takeLoudness/heardTakes.js';
 import { writtenGainOf } from '../voiceLevel/level.js';
+import { type EngineWaveform } from '../waveform/index.js';
 import projectWorkerUrl from './project.worker.ts?worker&url';
 import {
   engineProjectChannel,
@@ -70,11 +71,10 @@ export type CreateEngineProjectOptions = {
   store: Store<EngineStoreState>;
   sampleRate: number;
   spectrogramPort: MessagePort;
-  onRecordingPeaksChanged: (message: {
-    recordingId: number;
-    startPeakIndex: number;
-    peaks: Float32Array<ArrayBuffer>;
-  }) => void;
+  getWaveform: () => Pick<
+    EngineWaveform,
+    'applyRecordingPeakPatch' | 'drawTry' | 'hideTry'
+  >;
   onRecordingsChanged: (recordings: api.recording.Item[]) => void;
   onRecordingContentChanged: (recordingId: number) => void;
   onTakeRefused: (reason: TakeRefusal, streaming: boolean) => void;
@@ -89,7 +89,7 @@ export const createEngineProject = (
   const {
     store,
     spectrogramPort,
-    onRecordingPeaksChanged,
+    getWaveform,
     onRecordingsChanged,
     onRecordingContentChanged,
     onTakeRefused,
@@ -182,9 +182,10 @@ export const createEngineProject = (
         state.duration = 0;
         state.recordings = [];
         state.viewWindow = undefined;
-        state.chosenFrequencyRanges = {};
-        state.asideFrequencyRange = undefined;
-        state.frequencyGlide = undefined;
+        state.notesZoom = undefined;
+        state.chosenSpectrumSpan = undefined;
+        state.asideSpan = undefined;
+        state.pitchGlide = undefined;
         state.loopTries = [];
         state.loopSelectedTryId = undefined;
         state.loopTryPhase = undefined;
@@ -206,7 +207,15 @@ export const createEngineProject = (
         onRunMoved(message.run, message.shift);
       }
     },
-    recordingPeaksChanged: onRecordingPeaksChanged,
+    recordingPeaksChanged: (message) => {
+      getWaveform().applyRecordingPeakPatch(message);
+    },
+    tryWaveChanged: (wave) => {
+      getWaveform().drawTry(wave);
+    },
+    tryWaveHidden: (message) => {
+      getWaveform().hideTry(message);
+    },
     recordingsChanged: (message) => {
       onRecordingsChanged(message.recordings);
     },

@@ -5,9 +5,15 @@ import {
   type AudioOutputKind,
   resolveAudioOutputDevice,
 } from '@musetric/audio/recording';
-import { type SpectrogramExpandedLane } from '@musetric/spectrogram';
+import {
+  type PitchCourse,
+  type PitchSpan,
+  type SpectrogramExpandedLane,
+} from '@musetric/spectrogram';
 import { type EngineTransport } from '@musetric/transport';
 import { type RecordingLatencyCalibrationClickVerdict } from './calibration/protocol.cross.js';
+import { type PitchGlide } from './pitchAxis/axis.cross.js';
+import { type Place } from './places/places.es.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
 import { type EngineRange } from './protocol.cross.js';
 import {
@@ -87,18 +93,8 @@ export type LoopTryPhase = 'armed' | 'writing';
 
 export type LoopTryPlan = {
   startFrame: number;
+  singFrame: number;
   sungFrame: number;
-};
-
-export type FrequencyRange = {
-  minFrequency: number;
-  maxFrequency: number;
-};
-
-export type FrequencyGlide = {
-  low: number;
-  high: number;
-  left: number;
 };
 
 export type MonitoringRefusal =
@@ -138,10 +134,13 @@ export type EngineState = {
   frameCount?: number;
   spectrogramView: SpectrogramViewMode;
   expandedSpectrumLane: SpectrogramExpandedLane;
-  frequencyRanges: Record<SpectrogramViewMode, FrequencyRange>;
-  chosenFrequencyRanges: Partial<Record<SpectrogramViewMode, FrequencyRange>>;
-  asideFrequencyRange?: FrequencyRange;
-  frequencyGlide?: FrequencyGlide;
+  notesCourse: PitchCourse;
+  notesUsualSize: number;
+  notesZoom?: number;
+  spectrumSpan: PitchSpan;
+  chosenSpectrumSpan?: PitchSpan;
+  asideSpan?: PitchSpan;
+  pitchGlide?: PitchGlide;
   viewWindow?: EngineViewWindow;
   duration: number;
   transport: EngineTransport;
@@ -150,6 +149,7 @@ export type EngineState = {
   takeLostSeconds: number;
   heardTake?: HeardTake;
   recordings: api.recording.Item[];
+  places?: Place[];
   transposeSemitones: number;
   voiceOctave: VoiceOctave;
   singerVoice: SingerVoice;

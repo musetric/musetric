@@ -62,21 +62,17 @@ const readRelease = (run: GestureRun, releasedAt: number) => {
 
 const getViewsOff = (run: GestureRun) => {
   const { frames, frameCount, tracksWidth = 0 } = run;
+  const getOff = (view: 'bar' | 'tracks') =>
+    frames.flatMap((frame) => {
+      const shown = frame[view];
+      return shown === undefined
+        ? []
+        : [Math.abs(shown - frame.frameIndex / frameCount)];
+    });
+  const bar = getOff('bar');
   return {
-    bar: getMost(
-      frames.map((frame) =>
-        Math.abs(frame.bar - frame.frameIndex / frameCount),
-      ),
-    ),
-    tracksPx: getMost(
-      frames.map(
-        (frame) =>
-          Math.abs(
-            (frame.tracks ?? frame.frameIndex / frameCount) -
-              frame.frameIndex / frameCount,
-          ) * tracksWidth,
-      ),
-    ),
+    bar: bar.length > 0 ? getMost(bar) : undefined,
+    tracksPx: getMost(getOff('tracks')) * tracksWidth,
   };
 };
 

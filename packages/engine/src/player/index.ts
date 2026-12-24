@@ -113,6 +113,17 @@ export const createEnginePlayer = (
     options.requestTarget?.(target);
   };
 
+  const { moveTo, ...moves } = createEnginePlayerMoves({
+    store,
+    position,
+    seeks,
+    requestTarget,
+    cancelTry: () => {
+      engineRecorder?.cancel();
+    },
+    getEnginePlayback: () => enginePlayback,
+  });
+
   const stops = createEngineStops({
     store,
     session,
@@ -169,6 +180,9 @@ export const createEnginePlayer = (
         position,
         seeks,
         endTake: session.endTake,
+        moveTo: (frameIndex) => {
+          moveTo(frameIndex, 'player');
+        },
         getProject,
         getEnginePlayback: () => enginePlayback,
       });
@@ -229,17 +243,6 @@ export const createEnginePlayer = (
     queue,
     revive,
     outputClock,
-    getEnginePlayback: () => enginePlayback,
-  });
-
-  const { moveTo, ...moves } = createEnginePlayerMoves({
-    store,
-    position,
-    seeks,
-    requestTarget,
-    cancelTry: () => {
-      engineRecorder?.cancel();
-    },
     getEnginePlayback: () => enginePlayback,
   });
 
@@ -342,6 +345,8 @@ export const createEnginePlayer = (
       getEngineRecorder,
       recordTake,
       pressRecord,
+      pressPlay,
+      stop,
       readClock: position.readClock,
       stopSong: async () => {
         await enginePlayback.stop();

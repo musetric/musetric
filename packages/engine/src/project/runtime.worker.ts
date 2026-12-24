@@ -76,6 +76,12 @@ export const createProjectWorkerRuntime = (
         port.methods.loopTryHeard({ heard });
       },
     }),
+    wave: {
+      draw: port.methods.tryWaveChanged,
+      hide: (tryId, inserted) => {
+        port.methods.tryWaveHidden({ tryId, inserted });
+      },
+    },
   });
 
   let draft: RecordingStream | undefined = undefined;

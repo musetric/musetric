@@ -8,12 +8,17 @@ import {
 import { recordingStreamChannel } from '../player/recordingStream.cross.js';
 import { type LiveLoudness } from '../takeLoudness/liveLoudness.worker.js';
 import { type ProjectAudio } from './audio.worker.js';
-import { type SettledLoopTry, type SungLoopTry } from './protocol.cross.js';
+import {
+  type SettledLoopTry,
+  type SungLoopTry,
+  type TryWave,
+} from './protocol.cross.js';
 import {
   createRecordingStream,
   type RecordingStream,
 } from './recordingStream.worker.js';
 import { type HeldTake } from './takePages.worker.js';
+import { measureTryWave } from './tryWave.worker.js';
 
 type LoopTryDraft = LiveTakeStart & {
   startFrame: number;
@@ -68,10 +73,14 @@ export type CreateLoopTriesOptions = {
     'patchLiveTake' | 'holdTake' | 'hideTake' | 'reloadRecording'
   >;
   loudness: LiveLoudness;
+  wave: {
+    draw: (wave: TryWave) => void;
+    hide: (tryId: string, inserted: boolean) => void;
+  };
 };
 
 export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
-  const { audio, loudness } = options;
+  const { audio, loudness, wave } = options;
   const kept = new Map<string, LoopTryDraft>();
   let pending: LoopTryDraft | undefined = undefined;
   let liveTryId: string | undefined = undefined;
@@ -79,12 +88,18 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
   const hide = () => {
     if (liveTryId !== undefined) {
       audio.hideTake(liveTryId);
+      wave.hide(liveTryId, false);
       liveTryId = undefined;
     }
   };
 
+  const drawWhole = (draft: LoopTryDraft) => {
+    wave.draw(measureTryWave(draft, 0, draft.frameCount));
+  };
+
   const show = (draft: LoopTryDraft) => {
     audio.holdTake(heldTry(draft));
+    drawWhole(draft);
     liveTryId = draft.takeId;
   };
 
@@ -106,6 +121,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
     draft.frameCount = Math.max(draft.frameCount, end);
     audio.patchLiveTake(chunk, heldTry(draft));
     loudness.hear(chunk);
+    wave.draw(measureTryWave(draft, chunk.offset, end));
   };
 
   return {
@@ -145,6 +161,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
         pending.startFrame = sung.startFrame;
         pending.samples = sung.samples;
         pending.frameCount = sung.samples.length;
+        drawWhole(pending);
       }
     },
     settle: (keep) => {
@@ -219,6 +236,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
       if (liveTryId === tryId) {
         liveTryId = undefined;
         audio.reloadRecording(tryId);
+        wave.hide(tryId, true);
       }
       return true;
     },
@@ -226,7 +244,10 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
       loudness.end();
       kept.clear();
       pending = undefined;
-      liveTryId = undefined;
+      if (liveTryId !== undefined) {
+        wave.hide(liveTryId, false);
+        liveTryId = undefined;
+      }
     },
   };
 };

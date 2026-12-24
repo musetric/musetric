@@ -40,6 +40,18 @@ const everythingOpened: Required<
   renamingRecordingId: 1,
   creatingRecordingId: 1,
   loopLeaving: { phase: 'asked' },
+  openedPlace: {
+    phraseIndex: 0,
+    kind: 'pitch',
+    start: 1,
+    end: 2,
+    cents: 100,
+    lateSeconds: 0,
+    weight: 1,
+    lowCents: 5000,
+    highCents: 5100,
+  },
+  placesChange: { before: 1, gone: 1, come: 0 },
   takeEndedInBackground: true,
   takeWaiting: true,
 };

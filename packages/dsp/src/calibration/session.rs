@@ -12,7 +12,7 @@ pub enum Notice {
     Level {
         click_index: Option<usize>,
         level: f64,
-        quiet: f64,
+        quiet: Option<f64>,
     },
     Heard {
         click_index: usize,

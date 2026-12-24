@@ -19,6 +19,7 @@ import {
   stepLoop,
 } from '../loop/loopActions.js';
 import { type PieceEdge } from '../piece/pieceModel.js';
+import { closePlace } from '../places/placeActions.js';
 
 const seekSeconds = 5;
 const digitPattern = /^(?:Digit|Numpad)(\d)$/;
@@ -155,6 +156,7 @@ const shortcutActions: Partial<Record<string, ShortcutAction>> = {
   Escape: {
     repeats: false,
     run: () => {
+      closePlace();
       void leaveLoop();
     },
   },

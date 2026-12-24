@@ -128,7 +128,9 @@ trusted events of the mouse and of touch where the page has a debugging port,
 and as events of the page on the Mac and the iPhone, which play no pinch. A
 gesture is judged by its rule in
 [player.md](https://github.com/musetric/headquarters/blob/main/player.md#input-comes-before-playback),
-and the last column says what differed. The
+and the last column says what differed. The bar and the tracks are held to the
+place of the song in every gesture; in a loop their cursor is read against the
+loop's edges in them, while the loop and its view stand. The
 drag of the cursor line gives the time the spectrogram shows, by which the
 drags of the picture and the zooms are judged. After a flick, a tap on Stop
 or Play, or Space, 150 ms into the glide is judged by what the audio thread

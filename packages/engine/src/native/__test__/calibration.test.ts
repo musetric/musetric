@@ -65,6 +65,7 @@ const createStage = (clickCount = 5, refusal?: Error) => {
         onLevel: (message) => heard.push(['level', message.level]),
         onHeard: (message) => heard.push(['heard', message.verdict]),
         onClosed: (message) => heard.push(['closed', message.verdict]),
+        onDone: (message) => heard.push(['done', message.verdicts]),
         stop: stop.promise,
       }),
     stop: () => {
@@ -108,7 +109,6 @@ describe('a calibration through the native engine', () => {
 
     await expect(measuring).resolves.toEqual({
       kind: 'measured',
-      verdicts: ['clear'],
       latencyFrameCount: 5232,
       measuredLatencyFrameCounts: [5232],
       roundTripFrameCount: 4800,
@@ -117,6 +117,7 @@ describe('a calibration through the native engine', () => {
       ['level', 0.5],
       ['heard', 'clear'],
       ['closed', 'clear'],
+      ['done', ['clear']],
     ]);
     expect(stage.asked.at(-1)).toEqual(['stopCalibration', undefined]);
     expect(stage.listening()).toBe(0);
@@ -127,18 +128,18 @@ describe('a calibration through the native engine', () => {
     const measuring = stage.measure();
     await vi.advanceTimersByTimeAsync(1000);
     stage.stop();
-    await expect(measuring).resolves.toEqual({ kind: 'stopped', verdicts: [] });
+    await expect(measuring).resolves.toEqual({ kind: 'stopped' });
     expect(stage.asked.at(-1)).toEqual(['stopCalibration', undefined]);
     expect(stage.listening()).toBe(0);
   });
 
-  it('is silent when the engine does not end it', async () => {
+  it('is unanswered when the engine does not end it', async () => {
     const stage = createStage();
     const measuring = stage.measure();
     await vi.advanceTimersByTimeAsync(6100);
     expect(stage.asked).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(200);
-    await expect(measuring).resolves.toEqual({ kind: 'silent', verdicts: [] });
+    await expect(measuring).resolves.toEqual({ kind: 'unanswered' });
     expect(stage.asked.at(-1)).toEqual(['stopCalibration', undefined]);
   });
 });

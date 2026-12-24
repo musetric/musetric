@@ -1,7 +1,12 @@
-import { type CalibrationErrorCode, type EngineRange } from '@musetric/engine';
+import {
+  type CalibrationErrorCode,
+  type EngineRange,
+  type Place,
+} from '@musetric/engine';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { type PickerSide } from './pickerPlacement.js';
+import { type PlacesChange } from './places/comparePlaces.js';
 
 export type DetailsView = 'text' | 'tracks';
 
@@ -14,9 +19,14 @@ export type CalibrationOutputChange = Extract<
 
 export type VoiceCalibrationPrompt = 'settings' | 'take';
 
+export type LoopNext =
+  | { kind: 'loop'; range: EngineRange }
+  | { kind: 'recording'; name?: string; go: () => void }
+  | { kind: 'away'; go: () => void };
+
 export type LoopLeaving = {
   phase: 'asked' | 'keeping' | 'failed';
-  next?: EngineRange;
+  next?: LoopNext;
 };
 
 export type ProjectState = {
@@ -40,6 +50,8 @@ export type ProjectState = {
   renamingRecordingId?: number;
   creatingRecordingId?: number;
   loopLeaving?: LoopLeaving;
+  openedPlace?: Place;
+  placesChange?: PlacesChange;
   takeEndedInBackground: boolean;
   takeWaiting: boolean;
 };
@@ -90,6 +102,8 @@ export type ProjectActions = {
   setRenamingRecordingId: (recordingId: number | undefined) => void;
   setCreatingRecordingId: (recordingId: number | undefined) => void;
   setLoopLeaving: (value: LoopLeaving | undefined) => void;
+  setOpenedPlace: (value: Place | undefined) => void;
+  setPlacesChange: (value: PlacesChange | undefined) => void;
   setTakeEndedInBackground: (value: boolean) => void;
   setTakeWaiting: (value: boolean) => void;
 };
@@ -146,6 +160,8 @@ export const useProjectStore = create<State>()(
         creatingRecordingId,
       }),
     setLoopLeaving: (loopLeaving) => set({ loopLeaving }),
+    setOpenedPlace: (openedPlace) => set({ openedPlace }),
+    setPlacesChange: (placesChange) => set({ placesChange }),
     setTakeEndedInBackground: (takeEndedInBackground) =>
       set({ takeEndedInBackground }),
     setTakeWaiting: (takeWaiting) => set({ takeWaiting }),

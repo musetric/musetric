@@ -87,19 +87,24 @@ const getWavePath = (height: number) =>
     () => `t${wavePeriod / 2} 0`,
   ).join(' ')} V200 H-40 Z`;
 
-type FailureLook = {
+type FailureCause = {
   level: number;
   color: 'warning' | 'error';
   needed?: number;
   restless?: boolean;
 };
 
+type FailureLook = {
+  cause?: FailureCause;
+};
+
 const failureLooks: Partial<Record<CalibrationPhase, FailureLook>> = {
-  silent: { level: 0.05, color: 'error' },
-  quiet: { level: 0.2, color: 'warning', needed: 0.42 },
-  noisy: { level: 0.62, color: 'warning', restless: true },
-  unsteady: { level: 0.3, color: 'warning' },
-} satisfies Partial<Record<CalibrationFailure, FailureLook>>;
+  silent: { cause: { level: 0.05, color: 'error' } },
+  quiet: { cause: { level: 0.2, color: 'warning', needed: 0.42 } },
+  noisy: { cause: { level: 0.62, color: 'warning', restless: true } },
+  unsteady: { cause: { level: 0.3, color: 'warning' } },
+  failed: {},
+} satisfies Record<CalibrationFailure, FailureLook>;
 
 const toHeight = (level: number) =>
   center + innerRadius - level * 2 * innerRadius;
@@ -127,16 +132,20 @@ const getClickColor = (theme: Theme, click: CalibrationClick) => {
   return colors[click];
 };
 
-const clickLines: Record<
-  CalibrationClick,
-  { strokeWidth: number; strokeDasharray?: string }
-> = {
+type ClickLine = { strokeWidth: number; strokeDasharray?: string };
+
+const dottedLine: ClickLine = { strokeWidth: 5, strokeDasharray: '0 13' };
+
+const clickLines: Record<CalibrationClick, ClickLine> = {
   pending: { strokeWidth: 8 },
   clear: { strokeWidth: 8 },
   faint: { strokeWidth: 3 },
   stray: { strokeWidth: 3 },
-  missed: { strokeWidth: 5, strokeDasharray: '0 13' },
+  missed: dottedLine,
 };
+
+const getClickLine = (click: CalibrationClick, failed: boolean) =>
+  failed && click === 'pending' ? dottedLine : clickLines[click];
 
 const pendingClicks: CalibrationClick[] = Array.from(
   { length: recordingLatencyCalibrationClickCount },
@@ -183,7 +192,7 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
   const arcs = phase === 'byHand' ? [] : shownClicks;
   const judged = shownClicks.filter((click) => click !== 'pending').length;
   const failure = failureLooks[phase];
-  const failureColor = failure?.color ?? 'warning';
+  const cause = failure?.cause;
 
   return (
     <Box
@@ -299,24 +308,24 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
             </g>
           </g>
         )}
-        {failure && (
+        {cause && (
           <g clipPath='url(#calibration-gauge-inner)'>
-            <g transform={`translate(0 ${toHeight(failure.level)})`}>
-              <g className={failure.restless ? 'restless' : undefined}>
+            <g transform={`translate(0 ${toHeight(cause.level)})`}>
+              <g className={cause.restless ? 'restless' : undefined}>
                 <Box
                   component='path'
                   className='wave'
-                  d={getWavePath(failure.restless ? 13 : 7)}
+                  d={getWavePath(cause.restless ? 13 : 7)}
                   sx={(theme) => ({
-                    fill: alpha(theme.palette[failureColor].main, 0.32),
+                    fill: alpha(theme.palette[cause.color].main, 0.32),
                   })}
                 />
               </g>
             </g>
-            {failure.needed !== undefined && (
+            {cause.needed !== undefined && (
               <path
                 className='needed'
-                d={`M${center - innerRadius} ${toHeight(failure.needed)}h${2 * innerRadius}`}
+                d={`M${center - innerRadius} ${toHeight(cause.needed)}h${2 * innerRadius}`}
               />
             )}
           </g>
@@ -334,7 +343,7 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
                 : 'arc'
             }
             d={getArcPath(index, arcs.length)}
-            {...clickLines[click]}
+            {...getClickLine(click, failure !== undefined)}
             sx={(theme) => ({ stroke: getClickColor(theme, click) })}
           />
         ))}
