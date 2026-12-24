@@ -51,6 +51,7 @@ export const initialEngineState: EngineStoreState = {
   expandedSpectrumLane: 'none',
   notesCourse: toStillCourse(defaultNotesSpan),
   notesUsualSize: defaultNotesSpan.high - defaultNotesSpan.low,
+  notesMostSize: defaultNotesSpan.high - defaultNotesSpan.low,
   spectrumSpan: defaultSpectrumSpan,
   duration: 0,
   session: 'idle',

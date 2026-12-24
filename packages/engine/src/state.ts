@@ -13,6 +13,7 @@ import {
 import { type EngineTransport } from '@musetric/transport';
 import { type RecordingLatencyCalibrationClickVerdict } from './calibration/protocol.cross.js';
 import { type PitchGlide } from './pitchAxis/axis.cross.js';
+import { type PitchOpening } from './pitchAxis/opening.cross.js';
 import { type Place } from './places/places.es.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
 import { type EngineRange } from './protocol.cross.js';
@@ -62,6 +63,8 @@ export type RecordingLatencySource = 'estimated' | 'manual' | 'calibrated';
 export type SpectrogramViewMode = 'notes' | 'spectrum';
 
 export type VoiceOctave = -1 | 0 | 1;
+
+export type VoiceBeyond = 'above' | 'below';
 
 export type SingerVoice = 'original' | 'shifted';
 
@@ -139,11 +142,14 @@ export type EngineState = {
   expandedSpectrumLane: SpectrogramExpandedLane;
   notesCourse: PitchCourse;
   notesUsualSize: number;
+  notesMostSize: number;
   notesZoom?: number;
   spectrumSpan: PitchSpan;
   chosenSpectrumSpan?: PitchSpan;
   asideSpan?: PitchSpan;
   pitchGlide?: PitchGlide;
+  voiceOpening?: PitchOpening;
+  voiceBeyond?: VoiceBeyond;
   viewWindow?: EngineViewWindow;
   duration: number;
   transport: EngineTransport;

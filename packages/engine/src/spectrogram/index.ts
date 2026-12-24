@@ -43,14 +43,14 @@ export type CreateEngineSpectrogramOptions = {
   sampleRate: number;
   position: EnginePosition;
   seeks: EngineSeeks;
-  view: Pick<EngineView, 'pitchAxis' | 'setPictureHeight'>;
+  view: Pick<EngineView, 'pitchAxis' | 'setPictureHeight' | 'hearSinger'>;
 };
 
 export const createEngineSpectrogram = (
   options: CreateEngineSpectrogramOptions,
 ): EngineSpectrogram => {
   const { store, sampleRate, position, seeks } = options;
-  const { pitchAxis, setPictureHeight } = options.view;
+  const { pitchAxis, setPictureHeight, hearSinger } = options.view;
   const worker = new Worker(spectrogramWorkerUrl, { type: 'module' });
   const port = spectrogramChannel.outbound(worker);
   const projectChannel = new MessageChannel();
@@ -91,6 +91,7 @@ export const createEngineSpectrogram = (
       pitchReads.get(message.requestId)?.resolve(message.line);
       pitchReads.delete(message.requestId);
     },
+    singerHeard: hearSinger,
   });
 
   const sendTrackProgress = () => {
@@ -140,6 +141,13 @@ export const createEngineSpectrogram = (
   pitchAxis.subscribeAxis((axis) => {
     port.methods.setPitchAxis({ axis });
   });
+
+  store.subscribe(
+    (state) => state.voiceOpening,
+    (opening) => {
+      port.methods.setPitchOpening({ opening });
+    },
+  );
 
   return {
     port,
@@ -206,6 +214,7 @@ export const createEngineSpectrogram = (
           ...buildStateView(engineState),
         },
         axis: pitchAxis.readAxis(),
+        opening: engineState.voiceOpening,
         trackProgress: getTrackProgress(
           position.read(),
           engineState.frameCount,
