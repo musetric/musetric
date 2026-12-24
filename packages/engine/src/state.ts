@@ -89,6 +89,7 @@ export type LoopTryPhase = 'armed' | 'writing';
 
 export type LoopTryPlan = {
   startFrame: number;
+  singFrame: number;
   sungFrame: number;
 };
 
