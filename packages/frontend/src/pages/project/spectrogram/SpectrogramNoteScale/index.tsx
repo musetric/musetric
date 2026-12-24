@@ -1,6 +1,5 @@
 import { alpha, Box } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { getFrequencyRange } from '@musetric/engine';
 import { stackedLaneGap, stackedLaneRadius } from '@musetric/spectrogram';
 import { subscribeResizeObserver } from '@musetric/utils/dom';
 import { type FC, useEffect, useRef } from 'react';
@@ -11,6 +10,8 @@ import {
   isOctaveMidi,
   type NoteMarker,
 } from './noteMarker.js';
+
+const leastNaturalSpacing = 13;
 
 const alignPixel = (value: number, pixelRatio: number) =>
   Math.round(value * pixelRatio) / pixelRatio;
@@ -75,7 +76,7 @@ export const SpectrogramNoteScale: FC = () => {
 
     const render = () => {
       const state = engine.store.get();
-      const { minFrequency, maxFrequency } = getFrequencyRange(state);
+      const { minFrequency, maxFrequency } = engine.view.pitchAxis.read();
       const notesMode = state.spectrogramView === 'notes';
       const markers = getNoteMarkers(minFrequency, maxFrequency);
 
@@ -92,25 +93,20 @@ export const SpectrogramNoteScale: FC = () => {
       const bandHeight = (height - bandGap * (bandCount - 1)) / bandCount;
       const markerSpacing =
         markers.length > 1 ? bandHeight / (markers.length - 1) : bandHeight;
-      const withNaturalLabels = markerSpacing >= 16;
+      const withNaturalLabels = markerSpacing >= leastNaturalSpacing;
 
       const drawMarker = (marker: NoteMarker, y: number) => {
         const octave = isOctaveMidi(marker.midi);
 
-        if (notesMode) {
-          if (octave || (withNaturalLabels && isNaturalMidi(marker.midi))) {
-            drawLabel(y, marker.label, noteLabelColor);
-          }
-          return;
+        if (!notesMode) {
+          context.strokeStyle = octave ? colors.octave : colors.semitone;
+          context.beginPath();
+          context.moveTo(0, y);
+          context.lineTo(width, y);
+          context.stroke();
         }
 
-        context.strokeStyle = octave ? colors.octave : colors.semitone;
-        context.beginPath();
-        context.moveTo(0, y);
-        context.lineTo(width, y);
-        context.stroke();
-
-        if (octave) {
+        if (octave || (withNaturalLabels && isNaturalMidi(marker.midi))) {
           drawLabel(y, marker.label, noteLabelColor);
         }
       };
@@ -142,13 +138,15 @@ export const SpectrogramNoteScale: FC = () => {
     resizeAndRender();
 
     const unsubscribeResize = subscribeResizeObserver(canvas, resizeAndRender);
-    const unsubscribeView = engine.store.subscribe((state) => {
-      const range = getFrequencyRange(state);
-      return `${state.spectrogramView}:${state.expandedSpectrumLane}:${range.minFrequency}:${range.maxFrequency}`;
-    }, render);
+    const unsubscribeRange = engine.view.pitchAxis.subscribe(render);
+    const unsubscribeView = engine.store.subscribe(
+      (state) => `${state.spectrogramView}:${state.expandedSpectrumLane}`,
+      render,
+    );
 
     return () => {
       unsubscribeResize();
+      unsubscribeRange();
       unsubscribeView();
     };
   }, [theme]);
