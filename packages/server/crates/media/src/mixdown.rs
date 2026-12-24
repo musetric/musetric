@@ -96,6 +96,8 @@ pub struct MixdownTake {
     pub transpose: i32,
     pub octave: i32,
     pub gain_db: f64,
+    pub correction_db: f64,
+    pub take: usize,
 }
 
 pub struct Mixdown {
@@ -407,6 +409,8 @@ async fn read_pieces(
             transpose: take.transpose,
             octave: take.octave,
             gain_db: take.gain_db,
+            correction_db: take.correction_db,
+            take: take.take,
             track: STEM_COUNT + takes.len(),
             frame_count: samples.len(),
         });
@@ -670,6 +674,8 @@ mod tests {
             transpose: 0,
             octave: 0,
             gain_db: 0.0,
+            correction_db: 0.0,
+            take: 0,
         }
     }
 

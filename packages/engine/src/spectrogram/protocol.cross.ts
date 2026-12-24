@@ -100,7 +100,10 @@ export const spectrogramChannel = createMessageChannel<
 
 export const spectrogramLeadKey = 'lead';
 
-export type SpectrogramTake = Omit<PlayerTakeTrack, 'track' | 'sounding'> & {
+export type SpectrogramTake = Omit<
+  PlayerTakeTrack,
+  'track' | 'sounding' | 'correctionDb' | 'take'
+> & {
   key: string;
   crossing?: CrossedEdges;
 };
