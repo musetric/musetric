@@ -142,6 +142,7 @@ const createStage = (state: object = {}) => {
     store.setState({
       heardTake: {
         takeId: 'try',
+        gainDb: 12,
         runs: [
           {
             songSeconds,

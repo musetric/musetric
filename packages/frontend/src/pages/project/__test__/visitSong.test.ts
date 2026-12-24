@@ -68,6 +68,7 @@ const everythingOpened: Required<
   takeEndedInBackground: true,
   takeWaiting: true,
   movedTake: { projectId: 1, takeId: 'take', laterSeconds: 1, movedFrames: 0 },
+  correctedTake: { recordingId: 1, addedDb: 2, putBack: vi.fn() },
 };
 
 const nothingOpened = {

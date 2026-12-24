@@ -1,4 +1,9 @@
-import { type EngineState, type TakeLoudness } from '@musetric/engine';
+import {
+  canGiveGain,
+  type EngineState,
+  type TakeLoudness,
+  type VoiceLevelState,
+} from '@musetric/engine';
 
 const audibleChangeDb = 2;
 const leastShiftSeconds = 0.12;
@@ -7,6 +12,7 @@ const newShiftSeconds = 0.05;
 export type TakeWord =
   | { kind: 'none' }
   | { kind: 'far'; offsetDb: number }
+  | { kind: 'steady'; offsetDb: number }
   | { kind: 'uneven'; offsetDb: number; leastDb: number; mostDb: number }
   | { kind: 'shift'; lateSeconds: number; calibrated: boolean };
 
@@ -34,6 +40,7 @@ const findShiftWord = (timing: SungTiming): TakeWord | undefined => {
 export const findTakeWord = (
   loudness: TakeLoudness,
   timing: SungTiming,
+  microphone?: Pick<VoiceLevelState, 'gainDb'>,
 ): TakeWord | undefined => {
   const { kind, offset } = loudness;
   if (kind === 'none') {
@@ -46,7 +53,15 @@ export const findTakeWord = (
   if (shift) {
     return shift;
   }
-  return kind === 'uneven' && offset ? { kind, ...offset } : undefined;
+  if (kind === 'uneven' && offset) {
+    return { kind, ...offset };
+  }
+  return kind === 'steady' &&
+    offset &&
+    microphone &&
+    canGiveGain(microphone.gainDb - offset.offsetDb)
+    ? { kind, offsetDb: offset.offsetDb }
+    : undefined;
 };
 
 const isSameWord = (one: TakeWord, other: TakeWord): boolean => {
@@ -81,6 +96,8 @@ export const isNews = (heard: HeardWord, before: readonly HeardWord[]) => {
   if (!heard.word) {
     return false;
   }
-  const compared = heard.word.kind === 'uneven' ? before : before.slice(-1);
+  const { kind } = heard.word;
+  const compared =
+    kind === 'uneven' || kind === 'steady' ? before : before.slice(-1);
   return !compared.some((earlier) => isSame(heard, earlier));
 };

@@ -12,5 +12,6 @@ export type TakeShift = {
 };
 
 export type HeardTake = TakeShift & {
+  gainDb: number;
   runs: HeardRun[];
 };

@@ -5,7 +5,8 @@ import { getCalibrationDevice } from '../calibration/calibrationTexts.js';
 import { useProjectStore } from '../store.js';
 
 export const subscribeTakeInterruptions = (): (() => void) => {
-  const { setTakeEndedInBackground, setMovedTake } = useProjectStore.getState();
+  const { setTakeEndedInBackground, setMovedTake, setCorrectedTake } =
+    useProjectStore.getState();
   const stopWhenHidden = () => {
     if (
       document.hidden &&
@@ -26,6 +27,14 @@ export const subscribeTakeInterruptions = (): (() => void) => {
       }
     },
   );
+  const unsubscribeRecording = engine.store.subscribe(
+    isRecording,
+    (recording) => {
+      if (recording) {
+        setCorrectedTake(undefined);
+      }
+    },
+  );
   const unsubscribeBack = subscribeSystemBack((event) => {
     if (isRecording(engine.store.get())) {
       event.preventDefault();
@@ -35,6 +44,7 @@ export const subscribeTakeInterruptions = (): (() => void) => {
   return () => {
     document.removeEventListener('visibilitychange', stopWhenHidden);
     unsubscribeStart();
+    unsubscribeRecording();
     unsubscribeBack();
   };
 };

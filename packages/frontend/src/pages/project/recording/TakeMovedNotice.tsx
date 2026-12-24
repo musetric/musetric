@@ -1,8 +1,8 @@
-import { Alert, AlertTitle, Box, Button } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { type MovedTake, useProjectStore } from '../store.js';
+import { TakeNotice } from './TakeNotice.js';
 
 export type TakeMovedNoticeProps = {
   moved: MovedTake;
@@ -19,35 +19,27 @@ export const TakeMovedNotice: FC<TakeMovedNoticeProps> = (props) => {
   }).format(Math.abs(laterSeconds));
 
   return (
-    <Alert
+    <TakeNotice
       severity='info'
-      closeText={t('pages.project.take.moved.close')}
+      title={
+        laterSeconds > 0
+          ? t('pages.project.take.moved.earlier', { seconds })
+          : t('pages.project.take.moved.later', { seconds })
+      }
+      text={t('pages.project.take.moved.text')}
+      action={t('pages.project.take.moved.undo')}
+      onAction={() => {
+        void engine.project
+          .changeTake(projectId, takeId, { movedFrames })
+          .then((outcome) => {
+            if (outcome.status !== 'failed') {
+              setMovedTake(undefined);
+            }
+          });
+      }}
       onClose={() => {
         setMovedTake(undefined);
       }}
-    >
-      <AlertTitle>
-        {laterSeconds > 0
-          ? t('pages.project.take.moved.earlier', { seconds })
-          : t('pages.project.take.moved.later', { seconds })}
-      </AlertTitle>
-      <Box>{t('pages.project.take.moved.text')}</Box>
-      <Button
-        color='inherit'
-        size='small'
-        sx={{ mt: 1, ml: -1.25 }}
-        onClick={() => {
-          void engine.project
-            .changeTake(projectId, takeId, { movedFrames })
-            .then((outcome) => {
-              if (outcome.status !== 'failed') {
-                setMovedTake(undefined);
-              }
-            });
-        }}
-      >
-        {t('pages.project.take.moved.undo')}
-      </Button>
-    </Alert>
+    />
   );
 };

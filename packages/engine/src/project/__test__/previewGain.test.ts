@@ -17,6 +17,7 @@ it('previews the voice with the gain its take is written with, 12 dB under its l
   const store = createStore({
     ...initialEngineState,
     voiceLevel: {
+      inputKey: 'audioinput:left',
       gainDb: 32,
       set: true,
       songReachesMicrophone: false,

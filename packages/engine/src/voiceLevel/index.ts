@@ -76,7 +76,7 @@ export type EngineVoiceListening = {
 
 export type EngineVoiceLevel = {
   setLead: (leadDb: number | undefined) => void;
-  bringToSinger: (heardOffsetDb: number) => void;
+  bringToSinger: (heardOffsetDb: number) => () => void;
   listen: (
     lead: api.leadLoudness.get.Response | undefined,
   ) => Promise<EngineVoiceListening>;
@@ -102,9 +102,11 @@ export const createEngineVoiceLevel = (
 
   const levelOf = (state: EngineStoreState): VoiceLevelState => {
     const input = inputOf(state);
-    const found = kept.find(inputKeyOf(input));
+    const inputKey = inputKeyOf(input);
+    const found = kept.find(inputKey);
     const reaches = songReachesMicrophone(state, phone);
     return {
+      inputKey,
       gainDb:
         found === undefined
           ? unsetGainDb(input)
@@ -119,6 +121,7 @@ export const createEngineVoiceLevel = (
     const next = levelOf(store.get());
     const { voiceLevel } = store.get();
     if (
+      next.inputKey === voiceLevel.inputKey &&
       next.gainDb === voiceLevel.gainDb &&
       next.set === voiceLevel.set &&
       next.songReachesMicrophone === voiceLevel.songReachesMicrophone &&
@@ -156,15 +159,18 @@ export const createEngineVoiceLevel = (
       refresh();
     },
     bringToSinger: (heardOffsetDb) => {
-      const state = store.get();
-      kept.keep(
-        inputKeyOf(inputOf(state)),
-        voiceDbAt(
-          state.voiceLevel.gainDb - heardOffsetDb,
-          state.leadLoudnessDb,
-        ),
-      );
+      const { voiceLevel, leadLoudnessDb } = store.get();
+      const { inputKey, gainDb } = voiceLevel;
+      const before = kept.find(inputKey);
+      const voiceDb = voiceDbAt(gainDb - heardOffsetDb, leadLoudnessDb);
+      kept.keep(inputKey, voiceDb);
       refresh();
+      return () => {
+        if (kept.find(inputKey) === voiceDb) {
+          kept.keep(inputKey, before);
+          refresh();
+        }
+      };
     },
     listen: async (lead) => {
       if (!audio) {

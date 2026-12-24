@@ -76,6 +76,31 @@ describe('the level of the voice', () => {
     });
   });
 
+  it.each([
+    ['the level it had', { 'audioinput:left': { voiceDb: -40.1 } }],
+    ['no level', {}],
+  ])('gives a microphone back %s', (_, kept) => {
+    const stored = JSON.stringify(kept);
+    const stand = openStand({ stored: { [voiceLevelStorageKey]: stored } });
+    stand.voiceLevel.setLead(-14.3);
+    const { voiceLevel } = stand.store.get();
+    const putBack = stand.voiceLevel.bringToSinger(-2.3);
+    expect(stand.store.get().voiceLevel.gainDb).toBeCloseTo(
+      voiceLevel.gainDb + 2.3,
+    );
+    putBack();
+    expect(stand.store.get().voiceLevel).toEqual(voiceLevel);
+    expect(stand.storage.get(voiceLevelStorageKey)).toBe(stored);
+  });
+
+  it('gives back nothing over a level found since', async () => {
+    const stand = openStand();
+    const putBack = stand.voiceLevel.bringToSinger(-2.3);
+    await stand.keepVoice(-40);
+    putBack();
+    expect(stand.store.get().voiceLevel.gainDb).toBe(23.5);
+  });
+
   it('says how far a voice past +45 dB stays off rather than raising the room with it', async () => {
     const stand = openStand();
     expect(await stand.singTake(sung(-70))).toMatchObject({
