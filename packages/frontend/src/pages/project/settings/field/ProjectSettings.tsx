@@ -8,6 +8,7 @@ import {
 } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useEngineStore } from '../../../../engine/useEngineStore.js';
 import { useProjectStore } from '../../store.js';
 import { FourierModeField } from './FourierModeField.js';
 import { MaxFrequencyField } from './MaxFrequencyField.js';
@@ -25,6 +26,9 @@ export const ProjectSettings: FC = () => {
 
   const open = useProjectStore((state) => state.spectrogramSettingsOpen);
   const setOpen = useProjectStore((state) => state.setSpectrogramSettingsOpen);
+  const spectrum = useEngineStore(
+    (state) => state.spectrogramView === 'spectrum',
+  );
 
   return (
     <Drawer
@@ -82,8 +86,12 @@ export const ProjectSettings: FC = () => {
           <FourierModeField />
           <WindowNameField />
           <WindowSizeField />
-          <MinFrequencyField />
-          <MaxFrequencyField />
+          {spectrum && (
+            <>
+              <MinFrequencyField />
+              <MaxFrequencyField />
+            </>
+          )}
           <MinDecibelField />
           <VisibleTimeField />
           <PlayheadRatioField />

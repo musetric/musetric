@@ -1,6 +1,7 @@
 import {
   keepsLine,
   movesPitch,
+  narrowsPitch,
   neverHolds,
   plays,
   seeksNowhere,
@@ -48,6 +49,8 @@ const createZoomCases = (
 const wheel = (modifier: InputModifier, deltaY: number) =>
   on('picture', { kind: 'wheel', modifier, deltaY, turns: 3 });
 
+const namesPoint = { x: 0.01, y: 0.55 };
+
 export const mouseZoomCases: GestureCase[] = [
   ...createZoomCases(
     [
@@ -66,6 +69,22 @@ export const mouseZoomCases: GestureCase[] = [
     name: 'Ctrl and the wheel, farther',
     gesture: wheel('ctrl', 100),
     checks: [neverHolds, seeksNowhere, plays, movesPitch],
+  },
+  {
+    name: 'The names of the notes dragged up, closer',
+    gesture: on(
+      'picture',
+      drag('mouse', namesPoint, { to: { x: 0.01, y: 0.25 } }),
+    ),
+    checks: [...still, narrowsPitch],
+  },
+  {
+    name: 'The names of the notes dragged down, farther',
+    gesture: on(
+      'picture',
+      drag('mouse', { x: 0.01, y: 0.25 }, { to: namesPoint }),
+    ),
+    checks: [...still, movesPitch],
   },
   {
     name: 'A drag with Shift along time',

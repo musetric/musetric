@@ -1,5 +1,5 @@
 import { TextField } from '@mui/material';
-import { getFrequencyRange } from '@musetric/engine';
+import { getStandingFrequencyRange } from '@musetric/engine';
 import { normalizeSpectrogramMinFrequency } from '@musetric/spectrogram';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,7 +9,7 @@ import { useEngineStore } from '../../../../engine/useEngineStore.js';
 export const MinFrequencyField: FC = () => {
   const { t } = useTranslation();
   const minFrequency = useEngineStore(
-    (state) => getFrequencyRange(state).minFrequency,
+    (state) => getStandingFrequencyRange(state).minFrequency,
   );
 
   return (
@@ -21,9 +21,9 @@ export const MinFrequencyField: FC = () => {
       defaultValue={minFrequency}
       onBlur={(event) => {
         const rawValue = Number(event.target.value);
-        if (Number.isNaN(rawValue)) return;
+        if (Number.isNaN(rawValue) || rawValue === minFrequency) return;
 
-        const { maxFrequency } = getFrequencyRange(engine.store.get());
+        const { maxFrequency } = getStandingFrequencyRange(engine.store.get());
         const nextMinFrequency = normalizeSpectrogramMinFrequency(
           rawValue,
           maxFrequency,
