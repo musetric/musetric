@@ -40,7 +40,7 @@ export const placeLaneWords = (place: LaneWordsPlace): LaneText[] => {
   const to = Math.min(width, getX(piece.to)) - edgeInset;
   const names: string[] = [];
   let free = -Infinity;
-  let fits = true;
+  let slide = 0;
   const words = subtitle
     .flatMap((segment) => segment.words)
     .map((word): LaneText => {
@@ -53,12 +53,12 @@ export const placeLaneWords = (place: LaneWordsPlace): LaneText[] => {
       const text = inside ? cutToWidth(name, to - x, measure) : name;
       if (inside) {
         names.push(name);
-        fits &&= text !== '' && x - own <= mostSlide;
+        slide = text === '' ? Infinity : Math.max(slide, x - own);
       }
       free = x + measure(text) + wordGap;
       return { text, x, inside };
     });
-  if (fits) {
+  if (slide <= mostSlide) {
     return words;
   }
   const name = cutToWidth(names.join(' '), to - from, measure);

@@ -80,18 +80,17 @@ describe('the words on the lane of a loop', () => {
   });
 
   it.each([
-    ['they do not fit', 20, { from: 3.5, to: 7 }, 79, 'shines…'],
+    ['they do not fit', 20, { from: 3.5, to: 7 }, { x: 79, text: 'shines…' }],
     [
       'the last one has no room for a letter',
       50,
       { from: 3.5, to: 6.3 },
-      184,
-      'shines bright today',
+      { x: 184, text: 'shines bright today' },
     ],
   ])(
     'give way to one name of the loop where %s',
-    (_name, secondWidth, piece, x, text) => {
-      expect(place(secondWidth, piece)).toEqual([{ text, x, inside: true }]);
+    (_name, secondWidth, piece, name) => {
+      expect(place(secondWidth, piece)).toEqual([{ ...name, inside: true }]);
     },
   );
 });
