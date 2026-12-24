@@ -17,8 +17,10 @@ import { RecordingPicker } from '../recording/RecordingPicker.js';
 import { BackToVoiceButton } from '../spectrogram/BackToVoiceButton.js';
 import { SpectrogramCanvas } from '../spectrogram/SpectrogramCanvas.js';
 import { SpectrogramNoteScale } from '../spectrogram/SpectrogramNoteScale/index.js';
+import { NoteNamesHandle } from '../spectrogram/SpectrogramNoteScale/NoteNamesHandle.js';
 import { SpectrumLanes } from '../spectrogram/SpectrumLanes.js';
 import { useSpectrogramGesture } from '../spectrogram/useSpectrogramGesture.js';
+import { UsualRangeButton } from '../spectrogram/UsualRangeButton.js';
 import { useProjectStore } from '../store.js';
 import { keepSystemGesturesOut } from '../systemGestures.js';
 import { pictureLabelHeight } from '../visualization/pictureLabel.js';
@@ -34,8 +36,8 @@ const arrowLift = 28;
 
 const recordingBandTop = `calc(50% + ${stackedLaneGap / 2}px)`;
 
-const backToVoiceBottom = 8;
-const backToVoiceBottomOverHandles = 64;
+const buttonsBottom = 8;
+const buttonsBottomOverHandles = 64;
 
 export const ProjectSpectrogramVisualization: FC = () => {
   const { t } = useTranslation();
@@ -49,13 +51,16 @@ export const ProjectSpectrogramVisualization: FC = () => {
   const loopHandlesShown = useEngineStore(
     (state) => state.range !== undefined && !isLoopFixed(state),
   );
+  const buttonsPlace = loopHandlesShown
+    ? buttonsBottomOverHandles
+    : buttonsBottom;
   const chordsOpen = useProjectStore((state) => state.chordsOpen);
   const spectrum = useEngineStore(
     (state) => state.spectrogramView === 'spectrum',
   );
   const expandedLane = useEngineStore((state) => state.expandedSpectrumLane);
   const recordingBandShown = !spectrum || expandedLane !== 'lead';
-  const comeBackToVoice = useSpectrogramGesture(spectrogramAreaRef);
+  useSpectrogramGesture(spectrogramAreaRef);
   useLoopWindow(spectrogramAreaRef);
   const count = useLoopCount();
   useEffect(() => {
@@ -94,6 +99,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
         >
           <SpectrogramCanvas />
           <SpectrogramNoteScale />
+          <NoteNamesHandle />
           <LoopEdges arrowLift={arrowLift} arrowsHidden={count !== undefined} />
           {recordingBandShown && (
             <Box
@@ -174,7 +180,6 @@ export const ProjectSpectrogramVisualization: FC = () => {
             </>
           )}
           <VisualizationCursor
-            mode='spectrogram'
             top={chordsOpen ? -(chordLaneHeight + chordLaneGap) : 0}
             dragAreaRef={cursorAreaRef}
           />
@@ -182,13 +187,21 @@ export const ProjectSpectrogramVisualization: FC = () => {
             sx={{
               position: 'absolute',
               left: noteNamesInset + 24,
-              bottom: loopHandlesShown
-                ? backToVoiceBottomOverHandles
-                : backToVoiceBottom,
+              bottom: buttonsPlace,
               zIndex: 1,
             }}
           >
-            <BackToVoiceButton onClick={comeBackToVoice} />
+            <BackToVoiceButton />
+          </Box>
+          <Box
+            sx={{
+              position: 'absolute',
+              right: 8,
+              bottom: buttonsPlace,
+              zIndex: 1,
+            }}
+          >
+            <UsualRangeButton />
           </Box>
           <LoopCountOnPicture count={count} />
         </Box>

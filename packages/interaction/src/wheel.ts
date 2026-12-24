@@ -2,7 +2,7 @@ export type WheelAxis = 'x' | 'y';
 
 export type ResolveWheelAxis = (event: WheelEvent) => WheelAxis | undefined;
 
-const defaultResolveAxis: ResolveWheelAxis = (event) => {
+export const resolveModifierAxis: ResolveWheelAxis = (event) => {
   if (event.shiftKey) return 'x';
   if (event.ctrlKey || event.metaKey) return 'y';
   return undefined;
@@ -47,7 +47,7 @@ export const createWheelHandler = (
   onWheel: (update: WheelUpdate) => void,
   options: CreateWheelHandlerOptions = {},
 ): WheelHandler => {
-  const resolveAxis = options.resolveAxis ?? defaultResolveAxis;
+  const resolveAxis = options.resolveAxis ?? resolveModifierAxis;
   const linePixels = options.linePixels ?? defaultLinePixels;
   const pagePixels = options.pagePixels ?? defaultPagePixels;
 

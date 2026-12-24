@@ -12,30 +12,31 @@ const touchLockDistance = 8;
 
 type SeekPlace = {
   view: PieceSpan;
+  piece: PieceSpan | undefined;
   limits: PieceSpan;
 };
 
 const getSeekPlace = (
-  piece: Pick<PieceModel, 'getPiece' | 'getView'> | undefined,
+  model: Pick<PieceModel, 'getPiece' | 'getView'> | undefined,
 ): SeekPlace | undefined => {
   const { frameCount } = engine.store.get();
   if (!frameCount) {
     return undefined;
   }
   const song = { from: 0, to: frameCount };
-  const limits = piece ? piece.getPiece() : song;
-  return limits && { view: piece?.getView() ?? song, limits };
+  const piece = model?.getPiece();
+  return { view: model?.getView() ?? song, piece, limits: piece ?? song };
 };
 
 export type SeekDragOptions = {
   elementRef: RefObject<HTMLElement | null>;
   origin: EngineSeekOrigin;
   disabled?: boolean;
-  piece?: Pick<PieceModel, 'getPiece' | 'getView'>;
+  model?: Pick<PieceModel, 'getPiece' | 'getView'>;
 };
 
 export const useSeekDrag = (options: SeekDragOptions) => {
-  const { elementRef, origin, disabled = false, piece } = options;
+  const { elementRef, origin, disabled = false, model } = options;
 
   useEffect(() => {
     const element = elementRef.current;
@@ -43,9 +44,9 @@ export const useSeekDrag = (options: SeekDragOptions) => {
 
     const freeze = createInteractionFreeze();
     const drag = createPointerDrag(element, (press) => {
-      const place = getSeekPlace(piece);
+      const place = getSeekPlace(model);
       if (!place) return undefined;
-      const { limits, view } = place;
+      const { limits, piece, view } = place;
       const relative = press.pointerType === 'touch';
       let { left, width } = element.getBoundingClientRect();
       const getFrames = (pixels: number) =>
@@ -117,5 +118,5 @@ export const useSeekDrag = (options: SeekDragOptions) => {
       unsubscribeSeek();
       drag.dispose();
     };
-  }, [elementRef, origin, disabled, piece]);
+  }, [elementRef, origin, disabled, model]);
 };

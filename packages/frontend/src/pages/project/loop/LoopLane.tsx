@@ -21,8 +21,11 @@ import { useSeekDrag } from '../player/useSeekDrag.js';
 import { keepSystemGesturesOut } from '../systemGestures.js';
 import { drawLane, type Lane } from './drawLane.js';
 import { LoopEdges } from './LoopEdges.js';
-import { createLoopLanePiece, type LoopLanePiece } from './loopLanePiece.js';
 import { loopView } from './loopView.js';
+import {
+  createZoomedLoopPiece,
+  type ZoomedLoopPiece,
+} from './zoomedLoopPiece.js';
 
 const toSeconds = (span: PieceSpan): PieceSpan => ({
   from: span.from / engine.opened.sampleRate,
@@ -60,7 +63,7 @@ type LaneParts = {
 
 const subscribeLane = (
   parts: LaneParts,
-  piece: LoopLanePiece,
+  piece: ZoomedLoopPiece,
   content: Pick<Lane, 'subtitle' | 'peaks'>,
 ): (() => void) => {
   const { root, canvas, inside, played, cursor } = parts;
@@ -159,12 +162,12 @@ export const LoopLane: FC = () => {
   const insideRef = useRef<HTMLDivElement>(null);
   const playedRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
-  const [piece, setPiece] = useState<LoopLanePiece>();
+  const [piece, setPiece] = useState<ZoomedLoopPiece>();
   useSeekDrag({
     elementRef: rootRef,
     origin: 'playerProgress',
     disabled: !piece,
-    piece,
+    model: piece,
   });
 
   useEffect(() => {
@@ -172,7 +175,7 @@ export const LoopLane: FC = () => {
     if (!root) {
       return undefined;
     }
-    const opened = createLoopLanePiece(root);
+    const opened = createZoomedLoopPiece(root, true);
     setPiece(opened);
     const letGesturesIn = keepSystemGesturesOut(root);
     return () => {

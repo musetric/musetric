@@ -1,7 +1,8 @@
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded';
-import { alpha, Badge, Box, Button, Tooltip, Typography } from '@mui/material';
+import { alpha, Badge, Box, Button, Tooltip } from '@mui/material';
 import { type FC, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CompactCaption } from '../../../components/CompactCaption.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { TempoIcon } from '../../../icons/TempoIcon.js';
 import { TransposeIcon } from '../../../icons/TransposeIcon.js';
@@ -126,12 +127,9 @@ export const MixdownTiles: FC<MixdownTilesProps> = (props) => {
             >
               {tile.icon}
             </Badge>
-            <Typography
-              noWrap
-              sx={{ fontSize: 13, fontWeight: 400, lineHeight: 1 }}
-            >
+            <CompactCaption variant='body1' sx={{ fontSize: 13 }}>
               {tile.caption}
-            </Typography>
+            </CompactCaption>
           </Button>
         </Tooltip>
       ))}
