@@ -37,7 +37,7 @@ const useStepActions = (
     void calibration.sing();
   };
   const leave = {
-    label: t('pages.project.calibration.notNow'),
+    label: t('pages.project.voiceCalibration.notNow'),
     onClick: onClose,
   };
   const actions: Record<VoiceCalibrationStep, StepActions> = {

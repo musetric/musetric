@@ -427,6 +427,7 @@
   "pages.project.voiceCalibration.listen.singer": "Singer",
   "pages.project.voiceCalibration.listen.stop": "Stop",
   "pages.project.voiceCalibration.listen.you": "You",
+  "pages.project.voiceCalibration.notNow": "Not now",
   "pages.project.voiceCalibration.piece.after": "A later piece",
   "pages.project.voiceCalibration.piece.before": "An earlier piece",
   "pages.project.voiceCalibration.piece.enough": "{{seconds}} are enough. More of them make the number a little more exact.",
