@@ -22,12 +22,29 @@ use tokio::{
 use tokio_util::io::ReaderStream;
 
 use crate::{
-    cached_file::{CachedFile, CachedHeaders, DOWNLOAD_CACHE},
+    cached_file::{CachedFile, CachedHeaders, DOWNLOAD_CACHE, REVALIDATE_CACHE},
     failure::Failure,
     storage::Storage,
 };
 
 const NO_STORE: &str = "no-store";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keeping {
+    Unchanging,
+    Revalidated,
+    Never,
+}
+
+impl Keeping {
+    const fn cache_control(self) -> &'static str {
+        match self {
+            Self::Unchanging => DOWNLOAD_CACHE,
+            Self::Revalidated => REVALIDATE_CACHE,
+            Self::Never => NO_STORE,
+        }
+    }
+}
 
 pub(crate) struct CachedBlob {
     pub(crate) blob_id: String,
@@ -42,12 +59,20 @@ pub(crate) struct StoredBlob {
     pub(crate) missing_message: String,
 }
 
-pub(crate) async fn send_cached(
+pub(crate) async fn send_unchanging(
     storage: &Storage,
     request: &HeaderMap,
     blob: CachedBlob,
 ) -> Result<Response<Body>, Failure> {
-    send_with_policy(storage, request, blob, false).await
+    send_kept(storage, request, blob, Keeping::Unchanging).await
+}
+
+pub(crate) async fn send_revalidated(
+    storage: &Storage,
+    request: &HeaderMap,
+    blob: CachedBlob,
+) -> Result<Response<Body>, Failure> {
+    send_kept(storage, request, blob, Keeping::Revalidated).await
 }
 
 pub(crate) async fn send_recording_piece(
@@ -55,14 +80,14 @@ pub(crate) async fn send_recording_piece(
     request: &HeaderMap,
     blob: CachedBlob,
 ) -> Result<Response<Body>, Failure> {
-    send_with_policy(storage, request, blob, true).await
+    send_kept(storage, request, blob, Keeping::Never).await
 }
 
-async fn send_with_policy(
+async fn send_kept(
     storage: &Storage,
     request: &HeaderMap,
     blob: CachedBlob,
-    recording: bool,
+    keeping: Keeping,
 ) -> Result<Response<Body>, Failure> {
     let path = blob_path(&storage.blobs_path, &blob.blob_id);
     let stat = metadata(&path)
@@ -75,12 +100,12 @@ async fn send_with_policy(
     let file = CachedFile {
         filename: Some(blob.filename),
         content_type: blob.content_type,
-        cache_control: if recording { NO_STORE } else { DOWNLOAD_CACHE },
+        cache_control: keeping.cache_control(),
         size,
         modified,
     };
     let mut headers = CachedHeaders::create(&file).map_err(Failure::failed)?;
-    if recording {
+    if keeping == Keeping::Never {
         headers = headers.without_validators();
         if request
             .get(IF_NONE_MATCH)
@@ -92,7 +117,7 @@ async fn send_with_policy(
     } else if headers.is_not_modified(request) {
         return Ok(headers.respond_not_modified());
     }
-    if recording && request.contains_key(IF_RANGE) {
+    if keeping == Keeping::Never && request.contains_key(IF_RANGE) {
         return Ok(headers.respond(size, open_stream(&path).await?));
     }
     match parse(request, size) {
@@ -184,6 +209,8 @@ fn unsatisfiable(size: u64) -> Result<Response<Body>, Failure> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use axum::http::{
         HeaderMap, HeaderValue, StatusCode,
         header::{
@@ -192,7 +219,7 @@ mod tests {
     };
     use http_body_util::BodyExt;
 
-    use super::{CachedBlob, send_cached, send_recording_piece};
+    use super::{CachedBlob, send_recording_piece, send_revalidated, send_unchanging};
     use crate::test_workspace::Workspace;
 
     fn blob() -> CachedBlob {
@@ -264,16 +291,37 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cached_stem_policy_is_unchanged() {
+    async fn a_file_that_its_address_names_is_kept_unasked() {
         let workspace = Workspace::new();
         workspace.add_blob("fixture-blob", "abcdefghij");
         let storage = workspace.create_storage();
         let mut request = HeaderMap::new();
         request.insert(RANGE, HeaderValue::from_static("bytes=2-5"));
-        let response = send_cached(&storage, &request, blob()).await.unwrap();
+        let response = send_unchanging(&storage, &request, blob()).await.unwrap();
         assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
         assert_eq!(response.headers()[CONTENT_RANGE], "bytes 2-5/10");
         assert_eq!(response.headers()[CACHE_CONTROL], "public, max-age=86400");
         assert!(response.headers().contains_key(ETAG));
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_may_change_at_its_address_is_asked_for_again() {
+        let workspace = Workspace::new();
+        workspace.add_blob("fixture-blob", "abcdefghij");
+        let storage = workspace.create_storage();
+        let mut request = HeaderMap::new();
+        let first = send_revalidated(&storage, &request, blob()).await.unwrap();
+        assert_eq!(first.headers()[CACHE_CONTROL], "public, max-age=0");
+        request.insert(IF_NONE_MATCH, first.headers()[ETAG].clone());
+        let same = send_revalidated(&storage, &request, blob()).await.unwrap();
+        assert_eq!(same.status(), StatusCode::NOT_MODIFIED);
+        workspace.add_blob("fixture-blob", "ABCDEFGHIJ");
+        workspace.age_blob("fixture-blob", Duration::from_secs(60));
+        let changed = send_revalidated(&storage, &request, blob()).await.unwrap();
+        assert_eq!(changed.status(), StatusCode::OK);
+        assert_eq!(
+            changed.into_body().collect().await.unwrap().to_bytes(),
+            "ABCDEFGHIJ"
+        );
     }
 }

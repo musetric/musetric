@@ -1,5 +1,6 @@
 import { type MasterPageParts, type StemType } from '@musetric/audio/es';
 import {
+  type StemMaster,
   type StemPageSamples,
   stemPagesChannel,
   type StemPagesInfo,
@@ -7,11 +8,7 @@ import {
 import stemPagesWorkerUrl from './stemPages.worker.ts?worker&url';
 
 export type StemPageReader = {
-  open: (
-    projectId: number,
-    sampleRate: number,
-    signal: AbortSignal,
-  ) => Promise<StemPagesInfo>;
+  open: (master: StemMaster, signal: AbortSignal) => Promise<StemPagesInfo>;
   close: () => void;
   read: (
     index: number,
@@ -80,9 +77,9 @@ const createStemPageReader = (
   });
 
   return {
-    open: async (projectId, sampleRate, signal) =>
+    open: async (master, signal) =>
       request(openings, signal, (id) => {
-        port.methods.open({ id, projectId, stem, sampleRate, keepAwake });
+        port.methods.open({ ...master, id, stem, keepAwake });
       }),
     close: () => {
       port.methods.close();

@@ -85,10 +85,10 @@ fn build_item(project: &ProjectItem, measured: &[StemLoudness], processing: &Pro
     item.insert("frameCount".to_owned(), json!(project.frame_count));
     item.insert("paused".to_owned(), json!(project.paused));
     item.insert("position".to_owned(), json!(project.position));
-    if let Some(preview_id) = project.preview_id {
+    if let Some(blob_id) = project.preview_blob_id.as_ref() {
         item.insert(
             "previewUrl".to_owned(),
-            json!(format!("/api/preview/{preview_id}")),
+            json!(format!("/api/preview/{blob_id}")),
         );
     }
     if let Some(gains) = read_gains(measured) {
