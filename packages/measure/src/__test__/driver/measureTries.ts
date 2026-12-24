@@ -61,9 +61,7 @@ const formatLatencySource = (run: TriesRun) => {
     return '';
   }
   const skipped =
-    run.calibrationSkipped === true
-      ? ', the calibration skipped as its Skip does'
-      : '';
+    run.calibrationSkipped === true ? ', the calibration skipped' : '';
   return `; latency ${run.latencySource}${skipped}`;
 };
 

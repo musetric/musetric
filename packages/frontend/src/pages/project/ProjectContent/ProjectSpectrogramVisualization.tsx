@@ -106,7 +106,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
                 zIndex: 1,
               }}
             >
-              <RecordingPicker variant='picture' />
+              <RecordingPicker />
             </Box>
           )}
           {spectrum && (
