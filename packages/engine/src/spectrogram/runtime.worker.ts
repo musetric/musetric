@@ -12,6 +12,7 @@ import {
   toFrequencyRange,
 } from '../pitchAxis/axis.cross.js';
 import { type Playhead, readEpochMs } from '../player/playhead.cross.js';
+import { type PageFrames } from './pageFrames.worker.js';
 import {
   type spectrogramChannel,
   type spectrogramDataChannel,
@@ -43,6 +44,7 @@ export type CreateSpectrogramRuntimeOptions = {
   sampleRate: number;
   profiling?: boolean;
   keepAwake: boolean;
+  pageFrames?: PageFrames;
   onRendered?: RenderListener;
 };
 
@@ -50,7 +52,7 @@ export const createSpectrogramRuntime = async (
   options: CreateSpectrogramRuntimeOptions,
 ) => {
   const { port, dataPort, playhead, sampleRate } = options;
-  const { profiling, keepAwake, onRendered } = options;
+  const { profiling, keepAwake, pageFrames, onRendered } = options;
 
   let lastStatus: 'pending' | 'error' | 'success' | undefined = undefined;
   const setStatus = (status: 'pending' | 'error' | 'success') => {
@@ -205,7 +207,7 @@ export const createSpectrogramRuntime = async (
     }
   };
 
-  const renderLoop = createAnimationFrameLoop(renderFromPlayhead);
+  const renderLoop = createAnimationFrameLoop(renderFromPlayhead, pageFrames);
   let renderRequest = 0;
   const fillLoop = createAnimationFrameLoop(async () => {
     if (playing) {
@@ -267,10 +269,8 @@ export const createSpectrogramRuntime = async (
       } else if (tracked) {
         return;
       }
-      if (!playing) {
-        renderPaused();
-        retryWake.schedule();
-      }
+      renderIfPaused();
+      retryWake.schedule();
     },
     pageFailed: (message) => {
       recordingPitch.fail(message.key, message.index, message.requestId);
@@ -290,10 +290,8 @@ export const createSpectrogramRuntime = async (
     setTakes: (message) => {
       recording.setTakes(message);
       recordingPitch.setTakes(message);
-      if (!playing) {
-        renderPaused();
-        retryWake.schedule();
-      }
+      renderIfPaused();
+      retryWake.schedule();
     },
     writeLiveTake: (message) => {
       const range = recording.writeLiveTake(message.offset, message.samples);
@@ -369,6 +367,7 @@ export const createSpectrogramRuntime = async (
       renderPaused();
       retryWake.schedule();
     },
+    pageFrame: () => pageFrames?.arrive(),
     awaitStop: playhead.awaitStop,
     followGap: playhead.followGap,
     updateConfig: (message) => {

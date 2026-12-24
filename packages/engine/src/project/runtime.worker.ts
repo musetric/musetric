@@ -5,6 +5,7 @@ import { createAwakeThread } from '../common/awakeThread.cross.js';
 import { createPlayhead } from '../player/playhead.cross.js';
 import { playerDataChannel } from '../player/protocol.cross.js';
 import { type spectrogramDataChannel } from '../spectrogram/protocol.cross.js';
+import { measureTakeLoudness } from '../takeLoudness/measure.worker.js';
 import { createProjectAudio } from './audio.worker.js';
 import { createHostedTakes } from './hostedTakes.worker.js';
 import {
@@ -24,7 +25,8 @@ import {
 import { createProjectRooms, type ProjectRoom } from './rooms.worker.js';
 import { type TakeChangeOutcome } from './takeChange.cross.js';
 import { createStoredTakes } from './takeChange.worker.js';
-import { type RecordingPlace } from './takeSources.worker.js';
+import { type HeldTake } from './takePages.worker.js';
+import { type RecordingPlace, sungSources } from './takeSources.worker.js';
 
 const measure = import.meta.env.frontendMeasure === 'true';
 
@@ -77,8 +79,6 @@ export const createProjectWorkerRuntime = (
     },
   });
 
-  const storedTakes = createStoredTakes(audio);
-
   let draft: RecordingStream | undefined = undefined;
   let finishedTakeId: string | undefined = undefined;
 
@@ -90,6 +90,25 @@ export const createProjectWorkerRuntime = (
   };
 
   let lifetime = new AbortController();
+  let hearing = new AbortController();
+
+  const hearTake = async (take: HeldTake | undefined) => {
+    if (!take) {
+      return;
+    }
+    hearing.abort();
+    hearing = new AbortController();
+    const signal = AbortSignal.any([hearing.signal, lifetime.signal]);
+    try {
+      const sources = sungSources(take, sampleRate);
+      const runs = await measureTakeLoudness(sources, sampleRate, signal);
+      port.methods.takeHeard({ takeId: take.takeId, runs });
+    } catch (error) {
+      if (!signal.aborted) {
+        console.error('Failed to measure the loudness of a take', error);
+      }
+    }
+  };
 
   const rooms = createProjectRooms({
     onOpen: (projectId, reopened) => {
@@ -156,6 +175,11 @@ export const createProjectWorkerRuntime = (
       audio.holdTake(take);
     },
   });
+
+  const storedTakes = createStoredTakes(
+    audio,
+    (takeId) => rooms.delivering(takeId)?.takes,
+  );
 
   const enterRoom = (projectId: number) => {
     if (rooms.shown()?.projectId !== projectId) {
@@ -279,6 +303,7 @@ export const createProjectWorkerRuntime = (
         const held = await room.takes.finish(takeId, sequence);
         if (held && room === rooms.shown()) {
           audio.holdTake(held);
+          void hearTake(held);
         }
       } else {
         await draft?.waitForFlush(sequence);
@@ -294,9 +319,12 @@ export const createProjectWorkerRuntime = (
       const { takeId, kept } = message;
       if (kept === 'nothing') {
         audio.hideTake(takeId);
-      } else if (kept === 'recording' && finishedTakeId !== takeId) {
+        return;
+      }
+      if (kept === 'recording' && finishedTakeId !== takeId) {
         showSavedTake(takeId);
       }
+      void hearTake(hostedTakes.held(takeId));
     },
     followHostedLoopTry: (message) => {
       enterRoom(message.projectId);
@@ -304,7 +332,9 @@ export const createProjectWorkerRuntime = (
     },
     endHostedLoopTry: loopTries.endDraft,
     settleLoopTry: (message) => {
-      port.methods.loopTrySettled({ loopTry: loopTries.settle(message.keep) });
+      const loopTry = loopTries.settle(message.keep);
+      port.methods.loopTrySettled({ loopTry });
+      void hearTake(loopTry && loopTries.held(loopTry.id));
     },
     selectLoopTry: (message) => {
       loopTries.select(message.tryId);
@@ -342,6 +372,25 @@ export const createProjectWorkerRuntime = (
       void storedTakes
         .change({ projectId, recordingId, takeId }, change)
         .then(answer);
+    },
+    layTake: audio.layTake,
+    putTakeBack: () => {
+      audio.layTake(undefined);
+    },
+    readTakePiece: (message) => {
+      const { readId, takeId } = message;
+      const { signal } = lifetime;
+      void audio
+        .readTakePiece(takeId)
+        .catch((error: unknown) => {
+          if (!signal.aborted) {
+            console.error('Failed to read a piece of a take', error);
+          }
+          return undefined;
+        })
+        .then((piece) => {
+          port.methods.takePieceRead({ readId, piece });
+        });
     },
   });
 };

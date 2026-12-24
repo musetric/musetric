@@ -20,6 +20,7 @@ export type SpectrogramOutboundMethods = {
     dataPort: MessagePort;
     sampleRate: number;
     keepAwake: boolean;
+    followPage: boolean;
   }) => void;
   connectPlayhead: (message: { playheadPort: MessagePort }) => void;
   mount: (message: {
@@ -35,6 +36,7 @@ export type SpectrogramOutboundMethods = {
   }) => void;
   setFrameCount: (message: { frameCount: number }) => void;
   setPlaying: (message: { playing: boolean }) => void;
+  pageFrame: () => void;
   awaitStop: (message: SentStop) => void;
   followGap: (message: SoundGap) => void;
   updateConfig: (message: { patch: Partial<SpectrogramConfig> }) => void;
@@ -81,6 +83,7 @@ export const spectrogramChannel = createMessageChannel<
       'setTrackProgress',
       'setFrameCount',
       'setPlaying',
+      'pageFrame',
       'awaitStop',
       'followGap',
       'updateConfig',
@@ -102,7 +105,7 @@ export const spectrogramLeadKey = 'lead';
 
 export type SpectrogramTake = Omit<
   PlayerTakeTrack,
-  'track' | 'sounding' | 'correctionDb' | 'take'
+  'track' | 'sounding' | 'correctionDb' | 'movedFrames' | 'take'
 > & {
   key: string;
   crossing?: CrossedEdges;

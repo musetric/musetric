@@ -39,7 +39,8 @@ const getPiecesAtRest = (
 ): readonly RecordingPiece[] | undefined =>
   isRecording(state) ||
   state.range !== undefined ||
-  state.statuses.spectrogram !== 'success'
+  state.statuses.spectrogram !== 'success' ||
+  state.frameCount === undefined
     ? undefined
     : state.recordingPieces;
 

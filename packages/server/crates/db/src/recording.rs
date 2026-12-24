@@ -3,7 +3,7 @@ use rusqlite::{Connection, OptionalExtension, Result, Row, Transaction};
 const NAME_PREFIX: &str = "recording ";
 const RECORDING_COLUMNS: &str = "id, projectId, name, active, waveBlobId, sampleRate, frameCount";
 const TAKE_COLUMNS: &str = "RecordingTake.id, tempo, transpose, octave, gainDb, correctionDb,
-  songReachesMicrophone";
+  movedFrames, songReachesMicrophone";
 const PIECE_COLUMNS: &str = "blobId, songStartFrame, frameCount";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +30,7 @@ pub struct RecordingTake {
     pub octave: i64,
     pub gain_db: f64,
     pub correction_db: f64,
+    pub moved_frames: i64,
     pub song_reaches_microphone: bool,
 }
 
@@ -37,6 +38,7 @@ pub struct RecordingTake {
 pub struct TakeChange {
     pub octave: Option<i64>,
     pub gain_db: Option<f64>,
+    pub moved_frames: Option<i64>,
 }
 
 impl TakeChange {
@@ -47,6 +49,7 @@ impl TakeChange {
             octave: self.octave.unwrap_or(take.octave),
             correction_db: take.correction_db + (gain_db - take.gain_db),
             gain_db,
+            moved_frames: self.moved_frames.unwrap_or(take.moved_frames),
             ..take
         }
     }
@@ -64,6 +67,12 @@ pub struct RecordingPiece {
     pub blob_id: String,
     pub song_start_frame: i64,
     pub frame_count: i64,
+}
+
+impl RecordingPiece {
+    const fn recorded_at(&self) -> i64 {
+        self.song_start_frame - self.take.moved_frames
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -129,16 +138,19 @@ fn read_take(row: &Row) -> Result<RecordingTake> {
         octave: row.get(3)?,
         gain_db: row.get(4)?,
         correction_db: row.get(5)?,
-        song_reaches_microphone: row.get(6)?,
+        moved_frames: row.get(6)?,
+        song_reaches_microphone: row.get(7)?,
     })
 }
 
 fn read_piece(row: &Row) -> Result<RecordingPiece> {
+    let take = read_take(row)?;
+    let recorded_at: i64 = row.get(9)?;
     Ok(RecordingPiece {
-        take: read_take(row)?,
-        blob_id: row.get(7)?,
-        song_start_frame: row.get(8)?,
-        frame_count: row.get(9)?,
+        blob_id: row.get(8)?,
+        song_start_frame: recorded_at + take.moved_frames,
+        frame_count: row.get(10)?,
+        take,
     })
 }
 
@@ -167,8 +179,8 @@ pub(crate) fn read_recording_runs(
     let rows = statement.query_map([recording_id], |row| {
         Ok(RecordingRun {
             piece: read_piece(row)?,
-            played_blob_id: row.get(10)?,
-            cleaned: row.get(11)?,
+            played_blob_id: row.get(11)?,
+            cleaned: row.get(12)?,
         })
     })?;
     rows.collect()
@@ -363,8 +375,9 @@ fn write_take(transaction: &Transaction, recording_id: i64, take: &RecordingTake
     }
     transaction.execute(
         "INSERT INTO RecordingTake
-           (id, recordingId, tempo, transpose, octave, gainDb, correctionDb, songReachesMicrophone)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+           (id, recordingId, tempo, transpose, octave, gainDb, correctionDb, movedFrames,
+            songReachesMicrophone)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         (
             &take.id,
             recording_id,
@@ -373,6 +386,7 @@ fn write_take(transaction: &Transaction, recording_id: i64, take: &RecordingTake
             take.octave,
             take.gain_db,
             take.correction_db,
+            take.moved_frames,
             take.song_reaches_microphone,
         ),
     )?;
@@ -401,8 +415,15 @@ pub(crate) fn write_take_change(
     };
     let after = change.of(before.clone());
     transaction.execute(
-        "UPDATE RecordingTake SET octave = ?2, gainDb = ?3, correctionDb = ?4 WHERE id = ?1",
-        (take_id, after.octave, after.gain_db, after.correction_db),
+        "UPDATE RecordingTake
+         SET octave = ?2, gainDb = ?3, correctionDb = ?4, movedFrames = ?5 WHERE id = ?1",
+        (
+            take_id,
+            after.octave,
+            after.gain_db,
+            after.correction_db,
+            after.moved_frames,
+        ),
     )?;
     Ok(Some(TakeChanged { before, after }))
 }
@@ -430,7 +451,7 @@ pub(crate) fn write_recording_pieces(
             (
                 &piece.take.id,
                 &piece.blob_id,
-                piece.song_start_frame,
+                piece.recorded_at(),
                 piece.frame_count,
             ),
         )?;
@@ -450,7 +471,7 @@ pub(crate) fn write_recording_pieces(
                 &piece.take.id,
                 &piece.blob_id,
                 &run.played_blob_id,
-                piece.song_start_frame,
+                piece.recorded_at(),
                 piece.frame_count,
                 run.cleaned,
             ),

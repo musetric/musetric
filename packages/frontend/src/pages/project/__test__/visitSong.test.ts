@@ -38,6 +38,7 @@ const everythingOpened: Required<
   Omit<ProjectState, keyof Views | 'visitedProjectId'>
 > = {
   audioSettingsOpen: true,
+  voiceLevelOpen: true,
   mixdownOpen: true,
   spectrogramSettingsOpen: true,
   headphonesQuestionOpen: true,
@@ -59,6 +60,7 @@ const everythingOpened: Required<
   placesChange: { before: 1, gone: 1, come: 0 },
   takeEndedInBackground: true,
   takeWaiting: true,
+  movedTake: { projectId: 1, takeId: 'take', laterSeconds: 1, movedFrames: 0 },
 };
 
 const nothingOpened = {

@@ -27,6 +27,7 @@ import { measureTryWave } from './tryWave.worker.js';
 
 type LoopTryDraft = LiveTakeStart & {
   correctionDb: number;
+  movedFrames: number;
   startFrame: number;
   samples: Float32Array<ArrayBuffer>;
   played?: Float32Array<ArrayBuffer>;
@@ -41,6 +42,7 @@ const heldTry = (draft: LoopTryDraft): HeldTake => ({
   octave: draft.octave,
   gainDb: draft.gainDb,
   correctionDb: draft.correctionDb,
+  movedFrames: draft.movedFrames,
   runs: [
     { startFrame: draft.startFrame, frameCount: draft.frameCount, shift: 0 },
   ],
@@ -70,6 +72,7 @@ export type LoopTries = {
   receive: (takeId: string, chunk: LiveTakeChunk) => void;
   endDraft: (end: LoopTryDraftEnd) => void;
   settle: (keep: boolean) => SettledLoopTry | undefined;
+  held: (tryId: string) => HeldTake | undefined;
   select: (tryId: string | undefined) => void;
   change: (tryId: string, change: TakeChange) => TakeChangeOutcome | undefined;
   remove: (tryId: string) => void;
@@ -81,7 +84,11 @@ export type LoopTries = {
 export type CreateLoopTriesOptions = {
   audio: Pick<
     ProjectAudio,
-    'patchLiveTake' | 'holdTake' | 'hideTake' | 'reloadRecording'
+    | 'patchLiveTake'
+    | 'showLiveTake'
+    | 'holdTake'
+    | 'hideTake'
+    | 'reloadRecording'
   >;
   wave: {
     draw: (wave: TryWave) => void;
@@ -143,6 +150,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
         octave: start.octave,
         gainDb: start.gainDb,
         correctionDb: 0,
+        movedFrames: 0,
         startFrame: 0,
         samples: new Float32Array(0),
         frameCount: 0,
@@ -188,6 +196,10 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
         frameCount: draft.frameCount,
       };
     },
+    held: (tryId) => {
+      const draft = kept.get(tryId);
+      return draft && heldTry(draft);
+    },
     select: (tryId) => {
       if (tryId === liveTryId) {
         return;
@@ -199,12 +211,20 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
       }
     },
     change: (tryId, change) => {
-      const draft = kept.get(tryId);
+      const sung = pending?.takeId === tryId ? pending : undefined;
+      const draft = sung ?? kept.get(tryId);
       if (!draft) {
         return undefined;
       }
       const before = valuesUnder(draft, change);
       const changed = changeTake(draft, change);
+      if (sung) {
+        pending = changed;
+        if (changed.frameCount > 0) {
+          audio.showLiveTake(heldTry(changed));
+        }
+        return { status: 'changed', before };
+      }
       kept.set(tryId, changed);
       if (tryId === liveTryId) {
         show(changed);
@@ -237,6 +257,7 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
             transpose: draft.transpose,
             octave: draft.octave,
             gainDb: draft.gainDb,
+            movedFrames: draft.movedFrames,
             sampleRate: target.sampleRate,
             frameCount: target.frameCount,
             samples: createSoundFile(

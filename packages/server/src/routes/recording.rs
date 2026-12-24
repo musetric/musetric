@@ -49,6 +49,7 @@ const TAKE_ID_FIELD: &str = "takeId";
 const INVALID_CHANGE: &str = "body Invalid change of a take";
 const OCTAVES: std::ops::RangeInclusive<i64> = -1..=1;
 const GAINS_DB: std::ops::RangeInclusive<f64> = -24.0..=24.0;
+const MOVES: std::ops::RangeInclusive<i64> = -96_000..=96_000;
 
 pub(crate) fn create_router() -> Router<RouteState> {
     Router::new()
@@ -359,6 +360,7 @@ async fn read_take(form: &Form) -> Result<InsertedTake, Failure> {
         id: read_number::<Uuid>(form, TAKE_ID_FIELD)?.to_string(),
         format,
         start_frame: read_number(form, "startFrame")?,
+        moved_frames: read_number(form, "movedFrames")?,
         samples,
         played,
     })
@@ -390,17 +392,26 @@ async fn insert(
 struct AskedChange {
     octave: Option<i64>,
     gain_db: Option<f64>,
+    moved_frames: Option<i64>,
 }
 
 fn read_take_change(payload: &[u8]) -> Result<TakeChange, Failure> {
     serde_json::from_slice::<AskedChange>(payload)
         .ok()
-        .filter(|asked| asked.octave.is_some() || asked.gain_db.is_some())
+        .filter(|asked| {
+            asked.octave.is_some() || asked.gain_db.is_some() || asked.moved_frames.is_some()
+        })
         .filter(|asked| asked.octave.is_none_or(|octave| OCTAVES.contains(&octave)))
         .filter(|asked| asked.gain_db.is_none_or(|gain| GAINS_DB.contains(&gain)))
+        .filter(|asked| {
+            asked
+                .moved_frames
+                .is_none_or(|frames| MOVES.contains(&frames))
+        })
         .map(|asked| TakeChange {
             octave: asked.octave,
             gain_db: asked.gain_db,
+            moved_frames: asked.moved_frames,
         })
         .ok_or_else(|| Failure::Invalid(INVALID_CHANGE.to_owned()))
 }
@@ -442,9 +453,11 @@ async fn change_stored(
         .map_err(Failure::failed)?
         .map_err(Failure::failed)?;
     match outcome {
-        TakeOutcome::Changed(take) => Ok(json_response(
-            &json!({ "octave": take.octave, "gainDb": take.gain_db }),
-        )),
+        TakeOutcome::Changed(take) => Ok(json_response(&json!({
+            "octave": take.octave,
+            "gainDb": take.gain_db,
+            "movedFrames": take.moved_frames,
+        }))),
         TakeOutcome::Missing => Err(Failure::NotFound(missing)),
         TakeOutcome::Busy => Err(Failure::Conflict(BUSY.to_owned())),
     }

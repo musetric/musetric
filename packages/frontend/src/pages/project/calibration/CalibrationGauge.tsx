@@ -240,6 +240,7 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
           width: '100%',
           height: '100%',
           overflow: 'visible',
+          pointerEvents: 'none',
           '& .arc': {
             fill: 'none',
             strokeLinecap: 'round',

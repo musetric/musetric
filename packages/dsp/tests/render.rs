@@ -37,6 +37,7 @@ mod tests {
             gain_db: 0.0,
             correction_db: 0.0,
             take: 0,
+            moved: 0.0,
             track: STEM_COUNT,
             frame_count: frames,
         }
@@ -160,6 +161,7 @@ mod tests {
             gain_db: 0.0,
             correction_db: 0.0,
             take: 0,
+            moved: 0.0,
             track: STEM_COUNT + track,
             frame_count: samples.len(),
         }
@@ -424,6 +426,38 @@ mod tests {
                 play_takes(SLOW_AND_HIGH, takes, pieces),
                 play_takes(SLOW_AND_HIGH, vec![whole], alone)
             );
+        }
+    }
+
+    #[test]
+    fn moves_a_take_without_a_break_at_its_edges() {
+        let first = tone(120_000);
+        let over = first[40_000..70_000].to_vec();
+        let earlier = first[..40_000].to_vec();
+        let later = first[70_000..].to_vec();
+        let scenes = [
+            (-4_900.0, Target::ORIGINAL, 4),
+            (4_900.0, Target::ORIGINAL, 4),
+            (-4_900.0, SLOW_AND_HIGH, 5),
+            (4_900.0, SLOW_AND_HIGH, 5),
+        ];
+        for (moved, target, quarters) in scenes {
+            let pieces = vec![
+                sung(20_000.0, &earlier, 1.0, 0),
+                sung(90_000.0, &later, 1.0, 1),
+                Piece {
+                    moved,
+                    take: 1,
+                    ..sung(60_000.0 + moved, &over, 1.0, 2)
+                },
+            ];
+            let takes = vec![earlier.clone(), later.clone(), over.clone()];
+            let played = play_takes(target, takes, pieces);
+            for song_frame in [55_100, 60_000, 64_900, 85_100, 90_000, 94_900] {
+                let edge = song_frame * quarters / 4;
+                let sharpest = bend(&played[edge - 2_400..edge + 2_400]);
+                assert!(sharpest < 0.004, "{moved} {target:?} at {edge}: {sharpest}");
+            }
         }
     }
 

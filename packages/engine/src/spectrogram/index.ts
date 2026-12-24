@@ -7,6 +7,7 @@ import {
   createControlledPromise,
   nextNumber,
 } from '@musetric/utils';
+import { createAnimationFrameLoop } from '@musetric/utils/cross/animationFrameLoop';
 import { getCanvasSize, subscribeResizeObserver } from '@musetric/utils/dom';
 import { type Store } from '../common/store.js';
 import { isWebKit } from '../common/webKit.js';
@@ -60,6 +61,18 @@ export const createEngineSpectrogram = (
     ControlledPromise<Float32Array | undefined>
   >();
   let lastPitchRead = 0;
+  const followPage = isWebKit();
+  let mounted = false;
+  const pageFrames = createAnimationFrameLoop(() => {
+    port.methods.pageFrame();
+  });
+  const sendPageFrames = () => {
+    if (followPage && mounted && isPlaying(store.get())) {
+      pageFrames.start();
+    } else {
+      pageFrames.stop();
+    }
+  };
   const failBoot = () => {
     bootPromise.reject(new Error("The spectrogram's worker did not boot"));
   };
@@ -113,6 +126,7 @@ export const createEngineSpectrogram = (
 
   store.subscribe(isPlaying, (playing) => {
     port.methods.setPlaying({ playing });
+    sendPageFrames();
   });
 
   store.subscribe(
@@ -157,6 +171,7 @@ export const createEngineSpectrogram = (
         dataPort: projectChannel.port2,
         sampleRate,
         keepAwake: isWebKit(),
+        followPage,
       });
 
       await bootPromise.promise;
@@ -221,6 +236,8 @@ export const createEngineSpectrogram = (
         ),
       });
       port.methods.setPlaying({ playing: isPlaying(engineState) });
+      mounted = true;
+      sendPageFrames();
 
       const unsubscribeResizeObserver = subscribeResizeObserver(canvas, () => {
         port.methods.updateConfig({
@@ -243,6 +260,8 @@ export const createEngineSpectrogram = (
         unsubscribeView();
         unsubscribeResizeObserver();
         port.methods.unmount();
+        mounted = false;
+        sendPageFrames();
         store.update((state) => {
           state.statuses.spectrogram = 'pending';
         });

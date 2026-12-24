@@ -37,15 +37,17 @@ type Take = {
   accepted: boolean;
   finishing: boolean;
   asked: boolean;
+  linked: PromiseWithResolvers<number | undefined>;
 };
 
-const toHeldTake = (take: Pick<Take, 'start' | 'pages'>): HeldTake => ({
+const toHeldTake = (take: Take): HeldTake => ({
   takeId: take.start.takeId,
   tempo: take.start.tempo,
   transpose: take.start.transpose,
   octave: take.start.octave,
   gainDb: take.start.gainDb,
   correctionDb: 0,
+  movedFrames: 0,
   runs: take.pages.runs(),
   read: take.pages.read,
 });
@@ -71,6 +73,9 @@ export type TakeDelivery = {
   delivered: () => boolean;
   latest: (recordingId: number) => HeldTake | undefined;
   finish: (takeId: string, sequence: number) => Promise<HeldTake | undefined>;
+  setOctave: (takeId: string, octave: number) => void;
+  isLinked: (takeId: string) => boolean;
+  nextLink: (takeId: string) => Promise<number | undefined>;
   connect: () => void;
   disconnect: () => void;
   apply: (event: TakeEvent) => void;
@@ -91,6 +96,9 @@ export const createTakeDelivery = (
   const { realtime, onRefused, onDelivered, onRestored, onMoved } = options;
   let takes: Take[] = [];
   let restoring: { cut: boolean } | undefined = undefined;
+
+  const find = (takeId: string) =>
+    takes.find((take) => take.start.takeId === takeId);
 
   const settle = () => {
     if (!restoring || !takes.every((take) => take.link === 'ready')) {
@@ -146,6 +154,7 @@ export const createTakeDelivery = (
 
   const drop = (take: Take) => {
     takes = takes.filter((item) => item !== take);
+    take.linked.resolve(undefined);
     take.stream.close();
     link();
     if (takes.length === 0) {
@@ -159,9 +168,11 @@ export const createTakeDelivery = (
     onRefused(take.start.takeId, reason);
   };
 
-  const accept = (take: Take) => {
+  const accept = (take: Take, octave: number) => {
     take.link = 'ready';
     take.accepted = true;
+    take.linked.resolve(octave);
+    take.linked = Promise.withResolvers();
     pump();
     settle();
   };
@@ -189,14 +200,14 @@ export const createTakeDelivery = (
     begin: (start, onChunk) => {
       const { port: streamPort, ...format } = start;
       const pages = createTakePages(start.sampleRate, start.tempo);
-      takes.push({
+      const take: Take = {
         start: format,
         pages,
         stream: createRecordingStream({
           port: recordingStreamChannel.outbound(streamPort),
           onChunk: (chunk) => {
             pages.push(chunk);
-            onChunk(chunk, toHeldTake({ start: format, pages }));
+            onChunk(chunk, toHeldTake(take));
             pump();
           },
         }),
@@ -205,10 +216,12 @@ export const createTakeDelivery = (
         accepted: false,
         finishing: false,
         asked: false,
-      });
+        linked: Promise.withResolvers(),
+      };
+      takes.push(take);
       link();
     },
-    holds: (takeId) => takes.some((take) => take.start.takeId === takeId),
+    holds: (takeId) => find(takeId) !== undefined,
     delivered: () => takes.length === 0,
     latest: (recordingId) => {
       const take = takes.findLast(
@@ -217,7 +230,7 @@ export const createTakeDelivery = (
       return take && toHeldTake(take);
     },
     finish: async (takeId, sequence) => {
-      const take = takes.find((item) => item.start.takeId === takeId);
+      const take = find(takeId);
       if (!take) {
         return undefined;
       }
@@ -227,6 +240,17 @@ export const createTakeDelivery = (
       pump();
       return toHeldTake(take);
     },
+    setOctave: (takeId, octave) => {
+      const take = find(takeId);
+      if (take) {
+        take.start = { ...take.start, octave };
+      }
+    },
+    isLinked: (takeId) => {
+      const take = find(takeId);
+      return !take || take.link === 'ready' || take.link === 'closing';
+    },
+    nextLink: async (takeId) => find(takeId)?.linked.promise,
     connect: () => {
       link();
       settle();
@@ -239,9 +263,7 @@ export const createTakeDelivery = (
     },
     apply: (event) => {
       if (event.type === 'recording.runMoved') {
-        const moved = takes.find(
-          (item) => item.start.takeId === event.sessionId,
-        );
+        const moved = find(event.sessionId);
         if (
           moved?.pages.move(event.run, event.startFrame, event.shift) &&
           moved.finishing &&
@@ -265,12 +287,12 @@ export const createTakeDelivery = (
         return;
       }
       if (event.type === 'recording.started' && take.link === 'starting') {
-        accept(take);
+        accept(take, event.octave);
         return;
       }
       if (event.type === 'recording.resumed' && take.link === 'resuming') {
         take.pages.hold(event.runs);
-        accept(take);
+        accept(take, event.octave);
         return;
       }
       if (event.type === 'recording.finished') {
@@ -280,6 +302,7 @@ export const createTakeDelivery = (
     clear: () => {
       for (const take of takes) {
         take.stream.close();
+        take.linked.resolve(undefined);
       }
       takes = [];
     },

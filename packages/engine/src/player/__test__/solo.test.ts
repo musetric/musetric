@@ -70,7 +70,9 @@ describe.each(engines)('one track alone in the %s engine', (engine) => {
   it('plays the stretch once for every track, and no edge of it clicks', async () => {
     const stage = await openStage();
 
-    await stage.settle(stage.player.playSolo(range, ['lead', 'instrumental']));
+    await stage.settle(
+      stage.player.playSolo(range, [['lead'], ['instrumental']]),
+    );
     await stage.run(200);
 
     const passes = readPasses(stage.sound);
@@ -87,9 +89,24 @@ describe.each(engines)('one track alone in the %s engine', (engine) => {
     expect(stage.playing()).toBe(false);
   });
 
+  it('plays two tracks together and nothing beside them', async () => {
+    const stage = await openStage();
+
+    const whole = stage.player.playSolo(range, [['lead', 'instrumental']]);
+    expect(await readLevel(stage)).toBeCloseTo(
+      stemLevel * (1 + mixer.instrumental),
+    );
+
+    await stage.settle(whole);
+    expect(stage.playing()).toBe(false);
+  });
+
   it('gives the mixer its volumes back after a Stop', async () => {
     const stage = await openStage();
-    const listening = stage.player.playSolo(range, ['lead', 'instrumental']);
+    const listening = stage.player.playSolo(range, [
+      ['lead'],
+      ['instrumental'],
+    ]);
     expect(await readLevel(stage)).toBeCloseTo(stemLevel);
 
     await stage.settle(stage.player.stop());
@@ -101,7 +118,10 @@ describe.each(engines)('one track alone in the %s engine', (engine) => {
 
   it('gives the mixer its volumes back when the song goes on elsewhere', async () => {
     const stage = await openStage();
-    const listening = stage.player.playSolo(range, ['lead', 'instrumental']);
+    const listening = stage.player.playSolo(range, [
+      ['lead'],
+      ['instrumental'],
+    ]);
     await stage.run(100);
 
     stage.player.seek(5 * rate, 'player');
@@ -113,11 +133,11 @@ describe.each(engines)('one track alone in the %s engine', (engine) => {
 
   it('plays the last stretch that was asked for', async () => {
     const stage = await openStage();
-    const first = stage.player.playSolo(range, ['lead', 'lead']);
+    const first = stage.player.playSolo(range, [['lead'], ['lead']]);
     await stage.run(100);
 
     const next = { fromFrame: 4 * rate, toFrame: 4.25 * rate };
-    await stage.settle(stage.player.playSolo(next, ['instrumental']));
+    await stage.settle(stage.player.playSolo(next, [['instrumental']]));
     await first;
 
     expect(stage.playing()).toBe(false);

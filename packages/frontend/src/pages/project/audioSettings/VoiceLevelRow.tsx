@@ -1,9 +1,10 @@
 import { Button, Stack, Typography } from '@mui/material';
 import { isRecording } from '@musetric/engine';
-import { type FC, useState } from 'react';
+import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { useProjectStore } from '../store.js';
 import { VoiceLevelDialog } from './VoiceLevelDialog.js';
 
 export type VoiceLevelRowProps = {
@@ -16,7 +17,9 @@ export const VoiceLevelRow: FC<VoiceLevelRowProps> = (props) => {
   const voiceLevel = useEngineStore((state) => state.voiceLevel);
   const recording = useEngineStore(isRecording);
   const timing = useEngineStore((state) => state.calibrating);
-  const [open, setOpen] = useState(false);
+  const open = useProjectStore((state) => state.voiceLevelOpen);
+  const openVoiceLevel = useProjectStore((state) => state.openVoiceLevel);
+  const closeVoiceLevel = useProjectStore((state) => state.closeVoiceLevel);
 
   return (
     <Stack sx={{ gap: 1 }}>
@@ -46,7 +49,7 @@ export const VoiceLevelRow: FC<VoiceLevelRowProps> = (props) => {
           timing ||
           voiceLevel.refused
         }
-        onClick={() => setOpen(true)}
+        onClick={openVoiceLevel}
       >
         {voiceLevel.set
           ? t('pages.project.audioSettings.voiceLevel.redo')
@@ -55,7 +58,7 @@ export const VoiceLevelRow: FC<VoiceLevelRowProps> = (props) => {
       <VoiceLevelDialog
         projectId={projectId}
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={closeVoiceLevel}
       />
     </Stack>
   );
