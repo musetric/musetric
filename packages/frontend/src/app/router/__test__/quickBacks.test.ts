@@ -1,4 +1,8 @@
-import { guardLeaving, watchLocation } from '@musetric/spa-router';
+import {
+  createPathRoute,
+  guardLeaving,
+  watchLocation,
+} from '@musetric/spa-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const songDepth = 3;
@@ -7,10 +11,12 @@ const history = {
   state: { depth: songDepth },
   go: vi.fn<(step: number) => void>(),
 };
-const page = Object.assign(new EventTarget(), { history });
+const location = { pathname: '/song', search: '', hash: '' };
+const page = Object.assign(new EventTarget(), { history, location });
 
 const landAt = (depth: number) => {
   history.state = { depth };
+  location.pathname = depth === songDepth ? '/song' : '/';
   page.dispatchEvent(new Event('popstate'));
 };
 
@@ -23,6 +29,7 @@ describe('a Back that something in the song holds', () => {
     vi.clearAllMocks();
     vi.stubGlobal('window', page);
     history.state = { depth: songDepth };
+    location.pathname = '/song';
     holds.mockReturnValue(act);
     forget = [guardLeaving(holds), watchLocation()];
   });
@@ -41,6 +48,17 @@ describe('a Back that something in the song holds', () => {
     landAt(songDepth);
     expect(act).toHaveBeenCalledTimes(1);
     expect(history.go).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the song also while the address is away', () => {
+    const song = createPathRoute({ pattern: '/song' });
+    landAt(2);
+    expect(location.pathname).toBe('/');
+    expect(song.match()).toEqual({});
+    landAt(songDepth);
+    holds.mockReturnValue(undefined);
+    landAt(2);
+    expect(song.match()).toBeUndefined();
   });
 
   it('goes on where it was pressed to when it is let go', () => {

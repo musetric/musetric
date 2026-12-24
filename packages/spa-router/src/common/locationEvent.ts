@@ -1,18 +1,8 @@
 import { useEffect, useMemo } from 'react';
-import { create } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { readHistoryDepth } from './historyEntry.js';
 import { askGuard } from './leaveGuard.js';
-
-type LocationState = {
-  shownDepth: number;
-};
-
-const useLocationStore = create<LocationState>(() => ({ shownDepth: 0 }));
-
-export const onChangeLocation = () => {
-  useLocationStore.setState({ shownDepth: readHistoryDepth() });
-};
+import { showLocation, useShownLocation } from './shownLocation.js';
 
 type HeldBack = {
   act: () => void;
@@ -25,6 +15,11 @@ type HeldBackState = {
 };
 
 const heldBackStore = createStore<HeldBackState>(() => ({}));
+
+export const onChangeLocation = () => {
+  heldBackStore.setState({ held: undefined });
+  showLocation();
+};
 
 const askBeforeStep = (step: number) =>
   askGuard(() => {
@@ -48,7 +43,7 @@ const keepReturning = (held: HeldBack, depth: number, step: number) => {
 const onPopState = () => {
   const { held } = heldBackStore.getState();
   const depth = readHistoryDepth();
-  const step = depth - useLocationStore.getState().shownDepth;
+  const step = depth - useShownLocation.getState().depth;
   if (held) {
     keepReturning(held, depth, step);
     return;
@@ -71,7 +66,7 @@ export const watchLocation = (): (() => void) => {
 };
 
 export const useMemoLocation = <T>(callback: () => T) => {
-  const event = useLocationStore();
+  const event = useShownLocation();
   // eslint-disable-next-line react-hooks/exhaustive-deps, react-hooks/use-memo
   return useMemo(callback, [event]);
 };
