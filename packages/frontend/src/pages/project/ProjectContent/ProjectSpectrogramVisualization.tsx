@@ -12,6 +12,7 @@ import {
 import { ChordsToggleButton } from '../chords/ChordsToggleButton.js';
 import { LoopCountOnPicture, useLoopCount } from '../loop/LoopCount.js';
 import { LoopEdges } from '../loop/LoopEdges.js';
+import { useLoopWindow } from '../loop/useLoopWindow.js';
 import { RecordingPicker } from '../recording/RecordingPicker.js';
 import { BackToVoiceButton } from '../spectrogram/BackToVoiceButton.js';
 import { SpectrogramCanvas } from '../spectrogram/SpectrogramCanvas.js';
@@ -55,6 +56,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
   const expandedLane = useEngineStore((state) => state.expandedSpectrumLane);
   const recordingBandShown = !spectrum || expandedLane !== 'lead';
   const comeBackToVoice = useSpectrogramGesture(spectrogramAreaRef);
+  useLoopWindow(spectrogramAreaRef);
   const count = useLoopCount();
   useEffect(() => {
     const surface = spectrogramAreaRef.current;

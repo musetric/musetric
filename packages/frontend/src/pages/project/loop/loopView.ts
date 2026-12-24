@@ -3,6 +3,7 @@ import { engine } from '../../../engine/engine.js';
 import { useSettingsStore } from '../settings/store.js';
 
 const targetFill = 1 / 2;
+const fixedSidePixels = 34;
 const minFill = 1 / 3;
 const maxFill = 2 / 3;
 const minMarginRatio = 1 / 6;
@@ -34,6 +35,11 @@ const centerOn = (
 
 const centerAtTargetFill = (range: EngineRange) =>
   centerOn(range, (range.toFrame - range.fromFrame) / targetFill);
+
+const fillWidth = (range: EngineRange, width: number) => {
+  const inside = Math.max(1, width - 2 * fixedSidePixels);
+  return centerOn(range, ((range.toFrame - range.fromFrame) * width) / inside);
+};
 
 const getFollowingWindow = (
   range: EngineRange,
@@ -114,9 +120,17 @@ const createLoopView = () => {
 
   const isLoopClosed = () => engine.store.get().range === undefined;
 
+  const easeTo = (to: EngineViewWindow) => {
+    const from = getWindowNow();
+    run(followMilliseconds, isLoopClosed, (share) => {
+      engine.view.setViewWindow(mixWindows(from, to, easeOut(share)));
+    });
+  };
+
   return {
     getWindow: getWindowNow,
     getSeenRange,
+    isRunning: () => animation !== undefined,
     stop,
     getCursorFrame: (frameIndex: number): number => {
       const { range } = engine.store.get();
@@ -133,13 +147,13 @@ const createLoopView = () => {
     follow: (range: EngineRange) => {
       stop();
       const to = getFollowingWindow(range, engine.store.get().viewWindow);
-      if (!to) {
-        return;
+      if (to) {
+        easeTo(to);
       }
-      const from = getWindowNow();
-      run(followMilliseconds, isLoopClosed, (share) => {
-        engine.view.setViewWindow(mixWindows(from, to, easeOut(share)));
-      });
+    },
+    fill: (range: EngineRange, width: number) => {
+      stop();
+      easeTo(fillWidth(range, width));
     },
     glideTo: (range: EngineRange) => {
       const seen = getSeenRange() ?? range;
