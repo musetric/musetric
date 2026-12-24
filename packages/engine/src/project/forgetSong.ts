@@ -6,6 +6,7 @@ export const forgetSong = (state: EngineStoreState): void => {
   state.takeRefusal = undefined;
   state.takeLostSeconds = 0;
   state.sungTake = undefined;
+  state.takeShift = undefined;
   state.frameCount = undefined;
   state.duration = 0;
   state.recordings = [];

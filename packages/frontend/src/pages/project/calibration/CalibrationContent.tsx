@@ -35,6 +35,11 @@ const outputIcons: Record<AudioOutputSourceKind, ReactNode> = {
   unknown: <VolumeUpIcon fontSize='small' />,
 };
 
+const underThumbMs = 15;
+
+const isMarkSeen = (value: number, mark: number | undefined): boolean =>
+  mark !== undefined && Math.abs(value - mark) > underThumbMs;
+
 export type CalibrationContentProps = {
   prompt: CalibrationPrompt;
   closeDisabled: boolean;
@@ -130,7 +135,10 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
           ? {
               ...number,
               ...(lastTake && {
-                note: t('pages.project.calibration.lastTake.drag'),
+                mark: lastTake.fittingMs,
+                note: isMarkSeen(number.value, lastTake.fittingMs)
+                  ? t('pages.project.calibration.lastTake.fits')
+                  : t('pages.project.calibration.lastTake.drag'),
               }),
             }
           : undefined

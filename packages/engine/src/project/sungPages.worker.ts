@@ -13,6 +13,15 @@ export type SongStretch = {
   endFrame: number;
 };
 
+export const getSungStretch = (
+  sources: readonly TakeSource[],
+): SongStretch => ({
+  startFrame: Math.min(...sources.map((one) => one.songStartFrame)),
+  endFrame: Math.max(
+    ...sources.map((one) => one.songStartFrame + one.frameCount * one.tempo),
+  ),
+});
+
 const takePagesWithin = (
   sources: readonly TakeSource[],
   within: SongStretch,
@@ -32,14 +41,17 @@ const takePagesWithin = (
   );
 };
 
-export type SungWithSinger = {
-  sources: readonly TakeSource[];
+export type Singer = {
   lead: Pick<StemPageReader, 'read'>;
   layout: PlayerStemLayout;
+};
+
+export type SungWithSinger = Singer & {
+  sources: readonly TakeSource[];
   sampleRate: number;
 };
 
-type HearPage = (
+export type HearPage = (
   songFrame: number,
   tempo: number,
   samples: Float32Array,

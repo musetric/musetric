@@ -1,5 +1,6 @@
 import {
   type EngineTrackKey,
+  getFittingOutputLatency,
   getSungTakeMove,
   type TakePiece,
 } from '@musetric/engine';
@@ -30,6 +31,7 @@ const readCursor = (): Cursor => ({
 export type LastTake = {
   piece: TakePiece;
   laterSeconds: number;
+  fittingMs?: number;
   tempoRatio: number;
   listening: boolean;
   canListen: boolean;
@@ -44,6 +46,9 @@ export const useLastTake = (shown: boolean): LastTake | undefined => {
     state.range ? undefined : state.sungTake,
   );
   const move = useEngineStore(getSungTakeMove);
+  const fitting = useEngineStore((state) =>
+    getFittingOutputLatency(state, engine.opened.sampleRate),
+  );
   const listening = useEngineStore((state) => state.solo !== undefined);
   const canListen = useEngineStore(canStartPlayback);
   const [read, setRead] = useState<ReadPiece>();
@@ -126,6 +131,7 @@ export const useLastTake = (shown: boolean): LastTake | undefined => {
   return {
     piece,
     laterSeconds: move / engine.opened.sampleRate,
+    fittingMs: fitting && (fitting / engine.opened.sampleRate) * 1000,
     tempoRatio: sungTake.tempoRatio,
     listening,
     canListen,

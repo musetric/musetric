@@ -1,5 +1,9 @@
 import { type Store } from '../common/store.js';
-import { type EngineState, getRecordingLatencyFrameCount } from '../state.js';
+import {
+  type EngineState,
+  getOutputLatencyFrameCount,
+  getRecordingLatencyFrameCount,
+} from '../state.js';
 import { isSameRecordingLatency } from './limits.js';
 
 export type SungTake = {
@@ -76,4 +80,20 @@ export const getSungTakeMove = (state: EngineState): number | undefined => {
     return undefined;
   }
   return Math.round(-later * sungTake.tempoRatio);
+};
+
+export const getFittingOutputLatency = (
+  state: EngineState,
+  sampleRate: number,
+): number | undefined => {
+  const { sungTake, takeShift } = state;
+  const later = sungTake && readLaterFrames(state, sungTake);
+  if (later === undefined || takeShift?.lateSeconds === undefined) {
+    return undefined;
+  }
+  return takeShift.takeId === sungTake?.takeId
+    ? getOutputLatencyFrameCount(state) -
+        later +
+        takeShift.lateSeconds * sampleRate
+    : undefined;
 };
