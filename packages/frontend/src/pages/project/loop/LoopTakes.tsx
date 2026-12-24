@@ -1,10 +1,4 @@
-import {
-  Box,
-  Stack,
-  ToggleButton,
-  Tooltip,
-  useMediaQuery,
-} from '@mui/material';
+import { Box, Stack, ToggleButton, Tooltip } from '@mui/material';
 import { alpha, keyframes, type Theme } from '@mui/material/styles';
 import { type EngineState, type LoopTry } from '@musetric/engine';
 import {
@@ -137,7 +131,6 @@ export const LoopTakes: FC<LoopTakesProps> = (props) => {
   const { disabled } = props;
   const { t } = useTranslation();
   const singleRow = useSingleRow();
-  const fullNames = useMediaQuery((theme) => theme.breakpoints.up('md'));
   const tries = useEngineStore((state) => state.loopTries);
   const selectedTryId = useEngineStore((state) => state.loopSelectedTryId);
   const phase = useEngineStore((state) => state.loopTryPhase);
@@ -148,14 +141,12 @@ export const LoopTakes: FC<LoopTakesProps> = (props) => {
   const writing = phase === 'writing';
   const nextNumber = (tries.at(-1)?.number ?? 0) + 1;
   const originalWidth = singleRow ? { xs: 82, md: 96 } : 66;
-  const tryWidth = singleRow ? { xs: 38, md: 72 } : 34;
-  const getLabel = (number: number): string =>
-    fullNames ? t('pages.project.loop.try', { number }) : String(number);
+  const tryWidth = singleRow ? { xs: 38, md: 44 } : 34;
   const isShown = (id: string | undefined) =>
     phase === undefined && id === selectedTryId ? '' : undefined;
 
   const renderTry = (item: LoopTry) => {
-    const name = getTryName(t, item);
+    const name = getTryName(item);
     return (
       <Tooltip key={item.id} title={item.tempoRatio === 1 ? '' : name}>
         <ToggleButton
@@ -173,7 +164,7 @@ export const LoopTakes: FC<LoopTakesProps> = (props) => {
             takeSx(true, !singleRow && !writing),
           ]}
         >
-          {getLabel(item.number)}
+          {item.number}
         </ToggleButton>
       </Tooltip>
     );
@@ -208,14 +199,13 @@ export const LoopTakes: FC<LoopTakesProps> = (props) => {
         <Stack
           direction='row'
           data-shown=''
-          aria-label={t('pages.project.loop.try', { number: nextNumber })}
           sx={[
             cellSx,
             (theme) => ({
               alignItems: 'center',
               justifyContent: 'center',
               gap: 1.25,
-              width: tries.length === 0 ? 82 : tryWidth,
+              width: tryWidth,
               color: 'error.light',
               background:
                 writing && !singleRow
@@ -238,9 +228,7 @@ export const LoopTakes: FC<LoopTakesProps> = (props) => {
               }),
             })}
           />
-          {tries.length === 0
-            ? t('pages.project.loop.try', { number: nextNumber })
-            : getLabel(nextNumber)}
+          {nextNumber}
         </Stack>
       )}
     </Stack>

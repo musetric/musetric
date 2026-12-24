@@ -35,13 +35,11 @@ export const LoopKeepButton: FC<LoopKeepButtonProps> = (props) => {
   const recording = useEngineStore((state) => getActiveRecording(state)?.name);
 
   const { sampleRate } = engine.opened;
-  const name =
-    number === undefined ? undefined : t('pages.project.loop.try', { number });
   const hint =
-    name === undefined || !range
+    number === undefined || !range
       ? t('pages.project.loop.keepOriginalHint')
       : t('pages.project.loop.keepTryHint', {
-          name,
+          number,
           recording,
           from: formatLoopTime(range.fromFrame / sampleRate),
           to: formatLoopTime(range.toFrame / sampleRate),
@@ -63,7 +61,7 @@ export const LoopKeepButton: FC<LoopKeepButtonProps> = (props) => {
               variant='contained'
               disabled={disabled}
               onClick={() => {
-                if (name === undefined) {
+                if (number === undefined) {
                   dropTries();
                 } else {
                   void keepChosenTry(projectId);
@@ -75,9 +73,9 @@ export const LoopKeepButton: FC<LoopKeepButtonProps> = (props) => {
                 component='span'
                 sx={{ width: singleRow ? undefined : 'min-content' }}
               >
-                {name === undefined
+                {number === undefined
                   ? t('pages.project.loop.keepOriginal')
-                  : t('pages.project.loop.keepTry', { name })}
+                  : t('pages.project.loop.keepTry', { number })}
               </Box>
             </Button>
           </Box>
