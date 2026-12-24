@@ -115,6 +115,7 @@ export const createProjectWorkerRuntime = (
       port.methods.setRealtimeState({ status: 'success' });
       if (reopened) {
         port.methods.recordingWaveChanged({ projectId });
+        audio.reloadRecording(finishedTakeId);
         const { signal } = lifetime;
         recordingList.read(projectId, signal).catch((error: unknown) => {
           if (!signal.aborted) {
