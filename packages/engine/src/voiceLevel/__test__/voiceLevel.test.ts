@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { monitorLevelStorageKey, voiceLevelStorageKey } from '../store.js';
+import { voiceLevelStorageKey } from '../store.js';
 import { device, openStand, sung } from './voiceLevel.fixtures.js';
 
 afterEach(() => {
@@ -7,12 +7,12 @@ afterEach(() => {
 });
 
 describe('the level of the voice', () => {
-  it('raises a voice sung at -40 LUFS by 23.5 dB to the level of a take', async () => {
+  it('raises a voice heard at -40 LUFS to -16.5 LUFS in a song with no singer', async () => {
     const stand = openStand();
     expect(await stand.singTake(sung(-40))).toEqual({
       kind: 'measured',
-      gainDb: 23.5,
-      wantedGainDb: 23.5,
+      voiceDb: -40,
+      offDb: 0,
       overFloorDb: 30,
     });
     expect(stand.calls).toEqual([
@@ -22,16 +22,42 @@ describe('the level of the voice', () => {
       'finish',
       'close',
     ]);
+    await stand.keepVoice(-40);
+    expect(stand.store.get().voiceLevel.gainDb).toBe(23.5);
   });
 
-  it('says a level past +45 dB rather than raising the room with it', async () => {
+  it('brings the same voice to the singer of each song', async () => {
     const stand = openStand();
-    expect(await stand.singTake(sung(-70))).toEqual({
+    stand.voiceLevel.setLead(-14);
+    await stand.keepVoice(-40);
+    expect(stand.store.get().voiceLevel.gainDb).toBe(26);
+    stand.voiceLevel.setLead(-20);
+    expect(stand.store.get().voiceLevel.gainDb).toBe(20);
+    stand.voiceLevel.setLead(undefined);
+    expect(stand.store.get().voiceLevel.gainDb).toBe(23.5);
+  });
+
+  it('gives the same gain after a quiet place as after a loud one', async () => {
+    const stand = openStand();
+    const quiet = Array.from({ length: 200 }, () => -32);
+    const loud = Array.from({ length: 200 }, () => -20);
+    const lead = { blockSeconds: 0.1, lufs: [...quiet, ...loud] };
+    stand.voiceLevel.setLead(-15);
+    stand.seek(4);
+    const inQuiet = await stand.singTake(sung(-52), lead);
+    stand.seek(24);
+    const inLoud = await stand.singTake(sung(-40), lead);
+    expect(inQuiet).toEqual(inLoud);
+  });
+
+  it('says how far a voice past +45 dB stays off rather than raising the room with it', async () => {
+    const stand = openStand();
+    expect(await stand.singTake(sung(-70))).toMatchObject({
       kind: 'measured',
-      gainDb: 45,
-      wantedGainDb: 53.5,
-      overFloorDb: 30,
+      offDb: -8.5,
     });
+    await stand.keepVoice(-70);
+    expect(stand.store.get().voiceLevel.gainDb).toBe(45);
   });
 
   it('keeps nothing after less than 3 s of singing', async () => {
@@ -48,36 +74,24 @@ describe('the level of the voice', () => {
 
   it('preserves the previous microphone level when only 0.2 s pass the gate', async () => {
     const stand = openStand();
-    await stand.keepLevel(19.6);
+    await stand.keepVoice(-36);
     expect(await stand.singTake(sung(-40, 0.2))).toEqual({
       kind: 'short',
       sungSeconds: 0.2,
       singingSeconds: 8,
     });
     expect(stand.store.get().voiceLevel).toMatchObject({
-      gainDb: 19.6,
+      gainDb: 19.5,
       set: true,
     });
     expect(JSON.parse(stand.storage.get(voiceLevelStorageKey) ?? '')).toEqual({
-      'audioinput:left': { gainDb: 19.6 },
-    });
-  });
-
-  it('accepts exactly 3 seconds and sets a quieter singing style higher', async () => {
-    const stand = openStand();
-    expect(await stand.singTake(sung(-42, 3))).toMatchObject({
-      kind: 'measured',
-      gainDb: 25.5,
-    });
-    expect(await stand.singTake(sung(-32, 3))).toMatchObject({
-      kind: 'measured',
-      gainDb: 15.5,
+      'audioinput:left': { voiceDb: -36 },
     });
   });
 
   it('restores the level of each microphone when the input changes', async () => {
     const stand = openStand();
-    await stand.keepLevel(12);
+    await stand.keepVoice(-28.5);
     expect(stand.store.get().voiceLevel).toMatchObject({
       gainDb: 12,
       set: true,
@@ -90,7 +104,7 @@ describe('the level of the voice', () => {
     stand.choose('left');
     expect(stand.store.get().voiceLevel.gainDb).toBe(12);
     expect(JSON.parse(stand.storage.get(voiceLevelStorageKey) ?? '')).toEqual({
-      'audioinput:left': { gainDb: 12 },
+      'audioinput:left': { voiceDb: -28.5 },
     });
   });
 
@@ -115,7 +129,7 @@ describe('the level of the voice', () => {
       expect(stand.store.get().voiceLevel.songReachesMicrophone).toBe(true);
     });
     expect(stand.store.get().voiceLevel.refused).toBe(true);
-    await expect(stand.voiceLevel.listen()).rejects.toThrow();
+    await expect(stand.voiceLevel.listen(undefined)).rejects.toThrow();
     expect(stand.calls).toEqual([]);
     stand.store.update((state) => {
       state.audioOutputDeviceId = 'headphones';
@@ -136,7 +150,7 @@ describe('the level of the voice', () => {
     expect(stand.store.get().voiceLevel.refused).toBe(false);
     expect(await stand.singTake(sung(-40))).toMatchObject({
       kind: 'measured',
-      gainDb: 23.5,
+      voiceDb: -40,
     });
     expect(stand.calls).toEqual([
       'open phone',
@@ -171,39 +185,14 @@ describe('the level of the voice', () => {
     expect(stand.store.get().voiceLevel.songReachesMicrophone).toBe(true);
   });
 
-  it('carries over the level of a voice measured for the headphones', () => {
-    const stand = openStand({
-      stored: {
-        [monitorLevelStorageKey]: JSON.stringify({
-          'audioinput:left': { balance: 10, level: 4, calibrated: true },
-          'audioinput:right': { balance: 32, level: 32, calibrated: true },
-          'audioinput:phone': { balance: 8, level: 8, calibrated: false },
-        }),
-      },
-    });
-    expect(stand.store.get().voiceLevel).toMatchObject({
-      gainDb: expect.closeTo(8.5, 6),
-      set: true,
-    });
-    stand.choose('right');
-    expect(stand.store.get().voiceLevel.set).toBe(false);
-    expect(stand.storage.has(monitorLevelStorageKey)).toBe(false);
-    expect(
-      Object.keys(JSON.parse(stand.storage.get(voiceLevelStorageKey) ?? '')),
-    ).toEqual(['audioinput:left']);
-  });
-
   it('drops a broken stored level', () => {
     const stand = openStand({
       stored: {
         [voiceLevelStorageKey]: JSON.stringify({
-          'audioinput:left': { gainDb: 'loud' },
-          'audioinput:right': { gainDb: 60 },
+          'audioinput:left': { voiceDb: 'loud' },
         }),
       },
     });
-    expect(stand.store.get().voiceLevel.set).toBe(false);
-    stand.choose('right');
     expect(stand.store.get().voiceLevel.set).toBe(false);
   });
 });

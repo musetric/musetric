@@ -1,4 +1,4 @@
-import { alpha, Box, Typography } from '@mui/material';
+import { alpha, Box, Stack, Typography } from '@mui/material';
 import { createPointerDrag } from '@musetric/interaction';
 import { type FC, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,7 @@ import {
 } from './barParts.js';
 import { BarThumb } from './BarThumb.js';
 import { MixRow } from './MixRow.js';
+import { ReverbKinds } from './ReverbKinds.js';
 import { playVolumeTick } from './trackVolume.js';
 import { volumeTickEvery } from './volumeStop.js';
 
@@ -34,16 +35,15 @@ export const OwnVoiceReverb: FC = () => {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState(false);
-  const percent = useEngineStore((state) =>
-    Math.round(state.monitorReverb * mostPercent),
-  );
+  const reverb = useEngineStore((state) => state.monitorReverb);
+  const { percent } = reverb;
   const idle = useEngineStore((state) => state.monitorPercent === 0);
 
   const change = (next: number) => {
     const asked = clampPercent(next);
     if (asked === percent) return;
     playVolumeTick(percent, asked);
-    engine.monitoring.setReverb(asked / mostPercent);
+    engine.monitoring.setReverb({ ...reverb, percent: asked });
   };
 
   const follow = useEffectEvent((element: HTMLElement, clientX: number) => {
@@ -78,12 +78,15 @@ export const OwnVoiceReverb: FC = () => {
   return (
     <MixRow
       heading={
-        <Typography
-          variant='subtitle2'
-          sx={{ color: 'text.primary', opacity: idle ? 0.5 : 1 }}
+        <Stack
+          direction='row'
+          sx={{ alignItems: 'center', gap: 2, opacity: idle ? 0.5 : 1 }}
         >
-          {t('pages.project.mix.reverb')}
-        </Typography>
+          <Typography variant='subtitle2' sx={{ color: 'text.primary' }}>
+            {t('pages.project.mix.reverb')}
+          </Typography>
+          <ReverbKinds />
+        </Stack>
       }
       value={
         <Typography variant='caption' sx={{ color: 'text.secondary', mr: 8.5 }}>

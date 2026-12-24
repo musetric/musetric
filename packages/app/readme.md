@@ -169,8 +169,8 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   `monitoring` when the voice is muted or heard again and `monitoring lost` when
   monitoring ends on its own, both with the number of the opening the page gave.
   `set_monitor_level` sets its level, from 0 to 4096, and `set_monitor_reverb` the
-  level of its reverb, from 0 to 1, `monitoring_state` tells whether it is muted and
-  why, and
+  kind of its reverb, `room`, `plate` or `hall`, and its level, from 0 to 1,
+  `monitoring_state` tells whether it is muted and why, and
   `EnginePlugin.kt` tells the engine the kind of the output's device, within 1 s
   or the output counts as unknown; a USB accessory, often a dock or a car with
   speakers, counts as an output of another kind. iOS plays the voice too. On macOS
