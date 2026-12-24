@@ -97,7 +97,7 @@ const readGlide = (
   releasedAt: number,
   lastHeld: GestureFrame | undefined,
 ): GlideShape | undefined => {
-  const from = readFrameAt(run.frames, releasedAt);
+  const from = run.seeks.findLast((seek) => seek.at <= releasedAt)?.frameIndex;
   const early = readFrameAt(run.frames, releasedAt + glideStepMs);
   if (!lastHeld || from === undefined || early === undefined) {
     return undefined;
