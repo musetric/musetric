@@ -25,6 +25,7 @@ const everythingOpened: Required<
   Omit<ProjectState, keyof Views | 'visitedProjectId'>
 > = {
   audioSettingsOpen: true,
+  voiceLevelOpen: true,
   mixdownOpen: true,
   spectrogramSettingsOpen: true,
   calibrationPrompt: 'record',
