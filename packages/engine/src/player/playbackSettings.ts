@@ -45,7 +45,7 @@ export const createPlaybackSettings = (
     if (!solo) {
       return trackVolumes[track];
     }
-    return track === solo.track ? Math.max(1, trackVolumes[track]) : 0;
+    return solo.tracks.includes(track) ? Math.max(1, trackVolumes[track]) : 0;
   };
   const sendStemVolume = (stemType: StemType) => {
     port.methods.setTrackVolume({

@@ -188,6 +188,21 @@ it('shows a moved take where it lies now, and back when the host refuses', async
   await take.shows({ songStartFrame: 0 });
 });
 
+it('lays a take elsewhere only until it is put back, and tells the host nothing', async () => {
+  const { next, requests } = holdRequests();
+  const take = await openTake();
+  const move = take.change({ movedFrames: -480 });
+  (await next(1)).accept();
+  await move;
+
+  take.audio.layTake({ takeId: 'take', movedFrames: 960 });
+  await take.shows({ songStartFrame: 960 });
+  take.audio.layTake(undefined);
+  await take.shows({ songStartFrame: -480 });
+
+  expect(requests).toHaveLength(1);
+});
+
 it('lays a change over a list that was asked for before the host had it', async () => {
   const { next } = holdRequests();
   const take = await openTake();

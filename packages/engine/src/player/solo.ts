@@ -16,7 +16,7 @@ import { type SoloPass } from './soloPass.js';
 export type EnginePlayerSolo = {
   playSolo: (
     range: EngineRange,
-    tracks: readonly EngineTrackKey[],
+    passes: Iterable<readonly EngineTrackKey[]>,
   ) => Promise<void>;
 };
 
@@ -55,11 +55,14 @@ export const createEnginePlayerSolo = (
     }
   };
 
-  const playPass = async (range: EngineRange, track: EngineTrackKey) => {
+  const playPass = async (
+    range: EngineRange,
+    tracks: readonly EngineTrackKey[],
+  ) => {
     const own = pass.begin();
     await pressPlay(async (start) => {
       store.update((state) => {
-        state.solo = { range, track };
+        state.solo = { range, tracks: [...tracks] };
       });
       seek(range.fromFrame, 'player');
       sendSolo();
@@ -95,10 +98,10 @@ export const createEnginePlayerSolo = (
   });
 
   return {
-    playSolo: async (range, tracks) => {
+    playSolo: async (range, passes) => {
       try {
-        for (const track of tracks) {
-          if (!(await playPass(range, track))) {
+        for (const tracks of passes) {
+          if (!(await playPass(range, tracks))) {
             break;
           }
         }
