@@ -323,6 +323,14 @@ export const createEngineRecorder = (
     started: false,
   });
 
+  const endCurrentTake = async (keepPlaying: boolean) => {
+    if (currentSession) {
+      await requestSessionStop(currentSession, keepPlaying);
+    } else {
+      options.endTake();
+    }
+  };
+
   const ref: EngineRecorder = {
     isCurrentTake: (takeId) => currentSession?.takeId === takeId,
     isCounting: () =>
@@ -364,24 +372,8 @@ export const createEngineRecorder = (
         });
       }
     },
-    stop: async () => {
-      const session = currentSession;
-      if (!session) {
-        options.endTake();
-        return;
-      }
-
-      await requestSessionStop(session, false);
-    },
-    finish: async () => {
-      const session = currentSession;
-      if (!session) {
-        options.endTake();
-        return;
-      }
-
-      await requestSessionStop(session, true);
-    },
+    stop: async () => endCurrentTake(false),
+    finish: async () => endCurrentTake(true),
     handlePassStarted: () => {
       if (currentSession?.pass) {
         store.update((state) => {
