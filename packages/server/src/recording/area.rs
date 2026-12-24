@@ -215,6 +215,7 @@ mod tests {
             "octave": 0,
             "gainDb": 0.0,
             "correctionDb": 0.0,
+            "movedFrames": 0,
             "songReachesMicrophone": false,
             "runs": [],
         });

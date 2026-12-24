@@ -116,6 +116,7 @@ const seedTakes = async (
         transpose: 0,
         octave: 0,
         gainDb: 0,
+        movedFrames: 0,
         sampleRate,
         frameCount: songFrameCount,
         samples: new File(

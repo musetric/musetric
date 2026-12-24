@@ -46,6 +46,7 @@ const toHeldTake = (take: Pick<Take, 'start' | 'pages'>): HeldTake => ({
   octave: take.start.octave,
   gainDb: take.start.gainDb,
   correctionDb: 0,
+  movedFrames: 0,
   runs: take.pages.runs(),
   read: take.pages.read,
 });

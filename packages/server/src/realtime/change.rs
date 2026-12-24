@@ -73,7 +73,9 @@ async fn write_change(
         let left = change_left_take(storage, owner, &take_id, change).await?;
         return Ok(left.map(|changed| (changed.after, false)));
     };
-    if before.gain_db.to_bits() != after.gain_db.to_bits() {
+    if before.gain_db.to_bits() != after.gain_db.to_bits()
+        || before.moved_frames != after.moved_frames
+    {
         refresh_peaks(storage, owner.1).await;
     }
     let tells = before != after;

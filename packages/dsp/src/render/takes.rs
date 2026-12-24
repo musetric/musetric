@@ -6,9 +6,9 @@ use super::{
     time_pitch::{Block, Start, TimePitch, frame_to_f64, frames_to_f64, js_round, whole_to_i64},
 };
 use crate::{
-    join::CrossedEdges,
+    join::{CrossedEdges, FADE},
     mix::{amplify, decibels_to_gain},
-    page_mix::{LoopRange, PageMixer},
+    page_mix::{FADE_FRAMES, LoopRange, PageMixer},
     stretch::{Queued, StretchStream},
 };
 
@@ -29,6 +29,7 @@ struct Source {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Piece {
     pub song_start: f64,
+    pub moved: f64,
     pub tempo: f64,
     pub transpose: i32,
     pub octave: i32,
@@ -285,6 +286,8 @@ struct Link {
     gain: f32,
     before_correction: f32,
     edges: CrossedEdges,
+    laid_over: CrossedEdges,
+    freed: CrossedEdges,
     goes_on: bool,
 }
 
@@ -301,6 +304,8 @@ fn link(pieces: &[Piece], segments: &mut [Segment]) -> Vec<Link> {
             gain: piece.gain(),
             before_correction: piece.gain_before_correction(),
             edges: CrossedEdges::default(),
+            laid_over: CrossedEdges::default(),
+            freed: CrossedEdges::default(),
             goes_on: false,
         };
         if let Some(before) = links.last_mut() {
@@ -324,6 +329,38 @@ fn link(pieces: &[Piece], segments: &mut [Segment]) -> Vec<Link> {
         links.push(link);
     }
     links
+}
+
+fn open_edges(pieces: &[Piece], segments: &[Segment], links: &mut [Link]) {
+    if pieces.iter().all(|piece| piece.moved == 0.0) {
+        return;
+    }
+    let left_at = |song_frame: f64, end: fn(&Piece) -> f64| {
+        pieces.iter().any(|piece| {
+            piece.moved != 0.0
+                && (end(piece) - piece.moved - song_frame).abs() <= TOUCH_FRAMES + piece.tempo
+        })
+    };
+    for (index, segment) in segments.iter().enumerate() {
+        let piece = &pieces[segment.piece];
+        let moved = piece.moved != 0.0;
+        let lies_over = |near: usize| {
+            let other = &pieces[segments[near].piece];
+            segment.piece > segments[near].piece
+                && other.take != piece.take
+                && other.moved.total_cmp(&piece.moved).is_ne()
+        };
+        let goes_on = links[index].goes_on;
+        let next_goes_on = links.get(index + 1).is_some_and(|next| next.goes_on);
+        links[index].laid_over = CrossedEdges {
+            rose: goes_on && lies_over(index - 1),
+            falls: next_goes_on && lies_over(index + 1),
+        };
+        links[index].freed = CrossedEdges {
+            rose: !goes_on && (moved || left_at(segment.start, Piece::song_end)),
+            falls: !next_goes_on && (moved || left_at(segment.end, |other| other.song_start)),
+        };
+    }
 }
 
 impl Link {
@@ -354,7 +391,8 @@ impl LaidPieces {
     #[must_use]
     pub fn new(pieces: Vec<Piece>) -> Self {
         let mut segments = lay_out(&pieces.iter().collect::<Vec<_>>());
-        let links = link(&pieces, &mut segments);
+        let mut links = link(&pieces, &mut segments);
+        open_edges(&pieces, &segments, &mut links);
         Self {
             pieces,
             segments,
@@ -395,7 +433,54 @@ impl LaidPieces {
             .filter(|read| read.source == source)
             .map_or(gain, |read| read.gain);
         glide(samples, from, gain);
+        self.cross_over(mixer, (segment, first), samples);
         Read { source, gain }
+    }
+
+    fn length_of(&self, segment: usize) -> i64 {
+        let link = &self.links[segment];
+        let end = if self.goes_on(segment + 1) {
+            self.links[segment + 1].first
+        } else {
+            link.shift + self.piece_of(segment).frame_at(self.segments[segment].end)
+        };
+        end - link.first
+    }
+
+    fn cross_over(&self, mixer: &PageMixer, (segment, first): (usize, i64), samples: &mut [f32]) {
+        let Link { laid_over, .. } = self.links[segment];
+        if !laid_over.any() {
+            return;
+        }
+        let length = self.length_of(segment);
+        let start = first - self.links[segment].first;
+        let count = i64::try_from(samples.len()).unwrap_or(i64::MAX);
+        let index_of = |frame: i64| usize::try_from((frame - start).clamp(0, count)).unwrap_or(0);
+        let share = |frame: i64| laid_over.own_share(frame.max(-1), length);
+        for (sample, frame) in samples.iter_mut().zip(start..) {
+            *sample *= share(frame);
+        }
+        let reach = length.min(FADE_FRAMES);
+        for (near, from, to) in [
+            laid_over.rose.then(|| (segment - 1, 0, reach)),
+            laid_over
+                .falls
+                .then_some((segment + 1, length - reach, length)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let edge = index_of(from)..index_of(to);
+            let link = &self.links[near];
+            let mut near_samples = [0.0; FADE];
+            let under = &mut near_samples[..edge.len()];
+            let at = first + i64::try_from(edge.start).unwrap_or(0) - link.shift;
+            mixer.read_track(self.piece_of(near).track, at, under);
+            let frames = start + i64::try_from(edge.start).unwrap_or(0)..;
+            for ((sample, value), frame) in samples[edge].iter_mut().zip(under).zip(frames) {
+                *sample += *value * link.gain * (1.0 - share(frame));
+            }
+        }
     }
 
     fn read(
@@ -765,6 +850,23 @@ impl Takes {
         self.raw_read = self.laid.read(mixer, (part.index, position, last), block);
     }
 
+    fn soften_freed_edges(&self, output: &mut [f32], mix: TakeMix) {
+        let tempo = mix.target.tempo;
+        for part in self.sounding_parts(mix, output.len()) {
+            let Link { freed, .. } = self.laid.links[part.index];
+            if !freed.any() {
+                continue;
+            }
+            let frames_from_start =
+                |song_frame: f64| whole_to_i64(((song_frame - part.segment.start) / tempo).ceil());
+            let length = frames_from_start(part.segment.end);
+            let first = frames_from_start(part.song_frame);
+            for (sample, frame) in output[part.from..part.to].iter_mut().zip(first..) {
+                *sample *= freed.own_share(frame, length);
+            }
+        }
+    }
+
     fn render(&mut self, mixer: &PageMixer, output: &mut [f32], mix: TakeMix) -> bool {
         let target = mix.target;
         for lane in &mut self.lanes {
@@ -802,6 +904,7 @@ impl Takes {
                 Step::Waits => {}
             }
         }
+        self.soften_freed_edges(output, mix);
         self.lead_scratch = lead;
         self.parts = parts;
         self.plan = plan;

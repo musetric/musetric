@@ -105,7 +105,7 @@ export const spectrogramLeadKey = 'lead';
 
 export type SpectrogramTake = Omit<
   PlayerTakeTrack,
-  'track' | 'sounding' | 'correctionDb' | 'take'
+  'track' | 'sounding' | 'correctionDb' | 'movedFrames' | 'take'
 > & {
   key: string;
   crossing?: CrossedEdges;
