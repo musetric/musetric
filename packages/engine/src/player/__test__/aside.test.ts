@@ -72,6 +72,26 @@ it('leaves the loop, its tries, the mixer and the place as they were', async () 
   expect(seam.host).toEqual(['try.delete piece']);
 });
 
+it('brings only the mixer back when the song is left meanwhile', async () => {
+  const { player, store, position } = await open();
+  player.openLoop(line);
+  store.update((state) => {
+    state.loopTries = [sung('first', 1)];
+  });
+  player.setTrackVolume('lead', 0.2);
+  const putBack = await player.setAside();
+  store.update((state) => {
+    state.songAside = undefined;
+  });
+  player.seek(5 * rate, 'subtitle');
+
+  await putBack();
+  expect(store.get().range).toBeUndefined();
+  expect(store.get().loopTries).toEqual([]);
+  expect(position.read()).toBe(5 * rate);
+  expect(store.get().trackVolumes.lead).toBeCloseTo(0.2);
+});
+
 it('waits until what was put aside before is back', async () => {
   const { player, store } = await open();
   player.setTrackVolume('lead', 0.2);

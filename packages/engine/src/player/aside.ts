@@ -1,5 +1,5 @@
 import { type Store } from '../common/store.js';
-import { type EngineStoreState } from '../ownState.js';
+import { type EngineStoreState, type SongAside } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineRange } from '../protocol.cross.js';
 import { type EnginePlayerSettings } from './settings.js';
@@ -41,6 +41,24 @@ export const createEnginePlayerAside = (
     settings.setMetronomeEnabled(metronomeEnabled);
   };
 
+  const putSongBack = (songAside: SongAside) => {
+    for (const loopTry of store.get().loopTries) {
+      getProject().deleteLoopTry(loopTry.id);
+    }
+    store.update((state) => {
+      state.loopTries = [];
+    });
+    setRange(songAside.range);
+    store.update((state) => {
+      state.rangeRepeat = songAside.rangeRepeat;
+      state.loopTries = songAside.loopTries;
+      state.loopSelectedTryId = songAside.loopSelectedTryId;
+      state.songAside = undefined;
+    });
+    getProject().selectLoopTry(songAside.loopSelectedTryId);
+    seek(songAside.frameIndex);
+  };
+
   let free: Promise<void> = Promise.resolve();
 
   return {
@@ -50,10 +68,17 @@ export const createEnginePlayerAside = (
       free = promise;
       await before;
       await stop();
-      const kept = store.get();
+      const { range, rangeRepeat, loopTries, loopSelectedTryId } = store.get();
+      const { trackVolumes, metronomeEnabled } = store.get();
       const frameIndex = options.readPosition();
       store.update((state) => {
-        state.loopTriesAside = kept.loopTries;
+        state.songAside = {
+          range,
+          rangeRepeat,
+          loopTries,
+          loopSelectedTryId,
+          frameIndex,
+        };
         state.loopTries = [];
         state.loopSelectedTryId = undefined;
       });
@@ -63,22 +88,11 @@ export const createEnginePlayerAside = (
 
       const putBack = async () => {
         await stop();
-        for (const loopTry of store.get().loopTries) {
-          getProject().deleteLoopTry(loopTry.id);
+        const { songAside } = store.get();
+        if (songAside) {
+          putSongBack(songAside);
         }
-        store.update((state) => {
-          state.loopTries = [];
-        });
-        setRange(kept.range);
-        store.update((state) => {
-          state.rangeRepeat = kept.rangeRepeat;
-          state.loopTries = kept.loopTries;
-          state.loopTriesAside = [];
-          state.loopSelectedTryId = kept.loopSelectedTryId;
-        });
-        getProject().selectLoopTry(kept.loopSelectedTryId);
-        mix(kept.trackVolumes, kept.metronomeEnabled);
-        seek(frameIndex);
+        mix(trackVolumes, metronomeEnabled);
       };
       return async () => putBack().finally(resolve);
     },

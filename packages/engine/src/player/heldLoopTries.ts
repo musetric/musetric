@@ -19,7 +19,9 @@ export const createHeldLoopTries = (
     const tries = readSettledTries(state);
     if (tries) {
       followed?.keepLoopTries?.(
-        [...state.loopTriesAside, ...tries].map((loopTry) => loopTry.id),
+        [...(state.songAside?.loopTries ?? []), ...tries].map(
+          (loopTry) => loopTry.id,
+        ),
       );
     }
   };

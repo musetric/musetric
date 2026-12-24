@@ -189,6 +189,7 @@ export const createEngineProject = (
         state.loopSelectedTryId = undefined;
         state.loopTryPhase = undefined;
         state.loopTryLoudness = undefined;
+        state.songAside = undefined;
       });
       onUnmounted();
     },

@@ -10,11 +10,20 @@ import {
 } from '@musetric/transport';
 import { defaultFrequencyRanges } from './frequencyRange.js';
 import { fullVoicePercent } from './monitoring/headphones.js';
+import { type EngineRange } from './protocol.cross.js';
 import {
   type EngineRangeRepeat,
   type EngineState,
   type LoopTry,
 } from './state.js';
+
+export type SongAside = {
+  range?: EngineRange;
+  rangeRepeat: EngineRangeRepeat;
+  loopTries: LoopTry[];
+  loopSelectedTryId?: string;
+  frameIndex: number;
+};
 
 export type EngineOwnState = {
   colors: SpectrogramColors;
@@ -29,7 +38,7 @@ export type EngineOwnState = {
   audibleTrackVolumes: EngineState['trackVolumes'];
   rangeRepeat: EngineRangeRepeat;
   rangeStopFrame?: number;
-  loopTriesAside: LoopTry[];
+  songAside?: SongAside;
 };
 
 export type EngineStoreState = EngineState & EngineOwnState;
@@ -118,5 +127,4 @@ export const initialEngineState: EngineStoreState = {
   metronomeDownbeats: [],
   rangeRepeat: 'cycle',
   loopTries: [],
-  loopTriesAside: [],
 };

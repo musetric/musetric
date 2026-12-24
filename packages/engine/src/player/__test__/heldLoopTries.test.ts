@@ -54,7 +54,8 @@ describe('the tries the audio thread holds', () => {
       state.loopTries = [listed('first')];
     });
     store.update((state) => {
-      state.loopTriesAside = state.loopTries;
+      const { loopTries } = state;
+      state.songAside = { rangeRepeat: 'cycle', loopTries, frameIndex: 0 };
       state.loopTries = [];
     });
     store.update((state) => {
