@@ -1,6 +1,6 @@
 import { Box, Fade } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { type FC, useMemo } from 'react';
+import { type FC, useMemo, useState } from 'react';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { engine } from '../../../engine/engine.js';
@@ -10,7 +10,7 @@ import { CountPlate, type CountPlateProps } from '../count/CountPlate.js';
 import { useProjectStore } from '../store.js';
 import { getLoopRunUp, getLoopWords } from './loopTryPlan.js';
 
-const useLoopCount = (): CountPlateProps | undefined => {
+export const useLoopCount = (): CountPlateProps | undefined => {
   const { projectId } = routes.project.useAssertMatch();
   const subtitleQuery = useQuery(endpoints.subtitle.get(projectId));
   const subtitle = subtitleQuery.data;
@@ -32,13 +32,15 @@ const useLoopCount = (): CountPlateProps | undefined => {
     return runUp && { runUp, words: lyricsOpen ? '' : getLoopWords(song) };
   }, [subtitle, range, metronomeBeats, tempoRatio, lyricsOpen, sampleRate]);
 
-  const counting = useEngineClock(
-    (clock, state) =>
-      state.loopTryPhase !== undefined &&
-      count !== undefined &&
-      clock < count.runUp.singAt * sampleRate,
+  const phase = useEngineStore((state) => state.loopTryPhase);
+  const early = useEngineClock(
+    (clock) => count !== undefined && clock < count.runUp.singAt * sampleRate,
   );
-  return counting ? count : undefined;
+  const [begun, setBegun] = useState(false);
+  if (begun ? phase !== 'writing' : phase === 'writing' && !early) {
+    setBegun(!begun);
+  }
+  return phase !== undefined && early && !begun ? count : undefined;
 };
 
 const plateSx = {
@@ -47,12 +49,17 @@ const plateSx = {
   alignItems: 'center',
 } as const;
 
-export const LoopCountOnPicture: FC = () => {
-  const count = useLoopCount();
+export type LoopCountOnPictureProps = {
+  count: CountPlateProps | undefined;
+};
+
+export const LoopCountOnPicture: FC<LoopCountOnPictureProps> = (props) => {
+  const { count } = props;
 
   return (
     <Fade in={count !== undefined} timeout={200} unmountOnExit>
       <Box
+        data-control=''
         onPointerDown={() => {
           void engine.player.cancelTry();
         }}
