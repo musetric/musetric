@@ -1,0 +1,106 @@
+    0.0  our own shaders with shared memory and a barrier, 2026-12-24T21:27:55.954Z
+    0.0  browser: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36
+    0.0  adapter: qualcomm adreno-7xx
+    0.0  limit maxComputeWorkgroupStorageSize: 32768
+    0.0  limit maxComputeInvocationsPerWorkgroup: 1024
+    0.0  limit maxStorageBufferBindingSize: 134217728
+    0.6  -- A forward: the FFT of Stems, there, 2048 samples, 2200 windows, groups of 256; thermal status 0, skin 34.5, battery 34.1 degrees
+    2.4     A forward: 0 of 20 runs wrong; largest error 8.3e-7
+    2.7  -- A inverse: the FFT of Stems, back, 2048 samples, 2200 windows, groups of 256; thermal status 0, skin 34.7, battery 34.1 degrees
+    4.6     A inverse: 0 of 20 runs wrong; largest error 8.3e-7
+    5.0  -- B forward: the control, the FFT of Rhythm, there, 1024 samples, 1500 windows, groups of 64; thermal status 0, skin 34.7, battery 34.1 degrees
+    6.3     B forward: 0 of 20 runs wrong; largest error 1.2e-6
+    6.5  -- B inverse: the control, the FFT of Rhythm, back, 1024 samples, 1500 windows, groups of 64; thermal status 0, skin 34.7, battery 34.1 degrees
+    7.8     B inverse: 0 of 20 runs wrong; largest error 6.2e-7
+    8.4  -- C forward: the FFT of the pitch line, there, 4096 samples, 1024 windows, groups of 256; thermal status 0, skin 34.7, battery 34.1 degrees
+   10.3     C forward: 0 of 20 runs wrong; largest error 1.2e-6
+   10.9  -- C squared: the FFT of the pitch line, back from the squares, 4096 samples, 1024 windows, groups of 256; thermal status 0, skin 35.1, battery 34.1 degrees
+   12.8     C squared: 0 of 20 runs wrong; largest error 4.0e-6
+   13.6  -- D spectrum: the pitch line's spectrum pass, 1024 frames, groups of 256; thermal status 0, skin 35.1, battery 34.1 degrees
+   16.8     D spectrum: 0 of 20 runs wrong; largest error 2.9e-6
+   17.1  -- E line: the pitch line of a tone and a glide, trackPitch; thermal status 0, skin 35.1, battery 34.1 degrees
+   22.6     E line: 0 of 20 runs wrong; largest error 1.6e+0
+   23.3  -- F forward: the FFT of the low band of Spectrum, there, 8192 samples, 512 windows, groups of 256; thermal status 0, skin 35.2, battery 34.1 degrees
+   25.5     F forward: 0 of 20 runs wrong; largest error 1.2e-6
+   26.6  -- H as onnxruntime writes it: the Transpose of 4096 x 1280; thermal status 0, skin 35.2, battery 34.1 degrees
+   29.2     H as onnxruntime writes it: 0 of 20 runs wrong
+   29.4  -- H its group in one row: the Transpose of 4096 x 1280; thermal status 0, skin 35.2, battery 34.1 degrees
+   32.0     H its group in one row: 0 of 20 runs wrong
+   32.2  -- H its tile in one row: the Transpose of 4096 x 1280; thermal status 0, skin 35.4, battery 34.4 degrees
+   34.8     H its tile in one row: 0 of 20 runs wrong
+   35.0  -- H no if around the store: the Transpose of 4096 x 1280; thermal status 0, skin 35.4, battery 34.4 degrees
+   37.8     H no if around the store: 0 of 20 runs wrong
+   38.0  -- H its barrier twice: the Transpose of 4096 x 1280; thermal status 0, skin 35.4, battery 34.4 degrees
+   40.9     H its barrier twice: 0 of 20 runs wrong
+   41.1  -- H storageBarrier with it: the Transpose of 4096 x 1280; thermal status 0, skin 35.3, battery 34.4 degrees
+   43.9     H storageBarrier with it: 0 of 20 runs wrong
+   44.1  -- H a second barrier at the end: the Transpose of 4096 x 1280; thermal status 0, skin 35.3, battery 34.4 degrees
+   46.9     H a second barrier at the end: 0 of 20 runs wrong
+   47.8  -- I 16 x 16, as the Transpose: each reads what another one stored; thermal status 0, skin 35.3, battery 34.4 degrees
+   50.2     I 16 x 16, as the Transpose: 0 of 20 runs wrong
+   50.8  -- I 256 in one row: each reads what another one stored; thermal status 0, skin 35.4, battery 34.4 degrees
+   53.7     I 256 in one row: 0 of 20 runs wrong
+   54.4  -- I 4 x 64: each reads what another one stored; thermal status 0, skin 35.4, battery 34.4 degrees
+   57.3     I 4 x 64: 0 of 20 runs wrong
+   57.9  -- I 128 in one row: each reads what another one stored; thermal status 0, skin 35.4, battery 34.4 degrees
+   60.2     I 128 in one row: 0 of 20 runs wrong
+   60.8  -- I 64 in one row: each reads what another one stored; thermal status 0, skin 35.4, battery 34.5 degrees
+   63.3     I 64 in one row: 0 of 20 runs wrong
+   63.9  -- I its size an override: each reads what another one stored; thermal status 0, skin 35.5, battery 34.5 degrees
+   66.1     I its size an override: 0 of 20 runs wrong
+   66.8  -- I storageBarrier too: each reads what another one stored; thermal status 0, skin 35.5, battery 34.5 degrees
+   69.0     I storageBarrier too: 0 of 20 runs wrong
+   69.7  -- I the barrier twice: each reads what another one stored; thermal status 0, skin 35.5, battery 34.5 degrees
+   71.8     I the barrier twice: 0 of 20 runs wrong
+   72.5  -- I a tile of 4096 words: each reads what another one stored; thermal status 0, skin 35.7, battery 34.5 degrees
+   75.2     I a tile of 4096 words: 0 of 20 runs wrong
+   75.8  -- I eight stores each, 2048 words: each reads what another one stored; thermal status 0, skin 35.7, battery 34.5 degrees
+   77.9     I eight stores each, 2048 words: 0 of 20 runs wrong
+   78.7  -- I three more exchanges in a loop: each reads what another one stored; thermal status 0, skin 35.7, battery 34.5 degrees
+   81.7     I three more exchanges in a loop: 0 of 20 runs wrong
+   82.3  -- I values computed, not loaded: each reads what another one stored; thermal status 0, skin 35.7, battery 34.5 degrees
+   84.7     I values computed, not loaded: 0 of 20 runs wrong
+   85.3  -- I the store under an if: each reads what another one stored; thermal status 0, skin 35.7, battery 34.5 degrees
+   87.4     I the store under an if: 0 of 20 runs wrong
+   88.0  -- I a tile of atomics: each reads what another one stored; thermal status 0, skin 35.7, battery 34.5 degrees
+   90.7     I a tile of atomics: 0 of 20 runs wrong
+   91.3  -- I in 32 dispatches of 480 groups: each reads what another one stored; thermal status 0, skin 35.8, battery 34.7 degrees
+   93.5     I in 32 dispatches of 480 groups: 0 of 20 runs wrong
+   93.5  
+   93.5  ==== VERDICT ====
+   93.5  A forward                          0 of 20 runs wrong; largest error 8.3e-7
+   93.5  A inverse                          0 of 20 runs wrong; largest error 8.3e-7
+   93.5  B forward                          0 of 20 runs wrong; largest error 1.2e-6
+   93.6  B inverse                          0 of 20 runs wrong; largest error 6.2e-7
+   93.6  C forward                          0 of 20 runs wrong; largest error 1.2e-6
+   93.6  C squared                          0 of 20 runs wrong; largest error 4.0e-6
+   93.6  D spectrum                         0 of 20 runs wrong; largest error 2.9e-6
+   93.6  E line                             0 of 20 runs wrong; largest error 1.6e+0
+   93.6  F forward                          0 of 20 runs wrong; largest error 1.2e-6
+   93.6  H as onnxruntime writes it         0 of 20 runs wrong
+   93.6  H its group in one row             0 of 20 runs wrong
+   93.6  H its tile in one row              0 of 20 runs wrong
+   93.6  H no if around the store           0 of 20 runs wrong
+   93.6  H its barrier twice                0 of 20 runs wrong
+   93.6  H storageBarrier with it           0 of 20 runs wrong
+   93.6  H a second barrier at the end      0 of 20 runs wrong
+   93.6  I 16 x 16, as the Transpose        0 of 20 runs wrong
+   93.6  I 256 in one row                   0 of 20 runs wrong
+   93.6  I 4 x 64                           0 of 20 runs wrong
+   93.6  I 128 in one row                   0 of 20 runs wrong
+   93.6  I 64 in one row                    0 of 20 runs wrong
+   93.6  I its size an override             0 of 20 runs wrong
+   93.6  I storageBarrier too               0 of 20 runs wrong
+   93.6  I the barrier twice                0 of 20 runs wrong
+   93.6  I a tile of 4096 words             0 of 20 runs wrong
+   93.6  I eight stores each, 2048 words    0 of 20 runs wrong
+   93.6  I three more exchanges in a loop   0 of 20 runs wrong
+   93.6  I values computed, not loaded      0 of 20 runs wrong
+   93.6  I the store under an if            0 of 20 runs wrong
+   93.6  I a tile of atomics                0 of 20 runs wrong
+   93.6  I in 32 dispatches of 480 groups   0 of 20 runs wrong
+   93.6  faults told by WebGPU or the page: 0
+   93.6  Our own shaders were right in every run that was finished.
+   93.6  H, wrong: none; right: as onnxruntime writes it, its group in one row, its tile in one row, no if around the store, its barrier twice, storageBarrier with it, a second barrier at the end
+   93.6  I, wrong: none; right: 16 x 16, as the Transpose, 256 in one row, 4 x 64, 128 in one row, 64 in one row, its size an override, storageBarrier too, the barrier twice, a tile of 4096 words, eight stores each, 2048 words, three more exchanges in a loop, values computed, not loaded, the store under an if, a tile of atomics, in 32 dispatches of 480 groups
+   93.6  END OF THE REPORT
