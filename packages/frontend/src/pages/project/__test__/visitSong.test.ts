@@ -26,6 +26,7 @@ const everythingOpened: Required<
 > = {
   audioSettingsOpen: true,
   voiceLevelOpen: true,
+  voiceCalibrationPrompt: 'settings',
   mixdownOpen: true,
   spectrogramSettingsOpen: true,
   calibrationPrompt: 'record',
