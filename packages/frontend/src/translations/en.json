@@ -375,6 +375,7 @@
   "pages.project.shortcuts.tries.keys": "0 to 9",
   "pages.project.shortcuts.views.action": "Text, Tracks, Notes, Spectrum",
   "pages.project.shortcuts.views.keys": "1 / 2 / 3 / 4",
+  "pages.project.spectrogram.backToVoice": "Back to the voice",
   "pages.project.spectrum.lanes.both": "Lead and recording",
   "pages.project.spectrum.lanes.lead": "Lead vocal only",
   "pages.project.spectrum.lanes.recording": "Recording only",
