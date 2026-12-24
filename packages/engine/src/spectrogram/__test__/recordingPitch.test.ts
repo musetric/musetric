@@ -56,6 +56,7 @@ const openReader = () => {
     requestPages: (request) => {
       requests.push(request);
     },
+    setPieces: () => undefined,
   });
   const answerPages = (frequencyOf: (key: string) => number | undefined) => {
     for (const { key, indices, requestId } of requests.splice(0)) {
@@ -125,6 +126,17 @@ describe('the pitch of a recording', () => {
     pitch.setTakes({ takes: [] });
     expect((await read())?.every((cents) => cents === 0)).toBe(true);
     expect(countTracked()).toBe(0);
+  });
+
+  it('is given whole to each of those who ask at once', async () => {
+    const { pitch, read, countTracked } = openReader();
+    pitch.setTakes({ takes: [createTake('first', 0, 5)] });
+    const [first, second] = await Promise.all([read(), read()]);
+
+    expect(at(first, 2)).toBe(6900);
+    expect(second).toEqual(first);
+    expect(second?.buffer).not.toBe(first?.buffer);
+    expect(countTracked()).toBeLessThan(6);
   });
 
   it('is not given when the recording changes meanwhile', async () => {

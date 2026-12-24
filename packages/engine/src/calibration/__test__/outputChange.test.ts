@@ -40,7 +40,7 @@ const output = (deviceId: string, groupId: string): AudioDevice => ({
   label: deviceId === 'default' ? 'Default' : deviceId,
 });
 
-const createStage = () => {
+const createStage = (wake = async () => Promise.resolve()) => {
   let lost = Promise.withResolvers<string>();
   const microphone: EngineMicrophone = {
     getSettings: () => ({ deviceId: 'microphone' }),
@@ -95,7 +95,7 @@ const createStage = () => {
       setDeviceId: async () => Promise.resolve(),
     }),
     outputClock: fake<EngineOutputClock>({
-      wake: async () => Promise.resolve(),
+      wake,
       whenSettled: async () => Promise.resolve(),
     }),
     audioSession: fake<EngineAudioSession>({
@@ -117,11 +117,17 @@ const createStage = () => {
         stop: async () => Promise.resolve(),
       }),
   });
+  const open = async () => {
+    calibration.openPreview();
+    await until('the preview', () => store.get().inputLatencyFrameCount > 0);
+  };
   return {
     store,
+    open,
+    start: calibration.calibrate,
+    clicks: () => handlers !== undefined,
     calibrate: async () => {
-      calibration.openPreview();
-      await until('the preview', () => store.get().inputLatencyFrameCount > 0);
+      await open();
       const calibrated = calibration.calibrate();
       await until('the clicks', () => handlers !== undefined);
       return { calibrated };
@@ -231,5 +237,42 @@ describe('a calibration whose output changes', () => {
     await expect(calibrated).resolves.toBe(false);
     expect(stage.store.get().calibrationError).toBe('outputChanged');
     expect(stage.saved()).toEqual([]);
+  });
+});
+
+describe('a calibration whose output does not wake', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('ends, stays ended when the output wakes later, and runs again', async () => {
+    const woken = Promise.withResolvers<void>();
+    const wakes = [Promise.resolve(), woken.promise];
+    const stage = createStage(async () => wakes.shift());
+    await stage.open();
+    vi.useFakeTimers();
+
+    const first = stage.start();
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(stage.store.get().calibrating).toBe(true);
+    await vi.advanceTimersByTimeAsync(4_000);
+    await expect(first).resolves.toBe(false);
+    const ended = stage.store.get();
+    expect(ended.calibrating).toBe(false);
+    expect(ended.calibrationError).toBe('calibration');
+    expect(stage.saved()).toEqual([]);
+
+    woken.resolve();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(stage.clicks()).toBe(false);
+    expect(stage.store.get()).toBe(ended);
+
+    const second = stage.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stage.clicks()).toBe(true);
+    stage.finish();
+    await expect(second).resolves.toBe(true);
+    expect(stage.store.get().latencySource).toBe('calibrated');
   });
 });

@@ -11,7 +11,12 @@ import {
   type RecordingPiece,
   type SungPhrase,
 } from './phrases.es.js';
-import { type PitchPair, type StepSpan } from './pitch.es.js';
+import {
+  type CentsSpan,
+  measureHeight,
+  type PitchPair,
+  type StepSpan,
+} from './pitch.es.js';
 import { listRuns, type MissKind, type MissRun } from './runs.es.js';
 
 const mostPlaces = 3;
@@ -20,7 +25,8 @@ const longestPlaceSeconds = 1.5;
 const leastWeight = 0.8;
 
 export type Place = SongSpan &
-  Miss & {
+  Miss &
+  CentsSpan & {
     phraseIndex: number;
     kind: MissKind;
     weight: number;
@@ -29,16 +35,18 @@ export type Place = SongSpan &
 const toPlace = (
   run: MissRun,
   phraseIndex: number,
-  stepSeconds: number,
+  pair: PitchPair,
 ): Place => ({
+  ...measureHeight(run, pair),
   phraseIndex,
   kind: run.kind,
-  start: run.from * stepSeconds,
-  end: run.to * stepSeconds,
+  start: run.from * pair.stepSeconds,
+  end: run.to * pair.stepSeconds,
   cents: run.cents,
   lateSeconds: run.lateSeconds,
   weight:
-    run.distance * Math.min(run.sungSteps * stepSeconds, longestPlaceSeconds),
+    run.distance *
+    Math.min(run.sungSteps * pair.stepSeconds, longestPlaceSeconds),
 });
 
 const sortWorstFirst = (places: readonly Place[]): Place[] =>
@@ -59,7 +67,7 @@ const findPhrasePlaces = (
     .filter((miss) => miss !== undefined);
   return listRuns(misses, stepSeconds)
     .filter((run) => run.sungSteps * stepSeconds >= leastPlaceSeconds)
-    .map((run) => toPlace(run, phrase.index, stepSeconds))
+    .map((run) => toPlace(run, phrase.index, pair))
     .filter((place) => place.weight >= leastWeight);
 };
 

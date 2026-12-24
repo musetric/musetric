@@ -4,7 +4,6 @@ import { type CalibrationAudio, type CalibrationHandlers } from './audio.js';
 import { clampRecordingLatencyFrameCount } from './limits.js';
 import {
   type RecordingLatencyCalibrationClickPeak,
-  type RecordingLatencyCalibrationClickVerdict,
   type RecordingLatencyCalibrationDone,
   type RecordingLatencyCalibrationLevel,
 } from './protocol.cross.js';
@@ -17,6 +16,7 @@ export type CalibrationMeasurementListeners = {
   onLevel: (message: RecordingLatencyCalibrationLevel) => void;
   onHeard: (message: RecordingLatencyCalibrationClickPeak) => void;
   onClosed: (message: RecordingLatencyCalibrationClickPeak) => void;
+  onDone: (message: RecordingLatencyCalibrationDone) => void;
 };
 
 const listen = (listeners: CalibrationMeasurementListeners) => {
@@ -34,7 +34,10 @@ const listen = (listeners: CalibrationMeasurementListeners) => {
     level: whileRunning(listeners.onLevel),
     heard: whileRunning(listeners.onHeard),
     closed: whileRunning(listeners.onClosed),
-    done: whileRunning(done.resolve),
+    done: whileRunning((message) => {
+      listeners.onDone(message);
+      done.resolve(message);
+    }),
     failed: (failure) => {
       done.reject(
         new Error(
@@ -65,7 +68,7 @@ export type CalibrationMeasurementOptions = CalibrationMeasurementListeners & {
   stop: Promise<void>;
 };
 
-export type CalibrationMeasurementResult = (
+export type CalibrationMeasurementResult =
   | {
       kind: 'measured';
       latencyFrameCount: number;
@@ -78,7 +81,7 @@ export type CalibrationMeasurementResult = (
   | { kind: 'silent' }
   | { kind: 'lagGrew' }
   | { kind: 'stopped' }
-) & { verdicts: RecordingLatencyCalibrationClickVerdict[] };
+  | { kind: 'unanswered' };
 
 export const measureRecordingLatency = async (
   options: CalibrationMeasurementOptions,
@@ -111,12 +114,12 @@ export const measureRecordingLatency = async (
       stop,
     );
     if (done === 'stopped') {
-      return { kind: 'stopped', verdicts: [] };
+      return { kind: 'stopped' };
     }
     if (!done) {
-      return { kind: 'silent', verdicts: [] };
+      return { kind: 'unanswered' };
     }
-    const { outcome, verdicts } = done;
+    const { outcome } = done;
     const roundTripFrameCount =
       done.roundTripFrameCount === undefined
         ? searchedRoundTripFrameCount
@@ -126,11 +129,10 @@ export const measureRecordingLatency = async (
         roundTripFrameCount !== undefined &&
         searchedRoundTripFrameCount !== undefined &&
         roundTripFrameCount > searchedRoundTripFrameCount;
-      return { kind: lagGrew ? 'lagGrew' : outcome.kind, verdicts };
+      return { kind: lagGrew ? 'lagGrew' : outcome.kind };
     }
     return {
       kind: 'measured',
-      verdicts,
       latencyFrameCount: clampRecordingLatencyFrameCount(
         outcome.latencyFrameCount,
         sampleRate,

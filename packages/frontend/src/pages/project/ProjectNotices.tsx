@@ -1,6 +1,5 @@
 import { Snackbar, Stack } from '@mui/material';
 import { type api } from '@musetric/api';
-import { isRecording } from '@musetric/engine';
 import { type FC } from 'react';
 import { useEngineStore } from '../../engine/useEngineStore.js';
 import { CalibrationOutputChangeNotice } from './calibration/CalibrationOutputChangeNotice.js';
@@ -29,9 +28,6 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
     (state) => state.takeRefusal !== undefined,
   );
   const takeLost = useEngineStore((state) => state.takeLostSeconds > 0);
-  const speakerTake = useEngineStore(
-    (state) => isRecording(state) && state.voiceLevel.songReachesMicrophone,
-  );
   const takeEndedInBackground = useProjectStore(
     (state) => state.takeEndedInBackground,
   );
@@ -41,12 +37,16 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
   const calibrationOutputChange = useProjectStore(
     (state) => state.calibrationOutputChange,
   );
+  const placeOpened = useProjectStore(
+    (state) => state.openedPlace !== undefined,
+  );
 
   return (
     <Snackbar
       open
       anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
       sx={{
+        visibility: placeOpened ? 'hidden' : undefined,
         top: {
           xs: 'max(8px, env(safe-area-inset-top))',
           sm: 'max(44px, env(safe-area-inset-top))',
@@ -71,7 +71,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
         {calibrationOutputChange && (
           <CalibrationOutputChangeNotice change={calibrationOutputChange} />
         )}
-        {speakerTake && <SpeakerTakeNotice />}
+        <SpeakerTakeNotice />
       </Stack>
     </Snackbar>
   );

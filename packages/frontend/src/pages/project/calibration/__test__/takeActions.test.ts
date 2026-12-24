@@ -35,7 +35,7 @@ const open = (state: object) => {
       }),
     ),
   );
-  const player = { record: vi.fn(), recordTry: vi.fn(), cancelTry: vi.fn() };
+  const player = { record: vi.fn(), recordTry: vi.fn(), takeBackTry: vi.fn() };
   holder.engine = {
     store: { get: store.getState, subscribe: store.subscribe },
     microphoneAccess: { use: async () => Promise.resolve(true) },
