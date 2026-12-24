@@ -119,6 +119,7 @@ export const createRecorderHarness = (
     position,
     seeks: createEngineSeeks(),
     endTake: noop,
+    moveTo: noop,
     getProject: () => project,
     getEnginePlayback: () => enginePlayback,
   });
