@@ -29,6 +29,13 @@ export type TrackVolumeTarget =
       kind: 'recording';
     };
 
+export const tracks: readonly TrackVolumeTarget[] = [
+  { kind: 'stem', stemType: 'instrumental' },
+  { kind: 'stem', stemType: 'backing' },
+  { kind: 'stem', stemType: 'lead' },
+  { kind: 'recording' },
+];
+
 type TrackKey = StemType | 'recording';
 
 export const getTrackKey = (target: TrackVolumeTarget): TrackKey =>

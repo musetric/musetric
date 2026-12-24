@@ -1,0 +1,195 @@
+import {
+  pitchReachSteps,
+  type PitchTracker,
+  type SpectrogramSource,
+  toPitchLine,
+} from '@musetric/spectrogram';
+import {
+  type ControlledPromise,
+  createControlledPromise,
+} from '@musetric/utils';
+import {
+  findChangedSteps,
+  framesInStep,
+  listStepOwners,
+  type StepOwners,
+  type StepSpan,
+} from './changedSteps.worker.js';
+import { type SpectrogramTakes } from './protocol.cross.js';
+import {
+  createRecordingSource,
+  type RecordingSource,
+  type TakePagesRequest,
+} from './recordingSource.worker.js';
+
+export const trackedColumns = 512;
+
+const chunkSteps = 256;
+const keptChunks = 2;
+const semitoneCents = 100;
+
+const splitChunks = (span: StepSpan): StepSpan[] =>
+  Array.from(
+    { length: Math.ceil((span.to - span.from) / chunkSteps) },
+    (_, index) => {
+      const from = span.from + index * chunkSteps;
+      return { from, to: Math.min(span.to, from + chunkSteps) };
+    },
+  );
+
+export type RecordingPitchLine = Float32Array<ArrayBuffer>;
+
+type KnownLine = {
+  owners: StepOwners;
+  line: RecordingPitchLine;
+};
+
+export type RecordingPitch = Pick<RecordingSource, 'put' | 'fail'> & {
+  setTakes: (takes: SpectrogramTakes) => void;
+  read: (songFrameCount: number) => Promise<RecordingPitchLine | undefined>;
+  clear: () => void;
+};
+
+export type RecordingPitchOptions = {
+  createTracker: () => PitchTracker;
+  requestPages: (request: TakePagesRequest) => void;
+};
+
+export const createRecordingPitch = (
+  options: RecordingPitchOptions,
+): RecordingPitch => {
+  const recording = createRecordingSource({ keptSweeps: keptChunks });
+  let tracker: PitchTracker | undefined = undefined;
+  let known: KnownLine = { owners: [], line: new Float32Array() };
+  let arrival: ControlledPromise<void> | undefined = undefined;
+  let reading = 0;
+  let live = false;
+
+  const wake = () => {
+    arrival?.resolve();
+    arrival = undefined;
+  };
+  const stopReading = () => {
+    reading += 1;
+    wake();
+  };
+
+  const countMissing = (chunk: StepSpan): number =>
+    recording.missingFrames({
+      from: (chunk.from - pitchReachSteps.back) * framesInStep,
+      to: (chunk.to + pitchReachSteps.ahead) * framesInStep,
+    });
+
+  const loadPages = async (
+    chunk: StepSpan,
+    next: StepSpan | undefined,
+    id: number,
+  ): Promise<boolean> => {
+    recording.sweep();
+    while (id === reading) {
+      const missing = countMissing(chunk);
+      if (next) {
+        countMissing(next);
+      }
+      for (const request of recording.takeWanted()) {
+        options.requestPages(request);
+      }
+      if (missing === 0) {
+        return true;
+      }
+      if (recording.nextRetryAt(performance.now()) !== undefined) {
+        return false;
+      }
+      arrival = createControlledPromise<void>();
+      await arrival.promise;
+    }
+    return false;
+  };
+
+  const trackChunk = async (
+    source: SpectrogramSource,
+    chunk: StepSpan,
+  ): Promise<RecordingPitchLine> => {
+    tracker ??= options.createTracker();
+    const columnsInStep = trackedColumns / chunkSteps;
+    const track = await tracker.track(source, {
+      firstFrame: chunk.from * columnsInStep,
+      frameCount: (chunk.to - chunk.from) * columnsInStep,
+    });
+    return toPitchLine(track).map((cents, index) =>
+      cents === 0
+        ? 0
+        : cents -
+          semitoneCents *
+            source.transposeAt((chunk.from + index) * framesInStep),
+    );
+  };
+
+  const readLine = async (
+    songFrameCount: number,
+    id: number,
+  ): Promise<RecordingPitchLine | undefined> => {
+    const source = recording.get(songFrameCount);
+    const stepCount = Math.floor(songFrameCount / framesInStep);
+    const owners = listStepOwners(recording.segments(), stepCount);
+    const line = new Float32Array(stepCount);
+    line.set(known.line.subarray(0, stepCount));
+    const chunks = findChangedSteps(known.owners, owners).flatMap(splitChunks);
+    for (const [index, chunk] of chunks.entries()) {
+      const sung = owners
+        .slice(chunk.from, chunk.to)
+        .some((owner) => owner !== undefined);
+      if (!source || !sung) {
+        line.fill(0, chunk.from, chunk.to);
+        continue;
+      }
+      if (!(await loadPages(chunk, chunks.at(index + 1), id))) {
+        return undefined;
+      }
+      const cents = await trackChunk(source, chunk);
+      if (id !== reading) {
+        return undefined;
+      }
+      line.set(cents, chunk.from);
+    }
+    known = { owners, line };
+    return line.slice();
+  };
+
+  return {
+    setTakes: (takes) => {
+      stopReading();
+      live = takes.live !== undefined;
+      recording.setTakes(takes);
+      recording.prepare(undefined);
+    },
+    put: (...page) => {
+      const range = recording.put(...page);
+      wake();
+      return range;
+    },
+    fail: (...page) => {
+      const failed = recording.fail(...page);
+      wake();
+      return failed;
+    },
+    read: async (songFrameCount) => {
+      stopReading();
+      if (live || songFrameCount <= 0) {
+        return undefined;
+      }
+      try {
+        return await readLine(songFrameCount, reading);
+      } catch (error) {
+        console.error('Failed to track the pitch of the recording', error);
+        return undefined;
+      }
+    },
+    clear: () => {
+      stopReading();
+      live = false;
+      recording.clear();
+      known = { owners: [], line: new Float32Array() };
+    },
+  };
+};
