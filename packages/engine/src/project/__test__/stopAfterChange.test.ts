@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { activeRecording, createTakeHost, takeRate } from './takeHost.js';
+import {
+  activeRecording,
+  createTakeHost,
+  stemBlobIds,
+  takeRate,
+} from './takeHost.js';
 
 vi.mock('../../audioRequest/audioRequest.worker.js', () => ({
+  getStemBlobIds: async () => Promise.resolve(stemBlobIds),
   getRecordingList: async () =>
     Promise.resolve({ recordings: [activeRecording] }),
   getRecordingPieces: async () => Promise.resolve({ pieces: [] }),

@@ -5,9 +5,15 @@ export type StemPagesOpen = {
   id: number;
   projectId: number;
   stem: StemType;
+  blobId: string;
   sampleRate: number;
   keepAwake: boolean;
 };
+
+export type StemMaster = Pick<
+  StemPagesOpen,
+  'projectId' | 'blobId' | 'sampleRate'
+>;
 
 export type StemPagesInfo = {
   frameCount: number;

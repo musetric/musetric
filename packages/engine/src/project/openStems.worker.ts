@@ -1,10 +1,14 @@
-import { stemTypes } from '@musetric/audio/es';
+import { type StemType, stemTypes } from '@musetric/audio/es';
 import {
   type PlayerStemLayout,
   type PlayerStemLayouts,
 } from '../player/protocol.cross.js';
 import { type StemPageReaders } from './stemPageReaders.worker.js';
 import { type RecordingPlace } from './takeSources.worker.js';
+
+export type StoredStems = RecordingPlace & {
+  stemBlobIds: Record<StemType, string>;
+};
 
 export type OpenedStems = {
   frameCount: number;
@@ -13,13 +17,16 @@ export type OpenedStems = {
 
 export const openStems = async (
   readers: StemPageReaders,
-  place: RecordingPlace,
+  stored: StoredStems,
   signal: AbortSignal,
 ): Promise<OpenedStems> => {
   const [lead, backing, instrumental] = await Promise.all(
     stemTypes.map(async (stem): Promise<PlayerStemLayout> => {
-      const { projectId, sampleRate } = place;
-      const opened = await readers[stem].open(projectId, sampleRate, signal);
+      const { projectId, sampleRate, stemBlobIds } = stored;
+      const opened = await readers[stem].open(
+        { projectId, sampleRate, blobId: stemBlobIds[stem] },
+        signal,
+      );
       return { frameCount: opened.frameCount, pageStarts: opened.pageStarts };
     }),
   );

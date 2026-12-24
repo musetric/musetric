@@ -45,7 +45,7 @@ export const LoopTries: FC = () => {
           <IconButton
             aria-label={
               chosen &&
-              t('pages.project.loop.deleteTry', { name: getTryName(t, chosen) })
+              t('pages.project.loop.deleteTry', { name: getTryName(chosen) })
             }
             disabled={!chosen || keeping}
             onClick={deleteChosenTry}

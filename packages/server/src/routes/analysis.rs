@@ -11,7 +11,7 @@ use axum::{
 use musetric_db::Analysis;
 
 use crate::{
-    blob_response::{CachedBlob, send_cached},
+    blob_response::{CachedBlob, send_revalidated},
     failure::{Failure, finish, invalid_number},
     routes::RouteState,
     storage::{Storage, read},
@@ -74,7 +74,7 @@ async fn send(
     request: &HeaderMap,
 ) -> Result<Response<Body>, Failure> {
     let blob = read_blob(analysis, storage, project_id).await?;
-    send_cached(storage, request, blob).await
+    send_revalidated(storage, request, blob).await
 }
 
 async fn read_blob(

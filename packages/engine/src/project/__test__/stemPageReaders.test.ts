@@ -5,6 +5,12 @@ import { stemPagesChannel } from '../stemPages.cross.js';
 const rate = 48000;
 const missingProjectId = 3;
 
+const masterOf = (projectId: number) => ({
+  projectId,
+  blobId: 'lead',
+  sampleRate: rate,
+});
+
 const ports: MessagePort[] = [];
 
 const createReaders = () => {
@@ -46,9 +52,9 @@ afterEach(() => {
 it('gives an opening its own layout when the one before it opens late', async () => {
   const { lead } = createReaders();
   const leaving = new AbortController();
-  const left = lead.open(1, rate, leaving.signal);
+  const left = lead.open(masterOf(1), leaving.signal);
   leaving.abort();
-  const next = lead.open(2, rate, new AbortController().signal);
+  const next = lead.open(masterOf(2), new AbortController().signal);
 
   await expect(left).rejects.toBe(leaving.signal.reason);
   expect((await next).frameCount).toBe(2 * rate);
@@ -57,14 +63,14 @@ it('gives an opening its own layout when the one before it opens late', async ()
 it('opens a master when the one before it fails late', async () => {
   const { lead } = createReaders();
   const leaving = new AbortController();
-  const left = lead.open(missingProjectId, rate, leaving.signal);
+  const left = lead.open(masterOf(missingProjectId), leaving.signal);
   leaving.abort();
   const { signal } = new AbortController();
-  const next = lead.open(2, rate, signal);
+  const next = lead.open(masterOf(2), signal);
 
   await expect(left).rejects.toBe(leaving.signal.reason);
   expect((await next).frameCount).toBe(2 * rate);
-  await expect(lead.open(missingProjectId, rate, signal)).rejects.toThrow(
+  await expect(lead.open(masterOf(missingProjectId), signal)).rejects.toThrow(
     'The master is not found',
   );
 });

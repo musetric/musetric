@@ -9,12 +9,12 @@ use axum::{
     routing::get,
 };
 use musetric_db::{MASTER_TYPES, MasterType};
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
 use crate::{
     blob_response::{
-        CachedBlob, StoredBlob, send_cached, send_generated,
-        send_recording_piece as send_piece_blob, send_stored,
+        CachedBlob, StoredBlob, send_generated, send_recording_piece as send_piece_blob,
+        send_revalidated, send_stored, send_unchanging,
     },
     failure::{Failure, finish, invalid_number, invalid_option},
     recording::{Sounding, holds_piece, read_sounding, read_wave_blob},
@@ -38,11 +38,17 @@ const PEAK_BYTE_LENGTH: usize = PEAK_COUNT * 2 * size_of::<f32>();
 const PARAMS: &str = "params";
 const PROJECT_ID: &str = "projectId";
 const MASTER_FIELD: &str = "type";
+const STEMS: [MasterType; 3] = [
+    MasterType::Lead,
+    MasterType::Backing,
+    MasterType::Instrumental,
+];
 
 pub(crate) fn create_router() -> Router<RouteState> {
     Router::new()
+        .route("/api/audio/project/{projectId}/stems", get(stem_files))
         .route(
-            "/api/audio/project/{projectId}/master/{type}/content",
+            "/api/audio/project/{projectId}/master/{type}/content/{blobId}",
             get(master_content),
         )
         .route(
@@ -63,16 +69,34 @@ pub(crate) fn create_router() -> Router<RouteState> {
         )
 }
 
+async fn stem_files(
+    State(state): State<RouteState>,
+    Path(raw_project_id): Path<String>,
+) -> Response<Body> {
+    let Ok(project_id) = raw_project_id.parse::<i64>() else {
+        return finish(Err(invalid_number(PROJECT_ID)));
+    };
+    finish(send_stem_files(&state.storage, project_id).await)
+}
+
 async fn master_content(
     State(state): State<RouteState>,
-    Path((raw_project_id, raw_type)): Path<(String, String)>,
+    Path((raw_project_id, raw_type, blob_id)): Path<(String, String, String)>,
     request: Request<Body>,
 ) -> Response<Body> {
     let (project_id, master) = match read_master(&raw_project_id, &raw_type) {
         Ok(found) => found,
         Err(failure) => return finish(Err(failure)),
     };
-    finish(send_master(&state.storage, project_id, master, request.headers()).await)
+    finish(
+        send_master(
+            &state.storage,
+            (project_id, master),
+            blob_id,
+            request.headers(),
+        )
+        .await,
+    )
 }
 
 fn read_master(raw_project_id: &str, raw_type: &str) -> Result<(i64, MasterType), Failure> {
@@ -138,26 +162,49 @@ async fn recording_wave(
     finish(send_recording_wave(&state.storage, project_id, recording_id).await)
 }
 
-async fn send_master(
+fn missing_master(project_id: i64, master: MasterType) -> Failure {
+    Failure::NotFound(format!(
+        "Audio master for project {project_id} and type {} not found",
+        master.name()
+    ))
+}
+
+async fn read_master_blob(
     storage: &Arc<Storage>,
     project_id: i64,
     master: MasterType,
+) -> Result<String, Failure> {
+    read(storage, move |database| {
+        database.master_blob(project_id, master)
+    })
+    .await?
+    .ok_or_else(|| missing_master(project_id, master))
+}
+
+async fn send_stem_files(
+    storage: &Arc<Storage>,
+    project_id: i64,
+) -> Result<Response<Body>, Failure> {
+    let mut files = Map::new();
+    for stem in STEMS {
+        let blob_id = read_master_blob(storage, project_id, stem).await?;
+        files.insert(stem.name().to_owned(), json!(blob_id));
+    }
+    Ok(json_response(&Value::Object(files)))
+}
+
+async fn send_master(
+    storage: &Arc<Storage>,
+    (project_id, master): (i64, MasterType),
+    blob_id: String,
     request: &HeaderMap,
 ) -> Result<Response<Body>, Failure> {
+    if read_master_blob(storage, project_id, master).await? != blob_id {
+        return Err(missing_master(project_id, master));
+    }
     let type_name = master.name();
-    let (found_blob, found_project) = read(storage, move |database| {
-        Ok((
-            database.master_blob(project_id, master)?,
-            database.project_name(project_id)?,
-        ))
-    })
-    .await?;
-    let blob_id = found_blob.ok_or_else(|| {
-        Failure::NotFound(format!(
-            "Audio master for project {project_id} and type {type_name} not found"
-        ))
-    })?;
-    let project_name = found_project
+    let project_name = read(storage, move |database| database.project_name(project_id))
+        .await?
         .ok_or_else(|| Failure::NotFound(format!("Project with id {project_id} not found")))?;
     let suffix = if master == MasterType::Source {
         String::new()
@@ -170,7 +217,7 @@ async fn send_master(
         filename: format!("{project_name}{suffix}.{FLAC_FORMAT}"),
         content_type: FLAC_CONTENT_TYPE.to_owned(),
     };
-    send_cached(storage, request, blob).await
+    send_unchanging(storage, request, blob).await
 }
 
 async fn send_peaks(
@@ -195,7 +242,7 @@ async fn send_peaks(
         filename: PEAKS_FILENAME.to_owned(),
         content_type: PEAKS_CONTENT_TYPE.to_owned(),
     };
-    send_cached(storage, request, blob).await
+    send_revalidated(storage, request, blob).await
 }
 
 async fn send_recording_pieces(

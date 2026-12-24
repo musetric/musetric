@@ -11,7 +11,7 @@ import {
   type SpectrogramTakes,
 } from '../spectrogram/protocol.cross.js';
 import { type LivePreview } from './livePreview.worker.js';
-import { openStems } from './openStems.worker.js';
+import { openStems, type StoredStems } from './openStems.worker.js';
 import { createPageReads, type PageReads } from './pageReads.worker.js';
 import { readSpectrogramTakePages } from './spectrogramTakeReads.worker.js';
 import { listSpectrogramTakes } from './spectrogramTakes.worker.js';
@@ -55,7 +55,7 @@ export type CreateProjectAudioOptions = {
 export type ProjectAudio = {
   connectPlayer: (port: PlayerPort) => boolean;
   mount: (
-    message: RecordingPlace,
+    message: StoredStems,
     signal: AbortSignal,
   ) => Promise<{
     frameCount: number;
