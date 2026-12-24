@@ -31,10 +31,6 @@ export const getSubtitleActiveSegmentIndex = <
   subtitle: readonly Segment[],
   playbackTime: number,
 ): number => {
-  if (subtitle.length === 0) {
-    return -1;
-  }
-
   let startIndex = 0;
   let endIndex = subtitle.length;
 

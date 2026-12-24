@@ -17,8 +17,9 @@ pub(crate) use clean::{
 };
 pub(crate) use landing::{HEAD_FRAMES, Layer, find_shift};
 pub(crate) use manifest::{
-    ManifestPlayed, ManifestRun, RunTap, TakeManifest, has_left_takes, holds_take, recover_takes,
-    remove_left_takes, require_earlier_takes, save_left_takes, settle_played, write_manifest,
+    ManifestPlayed, ManifestRun, RunTap, TakeManifest, change_left_take, has_left_takes,
+    holds_take, recover_takes, remove_left_takes, require_earlier_takes, save_left_takes,
+    settle_played, write_manifest,
 };
 pub use store::TakeFormat;
 pub(crate) use store::{

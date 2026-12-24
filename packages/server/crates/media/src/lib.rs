@@ -11,7 +11,7 @@ mod peaks;
 pub use convert::{convert_to_flac, encode_flac_from_raw};
 pub use decode::SymphoniaPcm;
 pub use frames::{read_flac_sample_rate, read_frame_count};
-pub use loudness::{analyze_lead_visual_loudness, analyze_loudness};
+pub use loudness::{LeadLoudness, analyze_lead_loudness, analyze_loudness};
 pub use mixdown::{
     Mixdown, MixdownChange, MixdownFormat, MixdownProgress, MixdownStage, MixdownTake,
     MixdownTrack, MixdownWatch, write_mixdown,

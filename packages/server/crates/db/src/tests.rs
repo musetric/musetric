@@ -385,6 +385,7 @@ fn keeps_the_runs_sung_on_the_speaker_and_their_path_with_the_pieces_and_drops_t
             transpose: -2,
             octave: 1,
             gain_db: 12.0,
+            correction_db: 0.0,
             song_reaches_microphone: true,
         },
         blob_id: blob_id.to_owned(),

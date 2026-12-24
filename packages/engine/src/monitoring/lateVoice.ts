@@ -1,6 +1,7 @@
 import { type EngineState, getOutputLatencyFrameCount } from '../state.js';
 
-export const mostVoiceDelayMs = 30;
+export const mostVoiceDelayMs = 60;
+export const noticedVoiceDelayMs = 30;
 
 type LateVoiceState = Pick<
   EngineState,
