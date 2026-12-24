@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     path::Path,
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError, Weak,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
@@ -19,11 +19,12 @@ use tokio::sync::{
 use tokio::time::Instant;
 
 use crate::realtime::{
-    Take, TakeStart,
+    Take,
     channel::{HEARTBEAT, Heartbeat},
     cleaning::Cleaning,
     cut::CutTakes,
     events,
+    running::RunningTake,
 };
 
 pub(crate) type MemberId = u64;
@@ -100,8 +101,7 @@ enum Stage {
         take_id: String,
     },
     Host {
-        take_id: String,
-        started: Value,
+        running: Arc<RunningTake>,
     },
     Parked {
         take: Box<Take>,
@@ -161,16 +161,14 @@ impl Room {
                 return Resumption::Held;
             }
             Some(Writer {
-                stage:
-                    Stage::Host {
-                        take_id: running,
-                        started,
-                    },
+                stage: Stage::Host { running },
                 ..
-            }) if running == take_id => return Resumption::Hosted(started.clone()),
+            }) if running.id() == take_id => {
+                return Resumption::Hosted(events::recording_started(&running.start()));
+            }
             _ => {}
         }
-        let Some((_, take)) = self.release(|_, take, _| take.id == take_id) else {
+        let Some((_, take)) = self.release(|_, take, _| take.running.id() == take_id) else {
             return Resumption::Gone;
         };
         self.writer = Some(Writer {
@@ -227,6 +225,7 @@ impl Room {
 pub(crate) struct Rooms {
     projects: Mutex<HashMap<i64, Room>>,
     turns: Mutex<HashMap<i64, oneshot::Receiver<()>>>,
+    running: Mutex<HashMap<String, Weak<RunningTake>>>,
     next_member: AtomicU64,
     closing: watch::Sender<bool>,
     live: watch::Sender<usize>,
@@ -252,6 +251,7 @@ impl Rooms {
         Self {
             projects: Mutex::new(HashMap::new()),
             turns: Mutex::new(HashMap::new()),
+            running: Mutex::new(HashMap::new()),
             next_member: AtomicU64::new(0),
             closing: watch::Sender::new(false),
             live: watch::Sender::new(0),
@@ -304,32 +304,48 @@ impl Rooms {
         let room = projects.entry(project_id).or_insert_with(Room::create);
         room.members.insert(member, Member { outgoing, live });
         if let Some(Writer {
-            stage: Stage::Host { started, .. },
+            stage: Stage::Host { running },
             ..
         }) = &room.writer
         {
-            room.send_to(member, started);
+            room.send_to(member, &events::recording_started(&running.start()));
         }
         drop(projects);
         (member, receiver)
     }
 
-    pub(super) fn run_page_take(&self, project_id: i64, member: MemberId, start: &TakeStart) {
-        self.in_room(project_id, |room| {
+    pub(super) fn follow_take(&self, running: &Arc<RunningTake>) {
+        let mut followed = lock(&self.running);
+        followed.retain(|_, take| take.strong_count() > 0);
+        followed.insert(running.id().to_owned(), Arc::downgrade(running));
+    }
+
+    pub(super) fn running_take(
+        &self,
+        owner: (i64, i64),
+        take_id: &str,
+    ) -> Option<Arc<RunningTake>> {
+        lock(&self.running)
+            .get(take_id)
+            .and_then(Weak::upgrade)
+            .filter(|take| take.owner() == owner)
+    }
+
+    pub(super) fn run_page_take(&self, member: MemberId, running: &Arc<RunningTake>) {
+        self.follow_take(running);
+        self.in_room(running.project_id, |room| {
             room.run(Stage::Page {
-                take_id: start.take_id.clone(),
+                take_id: running.id().to_owned(),
             });
-            room.send_to(member, &events::recording_started(start));
+            room.send_to(member, &events::recording_started(&running.start()));
         });
     }
 
-    pub(super) fn run_hosted_take(&self, project_id: i64, start: &TakeStart) {
-        let started = events::recording_started(start);
-        self.in_room(project_id, |room| {
-            room.broadcast_event(&started);
+    pub(super) fn run_hosted_take(&self, running: &Arc<RunningTake>) {
+        self.in_room(running.project_id, |room| {
+            room.broadcast_event(&events::recording_started(&running.start()));
             room.run(Stage::Host {
-                take_id: start.take_id.clone(),
-                started,
+                running: Arc::clone(running),
             });
         });
     }

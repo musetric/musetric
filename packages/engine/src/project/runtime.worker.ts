@@ -77,8 +77,6 @@ export const createProjectWorkerRuntime = (
     },
   });
 
-  const storedTakes = createStoredTakes(audio);
-
   let draft: RecordingStream | undefined = undefined;
   let finishedTakeId: string | undefined = undefined;
 
@@ -156,6 +154,11 @@ export const createProjectWorkerRuntime = (
       audio.holdTake(take);
     },
   });
+
+  const storedTakes = createStoredTakes(
+    audio,
+    (takeId) => rooms.delivering(takeId)?.takes,
+  );
 
   const enterRoom = (projectId: number) => {
     if (rooms.shown()?.projectId !== projectId) {
@@ -342,6 +345,25 @@ export const createProjectWorkerRuntime = (
       void storedTakes
         .change({ projectId, recordingId, takeId }, change)
         .then(answer);
+    },
+    layTake: audio.layTake,
+    putTakeBack: () => {
+      audio.layTake(undefined);
+    },
+    readTakePiece: (message) => {
+      const { readId, takeId } = message;
+      const { signal } = lifetime;
+      void audio
+        .readTakePiece(takeId)
+        .catch((error: unknown) => {
+          if (!signal.aborted) {
+            console.error('Failed to read a piece of a take', error);
+          }
+          return undefined;
+        })
+        .then((piece) => {
+          port.methods.takePieceRead({ readId, piece });
+        });
     },
   });
 };

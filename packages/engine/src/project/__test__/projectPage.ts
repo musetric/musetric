@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { expect, vi } from 'vitest';
+import { expect, onTestFinished, vi } from 'vitest';
 import { spectrogramDataChannel } from '../../spectrogram/protocol.cross.js';
 import { engineProjectChannel } from '../protocol.cross.js';
 import { createProjectWorkerRuntime } from '../runtime.worker.js';
-import { stubSockets } from './fakeSocket.js';
-import { type EngineMessage } from './takeHost.js';
+import { type FakeSocket, stubSockets } from './fakeSocket.js';
+import { type EngineMessage, flushPorts } from './takeHost.js';
 
 export const rate = 48000;
 
@@ -21,6 +21,16 @@ export const stubStemWorkers = () => {
     });
     return port1;
   });
+};
+
+const missingProjectCloseCode = 1008;
+
+const forgetProject = (sockets: FakeSocket[]) => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  for (const socket of sockets) {
+    socket.hangUp(missingProjectCloseCode);
+  }
+  errors.mockRestore();
 };
 
 export const createProject = () => {
@@ -55,6 +65,11 @@ export const createProject = () => {
     takes = event.data.payload?.takes ?? takes;
   };
   const engine = engineProjectChannel.outbound(control.port2);
+  onTestFinished(async () => {
+    engine.methods.unmount();
+    await flushPorts();
+    forgetProject(sockets);
+  });
   const told = async (type: string) =>
     vi.waitFor(() => {
       const message = received.at(-1);
