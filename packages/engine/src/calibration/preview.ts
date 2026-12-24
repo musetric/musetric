@@ -31,7 +31,12 @@ export type CalibrationPreviewOptions = {
 
 export type CalibrationPreview = {
   open: () => () => void;
-  getMicrophone: () => EngineMicrophone | undefined;
+  whenOpened: () => Promise<EngineMicrophone | undefined>;
+};
+
+type Visit = {
+  opening?: Promise<void>;
+  closed: Promise<void>;
 };
 
 export const createCalibrationPreview = (
@@ -40,9 +45,22 @@ export const createCalibrationPreview = (
   const { audio, sampleRate, outputClock, audioSession, store } = options;
   const { refreshDevices } = options;
   let activeMicrophone: EngineMicrophone | undefined = undefined;
+  let visit: Visit | undefined = undefined;
+
+  const whenOpened = async (): Promise<EngineMicrophone | undefined> => {
+    const asked = visit;
+    const opening = asked?.opening;
+    await Promise.race([opening, asked?.closed]);
+    if (!asked || visit !== asked) {
+      return undefined;
+    }
+    return asked.opening === opening ? activeMicrophone : whenOpened();
+  };
 
   const open = () => {
     const lifecycle = { cancelled: false, generation: 0 };
+    const closed = Promise.withResolvers<void>();
+    const own: Visit = { closed: closed.promise };
     let unwatchLevel: (() => void) | undefined = undefined;
     let unwatchRoundTrip: (() => void) | undefined = undefined;
 
@@ -169,7 +187,7 @@ export const createCalibrationPreview = (
             reason,
           );
           if (!afterLoss || performance.now() - openedAt >= reopenTrialMs) {
-            void openInput(true);
+            own.opening = openInput(true);
             return;
           }
           teardown();
@@ -188,16 +206,21 @@ export const createCalibrationPreview = (
       state.audioOutputDeviceId;
 
     const unsubscribeInput = store.subscribe(trackedInputDeviceId, () => {
-      void openInput();
+      own.opening = openInput();
     });
     const unsubscribeOutput = store.subscribe(trackedOutputDeviceId, () => {
-      void openInput();
+      own.opening = openInput();
     });
 
-    void openInput();
+    own.opening = openInput();
+    visit = own;
 
     return () => {
       lifecycle.cancelled = true;
+      if (visit === own) {
+        visit = undefined;
+      }
+      closed.resolve();
       unsubscribeInput();
       unsubscribeOutput();
       teardown();
@@ -206,6 +229,6 @@ export const createCalibrationPreview = (
 
   return {
     open,
-    getMicrophone: () => activeMicrophone,
+    whenOpened,
   };
 };
