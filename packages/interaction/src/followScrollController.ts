@@ -52,6 +52,9 @@ export const createFollowScrollController = (
     return (top + height / 2 - view.top) / view.height;
   };
 
+  const isCutAtTop = (line: HTMLElement): boolean =>
+    line.getBoundingClientRect().top < element.getBoundingClientRect().top;
+
   const getDistance = (value: HeldLine): number =>
     Math.abs(value.share - middleShare);
 
@@ -76,7 +79,7 @@ export const createFollowScrollController = (
     const line = index < 0 ? undefined : getLines().at(index);
     if (!line) return;
     const share = getShare(line);
-    const scrolled = share < 0 || share > middleShare;
+    const scrolled = isCutAtTop(line) || share > middleShare;
     held = { line, share: scrolled ? middleShare : share };
     if (scrolled) {
       userScroll = false;
