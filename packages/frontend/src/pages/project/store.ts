@@ -44,6 +44,7 @@ export type ProjectState = {
   spectrogramOpen: boolean;
   chordsOpen: boolean;
   audioSettingsOpen: boolean;
+  voiceLevelOpen: boolean;
   mixdownOpen: boolean;
   spectrogramSettingsOpen: boolean;
   headphonesQuestionOpen: boolean;
@@ -73,6 +74,7 @@ const initialState: ProjectState = {
   spectrogramOpen: true,
   chordsOpen: false,
   audioSettingsOpen: false,
+  voiceLevelOpen: false,
   mixdownOpen: false,
   spectrogramSettingsOpen: false,
   headphonesQuestionOpen: false,
@@ -86,6 +88,8 @@ export type ProjectActions = {
   setSpectrogramOpen: (value: boolean) => void;
   setChordsOpen: (value: boolean) => void;
   setAudioSettingsOpen: (value: boolean) => void;
+  openVoiceLevel: () => void;
+  closeVoiceLevel: () => void;
   setMixdownOpen: (value: boolean) => void;
   setSpectrogramSettingsOpen: (value: boolean) => void;
   setHeadphonesQuestionOpen: (value: boolean) => void;
@@ -128,7 +132,11 @@ export const useProjectStore = create<State>()(
     setDetailsView: (detailsView) => set({ detailsView }),
     setSpectrogramOpen: (spectrogramOpen) => set({ spectrogramOpen }),
     setChordsOpen: (chordsOpen) => set({ chordsOpen }),
-    setAudioSettingsOpen: (audioSettingsOpen) => set({ audioSettingsOpen }),
+    setAudioSettingsOpen: (audioSettingsOpen) =>
+      set({ audioSettingsOpen, voiceLevelOpen: false }),
+    openVoiceLevel: () =>
+      set({ audioSettingsOpen: true, voiceLevelOpen: true }),
+    closeVoiceLevel: () => set({ voiceLevelOpen: false }),
     setMixdownOpen: (mixdownOpen) => set({ mixdownOpen }),
     setSpectrogramSettingsOpen: (spectrogramSettingsOpen) =>
       set({ spectrogramSettingsOpen }),

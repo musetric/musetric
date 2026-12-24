@@ -12,8 +12,10 @@ import { type EngineStoreState } from '../ownState.js';
 import { type PlayerWindow } from '../player/protocol.cross.js';
 import { type CompileStretch } from '../player/stretchModule.js';
 import { getInputCorrectionFrameCount, isRecording } from '../state.js';
+import { createHeardTakes } from '../takeLoudness/heardTakes.js';
 import { writtenGainOf } from '../voiceLevel/level.js';
 import { type EngineWaveform } from '../waveform/index.js';
+import { forgetSong } from './forgetSong.js';
 import projectWorkerUrl from './project.worker.ts?worker&url';
 import {
   engineProjectChannel,
@@ -25,6 +27,7 @@ import {
   type TakeRefusal,
 } from './protocol.cross.js';
 import { createRealtimeLoss } from './realtimeLoss.js';
+import { createRecordingWaves, type RecordingWaves } from './recordingWaves.js';
 import { createTakeByEar, type TakeByEar } from './takeByEar.js';
 import { type ChangeTake, createAskedTakeChanges } from './takeChanges.js';
 
@@ -32,9 +35,7 @@ type Unmount = () => void;
 
 export type EngineProject = TakeByEar & {
   port: ReturnType<typeof engineProjectChannel.outbound<Worker>>;
-  subscribeRecordingWave: (
-    listener: (event: { projectId: number; recordingId?: number }) => void,
-  ) => Unmount;
+  subscribeRecordingWave: RecordingWaves['subscribe'];
   boot: () => Promise<void>;
   connectPlayer: (playerPort: MessagePort) => Promise<boolean>;
   connectPlayhead: (playheadPort: MessagePort) => void;
@@ -100,9 +101,7 @@ export const createEngineProject = (
     onUnmounted,
   } = options;
   const worker = new Worker(projectWorkerUrl, { type: 'module' });
-  const waveListeners = new Set<
-    (event: { projectId: number; recordingId?: number }) => void
-  >();
+  const recordingWaves = createRecordingWaves();
   const port = engineProjectChannel.outbound(worker);
   const bootPromise = createControlledPromise<void>();
   let playerPromise: ControlledPromise<boolean> | undefined = undefined;
@@ -122,6 +121,8 @@ export const createEngineProject = (
     },
     onLost: onRealtimeLost,
   });
+
+  const heardTakes = createHeardTakes(store);
 
   port.instance.onerror = () => {
     store.update((state) => {
@@ -174,26 +175,8 @@ export const createEngineProject = (
     },
     unmounted: () => {
       realtimeLoss.forget();
-      store.update((state) => {
-        state.statuses.project = 'pending';
-        state.statuses.realtime = 'pending';
-        state.takeRefusal = undefined;
-        state.takeLostSeconds = 0;
-        state.sungTake = undefined;
-        state.frameCount = undefined;
-        state.duration = 0;
-        state.recordings = [];
-        state.viewWindow = undefined;
-        state.notesZoom = undefined;
-        state.chosenSpectrumSpan = undefined;
-        state.asideSpan = undefined;
-        state.pitchGlide = undefined;
-        state.voiceOpening = undefined;
-        state.voiceBeyond = undefined;
-        state.loopTries = [];
-        state.loopSelectedTryId = undefined;
-        state.loopTryPhase = undefined;
-      });
+      heardTakes.forget();
+      store.update(forgetSong);
       onUnmounted();
     },
     recordingStreamFinished: (message) => {
@@ -224,12 +207,11 @@ export const createEngineProject = (
     recordingContentChanged: (message) => {
       onRecordingContentChanged(message.recordingId);
     },
-    recordingWaveChanged: (message) => {
-      for (const listener of waveListeners) {
-        listener(message);
-      }
-    },
+    recordingWaveChanged: recordingWaves.tell,
     loopTrySettled: (message) => {
+      if (message.loopTry) {
+        heardTakes.expect(message.loopTry.id);
+      }
       loopTrySettlePromise?.resolve(message.loopTry);
       loopTrySettlePromise = undefined;
     },
@@ -237,6 +219,7 @@ export const createEngineProject = (
       loopTryInsertPromise?.resolve(message.inserted);
       loopTryInsertPromise = undefined;
     },
+    takeHeard: heardTakes.hear,
     takeChanged: takeChanges.answer,
     takePieceRead: takeByEar.receive,
   });
@@ -244,12 +227,7 @@ export const createEngineProject = (
   return {
     ...takeByEar.methods,
     port,
-    subscribeRecordingWave: (listener) => {
-      waveListeners.add(listener);
-      return () => {
-        waveListeners.delete(listener);
-      };
-    },
+    subscribeRecordingWave: recordingWaves.subscribe,
     boot: async () => {
       const [stretchModule, captureModule] = await Promise.all([
         options.compileStretch(),
@@ -312,6 +290,7 @@ export const createEngineProject = (
       if (streamingTakeId === takeId) {
         streamingTakeId = undefined;
       }
+      heardTakes.expect(takeId);
       const finish = createControlledPromise<void>();
       takeFinishes.set(takeId, finish);
       port.methods.finishRecordingStream({ takeId, sequence });
@@ -333,6 +312,7 @@ export const createEngineProject = (
       if (streaming) {
         streamingTakeId = undefined;
       }
+      heardTakes.expect(takeId);
       port.methods.endHostedTake({ takeId, kept });
       store.update((state) => {
         state.takeLostSeconds = lostSeconds;

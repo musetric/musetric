@@ -1,6 +1,7 @@
 /* eslint-disable musetric/no-classes, musetric/no-this-expression */
 import { fillMonoOutput } from './monoOutput.worklet.js';
 import {
+  timedChunksChannel,
   timedMicrophoneChannel,
   timedMicrophoneProcessorName,
 } from './protocol.cross.js';
@@ -22,10 +23,8 @@ export class TimedMicrophoneProcessor
           port.methods.ready();
         },
       );
-      port.bindHandlers({
-        push: (chunk) => {
-          runtime.push(chunk);
-        },
+      timedChunksChannel.inbound(message.chunks).bindHandlers({
+        push: runtime.push,
       });
       this.handleProcess = (channel) => {
         runtime.process(channel, currentFrame);

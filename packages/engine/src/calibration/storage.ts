@@ -18,6 +18,7 @@ const storedLatencySchema = z.object({
   outputCorrectionFrameCount: z.number().int().optional(),
   processed: z.boolean().optional(),
   source: z.union([z.literal('manual'), z.literal('calibrated')]),
+  confirmed: z.boolean().optional(),
 });
 
 const storedRoutesSchema = z.union([

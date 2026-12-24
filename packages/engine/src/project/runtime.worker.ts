@@ -24,6 +24,7 @@ import {
 import { createProjectRooms, type ProjectRoom } from './rooms.worker.js';
 import { type TakeChangeOutcome } from './takeChange.cross.js';
 import { createStoredTakes } from './takeChange.worker.js';
+import { createTakeHearing } from './takeHearing.worker.js';
 import { type RecordingPlace } from './takeSources.worker.js';
 
 const measure = import.meta.env.frontendMeasure === 'true';
@@ -89,11 +90,18 @@ export const createProjectWorkerRuntime = (
 
   let lifetime = new AbortController();
 
+  const hearTake = createTakeHearing({
+    sampleRate,
+    getSinger: audio.getSinger,
+    onHeard: port.methods.takeHeard,
+  });
+
   const rooms = createProjectRooms({
     onOpen: (projectId, reopened) => {
       port.methods.setRealtimeState({ status: 'success' });
       if (reopened) {
         port.methods.recordingWaveChanged({ projectId });
+        audio.reloadRecording(finishedTakeId);
         const { signal } = lifetime;
         recordingList.read(projectId, signal).catch((error: unknown) => {
           if (!signal.aborted) {
@@ -282,6 +290,7 @@ export const createProjectWorkerRuntime = (
         const held = await room.takes.finish(takeId, sequence);
         if (held && room === rooms.shown()) {
           audio.holdTake(held);
+          void hearTake(held, lifetime.signal);
         }
       } else {
         await draft?.waitForFlush(sequence);
@@ -297,9 +306,12 @@ export const createProjectWorkerRuntime = (
       const { takeId, kept } = message;
       if (kept === 'nothing') {
         audio.hideTake(takeId);
-      } else if (kept === 'recording' && finishedTakeId !== takeId) {
+        return;
+      }
+      if (kept === 'recording' && finishedTakeId !== takeId) {
         showSavedTake(takeId);
       }
+      void hearTake(hostedTakes.held(takeId), lifetime.signal);
     },
     followHostedLoopTry: (message) => {
       enterRoom(message.projectId);
@@ -307,7 +319,9 @@ export const createProjectWorkerRuntime = (
     },
     endHostedLoopTry: loopTries.endDraft,
     settleLoopTry: (message) => {
-      port.methods.loopTrySettled({ loopTry: loopTries.settle(message.keep) });
+      const loopTry = loopTries.settle(message.keep);
+      port.methods.loopTrySettled({ loopTry });
+      void hearTake(loopTry && loopTries.held(loopTry.id), lifetime.signal);
     },
     selectLoopTry: (message) => {
       loopTries.select(message.tryId);

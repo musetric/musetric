@@ -73,6 +73,7 @@ export const initialEngineState: EngineStoreState = {
   latencyCorrectionFrameCount: 0,
   inputLatencyFrameCount: 0,
   latencySource: 'estimated',
+  latencyConfirmed: false,
   calibrating: false,
   calibrationClicks: [],
   calibrationClickIndex: -1,
