@@ -1,0 +1,113 @@
+import { Box } from '@mui/material';
+import { isLoopFixed } from '@musetric/engine';
+import { createPointerDrag } from '@musetric/interaction';
+import { useQuery } from '@tanstack/react-query';
+import { type FC, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import { endpoints } from '../../../api/index.js';
+import { routes } from '../../../app/router/routes.js';
+import { engine } from '../../../engine/engine.js';
+import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { goToTime } from './loopActions.js';
+import { loopPiece } from './loopPiece.js';
+
+const leastWidth = 8;
+
+export const LoopSongLine: FC = () => {
+  const { projectId } = routes.project.useAssertMatch();
+  const { t } = useTranslation();
+  const subtitle = useQuery(endpoints.subtitle.get(projectId)).data;
+  const singing = useEngineStore((state) => state.loopTryPhase === 'writing');
+  const ref = useRef<HTMLDivElement>(null);
+  const markRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const mark = markRef.current;
+    if (!mark) {
+      return undefined;
+    }
+    const render = () => {
+      const piece = loopPiece.getPiece();
+      const { frameCount } = engine.store.get();
+      if (!piece || !frameCount) {
+        return;
+      }
+      const width = `max(${leastWidth}px, ${((piece.to - piece.from) / frameCount) * 100}%)`;
+      const middle = `${((piece.from + piece.to) / 2 / frameCount) * 100}%`;
+      mark.style.width = width;
+      mark.style.left = `clamp(0px, ${middle} - ${width} / 2, 100% - ${width})`;
+    };
+    render();
+    return loopPiece.subscribe(render);
+  }, []);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) {
+      return undefined;
+    }
+    const goAt = (clientX: number) => {
+      const { left, width } = element.getBoundingClientRect();
+      const ratio = Math.min(1, Math.max(0, (clientX - left) / width));
+      goToTime(subtitle ?? [], ratio * engine.store.get().duration);
+    };
+    const drag = createPointerDrag(element, (press) => {
+      let { clientX } = press;
+      if (isLoopFixed(engine.store.get())) {
+        return {
+          end: () => {
+            goAt(clientX);
+          },
+        };
+      }
+      goAt(clientX);
+      return {
+        move: (event) => {
+          ({ clientX } = event);
+          goAt(clientX);
+        },
+      };
+    });
+    return drag.dispose;
+  }, [subtitle]);
+
+  return (
+    <Box
+      ref={ref}
+      role='group'
+      aria-label={t('pages.project.loop.song')}
+      sx={{
+        position: 'relative',
+        height: 12,
+        cursor: 'pointer',
+        '&::after': {
+          content: '""',
+          position: 'absolute',
+          inset: '-4px 0 0',
+        },
+      }}
+    >
+      <Box
+        sx={{
+          position: 'absolute',
+          top: 4,
+          left: 0,
+          right: 0,
+          height: 2,
+          borderRadius: 1,
+          bgcolor: 'rgba(255, 255, 255, 0.3)',
+        }}
+      />
+      <Box
+        ref={markRef}
+        sx={{
+          position: 'absolute',
+          top: 2,
+          height: 6,
+          borderRadius: 1,
+          bgcolor: singing ? 'error.main' : 'primary.main',
+        }}
+      />
+    </Box>
+  );
+};
