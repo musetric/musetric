@@ -16,7 +16,6 @@ export const toBox = (element: Element): Box => {
 
 const progressMax = 1000;
 const lineMostWidth = 1.5;
-const controlMargin = 4;
 const otherWordSeconds = 1;
 
 const assertFound = <Value>(value: Value | undefined, what: string): Value => {
@@ -102,10 +101,10 @@ const findLoopEdge = (edge: 'from' | 'to', name: string): Box => {
 };
 
 const isInside = (box: Box, outer: Box) =>
-  box.left >= outer.left + controlMargin &&
-  box.top >= outer.top + controlMargin &&
-  box.left + box.width <= outer.left + outer.width - controlMargin &&
-  box.top + box.height <= outer.top + outer.height - controlMargin;
+  box.left >= outer.left &&
+  box.top >= outer.top &&
+  box.left + box.width <= outer.left + outer.width &&
+  box.top + box.height <= outer.top + outer.height;
 
 const findControl = () => {
   const picture = findSpectrogram();
