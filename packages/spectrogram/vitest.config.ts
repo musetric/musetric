@@ -1,19 +1,23 @@
 import { playwright } from '@vitest/browser-playwright';
-import { defaultClientConditions } from 'vite';
+import { defaultClientConditions, defaultServerConditions } from 'vite';
 import { defineConfig } from 'vitest/config';
 
-const isSkip = process.platform === 'linux';
+const hasGpu = process.platform !== 'linux';
 
 export default defineConfig({
   resolve: {
     conditions: defaultClientConditions.concat('monorepo'),
   },
+  ssr: {
+    resolve: {
+      conditions: defaultServerConditions.concat('monorepo'),
+    },
+  },
   test: {
     dir: 'src',
-    exclude: isSkip ? ['**/*'] : [],
-    passWithNoTests: isSkip,
+    exclude: hasGpu ? [] : ['**/fundamentalFrequency/**'],
     browser: {
-      enabled: true,
+      enabled: hasGpu,
       headless: true,
       provider: playwright({
         launchOptions: {

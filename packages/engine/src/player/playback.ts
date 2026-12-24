@@ -264,11 +264,11 @@ export const createEnginePlayback = (
       playing = message.playing;
       systemOrders.followPlace(message);
       const currentRevision = isCurrentRevision(message.revision);
-      if (message.command === sentCommand) {
-        followReply(message, currentRevision);
-      }
       if (currentRevision && !message.playing && message.positionJump) {
         onPlaybackEnded?.();
+      }
+      if (message.command === sentCommand) {
+        followReply(message, currentRevision);
       }
       for (const waiter of playingWaiters.splice(0)) {
         if (waiter.command <= message.command) {

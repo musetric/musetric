@@ -1,10 +1,11 @@
-import { type StemType } from '@musetric/audio';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
-import { type SingerVoice, type VoiceOctave } from '../state.js';
+import {
+  type EngineTrackKey,
+  type SingerVoice,
+  type VoiceOctave,
+} from '../state.js';
 import { type EnginePlayback } from './playback.js';
-
-export type EngineTrackKey = StemType | 'recording';
 
 export type EnginePlayerSettings = {
   setTempoRatio: (tempoRatio: number) => void;

@@ -179,12 +179,15 @@ const createLoopView = () => {
         engine.view.setViewWindow(view);
       });
     },
-    show: (to: EngineViewWindow) => {
+    show: (to: EngineViewWindow, onShown?: () => void) => {
       const from = getWindowNow();
       stop();
       engine.view.setViewWindow(from);
       run(showMilliseconds, isWindowGone, (share) => {
         engine.view.setViewWindow(mixWindows(from, to, easeOut(share)));
+        if (share === 1) {
+          onShown?.();
+        }
       });
     },
     leave: () => {

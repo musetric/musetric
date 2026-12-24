@@ -137,8 +137,9 @@ its worker or worklet.
   There `getLateVoiceMs` tells how late the voice would come at least, once a
   calibration of the route is kept: what the output reports and what the
   calibration found beyond it, without the microphone's own delay. It tells
-  nothing up to 30 ms, the limit `MOST_DELAY_MS` sets on a phone, and asks the
-  engine nothing.
+  nothing up to 60 ms, the limit `MOST_DELAY_MS` sets on a phone, and asks the
+  engine nothing. Over `noticedVoiceDelayMs`, 30 ms, the page says that the voice
+  comes a little late, and under it nothing.
   The page passes the gate of `engine.microphoneAccess` before it opens the voice,
   as before a take, and the engine drops an opening the page
   closed at each step. It numbers each opening and follows only the changes of
