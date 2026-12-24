@@ -14,6 +14,7 @@ import { createTakeTracks, type TakeSource } from './takeTracks.worker.js';
 import {
   abortReads,
   createTrackReads,
+  forgetUnwanted,
   type TrackPage,
   type TrackReads,
 } from './trackReads.worker.js';
@@ -30,6 +31,7 @@ export type PageReadsOptions = {
   setTakes: (takes: PlayerTakes) => void;
   putLeadPage: (page: Omit<SpectrogramPage, 'key'>) => void;
   failed: (error: unknown) => void;
+  settled: (failing: boolean) => void;
 };
 
 export type PageReads = {
@@ -38,6 +40,8 @@ export type PageReads = {
   requestWindow: (window: PlayerWindow) => void;
   requestTarget: (window: PlayerWindow) => void;
   requestLeadPages: (indices: number[]) => void;
+  readAgain: () => void;
+  reconnect: () => void;
   forgetPlayer: () => void;
   leavePlayer: () => void;
   close: () => void;
@@ -96,17 +100,19 @@ export const createPageReads = (options: PageReadsOptions): PageReads => {
     if (
       waiting?.every(
         (state) =>
-          state.failed ||
+          state.failed.size > 0 ||
           !state.wanted.some((index) => !state.resident.has(index)),
       )
     ) {
       relay(takes.commit());
+      return;
     }
+    options.settled(tracks().some((state) => state.failed.size > 0));
   };
 
   const deliver = (state: TrackReads, page: TrackPage) => {
     const { index } = page;
-    state.failed = false;
+    state.failed.delete(index);
     if (
       page.samples &&
       state.wanted.includes(index) &&
@@ -178,7 +184,7 @@ export const createPageReads = (options: PageReadsOptions): PageReads => {
           }
           state.reading.delete(index);
           state.meanOnly.delete(index);
-          state.failed = true;
+          state.failed.add(index);
           options.failed(error);
           settle();
         });
@@ -215,6 +221,7 @@ export const createPageReads = (options: PageReadsOptions): PageReads => {
             state.meanOnly.delete(index);
           }
         }
+        forgetUnwanted(state);
         state.setWanted(
           state.wanted.filter((index) => !state.resident.has(index)),
         );
@@ -242,6 +249,13 @@ export const createPageReads = (options: PageReadsOptions): PageReads => {
         }
       }
       pump(lead);
+    },
+    readAgain: () => {
+      tracks().forEach(pump);
+    },
+    reconnect: () => {
+      tracks().forEach(abortReads);
+      reads.readAgain();
     },
     forgetPlayer: () => {
       takes.commit().forEach(abortReads);

@@ -5,6 +5,7 @@ const audio = vi.hoisted(() => ({
   connectPlayer: vi.fn(() => false),
   mount: vi.fn(async () => Promise.resolve({ frameCount: 0 })),
   setActiveRecording: vi.fn(),
+  reconnect: vi.fn(),
   reloadRecording: vi.fn(),
   requestTarget: vi.fn(),
   unmount: vi.fn(),

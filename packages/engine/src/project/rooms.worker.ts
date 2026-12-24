@@ -44,6 +44,7 @@ export type ProjectRooms = {
   enter: (projectId: number) => ProjectRoom;
   leave: () => void;
   leavePage: () => void;
+  lose: () => void;
   holdsSong: (signal: AbortSignal) => Promise<boolean>;
 };
 
@@ -73,6 +74,7 @@ export const createProjectRooms = (
   };
 
   const lose = (room: ProjectRoom) => {
+    room.guard.drop();
     room.realtime.close();
     room.takes.loseAll();
     if (room === shown) {
@@ -204,6 +206,11 @@ export const createProjectRooms = (
       for (const { realtime, takes } of rooms.values()) {
         takes.endAll();
         realtime.drop();
+      }
+    },
+    lose: () => {
+      if (shown) {
+        lose(shown);
       }
     },
     holdsSong: async (signal) => {

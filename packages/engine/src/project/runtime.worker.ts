@@ -66,6 +66,13 @@ export const createProjectWorkerRuntime = (
     spectrogramPort,
     livePreview,
     keepAwake,
+    songReads: {
+      onFailing: port.methods.pagesFailing,
+      onGone: () => {
+        // eslint-disable-next-line @typescript-eslint/no-use-before-define
+        rooms.lose();
+      },
+    },
   });
 
   const recordingList = createRecordingList({ port, audio });
@@ -109,6 +116,7 @@ export const createProjectWorkerRuntime = (
       port.methods.setRealtimeState({ status: 'success' });
       if (reopened) {
         port.methods.recordingWaveChanged({ projectId });
+        audio.reconnect();
         audio.reloadRecording(finishedTakeId);
         recordingList.readAgain(projectId, lifetime.signal);
       }

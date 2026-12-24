@@ -18,7 +18,7 @@ export type TrackReads = {
   meanOnly: Set<number>;
   asked: Set<number>;
   means: Map<number, Float32Array<ArrayBuffer>>;
-  failed: boolean;
+  failed: Set<number>;
 };
 
 export const createTrackReads = (
@@ -39,7 +39,7 @@ export const createTrackReads = (
   meanOnly: new Set(),
   asked: new Set(),
   means: new Map(),
-  failed: false,
+  failed: new Set(),
 });
 
 export const abortReads = (state: TrackReads) => {
@@ -48,4 +48,12 @@ export const abortReads = (state: TrackReads) => {
   }
   state.reading.clear();
   state.meanOnly.clear();
+};
+
+export const forgetUnwanted = (state: TrackReads) => {
+  for (const index of state.failed) {
+    if (!state.wanted.includes(index) && !state.asked.has(index)) {
+      state.failed.delete(index);
+    }
+  }
 };

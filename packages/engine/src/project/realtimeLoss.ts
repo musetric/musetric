@@ -1,6 +1,6 @@
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
-import { isRecording } from '../state.js';
+import { isBuffering, isRecording } from '../state.js';
 
 const warningMs = 5000;
 const stopMs = 10_000;
@@ -13,6 +13,7 @@ export type RealtimeLoss = {
   open: () => void;
   restored: () => void;
   cut: () => void;
+  followPages: (failing: boolean) => void;
   loseSong: () => void;
   forget: () => void;
 };
@@ -28,6 +29,8 @@ export const createRealtimeLoss = (
 ): RealtimeLoss => {
   const { store, reconnect, onLost } = options;
   let droppedAt: number | undefined = undefined;
+  let starvedAt: number | undefined = undefined;
+  let pagesFailing = false;
   let lost = false;
   let gone = false;
   let shownAt = Date.now();
@@ -35,6 +38,11 @@ export const createRealtimeLoss = (
   let wokeAt = shownAt;
   let timers: number[] = [];
   let noteTimer: number | undefined = undefined;
+
+  const brokeAt = () =>
+    droppedAt === undefined || starvedAt === undefined
+      ? (droppedAt ?? starvedAt)
+      : Math.min(droppedAt, starvedAt);
 
   const cancel = () => {
     for (const timer of timers) {
@@ -55,8 +63,9 @@ export const createRealtimeLoss = (
   };
 
   const show = () => {
+    const since = brokeAt();
     if (
-      droppedAt === undefined ||
+      since === undefined ||
       lost ||
       gone ||
       timers.length > 0 ||
@@ -64,7 +73,7 @@ export const createRealtimeLoss = (
     ) {
       return;
     }
-    const lostMs = Date.now() - Math.max(droppedAt, shownAt, wokeAt);
+    const lostMs = Date.now() - Math.max(since, shownAt, wokeAt);
     timers = [
       window.setTimeout(() => {
         if (pulse()) {
@@ -104,6 +113,69 @@ export const createRealtimeLoss = (
     }, noteMs);
   };
 
+  const heal = () => {
+    if (gone) {
+      return;
+    }
+    if (brokeAt() !== undefined) {
+      if (!lost) {
+        cancel();
+        show();
+      }
+      return;
+    }
+    lost = false;
+    cancel();
+    store.update((state) => {
+      state.statuses.realtime = 'success';
+      if (
+        state.realtimeNotice === 'unsteady' ||
+        state.realtimeNotice === 'lost'
+      ) {
+        state.realtimeNotice = 'restoring';
+      }
+    });
+  };
+
+  const restore = () => {
+    if (store.get().realtimeNotice === 'restoring') {
+      note('restored');
+    }
+  };
+
+  const hide = () => {
+    cancel();
+    store.update((state) => {
+      if (state.realtimeNotice === 'unsteady') {
+        state.realtimeNotice = undefined;
+      }
+    });
+  };
+
+  const starve = () => {
+    if (pagesFailing && (lost || isBuffering(store.get()))) {
+      starvedAt ??= Date.now();
+      pulse();
+      show();
+      return;
+    }
+    if (starvedAt === undefined) {
+      return;
+    }
+    starvedAt = undefined;
+    if (droppedAt !== undefined) {
+      return;
+    }
+    if (pagesFailing) {
+      hide();
+      return;
+    }
+    heal();
+    restore();
+  };
+
+  store.subscribe(isBuffering, starve);
+
   const tellGone = () => {
     cancel();
     window.clearTimeout(noteTimer);
@@ -132,19 +204,16 @@ export const createRealtimeLoss = (
     if (shown) {
       shownAt = Date.now();
     }
-    if (droppedAt === undefined) {
+    if (brokeAt() === undefined) {
       return;
     }
     if (!shown) {
-      cancel();
-      store.update((state) => {
-        if (state.realtimeNotice === 'unsteady') {
-          state.realtimeNotice = undefined;
-        }
-      });
+      hide();
       return;
     }
-    reconnect();
+    if (droppedAt !== undefined) {
+      reconnect();
+    }
     show();
   });
 
@@ -159,26 +228,18 @@ export const createRealtimeLoss = (
     },
     open: () => {
       droppedAt = undefined;
-      lost = false;
-      cancel();
       store.update((state) => {
-        state.statuses.realtime = 'success';
         state.realtimeDown = false;
-        if (
-          state.realtimeNotice === 'unsteady' ||
-          state.realtimeNotice === 'lost'
-        ) {
-          state.realtimeNotice = 'restoring';
-        }
       });
+      heal();
     },
-    restored: () => {
-      if (store.get().realtimeNotice === 'restoring') {
-        note('restored');
-      }
-    },
+    restored: restore,
     cut: () => {
       note('cut');
+    },
+    followPages: (failing) => {
+      pagesFailing = failing;
+      starve();
     },
     loseSong: () => {
       gone = true;
@@ -188,6 +249,8 @@ export const createRealtimeLoss = (
     },
     forget: () => {
       droppedAt = undefined;
+      starvedAt = undefined;
+      pagesFailing = false;
       lost = false;
       gone = false;
       cancel();

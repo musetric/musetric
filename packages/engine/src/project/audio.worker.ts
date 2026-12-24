@@ -12,7 +12,8 @@ import {
 } from '../spectrogram/protocol.cross.js';
 import { type LivePreview } from './livePreview.worker.js';
 import { openStems, type StoredStems } from './openStems.worker.js';
-import { createPageReads, type PageReads } from './pageReads.worker.js';
+import { type PageReads } from './pageReads.worker.js';
+import { createSongReads, type SongReadsOptions } from './songReads.worker.js';
 import { readSpectrogramTakePages } from './spectrogramTakeReads.worker.js';
 import { listSpectrogramTakes } from './spectrogramTakes.worker.js';
 import {
@@ -37,7 +38,6 @@ import {
   finishedSources,
   liveSources,
   loadStored,
-  type RecordingPlace,
   type StoredRecording,
 } from './takeSources.worker.js';
 import { type TakeSource } from './takeTracks.worker.js';
@@ -50,6 +50,7 @@ export type CreateProjectAudioOptions = {
   >;
   livePreview: Pick<LivePreview, 'show' | 'place' | 'clear'>;
   keepAwake: boolean;
+  songReads: Pick<SongReadsOptions, 'onFailing' | 'onGone'>;
 };
 
 export type ProjectAudio = {
@@ -72,12 +73,13 @@ export type ProjectAudio = {
   layTake: (place: LaidTake | undefined) => void;
   readTakePiece: (takeId: string) => Promise<TakePiece | undefined>;
   getSinger: () => Singer | undefined;
+  reconnect: () => void;
   reloadRecording: (finishedTakeId?: string) => void;
   requestTarget: (window: PlayerWindow) => void;
   unmount: () => void;
 };
 
-type MountedAudio = RecordingPlace &
+type MountedAudio = StoredStems &
   StoredRecording & {
     frameCount: number;
     layouts: PlayerStemLayouts;
@@ -190,7 +192,8 @@ export const createProjectAudio = (
   };
 
   const createReads = (audio: MountedAudio, current: StemPageReaders) =>
-    createPageReads({
+    createSongReads({
+      song: audio,
       readers: current,
       layouts: audio.layouts,
       takes: sources(audio),
@@ -207,9 +210,7 @@ export const createProjectAudio = (
       putLeadPage: (page) => {
         spectrogramPort.methods.putPage({ key: spectrogramLeadKey, ...page });
       },
-      failed: (error) => {
-        console.error('Failed to read a page of a track', error);
-      },
+      ...options.songReads,
     });
 
   spectrogramPort.bindHandlers({
@@ -278,8 +279,7 @@ export const createProjectAudio = (
       ]);
       signal.throwIfAborted();
       const audio: MountedAudio = {
-        projectId: message.projectId,
-        sampleRate: message.sampleRate,
+        ...message,
         ...stems,
         ...stored,
         signal,
@@ -366,6 +366,9 @@ export const createProjectAudio = (
         (source) => source.takeId === takeId,
       );
       return readTakePiece({ ...singer, sources: own, sampleRate }, signal);
+    },
+    reconnect: () => {
+      pageReads?.reconnect();
     },
     reloadRecording: (finishedTakeId) => {
       queueReload({ finishedTakeId });
