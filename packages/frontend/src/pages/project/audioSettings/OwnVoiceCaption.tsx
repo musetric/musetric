@@ -1,42 +1,87 @@
 import { Link, Typography } from '@mui/material';
-import { type MonitoringState } from '@musetric/engine';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useShallow } from 'zustand/react/shallow';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { ownVoice } from '../mix/ownVoice.js';
+import { useProjectStore } from '../store.js';
+import {
+  getOwnVoiceAdvice,
+  isAboutMicrophone,
+  type OwnVoiceAdvice,
+} from './ownVoiceAdvice.js';
 
-const noticedDelayMs = 30;
-
-const useCaption = (monitoring: MonitoringState) => {
+const useCaption = (advice: OwnVoiceAdvice) => {
   const { t } = useTranslation();
-  if (monitoring.status === 'heard' && monitoring.delayMs > noticedDelayMs) {
-    return t('pages.project.mix.littleLate', {
-      value: Math.round(monitoring.delayMs),
-    });
-  }
-  if (monitoring.status !== 'refused') {
-    return undefined;
-  }
-  const { refusal } = monitoring;
-  if (refusal.kind === 'late') {
+  if (advice.kind === 'late') {
     return t('pages.project.mix.unheard.late', {
-      value: Math.round(refusal.delayMs),
+      value: Math.round(advice.delayMs),
     });
   }
-  if (refusal.kind === 'untimed') {
+  if (advice.kind === 'littleLate') {
+    return t('pages.project.mix.littleLate', {
+      value: Math.round(advice.delayMs),
+    });
+  }
+  if (advice.kind === 'untimed') {
     return t('pages.project.mix.unheard.untimed');
   }
-  return refusal.kind === 'unknownOutput'
-    ? t('pages.project.mix.unheard.unknownOutput')
-    : undefined;
+  if (advice.kind === 'unknownOutput') {
+    return t('pages.project.mix.unheard.unknownOutput');
+  }
+  if (advice.kind === 'app') {
+    return t('pages.project.audioSettings.ownVoice.app');
+  }
+  if (advice.kind === 'wired') {
+    return t('pages.project.audioSettings.ownVoice.wired');
+  }
+  if (advice.kind === 'wiredAndOwn') {
+    return t('pages.project.audioSettings.ownVoice.wiredAndOwn');
+  }
+  if (advice.kind === 'own') {
+    return t('pages.project.audioSettings.ownVoice.own');
+  }
+  return t('pages.project.audioSettings.ownVoice.ready');
 };
 
-export const OwnVoiceCaption: FC = () => {
+const useAction = (advice: OwnVoiceAdvice) => {
   const { t } = useTranslation();
-  const monitoring = useEngineStore((state) => state.monitoring);
-  const caption = useCaption(monitoring);
+  const setOpen = useProjectStore((state) => state.setAudioSettingsOpen);
+  if (advice.kind === 'ready') {
+    return {
+      label: t('pages.project.audioSettings.ownVoice.openMix'),
+      onClick: () => {
+        setOpen(false);
+        ownVoice.openMix();
+      },
+    };
+  }
+  if (
+    advice.kind === 'late' ||
+    advice.kind === 'untimed' ||
+    advice.kind === 'unknownOutput'
+  ) {
+    return {
+      label: t('pages.project.mix.tryAgain'),
+      onClick: () => {
+        void ownVoice.open();
+      },
+    };
+  }
+  return undefined;
+};
 
-  if (!caption) {
+export type OwnVoiceCaptionProps = {
+  under: 'output' | 'microphone';
+};
+
+export const OwnVoiceCaption: FC<OwnVoiceCaptionProps> = (props) => {
+  const { under } = props;
+  const advice = useEngineStore(useShallow(getOwnVoiceAdvice));
+  const caption = useCaption(advice);
+  const action = useAction(advice);
+
+  if (isAboutMicrophone(advice) !== (under === 'microphone')) {
     return undefined;
   }
   return (
@@ -46,17 +91,15 @@ export const OwnVoiceCaption: FC = () => {
       sx={{ mt: -2, color: 'text.secondary' }}
     >
       {caption}{' '}
-      {monitoring.status === 'refused' && (
+      {action && (
         <Link
           component='button'
           variant='caption'
           underline='none'
           sx={{ verticalAlign: 'baseline' }}
-          onClick={() => {
-            void ownVoice.open();
-          }}
+          onClick={action.onClick}
         >
-          {t('pages.project.mix.tryAgain')}
+          {action.label}
         </Link>
       )}
     </Typography>
