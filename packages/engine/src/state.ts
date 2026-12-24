@@ -180,7 +180,6 @@ export type EngineState = {
   leadLoudnessDb?: number;
   voiceLevel: VoiceLevelState;
   monitoring: MonitoringState;
-  monitorBoostDb: number;
   monitorPercent: number;
   monitorReverb: number;
   trackVolumes: Record<StemType, number> & {
