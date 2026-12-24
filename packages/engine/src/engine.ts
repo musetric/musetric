@@ -135,13 +135,13 @@ export const createEngine = (): Engine => {
   const store = createStore(initialEngineState);
   const position = createEnginePosition();
   const seeks = createEngineSeeks();
-  const spectrogramChannel = new MessageChannel();
+  const view = createEngineView({ store, position, sampleRate });
   const spectrogram = createEngineSpectrogram({
     store,
     sampleRate,
-    projectPort: spectrogramChannel.port2,
     position,
     seeks,
+    view,
   });
   const capturedTap = measure ? createCapturedTap() : undefined;
   const protocolTap = measure ? createProtocolTap() : undefined;
@@ -245,13 +245,13 @@ export const createEngine = (): Engine => {
     }),
     spectrogram,
     waveform: createEngineWaveform(store),
-    view: createEngineView(store),
+    view,
     project: keepMicrophoneWhileMounted(
       createEngineProject({
         compileStretch,
         store,
         sampleRate,
-        spectrogramPort: spectrogramChannel.port1,
+        spectrogramPort: spectrogram.projectPort,
         onRecordingPeaksChanged: (message) => {
           ref.waveform.applyRecordingPeakPatch(message);
         },
