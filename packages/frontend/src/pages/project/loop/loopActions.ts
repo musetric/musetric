@@ -8,7 +8,7 @@ import {
 } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
 import { type PieceEdge } from '../piece/pieceModel.js';
-import { useProjectStore } from '../store.js';
+import { type LoopNext, useProjectStore } from '../store.js';
 import { getLoopAtTime } from './loopRange.js';
 import { getLoopBeside } from './loopSteps.js';
 import { loopView } from './loopView.js';
@@ -62,20 +62,27 @@ const goToLoop = (range: EngineRange) => {
   void engine.player.replayRange();
 };
 
+const goOn = (next: LoopNext | undefined) => {
+  if (!next) {
+    closeLoop();
+  } else if (next.kind === 'loop') {
+    goToLoop(next.range);
+  } else {
+    engine.player.discardTries();
+    next.go();
+  }
+};
+
 export const dropTries = () => {
   const { loopLeaving, setLoopLeaving } = useProjectStore.getState();
   setLoopLeaving(undefined);
-  if (loopLeaving?.next) {
-    goToLoop(loopLeaving.next);
-  } else {
-    closeLoop();
-  }
+  goOn(loopLeaving?.next);
 };
 
 const isKeepingTry = () =>
   useProjectStore.getState().loopLeaving?.phase === 'keeping';
 
-export const leaveLoop = async (next?: EngineRange) => {
+export const leaveLoop = async (next?: LoopNext) => {
   const { range, loopTries, loopTryPhase } = engine.store.get();
   if (!range || isKeepingTry()) {
     return;
@@ -92,7 +99,7 @@ export const leaveLoop = async (next?: EngineRange) => {
       return;
     }
     if (engine.store.get().loopTries.length === 0) {
-      goToLoop(next);
+      goOn(next);
       return;
     }
   } else if (loopTryPhase) {
@@ -124,7 +131,7 @@ export const stepLoop = (
 ) => {
   const next = getStep(subtitle, engine.store.get(), edge);
   if (next) {
-    void leaveLoop(next);
+    void leaveLoop({ kind: 'loop', range: next });
   }
 };
 
@@ -141,7 +148,15 @@ export const goToTime = (
   }
   const next = getLoopAtTime(subtitle, time, { ...state, sampleRate });
   if (next.fromFrame !== range.fromFrame) {
-    void leaveLoop(next);
+    void leaveLoop({ kind: 'loop', range: next });
+  }
+};
+
+export const chooseRecording = (go: () => void, name?: string) => {
+  if (engine.store.get().loopTries.length === 0) {
+    go();
+  } else {
+    void leaveLoop({ kind: 'recording', name, go });
   }
 };
 
