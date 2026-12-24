@@ -85,11 +85,12 @@ export type PrepareTakeMicrophoneOptions = {
 
 const openSettled = async (options: PrepareTakeMicrophoneOptions) => {
   const { store, audioSession, outputClock, holder } = options;
-  if (!(await wakeOutput(store, outputClock)) || isStopRequested(holder)) {
+  const isWanted = () => !isStopRequested(holder);
+  if (!(await wakeOutput(store, outputClock, isWanted)) || !isWanted()) {
     return undefined;
   }
   const opened = await openTakeMicrophone(store, audioSession, holder);
-  if (!opened || isStopRequested(holder)) {
+  if (!opened || !isWanted()) {
     return undefined;
   }
   await opened.microphone.whenSettled?.();
