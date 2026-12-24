@@ -125,7 +125,8 @@ its worker or worklet.
   engines only the one on Windows chooses the output. The frontend asks
   these, never the platform, and reads no object of the browser.
 - **The voice in the headphones**: `engine.monitoring` plays the user's own voice at
-  its volume in the mix, `setPercent`, and sets the level of its reverb. 0 % closes
+  its volume in the mix, `setPercent`, with the kind and percent of its reverb,
+  `setReverb`, which `musetric.monitoring.reverb` keeps. 0 % closes
   the microphone and anything over it opens it; the volume is 0 % at each start, and
   `open` brings back the last one over 0 %, which
   `musetric.monitoring.voicePercent` keeps, 100 % at first
@@ -148,8 +149,8 @@ its worker or worklet.
   new correction, once no take or calibration runs. It plays the voice
   at level zero while a calibration runs. It tells the engine the phone that the
   native input prepares, so the voice of a phone's built-in microphone passes the
-  curve of its model, as its take does. Its reverb starts off, for the singer to
-  turn on. `isMonitoring` tells whether the voice is on: opening, heard or muted.
+  curve of its model, as its take does. Its reverb starts as Room at
+  40 %. `isMonitoring` tells whether the voice is on: opening, heard or muted.
   With the voice off, the state is refused by the output's kind as soon as the devices
   are listed, unless that is wired or USB headphones
   ([#2037](https://github.com/musetric/musetric/issues/2037)). `canHearVoice` says no
@@ -157,22 +158,25 @@ its worker or worklet.
   output, until another microphone, another output, a calibration or a new try that is
   heard.
 - **The voice level** (`voiceLevel/`,
-  [#1886](https://github.com/musetric/musetric/issues/1886)) is one gain for each
-  microphone, found once by singing, so the singing keeps its own dynamics:
-  `engine.voiceLevel` keeps `voiceLevel` of `EngineState`, the gain in dB of the
-  microphone the user chose, whether it was set, and `songReachesMicrophone`, a
-  built-in speaker with a built-in microphone, where the step is refused unless
-  the engine can take the song out. `localStorage`
-  `musetric.voiceLevel.byInput` keeps the gain by the input's key; a microphone
-  never set gets 0 dB, or +18 dB when the phone names it its own, where ordinary
-  singing into a phone sets it, and an entry of the earlier step of the
-  headphones, `musetric.monitoring.voiceLevelByInput`, is carried over once as
-  the gain it measured, then removed. `listen` opens the
-  microphone and the measure of the engine, in a worklet of the capture module or
-  on the native engine's messenger; its `sing` marks where the singing begins
-  after the room, and its `finish` answers the gain that puts the sung blocks at
-  -16.5 LUFS, within -20 to +45 dB, beside the gain wanted and how far the voice
-  stood over the room; less than 3 s sung is answered short. The listening's
+  [#1886](https://github.com/musetric/musetric/issues/1886)) brings a voice to
+  the singer of the open song with one gain for a whole take, so the singing
+  keeps its own dynamics. What is kept is the microphone's, not the song's:
+  `localStorage` `musetric.microphone.voiceByInput` holds, by the input's key,
+  how loud the voice comes in where the singer is as loud as in the whole song.
+  `setLead` tells how loud the singer of the open song plays, and the gain of
+  `voiceLevel` in `EngineState` is what lies between the two, within -20 to
+  +45 dB; a song with no singer puts the voice at -16.5 LUFS. A microphone never
+  set gets 0 dB, or +18 dB when the phone names it its own, where ordinary
+  singing into a phone sets it. `songReachesMicrophone` tells of a built-in
+  speaker with a built-in microphone, where the step is refused unless the
+  engine can take the song out. `listen` opens the microphone and the measure of
+  the engine, in a worklet of the capture module or on the native engine's
+  messenger, and takes the row of the singer's loudness along the song; its
+  `sing` marks where the singing begins after the room, and its `finish`
+  compares the loudness of the sung blocks with the singer in the same place, so
+  a quiet verse and a loud chorus give the same answer. It also tells how far
+  the voice stood over the room, and how far it stays off when the gain is at
+  its end; less than 3 s sung is answered short. The listening's
   `keep` keeps the result only for the microphone it measured. The take is written 12 dB under it, with a gain of
   +12 dB kept with each of its pieces, so that a peak louder than usual singing
   stays whole; the preview of a take is written as the take is, the input level

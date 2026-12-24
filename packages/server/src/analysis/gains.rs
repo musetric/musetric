@@ -49,6 +49,7 @@ pub(crate) fn lead_loudness(measured: &LeadVisualLoudness) -> StemLoudness {
 
 pub(crate) struct Gains {
     pub(crate) source: f64,
+    pub(crate) lead_loudness: Option<f64>,
     pub(crate) lead_spectrogram: f64,
     pub(crate) lead: f64,
     pub(crate) backing: f64,
@@ -65,6 +66,8 @@ pub(crate) fn read_gains(measured: &[StemLoudness]) -> Option<Gains> {
     let practice = practice_gains(source_gain_db, lead, backing, instrumental);
     Some(Gains {
         source: source_gain_db,
+        lead_loudness: (lead.integrated_lufs >= SILENT_STEM_LUFS)
+            .then_some(lead.integrated_lufs + source_gain_db),
         lead_spectrogram: lead_spectrogram_gain(lead)?,
         lead: practice.lead,
         backing: practice.backing,
