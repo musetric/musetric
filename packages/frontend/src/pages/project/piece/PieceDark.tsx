@@ -23,11 +23,12 @@ export type PieceDarkProps = {
   step: PieceStep;
   size: PieceSize;
   arrowLift?: number;
+  arrowsHidden?: boolean;
   end?: string;
 };
 
 export const PieceDark: FC<PieceDarkProps> = (props) => {
-  const { ref, edge, step, size, arrowLift = 0, end } = props;
+  const { ref, edge, step, size, arrowLift = 0, arrowsHidden, end } = props;
   const { label, onStep } = step;
   const Icon =
     edge === 'from' ? ChevronLeftRoundedIcon : ChevronRightRoundedIcon;
@@ -80,6 +81,7 @@ export const PieceDark: FC<PieceDarkProps> = (props) => {
           color: 'common.white',
           opacity: onStep ? 1 : 0.35,
           pointerEvents: 'none',
+          visibility: arrowsHidden ? 'hidden' : undefined,
           transform: `translateY(${-arrowLift}px)`,
         }}
       >

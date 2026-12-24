@@ -361,7 +361,7 @@ export const createEnginePlayback = (
     },
     readHeardFrame: () =>
       !failed && isCurrentRevision(playhead.read().revision)
-        ? playhead.readFrameIndexAt(readEpochMs())
+        ? Math.max(0, playhead.readFrameIndexAt(readEpochMs()))
         : position.read(),
     setFrozen: (frozen) => {
       store.update((state) => {
