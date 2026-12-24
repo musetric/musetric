@@ -108,17 +108,22 @@ const serveHost = (hangs: Hangs, heedsAbort = true) => {
   return requests;
 };
 
-const singTry = async (project: ReturnType<typeof createProject>) => {
-  const { engine, told } = project;
+type OpenProject = ReturnType<typeof createProject>;
+
+const singTake = (engine: OpenProject['engine'], draft: boolean) => {
   const stream = new MessageChannel();
-  engine.startRecordingStream({ ...takeStart(stream.port1), draft: true });
+  engine.startRecordingStream({ ...takeStart(stream.port1), draft });
   const worklet = recordingStreamChannel.inbound(stream.port2);
   const samples = Float32Array.of(0.5);
   worklet.methods.chunk({ sequence: 1, startFrame: 0, offset: 0, samples });
   worklet.methods.flush({ sequence: 2 });
   engine.finishRecordingStream({ takeId: 'take', sequence: 2 });
-  engine.settleLoopTry({ keep: true });
-  const settled = await told('loopTrySettled');
+};
+
+const singTry = async (project: OpenProject) => {
+  singTake(project.engine, true);
+  project.engine.settleLoopTry({ keep: true });
+  const settled = await project.told('loopTrySettled');
   return settled?.loopTry?.id ?? '';
 };
 
@@ -247,6 +252,26 @@ it('shows a take on its way only in its own project', async () => {
   await project.open(1);
   await flushPorts();
   expect(project.shownTakes()).toEqual([heldTakeKey('take', 0)]);
+});
+
+it('goes on while the host keeps back the answer to a change of a take', async () => {
+  const requests = serveHost((asked) => asked.what === 'take');
+  const project = createProject();
+  const { engine, told } = project;
+  await project.open(1);
+  singTake(engine, false);
+  await told('recordingStreamFinished');
+
+  const change = { octave: 1 };
+  engine.changeTake({ changeId: 1, projectId: 1, takeId: 'take', change });
+  await vi.waitFor(() => {
+    expect(requests.at(-1)?.what).toBe('take');
+  });
+  engine.unmount();
+  await told('unmounted');
+
+  requests.at(-1)?.answer();
+  expect(await told('takeChanged')).toMatchObject({ changeId: 1 });
 });
 
 it('refuses a take that begins when its project was left', async () => {

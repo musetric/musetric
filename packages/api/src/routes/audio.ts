@@ -34,6 +34,7 @@ export const recordingPieceSchema = z.object({
   transpose: z.number(),
   octave: z.number(),
   gainDb: z.number(),
+  correctionDb: z.number(),
   songReachesMicrophone: z.boolean(),
 });
 

@@ -4,6 +4,7 @@ import {
   type LiveTakeStart,
   type PlayerWindow,
 } from '../player/protocol.cross.js';
+import { type TakeChange, type TakeChangeOutcome } from './takeChange.cross.js';
 
 export type CapturedPreview = {
   capturedAt: number;
@@ -97,6 +98,12 @@ export type EngineProjectOutboundMethods = {
     sampleRate: number;
     frameCount: number;
   }) => void;
+  changeTake: (message: {
+    changeId: number;
+    projectId: number;
+    takeId: string;
+    change: TakeChange;
+  }) => void;
 };
 
 export type TryWave = {
@@ -136,6 +143,10 @@ export type EngineProjectInboundMethods = {
   tryWaveHidden: (message: { tryId: string; inserted: boolean }) => void;
   loopTrySettled: (message: { loopTry?: SettledLoopTry }) => void;
   loopTryInserted: (message: { inserted: boolean }) => void;
+  takeChanged: (message: {
+    changeId: number;
+    outcome: TakeChangeOutcome;
+  }) => void;
 };
 
 export const engineProjectChannel = createMessageChannel<
@@ -163,6 +174,7 @@ export const engineProjectChannel = createMessageChannel<
       'tryWaveHidden',
       'loopTrySettled',
       'loopTryInserted',
+      'takeChanged',
     ],
   },
   outbound: {
@@ -186,6 +198,7 @@ export const engineProjectChannel = createMessageChannel<
       'deleteLoopTry',
       'discardLoopTries',
       'insertLoopTry',
+      'changeTake',
     ],
     transfers: {
       boot: (message) => [message.spectrogramPort],

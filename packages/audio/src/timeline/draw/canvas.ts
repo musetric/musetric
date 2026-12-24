@@ -2,6 +2,7 @@ import { assertDefined, createResourceCell } from '@musetric/utils';
 
 export type TimelineCanvasState = {
   context: CanvasRenderingContext2D;
+  drawnPicture?: string;
   height: number;
   observer: ResizeObserver;
   width: number;

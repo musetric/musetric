@@ -11,6 +11,7 @@ use musetric_native_engine::{
     input::{GrantedInput, Phone},
     monitoring::{
         Current, FastInput, InputMode, MonitoringRequest, OpenedMonitoring, OutputKind, Refusal,
+        ReverbKind,
     },
     output::Failure,
 };
@@ -619,7 +620,7 @@ fn cuts_the_reverb_of_a_voice_muted_on_a_new_output() {
     let monitoring = studio.native.monitoring();
     for refused in [-0.1, 1.1, f32::NAN] {
         assert!(
-            monitoring.set_reverb(refused).is_err(),
+            monitoring.set_reverb(ReverbKind::Room, refused).is_err(),
             "a reverb of {refused}"
         );
     }
@@ -629,7 +630,9 @@ fn cuts_the_reverb_of_a_voice_muted_on_a_new_output() {
             "a level of {refused}"
         );
     }
-    monitoring.set_reverb(1.0).expect("the reverb is set");
+    monitoring
+        .set_reverb(ReverbKind::Hall, 1.0)
+        .expect("the reverb is set");
     monitor(&studio, 2_000.0).expect("monitoring opens");
     wait_for_sound::<53>();
     let opened = reopen_output(&studio, SPEAKER);

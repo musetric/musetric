@@ -12,7 +12,7 @@ use std::{
 use musetric_dsp::{
     player::{Command, Event, Input, Load, Player, Remote, Transport, words},
     render::{CHANNELS, QUANTUM},
-    reverb::Level,
+    reverb::Choice,
     stretch::Queued,
 };
 use rtrb::{Consumer, Producer};
@@ -71,7 +71,7 @@ pub struct Callback {
     monitor: Option<Box<Monitor>>,
     leaving: Option<Box<Monitor>>,
     monitor_level: f32,
-    monitor_reverb: Level,
+    monitor_reverb: Choice,
     queues: Queues,
     event: Vec<f64>,
     held: Vec<f64>,
@@ -139,7 +139,7 @@ impl Callback {
             monitor: None,
             leaving: None,
             monitor_level: 1.0,
-            monitor_reverb: Level::default(),
+            monitor_reverb: Choice::default(),
             queues,
             event: Vec::with_capacity(words::PLAYER_EVENT_CAPACITY_WORDS),
             held: Vec::with_capacity(HELD_WORDS),
@@ -496,8 +496,8 @@ impl Callback {
                 self.monitor_level = level;
                 return None;
             }
-            Change::MonitorReverb(level) => {
-                self.monitor_reverb = level;
+            Change::MonitorReverb(choice) => {
+                self.monitor_reverb = choice;
                 return None;
             }
             #[cfg(feature = "measure")]
@@ -557,8 +557,8 @@ impl Callback {
                     self.monitor_level = level;
                     None
                 }
-                Change::MonitorReverb(level) => {
-                    self.monitor_reverb = level;
+                Change::MonitorReverb(choice) => {
+                    self.monitor_reverb = choice;
                     None
                 }
                 #[cfg(feature = "measure")]

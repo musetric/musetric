@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "measure")]
 use musetric_native_engine::monitor::Loudness;
 use musetric_native_engine::monitoring::{
-    Monitoring, MonitoringState, OpenedMonitoring, OutputKind, Refusal,
+    Monitoring, MonitoringState, OpenedMonitoring, OutputKind, Refusal, ReverbKind,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
@@ -158,6 +158,15 @@ fn output_kind_named(name: &str) -> Option<OutputKind> {
         "bluetooth" => Some(OutputKind::Bluetooth),
         "hdmi" => Some(OutputKind::Hdmi),
         "other" => Some(OutputKind::Other),
+        _ => None,
+    }
+}
+
+fn reverb_kind_named(name: &str) -> Option<ReverbKind> {
+    match name {
+        "room" => Some(ReverbKind::Room),
+        "plate" => Some(ReverbKind::Plate),
+        "hall" => Some(ReverbKind::Hall),
         _ => None,
     }
 }
@@ -388,9 +397,14 @@ pub(super) fn set_monitor_level<R: Runtime>(app: AppHandle<R>, level: f32) -> Re
 }
 
 #[tauri::command]
-pub(super) fn set_monitor_reverb<R: Runtime>(app: AppHandle<R>, level: f32) -> Result<(), String> {
+pub(super) fn set_monitor_reverb<R: Runtime>(
+    app: AppHandle<R>,
+    kind: String,
+    level: f32,
+) -> Result<(), String> {
+    let reverb = reverb_kind_named(&kind).ok_or(format!("{kind} is no kind of reverb"))?;
     app.state::<Engine>()
-        .with(|native| native.monitoring().set_reverb(level))
+        .with(|native| native.monitoring().set_reverb(reverb, level))
 }
 
 #[tauri::command]

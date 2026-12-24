@@ -4,16 +4,19 @@ import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { signedDb } from './signedDb.js';
 import { VoiceLevelDialog } from './VoiceLevelDialog.js';
 
-export const VoiceLevelRow: FC = () => {
+export type VoiceLevelRowProps = {
+  projectId: number;
+};
+
+export const VoiceLevelRow: FC<VoiceLevelRowProps> = (props) => {
+  const { projectId } = props;
   const { t } = useTranslation();
   const voiceLevel = useEngineStore((state) => state.voiceLevel);
   const recording = useEngineStore(isRecording);
   const timing = useEngineStore((state) => state.calibrating);
   const [open, setOpen] = useState(false);
-  const value = signedDb(voiceLevel.gainDb);
 
   return (
     <Stack sx={{ gap: 1 }}>
@@ -22,8 +25,8 @@ export const VoiceLevelRow: FC = () => {
       </Typography>
       <Typography variant='body2' sx={{ color: 'text.secondary' }}>
         {voiceLevel.set
-          ? t('pages.project.audioSettings.voiceLevel.set', { value })
-          : t('pages.project.audioSettings.voiceLevel.unset', { value })}
+          ? t('pages.project.audioSettings.voiceLevel.set')
+          : t('pages.project.audioSettings.voiceLevel.unset')}
       </Typography>
       {voiceLevel.refused && (
         <Typography variant='body2' sx={{ color: 'warning.main' }}>
@@ -49,7 +52,11 @@ export const VoiceLevelRow: FC = () => {
           ? t('pages.project.audioSettings.voiceLevel.redo')
           : t('pages.project.audioSettings.voiceLevel.open')}
       </Button>
-      <VoiceLevelDialog open={open} onClose={() => setOpen(false)} />
+      <VoiceLevelDialog
+        projectId={projectId}
+        open={open}
+        onClose={() => setOpen(false)}
+      />
     </Stack>
   );
 };
