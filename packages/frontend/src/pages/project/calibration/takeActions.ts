@@ -35,10 +35,14 @@ export const startTake = (kind: TakeKind, song: TakeSong) => {
   }
 };
 
-const waitForOutput = async (): Promise<boolean> => {
-  const { store } = engine;
-  if (!store.get().audioOutputChoice) {
-    return true;
+const waitForTake = async (): Promise<boolean> => {
+  const { store, microphoneAccess } = engine;
+  const current = store.get();
+  if (
+    current.microphoneAccess.status !== 'unasked' &&
+    !current.audioOutputChoice
+  ) {
+    return microphoneAccess.use();
   }
   const { setTakeWaiting } = useProjectStore.getState();
   const cancelled = Promise.withResolvers<void>();
@@ -53,19 +57,22 @@ const waitForOutput = async (): Promise<boolean> => {
     store.subscribe(isPlaying, cancel),
     store.subscribe((state) => state.frameCount, cancel),
   ];
-  await whenOutputChosen(store, cancelled.promise);
+  const allowed = await Promise.race([
+    microphoneAccess.use(),
+    cancelled.promise,
+  ]);
+  if (allowed) {
+    await whenOutputChosen(store, cancelled.promise);
+  }
   for (const unwatch of watches) {
     unwatch();
   }
   setTakeWaiting(false);
-  return kept;
+  return allowed === true && kept;
 };
 
 export const requestTake = async (kind: TakeKind, song: TakeSong) => {
-  if (!(await engine.microphoneAccess.use())) {
-    return;
-  }
-  if (!(await waitForOutput())) {
+  if (!(await waitForTake())) {
     return;
   }
   if (getCalibrationNeeded(engine.store.get())) {
