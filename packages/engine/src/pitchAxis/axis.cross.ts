@@ -5,6 +5,12 @@ import {
   readPitchCourse,
   semitoneOf,
 } from '@musetric/spectrogram';
+import {
+  isPitchOpeningMoving,
+  openPitchSpan,
+  type PitchOpening,
+  readPitchReach,
+} from './opening.cross.js';
 
 const returnMs = 1000;
 const backSeconds = 0.05;
@@ -77,6 +83,13 @@ export type PitchAxis = {
   glide?: PitchGlide;
   shiftSemitones: number;
   looped: boolean;
+  mostSize?: number;
+};
+
+export type SungPitch = {
+  startSeconds: number;
+  stepSeconds: number;
+  semitones: number[];
 };
 
 export type PitchMoment = {
@@ -85,11 +98,28 @@ export type PitchMoment = {
   playing: boolean;
 };
 
+export const readPitchPlace = (
+  axis: Pick<PitchAxis, 'place' | 'mostSize'>,
+  opening: PitchOpening | undefined,
+  moment: Pick<PitchMoment, 'seconds' | 'epochMs'>,
+): PitchSpan => {
+  const place = readPitchCourse(axis.place, moment.seconds);
+  return opening && axis.mostSize !== undefined
+    ? openPitchSpan(
+        place,
+        readPitchReach(opening, moment.epochMs),
+        axis.mostSize,
+      )
+    : place;
+};
+
 export type PitchAxisReader = {
   setAxis: (axis: PitchAxis) => void;
+  setOpening: (opening: PitchOpening | undefined) => void;
   readStored: (moment: PitchMoment) => PitchSpan;
   read: (moment: PitchMoment) => PitchSpan;
   isGliding: (epochMs: number) => boolean;
+  isMoving: (epochMs: number) => boolean;
 };
 
 type ShownPitch = {
@@ -98,14 +128,18 @@ type ShownPitch = {
   span: PitchSpan;
 };
 
-export const createPitchAxisReader = (first: PitchAxis): PitchAxisReader => {
+export const createPitchAxisReader = (
+  first: PitchAxis,
+  firstOpening?: PitchOpening,
+): PitchAxisReader => {
   let axis = first;
+  let opening = firstOpening;
   let { glide } = first;
   let shown: ShownPitch | undefined = undefined;
 
   const readStored = (moment: PitchMoment) => {
     const { seconds, epochMs, playing } = moment;
-    const place = readPitchCourse(axis.place, seconds);
+    const place = readPitchPlace(axis, opening, moment);
     if (
       shown &&
       playing &&
@@ -129,8 +163,14 @@ export const createPitchAxisReader = (first: PitchAxis): PitchAxisReader => {
       axis = next;
       glide = next.glide;
     },
+    setOpening: (next) => {
+      opening = next;
+    },
     readStored,
     read: (moment) => shiftPitchSpan(readStored(moment), axis.shiftSemitones),
     isGliding: (epochMs) => isPitchGliding(glide, epochMs),
+    isMoving: (epochMs) =>
+      isPitchGliding(glide, epochMs) ||
+      (axis.mostSize !== undefined && isPitchOpeningMoving(opening, epochMs)),
   };
 };

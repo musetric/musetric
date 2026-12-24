@@ -22,6 +22,11 @@ describe('how late a voice would come at least', () => {
     expect(createReader()(0, 2760)).toBeUndefined();
   });
 
+  it('is told only past the limit of a phone', () => {
+    expect(createReader()(1440, 1440)).toBeUndefined();
+    expect(createReader()(1536, 1440)).toBe(62);
+  });
+
   it('stays at the smallest delay while the reported one wanders', () => {
     const read = createReader();
     const told = [1540, 1520, 1552, 1530, 1584].map((reported) =>
