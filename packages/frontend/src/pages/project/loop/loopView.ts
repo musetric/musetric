@@ -9,6 +9,7 @@ const maxFill = 2 / 3;
 const minMarginRatio = 1 / 6;
 const followMilliseconds = 450;
 const glideMilliseconds = 500;
+const showMilliseconds = 350;
 
 const easeOut = (share: number) => 1 - (1 - share) ** 3;
 const easeInOut = (share: number) =>
@@ -119,6 +120,7 @@ const createLoopView = () => {
   };
 
   const isLoopClosed = () => engine.store.get().range === undefined;
+  const isWindowGone = () => engine.store.get().viewWindow === undefined;
 
   const easeTo = (to: EngineViewWindow) => {
     const from = getWindowNow();
@@ -177,23 +179,30 @@ const createLoopView = () => {
         engine.view.setViewWindow(view);
       });
     },
+    show: (to: EngineViewWindow, onShown?: () => void) => {
+      const from = getWindowNow();
+      stop();
+      engine.view.setViewWindow(from);
+      run(showMilliseconds, isWindowGone, (share) => {
+        engine.view.setViewWindow(mixWindows(from, to, easeOut(share)));
+        if (share === 1) {
+          onShown?.();
+        }
+      });
+    },
     leave: () => {
       stop();
       const { viewWindow: from } = engine.store.get();
       if (!from) {
         return;
       }
-      run(
-        followMilliseconds,
-        () => engine.store.get().viewWindow === undefined,
-        (share) => {
-          engine.view.setViewWindow(
-            share < 1
-              ? mixWindows(from, getFollowWindow(), easeOut(share))
-              : undefined,
-          );
-        },
-      );
+      run(followMilliseconds, isWindowGone, (share) => {
+        engine.view.setViewWindow(
+          share < 1
+            ? mixWindows(from, getFollowWindow(), easeOut(share))
+            : undefined,
+        );
+      });
     },
   };
 };

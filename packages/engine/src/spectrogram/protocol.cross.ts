@@ -1,6 +1,8 @@
 import { type SpectrogramConfig } from '@musetric/spectrogram';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
-import { type PitchAxis } from '../pitchAxis/axis.cross.js';
+import { type PitchAxis, type SungPitch } from '../pitchAxis/axis.cross.js';
+import { type PitchOpening } from '../pitchAxis/opening.cross.js';
+import { type RecordingPiece } from '../places/phrases.es.js';
 import { type SentStop, type SoundGap } from '../player/playhead.cross.js';
 import {
   type PlayerStemLayout,
@@ -23,6 +25,7 @@ export type SpectrogramOutboundMethods = {
   mount: (message: {
     config: Partial<SpectrogramConfig>;
     axis: PitchAxis;
+    opening?: PitchOpening;
     trackProgress: number;
   }) => void;
   unmount: () => void;
@@ -36,6 +39,7 @@ export type SpectrogramOutboundMethods = {
   followGap: (message: SoundGap) => void;
   updateConfig: (message: { patch: Partial<SpectrogramConfig> }) => void;
   setPitchAxis: (message: { axis: PitchAxis }) => void;
+  setPitchOpening: (message: { opening?: PitchOpening }) => void;
   setViewWindow: (message: { window?: SpectrogramViewWindow }) => void;
   readRecordingPitch: (message: { requestId: number }) => void;
 };
@@ -43,10 +47,12 @@ export type SpectrogramOutboundMethods = {
 export type SpectrogramInboundMethods = {
   booted: () => void;
   setState: (message: { status: 'pending' | 'error' | 'success' }) => void;
+  setRecordingPieces: (message: { pieces?: RecordingPiece[] }) => void;
   recordingPitchRead: (message: {
     requestId: number;
     line?: Float32Array<ArrayBuffer>;
   }) => void;
+  singerHeard: (message: SungPitch) => void;
 };
 
 export const spectrogramChannel = createMessageChannel<
@@ -54,7 +60,13 @@ export const spectrogramChannel = createMessageChannel<
   SpectrogramOutboundMethods
 >({
   inbound: {
-    keys: ['booted', 'setState', 'recordingPitchRead'],
+    keys: [
+      'booted',
+      'setState',
+      'setRecordingPieces',
+      'recordingPitchRead',
+      'singerHeard',
+    ],
     transfers: {
       recordingPitchRead: (message) =>
         message.line ? [message.line.buffer] : [],
@@ -73,6 +85,7 @@ export const spectrogramChannel = createMessageChannel<
       'followGap',
       'updateConfig',
       'setPitchAxis',
+      'setPitchOpening',
       'setViewWindow',
       'readRecordingPitch',
     ],

@@ -1,4 +1,5 @@
 import { assertDefined, defaultSampleRate } from '@musetric/utils';
+import { createAudioContext } from './audioOutput/audioContext.js';
 import { createOutputHalt } from './audioOutput/outputHalt.js';
 import { createOutputSwitch } from './audioOutput/outputSwitch.js';
 import {
@@ -26,6 +27,7 @@ import {
 import { nativeEngineChosen } from './native/bridge.js';
 import { createNativeEngineParts } from './native/nativeEngine.js';
 import { type EngineStoreState, initialEngineState } from './ownState.js';
+import { createEnginePlaces, type EnginePlaces } from './places/index.js';
 import { stopWhenHalted } from './player/haltedStop.js';
 import { createEnginePlayer, type EnginePlayer } from './player/index.js';
 import {
@@ -59,20 +61,10 @@ import {
 } from './voiceLevel/index.js';
 import { createEngineWaveform, type EngineWaveform } from './waveform/index.js';
 
-const androidOutputBufferSeconds = 0.02;
-
 const whenRecording = <T>(recording: boolean, create: () => T) =>
   recording ? create() : undefined;
 
 const measure = import.meta.env.frontendMeasure === 'true';
-
-const createAudioContext = () =>
-  new AudioContext({
-    sampleRate: defaultSampleRate,
-    latencyHint: navigator.userAgent.includes('Android')
-      ? androidOutputBufferSeconds
-      : 'interactive',
-  });
 
 const createCapturedListener = (capturedTap: CapturedTap | undefined) => {
   let previewLiveTake: CapturedChunkListener | undefined = undefined;
@@ -114,6 +106,7 @@ export type Engine = {
   project: EngineProject;
   spectrogram: EngineSpectrogram;
   waveform: EngineWaveform;
+  places: EnginePlaces;
   player: EnginePlayer;
   position: EnginePosition;
   seeks: EngineSeeks;
@@ -245,6 +238,10 @@ export const createEngine = (): Engine => {
     }),
     spectrogram,
     waveform: createEngineWaveform(store),
+    places: createEnginePlaces({
+      store,
+      readRecordingPitch: spectrogram.readRecordingPitch,
+    }),
     view,
     project: keepMicrophoneWhileMounted(
       createEngineProject({
@@ -252,9 +249,7 @@ export const createEngine = (): Engine => {
         store,
         sampleRate,
         spectrogramPort: spectrogram.projectPort,
-        onRecordingPeaksChanged: (message) => {
-          ref.waveform.applyRecordingPeakPatch(message);
-        },
+        getWaveform: () => ref.waveform,
         onRecordingsChanged: (recordings) => {
           store.update((state) => {
             state.recordings = recordings;

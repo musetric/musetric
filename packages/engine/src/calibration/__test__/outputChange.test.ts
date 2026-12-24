@@ -40,7 +40,10 @@ const output = (deviceId: string, groupId: string): AudioDevice => ({
   label: deviceId === 'default' ? 'Default' : deviceId,
 });
 
-const createStage = () => {
+const createStage = (
+  wake = async () => Promise.resolve(),
+  whenAnswered = async () => Promise.resolve(),
+) => {
   let lost = Promise.withResolvers<string>();
   const microphone: EngineMicrophone = {
     getSettings: () => ({ deviceId: 'microphone' }),
@@ -95,7 +98,7 @@ const createStage = () => {
       setDeviceId: async () => Promise.resolve(),
     }),
     outputClock: fake<EngineOutputClock>({
-      wake: async () => Promise.resolve(),
+      wake,
       whenSettled: async () => Promise.resolve(),
     }),
     audioSession: fake<EngineAudioSession>({
@@ -105,10 +108,12 @@ const createStage = () => {
         return () => listeners.delete(listener);
       },
       openMicrophone: async () => {
+        await whenAnswered();
         lost = Promise.withResolvers<string>();
-        return Promise.resolve(microphone);
+        return microphone;
       },
       closeMicrophone: () => undefined,
+      readMicrophoneRefusal: () => undefined,
     }),
     store,
     getPlayer: () =>
@@ -117,11 +122,18 @@ const createStage = () => {
         stop: async () => Promise.resolve(),
       }),
   });
+  const open = async () => {
+    calibration.openPreview();
+    await until('the preview', () => store.get().inputLatencyFrameCount > 0);
+  };
   return {
     store,
+    open,
+    openPreview: calibration.openPreview,
+    start: calibration.calibrate,
+    clicks: () => handlers !== undefined,
     calibrate: async () => {
-      calibration.openPreview();
-      await until('the preview', () => store.get().inputLatencyFrameCount > 0);
+      await open();
       const calibrated = calibration.calibrate();
       await until('the clicks', () => handlers !== undefined);
       return { calibrated };
@@ -157,6 +169,85 @@ const createStage = () => {
     saved: () => Object.keys(JSON.parse(storage.get(latencyKey) ?? '{}')),
   };
 };
+
+describe('a calibration asked for before its microphone is there', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const askEarly = () => {
+    const answer = Promise.withResolvers<void>();
+    const ask = vi.fn(async () => answer.promise);
+    const stage = createStage(undefined, ask);
+    const close = stage.openPreview();
+    return { stage, ask, answer, close, calibrated: stage.start() };
+  };
+
+  it('begins when the microphone opens', async () => {
+    const { stage, ask, answer, calibrated } = askEarly();
+    await tick();
+    expect(stage.store.get().calibrating).toBe(false);
+
+    answer.resolve();
+    await until('the clicks', stage.clicks);
+    expect(stage.store.get().calibrating).toBe(true);
+    expect(ask).toHaveBeenCalledTimes(1);
+    stage.finish();
+    await expect(calibrated).resolves.toBe(true);
+  });
+
+  it('ends when the microphone does not open', async () => {
+    const { stage, answer, calibrated } = askEarly();
+    answer.reject(new Error('the device is gone'));
+
+    await expect(calibrated).resolves.toBe(false);
+    expect(stage.store.get().calibrationError).toBe('preview');
+  });
+
+  it('asks once more for a microphone that did not open', async () => {
+    const answer = Promise.withResolvers<void>();
+    const ask = vi
+      .fn(async () => answer.promise)
+      .mockRejectedValueOnce(new Error('another app holds the device'))
+      .mockRejectedValueOnce(new Error('another app holds the device'));
+    const stage = createStage(undefined, ask);
+    stage.openPreview();
+    await until(
+      'the failure',
+      () => stage.store.get().calibrationError === 'preview',
+    );
+    await expect(stage.start()).resolves.toBe(false);
+    expect(stage.store.get().calibrationError).toBe('preview');
+
+    const calibrated = stage.start();
+    await tick();
+    expect(ask).toHaveBeenCalledTimes(3);
+    answer.resolve();
+    await until('the clicks', stage.clicks);
+    expect(ask).toHaveBeenCalledTimes(3);
+    stage.finish();
+    await expect(calibrated).resolves.toBe(true);
+  });
+
+  it('ends with its window while the question about the microphone stays open', async () => {
+    const { stage, answer, close, calibrated } = askEarly();
+    close();
+    await expect(calibrated).resolves.toBe(false);
+
+    stage.openPreview();
+    answer.resolve();
+    await until(
+      'the next window',
+      () => stage.store.get().inputLatencyFrameCount > 0,
+    );
+    expect(stage.clicks()).toBe(false);
+    expect(stage.store.get().calibrationError).toBeUndefined();
+  });
+});
 
 describe('a calibration whose output changes', () => {
   beforeEach(() => {
@@ -231,5 +322,42 @@ describe('a calibration whose output changes', () => {
     await expect(calibrated).resolves.toBe(false);
     expect(stage.store.get().calibrationError).toBe('outputChanged');
     expect(stage.saved()).toEqual([]);
+  });
+});
+
+describe('a calibration whose output does not wake', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('ends, stays ended when the output wakes later, and runs again', async () => {
+    const woken = Promise.withResolvers<void>();
+    const wakes = [Promise.resolve(), woken.promise];
+    const stage = createStage(async () => wakes.shift());
+    await stage.open();
+    vi.useFakeTimers();
+
+    const first = stage.start();
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(stage.store.get().calibrating).toBe(true);
+    await vi.advanceTimersByTimeAsync(4_000);
+    await expect(first).resolves.toBe(false);
+    const ended = stage.store.get();
+    expect(ended.calibrating).toBe(false);
+    expect(ended.calibrationError).toBe('calibration');
+    expect(stage.saved()).toEqual([]);
+
+    woken.resolve();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(stage.clicks()).toBe(false);
+    expect(stage.store.get()).toBe(ended);
+
+    const second = stage.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stage.clicks()).toBe(true);
+    stage.finish();
+    await expect(second).resolves.toBe(true);
+    expect(stage.store.get().latencySource).toBe('calibrated');
   });
 });

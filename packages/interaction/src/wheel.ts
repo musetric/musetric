@@ -27,6 +27,7 @@ const resolveWheelDelta = (
 
 export type CreateWheelHandlerOptions = {
   resolveAxis?: ResolveWheelAxis;
+  readPinchScale?: (event: WheelEvent) => number | undefined;
   linePixels?: number;
   pagePixels?: number;
 };
@@ -38,6 +39,7 @@ export type WheelHandler = {
 export type WheelUpdate = {
   axis: WheelAxis;
   delta: number;
+  pinchScale: number | undefined;
   clientX: number;
   clientY: number;
 };
@@ -58,6 +60,7 @@ export const createWheelHandler = (
     onWheel({
       axis,
       delta: resolveWheelDelta(event, axis, linePixels, pagePixels),
+      pinchScale: options.readPinchScale?.(event),
       clientX: event.clientX,
       clientY: event.clientY,
     });

@@ -67,6 +67,9 @@ const viewChannel = (
     ? view
     : new Float32Array(capture.memory.buffer, pointer, frameCount);
 
+const known = (rawValue: number) =>
+  Number.isNaN(rawValue) ? undefined : rawValue;
+
 type ReadOutcome = {
   outcome: RecordingLatencyCalibrationOutcome;
   end: number;
@@ -135,7 +138,7 @@ export const createMicrophoneCalibrationRuntime = (
     port.methods.level({
       clickIndex: words[at + 1],
       level: words[at + 2],
-      quiet: words[at + 3],
+      quiet: known(words[at + 3]),
     });
     return at + 4;
   };

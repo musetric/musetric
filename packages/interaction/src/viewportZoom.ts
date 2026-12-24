@@ -1,5 +1,6 @@
 import { type GestureAxis } from './multiPointerGesture.js';
 import { type PointerInputType } from './pointerType.js';
+import { createTrackpadPinch } from './trackpadPinch.js';
 import {
   getViewportPointAnchorRatio,
   type ViewportAxisSizes,
@@ -88,6 +89,15 @@ export const createViewportWheel = (
   const { gesture, zoom, zoomSensitivity, onWheel } = options;
   const { element, readState, readWheelAnchorRatio, onWheelEnd } = gesture;
   let end: ReturnType<typeof setTimeout> | undefined = undefined;
+  let zooming = false;
+
+  const finish = () => {
+    clearTimeout(end);
+    if (!zooming) return;
+    zooming = false;
+    onWheelEnd?.();
+  };
+  const trackpadPinch = createTrackpadPinch(finish);
 
   const handleWheel = (event: WheelUpdate) => {
     onWheel();
@@ -101,15 +111,17 @@ export const createViewportWheel = (
 
     zoom.apply(
       { axis: event.axis, anchorRatio, startState: state },
-      Math.exp(-event.delta * zoomSensitivity),
+      event.pinchScale ?? Math.exp(-event.delta * zoomSensitivity),
     );
-    if (onWheelEnd) {
-      clearTimeout(end);
-      end = setTimeout(onWheelEnd, wheelEndMs);
+    zooming = true;
+    clearTimeout(end);
+    if (!trackpadPinch.isOpen()) {
+      end = setTimeout(finish, wheelEndMs);
     }
   };
 
   const wheel = createWheelHandler(element, handleWheel, {
+    readPinchScale: trackpadPinch.readScale,
     resolveAxis: (event) =>
       resolveModifierAxis(event) ??
       (gesture.isOnScale?.(event.clientX) ? 'y' : undefined),
@@ -118,6 +130,7 @@ export const createViewportWheel = (
   return {
     dispose: () => {
       clearTimeout(end);
+      trackpadPinch.dispose();
       wheel.dispose();
     },
   };
