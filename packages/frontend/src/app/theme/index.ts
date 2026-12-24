@@ -5,8 +5,15 @@ import { neutralButton, neutralPalette } from './palettes/neutral.js';
 import { themeScrollbar } from './scrollbar.js';
 import { themeTypography } from './typography.js';
 
+const latestOverEarlier = 1300;
+
 export const appTheme = createTheme({
   spacing: 4,
+  zIndex: {
+    drawer: latestOverEarlier,
+    modal: latestOverEarlier,
+    snackbar: latestOverEarlier,
+  },
   palette: {
     mode: 'dark',
     neutral: neutralPalette,

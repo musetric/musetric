@@ -1,6 +1,7 @@
-import { Snackbar, Stack } from '@mui/material';
+import { Snackbar, Stack, type SxProps } from '@mui/material';
 import { type api } from '@musetric/api';
 import { type FC } from 'react';
+import { createPortal } from 'react-dom';
 import { useEngineStore } from '../../engine/useEngineStore.js';
 import { CalibrationOutputChangeNotice } from './calibration/CalibrationOutputChangeNotice.js';
 import { OctaveNotice } from './key/OctaveNotice.js';
@@ -19,6 +20,12 @@ import { TakeMovedNotice } from './recording/TakeMovedNotice.js';
 import { TakeRefusedNotice } from './recording/TakeRefusedNotice.js';
 import { UnsavedTakes } from './recording/UnsavedTakes.js';
 import { useProjectStore } from './store.js';
+import { useNoticeLayer } from './useNoticeLayer.js';
+
+const oneAtATime: SxProps = {
+  '& > :not(:first-of-type)': { display: 'none' },
+  '&:not(:empty) + *': { display: 'none' },
+};
 
 export type ProjectNoticesProps = {
   project: api.project.Item;
@@ -48,7 +55,9 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
     (state) => state.openedPlace !== undefined,
   );
 
-  return (
+  const { layer, failuresRef } = useNoticeLayer();
+
+  return createPortal(
     <Snackbar
       open
       anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
@@ -60,31 +69,31 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
         },
       }}
     >
-      <Stack
-        sx={{
-          flexDirection: 'column',
-          '& > :not(:first-of-type)': { display: 'none' },
-        }}
-      >
-        <RealtimeNotice />
-        <MicrophonePreparingNotice />
-        {playerFailed && <PlayerFailedNotice />}
-        {takeRefused && <TakeRefusedNotice />}
-        {loopKeepFailed && <LoopKeepFailedNotice />}
-        {takeEndedInBackground && <TakeBackgroundNotice />}
-        <UnsavedTakes />
-        {takeLost && <TakeLostNotice />}
-        {movedTake && <TakeMovedNotice moved={movedTake} />}
-        {correctedTake && <TakeCorrectedNotice corrected={correctedTake} />}
-        <OctaveNotice />
-        <AfterTakeNotice project={project} />
-        {calibrationOutputChange && (
-          <CalibrationOutputChangeNotice change={calibrationOutputChange} />
-        )}
-        <OwnVoiceNotice />
-        <SpeakerTakeNotice />
-        <OwnVoiceInvite />
+      <Stack>
+        <Stack ref={failuresRef} sx={oneAtATime}>
+          <RealtimeNotice />
+          <MicrophonePreparingNotice />
+          {playerFailed && <PlayerFailedNotice />}
+          {takeRefused && <TakeRefusedNotice />}
+          {loopKeepFailed && <LoopKeepFailedNotice />}
+          {takeEndedInBackground && <TakeBackgroundNotice />}
+          <UnsavedTakes />
+          {takeLost && <TakeLostNotice />}
+          <OwnVoiceNotice />
+        </Stack>
+        <Stack sx={oneAtATime}>
+          {movedTake && <TakeMovedNotice moved={movedTake} />}
+          {correctedTake && <TakeCorrectedNotice corrected={correctedTake} />}
+          <OctaveNotice />
+          <AfterTakeNotice project={project} />
+          {calibrationOutputChange && (
+            <CalibrationOutputChangeNotice change={calibrationOutputChange} />
+          )}
+          <SpeakerTakeNotice />
+          <OwnVoiceInvite />
+        </Stack>
       </Stack>
-    </Snackbar>
+    </Snackbar>,
+    layer,
   );
 };
