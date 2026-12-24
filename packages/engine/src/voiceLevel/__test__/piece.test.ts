@@ -54,6 +54,24 @@ describe('the piece sung in the calibration', () => {
     expect(pieces.withEndAt(piece, 34).toSeconds).toBeGreaterThan(33);
   });
 
+  it('begins with the line that is sung at a moment', () => {
+    expect(pieces?.startingWithLineAt(12.5)).toMatchObject({ first: 8 });
+    expect(pieces?.startingWithLineAt(14.5)).toMatchObject({ first: 12 });
+  });
+
+  it('goes from line to line and stops at both ends of the song', () => {
+    const second = pieces?.startingAt(5);
+    if (!pieces || !second) {
+      throw new Error('The song has no piece');
+    }
+    const first = pieces.beside(second, 'before');
+    expect(first?.first).toBe(0);
+    expect(first && pieces.beside(first, 'before')).toBeUndefined();
+    expect(pieces.beside(second, 'after')?.first).toBe(8);
+    const lastPiece = pieces.startingAt(48);
+    expect(pieces.beside(lastPiece, 'after')).toBeUndefined();
+  });
+
   it('counts the words in a song whose singer was not measured', () => {
     const piece = createSongPieces(words, undefined)?.startingAt(0);
     expect(piece?.sungSeconds).toBeCloseTo(12 * 0.9, 6);

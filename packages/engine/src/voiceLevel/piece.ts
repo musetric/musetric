@@ -19,8 +19,12 @@ export type SongPiece = {
   sungSeconds: number;
 };
 
+export type SongPieceSide = 'before' | 'after';
+
 export type SongPieces = {
   startingAt: (seconds: number) => SongPiece;
+  startingWithLineAt: (seconds: number) => SongPiece;
+  beside: (piece: SongPiece, side: SongPieceSide) => SongPiece | undefined;
   withStartAt: (piece: SongPiece, seconds: number) => SongPiece;
   withEndAt: (piece: SongPiece, seconds: number) => SongPiece;
 };
@@ -91,7 +95,10 @@ export const createSongPieces = (
         start,
         Math.max(0, start - airSeconds, (before + start) / 2),
       ),
-      toSeconds: Math.max(stop, Math.min(stop + airSeconds, (stop + after) / 2)),
+      toSeconds: Math.max(
+        stop,
+        Math.min(stop + airSeconds, (stop + after) / 2),
+      ),
       sungSeconds: sungBetween(first, last),
     };
   };
@@ -112,14 +119,36 @@ export const createSongPieces = (
     return last;
   };
 
+  const startingWith = (first: number) => {
+    let last = growOn(first, first);
+    while (!isRest(last)) {
+      last += 1;
+    }
+    return cut(growBack(first, last), last);
+  };
+
+  const lineStart = (word: number) =>
+    words.slice(0, word).findLastIndex((earlier) => earlier.endsLine) + 1;
+
   return {
-    startingAt: (seconds) => {
-      const first = nearest(seconds, 'start');
-      let last = growOn(first, first);
-      while (!isRest(last)) {
-        last += 1;
+    startingAt: (seconds) => startingWith(nearest(seconds, 'start')),
+    startingWithLineAt: (seconds) => {
+      const word = words.findIndex((next) => next.end > seconds);
+      return startingWith(lineStart(word < 0 ? end : word));
+    },
+    beside: (piece, side) => {
+      const start = lineStart(piece.first);
+      if (side === 'before') {
+        return start > 0 ? startingWith(lineStart(start - 1)) : undefined;
       }
-      return cut(growBack(first, last), last);
+      const lineEnd = words.findIndex(
+        (word, index) => index >= piece.first && word.endsLine,
+      );
+      if (lineEnd < 0 || lineEnd === end) {
+        return undefined;
+      }
+      const next = startingWith(lineEnd + 1);
+      return next.first > piece.first ? next : undefined;
     },
     withStartAt: (piece, seconds) => {
       const { last } = piece;

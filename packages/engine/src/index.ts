@@ -10,5 +10,7 @@ export * from './player/seeks.js';
 export * from './player/wav.js';
 export * from './protocol.cross.js';
 export * from './state.js';
+export * from './takeLoudness/protocol.cross.js';
 export * from './takeLoudness/verdict.js';
 export * from './voiceLevel/level.js';
+export * from './voiceLevel/piece.js';
