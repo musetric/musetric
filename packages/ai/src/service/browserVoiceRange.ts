@@ -16,9 +16,13 @@ export const analyzeVoiceRange =
         outputs: request.outputs,
         run: async (bytes) => {
           const samples = floatsFromBytes(bytes);
-          const line = await trackPitch({ device, samples });
+          const track = await trackPitch({ device, samples });
           return jsonBytes(
-            measureVoiceRange({ samples, sampleRate: defaultSampleRate, line }),
+            measureVoiceRange({
+              samples,
+              sampleRate: defaultSampleRate,
+              track,
+            }),
           );
         },
       });
