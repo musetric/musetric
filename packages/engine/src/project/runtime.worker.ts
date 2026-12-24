@@ -251,6 +251,7 @@ export const createProjectWorkerRuntime = (
       audio.unmount();
       port.methods.unmounted();
     },
+    leavePage: rooms.leavePage,
     reconnectRealtime: () => {
       rooms.shown()?.realtime.reconnect();
     },

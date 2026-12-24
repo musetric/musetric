@@ -34,6 +34,7 @@ export type ProjectRooms = {
   delivering: (takeId: string) => ProjectRoom | undefined;
   enter: (projectId: number) => ProjectRoom;
   leave: () => void;
+  leavePage: () => void;
 };
 
 export const createProjectRooms = (
@@ -151,6 +152,12 @@ export const createProjectRooms = (
       shown = undefined;
       if (room?.takes.delivered()) {
         close(room.projectId);
+      }
+    },
+    leavePage: () => {
+      for (const { realtime, takes } of rooms.values()) {
+        takes.endAll();
+        realtime.drop();
       }
     },
   };

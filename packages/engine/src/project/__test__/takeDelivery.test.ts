@@ -241,13 +241,17 @@ describe('take delivery', () => {
     expect(host.refusals()).toEqual([]);
   });
 
-  it('stops a take the host refuses at once', async () => {
+  it.each([
+    { held: false, reason: 'busy' },
+    { held: true, reason: 'held' },
+  ])('stops a take the host refuses at once: $reason', async (refusal) => {
+    const { held, reason } = refusal;
     const host = await createTakeHost();
-    host.refuseNextStart();
+    host.refuseNextStart(held);
     await host.record('take');
     await host.settle();
 
-    expect(host.refusals()).toEqual([{ takeId: 'take', reason: 'busy' }]);
+    expect(host.refusals()).toEqual([{ takeId: 'take', reason }]);
 
     host.sing(100);
     await host.stop();

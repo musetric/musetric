@@ -103,7 +103,7 @@ export type TakeHost = {
   received: EngineMessage[];
   stored: ReadonlyMap<string, TakeRun[]>;
   faults: string[];
-  record: (takeId: string) => Promise<void>;
+  record: (takeId: string, draft?: boolean) => Promise<void>;
   sing: (frameCount: number) => void;
   seek: (startFrame: number) => void;
   stop: (tap?: RecordingTap) => Promise<void>;
@@ -116,6 +116,7 @@ export type TakeHost = {
   reconnect: () => Promise<void>;
   connected: () => boolean;
   close: () => Promise<void>;
+  leavePage: () => Promise<void>;
   open: (projectId: number) => Promise<void>;
   remove: () => Promise<void>;
   sockets: FakeSocket[];
@@ -123,7 +124,7 @@ export type TakeHost = {
   refusals: () => EngineMessage['payload'][];
   restorations: () => (boolean | undefined)[];
   recordElsewhere: (takeId: string) => void;
-  refuseNextStart: () => void;
+  refuseNextStart: (held?: boolean) => void;
   leaveNextTake: () => void;
   saveLeftTakes: () => void;
   moveRun: (run: number, shift: number) => void;
@@ -239,7 +240,7 @@ export const createTakeHost = async (): Promise<TakeHost> => {
       received
         .filter((message) => message.type === 'realtimeRestored')
         .map((message) => message.payload?.cut),
-    record: async (takeId) => {
+    record: async (takeId, draft = false) => {
       const stream = new MessageChannel();
       const runs: TakeRun[] = [];
       sung.set(takeId, runs);
@@ -261,7 +262,7 @@ export const createTakeHost = async (): Promise<TakeHost> => {
         transpose: 0,
         octave: 0,
         gainDb: 0,
-        draft: false,
+        draft,
         heardLive: false,
         port: stream.port1,
       });
@@ -340,6 +341,10 @@ export const createTakeHost = async (): Promise<TakeHost> => {
       engine.methods.unmount();
       await flushPorts();
     },
+    leavePage: async () => {
+      engine.methods.leavePage();
+      await flushPorts();
+    },
     open,
     remove: async () => {
       for (const socket of sockets) {
@@ -350,8 +355,8 @@ export const createTakeHost = async (): Promise<TakeHost> => {
     recordElsewhere: (takeId) => {
       rooms.get(projectId)?.recordElsewhere(takeId);
     },
-    refuseNextStart: () => {
-      rooms.get(projectId)?.refuseNextStart();
+    refuseNextStart: (held = false) => {
+      rooms.get(projectId)?.refuseNextStart(held);
     },
     leaveNextTake: () => {
       rooms.get(projectId)?.leaveNextTake();
