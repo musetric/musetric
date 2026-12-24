@@ -4,10 +4,12 @@ import {
   type ViewportState,
 } from './viewportState.js';
 
+export type ViewportMovement = 'pan' | 'zoom';
+
 export type ViewportGestureOptions = {
   element: HTMLElement;
   readState: (axis: GestureAxis) => ViewportState | undefined;
-  applyState: (state: ViewportState) => void;
+  applyState: (state: ViewportState, movement: ViewportMovement) => void;
   setFreeze: (freeze: boolean) => void;
   readWheelAnchorRatio?: (state: ViewportPositionState) => number;
   zoomSensitivity?: number;

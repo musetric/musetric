@@ -7,6 +7,7 @@ import { type EngineStoreState } from './ownState.js';
 import {
   type EngineViewWindow,
   type FrequencyRange,
+  getFrequencyRange,
   type SpectrogramViewMode,
   toStoredFrequencyRange,
 } from './state.js';
@@ -16,7 +17,9 @@ export type EngineView = {
   setSpectrogramView: (spectrogramView: SpectrogramViewMode) => void;
   setExpandedSpectrumLane: (lane: SpectrogramExpandedLane) => void;
   setViewWindow: (viewWindow: EngineViewWindow | undefined) => void;
-  setFrequencyRange: (range: FrequencyRange) => void;
+  chooseFrequencyRange: (range: FrequencyRange) => void;
+  moveFrequencyRange: (range: FrequencyRange) => void;
+  setAsideSemitones: (asideSemitones: number) => void;
   setFrequencyRanges: (
     ranges: Record<SpectrogramViewMode, FrequencyRange>,
   ) => void;
@@ -34,6 +37,7 @@ export const createEngineView = (
   setSpectrogramView: (spectrogramView) => {
     store.update((state) => {
       state.spectrogramView = spectrogramView;
+      state.asideSemitones = 0;
     });
   },
   setExpandedSpectrumLane: (lane) => {
@@ -46,12 +50,33 @@ export const createEngineView = (
       state.viewWindow = viewWindow;
     });
   },
-  setFrequencyRange: (range) => {
+  chooseFrequencyRange: (range) => {
     store.update((state) => {
-      state.frequencyRanges[state.spectrogramView] = toStoredFrequencyRange(
-        state,
-        range,
-      );
+      state.chosenFrequencyRanges[state.spectrogramView] =
+        toStoredFrequencyRange(state, range);
+      state.asideSemitones = 0;
+    });
+  },
+  moveFrequencyRange: (range) => {
+    store.update((state) => {
+      if (
+        state.spectrogramView === 'spectrum' &&
+        state.chosenFrequencyRanges.spectrum
+      ) {
+        state.chosenFrequencyRanges.spectrum = toStoredFrequencyRange(
+          state,
+          range,
+        );
+        return;
+      }
+      const own = getFrequencyRange({ ...state, asideSemitones: 0 });
+      state.asideSemitones =
+        12 * Math.log2(range.minFrequency / own.minFrequency);
+    });
+  },
+  setAsideSemitones: (asideSemitones) => {
+    store.update((state) => {
+      state.asideSemitones = asideSemitones;
     });
   },
   setFrequencyRanges: (ranges) => {
