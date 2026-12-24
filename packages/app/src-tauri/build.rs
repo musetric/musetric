@@ -47,6 +47,7 @@ const ENGINE_COMMANDS: &[&str] = &[
     "stop_calibration",
     "start_loop_try",
     "read_loop_try",
+    "take_loop_try_song",
     "keep_loop_tries",
     "start_take",
     "answer",

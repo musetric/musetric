@@ -627,6 +627,7 @@ pub(crate) struct InsertedTake {
     pub(crate) format: TakeFormat,
     pub(crate) start_frame: u32,
     pub(crate) samples: Vec<f32>,
+    pub(crate) played: Vec<f32>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -652,6 +653,7 @@ pub(crate) async fn insert_take(
     if outcome == TakeInsert::Inserted {
         rooms.broadcast_event(project_id, &events::recording_changed(recording_id));
         announce_recordings(rooms, storage, project_id).await;
+        rooms.cleaning().clean_later((project_id, recording_id));
     }
     Ok(outcome)
 }
@@ -679,6 +681,9 @@ async fn write_inserted_take(
     session
         .write_chunk(take.start_frame, 0, &take.samples)
         .await?;
+    session
+        .write_played(take.start_frame, 0, &take.played)
+        .await;
     if session.finish(storage).await? {
         refresh_peaks(storage, recording_id).await;
     }
@@ -2012,6 +2017,7 @@ mod tests {
             format: note_format(),
             start_frame: 8_000,
             samples: sung.clone(),
+            played: Vec::new(),
         };
 
         let outcome = insert_take(&rooms, &storage, (1, 1), inserted).await;
@@ -2989,6 +2995,7 @@ mod tests {
                 format: song_format(),
                 start_frame: 1,
                 samples: vec![0.5; 2],
+                played: Vec::new(),
             };
             insert_take(&rooms, &storage, (1, 1), inserted)
         };

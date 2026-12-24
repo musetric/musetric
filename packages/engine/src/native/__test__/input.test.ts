@@ -44,6 +44,7 @@ const createTries = (refusal?: Error) => {
   const ended: HostedLoopTryEnd[] = [];
   const kept: string[][] = [];
   const held = new Map([['first', new Float32Array([0.25, -0.5])]]);
+  const played = new Float32Array([0.5, 0.25, -0.25, -0.5]);
   const input = createNativeInput(
     fake<NativeBridge>({
       listen: (listener: (event: NativeEvent) => void) => {
@@ -64,6 +65,7 @@ const createTries = (refusal?: Error) => {
           ? Promise.resolve(samples)
           : Promise.reject(new Error('no such try'));
       },
+      takeLoopTrySong: async () => Promise.resolve(played),
       keepLoopTries: async (takeIds: string[]) => {
         kept.push(takeIds);
         return Promise.resolve();
@@ -98,6 +100,7 @@ const createTries = (refusal?: Error) => {
       }
     },
     held,
+    played,
     followed,
     started,
     ended,
@@ -263,7 +266,11 @@ describe('a try of a loop through the native engine', () => {
     expect(tries.ended).toEqual([
       {
         takeId: 'first',
-        sung: { startFrame: 4_800, samples: tries.held.get('first') },
+        sung: {
+          startFrame: 4_800,
+          samples: tries.held.get('first'),
+          played: tries.played,
+        },
         lostSeconds: 0.5,
       },
     ]);
