@@ -211,6 +211,8 @@ export type NativeTake = NativeLayout & {
   transpose: number;
   octave: number;
   gainDb: number;
+  correctionDb: number;
+  take: number;
   sounding: boolean;
 };
 

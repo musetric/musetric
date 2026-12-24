@@ -25,6 +25,7 @@ import {
   type TakeRefusal,
 } from './protocol.cross.js';
 import { createRealtimeLoss } from './realtimeLoss.js';
+import { type ChangeTake, createAskedTakeChanges } from './takeChanges.js';
 
 type Unmount = () => void;
 
@@ -63,6 +64,7 @@ export type EngineProject = {
   deleteLoopTry: (tryId: string) => void;
   discardLoopTries: () => void;
   insertLoopTry: (projectId: number, tryId: string) => Promise<boolean>;
+  changeTake: ChangeTake;
 };
 
 export type CreateEngineProjectOptions = {
@@ -109,6 +111,7 @@ export const createEngineProject = (
   let loopTrySettlePromise:
     ControlledPromise<SettledLoopTry | undefined> | undefined = undefined;
   let loopTryInsertPromise: ControlledPromise<boolean> | undefined = undefined;
+  const takeChanges = createAskedTakeChanges(port);
   const runtimeSampleRate = options.sampleRate;
   const realtimeLoss = createRealtimeLoss({
     store,
@@ -231,6 +234,7 @@ export const createEngineProject = (
       loopTryInsertPromise?.resolve(message.inserted);
       loopTryInsertPromise = undefined;
     },
+    takeChanged: takeChanges.answer,
   });
 
   return {
@@ -380,5 +384,6 @@ export const createEngineProject = (
       });
       return await promise;
     },
+    changeTake: takeChanges.ask,
   };
 };

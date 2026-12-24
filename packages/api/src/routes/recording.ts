@@ -116,3 +116,19 @@ export namespace insertTake {
   export type Request = z.infer<typeof base.requestSchema>;
   export type Response = z.infer<typeof base.responseSchema>;
 }
+
+export namespace changeTake {
+  export const base = createApiRoute({
+    method: 'patch',
+    path: '/api/project/:projectId/recording/:recordingId/take/:takeId',
+    paramsSchema: recordingParamsSchema.extend({ takeId: z.string() }),
+    requestSchema: z.object({
+      octave: z.int().min(-1).max(1).optional(),
+      gainDb: z.number().min(-24).max(24).optional(),
+    }),
+    responseSchema: z.object({ octave: z.number(), gainDb: z.number() }),
+  });
+  export type Params = z.infer<typeof base.paramsSchema>;
+  export type Request = z.infer<typeof base.requestSchema>;
+  export type Response = z.infer<typeof base.responseSchema>;
+}
