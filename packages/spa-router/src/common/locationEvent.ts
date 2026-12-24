@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
+import { createStore } from 'zustand/vanilla';
 import { readHistoryDepth } from './historyEntry.js';
 import { askGuard } from './leaveGuard.js';
 
@@ -13,20 +14,60 @@ export const onChangeLocation = () => {
   useLocationStore.setState({ shownDepth: readHistoryDepth() });
 };
 
+type HeldBack = {
+  act: () => void;
+  depth: number;
+  pressedAgain: boolean;
+};
+
+type HeldBackState = {
+  held?: HeldBack;
+};
+
+const heldBackStore = createStore<HeldBackState>(() => ({}));
+
+const askBeforeStep = (step: number) =>
+  askGuard(() => {
+    window.history.go(step);
+  });
+
+const keepReturning = (held: HeldBack, depth: number, step: number) => {
+  if (step === 0) {
+    heldBackStore.setState({ held: undefined });
+    held.act();
+    if (held.pressedAgain) {
+      askBeforeStep(-1)?.();
+    }
+    return;
+  }
+  const pressedAgain = held.pressedAgain || (step < 0 && depth < held.depth);
+  heldBackStore.setState({ held: { ...held, depth, pressedAgain } });
+  window.history.go(-step);
+};
+
 const onPopState = () => {
-  const step = readHistoryDepth() - useLocationStore.getState().shownDepth;
-  const stay =
-    step === 0
-      ? undefined
-      : askGuard(() => {
-          window.history.go(step);
-        });
-  if (stay) {
-    window.addEventListener('popstate', stay, { once: true });
+  const { held } = heldBackStore.getState();
+  const depth = readHistoryDepth();
+  const step = depth - useLocationStore.getState().shownDepth;
+  if (held) {
+    keepReturning(held, depth, step);
+    return;
+  }
+  const act = step === 0 ? undefined : askBeforeStep(step);
+  if (act) {
+    heldBackStore.setState({ held: { act, depth, pressedAgain: false } });
     window.history.go(-step);
   } else {
     onChangeLocation();
   }
+};
+
+export const watchLocation = (): (() => void) => {
+  onChangeLocation();
+  window.addEventListener('popstate', onPopState);
+  return () => {
+    window.removeEventListener('popstate', onPopState);
+  };
 };
 
 export const useMemoLocation = <T>(callback: () => T) => {
@@ -36,9 +77,5 @@ export const useMemoLocation = <T>(callback: () => T) => {
 };
 
 export const useSyncHistoryLocation = () => {
-  useEffect(() => {
-    onChangeLocation();
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  useEffect(() => watchLocation(), []);
 };

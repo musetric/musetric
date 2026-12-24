@@ -4,6 +4,7 @@ import { guardTries } from '../guardTries.js';
 
 const mocks = vi.hoisted(() => ({
   loopTries: new Array<{ id: string }>(),
+  songAside: false,
   guardLeaving:
     vi.fn<(guard: (go: () => void) => (() => void) | undefined) => void>(),
   leaveLoop: vi.fn(async () => Promise.resolve()),
@@ -12,7 +13,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@musetric/spa-router', () => ({ guardLeaving: mocks.guardLeaving }));
 vi.mock('../loopActions.js', () => ({ leaveLoop: mocks.leaveLoop }));
 vi.mock('../../../../engine/engine.js', () => ({
-  engine: { store: { get: () => ({ loopTries: mocks.loopTries }) } },
+  engine: {
+    store: {
+      get: () => ({
+        loopTries: mocks.loopTries,
+        songAside: mocks.songAside ? {} : undefined,
+      }),
+    },
+  },
 }));
 
 const leave = () => {
@@ -25,6 +33,8 @@ describe('leaving a song', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.loopTries = [];
+    mocks.songAside = false;
+    useProjectStore.getState().setLoopLeaving(undefined);
     useProjectStore.getState().setVoiceCalibrationPrompt(undefined);
   });
 
@@ -37,6 +47,23 @@ describe('leaving a song', () => {
     const { go, stay } = leave();
     stay?.();
     expect(mocks.leaveLoop).toHaveBeenCalledWith({ kind: 'away', go });
+  });
+
+  it('takes the question away that is open', () => {
+    mocks.loopTries = [{ id: 'sung' }];
+    useProjectStore.getState().setLoopLeaving({ phase: 'asked' });
+    leave().stay?.();
+    expect(mocks.leaveLoop).not.toHaveBeenCalled();
+    expect(useProjectStore.getState().loopLeaving).toBeUndefined();
+  });
+
+  it('stays while the tries come back from under the calibration', () => {
+    mocks.songAside = true;
+    const { go, stay } = leave();
+    expect(stay).toBeDefined();
+    stay?.();
+    expect(go).not.toHaveBeenCalled();
+    expect(mocks.leaveLoop).not.toHaveBeenCalled();
   });
 
   it('closes the calibration first, whose try nobody is asked about', () => {
