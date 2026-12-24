@@ -87,6 +87,8 @@ mod tests {
             transpose: 0,
             octave: 0,
             gain_db: 0.0,
+            correction_db: 0.0,
+            take: 0,
             track: TAKE,
             frame_count: SONG_FRAMES,
         };

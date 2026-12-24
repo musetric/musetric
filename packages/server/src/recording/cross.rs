@@ -6,7 +6,7 @@ use std::{
 use musetric_db::RecordingPiece;
 use musetric_dsp::{
     gap::fade,
-    join::{FADE, rise},
+    join::{CrossedEdges, FADE},
     mix::decibels_to_gain,
 };
 
@@ -49,6 +49,14 @@ impl Under<'_> {
 )]
 fn gain_of(piece: &RecordingPiece) -> f32 {
     decibels_to_gain(piece.take.gain_db) as f32
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a gain of a few dozen decibels is far inside the f32 range"
+)]
+fn gain_before_correction(run: &RecordingPiece) -> f32 {
+    decibels_to_gain(run.take.gain_db - run.take.correction_db) as f32
 }
 
 pub(super) fn overlaps(piece: &RecordingPiece, runs: &[RecordingPiece]) -> bool {
@@ -98,14 +106,16 @@ pub(super) fn cross_runs(
 ) -> HashSet<String> {
     let mut crossed = HashSet::new();
     let layers: Vec<&RecordingPiece> = runs.iter().collect();
-    let run_gains: Vec<f32> = runs.iter().map(gain_of).collect();
+    let run_gains: Vec<f32> = runs.iter().map(gain_before_correction).collect();
     let below_gains: Vec<f32> = below.iter().copied().map(gain_of).collect();
     for (index, run) in runs.iter().enumerate() {
         let Some(mut samples) = pcm.remove(&run.blob_id) else {
             continue;
         };
-        let rose = index == 0 || !goes_on(&runs[index - 1], run);
-        let falls = runs.get(index + 1).is_none_or(|next| !goes_on(run, next));
+        let crossed_edges = CrossedEdges {
+            rose: index == 0 || !goes_on(&runs[index - 1], run),
+            falls: runs.get(index + 1).is_none_or(|next| !goes_on(run, next)),
+        };
         let length = samples
             .len()
             .min(usize::try_from(run.frame_count).unwrap_or(0));
@@ -123,14 +133,8 @@ pub(super) fn cross_runs(
             },
         };
         let mut changed = false;
-        for frame in edges(length, reach, rose, falls) {
-            let rising = if rose { rise(frame) } else { 1.0 };
-            let falling = if falls {
-                falling_at(frame, length, reach)
-            } else {
-                1.0
-            };
-            let weight = 1.0 - rising * falling;
+        for frame in edges(length, reach, crossed_edges) {
+            let weight = 1.0 - crossed_edges.own_share(to_signed(frame), to_signed(length));
             if weight <= 0.0 {
                 continue;
             }
@@ -151,7 +155,15 @@ pub(super) fn cross_runs(
     crossed
 }
 
-fn edges(length: usize, reach: usize, rose: bool, falls: bool) -> impl Iterator<Item = usize> {
+fn to_signed(frames: usize) -> i64 {
+    i64::try_from(frames).unwrap_or(i64::MAX)
+}
+
+fn edges(
+    length: usize,
+    reach: usize,
+    CrossedEdges { rose, falls }: CrossedEdges,
+) -> impl Iterator<Item = usize> {
     let head: Range<usize> = 0..if rose { reach } else { 0 };
     let tail_start = if falls { length - reach } else { length };
     head.clone().chain(tail_start.max(head.end)..length)
@@ -161,10 +173,7 @@ fn falling_at(frame: usize, length: usize, reach: usize) -> f32 {
     let Some(into) = frame.checked_sub(length - reach) else {
         return 1.0;
     };
-    fade(
-        i64::try_from(into).unwrap_or(i64::MAX),
-        i64::try_from(reach).unwrap_or(i64::MAX),
-    )
+    fade(to_signed(into), to_signed(reach))
 }
 
 #[expect(

@@ -62,7 +62,7 @@ const soundUnder = async <Piece extends UnderPiece>(
   songFrames: number[],
 ): Promise<Float32Array> => {
   const { take, under, runIndex, readRun, signal } = below;
-  const takeGain = pieceGain(take);
+  const takeGain = pieceGain({ gainDb: take.gainDb - take.correctionDb });
   const levels = under.pieces.map((piece) => pieceGain(piece) / takeGain);
   const find = (songFrame: number): Found | undefined => {
     for (let index = runIndex - 1; index >= 0; index -= 1) {
