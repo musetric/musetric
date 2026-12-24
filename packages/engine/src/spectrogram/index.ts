@@ -5,6 +5,7 @@ import {
 import {
   type ControlledPromise,
   createControlledPromise,
+  nextNumber,
 } from '@musetric/utils';
 import { getCanvasSize, subscribeResizeObserver } from '@musetric/utils/dom';
 import { type Store } from '../common/store.js';
@@ -33,6 +34,7 @@ export type EngineSpectrogram = {
     config: Partial<SpectrogramConfig>,
   ) => Unmount;
   setConfig: (patch: Partial<SpectrogramConfig>) => void;
+  readRecordingPitch: () => Promise<Float32Array | undefined>;
 };
 
 export type CreateEngineSpectrogramOptions = {
@@ -50,7 +52,16 @@ export const createEngineSpectrogram = (
   const worker = new Worker(spectrogramWorkerUrl, { type: 'module' });
   const port = spectrogramChannel.outbound(worker);
   const bootPromise: ControlledPromise<void> = createControlledPromise<void>();
+  const pitchReads = new Map<
+    number,
+    ControlledPromise<Float32Array | undefined>
+  >();
+  let lastPitchRead = 0;
+  const failBoot = () => {
+    bootPromise.reject(new Error("The spectrogram's worker did not boot"));
+  };
   port.instance.onerror = () => {
+    failBoot();
     store.update((state) => {
       state.statuses.spectrogram = 'error';
     });
@@ -61,9 +72,16 @@ export const createEngineSpectrogram = (
       bootPromise.resolve();
     },
     setState: (message) => {
+      if (message.status === 'error') {
+        failBoot();
+      }
       store.update((state) => {
         state.statuses.spectrogram = message.status;
       });
+    },
+    recordingPitchRead: (message) => {
+      pitchReads.get(message.requestId)?.resolve(message.line);
+      pitchReads.delete(message.requestId);
     },
   });
 
@@ -124,9 +142,12 @@ export const createEngineSpectrogram = (
       port.methods.setFrameCount({ frameCount: store.get().frameCount ?? 0 });
     },
     connectPlayhead: (playheadPort) => {
-      void bootPromise.promise.then(() => {
-        port.methods.connectPlayhead({ playheadPort });
-      });
+      void bootPromise.promise.then(
+        () => {
+          port.methods.connectPlayhead({ playheadPort });
+        },
+        () => undefined,
+      );
     },
     mount: (canvas, config) => {
       const viewSize = getCanvasSize(canvas);
@@ -209,6 +230,13 @@ export const createEngineSpectrogram = (
       port.methods.updateConfig({
         patch,
       });
+    },
+    readRecordingPitch: async () => {
+      lastPitchRead = nextNumber(lastPitchRead);
+      const read = createControlledPromise<Float32Array | undefined>();
+      pitchReads.set(lastPitchRead, read);
+      port.methods.readRecordingPitch({ requestId: lastPitchRead });
+      return read.promise;
     },
   };
 };
