@@ -12,6 +12,7 @@ from the frontend. What the player must do for the user is in headquarters'
 | Folder         | What it holds                                                                                                                                                                                          |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `player`       | Play, Stop, seeks, holds, the range, the loop and its tries, takes, tempo, key and volumes: the commands on the main thread, and the worklet that renders and plays the song                           |
+| `places`       | The rule that finds the places of a recording worth singing again, and the worker it runs in                                                                                                           |
 | `project`      | The worker of the open project: the pages of the stems and takes it reads from the host, its socket and the takes sent over it, also once it was left, the recordings, the tries                       |
 | `audioSession` | The microphone of each platform: `getUserMedia` in the browser, the system's devices the engine's plugin lists in the apps                                                                             |
 | `audioOutput`  | The output device, its rest after 30 s unused, the idle node that keeps it on the device while the page is visible, the output clock that reads how far the sound sent runs ahead of the sound heard   |
@@ -109,6 +110,12 @@ its worker or worklet.
   It is tracked only when asked for, and after a new take only where the
   recording has changed. It gives nothing while a take is recorded, with the
   picture closed, and when the recording changes meanwhile: ask again then.
+- **The places to sing again**: `engine.places.follow` takes the lead's pitch,
+  in the same form, and the lines of the lyrics, and keeps `places` of
+  `EngineState` true to the recording that plays until it is left: at most
+  three, the worst first. They are looked for when the picture has been drawn
+  and the recording is another one, never while a take is recorded, in a loop or
+  below 15 s sung over the lines. No `places` means that nobody knows yet.
 - **The engine itself**: `engine.opened` names the engine that answers, the
   rate of its frames and who holds the card of the system's player, `card`:
   the page, or the engine itself, as the native one does on macOS and iOS. There
@@ -130,8 +137,9 @@ its worker or worklet.
   There `getLateVoiceMs` tells how late the voice would come at least, once a
   calibration of the route is kept: what the output reports and what the
   calibration found beyond it, without the microphone's own delay. It tells
-  nothing up to 30 ms, the limit `MOST_DELAY_MS` sets on a phone, and asks the
-  engine nothing.
+  nothing up to 60 ms, the limit `MOST_DELAY_MS` sets on a phone, and asks the
+  engine nothing. Over `noticedVoiceDelayMs`, 30 ms, the page says that the voice
+  comes a little late, and under it nothing.
   The page passes the gate of `engine.microphoneAccess` before it opens the voice,
   as before a take, and the engine drops an opening the page
   closed at each step. It numbers each opening and follows only the changes of

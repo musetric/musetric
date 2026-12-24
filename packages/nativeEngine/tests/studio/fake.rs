@@ -25,10 +25,11 @@ use musetric_native_engine::{
     native::{Mount, Native, StemLayout},
     output::{AudioThread, Failure, Granted, Output, OutputChange, Position, VolumeTurn},
     pages::{Blob, Masters},
+    remote::Card,
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 124;
+const STAGES: usize = 127;
 const SLOW_REOPENING: usize = 107;
 const TURN_LEAD_FRAMES: f64 = 624.0;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
@@ -48,6 +49,7 @@ pub(crate) const MICROPHONE: u64 = 1;
 pub(crate) const BURST: i64 = 96;
 const BURST_TIME: Duration = Duration::from_micros(BURST.unsigned_abs() * 1_000 / 48);
 pub(crate) const OUTPUT_LAG: i64 = 1_440;
+pub(crate) const UNTOLD: i32 = 48;
 const INPUT_LAG: i64 = 576;
 pub(crate) const MARGIN: i64 = 7_200;
 const FIRST_FRAME: i64 = 1_000_000_000;
@@ -528,6 +530,7 @@ impl<const N: usize> Output for Speaker<N> {
                 burst_frames: BURST as i32,
                 buffer_frames: BURST as i32,
                 capacity_frames: BURST as i32,
+                untold_frames: UNTOLD,
                 processed: false,
             },
             origin,
@@ -926,14 +929,18 @@ pub(crate) struct Studio<const N: usize> {
 
 impl<const N: usize> Studio<N> {
     pub(crate) fn open() -> Self {
+        Self::open_with(Arc::new(Silence), None)
+    }
+
+    pub(crate) fn open_with(masters: Arc<dyn Masters>, card: Option<Arc<dyn Card>>) -> Self {
         assert!(
             !STAGE[N].taken.swap(true, SeqCst),
             "another test took stage {N}: give this one a stage of its own"
         );
         let page = Arc::new(Listener::default());
         let posted = Arc::clone(&page) as Arc<dyn Page>;
-        let native = Native::start::<Speaker<N>>(Arc::new(Silence), posted, None, None)
-            .expect("the speaker opens");
+        let native =
+            Native::start::<Speaker<N>>(masters, posted, card, None).expect("the speaker opens");
         let (losing, lost) = mpsc::channel();
         let (moving, moved) = mpsc::channel();
         Self {
@@ -1009,18 +1016,22 @@ impl<const N: usize> Studio<N> {
     }
 
     pub(crate) fn start(&self, latency_frames: f64, store: &Arc<Shelf>) -> Result<(), String> {
-        self.sing(latency_frames, 0.0, Box::new(Kept::<N>(Arc::clone(store))))
+        self.sing(
+            latency_frames,
+            [0.0, 0.0],
+            Box::new(Kept::<N>(Arc::clone(store))),
+        )
     }
 
     pub(crate) fn sing(
         &self,
         latency_frames: f64,
-        pass: f64,
+        [frame, pass]: [f64; 2],
         store: Box<dyn TakeStore>,
     ) -> Result<(), String> {
         let input = latency_frames - OUTPUT_LAG as f64;
         let kind = f64::from(PlayerCommandKind::StartRecording as u8);
-        let words = [kind, 0.0, 1.0, latency_frames, input, 0.0, pass];
+        let words = [kind, 0.0, 1.0, latency_frames, input, frame, pass];
         self.native.start_take(&words, |song_reaches_microphone| {
             *held(&STAGE[N].song_reaches_microphone) = Some(song_reaches_microphone);
             Ok(store)

@@ -13,6 +13,8 @@ import {
 import { type EngineTransport } from '@musetric/transport';
 import { type RecordingLatencyCalibrationClickVerdict } from './calibration/protocol.cross.js';
 import { type PitchGlide } from './pitchAxis/axis.cross.js';
+import { type PitchOpening } from './pitchAxis/opening.cross.js';
+import { type Place } from './places/places.es.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
 import { type EngineRange } from './protocol.cross.js';
 
@@ -62,6 +64,8 @@ export type SpectrogramViewMode = 'notes' | 'spectrum';
 
 export type VoiceOctave = -1 | 0 | 1;
 
+export type VoiceBeyond = 'above' | 'below';
+
 export type SingerVoice = 'original' | 'shifted';
 
 export type EngineRangeRepeat = 'cycle' | 'once';
@@ -88,6 +92,7 @@ export type LoopTryPhase = 'armed' | 'writing';
 
 export type LoopTryPlan = {
   startFrame: number;
+  singFrame: number;
   sungFrame: number;
 };
 
@@ -121,6 +126,13 @@ export type RealtimeNotice =
 
 export type AudioOutputChoice = { deviceId: string | undefined };
 
+export type EngineTrackKey = StemType | 'recording';
+
+export type EngineSolo = {
+  range: EngineRange;
+  track: EngineTrackKey;
+};
+
 export type EngineState = {
   statuses: EngineStatuses;
   realtimeDown: boolean;
@@ -130,11 +142,14 @@ export type EngineState = {
   expandedSpectrumLane: SpectrogramExpandedLane;
   notesCourse: PitchCourse;
   notesUsualSize: number;
+  notesMostSize: number;
   notesZoom?: number;
   spectrumSpan: PitchSpan;
   chosenSpectrumSpan?: PitchSpan;
   asideSpan?: PitchSpan;
   pitchGlide?: PitchGlide;
+  voiceOpening?: PitchOpening;
+  voiceBeyond?: VoiceBeyond;
   viewWindow?: EngineViewWindow;
   duration: number;
   transport: EngineTransport;
@@ -142,6 +157,7 @@ export type EngineState = {
   takeRefusal?: TakeRefusal | 'stopped' | 'unstarted';
   takeLostSeconds: number;
   recordings: api.recording.Item[];
+  places?: Place[];
   transposeSemitones: number;
   voiceOctave: VoiceOctave;
   singerVoice: SingerVoice;
@@ -177,14 +193,13 @@ export type EngineState = {
   monitoring: MonitoringState;
   monitorPercent: number;
   monitorReverb: number;
-  trackVolumes: Record<StemType, number> & {
-    recording: number;
-  };
+  trackVolumes: Record<EngineTrackKey, number>;
   metronomeEnabled: boolean;
   metronomeVolume: number;
   metronomeBeats: number[];
   metronomeDownbeats: number[];
   range?: EngineRange;
+  solo?: EngineSolo;
   loopTries: LoopTry[];
   loopSelectedTryId?: string;
   loopTryPhase?: LoopTryPhase;

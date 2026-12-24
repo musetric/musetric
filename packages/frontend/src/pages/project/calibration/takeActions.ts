@@ -94,7 +94,7 @@ export const pressRecord = (song: TakeSong) => {
   }
   if (state.range) {
     if (state.loopTryPhase) {
-      void engine.player.cancelTry();
+      void engine.player.takeBackTry();
       return;
     }
     void requestTake('recordTry', song);

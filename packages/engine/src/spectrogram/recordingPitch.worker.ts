@@ -7,7 +7,9 @@ import {
 import {
   type ControlledPromise,
   createControlledPromise,
+  defaultSampleRate,
 } from '@musetric/utils';
+import { type RecordingPiece } from '../places/phrases.es.js';
 import {
   findChangedSteps,
   framesInStep,
@@ -53,6 +55,7 @@ export type RecordingPitch = Pick<RecordingSource, 'put' | 'fail'> & {
 export type RecordingPitchOptions = {
   createTracker: () => PitchTracker;
   requestPages: (request: TakePagesRequest) => void;
+  setPieces: (message: { pieces?: RecordingPiece[] }) => void;
 };
 
 export const createRecordingPitch = (
@@ -62,15 +65,23 @@ export const createRecordingPitch = (
   let tracker: PitchTracker | undefined = undefined;
   let known: KnownLine = { owners: [], line: new Float32Array() };
   let arrival: ControlledPromise<void> | undefined = undefined;
+  let current: Promise<RecordingPitchLine | undefined> | undefined = undefined;
   let reading = 0;
   let live = false;
 
+  const getPieces = (): RecordingPiece[] =>
+    recording.segments().map((segment) => ({
+      start: segment.songStartFrame / defaultSampleRate,
+      end: segment.songEndFrame / defaultSampleRate,
+      takeId: segment.piece.key,
+    }));
   const wake = () => {
     arrival?.resolve();
     arrival = undefined;
   };
   const stopReading = () => {
     reading += 1;
+    current = undefined;
     wake();
   };
 
@@ -153,7 +164,21 @@ export const createRecordingPitch = (
       line.set(cents, chunk.from);
     }
     known = { owners, line };
-    return line.slice();
+    return line;
+  };
+
+  const startReading = async (songFrameCount: number) => {
+    const id = reading;
+    try {
+      return await readLine(songFrameCount, id);
+    } catch (error) {
+      console.error('Failed to track the pitch of the recording', error);
+      return undefined;
+    } finally {
+      if (id === reading) {
+        current = undefined;
+      }
+    }
   };
 
   return {
@@ -162,6 +187,7 @@ export const createRecordingPitch = (
       live = takes.live !== undefined;
       recording.setTakes(takes);
       recording.prepare(undefined);
+      options.setPieces({ pieces: live ? undefined : getPieces() });
     },
     put: (...page) => {
       const range = recording.put(...page);
@@ -174,21 +200,18 @@ export const createRecordingPitch = (
       return failed;
     },
     read: async (songFrameCount) => {
-      stopReading();
       if (live || songFrameCount <= 0) {
         return undefined;
       }
-      try {
-        return await readLine(songFrameCount, reading);
-      } catch (error) {
-        console.error('Failed to track the pitch of the recording', error);
-        return undefined;
-      }
+      current ??= startReading(songFrameCount);
+      const line = await current;
+      return line?.slice();
     },
     clear: () => {
       stopReading();
       live = false;
       recording.clear();
+      options.setPieces({});
       known = { owners: [], line: new Float32Array() };
     },
   };
