@@ -1,5 +1,7 @@
 import { freeMs } from './freeTime.js';
 
+const middleShare = 0.5;
+
 type Unsubscribe = () => void;
 
 export type FollowScrollControllerOptions = {
@@ -7,14 +9,20 @@ export type FollowScrollControllerOptions = {
   getActiveIndex: () => number;
   subscribeActiveIndex: (callback: () => void) => Unsubscribe;
   subscribeSeek: (callback: () => void) => Unsubscribe;
-  locateElement: (index: number) => HTMLElement | null;
+  getLines: () => HTMLElement[];
   isMoving: () => boolean;
+  isDragging: () => boolean;
 };
 
 export type FollowScrollController = {
   reset: () => void;
   showActive: () => void;
   dispose: () => void;
+};
+
+type HeldLine = {
+  line: HTMLElement;
+  share: number;
 };
 
 export const createFollowScrollController = (
@@ -25,14 +33,36 @@ export const createFollowScrollController = (
     getActiveIndex,
     subscribeActiveIndex,
     subscribeSeek,
-    locateElement,
+    getLines,
     isMoving,
+    isDragging,
   } = options;
   const listening = new AbortController();
   const { signal } = listening;
   let userScroll = false;
   let free: ReturnType<typeof setTimeout> | undefined = undefined;
   let placed: { index: number; scrolled: boolean } | undefined = undefined;
+  let held: HeldLine | undefined = undefined;
+  let knownWidth = element.clientWidth;
+  let knownHeight = element.clientHeight;
+
+  const getShare = (line: HTMLElement): number => {
+    const view = element.getBoundingClientRect();
+    const { top, height } = line.getBoundingClientRect();
+    return (top + height / 2 - view.top) / view.height;
+  };
+
+  const getDistance = (value: HeldLine): number =>
+    Math.abs(value.share - middleShare);
+
+  const findMiddleLine = (): HeldLine | undefined =>
+    getLines()
+      .map((line) => ({ line, share: getShare(line) }))
+      .reduce<HeldLine | undefined>(
+        (nearest, next) =>
+          nearest && getDistance(nearest) <= getDistance(next) ? nearest : next,
+        undefined,
+      );
 
   const place = (behavior: ScrollBehavior) => {
     const index = getActiveIndex();
@@ -43,12 +73,11 @@ export const createFollowScrollController = (
       return;
     }
     placed = undefined;
-    const line = locateElement(index);
+    const line = index < 0 ? undefined : getLines().at(index);
     if (!line) return;
-    const view = element.getBoundingClientRect();
-    const { top, height } = line.getBoundingClientRect();
-    const offset = top + height / 2 - view.top;
-    const scrolled = offset < 0 || offset > view.height / 2;
+    const share = getShare(line);
+    const scrolled = share < 0 || share > middleShare;
+    held = { line, share: scrolled ? middleShare : share };
     if (scrolled) {
       userScroll = false;
       line.scrollIntoView({ block: 'center', behavior });
@@ -59,7 +88,13 @@ export const createFollowScrollController = (
   };
 
   const resizes = new ResizeObserver(() => {
+    knownWidth = element.clientWidth;
+    knownHeight = element.clientHeight;
     placed = undefined;
+    if (!held || isDragging()) return;
+    userScroll = false;
+    element.scrollTop +=
+      (getShare(held.line) - held.share) * element.clientHeight;
   });
   resizes.observe(element);
   for (const child of element.children) {
@@ -89,6 +124,15 @@ export const createFollowScrollController = (
     'scroll',
     () => {
       placed = undefined;
+      if (
+        element.clientWidth !== knownWidth ||
+        element.clientHeight !== knownHeight
+      ) {
+        return;
+      }
+      if (userScroll || isDragging()) {
+        held = findMiddleLine();
+      }
       if (!userScroll) return;
       clearTimeout(free);
       free = setTimeout(() => {
