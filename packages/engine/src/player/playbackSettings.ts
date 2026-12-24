@@ -3,11 +3,11 @@ import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineLatency } from '../protocol.cross.js';
 import {
+  type EngineTrackKey,
   getInputShareFrameCount,
   getRecordingLatencyFrameCount,
 } from '../state.js';
 import { type PlayerOutboundMethods } from './protocol.cross.js';
-import { type EngineTrackKey } from './settings.js';
 
 const dbToGain = (db: number) => 10 ** (db / 20);
 
@@ -40,28 +40,37 @@ export const createPlaybackSettings = (
 ): OwnPlaybackSettings => {
   const { port, store, sampleRate } = options;
 
+  const readVolume = (track: EngineTrackKey) => {
+    const { solo, trackVolumes } = store.get();
+    if (!solo) {
+      return trackVolumes[track];
+    }
+    return track === solo.track ? Math.max(1, trackVolumes[track]) : 0;
+  };
   const sendStemVolume = (stemType: StemType) => {
-    const state = store.get();
     port.methods.setTrackVolume({
       stemType,
-      volume: state.trackVolumes[stemType] * dbToGain(state.sourceGainDb),
+      volume: readVolume(stemType) * dbToGain(store.get().sourceGainDb),
     });
   };
   const sendRecordingVolume = () => {
-    port.methods.setRecordingVolume({
-      volume: store.get().trackVolumes.recording,
-    });
+    port.methods.setRecordingVolume({ volume: readVolume('recording') });
   };
   const readRaised = () =>
-    Object.values(store.get().trackVolumes).some((volume) => volume > 1);
+    readVolume('recording') > 1 ||
+    stemTypes.some((stemType) => readVolume(stemType) > 1);
   let sentRaised = false;
   const sendLimiter = () => {
     sentRaised = readRaised();
     port.methods.setLimiter({ enabled: sentRaised });
   };
   const readRange = () => {
-    const { range, rangeRepeat, rangeStopFrame } = store.get();
-    return { range, repeat: rangeRepeat, stopFrame: rangeStopFrame };
+    const { solo, range, rangeRepeat, rangeStopFrame } = store.get();
+    return {
+      range: solo ? solo.range : range,
+      repeat: solo ? 'once' : rangeRepeat,
+      stopFrame: rangeStopFrame,
+    };
   };
   let sentRange = readRange();
   const publishRange = () => {
@@ -112,7 +121,7 @@ export const createPlaybackSettings = (
       port.methods.setMetronome({
         beatsInSamples,
         downbeatMask,
-        enabled: state.metronomeEnabled,
+        enabled: state.metronomeEnabled && !state.solo,
         volume: state.metronomeVolume,
       });
     },

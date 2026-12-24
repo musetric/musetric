@@ -1,5 +1,5 @@
 import { Box, Typography } from '@mui/material';
-import { getActiveRecording, isLoopFixed, isRecording } from '@musetric/engine';
+import { isLoopFixed } from '@musetric/engine';
 import { stackedLaneGap } from '@musetric/spectrogram';
 import { type FC, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,6 +15,7 @@ import { LoopEdges } from '../loop/LoopEdges.js';
 import { useLoopWindow } from '../loop/useLoopWindow.js';
 import { PlaceMark } from '../places/PlaceMark.js';
 import { PlacesButton } from '../places/PlacesButton.js';
+import { getShownEmptyRecording } from '../recording/emptyRecording.js';
 import { RecordingPicker } from '../recording/RecordingPicker.js';
 import { BackToVoiceButton } from '../spectrogram/BackToVoiceButton.js';
 import { SpectrogramCanvas } from '../spectrogram/SpectrogramCanvas.js';
@@ -49,10 +50,9 @@ export const ProjectSpectrogramVisualization: FC = () => {
   const ref = useRef<HTMLDivElement>(null);
   const cursorAreaRef = useRef<HTMLDivElement>(null);
   const spectrogramAreaRef = useRef<HTMLDivElement>(null);
-  const emptyRecordingName = useEngineStore((state) => {
-    const active = getActiveRecording(state);
-    return active?.empty && !isRecording(state) ? active.name : undefined;
-  });
+  const emptyRecordingName = useEngineStore(
+    (state) => getShownEmptyRecording(state)?.name,
+  );
   const loopHandlesShown = useEngineStore(
     (state) => state.range !== undefined && !isLoopFixed(state),
   );

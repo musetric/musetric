@@ -1,4 +1,9 @@
-import { isPlaying, isRecording } from '@musetric/engine';
+import {
+  type EngineState,
+  isPlaying,
+  isRecording,
+  isSongWaiting,
+} from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
 import { canStartPlayback } from '../buttons/playback.js';
 import {
@@ -41,6 +46,9 @@ export const getMediaBridge = (): MediaBridge | undefined => {
 const isMediaAction = (detail: unknown): detail is MediaAction =>
   detail instanceof Object && 'action' in detail;
 
+const isStalled = (state: EngineState): boolean =>
+  (isPlaying(state) && state.outputStanding) || isSongWaiting(state);
+
 type PublishedPosition = {
   positionMs: number;
   at: number;
@@ -73,7 +81,7 @@ export const subscribeMediaSession = (
     }
     shown = true;
     const positionMs = toMilliseconds(engine.player.readHeardFrame());
-    const stalled = isPlaying(state) && state.outputStanding;
+    const stalled = isStalled(state);
     published = {
       positionMs,
       at: performance.now(),
@@ -156,7 +164,7 @@ export const subscribeMediaSession = (
   const unsubscribes = [
     engine.store.subscribe(isPlaying, publish),
     engine.store.subscribe(isRecording, publish),
-    engine.store.subscribe((state) => state.outputStanding, publish),
+    engine.store.subscribe(isStalled, publish),
     engine.store.subscribe((state) => state.tempoRatio, publish),
     engine.seeks.subscribe(publishPosition),
     engine.store.subscribe((state) => state.frozen, publishPosition),

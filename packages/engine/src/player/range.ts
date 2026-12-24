@@ -46,8 +46,8 @@ export const createEnginePlayerRange = (
       draft.rangeRepeat = repeat;
       draft.rangeStopFrame = play?.stopFrame;
     });
-    sendRange();
     seek(play?.startFrame ?? range.fromFrame);
+    sendRange();
     if (!playing) {
       await start();
     }
@@ -65,11 +65,11 @@ export const createEnginePlayerRange = (
           draft.rangeStopFrame = undefined;
         }
       });
-      sendRange();
       const frameIndex = options.readPosition();
       if (range && clampToRange(frameIndex, range) !== frameIndex) {
         seek(range.fromFrame);
       }
+      sendRange();
     },
     playRange: async (repeat, play) =>
       pressPlay(async (start) => playRange(start, repeat, play)),

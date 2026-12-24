@@ -72,7 +72,7 @@ impl Face {
             artist: ARTIST,
             cover: self.named.as_ref().and_then(|named| named.cover.as_ref()),
             duration: now.duration,
-            elapsed: elapsed.min(now.duration).max(0.0),
+            elapsed: elapsed.min(now.duration),
             rate,
             #[cfg(target_os = "macos")]
             playing: now.playing,

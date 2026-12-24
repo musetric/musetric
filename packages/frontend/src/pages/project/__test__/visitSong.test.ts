@@ -1,3 +1,4 @@
+import { type Place } from '@musetric/engine';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ProjectState, useProjectStore } from '../store.js';
 import { visitSong } from '../visitSong.js';
@@ -9,6 +10,18 @@ vi.mock('../../../engine/engine.js', () => ({
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const anchor = {} as HTMLElement;
+
+const place: Place = {
+  phraseIndex: 0,
+  kind: 'pitch',
+  start: 1,
+  end: 2,
+  cents: 100,
+  lateSeconds: 0,
+  weight: 1,
+  lowCents: 5000,
+  highCents: 5100,
+};
 
 type Views = Pick<
   ProjectState,
@@ -27,6 +40,7 @@ const everythingOpened: Required<
   audioSettingsOpen: true,
   mixdownOpen: true,
   spectrogramSettingsOpen: true,
+  headphonesQuestionOpen: true,
   calibrationPrompt: 'record',
   calibrationOutputChange: 'outputChanged',
   pickerSide: 'end',
@@ -37,18 +51,10 @@ const everythingOpened: Required<
   deletingRecordingId: 1,
   renamingRecordingId: 1,
   creatingRecordingId: 1,
+  loopPress: { time: 1 },
   loopLeaving: { phase: 'asked' },
-  openedPlace: {
-    phraseIndex: 0,
-    kind: 'pitch',
-    start: 1,
-    end: 2,
-    cents: 100,
-    lateSeconds: 0,
-    weight: 1,
-    lowCents: 5000,
-    highCents: 5100,
-  },
+  openedPlace: place,
+  loopedPlace: place,
   placesChange: { before: 1, gone: 1, come: 0 },
   takeEndedInBackground: true,
   takeWaiting: true,

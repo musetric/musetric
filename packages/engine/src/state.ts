@@ -10,8 +10,9 @@ import {
   type PitchSpan,
   type SpectrogramExpandedLane,
 } from '@musetric/spectrogram';
-import { type EngineTransport } from '@musetric/transport';
+import { type EngineTransport, type PlayerMotion } from '@musetric/transport';
 import { type RecordingLatencyCalibrationClickVerdict } from './calibration/protocol.cross.js';
+import { type MonitoringState } from './monitoring/voiceState.js';
 import { type PitchGlide } from './pitchAxis/axis.cross.js';
 import { type PitchOpening } from './pitchAxis/opening.cross.js';
 import { type Place } from './places/places.es.js';
@@ -96,18 +97,6 @@ export type LoopTryPlan = {
   sungFrame: number;
 };
 
-export type MonitoringRefusal =
-  | { kind: 'output'; output: AudioOutputKind }
-  | { kind: 'unknownOutput' }
-  | { kind: 'late'; delayMs: number; mostMs: number }
-  | { kind: 'untimed' }
-  | { kind: 'feedback'; couplingDb: number; mostLevel: number }
-  | { kind: 'noise'; mostLevel: number }
-  | { kind: 'take' }
-  | { kind: 'failed'; reason: string };
-
-export type MonitoringUnavailable = 'needsApp' | 'notOnComputer';
-
 export type VoiceLevelState = {
   gainDb: number;
   set: boolean;
@@ -115,16 +104,17 @@ export type VoiceLevelState = {
   refused: boolean;
 };
 
-export type MonitoringState =
-  | { status: 'unavailable'; reason: MonitoringUnavailable }
-  | { status: 'off' | 'opening' | 'lost' }
-  | { status: 'heard'; delayMs: number }
-  | { status: 'muted' | 'refused'; refusal: MonitoringRefusal };
-
 export type RealtimeNotice =
   'unsteady' | 'lost' | 'restoring' | 'restored' | 'cut';
 
 export type AudioOutputChoice = { deviceId: string | undefined };
+
+export type EngineTrackKey = StemType | 'recording';
+
+export type EngineSolo = {
+  range: EngineRange;
+  track: EngineTrackKey;
+};
 
 export type EngineState = {
   statuses: EngineStatuses;
@@ -146,6 +136,7 @@ export type EngineState = {
   viewWindow?: EngineViewWindow;
   duration: number;
   transport: EngineTransport;
+  motion: PlayerMotion;
   frozen: boolean;
   takeRefusal?: TakeRefusal | 'stopped' | 'unstarted';
   takeLostSeconds: number;
@@ -187,14 +178,13 @@ export type EngineState = {
   monitoring: MonitoringState;
   monitorPercent: number;
   monitorReverb: number;
-  trackVolumes: Record<StemType, number> & {
-    recording: number;
-  };
+  trackVolumes: Record<EngineTrackKey, number>;
   metronomeEnabled: boolean;
   metronomeVolume: number;
   metronomeBeats: number[];
   metronomeDownbeats: number[];
   range?: EngineRange;
+  solo?: EngineSolo;
   loopTries: LoopTry[];
   loopSelectedTryId?: string;
   loopTryPhase?: LoopTryPhase;
@@ -275,6 +265,13 @@ export const getOutputDeviceId = (
     explicitDeviceId: state.audioOutputDeviceId,
   })?.deviceId;
 
+export const getOutputKind = (
+  state: Pick<EngineState, 'audioDevices' | 'audioOutputDeviceId'>,
+): AudioOutputKind | undefined =>
+  resolveAudioOutputDevice(state.audioDevices, {
+    explicitDeviceId: state.audioOutputDeviceId,
+  })?.outputKind;
+
 export const getChosenOutputDeviceId = (
   state: Pick<EngineState, 'audioOutputChoice' | 'audioOutputDeviceId'>,
 ): string | undefined =>
@@ -318,36 +315,14 @@ export const isPlaying = (state: Pick<EngineState, 'transport'>): boolean =>
 export const isRecording = (state: Pick<EngineState, 'transport'>): boolean =>
   state.transport.recording;
 
+export const isSongWaiting = (
+  state: Pick<EngineState, 'transport' | 'motion'>,
+): boolean =>
+  isPlaying(state) && isRecording(state) && state.motion === 'stopped';
+
 export const isLoopFixed = (
   state: Pick<EngineState, 'loopTries' | 'loopTryPhase'>,
 ): boolean => state.loopTries.length > 0 || state.loopTryPhase !== undefined;
-
-export const isMonitoring = (state: Pick<EngineState, 'monitoring'>): boolean =>
-  state.monitoring.status === 'opening' ||
-  state.monitoring.status === 'heard' ||
-  state.monitoring.status === 'muted';
-
-const getVoiceRefusal = (
-  state: Pick<EngineState, 'monitoring'>,
-): MonitoringRefusal['kind'] | undefined => {
-  const { monitoring } = state;
-  return monitoring.status === 'muted' || monitoring.status === 'refused'
-    ? monitoring.refusal.kind
-    : undefined;
-};
-
-export const canTryVoice = (state: Pick<EngineState, 'monitoring'>): boolean =>
-  state.monitoring.status !== 'unavailable' &&
-  getVoiceRefusal(state) !== 'output';
-
-const measuredRefusals: readonly (MonitoringRefusal['kind'] | undefined)[] = [
-  'unknownOutput',
-  'late',
-  'untimed',
-];
-
-export const canHearVoice = (state: Pick<EngineState, 'monitoring'>): boolean =>
-  canTryVoice(state) && !measuredRefusals.includes(getVoiceRefusal(state));
 
 export const isTransportBusy = (
   state: Pick<EngineState, 'transport'>,

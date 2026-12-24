@@ -3,10 +3,13 @@ import { alpha, Box } from '@mui/material';
 import { type Place } from '@musetric/engine';
 import { subscribeResizeObserver } from '@musetric/utils/dom';
 import { type FC, type RefObject, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
+import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
 import {
   getMarkShape,
+  getTurnPoint,
   type MarkFrame,
   type MarkPoint,
   type PictureSize,
@@ -28,7 +31,7 @@ const putFrame = (
   }
 };
 
-const putArrow = (ref: RefObject<HTMLElement | null>, point: MarkPoint) => {
+const putPoint = (ref: RefObject<HTMLElement | null>, point: MarkPoint) => {
   if (ref.current) {
     ref.current.style.transform = `translate(${point.x}px, ${point.y}px)`;
   }
@@ -44,11 +47,16 @@ const getArrowDegrees = (place: Place): number => {
 };
 
 export const PlaceMark: FC = () => {
-  const place = useProjectStore((state) => state.openedPlace);
+  const { t } = useTranslation();
+  const place = useProjectStore(
+    (state) => state.openedPlace ?? state.loopedPlace,
+  );
+  const voice = useEngineStore((state) => state.solo?.track);
   const areaRef = useRef<HTMLDivElement>(null);
   const firstRef = useRef<HTMLDivElement>(null);
   const secondRef = useRef<HTMLDivElement>(null);
   const arrowRef = useRef<HTMLDivElement>(null);
+  const turnRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const area = areaRef.current;
@@ -58,9 +66,13 @@ export const PlaceMark: FC = () => {
     let size: PictureSize = area.getBoundingClientRect();
     const render = () => {
       const { frames, arrow } = getMarkShape(place, size);
-      putFrame(firstRef, frames.at(0));
+      const first = frames.at(0);
+      putFrame(firstRef, first);
       putFrame(secondRef, frames.at(1));
-      putArrow(arrowRef, arrow);
+      putPoint(arrowRef, arrow);
+      if (first) {
+        putPoint(turnRef, getTurnPoint(first, size.width));
+      }
     };
     render();
     const unsubscribeState = engine.store.subscribeState(render);
@@ -125,6 +137,31 @@ export const PlaceMark: FC = () => {
               transform: `rotate(${getArrowDegrees(place)}deg)`,
             }}
           />
+        </Box>
+      </Box>
+      <Box
+        ref={turnRef}
+        sx={{ position: 'absolute', visibility: voice ? 'visible' : 'hidden' }}
+      >
+        <Box
+          sx={{
+            display: 'grid',
+            placeItems: 'center',
+            height: 22,
+            px: 2,
+            borderRadius: '11px',
+            bgcolor: 'common.white',
+            color: 'primary.contrastText',
+            fontSize: '0.75rem',
+            fontWeight: 500,
+            lineHeight: 1,
+            whiteSpace: 'nowrap',
+            transform: 'translateX(-50%)',
+          }}
+        >
+          {voice === 'recording'
+            ? t('pages.project.places.voice.recording')
+            : t('pages.project.places.voice.lead')}
         </Box>
       </Box>
     </Box>
