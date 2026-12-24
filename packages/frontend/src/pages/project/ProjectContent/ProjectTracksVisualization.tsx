@@ -118,6 +118,7 @@ export const ProjectTracksVisualization: FC = () => {
             bgcolor: 'common.black',
             color: 'primary.main',
             lineHeight: 1.2,
+            zIndex: 1,
             pointerEvents: 'none',
             willChange: 'transform',
           }}
