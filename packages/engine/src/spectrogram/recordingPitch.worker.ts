@@ -10,6 +10,7 @@ import {
   defaultSampleRate,
 } from '@musetric/utils';
 import { type RecordingPiece } from '../places/phrases.es.js';
+import { readEpochMs } from '../player/playhead.cross.js';
 import {
   findChangedSteps,
   framesInStep,
@@ -186,7 +187,7 @@ export const createRecordingPitch = (
       stopReading();
       live = takes.live !== undefined;
       recording.setTakes(takes);
-      recording.prepare(undefined);
+      recording.prepare(undefined, readEpochMs());
       options.setPieces({ pieces: live ? undefined : getPieces() });
     },
     put: (...page) => {

@@ -2,6 +2,7 @@ import { Snackbar, Stack } from '@mui/material';
 import { type FC } from 'react';
 import { useEngineStore } from '../../engine/useEngineStore.js';
 import { CalibrationOutputChangeNotice } from './calibration/CalibrationOutputChangeNotice.js';
+import { OctaveNotice } from './key/OctaveNotice.js';
 import { LoopKeepFailedNotice } from './loop/LoopKeepFailedNotice.js';
 import { OwnVoiceInvite } from './mix/OwnVoiceInvite.js';
 import { OwnVoiceNotice } from './mix/OwnVoiceNotice.js';
@@ -65,6 +66,7 @@ export const ProjectNotices: FC = () => {
         <UnsavedTakes />
         {takeLost && <TakeLostNotice />}
         {movedTake && <TakeMovedNotice moved={movedTake} />}
+        <OctaveNotice />
         {calibrationOutputChange && (
           <CalibrationOutputChangeNotice change={calibrationOutputChange} />
         )}

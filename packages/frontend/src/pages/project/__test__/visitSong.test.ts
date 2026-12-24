@@ -3,9 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ProjectState, useProjectStore } from '../store.js';
 import { visitSong } from '../visitSong.js';
 
-const { closeBox } = vi.hoisted(() => ({ closeBox: vi.fn() }));
+const { closeBox, leaveOctave } = vi.hoisted(() => ({
+  closeBox: vi.fn(),
+  leaveOctave: vi.fn(),
+}));
 vi.mock('../../../engine/engine.js', () => ({
-  engine: { microphoneAccess: { closeBox } },
+  engine: {
+    microphoneAccess: { closeBox },
+    voiceOctave: { open: () => leaveOctave },
+  },
 }));
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
@@ -76,6 +82,7 @@ describe('the visit of a song', () => {
   beforeEach(() => {
     useProjectStore.setState(useProjectStore.getInitialState(), true);
     closeBox.mockClear();
+    leaveOctave.mockClear();
   });
 
   it('closes all that was opened when it ends and keeps the views', () => {
@@ -94,6 +101,14 @@ describe('the visit of a song', () => {
     leave();
 
     expect(closeBox).toHaveBeenCalledOnce();
+  });
+
+  it('ends the octave the user sang in when it ends', () => {
+    const leave = visitSong(1);
+
+    leave();
+
+    expect(leaveOctave).toHaveBeenCalledOnce();
   });
 
   it('starts with nothing that was opened after the song before it', () => {

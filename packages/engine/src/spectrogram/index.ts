@@ -12,6 +12,7 @@ import { getCanvasSize, subscribeResizeObserver } from '@musetric/utils/dom';
 import { type Store } from '../common/store.js';
 import { isWebKit } from '../common/webKit.js';
 import { type EngineStoreState } from '../ownState.js';
+import { type SungPitch } from '../pitchAxis/axis.cross.js';
 import { type EnginePosition } from '../player/position.js';
 import { type EngineSeeks } from '../player/seeks.js';
 import {
@@ -31,6 +32,7 @@ export type EngineSpectrogram = {
   projectPort: MessagePort;
   boot: () => Promise<void>;
   connectPlayhead: (playheadPort: MessagePort) => void;
+  listenToSinger: (listener: (sung: SungPitch) => void) => void;
   mount: (
     canvas: HTMLCanvasElement,
     config: Partial<SpectrogramConfig>,
@@ -44,14 +46,14 @@ export type CreateEngineSpectrogramOptions = {
   sampleRate: number;
   position: EnginePosition;
   seeks: EngineSeeks;
-  view: Pick<EngineView, 'pitchAxis' | 'setPictureHeight' | 'hearSinger'>;
+  view: Pick<EngineView, 'pitchAxis' | 'setPictureHeight'>;
 };
 
 export const createEngineSpectrogram = (
   options: CreateEngineSpectrogramOptions,
 ): EngineSpectrogram => {
   const { store, sampleRate, position, seeks } = options;
-  const { pitchAxis, setPictureHeight, hearSinger } = options.view;
+  const { pitchAxis, setPictureHeight } = options.view;
   const worker = new Worker(spectrogramWorkerUrl, { type: 'module' });
   const port = spectrogramChannel.outbound(worker);
   const projectChannel = new MessageChannel();
@@ -61,6 +63,7 @@ export const createEngineSpectrogram = (
     ControlledPromise<Float32Array | undefined>
   >();
   let lastPitchRead = 0;
+  const singerListeners: ((sung: SungPitch) => void)[] = [];
   const followPage = isWebKit();
   let mounted = false;
   const pageFrames = createAnimationFrameLoop(() => {
@@ -104,7 +107,11 @@ export const createEngineSpectrogram = (
       pitchReads.get(message.requestId)?.resolve(message.line);
       pitchReads.delete(message.requestId);
     },
-    singerHeard: hearSinger,
+    singerHeard: (sung) => {
+      for (const listener of singerListeners) {
+        listener(sung);
+      }
+    },
   });
 
   const sendTrackProgress = () => {
@@ -184,6 +191,9 @@ export const createEngineSpectrogram = (
         },
         () => undefined,
       );
+    },
+    listenToSinger: (listener) => {
+      singerListeners.push(listener);
     },
     mount: (canvas, config) => {
       const viewSize = getCanvasSize(canvas);

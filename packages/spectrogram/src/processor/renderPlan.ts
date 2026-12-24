@@ -72,6 +72,7 @@ export type TrackResident = {
   valid: boolean;
   source: SpectrogramSource | undefined;
   sampleLength: number;
+  shownStamp: number;
   baseColumn: number;
 };
 
@@ -80,6 +81,7 @@ export const createTrackResidents = (): Record<TrackKey, TrackResident> =>
     valid: false,
     source: undefined,
     sampleLength: 0,
+    shownStamp: 0,
     baseColumn: 0,
   }));
 
@@ -255,7 +257,10 @@ export const createRenderPlans = (
     return {
       present,
       clearMissing: !present && resident.valid,
-      remapAll: present && remapInvalidated,
+      remapAll:
+        present &&
+        (remapInvalidated ||
+          resident.shownStamp !== trackSamples.readShownStamp()),
       baseColumn,
       baseSlot,
       columnPhase,
@@ -349,6 +354,7 @@ export const commitResidentPlans = (
         valid: false,
         source: undefined,
         sampleLength: 0,
+        shownStamp: 0,
         baseColumn: 0,
       };
       continue;
@@ -358,6 +364,7 @@ export const commitResidentPlans = (
         valid: hasVisibleWork(work[key]),
         source: samples[key],
         sampleLength: samples[key]?.length ?? 0,
+        shownStamp: samples[key]?.readShownStamp() ?? 0,
         baseColumn: plan.baseColumn,
       };
     }
@@ -376,6 +383,7 @@ export const isRenderNoop = (
     return (
       plan.ranges.length === 0 &&
       !plan.clearMissing &&
+      !plan.remapAll &&
       plan.baseSlot === lastPlans[key].baseSlot &&
       plan.columnPhase === lastPlans[key].columnPhase
     );

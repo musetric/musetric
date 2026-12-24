@@ -12,6 +12,7 @@ import { type EngineRangeRepeat, type EngineState } from './state.js';
 export type EngineOwnState = {
   colors: SpectrogramColors;
   session: EngineSession;
+  takeId?: string;
   correctedOutputLatencyFrameCount?: number;
   outputProcessed: boolean;
   correctedOutputProcessed?: boolean;

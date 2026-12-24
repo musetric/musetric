@@ -71,6 +71,11 @@ export type SpectrogramViewMode = 'notes' | 'spectrum';
 
 export type VoiceOctave = -1 | 0 | 1;
 
+export type OctaveHint = {
+  octave: Exclude<VoiceOctave, 0>;
+  notice?: 'sings' | 'sang' | 'shifted';
+};
+
 export type VoiceBeyond = 'above' | 'below';
 
 export type SingerVoice = 'original' | 'shifted';
@@ -152,6 +157,7 @@ export type EngineState = {
   places?: Place[];
   transposeSemitones: number;
   voiceOctave: VoiceOctave;
+  octaveHint?: OctaveHint;
   singerVoice: SingerVoice;
   tempoRatio: number;
   microphoneDeviceId?: string;

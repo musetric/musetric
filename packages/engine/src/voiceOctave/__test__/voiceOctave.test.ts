@@ -1,0 +1,229 @@
+import { pitchStepSeconds } from '@musetric/spectrogram';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createStore } from '../../common/store.js';
+import { type EngineStoreState, initialEngineState } from '../../ownState.js';
+import { type TakeChange } from '../../project/takeChange.cross.js';
+import { type VoiceOctave } from '../../state.js';
+import { createEngineVoiceOctave } from '../index.js';
+
+const projectId = 7;
+const leadCents = 6000;
+const stepSeconds = 0.005;
+
+type ChangedTake = { projectId: number; takeId: string; change: TakeChange };
+
+const openSong = () => {
+  const store = createStore<EngineStoreState>({ ...initialEngineState });
+  const changes: ChangedTake[] = [];
+  let answer: 'changed' | 'failed' = 'changed';
+  let seconds = 0;
+  const voice = createEngineVoiceOctave({
+    store,
+    readLeadLine: () =>
+      Array.from({ length: 100 / pitchStepSeconds }, () => leadCents),
+    getPlayer: () => ({
+      setVoiceOctave: (voiceOctave: VoiceOctave) => {
+        store.update((state) => {
+          state.voiceOctave = voiceOctave;
+        });
+      },
+    }),
+    getProject: () => ({
+      changeTake: async (changedProjectId, takeId, change) => {
+        changes.push({ projectId: changedProjectId, takeId, change });
+        return Promise.resolve(
+          answer === 'changed'
+            ? { status: answer, before: {} }
+            : { status: answer },
+        );
+      },
+    }),
+  });
+  const leave = voice.open(projectId);
+  const setRecording = (recording: boolean) => {
+    store.update((state) => {
+      state.transport = { ...state.transport, recording };
+    });
+  };
+  return {
+    voice,
+    changes,
+    leave,
+    readHint: () => store.get().octaveHint,
+    readOctave: () => store.get().voiceOctave,
+    refuseChanges: () => {
+      answer = 'failed';
+    },
+    setRange: () => {
+      store.update((state) => {
+        state.range = { fromFrame: 0, toFrame: 100 };
+      });
+    },
+    beginTake: (takeId: string) => {
+      store.update((state) => {
+        state.takeId = takeId;
+      });
+      setRecording(true);
+    },
+    stop: () => {
+      setRecording(false);
+    },
+    sing: (awaySemitones: number, forSeconds: number, takeOctave = 0) => {
+      const away = awaySemitones - 12 * takeOctave;
+      voice.hear({
+        startSeconds: seconds,
+        stepSeconds,
+        semitones: Array.from(
+          { length: forSeconds / stepSeconds },
+          () => leadCents / 100 + away,
+        ),
+        takeOctave,
+      });
+      seconds += forSeconds;
+    },
+  };
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('The octave the user sings in', () => {
+  it.each([
+    [-12, -1],
+    [12, 1],
+  ])('is told while a voice %i semitones away is recorded', (away, octave) => {
+    const song = openSong();
+    song.beginTake('take');
+    song.sing(away, 3);
+    expect(song.readHint()).toBeUndefined();
+    song.sing(away, 2);
+    expect(song.readHint()).toEqual({ octave, notice: 'sings' });
+  });
+
+  it('is not judged while a take is only heard', () => {
+    const song = openSong();
+    song.sing(-12, 5);
+    expect(song.readHint()).toBeUndefined();
+  });
+
+  it('moves the notes and the take that records at one press', async () => {
+    const song = openSong();
+    song.beginTake('take');
+    song.sing(-12, 5);
+    await song.voice.shiftNotes();
+    expect(song.readOctave()).toBe(-1);
+    expect(song.changes).toEqual([
+      { projectId, takeId: 'take', change: { octave: -1 } },
+    ]);
+    expect(song.readHint()).toEqual({ octave: -1, notice: 'shifted' });
+    await vi.advanceTimersByTimeAsync(5000);
+    song.sing(-12, 5, -1);
+    expect(song.readHint()).toBeUndefined();
+  });
+
+  it('goes back at Undo, and is told no more but in the window of the key', async () => {
+    const song = openSong();
+    song.beginTake('take');
+    song.sing(-12, 5);
+    await song.voice.shiftNotes();
+    song.voice.undoShift();
+    expect(song.readOctave()).toBe(0);
+    expect(song.changes.at(-1)).toEqual({
+      projectId,
+      takeId: 'take',
+      change: { octave: 0 },
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+    song.stop();
+    expect(song.readHint()).toEqual({ octave: -1 });
+  });
+
+  it('is told once more after the stop, of the take it was heard in', async () => {
+    const song = openSong();
+    song.beginTake('take');
+    song.sing(-12, 5);
+    song.voice.passNotice();
+    song.sing(-12, 1);
+    expect(song.readHint()).toEqual({ octave: -1 });
+    song.stop();
+    expect(song.readHint()).toEqual({ octave: -1, notice: 'sang' });
+    await song.voice.shiftNotes();
+    expect(song.changes).toEqual([
+      { projectId, takeId: 'take', change: { octave: -1 } },
+    ]);
+  });
+
+  it('is not told again for this song after it was closed', () => {
+    const song = openSong();
+    song.beginTake('first');
+    song.sing(-12, 5);
+    song.voice.closeNotice();
+    song.stop();
+    expect(song.readHint()).toEqual({ octave: -1 });
+    song.beginTake('second');
+    expect(song.readHint()).toBeUndefined();
+    song.sing(-12, 5);
+    expect(song.readHint()).toEqual({ octave: -1 });
+  });
+
+  it('is judged anew in a new take, and goes on over the tries of a loop', () => {
+    const song = openSong();
+    song.beginTake('first');
+    song.sing(-12, 3);
+    song.beginTake('second');
+    song.sing(-12, 3);
+    expect(song.readHint()).toBeUndefined();
+    song.setRange();
+    song.beginTake('third');
+    song.sing(-12, 1);
+    expect(song.readHint()).toEqual({ octave: -1, notice: 'sings' });
+  });
+
+  it('is offered again when the take could not be changed', async () => {
+    const song = openSong();
+    song.refuseChanges();
+    song.beginTake('take');
+    song.sing(-12, 5);
+    await song.voice.shiftNotes();
+    expect(song.readOctave()).toBe(0);
+    expect(song.readHint()).toEqual({ octave: -1, notice: 'sings' });
+  });
+
+  it('is answered by a choice in the window of the key', () => {
+    const song = openSong();
+    song.beginTake('take');
+    song.sing(-12, 5);
+    song.voice.choose(-1);
+    expect(song.readHint()).toBeUndefined();
+    expect(song.changes).toEqual([
+      { projectId, takeId: 'take', change: { octave: -1 } },
+    ]);
+  });
+
+  it('leaves alone a take in which nothing was heard', () => {
+    const song = openSong();
+    song.beginTake('take');
+    song.sing(0, 5);
+    song.stop();
+    song.voice.choose(1);
+    expect(song.readOctave()).toBe(1);
+    expect(song.changes).toEqual([]);
+  });
+
+  it('ends with the song', () => {
+    const song = openSong();
+    song.beginTake('take');
+    song.sing(-12, 5);
+    song.voice.choose(-1);
+    song.stop();
+    song.leave();
+    expect(song.readOctave()).toBe(0);
+    expect(song.readHint()).toBeUndefined();
+    expect(song.changes).toHaveLength(1);
+  });
+});
