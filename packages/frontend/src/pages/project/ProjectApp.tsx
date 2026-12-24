@@ -7,6 +7,7 @@ import { MicrophoneAccessDialog } from './audioSettings/MicrophoneAccessDialog.j
 import { TempoPicker } from './buttons/TempoPicker.js';
 import { TransposePicker } from './buttons/TransposePicker.js';
 import { CalibrationDialog } from './calibration/CalibrationDialog.js';
+import { askBeforeClose } from './loop/askBeforeClose.js';
 import { askBeforeUnload } from './loop/askBeforeUnload.js';
 import { guardTries } from './loop/guardTries.js';
 import { subscribeLoopBack } from './loop/subscribeLoopBack.js';
@@ -41,6 +42,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
   useEffect(() => subscribeLoopBack(), []);
   useEffect(() => guardTries(), []);
   useEffect(() => askBeforeUnload(), []);
+  useEffect(() => askBeforeClose(), []);
 
   useEffect(() => {
     engine.player.setSourceGainDb(project.audioAnalysis?.sourceGainDb ?? 0);

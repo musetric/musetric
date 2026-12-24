@@ -24,6 +24,8 @@ mod assets;
     target_os = "ios"
 ))]
 mod blocking;
+#[cfg(desktop)]
+mod closing;
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "ios"))]
 mod dead_page;
 #[cfg(desktop)]
@@ -443,6 +445,12 @@ fn handle_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
             event: tauri::WindowEvent::Resumed,
             ..
         } if label == MAIN_WINDOW => revive_server(app),
+        #[cfg(desktop)]
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::CloseRequested { api, .. },
+            ..
+        } if label == MAIN_WINDOW => closing::ask_page(app, api),
         #[cfg(all(desktop, not(target_os = "macos")))]
         tauri::RunEvent::WindowEvent {
             label,

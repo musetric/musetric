@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "closing",
+  "description": "The page closes its window once the question about a loop's tries is answered",
+  "windows": ["main"],
+  "platforms": ["linux", "macOS", "windows"],
+  "remote": {
+    "urls": ["http://127.0.0.1:*"]
+  },
+  "permissions": ["core:window:allow-close"]
+}

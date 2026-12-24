@@ -31,7 +31,8 @@ export type LoopPress = {
 export type LoopNext =
   | { kind: 'loop'; range: EngineRange }
   | { kind: 'recording'; name?: string; go: () => void }
-  | { kind: 'away'; go: () => void };
+  | { kind: 'away'; go: () => void }
+  | { kind: 'close'; go: () => void };
 
 export type LoopLeaving = {
   phase: 'asked' | 'keeping' | 'failed';
