@@ -57,6 +57,9 @@ type Asked = {
 
 type Hangs = (asked: Asked, earlier: Asked[]) => boolean;
 
+const hangsWhenAskedAgain: Hangs = (asked, earlier) =>
+  asked.what === 'pieces' && earlier.some((other) => other.what === 'pieces');
+
 const serveHost = (hangs: Hangs, heedsAbort = true) => {
   const requests: Asked[] = [];
   const serve = async <Answer>(
@@ -257,9 +260,15 @@ it('shows a take on its way only in its own project', async () => {
 it('goes on while the host keeps back the answer to a change of a take', async () => {
   const requests = serveHost((asked) => asked.what === 'take');
   const project = createProject();
-  const { engine, told } = project;
+  const { engine, sockets, told } = project;
   await project.open(1);
+  const [socket] = sockets;
+  socket.open();
   singTake(engine, false);
+  await vi.waitFor(() => {
+    expect(socket.sent).toHaveLength(1);
+  });
+  socket.receive({ type: 'recording.started', sessionId: 'take', octave: 0 });
   await told('recordingStreamFinished');
 
   const change = { octave: 1 };
@@ -269,7 +278,6 @@ it('goes on while the host keeps back the answer to a change of a take', async (
   });
   engine.unmount();
   await told('unmounted');
-
   requests.at(-1)?.answer();
   expect(await told('takeChanged')).toMatchObject({ changeId: 1 });
 });
@@ -307,11 +315,7 @@ it('closes a socket that still connects when its project is left', async () => {
 
 it('is silent about the pieces that it read again when the project was left', async () => {
   const errors = vi.spyOn(console, 'error');
-  const requests = serveHost(
-    (asked, earlier) =>
-      asked.what === 'pieces' &&
-      earlier.some((other) => other.what === 'pieces'),
-  );
+  const requests = serveHost(hangsWhenAskedAgain);
   const project = createProject();
   await project.open(1);
   project.sockets[0].open();
@@ -378,11 +382,7 @@ it('inserts a try of a loop whose project was left', async () => {
 });
 
 it('leaves a project whose pieces hang after a try was inserted', async () => {
-  const requests = serveHost(
-    (asked, earlier) =>
-      asked.what === 'pieces' &&
-      earlier.some((other) => other.what === 'pieces'),
-  );
+  const requests = serveHost(hangsWhenAskedAgain);
   const project = createProject();
   await project.open(1);
   const tryId = await singTry(project);

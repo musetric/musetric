@@ -1321,7 +1321,7 @@ mod tests {
         let runs = storage.database.recording_runs(recording).unwrap();
         storage
             .writer
-            .replace_recording_pieces(recording, (&pieces, &runs), true)
+            .replace_recording_pieces(recording, (&pieces, &runs))
             .unwrap();
         let snapshot = storage.measure.take(&storage.database, nonce).unwrap();
         assert_eq!(snapshot.header.sample_rate, 48_000);

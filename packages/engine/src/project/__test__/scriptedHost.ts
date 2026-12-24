@@ -164,6 +164,7 @@ export const createScriptedHost = (
       type: 'recording.resumed',
       sessionId,
       recordingId: recording.id,
+      octave: 0,
       runs: open.runs.map((run, index) => ({
         startFrame: run.startFrame,
         frameCount: run.samples.length,

@@ -4,6 +4,11 @@ import {
   getRecordingPieces,
 } from '../audioRequest/audioRequest.worker.js';
 import { blobTakeKey, heldTakeKey } from '../player/takeKey.cross.js';
+import {
+  changePiece,
+  changeTake,
+  type TakeChange,
+} from './takeChange.cross.js';
 import { readCrossed } from './takeCrossing.worker.js';
 import {
   type HeldTake,
@@ -112,7 +117,7 @@ const pagedSource = (
   };
 };
 
-export const storedSources = (place: StoredPlace): TakeSource[] =>
+const storedSources = (place: StoredPlace): TakeSource[] =>
   place.pieces.map((piece) =>
     pagedSource(
       {
@@ -169,7 +174,7 @@ const runSources = (
     ),
   );
 
-export const heldSources = (take: HeldTake, place: StoredPlace): TakeSource[] =>
+const heldSources = (take: HeldTake, place: StoredPlace): TakeSource[] =>
   runSources(take, place.sampleRate, async (runIndex, from, to, signal) =>
     readCrossed(
       take,
@@ -183,13 +188,34 @@ export const heldSources = (take: HeldTake, place: StoredPlace): TakeSource[] =>
     ),
   );
 
+export const sungSources = (take: HeldTake, sampleRate: number): TakeSource[] =>
+  runSources(take, sampleRate, async (runIndex, from, to) =>
+    Promise.resolve(take.read(runIndex, from, to)),
+  );
+
+export const finishedSources = (
+  place: StoredPlace,
+  held: HeldTake | undefined,
+  changeOf: (takeId: string) => TakeChange,
+): TakeSource[] => {
+  const pieces = place.pieces.map((piece) =>
+    changePiece(piece, changeOf(piece.takeId)),
+  );
+  const changed = { ...place, pieces };
+  const take = held && changeTake(held, changeOf(held.takeId));
+  return [
+    ...storedSources(changed),
+    ...(take ? heldSources(take, changed) : []),
+  ];
+};
+
 type LivePlace = Pick<RecordingPlace, 'sampleRate'> & {
   frameCount: number;
 };
 
 export const liveSources = (take: HeldTake, place: LivePlace): TakeSource[] => {
   const last = take.runs.length - 1;
-  return runSources(
+  return sungSources(
     {
       ...take,
       runs: take.runs.map((run, index) =>
@@ -205,7 +231,5 @@ export const liveSources = (take: HeldTake, place: LivePlace): TakeSource[] => {
       ),
     },
     place.sampleRate,
-    async (runIndex, from, to) =>
-      Promise.resolve(take.read(runIndex, from, to)),
   );
 };

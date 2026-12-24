@@ -72,6 +72,7 @@ export type LoopTries = {
   receive: (takeId: string, chunk: LiveTakeChunk) => void;
   endDraft: (end: LoopTryDraftEnd) => void;
   settle: (keep: boolean) => SettledLoopTry | undefined;
+  held: (tryId: string) => HeldTake | undefined;
   select: (tryId: string | undefined) => void;
   change: (tryId: string, change: TakeChange) => TakeChangeOutcome | undefined;
   remove: (tryId: string) => void;
@@ -83,7 +84,11 @@ export type LoopTries = {
 export type CreateLoopTriesOptions = {
   audio: Pick<
     ProjectAudio,
-    'patchLiveTake' | 'holdTake' | 'hideTake' | 'reloadRecording'
+    | 'patchLiveTake'
+    | 'showLiveTake'
+    | 'holdTake'
+    | 'hideTake'
+    | 'reloadRecording'
   >;
   wave: {
     draw: (wave: TryWave) => void;
@@ -191,6 +196,10 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
         frameCount: draft.frameCount,
       };
     },
+    held: (tryId) => {
+      const draft = kept.get(tryId);
+      return draft && heldTry(draft);
+    },
     select: (tryId) => {
       if (tryId === liveTryId) {
         return;
@@ -202,12 +211,20 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
       }
     },
     change: (tryId, change) => {
-      const draft = kept.get(tryId);
+      const sung = pending?.takeId === tryId ? pending : undefined;
+      const draft = sung ?? kept.get(tryId);
       if (!draft) {
         return undefined;
       }
       const before = valuesUnder(draft, change);
       const changed = changeTake(draft, change);
+      if (sung) {
+        pending = changed;
+        if (changed.frameCount > 0) {
+          audio.showLiveTake(heldTry(changed));
+        }
+        return { status: 'changed', before };
+      }
       kept.set(tryId, changed);
       if (tryId === liveTryId) {
         show(changed);
