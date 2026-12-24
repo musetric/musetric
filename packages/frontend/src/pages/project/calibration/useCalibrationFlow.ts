@@ -1,6 +1,8 @@
 import { type CalibrationErrorCode } from '@musetric/engine';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
@@ -22,9 +24,9 @@ const getFailure = (
     : 'failed';
 
 export type CalibrationPhase =
-  'ask' | 'measuring' | 'done' | CalibrationFailure;
+  'ask' | 'measuring' | 'done' | 'byHand' | CalibrationFailure;
 
-type Result = 'none' | 'done' | 'failed';
+type Result = 'none' | 'done' | 'failed' | 'byHand';
 
 const getPhase = (
   calibrating: boolean,
@@ -34,8 +36,8 @@ const getPhase = (
   if (calibrating) {
     return 'measuring';
   }
-  if (result === 'done') {
-    return 'done';
+  if (result === 'done' || result === 'byHand') {
+    return result;
   }
   if (result === 'failed') {
     return getFailure(error);
@@ -47,6 +49,7 @@ export type CalibrationFlow = {
   phase: CalibrationPhase;
   primary: CalibrationAction;
   secondary: CalibrationAction;
+  toggleByHand: () => void;
 };
 
 export const useCalibrationFlow = (
@@ -55,6 +58,7 @@ export const useCalibrationFlow = (
 ): CalibrationFlow => {
   const { t } = useTranslation();
   const { projectId } = routes.project.useAssertMatch();
+  const subtitleQuery = useQuery(endpoints.subtitle.get(projectId));
   const calibrating = useEngineStore((state) => state.calibrating);
   const error = useEngineStore((state) => state.calibrationError);
   const [result, setResult] = useState<Result>('none');
@@ -88,21 +92,30 @@ export const useCalibrationFlow = (
   const finish = () => {
     onClose();
     if (take) {
-      startTake(take, projectId);
+      startTake(take, { projectId, subtitle: subtitleQuery.data ?? [] });
     }
   };
-  const skip = () => {
-    engine.calibration.skip();
+  const finishByHand = () => {
+    if (take && engine.store.get().latencySource === 'estimated') {
+      engine.calibration.skip();
+    }
     finish();
+  };
+  const toggleByHand = () => {
+    setResult(result === 'byHand' ? 'none' : 'byHand');
   };
 
   const retry = {
     label: t('pages.project.calibration.tryAgain'),
     onClick: measure,
   };
-  const leave = take
-    ? { label: t('pages.project.calibration.skip'), onClick: skip }
-    : { label: t('pages.project.calibration.notNow'), onClick: onClose };
+  const byHand = {
+    label: t('pages.project.calibration.byHand.open'),
+    onClick: toggleByHand,
+  };
+  const finishLabel = take
+    ? t('pages.project.calibration.start')
+    : t('pages.project.calibration.done');
   const actions: Record<
     CalibrationPhase,
     Pick<CalibrationFlow, 'primary' | 'secondary'>
@@ -112,27 +125,32 @@ export const useCalibrationFlow = (
         label: t('pages.project.calibration.calibrate'),
         onClick: measure,
       },
-      secondary: leave,
+      secondary: byHand,
     },
     measuring: {
       primary: { label: t('pages.project.calibration.listening.button') },
-      secondary: { label: leave.label },
+      secondary: { label: byHand.label },
     },
     done: {
-      primary: take
-        ? { label: t('pages.project.calibration.start'), onClick: finish }
-        : { label: t('pages.project.calibration.done'), onClick: onClose },
+      primary: { label: finishLabel, onClick: finish },
       secondary: {
         label: t('pages.project.calibration.again'),
         onClick: measure,
       },
     },
-    noisy: { primary: retry, secondary: leave },
-    quiet: { primary: retry, secondary: leave },
-    unsteady: { primary: retry, secondary: leave },
-    silent: { primary: retry, secondary: leave },
-    failed: { primary: retry, secondary: leave },
+    byHand: {
+      primary: { label: finishLabel, onClick: finishByHand },
+      secondary: {
+        label: t('pages.project.calibration.byHand.automatic'),
+        onClick: toggleByHand,
+      },
+    },
+    noisy: { primary: retry, secondary: byHand },
+    quiet: { primary: retry, secondary: byHand },
+    unsteady: { primary: retry, secondary: byHand },
+    silent: { primary: retry, secondary: byHand },
+    failed: { primary: retry, secondary: byHand },
   };
 
-  return { phase, ...actions[phase] };
+  return { phase, ...actions[phase], toggleByHand };
 };

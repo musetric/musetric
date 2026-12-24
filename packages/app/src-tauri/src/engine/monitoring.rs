@@ -13,7 +13,7 @@ use crate::blocking::blocking;
 const MOST_DELAY_MS: f64 = 30.0;
 const FRAMES_PER_MS: f64 = 48.0;
 
-#[derive(Serialize)]
+#[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) enum Output {
     Speaker,

@@ -25,6 +25,8 @@ use macos as system;
 #[cfg(target_os = "windows")]
 use windows as system;
 
+#[cfg(target_os = "ios")]
+use super::monitoring::Output;
 use crate::blocking::blocking;
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -65,6 +67,9 @@ struct Port {
     #[cfg(any(target_os = "windows", target_vendor = "apple"))]
     #[serde(skip_serializing_if = "Option::is_none")]
     source_kind: Option<SourceKind>,
+    #[cfg(target_os = "ios")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_kind: Option<Output>,
 }
 
 #[derive(Serialize)]

@@ -1,5 +1,4 @@
 import { Typography } from '@mui/material';
-import { mostVoicePercent } from '@musetric/engine';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
@@ -20,8 +19,6 @@ export const MonitorSlider: FC = () => {
       }
       label={label}
       percent={Math.round(percent)}
-      mostPercent={mostVoicePercent}
-      warnsAboveMiddle
       onChange={(next) => {
         engine.monitoring.setPercent(next);
       }}

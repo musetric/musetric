@@ -11,7 +11,7 @@ import {
   useTracksCursorTime,
 } from './useTracksCursorTime.js';
 
-const nameColumnWidth = 116;
+const volumeColumnWidth = 150;
 
 const rowsSx = {
   display: 'grid',
@@ -25,7 +25,7 @@ export const ProjectTracksVisualization: FC = () => {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const lanesRef = useRef<HTMLDivElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
-  useSeekDrag(lanesRef, 'tracksVisualization', false);
+  useSeekDrag({ elementRef: lanesRef, origin: 'tracksVisualization' });
   useTracksCursorTime(lanesRef, timeRef);
   useEffect(() => {
     const surface = surfaceRef.current;
@@ -37,7 +37,7 @@ export const ProjectTracksVisualization: FC = () => {
       ref={surfaceRef}
       sx={{
         display: 'grid',
-        gridTemplateColumns: `minmax(0, 1fr) ${nameColumnWidth}px`,
+        gridTemplateColumns: `minmax(0, 1fr) ${volumeColumnWidth}px`,
         columnGap: 1,
         height: '100%',
         overflow: 'hidden',

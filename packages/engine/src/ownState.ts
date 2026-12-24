@@ -8,7 +8,7 @@ import {
   type PlayerMotion,
   readTransport,
 } from '@musetric/transport';
-import { defaultHeadphones } from './monitoring/headphones.js';
+import { fullVoicePercent } from './monitoring/headphones.js';
 import {
   defaultFrequencyRanges,
   type EngineRangeRepeat,
@@ -50,6 +50,8 @@ export const initialEngineState: EngineStoreState = {
   spectrogramView: 'notes',
   expandedSpectrumLane: 'none',
   frequencyRanges: defaultFrequencyRanges,
+  chosenFrequencyRanges: {},
+  asideSemitones: 0,
   duration: 0,
   session: 'idle',
   motion: 'stopped',
@@ -80,6 +82,7 @@ export const initialEngineState: EngineStoreState = {
   calibrationClicks: [],
   calibrationClickIndex: -1,
   calibrationLevel: 0,
+  calibrationHeard: [],
   calibrationSkippedPairKeys: [],
   microphoneAccess: { status: 'unasked' },
   microphoneAccessBoxOpen: false,
@@ -92,8 +95,7 @@ export const initialEngineState: EngineStoreState = {
     refused: false,
   },
   monitoring: { status: 'off' },
-  monitorBoostDb: defaultHeadphones.boostDb,
-  monitorPercent: defaultHeadphones.percent,
+  monitorPercent: fullVoicePercent,
   monitorReverb: 0,
   sourceGainDb: 0,
   leadSpectrogramGainDb: defaultSpectrogramConfig.lanes.lead.gainDb,

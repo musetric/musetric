@@ -1,7 +1,9 @@
 import BluetoothIcon from '@mui/icons-material/Bluetooth';
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import HeadphonesIcon from '@mui/icons-material/Headphones';
 import SpeakerIcon from '@mui/icons-material/Speaker';
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
+import { Button } from '@mui/material';
 import { type AudioOutputSourceKind } from '@musetric/audio/recording';
 import { type FC, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,11 +12,17 @@ import { type CalibrationPrompt } from '../store.js';
 import { CalibrationFigure } from './CalibrationFigure.js';
 import { CalibrationFrame } from './CalibrationFrame.js';
 import { CalibrationGauge } from './CalibrationGauge.js';
+import { CalibrationHandWaves } from './CalibrationHandWaves.js';
+import { CalibrationLegend } from './CalibrationLegend.js';
 import { CalibrationVolume } from './CalibrationVolume.js';
-import { TimingDetails } from './TimingDetails.js';
-import { useCalibrationFlow } from './useCalibrationFlow.js';
+import { CalibrationWaves } from './CalibrationWaves.js';
+import {
+  type CalibrationPhase,
+  useCalibrationFlow,
+} from './useCalibrationFlow.js';
 import { useCalibrationMessage } from './useCalibrationMessage.js';
 import { useCalibrationSetup } from './useCalibrationSetup.js';
+import { useNumberByHand } from './useNumberByHand.js';
 
 const outputIcons: Record<AudioOutputSourceKind, ReactNode> = {
   bluetooth: <BluetoothIcon fontSize='small' />,
@@ -31,12 +39,28 @@ export type CalibrationContentProps = {
 export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   const { prompt, onClose } = props;
   const { t } = useTranslation();
-  const { phase, primary, secondary } = useCalibrationFlow(prompt, onClose);
+  const flow = useCalibrationFlow(prompt, onClose);
+  const { phase, primary, secondary, toggleByHand } = flow;
   const { kind, place, spot, texts, outputLabel } = useCalibrationSetup();
   const message = useCalibrationMessage(phase, texts, place === 'headphones');
   const { source, seconds } = useTimingStatus();
   const set = source !== 'estimated';
   const measuring = phase === 'measuring';
+  const byHand = phase === 'byHand';
+  const number = useNumberByHand(message);
+
+  const figures: Partial<Record<CalibrationPhase, ReactNode>> = {
+    done: <CalibrationWaves />,
+    byHand: <CalibrationHandWaves />,
+  };
+  const hold = (
+    <CalibrationFigure
+      spot={spot}
+      place={place}
+      animated={!measuring}
+      label={texts.figure}
+    />
+  );
 
   return (
     <CalibrationFrame
@@ -44,27 +68,39 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
       device={{
         icon: outputIcons[kind],
         name: outputLabel,
-        state: set
-          ? t('pages.project.calibration.chip.set', { seconds })
-          : t('pages.project.calibration.chip.needed'),
+        state:
+          set || byHand
+            ? t('pages.project.calibration.chip.set', { seconds })
+            : t('pages.project.calibration.chip.needed'),
         set,
       }}
-      details={<TimingDetails disabled={measuring} />}
-      figure={
-        <CalibrationGauge
-          phase={phase}
-          figure={
-            <CalibrationFigure
-              spot={spot}
-              place={place}
-              animated={!measuring && phase !== 'done'}
-              label={texts.figure}
+      details={
+        <Button
+          aria-expanded={byHand}
+          disabled={measuring}
+          onClick={toggleByHand}
+          endIcon={
+            <ExpandMoreRoundedIcon
+              sx={{ transform: byHand ? 'rotate(180deg)' : undefined }}
             />
           }
-        />
+          sx={{ ml: 'auto', color: 'text.secondary' }}
+        >
+          {t('pages.project.audioSettings.timing.details')}
+        </Button>
       }
-      row={<CalibrationVolume phase={phase} />}
+      figure={
+        <CalibrationGauge phase={phase} figure={figures[phase] ?? hold} />
+      }
+      row={
+        phase === 'done' || byHand ? (
+          <CalibrationLegend />
+        ) : (
+          <CalibrationVolume phase={phase} />
+        )
+      }
       message={message}
+      number={byHand ? number : undefined}
       primary={primary}
       secondary={secondary}
       closeDisabled={measuring}

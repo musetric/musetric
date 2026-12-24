@@ -921,8 +921,8 @@ Then it follows the voice every 20 ms:
 - A thread of monitoring that panics still mutes the voice, gives its monitor back,
   so its input closes, and tells `request.lost`.
 - `set_level` takes a level from 0 to 4096 (+72 dB) and refuses any other, since the
-  level is the take's gain, up to +45 dB, raised by the headphones' boost, up to
-  +18 dB, and by the mix's knob, up to twice,
+  level is the take's gain, up to +45 dB, raised by 9 dB and by the volume in the
+  mix, up to 1.5 times,
   `set_reverb` the level of the reverb, from 0 to 1, and `close` takes the monitor
   back and closes its input. An output that rests stays open while monitoring runs,
   except while the voice waits muted by its route and `request.current`, the kind of

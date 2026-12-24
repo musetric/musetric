@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../../api/index.js';
 import { formatDuration } from '../../../../common/formatDuration.js';
 import { doneCount, stepOrder } from '../../../processing/queue.js';
-import { stepTitles } from '../../../processing/stepTitles.js';
+import { failedTitle, stepTitles } from '../../../processing/stepTitles.js';
 import { formatKeyCompact } from '../../../project/key/keyFormat.js';
 
 const getActiveStep = (
@@ -14,7 +14,6 @@ const getActiveStep = (
 ): api.project.ProcessingStepName | undefined => {
   const { steps } = projectInfo.processing;
   return (
-    stepOrder.find((name) => steps[name].status === 'failed') ??
     stepOrder.find((name) => steps[name].status === 'processing') ??
     stepOrder.find((name) => steps[name].status === 'pending')
   );
@@ -38,6 +37,15 @@ export const ProjectCardMeta: FC<ProjectCardMetaProps> = (props) => {
   });
 
   if (!done) {
+    const failure = failedTitle(t, projectInfo);
+    if (failure !== undefined) {
+      return (
+        <Typography variant='caption' color='error' noWrap>
+          {failure}
+        </Typography>
+      );
+    }
+
     const stepName = getActiveStep(projectInfo);
     const count = {
       done: doneCount(projectInfo),
