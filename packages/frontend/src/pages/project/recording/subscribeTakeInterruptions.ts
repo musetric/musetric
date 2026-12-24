@@ -5,7 +5,7 @@ import { getCalibrationDevice } from '../calibration/calibrationTexts.js';
 import { useProjectStore } from '../store.js';
 
 export const subscribeTakeInterruptions = (): (() => void) => {
-  const { setTakeEndedInBackground } = useProjectStore.getState();
+  const { setTakeEndedInBackground, setMovedTake } = useProjectStore.getState();
   const stopWhenHidden = () => {
     if (
       document.hidden &&
@@ -22,6 +22,7 @@ export const subscribeTakeInterruptions = (): (() => void) => {
     (started) => {
       if (started) {
         setTakeEndedInBackground(false);
+        setMovedTake(undefined);
       }
     },
   );

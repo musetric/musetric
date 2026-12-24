@@ -12,7 +12,7 @@ import { canStartPlayback } from '../buttons/playback.js';
 import { getLoopTryPlan } from '../loop/loopTryPlan.js';
 import { type CalibrationPrompt, useProjectStore } from '../store.js';
 
-export type TakeKind = Exclude<CalibrationPrompt, 'settings'>;
+export type TakeKind = Exclude<CalibrationPrompt, 'settings' | 'take'>;
 
 export type TakeSong = {
   projectId: number;

@@ -38,6 +38,7 @@ pub(crate) struct TakeManifest {
     pub(crate) octave: i64,
     pub(crate) gain_db: f64,
     pub(crate) correction_db: f64,
+    pub(crate) moved_frames: i64,
     pub(crate) song_reaches_microphone: bool,
     pub(crate) runs: Vec<ManifestRun>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -78,6 +79,7 @@ impl TakeManifest {
             octave: self.octave,
             gain_db: self.gain_db,
             correction_db: self.correction_db,
+            moved_frames: self.moved_frames,
             song_reaches_microphone: self.song_reaches_microphone,
         }
     }
@@ -188,6 +190,27 @@ pub(crate) async fn holds_take(storage: &Storage, project_id: i64, take_id: &str
     false
 }
 
+pub(crate) async fn change_manifest(
+    area: &Path,
+    take_id: &str,
+    change: TakeChange,
+) -> Result<Option<TakeChanged>, BoxedError> {
+    let Ok(Some(mut manifest)) = read_manifest(area).await else {
+        return Ok(None);
+    };
+    if manifest.take_id != take_id {
+        return Ok(None);
+    }
+    let before = manifest.take();
+    let after = change.of(before.clone());
+    manifest.octave = after.octave;
+    manifest.gain_db = after.gain_db;
+    manifest.correction_db = after.correction_db;
+    manifest.moved_frames = after.moved_frames;
+    write_manifest(area, &manifest).await?;
+    Ok(Some(TakeChanged { before, after }))
+}
+
 pub(crate) async fn change_left_take(
     storage: &Storage,
     owner: (i64, i64),
@@ -195,19 +218,9 @@ pub(crate) async fn change_left_take(
     change: TakeChange,
 ) -> Result<Option<TakeChanged>, BoxedError> {
     for area in left_areas_of(storage, owner).await {
-        let Ok(Some(mut manifest)) = read_manifest(&area).await else {
-            continue;
-        };
-        if manifest.take_id != take_id {
-            continue;
+        if let Some(changed) = change_manifest(&area, take_id, change).await? {
+            return Ok(Some(changed));
         }
-        let before = manifest.take();
-        let after = change.of(before.clone());
-        manifest.octave = after.octave;
-        manifest.gain_db = after.gain_db;
-        manifest.correction_db = after.correction_db;
-        write_manifest(&area, &manifest).await?;
-        return Ok(Some(TakeChanged { before, after }));
     }
     Ok(None)
 }
@@ -339,7 +352,7 @@ async fn recover_take(
             piece: RecordingPiece {
                 take: manifest.take(),
                 blob_id: run.blob_id.clone(),
-                song_start_frame: run.start_frame + run.shift,
+                song_start_frame: run.start_frame + run.shift + manifest.moved_frames,
                 frame_count,
             },
             blob,

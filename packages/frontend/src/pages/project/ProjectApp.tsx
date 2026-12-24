@@ -7,6 +7,7 @@ import { MicrophoneAccessDialog } from './audioSettings/MicrophoneAccessDialog.j
 import { TempoPicker } from './buttons/TempoPicker.js';
 import { TransposePicker } from './buttons/TransposePicker.js';
 import { CalibrationDialog } from './calibration/CalibrationDialog.js';
+import { askBeforeUnload } from './loop/askBeforeUnload.js';
 import { guardTries } from './loop/guardTries.js';
 import { subscribeLoopBack } from './loop/subscribeLoopBack.js';
 import { MediaSessionSync } from './mediaSession/MediaSessionSync.js';
@@ -39,6 +40,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
   useEffect(() => subscribeTakeInterruptions(), []);
   useEffect(() => subscribeLoopBack(), []);
   useEffect(() => guardTries(), []);
+  useEffect(() => askBeforeUnload(), []);
 
   useEffect(() => {
     engine.player.setSourceGainDb(project.audioAnalysis?.sourceGainDb ?? 0);
@@ -58,7 +60,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
         <ProjectContent />
         <PlaybackPanel />
       </Stack>
-      <ProjectNotices />
+      <ProjectNotices project={project} />
       <RhythmMetronomeSync projectId={project.id} />
       <MediaSessionSync title={project.name} coverUrl={project.previewUrl} />
       <ProjectShortcuts projectId={project.id} />

@@ -108,6 +108,7 @@ export type TakeHost = {
   seek: (startFrame: number) => void;
   stop: (tap?: RecordingTap) => Promise<void>;
   finish: () => Promise<void>;
+  changeOctave: (takeId: string, octave: number) => Promise<void>;
   serve: (count?: number) => void;
   answer: (count?: number) => Promise<void>;
   settle: () => Promise<void>;
@@ -297,6 +298,11 @@ export const createTakeHost = async (): Promise<TakeHost> => {
         takeId: current.takeId,
         sequence: 0,
       });
+      await flushPorts();
+    },
+    changeOctave: async (takeId, octave) => {
+      const change = { octave };
+      engine.methods.changeTake({ changeId: 1, projectId, takeId, change });
       await flushPorts();
     },
     serve,

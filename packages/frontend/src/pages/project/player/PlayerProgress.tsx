@@ -5,6 +5,7 @@ import {
   getTrackProgress,
   isLoopFixed,
 } from '@musetric/engine';
+import { keepNearbyTouches } from '@musetric/interaction';
 import { type FC, useLayoutEffect, useRef } from 'react';
 import { formatDuration } from '../../../common/formatDuration.js';
 import { engine } from '../../../engine/engine.js';
@@ -98,6 +99,7 @@ const SongProgress: FC<SongProgressProps> = (props) => {
 
   return (
     <Stack
+      ref={keepNearbyTouches}
       direction='row'
       sx={{ alignItems: 'center', gap: 2, height: rowHeight }}
     >
@@ -159,7 +161,7 @@ export const PlayerProgress: FC = () => {
   return looping ? (
     <Stack direction='row' sx={{ height: rowHeight, gap: 2 }}>
       {(!fixed || singleRow) && (
-        <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
+        <Box ref={keepNearbyTouches} sx={{ flex: '1 1 0', minWidth: 0 }}>
           <LoopSongLine />
           <LoopLane />
         </Box>

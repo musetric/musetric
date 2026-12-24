@@ -31,6 +31,10 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
   take was sung over another, its first and last 256 frames hold the neighbor
   as loud as it was that day, so `correctionDb` keeps how much of `gainDb` came
   later.
+- The octave of a take can change while it is sung. `RunningTake` of
+  `src/realtime/running.rs` holds it from the moment the take is asked for,
+  also while the take waits in line, and `take.json` has it before the page is
+  answered.
 - A run of a take sung on a phone's own speaker into its own microphone is
   also kept whole, as a `RecordingRun` row beside the pieces: the run as it
   was sung and, in a stereo file of the same frames, the song the speaker

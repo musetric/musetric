@@ -193,6 +193,7 @@ export namespace realtime {
         type: 'recording.resumed';
         sessionId: string;
         recordingId: number;
+        octave: number;
         runs: { startFrame: number; frameCount: number; shift: number }[];
       }
     | {

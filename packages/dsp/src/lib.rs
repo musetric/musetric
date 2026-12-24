@@ -9,6 +9,7 @@ pub mod feedback;
 pub mod flac;
 pub mod flac_pages;
 pub mod gap;
+mod holes;
 pub mod join;
 pub mod limiter;
 pub mod loudness;

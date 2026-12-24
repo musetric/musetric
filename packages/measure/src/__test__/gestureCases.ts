@@ -300,6 +300,14 @@ const keyCases: GestureCase[] = [
 ];
 
 const fingerCases: GestureCase[] = [
+  {
+    name: 'A finger that drags from the foot of the progress bar',
+    gesture: on(
+      'bar',
+      drag('touch', { x: 0.4, y: 0.9 }, { to: { x: 0.6, y: 0.9 } }),
+    ),
+    checks: [holds, movesBySong(0.2, lockPx), goesOn],
+  },
   createEdgeUnderLineCase(
     'touch',
     "A finger that rests on the loop's start under the cursor line, then drags it",

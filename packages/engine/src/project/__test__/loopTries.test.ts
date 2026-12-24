@@ -26,6 +26,9 @@ const createStage = () => {
       patchLiveTake: (_chunk, take) => {
         live.push(take);
       },
+      showLiveTake: (take) => {
+        live.push(take);
+      },
       holdTake: (take) => {
         held.push(take);
       },
@@ -97,6 +100,28 @@ describe('a try of a loop that the host sings into its own memory', () => {
       before: { gainDb: 0 },
     });
     expect(held.at(-1)).toMatchObject({ ...start, gainDb: 3 });
+  });
+
+  it('changes its octave while it is sung, and keeps it after', () => {
+    const { tries, sing, live, held } = createStage();
+    tries.openDraft(start);
+    sing('first', 0, [0.25]);
+
+    expect(tries.change('first', { octave: 1 })).toEqual({
+      status: 'changed',
+      before: { octave: -1 },
+    });
+    expect(live.at(-1)).toMatchObject({ ...start, octave: 1 });
+    sing('first', 1, [0.5]);
+    expect(live.at(-1)).toMatchObject({ ...start, octave: 1 });
+    tries.endDraft({ takeId: 'first', cut: false });
+    tries.settle(true);
+    expect(held.at(-1)).toMatchObject({ ...start, octave: 1 });
+    expect(live.map((take) => readAll(take).samples)).toEqual([
+      [0.25],
+      [0.25],
+      [0.25, 0.5],
+    ]);
   });
 
   it('is kept when the host cut it, and not when the person did', () => {

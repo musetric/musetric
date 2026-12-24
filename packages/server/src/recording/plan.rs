@@ -178,6 +178,7 @@ mod tests {
             octave: 0,
             gain_db: 0.0,
             correction_db: 0.0,
+            moved_frames: 0,
             song_reaches_microphone: false,
         }
     }
