@@ -85,7 +85,11 @@ export type LoopTries = {
 export type CreateLoopTriesOptions = {
   audio: Pick<
     ProjectAudio,
-    'patchLiveTake' | 'holdTake' | 'hideTake' | 'reloadRecording'
+    | 'patchLiveTake'
+    | 'showLiveTake'
+    | 'holdTake'
+    | 'hideTake'
+    | 'reloadRecording'
   >;
   loudness: LiveLoudness;
   wave: {
@@ -212,12 +216,20 @@ export const createLoopTries = (options: CreateLoopTriesOptions): LoopTries => {
       }
     },
     change: (tryId, change) => {
-      const draft = kept.get(tryId);
+      const sung = pending?.takeId === tryId ? pending : undefined;
+      const draft = sung ?? kept.get(tryId);
       if (!draft) {
         return undefined;
       }
       const before = valuesUnder(draft, change);
       const changed = changeTake(draft, change);
+      if (sung) {
+        pending = changed;
+        if (changed.frameCount > 0) {
+          audio.showLiveTake(heldTry(changed));
+        }
+        return { status: 'changed', before };
+      }
       kept.set(tryId, changed);
       if (tryId === liveTryId) {
         show(changed);
