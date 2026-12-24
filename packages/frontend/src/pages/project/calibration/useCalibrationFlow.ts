@@ -69,9 +69,6 @@ export const useCalibrationFlow = (
   );
   const phase = getPhase(calibrating, result, error);
   const take = prompt === 'settings' || prompt === 'take' ? undefined : prompt;
-  const sung = useSungTake(projectId, onClose);
-  const shownTake = prompt === 'take' && phase === 'done' ? sung : undefined;
-
   const shownRef = useRef(false);
   const isShown = () => shownRef.current;
   useEffect(() => {
@@ -80,6 +77,13 @@ export const useCalibrationFlow = (
       shownRef.current = false;
     };
   }, []);
+
+  const sung = useSungTake(projectId, () => {
+    if (isShown()) {
+      onClose();
+    }
+  });
+  const shownTake = prompt === 'take' && phase === 'done' ? sung : undefined;
 
   const measure = () => {
     setResult('asked');
@@ -155,11 +159,11 @@ export const useCalibrationFlow = (
         ? {
             primary: {
               label: t('pages.project.calibration.take.move'),
-              onClick: shownTake.move,
+              onClick: shownTake.moving ? undefined : shownTake.move,
             },
             secondary: {
               label: t('pages.project.calibration.take.leave'),
-              onClick: finish,
+              onClick: shownTake.moving ? undefined : finish,
             },
           }
         : {

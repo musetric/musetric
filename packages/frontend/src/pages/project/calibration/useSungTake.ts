@@ -2,25 +2,28 @@ import { getSungTakeLaterSeconds, getSungTakeMove } from '@musetric/engine';
 import { useState } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { useProjectStore } from '../store.js';
+import { moveTake } from './moveTake.js';
 
 export type SungTakeState = 'later' | 'earlier' | 'same' | 'stuck';
 
+type AskedMove = 'moving' | 'stuck';
+
 const getSungTakeState = (
   laterSeconds: number,
-  failed: boolean,
+  asked: AskedMove | undefined,
 ): SungTakeState => {
   if (laterSeconds === 0) {
     return 'same';
   }
-  if (failed) {
-    return 'stuck';
+  if (asked === 'stuck') {
+    return asked;
   }
   return laterSeconds > 0 ? 'later' : 'earlier';
 };
 
 export type SungTakeFlow = {
   state: SungTakeState;
+  moving: boolean;
   move: () => void;
 };
 
@@ -34,8 +37,7 @@ export const useSungTake = (
     getSungTakeLaterSeconds(state, sampleRate),
   );
   const toFrames = useEngineStore(getSungTakeMove);
-  const setMovedTake = useProjectStore((state) => state.setMovedTake);
-  const [failed, setFailed] = useState(false);
+  const [asked, setAsked] = useState<AskedMove>();
 
   if (
     takeId === undefined ||
@@ -45,24 +47,20 @@ export const useSungTake = (
     return undefined;
   }
 
-  const moveTake = async () => {
-    setFailed(false);
-    const outcome = await engine.project.changeTake(projectId, takeId, {
-      movedFrames: toFrames,
-    });
-    if (outcome.status !== 'changed') {
-      setFailed(true);
-      return;
-    }
-    const { movedFrames = 0 } = outcome.before;
-    setMovedTake({ projectId, takeId, laterSeconds, movedFrames });
-    onMoved();
-  };
-
   return {
-    state: getSungTakeState(laterSeconds, failed),
+    state: getSungTakeState(laterSeconds, asked),
+    moving: asked === 'moving',
     move: () => {
-      void moveTake();
+      setAsked('moving');
+      void moveTake({ projectId, takeId, laterSeconds, toFrames }).then(
+        (moved) => {
+          if (moved) {
+            onMoved();
+          } else {
+            setAsked('stuck');
+          }
+        },
+      );
     },
   };
 };
