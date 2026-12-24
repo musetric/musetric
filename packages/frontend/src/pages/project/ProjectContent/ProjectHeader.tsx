@@ -13,7 +13,13 @@ export const ProjectHeader: FC = () => {
   return (
     <Stack
       direction='row'
-      sx={{ gridArea: 'header', alignItems: 'center', gap: 1, minWidth: 0 }}
+      sx={{
+        gridArea: 'header',
+        alignSelf: 'start',
+        alignItems: 'center',
+        gap: 1,
+        minWidth: 0,
+      }}
     >
       <ProjectHomeButton />
       <Typography
