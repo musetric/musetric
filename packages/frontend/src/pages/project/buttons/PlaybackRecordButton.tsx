@@ -9,7 +9,9 @@ import {
 import {
   getActiveRecording,
   getCalibrationNeeded,
-  isRecording,
+  isTakeArming,
+  isTakeRunning,
+  isTakeWriting,
 } from '@musetric/engine';
 import { useQuery } from '@tanstack/react-query';
 import { type FC } from 'react';
@@ -20,18 +22,19 @@ import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { canPressRecord, pressRecord } from '../calibration/takeActions.js';
 import { useProjectStore } from '../store.js';
 import { HoldRing } from './HoldRing.js';
+import { useLasting } from './useLasting.js';
 import { useLongPress } from './useLongPress.js';
+
+const ringAfterMs = 600;
 
 export const PlaybackRecordButton: FC = () => {
   const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
   const subtitleQuery = useQuery(endpoints.subtitle.get(projectId));
-  const recording = useEngineStore(isRecording);
+  const arming = useEngineStore(isTakeArming);
+  const running = useEngineStore(isTakeRunning);
+  const writing = useEngineStore(isTakeWriting);
   const looping = useEngineStore((state) => state.range !== undefined);
-  const phase = useEngineStore((state) => state.loopTryPhase);
-  const preparing = useEngineStore(
-    (state) => state.microphonePreparing && state.transport.recording,
-  );
   const waiting = useProjectStore((state) => state.takeWaiting);
   const calibrationNeeded = useEngineStore(getCalibrationNeeded);
   const recordingName = useEngineStore(
@@ -46,25 +49,27 @@ export const PlaybackRecordButton: FC = () => {
     setAudioSettingsOpen(true);
   });
 
-  const pressed = waiting || (looping ? phase !== undefined : recording);
+  const waits = waiting || arming;
+  const ringShown = useLasting(waits, ringAfterMs);
+  const pressed = waits || running;
   const getTitle = () => {
-    if (preparing) {
-      return t('pages.project.player.controls.preparingMicrophone');
-    }
-    if (looping) {
-      return pressed
-        ? t('pages.project.loop.cancelTry')
-        : t('pages.project.loop.recordTry');
-    }
     if (waiting) {
       return t('pages.project.player.controls.waitingToRecord');
     }
-    return pressed
+    if (arming) {
+      return t('pages.project.player.controls.preparingMicrophone');
+    }
+    if (looping) {
+      return running
+        ? t('pages.project.loop.cancelTry')
+        : t('pages.project.loop.recordTry');
+    }
+    return running
       ? t('pages.project.player.controls.stopRecording')
       : t('pages.project.player.controls.record', { name: recordingName });
   };
   const title = getTitle();
-  const writing = recording && phase !== 'armed';
+  const counting = running && !writing;
   const calibrationHint =
     calibrationNeeded && !pressed
       ? t('pages.project.calibration.recordHint')
@@ -119,7 +124,7 @@ export const PlaybackRecordButton: FC = () => {
           }}
         >
           <HoldRing holding={longPress.holding} />
-          {(preparing || waiting) && (
+          {ringShown && (
             <CircularProgress
               size={40}
               thickness={3}
@@ -127,7 +132,7 @@ export const PlaybackRecordButton: FC = () => {
               sx={{ position: 'absolute' }}
             />
           )}
-          {phase === 'armed' ? (
+          {counting ? (
             <Box
               sx={{
                 width: 36,

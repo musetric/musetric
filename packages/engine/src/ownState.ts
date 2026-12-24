@@ -3,11 +3,7 @@ import {
   type SpectrogramColors,
   toStillCourse,
 } from '@musetric/spectrogram';
-import {
-  type EngineSession,
-  type EngineTake,
-  readTransport,
-} from '@musetric/transport';
+import { type EngineSession, readTransport } from '@musetric/transport';
 import { defaultMonitorReverb } from './monitoring/reverb.js';
 import { defaultNotesSpan, defaultSpectrumSpan } from './pitchAxis/spans.js';
 import { type RecordingPiece } from './places/phrases.es.js';
@@ -16,7 +12,6 @@ import { type EngineRangeRepeat, type EngineState } from './state.js';
 export type EngineOwnState = {
   colors: SpectrogramColors;
   session: EngineSession;
-  take: EngineTake;
   correctedOutputLatencyFrameCount?: number;
   outputProcessed: boolean;
   correctedOutputProcessed?: boolean;
