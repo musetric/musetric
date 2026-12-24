@@ -90,8 +90,6 @@ const readFrameAt = (frames: readonly GestureFrame[], at: number) => {
   );
 };
 
-export type GlideShape = { path: number[]; length: number };
-
 export const glideStartMs = 150;
 const glideStartStepMs = 10;
 
@@ -103,6 +101,8 @@ const readGlideStart = (run: GestureRun, releasedAt: number) => {
   ).filter((place) => place !== undefined);
   return places.length === 0 ? undefined : getMean(places);
 };
+
+export type GlideShape = { path: number[]; length: number };
 
 const readGlide = (
   run: GestureRun,

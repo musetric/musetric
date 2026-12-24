@@ -119,13 +119,14 @@ export const glidesAsUnpressed: GestureCheck = (result, reference) => {
     return 'no glide without a press to compare';
   }
   const steps = Math.min(glide.path.length, unpressed.path.length) - 1;
-  const off = glide.path
+  const isOff = glide.path
     .slice(0, Math.max(0, steps))
-    .findIndex(
+    .map(
       (moved, index) =>
         Math.abs(moved - unpressed.path[index]) >
         glidePathShare * unpressed.length,
     );
+  const off = isOff.findIndex((value, index) => value && isOff[index + 1]);
   if (off >= 0) {
     const share = (glide.path[off] - unpressed.path[off]) / unpressed.length;
     return `${(off + 1) * glideStepMs} ms after the release the view was ${round(share * 100)} % of the glide off its way without a press`;

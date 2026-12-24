@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { getMean } from '../dsp/stats.js';
 import { type GestureRun } from '../gestureRun.js';
 import { analyzeGesture, glideStartMs } from './gesture.js';
+import { glidesAsUnpressed } from './gestureChecks.js';
 
 const releasedAt = 1000;
 const glideFrames = 48_000;
@@ -61,3 +62,24 @@ it.each([
     expect(Math.abs(path / getUnpressedPath(500) - 1)).toBeLessThan(0.01);
   },
 );
+
+it.each([
+  ['passes a glide with one late frame', [0, 0, 0.2, 0, 0], undefined],
+  [
+    'fails a glide that goes on beside its way',
+    [0, 0, 0.2, 0.2, 0.2],
+    '300 ms after the release the view was',
+  ],
+])('%s', (_name, off, expected) => {
+  const result = analyzeGesture(createFlick(8, 0));
+  const { glide } = result;
+  if (!glide) {
+    throw new Error('The flick did not glide');
+  }
+  const path = glide.path.map((moved, index) => moved + (off[index] ?? 0));
+  const difference = glidesAsUnpressed(
+    { ...result, glide: { ...glide, path } },
+    { framesPerPixel: 1, glide },
+  );
+  expect(difference?.slice(0, expected?.length)).toBe(expected);
+});
