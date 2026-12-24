@@ -51,7 +51,7 @@ export const PlaceMark: FC = () => {
   const place = useProjectStore(
     (state) => state.openedPlace ?? state.loopedPlace,
   );
-  const voice = useEngineStore((state) => state.solo?.track);
+  const voice = useEngineStore((state) => state.solo?.tracks.at(0));
   const areaRef = useRef<HTMLDivElement>(null);
   const firstRef = useRef<HTMLDivElement>(null);
   const secondRef = useRef<HTMLDivElement>(null);

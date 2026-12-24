@@ -16,6 +16,7 @@ import {
   type PlayerMotion,
 } from '@musetric/transport';
 import { type RecordingLatencyCalibrationClickVerdict } from './calibration/protocol.cross.js';
+import { type SungTake } from './calibration/sungTake.js';
 import { type MonitorReverb } from './monitoring/reverb.js';
 import { type MonitoringState } from './monitoring/voiceState.js';
 import { type PitchGlide } from './pitchAxis/axis.cross.js';
@@ -118,7 +119,7 @@ export type EngineTrackKey = StemType | 'recording';
 
 export type EngineSolo = {
   range: EngineRange;
-  track: EngineTrackKey;
+  tracks: readonly EngineTrackKey[];
 };
 
 export type EngineState = {
@@ -146,6 +147,7 @@ export type EngineState = {
   frozen: boolean;
   takeRefusal?: TakeRefusal | 'stopped' | 'unstarted';
   takeLostSeconds: number;
+  sungTake?: SungTake;
   recordings: api.recording.Item[];
   places?: Place[];
   transposeSemitones: number;

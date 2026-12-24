@@ -14,6 +14,8 @@ import { CalibrationFrame } from './CalibrationFrame.js';
 import { CalibrationGauge } from './CalibrationGauge.js';
 import { CalibrationHandWaves } from './CalibrationHandWaves.js';
 import { CalibrationLegend } from './CalibrationLegend.js';
+import { CalibrationListen } from './CalibrationListen.js';
+import { CalibrationTakeWaves } from './CalibrationTakeWaves.js';
 import { CalibrationVolume } from './CalibrationVolume.js';
 import { CalibrationWaves } from './CalibrationWaves.js';
 import {
@@ -22,6 +24,7 @@ import {
 } from './useCalibrationFlow.js';
 import { useCalibrationMessage } from './useCalibrationMessage.js';
 import { useCalibrationSetup } from './useCalibrationSetup.js';
+import { useLastTake } from './useLastTake.js';
 import { useNumberByHand } from './useNumberByHand.js';
 
 const outputIcons: Record<AudioOutputSourceKind, ReactNode> = {
@@ -49,11 +52,32 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   const measuring = phase === 'measuring';
   const byHand = phase === 'byHand';
   const number = useNumberByHand(message);
+  const lastTake = useLastTake(byHand);
 
   const figures: Partial<Record<CalibrationPhase, ReactNode>> = {
     done: <CalibrationWaves />,
-    byHand: <CalibrationHandWaves />,
+    byHand: lastTake ? (
+      <CalibrationTakeWaves
+        {...lastTake}
+        onDrag={(laterSeconds) => {
+          const earlier = lastTake.laterSeconds - laterSeconds;
+          number.onChange(
+            number.value + (earlier * 1000) / lastTake.tempoRatio,
+          );
+        }}
+      />
+    ) : (
+      <CalibrationHandWaves />
+    ),
   };
+  const row = lastTake ? (
+    <CalibrationListen {...lastTake} />
+  ) : (
+    <CalibrationLegend
+      gray={t('pages.project.calibration.waves.played')}
+      blue={t('pages.project.calibration.waves.heard')}
+    />
+  );
   const hold = (
     <CalibrationFigure
       spot={spot}
@@ -94,15 +118,29 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
         <CalibrationGauge phase={phase} figure={figures[phase] ?? hold} />
       }
       row={
-        phase === 'done' || byHand ? (
-          <CalibrationLegend />
-        ) : (
-          <CalibrationVolume phase={phase} />
-        )
+        phase === 'done' || byHand ? row : <CalibrationVolume phase={phase} />
       }
       message={message}
-      number={byHand ? number : undefined}
-      primary={primary}
+      number={
+        byHand
+          ? {
+              ...number,
+              ...(lastTake && {
+                note: t('pages.project.calibration.lastTake.drag'),
+              }),
+            }
+          : undefined
+      }
+      primary={
+        lastTake
+          ? {
+              label: primary.label,
+              onClick: () => {
+                void lastTake.stop().then(primary.onClick);
+              },
+            }
+          : primary
+      }
       secondary={secondary}
       closeDisabled={closeDisabled}
       onClose={onClose}
