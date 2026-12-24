@@ -7,4 +7,6 @@ pub mod decode;
 #[cfg(feature = "web-stretch")]
 pub mod stretch;
 #[cfg(feature = "web-capture")]
+pub mod take_shift;
+#[cfg(feature = "web-capture")]
 pub mod voice_level;
