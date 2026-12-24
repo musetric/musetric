@@ -54,6 +54,7 @@ impl TakeFormat {
             octave: self.octave,
             gain_db: self.gain_db,
             correction_db: 0.0,
+            moved_frames: 0,
             song_reaches_microphone: self.song_reaches_microphone,
         }
     }
@@ -888,6 +889,7 @@ mod measure_snapshot_tests {
                 octave: 0,
                 gain_db: 0.0,
                 correction_db: 0.0,
+                moved_frames: 0,
                 song_reaches_microphone: true,
             },
             sources: vec![SourceRange {
@@ -969,6 +971,7 @@ mod tests {
                 octave: 0,
                 gain_db: 0.0,
                 correction_db: 0.0,
+                moved_frames: 0,
                 song_reaches_microphone: false,
             },
             blob_id: blob_id.to_owned(),

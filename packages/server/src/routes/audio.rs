@@ -226,6 +226,7 @@ async fn send_recording_pieces(
                 "octave": piece.take.octave,
                 "gainDb": piece.take.gain_db,
                 "correctionDb": piece.take.correction_db,
+                "movedFrames": piece.take.moved_frames,
                 "songReachesMicrophone": piece.take.song_reaches_microphone,
             })
         })

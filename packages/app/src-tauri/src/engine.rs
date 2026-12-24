@@ -295,6 +295,7 @@ struct TakeMessage {
     frame_count: i64,
     page_starts: Vec<i64>,
     song_start_frame: f64,
+    moved_frames: f64,
     tempo: f64,
     transpose: i32,
     octave: i32,
@@ -312,6 +313,7 @@ impl TakeMessage {
             sound,
             piece: Piece {
                 song_start: self.song_start_frame,
+                moved: self.moved_frames,
                 tempo: self.tempo,
                 transpose: self.transpose,
                 octave: self.octave,
