@@ -3,6 +3,7 @@ import { type FC, type RefObject, useEffect, useRef } from 'react';
 import { subscribePlayheadDrag } from './subscribePlayheadDrag.js';
 import {
   alignPixel,
+  hideOutside,
   subscribeVisualizationRender,
 } from './visualizationRender.js';
 import { getVisualizationView } from './visualizationView.js';
@@ -42,6 +43,7 @@ export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
       );
 
       element.style.transform = `translateX(${cursorX}px)`;
+      hideOutside(element, cursorX, parentWidth);
     };
 
     const resize = () => {

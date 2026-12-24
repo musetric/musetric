@@ -5,6 +5,14 @@ import { useSettingsStore } from '../settings/store.js';
 export const alignPixel = (value: number, pixelRatio: number): number =>
   Math.round(value * pixelRatio) / pixelRatio;
 
+export const hideOutside = (
+  element: HTMLElement,
+  x: number,
+  width: number,
+): void => {
+  element.style.visibility = x >= 0 && x <= width ? 'inherit' : 'hidden';
+};
+
 type EngineKey = keyof ReturnType<typeof engine.store.get>;
 type SettingsKey = keyof ReturnType<typeof useSettingsStore.getState>;
 
