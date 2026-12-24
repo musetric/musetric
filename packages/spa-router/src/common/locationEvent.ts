@@ -3,17 +3,18 @@ import { create } from 'zustand';
 import { readHistoryDepth } from './historyEntry.js';
 import { isHeldByGuard } from './leaveGuard.js';
 
-const useLocationStore = create(() => ({}));
+type LocationState = {
+  shownDepth: number;
+};
 
-let shownDepth = 0;
+const useLocationStore = create<LocationState>(() => ({ shownDepth: 0 }));
 
 export const onChangeLocation = () => {
-  shownDepth = readHistoryDepth();
-  useLocationStore.setState({});
+  useLocationStore.setState({ shownDepth: readHistoryDepth() });
 };
 
 const onPopState = () => {
-  const step = readHistoryDepth() - shownDepth;
+  const step = readHistoryDepth() - useLocationStore.getState().shownDepth;
   const leave = () => {
     window.history.go(step);
   };
@@ -32,7 +33,7 @@ export const useMemoLocation = <T>(callback: () => T) => {
 
 export const useSyncHistoryLocation = () => {
   useEffect(() => {
-    shownDepth = readHistoryDepth();
+    onChangeLocation();
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);

@@ -1,15 +1,21 @@
+import { createStore } from 'zustand/vanilla';
+
 export type LeaveGuard = (leave: () => void) => boolean;
 
-let guard: LeaveGuard | undefined;
+type LeaveGuardState = {
+  guard?: LeaveGuard;
+};
 
-export const guardLeaving = (next: LeaveGuard): (() => void) => {
-  guard = next;
+const leaveGuardStore = createStore<LeaveGuardState>(() => ({}));
+
+export const guardLeaving = (guard: LeaveGuard): (() => void) => {
+  leaveGuardStore.setState({ guard });
   return () => {
-    if (guard === next) {
-      guard = undefined;
+    if (leaveGuardStore.getState().guard === guard) {
+      leaveGuardStore.setState({ guard: undefined });
     }
   };
 };
 
 export const isHeldByGuard = (leave: () => void): boolean =>
-  guard?.(leave) ?? false;
+  leaveGuardStore.getState().guard?.(leave) ?? false;
