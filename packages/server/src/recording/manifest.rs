@@ -188,6 +188,26 @@ pub(crate) async fn holds_take(storage: &Storage, project_id: i64, take_id: &str
     false
 }
 
+pub(crate) async fn change_manifest(
+    area: &Path,
+    take_id: &str,
+    change: TakeChange,
+) -> Result<Option<TakeChanged>, BoxedError> {
+    let Ok(Some(mut manifest)) = read_manifest(area).await else {
+        return Ok(None);
+    };
+    if manifest.take_id != take_id {
+        return Ok(None);
+    }
+    let before = manifest.take();
+    let after = change.of(before.clone());
+    manifest.octave = after.octave;
+    manifest.gain_db = after.gain_db;
+    manifest.correction_db = after.correction_db;
+    write_manifest(area, &manifest).await?;
+    Ok(Some(TakeChanged { before, after }))
+}
+
 pub(crate) async fn change_left_take(
     storage: &Storage,
     owner: (i64, i64),
@@ -195,19 +215,9 @@ pub(crate) async fn change_left_take(
     change: TakeChange,
 ) -> Result<Option<TakeChanged>, BoxedError> {
     for area in left_areas_of(storage, owner).await {
-        let Ok(Some(mut manifest)) = read_manifest(&area).await else {
-            continue;
-        };
-        if manifest.take_id != take_id {
-            continue;
+        if let Some(changed) = change_manifest(&area, take_id, change).await? {
+            return Ok(Some(changed));
         }
-        let before = manifest.take();
-        let after = change.of(before.clone());
-        manifest.octave = after.octave;
-        manifest.gain_db = after.gain_db;
-        manifest.correction_db = after.correction_db;
-        write_manifest(&area, &manifest).await?;
-        return Ok(Some(TakeChanged { before, after }));
     }
     Ok(None)
 }

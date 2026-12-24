@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use musetric_db::{BoxedError, RecordingAudio, RecordingPiece, RecordingTake, blob_path};
+use musetric_db::{BoxedError, RecordingAudio, RecordingPiece, blob_path};
 use musetric_dsp::{gap::Gap, mix::decibels_to_gain, peaks::WAVE_PEAK_COUNT, render::CHANNELS};
 use tokio::{
     fs::{File, OpenOptions},
@@ -14,7 +14,7 @@ use tokio::{
 
 use crate::{
     blobs::{StagedBlob, stage_blob},
-    realtime::TakeTap,
+    realtime::{TakeTap, running::RunningTake},
     recording::{
         FinishedTake, HEAD_FRAMES, Layer, ManifestPlayed, ManifestRun, RunTap, TakeArea,
         TakeFormat, TakeManifest, TakeRun, commit_take, ensure_recording, find_shift,
@@ -179,10 +179,9 @@ pub(crate) enum TakeSource {
 }
 
 pub(crate) struct Session {
-    take: RecordingTake,
+    running: Arc<RunningTake>,
+    format: TakeFormat,
     source: TakeSource,
-    project_id: i64,
-    recording_id: i64,
     song_frame_count: i64,
     sample_rate: i64,
     area: TakeArea,
@@ -199,10 +198,11 @@ pub(crate) struct Session {
 impl Session {
     pub(crate) async fn create(
         storage: &Arc<Storage>,
-        (project_id, recording_id): (i64, i64),
-        (take_id, format): (String, TakeFormat),
+        running: Arc<RunningTake>,
         source: TakeSource,
     ) -> Result<Self, BoxedError> {
+        let (project_id, recording_id) = running.owner();
+        let format = running.start().format;
         let found =
             read_database(storage, move |database| database.project_name(project_id)).await?;
         if found.is_none() {
@@ -218,10 +218,9 @@ impl Session {
             }
         };
         Ok(Self {
-            take: format.take(take_id),
+            running,
+            format,
             source,
-            project_id,
-            recording_id,
             song_frame_count: recording.frame_count,
             sample_rate: recording.sample_rate,
             area,
@@ -242,7 +241,7 @@ impl Session {
         reason = "frame positions stay far below 2^53"
     )]
     fn recorded_limit(&self, start_frame: i64) -> i64 {
-        ((self.song_frame_count - start_frame) as f64 / self.take.tempo).ceil() as i64
+        ((self.song_frame_count - start_frame) as f64 / self.format.tempo).ceil() as i64
     }
 
     async fn open_run(&self, start_frame: i64) -> Result<Run, BoxedError> {
@@ -252,7 +251,7 @@ impl Session {
             .write_all(&create_header(0, u32::try_from(self.sample_rate)?))
             .await?;
         let previous = self.runs.last();
-        let goes_on = previous.is_some_and(|run| run.goes_on_into(start_frame, self.take.tempo));
+        let goes_on = previous.is_some_and(|run| run.goes_on_into(start_frame, self.format.tempo));
         let lands = !goes_on && self.source == TakeSource::Microphone;
         Ok(Run {
             start_frame,
@@ -303,7 +302,7 @@ impl Session {
         let available =
             usize::try_from((self.recorded_limit(run_start) - run_offset).max(0)).unwrap_or(0);
         let frame_length = (samples.len() / CHANNELS).min(available);
-        if frame_length == 0 || !self.take.song_reaches_microphone {
+        if frame_length == 0 || !self.format.song_reaches_microphone {
             return;
         }
         let continues = self
@@ -313,7 +312,7 @@ impl Session {
         if !continues {
             let opened = self.open_played(run_start).await;
             self.played.push(opened);
-            self.list().await;
+            let _ = self.list().await;
         }
         let Some(run) = self.played.last_mut() else {
             return;
@@ -321,7 +320,7 @@ impl Session {
         let kept = &samples[..frame_length * CHANNELS];
         if run.write(run_offset, kept).await.is_err() {
             run.audio = None;
-            self.list().await;
+            let _ = self.list().await;
         }
     }
 
@@ -342,10 +341,12 @@ impl Session {
         }
     }
 
-    async fn list(&self) {
-        if let Some(manifest) = self.manifest() {
-            let _ = write_manifest(self.area.path(), &manifest).await;
+    async fn list(&self) -> Result<(), BoxedError> {
+        if self.source == TakeSource::LoopTry {
+            return Ok(());
         }
+        let area = self.area.path();
+        self.running.keep(area, || self.manifest()).await
     }
 
     fn take_back(&mut self, continued: Option<RunEnd>) {
@@ -362,10 +363,7 @@ impl Session {
             run.bridge(offset, samples[0]).await?;
             run.write(offset, samples).await?;
         }
-        if let Some(manifest) = self.manifest() {
-            write_manifest(self.area.path(), &manifest).await?;
-        }
-        Ok(())
+        self.list().await
     }
 
     #[expect(
@@ -373,7 +371,8 @@ impl Session {
         reason = "frame positions stay far below 2^53"
     )]
     async fn layers_under(&self, index: usize) -> Vec<Layer> {
-        let below = read_sounding(&self.storage, self.project_id, self.recording_id).await;
+        let (project_id, recording_id) = self.running.owner();
+        let below = read_sounding(&self.storage, project_id, recording_id).await;
         let pieces = below.ok().flatten().map(|sounding| sounding.pieces);
         let mut layers: Vec<Layer> = pieces
             .iter()
@@ -384,7 +383,7 @@ impl Session {
             path: run.blob.path().to_owned(),
             song_start_frame: (run.start_frame + run.shift) as f64,
             frame_count: run.end.frame_count,
-            tempo: self.take.tempo,
+            tempo: self.format.tempo,
         }));
         layers
     }
@@ -408,7 +407,7 @@ impl Session {
             return Ok(());
         }
         let start_frame = landing.start_frame;
-        let place = (start_frame as f64, self.take.tempo);
+        let place = (start_frame as f64, self.format.tempo);
         let head = kept[..filled].to_vec();
         let layers = self.layers_under(index).await;
         let shift = find_shift(&head, place, &layers)
@@ -426,10 +425,7 @@ impl Session {
             start_frame,
             shift,
         });
-        if let Some(manifest) = self.manifest() {
-            write_manifest(self.area.path(), &manifest).await?;
-        }
-        Ok(())
+        self.list().await
     }
 
     pub(crate) fn take_moved(&mut self) -> Vec<MovedRun> {
@@ -453,10 +449,7 @@ impl Session {
             blob_id: run.blob.blob_id().to_owned(),
             offset: i64::from(tap.offset),
         });
-        if let Some(manifest) = self.manifest() {
-            write_manifest(self.area.path(), &manifest).await?;
-        }
-        Ok(())
+        self.list().await
     }
 
     pub(crate) fn held_runs(&self) -> Vec<HeldRun> {
@@ -470,14 +463,11 @@ impl Session {
             .collect()
     }
 
-    fn manifest(&self) -> Option<TakeManifest> {
-        if self.source == TakeSource::LoopTry {
-            return None;
-        }
-        let take = &self.take;
-        Some(TakeManifest {
-            take_id: take.id.clone(),
-            recording_id: self.recording_id,
+    fn manifest(&self) -> TakeManifest {
+        let take = self.running.take();
+        TakeManifest {
+            take_id: take.id,
+            recording_id: self.running.recording_id(),
             sample_rate: self.sample_rate,
             tempo: take.tempo,
             transpose: take.transpose,
@@ -497,7 +487,7 @@ impl Session {
                 .collect(),
             played: self.played.iter().map(Played::listed).collect(),
             tap: self.tap.clone(),
-        })
+        }
     }
 
     #[expect(
@@ -514,12 +504,12 @@ impl Session {
             return Ok(None);
         }
         let run = self.runs.len();
-        let gain = decibels_to_gain(self.take.gain_db);
+        let gain = decibels_to_gain(self.format.gain_db);
         let step = frames_per_peak(self.song_frame_count);
         let mut touched: Option<(usize, usize)> = None;
         for (index, sample) in samples.iter().enumerate() {
             let recorded = (i64::from(offset) + i64::try_from(index)?) as f64;
-            let song = f64::from(start_frame) + recorded * self.take.tempo;
+            let song = f64::from(start_frame) + recorded * self.format.tempo;
             let peak = peak_index(song, step);
             if peak >= WAVE_PEAK_COUNT {
                 break;
@@ -571,9 +561,10 @@ impl Session {
 
     pub(crate) async fn finish(mut self, storage: &Arc<Storage>) -> Result<bool, BoxedError> {
         let _ = self.settle_landing(true).await;
-        let manifest = self.manifest();
-        let is_kept = manifest.is_some();
-        let owner = (self.project_id, self.recording_id);
+        self.running.close().await;
+        let is_kept = self.source == TakeSource::Microphone;
+        let manifest = is_kept.then(|| self.manifest());
+        let owner = self.running.owner();
         let in_turn = if self.runs.is_empty() {
             Ok(())
         } else {
@@ -597,6 +588,7 @@ impl Session {
         storage: &Arc<Storage>,
         manifest: Option<TakeManifest>,
     ) -> Result<bool, BoxedError> {
+        let take = self.running.take();
         let mut runs = Vec::with_capacity(self.runs.len());
         let mut songs: Vec<Option<Played>> = std::mem::take(&mut self.played)
             .into_iter()
@@ -629,7 +621,7 @@ impl Session {
             runs.push(TakeRun {
                 played,
                 piece: RecordingPiece {
-                    take: self.take.clone(),
+                    take: take.clone(),
                     blob_id: run.blob.blob_id().to_owned(),
                     song_start_frame: run.start_frame + run.shift,
                     frame_count: run.end.frame_count,
@@ -645,13 +637,13 @@ impl Session {
         if let Some(recorded) = &manifest {
             write_manifest(area, recorded).await?;
         }
-        let take = FinishedTake {
+        let finished = FinishedTake {
             area,
             runs,
             tap: self.tap.take(),
             manifest,
         };
-        commit_take(storage, self.recording_id, take).await
+        commit_take(storage, self.running.recording_id(), finished).await
     }
 }
 

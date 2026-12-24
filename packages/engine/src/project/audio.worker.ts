@@ -59,6 +59,7 @@ export type ProjectAudio = {
   }>;
   setActiveRecording: (recordingId: number | undefined) => void;
   patchLiveTake: (chunk: LiveTakeChunk, take: HeldTake) => void;
+  showLiveTake: (take: HeldTake) => void;
   holdTake: (take: HeldTake) => void;
   hideTake: (takeId: string) => void;
   changeTake: (
@@ -113,7 +114,7 @@ export const createProjectAudio = (
   };
 
   const spectrogramTakes = (audio: MountedAudio): SpectrogramTakes => {
-    const liveRuns = live ? liveSources(live, audio) : [];
+    const liveRuns = live ? liveSources(withChange(live), audio) : [];
     const laid = sources(audio);
     spectrogramSources = [...laid, ...liveRuns];
     const listed = listSpectrogramTakes({ laid, live, liveRuns });
@@ -125,6 +126,11 @@ export const createProjectAudio = (
     if (mounted) {
       spectrogramPort.methods.setTakes(spectrogramTakes(mounted));
     }
+  };
+
+  const showLiveTake = (take: HeldTake) => {
+    live = take;
+    showSpectrogramTakes();
   };
 
   const showTakes = () => {
@@ -333,11 +339,11 @@ export const createProjectAudio = (
         live.runs.length !== take.runs.length ||
         live.runs.some((run, index) => run.shift !== take.runs[index].shift)
       ) {
-        live = take;
-        showSpectrogramTakes();
+        showLiveTake(take);
       }
       livePreview.place(chunk.offset, chunk.samples.slice());
     },
+    showLiveTake,
     holdTake: (take) => {
       held = take;
       if (live?.takeId === take.takeId) {
@@ -357,9 +363,8 @@ export const createProjectAudio = (
     },
     changeTake: (takeId, change) => {
       const take =
-        held?.takeId === takeId
-          ? held
-          : mounted?.pieces.find((piece) => piece.takeId === takeId);
+        [held, live].find((item) => item?.takeId === takeId) ??
+        mounted?.pieces.find((piece) => piece.takeId === takeId);
       if (!mounted || !take) {
         return undefined;
       }

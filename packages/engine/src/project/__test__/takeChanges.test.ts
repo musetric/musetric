@@ -3,10 +3,12 @@ import { createRequire } from 'node:module';
 import { initSync } from '@musetric/dsp/stretch';
 import axios, { AxiosError, AxiosHeaders } from 'axios';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { recordingStreamChannel } from '../../player/recordingStream.cross.js';
 import { spectrogramDataChannel } from '../../spectrogram/protocol.cross.js';
 import { createProjectAudio } from '../audio.worker.js';
 import { type TakeChange } from '../takeChange.cross.js';
-import { createStoredTakes } from '../takeChange.worker.js';
+import { createStoredTakes, type TakeLinks } from '../takeChange.worker.js';
+import { createTakeDelivery } from '../takeDelivery.worker.js';
 
 const rate = 48000;
 
@@ -67,6 +69,7 @@ const holdRequests = () => {
     data: TakeChange;
     accept: () => void;
     refuse: (status: number) => void;
+    lose: () => void;
   }[] = [];
   vi.spyOn(axios, 'request').mockImplementation(async (config) => {
     const data: TakeChange = JSON.parse(JSON.stringify(config.data));
@@ -80,6 +83,9 @@ const holdRequests = () => {
       refuse: (status) => {
         answer.reject(refusal(status));
       },
+      lose: () => {
+        answer.reject(new AxiosError('lost'));
+      },
     });
     return answer.promise;
   });
@@ -91,13 +97,15 @@ const holdRequests = () => {
   return { requests, next };
 };
 
-const openTake = async () => {
+type ShownTake = TakeChange & { transpose?: number };
+
+const openTake = async (links?: TakeLinks) => {
   const spectrogram = new MessageChannel();
-  let shown: TakeChange | undefined = undefined;
+  let shown: ShownTake | undefined = undefined;
   spectrogram.port2.onmessage = (
-    event: MessageEvent<{ payload?: { takes?: TakeChange[] } }>,
+    event: MessageEvent<{ payload?: { takes?: ShownTake[] } }>,
   ) => {
-    shown = event.data.payload?.takes?.[0] ?? shown;
+    shown = event.data.payload?.takes?.at(-1) ?? shown;
   };
   const audio = createProjectAudio({
     spectrogramPort: spectrogramDataChannel.outbound(spectrogram.port1),
@@ -113,12 +121,14 @@ const openTake = async () => {
     { projectId: 1, sampleRate: rate },
     new AbortController().signal,
   );
-  const takes = createStoredTakes(audio);
+  const takes = createStoredTakes(audio, (takeId) =>
+    links?.holds(takeId) ? links : undefined,
+  );
   return {
     audio,
-    change: async (change: TakeChange) =>
-      takes.change({ projectId: 1, recordingId: 2, takeId: 'take' }, change),
-    shows: async (values: TakeChange) =>
+    change: async (change: TakeChange, takeId = 'take') =>
+      takes.change({ projectId: 1, recordingId: 2, takeId }, change),
+    shows: async (values: ShownTake) =>
       vi.waitFor(() => {
         expect(shown).toMatchObject(values);
       }),
@@ -201,4 +211,126 @@ it('lays a change over a list that was asked for before the host had it', async 
   host.take = { octave: -1, gainDb: 3 };
   take.audio.reloadRecording();
   await take.shows({ octave: -1, gainDb: 3 });
+});
+
+const openSungTake = async (open: boolean) => {
+  const sent: { type?: string; octave?: number }[] = [];
+  const link = { open };
+  const delivery = createTakeDelivery({
+    realtime: {
+      isOpen: () => link.open,
+      sendJson: (message) => {
+        sent.push(message);
+      },
+      sendBinary: () => undefined,
+    },
+    onRefused: () => undefined,
+    onDelivered: () => undefined,
+    onRestored: () => undefined,
+    onMoved: () => undefined,
+  });
+  const take = await openTake(delivery);
+  const stream = new MessageChannel();
+  const worklet = recordingStreamChannel.inbound(stream.port2);
+  delivery.begin(
+    {
+      takeId: 'sung',
+      recordingId: 2,
+      sampleRate: rate,
+      frameCount: rate,
+      latencyFrameCount: 0,
+      tempo: 1,
+      transpose: 3,
+      octave: 0,
+      gainDb: 0,
+      port: stream.port1,
+    },
+    take.audio.patchLiveTake,
+  );
+  worklet.methods.chunk({
+    sequence: 1,
+    startFrame: 0,
+    offset: 0,
+    samples: new Float32Array(16),
+  });
+  await take.shows({ transpose: 3, octave: 0 });
+  return {
+    ...take,
+    sent,
+    change: async (octave: number) => take.change({ octave }, 'sung'),
+    lose: () => {
+      link.open = false;
+      delivery.disconnect();
+    },
+    connect: () => {
+      link.open = true;
+      delivery.connect();
+    },
+    hostHolds: (octave: number, resumed: boolean) => {
+      const told = { sessionId: 'sung', recordingId: 2, octave };
+      delivery.apply(
+        resumed
+          ? { type: 'recording.resumed', ...told, runs: [] }
+          : {
+              type: 'recording.started',
+              ...told,
+              tempo: 1,
+              transpose: 3,
+              gainDb: 0,
+            },
+      );
+    },
+  };
+};
+
+it('changes the octave of a take that is still sung', async () => {
+  const { next } = holdRequests();
+  const take = await openSungTake(true);
+  take.hostHolds(0, false);
+
+  const lower = take.change(-1);
+  await take.shows({ octave: -1 });
+  (await next(1)).accept();
+  expect(await lower).toEqual({ status: 'changed', before: { octave: 0 } });
+
+  const upper = take.change(1);
+  await take.shows({ octave: 1 });
+  (await next(2)).refuse(500);
+  expect(await upper).toEqual({ status: 'failed' });
+  await take.shows({ octave: -1 });
+});
+
+it('starts a take on the host in the octave it was given without a connection', async () => {
+  const { requests } = holdRequests();
+  const take = await openSungTake(false);
+
+  const lower = take.change(-1);
+  await take.shows({ octave: -1 });
+  take.connect();
+  expect(take.sent).toMatchObject([{ type: 'recording.start', octave: -1 }]);
+  take.hostHolds(-1, false);
+
+  expect(await lower).toEqual({ status: 'changed', before: { octave: 0 } });
+  expect(requests).toEqual([]);
+});
+
+it('tells the host the octave again when the connection was lost meanwhile', async () => {
+  const { next, requests } = holdRequests();
+  const take = await openSungTake(true);
+  take.hostHolds(0, false);
+
+  const lower = take.change(-1);
+  (await next(1)).lose();
+  take.lose();
+  await take.shows({ octave: -1 });
+  take.connect();
+  expect(take.sent.at(-1)).toMatchObject({ type: 'recording.resume' });
+  expect(requests).toHaveLength(1);
+  take.hostHolds(0, true);
+
+  const again = await next(2);
+  expect(again.data).toEqual({ octave: -1 });
+  again.accept();
+  expect(await lower).toEqual({ status: 'changed', before: { octave: 0 } });
+  await take.shows({ octave: -1 });
 });
