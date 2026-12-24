@@ -204,6 +204,7 @@ export type NativeTake = NativeLayout & {
   track: number;
   sound: NativeTakeSound;
   songStartFrame: number;
+  movedFrames: number;
   tempo: number;
   transpose: number;
   octave: number;

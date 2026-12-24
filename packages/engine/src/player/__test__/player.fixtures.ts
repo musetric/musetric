@@ -190,6 +190,7 @@ export const mountTracks = (
     octave: piece.octave,
     gainDb: 0,
     correctionDb: 0,
+    movedFrames: 0,
     take: index,
     frameCount: piece.samples.length,
     pageStarts: [0],

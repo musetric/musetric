@@ -38,6 +38,7 @@ pub(crate) struct TakeManifest {
     pub(crate) octave: i64,
     pub(crate) gain_db: f64,
     pub(crate) correction_db: f64,
+    pub(crate) moved_frames: i64,
     pub(crate) song_reaches_microphone: bool,
     pub(crate) runs: Vec<ManifestRun>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -78,6 +79,7 @@ impl TakeManifest {
             octave: self.octave,
             gain_db: self.gain_db,
             correction_db: self.correction_db,
+            moved_frames: self.moved_frames,
             song_reaches_microphone: self.song_reaches_microphone,
         }
     }
@@ -206,6 +208,7 @@ pub(crate) async fn change_left_take(
         manifest.octave = after.octave;
         manifest.gain_db = after.gain_db;
         manifest.correction_db = after.correction_db;
+        manifest.moved_frames = after.moved_frames;
         write_manifest(&area, &manifest).await?;
         return Ok(Some(TakeChanged { before, after }));
     }
@@ -339,7 +342,7 @@ async fn recover_take(
             piece: RecordingPiece {
                 take: manifest.take(),
                 blob_id: run.blob_id.clone(),
-                song_start_frame: run.start_frame + run.shift,
+                song_start_frame: run.start_frame + run.shift + manifest.moved_frames,
                 frame_count,
             },
             blob,

@@ -104,6 +104,7 @@ export namespace insertTake {
       transpose: z.number(),
       octave: z.number(),
       gainDb: z.number(),
+      movedFrames: z.int(),
       sampleRate: z.number(),
       frameCount: z.number(),
       samples: z.file(),
@@ -124,8 +125,13 @@ export namespace changeTake {
     requestSchema: z.object({
       octave: z.int().min(-1).max(1).optional(),
       gainDb: z.number().min(-24).max(24).optional(),
+      movedFrames: z.int().min(-96_000).max(96_000).optional(),
     }),
-    responseSchema: z.object({ octave: z.number(), gainDb: z.number() }),
+    responseSchema: z.object({
+      octave: z.number(),
+      gainDb: z.number(),
+      movedFrames: z.number(),
+    }),
   });
   export type Params = z.infer<typeof base.paramsSchema>;
   export type Request = z.infer<typeof base.requestSchema>;

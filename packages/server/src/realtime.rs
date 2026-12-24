@@ -626,6 +626,7 @@ pub(crate) struct InsertedTake {
     pub(crate) id: String,
     pub(crate) format: TakeFormat,
     pub(crate) start_frame: u32,
+    pub(crate) moved_frames: i64,
     pub(crate) samples: Vec<f32>,
 }
 
@@ -676,6 +677,7 @@ async fn write_inserted_take(
         TakeSource::LoopTry,
     )
     .await?;
+    session.move_by(take.moved_frames);
     session
         .write_chunk(take.start_frame, 0, &take.samples)
         .await?;
@@ -2011,6 +2013,7 @@ mod tests {
             id: SECOND_TAKE.to_owned(),
             format: note_format(),
             start_frame: 8_000,
+            moved_frames: 0,
             samples: sung.clone(),
         };
 
@@ -2838,7 +2841,7 @@ mod tests {
     }
 
     fn values(octave: i64, gain_db: f64) -> (StatusCode, Option<Value>) {
-        let answer = json!({ "octave": octave, "gainDb": gain_db });
+        let answer = json!({ "octave": octave, "gainDb": gain_db, "movedFrames": 0 });
         (StatusCode::OK, Some(answer))
     }
 
@@ -2852,19 +2855,33 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn changes_a_stored_take_and_nothing_of_its_sound() {
-        let workspace = Workspace::new();
-        workspace.seed(PROJECT);
-        let storage = workspace.create_storage();
-        let state = create_route_state(&workspace, Arc::clone(&storage)).await;
-        let (base, _server) = serve_state(state.clone()).await;
+    fn stored_places(storage: &Storage) -> Vec<(String, i64)> {
+        let mut places: Vec<_> = stored_pieces(storage)
+            .iter()
+            .map(|piece| (piece.take.id.clone(), piece.song_start_frame))
+            .collect();
+        places.sort();
+        places
+    }
+
+    async fn store_two_takes(state: RouteState) -> (TestServer, ClientSocket, ClientSocket) {
+        let (base, server) = serve_state(state).await;
         let (mut owner, mut listener) = start_recording_room_for(&base, SONG_FRAME_COUNT).await;
         sing(&mut owner, 0, &[0.125; 8]).await;
         commit_take(&mut owner, &mut listener, OWNER_TAKE).await;
         restart_take(&mut owner, SECOND_TAKE).await;
         sing(&mut owner, 2, &[0.25; 2]).await;
         commit_take(&mut owner, &mut listener, SECOND_TAKE).await;
+        (server, owner, listener)
+    }
+
+    #[tokio::test]
+    async fn changes_a_stored_take_and_nothing_of_its_sound() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let state = create_route_state(&workspace, Arc::clone(&storage)).await;
+        let (_server, _owner, mut listener) = store_two_takes(state.clone()).await;
         let (sound, wave) = (stored_files(&storage), read_wave(&storage).await);
         let change = json!({ "octave": -1, "gainDb": 6.0 });
 
@@ -2895,6 +2912,34 @@ mod tests {
             ask_change(&state, (1, OWNER_TAKE), &back).await,
             values(0, 0.0)
         );
+        assert_eq!(read_wave(&storage).await, wave);
+        assert_eq!(stored_files(&storage), sound);
+    }
+
+    #[tokio::test]
+    async fn moves_a_stored_take_and_brings_it_back() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let state = create_route_state(&workspace, Arc::clone(&storage)).await;
+        let _room = store_two_takes(state.clone()).await;
+        let (sound, wave) = (stored_files(&storage), read_wave(&storage).await);
+        let before = stored_places(&storage);
+
+        for _ in 0..2 {
+            let moved = ask_change(&state, (1, OWNER_TAKE), &json!({ "movedFrames": -1 })).await;
+            assert_eq!(moved.0, StatusCode::OK);
+        }
+
+        let expected: Vec<_> = before
+            .iter()
+            .map(|(id, start)| (id.clone(), start - i64::from(id == OWNER_TAKE)))
+            .collect();
+        assert_eq!(stored_places(&storage), expected);
+        assert_ne!(read_wave(&storage).await, wave);
+
+        ask_change(&state, (1, OWNER_TAKE), &json!({ "movedFrames": 0 })).await;
+        assert_eq!(stored_places(&storage), before);
         assert_eq!(read_wave(&storage).await, wave);
         assert_eq!(stored_files(&storage), sound);
     }
@@ -2943,6 +2988,7 @@ mod tests {
             json!({ "octave": 2 }),
             json!({ "octave": 0.5 }),
             json!({ "gainDb": 24.5 }),
+            json!({ "movedFrames": 96_001 }),
             json!({ "gainDb": 3.0, "tempo": 0.5 }),
         ] {
             let (status, _) = ask_change(&state, (1, OWNER_TAKE), &change).await;
@@ -2988,6 +3034,7 @@ mod tests {
                 id: SECOND_TAKE.to_owned(),
                 format: song_format(),
                 start_frame: 1,
+                moved_frames: 0,
                 samples: vec![0.5; 2],
             };
             insert_take(&rooms, &storage, (1, 1), inserted)
