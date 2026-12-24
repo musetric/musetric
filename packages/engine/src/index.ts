@@ -5,6 +5,7 @@ export * from './calibration/schedule.js';
 export * from './common/webKit.js';
 export * from './engine.js';
 export * from './monitoring/headphones.js';
+export * from './monitoring/reverb.js';
 export * from './monitoring/voiceState.js';
 export * from './pitchAxis/axis.cross.js';
 export * from './pitchAxis/spans.js';

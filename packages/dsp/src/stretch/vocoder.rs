@@ -4,6 +4,7 @@ use rustfft::num_complex::Complex32;
 
 use crate::stretch::{
     Queued, Refusal,
+    block_clock::{BlockClock, Entry},
     frames::Stft,
     schedule::{Block, Pitch, Schedule, Spectrum, Stage},
 };
@@ -250,7 +251,7 @@ pub(crate) struct Engine {
     random: Random,
     sample_rate: u32,
     stream: Cursor,
-    since_block: usize,
+    clock: BlockClock,
     past: Past,
 }
 
@@ -323,6 +324,7 @@ impl Engine {
         stft.reset(PRODUCT_WEIGHT);
         let bands = stft.bands();
         let rotations = rotations(&stft);
+        let clock = BlockClock::new(stft.interval());
         Self {
             stft,
             channels: settings.channels,
@@ -357,7 +359,7 @@ impl Engine {
             random: Random(RANDOM_SEED),
             sample_rate: settings.sample_rate,
             stream: Cursor::IDLE,
-            since_block: usize::MAX,
+            clock,
             past: Past::Silence,
         }
     }
@@ -367,17 +369,23 @@ impl Engine {
     }
 
     pub(crate) const fn output_latency(&self) -> usize {
-        self.stft.synthesis_latency() + self.stft.interval()
+        self.stft.synthesis_latency() + self.stft.interval() - self.clock.delay()
     }
 
     pub(crate) const fn interval(&self) -> usize {
         self.stft.interval()
     }
 
+    pub(crate) fn input_frames(&self, frames: usize) -> usize {
+        self.clock.input_frames(frames)
+    }
+
+    pub(crate) const fn catches_up(&self) -> bool {
+        self.clock.delay() > 0
+    }
+
     pub(crate) const fn next_block(&self) -> Range<usize> {
-        let interval = self.stft.interval();
-        let waits = interval.saturating_sub(self.since_block);
-        waits + interval..waits + self.stft.block()
+        self.clock.next_block(self.stft.block())
     }
 
     pub(crate) const fn seek_length(&self) -> usize {
@@ -389,7 +397,7 @@ impl Engine {
         self.bins.fill(Band::default());
         self.schedule.clear();
         self.stream = Cursor::IDLE;
-        self.since_block = usize::MAX;
+        self.clock = BlockClock::new(self.stft.interval());
         self.past = Past::Silence;
         self.estimate_weighted = 0.0;
         self.estimate_weight = 0.0;
@@ -427,12 +435,20 @@ impl Engine {
         self.past = Past::Copy;
     }
 
+    pub(crate) fn catch_up(&mut self) {
+        self.stft.sound_after_silence();
+        self.clock = BlockClock::catching_up(self.stft.interval(), self.stft.synthesis_latency());
+    }
+
     pub(crate) fn sound_at_once(&mut self) {
         let mut cursor = self.stream;
         cursor.copied = 0;
-        self.start_block(&SILENCE, &mut cursor, (0, 0));
+        let centred = Entry {
+            delay: self.stft.interval() + self.stft.synthesis_latency(),
+            wait: 0,
+        };
+        self.start_block(&SILENCE, &mut cursor, (0, centred));
         self.stream = cursor;
-        self.since_block = self.stft.interval();
     }
 
     pub(crate) fn work_ahead(&mut self) {
@@ -449,16 +465,17 @@ impl Engine {
     }
 
     pub(crate) fn process_stream(&mut self, input: &Planar<'_>, output: &mut PlanarMut<'_>) {
-        let interval = self.stft.interval();
         let mut cursor = self.stream;
         cursor.copied = 0;
+        let whole = self.clock.input_frames(output.frames);
+        let mut fed = 0;
         for output_index in 0..output.frames {
-            if self.since_block >= interval {
-                self.since_block = 0;
-                let offset = input_position(output_index, input.frames, output.frames);
-                self.start_block(input, &mut cursor, (offset, interval));
+            if self.clock.due() {
+                let entry = self.clock.start_block();
+                let offset = input_position(fed, input.frames, whole);
+                self.start_block(input, &mut cursor, (offset, entry));
             }
-            self.since_block += 1;
+            fed += self.clock.pass_frame();
             for channel in 0..self.channels {
                 output.samples[channel * output.stride + output_index] =
                     self.stft.read_output_sample(channel);
@@ -471,8 +488,7 @@ impl Engine {
     }
 
     pub(crate) fn work(&mut self, queued: Queued) {
-        let played = self.since_block.saturating_sub(queued.frames);
-        let interval = self.stft.interval().saturating_sub(queued.most);
+        let (played, interval) = self.clock.progress(queued);
         while let Some(stage) = self.schedule.due(played, interval) {
             self.run(stage);
         }
@@ -543,6 +559,10 @@ impl Engine {
             channels: input,
             lead: self.stft.analysis_latency(),
         };
+        let at_once = Entry {
+            delay: self.stft.interval(),
+            wait: 0,
+        };
         for output_index in 0..output_length {
             let starts_block = output_index % self.stft.interval() == 0;
             if starts_block && !go_on(output_index) {
@@ -550,7 +570,7 @@ impl Engine {
             }
             if starts_block {
                 let offset = input_position(output_index, input_length, output_length);
-                self.start_block(&ahead, &mut cursor, (offset, 0));
+                self.start_block(&ahead, &mut cursor, (offset, at_once));
                 self.finish_block();
             }
             for (channel, samples) in output.iter_mut().enumerate() {
@@ -565,7 +585,7 @@ impl Engine {
         &mut self,
         input: &impl Frames,
         cursor: &mut Cursor,
-        (offset, lead): (usize, usize),
+        (offset, entry): (usize, Entry),
     ) {
         self.finish_block();
         let interval = self.stft.interval();
@@ -589,7 +609,7 @@ impl Engine {
         };
         cursor.seeking = false;
         self.past = Past::Blocks;
-        self.stft.capture(lead);
+        self.stft.capture(entry);
         self.tuning = Tuning::new(self.sample_rate, self.semitones, self.keep_formants);
         self.steps = self.plan_steps(time_factor);
         self.schedule.plan(Block {

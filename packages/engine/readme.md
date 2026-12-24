@@ -125,7 +125,8 @@ its worker or worklet.
   engines only the one on Windows chooses the output. The frontend asks
   these, never the platform, and reads no object of the browser.
 - **The voice in the headphones**: `engine.monitoring` plays the user's own voice at
-  its volume in the mix, `setPercent`, and sets the level of its reverb. 0 % closes
+  its volume in the mix, `setPercent`, with the kind and percent of its reverb,
+  `setReverb`, which `musetric.monitoring.reverb` keeps. 0 % closes
   the microphone and anything over it opens it; the volume is 0 % at each start, and
   `open` brings back the last one over 0 %, which
   `musetric.monitoring.voicePercent` keeps, 100 % at first
@@ -148,8 +149,8 @@ its worker or worklet.
   new correction, once no take or calibration runs. It plays the voice
   at level zero while a calibration runs. It tells the engine the phone that the
   native input prepares, so the voice of a phone's built-in microphone passes the
-  curve of its model, as its take does. Its reverb starts off, for the singer to
-  turn on. `isMonitoring` tells whether the voice is on: opening, heard or muted.
+  curve of its model, as its take does. Its reverb starts as Room at
+  40 %. `isMonitoring` tells whether the voice is on: opening, heard or muted.
   With the voice off, the state is refused by the output's kind as soon as the devices
   are listed, unless that is wired or USB headphones
   ([#2037](https://github.com/musetric/musetric/issues/2037)). `canHearVoice` says no

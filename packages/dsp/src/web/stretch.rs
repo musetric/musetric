@@ -57,8 +57,10 @@ fn piece_of(
         transpose,
         octave,
         gain_db,
+        correction_db,
+        take,
         frame_count,
-    ]: &[f64; 7],
+    ]: &[f64; 9],
 ) -> Piece {
     Piece {
         song_start: *song_start,
@@ -66,6 +68,8 @@ fn piece_of(
         transpose: to_semitones(*transpose),
         octave: to_semitones(*octave),
         gain_db: *gain_db,
+        correction_db: *correction_db,
+        take: to_count(*take),
         track: to_count(*track),
         frame_count: to_count(*frame_count),
     }
@@ -109,7 +113,7 @@ pub fn set_player_track(
 #[wasm_bindgen(js_name = setPlayerTakes)]
 #[must_use]
 pub fn set_player_recordings(handle: usize, fields: &[f64]) -> bool {
-    let (rows, rest) = fields.as_chunks::<7>();
+    let (rows, rest) = fields.as_chunks::<9>();
     let pieces = rows.iter().map(piece_of).collect();
     rest.is_empty() && with_player(handle, |player| player.renderer().set_takes(pieces).is_ok())
 }

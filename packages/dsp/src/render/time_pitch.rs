@@ -112,8 +112,11 @@ impl Stretcher {
     }
 
     fn prime(&mut self, input_frame: i64, pace: Pace, fill: Fill<'_>) -> Cursor {
-        let head_offset = self.head_offset(pace);
         let at_once = self.start.take() == Some(Start::AtOnce);
+        if at_once {
+            self.stream.catch_up();
+        }
+        let head_offset = self.head_offset(pace);
         let ahead = if at_once {
             js_round(frames_to_f64(self.stream.interval()) * pace.taken)
         } else {
@@ -198,6 +201,10 @@ impl Share {
         self.0 += raw - count;
         whole_to_i64(count)
     }
+
+    fn after(mut self, frames: usize, tempo: f64) -> usize {
+        usize::try_from(self.count(frames, tempo)).unwrap_or(0)
+    }
 }
 
 pub struct TimePitch {
@@ -273,6 +280,13 @@ impl TimePitch {
             .as_ref()
             .filter(|stretcher| goes_on || stretcher.sounds() && !self.bypassed())
             .map(|stretcher| stretcher.stream.output_latency())
+    }
+
+    #[must_use]
+    pub fn catches_up(&self) -> bool {
+        self.stretcher
+            .as_ref()
+            .is_some_and(|stretcher| stretcher.stream.catches_up())
     }
 
     #[must_use]
@@ -409,13 +423,12 @@ impl TimePitch {
             .take()
             .filter(|next| (next - input_frame).abs() <= CONTINUITY_FRAMES);
         let pace = self.pace;
-        let taken = self.taken.count(frames, pace.taken);
         let heard = self.heard.count(frames, pace.heard);
-        let (count, passed) = (
-            usize::try_from(taken).unwrap_or(0),
-            usize::try_from(heard).unwrap_or(0),
-        );
-        self.prepare(frames.max(count));
+        let passed = usize::try_from(heard).unwrap_or(0);
+        let most = self
+            .taken
+            .after(StretchStream::most_input(frames), pace.taken);
+        self.prepare(frames.max(most));
         let going = self.goes_on(input_frame);
         let Some(stretcher) = self.stretcher.as_mut() else {
             return passed;
@@ -429,6 +442,10 @@ impl TimePitch {
             (None, Some(next)) => stretcher.go_on_after_copy(next, input_frame, fill),
             (None, None) => stretcher.prime(input_frame, pace, fill),
         };
+        let taken = self
+            .taken
+            .count(stretcher.stream.input_frames(frames), pace.taken);
+        let count = usize::try_from(taken).unwrap_or(0);
         stretcher.clear_input(count);
         fill(Block {
             samples: &mut stretcher.input,

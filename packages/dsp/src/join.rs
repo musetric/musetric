@@ -190,6 +190,35 @@ pub fn rise(frame: usize) -> f32 {
     1.0 - fade(to_reach(frame), FADE_FRAMES)
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CrossedEdges {
+    pub rose: bool,
+    pub falls: bool,
+}
+
+impl CrossedEdges {
+    #[must_use]
+    pub const fn any(self) -> bool {
+        self.rose || self.falls
+    }
+
+    #[must_use]
+    pub fn own_share(self, frame: i64, length: i64) -> f32 {
+        let reach = length.min(FADE_FRAMES);
+        let rising = if self.rose {
+            1.0 - fade(frame, FADE_FRAMES)
+        } else {
+            1.0
+        };
+        let falling = if self.falls && frame >= length - reach {
+            fade(frame - (length - reach), reach)
+        } else {
+            1.0
+        };
+        rising * falling
+    }
+}
+
 pub fn fall(samples: &mut [f32]) {
     let reach = to_reach(samples.len());
     for (frame, sample) in (0..reach).zip(samples) {
