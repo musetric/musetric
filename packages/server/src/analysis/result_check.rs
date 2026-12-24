@@ -106,6 +106,7 @@ pub(crate) fn check_result(
         Analysis::Rhythm => read(result).and_then(|rhythm| check_rhythm(&rhythm, duration)),
         Analysis::Chords => read(result).and_then(|chords| check_chords(&chords, duration)),
         Analysis::Key => read(result).and_then(|key| check_key(&key)),
+        Analysis::LeadLoudness => Err("the host measures it itself".to_owned()),
         Analysis::Subtitle => read::<Vec<SubtitleSegment>>(result)
             .and_then(|segments| check_subtitles(&segments, duration)),
         Analysis::LeadPitch => read(result).and_then(|pitch| check_lead_pitch(&pitch, duration)),
@@ -118,6 +119,7 @@ const fn name(analysis: Analysis) -> &'static str {
         Analysis::Rhythm => "rhythm",
         Analysis::Chords => "chords",
         Analysis::Key => "key",
+        Analysis::LeadLoudness => "lead loudness",
         Analysis::Subtitle => "transcription",
         Analysis::LeadPitch => "lead pitch",
     }

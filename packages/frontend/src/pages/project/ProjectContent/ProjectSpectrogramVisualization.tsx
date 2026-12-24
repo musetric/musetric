@@ -24,6 +24,7 @@ import { NoteNamesHandle } from '../spectrogram/SpectrogramNoteScale/NoteNamesHa
 import { SpectrumLanes } from '../spectrogram/SpectrumLanes.js';
 import { useSpectrogramGesture } from '../spectrogram/useSpectrogramGesture.js';
 import { UsualRangeButton } from '../spectrogram/UsualRangeButton.js';
+import { VoiceBeyondArrow } from '../spectrogram/VoiceBeyondArrow.js';
 import { useProjectStore } from '../store.js';
 import { keepSystemGesturesOut } from '../systemGestures.js';
 import { pictureLabelHeight } from '../visualization/pictureLabel.js';
@@ -34,6 +35,8 @@ import { TrackLabel } from '../waveform/TrackLabel.js';
 const chordLaneGap = 4;
 
 const noteNamesInset = 16;
+
+const arrowInset = 2 * chordBlockInset + pictureLabelHeight;
 
 const arrowLift = 28;
 
@@ -57,6 +60,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
     ? buttonsBottomOverHandles
     : buttonsBottom;
   const chordsOpen = useProjectStore((state) => state.chordsOpen);
+  const cursorRise = chordsOpen ? chordLaneHeight + chordLaneGap : 0;
   const spectrum = useEngineStore(
     (state) => state.spectrogramView === 'spectrum',
   );
@@ -184,10 +188,12 @@ export const ProjectSpectrogramVisualization: FC = () => {
               )}
             </>
           )}
-          <VisualizationCursor
-            top={chordsOpen ? -(chordLaneHeight + chordLaneGap) : 0}
-            dragAreaRef={cursorAreaRef}
-          />
+          <VisualizationCursor top={-cursorRise} dragAreaRef={cursorAreaRef}>
+            <VoiceBeyondArrow
+              top={arrowInset + cursorRise}
+              bottom={buttonsPlace}
+            />
+          </VisualizationCursor>
           <Box
             sx={{
               position: 'absolute',

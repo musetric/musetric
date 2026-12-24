@@ -31,7 +31,13 @@ export type CalibrationPreviewOptions = {
 
 export type CalibrationPreview = {
   open: () => () => void;
-  getMicrophone: () => EngineMicrophone | undefined;
+  whenOpened: () => Promise<EngineMicrophone | undefined>;
+};
+
+type Visit = {
+  open?: () => Promise<void>;
+  opening?: Promise<void>;
+  closed: Promise<void>;
 };
 
 export const createCalibrationPreview = (
@@ -40,9 +46,33 @@ export const createCalibrationPreview = (
   const { audio, sampleRate, outputClock, audioSession, store } = options;
   const { refreshDevices } = options;
   let activeMicrophone: EngineMicrophone | undefined = undefined;
+  let visit: Visit | undefined = undefined;
+
+  const settle = async (
+    asked: Visit,
+  ): Promise<EngineMicrophone | undefined> => {
+    const { opening } = asked;
+    await Promise.race([opening, asked.closed]);
+    if (visit !== asked) {
+      return undefined;
+    }
+    return asked.opening && asked.opening !== opening
+      ? settle(asked)
+      : activeMicrophone;
+  };
+
+  const whenOpened = async (): Promise<EngineMicrophone | undefined> => {
+    if (!visit) {
+      return undefined;
+    }
+    visit.opening ??= visit.open?.();
+    return settle(visit);
+  };
 
   const open = () => {
     const lifecycle = { cancelled: false, generation: 0 };
+    const closed = Promise.withResolvers<void>();
+    const own: Visit = { closed: closed.promise };
     let unwatchLevel: (() => void) | undefined = undefined;
     let unwatchRoundTrip: (() => void) | undefined = undefined;
 
@@ -70,9 +100,13 @@ export const createCalibrationPreview = (
       });
     };
 
-    const failInput = (error: unknown) => {
+    const failInput = (error: unknown, generation: number) => {
+      if (lifecycle.cancelled || generation !== lifecycle.generation) {
+        return;
+      }
       console.error('Failed to open microphone preview', error);
-      if (lifecycle.cancelled || refuseMicrophone(store, audioSession, error)) {
+      own.opening = undefined;
+      if (refuseMicrophone(store, audioSession, error)) {
         return;
       }
       store.update((draft) => {
@@ -169,16 +203,17 @@ export const createCalibrationPreview = (
             reason,
           );
           if (!afterLoss || performance.now() - openedAt >= reopenTrialMs) {
-            void openInput(true);
+            own.opening = openInput(true);
             return;
           }
           teardown();
           failInput(
             new Error(`The microphone opened again is lost: ${reason}`),
+            current,
           );
         });
       } catch (error) {
-        failInput(error);
+        failInput(error, current);
       }
     };
 
@@ -188,16 +223,22 @@ export const createCalibrationPreview = (
       state.audioOutputDeviceId;
 
     const unsubscribeInput = store.subscribe(trackedInputDeviceId, () => {
-      void openInput();
+      own.opening = openInput();
     });
     const unsubscribeOutput = store.subscribe(trackedOutputDeviceId, () => {
-      void openInput();
+      own.opening = openInput();
     });
 
-    void openInput();
+    own.open = openInput;
+    own.opening = own.open();
+    visit = own;
 
     return () => {
       lifecycle.cancelled = true;
+      if (visit === own) {
+        visit = undefined;
+      }
+      closed.resolve();
       unsubscribeInput();
       unsubscribeOutput();
       teardown();
@@ -206,6 +247,6 @@ export const createCalibrationPreview = (
 
   return {
     open,
-    getMicrophone: () => activeMicrophone,
+    whenOpened,
   };
 };

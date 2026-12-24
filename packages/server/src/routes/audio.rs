@@ -216,6 +216,7 @@ async fn send_recording_pieces(
         .iter()
         .map(|piece| {
             json!({
+                "takeId": piece.take.id,
                 "blobId": piece.blob_id,
                 "sampleRate": sample_rate,
                 "songStartFrame": piece.song_start_frame,

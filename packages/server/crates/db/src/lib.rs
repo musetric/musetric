@@ -33,6 +33,7 @@ pub use project::ProjectItem;
 pub use reader::{ProjectOverview, Reader};
 pub use recording::{
     Recording, RecordingAudio, RecordingOutcome, RecordingPiece, RecordingRun, RecordingTake,
+    TakeChange, TakeChanged,
 };
 pub use runner::{MigrationReport, init_database, run_migrations};
 pub use schema::{FIRST_VERSION, MIGRATIONS, Migration};
