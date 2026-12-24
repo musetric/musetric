@@ -1,22 +1,12 @@
-import { Stack, Typography } from '@mui/material';
 import { type CalibrationClick } from '@musetric/engine';
-import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { type CalibrationMessage } from './CalibrationFrame.js';
 import { type CalibrationTexts } from './calibrationTexts.js';
 import { getLastJudgedClick } from './clicks.js';
 import { type CalibrationPhase } from './useCalibrationFlow.js';
 
-const bodyLines = 3;
-const bodyLineHeight = 1.43;
-
-type Message = {
-  headline: string;
-  body: string;
-  color: string;
-};
-
-const useListeningMessage = (texts: CalibrationTexts): Message => {
+const useListeningMessage = (texts: CalibrationTexts): CalibrationMessage => {
   const { t } = useTranslation();
   const clicks = useEngineStore((state) => state.calibrationClicks);
   const preparing = useEngineStore((state) => state.microphonePreparing);
@@ -35,7 +25,7 @@ const useListeningMessage = (texts: CalibrationTexts): Message => {
       color: 'text.primary',
     };
   }
-  const messages: Record<CalibrationClick, Message> = {
+  const messages: Record<CalibrationClick, CalibrationMessage> = {
     pending: {
       headline: t('pages.project.calibration.listening.ready'),
       body: texts.hold,
@@ -65,26 +55,22 @@ const useListeningMessage = (texts: CalibrationTexts): Message => {
   return messages[last];
 };
 
-export type CalibrationMessageProps = {
-  phase: CalibrationPhase;
-  texts: CalibrationTexts;
-  headphones: boolean;
-  gutter: number;
-};
-
-export const CalibrationMessage: FC<CalibrationMessageProps> = (props) => {
-  const { phase, texts, headphones, gutter } = props;
+export const useCalibrationMessage = (
+  phase: CalibrationPhase,
+  texts: CalibrationTexts,
+  headphones: boolean,
+): CalibrationMessage => {
   const { t } = useTranslation();
   const listening = useListeningMessage(texts);
   const result = headphones
     ? t('pages.project.calibration.result.headphones')
     : t('pages.project.calibration.result.output');
-  const failure = (headline: string, body: string): Message => ({
+  const failure = (headline: string, body: string): CalibrationMessage => ({
     headline,
     body,
     color: 'warning.main',
   });
-  const messages: Record<CalibrationPhase, Message> = {
+  const messages: Record<CalibrationPhase, CalibrationMessage> = {
     ask: {
       headline: texts.ask,
       body: texts.place,
@@ -111,31 +97,6 @@ export const CalibrationMessage: FC<CalibrationMessageProps> = (props) => {
       t('pages.project.calibration.failed.text'),
     ),
   };
-  const message = messages[phase];
 
-  return (
-    <Stack role='status' sx={{ px: gutter, pt: 4, gap: 1 }}>
-      <Typography
-        variant='subtitle1'
-        noWrap
-        sx={{ fontWeight: 500, color: message.color }}
-      >
-        {message.headline}
-      </Typography>
-      <Typography
-        variant='body2'
-        sx={{
-          color: 'text.secondary',
-          lineHeight: bodyLineHeight,
-          height: `${bodyLines * bodyLineHeight}em`,
-          overflow: 'hidden',
-          display: '-webkit-box',
-          WebkitBoxOrient: 'vertical',
-          WebkitLineClamp: bodyLines,
-        }}
-      >
-        {message.body}
-      </Typography>
-    </Stack>
-  );
+  return messages[phase];
 };

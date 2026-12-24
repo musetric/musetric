@@ -3,6 +3,7 @@ import { type FC, type ReactNode } from 'react';
 import { playCrossedTick } from '../haptics.js';
 
 const tickEvery = 10;
+const fullPercent = 100;
 
 export type MixBarProps = {
   heading: ReactNode;
@@ -10,7 +11,6 @@ export type MixBarProps = {
   label: string;
   percent: number;
   mostPercent: number;
-  warnsAboveMiddle?: boolean;
   disabled?: boolean;
   onPress?: () => void;
   onChange: (percent: number) => void;
@@ -23,15 +23,14 @@ export const MixBar: FC<MixBarProps> = (props) => {
     label,
     percent,
     mostPercent,
-    warnsAboveMiddle,
     disabled,
     onPress,
     onChange,
   } = props;
   const theme = useTheme();
-  const middle = mostPercent / 2;
-  const louder = warnsAboveMiddle === true && percent > middle;
-  const middleAt = `${(middle / percent) * 100}%`;
+  const strongEvery = mostPercent > fullPercent ? fullPercent : fullPercent / 2;
+  const louder = percent > fullPercent;
+  const fullAt = `${(fullPercent / percent) * 100}%`;
 
   return (
     <Stack sx={{ gap: 0.5 }}>
@@ -68,7 +67,7 @@ export const MixBar: FC<MixBarProps> = (props) => {
             percent,
             value,
             tickEvery,
-            (tick) => tick % middle === 0,
+            (tick) => tick % strongEvery === 0,
           );
           onChange(value);
         }}
@@ -76,7 +75,7 @@ export const MixBar: FC<MixBarProps> = (props) => {
           track: {
             style: louder
               ? {
-                  background: `linear-gradient(to right, ${theme.palette.primary.main} ${middleAt}, ${theme.palette.warning.main} ${middleAt})`,
+                  background: `linear-gradient(to right, ${theme.palette.primary.main} ${fullAt}, ${theme.palette.warning.main} ${fullAt})`,
                 }
               : undefined,
           },
@@ -94,7 +93,7 @@ export const MixBar: FC<MixBarProps> = (props) => {
             bgcolor: 'background.paper',
             backgroundImage: 'var(--Paper-overlay)',
           },
-          [`& .MuiSlider-mark[data-index="${middle / tickEvery - 1}"]`]: {
+          [`& .MuiSlider-mark[data-index="${strongEvery / tickEvery - 1}"]`]: {
             width: 3,
           },
           '& .MuiSlider-thumb': { width: 18, height: 18 },

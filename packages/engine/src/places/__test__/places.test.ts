@@ -1,0 +1,205 @@
+import { describe, expect, it } from 'vitest';
+import { countSungSeconds, leastSungSeconds } from '../coverage.es.js';
+import { type RecordingPiece } from '../phrases.es.js';
+import { findPlaces } from '../places.es.js';
+import {
+  createChance,
+  notes,
+  phrases,
+  sing,
+  type Singing,
+  songSeconds,
+  stepSeconds,
+} from './singing.js';
+
+const lead = sing();
+const wholeTake: RecordingPiece[] = [
+  { start: 0, end: songSeconds, takeId: 'first' },
+];
+
+const findSung = (singing: Singing, pieces = wholeTake) =>
+  findPlaces({ stepSeconds, lead, recording: sing(singing), phrases, pieces });
+
+const inPhrase = (index: number, value: number) => (phrase: number) =>
+  phrase === index ? value : 0;
+
+const listFound = (singing: Singing, pieces = wholeTake) =>
+  findSung(singing, pieces).map((place) => ({
+    phraseIndex: place.phraseIndex,
+    kind: place.kind,
+    sign: Math.sign(place.kind === 'pitch' ? place.cents : place.lateSeconds),
+  }));
+
+const findOfLooseSinger = (seed: number) => {
+  const chance = createChance(seed);
+  const cents = phrases.map(() => 50 * (chance() - 0.5));
+  const late = phrases.map(() => 0.1 * (chance() - 0.5));
+  cents[3] += 150;
+  return listFound({
+    centsAt: (phrase) => cents[phrase],
+    lateAt: (phrase) => late[phrase],
+  });
+};
+
+describe('findPlaces', () => {
+  it.each<[string, Singing]>([
+    ['the same notes', {}],
+    ['an octave lower', { centsAt: () => -1200 }],
+    ['one phrase an octave lower', { centsAt: inPhrase(3, -1200) }],
+    ['a phrase less than half a semitone off', { centsAt: inPhrase(3, 40) }],
+    ['a phrase 0.08 s late', { lateAt: inPhrase(3, 0.08) }],
+    ['everything 0.25 s late', { lateAt: () => 0.25 }],
+    ['everything 0.25 s early', { lateAt: () => -0.25 }],
+    ['nothing sung', { isSung: () => false }],
+  ])('finds nothing in %s', (_, singing) => {
+    expect(findSung(singing)).toEqual([]);
+  });
+
+  it('tells a phrase that is too high from one that is late', () => {
+    expect(listFound({ centsAt: inPhrase(3, 120) })).toEqual([
+      { phraseIndex: 3, kind: 'pitch', sign: 1 },
+    ]);
+    expect(listFound({ centsAt: inPhrase(5, -200) })).toEqual([
+      { phraseIndex: 5, kind: 'pitch', sign: -1 },
+    ]);
+    expect(listFound({ lateAt: inPhrase(3, 0.3) })).toEqual([
+      { phraseIndex: 3, kind: 'time', sign: 1 },
+    ]);
+    expect(listFound({ lateAt: inPhrase(5, -0.3) })).toEqual([
+      { phraseIndex: 5, kind: 'time', sign: -1 },
+    ]);
+  });
+
+  it('keeps a bad phrase apart from an octave and a steady lateness', () => {
+    const found = findSung({
+      centsAt: (phrase) => (phrase === 3 ? 120 : 0) - 1200,
+      lateAt: (phrase) => (phrase === 6 ? 0.45 : 0.15),
+    });
+
+    expect(found).toHaveLength(2);
+    const inOrder = found.toSorted(
+      (left, right) => left.phraseIndex - right.phraseIndex,
+    );
+    expect(inOrder[0].phraseIndex).toBe(3);
+    expect(inOrder[0].cents).toBeCloseTo(120, -1);
+    expect(inOrder[1].phraseIndex).toBe(6);
+    expect(inOrder[1].lateSeconds).toBeCloseTo(0.3, 1);
+  });
+
+  it('leaves one short note alone', () => {
+    const note = notes.find(
+      (item) => item.phrase === 3 && item.end - item.start > 0.35,
+    );
+    const centsAt = (cents: number) => (_: number, seconds: number) =>
+      note && seconds >= note.start && seconds < note.end ? cents : 0;
+
+    expect(findSung({ centsAt: centsAt(65) })).toEqual([]);
+    expect(findSung({ centsAt: centsAt(300) })).toHaveLength(1);
+  });
+
+  it('adds a little of both, neither of which is far alone', () => {
+    expect(findSung({ centsAt: inPhrase(3, 45) })).toEqual([]);
+    expect(findSung({ lateAt: inPhrase(3, 0.12) })).toEqual([]);
+    expect(
+      findSung({ centsAt: inPhrase(3, 45), lateAt: inPhrase(3, 0.12) }),
+    ).toHaveLength(1);
+  });
+
+  it('names three at most, the worst first, pitch and time in one list', () => {
+    const cents = [0, 70, 0, 150, 0, 80, 0, 90, 0, 0];
+
+    const found = findSung({
+      centsAt: (phrase) => cents[phrase],
+      lateAt: inPhrase(8, 0.36),
+    });
+
+    expect(found.map((place) => place.phraseIndex)).toEqual([3, 8, 7]);
+  });
+
+  it('gives neighbouring phrases a place each and one phrase only one', () => {
+    const middle = (phrases[3].start + phrases[3].end) / 2;
+
+    expect(
+      findSung({
+        centsAt: (phrase) => (phrase === 3 || phrase === 4 ? 90 : 0),
+      }),
+    ).toHaveLength(2);
+    const [place, ...others] = findSung({
+      centsAt: (phrase, seconds) => {
+        const high = seconds < middle ? 180 : -90;
+        return phrase === 3 ? high : 0;
+      },
+    });
+    expect(others).toEqual([]);
+    expect(place.cents).toBeGreaterThan(0);
+    expect(place.end).toBeLessThan(middle + 0.5);
+  });
+
+  it('drops a phrase that is sung again well and keeps one that is worse', () => {
+    const others = (phrase: number) => (phrase === 6 ? -120 : 0);
+    const again = (cents: number) =>
+      findSung({
+        centsAt: (phrase) => (phrase === 3 ? cents : others(phrase)),
+      }).map((place) => place.phraseIndex);
+
+    expect(again(90)).toEqual([6, 3]);
+    expect(again(10)).toEqual([6]);
+    expect(again(200)).toEqual([3, 6]);
+  });
+
+  it('takes the steady lateness of each take out by itself', () => {
+    const cut = phrases[5].start - 0.5;
+    const pieces: RecordingPiece[] = [
+      { start: 0, end: cut, takeId: 'first' },
+      { start: cut, end: songSeconds, takeId: 'second' },
+    ];
+
+    expect(
+      findSung({ lateAt: (phrase) => (phrase >= 5 ? 0.25 : 0) }, pieces),
+    ).toEqual([]);
+  });
+
+  it('does not call one late phrase of its own take steady', () => {
+    const [from, to] = [phrases[3].start - 0.5, phrases[3].end + 0.5];
+    const pieces: RecordingPiece[] = [
+      { start: 0, end: from, takeId: 'first' },
+      { start: from, end: to, takeId: 'try' },
+      { start: to, end: songSeconds, takeId: 'first' },
+    ];
+
+    expect(listFound({ lateAt: inPhrase(3, 0.3) }, pieces)).toEqual([
+      { phraseIndex: 3, kind: 'time', sign: 1 },
+    ]);
+  });
+
+  it('finds a bad phrase of a singer who is never exact', () => {
+    const seeds = Array.from({ length: 20 }, (_, index) => index + 11);
+
+    expect(seeds.map(findOfLooseSinger)).toEqual(
+      seeds.map(() => [{ phraseIndex: 3, kind: 'pitch', sign: 1 }]),
+    );
+  });
+
+  it('looks for nothing below 15 seconds of the phrases', () => {
+    const threePhrases = [{ start: 0, end: phrases[2].end, takeId: 'first' }];
+    const fourPhrases = [{ start: 0, end: phrases[3].end, takeId: 'first' }];
+    const singing: Singing = {
+      centsAt: inPhrase(1, 150),
+      isSung: (phrase) => phrase < 4,
+    };
+
+    expect(findSung(singing, threePhrases)).toEqual([]);
+    expect(findSung(singing, fourPhrases)).toHaveLength(1);
+  });
+
+  it('counts a second of the song once and no rest between the phrases', () => {
+    const [first, second] = phrases;
+    const takes = [
+      { start: 0, end: second.end },
+      { start: first.start, end: first.end },
+    ];
+
+    expect(countSungSeconds(phrases, takes)).toBeCloseTo(8, 5);
+    expect(countSungSeconds(phrases, takes)).toBeLessThan(leastSungSeconds);
+  });
+});

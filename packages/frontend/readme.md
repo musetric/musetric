@@ -24,9 +24,10 @@ shell.
   (`ProjectHeader.tsx`), and so do the view switches of the dock. On a phone,
   a row of controls is spread evenly across the width, never clustered
   (`space-between` in `PlaybackPanel.tsx`).
-- The recording comes first where it is listed with the tracks: the first
-  lane in Tracks and the first slider in Mix, which the export opens too. In
-  Spectrum the band of the lead is above the recording's. Mix has no choice of
+- The tracks stand in one order wherever they are one under another:
+  instrumental, backing, lead, recording (`tracks` of `mix/trackVolume.ts`),
+  in Tracks and in Mix, which the export opens too. Spectrum has the band of
+  the lead above the recording's in the same way. Mix has no choice of
   recording, only the active one's name as plain text; a row of the recording
   list shows only the name and the wave.
 - A control inside the spectrogram or another area with a pointer gesture
