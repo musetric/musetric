@@ -1,6 +1,7 @@
 import {
   createPanTracker,
   type CreatePanVelocityTracker,
+  type PanPlace,
   type PanPointer,
   type PanTracker,
 } from './panTracker.js';
@@ -33,6 +34,16 @@ const readModifiers = (event: PointerEvent): GestureModifiers => ({
   ctrlKey: event.ctrlKey,
   metaKey: event.metaKey,
 });
+
+// A page without a secure context has no getCoalescedEvents.
+const readPassedPlaces = (event: PointerEvent): PanPlace[] => {
+  const moves = 'getCoalescedEvents' in event ? event.getCoalescedEvents() : [];
+  return (moves.length > 0 ? moves : [event]).map((move) => ({
+    x: move.clientX,
+    y: move.clientY,
+    time: move.timeStamp,
+  }));
+};
 
 export type GestureAxis = 'x' | 'y';
 
@@ -237,7 +248,7 @@ export const createMultiPointerGesture = (
     }
 
     if (event.pointerId !== panTracker.pointerId()) return;
-    const update = panTracker.update(pointer);
+    const update = panTracker.update(pointer, readPassedPlaces(event));
     if (!update) return;
 
     if (update.justLockedAxis) {
