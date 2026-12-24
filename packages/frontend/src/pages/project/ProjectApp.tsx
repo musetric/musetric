@@ -7,6 +7,7 @@ import { MicrophoneAccessDialog } from './audioSettings/MicrophoneAccessDialog.j
 import { TempoPicker } from './buttons/TempoPicker.js';
 import { TransposePicker } from './buttons/TransposePicker.js';
 import { CalibrationDialog } from './calibration/CalibrationDialog.js';
+import { guardTries } from './loop/guardTries.js';
 import { subscribeLoopBack } from './loop/subscribeLoopBack.js';
 import { MediaSessionSync } from './mediaSession/MediaSessionSync.js';
 import { MixPopover } from './mix/MixPopover.js';
@@ -35,6 +36,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
   useEffect(() => followScreenRate(), []);
   useEffect(() => subscribeTakeInterruptions(), []);
   useEffect(() => subscribeLoopBack(), []);
+  useEffect(() => guardTries(), []);
 
   useEffect(() => {
     engine.player.setSourceGainDb(project.audioAnalysis?.sourceGainDb ?? 0);
