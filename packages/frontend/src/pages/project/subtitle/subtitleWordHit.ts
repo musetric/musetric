@@ -1,4 +1,5 @@
-import { type LoopEdge, type SubtitleWordRef } from '../loop/loopRange.js';
+import { type SubtitleWordRef } from '../loop/loopRange.js';
+import { type PieceEdge } from '../piece/pieceModel.js';
 
 const wordSelector = '[data-subtitle-word-index]';
 const segmentSelector = '[data-subtitle-segment-index]';
@@ -90,7 +91,7 @@ export const findTouchedSubtitleWord = (
 
 export const findSubtitleLoopEdgeFromTarget = (
   target: EventTarget | null,
-): LoopEdge | undefined => {
+): PieceEdge | undefined => {
   if (!(target instanceof Element)) {
     return undefined;
   }

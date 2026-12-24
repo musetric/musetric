@@ -105,7 +105,7 @@ mod tests {
         let stored = vec![run("covered", 0, 2_000), run("partly", 2_000, 2_000)];
         let mut over = piece("over", 0, 2_500);
         over.take.id = "another take".to_owned();
-        let left = piece("left", 3_250, 1_500);
+        let left = piece("left", 2_250, 1_500);
 
         assert_eq!(kept(&keep_runs(stored, &[over, left])), ["partly"]);
     }
