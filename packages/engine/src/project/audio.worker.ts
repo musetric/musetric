@@ -19,6 +19,7 @@ import {
   createStemPageReaders,
   type StemPageReaders,
 } from './stemPageReaders.worker.js';
+import { type Singer } from './sungPages.worker.js';
 import {
   changeTake,
   type TakeChange,
@@ -70,6 +71,7 @@ export type ProjectAudio = {
   ) => (StartedTakeChange & { before: TakeChange }) | undefined;
   layTake: (place: LaidTake | undefined) => void;
   readTakePiece: (takeId: string) => Promise<TakePiece | undefined>;
+  getSinger: () => Singer | undefined;
   reloadRecording: (finishedTakeId?: string) => void;
   requestTarget: (window: PlayerWindow) => void;
   unmount: () => void;
@@ -242,6 +244,9 @@ export const createProjectAudio = (
     },
   });
 
+  const getSinger = () =>
+    mounted && readers && { lead: readers.lead, layout: mounted.layouts.lead };
+
   return {
     connectPlayer: (port) => {
       playerPort = port;
@@ -350,19 +355,17 @@ export const createProjectAudio = (
     layTake: (place) => {
       changes.lay(place, showTakes);
     },
+    getSinger,
     readTakePiece: async (takeId) => {
-      if (!mounted || !readers) {
+      const singer = getSinger();
+      if (!mounted || !singer) {
         return undefined;
       }
-      const { layouts, sampleRate, signal } = mounted;
-      const recorded = sources(mounted, () => ({ movedFrames: 0 }));
-      const sung = {
-        sources: recorded.filter((source) => source.takeId === takeId),
-        lead: readers.lead,
-        layout: layouts.lead,
-        sampleRate,
-      };
-      return readTakePiece(sung, signal);
+      const { sampleRate, signal } = mounted;
+      const own = sources(mounted, () => ({ movedFrames: 0 })).filter(
+        (source) => source.takeId === takeId,
+      );
+      return readTakePiece({ ...singer, sources: own, sampleRate }, signal);
     },
     reloadRecording: (finishedTakeId) => {
       queueReload({ finishedTakeId });

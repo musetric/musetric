@@ -1,4 +1,5 @@
 import {
+  getSungStretch,
   hearSingerPages,
   hearTakePages,
   type SongStretch,
@@ -44,11 +45,8 @@ const createLevels = (stretch: SongStretch, stepFrames: number): Levels => {
 
 const getSearched = (sung: SungWithSinger): SongStretch => {
   const { sources, sampleRate } = sung;
-  const ends = sources.map(
-    (source) => source.songStartFrame + source.frameCount * source.tempo,
-  );
-  const lastFrame = Math.max(...ends);
-  const firstFrame = Math.min(...sources.map((one) => one.songStartFrame));
+  const { startFrame: firstFrame, endFrame: lastFrame } =
+    getSungStretch(sources);
   const leadInFrameCount = leadInSeconds * sampleRate;
   return {
     startFrame: Math.max(

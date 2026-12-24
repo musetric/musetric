@@ -24,7 +24,10 @@ import { type PitchOpening } from './pitchAxis/opening.cross.js';
 import { type Place } from './places/places.es.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
 import { type EngineRange } from './protocol.cross.js';
-import { type HeardTake } from './takeLoudness/protocol.cross.js';
+import {
+  type HeardTake,
+  type TakeShift,
+} from './takeLoudness/protocol.cross.js';
 
 export type PortStatus = 'pending' | 'success' | 'error';
 
@@ -150,6 +153,7 @@ export type EngineState = {
   takeLostSeconds: number;
   heardTake?: HeardTake;
   sungTake?: SungTake;
+  takeShift?: TakeShift;
   recordings: api.recording.Item[];
   places?: Place[];
   transposeSemitones: number;
@@ -171,6 +175,7 @@ export type EngineState = {
   inputLatencyFrameCount: number;
   timedRoundTripFrameCount?: number;
   latencySource: RecordingLatencySource;
+  latencyConfirmed: boolean;
   latencyDevicePairKey?: string;
   calibrating: boolean;
   calibrationClicks: CalibrationClick[];
