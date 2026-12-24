@@ -1,6 +1,10 @@
 import { type Engine, isPlaying } from '@musetric/engine';
 import { z } from 'zod';
-import { type Gesture, type GestureSound } from '../gestureRun.js';
+import {
+  type Gesture,
+  type GestureRun,
+  type GestureSound,
+} from '../gestureRun.js';
 import { findPlaybackButton } from './controls.js';
 import { type PageHooks } from './hooks.js';
 import { type InputBridge } from './input.js';
@@ -26,10 +30,19 @@ export const watchSounds = (hooks: PageHooks) => {
   return { sounds, stop };
 };
 
+const describeEndedGlide = (seen: Pick<GestureRun, 'inputs' | 'frames'>) => {
+  const since = seen.inputs[seen.inputs.length - 1].at;
+  const heldAt = seen.frames.findLast((frame) => frame.held)?.at ?? since;
+  const glidedMs = Math.max(0, Math.round(heldAt - since));
+  const pressedMs = Math.round(epochNow() - since);
+  return `The glide ended ${glidedMs} ms after the release, before the press at ${pressedMs} ms`;
+};
+
 export const pressWhileGliding = async (
   engine: Engine,
   gesture: Gesture,
   input: InputBridge['send'],
+  seen: Pick<GestureRun, 'inputs' | 'frames'>,
 ) => {
   const { press, action } = gesture;
   if (!press) {
@@ -38,7 +51,7 @@ export const pressWhileGliding = async (
   await wait(press.afterMs);
   const { store } = engine;
   if (!store.get().frozen) {
-    throw new Error('The glide ended before the press');
+    throw new Error(describeEndedGlide(seen));
   }
   if (press.by === 'space') {
     await input({ kind: 'key', key: 'Space', repeats: 0 });

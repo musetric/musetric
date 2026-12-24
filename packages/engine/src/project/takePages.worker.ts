@@ -27,6 +27,7 @@ const goesOn = (
   1;
 
 export type HeldTake = LiveTakeStart & {
+  correctionDb: number;
   runs: HeldRun[];
   read: (run: number, from: number, to: number) => Float32Array<ArrayBuffer>;
 };
