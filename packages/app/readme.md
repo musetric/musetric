@@ -97,7 +97,13 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
 - Both windows load from the embedded host over the loopback address
   (`WebviewUrl::External` in `src-tauri/src/lib.rs`): the page reaches Tauri
   IPC only for what a capability with `remote` grants it: the commands of the
-  `engine` plugin everywhere but on Linux (`src-tauri/capabilities/engine.json`).
+  `engine` plugin everywhere but on Linux (`src-tauri/capabilities/engine.json`)
+  and, on a desktop, a request to close its window
+  (`src-tauri/capabilities/closing.json`).
+- Before the main window closes, `src-tauri/src/closing.rs` asks the page by
+  `window.musetricHoldsWindow` whether it keeps the window for a question. A
+  page that has no such function, says no or gives no answer in 3 seconds does
+  not keep it. Cmd+Q on macOS ends the app without that request.
 - An app built with the Cargo feature `native-engine` registers the `engine`
   plugin, which marks the page before its first script, and the page plays through
   the native engine by that mark alone. An app without the feature has neither, and
