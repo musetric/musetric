@@ -5,10 +5,7 @@ import {
   type AudioOutputKind,
   resolveAudioOutputDevice,
 } from '@musetric/audio/recording';
-import {
-  defaultSpectrogramConfig,
-  type SpectrogramExpandedLane,
-} from '@musetric/spectrogram';
+import { type SpectrogramExpandedLane } from '@musetric/spectrogram';
 import { type EngineTransport } from '@musetric/transport';
 import { type RecordingLatencyCalibrationClickVerdict } from './calibration/protocol.cross.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
@@ -94,6 +91,12 @@ export type FrequencyRange = {
   maxFrequency: number;
 };
 
+export type FrequencyGlide = {
+  low: number;
+  high: number;
+  left: number;
+};
+
 export type MonitoringRefusal =
   | { kind: 'output'; output: AudioOutputKind }
   | { kind: 'unknownOutput' }
@@ -133,7 +136,8 @@ export type EngineState = {
   expandedSpectrumLane: SpectrogramExpandedLane;
   frequencyRanges: Record<SpectrogramViewMode, FrequencyRange>;
   chosenFrequencyRanges: Partial<Record<SpectrogramViewMode, FrequencyRange>>;
-  asideSemitones: number;
+  asideFrequencyRange?: FrequencyRange;
+  frequencyGlide?: FrequencyGlide;
   viewWindow?: EngineViewWindow;
   duration: number;
   transport: EngineTransport;
@@ -280,44 +284,6 @@ export const getNoteShiftSemitones = (
   state: Pick<EngineState, 'transposeSemitones' | 'voiceOctave'>,
 ): number => 12 * state.voiceOctave + state.transposeSemitones;
 
-const getNoteShiftScale = (
-  state: Pick<EngineState, 'transposeSemitones' | 'voiceOctave'>,
-) => 2 ** (getNoteShiftSemitones(state) / 12);
-
-type FrequencyRangeState = Pick<
-  EngineState,
-  | 'frequencyRanges'
-  | 'chosenFrequencyRanges'
-  | 'asideSemitones'
-  | 'spectrogramView'
-  | 'transposeSemitones'
-  | 'voiceOctave'
->;
-
-export const getFrequencyRange = (
-  state: FrequencyRangeState,
-): FrequencyRange => {
-  const range =
-    state.chosenFrequencyRanges[state.spectrogramView] ??
-    state.frequencyRanges[state.spectrogramView];
-  const scale = getNoteShiftScale(state) * 2 ** (state.asideSemitones / 12);
-  return {
-    minFrequency: range.minFrequency * scale,
-    maxFrequency: range.maxFrequency * scale,
-  };
-};
-
-export const toStoredFrequencyRange = (
-  state: Pick<EngineState, 'transposeSemitones' | 'voiceOctave'>,
-  range: FrequencyRange,
-): FrequencyRange => {
-  const scale = getNoteShiftScale(state);
-  return {
-    minFrequency: range.minFrequency / scale,
-    maxFrequency: range.maxFrequency / scale,
-  };
-};
-
 export const getTrackProgress = (
   frameIndex: number,
   frameCount: number | undefined,
@@ -338,22 +304,6 @@ export const clampToRange = (
   range
     ? Math.min(range.toFrame - 1, Math.max(range.fromFrame, frameIndex))
     : frameIndex;
-
-const notesMaxFrequency = 1100;
-
-export const defaultFrequencyRanges: Record<
-  SpectrogramViewMode,
-  FrequencyRange
-> = {
-  notes: {
-    minFrequency: defaultSpectrogramConfig.minFrequency,
-    maxFrequency: notesMaxFrequency,
-  },
-  spectrum: {
-    minFrequency: defaultSpectrogramConfig.minFrequency,
-    maxFrequency: defaultSpectrogramConfig.maxFrequency,
-  },
-};
 
 export const isPlaying = (state: Pick<EngineState, 'transport'>): boolean =>
   state.transport.playing;
