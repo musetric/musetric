@@ -6,12 +6,16 @@ const isAudioDeviceKind = (kind: string): kind is AudioDeviceKind =>
 export type AudioInputSourceKind =
   'builtIn' | 'wiredHeadset' | 'bluetooth' | 'virtual' | 'unknown';
 
+export type AudioOutputKind =
+  'speaker' | 'wired' | 'usb' | 'usbHeadset' | 'bluetooth' | 'hdmi' | 'other';
+
 export type AudioDevice = {
   deviceId: string;
   groupId: string;
   kind: AudioDeviceKind;
   label: string;
   sourceKind?: AudioInputSourceKind;
+  outputKind?: AudioOutputKind;
 };
 
 export const toAudioDevices = (devices: MediaDeviceInfo[]): AudioDevice[] =>
