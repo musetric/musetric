@@ -12,9 +12,8 @@ import {
   type MonitoringUnavailable,
 } from '../state.js';
 import {
-  type Headphones,
-  keepHeadphones,
-  loadHeadphones,
+  keepVoicePercent,
+  loadVoicePercent,
   monitorLevelOf,
 } from './headphones.js';
 import { type MonitoringBridge, type MonitoringChange } from './protocol.js';
@@ -22,15 +21,10 @@ import { type MonitoringBridge, type MonitoringChange } from './protocol.js';
 const isBusy = (state: EngineStoreState) =>
   isRecording(state) || state.calibrating;
 
-const headphonesOf = (state: EngineStoreState): Headphones => ({
-  boostDb: state.monitorBoostDb,
-  percent: state.monitorPercent,
-});
-
 const levelOf = (state: EngineStoreState) =>
   state.calibrating
     ? 0
-    : monitorLevelOf(state.voiceLevel.gainDb, headphonesOf(state));
+    : monitorLevelOf(state.voiceLevel.gainDb, state.monitorPercent);
 
 const report = (error: unknown) => {
   console.error('The native engine did not take a change of the voice', error);
@@ -39,7 +33,6 @@ const report = (error: unknown) => {
 export type EngineMonitoring = {
   open: () => Promise<void>;
   close: () => void;
-  setBoost: (boostDb: number) => void;
   setPercent: (percent: number) => void;
   setReverb: (level: number) => void;
 };
@@ -80,14 +73,6 @@ export const createEngineMonitoring = (
     if (isMonitoring(store.get())) {
       bridge?.setMonitorLevel(levelOf(store.get())).catch(report);
     }
-  };
-
-  const keep = (headphones: Headphones) => {
-    store.update((state) => {
-      state.monitorBoostDb = headphones.boostDb;
-      state.monitorPercent = headphones.percent;
-    });
-    keepHeadphones(headphones);
   };
 
   const follow = (change: MonitoringChange) => {
@@ -223,10 +208,8 @@ export const createEngineMonitoring = (
       void start(bridge);
     }
   });
-  const loaded = loadHeadphones();
   store.update((state) => {
-    state.monitorBoostDb = loaded.boostDb;
-    state.monitorPercent = loaded.percent;
+    state.monitorPercent = loadVoicePercent();
   });
   store.subscribe(levelOf, sendLevel);
   store.subscribe((state) => state.microphoneDeviceId, followRoute);
@@ -236,11 +219,11 @@ export const createEngineMonitoring = (
   return {
     open,
     close,
-    setBoost: (boostDb) => {
-      keep({ ...headphonesOf(store.get()), boostDb });
-    },
     setPercent: (percent) => {
-      keep({ ...headphonesOf(store.get()), percent });
+      store.update((state) => {
+        state.monitorPercent = percent;
+      });
+      keepVoicePercent(percent);
     },
     setReverb: (level) => {
       store.update((state) => {

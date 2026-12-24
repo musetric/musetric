@@ -69,6 +69,8 @@ stays behind a change of the output
 of a device pair carries the rest of the delay, and a calibration taken on
 another basis moves onto the quantum when it is restored. Only the estimate of
 a pair with no calibration takes `outputLatency + baseLatency`, as a floor.
+A delay set by hand is kept as the clicks keep the one they find: it is the
+delay of the output, so the takes and the picture move by it together.
 A pair keeps a calibration for each route of its output: the latency the
 clock reads, within 30 ms, and whether the output plays through the device's
 own processing, which the native engine tells with each reading of its clock.
@@ -116,10 +118,10 @@ its worker or worklet.
   engines only the one on Windows chooses the output. The frontend asks
   these, never the platform, and reads no object of the browser.
 - **The voice in the headphones**: `engine.monitoring` opens and closes the
-  user's own voice, sets the boost of the headphones, the mix's knob and the level
-  of its reverb, and keeps `monitoring` of `EngineState` (unavailable with its
+  user's own voice, sets its volume in the mix and the level of its reverb, and
+  keeps `monitoring` of `EngineState` (unavailable with its
   reason, off, opening, heard with its delay, muted or refused with the kind of the
-  refusal, lost), `monitorBoostDb`, `monitorPercent` and `monitorReverb`. Only the
+  refusal, lost), `monitorPercent` and `monitorReverb`. Only the
   native engine on Android and iOS monitors ([#1496](https://github.com/musetric/musetric/issues/1496),
   [#1497](https://github.com/musetric/musetric/issues/1497)); another engine
   answers `supports('monitoring')` with no, and its `monitoring` says why: the
@@ -165,9 +167,8 @@ its worker or worklet.
   +12 dB kept with each of its pieces, so that a peak louder than usual singing
   stays whole; the preview of a take is written as the take is, the input level
   of the audio settings shows the voice at the level, and the voice in the
-  headphones plays at it, raised by the boost that
-  `musetric.monitoring.voiceGain` keeps, +6 dB at first and up to +18 dB, and by
-  the mix's knob, 100 % at first and up to 200 %.
+  headphones plays 9 dB over it at 100 %, its volume in the mix, which
+  `musetric.monitoring.voicePercent` keeps, 100 % at first and up to 150 %.
 
 ## The protocol
 

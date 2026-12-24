@@ -34,7 +34,7 @@ export const LoopButton: FC = () => {
             aria-label={label}
             onClick={() => {
               if (looping) {
-                leaveLoop();
+                void leaveLoop();
               } else {
                 enterLoop(subtitleQuery.data ?? []);
               }

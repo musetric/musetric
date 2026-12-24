@@ -9,6 +9,7 @@ export const isPrimaryPointerButton = (event: PointerEvent): boolean =>
   event.pointerType !== 'mouse' || event.button === 0;
 
 const controlSelector = [
+  '[data-control]',
   'button',
   'a[href]',
   'input',
