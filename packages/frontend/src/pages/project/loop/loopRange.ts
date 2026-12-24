@@ -8,6 +8,7 @@ import { type PieceEdge } from '../piece/pieceModel.js';
 import {
   getSubtitleActiveSegmentIndex,
   getSubtitleSegmentEndTime,
+  getSubtitleSegmentStartTime,
 } from '../subtitle/subtitleTiming.js';
 
 const edgeSeconds = 0.5;
@@ -15,9 +16,6 @@ const edgePreviewSeconds = 1;
 const fallbackSeconds = 8;
 const fallbackBars = 4;
 export const minLoopSeconds = 1;
-
-const getFirstWordStart = (segment: api.subtitle.Segment) =>
-  segment.words.at(0)?.start ?? segment.start;
 
 export type LoopTiming = Pick<
   EngineState,
@@ -49,13 +47,13 @@ const getLineTimes = (
   duration: number,
 ): LoopTimes => {
   const segment = subtitle[index];
-  const first = getFirstWordStart(segment);
+  const first = getSubtitleSegmentStartTime(segment);
   const last = getSubtitleSegmentEndTime(segment);
   const previous = subtitle.at(index - 1);
   const next = subtitle.at(index + 1);
   const previousEnd =
     index > 0 && previous ? getSubtitleSegmentEndTime(previous) : 0;
-  const nextStart = next ? getFirstWordStart(next) : duration;
+  const nextStart = next ? getSubtitleSegmentStartTime(next) : duration;
   return {
     from: Math.min(
       first,

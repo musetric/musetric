@@ -11,6 +11,7 @@ import {
 } from '@musetric/transport';
 import { fullVoicePercent } from './monitoring/headphones.js';
 import { defaultNotesSpan, defaultSpectrumSpan } from './pitchAxis/spans.js';
+import { type RecordingPiece } from './places/phrases.es.js';
 import { type EngineRangeRepeat, type EngineState } from './state.js';
 
 export type EngineOwnState = {
@@ -23,6 +24,7 @@ export type EngineOwnState = {
   correctedOutputProcessed?: boolean;
   sourceGainDb: number;
   leadSpectrogramGainDb: number;
+  recordingPieces?: readonly RecordingPiece[];
   audibleTrackVolumes: EngineState['trackVolumes'];
   rangeRepeat: EngineRangeRepeat;
   rangeStopFrame?: number;

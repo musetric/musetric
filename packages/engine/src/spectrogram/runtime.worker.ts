@@ -90,6 +90,7 @@ export const createSpectrogramRuntime = async (
     createTracker: () =>
       createPitchTracker({ device, columns: trackedColumns }),
     requestPages: dataPort.methods.requestPages,
+    setPieces: port.methods.setRecordingPieces,
   });
 
   const requestPages = () => {

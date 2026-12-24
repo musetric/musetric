@@ -30,12 +30,16 @@ export const ProjectNotices: FC = () => {
   const calibrationOutputChange = useProjectStore(
     (state) => state.calibrationOutputChange,
   );
+  const placeOpened = useProjectStore(
+    (state) => state.openedPlace !== undefined,
+  );
 
   return (
     <Snackbar
       open
       anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
       sx={{
+        visibility: placeOpened ? 'hidden' : undefined,
         top: {
           xs: 'max(8px, env(safe-area-inset-top))',
           sm: 'max(44px, env(safe-area-inset-top))',
