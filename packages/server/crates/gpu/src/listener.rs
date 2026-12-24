@@ -117,7 +117,7 @@ impl ListenerReviver {
     }
 }
 
-pub fn send_at_once(stream: &TcpStream) {
+fn send_at_once(stream: &TcpStream) {
     let _ = stream.set_nodelay(true);
 }
 
