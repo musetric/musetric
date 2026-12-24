@@ -43,7 +43,15 @@ type NoteShiftState = Pick<EngineState, 'transposeSemitones' | 'voiceOctave'>;
 
 export type PitchAxisState = PlaceState &
   NoteShiftState &
-  Pick<EngineState, 'asideSpan' | 'pitchGlide' | 'range'>;
+  Pick<
+    EngineState,
+    'asideSpan' | 'pitchGlide' | 'range' | 'notesZoom' | 'notesMostSize'
+  >;
+
+const isOpenedByVoice = (state: PitchAxisState): boolean =>
+  state.spectrogramView === 'notes' &&
+  state.notesZoom === undefined &&
+  state.asideSpan === undefined;
 
 export const getPitchAxis = (state: PitchAxisState): PitchAxis => ({
   place: state.asideSpan
@@ -52,6 +60,7 @@ export const getPitchAxis = (state: PitchAxisState): PitchAxis => ({
   glide: state.pitchGlide,
   shiftSemitones: getNoteShiftSemitones(state),
   looped: state.range !== undefined,
+  mostSize: isOpenedByVoice(state) ? state.notesMostSize : undefined,
 });
 
 export const toStoredSpan = (
