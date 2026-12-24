@@ -73,7 +73,7 @@ const toggleLoop = (
 
 const pressDigit = (state: EngineState, digit: number) => {
   if (isLoopFixed(state)) {
-    pickTry(digit === 0 ? undefined : digit);
+    void pickTry(digit === 0 ? undefined : digit);
     return;
   }
   const target = shortcutViews.at(digit - 1);

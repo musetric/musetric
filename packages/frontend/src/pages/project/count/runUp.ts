@@ -4,11 +4,27 @@ const fallbackBeatSeconds = 0.6;
 const nearBeatCount = 9;
 const minLastBeatShare = 0.3;
 
-const getBeatSeconds = (beats: readonly number[]): number => {
-  const near = beats.slice(-nearBeatCount);
+const getBeatSeconds = (beats: readonly number[], singAt: number): number => {
+  const earlier = beats.filter((beat) => beat < singAt);
+  const near =
+    earlier.length > 1
+      ? earlier.slice(-nearBeatCount)
+      : beats.slice(0, nearBeatCount);
   return near.length > 1
     ? (near[near.length - 1] - near[0]) / (near.length - 1)
     : fallbackBeatSeconds;
+};
+
+const getBeatsBeforeSong = (
+  firstBeat: number,
+  beatSeconds: number,
+  latestStart: number,
+): number[] => {
+  const count = Math.ceil(Math.max(0, firstBeat - latestStart) / beatSeconds);
+  return Array.from(
+    { length: count + 1 },
+    (_, index) => firstBeat - (count + 1 - index) * beatSeconds,
+  );
 };
 
 export type RunUp = {
@@ -24,21 +40,18 @@ export type RunUpPlace = {
 };
 
 export const getRunUp = (place: RunUpPlace): RunUp => {
-  const { singAt, startBefore, tempoRatio } = place;
-  const earlier = place.beats.filter((beat) => beat < singAt);
-  const beatSeconds = getBeatSeconds(earlier);
-  const last = earlier.at(-1);
-  if (last !== undefined && singAt - last < beatSeconds * minLastBeatShare) {
-    earlier.pop();
-  }
+  const { beats, singAt, startBefore, tempoRatio } = place;
+  const beatSeconds = getBeatSeconds(beats, singAt);
   const latestStart = Math.min(startBefore, singAt - minSeconds * tempoRatio);
-  const beats: number[] = [];
-  let start = singAt;
-  do {
-    start = earlier.pop() ?? start - beatSeconds;
-    beats.unshift(start);
-  } while (start > latestStart + toleranceSeconds);
-  return { beats, singAt };
+  const latestBeat = singAt - beatSeconds * minLastBeatShare;
+  const earlier = [
+    ...getBeatsBeforeSong(beats.at(0) ?? singAt, beatSeconds, latestStart),
+    ...beats,
+  ].filter((beat) => beat <= latestBeat);
+  const start = earlier.findLastIndex(
+    (beat) => beat <= latestStart + toleranceSeconds,
+  );
+  return { beats: earlier.slice(start), singAt };
 };
 
 export const getRunUpFigure = (runUp: RunUp, time: number): number => {
