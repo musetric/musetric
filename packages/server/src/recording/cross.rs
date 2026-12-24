@@ -48,7 +48,7 @@ impl Under<'_> {
     reason = "a gain of a few dozen decibels is far inside the f32 range"
 )]
 fn gain_of(piece: &RecordingPiece) -> f32 {
-    decibels_to_gain(piece.gain_db) as f32
+    decibels_to_gain(piece.take.gain_db) as f32
 }
 
 pub(super) fn overlaps(piece: &RecordingPiece, runs: &[RecordingPiece]) -> bool {
@@ -173,7 +173,7 @@ fn falling_at(frame: usize, length: usize, reach: usize) -> f32 {
 )]
 fn song_span(piece: &RecordingPiece) -> (f64, f64) {
     let start = piece.song_start_frame as f64;
-    (start, start + piece.frame_count as f64 * piece.tempo)
+    (start, start + piece.frame_count as f64 * piece.take.tempo)
 }
 
 #[expect(
@@ -181,7 +181,7 @@ fn song_span(piece: &RecordingPiece) -> (f64, f64) {
     reason = "frame positions stay far below 2^53"
 )]
 fn song_frame(run: &RecordingPiece, frame: usize) -> f64 {
-    run.song_start_frame as f64 + frame as f64 * run.tempo
+    run.song_start_frame as f64 + frame as f64 * run.take.tempo
 }
 
 fn goes_on(earlier: &RecordingPiece, later: &RecordingPiece) -> bool {
@@ -196,7 +196,7 @@ fn goes_on(earlier: &RecordingPiece, later: &RecordingPiece) -> bool {
     reason = "frame positions stay far below 2^53"
 )]
 fn recorded_at(piece: &RecordingPiece, song_frame: f64) -> Option<usize> {
-    let at = ((song_frame - piece.song_start_frame as f64) / piece.tempo).round() as i64;
+    let at = ((song_frame - piece.song_start_frame as f64) / piece.take.tempo).round() as i64;
     if at < 0 || at >= piece.frame_count {
         return None;
     }
@@ -231,7 +231,7 @@ fn add(sample: i16, added: f32) -> i16 {
 
 #[cfg(test)]
 mod tests {
-    use musetric_db::RecordingPiece;
+    use musetric_db::{RecordingPiece, RecordingTake};
     use musetric_dsp::{
         join::{FADE, rise},
         mix::decibels_to_gain,
@@ -249,14 +249,17 @@ mod tests {
         gain_db: f64,
     ) -> RecordingPiece {
         RecordingPiece {
+            take: RecordingTake {
+                id: blob_id.to_owned(),
+                tempo: 1.0,
+                transpose: 0,
+                octave: 0,
+                gain_db,
+                song_reaches_microphone: false,
+            },
             blob_id: blob_id.to_owned(),
             song_start_frame,
             frame_count: i64::try_from(frame_count).expect("the piece should fit"),
-            tempo: 1.0,
-            transpose: 0,
-            octave: 0,
-            gain_db,
-            song_reaches_microphone: false,
         }
     }
 

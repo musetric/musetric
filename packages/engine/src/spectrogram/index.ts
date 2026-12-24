@@ -14,12 +14,12 @@ import { type EngineStoreState } from '../ownState.js';
 import { type EnginePosition } from '../player/position.js';
 import { type EngineSeeks } from '../player/seeks.js';
 import {
-  getFrequencyRange,
   getNoteShiftSemitones,
   getTrackProgress,
   isPlaying,
   isRecording,
 } from '../state.js';
+import { type EngineView } from '../view.js';
 import { spectrogramChannel } from './protocol.cross.js';
 import spectrogramWorkerUrl from './spectrogram.worker.ts?worker&url';
 
@@ -27,6 +27,7 @@ type Unmount = () => void;
 
 export type EngineSpectrogram = {
   port: ReturnType<typeof spectrogramChannel.outbound<Worker>>;
+  projectPort: MessagePort;
   boot: () => Promise<void>;
   connectPlayhead: (playheadPort: MessagePort) => void;
   mount: (
@@ -40,17 +41,19 @@ export type EngineSpectrogram = {
 export type CreateEngineSpectrogramOptions = {
   store: Store<EngineStoreState>;
   sampleRate: number;
-  projectPort: MessagePort;
   position: EnginePosition;
   seeks: EngineSeeks;
+  view: Pick<EngineView, 'pitchAxis' | 'setPictureHeight' | 'hearSinger'>;
 };
 
 export const createEngineSpectrogram = (
   options: CreateEngineSpectrogramOptions,
 ): EngineSpectrogram => {
-  const { store, sampleRate, projectPort, position, seeks } = options;
+  const { store, sampleRate, position, seeks } = options;
+  const { pitchAxis, setPictureHeight, hearSinger } = options.view;
   const worker = new Worker(spectrogramWorkerUrl, { type: 'module' });
   const port = spectrogramChannel.outbound(worker);
+  const projectChannel = new MessageChannel();
   const bootPromise: ControlledPromise<void> = createControlledPromise<void>();
   const pitchReads = new Map<
     number,
@@ -79,10 +82,16 @@ export const createEngineSpectrogram = (
         state.statuses.spectrogram = message.status;
       });
     },
+    setRecordingPieces: (message) => {
+      store.update((state) => {
+        state.recordingPieces = message.pieces;
+      });
+    },
     recordingPitchRead: (message) => {
       pitchReads.get(message.requestId)?.resolve(message.line);
       pitchReads.delete(message.requestId);
     },
+    singerHeard: hearSinger,
   });
 
   const sendTrackProgress = () => {
@@ -129,11 +138,23 @@ export const createEngineSpectrogram = (
     },
   );
 
+  pitchAxis.subscribeAxis((axis) => {
+    port.methods.setPitchAxis({ axis });
+  });
+
+  store.subscribe(
+    (state) => state.voiceOpening,
+    (opening) => {
+      port.methods.setPitchOpening({ opening });
+    },
+  );
+
   return {
     port,
+    projectPort: projectChannel.port1,
     boot: async () => {
       port.methods.boot({
-        dataPort: projectPort,
+        dataPort: projectChannel.port2,
         sampleRate,
         keepAwake: isWebKit(),
       });
@@ -151,6 +172,7 @@ export const createEngineSpectrogram = (
     },
     mount: (canvas, config) => {
       const viewSize = getCanvasSize(canvas);
+      setPictureHeight(canvas.clientHeight);
       const offscreenCanvas = canvas.transferControlToOffscreen();
       const engineState = store.get();
 
@@ -176,7 +198,6 @@ export const createEngineSpectrogram = (
         };
       };
       const buildStateView = (state: EngineStoreState) => ({
-        ...getFrequencyRange(state),
         lanes: buildLanes(state),
         expandedLane: state.expandedSpectrumLane,
       });
@@ -192,6 +213,8 @@ export const createEngineSpectrogram = (
           sampleRate,
           ...buildStateView(engineState),
         },
+        axis: pitchAxis.readAxis(),
+        opening: engineState.voiceOpening,
         trackProgress: getTrackProgress(
           position.read(),
           engineState.frameCount,
@@ -203,13 +226,12 @@ export const createEngineSpectrogram = (
         port.methods.updateConfig({
           patch: { viewSize: getCanvasSize(canvas) },
         });
+        setPictureHeight(canvas.clientHeight);
       });
 
       const unsubscribeView = store.subscribe(
-        (state) => {
-          const range = getFrequencyRange(state);
-          return `${state.spectrogramView}:${state.expandedSpectrumLane}:${isRecording(state)}:${state.leadSpectrogramGainDb}:${state.transposeSemitones}:${state.voiceOctave}:${range.minFrequency}:${range.maxFrequency}`;
-        },
+        (state) =>
+          `${state.spectrogramView}:${state.expandedSpectrumLane}:${isRecording(state)}:${state.leadSpectrogramGainDb}:${state.transposeSemitones}:${state.voiceOctave}`,
         () => {
           port.methods.updateConfig({
             patch: buildStateView(store.get()),

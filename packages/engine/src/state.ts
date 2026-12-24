@@ -6,11 +6,15 @@ import {
   resolveAudioOutputDevice,
 } from '@musetric/audio/recording';
 import {
-  defaultSpectrogramConfig,
+  type PitchCourse,
+  type PitchSpan,
   type SpectrogramExpandedLane,
 } from '@musetric/spectrogram';
 import { type EngineTransport } from '@musetric/transport';
 import { type RecordingLatencyCalibrationClickVerdict } from './calibration/protocol.cross.js';
+import { type PitchGlide } from './pitchAxis/axis.cross.js';
+import { type PitchOpening } from './pitchAxis/opening.cross.js';
+import { type Place } from './places/places.es.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
 import { type EngineRange } from './protocol.cross.js';
 
@@ -60,6 +64,8 @@ export type SpectrogramViewMode = 'notes' | 'spectrum';
 
 export type VoiceOctave = -1 | 0 | 1;
 
+export type VoiceBeyond = 'above' | 'below';
+
 export type SingerVoice = 'original' | 'shifted';
 
 export type EngineRangeRepeat = 'cycle' | 'once';
@@ -86,12 +92,8 @@ export type LoopTryPhase = 'armed' | 'writing';
 
 export type LoopTryPlan = {
   startFrame: number;
+  singFrame: number;
   sungFrame: number;
-};
-
-export type FrequencyRange = {
-  minFrequency: number;
-  maxFrequency: number;
 };
 
 export type MonitoringRefusal =
@@ -124,6 +126,13 @@ export type RealtimeNotice =
 
 export type AudioOutputChoice = { deviceId: string | undefined };
 
+export type EngineTrackKey = StemType | 'recording';
+
+export type EngineSolo = {
+  range: EngineRange;
+  track: EngineTrackKey;
+};
+
 export type EngineState = {
   statuses: EngineStatuses;
   realtimeDown: boolean;
@@ -131,9 +140,16 @@ export type EngineState = {
   frameCount?: number;
   spectrogramView: SpectrogramViewMode;
   expandedSpectrumLane: SpectrogramExpandedLane;
-  frequencyRanges: Record<SpectrogramViewMode, FrequencyRange>;
-  chosenFrequencyRanges: Partial<Record<SpectrogramViewMode, FrequencyRange>>;
-  asideSemitones: number;
+  notesCourse: PitchCourse;
+  notesUsualSize: number;
+  notesMostSize: number;
+  notesZoom?: number;
+  spectrumSpan: PitchSpan;
+  chosenSpectrumSpan?: PitchSpan;
+  asideSpan?: PitchSpan;
+  pitchGlide?: PitchGlide;
+  voiceOpening?: PitchOpening;
+  voiceBeyond?: VoiceBeyond;
   viewWindow?: EngineViewWindow;
   duration: number;
   transport: EngineTransport;
@@ -141,6 +157,7 @@ export type EngineState = {
   takeRefusal?: TakeRefusal | 'stopped' | 'unstarted';
   takeLostSeconds: number;
   recordings: api.recording.Item[];
+  places?: Place[];
   transposeSemitones: number;
   voiceOctave: VoiceOctave;
   singerVoice: SingerVoice;
@@ -176,14 +193,13 @@ export type EngineState = {
   monitoring: MonitoringState;
   monitorPercent: number;
   monitorReverb: number;
-  trackVolumes: Record<StemType, number> & {
-    recording: number;
-  };
+  trackVolumes: Record<EngineTrackKey, number>;
   metronomeEnabled: boolean;
   metronomeVolume: number;
   metronomeBeats: number[];
   metronomeDownbeats: number[];
   range?: EngineRange;
+  solo?: EngineSolo;
   loopTries: LoopTry[];
   loopSelectedTryId?: string;
   loopTryPhase?: LoopTryPhase;
@@ -280,44 +296,6 @@ export const getNoteShiftSemitones = (
   state: Pick<EngineState, 'transposeSemitones' | 'voiceOctave'>,
 ): number => 12 * state.voiceOctave + state.transposeSemitones;
 
-const getNoteShiftScale = (
-  state: Pick<EngineState, 'transposeSemitones' | 'voiceOctave'>,
-) => 2 ** (getNoteShiftSemitones(state) / 12);
-
-type FrequencyRangeState = Pick<
-  EngineState,
-  | 'frequencyRanges'
-  | 'chosenFrequencyRanges'
-  | 'asideSemitones'
-  | 'spectrogramView'
-  | 'transposeSemitones'
-  | 'voiceOctave'
->;
-
-export const getFrequencyRange = (
-  state: FrequencyRangeState,
-): FrequencyRange => {
-  const range =
-    state.chosenFrequencyRanges[state.spectrogramView] ??
-    state.frequencyRanges[state.spectrogramView];
-  const scale = getNoteShiftScale(state) * 2 ** (state.asideSemitones / 12);
-  return {
-    minFrequency: range.minFrequency * scale,
-    maxFrequency: range.maxFrequency * scale,
-  };
-};
-
-export const toStoredFrequencyRange = (
-  state: Pick<EngineState, 'transposeSemitones' | 'voiceOctave'>,
-  range: FrequencyRange,
-): FrequencyRange => {
-  const scale = getNoteShiftScale(state);
-  return {
-    minFrequency: range.minFrequency / scale,
-    maxFrequency: range.maxFrequency / scale,
-  };
-};
-
 export const getTrackProgress = (
   frameIndex: number,
   frameCount: number | undefined,
@@ -338,22 +316,6 @@ export const clampToRange = (
   range
     ? Math.min(range.toFrame - 1, Math.max(range.fromFrame, frameIndex))
     : frameIndex;
-
-const notesMaxFrequency = 1100;
-
-export const defaultFrequencyRanges: Record<
-  SpectrogramViewMode,
-  FrequencyRange
-> = {
-  notes: {
-    minFrequency: defaultSpectrogramConfig.minFrequency,
-    maxFrequency: notesMaxFrequency,
-  },
-  spectrum: {
-    minFrequency: defaultSpectrogramConfig.minFrequency,
-    maxFrequency: defaultSpectrogramConfig.maxFrequency,
-  },
-};
 
 export const isPlaying = (state: Pick<EngineState, 'transport'>): boolean =>
   state.transport.playing;

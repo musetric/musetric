@@ -3,7 +3,7 @@ use std::{path::Path, sync::Mutex};
 use rusqlite::{Connection, OptionalExtension, Result, Transaction, TransactionBehavior};
 
 use crate::{
-    analysis::{Analysis, StemLoudness, write_stem_loudness},
+    analysis::{Analysis, StemLoudness, write_analysis_blob, write_stem_loudness},
     audio::MasterType,
     database::{OpenOptions, open_database},
     failure::BoxedError,
@@ -15,7 +15,7 @@ use crate::{
     recording::{
         RecordingAudio, RecordingOutcome, RecordingPiece, RecordingRun, delete_recording,
         insert_recording, write_active_recording, write_recording_audio, write_recording_name,
-        write_recording_pieces, write_recording_runs, write_speaker_path,
+        write_recording_pieces, write_speaker_path,
     },
 };
 
@@ -42,6 +42,7 @@ pub struct NewStem {
 pub struct NewStems {
     pub project_id: i64,
     pub loudness: Vec<StemLoudness>,
+    pub lead_loudness_blob_id: String,
     pub stems: Vec<NewStem>,
 }
 
@@ -180,8 +181,7 @@ impl Writer {
         speaker_path: Option<&str>,
     ) -> Result<(), BoxedError> {
         self.write(|transaction| {
-            write_recording_pieces(transaction, recording_id, pieces)?;
-            write_recording_runs(transaction, recording_id, runs)?;
+            write_recording_pieces(transaction, recording_id, pieces, runs)?;
             match speaker_path {
                 Some(blob_id) => write_speaker_path(transaction, recording_id, blob_id),
                 None => Ok(()),
@@ -202,15 +202,8 @@ impl Writer {
         project_id: i64,
         blob_id: &str,
     ) -> Result<(), BoxedError> {
-        let table = analysis.table();
         self.write(|transaction| {
-            transaction.execute(
-                &format!(
-                    "INSERT INTO {table} (projectId, blobId) VALUES (?1, ?2)
-                     ON CONFLICT(projectId) DO UPDATE SET blobId = excluded.blobId"
-                ),
-                (project_id, blob_id),
-            )?;
+            write_analysis_blob(transaction, analysis, project_id, blob_id)?;
             Ok(())
         })
     }
@@ -220,20 +213,15 @@ impl Writer {
             for measured in &result.loudness {
                 write_stem_loudness(transaction, result.project_id, measured)?;
             }
+            write_analysis_blob(
+                transaction,
+                Analysis::LeadLoudness,
+                result.project_id,
+                &result.lead_loudness_blob_id,
+            )?;
             for stem in &result.stems {
                 write_stem(transaction, result.project_id, stem)?;
             }
-            Ok(())
-        })
-    }
-
-    pub fn set_stem_loudness(
-        &self,
-        project_id: i64,
-        measured: &StemLoudness,
-    ) -> Result<(), BoxedError> {
-        self.write(|transaction| {
-            write_stem_loudness(transaction, project_id, measured)?;
             Ok(())
         })
     }

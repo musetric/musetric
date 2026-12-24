@@ -46,6 +46,7 @@ export const getLoopTryPlan = (song: LoopTrySong): LoopTryPlan | undefined => {
   const sung = edges && getWord(subtitle, edges.last).end * sampleRate;
   return {
     startFrame: Math.round(runUp.beats[0] * sampleRate),
+    singFrame: Math.round(runUp.singAt * sampleRate),
     sungFrame: Math.min(range.toFrame, Math.round(sung ?? range.toFrame)),
   };
 };

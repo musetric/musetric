@@ -1,8 +1,8 @@
 import { Snackbar, Stack } from '@mui/material';
-import { isRecording } from '@musetric/engine';
 import { type FC } from 'react';
 import { useEngineStore } from '../../engine/useEngineStore.js';
 import { CalibrationOutputChangeNotice } from './calibration/CalibrationOutputChangeNotice.js';
+import { LoopKeepFailedNotice } from './loop/LoopKeepFailedNotice.js';
 import { PlayerFailedNotice } from './player/PlayerFailedNotice.js';
 import { RealtimeNotice } from './RealtimeNotice.js';
 import { MicrophonePreparingNotice } from './recording/MicrophonePreparingNotice.js';
@@ -21,14 +21,17 @@ export const ProjectNotices: FC = () => {
     (state) => state.takeRefusal !== undefined,
   );
   const takeLost = useEngineStore((state) => state.takeLostSeconds > 0);
-  const speakerTake = useEngineStore(
-    (state) => isRecording(state) && state.voiceLevel.songReachesMicrophone,
-  );
   const takeEndedInBackground = useProjectStore(
     (state) => state.takeEndedInBackground,
   );
+  const loopKeepFailed = useProjectStore(
+    (state) => state.loopLeaving?.phase === 'failed',
+  );
   const calibrationOutputChange = useProjectStore(
     (state) => state.calibrationOutputChange,
+  );
+  const placeOpened = useProjectStore(
+    (state) => state.openedPlace !== undefined,
   );
 
   return (
@@ -36,6 +39,7 @@ export const ProjectNotices: FC = () => {
       open
       anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
       sx={{
+        visibility: placeOpened ? 'hidden' : undefined,
         top: {
           xs: 'max(8px, env(safe-area-inset-top))',
           sm: 'max(44px, env(safe-area-inset-top))',
@@ -52,13 +56,14 @@ export const ProjectNotices: FC = () => {
         <MicrophonePreparingNotice />
         {playerFailed && <PlayerFailedNotice />}
         {takeRefused && <TakeRefusedNotice />}
+        {loopKeepFailed && <LoopKeepFailedNotice />}
         {takeEndedInBackground && <TakeBackgroundNotice />}
         <UnsavedTakes />
         {takeLost && <TakeLostNotice />}
         {calibrationOutputChange && (
           <CalibrationOutputChangeNotice change={calibrationOutputChange} />
         )}
-        {speakerTake && <SpeakerTakeNotice />}
+        <SpeakerTakeNotice />
       </Stack>
     </Snackbar>
   );

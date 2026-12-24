@@ -1,6 +1,18 @@
-import { type StemType, type WaveformColors } from '@musetric/audio/es';
+import {
+  type StemType,
+  type WaveformColors,
+  type WaveformSpan,
+} from '@musetric/audio/es';
 import { type ViewSize } from '@musetric/utils';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
+
+export type WaveformTryPatch = {
+  tryId: string;
+  start: number;
+  pointLength: number;
+  firstPoint: number;
+  peaks: Float32Array<ArrayBuffer>;
+};
 
 export type WaveformOutboundMethods = {
   boot: (message: { keepAwake: boolean }) => void;
@@ -24,6 +36,7 @@ export type WaveformOutboundMethods = {
   unmountRecording: () => void;
   setColors: (message: { colors: WaveformColors }) => void;
   setSourceGainDb: (message: { gainDb: number }) => void;
+  setView: (message: { view: WaveformSpan }) => void;
   resizeStem: (message: { stemType: StemType; viewSize: ViewSize }) => void;
   resizeRecording: (message: { viewSize: ViewSize }) => void;
   refreshStem: (message: { stemType: StemType }) => void;
@@ -34,6 +47,8 @@ export type WaveformOutboundMethods = {
     startPeakIndex: number;
     peaks: Float32Array<ArrayBuffer>;
   }) => void;
+  drawTry: (message: WaveformTryPatch) => void;
+  hideTry: (message: { tryId: string; inserted: boolean }) => void;
 };
 
 export type WaveformInboundMethods = {
@@ -61,12 +76,15 @@ export const waveformChannel = createMessageChannel<
       'unmountRecording',
       'setColors',
       'setSourceGainDb',
+      'setView',
       'resizeStem',
       'resizeRecording',
       'refreshStem',
       'refreshRecording',
       'setRecording',
       'applyRecordingPeakPatch',
+      'drawTry',
+      'hideTry',
     ],
     transfers: {
       mountStem: (message) => [message.canvas],

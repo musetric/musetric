@@ -36,13 +36,10 @@ export const findSpectrogram = (): Box =>
     'spectrogram',
   );
 
-export const findProgressInput = (): HTMLInputElement =>
-  assertFound(
-    document.querySelector<HTMLInputElement>(
-      `input[type="range"][max="${progressMax}"]`,
-    ) ?? undefined,
-    'progress bar',
-  );
+export const findProgressInput = (): HTMLInputElement | undefined =>
+  document.querySelector<HTMLInputElement>(
+    `input[type="range"][max="${progressMax}"]`,
+  ) ?? undefined;
 
 export const readProgressRatio = (input: HTMLInputElement) =>
   Number(input.value) / progressMax;
@@ -50,7 +47,7 @@ export const readProgressRatio = (input: HTMLInputElement) =>
 const findProgressBar = () =>
   toBox(
     assertFound(
-      findProgressInput().closest('.MuiSlider-root')?.parentElement ??
+      findProgressInput()?.closest('.MuiSlider-root')?.parentElement ??
         undefined,
       'progress bar',
     ),
@@ -62,8 +59,8 @@ export const findTracks = (): HTMLElement | undefined =>
   document.querySelector<HTMLElement>(`[style*="${tracksPlayed}"]`) ??
   undefined;
 
-export const readTracksRatio = (tracks: HTMLElement, width: number) =>
-  Number.parseFloat(tracks.style.getPropertyValue(tracksPlayed)) / width;
+export const readTracksPlayed = (tracks: HTMLElement) =>
+  Number.parseFloat(tracks.style.getPropertyValue(tracksPlayed));
 
 const findGrips = () =>
   [...document.querySelectorAll('div')].filter(
@@ -83,15 +80,21 @@ export const findLine = (): Box | undefined => {
     );
 };
 
+const isOver = (box: Box, outer: Box) =>
+  box.top < outer.top + outer.height &&
+  box.top + box.height > outer.top &&
+  box.left < outer.left + outer.width &&
+  box.left + box.width > outer.left;
+
 const findLoopEdge = (edge: 'from' | 'to', name: string): Box => {
-  const zone = toBox(
-    assertFound(
-      document.querySelector(`[data-piece-edge="${edge}"]`) ?? undefined,
-      name,
-    ),
+  const picture = findSpectrogram();
+  const zone = assertFound(
+    [...document.querySelectorAll(`[data-piece-edge="${edge}"]`)]
+      .map(toBox)
+      .find((box) => isOver(box, picture)),
+    name,
   );
-  const { width } = findSpectrogram();
-  return { ...zone, left: zone.left + zone.width / 2, width };
+  return { ...zone, left: zone.left + zone.width / 2, width: picture.width };
 };
 
 const isInside = (box: Box, outer: Box) =>

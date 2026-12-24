@@ -32,6 +32,8 @@ import {
   createEnginePlayerSettings,
   type EnginePlayerSettings,
 } from './settings.js';
+import { createEnginePlayerSolo, type EnginePlayerSolo } from './solo.js';
+import { createSoloPass } from './soloPass.js';
 import { createEngineStops, type EngineStops } from './stops.js';
 import { createEngineStubPlayback } from './stubPlayback.js';
 import { tellUnrecordedTake } from './unrecordedTake.js';
@@ -39,7 +41,8 @@ import { tellUnrecordedTake } from './unrecordedTake.js';
 export type EnginePlayer = EnginePlayerLoop &
   EnginePlayerMoves &
   EnginePlayerRange &
-  EnginePlayerSettings & {
+  EnginePlayerSettings &
+  EnginePlayerSolo & {
     boot: () => Promise<void>;
     play: () => Promise<void>;
     stop: () => Promise<void>;
@@ -92,6 +95,7 @@ export const createEnginePlayer = (
   const session = createEngineSessionMachine(store, () => crypto.randomUUID());
   const queue = createEngineCommandQueue(store);
   const heldLoopTries = createHeldLoopTries(store);
+  const soloPass = createSoloPass();
 
   let takesInput = true;
   const getEngineRecorder = () => {
@@ -110,6 +114,17 @@ export const createEnginePlayer = (
     getProject().requestTarget(target);
     options.requestTarget?.(target);
   };
+
+  const { moveTo, ...moves } = createEnginePlayerMoves({
+    store,
+    position,
+    seeks,
+    requestTarget,
+    cancelTry: () => {
+      engineRecorder?.cancel();
+    },
+    getEnginePlayback: () => enginePlayback,
+  });
 
   const stops = createEngineStops({
     store,
@@ -142,6 +157,7 @@ export const createEnginePlayer = (
       onSoundGap: options.onSoundGap,
       onSystemSeek: requestTarget,
       onOutputBroke: options.onOutputBroke,
+      onPlaybackEnded: soloPass.complete,
       onRecordingPassStarted: () => {
         engineRecorder?.handlePassStarted();
       },
@@ -167,6 +183,9 @@ export const createEnginePlayer = (
         position,
         seeks,
         endTake: session.endTake,
+        moveTo: (frameIndex) => {
+          moveTo(frameIndex, 'player');
+        },
         getProject,
         getEnginePlayback: () => enginePlayback,
       });
@@ -227,17 +246,6 @@ export const createEnginePlayer = (
     queue,
     revive,
     outputClock,
-    getEnginePlayback: () => enginePlayback,
-  });
-
-  const { moveTo, ...moves } = createEnginePlayerMoves({
-    store,
-    position,
-    seeks,
-    requestTarget,
-    cancelTry: () => {
-      engineRecorder?.cancel();
-    },
     getEnginePlayback: () => enginePlayback,
   });
 
@@ -302,6 +310,14 @@ export const createEnginePlayer = (
         }
       }),
     ...moves,
+    ...createEnginePlayerSolo({
+      store,
+      seeks,
+      pass: soloPass,
+      seek: moves.seek,
+      pressPlay,
+      getEnginePlayback: () => enginePlayback,
+    }),
     ...createEnginePlayerSettings({
       store,
       getEnginePlayback: () => enginePlayback,
@@ -325,6 +341,8 @@ export const createEnginePlayer = (
       getEngineRecorder,
       recordTake,
       pressRecord,
+      pressPlay,
+      stop,
       readClock: position.readClock,
       stopSong: async () => {
         await enginePlayback.stop();
