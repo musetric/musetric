@@ -158,6 +158,8 @@ export const createPlayerCore = (
         take.transpose,
         take.octave,
         take.gainDb,
+        take.correctionDb,
+        take.take,
         take.frameCount,
       ]);
     if (!setPlayerTakes(handle, Float64Array.from(pieces))) {
