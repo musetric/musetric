@@ -1,6 +1,13 @@
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { createStore } from '../../common/store.js';
+import { initialEngineState } from '../../ownState.js';
+import { type EngineProject } from '../../project/index.js';
+import { createEnginePlayerAside } from '../aside.js';
 import { rate } from './player.fixtures.js';
 import { createSeam, type CreateSeamOptions, flush } from './seam.fixtures.js';
+
+// eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+const fake = <Type>(value: object): Type => value as Type;
 
 const line = { fromFrame: rate, toFrame: 3 * rate };
 const piece = { fromFrame: 4 * rate, toFrame: 6 * rate };
@@ -21,7 +28,7 @@ const open = async (options?: CreateSeamOptions) => {
   return seam;
 };
 
-it('leaves the loop, its tries, the mixer and the place as they were', async () => {
+it('leaves the loop, its tries, the mixer, the tempo and the place as they were', async () => {
   const seam = await open();
   const { player, store, position } = seam;
   player.openLoop(line);
@@ -32,6 +39,7 @@ it('leaves the loop, its tries, the mixer and the place as they were', async () 
   player.setTrackVolume('lead', 0.2);
   player.setTrackVolume('recording', 1.5);
   player.setMetronomeEnabled(true);
+  player.setTempoRatio(0.5);
   player.seek(2 * rate, 'subtitle');
   const before = store.get();
 
@@ -40,6 +48,7 @@ it('leaves the loop, its tries, the mixer and the place as they were', async () 
     loopTries: [],
     trackVolumes: { lead: 1, backing: 1, instrumental: 1, recording: 1 },
     metronomeEnabled: false,
+    tempoRatio: 1,
   });
   expect(store.get().range).toBeUndefined();
   expect(store.get().loopSelectedTryId).toBeUndefined();
@@ -54,31 +63,34 @@ it('leaves the loop, its tries, the mixer and the place as they were', async () 
 
   await putBack();
   const { range, loopTries, loopSelectedTryId } = store.get();
-  const { trackVolumes, metronomeEnabled } = store.get();
+  const { trackVolumes, metronomeEnabled, tempoRatio } = store.get();
   expect({
     range,
     loopTries,
     loopSelectedTryId,
     trackVolumes,
     metronomeEnabled,
+    tempoRatio,
   }).toEqual({
     range: before.range,
     loopTries: before.loopTries,
     loopSelectedTryId: before.loopSelectedTryId,
     trackVolumes: before.trackVolumes,
     metronomeEnabled: before.metronomeEnabled,
+    tempoRatio: before.tempoRatio,
   });
   expect(position.read()).toBe(2 * rate);
   expect(seam.host).toEqual(['try.delete piece']);
 });
 
-it('brings only the mixer back when the song is left meanwhile', async () => {
+it('brings only the mixer and the tempo back when the song is left meanwhile', async () => {
   const { player, store, position } = await open();
   player.openLoop(line);
   store.update((state) => {
     state.loopTries = [sung('first', 1)];
   });
   player.setTrackVolume('lead', 0.2);
+  player.setTempoRatio(0.5);
   const putBack = await player.setAside();
   store.update((state) => {
     state.songAside = undefined;
@@ -90,6 +102,7 @@ it('brings only the mixer back when the song is left meanwhile', async () => {
   expect(store.get().loopTries).toEqual([]);
   expect(position.read()).toBe(5 * rate);
   expect(store.get().trackVolumes.lead).toBeCloseTo(0.2);
+  expect(store.get().tempoRatio).toBeCloseTo(0.5);
 });
 
 it('waits until what was put aside before is back', async () => {
@@ -122,4 +135,40 @@ it('stops a song that plays before it is put aside', async () => {
   seam.player.seek(5 * rate, 'subtitle');
   await putBack();
   expect(seam.position.read()).toBe(stoppedAt);
+});
+
+it('comes back even when the last stop fails', async () => {
+  const store = createStore({
+    ...initialEngineState,
+    range: line,
+    loopTries: [sung('first', 1)],
+    tempoRatio: 0.5,
+  });
+  const stop = vi.fn(async () => Promise.resolve());
+  const setTempoRatio = vi.fn();
+  const { setAside } = createEnginePlayerAside({
+    store,
+    settings: {
+      ...fake<Parameters<typeof createEnginePlayerAside>[0]['settings']>({}),
+      setTrackVolume: vi.fn(),
+      setMetronomeEnabled: vi.fn(),
+      setTempoRatio,
+    },
+    getProject: () => fake<EngineProject>({ selectLoopTry: vi.fn() }),
+    readPosition: () => 0,
+    stop,
+    seek: vi.fn(),
+    setRange: (range) => {
+      store.update((state) => {
+        state.range = range;
+      });
+    },
+  });
+  const putBack = await setAside();
+  expect(store.get().loopTries).toEqual([]);
+  stop.mockRejectedValueOnce(new Error('No answer'));
+  await expect(putBack()).rejects.toThrow('No answer');
+  expect(store.get().songAside).toBeUndefined();
+  expect(store.get().loopTries).toEqual([sung('first', 1)]);
+  expect(setTempoRatio).toHaveBeenLastCalledWith(0.5);
 });

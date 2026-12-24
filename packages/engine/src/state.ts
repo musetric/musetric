@@ -126,6 +126,14 @@ export type EngineSolo = {
   tracks: readonly EngineTrackKey[];
 };
 
+export type SongAside = {
+  range?: EngineRange;
+  rangeRepeat: EngineRangeRepeat;
+  loopTries: LoopTry[];
+  loopSelectedTryId?: string;
+  frameIndex: number;
+};
+
 export type EngineState = {
   statuses: EngineStatuses;
   realtimeDown: boolean;
@@ -202,6 +210,7 @@ export type EngineState = {
   loopSelectedTryId?: string;
   loopTryPhase?: LoopTryPhase;
   loopTryLoudness?: HeardRun;
+  songAside?: SongAside;
 };
 
 type LatencyState = Pick<

@@ -7,20 +7,7 @@ import { type EngineSession, readTransport } from '@musetric/transport';
 import { defaultMonitorReverb } from './monitoring/reverb.js';
 import { defaultNotesSpan, defaultSpectrumSpan } from './pitchAxis/spans.js';
 import { type RecordingPiece } from './places/phrases.es.js';
-import { type EngineRange } from './protocol.cross.js';
-import {
-  type EngineRangeRepeat,
-  type EngineState,
-  type LoopTry,
-} from './state.js';
-
-export type SongAside = {
-  range?: EngineRange;
-  rangeRepeat: EngineRangeRepeat;
-  loopTries: LoopTry[];
-  loopSelectedTryId?: string;
-  frameIndex: number;
-};
+import { type EngineRangeRepeat, type EngineState } from './state.js';
 
 export type EngineOwnState = {
   colors: SpectrogramColors;
@@ -34,7 +21,6 @@ export type EngineOwnState = {
   audibleTrackVolumes: EngineState['trackVolumes'];
   rangeRepeat: EngineRangeRepeat;
   rangeStopFrame?: number;
-  songAside?: SongAside;
 };
 
 export type EngineStoreState = EngineState & EngineOwnState;

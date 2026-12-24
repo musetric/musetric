@@ -1,14 +1,20 @@
 import { type Store } from '../common/store.js';
-import { type EngineStoreState, type SongAside } from '../ownState.js';
+import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineRange } from '../protocol.cross.js';
+import { type SongAside } from '../state.js';
 import { type EnginePlayerSettings } from './settings.js';
 
-const fullVolumes: EngineStoreState['trackVolumes'] = {
-  lead: 1,
-  backing: 1,
-  instrumental: 1,
-  recording: 1,
+type SongSound = {
+  volumes: EngineStoreState['trackVolumes'];
+  metronomeEnabled: boolean;
+  tempoRatio: number;
+};
+
+const plainSound: SongSound = {
+  volumes: { lead: 1, backing: 1, instrumental: 1, recording: 1 },
+  metronomeEnabled: false,
+  tempoRatio: 1,
 };
 
 export type EnginePlayerAside = {
@@ -30,15 +36,14 @@ export const createEnginePlayerAside = (
 ): EnginePlayerAside => {
   const { store, settings, getProject, stop, seek, setRange } = options;
 
-  const mix = (
-    volumes: EngineStoreState['trackVolumes'],
-    metronomeEnabled: boolean,
-  ) => {
+  const setSound = (sound: SongSound) => {
+    const { volumes, metronomeEnabled, tempoRatio } = sound;
     settings.setTrackVolume('lead', volumes.lead);
     settings.setTrackVolume('backing', volumes.backing);
     settings.setTrackVolume('instrumental', volumes.instrumental);
     settings.setTrackVolume('recording', volumes.recording);
     settings.setMetronomeEnabled(metronomeEnabled);
+    settings.setTempoRatio(tempoRatio);
   };
 
   const putSongBack = (songAside: SongAside) => {
@@ -69,7 +74,7 @@ export const createEnginePlayerAside = (
       await before;
       await stop();
       const { range, rangeRepeat, loopTries, loopSelectedTryId } = store.get();
-      const { trackVolumes, metronomeEnabled } = store.get();
+      const { trackVolumes, metronomeEnabled, tempoRatio } = store.get();
       const frameIndex = options.readPosition();
       store.update((state) => {
         state.songAside = {
@@ -84,17 +89,17 @@ export const createEnginePlayerAside = (
       });
       getProject().selectLoopTry(undefined);
       setRange(undefined);
-      mix(fullVolumes, false);
+      setSound(plainSound);
 
-      const putBack = async () => {
-        await stop();
+      const putBack = () => {
         const { songAside } = store.get();
         if (songAside) {
           putSongBack(songAside);
         }
-        mix(trackVolumes, metronomeEnabled);
+        setSound({ volumes: trackVolumes, metronomeEnabled, tempoRatio });
+        resolve();
       };
-      return async () => putBack().finally(resolve);
+      return async () => stop().finally(putBack);
     },
   };
 };
