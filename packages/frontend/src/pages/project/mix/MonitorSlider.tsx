@@ -21,7 +21,6 @@ export const MonitorSlider: FC = () => {
       label={label}
       percent={Math.round(percent)}
       mostPercent={mostVoicePercent}
-      warnsAboveMiddle
       onChange={(next) => {
         engine.monitoring.setPercent(next);
       }}

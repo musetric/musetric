@@ -12,7 +12,7 @@ import {
 } from '@mui/material';
 import {
   createLateVoiceReader,
-  defaultHeadphones,
+  fullVoicePercent,
   isMonitoring,
   isRecording,
   type MonitoringOutput,
@@ -20,7 +20,6 @@ import {
   type MonitoringState,
   type MonitoringUnavailable,
   monitorLevelOf,
-  mostBoostDb,
   mostVoiceDelayMs,
 } from '@musetric/engine';
 import { type FC, useState } from 'react';
@@ -36,10 +35,7 @@ import {
 const useRefusalText = () => {
   const { t } = useTranslation();
   const fullLevel = useEngineStore((state) =>
-    monitorLevelOf(state.voiceLevel.gainDb, {
-      boostDb: state.monitorBoostDb,
-      percent: 100,
-    }),
+    monitorLevelOf(state.voiceLevel.gainDb, fullVoicePercent),
   );
   const outputs: Record<MonitoringOutput, () => string> = {
     speaker: () => t('pages.project.audioSettings.monitoring.output.speaker'),
@@ -132,7 +128,6 @@ const useStatusText = (monitoring: MonitoringState): string | undefined => {
 export const MonitoringControl: FC = () => {
   const { t } = useTranslation();
   const monitoring = useEngineStore((state) => state.monitoring);
-  const boostDb = useEngineStore((state) => state.monitorBoostDb);
   const reverb = useEngineStore((state) => state.monitorReverb);
   const recording = useEngineStore(isRecording);
   const timing = useEngineStore((state) => state.calibrating);
@@ -194,46 +189,6 @@ export const MonitoringControl: FC = () => {
       )}
       {on && (
         <>
-          <Typography id='monitoring-boost' variant='body2'>
-            {t('pages.project.audioSettings.monitoring.boost', {
-              value: boostDb,
-            })}
-          </Typography>
-          <Slider
-            aria-labelledby='monitoring-boost'
-            min={0}
-            max={mostBoostDb}
-            step={1}
-            value={boostDb}
-            color={boostDb > defaultHeadphones.boostDb ? 'warning' : 'primary'}
-            onChange={(_, value) => {
-              if (Array.isArray(value)) {
-                return;
-              }
-              playCrossedTick(
-                boostDb,
-                value,
-                1,
-                (tick) => tick === defaultHeadphones.boostDb,
-              );
-              engine.monitoring.setBoost(value);
-            }}
-          />
-          <Typography
-            variant='caption'
-            sx={{
-              color:
-                boostDb > defaultHeadphones.boostDb
-                  ? 'warning.main'
-                  : 'text.secondary',
-            }}
-          >
-            {boostDb > defaultHeadphones.boostDb
-              ? t('pages.project.audioSettings.monitoring.boostLoud', {
-                  value: defaultHeadphones.boostDb,
-                })
-              : t('pages.project.audioSettings.monitoring.boostCaption')}
-          </Typography>
           <Typography id='monitoring-reverb' variant='body2'>
             {t('pages.project.audioSettings.monitoring.reverb', {
               value: reverbPercent,
