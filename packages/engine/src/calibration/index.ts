@@ -21,9 +21,13 @@ import { createLatencyCorrection } from './correction.js';
 import { createCalibrationDevices, type OutputChange } from './devices.js';
 import { applyInputLatencyEstimate } from './estimate.js';
 import { clampRecordingLatencyFrameCount } from './limits.js';
-import { measureRecordingLatency } from './measurement.js';
+import {
+  type CalibrationMeasurementResult,
+  measureRecordingLatency,
+} from './measurement.js';
 import { createCalibrationMeter } from './meter.js';
 import { createOutputChoice } from './outputChoice.js';
+import { wakeCalibrationOutput } from './outputWake.js';
 import { watchCalibrationOutput } from './outputWatch.js';
 import {
   type CalibrationPreview,
@@ -187,12 +191,12 @@ export const createEngineCalibration = (
       lost.told = true;
     });
 
-    try {
-      await outputClock.wake();
-      await outputClock.whenSettled();
+    const measure = async (): Promise<CalibrationMeasurementResult> => {
+      if (!(await wakeCalibrationOutput(outputClock))) {
+        return { kind: 'unanswered' };
+      }
       await microphone.whenSettled?.();
-
-      const result = await measureRecordingLatency({
+      return measureRecordingLatency({
         audio,
         sampleRate,
         microphone,
@@ -204,7 +208,10 @@ export const createEngineCalibration = (
           ? Promise.race([output.changed, whenLost])
           : output.changed,
       });
+    };
 
+    try {
+      const result = await measure();
       const changed = await output.hasChanged();
       const failed = lost.told || result.kind === 'unanswered';
       if (changed || failed || result.kind === 'stopped') {
