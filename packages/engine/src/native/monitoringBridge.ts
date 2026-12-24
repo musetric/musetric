@@ -130,8 +130,11 @@ export const createMonitoringBridge = (
   setMonitorLevel: async (level) => {
     await request('set_monitor_level', { level });
   },
-  setMonitorReverb: async (level) => {
-    await request('set_monitor_reverb', { level });
+  setMonitorReverb: async (reverb) => {
+    await request('set_monitor_reverb', {
+      kind: reverb.kind,
+      level: reverb.percent / 100,
+    });
   },
   listenMonitoring: (listener) =>
     listen((event) => {
