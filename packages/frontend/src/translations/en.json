@@ -333,6 +333,7 @@
   "pages.project.player.controls.voiceOctaveLower": "Lower",
   "pages.project.player.controls.voiceOctaveSame": "Same",
   "pages.project.player.controls.voiceOctaveUpArrow": "↑",
+  "pages.project.player.controls.waitingToRecord": "Waiting to record",
   "pages.project.player.failed": "The sound stopped. Press Play.",
   "pages.project.progress.background": "Processing keeps running if you leave this page",
   "pages.project.progress.backHome": "Back to home",
