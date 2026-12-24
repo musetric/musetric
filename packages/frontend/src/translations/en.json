@@ -527,6 +527,8 @@
   "pages.project.voiceCalibration.rest.quieter": "You are still {{value}} dB quieter than the singer",
   "pages.project.voiceCalibration.runUp.text": "The song leads you in. Sing when the count ends.",
   "pages.project.voiceCalibration.runUp.title": "Get ready",
+  "pages.project.voiceCalibration.short.text": "At least {{seconds}} s are needed. Sing the whole piece, close to the microphone.",
+  "pages.project.voiceCalibration.short.title": "Too little of your voice was heard",
   "pages.project.voiceCalibration.silent.text": "Is this the microphone you sing into? Try once more.",
   "pages.project.voiceCalibration.silent.title": "No voice reaches the microphone",
   "pages.project.voiceCalibration.sing.button": "Sing",

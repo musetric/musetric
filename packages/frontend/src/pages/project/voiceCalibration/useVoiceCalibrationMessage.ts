@@ -1,4 +1,8 @@
-import { leastPieceSungSeconds, type SongPiece } from '@musetric/engine';
+import {
+  leastFarSeconds,
+  leastPieceSungSeconds,
+  type SongPiece,
+} from '@musetric/engine';
 import { type TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
@@ -114,6 +118,15 @@ export const useVoiceCalibrationMessage = (
   }
   if (heard && step === 'done') {
     return describeHeard(t, heard);
+  }
+  if (step === 'short') {
+    return {
+      headline: t('pages.project.voiceCalibration.short.title'),
+      body: t('pages.project.voiceCalibration.short.text', {
+        seconds: leastFarSeconds,
+      }),
+      color: 'warning.main',
+    };
   }
   if (step === 'silent') {
     return {

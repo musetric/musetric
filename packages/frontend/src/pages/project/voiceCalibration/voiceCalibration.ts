@@ -11,11 +11,14 @@ import {
 } from '@musetric/engine';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { engine } from '../../../engine/engine.js';
+import { waitForTake } from '../calibration/takeActions.js';
 import { getLoopTryPlan } from '../loop/loopTryPlan.js';
 import { loopView } from '../loop/loopView.js';
+import { useProjectStore } from '../store.js';
 import { getSongWords } from './songWords.js';
 
-export type VoiceCalibrationStep = 'ask' | 'singing' | 'done' | 'silent';
+export type VoiceCalibrationStep =
+  'ask' | 'singing' | 'done' | 'short' | 'silent';
 
 export type VoiceListening = 'both' | 'you' | 'singer';
 
@@ -44,6 +47,10 @@ const setMix = (stems: number, lead: number, recording: number) => {
   engine.player.setTrackVolume('backing', stems);
   engine.player.setTrackVolume('lead', lead);
   engine.player.setTrackVolume('recording', recording);
+};
+
+const dropWaitingTake = () => {
+  useProjectStore.getState().setTakeWaiting(false);
 };
 
 const getLastTry = (state: EngineState) => state.loopTries.at(-1);
@@ -81,6 +88,7 @@ export const createVoiceCalibration = (
   }
   const { sampleRate } = engine.opened;
   const store = createStore<VoiceCalibrationState>()(() => initialState);
+  let songIsAside = false;
 
   const dropTry = () => {
     const loopTry = getLastTry(engine.store.get());
@@ -93,12 +101,13 @@ export const createVoiceCalibration = (
     void engine.player.stop();
   };
 
-  const isSinging = () =>
-    store.getState().step === 'singing' ||
-    engine.store.get().loopTryPhase !== undefined;
+  const canChange = () =>
+    songIsAside &&
+    store.getState().step !== 'singing' &&
+    engine.store.get().loopTryPhase === undefined;
 
   const choose = (piece: SongPiece | undefined, dragged: boolean) => {
-    if (!piece || isSinging()) {
+    if (!piece || !canChange()) {
       return;
     }
     if (store.getState().step !== 'ask') {
@@ -129,7 +138,7 @@ export const createVoiceCalibration = (
   };
 
   const endSinging = () => {
-    if (store.getState().step !== 'singing') {
+    if (!songIsAside || store.getState().step !== 'singing') {
       return;
     }
     stopSong();
@@ -148,10 +157,12 @@ export const createVoiceCalibration = (
       return;
     }
     const { runs } = heardTake;
-    const { offset } = judgeTakeLoudness(hearLeadUnder(runs, lead, songGainDb));
+    const { offset, heldSeconds } = judgeTakeLoudness(
+      hearLeadUnder(runs, lead, songGainDb),
+    );
     if (!offset) {
       dropTry();
-      store.setState({ step: 'silent' });
+      store.setState({ step: heldSeconds > 0 ? 'short' : 'silent' });
       return;
     }
     const { offsetDb } = offset;
@@ -170,8 +181,10 @@ export const createVoiceCalibration = (
     open: () => {
       let closed = false;
       store.setState(initialState, true);
+      dropWaitingTake();
       const opened = engine.player.setAside().then((putBack) => {
         if (!closed) {
+          songIsAside = true;
           const seconds = engine.position.read() / sampleRate;
           choose(pieces.startingWithLineAt(seconds), false);
         }
@@ -195,10 +208,11 @@ export const createVoiceCalibration = (
       ];
       return () => {
         closed = true;
+        songIsAside = false;
+        dropWaitingTake();
         for (const unsubscribe of unsubscribes) {
           unsubscribe();
         }
-        dropTry();
         void opened
           .then(async (putBack) => putBack())
           .then(() => {
@@ -240,7 +254,7 @@ export const createVoiceCalibration = (
       choose(store.getState().piece, false);
     },
     sing: async () => {
-      if (!(await engine.microphoneAccess.use()) || isSinging()) {
+      if (!canChange() || !(await waitForTake()) || !canChange()) {
         return;
       }
       const plan = getLoopTryPlan({
@@ -272,6 +286,9 @@ export const createVoiceCalibration = (
       choose(store.getState().piece, false);
     },
     listen: (listening) => {
+      if (!songIsAside) {
+        return;
+      }
       mix(listening);
       store.setState({ listening });
       void engine.player.playRange('cycle');

@@ -14,7 +14,7 @@ const leastLeadSeconds = 10;
 const windowBlocks = 30;
 const stretchBlocks = 100;
 const leastSeconds = 10;
-const leastFarSeconds = 4;
+export const leastFarSeconds = 4;
 const audibleDb = 1.5;
 const farDb = 8;
 const unevenDb = 4;
@@ -179,6 +179,7 @@ export type TakeLoudnessOffset = {
 export type TakeLoudness = {
   kind: TakeLoudnessKind;
   sungSeconds: number;
+  heldSeconds: number;
   offset?: TakeLoudnessOffset;
 };
 
@@ -198,11 +199,11 @@ export const judgeTakeLoudness = (heard: HeardBlocks): TakeLoudness => {
   );
   const sungSeconds = together.length * heardBlockSeconds;
   const leadSeconds = leadSings.filter(Boolean).length * heardBlockSeconds;
+  const heldSeconds = countHeldSeconds(voice, leadSings, room);
   const isEmpty =
-    leadSeconds >= leastLeadSeconds &&
-    countHeldSeconds(voice, leadSings, room) < leastHeldSeconds;
+    leadSeconds >= leastLeadSeconds && heldSeconds < leastHeldSeconds;
   if (sungSeconds < leastFarSeconds) {
-    return { kind: isEmpty ? 'none' : 'short', sungSeconds };
+    return { kind: isEmpty ? 'none' : 'short', sungSeconds, heldSeconds };
   }
 
   const roomPower = powerOf(room);
@@ -211,7 +212,7 @@ export const judgeTakeLoudness = (heard: HeardBlocks): TakeLoudness => {
     meanLevel(blocks.map((block) => lead[block]));
   const offsetDb = measure(together);
   if (isEmpty && offsetDb <= -farDb) {
-    return { kind: 'none', sungSeconds };
+    return { kind: 'none', sungSeconds, heldSeconds };
   }
   const stretches = split(together, stretchBlocks, 2).map(measure);
   const offset = {
@@ -233,7 +234,7 @@ export const judgeTakeLoudness = (heard: HeardBlocks): TakeLoudness => {
       ? 'steady'
       : 'fine';
   };
-  return { kind: kindOf(), sungSeconds, offset };
+  return { kind: kindOf(), sungSeconds, heldSeconds, offset };
 };
 
 export const hearLeadUnder = (

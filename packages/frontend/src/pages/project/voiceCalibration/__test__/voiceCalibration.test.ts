@@ -2,6 +2,7 @@ import { type EngineState, heardBlockSeconds } from '@musetric/engine';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { createStore } from 'zustand/vanilla';
+import { useProjectStore } from '../../store.js';
 import { createVoiceCalibration } from '../voiceCalibration.js';
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
@@ -41,7 +42,15 @@ const settle = async () =>
     setImmediate(resolve);
   });
 
-const open = async () => {
+const ownTry = {
+  id: 'own',
+  number: 1,
+  startFrame: 0,
+  frameCount: 0,
+  tempoRatio: 1,
+};
+
+const createStage = (state: object = {}) => {
   const store = createStore<EngineState>()(
     subscribeWithSelector(() =>
       fake<EngineState>({
@@ -49,12 +58,19 @@ const open = async () => {
         metronomeBeats: [],
         tempoRatio: 1,
         voiceLevel: { gainDb: 10 },
+        microphoneAccess: { status: 'allowed' },
+        transport: { playing: false },
+        ...state,
       }),
     ),
   );
   const putBack = vi.fn(async () => Promise.resolve());
   const player = {
-    setAside: vi.fn(async () => Promise.resolve(putBack)),
+    setAside: vi.fn(async () => {
+      await settle();
+      store.setState({ loopTries: [], range: undefined });
+      return putBack;
+    }),
     setRange: vi.fn((range: EngineState['range']) => {
       if (store.getState().loopTries.length === 0) {
         store.setState({ range });
@@ -75,11 +91,12 @@ const open = async () => {
     setTrackVolume: vi.fn(),
     playRange: vi.fn(),
   };
+  const use = vi.fn(async () => Promise.resolve(true));
   holder.engine = {
     store: { get: store.getState, subscribe: store.subscribe },
     position: { read: () => 11 * sampleRate },
     opened: { sampleRate },
-    microphoneAccess: { use: async () => Promise.resolve(true) },
+    microphoneAccess: { use },
     view: { setViewWindow: vi.fn() },
     voiceLevel: {
       bringToSinger: vi.fn((offsetDb: number) => {
@@ -101,9 +118,7 @@ const open = async () => {
   if (!calibration) {
     throw new Error('The song has no piece');
   }
-  const close = calibration.open();
-  await settle();
-  const endTry = (level: number) => {
+  const endTry = (level: number, sungFor = Infinity) => {
     store.setState({
       loopTryPhase: undefined,
       loopTries: [
@@ -121,13 +136,25 @@ const open = async () => {
           {
             songSeconds,
             tempo: 1,
-            lufs: lufsOf(level, songSeconds + seconds).slice(from),
+            lufs: lufsOf(level, songSeconds + seconds)
+              .slice(from)
+              .map((lufs, block) =>
+                block * heardBlockSeconds < sungFor ? lufs : -90,
+              ),
           },
         ],
       },
     });
   };
-  return { calibration, store, player, putBack, close, endTry };
+  return { calibration, store, player, use, putBack, endTry };
+};
+
+const open = async (state?: object) => {
+  const stage = createStage(state);
+  const close = stage.calibration.open();
+  await settle();
+  await settle();
+  return { ...stage, close };
 };
 
 describe('the calibration by a sung piece', () => {
@@ -156,6 +183,92 @@ describe('the calibration by a sung piece', () => {
     const last = player.setTrackVolume.mock.calls.at(-1);
     expect(last?.at(0)).toBe('recording');
     expect(last?.at(1)).toBeCloseTo(10 ** (12 / 20), 1);
+  });
+
+  it('says that too little was heard when only a part was sung', async () => {
+    const { calibration, store, endTry } = await open();
+    await calibration.sing();
+    endTry(-32, 3);
+    expect(calibration.store.getState().step).toBe('short');
+    expect(store.getState().voiceLevel.gainDb).toBe(10);
+    expect(store.getState().loopTries).toEqual([]);
+  });
+
+  it('leaves the song alone until it is aside', async () => {
+    const { calibration, store, player } = createStage({ loopTries: [ownTry] });
+    const close = calibration.open();
+    calibration.goTo(0);
+    calibration.dragOver(0, 9);
+    await calibration.sing();
+    close();
+    expect(store.getState().loopTries).toEqual([ownTry]);
+    expect(player.deleteTry).not.toHaveBeenCalled();
+    expect(player.setRange).not.toHaveBeenCalled();
+    expect(player.recordTry).not.toHaveBeenCalled();
+    await settle();
+    await settle();
+    expect(player.deleteTry).not.toHaveBeenCalled();
+    expect(player.setRange).not.toHaveBeenCalled();
+  });
+
+  it('leaves the song alone once it is closed', async () => {
+    const { calibration, player, endTry, close } = await open();
+    await calibration.sing();
+    endTry(-32);
+    close();
+    vi.clearAllMocks();
+    calibration.listen('you');
+    calibration.again();
+    await calibration.sing();
+    expect(player.setTrackVolume).not.toHaveBeenCalled();
+    expect(player.playRange).not.toHaveBeenCalled();
+    expect(player.setRange).not.toHaveBeenCalled();
+    expect(player.recordTry).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['closed', false],
+    ['closed and opened again', true],
+  ])(
+    'drops a press when it is %s while the browser asks',
+    async (_, reopened) => {
+      const { calibration, player, use, close } = await open({
+        microphoneAccess: { status: 'unasked' },
+      });
+      const answer = Promise.withResolvers<boolean>();
+      use.mockReturnValueOnce(answer.promise);
+      const sung = calibration.sing();
+      expect(useProjectStore.getState().takeWaiting).toBe(true);
+      close();
+      if (reopened) {
+        calibration.open();
+        await settle();
+        await settle();
+      }
+      answer.resolve(true);
+      await sung;
+      expect(player.recordTry).not.toHaveBeenCalled();
+      expect(calibration.store.getState().step).toBe('ask');
+      expect(useProjectStore.getState().takeWaiting).toBe(false);
+    },
+  );
+
+  it('sings once the browser allows the microphone', async () => {
+    const { calibration, player, use } = await open({
+      microphoneAccess: { status: 'unasked' },
+    });
+    const answer = Promise.withResolvers<boolean>();
+    use.mockReturnValueOnce(answer.promise);
+    const sung = calibration.sing();
+    answer.resolve(true);
+    await sung;
+    expect(player.recordTry).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the wait of a Record pressed before', async () => {
+    useProjectStore.getState().setTakeWaiting(true);
+    await open();
+    expect(useProjectStore.getState().takeWaiting).toBe(false);
   });
 
   it('says so when no voice came and keeps the microphone', async () => {

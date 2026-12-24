@@ -40,6 +40,13 @@ const useStepActions = (
     label: t('pages.project.voiceCalibration.notNow'),
     onClick: onClose,
   };
+  const tryAgain: StepActions = {
+    primary: {
+      label: t('pages.project.calibration.tryAgain'),
+      onClick: sing,
+    },
+    secondary: leave,
+  };
   const actions: Record<VoiceCalibrationStep, StepActions> = {
     ask: {
       primary: {
@@ -65,13 +72,8 @@ const useStepActions = (
         onClick: calibration.again,
       },
     },
-    silent: {
-      primary: {
-        label: t('pages.project.calibration.tryAgain'),
-        onClick: sing,
-      },
-      secondary: leave,
-    },
+    short: tryAgain,
+    silent: tryAgain,
   };
   return actions[step];
 };

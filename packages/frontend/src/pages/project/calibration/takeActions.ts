@@ -35,7 +35,7 @@ export const startTake = (kind: TakeKind, song: TakeSong) => {
   }
 };
 
-const waitForTake = async (): Promise<boolean> => {
+export const waitForTake = async (): Promise<boolean> => {
   const { store, microphoneAccess } = engine;
   const current = store.get();
   if (
