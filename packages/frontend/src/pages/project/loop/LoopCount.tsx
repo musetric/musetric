@@ -10,7 +10,7 @@ import { CountPlate, type CountPlateProps } from '../count/CountPlate.js';
 import { useProjectStore } from '../store.js';
 import { getLoopRunUp, getLoopWords } from './loopTryPlan.js';
 
-const useLoopCount = (): CountPlateProps | undefined => {
+export const useLoopCount = (): CountPlateProps | undefined => {
   const { projectId } = routes.project.useAssertMatch();
   const subtitleQuery = useQuery(endpoints.subtitle.get(projectId));
   const subtitle = subtitleQuery.data;
@@ -49,8 +49,12 @@ const plateSx = {
   alignItems: 'center',
 } as const;
 
-export const LoopCountOnPicture: FC = () => {
-  const count = useLoopCount();
+export type LoopCountOnPictureProps = {
+  count: CountPlateProps | undefined;
+};
+
+export const LoopCountOnPicture: FC<LoopCountOnPictureProps> = (props) => {
+  const { count } = props;
 
   return (
     <Fade in={count !== undefined} timeout={200} unmountOnExit>
