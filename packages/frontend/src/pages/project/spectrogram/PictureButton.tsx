@@ -22,6 +22,7 @@ export const PictureButton: FC<PictureButtonProps> = (props) => {
         px: 2,
         textTransform: 'none',
         whiteSpace: 'nowrap',
+        pointerEvents: 'auto',
         bgcolor: 'background.default',
         '&:hover': { bgcolor: 'background.default' },
         opacity: shown ? 1 : 0,
