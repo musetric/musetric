@@ -1,5 +1,6 @@
-import { Box, Stack, ToggleButton, Tooltip, Typography } from '@mui/material';
+import { Box, Stack, ToggleButton, Tooltip } from '@mui/material';
 import { type FC, type ReactNode } from 'react';
+import { CompactCaption } from '../../../../components/CompactCaption.js';
 import { useEngineStore } from '../../../../engine/useEngineStore.js';
 import { useProjectStore } from '../../store.js';
 import {
@@ -51,13 +52,9 @@ export const ViewToggleButton: FC<ViewToggleButtonProps> = (props) => {
         >
           <Stack sx={{ alignItems: 'center', gap: 0.5, minWidth: 0 }}>
             {icon}
-            <Typography
-              variant='caption'
-              noWrap
-              sx={{ lineHeight: 1, textTransform: 'none' }}
-            >
+            <CompactCaption sx={{ textTransform: 'none' }}>
               {label}
-            </Typography>
+            </CompactCaption>
           </Stack>
         </ToggleButton>
       </Box>

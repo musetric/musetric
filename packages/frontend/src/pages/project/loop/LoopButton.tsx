@@ -1,12 +1,13 @@
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import RepeatRoundedIcon from '@mui/icons-material/RepeatRounded';
-import { Box, IconButton, Stack, Tooltip, Typography } from '@mui/material';
+import { Box, IconButton, Stack, Tooltip } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import { useQuery } from '@tanstack/react-query';
 import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
+import { CompactCaption } from '../../../components/CompactCaption.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { enterLoop, isLoopAvailable, leaveLoop } from './loopActions.js';
 import { LoopQuestion } from './LoopQuestion.js';
@@ -55,9 +56,7 @@ export const LoopButton: FC = () => {
           >
             <Stack sx={{ alignItems: 'center', gap: 0.5 }}>
               <Icon fontSize='small' />
-              <Typography variant='caption' noWrap sx={{ lineHeight: 1 }}>
-                {t('pages.project.loop.caption')}
-              </Typography>
+              <CompactCaption>{t('pages.project.loop.caption')}</CompactCaption>
             </Stack>
           </IconButton>
         </Box>

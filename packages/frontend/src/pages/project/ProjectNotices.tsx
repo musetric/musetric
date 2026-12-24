@@ -3,6 +3,7 @@ import { isRecording } from '@musetric/engine';
 import { type FC } from 'react';
 import { useEngineStore } from '../../engine/useEngineStore.js';
 import { CalibrationOutputChangeNotice } from './calibration/CalibrationOutputChangeNotice.js';
+import { LoopKeepFailedNotice } from './loop/LoopKeepFailedNotice.js';
 import { PlayerFailedNotice } from './player/PlayerFailedNotice.js';
 import { RealtimeNotice } from './RealtimeNotice.js';
 import { MicrophonePreparingNotice } from './recording/MicrophonePreparingNotice.js';
@@ -26,6 +27,9 @@ export const ProjectNotices: FC = () => {
   );
   const takeEndedInBackground = useProjectStore(
     (state) => state.takeEndedInBackground,
+  );
+  const loopKeepFailed = useProjectStore(
+    (state) => state.loopLeaving?.phase === 'failed',
   );
   const calibrationOutputChange = useProjectStore(
     (state) => state.calibrationOutputChange,
@@ -52,6 +56,7 @@ export const ProjectNotices: FC = () => {
         <MicrophonePreparingNotice />
         {playerFailed && <PlayerFailedNotice />}
         {takeRefused && <TakeRefusedNotice />}
+        {loopKeepFailed && <LoopKeepFailedNotice />}
         {takeEndedInBackground && <TakeBackgroundNotice />}
         <UnsavedTakes />
         {takeLost && <TakeLostNotice />}
