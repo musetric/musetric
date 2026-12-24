@@ -6,7 +6,9 @@ import { pickerPlacements } from '../pickerPlacement.js';
 import { useProjectStore } from '../store.js';
 import { MixSlider } from './MixSlider.js';
 import { MonitorSlider } from './MonitorSlider.js';
+import { oneLineScreen } from './rowLayout.js';
 import { getTrackKey, tracks } from './trackVolume.js';
+import { volumeBarWidth } from './VolumeBar.js';
 
 export const MixPopover: FC = () => {
   const mixAnchorEl = useProjectStore((state) => state.mixAnchorEl);
@@ -23,7 +25,15 @@ export const MixPopover: FC = () => {
       }}
       {...pickerPlacements[pickerSide]}
     >
-      <Stack sx={{ width: 260, p: 4, gap: 4 }}>
+      <Stack
+        sx={{
+          boxSizing: 'content-box',
+          width: volumeBarWidth,
+          p: 4,
+          gap: 4,
+          [oneLineScreen]: { width: 'auto', gap: 1 },
+        }}
+      >
         {tracks.map((track) => (
           <MixSlider key={getTrackKey(track)} target={track} />
         ))}

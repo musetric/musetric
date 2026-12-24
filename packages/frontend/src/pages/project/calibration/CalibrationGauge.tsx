@@ -180,17 +180,20 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
   const measuring = phase === 'measuring';
   const shownClicks =
     phase === 'ask' || clicks.length === 0 ? pendingClicks : clicks;
+  const arcs = phase === 'byHand' ? [] : shownClicks;
   const judged = shownClicks.filter((click) => click !== 'pending').length;
   const failure = failureLooks[phase];
   const failureColor = failure?.color ?? 'warning';
 
   return (
     <Box
-      role='progressbar'
-      aria-label={t('pages.project.calibration.listening.label')}
-      aria-valuemin={0}
-      aria-valuemax={shownClicks.length}
-      aria-valuenow={judged}
+      {...(phase !== 'byHand' && {
+        role: 'progressbar',
+        'aria-label': t('pages.project.calibration.listening.label'),
+        'aria-valuemin': 0,
+        'aria-valuemax': shownClicks.length,
+        'aria-valuenow': judged,
+      })}
       sx={{
         position: 'relative',
         height: '100%',
@@ -250,6 +253,11 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
             stroke: alpha(theme.palette.text.primary, 0.7),
             strokeWidth: 1.2,
             strokeDasharray: '4 4',
+          },
+          '& .plain': {
+            fill: 'none',
+            stroke: getClickColor(theme, 'pending'),
+            strokeWidth: 8,
           },
           '& .closed, & .spread': {
             fill: 'none',
@@ -313,7 +321,10 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
             )}
           </g>
         )}
-        {shownClicks.map((click, index) => (
+        {phase === 'byHand' && (
+          <circle className='plain' cx={center} cy={center} r={arcRadius} />
+        )}
+        {arcs.map((click, index) => (
           <Box
             key={index}
             component='path'
@@ -322,7 +333,7 @@ export const CalibrationGauge: FC<CalibrationGaugeProps> = (props) => {
                 ? 'arc listening'
                 : 'arc'
             }
-            d={getArcPath(index, shownClicks.length)}
+            d={getArcPath(index, arcs.length)}
             {...clickLines[click]}
             sx={(theme) => ({ stroke: getClickColor(theme, click) })}
           />

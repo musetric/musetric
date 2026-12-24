@@ -10,6 +10,10 @@ import {
 } from '@mui/material';
 import { type FC, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+  CalibrationNumber,
+  type CalibrationNumberProps,
+} from './CalibrationNumber.js';
 
 const lowScreen = '@media (min-width: 600px) and (max-height: 480px)';
 const bodyLineHeight = 1.43;
@@ -39,6 +43,7 @@ export type CalibrationFrameProps = {
   figure: ReactNode;
   row: ReactNode;
   message: CalibrationMessage;
+  number?: CalibrationNumberProps;
   primary: CalibrationAction;
   secondary: CalibrationAction;
   closeDisabled: boolean;
@@ -46,7 +51,7 @@ export type CalibrationFrameProps = {
 };
 
 export const CalibrationFrame: FC<CalibrationFrameProps> = (props) => {
-  const { title, device, details, figure, row, message } = props;
+  const { title, device, details, figure, row, message, number } = props;
   const { primary, secondary, closeDisabled, onClose } = props;
   const { t } = useTranslation();
   return (
@@ -140,28 +145,34 @@ export const CalibrationFrame: FC<CalibrationFrameProps> = (props) => {
       >
         {row}
       </Stack>
-      <Stack role='status' sx={{ gridArea: 'words', pt: 1, gap: 1 }}>
-        <Typography
-          variant='subtitle1'
-          noWrap
-          sx={{ fontWeight: 500, color: message.color }}
-        >
-          {message.headline}
-        </Typography>
-        <Typography
-          variant='body2'
-          sx={{
-            color: 'text.secondary',
-            lineHeight: bodyLineHeight,
-            overflow: 'hidden',
-            display: '-webkit-box',
-            WebkitBoxOrient: 'vertical',
-            WebkitLineClamp: 2,
-          }}
-        >
-          {message.body}
-        </Typography>
-      </Stack>
+      {number ? (
+        <Stack sx={{ gridArea: 'words', pt: 1 }}>
+          <CalibrationNumber {...number} />
+        </Stack>
+      ) : (
+        <Stack role='status' sx={{ gridArea: 'words', pt: 1, gap: 1 }}>
+          <Typography
+            variant='subtitle1'
+            noWrap
+            sx={{ fontWeight: 500, color: message.color }}
+          >
+            {message.headline}
+          </Typography>
+          <Typography
+            variant='body2'
+            sx={{
+              color: 'text.secondary',
+              lineHeight: bodyLineHeight,
+              overflow: 'hidden',
+              display: '-webkit-box',
+              WebkitBoxOrient: 'vertical',
+              WebkitLineClamp: 2,
+            }}
+          >
+            {message.body}
+          </Typography>
+        </Stack>
+      )}
       <Box
         sx={{
           gridArea: 'actions',

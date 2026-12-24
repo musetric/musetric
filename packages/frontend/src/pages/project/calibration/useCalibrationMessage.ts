@@ -1,4 +1,7 @@
-import { type CalibrationClick } from '@musetric/engine';
+import {
+  type CalibrationClick,
+  type RecordingLatencySource,
+} from '@musetric/engine';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { type CalibrationMessage } from './CalibrationFrame.js';
@@ -62,6 +65,12 @@ export const useCalibrationMessage = (
 ): CalibrationMessage => {
   const { t } = useTranslation();
   const listening = useListeningMessage(texts);
+  const source = useEngineStore((state) => state.latencySource);
+  const sources: Record<RecordingLatencySource, string> = {
+    calibrated: t('pages.project.calibration.byHand.source.calibrated'),
+    estimated: t('pages.project.calibration.byHand.source.estimated'),
+    manual: t('pages.project.calibration.byHand.source.manual'),
+  };
   const result = headphones
     ? t('pages.project.calibration.result.headphones')
     : t('pages.project.calibration.result.output');
@@ -81,6 +90,13 @@ export const useCalibrationMessage = (
       headline: t('pages.project.calibration.result.title'),
       body: result,
       color: 'success.main',
+    },
+    byHand: {
+      headline: sources[source],
+      body: headphones
+        ? t('pages.project.calibration.byHand.note.headphones')
+        : t('pages.project.calibration.byHand.note.output'),
+      color: 'text.secondary',
     },
     noisy: failure(
       t('pages.project.calibration.noisy.title'),

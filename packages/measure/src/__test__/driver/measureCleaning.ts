@@ -113,7 +113,7 @@ const formatSplit = (windows: readonly CleaningWindow[]) => {
 
 const formatReport = (run: CleaningRun) =>
   [
-    `Takes of ${run.seconds} s on the speaker with the song at -120 dB${run.calibrationSkipped ? ', the calibration skipped as its Skip does' : ''}.`,
+    `Takes of ${run.seconds} s on the speaker with the song at -120 dB${run.calibrationSkipped ? ', the calibration skipped' : ''}.`,
     '',
     '| Window | Ended by | Seconds | Seconds with a cleaning | Output underruns | Input frames lost (quanta) | Input overruns | Longest callback, ms | 99th / 99.9th percentile, ms |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',

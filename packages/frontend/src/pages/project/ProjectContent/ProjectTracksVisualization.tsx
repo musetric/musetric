@@ -13,7 +13,7 @@ import { keepSystemGesturesOut } from '../systemGestures.js';
 import { WaveformCanvas } from '../waveform/WaveformCanvas.js';
 import { playedWidthVariable, useTracksWindow } from './useTracksWindow.js';
 
-const nameColumnWidth = 116;
+const volumeColumnWidth = 150;
 
 const rowsSx = {
   display: 'grid',
@@ -59,7 +59,7 @@ export const ProjectTracksVisualization: FC = () => {
       ref={surfaceRef}
       sx={{
         display: 'grid',
-        gridTemplateColumns: `minmax(0, 1fr) ${nameColumnWidth}px`,
+        gridTemplateColumns: `minmax(0, 1fr) ${volumeColumnWidth}px`,
         columnGap: 1,
         height: '100%',
         overflow: 'hidden',
