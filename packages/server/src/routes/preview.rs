@@ -10,42 +10,39 @@ use axum::{
 };
 
 use crate::{
-    blob_response::{CachedBlob, send_cached},
-    failure::{Failure, finish, invalid_number},
+    blob_response::{CachedBlob, send_unchanging},
+    failure::{Failure, finish},
     routes::RouteState,
     storage::{Storage, read},
 };
 
-const PREVIEW_ID: &str = "previewId";
-
 pub(crate) fn create_router() -> Router<RouteState> {
-    Router::new().route("/api/preview/{previewId}", get(handle))
+    Router::new().route("/api/preview/{blobId}", get(handle))
 }
 
 async fn handle(
     State(state): State<RouteState>,
-    Path(raw_preview_id): Path<String>,
+    Path(blob_id): Path<String>,
     request: Request<Body>,
 ) -> Response<Body> {
-    let Ok(preview_id) = raw_preview_id.parse::<i64>() else {
-        return finish(Err(invalid_number(PREVIEW_ID)));
-    };
-    finish(send(&state.storage, preview_id, request.headers()).await)
+    finish(send(&state.storage, blob_id, request.headers()).await)
 }
 
 async fn send(
     storage: &Arc<Storage>,
-    preview_id: i64,
+    blob_id: String,
     request: &HeaderMap,
 ) -> Result<Response<Body>, Failure> {
-    let found = read(storage, move |database| database.preview(preview_id)).await?;
-    let preview = found
-        .ok_or_else(|| Failure::NotFound(format!("Preview with id {preview_id} not found")))?;
+    let missing_message = format!("Preview {blob_id} not found");
+    let found = read(storage, move |database| database.preview(&blob_id)).await?;
+    let Some(preview) = found else {
+        return Err(Failure::NotFound(missing_message));
+    };
     let blob = CachedBlob {
         blob_id: preview.blob_id,
         filename: preview.filename,
         content_type: preview.content_type,
-        missing_message: format!("Preview blob for id {preview_id} not found"),
+        missing_message,
     };
-    send_cached(storage, request, blob).await
+    send_unchanging(storage, request, blob).await
 }

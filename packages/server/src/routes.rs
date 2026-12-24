@@ -58,7 +58,10 @@ mod tests {
     use axum::{
         Router,
         body::Body,
-        http::{Request, StatusCode},
+        http::{
+            Request, StatusCode,
+            header::{CACHE_CONTROL, ETAG, IF_NONE_MATCH},
+        },
         response::Response,
     };
     use http_body_util::BodyExt;
@@ -71,6 +74,10 @@ mod tests {
 
     const RECORDING_PIECES_URL: &str = "/api/audio/project/1/recording/1/pieces";
     const RECORDINGS_URL: &str = "/api/project/1/recording";
+    const PROJECT_URL: &str = "/api/project/1";
+    const KEY_URL: &str = "/api/key/project/1";
+    const STEMS_URL: &str = "/api/audio/project/1/stems";
+    const LEAD_URL: &str = "/api/audio/project/1/master/lead/content";
     const PAUSE_URL: &str = "/api/processing/pause";
     const CREATE_RECORDING: &str = "
       INSERT INTO Recording (id, projectId, name, active) VALUES (1, 1, 'Recording 1', 1);
@@ -247,5 +254,77 @@ mod tests {
 
         assert_eq!(paused.status(), StatusCode::OK);
         assert_eq!(page.heard_until_closed().await, ["job", "reload"]);
+    }
+
+    async fn open_song(key: &str, picture: &str) -> (Workspace, Router) {
+        let workspace = Workspace::new();
+        workspace.seed(CREATE_PROJECT);
+        workspace.seed(&format!(
+            "INSERT INTO Key (projectId, blobId) VALUES (1, 'key-of-{key}');
+             INSERT INTO Preview (projectId, blobId, filename, contentType)
+             VALUES (1, '{picture}', 'cover.png', 'image/png');"
+        ));
+        workspace.add_blob(&format!("key-of-{key}"), key);
+        workspace.add_blob(picture, picture);
+        let state = create_route_state(&workspace, workspace.create_storage()).await;
+        let router = create_router(state);
+        (workspace, router)
+    }
+
+    #[tokio::test]
+    async fn a_song_with_the_number_of_an_old_one_gives_its_own_answers() {
+        let (_old, old) = open_song("Gm", "old-cover").await;
+        let held = request(old, KEY_URL).await;
+        let mark = held.headers()[ETAG].clone();
+        assert_eq!(held.headers()[CACHE_CONTROL], "public, max-age=0");
+
+        let (_new, new) = open_song("F", "new-cover").await;
+        let asked = Request::builder()
+            .uri(KEY_URL)
+            .header(IF_NONE_MATCH, mark)
+            .body(Body::empty())
+            .expect("the request should be valid");
+        let answered = new.clone().oneshot(asked).await.expect("an answer");
+        assert_eq!(answered.status(), StatusCode::OK);
+        assert_eq!(read_body(answered).await, "F");
+
+        let song: serde_json::Value =
+            serde_json::from_str(&read_body(request(new.clone(), PROJECT_URL).await).await)
+                .expect("the song should be json");
+        assert_eq!(song["previewUrl"], "/api/preview/new-cover");
+        let picture = request(new.clone(), "/api/preview/new-cover").await;
+        assert_eq!(picture.status(), StatusCode::OK);
+        assert_eq!(read_body(picture).await, "new-cover");
+        let by_number = request(new, "/api/preview/1").await;
+        assert_eq!(by_number.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_stem_made_anew_is_not_found_at_the_address_of_the_one_before() {
+        let workspace = Workspace::new();
+        workspace.seed(CREATE_PROJECT);
+        workspace.seed(
+            "INSERT INTO AudioMaster (projectId, type, blobId) VALUES
+             (1, 'lead', 'first-lead'), (1, 'backing', 'backing'),
+             (1, 'instrumental', 'instrumental');",
+        );
+        workspace.add_blob("first-lead", "first");
+        workspace.add_blob("second-lead", "second");
+        let state = create_route_state(&workspace, workspace.create_storage()).await;
+        let router = create_router(state);
+        let first = request(router.clone(), &format!("{LEAD_URL}/first-lead")).await;
+        assert_eq!(first.headers()[CACHE_CONTROL], "public, max-age=86400");
+        assert_eq!(read_body(first).await, "first");
+
+        workspace.seed("UPDATE AudioMaster SET blobId = 'second-lead' WHERE type = 'lead';");
+        let stems: serde_json::Value =
+            serde_json::from_str(&read_body(request(router.clone(), STEMS_URL).await).await)
+                .expect("the stems should be json");
+        assert_eq!(stems["lead"], "second-lead");
+        assert_eq!(stems["backing"], "backing");
+        let gone = request(router.clone(), &format!("{LEAD_URL}/first-lead")).await;
+        assert_eq!(gone.status(), StatusCode::NOT_FOUND);
+        let second = request(router, &format!("{LEAD_URL}/second-lead")).await;
+        assert_eq!(read_body(second).await, "second");
     }
 }

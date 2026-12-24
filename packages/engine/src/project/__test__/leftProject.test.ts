@@ -10,7 +10,7 @@ import {
   stubStemWorkers,
   takeStart,
 } from './projectPage.js';
-import { activeRecording, flushPorts } from './takeHost.js';
+import { activeRecording, flushPorts, stemBlobIds } from './takeHost.js';
 
 const parts = { samples: true, mean: false };
 
@@ -48,7 +48,7 @@ const recordingOf = (projectId: number) => ({
 });
 
 type Asked = {
-  what: 'list' | 'pieces' | 'take' | 'master';
+  what: 'list' | 'stems' | 'pieces' | 'take' | 'master';
   projectId: number;
   from: number;
   signal: AbortSignal | undefined;
@@ -86,6 +86,7 @@ const serveHost = (hangs: Hangs, heedsAbort = true) => {
   };
   const kinds = [
     { end: '/recording/list', what: 'list' },
+    { end: '/stems', what: 'stems' },
     { end: '/pieces', what: 'pieces' },
     { end: '/take', what: 'take' },
   ] as const;
@@ -94,9 +95,10 @@ const serveHost = (hangs: Hangs, heedsAbort = true) => {
     const what = kinds.find((kind) => url.endsWith(kind.end))?.what ?? 'master';
     const signal =
       config.signal instanceof AbortSignal ? config.signal : undefined;
-    return serve({ what, url, from: 0, signal }, (projectId) => ({
-      data: { recordings: [recordingOf(projectId)], pieces: [] },
-    }));
+    return serve({ what, url, from: 0, signal }, (projectId) => {
+      const recordings = [recordingOf(projectId)];
+      return { data: { ...stemBlobIds, recordings, pieces: [] } };
+    });
   });
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const range = new Headers(init.headers).get('range') ?? '';
@@ -152,14 +154,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.each([
-  { what: 'list', count: 1, next: 2 },
-  { what: 'list', count: 1, next: 1 },
-  { what: 'pieces', count: 1, next: 2 },
-  { what: 'pieces', count: 1, next: 1 },
-  { what: 'master', count: 3, next: 2 },
-  { what: 'master', count: 3, next: 1 },
-])(
+const hanging = [
+  { what: 'list', count: 1 },
+  { what: 'stems', count: 1 },
+  { what: 'pieces', count: 1 },
+  { what: 'master', count: 3 },
+].flatMap((hung) => [1, 2].map((next) => ({ ...hung, next })));
+
+it.each(hanging)(
   'opens project $next when project 1 is left while its $what hangs',
   async (hung) => {
     const { what, count, next } = hung;
@@ -208,23 +210,21 @@ it('keeps the recordings of a project that was left out of the next one', async 
   ).toEqual([
     { type: 'recordingsChanged', payload: { recordings: [recordingOf(2)] } },
   ]);
-  expect(
-    requests.some((asked) => asked.projectId === 1 && asked.what !== 'list'),
-  ).toBe(false);
+  const left = requests.filter((asked) => asked.projectId === 1);
+  const kinds = new Set(left.map((asked) => asked.what));
+  expect(kinds).toEqual(new Set(['list', 'stems']));
 });
 
 it('keeps the newer list when the one it asked for comes later', async () => {
   const requests = serveHost((asked) => asked.what === 'list');
   const project = createProject();
   project.engine.mount({ projectId: 1, sampleRate: rate });
-  await vi.waitFor(() => {
-    expect(requests).toHaveLength(1);
-  });
+  const [list] = await waitForKind(requests, 'list', 1);
   const [socket] = project.sockets;
   socket.open();
   const recordings = [{ ...recordingOf(1), name: 'Newer' }];
   socket.receive({ type: 'recording.list', recordings });
-  requests[0].answer();
+  list.answer();
   await project.told('mounted');
 
   expect(
@@ -343,7 +343,8 @@ it('reads a page while the one that was given up hangs', async () => {
   stubStemWorkers();
   const { lead } = createStemPageReaders(false);
   const { signal } = new AbortController();
-  await lead.open(1, rate, signal);
+  const master = { projectId: 1, blobId: stemBlobIds.lead, sampleRate: rate };
+  await lead.open(master, signal);
   const seek = new AbortController();
   const left = lead.read(0, parts, seek.signal);
   const next = lead.read(1, parts, signal);

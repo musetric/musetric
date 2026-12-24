@@ -3,10 +3,12 @@ import {
   activeRecording,
   createTakeHost,
   flushPorts,
+  stemBlobIds,
   type TakeHost,
 } from './takeHost.js';
 
 vi.mock('../../audioRequest/audioRequest.worker.js', () => ({
+  getStemBlobIds: async () => Promise.resolve(stemBlobIds),
   getRecordingList: async (projectId: number) =>
     Promise.resolve({ recordings: [{ ...activeRecording, id: projectId }] }),
   getRecordingPieces: async () => new Promise(() => undefined),

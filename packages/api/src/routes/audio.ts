@@ -39,11 +39,28 @@ export const recordingPieceSchema = z.object({
   songReachesMicrophone: z.boolean(),
 });
 
+export namespace stems {
+  export const base = createApiRoute({
+    method: 'get',
+    path: '/api/audio/project/:projectId/stems',
+    paramsSchema: z.object({ projectId: z.number() }),
+    requestSchema: z.void(),
+    responseSchema: z.object({
+      lead: z.string(),
+      backing: z.string(),
+      instrumental: z.string(),
+    }),
+  });
+  export type Params = z.infer<typeof base.paramsSchema>;
+  export type Request = z.infer<typeof base.requestSchema>;
+  export type Response = z.infer<typeof base.responseSchema>;
+}
+
 export namespace masterContent {
   export const base = createApiRoute({
     method: 'get',
-    path: '/api/audio/project/:projectId/master/:type/content',
-    paramsSchema: masterParamsSchema,
+    path: '/api/audio/project/:projectId/master/:type/content/:blobId',
+    paramsSchema: masterParamsSchema.extend({ blobId: z.string() }),
     requestSchema: z.void(),
     responseSchema: z.instanceof(Uint8Array<ArrayBuffer>),
   });
