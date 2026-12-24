@@ -8,6 +8,7 @@ const overRoomDb = 6;
 const heldOverRoomDb = 9;
 const leastPauseBlocks = 5;
 const heldBlocks = 5;
+const mostLostBlocks = 3;
 const leastHeldSeconds = 2;
 const leastLeadSeconds = 10;
 const windowBlocks = 30;
@@ -116,13 +117,18 @@ const countHeldSeconds = (
 ): number => {
   let held = 0;
   let run = 0;
+  let lost = 0;
   const endRun = () => {
     held += run >= heldBlocks ? run : 0;
     run = 0;
+    lost = 0;
   };
   for (const [block, level] of voice.entries()) {
     if (leadSings[block] && level >= room + heldOverRoomDb) {
       run += 1;
+      lost = 0;
+    } else if (run > 0 && level <= silenceDb && lost < mostLostBlocks) {
+      lost += 1;
     } else {
       endRun();
     }
