@@ -6,13 +6,24 @@ const { createVelocityTracker } = createInertialDragPhysics();
 
 type Move = [x: number, time: number];
 
-const letGoAfter = (moves: Move[], releasedAt: number) => {
+const letGoAfter = (moves: Move[], releasedAt: number, busy?: Move[]) => {
   const tracker = createPanTracker({ createVelocityTracker });
   const [[startX, startTime], ...later] = moves;
   const pointer = { id: 1, type: 'touch' as const, y: 0 };
   tracker.start({ ...pointer, x: startX, time: startTime });
-  for (const [x, time] of later) {
-    tracker.update({ ...pointer, x, time });
+  const hear = (heard: Move[]) => {
+    const places = heard.map((move) => ({
+      ...pointer,
+      x: move[0],
+      time: move[1],
+    }));
+    tracker.update(places[places.length - 1], places);
+  };
+  for (const move of later) {
+    hear([move]);
+  }
+  if (busy) {
+    hear(busy);
   }
   return tracker.end(releasedAt)?.velocity;
 };
@@ -29,6 +40,15 @@ describe('the speed a finger lets go with', () => {
       [160, 80],
     ];
     expect(letGoAfter(moves, 80)).toBe(2000);
+  });
+
+  it('is that of the last moves the page hears as one', () => {
+    const moves: Move[] = [0, 20, 40].map((time) => [2 * time, time]);
+    const busy: Move[] = [60, 80, 100, 120, 140, 160].map((time) => [
+      80 + 3 * (time - 40),
+      time,
+    ]);
+    expect(letGoAfter(moves, 160, busy)).toBe(3000);
   });
 
   it('takes no time in which the finger stood before it moved', () => {

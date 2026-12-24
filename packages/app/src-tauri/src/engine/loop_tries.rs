@@ -81,10 +81,26 @@ pub(super) async fn read_loop_try<R: Runtime>(
     blocking(move || {
         let held = app.state::<Engine>().loop_tries.find(&take_id);
         let sung = held.ok_or_else(|| format!("no try {take_id} is held"))?;
-        let bytes = sung.samples.iter().flat_map(|sample| sample.to_le_bytes());
-        Ok(Response::new(bytes.collect::<Vec<u8>>()))
+        Ok(respond_with(&sung.samples))
     })
     .await
+}
+
+#[tauri::command]
+pub(super) async fn take_loop_try_song<R: Runtime>(
+    app: AppHandle<R>,
+    take_id: String,
+) -> Result<Response, String> {
+    blocking(move || {
+        let played = app.state::<Engine>().loop_tries.take_played(&take_id);
+        Ok(respond_with(&played.unwrap_or_default()))
+    })
+    .await
+}
+
+fn respond_with(samples: &[f32]) -> Response {
+    let bytes = samples.iter().flat_map(|sample| sample.to_le_bytes());
+    Response::new(bytes.collect::<Vec<u8>>())
 }
 
 #[tauri::command]

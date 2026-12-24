@@ -8,7 +8,7 @@ import { type ProtocolTap } from '../measure/protocolTap.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineMeasure, type EngineMeasured } from '../protocol.cross.js';
-import { isPlaying, isRecording } from '../state.js';
+import { isPlaying } from '../state.js';
 import { createEnginePlayerAside, type EnginePlayerAside } from './aside.js';
 import { type OpenAudioThread } from './audioThread.js';
 import { createEngineCommandQueue } from './commandQueue.js';
@@ -29,6 +29,7 @@ import {
   type EngineRecorder,
   type TakeRequest,
 } from './recorder.js';
+import { createRecordingEnd } from './recordingEnd.js';
 import { type EngineSeeksWriter } from './seeks.js';
 import {
   createEnginePlayerSettings,
@@ -57,6 +58,7 @@ export type EnginePlayer = EnginePlayerAside &
     measureStopVersion?: () => number;
     record: (projectId: number) => Promise<void>;
     stopRecording: () => Promise<void>;
+    finishRecording: () => Promise<void>;
     moveRun: (run: number, shift: number) => void;
     wakeOutput: () => Promise<void>;
     leaveOutput: () => Promise<void>;
@@ -316,19 +318,7 @@ export const createEnginePlayer = (
     unmute: () => {
       enginePlayback.unmute();
     },
-    stopRecording: async () =>
-      queue.run(async () => {
-        if (!isRecording(store.get())) {
-          return;
-        }
-
-        session.beginDrain();
-        try {
-          await getEngineRecorder().finish();
-        } finally {
-          session.settleDrain();
-        }
-      }),
+    ...createRecordingEnd({ store, session, queue, stops, getEngineRecorder }),
     ...moves,
     ...settings,
     ...createEnginePlayerSolo({

@@ -4,6 +4,7 @@ import { subscribeResizeObserver } from '@musetric/utils/dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   type FC,
+  type ReactNode,
   type RefObject,
   useEffect,
   useMemo,
@@ -19,6 +20,7 @@ import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { type PieceSpan } from '../piece/pieceModel.js';
 import { useSeekDrag } from '../player/useSeekDrag.js';
 import { keepSystemGesturesOut } from '../systemGestures.js';
+import { alignPixel } from '../visualization/visualizationRender.js';
 import { drawLane, type Lane } from './drawLane.js';
 import { LoopEdges } from './LoopEdges.js';
 import { loopView } from './loopView.js';
@@ -68,6 +70,8 @@ const subscribeLane = (
 ): (() => void) => {
   const { root, canvas, inside, played, cursor } = parts;
 
+  played.style.willChange = 'transform';
+
   const renderCursor = () => {
     const span = piece.getPiece();
     const view = piece.getView();
@@ -80,13 +84,16 @@ const subscribeLane = (
     const position = loopView.getCursorFrame(engine.position.read());
     const heard = position >= span.from && position <= span.to;
     const from = getX(span.from);
+    const to = getX(span.to);
     const x = getX(position);
+    const playedWidth = alignPixel(x - from, window.devicePixelRatio);
+    const visibility = heard ? 'visible' : 'hidden';
     inside.style.transform = `translateX(${from}px)`;
-    inside.style.width = `${getX(span.to) - from}px`;
-    played.style.transform = `translateX(${from}px)`;
-    played.style.width = `${heard ? x - from : 0}px`;
+    inside.style.width = `${to - from}px`;
+    played.style.transform = `translateX(${playedWidth - (to - from)}px)`;
+    played.style.visibility = visibility;
     cursor.style.transform = `translateX(${x}px)`;
-    cursor.style.visibility = heard ? 'visible' : 'hidden';
+    cursor.style.visibility = visibility;
   };
   const render = () => {
     const span = piece.getPiece();
@@ -130,10 +137,11 @@ const useLoopEnds = (): Record<'from' | 'to', string> => {
 type LaneTintProps = {
   ref: RefObject<HTMLDivElement | null>;
   tone: 'primary' | 'error';
+  children?: ReactNode;
 };
 
 const LaneTint: FC<LaneTintProps> = (props) => {
-  const { ref, tone } = props;
+  const { ref, tone, children } = props;
 
   return (
     <Box
@@ -143,10 +151,14 @@ const LaneTint: FC<LaneTintProps> = (props) => {
         top: 0,
         bottom: 0,
         left: 0,
+        width: '100%',
+        overflow: 'hidden',
         bgcolor: alpha(theme.palette[tone].main, 0.2),
         pointerEvents: 'none',
       })}
-    />
+    >
+      {children}
+    </Box>
   );
 };
 
@@ -215,8 +227,9 @@ export const LoopLane: FC = () => {
         cursor: 'ew-resize',
       }}
     >
-      <LaneTint ref={insideRef} tone={tone} />
-      <LaneTint ref={playedRef} tone={tone} />
+      <LaneTint ref={insideRef} tone={tone}>
+        <LaneTint ref={playedRef} tone={tone} />
+      </LaneTint>
       <Box
         ref={canvasRef}
         component='canvas'

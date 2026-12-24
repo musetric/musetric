@@ -12,6 +12,7 @@ import {
 } from '@musetric/spectrogram';
 import { type EngineTransport, type PlayerMotion } from '@musetric/transport';
 import { type RecordingLatencyCalibrationClickVerdict } from './calibration/protocol.cross.js';
+import { type MonitorReverb } from './monitoring/reverb.js';
 import { type MonitoringState } from './monitoring/voiceState.js';
 import { type PitchGlide } from './pitchAxis/axis.cross.js';
 import { type PitchOpening } from './pitchAxis/opening.cross.js';
@@ -182,7 +183,7 @@ export type EngineState = {
   voiceLevel: VoiceLevelState;
   monitoring: MonitoringState;
   monitorPercent: number;
-  monitorReverb: number;
+  monitorReverb: MonitorReverb;
   trackVolumes: Record<EngineTrackKey, number>;
   metronomeEnabled: boolean;
   metronomeVolume: number;

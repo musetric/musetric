@@ -17,13 +17,16 @@ import {
 import { takeHeadroomDb, writtenGainOf } from '../voiceLevel/level.js';
 import { type AudioThreadInput, type ConnectedMicrophone } from './input.js';
 import { settleLoopTry } from './loopTry.js';
-import { wakeOutput } from './outputWake.js';
 import { type EnginePlayback } from './playback.js';
 import { type EnginePosition } from './position.js';
 import { watchTakePreparation } from './preparation.js';
 import { playPressed, type Press } from './pressPlay.js';
 import { type EngineSeeks } from './seeks.js';
-import { openTakeMicrophone } from './takeMicrophone.js';
+import {
+  closeTakeMicrophone,
+  isStopRequested,
+  prepareTakeMicrophone,
+} from './takeMicrophone.js';
 import { getCountedPass, type TakePass } from './takePass.js';
 import { tellUnrecordedTake } from './unrecordedTake.js';
 
@@ -81,8 +84,6 @@ export const createEngineRecorder = (
   const { getEnginePlayback, seeks } = options;
   let currentSession: RecordingSession | undefined = undefined;
 
-  const isStopRequested = (session: RecordingSession) => session.stopRequested;
-
   const requestStop = (session: RecordingSession) => {
     session.stopRequested = true;
     session.stopped.resolve();
@@ -108,10 +109,7 @@ export const createEngineRecorder = (
     session.unsubscribeRecordingGain = undefined;
     session.unsubscribePlayback?.();
     session.unsubscribePlayback = undefined;
-    if (session.microphone) {
-      audioSession.closeMicrophone(session.microphone);
-      session.microphone = undefined;
-    }
+    closeTakeMicrophone(audioSession, session);
   };
 
   const finishTake = async (session: RecordingSession) => {
@@ -216,22 +214,16 @@ export const createEngineRecorder = (
       }
     });
     try {
-      if (!(await wakeOutput(store, outputClock)) || isStopRequested(session)) {
-        return;
-      }
-
-      const opened = await openTakeMicrophone(store, audioSession, session);
-      if (!opened || isStopRequested(session)) {
+      const opened = await prepareTakeMicrophone({
+        store,
+        audioSession,
+        outputClock,
+        holder: session,
+      });
+      if (!opened) {
         return;
       }
       const { microphone, devices } = opened;
-
-      await Promise.race([microphone.whenSettled?.(), session.stopped.promise]);
-      await outputClock.whenSettled();
-      await microphone.whenInputLatencyMeasured();
-      if (isStopRequested(session)) {
-        return;
-      }
       applyInputLatencyEstimate(store, {
         sampleRate: options.sampleRate,
         microphone,

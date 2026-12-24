@@ -15,6 +15,7 @@ import { getInputCorrectionFrameCount, isRecording } from '../state.js';
 import { createHeardTakes } from '../takeLoudness/heardTakes.js';
 import { writtenGainOf } from '../voiceLevel/level.js';
 import { type EngineWaveform } from '../waveform/index.js';
+import { forgetSong } from './forgetSong.js';
 import projectWorkerUrl from './project.worker.ts?worker&url';
 import {
   engineProjectChannel,
@@ -26,6 +27,7 @@ import {
   type TakeRefusal,
 } from './protocol.cross.js';
 import { createRealtimeLoss } from './realtimeLoss.js';
+import { type ChangeTake, createAskedTakeChanges } from './takeChanges.js';
 
 type Unmount = () => void;
 
@@ -64,6 +66,7 @@ export type EngineProject = {
   deleteLoopTry: (tryId: string) => void;
   discardLoopTries: () => void;
   insertLoopTry: (projectId: number, tryId: string) => Promise<boolean>;
+  changeTake: ChangeTake;
 };
 
 export type CreateEngineProjectOptions = {
@@ -110,6 +113,7 @@ export const createEngineProject = (
   let loopTrySettlePromise:
     ControlledPromise<SettledLoopTry | undefined> | undefined = undefined;
   let loopTryInsertPromise: ControlledPromise<boolean> | undefined = undefined;
+  const takeChanges = createAskedTakeChanges(port);
   const runtimeSampleRate = options.sampleRate;
   const realtimeLoss = createRealtimeLoss({
     store,
@@ -173,27 +177,7 @@ export const createEngineProject = (
     unmounted: () => {
       realtimeLoss.forget();
       heardTakes.forget();
-      store.update((state) => {
-        state.statuses.project = 'pending';
-        state.statuses.realtime = 'pending';
-        state.takeRefusal = undefined;
-        state.takeLostSeconds = 0;
-        state.frameCount = undefined;
-        state.duration = 0;
-        state.recordings = [];
-        state.viewWindow = undefined;
-        state.notesZoom = undefined;
-        state.chosenSpectrumSpan = undefined;
-        state.asideSpan = undefined;
-        state.pitchGlide = undefined;
-        state.voiceOpening = undefined;
-        state.voiceBeyond = undefined;
-        state.loopTries = [];
-        state.loopSelectedTryId = undefined;
-        state.loopTryPhase = undefined;
-        state.loopTryLoudness = undefined;
-        state.songAside = undefined;
-      });
+      store.update(forgetSong);
       onUnmounted();
     },
     recordingStreamFinished: (message) => {
@@ -242,6 +226,7 @@ export const createEngineProject = (
       loopTryInsertPromise = undefined;
     },
     takeHeard: heardTakes.hear,
+    takeChanged: takeChanges.answer,
   });
 
   return {
@@ -394,5 +379,6 @@ export const createEngineProject = (
       });
       return await promise;
     },
+    changeTake: takeChanges.ask,
   };
 };

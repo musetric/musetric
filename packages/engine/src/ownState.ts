@@ -8,6 +8,7 @@ import {
   type EngineTake,
   readTransport,
 } from '@musetric/transport';
+import { defaultMonitorReverb } from './monitoring/reverb.js';
 import { defaultNotesSpan, defaultSpectrumSpan } from './pitchAxis/spans.js';
 import { type RecordingPiece } from './places/phrases.es.js';
 import { type EngineRange } from './protocol.cross.js';
@@ -108,7 +109,7 @@ export const initialEngineState: EngineStoreState = {
   },
   monitoring: { status: 'off' },
   monitorPercent: 0,
-  monitorReverb: 0,
+  monitorReverb: defaultMonitorReverb,
   sourceGainDb: 0,
   leadSpectrogramGainDb: defaultSpectrogramConfig.lanes.lead.gainDb,
   trackVolumes: {

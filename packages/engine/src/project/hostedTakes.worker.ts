@@ -13,6 +13,7 @@ const heldTake = (start: HostedTakeStart, pages: TakePages): HeldTake => ({
   transpose: start.transpose,
   octave: start.octave,
   gainDb: start.gainDb,
+  correctionDb: 0,
   runs: pages.runs(),
   read: pages.read,
 });

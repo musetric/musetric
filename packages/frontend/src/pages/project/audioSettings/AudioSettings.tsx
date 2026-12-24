@@ -50,10 +50,11 @@ export const AudioSettings: FC<AudioSettingsProps> = (props) => {
             <AudioSettingsHeader />
             <AudioSettingsError />
             <AudioOutputSelect />
-            <OwnVoiceCaption />
+            <OwnVoiceCaption under='output' />
             {access.status === 'allowed' ? (
               <>
                 <AudioInputSelect />
+                <OwnVoiceCaption under='microphone' />
                 <InputLevelMeter />
                 <VoiceLevelRow projectId={projectId} />
                 <Divider />

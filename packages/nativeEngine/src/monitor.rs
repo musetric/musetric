@@ -10,7 +10,7 @@ use musetric_dsp::{
     feedback::LONG_PROBE_FRAMES,
     microphone::MicrophoneCurve,
     render::CHANNELS,
-    reverb::{Level, Reverb},
+    reverb::{Choice, Ears, Reverb},
     seam::Seam,
 };
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -238,6 +238,7 @@ pub fn monitor(options: MonitorOptions) -> Result<(Box<Monitor>, MonitorWatch), 
         ceiling: FULL_SCALE,
         scratch: vec![0.0; READ_FRAMES],
         mono: vec![0.0; MONO_FRAMES],
+        wet: vec![[0.0; CHANNELS]; MONO_FRAMES],
         listener,
         probed,
         shared: Arc::clone(&shared),
@@ -273,13 +274,14 @@ pub struct Monitor {
     ceiling: f32,
     scratch: Vec<f32>,
     mono: Vec<f32>,
+    wet: Vec<Ears>,
     listener: Producer<f32>,
     probed: Consumer<f32>,
     shared: Arc<Shared>,
 }
 
 impl Monitor {
-    pub(crate) fn mix(&mut self, output: &mut [f32], level: f32, reverb: Level) {
+    pub(crate) fn mix(&mut self, output: &mut [f32], level: f32, reverb: Choice) {
         let (opening, heard) = self.gate.as_ref().map_or((0, true), |gate| gate.heard_on());
         if opening != self.opening {
             self.opening = opening;
@@ -302,7 +304,8 @@ impl Monitor {
                 self.crossing = true;
             }
             self.silence(sounding, count);
-            self.reverb.process(&mut self.mono[..count], reverb);
+            self.reverb
+                .process(&self.mono[..count], &mut self.wet[..count], reverb);
             gain = self.add(part, gain, step);
             done += count;
         }
@@ -521,23 +524,26 @@ impl Monitor {
         #[cfg(feature = "measure")]
         let mut mixed = levels::Heard::default();
         let (whole, _) = part.as_chunks_mut::<CHANNELS>();
-        for (frame, sample) in whole.iter_mut().zip(&self.mono) {
+        for ((frame, sample), wet) in whole.iter_mut().zip(&self.mono).zip(&self.wet) {
             gain += step;
-            let heard = sample * gain;
+            let heard = wet.map(|ear| (sample + ear) * gain);
             let loudest = frame
                 .iter()
-                .fold(0.0_f32, |loudest, song| loudest.max((song + heard).abs()));
+                .zip(heard)
+                .fold(0.0_f32, |loudest, (song, voice)| {
+                    loudest.max((song + voice).abs())
+                });
             let cut = loudest * self.ceiling > FULL_SCALE;
             if cut {
                 self.ceiling = FULL_SCALE / loudest;
             }
             #[cfg(feature = "measure")]
             {
-                mixed.hear(heard * self.ceiling);
+                mixed.hear(heard[0].abs().max(heard[1].abs()) * self.ceiling);
                 mixed.limit(self.ceiling, cut);
             }
-            for channel in frame {
-                *channel = (*channel + heard) * self.ceiling;
+            for (channel, voice) in frame.iter_mut().zip(heard) {
+                *channel = (*channel + voice) * self.ceiling;
             }
             self.ceiling += (FULL_SCALE - self.ceiling) * RELEASE;
             if FULL_SCALE - self.ceiling < SETTLED {
