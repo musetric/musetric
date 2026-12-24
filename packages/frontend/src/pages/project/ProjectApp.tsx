@@ -12,6 +12,7 @@ import { subscribeLoopBack } from './loop/subscribeLoopBack.js';
 import { MediaSessionSync } from './mediaSession/MediaSessionSync.js';
 import { MixPopover } from './mix/MixPopover.js';
 import { MixdownDialog } from './mixdown/MixdownDialog.js';
+import { PlacesSync } from './places/PlacesSync.js';
 import { PlaybackPanel } from './player/PlaybackPanel.js';
 import { ProjectContent } from './ProjectContent/index.js';
 import { ProjectNotices } from './ProjectNotices.js';
@@ -65,6 +66,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
           project.audioAnalysis?.leadSpectrogramGainDb ?? 0
         }
       />
+      <PlacesSync projectId={project.id} />
       <AudioSettings />
       <ProjectSettings />
       <TransposePicker />
