@@ -28,7 +28,7 @@ export const MinFrequencyField: FC = () => {
           rawValue,
           maxFrequency,
         );
-        engine.view.setFrequencyRange({
+        engine.view.chooseFrequencyRange({
           minFrequency: nextMinFrequency,
           maxFrequency,
         });
