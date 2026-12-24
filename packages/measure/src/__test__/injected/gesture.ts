@@ -290,7 +290,12 @@ const play = async (
     const box = findPlace(engine, gesture.place);
     await input(toInput(gesture.action, box));
     watch.endInputs();
-    const pressedAt = await pressWhileGliding(engine, gesture, input);
+    const pressedAt = await pressWhileGliding(
+      engine,
+      gesture,
+      input,
+      watch.seen,
+    );
     const [pressed, released] = watch.touched;
     if (
       gesture.place === 'wordAtLineEnd' &&
