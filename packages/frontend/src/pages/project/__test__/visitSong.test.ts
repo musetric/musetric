@@ -50,6 +50,7 @@ const everythingOpened: Required<
   deletingRecordingId: 1,
   renamingRecordingId: 1,
   creatingRecordingId: 1,
+  loopPress: { time: 1 },
   loopLeaving: { phase: 'asked' },
   openedPlace: place,
   loopedPlace: place,
