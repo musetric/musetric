@@ -40,7 +40,10 @@ const output = (deviceId: string, groupId: string): AudioDevice => ({
   label: deviceId === 'default' ? 'Default' : deviceId,
 });
 
-const createStage = (wake = async () => Promise.resolve()) => {
+const createStage = (
+  wake = async () => Promise.resolve(),
+  whenAnswered = async () => Promise.resolve(),
+) => {
   let lost = Promise.withResolvers<string>();
   const microphone: EngineMicrophone = {
     getSettings: () => ({ deviceId: 'microphone' }),
@@ -105,10 +108,12 @@ const createStage = (wake = async () => Promise.resolve()) => {
         return () => listeners.delete(listener);
       },
       openMicrophone: async () => {
+        await whenAnswered();
         lost = Promise.withResolvers<string>();
-        return Promise.resolve(microphone);
+        return microphone;
       },
       closeMicrophone: () => undefined,
+      readMicrophoneRefusal: () => undefined,
     }),
     store,
     getPlayer: () =>
@@ -124,6 +129,7 @@ const createStage = (wake = async () => Promise.resolve()) => {
   return {
     store,
     open,
+    openPreview: calibration.openPreview,
     start: calibration.calibrate,
     clicks: () => handlers !== undefined,
     calibrate: async () => {
@@ -163,6 +169,85 @@ const createStage = (wake = async () => Promise.resolve()) => {
     saved: () => Object.keys(JSON.parse(storage.get(latencyKey) ?? '{}')),
   };
 };
+
+describe('a calibration asked for before its microphone is there', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const askEarly = () => {
+    const answer = Promise.withResolvers<void>();
+    const ask = vi.fn(async () => answer.promise);
+    const stage = createStage(undefined, ask);
+    const close = stage.openPreview();
+    return { stage, ask, answer, close, calibrated: stage.start() };
+  };
+
+  it('begins when the microphone opens', async () => {
+    const { stage, ask, answer, calibrated } = askEarly();
+    await tick();
+    expect(stage.store.get().calibrating).toBe(false);
+
+    answer.resolve();
+    await until('the clicks', stage.clicks);
+    expect(stage.store.get().calibrating).toBe(true);
+    expect(ask).toHaveBeenCalledTimes(1);
+    stage.finish();
+    await expect(calibrated).resolves.toBe(true);
+  });
+
+  it('ends when the microphone does not open', async () => {
+    const { stage, answer, calibrated } = askEarly();
+    answer.reject(new Error('the device is gone'));
+
+    await expect(calibrated).resolves.toBe(false);
+    expect(stage.store.get().calibrationError).toBe('preview');
+  });
+
+  it('asks once more for a microphone that did not open', async () => {
+    const answer = Promise.withResolvers<void>();
+    const ask = vi
+      .fn(async () => answer.promise)
+      .mockRejectedValueOnce(new Error('another app holds the device'))
+      .mockRejectedValueOnce(new Error('another app holds the device'));
+    const stage = createStage(undefined, ask);
+    stage.openPreview();
+    await until(
+      'the failure',
+      () => stage.store.get().calibrationError === 'preview',
+    );
+    await expect(stage.start()).resolves.toBe(false);
+    expect(stage.store.get().calibrationError).toBe('preview');
+
+    const calibrated = stage.start();
+    await tick();
+    expect(ask).toHaveBeenCalledTimes(3);
+    answer.resolve();
+    await until('the clicks', stage.clicks);
+    expect(ask).toHaveBeenCalledTimes(3);
+    stage.finish();
+    await expect(calibrated).resolves.toBe(true);
+  });
+
+  it('ends with its window while the question about the microphone stays open', async () => {
+    const { stage, answer, close, calibrated } = askEarly();
+    close();
+    await expect(calibrated).resolves.toBe(false);
+
+    stage.openPreview();
+    answer.resolve();
+    await until(
+      'the next window',
+      () => stage.store.get().inputLatencyFrameCount > 0,
+    );
+    expect(stage.clicks()).toBe(false);
+    expect(stage.store.get().calibrationError).toBeUndefined();
+  });
+});
 
 describe('a calibration whose output changes', () => {
   beforeEach(() => {

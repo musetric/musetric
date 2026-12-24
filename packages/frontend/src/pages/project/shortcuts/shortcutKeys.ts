@@ -1,4 +1,3 @@
-import { type api } from '@musetric/api';
 import { maxTransposeSemitones, minTransposeSemitones } from '@musetric/audio';
 import { type EngineState, isLoopFixed, isRecording } from '@musetric/engine';
 import { findTopOverlay } from '../../../app/systemBack.js';
@@ -15,6 +14,7 @@ import {
   enterLoop,
   isLoopAvailable,
   leaveLoop,
+  type LoopSong,
   pickTry,
   stepLoop,
 } from '../loop/loopActions.js';
@@ -61,14 +61,11 @@ const stepKey = (state: EngineState, semitones: number) => {
   engine.player.setTransposeSemitones(next);
 };
 
-const toggleLoop = (
-  state: EngineState,
-  subtitle: readonly api.subtitle.Segment[],
-) => {
+const toggleLoop = (state: EngineState, song: LoopSong) => {
   if (state.range) {
     void leaveLoop();
   } else if (isLoopAvailable(state)) {
-    enterLoop(subtitle);
+    enterLoop(song);
   }
 };
 
@@ -83,9 +80,10 @@ const pressDigit = (state: EngineState, digit: number) => {
   }
 };
 
-export type ProjectShortcutContext = TakeSong & {
-  openList: () => void;
-};
+export type ProjectShortcutContext = TakeSong &
+  LoopSong & {
+    openList: () => void;
+  };
 
 type ShortcutAction = {
   repeats: boolean;
@@ -114,7 +112,7 @@ const shortcutActions: Partial<Record<string, ShortcutAction>> = {
   KeyL: {
     repeats: false,
     run: (state, context) => {
-      toggleLoop(state, context.subtitle);
+      toggleLoop(state, context);
     },
   },
   KeyR: {

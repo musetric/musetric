@@ -8,12 +8,14 @@ import { type EngineStoreState } from './ownState.js';
 import {
   type FrequencyRange,
   fromFrequencyRange,
+  type SungPitch,
 } from './pitchAxis/axis.cross.js';
 import { createNotesPlace } from './pitchAxis/notesPlace.js';
 import {
   createEnginePitchAxis,
   type EnginePitchAxis,
 } from './pitchAxis/pageAxis.js';
+import { createSingerVoice } from './pitchAxis/singerVoice.js';
 import {
   defaultSpectrumSpan,
   getSpectrumPartSpan,
@@ -35,6 +37,7 @@ export type LeadVoice = {
 export type EngineView = {
   pitchAxis: EnginePitchAxis;
   setPictureHeight: (height: number) => void;
+  hearSinger: (sung: SungPitch) => void;
   setColors: (colors: SpectrogramColors) => void;
   setSpectrogramView: (spectrogramView: SpectrogramViewMode) => void;
   setExpandedSpectrumLane: (lane: SpectrogramExpandedLane) => void;
@@ -63,6 +66,7 @@ export const createEngineView = (
   const { store } = options;
   const pitchAxis = createEnginePitchAxis(options);
   const notesPlace = createNotesPlace({ ...options, pitchAxis });
+  const singerVoice = createSingerVoice({ store, pitchAxis });
 
   const endAside = (state: EngineStoreState) => {
     state.asideSpan = undefined;
@@ -91,6 +95,7 @@ export const createEngineView = (
   return {
     pitchAxis,
     setPictureHeight: notesPlace.setHeight,
+    hearSinger: singerVoice.hear,
     setColors: (colors) => {
       store.update((state) => {
         state.colors = colors;

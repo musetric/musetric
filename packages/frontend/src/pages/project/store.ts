@@ -17,6 +17,10 @@ export type CalibrationOutputChange = Extract<
   'outputChanged' | 'outputLagGrew'
 >;
 
+export type LoopPress = {
+  time: number;
+};
+
 export type LoopNext =
   | { kind: 'loop'; range: EngineRange }
   | { kind: 'recording'; name?: string; go: () => void }
@@ -36,6 +40,7 @@ export type ProjectState = {
   voiceLevelOpen: boolean;
   mixdownOpen: boolean;
   spectrogramSettingsOpen: boolean;
+  headphonesQuestionOpen: boolean;
   calibrationPrompt?: CalibrationPrompt;
   calibrationOutputChange?: CalibrationOutputChange;
   pickerSide: PickerSide;
@@ -46,8 +51,10 @@ export type ProjectState = {
   deletingRecordingId?: number;
   renamingRecordingId?: number;
   creatingRecordingId?: number;
+  loopPress?: LoopPress;
   loopLeaving?: LoopLeaving;
   openedPlace?: Place;
+  loopedPlace?: Place;
   placesChange?: PlacesChange;
   takeEndedInBackground: boolean;
   takeWaiting: boolean;
@@ -61,6 +68,7 @@ const initialState: ProjectState = {
   voiceLevelOpen: false,
   mixdownOpen: false,
   spectrogramSettingsOpen: false,
+  headphonesQuestionOpen: false,
   pickerSide: 'top',
   takeEndedInBackground: false,
   takeWaiting: false,
@@ -75,6 +83,7 @@ export type ProjectActions = {
   closeVoiceLevel: () => void;
   setMixdownOpen: (value: boolean) => void;
   setSpectrogramSettingsOpen: (value: boolean) => void;
+  setHeadphonesQuestionOpen: (value: boolean) => void;
   setCalibrationPrompt: (value: CalibrationPrompt | undefined) => void;
   setCalibrationOutputChange: (
     value: CalibrationOutputChange | undefined,
@@ -95,8 +104,10 @@ export type ProjectActions = {
   setDeletingRecordingId: (recordingId: number | undefined) => void;
   setRenamingRecordingId: (recordingId: number | undefined) => void;
   setCreatingRecordingId: (recordingId: number | undefined) => void;
+  setLoopPress: (value: LoopPress | undefined) => void;
   setLoopLeaving: (value: LoopLeaving | undefined) => void;
   setOpenedPlace: (value: Place | undefined) => void;
+  setLoopedPlace: (value: Place | undefined) => void;
   setPlacesChange: (value: PlacesChange | undefined) => void;
   setTakeEndedInBackground: (value: boolean) => void;
   setTakeWaiting: (value: boolean) => void;
@@ -118,6 +129,8 @@ export const useProjectStore = create<State>()(
     setMixdownOpen: (mixdownOpen) => set({ mixdownOpen }),
     setSpectrogramSettingsOpen: (spectrogramSettingsOpen) =>
       set({ spectrogramSettingsOpen }),
+    setHeadphonesQuestionOpen: (headphonesQuestionOpen) =>
+      set({ headphonesQuestionOpen }),
     setCalibrationPrompt: (calibrationPrompt) => set({ calibrationPrompt }),
     setCalibrationOutputChange: (calibrationOutputChange) =>
       set({ calibrationOutputChange }),
@@ -151,8 +164,10 @@ export const useProjectStore = create<State>()(
         renamingRecordingId: creatingRecordingId,
         creatingRecordingId,
       }),
+    setLoopPress: (loopPress) => set({ loopPress }),
     setLoopLeaving: (loopLeaving) => set({ loopLeaving }),
     setOpenedPlace: (openedPlace) => set({ openedPlace }),
+    setLoopedPlace: (loopedPlace) => set({ loopedPlace }),
     setPlacesChange: (placesChange) => set({ placesChange }),
     setTakeEndedInBackground: (takeEndedInBackground) =>
       set({ takeEndedInBackground }),

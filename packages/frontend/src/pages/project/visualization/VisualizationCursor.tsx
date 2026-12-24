@@ -1,5 +1,11 @@
 import { alpha, Box } from '@mui/material';
-import { type FC, type RefObject, useEffect, useRef } from 'react';
+import {
+  type FC,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+} from 'react';
 import { subscribePlayheadDrag } from './subscribePlayheadDrag.js';
 import {
   alignPixel,
@@ -11,10 +17,11 @@ import { getVisualizationView } from './visualizationView.js';
 export type VisualizationCursorProps = {
   top?: number;
   dragAreaRef?: RefObject<HTMLElement | null>;
+  children?: ReactNode;
 };
 
 export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
-  const { top = 0, dragAreaRef } = props;
+  const { top = 0, dragAreaRef, children } = props;
   const ref = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLDivElement>(null);
 
@@ -107,6 +114,7 @@ export const VisualizationCursor: FC<VisualizationCursorProps> = (props) => {
           }}
         />
       )}
+      {children}
     </Box>
   );
 };

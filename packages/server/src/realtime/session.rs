@@ -483,6 +483,7 @@ impl Session {
             transpose: take.transpose,
             octave: take.octave,
             gain_db: take.gain_db,
+            correction_db: take.correction_db,
             song_reaches_microphone: take.song_reaches_microphone,
             runs: self
                 .runs
