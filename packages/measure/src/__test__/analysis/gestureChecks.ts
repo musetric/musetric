@@ -290,11 +290,25 @@ export const zoomsPitch =
     return compareZoom('the pitches', found, ratio);
   };
 
+export const narrowsPitch: GestureCheck = (result) => {
+  const { before, after } = result.run;
+  return getOctaves(after) < getOctaves(before)
+    ? undefined
+    : 'the pitches did not come closer';
+};
+
 export const movesPitch: GestureCheck = (result) => {
   const { before, after } = result.run;
   return before.minFrequency === after.minFrequency
     ? 'the pitches did not move'
     : undefined;
+};
+
+export const returnsPitch: GestureCheck = (result) => {
+  const { before, after } = result.run;
+  return before.minFrequency === after.minFrequency
+    ? undefined
+    : 'the pitches did not come back';
 };
 
 export const getFramesPerPixel = (result: GestureResult) => {

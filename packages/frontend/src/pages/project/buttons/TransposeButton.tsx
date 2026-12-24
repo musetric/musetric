@@ -1,13 +1,7 @@
-import {
-  Badge,
-  Box,
-  IconButton,
-  Stack,
-  Tooltip,
-  Typography,
-} from '@mui/material';
+import { Badge, Box, IconButton, Stack, Tooltip } from '@mui/material';
 import { isRecording } from '@musetric/engine';
 import { type FC } from 'react';
+import { CompactCaption } from '../../../components/CompactCaption.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { TransposeIcon } from '../../../icons/TransposeIcon.js';
 import { useProjectStore } from '../store.js';
@@ -54,9 +48,7 @@ export const TransposeButton: FC = () => {
             >
               <TransposeIcon fontSize='small' />
             </Badge>
-            <Typography variant='caption' noWrap sx={{ lineHeight: 1 }}>
-              {keyCaption.caption}
-            </Typography>
+            <CompactCaption>{keyCaption.caption}</CompactCaption>
           </Stack>
         </IconButton>
       </Box>

@@ -4,6 +4,7 @@ export * from './calibration/outputChosen.js';
 export * from './calibration/schedule.js';
 export * from './common/webKit.js';
 export * from './engine.js';
+export * from './frequencyRange.js';
 export * from './monitoring/headphones.js';
 export * from './monitoring/lateVoice.js';
 export * from './player/seeks.js';

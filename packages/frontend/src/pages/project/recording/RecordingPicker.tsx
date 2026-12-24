@@ -1,8 +1,9 @@
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
-import { alpha, Box, Button, Tooltip, Typography } from '@mui/material';
+import { alpha, Box, Button, Tooltip } from '@mui/material';
 import { getActiveRecording, isRecording } from '@musetric/engine';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CompactCaption } from '../../../components/CompactCaption.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
 import {
@@ -12,14 +13,7 @@ import {
 } from '../visualization/pictureLabel.js';
 import { useKeepFromGestures } from './useKeepFromGestures.js';
 
-export type RecordingPickerVariant = 'lane' | 'picture';
-
-export type RecordingPickerProps = {
-  variant: RecordingPickerVariant;
-};
-
-export const RecordingPicker: FC<RecordingPickerProps> = (props) => {
-  const { variant } = props;
+export const RecordingPicker: FC = () => {
   const { t } = useTranslation();
   const keepFromGestures = useKeepFromGestures();
   const active = useEngineStore(getActiveRecording);
@@ -49,9 +43,6 @@ export const RecordingPicker: FC<RecordingPickerProps> = (props) => {
         <Button
           size='small'
           disabled={recording}
-          aria-label={
-            variant === 'lane' ? t('pages.project.recording.choose') : undefined
-          }
           aria-haspopup='menu'
           aria-expanded={listAnchorEl !== undefined}
           endIcon={recording ? undefined : <ExpandMoreRoundedIcon />}
@@ -59,24 +50,14 @@ export const RecordingPicker: FC<RecordingPickerProps> = (props) => {
             setListAnchorEl(event.currentTarget);
           }}
           sx={(theme) => ({
-            ...{
-              lane: {
-                minWidth: 0,
-                width: 24,
-                height: '100%',
-                '& .MuiButton-endIcon': { m: 0 },
-              },
-              picture: {
-                backgroundColor: alpha(theme.palette.common.black, 0.8),
-                border: 1,
-                borderColor: 'divider',
-                minWidth: pictureLabelMinWidth,
-                maxWidth: pictureLabelMaxWidth,
-                height: pictureLabelHeight,
-                justifyContent: 'flex-start',
-                '& .MuiButton-endIcon': { ml: 'auto', pl: 0.25 },
-              },
-            }[variant],
+            backgroundColor: alpha(theme.palette.common.black, 0.8),
+            border: 1,
+            borderColor: 'divider',
+            minWidth: pictureLabelMinWidth,
+            maxWidth: pictureLabelMaxWidth,
+            height: pictureLabelHeight,
+            justifyContent: 'flex-start',
+            '& .MuiButton-endIcon': { ml: 'auto', pl: 0.25 },
             px: 0.75,
             borderRadius: 1,
             color: theme.palette.text.primary,
@@ -102,19 +83,13 @@ export const RecordingPicker: FC<RecordingPickerProps> = (props) => {
               }}
             />
           )}
-          {variant === 'picture' && (
-            <Typography
-              variant='caption'
-              noWrap
-              sx={{ fontWeight: 600, lineHeight: 1 }}
-            >
-              {recording
-                ? t('pages.project.recording.recordingInto', {
-                    name: active.name,
-                  })
-                : active.name}
-            </Typography>
-          )}
+          <CompactCaption sx={{ fontWeight: 600 }}>
+            {recording
+              ? t('pages.project.recording.recordingInto', {
+                  name: active.name,
+                })
+              : active.name}
+          </CompactCaption>
         </Button>
       </Box>
     </Tooltip>

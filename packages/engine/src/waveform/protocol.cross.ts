@@ -1,4 +1,8 @@
-import { type StemType, type WaveformColors } from '@musetric/audio/es';
+import {
+  type StemType,
+  type WaveformColors,
+  type WaveformSpan,
+} from '@musetric/audio/es';
 import { type ViewSize } from '@musetric/utils';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
 
@@ -24,6 +28,7 @@ export type WaveformOutboundMethods = {
   unmountRecording: () => void;
   setColors: (message: { colors: WaveformColors }) => void;
   setSourceGainDb: (message: { gainDb: number }) => void;
+  setView: (message: { view: WaveformSpan }) => void;
   resizeStem: (message: { stemType: StemType; viewSize: ViewSize }) => void;
   resizeRecording: (message: { viewSize: ViewSize }) => void;
   refreshStem: (message: { stemType: StemType }) => void;
@@ -61,6 +66,7 @@ export const waveformChannel = createMessageChannel<
       'unmountRecording',
       'setColors',
       'setSourceGainDb',
+      'setView',
       'resizeStem',
       'resizeRecording',
       'refreshStem',

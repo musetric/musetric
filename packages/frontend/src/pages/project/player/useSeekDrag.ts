@@ -6,42 +6,72 @@ import { engine } from '../../../engine/engine.js';
 import { subscribeForeignSeek } from '../../../engine/foreignSeek.js';
 import { createInteractionFreeze } from '../../../engine/interactionFreeze.js';
 import { playHaptic } from '../haptics.js';
+import { type PieceModel, type PieceSpan } from '../piece/pieceModel.js';
 
 const touchLockDistance = 8;
 
-export const useSeekDrag = (
-  elementRef: RefObject<HTMLElement | null>,
-  origin: EngineSeekOrigin,
-  disabled: boolean,
-) => {
+type SeekPlace = {
+  view: PieceSpan;
+  piece: PieceSpan | undefined;
+  limits: PieceSpan;
+};
+
+const getSeekPlace = (
+  model: Pick<PieceModel, 'getPiece' | 'getView'> | undefined,
+): SeekPlace | undefined => {
+  const { frameCount } = engine.store.get();
+  if (!frameCount) {
+    return undefined;
+  }
+  const song = { from: 0, to: frameCount };
+  const piece = model?.getPiece();
+  return { view: model?.getView() ?? song, piece, limits: piece ?? song };
+};
+
+export type SeekDragOptions = {
+  elementRef: RefObject<HTMLElement | null>;
+  origin: EngineSeekOrigin;
+  disabled?: boolean;
+  model?: Pick<PieceModel, 'getPiece' | 'getView'>;
+};
+
+export const useSeekDrag = (options: SeekDragOptions) => {
+  const { elementRef, origin, disabled = false, model } = options;
+
   useEffect(() => {
     const element = elementRef.current;
     if (!element || disabled) return;
 
     const freeze = createInteractionFreeze();
     const drag = createPointerDrag(element, (press) => {
-      const { frameCount } = engine.store.get();
-      if (!frameCount) return undefined;
+      const place = getSeekPlace(model);
+      if (!place) return undefined;
+      const { limits, piece, view } = place;
+      const relative = press.pointerType === 'touch';
+      let { left, width } = element.getBoundingClientRect();
+      const getFrames = (pixels: number) =>
+        (pixels / width) * (view.to - view.from);
+      const getFrameAt = (clientX: number) =>
+        view.from + getFrames(clientX - left);
+      const pressedFrame = getFrameAt(press.clientX);
+      if (piece && (pressedFrame < limits.from || pressedFrame > limits.to)) {
+        return undefined;
+      }
+
       freeze.freeze();
       const startFrame = engine.position.read();
-      const relative = press.pointerType === 'touch';
       let lockX: number | undefined = undefined;
       let pinned = false;
-      let { left, width } = element.getBoundingClientRect();
       const unsubscribeResize = subscribeResizeObserver(element, () => {
         ({ left, width } = element.getBoundingClientRect());
       });
 
-      const seekAt = (clientX: number) => {
-        const frameIndex =
-          lockX === undefined
-            ? ((clientX - left) / width) * frameCount
-            : startFrame + ((clientX - lockX) / width) * frameCount;
+      const seek = (frameIndex: number) => {
         const clamped = Math.min(
-          Math.max(Math.round(frameIndex), 0),
-          frameCount,
+          Math.max(Math.round(frameIndex), limits.from),
+          limits.to,
         );
-        const atEdge = clamped <= 0 || clamped >= frameCount;
+        const atEdge = clamped <= limits.from || clamped >= limits.to;
         if (atEdge && !pinned) {
           playHaptic('detent');
         }
@@ -50,20 +80,28 @@ export const useSeekDrag = (
       };
 
       if (!relative) {
-        seekAt(press.clientX);
+        seek(pressedFrame);
       }
       return {
         move: (event) => {
-          if (relative && lockX === undefined) {
-            if (Math.abs(event.clientX - press.clientX) < touchLockDistance) {
-              return;
-            }
-            lockX = event.clientX;
+          if (!relative) {
+            seek(getFrameAt(event.clientX));
+            return;
           }
-          seekAt(event.clientX);
+          if (
+            lockX === undefined &&
+            Math.abs(event.clientX - press.clientX) < touchLockDistance
+          ) {
+            return;
+          }
+          lockX ??= event.clientX;
+          seek(startFrame + getFrames(event.clientX - lockX));
         },
         end: () => {
           unsubscribeResize();
+          if (piece && relative && lockX === undefined) {
+            seek(pressedFrame);
+          }
           freeze.release();
         },
         cancel: () => {
@@ -80,5 +118,5 @@ export const useSeekDrag = (
       unsubscribeSeek();
       drag.dispose();
     };
-  }, [elementRef, origin, disabled]);
+  }, [elementRef, origin, disabled, model]);
 };

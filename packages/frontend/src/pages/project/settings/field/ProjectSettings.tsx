@@ -8,7 +8,8 @@ import {
 } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSettingsStore } from '../store.js';
+import { useEngineStore } from '../../../../engine/useEngineStore.js';
+import { useProjectStore } from '../../store.js';
 import { FourierModeField } from './FourierModeField.js';
 import { MaxFrequencyField } from './MaxFrequencyField.js';
 import { MinDecibelField } from './MinDecibelField.js';
@@ -23,8 +24,11 @@ export const ProjectSettings: FC = () => {
   const { t } = useTranslation();
   const isDesktop = useMediaQuery((theme) => theme.breakpoints.up('sm'));
 
-  const open = useSettingsStore((s) => s.open);
-  const setOpen = useSettingsStore((s) => s.setOpen);
+  const open = useProjectStore((state) => state.spectrogramSettingsOpen);
+  const setOpen = useProjectStore((state) => state.setSpectrogramSettingsOpen);
+  const spectrum = useEngineStore(
+    (state) => state.spectrogramView === 'spectrum',
+  );
 
   return (
     <Drawer
@@ -82,8 +86,12 @@ export const ProjectSettings: FC = () => {
           <FourierModeField />
           <WindowNameField />
           <WindowSizeField />
-          <MinFrequencyField />
-          <MaxFrequencyField />
+          {spectrum && (
+            <>
+              <MinFrequencyField />
+              <MaxFrequencyField />
+            </>
+          )}
           <MinDecibelField />
           <VisibleTimeField />
           <PlayheadRatioField />

@@ -4,23 +4,29 @@ use super::{Changed, Devices, Port, SourceKind};
 
 pub(super) type Watch = PortsWatch;
 
-fn listed(found: Vec<SessionPort>) -> Vec<Port> {
-    found
-        .into_iter()
-        .map(|port| Port {
-            id: port.id,
-            label: port.label,
-            source_kind: Some(SourceKind::from(port.kind)),
-        })
-        .collect()
+fn input(port: SessionPort) -> Port {
+    Port {
+        id: port.id,
+        label: port.label,
+        source_kind: Some(SourceKind::from(port.kind)),
+        output_kind: None,
+    }
+}
+
+fn output(port: SessionPort) -> Port {
+    let kind = port.output_kind;
+    Port {
+        output_kind: Some(kind.into()),
+        ..input(port)
+    }
 }
 
 pub(super) fn list() -> Result<Devices, String> {
     let found = session_ports::list().map_err(|error| error.to_string())?;
     Ok(Devices {
-        inputs: listed(found.inputs),
+        inputs: found.inputs.into_iter().map(input).collect(),
         default_input: found.current_input,
-        outputs: listed(found.outputs),
+        outputs: found.outputs.into_iter().map(output).collect(),
         default_output: None,
     })
 }

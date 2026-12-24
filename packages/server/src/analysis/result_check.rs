@@ -5,6 +5,8 @@ use serde_json::Value;
 const CHORD_FRAME_SECONDS: f64 = 2048.0 / 22050.0;
 const RHYTHM_FRAME_SECONDS: f64 = 1.0 / 50.0;
 const SUBTITLE_FRAME_SECONDS: f64 = 0.02;
+const PITCH_STEP_SECONDS: f64 = 0.01;
+const HIGHEST_PITCH_CENTS: u32 = 12_800;
 const PITCH_CLASSES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
@@ -70,7 +72,8 @@ struct VoiceBand {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct VoiceRange {
+struct LeadPitch {
+    line: Vec<u32>,
     pitch: Option<VoicePitch>,
     bands: Vec<VoiceBand>,
 }
@@ -106,7 +109,7 @@ pub(crate) fn check_result(
         Analysis::LeadLoudness => Err("the host measures it itself".to_owned()),
         Analysis::Subtitle => read::<Vec<SubtitleSegment>>(result)
             .and_then(|segments| check_subtitles(&segments, duration)),
-        Analysis::LeadPitch => read(result).and_then(|range| check_voice_range(&range)),
+        Analysis::LeadPitch => read(result).and_then(|pitch| check_lead_pitch(&pitch, duration)),
     };
     checked.map_err(|reason| format!("The {} result is invalid: {reason}", name(analysis)))
 }
@@ -118,7 +121,7 @@ const fn name(analysis: Analysis) -> &'static str {
         Analysis::Key => "key",
         Analysis::LeadLoudness => "lead loudness",
         Analysis::Subtitle => "transcription",
-        Analysis::LeadPitch => "voice range",
+        Analysis::LeadPitch => "lead pitch",
     }
 }
 
@@ -218,12 +221,13 @@ fn check_key(key: &Key) -> Result<(), String> {
     Ok(())
 }
 
-fn check_voice_range(range: &VoiceRange) -> Result<(), String> {
-    if let Some(pitch) = &range.pitch {
+fn check_lead_pitch(lead: &LeadPitch, duration: f64) -> Result<(), String> {
+    check_pitch_line(&lead.line, duration)?;
+    if let Some(pitch) = &lead.pitch {
         check_frequencies("pitch", pitch.min_frequency, pitch.max_frequency)?;
     }
     let mut previous_max = 0.0;
-    for band in &range.bands {
+    for band in &lead.bands {
         check_frequencies("band", band.min_frequency, band.max_frequency)?;
         if band.min_frequency >= band.max_frequency {
             return Err(format!("the band at {} Hz is empty", band.min_frequency));
@@ -241,6 +245,20 @@ fn check_voice_range(range: &VoiceRange) -> Result<(), String> {
             ));
         }
         previous_max = band.max_frequency;
+    }
+    Ok(())
+}
+
+fn check_pitch_line(line: &[u32], duration: f64) -> Result<(), String> {
+    let steps = u32::try_from(line.len()).map_err(|error| error.to_string())?;
+    let seconds = f64::from(steps) * PITCH_STEP_SECONDS;
+    if (seconds - duration).abs() > 2.0 * PITCH_STEP_SECONDS {
+        return Err(format!(
+            "the pitch line of {seconds} s does not cover the audio of {duration} s"
+        ));
+    }
+    if let Some(cents) = line.iter().find(|cents| **cents > HIGHEST_PITCH_CENTS) {
+        return Err(format!("the pitch line holds {cents} cents"));
     }
     Ok(())
 }

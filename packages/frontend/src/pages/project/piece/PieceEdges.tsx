@@ -6,21 +6,29 @@ import { type PieceColor, PieceHandle } from './PieceHandle.js';
 import {
   type PieceEdge,
   type PieceModel,
+  type PieceSize,
   type PieceStep,
 } from './pieceModel.js';
 
 const minArrowRoom = 30;
+const minEndRoom = 84;
 
 export type PieceEdgesProps = {
   model: PieceModel;
   steps: Record<PieceEdge, PieceStep>;
   movable: boolean;
   color?: PieceColor;
+  size?: PieceSize;
   arrowLift?: number;
+  arrowsHidden?: boolean;
+  ends?: Record<PieceEdge, string>;
+  onPressInside?: (position: number) => void;
 };
 
 export const PieceEdges: FC<PieceEdgesProps> = (props) => {
-  const { model, steps, movable, color = 'primary.main', arrowLift } = props;
+  const { model, steps, movable, color = 'primary.main' } = props;
+  const { size = 'full', arrowLift, arrowsHidden } = props;
+  const { ends, onPressInside } = props;
   const areaRef = useRef<HTMLDivElement>(null);
   const beforeRef = useRef<HTMLDivElement>(null);
   const afterRef = useRef<HTMLDivElement>(null);
@@ -46,6 +54,7 @@ export const PieceEdges: FC<PieceEdgesProps> = (props) => {
       const shown = Math.min(width, Math.max(0, room));
       dark.style.width = `${shown}px`;
       dark.toggleAttribute('data-narrow', shown < minArrowRoom);
+      dark.toggleAttribute('data-tight', shown < minEndRoom);
     };
     const render = () => {
       const piece = model.getPiece();
@@ -72,7 +81,8 @@ export const PieceEdges: FC<PieceEdgesProps> = (props) => {
     };
   }, [model]);
 
-  const handleProps = { areaRef, model, movable, color };
+  const darkProps = { size, arrowLift, arrowsHidden };
+  const handleProps = { areaRef, model, movable, color, size, onPressInside };
 
   return (
     <Box
@@ -91,13 +101,15 @@ export const PieceEdges: FC<PieceEdgesProps> = (props) => {
         ref={beforeRef}
         edge='from'
         step={steps.from}
-        arrowLift={arrowLift}
+        end={ends?.from}
+        {...darkProps}
       />
       <PieceDark
         ref={afterRef}
         edge='to'
         step={steps.to}
-        arrowLift={arrowLift}
+        end={ends?.to}
+        {...darkProps}
       />
       <PieceHandle
         ref={fromRef}

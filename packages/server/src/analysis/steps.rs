@@ -52,14 +52,14 @@ pub(crate) fn create(
         }),
         ProcessingStep::LeadPitch => Some(BrowserAnalysis {
             label: "Headless lead pitch analysis",
-            api: "musetricAiAnalyzeVoiceRange",
+            api: "musetricAiAnalyzeLeadPitch",
             stored: Analysis::LeadPitch,
             sample_rate: VOICE_RANGE_SAMPLE_RATE,
             downmix: Downmix::Mean,
             require_shader_f16: false,
             files: Vec::new(),
             serve: Serve::Files,
-            build: build_voice_range,
+            build: build_lead_pitch,
         }),
         ProcessingStep::Separation | ProcessingStep::Transcription => None,
     }
@@ -105,7 +105,7 @@ fn build_key(input: &RequestInput<'_>) -> Result<Value, Failure> {
     clippy::unnecessary_wraps,
     reason = "every step builds its request through the same fallible signature"
 )]
-fn build_voice_range(input: &RequestInput<'_>) -> Result<Value, Failure> {
+fn build_lead_pitch(input: &RequestInput<'_>) -> Result<Value, Failure> {
     Ok(json!({
         "attemptId": input.attempt_id,
         "attemptUrl": input.attempt_url,

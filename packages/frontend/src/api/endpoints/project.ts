@@ -107,6 +107,7 @@ export const edit = (queryClient: QueryClient, projectId: number) =>
 export const retry = (queryClient: QueryClient, projectId: number) =>
   mutationOptions({
     mutationKey: ['project', 'retry', projectId],
+    scope: { id: `project-retry-${projectId}` },
     mutationFn: async (data: api.project.retry.Request) =>
       requestWithAxios(axios, api.project.retry.base, {
         params: { projectId },

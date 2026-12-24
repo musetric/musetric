@@ -3,15 +3,15 @@ import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineRange } from '../protocol.cross.js';
-import { isPlaying, isRecording } from '../state.js';
+import { isPlaying, isRecording, type LoopTryPlan } from '../state.js';
 import { type EngineCommandQueue } from './commandQueue.js';
-import { type Press, type PressRecord } from './pressPlay.js';
-import { type EngineRecorder } from './recorder.js';
+import { type PressRecord } from './pressPlay.js';
+import { type EngineRecorder, type TakeRequest } from './recorder.js';
 
 export type EnginePlayerLoop = {
   openLoop: (range: EngineRange) => void;
   closeLoop: () => void;
-  recordTry: (projectId: number) => Promise<void>;
+  recordTry: (projectId: number, plan: LoopTryPlan) => Promise<void>;
   cancelTry: () => Promise<void>;
   selectTry: (tryId: string | undefined) => void;
   deleteTry: (tryId: string) => void;
@@ -25,13 +25,11 @@ export type CreateEnginePlayerLoopOptions = {
   queue: EngineCommandQueue;
   getProject: () => EngineProject;
   getEngineRecorder: () => EngineRecorder;
-  recordTake: (
-    projectId: number,
-    takeId: string,
-    startPlayback: Press | false,
-    pass: boolean,
-  ) => Promise<boolean>;
+  recordTake: (request: TakeRequest) => Promise<boolean>;
   pressRecord: PressRecord;
+  readClock: () => number;
+  stopSong: () => Promise<void>;
+  moveTo: (frameIndex: number) => void;
   seek: (frameIndex: number) => void;
   setRange: (range: EngineRange | undefined) => void;
   sendRange: () => void;
@@ -42,7 +40,7 @@ export const createEnginePlayerLoop = (
 ): EnginePlayerLoop => {
   const { store, session, queue, getProject, getEngineRecorder } = options;
   const { recordTake, pressRecord } = options;
-  const { seek, setRange } = options;
+  const { readClock, stopSong, moveTo, seek, setRange } = options;
 
   const discardTries = () => {
     store.update((draft) => {
@@ -52,7 +50,23 @@ export const createEnginePlayerLoop = (
     getProject().discardLoopTries();
   };
 
-  const cancelTry = async () => {
+  const enterLoop = () => {
+    const { range } = store.get();
+    if (range && readClock() < range.fromFrame) {
+      seek(range.fromFrame);
+    }
+  };
+
+  store.subscribe(
+    (state) => state.loopTryPhase,
+    (phase) => {
+      if (phase === undefined) {
+        enterLoop();
+      }
+    },
+  );
+
+  const finishTry = async () => {
     if (store.get().loopTryPhase === undefined) {
       return;
     }
@@ -71,11 +85,12 @@ export const createEnginePlayerLoop = (
       setRange(range);
     },
     closeLoop: () => {
-      void queue.run(cancelTry);
+      enterLoop();
+      void queue.run(finishTry);
       discardTries();
       setRange(undefined);
     },
-    recordTry: async (projectId) =>
+    recordTry: async (projectId, plan) =>
       pressRecord(async (press) => {
         const currentState = store.get();
         const { range } = currentState;
@@ -84,15 +99,6 @@ export const createEnginePlayerLoop = (
           return;
         }
 
-        if (!playing) {
-          seek(range.fromFrame);
-        }
-        store.update((draft) => {
-          draft.rangeRepeat = 'cycle';
-          draft.rangeStopFrame = undefined;
-          draft.loopTryPhase = 'armed';
-        });
-        options.sendRange();
         const takeId = session.beginTake();
         const failTry = () => {
           store.update((draft) => {
@@ -101,7 +107,27 @@ export const createEnginePlayerLoop = (
           session.failTake();
         };
         try {
-          if (await recordTake(projectId, takeId, !playing && press, true)) {
+          if (playing) {
+            await stopSong();
+          }
+          if (store.get().range !== range) {
+            failTry();
+            return;
+          }
+          store.update((draft) => {
+            draft.rangeRepeat = 'cycle';
+            draft.rangeStopFrame = undefined;
+            draft.loopTryPhase = 'armed';
+          });
+          options.sendRange();
+          moveTo(plan.startFrame);
+          const started = await recordTake({
+            projectId,
+            takeId,
+            startPlayback: press,
+            pass: { sungFrame: plan.sungFrame },
+          });
+          if (started) {
             session.settleTake();
           } else {
             failTry();
@@ -111,7 +137,10 @@ export const createEnginePlayerLoop = (
           throw error;
         }
       }),
-    cancelTry: async () => queue.run(cancelTry),
+    cancelTry: async () => {
+      enterLoop();
+      await queue.run(finishTry);
+    },
     selectTry: (tryId) => {
       store.update((draft) => {
         draft.loopSelectedTryId = tryId;

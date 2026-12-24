@@ -350,4 +350,28 @@ describe.each<[string, OutputClockBasis | undefined, EngineKind]>([
       [pairKey]: [{ ...calibrated(quantum, 3000 - quantum), source: 'manual' }],
     });
   });
+
+  it('moves only the picture after a calibration that could not split the delay', () => {
+    const stage = createStage(basis, [], engine);
+    stage.hear(quantum);
+    stage.open(bluetoothFloor);
+    stage.correction.saveMeasured(14_000);
+    stage.correction.saveOutputLatency(12_000);
+    stage.correction.saveOutputLatency(3000);
+
+    expect(stage.heard()).toBe(3000);
+    expect(stage.recording()).toBe(14_000);
+  });
+
+  it('moves the takes with the picture after a calibration that split the delay', () => {
+    const stage = createStage(basis, [], engine);
+    stage.hear(quantum);
+    stage.open(bluetoothFloor);
+    stage.time(4000);
+    stage.correction.saveMeasured(14_000, 4000);
+    const share = stage.recording() - stage.heard();
+    stage.correction.saveOutputLatency(3000);
+
+    expect(stage.recording()).toBe(3000 + share);
+  });
 });

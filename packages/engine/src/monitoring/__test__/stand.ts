@@ -1,3 +1,4 @@
+import { type AudioOutputKind } from '@musetric/audio/recording';
 import { expect, vi } from 'vitest';
 import {
   type EngineAudioSession,
@@ -14,6 +15,12 @@ import {
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
+
+type Plugged = {
+  outputKind: AudioOutputKind;
+  outputId?: string;
+  inputId?: string;
+};
 
 export const openStand = () => {
   const storage = new Map<string, string>();
@@ -81,6 +88,21 @@ export const openStand = () => {
     });
     answers[index]?.resolve(opening);
   };
+  const plug = (devices: Plugged) => {
+    const { outputKind, outputId = 'output', inputId = 'input' } = devices;
+    store.update((state) => {
+      state.audioDevices = [
+        { deviceId: inputId, groupId: '', kind: 'audioinput', label: inputId },
+        {
+          deviceId: outputId,
+          groupId: '',
+          kind: 'audiooutput',
+          label: outputId,
+          outputKind,
+        },
+      ];
+    });
+  };
   const reopenEngine = () => {
     for (const listener of engineOpened) {
       listener();
@@ -91,6 +113,7 @@ export const openStand = () => {
     monitoring,
     tell,
     answer,
+    plug,
     reopenEngine,
     calls,
     phones,
