@@ -360,6 +360,9 @@ const tracksSlackPx = 1.5;
 
 export const viewsFollow: GestureCheck = (result) => {
   const { bar, tracksPx } = result.off;
+  if (bar === undefined) {
+    return 'the progress bar showed no place of the song';
+  }
   if (bar > 1 / barSteps) {
     return `the progress bar was ${round(bar * barSteps)} thousandths of the song off`;
   }

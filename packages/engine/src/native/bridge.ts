@@ -87,7 +87,7 @@ const calibrationSchema = z.object({
       kind: z.literal('level'),
       clickIndex: z.number(),
       level: z.number(),
-      quiet: z.number(),
+      quiet: z.number().optional(),
     }),
     clickSchema.extend({ kind: z.literal('heard') }),
     clickSchema.extend({ kind: z.literal('closed') }),

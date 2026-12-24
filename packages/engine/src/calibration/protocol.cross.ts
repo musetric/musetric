@@ -40,7 +40,7 @@ export type RecordingLatencyCalibrationStart = {
 export type RecordingLatencyCalibrationLevel = {
   clickIndex: number;
   level: number;
-  quiet: number;
+  quiet?: number;
 };
 
 export type RecordingLatencyCalibrationPeak = {

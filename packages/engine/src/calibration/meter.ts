@@ -13,10 +13,11 @@ const riseSeconds = 0.05;
 const fallSeconds = 0.35;
 
 const toLevel = (message: RecordingLatencyCalibrationLevel) => {
-  if (message.level <= 0 || message.clickIndex < 0) {
+  const { clickIndex, level, quiet } = message;
+  if (quiet === undefined || level <= 0 || clickIndex < 0) {
     return 0;
   }
-  const levelDb = 20 * Math.log10(message.level / message.quiet);
+  const levelDb = 20 * Math.log10(level / quiet);
   return Math.min(1, Math.max(0, (levelDb - floorDb) / (ceilingDb - floorDb)));
 };
 
@@ -70,13 +71,14 @@ export const createCalibrationMeter = (
       frame ??= requestAnimationFrame(flush);
     },
     onHeard: judge,
-    onClosed: (message) => {
-      judge(message);
-      if (message.verdict === 'clear') {
-        store.update((draft) => {
-          draft.calibrationHeard = clickLevels[message.clickIndex] ?? [];
-        });
-      }
+    onClosed: judge,
+    onDone: (message) => {
+      const { verdicts } = message;
+      store.update((draft) => {
+        draft.calibrationClicks = verdicts;
+        draft.calibrationHeard =
+          clickLevels[verdicts.lastIndexOf('clear')] ?? [];
+      });
     },
     stop: () => {
       if (frame !== undefined) {

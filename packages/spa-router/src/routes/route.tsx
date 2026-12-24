@@ -1,21 +1,9 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
+import { isPreviousEntry, pushHistoryEntry } from '../common/historyEntry.js';
+import { isHeldByGuard } from '../common/leaveGuard.js';
 import { onChangeLocation, useMemoLocation } from '../common/locationEvent.js';
 import { createLink, type LinkFC } from '../components/Link.js';
 import { createMatch, type MatchFC } from '../components/Match.js';
-
-const readCurrentUrl = () => {
-  const { pathname, hash, search } = window.location;
-  return `${pathname}${hash}${search}`;
-};
-
-const isPreviousEntry = (url: string) => {
-  const { state }: { state: unknown } = window.history;
-  return (
-    typeof state === 'object' &&
-    Boolean(state) &&
-    (state as { previous?: unknown }).previous === url
-  );
-};
 
 export type RouteOptions<Params extends object, NativeParams> = {
   locationNativeParams?: () => NativeParams;
@@ -63,12 +51,17 @@ export const createRoute = <Params extends object, NativeParams>(
   const navigate = (params: Params = {} as Params) => {
     const nativeParams = toNativeParams(params);
     const url = urlByNativeParams(nativeParams);
-    if (isPreviousEntry(url)) {
-      history.back();
-      return;
+    const go = () => {
+      if (isPreviousEntry(url)) {
+        history.back();
+        return;
+      }
+      pushHistoryEntry(url);
+      onChangeLocation();
+    };
+    if (!isHeldByGuard(go)) {
+      go();
     }
-    history.pushState({ previous: readCurrentUrl() }, '', url);
-    onChangeLocation();
   };
   const replace = (params: Params = {} as Params) => {
     const nativeParams = toNativeParams(params);
