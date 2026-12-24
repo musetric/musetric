@@ -60,6 +60,10 @@ import {
   createEngineVoiceLevel,
   type EngineVoiceLevel,
 } from './voiceLevel/index.js';
+import {
+  createEngineVoiceOctave,
+  type EngineVoiceOctave,
+} from './voiceOctave/index.js';
 import { createEngineWaveform, type EngineWaveform } from './waveform/index.js';
 
 const whenRecording = <T>(recording: boolean, create: () => T) =>
@@ -104,6 +108,7 @@ export type Engine = {
   microphoneAccess: EngineMicrophoneAccess;
   monitoring: EngineMonitoring;
   voiceLevel: EngineVoiceLevel;
+  voiceOctave: EngineVoiceOctave;
   project: EngineProject;
   spectrogram: EngineSpectrogram;
   waveform: EngineWaveform;
@@ -238,6 +243,12 @@ export const createEngine = (): Engine => {
       store,
       getPlayer: () => ref.player,
     }),
+    voiceOctave: createEngineVoiceOctave({
+      store,
+      readLeadLine: view.readLeadLine,
+      getPlayer: () => ref.player,
+      getProject: () => ref.project,
+    }),
     spectrogram,
     waveform: createEngineWaveform(store),
     places: createEnginePlaces({
@@ -356,6 +367,8 @@ export const createEngine = (): Engine => {
     },
   };
   captured.previewInto(ref.project.previewLiveTake);
+  spectrogram.listenToSinger(view.hearSinger);
+  spectrogram.listenToSinger(ref.voiceOctave.hear);
 
   stopWhenHalted({
     store,

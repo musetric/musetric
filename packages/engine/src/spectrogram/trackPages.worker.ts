@@ -1,4 +1,8 @@
-import { type SpectrogramSource, visitSamples } from '@musetric/spectrogram';
+import {
+  type SpectrogramSource,
+  unshifted,
+  visitSamples,
+} from '@musetric/spectrogram';
 import { findPageIndex, pageEndFrame } from '../player/pageLayout.cross.js';
 import { type PlayerStemLayout } from '../player/protocol.cross.js';
 
@@ -221,6 +225,6 @@ export const toPlainSource = (
   stretch: 1,
   reach: 1,
   position: (songFrame) => songFrame,
-  transposeAt: () => 0,
+  ...unshifted,
   forEachRun: pages.forEachRun,
 });

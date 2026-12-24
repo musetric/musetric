@@ -13,6 +13,7 @@ import {
   type SpectrogramTake,
   type SpectrogramTakes,
 } from './protocol.cross.js';
+import { createShownTransposes } from './shownTransposes.worker.js';
 import { createTrackPages, type TrackPages } from './trackPages.worker.js';
 import { type ViewSpan } from './viewWindow.worker.js';
 
@@ -87,6 +88,15 @@ const gainAndTaper =
     });
   };
 
+const isSameSound = (
+  takes: readonly SpectrogramTake[],
+  next: readonly SpectrogramTake[],
+): boolean => {
+  const describe = (list: readonly SpectrogramTake[]) =>
+    JSON.stringify(list.map((take) => ({ ...take, octave: 0 })));
+  return takes.length === next.length && describe(takes) === describe(next);
+};
+
 export type TakePagesRequest = {
   key: string;
   indices: number[];
@@ -108,7 +118,9 @@ export type RecordingSource = {
     samples: Float32Array,
   ) => SongRange | undefined;
   liveEnd: () => number | undefined;
-  prepare: (span: ViewSpan | undefined) => void;
+  liveOctave: () => number | undefined;
+  prepare: (span: ViewSpan | undefined, epochMs: number) => void;
+  isGliding: () => boolean;
   missingFrames: (span: ViewSpan) => number;
   get: (songLength: number) => SpectrogramSource | undefined;
   segments: () => RecordingSegment<SpectrogramTake>[];
@@ -135,6 +147,7 @@ export const createRecordingSource = (
   let target: SpectrogramTakes = { takes: [] };
   let changed = false;
   let tail: LiveTail | undefined = undefined;
+  const transposes = createShownTransposes();
   let cached:
     { songLength: number; source: SpectrogramSource | undefined } | undefined =
     undefined;
@@ -205,7 +218,8 @@ export const createRecordingSource = (
             songEndFrame: segment.songEndFrame,
             rawStartFrame,
             tempo: piece.tempo,
-            transpose: piece.transpose + 12 * piece.octave,
+            readTranspose: () => transposes.read(piece.key),
+            readShownTranspose: () => transposes.readShown(piece.key),
             forEachRun: gainAndTaper(forEachRun, pieceGain(piece), () => ({
               start,
               end: live ? tail?.written : end,
@@ -214,6 +228,7 @@ export const createRecordingSource = (
         ];
       }),
       songLength,
+      transposes.readStamp,
     );
   };
 
@@ -267,15 +282,21 @@ export const createRecordingSource = (
       }
       return Math.floor(take.songStartFrame + tail.written * take.tempo);
     },
-    prepare: (span) => {
+    liveOctave: () => liveTake()?.octave,
+    prepare: (span, epochMs) => {
+      transposes.glide(epochMs);
       if (!changed || (span && countMissing(target.takes, span) > 0)) {
         return;
       }
+      if (!isSameSound(drawn, target.takes)) {
+        cached = undefined;
+      }
       drawn = target.takes;
       changed = false;
-      cached = undefined;
+      transposes.set(drawn, epochMs);
       keepTracks();
     },
+    isGliding: transposes.isGliding,
     missingFrames: (span) => countMissing(drawn, span),
     get: (songLength) => {
       if (cached?.songLength === songLength) {
@@ -307,6 +328,7 @@ export const createRecordingSource = (
       changed = false;
       tail = undefined;
       cached = undefined;
+      transposes.set([], 0);
     },
   };
 };

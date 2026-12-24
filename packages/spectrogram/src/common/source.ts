@@ -38,7 +38,18 @@ export type SpectrogramSource = {
   reach: number;
   position: (songFrame: number) => number;
   transposeAt: (songFrame: number) => number;
+  shownTransposeAt: (songFrame: number) => number;
+  readShownStamp: () => number;
   forEachRun: (from: number, count: number, run: SpectrogramSourceRun) => void;
+};
+
+export const unshifted: Pick<
+  SpectrogramSource,
+  'transposeAt' | 'shownTransposeAt' | 'readShownStamp'
+> = {
+  transposeAt: () => 0,
+  shownTransposeAt: () => 0,
+  readShownStamp: () => 0,
 };
 
 export const createPlainSource = (
@@ -50,7 +61,7 @@ export const createPlainSource = (
   stretch: 1,
   reach: 1,
   position: (songFrame) => songFrame,
-  transposeAt: () => 0,
+  ...unshifted,
   forEachRun: (from, count, run) => {
     visitSamples({ samples, samplesStart: from, offset: 0, count }, run);
   },
@@ -80,7 +91,8 @@ export type SpectrogramSourcePiece = {
   songEndFrame: number;
   rawStartFrame: number;
   tempo: number;
-  transpose: number;
+  readTranspose: () => number;
+  readShownTranspose: () => number;
   forEachRun: SpectrogramSource['forEachRun'];
 };
 
@@ -159,6 +171,7 @@ const findRegion = (
 export const createMappedSource = (
   pieces: readonly SpectrogramSourcePiece[],
   songLength: number,
+  readShownStamp: () => number,
 ): SpectrogramSource => {
   const regions = layoutRegions(pieces, songLength);
   const last = regions.at(-1);
@@ -171,6 +184,10 @@ export const createMappedSource = (
     (largest, piece) => Math.max(largest, piece.tempo),
     1,
   );
+  const findPiece = (songFrame: number): SpectrogramSourcePiece | undefined =>
+    regions.length === 0
+      ? undefined
+      : regions[findRegion(regions, songFrame, (item) => item.songStart)].piece;
 
   return {
     mapped: true,
@@ -192,14 +209,10 @@ export const createMappedSource = (
         piece.rawStartFrame + (songFrame - piece.songStartFrame) / piece.tempo;
       return region.sourceStart + raw - region.rawStart;
     },
-    transposeAt: (songFrame) => {
-      if (regions.length === 0) {
-        return 0;
-      }
-      const region =
-        regions[findRegion(regions, songFrame, (item) => item.songStart)];
-      return region.piece?.transpose ?? 0;
-    },
+    transposeAt: (songFrame) => findPiece(songFrame)?.readTranspose() ?? 0,
+    shownTransposeAt: (songFrame) =>
+      findPiece(songFrame)?.readShownTranspose() ?? 0,
+    readShownStamp,
     forEachRun: (from, count, run) => {
       const end = from + count;
       let cursor = from;

@@ -67,7 +67,7 @@ export const TransposePickerContent: FC = () => {
             ? undefined
             : () => {
                 engine.player.setTransposeSemitones(0);
-                engine.player.setVoiceOctave(0);
+                engine.voiceOctave.choose(0);
               }
         }
         onChange={(semitones) => {

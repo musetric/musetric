@@ -19,7 +19,9 @@ const startWith = (visitedProjectId: number | undefined) => {
 
 export const visitSong = (projectId: number): (() => void) => {
   startWith(projectId);
+  const leaveOctave = engine.voiceOctave.open(projectId);
   return () => {
+    leaveOctave();
     startWith(undefined);
   };
 };

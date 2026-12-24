@@ -5,11 +5,14 @@ import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { playHaptic } from '../haptics.js';
+import { OctaveHintText } from '../key/OctaveHintText.js';
 
 export const VoiceOctaveToggle: FC = () => {
   const { t } = useTranslation();
   const recording = useEngineStore(isRecording);
   const voiceOctave = useEngineStore((state) => state.voiceOctave);
+  const octaveHint = useEngineStore((state) => state.octaveHint);
+  const unanswered = octaveHint?.notice === 'shifted' ? undefined : octaveHint;
   const options: { value: VoiceOctave; label: string }[] = [
     { value: -1, label: t('pages.project.player.controls.voiceOctaveLower') },
     { value: 0, label: t('pages.project.player.controls.voiceOctaveSame') },
@@ -22,8 +25,18 @@ export const VoiceOctaveToggle: FC = () => {
         <Typography sx={{ fontSize: 15, fontWeight: 700 }}>
           {t('pages.project.player.controls.voiceOctave')}
         </Typography>
-        <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
-          {t('pages.project.player.controls.voiceOctaveCaption')}
+        <Typography
+          role='status'
+          sx={{
+            fontSize: 12,
+            color: unanswered ? '#b8e7fb' : 'text.secondary',
+          }}
+        >
+          {unanswered ? (
+            <OctaveHintText octave={unanswered.octave} singing={recording} />
+          ) : (
+            t('pages.project.player.controls.voiceOctaveCaption')
+          )}
         </Typography>
       </Stack>
       <Stack
@@ -35,7 +48,6 @@ export const VoiceOctaveToggle: FC = () => {
             key={option.value}
             value={option.value}
             selected={option.value === voiceOctave}
-            disabled={recording}
             color={option.value === 0 ? 'standard' : 'primary'}
             sx={{
               flex: 1,
@@ -51,7 +63,7 @@ export const VoiceOctaveToggle: FC = () => {
               if (option.value !== voiceOctave) {
                 playHaptic('detent');
               }
-              engine.player.setVoiceOctave(option.value);
+              engine.voiceOctave.choose(option.value);
             }}
           >
             {option.label}

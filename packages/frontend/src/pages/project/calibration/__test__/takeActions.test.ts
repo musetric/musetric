@@ -42,6 +42,7 @@ const open = (state: object) => {
   holder.engine = {
     store: { get: store.getState, subscribe: store.subscribe },
     microphoneAccess: { use, closeBox: vi.fn() },
+    voiceOctave: { open: () => vi.fn() },
     opened: { sampleRate: 48000 },
     player,
   };

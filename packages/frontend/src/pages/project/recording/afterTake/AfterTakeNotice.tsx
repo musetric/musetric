@@ -25,7 +25,10 @@ export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
     (state) => state.voiceCalibrationPrompt !== undefined,
   );
   const take = useEngineStore((state) =>
-    calibrating || isPlaying(state) || isRecording(state)
+    calibrating ||
+    isPlaying(state) ||
+    isRecording(state) ||
+    state.octaveHint?.notice
       ? undefined
       : state.heardTake,
   );
