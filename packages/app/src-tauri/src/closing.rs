@@ -22,14 +22,13 @@ pub(crate) fn ask_page(app: &AppHandle, api: &CloseRequestApi) {
         return;
     }
     api.prevent_close();
-    let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let answer = timeout(PAGE_ANSWER_LIMIT, told.recv()).await;
         if answer.is_err() {
             log::warn!("the page gave no answer, so its window closes unasked");
         }
         if matches!(answer, Ok(Some(held)) if held == HELD) {
-            focus_main_window(&app);
+            focus_main_window(window.app_handle());
         } else if let Err(error) = window.destroy() {
             log::error!("could not close the main window: {error}");
         }
