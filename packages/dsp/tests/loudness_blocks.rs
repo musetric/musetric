@@ -80,6 +80,24 @@ mod tests {
     }
 
     #[test]
+    fn tells_a_block_with_a_hole_as_loud_as_what_sounds_in_it() {
+        let mut samples = tone(&[-20.0; 30]);
+        let whole = measure(&samples)[10];
+        let block_samples = BLOCK_FRAMES * 2;
+        for (hole, cycle) in samples.chunks_mut(block_samples * 5).enumerate() {
+            let from = block_samples + hole * block_samples / 6;
+            cycle[from..from + block_samples * 5 / 2].fill(0.0);
+        }
+        let measured = measure(&samples);
+
+        let sounding = measured.iter().filter(|&&block| block > -120.0).count();
+        assert_eq!(sounding, 20);
+        for &block in measured.iter().filter(|&&block| block > -120.0) {
+            assert!((block - whole).abs() <= 1.0, "{measured:?}");
+        }
+    }
+
+    #[test]
     fn tells_silence_as_the_floor_and_drops_an_unfinished_block() {
         let measured = measure(&vec![0.0; (BLOCK_FRAMES * 5 / 2) * 2]);
 
