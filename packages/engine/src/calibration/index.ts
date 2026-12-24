@@ -162,13 +162,10 @@ export const createEngineCalibration = (
   };
 
   const runCalibration = async (): Promise<boolean> => {
-    const microphone = preview?.getMicrophone();
+    const microphone = await preview?.whenOpened();
     if (!audio || !microphone) {
       store.update((draft) => {
         draft.calibrationClicks = [];
-        if (draft.microphoneAccess.status === 'allowed') {
-          draft.calibrationError = 'calibration';
-        }
       });
       return false;
     }

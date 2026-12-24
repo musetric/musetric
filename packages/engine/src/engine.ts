@@ -24,6 +24,7 @@ import {
   type MonitoringBridge,
   type MonitoringMeasure,
 } from './monitoring/protocol.js';
+import { type MonitoringUnavailable } from './monitoring/voiceState.js';
 import { nativeEngineChosen } from './native/bridge.js';
 import { createNativeEngineParts } from './native/nativeEngine.js';
 import { type EngineStoreState, initialEngineState } from './ownState.js';
@@ -52,7 +53,6 @@ import {
   getActiveRecording,
   getOutputDeviceId,
   isRecording,
-  type MonitoringUnavailable,
 } from './state.js';
 import { createEngineView, type EngineView } from './view.js';
 import {
@@ -155,7 +155,6 @@ export const createEngine = (): Engine => {
   const outputSwitch = createOutputSwitch();
   const audioOutput = parts.createAudioOutput(audioSession, outputSwitch);
   const features: Record<EngineFeature, boolean> = {
-    monitoring: typeof parts.monitoring !== 'string',
     outputChoice: audioOutput.supportsDeviceSelection,
     duplex: false,
     recording: !native || systemSession.prepareNativeInput !== undefined,
@@ -280,8 +279,7 @@ export const createEngine = (): Engine => {
           void ref.player.stop();
         },
         onUnmounted: () => {
-          ref.player.setRange(undefined);
-          void ref.player.recover();
+          void ref.player.leaveSong();
         },
       }),
       audioSession,

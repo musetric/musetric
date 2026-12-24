@@ -3,7 +3,7 @@ use std::{path::Path, sync::Mutex};
 use rusqlite::{Connection, OptionalExtension, Result, Transaction, TransactionBehavior};
 
 use crate::{
-    analysis::{Analysis, StemLoudness, write_stem_loudness},
+    analysis::{Analysis, StemLoudness, write_analysis_blob, write_stem_loudness},
     audio::MasterType,
     database::{OpenOptions, open_database},
     failure::BoxedError,
@@ -13,9 +13,9 @@ use crate::{
     },
     project::{write_processing_paused, write_project_order, write_project_paused},
     recording::{
-        RecordingAudio, RecordingOutcome, RecordingPiece, RecordingRun, delete_recording,
-        insert_recording, write_active_recording, write_recording_audio, write_recording_name,
-        write_recording_pieces, write_speaker_path,
+        RecordingAudio, RecordingOutcome, RecordingPiece, RecordingRun, TakeChange, TakeChanged,
+        delete_recording, insert_recording, write_active_recording, write_recording_audio,
+        write_recording_name, write_recording_pieces, write_speaker_path, write_take_change,
     },
 };
 
@@ -42,6 +42,7 @@ pub struct NewStem {
 pub struct NewStems {
     pub project_id: i64,
     pub loudness: Vec<StemLoudness>,
+    pub lead_loudness_blob_id: String,
     pub stems: Vec<NewStem>,
 }
 
@@ -165,6 +166,15 @@ impl Writer {
         self.write(|transaction| write_recording_audio(transaction, recording_id, audio))
     }
 
+    pub fn change_take(
+        &self,
+        owner: (i64, i64),
+        take_id: &str,
+        change: TakeChange,
+    ) -> Result<Option<TakeChanged>, BoxedError> {
+        self.write(|transaction| write_take_change(transaction, owner, take_id, change))
+    }
+
     pub fn replace_recording_pieces(
         &self,
         recording_id: i64,
@@ -201,15 +211,8 @@ impl Writer {
         project_id: i64,
         blob_id: &str,
     ) -> Result<(), BoxedError> {
-        let table = analysis.table();
         self.write(|transaction| {
-            transaction.execute(
-                &format!(
-                    "INSERT INTO {table} (projectId, blobId) VALUES (?1, ?2)
-                     ON CONFLICT(projectId) DO UPDATE SET blobId = excluded.blobId"
-                ),
-                (project_id, blob_id),
-            )?;
+            write_analysis_blob(transaction, analysis, project_id, blob_id)?;
             Ok(())
         })
     }
@@ -219,6 +222,12 @@ impl Writer {
             for measured in &result.loudness {
                 write_stem_loudness(transaction, result.project_id, measured)?;
             }
+            write_analysis_blob(
+                transaction,
+                Analysis::LeadLoudness,
+                result.project_id,
+                &result.lead_loudness_blob_id,
+            )?;
             for stem in &result.stems {
                 write_stem(transaction, result.project_id, stem)?;
             }

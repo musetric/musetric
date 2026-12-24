@@ -1,6 +1,6 @@
 import { type CalibrationErrorCode } from '@musetric/engine';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
@@ -26,14 +26,14 @@ const getFailure = (
 export type CalibrationPhase =
   'ask' | 'measuring' | 'done' | 'byHand' | CalibrationFailure;
 
-type Result = 'none' | 'done' | 'failed' | 'byHand';
+type Result = 'none' | 'asked' | 'done' | 'failed' | 'byHand';
 
 const getPhase = (
   calibrating: boolean,
   result: Result,
   error: CalibrationErrorCode | undefined,
 ): CalibrationPhase => {
-  if (calibrating) {
+  if (calibrating || result === 'asked') {
     return 'measuring';
   }
   if (result === 'done' || result === 'byHand') {
@@ -68,15 +68,30 @@ export const useCalibrationFlow = (
   const phase = getPhase(calibrating, result, error);
   const take = prompt === 'settings' ? undefined : prompt;
 
+  const shownRef = useRef(false);
+  const isShown = () => shownRef.current;
+  useEffect(() => {
+    shownRef.current = true;
+    return () => {
+      shownRef.current = false;
+    };
+  }, []);
+
   const measure = () => {
+    setResult('asked');
     void engine.microphoneAccess.use().then(async (allowed) => {
+      if (!isShown()) {
+        return;
+      }
       if (!allowed) {
         onClose();
         return;
       }
-      setResult('none');
       setOutputChange(undefined);
       const calibrated = await engine.calibration.calibrate();
+      if (!isShown()) {
+        return;
+      }
       const { calibrationError } = engine.store.get();
       if (
         calibrationError === 'outputChanged' ||

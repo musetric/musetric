@@ -11,6 +11,7 @@ pub mod gap;
 pub mod join;
 pub mod limiter;
 pub mod loudness;
+pub mod loudness_blocks;
 pub mod m4a;
 pub mod microphone;
 pub mod mix;

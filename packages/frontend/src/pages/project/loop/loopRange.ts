@@ -30,13 +30,11 @@ type LoopTimes = {
 };
 
 const toLoopRange = (times: LoopTimes, timing: LoopTiming): EngineRange => {
-  const { sampleRate } = timing;
-  const to = Math.min(
-    timing.duration,
-    Math.max(times.to, times.from + minLoopSeconds),
-  );
+  const { duration, sampleRate } = timing;
+  const from = Math.max(0, Math.min(times.from, duration - minLoopSeconds));
+  const to = Math.min(duration, Math.max(times.to, from + minLoopSeconds));
   return {
-    fromFrame: Math.round(times.from * sampleRate),
+    fromFrame: Math.round(from * sampleRate),
     toFrame: Math.round(to * sampleRate),
   };
 };

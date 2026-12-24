@@ -121,24 +121,24 @@ its worker or worklet.
   the page, or the engine itself, as the native one does on macOS and iOS. There
   the page makes no media session and no silent `<audio>`, which would interrupt
   the engine on iOS. `engine.supports(feature)` answers whether the engine can
-  monitor, choose the output, open a duplex stream or record; of the native
+  choose the output, open a duplex stream or record; of the native
   engines only the one on Windows chooses the output. The frontend asks
   these, never the platform, and reads no object of the browser.
-- **The voice in the headphones**: `engine.monitoring` opens and closes the
-  user's own voice, sets its volume in the mix and the level of its reverb, and
-  keeps `monitoring` of `EngineState` (unavailable with its
+- **The voice in the headphones**: `engine.monitoring` plays the user's own voice at
+  its volume in the mix, `setPercent`, and sets the level of its reverb. 0 % closes
+  the microphone and anything over it opens it; the volume is 0 % at each start, and
+  `open` brings back the last one over 0 %, which
+  `musetric.monitoring.voicePercent` keeps, 100 % at first
+  ([#2038](https://github.com/musetric/musetric/issues/2038)). A voice lost or refused
+  by anything but the route goes back to 0 %, and one the route refuses keeps its
+  volume and opens by itself with other headphones. The engine keeps `monitoring` of `EngineState` (unavailable with its
   reason, off, opening, heard with its delay, muted or refused with the kind of the
   refusal, lost), `monitorPercent` and `monitorReverb`. Only the
   native engine on Android and iOS monitors ([#1496](https://github.com/musetric/musetric/issues/1496),
-  [#1497](https://github.com/musetric/musetric/issues/1497)); another engine
-  answers `supports('monitoring')` with no, and its `monitoring` says why: the
+  [#1497](https://github.com/musetric/musetric/issues/1497)); in another
+  engine `monitoring` is unavailable and says why: the
   voice needs the Android or iOS app, or the app runs on a computer, where it
   plays no voice ([#1775](https://github.com/musetric/musetric/issues/1775)).
-  There `getLateVoiceMs` tells how late the voice would come at least, once a
-  calibration of the route is kept: what the output reports and what the
-  calibration found beyond it, without the microphone's own delay. It tells
-  nothing up to 30 ms, the limit `MOST_DELAY_MS` sets on a phone, and asks the
-  engine nothing.
   The page passes the gate of `engine.microphoneAccess` before it opens the voice,
   as before a take, and the engine drops an opening the page
   closed at each step. It numbers each opening and follows only the changes of
@@ -152,10 +152,10 @@ its worker or worklet.
   turn on. `isMonitoring` tells whether the voice is on: opening, heard or muted.
   With the voice off, the state is refused by the output's kind as soon as the devices
   are listed, unless that is wired or USB headphones
-  ([#2037](https://github.com/musetric/musetric/issues/2037)), and then `canTryVoice`
-  says no. `canHearVoice` says no after a refusal that an opening measured too, late,
-  untimed or on an unknown output, until another microphone, another output, a
-  calibration or a new try that is heard.
+  ([#2037](https://github.com/musetric/musetric/issues/2037)). `canHearVoice` says no
+  then, and after a refusal that an opening measured, late, untimed or on an unknown
+  output, until another microphone, another output, a calibration or a new try that is
+  heard.
 - **The voice level** (`voiceLevel/`,
   [#1886](https://github.com/musetric/musetric/issues/1886)) is one gain for each
   microphone, found once by singing, so the singing keeps its own dynamics:
@@ -177,8 +177,7 @@ its worker or worklet.
   +12 dB kept with each of its pieces, so that a peak louder than usual singing
   stays whole; the preview of a take is written as the take is, the input level
   of the audio settings shows the voice at the level, and the voice in the
-  headphones plays 9 dB over it at 100 %, its volume in the mix, which
-  `musetric.monitoring.voicePercent` keeps, 100 % at first and up to 150 %.
+  headphones plays 9 dB over it at 100 %, its volume in the mix, up to 150 %.
 
 ## The protocol
 

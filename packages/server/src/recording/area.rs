@@ -214,6 +214,7 @@ mod tests {
             "transpose": 0,
             "octave": 0,
             "gainDb": 0.0,
+            "correctionDb": 0.0,
             "songReachesMicrophone": false,
             "runs": [],
         });

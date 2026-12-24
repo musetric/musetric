@@ -25,6 +25,12 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
   piece sounds over an earlier one. The newest take lies on top as its own
   pieces, and the next take joins it with what lies below (`lay_pieces` of
   `src/recording/plan.rs`, `src/recording/store.rs`).
+- What holds for a whole take is in its `RecordingTake` row. `change_take` of
+  `src/realtime/change.rs` sets its octave and gain after the recording, there
+  or in the `take.json` of a take not saved yet, and writes no sound. Where a
+  take was sung over another, its first and last 256 frames hold the neighbor
+  as loud as it was that day, so `correctionDb` keeps how much of `gainDb` came
+  later.
 - A run of a take sung on a phone's own speaker into its own microphone is
   also kept whole, as a `RecordingRun` row beside the pieces: the run as it
   was sung and, in a stereo file of the same frames, the song the speaker

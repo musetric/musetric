@@ -84,6 +84,7 @@ pub struct Granted {
     pub burst_frames: i32,
     pub buffer_frames: i32,
     pub capacity_frames: i32,
+    pub untold_frames: i32,
     pub processed: bool,
 }
 

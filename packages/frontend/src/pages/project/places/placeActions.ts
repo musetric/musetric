@@ -1,4 +1,7 @@
+import { type api } from '@musetric/api';
 import {
+  clampToSong,
+  type EngineRange,
   type EngineState,
   type EngineViewWindow,
   isPlaying,
@@ -6,11 +9,13 @@ import {
   type Place,
 } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
+import { isLoopAvailable, moveLoop } from '../loop/loopActions.js';
+import { getLoopOfLine } from '../loop/loopRange.js';
 import { loopView } from '../loop/loopView.js';
 import { useProjectStore } from '../store.js';
 import { isCardBeside } from './cardBeside.js';
 
-const leadInSeconds = 0.2;
+const airSeconds = 0.2;
 const leastViewSeconds = 3.5;
 const viewShare = 1.4;
 const besideCardShare = 0.6;
@@ -29,10 +34,32 @@ const getPlaceWindow = (place: Place): EngineViewWindow => {
   };
 };
 
-export const showOpenedPlace = (): void => {
+export const showOpenedPlace = (onShown?: () => void): void => {
   const { openedPlace } = useProjectStore.getState();
   if (openedPlace) {
-    loopView.show(getPlaceWindow(openedPlace));
+    loopView.show(getPlaceWindow(openedPlace), onShown);
+  }
+};
+
+const getPlaceRange = (place: Place): EngineRange => {
+  const { frameCount } = engine.store.get();
+  const toFrame = (seconds: number) =>
+    clampToSong(Math.round(seconds * engine.opened.sampleRate), frameCount);
+  return {
+    fromFrame: toFrame(place.start - airSeconds),
+    toFrame: toFrame(place.end + airSeconds),
+  };
+};
+
+const isListening = (): boolean => engine.store.get().solo !== undefined;
+
+export const listenToPlace = (): void => {
+  const { openedPlace } = useProjectStore.getState();
+  if (openedPlace) {
+    void engine.player.playSolo(getPlaceRange(openedPlace), [
+      'lead',
+      'recording',
+    ]);
   }
 };
 
@@ -42,6 +69,7 @@ const canOpenPlace = (state: EngineState, place: Place): boolean =>
   state.places?.includes(place) === true;
 
 export const openPlace = async (place: Place): Promise<void> => {
+  const listening = isListening();
   if (isPlaying(engine.store.get())) {
     await engine.player.stop();
   }
@@ -51,11 +79,8 @@ export const openPlace = async (place: Place): Promise<void> => {
   const { setOpenedPlace, setPlacesChange } = useProjectStore.getState();
   setPlacesChange(undefined);
   setOpenedPlace(place);
-  showOpenedPlace();
-  engine.player.seek(
-    Math.round((place.start - leadInSeconds) * engine.opened.sampleRate),
-    'place',
-  );
+  showOpenedPlace(listening ? listenToPlace : undefined);
+  engine.player.seek(getPlaceRange(place).fromFrame, 'place');
 };
 
 export const stepPlace = (steps: number): void => {
@@ -77,7 +102,29 @@ export const closePlace = (): void => {
     return;
   }
   setOpenedPlace(undefined);
+  if (isListening()) {
+    void engine.player.stop();
+  }
   if (engine.store.get().range === undefined) {
     loopView.leave();
   }
+};
+
+export const singPlaceAgain = async (
+  place: Place,
+  subtitle: readonly api.subtitle.Segment[],
+): Promise<void> => {
+  if (isPlaying(engine.store.get())) {
+    await engine.player.stop();
+  }
+  const state = engine.store.get();
+  const { openedPlace, setLoopedPlace } = useProjectStore.getState();
+  if (openedPlace !== place || !isLoopAvailable(state)) {
+    return;
+  }
+  const { sampleRate } = engine.opened;
+  moveLoop(
+    getLoopOfLine(subtitle, place.phraseIndex, { ...state, sampleRate }),
+  );
+  setLoopedPlace(place);
 };

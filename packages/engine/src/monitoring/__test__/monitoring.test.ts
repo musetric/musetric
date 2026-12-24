@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  canHearVoice,
-  canTryVoice,
-  type MonitoringRefusal,
-} from '../../state.js';
+import { canHearVoice, type MonitoringRefusal } from '../voiceState.js';
 import { heard, openStand, speaker } from './stand.js';
 
 const outputKinds = [
@@ -16,10 +12,14 @@ const outputKinds = [
   'other',
 ] as const;
 
+const storageKey = 'musetric.monitoring.voicePercent';
+const heardState = { status: 'heard', delayMs: heard.delayMs };
+const late = { kind: 'late', delayMs: 71, mostMs: 60 } as const;
+
 describe('the voice in the headphones', () => {
   it('waits on the speaker, then follows the voice heard and lost', async () => {
     const stand = openStand();
-    const opened = stand.monitoring.open();
+    const opened = stand.monitoring.setPercent(100);
     await stand.answer(0, { kind: 'muted', refusal: speaker });
     await opened;
     expect(stand.store.get().monitoring).toEqual({
@@ -31,15 +31,57 @@ describe('the voice in the headphones', () => {
       status: 'heard',
       delayMs: 15.1,
     });
-    stand.tell({ type: 'monitoringLost', opening: 1, reason: 'it broke' });
-    expect(stand.store.get().monitoring).toEqual({ status: 'lost' });
-    stand.monitoring.close();
+    void stand.monitoring.setPercent(0);
     expect(stand.calls.at(-1)).toBe('close');
+  });
+
+  it('stands at 0 % after a loss, and the last volume comes back', async () => {
+    const stand = openStand();
+    const opened = stand.monitoring.setPercent(70);
+    await stand.answer(0, heard);
+    await opened;
+    stand.tell({ type: 'monitoringLost', opening: 1, reason: 'it broke' });
+    expect(stand.store.get()).toMatchObject({
+      monitoring: { status: 'lost' },
+      monitorPercent: 0,
+    });
+    const again = stand.monitoring.open();
+    await stand.answer(1, heard);
+    await again;
+    expect(stand.store.get()).toMatchObject({
+      monitoring: heardState,
+      monitorPercent: 70,
+    });
+  });
+
+  it('starts at 0 % and keeps the last volume for the icon', async () => {
+    const stand = openStand('130');
+    expect(stand.store.get().monitorPercent).toBe(0);
+    void stand.monitoring.open();
+    expect(stand.store.get().monitorPercent).toBe(130);
+    await vi.waitFor(() => {
+      expect(stand.calls).toContain('open default 1');
+    });
+    stand.monitoring.close();
+    expect(stand.store.get().monitorPercent).toBe(0);
+    expect(stand.calls.at(-1)).toBe('close');
+    expect(openStand().store.get().monitorPercent).toBe(0);
+  });
+
+  it('brings back the volume a drag down to 0 % began with', () => {
+    const stand = openStand();
+    void stand.monitoring.setPercent(80);
+    stand.monitoring.rememberPercent();
+    void stand.monitoring.setPercent(20);
+    void stand.monitoring.setPercent(0);
+    expect(stand.storage.get(storageKey)).toBe('80');
+    void stand.monitoring.open();
+    expect(stand.store.get().monitorPercent).toBe(80);
   });
 
   it('keeps a change told before the answer of its opening', async () => {
     const stand = openStand();
-    const opened = stand.monitoring.open();
+    const opened = stand.monitoring.setPercent(100);
     await vi.waitFor(() => {
       expect(stand.calls).toContain('open default 1');
     });
@@ -54,21 +96,21 @@ describe('the voice in the headphones', () => {
 
   it('asks nothing of the engine after a close during the opening', async () => {
     const stand = openStand();
-    const opened = stand.monitoring.open();
-    stand.monitoring.close();
+    const opened = stand.monitoring.setPercent(100);
+    void stand.monitoring.setPercent(0);
     await opened;
-    expect(stand.calls).toEqual(['close']);
+    expect(stand.calls).toEqual(['level 0', 'close']);
     expect(stand.store.get().monitoring).toEqual({ status: 'off' });
   });
 
   it('forgets an answer and a loss of an earlier opening', async () => {
     const stand = openStand();
-    const first = stand.monitoring.open();
+    const first = stand.monitoring.setPercent(100);
     await vi.waitFor(() => {
       expect(stand.calls).toContain('open default 1');
     });
-    stand.monitoring.close();
-    const second = stand.monitoring.open();
+    void stand.monitoring.setPercent(0);
+    const second = stand.monitoring.setPercent(100);
     await vi.waitFor(() => {
       expect(stand.calls).toContain('open default 3');
     });
@@ -85,7 +127,7 @@ describe('the voice in the headphones', () => {
 
   it('opens the voice again in an engine opened again', async () => {
     const stand = openStand();
-    const opened = stand.monitoring.open();
+    const opened = stand.monitoring.setPercent(100);
     await stand.answer(0, heard);
     await opened;
     stand.reopenEngine();
@@ -104,7 +146,7 @@ describe('the voice in the headphones', () => {
 
   it('opens another microphone only after the take', async () => {
     const stand = openStand();
-    const opened = stand.monitoring.open();
+    const opened = stand.monitoring.setPercent(100);
     await stand.answer(0, heard);
     await opened;
     stand.store.update((state) => {
@@ -126,9 +168,6 @@ describe('the voice in the headphones', () => {
     const stand = openStand();
     const seen = outputKinds.map((outputKind) => {
       stand.plug({ outputKind });
-      expect(canTryVoice(stand.store.get())).toBe(
-        canHearVoice(stand.store.get()),
-      );
       return [outputKind, canHearVoice(stand.store.get())];
     });
     expect(seen).toEqual([
@@ -143,10 +182,21 @@ describe('the voice in the headphones', () => {
     expect(stand.calls).toEqual([]);
   });
 
+  it('stays refused as too late after the project is closed', async () => {
+    const stand = openStand();
+    stand.plug({ outputKind: 'wired' });
+    const opened = stand.monitoring.setPercent(100);
+    await stand.answer(0, { kind: 'refused', refusal: late });
+    await opened;
+    stand.monitoring.close();
+    expect(canHearVoice(stand.store.get())).toBe(false);
+    expect(stand.store.get().monitorPercent).toBe(0);
+  });
+
   it('leaves a voice that plays to the engine when the output changes', async () => {
     const stand = openStand();
     stand.plug({ outputKind: 'wired' });
-    const opened = stand.monitoring.open();
+    const opened = stand.monitoring.setPercent(100);
     await stand.answer(0, heard);
     await opened;
     stand.plug({ outputKind: 'speaker' });
@@ -157,8 +207,6 @@ describe('the voice in the headphones', () => {
     expect(stand.store.get().monitoring.status).toBe('heard');
     expect(stand.calls).not.toContain('close');
   });
-
-  const late = { kind: 'late', delayMs: 71, mostMs: 60 } as const;
 
   it.each<[string, (stand: ReturnType<typeof openStand>) => void]>([
     [
@@ -184,13 +232,20 @@ describe('the voice in the headphones', () => {
   ])('keeps a refusal of a late voice until %s', async (_, change) => {
     const stand = openStand();
     stand.plug({ outputKind: 'wired' });
-    const opened = stand.monitoring.open();
+    const opened = stand.monitoring.setPercent(100);
     await stand.answer(0, { kind: 'refused', refusal: late });
     await opened;
     stand.plug({ outputKind: 'wired' });
     expect(canHearVoice(stand.store.get())).toBe(false);
     change(stand);
     expect(canHearVoice(stand.store.get())).toBe(true);
+    await stand.answer(1, heard);
+    await vi.waitFor(() => {
+      expect(stand.store.get()).toMatchObject({
+        monitoring: heardState,
+        monitorPercent: 100,
+      });
+    });
   });
 
   it.each<MonitoringRefusal>([
@@ -200,14 +255,17 @@ describe('the voice in the headphones', () => {
   ])('lets a voice refused as $kind be tried again', async (refusal) => {
     const stand = openStand();
     stand.plug({ outputKind: 'wired' });
-    const refused = stand.monitoring.open();
+    const refused = stand.monitoring.setPercent(70);
     await stand.answer(0, { kind: 'refused', refusal });
     await refused;
-    expect(canTryVoice(stand.store.get())).toBe(true);
+    expect(canHearVoice(stand.store.get())).toBe(false);
     const opened = stand.monitoring.open();
     await stand.answer(1, heard);
     await opened;
-    expect(stand.store.get().monitoring.status).toBe('heard');
+    expect(stand.store.get()).toMatchObject({
+      monitoring: heardState,
+      monitorPercent: 70,
+    });
     expect(canHearVoice(stand.store.get())).toBe(true);
   });
 
@@ -216,14 +274,13 @@ describe('the voice in the headphones', () => {
     stand.store.update((state) => {
       state.voiceLevel.gainDb = -9;
     });
-    stand.monitoring.setPercent(80);
     stand.store.update((state) => {
       state.calibrating = true;
     });
-    const opened = stand.monitoring.open();
+    const opened = stand.monitoring.setPercent(100);
     await stand.answer(0, heard);
     await opened;
-    stand.monitoring.setPercent(60);
+    void stand.monitoring.setPercent(60);
     stand.store.update((state) => {
       state.calibrating = false;
     });
@@ -238,15 +295,15 @@ describe('the voice in the headphones', () => {
     stand.store.update((state) => {
       state.voiceLevel.gainDb = 5;
     });
-    const opened = stand.monitoring.open();
+    const opened = stand.monitoring.setPercent(100);
     await stand.answer(0, heard);
     await opened;
-    stand.monitoring.setPercent(150);
-    stand.monitoring.setPercent(50);
+    void stand.monitoring.setPercent(150);
+    void stand.monitoring.setPercent(50);
     stand.store.update((state) => {
       state.voiceLevel.gainDb = 11;
     });
-    stand.monitoring.setPercent(0);
+    void stand.monitoring.setPercent(0);
     const levels = stand.calls
       .filter((call) => call.startsWith('level'))
       .map((call) => Number(call.slice('level '.length)));
@@ -257,6 +314,6 @@ describe('the voice in the headphones', () => {
       expect.closeTo(5, 6),
       0,
     ]);
-    expect(stand.storage.get('musetric.monitoring.voicePercent')).toBe('0');
+    expect(stand.storage.get(storageKey)).toBe('100');
   });
 });

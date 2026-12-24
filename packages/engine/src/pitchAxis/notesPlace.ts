@@ -85,6 +85,9 @@ export const createNotesPlace = (
     return toStillCourse(toPitchSpan(center, size));
   };
 
+  const getMostSize = (usualSize: number): number =>
+    planner ? Math.max(usualSize, getThinnestSize(height)) : usualSize;
+
   const planCourse = (usualSize: number, zoom?: number): PitchCourse => {
     if (!planner) {
       return zoom === undefined
@@ -95,7 +98,7 @@ export const createNotesPlace = (
     if (zoom === undefined) {
       const usual = {
         size: usualSize,
-        mostSize: Math.max(usualSize, getThinnestSize(height)),
+        mostSize: getMostSize(usualSize),
         stretch: loop,
       };
       const still = planner.planStill(
@@ -119,6 +122,7 @@ export const createNotesPlace = (
       : getSpanSize(defaultNotesSpan);
     held = false;
     state.notesUsualSize = usualSize;
+    state.notesMostSize = getMostSize(usualSize);
     state.notesCourse = planCourse(usualSize, state.notesZoom);
   };
   const isReady = () => planner === undefined || height > 0;
