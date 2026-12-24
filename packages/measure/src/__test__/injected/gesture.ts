@@ -16,6 +16,7 @@ import {
 import { pressWhileGliding, watchSounds } from './glidePress.js';
 import { type PageHooks } from './hooks.js';
 import { type InputBridge } from './input.js';
+import { isLateFlick } from './lateFlick.js';
 import { setOutput } from './output.js';
 import { waitForProject } from './project.js';
 import { epochNow, wait, waitUntil } from './samples.js';
@@ -265,7 +266,7 @@ const play = async (
   hooks: PageHooks,
   gesture: Gesture,
   input: InputBridge['send'],
-): Promise<GestureRun> => {
+): Promise<GestureRun | undefined> => {
   const { engine } = hooks;
   const { store } = engine;
   const { frameCount } = store.get();
@@ -290,6 +291,10 @@ const play = async (
     const box = findPlace(engine, gesture.place);
     await input(toInput(gesture.action, box));
     watch.endInputs();
+    if (isLateFlick(gesture.action, watch.seen.inputs)) {
+      await waitUntil(() => !store.get().frozen, releaseMs);
+      return undefined;
+    }
     const pressedAt = await pressWhileGliding(
       engine,
       gesture,
@@ -323,11 +328,11 @@ const play = async (
   }
 };
 
-export const measureGesture = async (
+const measureOnce = async (
   hooks: PageHooks,
   options: MeasureCalls['gesture'],
   input: InputBridge['send'],
-): Promise<GestureRun> => {
+): Promise<GestureRun | undefined> => {
   const { engine } = hooks;
   const { player, store } = engine;
   const { gesture } = options;
@@ -352,4 +357,22 @@ export const measureGesture = async (
       await player.stop();
     }
   }
+};
+
+const flickAttempts = 5;
+
+export const measureGesture = async (
+  hooks: PageHooks,
+  options: MeasureCalls['gesture'],
+  input: InputBridge['send'],
+): Promise<GestureRun> => {
+  for (let count = 0; count < flickAttempts; count += 1) {
+    const run = await measureOnce(hooks, options, input);
+    if (run) {
+      return run;
+    }
+  }
+  throw new Error(
+    `The flick came late ${flickAttempts} times: the driver is too busy to measure a glide`,
+  );
 };
