@@ -510,6 +510,7 @@
   "pages.project.take.refused.busy": "The take was not recorded: another take or an edit is saving into this recording, or it is no longer the active one.",
   "pages.project.take.refused.ended": "The host ended the take and kept what reached it.",
   "pages.project.take.refused.failed": "The take was not recorded: the host could not start it.",
+  "pages.project.take.refused.held": "The take was not recorded: the last take is still being saved. Record again in a few seconds.",
   "pages.project.take.refused.microphone": "The microphone stopped, so the take ended there. What you sang until then is kept.",
   "pages.project.take.refused.output": "The sound output changed, so the take ended there. What you sang until then is kept.",
   "pages.project.take.refused.stopped": "The take was not recorded: the song stopped before it began.",

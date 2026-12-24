@@ -211,6 +211,24 @@ it('says that the host had closed the take and then takes the note away', () => 
   expect(page.notice()).toBeUndefined();
 });
 
+it('says nothing when a page that was left comes back and connects', () => {
+  const page = createLoss();
+  page.loss.drop(Date.now());
+  page.show(false);
+  stand(314_000);
+  page.show(true);
+  expect(page.reconnect).toHaveBeenCalledOnce();
+  expect(page.down()).toBe(true);
+
+  vi.advanceTimersByTime(2000);
+  page.loss.open();
+  page.loss.restored();
+  vi.advanceTimersByTime(20_000);
+  expect(page.down()).toBe(false);
+  expect(page.notice()).toBeUndefined();
+  expect(page.onLost).not.toHaveBeenCalled();
+});
+
 it('says nothing of a drop shorter than the warning', () => {
   const page = createLoss();
   page.loss.drop(Date.now());

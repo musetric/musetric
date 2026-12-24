@@ -64,6 +64,8 @@ export type TakeEvent = Extract<
   }
 >;
 
+type FinishedEvent = Extract<TakeEvent, { type: 'recording.finished' }>;
+
 export type TakeDelivery = {
   begin: (
     start: TakeStart,
@@ -78,6 +80,7 @@ export type TakeDelivery = {
   nextLink: (takeId: string) => Promise<number | undefined>;
   connect: () => void;
   disconnect: () => void;
+  endAll: () => void;
   apply: (event: TakeEvent) => void;
   clear: () => void;
 };
@@ -133,11 +136,7 @@ export const createTakeDelivery = (
     });
   };
 
-  const pump = () => {
-    const take = takes.at(0);
-    if (!take || take.link !== 'ready' || !realtime.isOpen()) {
-      return;
-    }
+  const send = (take: Take) => {
     for (
       let packet = take.pages.cut(take.finishing);
       packet;
@@ -150,6 +149,22 @@ export const createTakeDelivery = (
       take.asked = true;
       realtime.sendJson({ type: 'recording.finish', tap: take.stream.tap() });
     }
+  };
+
+  const pump = () => {
+    const take = takes.at(0);
+    if (take?.link === 'ready' && realtime.isOpen()) {
+      send(take);
+    }
+  };
+
+  const end = (take: Take) => {
+    if (!take.sent) {
+      sendStart(take);
+    }
+    take.stream.close();
+    take.finishing = true;
+    send(take);
   };
 
   const drop = (take: Take) => {
@@ -177,8 +192,8 @@ export const createTakeDelivery = (
     settle();
   };
 
-  const applyFinished = (take: Take, cut: boolean) => {
-    if (cut && take.finishing) {
+  const applyFinished = (take: Take, finished: FinishedEvent) => {
+    if (finished.cut && take.finishing) {
       if (restoring) {
         restoring.cut = true;
       }
@@ -193,7 +208,11 @@ export const createTakeDelivery = (
       sendStart(take);
       return;
     }
-    refuse(take, take.link === 'starting' ? 'busy' : 'ended');
+    if (take.link === 'starting') {
+      refuse(take, finished.held ? 'held' : 'busy');
+      return;
+    }
+    refuse(take, 'ended');
   };
 
   return {
@@ -261,6 +280,19 @@ export const createTakeDelivery = (
         take.link = 'offline';
       }
     },
+    endAll: () => {
+      if (!realtime.isOpen()) {
+        return;
+      }
+      for (const take of takes) {
+        if (take.link === 'resuming') {
+          return;
+        }
+        if (take.link !== 'closing') {
+          end(take);
+        }
+      }
+    },
     apply: (event) => {
       if (event.type === 'recording.runMoved') {
         const moved = find(event.sessionId);
@@ -296,7 +328,7 @@ export const createTakeDelivery = (
         return;
       }
       if (event.type === 'recording.finished') {
-        applyFinished(take, event.cut);
+        applyFinished(take, event);
       }
     },
     clear: () => {

@@ -43,7 +43,7 @@ const takeEndedSchema = z.object({
   takeId: z.string(),
   kept: z.enum(['recording', 'unsaved', 'nothing']),
   refusal: z
-    .enum(['busy', 'failed', 'ended', 'microphone', 'output'])
+    .enum(['busy', 'held', 'failed', 'ended', 'microphone', 'output'])
     .optional(),
   lostSeconds: z.number(),
 });

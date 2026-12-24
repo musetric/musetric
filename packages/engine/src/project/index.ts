@@ -41,6 +41,7 @@ export type EngineProject = TakeByEar & {
   connectPlayhead: (playheadPort: MessagePort) => void;
   previewLiveTake: (chunk: CapturedChunk) => void;
   mount: (projectId: number) => Unmount;
+  leavePage: () => void;
   requestTarget: (window: PlayerWindow) => void;
   startRecordingStream: (options: {
     takeId: string;
@@ -280,6 +281,12 @@ export const createEngineProject = (
         port.methods.unmount();
       };
     }),
+    leavePage: () => {
+      port.methods.leavePage();
+      if (!store.get().realtimeDown) {
+        realtimeLoss.drop(Date.now());
+      }
+    },
     requestTarget: (window) => {
       port.methods.requestTarget(window);
     },

@@ -208,6 +208,7 @@ export namespace realtime {
         sessionId: string;
         unsaved: boolean;
         cut: boolean;
+        held?: boolean;
       }
     | { type: 'recording.changed'; recordingId: number }
     | { type: 'recording.list'; recordings: recording.Item[] }
