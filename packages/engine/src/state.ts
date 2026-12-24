@@ -129,6 +129,8 @@ export type EngineState = {
   spectrogramView: SpectrogramViewMode;
   expandedSpectrumLane: SpectrogramExpandedLane;
   frequencyRanges: Record<SpectrogramViewMode, FrequencyRange>;
+  chosenFrequencyRanges: Partial<Record<SpectrogramViewMode, FrequencyRange>>;
+  asideSemitones: number;
   viewWindow?: EngineViewWindow;
   duration: number;
   transport: EngineTransport;
@@ -279,14 +281,23 @@ const getNoteShiftScale = (
   state: Pick<EngineState, 'transposeSemitones' | 'voiceOctave'>,
 ) => 2 ** (getNoteShiftSemitones(state) / 12);
 
+type FrequencyRangeState = Pick<
+  EngineState,
+  | 'frequencyRanges'
+  | 'chosenFrequencyRanges'
+  | 'asideSemitones'
+  | 'spectrogramView'
+  | 'transposeSemitones'
+  | 'voiceOctave'
+>;
+
 export const getFrequencyRange = (
-  state: Pick<
-    EngineState,
-    'frequencyRanges' | 'spectrogramView' | 'transposeSemitones' | 'voiceOctave'
-  >,
+  state: FrequencyRangeState,
 ): FrequencyRange => {
-  const range = state.frequencyRanges[state.spectrogramView];
-  const scale = getNoteShiftScale(state);
+  const range =
+    state.chosenFrequencyRanges[state.spectrogramView] ??
+    state.frequencyRanges[state.spectrogramView];
+  const scale = getNoteShiftScale(state) * 2 ** (state.asideSemitones / 12);
   return {
     minFrequency: range.minFrequency * scale,
     maxFrequency: range.maxFrequency * scale,
