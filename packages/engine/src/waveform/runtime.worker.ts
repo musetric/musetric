@@ -352,5 +352,6 @@ export const createWaveformRuntime = (
       tryWave.hide(message.tryId);
       renderRecording();
     },
+    redraw: renderAll,
   });
 };

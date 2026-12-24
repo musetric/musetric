@@ -13,8 +13,9 @@ import { type Store } from '../common/store.js';
 import { isWebKit } from '../common/webKit.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type TryWave } from '../project/protocol.cross.js';
-import { getActiveRecording } from '../state.js';
+import { type EngineTrackKey, getActiveRecording } from '../state.js';
 import { waveformChannel } from './protocol.cross.js';
+import { createSecondPicture } from './secondPicture.js';
 import waveformWorkerUrl from './waveform.worker.ts?worker&url';
 
 const getWaveformSourceGainDb = (sourceGainDb: number) =>
@@ -53,6 +54,19 @@ export const createEngineWaveform = (
   const port = waveformChannel.outbound(worker);
   const bootPromise: ControlledPromise<void> = createControlledPromise<void>();
 
+  const secondPicture = createSecondPicture(() => {
+    port.methods.redraw();
+  });
+  const newTracks = new Set<EngineTrackKey>();
+  const setStatus = (track: EngineTrackKey, status: 'error' | 'success') => {
+    store.update((state) => {
+      state.statuses.waveform[track] = status;
+    });
+    if (status === 'success' && newTracks.delete(track)) {
+      secondPicture.ask();
+    }
+  };
+
   port.instance.onerror = () => {
     store.update((state) => {
       state.statuses.waveform = {
@@ -69,14 +83,10 @@ export const createEngineWaveform = (
       bootPromise.resolve();
     },
     setStemState: (message) => {
-      store.update((state) => {
-        state.statuses.waveform[message.stemType] = message.status;
-      });
+      setStatus(message.stemType, message.status);
     },
     setRecordingState: (message) => {
-      store.update((state) => {
-        state.statuses.waveform.recording = message.status;
-      });
+      setStatus('recording', message.status);
     },
   });
 
@@ -120,6 +130,7 @@ export const createEngineWaveform = (
       port.methods.setSourceGainDb({
         gainDb: getWaveformSourceGainDb(store.get().sourceGainDb),
       });
+      newTracks.add(stemType);
       port.methods.mountStem({
         projectId,
         stemType,
@@ -153,6 +164,7 @@ export const createEngineWaveform = (
       const viewSize = getCanvasSize(canvas);
       const offscreenCanvas = canvas.transferControlToOffscreen();
 
+      newTracks.add('recording');
       port.methods.mountRecording({
         projectId,
         recordingId: getActiveRecording(store.get())?.id,

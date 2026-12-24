@@ -49,6 +49,7 @@ export type WaveformOutboundMethods = {
   }) => void;
   drawTry: (message: WaveformTryPatch) => void;
   hideTry: (message: { tryId: string; inserted: boolean }) => void;
+  redraw: () => void;
 };
 
 export type WaveformInboundMethods = {
@@ -85,6 +86,7 @@ export const waveformChannel = createMessageChannel<
       'applyRecordingPeakPatch',
       'drawTry',
       'hideTry',
+      'redraw',
     ],
     transfers: {
       mountStem: (message) => [message.canvas],
