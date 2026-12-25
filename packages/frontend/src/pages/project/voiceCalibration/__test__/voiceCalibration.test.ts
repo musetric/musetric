@@ -87,6 +87,19 @@ describe('the calibration by a sung piece', () => {
     expect(volume).toBeCloseTo(10 ** (6 / 20));
   });
 
+  it('takes a check by ear for a choice only when it is kept', async () => {
+    const { calibration, trial, endTry, close } = await open();
+    calibration.toggleByHand();
+    await calibration.sing();
+    endTry(-32);
+    expect(trial.keep).not.toHaveBeenCalled();
+    calibration.keep();
+    expect(trial.keep).toHaveBeenCalledOnce();
+    expect(trial.end).not.toHaveBeenCalled();
+    close();
+    expect(trial.end).toHaveBeenCalledOnce();
+  });
+
   it('measures from the end of the piece until its answer', async () => {
     const { calibration, store, player, moveTo, finishTry, endTry } =
       await open();

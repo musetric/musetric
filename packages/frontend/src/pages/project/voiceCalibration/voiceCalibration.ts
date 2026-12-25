@@ -1,6 +1,7 @@
 import { type api } from '@musetric/api';
 import {
   createSongPieces,
+  type Engine,
   type EngineState,
   gainOfDb,
   hearLeadUnder,
@@ -69,6 +70,7 @@ export type VoiceCalibration = {
   again: () => void;
   listen: (listening: VoiceListening) => void;
   toggleByHand: () => void;
+  keep: () => void;
 };
 
 export const createVoiceCalibration = (
@@ -83,6 +85,8 @@ export const createVoiceCalibration = (
   const store = createStore<VoiceCalibrationState>()(() => initialState);
   let songIsAside = false;
   let sungLevel: VoiceLevelState | undefined = undefined;
+  let trial: ReturnType<Engine['voiceLevel']['tryHeard']> | undefined =
+    undefined;
 
   const dropTry = () => {
     const loopTry = getLastTry(engine.store.get());
@@ -185,10 +189,11 @@ export const createVoiceCalibration = (
       return;
     }
     const { offsetDb } = offset;
-    engine.voiceLevel.keepHeard({
-      heardDb: offsetDb,
-      asideDb: byHand ? offsetDb : 0,
-    });
+    if (byHand) {
+      trial = engine.voiceLevel.tryHeard(offsetDb);
+    } else {
+      engine.voiceLevel.keepHeard({ heardDb: offsetDb, asideDb: 0 });
+    }
     sungLevel = voiceLevel;
     const addedDb = engine.store.get().voiceLevel.gainDb - voiceLevel.gainDb;
     store.setState({
@@ -235,6 +240,7 @@ export const createVoiceCalibration = (
       return () => {
         closed = true;
         songIsAside = false;
+        trial?.end();
         dropWaitingTake();
         for (const unsubscribe of unsubscribes) {
           unsubscribe();
@@ -328,6 +334,9 @@ export const createVoiceCalibration = (
           step: missed ? 'ask' : step,
         });
       }
+    },
+    keep: () => {
+      trial?.keep();
     },
   };
 };

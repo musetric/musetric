@@ -34,7 +34,7 @@ const useStepActions = (
   calibration: VoiceCalibration,
   step: VoiceCalibrationStep,
   numberShown: boolean,
-  onClose: () => void,
+  onDone: () => void,
 ): StepActions => {
   const { t } = useTranslation();
   const sing = () => {
@@ -71,7 +71,7 @@ const useStepActions = (
     done: {
       primary: {
         label: t('pages.project.calibration.done'),
-        onClick: onClose,
+        onClick: onDone,
       },
       secondary: {
         label: t('pages.project.voiceCalibration.again'),
@@ -87,7 +87,7 @@ const useStepActions = (
           label: t('pages.project.calibration.done'),
           onClick: () => {
             keepVoiceNumber();
-            onClose();
+            onDone();
           },
         },
         secondary: {
@@ -116,7 +116,10 @@ export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
   const numberShown = byHand && (step === 'ask' || step === 'done');
   const upright = useMediaQuery((theme) => theme.breakpoints.down('sm'));
   const message = useVoiceCalibrationMessage(state);
-  const actions = useStepActions(calibration, step, numberShown, onClose);
+  const actions = useStepActions(calibration, step, numberShown, () => {
+    calibration.keep();
+    onClose();
+  });
   const set = useEngineStore((engineState) => engineState.voiceLevel.set);
   const input = useEngineStore((engineState) =>
     resolveAudioInputDevice(engineState.audioDevices, {

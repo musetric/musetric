@@ -79,9 +79,15 @@ export type HeardBesideSinger = {
   asideDb: number;
 };
 
+export type VoiceTrial = {
+  keep: () => void;
+  end: () => void;
+};
+
 export type EngineVoiceLevel = {
   setLead: (leadDb: number | undefined) => void;
   keepHeard: (heard: HeardBesideSinger) => () => void;
+  tryHeard: (heardDb: number) => VoiceTrial;
   setAside: (asideDb: number) => void;
   listen: (
     lead: api.leadLoudness.get.Response | undefined,
@@ -114,7 +120,7 @@ export const createEngineVoiceLevel = (
     return {
       inputKey,
       ...standVoice(found ?? {}, unsetGainDb(input), state.leadLoudnessDb),
-      set: found !== undefined,
+      set: kept.isKept(inputKey),
       sung: found?.voiceDb !== undefined,
       songReachesMicrophone: reaches,
       refused: reaches && audio?.takesOutSong !== true,
@@ -168,6 +174,31 @@ export const createEngineVoiceLevel = (
       const { inputKey } = store.get().voiceLevel;
       kept.keep(inputKey, { ...kept.find(inputKey), asideDb });
       refresh();
+    },
+    tryHeard: (heardDb) => {
+      const { voiceLevel, leadLoudnessDb } = store.get();
+      const { inputKey, gainDb } = voiceLevel;
+      const voice = {
+        voiceDb: voiceDbAt(gainDb - heardDb, leadLoudnessDb),
+        asideDb: heardDb,
+      };
+      const isTried = () => kept.find(inputKey) === voice;
+      kept.tryOut(inputKey, voice);
+      refresh();
+      return {
+        keep: () => {
+          if (isTried()) {
+            kept.keep(inputKey, voice);
+            refresh();
+          }
+        },
+        end: () => {
+          if (isTried()) {
+            kept.endTrial();
+            refresh();
+          }
+        },
+      };
     },
     keepHeard: (heard) => {
       const { voiceLevel, leadLoudnessDb } = store.get();
