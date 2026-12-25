@@ -27,6 +27,7 @@ use crate::{
     executor_browser::{ExecutorBrowser, ExecutorBrowserOptions, find_browser},
     frontend::Frontend,
     garbage::spawn_collector,
+    kept_log::KeptLog,
     publish::Publication,
     realtime::{
         CleaningCounts, HostedTake, Rooms, ShownTake, TakeStart, recover_takes_as_cut,
@@ -52,6 +53,7 @@ pub struct ServerOptions {
     pub browser_bundle: PathBuf,
     pub public: PathBuf,
     pub processing: bool,
+    pub log: Arc<KeptLog>,
     pub tls_self_signed: bool,
     pub tls: Option<TlsOptions>,
     pub browser: Option<PathBuf>,
@@ -71,6 +73,7 @@ pub struct EmbeddedServerOptions {
     pub browser_bundle: Bundle,
     pub frontend: Frontend,
     pub processing: bool,
+    pub log: Arc<KeptLog>,
 }
 
 pub struct EmbeddedServer {
@@ -181,6 +184,7 @@ pub async fn serve(options: ServerOptions) -> Result<(), BoxedError> {
         browser_bundle: Bundle::Directory(options.browser_bundle),
         frontend: Frontend::from_directory(options.public),
         processing: options.processing,
+        log: options.log,
     })
     .await?;
     let _browser = browser
@@ -244,6 +248,7 @@ pub async fn start_embedded(options: EmbeddedServerOptions) -> Result<EmbeddedSe
         browser_bundle: options.browser_bundle,
         frontend: options.frontend,
         processing: options.processing,
+        log: options.log,
     })
     .await?;
     let socket = bind_preferred(&options.listen)?;
@@ -283,6 +288,7 @@ struct AppOptions {
     browser_bundle: Bundle,
     frontend: Frontend,
     processing: bool,
+    log: Arc<KeptLog>,
 }
 
 struct CreatedApp {
@@ -333,6 +339,7 @@ async fn create_app(options: AppOptions) -> Result<CreatedApp, BoxedError> {
         turn,
         models_path: options.models,
         pins,
+        log: options.log,
     });
     Ok(CreatedApp {
         router,
@@ -496,8 +503,8 @@ mod tests {
         ServerOptions, bind, create_app, create_storage, serve, serve_until, start_embedded,
     };
     use crate::{
-        Asset, Assets, Bundle, Frontend, TakeEnd, TakeFormat, TakeKept, TakeStart, TakeState,
-        test_workspace::FakePage,
+        Asset, Assets, Bundle, Frontend, KeptLog, TakeEnd, TakeFormat, TakeKept, TakeStart,
+        TakeState, test_workspace::FakePage,
     };
 
     const LEAVES: usize = 6;
@@ -549,6 +556,7 @@ mod tests {
                 browser_bundle: Bundle::Directory(self.root.join("browser")),
                 frontend: Frontend::from_assets(Arc::new(AppAssets)),
                 processing: false,
+                log: Arc::new(KeptLog::create(self.root.join("logs"))),
             }
         }
     }
@@ -594,6 +602,7 @@ mod tests {
             browser_bundle: workspace.root.join("browser"),
             public: workspace.root.join("public"),
             processing: false,
+            log: Arc::new(KeptLog::create(workspace.root.join("logs"))),
             tls_self_signed: false,
             tls: None,
             browser: None,
@@ -626,6 +635,7 @@ mod tests {
             browser_bundle: options.browser_bundle,
             frontend: options.frontend,
             processing: options.processing,
+            log: options.log,
         })
         .await
         .expect("the app should be created");

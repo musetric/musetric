@@ -9,6 +9,7 @@ import {
   type PlayerTakeTrack,
 } from '../player/protocol.cross.js';
 import { type CrossedEdges } from '../player/recordingPieces.cross.js';
+import { type PictureFrames } from './pictureFrames.cross.js';
 
 export type SpectrogramViewWindow = {
   startFrame: number;
@@ -57,6 +58,7 @@ export type SpectrogramInboundMethods = {
     line?: Float32Array<ArrayBuffer>;
   }) => void;
   singerHeard: (message: SungPitch) => void;
+  pictureDrawn: (message: PictureFrames) => void;
 };
 
 export const spectrogramChannel = createMessageChannel<
@@ -70,6 +72,7 @@ export const spectrogramChannel = createMessageChannel<
       'setRecordingPieces',
       'recordingPitchRead',
       'singerHeard',
+      'pictureDrawn',
     ],
     transfers: {
       recordingPitchRead: (message) =>

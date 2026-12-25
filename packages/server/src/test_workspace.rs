@@ -11,6 +11,7 @@ use std::{
 
 use crate::{
     analysis::{ExecutorTurn, models::ModelPins},
+    kept_log::KeptLog,
     mixdown::Mixdowns,
     publish::Publication,
     realtime::Rooms,
@@ -286,6 +287,7 @@ pub(crate) async fn create_route_state(workspace: &Workspace, storage: Arc<Stora
         turn: ExecutorTurn::default(),
         models_path: workspace.models_path(),
         pins: Arc::new(ModelPins::read().expect("the pins should parse")),
+        log: Arc::new(KeptLog::create(workspace.directory.join("logs"))),
     }
 }
 

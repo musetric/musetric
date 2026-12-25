@@ -47,6 +47,7 @@ class MainActivity : TauriActivity() {
     shareDownloads(this, webView)
     attachMediaSession(this, webView)
     attachPlaybackRefreshRate(this, webView)
+    attachDeviceLog(this, webView)
     attachEngineClock(webView)
     attachHaptics(webView)
     attachSystemBack(this, webView)

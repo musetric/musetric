@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { AudioSettingsMenuItem } from './AudioSettingsMenuItem.js';
 import { MixdownMenuItem } from './MixdownMenuItem.js';
+import { SaveLogMenuItem } from './SaveLogMenuItem.js';
 import { SpectrogramSettingsMenuItem } from './SpectrogramSettingsMenuItem.js';
 
 export const ProjectHeaderMenu: FC = () => {
@@ -55,6 +56,11 @@ export const ProjectHeaderMenu: FC = () => {
           }}
         />
         <SpectrogramSettingsMenuItem
+          closeMenu={() => {
+            setAnchorEl(undefined);
+          }}
+        />
+        <SaveLogMenuItem
           closeMenu={() => {
             setAnchorEl(undefined);
           }}

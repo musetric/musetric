@@ -245,18 +245,56 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
 | iOS      | `Library/Application Support/com.musetric.client` in the app's container |
 
 The folder holds `storage/db/app.db`, `storage/blobs`, `storage/work`, `models`
-and, on desktop, `logs` (`src-tauri/src/lib.rs`). A desktop debug build uses
+and `logs` (`src-tauri/src/lib.rs`). A desktop debug build uses
 `Musetric Dev` (`src-tauri/src/lifecycle.rs`), a local `pnpm build:app` the
 installed app's folder; one process holds a folder at a time. A mobile
 development build is an app of its own: on Android its folder is
 `/data/user/0/com.musetric.client.dev`, on iOS
 `Library/Application Support/com.musetric.client.dev` in its own container.
 
-A phone has no log files of the app. `src-tauri/src/system_log.rs` writes the lines of
-our own crates, the GPU executor's page among them, to stderr, which reaches `logcat` on
-Android, and on iOS the unified log of a debug build only: Tauri keeps a release build's
-lines back. In `logcat` each of them has the tag `RustStdoutStderr` and the priority Info,
-so a filter by priority finds no error: the level is the first word of the text.
+## Log
+
+Every platform keeps the log of the last 7 days in `logs`, a file a day and at most
+5 MiB together (`packages/server/src/kept_log.rs`). A line has its time in UTC, its level
+and who wrote it. The host writes the lines of our own crates, the GPU executor's page
+among them, and the warnings of other crates. A day that writes too much loses its own
+earlier lines, never those of another day. A line equal to the one before it is counted,
+not written again.
+
+No line names a song, a recording, a file of the user, a word of the lyrics or an audio
+device, and the folder of the app stands as `<data>`, since its path can hold a person's
+name. The log stays on the device: the app sends it nowhere.
+
+The page writes there too (`packages/frontend/src/log`), and so do the engine's workers
+their faults (`packages/engine/src/common/faultLog.cross.ts`):
+
+- a press, as the text of `en.json` the control shows, with the names left out of it, and
+  a key as its code; a control that shows no such text is only a kind of a control;
+- what of the engine's state changed, a seek, the page shown, hidden or frozen, a page that
+  stood still for 2 s or more, a request that failed, a line of the console;
+- the frames a second while a song plays, once a minute and at once when they fall below 30:
+  `page`, what the page could draw; `picture`, what the worker of Notes and Spectrum drew,
+  out of the frames it was `asked` for, with its `slowest`; and on Android `screen`, what
+  the app's window drew (`DeviceLog.kt`), with the display's rate, the power saving and
+  the heat. A `picture` far below its `page` with a small `slowest` was not asked for its
+  frames; with a large one it waited for the GPU.
+
+A page writes at most 150 lines a minute, and 150 more of warnings and errors, and says how
+many it left out. On Android the
+start of a page tells how the last runs of the app ended.
+
+"Save log" in the menu of a song hands the file over as an export does, and so does the page
+of a failed start. `GET /api/log` of the host gives it whole. From a phone with USB debugging, a published
+build too, while Musetric runs there:
+
+```sh
+pnpm read:log <serial>
+```
+
+The same lines go to stderr. It reaches `logcat` on Android, with the tag
+`RustStdoutStderr` and the priority Info, so a filter by priority finds no error: the
+level is a word of the text. On iOS it reaches the unified log of a debug build only:
+Tauri keeps a release build's lines back.
 
 What the native engine tells the page of a failure, of its output closed or open
 again and of a microphone lost is a line of the log too (`src-tauri/src/engine.rs`),

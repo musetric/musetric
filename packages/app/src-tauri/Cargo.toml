@@ -43,7 +43,6 @@ objc2-core-audio = { version = "=0.3.2", default-features = false, features = ["
 
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
 tauri-plugin-dialog = "=2.8.4"
-tauri-plugin-log = "=2.10.2"
 tauri-plugin-single-instance = "=2.5.5"
 tauri-plugin-updater = "=2.14.1"
 tauri-plugin-window-state = "=2.5.0"

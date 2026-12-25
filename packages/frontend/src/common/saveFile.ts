@@ -6,7 +6,7 @@ type ShareWindow = Window & {
   webkit?: { messageHandlers?: { musetricShare?: ShareHandler } };
 };
 
-export const saveMixdown = async (href: string) => {
+export const saveFile = async (href: string) => {
   const shareWindow: ShareWindow = window;
   const handler = shareWindow.webkit?.messageHandlers?.musetricShare;
   if (handler) {

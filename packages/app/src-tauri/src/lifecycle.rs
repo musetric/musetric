@@ -8,8 +8,7 @@ use tauri::{Manager, Runtime};
 
 const APPLICATION_NAME: &str = "Musetric";
 const DEVELOPMENT_APPLICATION_NAME: &str = "Musetric Dev";
-const LOG_FILE_NAME: &str = "musetric.log";
-const LOGS_DIRECTORY: &str = "logs";
+
 pub(crate) fn application_data_dir<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<PathBuf> {
     let name = if cfg!(development) {
         DEVELOPMENT_APPLICATION_NAME
@@ -17,14 +16,6 @@ pub(crate) fn application_data_dir<R: Runtime>(app: &tauri::App<R>) -> tauri::Re
         APPLICATION_NAME
     };
     Ok(app.path().local_data_dir()?.join(name))
-}
-
-pub(crate) fn logs_dir(root: &Path) -> PathBuf {
-    root.join(LOGS_DIRECTORY)
-}
-
-pub(crate) fn log_path(root: &Path) -> PathBuf {
-    logs_dir(root).join(LOG_FILE_NAME)
 }
 
 pub(crate) fn database_path(root: &Path) -> PathBuf {

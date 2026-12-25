@@ -13,6 +13,7 @@ import {
 } from '../pitchAxis/axis.cross.js';
 import { type Playhead, readEpochMs } from '../player/playhead.cross.js';
 import { type PageFrames } from './pageFrames.worker.js';
+import { createPictureFrames } from './pictureFrames.worker.js';
 import {
   type spectrogramChannel,
   type spectrogramDataChannel,
@@ -64,6 +65,7 @@ export const createSpectrogramRuntime = async (
   const awakeThread = createAwakeThread(keepAwake);
 
   const metrics = createRenderMetrics(profiling === true);
+  const frames = createPictureFrames(port.methods.pictureDrawn);
 
   const createProcessor = () =>
     createSpectrogramProcessor({
@@ -154,10 +156,9 @@ export const createSpectrogramRuntime = async (
       processor.updateConfig(toFrequencyRange(span));
     }
     const liveEnd = recording.liveEnd();
-    const ok = await processor.render(
-      samples,
-      trackProgress,
-      liveEnd === undefined ? {} : { recording: liveEnd },
+    const written = liveEnd === undefined ? {} : { recording: liveEnd };
+    const ok = await frames.follow(
+      processor.render(samples, trackProgress, written),
     );
     requestPages();
     if (!ok || !lead) {
@@ -179,6 +180,7 @@ export const createSpectrogramRuntime = async (
   };
 
   const renderFromPlayhead = async () => {
+    frames.ask();
     if (rendering) {
       return;
     }

@@ -50,7 +50,10 @@ fn create_failure_response(failure: Failure) -> Response<Body> {
         Failure::Unsupported(message) => (StatusCode::UNSUPPORTED_MEDIA_TYPE, message),
         Failure::NotFound(message) => (StatusCode::NOT_FOUND, message),
         Failure::Conflict(message) => (StatusCode::CONFLICT, message),
-        Failure::Failed(message) => (StatusCode::INTERNAL_SERVER_ERROR, message),
+        Failure::Failed(message) => {
+            log::error!("an answer failed: {message}");
+            (StatusCode::INTERNAL_SERVER_ERROR, message)
+        }
     };
     let payload = serde_json::json!({ "message": message }).to_string();
     let mut response = Response::new(Body::from(payload));

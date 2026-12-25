@@ -3,6 +3,7 @@ export * as chords from './chords.js';
 export * as key from './key.js';
 export * as leadLoudness from './leadLoudness.js';
 export * as leadPitch from './leadPitch.js';
+export * as log from './log.js';
 export * as mixdown from './mixdown.js';
 export * as models from './models.js';
 export * as preview from './preview.js';
