@@ -37,6 +37,8 @@ pub(crate) enum Failure {
     Refused(String),
     ExecutorAbsent,
     ExecutorLost,
+    DeviceLost,
+    DeviceRests,
 }
 
 impl From<musetric_db::BoxedError> for Failure {
@@ -51,6 +53,7 @@ impl From<ExecutorFailure> for Failure {
             ExecutorFailure::Refused(message) => Self::Refused(message),
             ExecutorFailure::Absent => Self::ExecutorAbsent,
             ExecutorFailure::Lost => Self::ExecutorLost,
+            ExecutorFailure::DeviceLost => Self::DeviceLost,
         }
     }
 }
@@ -163,6 +166,8 @@ pub(crate) fn answer(found: Result<(), Failure>) -> StepAnswer {
         Err(Failure::Refused(message)) => StepAnswer::Failed(message),
         Err(Failure::ExecutorAbsent) => StepAnswer::Waiting(StepWaiting::Absent),
         Err(Failure::ExecutorLost) => StepAnswer::Waiting(StepWaiting::Lost),
+        Err(Failure::DeviceLost) => StepAnswer::Waiting(StepWaiting::DeviceLost),
+        Err(Failure::DeviceRests) => StepAnswer::Waiting(StepWaiting::DeviceRests),
     }
 }
 
@@ -355,6 +360,8 @@ pub(crate) fn decode_reporter(report: &StepReport, total: u64) -> impl FnMut(u64
 pub(crate) fn require_executor(context: &AnalysisContext) -> Result<(), Failure> {
     if context.host.has_executor() {
         Ok(())
+    } else if context.host.device_rests() {
+        Err(Failure::DeviceRests)
     } else {
         Err(Failure::ExecutorAbsent)
     }

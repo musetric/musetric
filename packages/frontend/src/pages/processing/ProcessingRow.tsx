@@ -14,14 +14,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../api/index.js';
-import {
-  doneCount,
-  failedSteps,
-  runningStep,
-  songState,
-  stepOrder,
-} from './queue.js';
-import { failedTitle, stepTitles } from './stepTitles.js';
+import { failedSteps, isResting, runningStep, songState } from './queue.js';
+import { failedTitle, progressTitle } from './stepTitles.js';
 
 const runningValue = (step: api.project.ProcessingStep): number | undefined => {
   const { unit, unitCount } = step;
@@ -57,13 +51,11 @@ export const ProcessingRow: FC<ProcessingRowProps> = (props) => {
         {draggable && <DragIndicatorIcon sx={{ cursor: 'grab' }} />}
         <Stack sx={{ flexGrow: 1, gap: 0.5 }}>
           <Typography variant='subtitle1'>{projectItem.name}</Typography>
-          <Typography variant='body2' sx={{ color: 'text.secondary' }}>
-            {running
-              ? stepTitles(t)[running.name]
-              : t('pages.processing.steps', {
-                  done: doneCount(projectItem),
-                  total: stepOrder.length,
-                })}
+          <Typography
+            variant='body2'
+            color={isResting(projectItem) ? 'warning' : 'textSecondary'}
+          >
+            {progressTitle(t, projectItem)}
           </Typography>
           {failure !== undefined && (
             <Typography variant='body2' color='error'>

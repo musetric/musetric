@@ -55,5 +55,6 @@ export const pauseProject = (queryClient: QueryClient, projectId: number) =>
         (projectItem) =>
           projectItem ? { ...projectItem, paused: data.paused } : projectItem,
       );
+      void queryClient.invalidateQueries({ queryKey: ['project'] });
     },
   });

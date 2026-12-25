@@ -1,4 +1,5 @@
 mod cache;
+mod device_rest;
 mod files;
 mod host;
 mod listener;

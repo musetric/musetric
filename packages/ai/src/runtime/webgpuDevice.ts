@@ -46,6 +46,11 @@ const provideAdapterInfo = (device: GPUDevice, info: GPUAdapterInfo): void => {
   }
 };
 
+const deviceLoss = Promise.withResolvers<string>();
+
+export const waitMusetricWebGpuDeviceLoss = async (): Promise<string> =>
+  deviceLoss.promise;
+
 export type MusetricWebGpuDevice = {
   device: GPUDevice;
   maxStorageBuffersPerShaderStage: number;
@@ -80,6 +85,9 @@ const createMusetricWebGpuDevice = async (
   const device = await adapter.requestDevice({
     requiredFeatures: features,
     requiredLimits,
+  });
+  void device.lost.then((info) => {
+    deviceLoss.resolve(info.message);
   });
   provideAdapterInfo(device, adapter.info);
   return {
