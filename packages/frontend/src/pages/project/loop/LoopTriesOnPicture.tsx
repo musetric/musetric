@@ -2,6 +2,7 @@ import { Box } from '@mui/material';
 import { isTryRunning } from '@musetric/engine';
 import { type FC } from 'react';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { oneLineScreen } from '../mix/rowLayout.js';
 import { useSingleRow } from '../player/singleRow.js';
 import { useKeepFromGestures } from '../recording/useKeepFromGestures.js';
 import { LoopTries } from './LoopTries.js';
@@ -20,6 +21,7 @@ export const LoopTriesOnPicture: FC = () => {
       sx={{
         display: 'flex',
         flexGrow: singleRow || trying ? 0 : 1,
+        [oneLineScreen]: { flexGrow: 0 },
         minWidth: 0,
         height: loopTriesHeight,
         borderRadius: 2.5,

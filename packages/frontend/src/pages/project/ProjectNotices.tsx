@@ -30,6 +30,7 @@ import { WhileSingingNotice } from './recording/whileSinging/WhileSingingNotice.
 import { SongGoneNotice } from './SongGoneNotice.js';
 import { useProjectStore } from './store.js';
 import { useNoticeLayer } from './useNoticeLayer.js';
+import { useNoticePlace } from './useNoticePlace.js';
 
 const oneAtATime: SxProps = {
   '& > :not(:first-of-type)': { display: 'none' },
@@ -68,18 +69,13 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
   const ownVoice = unheardVoice && <OwnVoiceNotice {...unheardVoice} />;
 
   const { layer, failuresRef } = useNoticeLayer();
+  const place = useNoticePlace();
 
   return createPortal(
     <Snackbar
       open
       anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
-      sx={{
-        visibility: placeOpened ? 'hidden' : undefined,
-        top: {
-          xs: 'max(8px, env(safe-area-inset-top))',
-          sm: 'max(44px, env(safe-area-inset-top))',
-        },
-      }}
+      sx={{ ...place, visibility: placeOpened ? 'hidden' : undefined }}
     >
       <Stack>
         <Stack ref={failuresRef} sx={oneAtATime}>

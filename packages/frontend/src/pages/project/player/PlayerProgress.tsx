@@ -162,9 +162,18 @@ export const PlayerProgress: FC = () => {
   const { closed, forget } = useClosedLoop();
 
   return looping ? (
-    <Stack sx={{ gap: 1, mb: 1, [oneLineScreen]: { mb: 0 } }}>
+    <Stack
+      sx={{
+        gap: 1,
+        mb: 1,
+        [oneLineScreen]: { flexDirection: 'row', alignItems: 'end', mb: 0 },
+      }}
+    >
       {fixed && !pictureOpen && (
-        <Stack direction='row' sx={{ height: rowHeight }}>
+        <Stack
+          direction='row'
+          sx={{ height: rowHeight, [oneLineScreen]: { maxWidth: '50%' } }}
+        >
           <LoopTries />
         </Stack>
       )}
