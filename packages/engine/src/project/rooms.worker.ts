@@ -67,7 +67,7 @@ export const createProjectRooms = (
   const close = (projectId: number) => {
     const room = rooms.get(projectId);
     rooms.delete(projectId);
-    room?.guard.close();
+    room?.guard.drop();
     room?.takes.clear();
     room?.realtime.close();
   };

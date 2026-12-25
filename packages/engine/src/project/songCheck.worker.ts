@@ -1,7 +1,7 @@
 import { type StemType, stemTypes } from '@musetric/audio/es';
 import axios from 'axios';
 import { getStemBlobIds } from '../audioRequest/audioRequest.worker.js';
-import { hostRetryDelayMs } from './hostRetry.cross.js';
+import { hostRetryDelayMs, hostSilenceMs } from './hostRetry.cross.js';
 
 const isMissing = (error: unknown) =>
   axios.isAxiosError(error) &&
@@ -17,7 +17,10 @@ export const askForSong = async (
   signal: AbortSignal,
 ): Promise<boolean> => {
   try {
-    const names = await getStemBlobIds(song.projectId, signal);
+    const names = await getStemBlobIds(
+      song.projectId,
+      AbortSignal.any([signal, AbortSignal.timeout(hostSilenceMs)]),
+    );
     return stemTypes.every((stem) => names[stem] === song.stemBlobIds[stem]);
   } catch (error) {
     if (isMissing(error)) {
@@ -48,34 +51,30 @@ export const isSongThere = async (
 export type SongGuard = {
   isAsking: () => boolean;
   ask: (song: OpenedSong) => Promise<boolean | undefined>;
-  close: () => void;
+  drop: () => void;
 };
 
 export const createSongGuard = (): SongGuard => {
-  const lifetime = new AbortController();
-  let asking = false;
-  let latest = 0;
+  let question: AbortController | undefined = undefined;
 
-  const askLatest = async (song: OpenedSong): Promise<boolean | undefined> => {
-    const asked = latest;
-    const there = await isSongThere(song, lifetime.signal);
-    return there && asked !== latest ? askLatest(song) : there;
+  const drop = () => {
+    question?.abort();
+    question = undefined;
   };
 
   return {
-    isAsking: () => asking,
+    isAsking: () => question !== undefined,
     ask: async (song) => {
-      latest += 1;
-      if (asking) {
+      drop();
+      const asked = new AbortController();
+      question = asked;
+      const there = await isSongThere(song, asked.signal);
+      if (question !== asked) {
         return undefined;
       }
-      asking = true;
-      const there = await askLatest(song);
-      asking = false;
+      question = undefined;
       return there;
     },
-    close: () => {
-      lifetime.abort();
-    },
+    drop,
   };
 };

@@ -1,7 +1,5 @@
 import { api } from '@musetric/api';
-import { hostRetryDelayMs } from './hostRetry.cross.js';
-
-const silenceMs = 4000;
+import { hostRetryDelayMs, hostSilenceMs } from './hostRetry.cross.js';
 
 const createWebSocketUrl = (projectId: number) => {
   const url = new URL(
@@ -88,7 +86,7 @@ export const createProjectRealtime = (
       current.silence = setTimeout(() => {
         socket.close();
         drop(1006);
-      }, silenceMs);
+      }, hostSilenceMs);
     };
     watch();
     socket.addEventListener('open', () => {
