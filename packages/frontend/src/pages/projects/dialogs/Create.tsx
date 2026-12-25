@@ -182,7 +182,7 @@ export const CreateDialog: FC = () => {
                       value={field.value}
                       setValue={field.onChange}
                       error={errors.name?.message}
-                      disabled={create.isPending}
+                      readOnly={create.isPending}
                     />
                   );
                 }}

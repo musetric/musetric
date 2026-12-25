@@ -86,10 +86,15 @@ export const RecordingNameField: FC<RecordingNameFieldProps> = (props) => {
         autoFocus
         value={draft}
         error={error !== undefined}
-        disabled={edited.isPending}
         helperText={error}
         slotProps={{
-          input: { sx: { typography: 'body2' } },
+          input: {
+            readOnly: edited.isPending,
+            sx: {
+              typography: 'body2',
+              color: edited.isPending ? 'text.disabled' : 'text.primary',
+            },
+          },
           htmlInput: {
             maxLength: api.recording.nameMaxLength,
             'aria-label': t('pages.project.recording.name'),
