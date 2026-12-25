@@ -1,13 +1,12 @@
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
-  DialogTitle,
   Typography,
 } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogWindow } from '../../../components/window/DialogWindow.js';
 import { useProjectStore } from '../store.js';
 import { ownVoice } from './ownVoice.js';
 
@@ -17,8 +16,11 @@ export const HeadphonesQuestion: FC = () => {
   const setOpen = useProjectStore((state) => state.setHeadphonesQuestionOpen);
 
   return (
-    <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth='xs'>
-      <DialogTitle>{t('pages.project.mix.headphones.title')}</DialogTitle>
+    <DialogWindow
+      open={open}
+      title={t('pages.project.mix.headphones.title')}
+      onClose={() => setOpen(false)}
+    >
       <DialogContent>
         <Typography variant='body2' sx={{ color: 'text.secondary' }}>
           {t('pages.project.mix.headphones.text')}
@@ -32,6 +34,6 @@ export const HeadphonesQuestion: FC = () => {
           {t('pages.project.mix.headphones.confirm')}
         </Button>
       </DialogActions>
-    </Dialog>
+    </DialogWindow>
   );
 };

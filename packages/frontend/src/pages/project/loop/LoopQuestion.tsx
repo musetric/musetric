@@ -1,9 +1,10 @@
-import { Button, Popover, Stack, Typography } from '@mui/material';
+import { Button, Stack, Typography } from '@mui/material';
 import { getActiveRecording } from '@musetric/engine';
 import { type TFunction } from 'i18next';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { routes } from '../../../app/router/routes.js';
+import { PickerWindow } from '../../../components/window/PickerWindow.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { pickerPlacements } from '../pickerPlacement.js';
@@ -49,20 +50,21 @@ export const LoopQuestion: FC<LoopQuestionProps> = (props) => {
   const number = useEngineStore((state) => getChosenTry(state)?.number);
   const recording = useEngineStore((state) => getActiveRecording(state)?.name);
 
+  if (leaving?.phase !== 'asked' || !anchorEl) {
+    return undefined;
+  }
+
   return (
-    <Popover
-      open={leaving?.phase === 'asked'}
+    <PickerWindow
+      title={t('pages.project.loop.ask', { recording })}
       anchorEl={anchorEl}
+      placement={pickerPlacements.top}
+      contentWidth={248}
       onClose={() => {
         setLoopLeaving(undefined);
       }}
-      transitionDuration={{ exit: 0 }}
-      {...pickerPlacements.top}
     >
-      <Stack sx={{ width: 232, p: 4, gap: 2 }}>
-        <Typography variant='body2'>
-          {t('pages.project.loop.ask', { recording })}
-        </Typography>
+      <Stack sx={{ gap: 2 }}>
         {number !== undefined && (
           <Button
             variant='contained'
@@ -85,9 +87,9 @@ export const LoopQuestion: FC<LoopQuestionProps> = (props) => {
           variant='caption'
           sx={{ color: 'text.secondary', textAlign: 'center' }}
         >
-          {getWhatThen(t, leaving?.next)}
+          {getWhatThen(t, leaving.next)}
         </Typography>
       </Stack>
-    </Popover>
+    </PickerWindow>
   );
 };

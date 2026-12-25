@@ -4,10 +4,8 @@ import MemoryOutlinedIcon from '@mui/icons-material/MemoryOutlined';
 import {
   Alert,
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
-  DialogTitle,
   Stack,
   Typography,
 } from '@mui/material';
@@ -21,6 +19,7 @@ import { endpoints } from '../../../api/index.js';
 import { receivedSong, useReceivedSong } from '../../../app/receivedSong.js';
 import { routes } from '../../../app/router/routes.js';
 import { stripExt } from '../../../common/stripExt.js';
+import { DialogWindow } from '../../../components/window/DialogWindow.js';
 import { SongPlayer } from '../common/SongPlayer.js';
 import { NameField } from '../fields/Name/index.js';
 import { nameValueSchema } from '../fields/Name/schema.js';
@@ -139,15 +138,12 @@ export const CreateDialog: FC = () => {
   }, [song]);
 
   return (
-    <Dialog
+    <DialogWindow
       open
-      fullWidth
-      maxWidth='xs'
-      component='form'
+      title={t('pages.projects.dialogs.create.title')}
       onClose={close}
       onSubmit={handleSubmit(onSubmit)}
     >
-      <DialogTitle>{t('pages.projects.dialogs.create.title')}</DialogTitle>
       <DialogContent>
         <Stack sx={{ gap: 4, pt: 1 }}>
           {errors.song?.type === 'received' && (
@@ -259,6 +255,6 @@ export const CreateDialog: FC = () => {
           {t('pages.projects.dialogs.create.create')}
         </Button>
       </DialogActions>
-    </Dialog>
+    </DialogWindow>
   );
 };
