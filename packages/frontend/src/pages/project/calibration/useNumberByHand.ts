@@ -24,6 +24,7 @@ export const useNumberByHand = (
     lessLabel: t('pages.project.calibration.byHand.less'),
     moreLabel: t('pages.project.calibration.byHand.more'),
     value: Math.round((delay * 1000) / stepMs) * stepMs,
+    min: 0,
     max: mostMs,
     step: stepMs,
     onChange: (value) => {

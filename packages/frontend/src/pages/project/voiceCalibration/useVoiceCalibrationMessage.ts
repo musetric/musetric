@@ -1,4 +1,5 @@
 import {
+  isAtGainLimit,
   leastFarSeconds,
   leastPieceSungSeconds,
   type SongPiece,
@@ -7,15 +8,13 @@ import { type TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineClock } from '../../../engine/enginePosition.js';
+import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { type CalibrationMessage } from '../calibration/CalibrationFrame.js';
-import {
-  type HeardPiece,
-  type VoiceCalibrationState,
-} from './voiceCalibration.js';
+import { type HeardPiece, isAsLoud } from './heardPiece.js';
+import { type VoiceCalibrationState } from './voiceCalibration.js';
 
 const leastMargin = 0.6;
 const beginningSeconds = 1.5;
-const audibleDb = 0.75;
 const calm = 'text.primary';
 
 const formatDb = (db: number) => {
@@ -61,28 +60,42 @@ const describeSinging = (
   };
 };
 
-const describeRest = (t: TFunction, restDb: number): CalibrationMessage => {
+const describeRest = (
+  t: TFunction,
+  restDb: number,
+  limited: boolean,
+): CalibrationMessage => {
   const value = formatDb(restDb);
-  return restDb < 0
-    ? {
-        headline: t('pages.project.voiceCalibration.rest.quieter', { value }),
-        body: t('pages.project.voiceCalibration.rest.closer'),
-        color: 'warning.main',
-      }
-    : {
-        headline: t('pages.project.voiceCalibration.rest.louder', { value }),
-        body: t('pages.project.voiceCalibration.rest.further'),
-        color: 'warning.main',
-      };
+  const quieter = restDb < 0;
+  const headline = quieter
+    ? t('pages.project.voiceCalibration.rest.quieter', { value })
+    : t('pages.project.voiceCalibration.rest.louder', { value });
+  if (!limited) {
+    return {
+      headline,
+      body: t('pages.project.voiceCalibration.rest.byHand'),
+      color: calm,
+    };
+  }
+  return {
+    headline,
+    body: quieter
+      ? t('pages.project.voiceCalibration.rest.closer')
+      : t('pages.project.voiceCalibration.rest.further'),
+    color: 'warning.main',
+  };
 };
 
-const describeHeard = (t: TFunction, heard: HeardPiece): CalibrationMessage => {
+const describeHeard = (
+  t: TFunction,
+  heard: HeardPiece,
+  limited: boolean,
+): CalibrationMessage => {
   const { offsetDb, addedDb } = heard;
-  const restDb = offsetDb + addedDb;
-  if (Math.abs(restDb) >= audibleDb) {
-    return describeRest(t, restDb);
+  if (!isAsLoud(heard)) {
+    return describeRest(t, offsetDb + addedDb, limited);
   }
-  if (Math.abs(offsetDb) < audibleDb) {
+  if (isAsLoud({ ...heard, addedDb: 0 })) {
     return {
       headline: t('pages.project.voiceCalibration.done.title'),
       body: t('pages.project.voiceCalibration.done.same'),
@@ -106,6 +119,9 @@ export const useVoiceCalibrationMessage = (
   const { t } = useTranslation();
   const { piece, step, dragged, heard } = state;
   const { sampleRate } = engine.opened;
+  const limited = useEngineStore((engineState) =>
+    isAtGainLimit(engineState.voiceLevel.gainDb),
+  );
   const passed = useEngineClock((clock) =>
     piece ? Math.floor(clock / sampleRate - piece.fromSeconds) : 0,
   );
@@ -124,7 +140,7 @@ export const useVoiceCalibrationMessage = (
     };
   }
   if (heard && step === 'done') {
-    return describeHeard(t, heard);
+    return describeHeard(t, heard, limited);
   }
   if (step === 'short') {
     return {

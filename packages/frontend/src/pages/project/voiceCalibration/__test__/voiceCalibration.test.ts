@@ -1,12 +1,12 @@
-import { type EngineState, heardBlockSeconds } from '@musetric/engine';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { subscribeWithSelector } from 'zustand/middleware';
-import { createStore } from 'zustand/vanilla';
 import { useProjectStore } from '../../store.js';
-import { createVoiceCalibration } from '../voiceCalibration.js';
-
-// eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-const fake = <Type>(value: object): Type => value as Type;
+import {
+  createStage,
+  fake,
+  ownTry,
+  sampleRate,
+  settle,
+} from './voiceCalibration.fixtures.js';
 
 const holder = vi.hoisted(() => ({ engine: {} }));
 vi.mock('../../../../engine/engine.js', () => ({
@@ -15,165 +15,8 @@ vi.mock('../../../../engine/engine.js', () => ({
   },
 }));
 
-const sampleRate = 1000;
-const lineSeconds = 5;
-const sungSeconds = 4;
-const lineCount = 8;
-
-const subtitle = Array.from({ length: lineCount }, (_, line) => {
-  const start = line * lineSeconds;
-  const words = Array.from({ length: sungSeconds }, (__, word) => ({
-    text: 'la',
-    start: start + word,
-    end: start + word + 0.9,
-  }));
-  return { start, end: start + sungSeconds, text: 'la la la la', words };
-});
-
-const lufsOf = (level: number, seconds: number) =>
-  Array.from({ length: Math.round(seconds / heardBlockSeconds) }, (_, block) =>
-    (block * heardBlockSeconds) % lineSeconds < sungSeconds ? level : -90,
-  );
-
-const lead = { blockSeconds: 0.1, lufs: lufsOf(-20, lineCount * lineSeconds) };
-
-const settle = async () =>
-  new Promise((resolve) => {
-    setImmediate(resolve);
-  });
-
-const ownTry = {
-  id: 'own',
-  number: 1,
-  startFrame: 0,
-  frameCount: 0,
-  tempoRatio: 1,
-};
-
-const createStage = (state: object = {}) => {
-  const store = createStore<EngineState>()(
-    subscribeWithSelector(() =>
-      fake<EngineState>({
-        loopTries: [],
-        metronomeBeats: [],
-        tempoRatio: 1,
-        voiceLevel: { gainDb: 10 },
-        microphoneAccess: { status: 'allowed' },
-        transport: { playing: false },
-        ...state,
-      }),
-    ),
-  );
-  const putBack = vi.fn(async () => Promise.resolve());
-  let moved: (frameIndex: number) => void = vi.fn();
-  const player = {
-    setAside: vi.fn(async () => {
-      await settle();
-      store.setState({ loopTries: [], range: undefined });
-      return putBack;
-    }),
-    setRange: vi.fn((range: EngineState['range']) => {
-      if (store.getState().loopTries.length === 0) {
-        store.setState({ range });
-      }
-    }),
-    seek: vi.fn(),
-    stop: vi.fn(async () => {
-      store.setState({ loopTryPhase: undefined });
-      return Promise.resolve();
-    }),
-    deleteTry: vi.fn(() => {
-      store.setState({ loopTries: [] });
-    }),
-    recordTry: vi.fn(async () => {
-      store.setState({ loopTryPhase: 'armed' });
-      return Promise.resolve();
-    }),
-    setTrackVolume: vi.fn(),
-    play: vi.fn(),
-  };
-  const use = vi.fn(async () => Promise.resolve(true));
-  holder.engine = {
-    store: { get: store.getState, subscribe: store.subscribe },
-    position: {
-      read: () => 11 * sampleRate,
-      subscribe: (listener: (frameIndex: number) => void) => {
-        moved = listener;
-        return vi.fn();
-      },
-    },
-    opened: { sampleRate },
-    microphoneAccess: { use },
-    view: { setViewWindow: vi.fn() },
-    voiceLevel: {
-      bringToSinger: vi.fn((offsetDb: number) => {
-        store.setState({
-          voiceLevel: fake({
-            gainDb: store.getState().voiceLevel.gainDb - offsetDb,
-          }),
-        });
-      }),
-    },
-    player,
-  };
-  const calibration = createVoiceCalibration({
-    projectId: 1,
-    subtitle,
-    lead,
-    songGainDb: 0,
-  });
-  if (!calibration) {
-    throw new Error('The song has no piece');
-  }
-  const finishTry = () => {
-    store.setState({
-      loopTryPhase: undefined,
-      loopTries: [
-        { id: 'try', number: 1, startFrame: 0, frameCount: 0, tempoRatio: 1 },
-      ],
-    });
-  };
-  const endTry = (level: number, sungFor = Infinity) => {
-    finishTry();
-    const { piece } = calibration.store.getState();
-    const songSeconds = piece?.fromSeconds ?? 0;
-    const seconds = (piece?.toSeconds ?? 0) - songSeconds;
-    const from = Math.round(songSeconds / heardBlockSeconds);
-    store.setState({
-      heardTake: {
-        takeId: 'try',
-        gainDb: 12,
-        runs: [
-          {
-            songSeconds,
-            tempo: 1,
-            lufs: lufsOf(level, songSeconds + seconds)
-              .slice(from)
-              .map((lufs, block) =>
-                block * heardBlockSeconds < sungFor ? lufs : -90,
-              ),
-          },
-        ],
-      },
-    });
-  };
-  const moveTo = (seconds: number) => {
-    moved(seconds * sampleRate);
-  };
-  return {
-    calibration,
-    store,
-    player,
-    use,
-    putBack,
-    moveTo,
-    finishTry,
-    endTry,
-  };
-};
-
 const open = async (state?: object) => {
-  const stage = createStage(state);
+  const stage = createStage(holder, state);
   const close = stage.calibration.open();
   await settle();
   await settle();
@@ -225,6 +68,25 @@ describe('the calibration by a sung piece', () => {
     expect(player.stop).not.toHaveBeenCalled();
   });
 
+  it('leaves a level set by hand and lets the piece follow it', async () => {
+    const { calibration, store, player, endTry } = await open();
+    calibration.toggleByHand();
+    await calibration.sing();
+    calibration.toggleByHand();
+    endTry(-32);
+    expect(calibration.store.getState()).toMatchObject({
+      step: 'done',
+      byHand: true,
+    });
+    expect(store.getState().voiceLevel.gainDb).toBe(10);
+    calibration.listen('you');
+    store.setState({ voiceLevel: fake({ gainDb: 16 }) });
+    expect(calibration.store.getState().heard?.addedDb).toBeCloseTo(6);
+    const [track, volume] = player.setTrackVolume.mock.calls.at(-1) ?? [];
+    expect(track).toBe('recording');
+    expect(volume).toBeCloseTo(10 ** (6 / 20));
+  });
+
   it('measures from the end of the piece until its answer', async () => {
     const { calibration, store, player, moveTo, finishTry, endTry } =
       await open();
@@ -260,7 +122,9 @@ describe('the calibration by a sung piece', () => {
   });
 
   it('leaves the song alone until it is aside', async () => {
-    const { calibration, store, player } = createStage({ loopTries: [ownTry] });
+    const { calibration, store, player } = createStage(holder, {
+      loopTries: [ownTry],
+    });
     const close = calibration.open();
     calibration.goTo(0);
     calibration.dragOver(0, 9);
@@ -341,6 +205,11 @@ describe('the calibration by a sung piece', () => {
     await calibration.sing();
     endTry(-90);
     expect(calibration.store.getState().step).toBe('silent');
+    calibration.toggleByHand();
+    expect(calibration.store.getState()).toMatchObject({
+      step: 'ask',
+      byHand: true,
+    });
     expect(store.getState().voiceLevel.gainDb).toBe(10);
     expect(store.getState().loopTries).toEqual([]);
   });

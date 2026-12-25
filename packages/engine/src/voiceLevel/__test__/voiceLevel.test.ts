@@ -54,11 +54,11 @@ describe('the level of the voice', () => {
     const stand = openStand();
     stand.voiceLevel.setLead(-14);
     await stand.keepVoice(-40);
-    stand.voiceLevel.bringToSinger(-4.5);
+    stand.voiceLevel.keepHeard({ heardDb: -4.5, asideDb: 0 });
     expect(stand.store.get().voiceLevel.gainDb).toBe(30.5);
     stand.voiceLevel.setLead(-20);
     expect(stand.store.get().voiceLevel.gainDb).toBe(24.5);
-    stand.voiceLevel.bringToSinger(0);
+    stand.voiceLevel.keepHeard({ heardDb: 0, asideDb: 0 });
     expect(stand.store.get().voiceLevel.gainDb).toBe(24.5);
   });
 
@@ -69,7 +69,7 @@ describe('the level of the voice', () => {
       gainDb: 0,
       set: false,
     });
-    stand.voiceLevel.bringToSinger(-12);
+    stand.voiceLevel.keepHeard({ heardDb: -12, asideDb: 0 });
     expect(stand.store.get().voiceLevel).toMatchObject({
       gainDb: 12,
       set: true,
@@ -84,7 +84,7 @@ describe('the level of the voice', () => {
     const stand = openStand({ stored: { [voiceLevelStorageKey]: stored } });
     stand.voiceLevel.setLead(-14.3);
     const { voiceLevel } = stand.store.get();
-    const putBack = stand.voiceLevel.bringToSinger(-2.3);
+    const putBack = stand.voiceLevel.keepHeard({ heardDb: -2.3, asideDb: 0 });
     expect(stand.store.get().voiceLevel.gainDb).toBeCloseTo(
       voiceLevel.gainDb + 2.3,
     );
@@ -95,10 +95,46 @@ describe('the level of the voice', () => {
 
   it('gives back nothing over a level found since', async () => {
     const stand = openStand();
-    const putBack = stand.voiceLevel.bringToSinger(-2.3);
+    const putBack = stand.voiceLevel.keepHeard({ heardDb: -2.3, asideDb: 0 });
     await stand.keepVoice(-40);
     putBack();
     expect(stand.store.get().voiceLevel.gainDb).toBe(23.5);
+  });
+
+  it('stands as far from the singer of each song as it was set by hand', async () => {
+    const stand = openStand();
+    stand.voiceLevel.setLead(-14);
+    await stand.keepVoice(-40);
+    stand.voiceLevel.setAside(3);
+    expect(stand.store.get().voiceLevel).toMatchObject({
+      gainDb: 29,
+      asideDb: 3,
+    });
+    stand.voiceLevel.setLead(-20);
+    expect(stand.store.get().voiceLevel.gainDb).toBe(23);
+    stand.voiceLevel.setAside(-24);
+    expect(stand.store.get().voiceLevel.gainDb).toBe(-4);
+    await stand.keepVoice(-40);
+    expect(stand.store.get().voiceLevel.asideDb).toBe(0);
+  });
+
+  it('is set by hand before anyone sang, and learns the voice without a change of the gain', () => {
+    const stand = openStand();
+    stand.voiceLevel.setLead(-14);
+    stand.voiceLevel.setAside(6);
+    expect(stand.store.get().voiceLevel).toMatchObject({
+      gainDb: 6,
+      asideDb: 6,
+      set: true,
+      sung: false,
+    });
+    stand.voiceLevel.keepHeard({ heardDb: -2, asideDb: -2 });
+    expect(stand.store.get().voiceLevel).toMatchObject({
+      gainDb: 6,
+      asideDb: -2,
+      set: true,
+      sung: true,
+    });
   });
 
   it('says how far a voice past +45 dB stays off rather than raising the room with it', async () => {
@@ -108,7 +144,10 @@ describe('the level of the voice', () => {
       offDb: -8.5,
     });
     await stand.keepVoice(-70);
-    expect(stand.store.get().voiceLevel.gainDb).toBe(45);
+    expect(stand.store.get().voiceLevel).toMatchObject({
+      gainDb: 45,
+      asideDb: -8.5,
+    });
   });
 
   it('keeps nothing after less than 3 s of singing', async () => {

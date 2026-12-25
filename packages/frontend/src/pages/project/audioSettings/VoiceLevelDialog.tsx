@@ -22,6 +22,11 @@ import { type FC, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { engine } from '../../../engine/engine.js';
+import { CalibrationNumber } from '../calibration/CalibrationNumber.js';
+import {
+  keepVoiceNumber,
+  useVoiceNumberByHand,
+} from '../voiceCalibration/useVoiceNumber.js';
 import { signedDb } from './signedDb.js';
 
 const wait = async (seconds: number) =>
@@ -157,12 +162,15 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
   const { t } = useTranslation();
   const leadQuery = useQuery(endpoints.leadLoudness.get(projectId));
   const [step, setStep] = useState<Step>({ kind: 'ready' });
+  const [byHand, setByHand] = useState(false);
+  const number = useVoiceNumberByHand(false);
   const cancelledRef = useRef(false);
   const isCancelled = () => cancelledRef.current;
 
   const close = () => {
     cancelledRef.current = true;
     setStep({ kind: 'ready' });
+    setByHand(false);
     onClose();
   };
 
@@ -224,6 +232,40 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
       ? step.keep
       : undefined;
 
+  const resting =
+    step.kind === 'ready' || step.kind === 'failed' || step.kind === 'done';
+
+  if (byHand) {
+    return (
+      <Dialog open={open} onClose={close} fullWidth maxWidth='xs'>
+        <DialogTitle>
+          {t('pages.project.audioSettings.voiceLevel.title')}
+        </DialogTitle>
+        <DialogContent>
+          <CalibrationNumber {...number} />
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => {
+              setByHand(false);
+            }}
+          >
+            {t('pages.project.voiceCalibration.byHand.sing')}
+          </Button>
+          <Button
+            variant='contained'
+            onClick={() => {
+              keepVoiceNumber();
+              close();
+            }}
+          >
+            {t('pages.project.calibration.done')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog open={open} onClose={close} fullWidth maxWidth='xs'>
       <DialogTitle>
@@ -236,9 +278,17 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
         <Button onClick={close}>
           {t('pages.project.audioSettings.voiceLevel.cancel')}
         </Button>
-        {(step.kind === 'ready' ||
-          step.kind === 'failed' ||
-          step.kind === 'done') && (
+        {resting && canKeep === undefined && (
+          <Button
+            onClick={() => {
+              setStep({ kind: 'ready' });
+              setByHand(true);
+            }}
+          >
+            {t('pages.project.calibration.byHand.open')}
+          </Button>
+        )}
+        {resting && (
           <Button
             variant={step.kind === 'ready' ? 'contained' : 'text'}
             onClick={() => {

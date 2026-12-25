@@ -1,8 +1,15 @@
 import { z } from 'zod';
+import { type KeptVoice } from './level.js';
 
 export const voiceLevelStorageKey = 'musetric.microphone.voiceByInput';
 
-const entriesSchema = z.record(z.string(), z.object({ voiceDb: z.number() }));
+const entriesSchema = z.record(
+  z.string(),
+  z.object({
+    voiceDb: z.number().optional(),
+    asideDb: z.number().optional(),
+  }),
+);
 
 type Entries = Partial<z.infer<typeof entriesSchema>>;
 
@@ -17,16 +24,16 @@ const load = (): Entries => {
 };
 
 export type VoiceLevelStore = {
-  find: (input: string) => number | undefined;
-  keep: (input: string, voiceDb: number | undefined) => void;
+  find: (input: string) => KeptVoice | undefined;
+  keep: (input: string, voice: KeptVoice | undefined) => void;
 };
 
 export const createVoiceLevelStore = (): VoiceLevelStore => {
   const entries = load();
   return {
-    find: (input) => entries[input]?.voiceDb,
-    keep: (input, voiceDb) => {
-      entries[input] = voiceDb === undefined ? undefined : { voiceDb };
+    find: (input) => entries[input],
+    keep: (input, voice) => {
+      entries[input] = voice;
       try {
         localStorage.setItem(voiceLevelStorageKey, JSON.stringify(entries));
       } catch (error) {

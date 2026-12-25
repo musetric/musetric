@@ -3,11 +3,11 @@ import {
   createSongPieces,
   type EngineState,
   gainOfDb,
-  type HeardRun,
   hearLeadUnder,
   judgeTakeLoudness,
   type SongPiece,
   type SongPieceSide,
+  type VoiceLevelState,
 } from '@musetric/engine';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { engine } from '../../../engine/engine.js';
@@ -15,18 +15,12 @@ import { waitForTake } from '../calibration/takeActions.js';
 import { getLoopTryPlan } from '../loop/loopTryPlan.js';
 import { loopView } from '../loop/loopView.js';
 import { useProjectStore } from '../store.js';
+import { type HeardPiece } from './heardPiece.js';
+import { mixPiece, type VoiceListening } from './mixPiece.js';
 import { getSongWords } from './songWords.js';
 
 export type VoiceCalibrationStep =
   'ask' | 'singing' | 'measuring' | 'done' | 'short' | 'silent';
-
-export type VoiceListening = 'both' | 'you' | 'singer';
-
-export type HeardPiece = {
-  runs: HeardRun[];
-  offsetDb: number;
-  addedDb: number;
-};
 
 export type VoiceCalibrationState = {
   piece?: SongPiece;
@@ -34,19 +28,14 @@ export type VoiceCalibrationState = {
   dragged: boolean;
   heard?: HeardPiece;
   listening: VoiceListening;
+  byHand: boolean;
 };
 
 const initialState: VoiceCalibrationState = {
   step: 'ask',
   dragged: false,
   listening: 'both',
-};
-
-const setMix = (stems: number, lead: number, recording: number) => {
-  engine.player.setTrackVolume('instrumental', stems);
-  engine.player.setTrackVolume('backing', stems);
-  engine.player.setTrackVolume('lead', lead);
-  engine.player.setTrackVolume('recording', recording);
+  byHand: false,
 };
 
 const dropWaitingTake = () => {
@@ -79,6 +68,7 @@ export type VoiceCalibration = {
   stop: () => void;
   again: () => void;
   listen: (listening: VoiceListening) => void;
+  toggleByHand: () => void;
 };
 
 export const createVoiceCalibration = (
@@ -92,6 +82,7 @@ export const createVoiceCalibration = (
   const { sampleRate } = engine.opened;
   const store = createStore<VoiceCalibrationState>()(() => initialState);
   let songIsAside = false;
+  let sungLevel: VoiceLevelState | undefined = undefined;
 
   const dropTry = () => {
     const loopTry = getLastTry(engine.store.get());
@@ -135,13 +126,7 @@ export const createVoiceCalibration = (
 
   const mix = (listening: VoiceListening) => {
     const { heard } = store.getState();
-    const voice = gainOfDb(heard?.addedDb ?? 0);
-    const volumes: Record<VoiceListening, [number, number, number]> = {
-      both: [1, 1, voice],
-      you: [0, 0, voice],
-      singer: [0, 1, 0],
-    };
-    setMix(...volumes[listening]);
+    mixPiece(listening, gainOfDb(heard?.addedDb ?? 0));
   };
 
   const endSinging = () => {
@@ -168,9 +153,20 @@ export const createVoiceCalibration = (
     });
   };
 
+  const followNumber = () => {
+    const { heard, listening } = store.getState();
+    const { inputKey, gainDb } = engine.store.get().voiceLevel;
+    if (songIsAside && heard && sungLevel?.inputKey === inputKey) {
+      store.setState({
+        heard: { ...heard, addedDb: gainDb - sungLevel.gainDb },
+      });
+      mix(listening);
+    }
+  };
+
   const hear = (state: EngineState) => {
     const { heardTake, voiceLevel } = state;
-    const { step, piece } = store.getState();
+    const { step, piece, byHand } = store.getState();
     if (
       !piece ||
       !isSinging(step) ||
@@ -189,7 +185,11 @@ export const createVoiceCalibration = (
       return;
     }
     const { offsetDb } = offset;
-    engine.voiceLevel.bringToSinger(offsetDb);
+    engine.voiceLevel.keepHeard({
+      heardDb: offsetDb,
+      asideDb: byHand ? offsetDb : 0,
+    });
+    sungLevel = voiceLevel;
     const addedDb = engine.store.get().voiceLevel.gainDb - voiceLevel.gainDb;
     store.setState({
       step: 'done',
@@ -230,6 +230,7 @@ export const createVoiceCalibration = (
             hear(engine.store.get());
           },
         ),
+        engine.store.subscribe((state) => state.voiceLevel, followNumber),
       ];
       return () => {
         closed = true;
@@ -292,7 +293,7 @@ export const createVoiceCalibration = (
       }
       dropTry();
       store.setState({ step: 'singing', heard: undefined });
-      setMix(1, 1, 1);
+      mixPiece('both', 1);
       try {
         await engine.player.recordTry(projectId, plan);
       } catch (error) {
@@ -317,6 +318,16 @@ export const createVoiceCalibration = (
       mix(listening);
       store.setState({ listening });
       void engine.player.play();
+    },
+    toggleByHand: () => {
+      const { step, byHand } = store.getState();
+      if (!isSinging(step)) {
+        const missed = step === 'short' || step === 'silent';
+        store.setState({
+          byHand: missed || !byHand,
+          step: missed ? 'ask' : step,
+        });
+      }
     },
   };
 };
