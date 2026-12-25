@@ -1,5 +1,5 @@
 import { type api } from '@musetric/api';
-import { isLoopFixed, isRecording } from '@musetric/engine';
+import { isLoopFixed, isRecording, isTryRunning } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
 import { type PieceEdge } from '../piece/pieceModel.js';
 import { isSubtitleWordInRange } from '../subtitle/subtitleLoopBands.js';
@@ -91,6 +91,9 @@ export const createLoopWords = (
       const state = engine.store.get();
       if (!state.range) {
         return false;
+      }
+      if (isTryRunning(state)) {
+        return true;
       }
       const { sampleRate } = engine.opened;
       if (
