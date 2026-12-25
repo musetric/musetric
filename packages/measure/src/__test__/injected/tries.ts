@@ -126,7 +126,7 @@ const recordTries = async (steps: TriesSteps) => {
   const { engine } = hooks;
   const startedAt = epochNow();
   const loopMs = ((run.toFrame - run.fromFrame) / run.sampleRate) * 1000;
-  const undoSkip = run.calibrationSkipped ? hooks.skipCalibration() : undefined;
+  const undoSkip = hooks.skipCalibration();
   try {
     for (let count = 1; count <= run.asked; count += 1) {
       await tapRecord(steps);
@@ -149,7 +149,7 @@ const recordTries = async (steps: TriesSteps) => {
       });
     }
   } finally {
-    undoSkip?.();
+    undoSkip();
   }
 };
 

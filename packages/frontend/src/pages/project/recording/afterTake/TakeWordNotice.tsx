@@ -2,7 +2,8 @@ import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../../engine/useEngineStore.js';
 import { useProjectStore } from '../../store.js';
-import { useOpenVoiceCalibration } from '../../voiceCalibration/useOpenVoiceCalibration.js';
+import { useTakeSong } from '../../takeSong.js';
+import { openVoiceCalibration } from '../../voiceCalibration/openVoiceCalibration.js';
 import { TakeNotice } from '../TakeNotice.js';
 import { type TakeWord } from './takeWord.js';
 import { useShiftTexts } from './useShiftTexts.js';
@@ -76,7 +77,7 @@ export const TakeWordNotice: FC<TakeWordNoticeProps> = (props) => {
   const setAudioSettingsOpen = useProjectStore(
     (state) => state.setAudioSettingsOpen,
   );
-  const openVoiceCalibration = useOpenVoiceCalibration(projectId);
+  const song = useTakeSong(projectId);
   const setCalibrationPrompt = useProjectStore(
     (state) => state.setCalibrationPrompt,
   );
@@ -95,7 +96,7 @@ export const TakeWordNotice: FC<TakeWordNoticeProps> = (props) => {
         } else if (word.kind === 'shift') {
           setCalibrationPrompt(takeId === sungTakeId ? 'take' : 'settings');
         } else {
-          openVoiceCalibration('take');
+          openVoiceCalibration('take', song);
         }
       }}
       onClose={onClose}

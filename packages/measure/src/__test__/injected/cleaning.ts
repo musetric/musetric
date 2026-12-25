@@ -215,7 +215,7 @@ export const measureCleaning = async (
   const calibrationSkipped = getCalibrationNeeded(engine.store.get());
   const saved = saveSettings(engine);
   const finishProtocol = watchProtocol(hooks);
-  const undoSkip = calibrationSkipped ? hooks.skipCalibration() : undefined;
+  const undoSkip = hooks.skipCalibration();
   const steps = { hooks, input, seconds };
   const run: Omit<CleaningRun, 'protocol'> = {
     calibrationSkipped,
@@ -240,7 +240,7 @@ export const measureCleaning = async (
       }
     });
   } finally {
-    undoSkip?.();
+    undoSkip();
     applySettings(engine, saved);
   }
   return { ...run, protocol: await finishProtocol() };

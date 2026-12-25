@@ -19,8 +19,8 @@ export const ProjectShortcuts: FC<ProjectShortcutsProps> = (props) => {
   const { projectId } = props;
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const subtitleQuery = useQuery(endpoints.subtitle.get(projectId));
-  const subtitle = subtitleQuery.data;
+  const subtitle = useQuery(endpoints.subtitle.get(projectId)).data;
+  const lead = useQuery(endpoints.leadLoudness.get(projectId)).data;
   const [listOpen, setListOpen] = useState(false);
 
   useEffect(() => {
@@ -30,6 +30,7 @@ export const ProjectShortcuts: FC<ProjectShortcutsProps> = (props) => {
         projectId,
         queryClient,
         subtitle: subtitle ?? [],
+        lead,
         openList: () => {
           setListOpen(true);
         },
@@ -50,7 +51,7 @@ export const ProjectShortcuts: FC<ProjectShortcutsProps> = (props) => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [projectId, queryClient, subtitle]);
+  }, [projectId, queryClient, subtitle, lead]);
 
   const rows = [
     {

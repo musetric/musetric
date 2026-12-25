@@ -31,6 +31,7 @@ pub mod seam;
 pub mod stretch;
 pub mod take_shift;
 pub mod voice_level;
+mod volume_turns;
 pub mod wav;
 #[cfg(target_arch = "wasm32")]
 pub mod web;

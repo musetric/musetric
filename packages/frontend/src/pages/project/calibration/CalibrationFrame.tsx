@@ -75,6 +75,7 @@ export type CalibrationAction = {
 export type CalibrationFrameProps = {
   layout: CalibrationLayout;
   title: string;
+  step?: string;
   device: CalibrationDeviceState;
   details: ReactNode;
   figure: ReactNode;
@@ -88,7 +89,7 @@ export type CalibrationFrameProps = {
 };
 
 export const CalibrationFrame: FC<CalibrationFrameProps> = (props) => {
-  const { layout, title, device, details, figure, row, message } = props;
+  const { layout, title, step, device, details, figure, row, message } = props;
   const { number, primary, secondary, closeDisabled, onClose } = props;
   const { t } = useTranslation();
   const sizes = getLayoutSizes(layout, Boolean(row));
@@ -126,9 +127,23 @@ export const CalibrationFrame: FC<CalibrationFrameProps> = (props) => {
           justifyContent: 'space-between',
         }}
       >
-        <Typography variant='h6' component='h2' noWrap>
-          {title}
-        </Typography>
+        <Stack
+          direction='row'
+          sx={{ gap: 2, alignItems: 'baseline', minWidth: 0 }}
+        >
+          <Typography variant='h6' component='h2' noWrap>
+            {title}
+          </Typography>
+          {step && (
+            <Typography
+              variant='body2'
+              noWrap
+              sx={{ flex: 'none', color: 'text.secondary' }}
+            >
+              {step}
+            </Typography>
+          )}
+        </Stack>
         <IconButton
           aria-label={t('pages.project.calibration.close')}
           disabled={closeDisabled}
