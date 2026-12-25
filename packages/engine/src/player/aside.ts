@@ -85,6 +85,7 @@ export const createEnginePlayerAside = (
           loopSelectedTryId,
           frameIndex,
         };
+        state.soundAside = true;
         state.loopTries = [];
         state.loopSelectedTryId = undefined;
       });
@@ -101,6 +102,9 @@ export const createEnginePlayerAside = (
           volumes: trackVolumes,
           metronomeEnabled,
           tempoRatio: songAside ? tempoRatio : store.get().tempoRatio,
+        });
+        store.update((state) => {
+          state.soundAside = false;
         });
         resolve();
       };

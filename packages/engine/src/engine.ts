@@ -29,7 +29,7 @@ import {
 import { type MonitoringUnavailable } from './monitoring/voiceState.js';
 import { nativeEngineChosen } from './native/bridge.js';
 import { createNativeEngineParts } from './native/nativeEngine.js';
-import { initialEngineState } from './ownState.js';
+import { type EngineSound, initialEngineState } from './ownState.js';
 import { createEnginePlaces, type EnginePlaces } from './places/index.js';
 import { stopWhenHalted } from './player/haltedStop.js';
 import { createEnginePlayer, type EnginePlayer } from './player/index.js';
@@ -122,7 +122,7 @@ export type Engine = {
   boot: () => Promise<void>;
 };
 
-export const createEngine = (): Engine => {
+export const createEngine = (sound?: EngineSound): Engine => {
   const native = nativeEngineChosen();
   let context = native ? undefined : createAudioContext();
   const getContext = () =>
@@ -133,7 +133,7 @@ export const createEngine = (): Engine => {
     : createBrowserEngineParts(getContext);
   const compileStretch = createStretchCompiler();
   const { outputClock } = parts;
-  const store = createStore(initialEngineState);
+  const store = createStore({ ...initialEngineState, ...sound });
   const position = createEnginePosition();
   const seeks = createEngineSeeks();
   const view = createEngineView({ store, position, sampleRate });
