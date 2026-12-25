@@ -1,4 +1,5 @@
 import { computeChunks, sampleRate, type Span } from './spectralChunker.js';
+import { type TranscriptionWord } from './types.js';
 
 export const computePackedChunks = (
   audio: Float32Array,
@@ -117,49 +118,51 @@ export const buildCompaction = (
   return { compacted, chunks: layout.chunks, mapping: layout.mapping };
 };
 
+export const restoreSilences = (
+  compacted: Float32Array,
+  layout: Layout,
+): Float32Array => {
+  const last = layout.pieces.reduce((end, piece) => Math.max(end, piece.to), 0);
+  const audio = new Float32Array(last);
+  let readOffset = 0;
+  for (const { from, to, pad } of layout.pieces) {
+    const nextOffset = readOffset + to - from;
+    if (!pad) {
+      audio.set(compacted.subarray(readOffset, nextOffset), from);
+    }
+    readOffset = nextOffset;
+  }
+  return audio;
+};
+
 export const mapTime = (
   compactedSeconds: number,
   mapping: Mapping[],
+  side: 'start' | 'end' = 'start',
 ): number => {
   if (mapping.length === 0) {
     return compactedSeconds;
   }
-  for (const [compStart, compEnd, originalStart] of mapping) {
-    if (compactedSeconds < compEnd) {
-      const offset = Math.max(0, compactedSeconds - compStart);
-      return originalStart + offset;
-    }
-  }
-  const [compStart, compEnd, originalStart] = mapping[mapping.length - 1];
-  return originalStart + (compEnd - compStart);
+  const found = mapping.findIndex((entry) =>
+    side === 'start'
+      ? compactedSeconds < entry[1]
+      : compactedSeconds <= entry[1],
+  );
+  const index = found < 0 ? mapping.length - 1 : found;
+  const [compStart, compEnd, originalStart] = mapping[index];
+  const inside = Math.min(Math.max(compactedSeconds, compStart), compEnd);
+  const next = index + 1 < mapping.length ? mapping[index + 1][2] : Infinity;
+  return Math.min(originalStart + inside - compStart, next);
 };
 
-export const remapSegmentsToOriginal = <
-  T extends {
-    start?: number;
-    end?: number;
-    words?: { start?: number; end?: number }[];
-  },
->(
-  segments: T[],
+const round3 = (value: number): number => Math.round(value * 1000) / 1000;
+
+export const mapWordsToSong = (
+  words: TranscriptionWord[],
   mapping: Mapping[],
-): T[] => {
-  const round3 = (value: number): number => Math.round(value * 1000) / 1000;
-  for (const segment of segments) {
-    if (segment.start !== undefined) {
-      segment.start = round3(mapTime(segment.start, mapping));
-    }
-    if (segment.end !== undefined) {
-      segment.end = round3(mapTime(segment.end, mapping));
-    }
-    for (const word of segment.words ?? []) {
-      if (word.start !== undefined) {
-        word.start = round3(mapTime(word.start, mapping));
-      }
-      if (word.end !== undefined) {
-        word.end = round3(mapTime(word.end, mapping));
-      }
-    }
-  }
-  return segments;
-};
+): TranscriptionWord[] =>
+  words.map((word) => {
+    const start = round3(mapTime(word.start, mapping));
+    const end = round3(mapTime(word.end, mapping, 'end'));
+    return { ...word, start, end: Math.max(start, end) };
+  });
