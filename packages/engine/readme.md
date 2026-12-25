@@ -187,7 +187,10 @@ its worker or worklet.
   a quiet verse and a loud chorus give the same answer. It also tells how far
   the voice stood over the room, and how far it stays off when the gain is at
   its end; less than 3 s sung is answered short. The listening's
-  `keep` keeps the result only for the microphone it measured. The take is written 12 dB under it, with a gain of
+  `keep` keeps the result only for the microphone it measured. `holdUnlimited`
+  keeps the gain at 10 dB at the most while a piece is sung to be measured, so
+  the limiter of a take bends neither a loud voice nor an overload; its answer
+  lets go ([#2310](https://github.com/musetric/musetric/issues/2310)). The take is written 12 dB under it, with a gain of
   +12 dB kept with each of its pieces, so that a peak louder than usual singing
   stays whole; the preview of a take is written as the take is, the input level
   of the audio settings shows the voice at the level, and the voice in the

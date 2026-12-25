@@ -23,7 +23,7 @@ the open project, deletes it afterwards and writes the runs and `report.md` to
 | `pnpm --filter @musetric/measure measure:load`     | silent | A loop played for `--turns` turns: the native engine's longest callback since the reading before, read at each turn and in the middle of each pass, and the callbacks' percentiles over the run, in a build with the cargo feature `measure` ([#1596](https://github.com/musetric/musetric/issues/1596)) |
 | `pnpm --filter @musetric/measure measure:answers`  | silent | The page's stored answers to its first-time questions; `--forget` lets the page ask about headphones again ([#1497](https://github.com/musetric/musetric/issues/1497))                                                                                                                                   |
 | `pnpm --filter @musetric/measure measure:monitor`  | silent | The voice in the headphones while the song plays: its delay, the reopenings of its input, its silences, gaps and levels, read from the native engine ([#1430](https://github.com/musetric/musetric/issues/1430))                                                                                         |
-| `pnpm --filter @musetric/measure measure:voice`    | silent | The step that sets the voice level, taken as the user takes it: the row of the audio settings, the answer of its dialog to the singing and the time to it from Start, and the row after Keep or Cancel ([#1886](https://github.com/musetric/musetric/issues/1886))                                       |
+| `pnpm --filter @musetric/measure measure:voice`    | silent | The step that sets the voice level, taken as the user takes it: the row of the audio settings, the answer of its dialog to the singing and the time to it from Sing, and the row after Done or the cross ([#1886](https://github.com/musetric/musetric/issues/1886))                                     |
 | `pnpm --filter @musetric/measure measure:speaker`  | silent | A take tapped on a phone's speaker and, with `--plug`, another in the headphones plugged in during it: whether each piece on the host is marked as heard with the song ([#1897](https://github.com/musetric/musetric/issues/1897))                                                                       |
 | `pnpm --filter @musetric/measure measure:cleaning` | silent | A take on a phone's speaker, a second while the host cleans the first, then Play until every cleaning ends: the output's underruns, the input frames lost, the microphone's overruns and the callback times of each ([#1897](https://github.com/musetric/musetric/issues/1897))                          |
 
@@ -94,18 +94,16 @@ opened again, and taps Play.
 `measure:voice` opens the audio settings through the project's menu and reads
 the row of the voice level, all with taps as the user gives them. Where the
 row is disabled, as through a phone's speaker, the command reports the row's
-text and closes the settings. Otherwise it taps the row and Start, and reads
-each text the dialog shows from the click on Start: the room heard first, the
-seconds of singing and the answer. Whoever is at the device may sing then;
-without singing the answer is that the voice stood over the room too briefly,
-which is a result too. With `--keep` it taps Keep where the dialog offers it,
-else Cancel, then reads the row again and closes the settings. The song plays
-from the cursor at -120 dB, as in every silent command
-([#1886](https://github.com/musetric/musetric/issues/1886)). In a song with
-words and a singer, through headphones, the row opens the window of a sung
-piece instead: the command taps Sing and reads the count, the singing and the
-answer. That window keeps what it finds by itself, with `--keep` or without
-([#2046](https://github.com/musetric/musetric/issues/2046)).
+text and closes the settings. Otherwise it taps the row and Sing, and reads
+each text the window shows from the click on Sing: the count of a sung piece,
+or the room heard first in a song without words or a singer, then the singing
+and the answer. Whoever is at the device may sing then; without singing the
+answer is that nobody was heard, which is a result too. The window keeps what
+it finds by itself
+([#2046](https://github.com/musetric/musetric/issues/2046)). The command taps
+Done or the cross, then reads the row again and closes the settings. The song
+plays at -120 dB, as in every silent command
+([#1886](https://github.com/musetric/musetric/issues/1886)).
 
 `measure:speaker` taps Record into a temporary recording with the song at
 -120 dB and ends the take with Stop after `--seconds`. With `--plug` the first

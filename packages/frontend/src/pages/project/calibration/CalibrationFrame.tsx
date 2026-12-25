@@ -2,8 +2,8 @@ import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import { Box, Button, Stack, Typography } from '@mui/material';
 import { type FC, type ReactNode } from 'react';
 import { heightAroundContent } from '../../../components/window/windowSizes.js';
-
-export const calibrationWidth = 840;
+import { lowFrame, wideFrame } from './frameSizes.js';
+import { useTallestSeen } from './useTallestSeen.js';
 
 const aroundWindow = 16;
 
@@ -35,24 +35,23 @@ export type CalibrationFrameProps = {
 
 export const CalibrationFrame: FC<CalibrationFrameProps> = (props) => {
   const { device, middle, message, secondary, primary } = props;
+  const ref = useTallestSeen();
 
   return (
     <Box
+      ref={ref}
       sx={{
         display: 'grid',
-        columnGap: { sm: 5, md: 7 },
-        height: { sm: wideHeight },
-        gridTemplateColumns: {
-          xs: 'minmax(0, 1fr)',
-          sm: 'minmax(0, 1.2fr) minmax(0, 1fr)',
-        },
-        gridTemplateRows: {
-          xs: 'auto 302px auto auto',
-          sm: 'auto 1fr auto',
-        },
-        gridTemplateAreas: {
-          xs: '"device" "middle" "words" "actions"',
-          sm: '"middle device" "middle words" "middle actions"',
+        columnGap: { xs: 5, md: 7 },
+        gridTemplateColumns: 'minmax(0, 1fr)',
+        gridTemplateRows: 'auto 302px 1fr auto',
+        gridTemplateAreas: '"device" "middle" "words" "actions"',
+        [wideFrame]: {
+          height: wideHeight,
+          minHeight: '0 !important',
+          gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr)',
+          gridTemplateRows: 'auto 1fr auto',
+          gridTemplateAreas: '"middle device" "middle words" "middle actions"',
         },
       }}
     >
@@ -102,7 +101,11 @@ export const CalibrationFrame: FC<CalibrationFrameProps> = (props) => {
           gap: 2,
           display: 'grid',
           gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-          '& .MuiButton-root': { px: 1, minHeight: 44 },
+          '& .MuiButton-root': {
+            px: 1,
+            minHeight: 44,
+            [lowFrame]: { fontSize: 'clamp(13px, 2.2vw, 1rem)' },
+          },
         }}
       >
         {secondary && (

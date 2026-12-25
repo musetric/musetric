@@ -3,6 +3,7 @@ import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { isPlaying, isRecording } from '../state.js';
 import { type EngineCommandQueue } from './commandQueue.js';
+import { type StartWatch } from './outputWake.js';
 import { type EnginePlayback } from './playback.js';
 import { type EngineRecorder } from './recorder.js';
 
@@ -10,6 +11,7 @@ type StopsAtBreak = (sinceMs: number) => Promise<boolean>;
 
 export type EngineStops = {
   readStops: () => number;
+  watchStart: () => StartWatch;
   cancelArming: () => void;
   stopInQueue: () => Promise<void>;
   stop: () => Promise<void>;
@@ -21,7 +23,6 @@ export type CreateEngineStopsOptions = {
   store: Store<EngineStoreState>;
   session: EngineSessionMachine;
   queue: EngineCommandQueue;
-  countsEveryStop: boolean;
   getEngineRecorder: () => EngineRecorder;
   getEnginePlayback: () => EnginePlayback;
 };
@@ -29,16 +30,16 @@ export type CreateEngineStopsOptions = {
 export const createEngineStops = (
   options: CreateEngineStopsOptions,
 ): EngineStops => {
-  const { store, session, queue, countsEveryStop } = options;
+  const { store, session, queue } = options;
   const { getEngineRecorder, getEnginePlayback } = options;
   let stops = 0;
+  let stopped = Promise.withResolvers<void>();
 
   const cancelArming = () => {
-    const arming = store.get().take === 'arming';
-    if (arming || countsEveryStop) {
-      stops += 1;
-    }
-    if (arming) {
+    stops += 1;
+    stopped.resolve();
+    stopped = Promise.withResolvers<void>();
+    if (store.get().take === 'arming') {
       getEngineRecorder().cancel();
     }
   };
@@ -79,6 +80,13 @@ export const createEngineStops = (
 
   return {
     readStops: () => stops,
+    watchStart: () => {
+      const stopsBefore = stops;
+      return {
+        stopped: stopped.promise,
+        isWanted: () => stopsBefore === stops,
+      };
+    },
     cancelArming,
     stopInQueue,
     stop: async () => {

@@ -4,12 +4,14 @@ import { type FC, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { SheetDialog } from '../../../components/window/SheetDialog.js';
-import { calibrationWidth } from '../calibration/CalibrationFrame.js';
+import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { calibrationWidth } from '../calibration/frameSizes.js';
 import {
   useCalibrationLeaving,
   useCalibrationStep,
 } from '../calibration/useCalibrationOrder.js';
 import { useProjectStore } from '../store.js';
+import { SingAlongContent } from './SingAlongContent.js';
 import { createVoiceCalibration } from './voiceCalibration.js';
 import { VoiceCalibrationContent } from './VoiceCalibrationContent.js';
 
@@ -44,11 +46,14 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
   );
   const leaving = useCalibrationLeaving('voice', prompt);
   const step = useCalibrationStep('voice');
+  const songReaches = useEngineStore(
+    (state) => state.voiceLevel.songReachesMicrophone,
+  );
   const open = prompt !== undefined;
 
   useEffect(
-    () => (open ? calibration?.open() : undefined),
-    [open, calibration],
+    () => (open && !songReaches ? calibration?.open() : undefined),
+    [open, songReaches, calibration],
   );
 
   const close = () => {
@@ -85,13 +90,21 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
       caption={step}
       onClose={close}
     >
-      {subtitle && lead && calibration && (
+      {songReaches && (
+        <SingAlongContent
+          lead={lead}
+          fromSettings={prompt === 'settings'}
+          finish={{ label: leaving.label, onClick: finish }}
+        />
+      )}
+      {!songReaches && subtitle && lead && calibration && (
         <VoiceCalibrationContent
           finishLabel={leaving.label}
           calibration={calibration}
           subtitle={subtitle}
           lead={lead}
           songGainDb={songGainDb}
+          fromSettings={prompt === 'settings'}
           onFinish={finish}
         />
       )}

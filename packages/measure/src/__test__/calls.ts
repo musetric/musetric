@@ -111,7 +111,7 @@ export const measureCallSchema = z.discriminatedUnion('name', [
     stallSeconds: z.number().optional(),
     stallFrames: z.int(),
   }),
-  z.strictObject({ name: z.literal('voiceLevel'), keep: z.boolean() }),
+  z.strictObject({ name: z.literal('voiceLevel') }),
   z.strictObject({
     name: z.literal('speaker'),
     projectId: idSchema,

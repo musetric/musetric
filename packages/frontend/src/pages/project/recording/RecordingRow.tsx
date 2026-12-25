@@ -23,12 +23,11 @@ import { RecordingWave } from './RecordingWave.js';
 
 export type RecordingRowProps = {
   recording: api.recording.Item;
-  otherNames: string[];
   layout: RecordingLayout;
 };
 
 export const RecordingRow: FC<RecordingRowProps> = (props) => {
-  const { recording, otherNames, layout } = props;
+  const { recording, layout } = props;
   const { t } = useTranslation();
   const { projectId } = routes.project.useAssertMatch();
   const renaming = useProjectStore(
@@ -56,7 +55,7 @@ export const RecordingRow: FC<RecordingRowProps> = (props) => {
         {recording.active && <CheckRoundedIcon fontSize='small' />}
       </Box>
       {renaming ? (
-        <RecordingNameField recording={recording} otherNames={otherNames} />
+        <RecordingNameField recording={recording} />
       ) : (
         <Stack sx={{ pr: 3, minWidth: 0 }}>
           <Typography variant='body2' noWrap>

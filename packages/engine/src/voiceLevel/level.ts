@@ -7,6 +7,7 @@ export const leastGainDb = -20;
 export const mostGainDb = 45;
 export const phoneMicrophoneGainDb = 18;
 export const takeHeadroomDb = 12;
+export const mostUnlimitedGainDb = 10;
 
 export const gainOfDb = (db: number) => 10 ** (db / 20);
 
@@ -37,9 +38,6 @@ export const standVoice = (
 
 export const canGiveGain = (gainDb: number) =>
   gainDb >= leastGainDb && gainDb <= mostGainDb;
-
-export const isAtGainLimit = (gainDb: number) =>
-  gainDb <= leastGainDb || gainDb >= mostGainDb;
 
 export const voiceDbAt = (gainDb: number, leadDb: number | undefined) =>
   (leadDb ?? voiceWithoutLeadDb) - gainDb;

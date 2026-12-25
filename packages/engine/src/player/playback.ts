@@ -13,6 +13,7 @@ import { type PlayerAudioThread } from './audioThread.js';
 import { type TakePlayback } from './input.js';
 import { createOutputDelay } from './outputDelay.js';
 import { createOutputGap } from './outputGap.js';
+import { prepareOutput, type StartWatch } from './outputWake.js';
 import {
   createPlaybackSettings,
   type PlaybackSettings,
@@ -40,7 +41,7 @@ export type EnginePlayback = PlaybackSettings &
     boot: () => Promise<boolean>;
     readPauses: () => number;
     readPlaying: () => boolean;
-    play: (pauses?: number) => Promise<boolean>;
+    play: (watch: StartWatch, pauses?: number) => Promise<boolean>;
     stop: () => Promise<number>;
     readHeardFrame: () => number;
     setFrozen: (frozen: boolean) => void;
@@ -302,11 +303,9 @@ export const createEnginePlayback = (
     },
     readPauses: systemOrders.readPauses,
     readPlaying: () => playing,
-    play: async (pauses) => {
-      await outputClock.wake();
-      await audioOutput.play();
-      await outputClock.whenRead();
-      if (failed) {
+    play: async (watch, pauses) => {
+      const wanted = await prepareOutput(audioOutput, outputClock, watch);
+      if (failed || !wanted) {
         return false;
       }
       if (store.get().frozen) {

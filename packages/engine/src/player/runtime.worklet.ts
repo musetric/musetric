@@ -62,6 +62,7 @@ export const createPlayerRuntime = (
   let sounding = false;
   let lost = false;
   let outputCheck: number | undefined = undefined;
+  let fadingStop: number | undefined = undefined;
 
   const takeOutput = () => {
     if (lost) {
@@ -73,6 +74,9 @@ export const createPlayerRuntime = (
   type ReadEvent = (words: Float64Array, at: number) => number;
   const readers: ReadEvent[] = [];
   readers[PlayerEventKind.Ack] = (words, at) => {
+    if (fadingStop !== undefined && words[at + 1] >= fadingStop) {
+      fadingStop = undefined;
+    }
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- an ack, once per command or change of motion
     port.methods.setPlaying(readAck(words, at));
     return at + ackWordCount;
@@ -215,6 +219,7 @@ export const createPlayerRuntime = (
       apply(commandWords.play(message));
     },
     stop: (message) => {
+      fadingStop = message.command;
       apply(commandWords.stop(message));
     },
     setFrozen: (message) => {
@@ -283,16 +288,22 @@ export const createPlayerRuntime = (
         outputs[channel].fill(0);
       }
       const frameCount = outputs[0].length;
-      const brokeAtMs = options.observeOutputBreak?.(frameCount);
-      if (brokeAtMs !== undefined && sounding) {
+      const stood = options.observeOutputBreak?.(frameCount);
+      const endsFade = stood === 'slept' && fadingStop !== undefined && !lost;
+      if (endsFade) {
+        core.loseOutput();
+      } else if (typeof stood === 'number' && sounding) {
         lost = true;
         core.loseOutput();
         // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the output stood while the song played
-        port.methods.outputBroke({ sinceMs: brokeAtMs });
+        port.methods.outputBroke({ sinceMs: stood });
       }
       const channels = core.input(inputs[0], frameCount);
       const outputFrame = options.getCurrentFrame();
       const rolling = core.begin(outputFrame, frameCount, channels);
+      if (endsFade) {
+        core.takeOutput();
+      }
       post();
       sounding = rolling;
       if (rolling) {

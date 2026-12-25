@@ -1,21 +1,20 @@
 import { Stack, Typography } from '@mui/material';
-import { type api } from '@musetric/api';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Reorder } from 'framer-motion';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../api/index.js';
 import { QueryError } from '../../components/QueryView/QueryError.js';
 import { ProcessingRow } from './ProcessingRow.js';
-import { failed, finished, queued } from './queue.js';
+import { failed, finished, inOrder, queued } from './queue.js';
+import { useQueueOrder } from './useQueueOrder.js';
 
 export const ProcessingQueue: FC = () => {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const projectList = useQuery(endpoints.project.list());
-  const order = useMutation(endpoints.processing.order(queryClient));
+  const { asked, reorder, beginDrag, endDrag } = useQueueOrder();
   const projects = projectList.data ?? [];
-  const waiting = queued(projects);
+  const waiting = inOrder(queued(projects), asked);
 
   if (projectList.isError) {
     return <QueryError error={projectList.error} />;
@@ -38,19 +37,18 @@ export const ProcessingQueue: FC = () => {
         <Reorder.Group
           axis='y'
           as='div'
-          values={waiting}
-          onReorder={(reordered: api.project.Item[]) => {
-            queryClient.setQueryData(endpoints.project.list().queryKey, () =>
-              reordered
-                .map((item, index) => ({ ...item, position: index }))
-                .concat(settled.flatMap((section) => section.items)),
-            );
-            order.mutate({ projectIds: reordered.map((item) => item.id) });
-          }}
+          values={waiting.map((item) => item.id)}
+          onReorder={reorder}
           style={{ display: 'grid', gap: '8px' }}
         >
           {waiting.map((projectItem) => (
-            <Reorder.Item key={projectItem.id} value={projectItem} as='div'>
+            <Reorder.Item
+              key={projectItem.id}
+              value={projectItem.id}
+              as='div'
+              onDragStart={beginDrag}
+              onDragEnd={endDrag}
+            >
               <ProcessingRow projectItem={projectItem} draggable />
             </Reorder.Item>
           ))}

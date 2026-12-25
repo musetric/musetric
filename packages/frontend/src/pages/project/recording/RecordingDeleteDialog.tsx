@@ -6,14 +6,13 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { useMutation } from '@tanstack/react-query';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { DialogWindow } from '../../../components/window/DialogWindow.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
+import { useRemoveRecording } from './recordingChange.js';
 
 export const RecordingDeleteDialog: FC = () => {
   const { t } = useTranslation();
@@ -27,7 +26,7 @@ export const RecordingDeleteDialog: FC = () => {
   const target = useEngineStore((state) =>
     state.recordings.find((recording) => recording.id === deletingRecordingId),
   );
-  const removed = useMutation(endpoints.recording.remove(projectId));
+  const removed = useRemoveRecording(projectId);
 
   const close = () => {
     setDeletingRecordingId(undefined);
@@ -53,7 +52,7 @@ export const RecordingDeleteDialog: FC = () => {
           </Typography>
           {removed.isError && (
             <Alert severity='error'>
-              {t('pages.project.recording.failed')}
+              {t('pages.project.recording.deleteFailed')}
             </Alert>
           )}
         </Stack>

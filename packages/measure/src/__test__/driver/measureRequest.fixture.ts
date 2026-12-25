@@ -31,6 +31,5 @@ export const measureRequest = (): MeasureRequest => ({
   record: false,
   level: 1,
   stallMs: 65,
-  keep: false,
   plug: false,
 });

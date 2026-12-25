@@ -223,9 +223,6 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
               key={recording.id}
               recording={recording}
               layout={layout}
-              otherNames={recordings
-                .filter((other) => other.id !== recording.id)
-                .map((other) => other.name)}
             />
           ))}
           <Box

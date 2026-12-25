@@ -4,10 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { signedDb } from '../audioSettings/signedDb.js';
-import { type CalibrationNumberProps } from '../calibration/CalibrationNumber.js';
+import { type CalibrationSliderProps } from '../calibration/CalibrationSlider.js';
 
 const mostDb = 24;
-const stepDb = 0.5;
 const audibleDb = 0.75;
 const littleDb = 3;
 const muchDb = 8;
@@ -37,8 +36,6 @@ const describeAside = (t: TFunction, voiceLevel: VoiceLevelState): string => {
     : t('pages.project.voiceCalibration.number.muchQuieter');
 };
 
-const roundToStep = (db: number) => Math.round(db / stepDb) * stepDb;
-
 export type VoiceNumber = {
   text: string;
   meaning: string;
@@ -55,28 +52,49 @@ export const useVoiceNumber = (): VoiceNumber => {
   };
 };
 
-export const useVoiceNumberByHand = (
-  heard: boolean,
-): CalibrationNumberProps => {
+export type StandingTexts = Record<'same' | 'under' | 'over', string>;
+
+export const pickStanding = (value: number, texts: StandingTexts): string => {
+  if (value === 0) {
+    return texts.same;
+  }
+  return value < 0 ? texts.under : texts.over;
+};
+
+export type VoiceByHand = {
+  standing: string;
+  number: string;
+  slider: CalibrationSliderProps;
+};
+
+export const useVoiceByHand = (): VoiceByHand => {
   const { t } = useTranslation();
-  const { text, meaning } = useVoiceNumber();
   const asideDb = useEngineStore((state) => state.voiceLevel.asideDb);
+  const value = Math.round(asideDb) || 0;
+  const size = { value: Math.abs(value) };
+  const standing = pickStanding(value, {
+    same: t('pages.project.voiceCalibration.standing.same'),
+    under: t('pages.project.voiceCalibration.standing.under', size),
+    over: t('pages.project.voiceCalibration.standing.over', size),
+  });
   return {
-    text,
-    source: meaning,
-    note: heard
-      ? t('pages.project.voiceCalibration.number.note.heard')
-      : t('pages.project.voiceCalibration.number.note.mark'),
-    label: t('pages.project.voiceCalibration.number.label'),
-    lessLabel: t('pages.project.voiceCalibration.number.less'),
-    moreLabel: t('pages.project.voiceCalibration.number.more'),
-    value: Math.min(mostDb, Math.max(-mostDb, roundToStep(asideDb))),
-    min: -mostDb,
-    max: mostDb,
-    step: stepDb,
-    mark: 0,
-    onChange: (value) => {
-      engine.voiceLevel.setAside(roundToStep(value));
+    standing,
+    number: t('pages.project.voiceCalibration.number.value', {
+      value: value > 0 ? `+${value}` : value,
+    }),
+    slider: {
+      text: standing,
+      label: t('pages.project.voiceCalibration.number.label'),
+      lessLabel: t('pages.project.voiceCalibration.number.less'),
+      moreLabel: t('pages.project.voiceCalibration.number.more'),
+      value: Math.min(mostDb, Math.max(-mostDb, value)),
+      min: -mostDb,
+      max: mostDb,
+      step: 1,
+      mark: 0,
+      fromMark: true,
+      markLabel: t('pages.project.voiceCalibration.number.singer'),
+      onChange: engine.voiceLevel.setAside,
     },
   };
 };

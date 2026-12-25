@@ -79,7 +79,6 @@ export type MeasureRequest = {
   mostDelayMs?: number;
   stallSeconds?: number;
   stallMs: number;
-  keep: boolean;
   plug: boolean;
 };
 

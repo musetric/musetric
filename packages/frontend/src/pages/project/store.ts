@@ -1,3 +1,4 @@
+import { type api } from '@musetric/api';
 import {
   type CalibrationErrorCode,
   type EngineRange,
@@ -25,8 +26,8 @@ export type MovedTake = {
 };
 
 export type RecordingFailure = {
-  change: 'create' | 'activate';
-  isMade: (activeId: number) => boolean;
+  change: 'create' | 'activate' | 'rename' | 'remove';
+  isMade: (recordings: api.recording.Item[]) => boolean;
 };
 
 export type CorrectedTake = {

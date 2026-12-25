@@ -1,202 +1,86 @@
 import MicIcon from '@mui/icons-material/Mic';
-import { Box, Button, Stack, useMediaQuery } from '@mui/material';
 import { type api } from '@musetric/api';
-import { resolveAudioInputDevice } from '@musetric/audio/recording';
+import { isTryWriting } from '@musetric/engine';
 import { type FC, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
-import { engine } from '../../../engine/engine.js';
-import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { CalibrationDetails } from '../calibration/CalibrationDetails.js';
-import { type CalibrationAction } from '../calibration/CalibrationFrame.js';
-import { EarlierCalibrationFrame } from '../calibration/EarlierCalibrationFrame.js';
-import { SubtitleList } from '../subtitle/SubtitleList.js';
-import { noTopLine } from '../subtitle/topLine.js';
-import { CalibrationPicture } from './CalibrationPicture.js';
-import { createCalibrationWords } from './calibrationPieces.js';
-import { PieceListening } from './PieceListening.js';
-import { SongLine } from './SongLine.js';
-import { useVoiceCalibrationMessage } from './useVoiceCalibrationMessage.js';
-import { keepVoiceNumber, useVoiceNumberByHand } from './useVoiceNumber.js';
+import { useEngineClock } from '../../../engine/enginePosition.js';
+import { CalibrationFrame } from '../calibration/CalibrationFrame.js';
+import { getPieceLines, getSongLines } from './pieceLines.js';
+import { useMicrophoneName } from './useMicrophoneName.js';
+import { useVoiceActions } from './useVoiceActions.js';
+import { useVoiceMessage } from './useVoiceMessage.js';
 import {
-  isSinging,
   type VoiceCalibration,
-  type VoiceCalibrationStep,
+  type VoiceCalibrationState,
 } from './voiceCalibration.js';
+import { VoiceMiddle } from './VoiceMiddle.js';
+import { getVoiceScene } from './voiceScene.js';
 
-type StepActions = {
-  primary: CalibrationAction;
-  secondary: CalibrationAction;
-};
-
-const useStepActions = (
-  calibration: VoiceCalibration,
-  step: VoiceCalibrationStep,
-  numberShown: boolean,
-  finish: Required<CalibrationAction>,
-): StepActions => {
-  const { t } = useTranslation();
-  const sing = () => {
-    void calibration.sing();
-  };
-  const byHand = {
-    label: t('pages.project.calibration.byHand.open'),
-    onClick: calibration.toggleByHand,
-  };
-  const tryAgain: StepActions = {
-    primary: {
-      label: t('pages.project.calibration.tryAgain'),
-      onClick: sing,
-    },
-    secondary: byHand,
-  };
-  const singing: StepActions = {
-    primary: { label: t('pages.project.calibration.listening.button') },
-    secondary: {
-      label: t('pages.project.voiceCalibration.stop'),
-      onClick: calibration.stop,
-    },
-  };
-  const actions: Record<VoiceCalibrationStep, StepActions> = {
-    ask: {
-      primary: {
-        label: t('pages.project.voiceCalibration.sing.button'),
-        onClick: sing,
-      },
-      secondary: byHand,
-    },
-    singing,
-    measuring: singing,
-    done: {
-      primary: finish,
-      secondary: {
-        label: t('pages.project.voiceCalibration.again'),
-        onClick: calibration.again,
-      },
-    },
-    short: tryAgain,
-    silent: tryAgain,
-  };
-  return numberShown
-    ? {
-        primary: {
-          label: finish.label,
-          onClick: () => {
-            keepVoiceNumber();
-            finish.onClick();
-          },
-        },
-        secondary: {
-          label: t('pages.project.voiceCalibration.byHand.sing'),
-          onClick: calibration.toggleByHand,
-        },
-      }
-    : actions[step];
-};
-
-export type VoiceCalibrationContentProps = {
+type VoicePieceProps = {
   finishLabel: string;
   calibration: VoiceCalibration;
+  state: VoiceCalibrationState & Required<Pick<VoiceCalibrationState, 'piece'>>;
   subtitle: api.subtitle.Segment[];
   lead: api.leadLoudness.get.Response;
   songGainDb: number;
+  fromSettings: boolean;
   onFinish: () => void;
 };
 
-export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
-  props,
-) => {
-  const { finishLabel, calibration, subtitle, lead, songGainDb } = props;
-  const { onFinish } = props;
-  const { t } = useTranslation();
-  const state = useStore(calibration.store);
-  const { step, listening, byHand } = state;
-  const numberShown = byHand && (step === 'ask' || step === 'done');
-  const upright = useMediaQuery((theme) => theme.breakpoints.down('sm'));
-  const message = useVoiceCalibrationMessage(state);
-  const actions = useStepActions(calibration, step, numberShown, {
+const VoicePiece: FC<VoicePieceProps> = (props) => {
+  const { finishLabel, calibration, state, subtitle, lead } = props;
+  const { songGainDb, fromSettings, onFinish } = props;
+  const writing = useEngineClock((clock, song) => isTryWriting(song, clock));
+  const scene = getVoiceScene(state, writing);
+  const piece = state.picked ?? state.piece;
+  const lines = useMemo(() => getSongLines(subtitle), [subtitle]);
+  const sungLines = useMemo(() => getPieceLines(lines, piece), [lines, piece]);
+  const microphone = useMicrophoneName();
+  const message = useVoiceMessage({
+    scene,
+    piece,
+    lineCount: sungLines.length,
+    heard: state.heard,
+    microphone: microphone.split(' (')[0],
+    fromSettings,
+  });
+  const { secondary, primary } = useVoiceActions(calibration, scene, {
     label: finishLabel,
     onClick: () => {
       calibration.keep();
       onFinish();
     },
   });
-  const set = useEngineStore((engineState) => engineState.voiceLevel.set);
-  const input = useEngineStore((engineState) =>
-    resolveAudioInputDevice(engineState.audioDevices, {
-      explicitDeviceId: engineState.microphoneDeviceId,
-    }),
-  );
-  const number = useVoiceNumberByHand(step === 'done');
-  const words = useMemo(
-    () => createCalibrationWords(calibration, subtitle),
-    [calibration, subtitle],
-  );
 
   return (
-    <EarlierCalibrationFrame
-      layout='song'
-      device={{
-        icon: <MicIcon fontSize='small' />,
-        name:
-          input?.label || t('pages.project.voiceCalibration.thisMicrophone'),
-        state:
-          set || numberShown
-            ? number.text
-            : t('pages.project.audioSettings.voiceLevel.unset'),
-        set,
-      }}
-      details={
-        <CalibrationDetails
-          open={numberShown}
-          disabled={isSinging(step)}
-          onToggle={calibration.toggleByHand}
+    <CalibrationFrame
+      device={{ icon: <MicIcon fontSize='small' />, name: microphone }}
+      middle={
+        <VoiceMiddle
+          calibration={calibration}
+          state={state}
+          scene={scene}
+          piece={piece}
+          lines={lines}
+          sungLines={sungLines}
+          lead={lead}
+          songGainDb={songGainDb}
         />
       }
-      figure={
-        <Stack sx={{ width: '100%', height: '100%', minHeight: 0 }}>
-          <SongLine
-            onGoTo={(share) => {
-              const { duration } = engine.store.get();
-              calibration.goTo(share * duration);
-            }}
-          />
-          <CalibrationPicture
-            calibration={calibration}
-            state={state}
-            lead={lead}
-            songGainDb={songGainDb}
-          />
-          <Box sx={{ flex: 1, minHeight: 0, pt: 1 }}>
-            <SubtitleList
-              key={upright ? 'upright' : 'wide'}
-              subtitle={subtitle}
-              pieces={words}
-              topLine={noTopLine}
-            />
-          </Box>
-        </Stack>
-      }
-      row={
-        step === 'done' ? (
-          <PieceListening listening={listening} onListen={calibration.listen} />
-        ) : (
-          numberShown && (
-            <Button
-              startIcon={<MicIcon />}
-              onClick={() => {
-                void calibration.sing();
-              }}
-            >
-              {t('pages.project.voiceCalibration.byHand.check')}
-            </Button>
-          )
-        )
-      }
       message={message}
-      number={numberShown ? number : undefined}
-      primary={actions.primary}
-      secondary={actions.secondary}
+      secondary={secondary}
+      primary={primary}
     />
   );
+};
+
+export type VoiceCalibrationContentProps = Omit<VoicePieceProps, 'state'>;
+
+export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
+  props,
+) => {
+  const { calibration } = props;
+  const state = useStore(calibration.store);
+  const { piece } = state;
+  return piece && <VoicePiece {...props} state={{ ...state, piece }} />;
 };
