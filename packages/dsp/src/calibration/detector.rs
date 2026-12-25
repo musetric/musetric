@@ -371,7 +371,7 @@ impl Detector {
         let Some(peak) = click.heard_peak(filled) else {
             return;
         };
-        if verdict(&peak) == Verdict::Missed {
+        if verdict(&peak) != Verdict::Clear {
             return;
         }
         click.heard = true;
