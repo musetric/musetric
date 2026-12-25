@@ -15,7 +15,7 @@ export const VoicePlaces: FC<VoicePlacesProps> = (props) => {
         sx={{
           flex: 'none',
           height: { xs: 128, sm: 170 },
-          [lowFrame]: { height: 'clamp(96px, 100dvh - 224px, 116px)' },
+          [lowFrame]: { height: 'clamp(80px, 100dvh - 228px, 116px)' },
         }}
       >
         {picture}

@@ -85,6 +85,10 @@ export const CalibrationSlider: FC<CalibrationSliderProps> = (props) => {
             bgcolor: 'text.primary',
             opacity: 1,
           },
+          '& .MuiSlider-markLabel': {
+            top: 'calc(50% + 11px)',
+            lineHeight: 1.2,
+          },
         }}
       />
       <StepButton
