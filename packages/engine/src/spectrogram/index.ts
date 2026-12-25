@@ -144,6 +144,13 @@ export const createEngineSpectrogram = (
   );
 
   store.subscribe(
+    (state) => state.range,
+    (range = defaultSpectrogramConfig.litSpan) => {
+      port.methods.updateConfig({ patch: { litSpan: range } });
+    },
+  );
+
+  store.subscribe(
     (state) => state.frameCount,
     (frameCount) => {
       port.methods.setFrameCount({ frameCount: frameCount ?? 0 });
@@ -236,6 +243,7 @@ export const createEngineSpectrogram = (
           viewSize,
           colors: engineState.colors,
           sampleRate,
+          litSpan: engineState.range ?? defaultSpectrogramConfig.litSpan,
           ...buildStateView(engineState),
         },
         axis: pitchAxis.readAxis(),

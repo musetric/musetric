@@ -10,7 +10,6 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
@@ -25,11 +24,7 @@ import { keepSystemGesturesOut } from '../systemGestures.js';
 import { alignPixel } from '../visualization/visualizationRender.js';
 import { drawLane, type Lane } from './drawLane.js';
 import { LoopEdges } from './LoopEdges.js';
-import { loopView } from './loopView.js';
-import {
-  createZoomedLoopPiece,
-  type ZoomedLoopPiece,
-} from './zoomedLoopPiece.js';
+import { type LoopOverview } from './loopOverview.js';
 
 const toSeconds = (span: PieceSpan): PieceSpan => ({
   from: span.from / engine.opened.sampleRate,
@@ -67,7 +62,7 @@ type LaneParts = {
 
 const subscribeLane = (
   parts: LaneParts,
-  piece: ZoomedLoopPiece,
+  overview: LoopOverview,
   content: Pick<Lane, 'subtitle' | 'peaks'>,
 ): (() => void) => {
   const { root, canvas, inside, played, cursor } = parts;
@@ -75,15 +70,15 @@ const subscribeLane = (
   played.style.willChange = 'transform';
 
   const renderCursor = () => {
-    const span = piece.getPiece();
-    const view = piece.getView();
+    const span = overview.getPiece();
+    const view = overview.getView();
     if (!span) {
       return;
     }
     const width = root.clientWidth;
     const getX = (position: number) =>
       ((position - view.from) / (view.to - view.from)) * width;
-    const position = loopView.getCursorFrame(engine.position.read());
+    const position = engine.position.read();
     const heard = position >= span.from && position <= span.to;
     const from = getX(span.from);
     const to = getX(span.to);
@@ -98,12 +93,12 @@ const subscribeLane = (
     cursor.style.visibility = visibility;
   };
   const render = () => {
-    const span = piece.getPiece();
+    const span = overview.getPiece();
     if (span) {
       paintLane(canvas, {
         ...content,
         duration: engine.store.get().duration,
-        view: toSeconds(piece.getView()),
+        view: toSeconds(overview.getView()),
         piece: toSeconds(span),
       });
     }
@@ -112,7 +107,7 @@ const subscribeLane = (
 
   render();
   const unsubscribes = [
-    piece.subscribe(render),
+    overview.subscribe(render),
     subscribeResizeObserver(root, render),
     engine.position.subscribe(renderCursor),
   ];
@@ -164,39 +159,34 @@ const LaneTint: FC<LaneTintProps> = (props) => {
   );
 };
 
-export const LoopLane: FC = () => {
+export type LoopLaneProps = {
+  ref: RefObject<HTMLDivElement | null>;
+  overview: LoopOverview | undefined;
+};
+
+export const LoopLane: FC<LoopLaneProps> = (props) => {
+  const { ref: rootRef, overview } = props;
   const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
   const subtitle = useQuery(endpoints.subtitle.get(projectId)).data;
   const peaks = useQuery(endpoints.audio.masterWave(projectId, 'lead')).data;
   const singing = useEngineClock((clock, state) => isTryWriting(state, clock));
   const ends = useLoopEnds();
-  const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const insideRef = useRef<HTMLDivElement>(null);
   const playedRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
-  const [piece, setPiece] = useState<ZoomedLoopPiece>();
   useSeekDrag({
     elementRef: rootRef,
     origin: 'playerProgress',
-    disabled: !piece,
-    model: piece,
+    disabled: !overview,
+    model: overview,
   });
 
   useEffect(() => {
     const root = rootRef.current;
-    if (!root) {
-      return undefined;
-    }
-    const opened = createZoomedLoopPiece(root, true);
-    setPiece(opened);
-    const letGesturesIn = keepSystemGesturesOut(root);
-    return () => {
-      opened.dispose();
-      letGesturesIn();
-    };
-  }, []);
+    return root ? keepSystemGesturesOut(root) : undefined;
+  }, [rootRef]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -204,14 +194,14 @@ export const LoopLane: FC = () => {
     const inside = insideRef.current;
     const played = playedRef.current;
     const cursor = cursorRef.current;
-    if (!piece || !root || !canvas || !inside || !played || !cursor) {
+    if (!overview || !root || !canvas || !inside || !played || !cursor) {
       return undefined;
     }
-    return subscribeLane({ root, canvas, inside, played, cursor }, piece, {
+    return subscribeLane({ root, canvas, inside, played, cursor }, overview, {
       subtitle: subtitle ?? [],
       peaks,
     });
-  }, [piece, subtitle, peaks]);
+  }, [rootRef, overview, subtitle, peaks]);
 
   const tone = singing ? 'error' : 'primary';
 
@@ -256,9 +246,9 @@ export const LoopLane: FC = () => {
           pointerEvents: 'none',
         }}
       />
-      {piece && (
+      {overview && (
         <LoopEdges
-          model={piece}
+          model={overview}
           size='lane'
           ends={ends}
           onPressInside={seekInside}

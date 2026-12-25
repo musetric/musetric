@@ -11,9 +11,8 @@ import { formatDuration } from '../../../common/formatDuration.js';
 import { engine } from '../../../engine/engine.js';
 import { subscribeEnginePosition } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { LoopBar } from '../loop/LoopBar.js';
 import { LoopClosing, useClosedLoop } from '../loop/LoopClosing.js';
-import { LoopLane } from '../loop/LoopLane.js';
-import { LoopSongLine } from '../loop/LoopSongLine.js';
 import { LoopTries } from '../loop/LoopTries.js';
 import { useSingleRow } from './singleRow.js';
 import { useSeekDrag } from './useSeekDrag.js';
@@ -160,12 +159,7 @@ export const PlayerProgress: FC = () => {
 
   return looping ? (
     <Stack direction='row' sx={{ height: rowHeight, gap: 2 }}>
-      {(!fixed || singleRow) && (
-        <Box ref={keepNearbyTouches} sx={{ flex: '1 1 0', minWidth: 0 }}>
-          <LoopSongLine />
-          <LoopLane />
-        </Box>
-      )}
+      {(!fixed || singleRow) && <LoopBar />}
       {fixed && <LoopTries />}
     </Stack>
   ) : (

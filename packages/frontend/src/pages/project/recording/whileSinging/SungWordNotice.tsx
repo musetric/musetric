@@ -27,9 +27,9 @@ export const SungWordNotice: FC<SungWordNoticeProps> = (props) => {
     <Alert
       severity={word.kind === 'broken' ? 'error' : 'warning'}
       sx={{
-        px: 2.5,
-        '& .MuiAlert-icon': { mr: 2 },
-        '& .MuiAlert-action': { pl: 1, mr: 0 },
+        px: 1.5,
+        '& .MuiAlert-icon': { mr: 1.5 },
+        '& .MuiAlert-action': { pl: 0.5, mr: 0 },
       }}
       action={
         <>
@@ -37,7 +37,7 @@ export const SungWordNotice: FC<SungWordNoticeProps> = (props) => {
             <Button
               color='inherit'
               size='small'
-              sx={{ whiteSpace: 'nowrap' }}
+              sx={{ px: 0.5, whiteSpace: 'nowrap' }}
               onClick={onCalibrate}
             >
               {t('pages.project.take.singing.calibrate')}

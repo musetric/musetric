@@ -1,6 +1,8 @@
-import { Box } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 import { subscribeResizeObserver } from '@musetric/utils/dom';
 import { type FC, useEffect, useRef } from 'react';
+import { alignPixel } from '../visualization/visualizationRender.js';
+import { PieceArrow, pieceArrowWidth } from './PieceArrow.js';
 import { PieceDark } from './PieceDark.js';
 import { type PieceColor, PieceHandle } from './PieceHandle.js';
 import {
@@ -10,8 +12,14 @@ import {
   type PieceStep,
 } from './pieceModel.js';
 
-const minArrowRoom = 30;
-const minEndRoom = 84;
+const minEndRoom = 32;
+
+const pieceEdges = ['from', 'to'] as const satisfies PieceEdge[];
+
+export type PieceArrowsPlace = {
+  left: number;
+  lift: number;
+};
 
 export type PieceEdgesProps = {
   model: PieceModel;
@@ -19,15 +27,15 @@ export type PieceEdgesProps = {
   movable: boolean;
   color?: PieceColor;
   size?: PieceSize;
-  arrowLift?: number;
-  arrowsHidden?: boolean;
+  arrows?: PieceArrowsPlace;
+  darkDrawn?: boolean;
   ends?: Record<PieceEdge, string>;
   onPressInside?: (position: number) => void;
 };
 
 export const PieceEdges: FC<PieceEdgesProps> = (props) => {
   const { model, steps, movable, color = 'primary.main' } = props;
-  const { size = 'full', arrowLift, arrowsHidden } = props;
+  const { size = 'full', arrows, darkDrawn = false } = props;
   const { ends, onPressInside } = props;
   const areaRef = useRef<HTMLDivElement>(null);
   const beforeRef = useRef<HTMLDivElement>(null);
@@ -46,27 +54,25 @@ export const PieceEdges: FC<PieceEdgesProps> = (props) => {
     }
     let { width } = area.getBoundingClientRect();
 
-    const getX = (position: number) => {
-      const view = model.getView();
-      return ((position - view.from) / (view.to - view.from)) * width;
-    };
-    const placeDark = (dark: HTMLElement, room: number) => {
-      const shown = Math.min(width, Math.max(0, room));
-      dark.style.width = `${shown}px`;
-      dark.toggleAttribute('data-narrow', shown < minArrowRoom);
-      dark.toggleAttribute('data-tight', shown < minEndRoom);
-    };
     const render = () => {
       const piece = model.getPiece();
       if (!piece) {
         return;
       }
+      const view = model.getView();
+      const getX = (position: number) => {
+        const ratio = (position - view.from) / (view.to - view.from);
+        const x = Math.min(2, Math.max(-1, ratio)) * width;
+        return alignPixel(x, window.devicePixelRatio);
+      };
       const fromX = getX(piece.from);
       const toX = getX(piece.to);
-      placeDark(before, fromX);
-      placeDark(after, width - toX);
+      before.style.transform = `translateX(${Math.min(0, fromX - width)}px)`;
+      after.style.transform = `translateX(${Math.max(0, toX)}px)`;
       from.style.transform = `translateX(${fromX}px)`;
       to.style.transform = `translateX(${toX}px)`;
+      area.toggleAttribute('data-tight-from', fromX < minEndRoom);
+      area.toggleAttribute('data-tight-to', width - toX < minEndRoom);
     };
 
     render();
@@ -81,7 +87,6 @@ export const PieceEdges: FC<PieceEdgesProps> = (props) => {
     };
   }, [model]);
 
-  const darkProps = { size, arrowLift, arrowsHidden };
   const handleProps = { areaRef, model, movable, color, size, onPressInside };
 
   return (
@@ -89,28 +94,37 @@ export const PieceEdges: FC<PieceEdgesProps> = (props) => {
       ref={areaRef}
       sx={{
         position: 'absolute',
-        top: 0,
-        right: 0,
-        bottom: 0,
-        left: 0,
+        inset: 0,
         overflow: 'hidden',
         pointerEvents: 'none',
+        '&[data-tight-from] > [data-end="from"]': { visibility: 'hidden' },
+        '&[data-tight-to] > [data-end="to"]': { visibility: 'hidden' },
       }}
     >
-      <PieceDark
-        ref={beforeRef}
-        edge='from'
-        step={steps.from}
-        end={ends?.from}
-        {...darkProps}
-      />
-      <PieceDark
-        ref={afterRef}
-        edge='to'
-        step={steps.to}
-        end={ends?.to}
-        {...darkProps}
-      />
+      <PieceDark ref={beforeRef} drawn={darkDrawn} onStep={steps.from.onStep} />
+      <PieceDark ref={afterRef} drawn={darkDrawn} onStep={steps.to.onStep} />
+      {ends &&
+        pieceEdges.map((edge) => (
+          <Typography
+            key={edge}
+            component='span'
+            data-end={edge}
+            sx={{
+              position: 'absolute',
+              top: '50%',
+              [edge === 'from' ? 'left' : 'right']: 4,
+              transform: 'translateY(-50%)',
+              fontSize: 11.5,
+              fontWeight: 500,
+              lineHeight: 1,
+              color: 'rgba(255, 255, 255, 0.85)',
+              fontVariantNumeric: 'tabular-nums',
+              pointerEvents: 'none',
+            }}
+          >
+            {ends[edge]}
+          </Typography>
+        ))}
       <PieceHandle
         ref={fromRef}
         edge='from'
@@ -123,6 +137,20 @@ export const PieceEdges: FC<PieceEdgesProps> = (props) => {
         onPressBeside={steps.to.onStep}
         {...handleProps}
       />
+      {arrows &&
+        pieceEdges.map((edge) => (
+          <PieceArrow
+            key={edge}
+            edge={edge}
+            step={steps[edge]}
+            sx={{
+              position: 'absolute',
+              top: `calc(50% - ${arrows.lift + pieceArrowWidth / 2}px)`,
+              ...(edge === 'from' ? { left: arrows.left } : { right: 0 }),
+              zIndex: 1,
+            }}
+          />
+        ))}
     </Box>
   );
 };

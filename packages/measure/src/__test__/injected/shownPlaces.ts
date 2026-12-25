@@ -1,6 +1,7 @@
 import { type Engine } from '@musetric/engine';
 import { type GestureFrame } from '../gestureRun.js';
 import {
+  findLoopLane,
   findProgressInput,
   findTracks,
   readProgressRatio,
@@ -34,7 +35,7 @@ const readLoopRatio = (
 };
 
 const readLane = (engine: Engine): number | undefined => {
-  const lane = document.querySelector('[role="group"]:has([data-piece-edge])');
+  const lane = findLoopLane();
   const cursor = [...(lane?.children ?? [])].find(
     (part) => part instanceof HTMLElement && part.style.visibility !== '',
   );
@@ -45,12 +46,15 @@ const readLane = (engine: Engine): number | undefined => {
     : undefined;
 };
 
+const loopSettleMs = 500;
+
 type ShownPlaces = Pick<GestureFrame, 'bar' | 'tracks'>;
 
 export const watchShownPlaces = (engine: Engine) => {
   const tracks = findTracks();
   const tracksWidth = tracks?.getBoundingClientRect().width;
   let { range, viewWindow } = engine.store.get();
+  let changedAt = -Infinity;
 
   const readSong = (): ShownPlaces => {
     const input = findProgressInput();
@@ -64,12 +68,15 @@ export const watchShownPlaces = (engine: Engine) => {
     tracksWidth,
     read: (): ShownPlaces => {
       const state = engine.store.get();
-      const stands = state.range === range && state.viewWindow === viewWindow;
+      const now = performance.now();
+      if (state.range !== range || state.viewWindow !== viewWindow) {
+        changedAt = now;
+      }
       ({ range, viewWindow } = state);
       if (!range) {
         return readSong();
       }
-      if (!stands) {
+      if (now - changedAt < loopSettleMs) {
         return {};
       }
       return {

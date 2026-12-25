@@ -28,7 +28,7 @@ vi.mock('../../../../engine/engine.js', () => ({
     voiceOctave: { open: () => vi.fn() },
   },
 }));
-vi.mock('../loopView.js', () => ({ loopView: { follow: vi.fn() } }));
+vi.mock('../loopView.js', () => ({ loopView: { comeHome: vi.fn() } }));
 
 const standing = {
   frameCount: 40_000,

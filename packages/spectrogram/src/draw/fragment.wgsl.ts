@@ -255,6 +255,12 @@ fn bandCornerCoverage(point: vec2f, top: f32, bottom: f32, width: f32) -> f32 {
   return 1.0;
 }
 
+fn litShare(x: f32) -> f32 {
+  let shown = clamp(x - drawParams.litColumns.x + 0.5, 0.0, 1.0) *
+    clamp(drawParams.litColumns.y - x + 0.5, 0.0, 1.0);
+  return mix(0.45, 1.0, shown);
+}
+
 fn stripeCoverage(distance: f32, halfWidth: f32) -> f32 {
   return 1.0 - smoothstep(halfWidth - 0.5, halfWidth + 0.5, distance);
 }
@@ -481,6 +487,7 @@ fn main(@location(0) uv: vec2f, @builtin(position) position: vec4f) -> @location
   color = mix(color, referenceLineColor, referenceMask);
   color = mix(color, drawParams.background.xyz, targetOutlineMask);
   color = color * (1.0 - targetWeights.x - targetWeights.y) + targetColor;
+  color *= litShare(position.x);
 
   let coverage = bandCornerCoverage(
     position.xy,
