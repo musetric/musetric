@@ -7,10 +7,12 @@ use std::{
 use musetric_db::{Analysis, PendingJob, blob_path};
 use musetric_dsp::mono::Downmix;
 use musetric_gpu::{
-    Download, ExecutorFailure, ExecutorPass, ExecutorPhase, ExecutorProgress, ExecutorSession,
-    ExecutorSessionOptions, ModelFile, PhaseSink, UnitSession, ensure_model_file,
+    Download, DownloadStatus, ExecutorFailure, ExecutorPass, ExecutorPhase, ExecutorProgress,
+    ExecutorSession, ExecutorSessionOptions, ModelFile, PhaseSink, UnitSession, ensure_model_file,
 };
-use musetric_jobs::{ByteProgress, StepAnswer, StepPass, StepPhase, StepReport, StepWaiting};
+use musetric_jobs::{
+    ByteProgress, StepAnswer, StepPass, StepPhase, StepReport, StepWait, StepWaiting,
+};
 use musetric_media::{
     MonoRequest, PcmRequest, decode_mono_pcm, read_flac_sample_rate, read_frame_count,
 };
@@ -373,15 +375,23 @@ pub(crate) async fn ensure_files(
     files: &[ModelFile],
 ) -> Result<Vec<(String, PathBuf)>, Failure> {
     let announce = |download: &Download| {
-        report(StepPhase::Preparing {
-            download: Some(describe(download)),
+        let shown = Some(describe(download));
+        report(if download.status == DownloadStatus::Waiting {
+            StepPhase::Waiting(StepWait {
+                reason: StepWaiting::Offline,
+                attempt: 0,
+                limit: None,
+                download: shown,
+            })
+        } else {
+            StepPhase::Preparing { download: shown }
         });
     };
     let mut cached = Vec::new();
     for model in files {
         cached.push((
             model.file.clone(),
-            ensure_model_file(&context.client, model, &announce).await?,
+            ensure_model_file(&context.downloads, model, &announce).await?,
         ));
     }
     Ok(cached)
@@ -392,9 +402,7 @@ pub(crate) fn describe(download: &Download) -> Value {
     message.insert("label".to_owned(), json!(download.label));
     message.insert("file".to_owned(), json!(download.file));
     message.insert("downloaded".to_owned(), json!(download.downloaded));
-    if let Some(total) = download.total {
-        message.insert("total".to_owned(), json!(total));
-    }
+    message.insert("total".to_owned(), json!(download.total));
     message.insert("status".to_owned(), json!(download.status.name()));
     Value::Object(message)
 }

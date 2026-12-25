@@ -108,12 +108,7 @@ async fn retry(state: &RouteState, project_id: i64, step: ProcessingStep) -> Res
         .iter()
         .find(|recorded| recorded.step == step)
         .map(|recorded| recorded.status);
-    let retried = match current {
-        Some(StepStatus::Failed) => true,
-        Some(StepStatus::Pending) => state.executor.device_rests(),
-        _ => false,
-    };
-    if !retried {
+    if matches!(current, None | Some(StepStatus::Done)) {
         return Err(Failure::NotFound(format!(
             "Processing step {} is not failed",
             step.name()

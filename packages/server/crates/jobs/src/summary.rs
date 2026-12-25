@@ -44,6 +44,7 @@ pub enum StepPhase {
         unit_count: u32,
     },
     Saving,
+    Waiting(StepWait),
 }
 
 impl StepPhase {
@@ -56,6 +57,7 @@ impl StepPhase {
             Self::Building => "building",
             Self::Running { .. } => "running",
             Self::Saving => "saving",
+            Self::Waiting(_) => "waiting",
         }
     }
 }
@@ -66,6 +68,7 @@ pub enum StepWaiting {
     Lost,
     DeviceLost,
     DeviceRests,
+    Offline,
 }
 
 impl StepWaiting {
@@ -75,15 +78,17 @@ impl StepWaiting {
             Self::Absent => "absent",
             Self::Lost => "lost",
             Self::DeviceLost | Self::DeviceRests => "resting",
+            Self::Offline => "offline",
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct StepWait {
     pub reason: StepWaiting,
     pub attempt: u32,
     pub limit: Option<u32>,
+    pub download: Option<Value>,
 }
 
 #[derive(Clone, Debug)]
@@ -137,16 +142,26 @@ fn build_step(
     parked: Option<&ParkedStep>,
 ) -> StepView {
     let found = states.iter().find(|state| state.step == step);
+    let error = found.and_then(|state| state.error.clone());
+    let phase = active
+        .filter(|running| running.step == step)
+        .map(|running| running.phase.clone());
+    if let Some(StepPhase::Waiting(wait)) = phase {
+        return StepView {
+            status: StepStatus::Pending,
+            phase: None,
+            error,
+            wait: Some(wait),
+        };
+    }
     let current = found.map_or(StepStatus::Pending, |state| state.status);
     StepView {
         status: current,
-        phase: active
-            .filter(|running| running.step == step)
-            .map(|running| running.phase.clone()),
-        error: found.and_then(|state| state.error.clone()),
+        phase,
+        error,
         wait: parked
             .filter(|waiting| waiting.step == step && current == StepStatus::Pending)
-            .map(|waiting| waiting.wait),
+            .map(|waiting| waiting.wait.clone()),
     }
 }
 
