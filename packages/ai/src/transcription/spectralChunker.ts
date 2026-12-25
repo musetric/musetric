@@ -4,14 +4,15 @@ const hop = 256;
 const win = 1024;
 const bandHz: [number, number] = [100, 8000];
 
-const flatnessBreath = 0.12;
 const flatnessTonal = 0.08;
 const silenceEnergyRatio = 0.15;
-const minPauseSeconds = 0.1;
+const quietEnergyRatio = 0.3;
+const minPauseSeconds = 0.2;
+const lullHalfFrames = 7;
+const shortestChunkSeconds = 6;
 const minVoiceSeconds = 0.4;
 const regionBreakSeconds = 1.2;
 const defaultMaxMinRatio = 0.5;
-const silenceMajority = 0.5;
 
 const reverseBits = (value: number, bits: number): number => {
   let result = 0;
@@ -168,100 +169,94 @@ const argMinIndex = (
   return best;
 };
 
-const argMaxIndex = (
-  values: Float32Array,
+const lullLevel = (energy: Float32Array, frame: number): number => {
+  const around = energy.subarray(
+    Math.max(0, frame - lullHalfFrames),
+    frame + lullHalfFrames + 1,
+  );
+  let sum = 0;
+  for (const value of around) {
+    sum += value * value;
+  }
+  return sum / around.length;
+};
+
+const quietestLull = (
+  energy: Float32Array,
   from: number,
   to: number,
 ): number => {
   let best = from;
-  for (let i = from + 1; i < to; i++) {
-    if (values[i] > values[best]) {
-      best = i;
+  let bestLevel = Infinity;
+  for (let frame = from; frame < Math.min(to, energy.length); frame++) {
+    const level = lullLevel(energy, frame);
+    if (level < bestLevel) {
+      best = frame;
+      bestLevel = level;
     }
   }
   return best;
 };
 
-type Frames = {
-  energy: Float32Array;
-  flatness: Float32Array;
-  silence: Uint8Array;
-};
-
 type Pause = {
   center: number;
-  score: number;
+  duration: number;
   isRegionBreak: boolean;
 };
 
-const pauseForRun = (
-  frames: Frames,
-  from: number,
-  to: number,
-): Pause | undefined => {
-  const duration = frameToSeconds(to - from);
-  if (duration < minPauseSeconds) {
-    return undefined;
-  }
-  const { energy, flatness, silence } = frames;
-  let silenceCount = 0;
-  let flatnessSum = 0;
-  for (let i = from; i < to; i++) {
-    silenceCount += silence[i];
-    flatnessSum += flatness[i];
-  }
-  const silenceFraction = silenceCount / (to - from);
-  const flatnessMean = flatnessSum / (to - from);
-  const silent = silenceFraction > silenceMajority;
-  const center = silent
-    ? argMinIndex(energy, from, to)
-    : argMaxIndex(flatness, from, to);
-  const isRegionBreak = silent && duration >= regionBreakSeconds;
-  return {
-    center: frameToSeconds(center),
-    score: flatnessMean * Math.min(duration, 0.5) + silenceFraction,
-    isRegionBreak,
-  };
-};
-
-const findPauses = (
-  energy: Float32Array,
-  flatness: Float32Array,
-  energyMedian: number,
-): Pause[] => {
-  const total = flatness.length;
-  const silence = new Uint8Array(total);
-  const cuttable = new Uint8Array(total);
-  for (let i = 0; i < total; i++) {
-    silence[i] = energy[i] < silenceEnergyRatio * energyMedian ? 1 : 0;
-    cuttable[i] = flatness[i] >= flatnessBreath || silence[i] ? 1 : 0;
-  }
-  const frames: Frames = { energy, flatness, silence };
+const findPauses = (energy: Float32Array, energyMedian: number): Pause[] => {
+  const quiet = quietEnergyRatio * energyMedian;
+  const silent = silenceEnergyRatio * energyMedian;
   const pauses: Pause[] = [];
   let index = 0;
-  while (index < total) {
-    if (!cuttable[index]) {
+  while (index < energy.length) {
+    if (energy[index] >= quiet) {
       index += 1;
       continue;
     }
     let end = index;
-    while (end < total && cuttable[end]) {
+    let silentRun = 0;
+    let longestSilence = 0;
+    while (end < energy.length && energy[end] < quiet) {
+      silentRun = energy[end] < silent ? silentRun + 1 : 0;
+      longestSilence = Math.max(longestSilence, silentRun);
       end += 1;
     }
-    const pause = pauseForRun(frames, index, end);
-    if (pause) {
-      pauses.push(pause);
+    const duration = frameToSeconds(end - index);
+    if (duration >= minPauseSeconds) {
+      pauses.push({
+        center: frameToSeconds(argMinIndex(energy, index, end)),
+        duration,
+        isRegionBreak: frameToSeconds(longestSilence) >= regionBreakSeconds,
+      });
     }
     index = end;
   }
   return pauses;
 };
 
+const longestPause = (
+  pauses: Pause[],
+  from: number,
+  to: number,
+): Pause | undefined => {
+  let longest: Pause | undefined = undefined;
+  for (const pause of pauses) {
+    if (from > pause.center || pause.center > to) {
+      continue;
+    }
+    if (!longest || pause.duration > longest.duration) {
+      longest = pause;
+    }
+  }
+  return longest;
+};
+
 type CutWindow = { start: number; low: number; high: number };
 
 const chooseCut = (
   pauses: Pause[],
-  flatness: Float32Array,
+  energy: Float32Array,
   window: CutWindow,
 ): number => {
   const { start, low, high } = window;
@@ -274,17 +269,17 @@ const chooseCut = (
       regionBreaks[0],
     ).center;
   }
-  const inWindow = pauses.filter((p) => low <= p.center && p.center <= high);
-  if (inWindow.length > 0) {
-    return inWindow.reduce((a, b) => (a.score >= b.score ? a : b), inWindow[0])
-      .center;
+  const pause =
+    longestPause(pauses, low, high) ??
+    longestPause(pauses, start + shortestChunkSeconds, high);
+  if (pause) {
+    return pause.center;
   }
-  const loFrame = secondsToFrame(low);
-  const hiFrame = secondsToFrame(high);
-  if (hiFrame > loFrame) {
-    return frameToSeconds(argMaxIndex(flatness, loFrame, hiFrame));
-  }
-  return high;
+  return low < high
+    ? frameToSeconds(
+        quietestLull(energy, secondsToFrame(low), secondsToFrame(high)),
+      )
+    : high;
 };
 
 export type Span = [number, number];
@@ -302,7 +297,7 @@ export const computeChunks = (
   const voicedEnd = audio.length / sampleRate;
   const minChunk =
     minChunkArg ?? Math.min(15.0, chunkSize * defaultMaxMinRatio);
-  const pauses = findPauses(energy, flatness, energyMedian);
+  const pauses = findPauses(energy, energyMedian);
   const minVoice = Math.max(1, secondsToFrame(minVoiceSeconds));
   const total = flatness.length;
 
@@ -333,7 +328,7 @@ export const computeChunks = (
   while (start < voicedEnd - 0.5) {
     const low = start + minChunk;
     const high = Math.min(start + chunkSize, voicedEnd);
-    const cut = chooseCut(pauses, flatness, { start, low, high });
+    const cut = chooseCut(pauses, energy, { start, low, high });
     chunks.push([round3(start), Math.min(round3(cut), lastEnd)]);
     start = Math.max(nextAnchor(secondsToFrame(cut)), cut + 0.1);
   }
