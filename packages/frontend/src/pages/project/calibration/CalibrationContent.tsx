@@ -1,14 +1,13 @@
 import BluetoothIcon from '@mui/icons-material/Bluetooth';
-import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import HeadphonesIcon from '@mui/icons-material/Headphones';
 import SpeakerIcon from '@mui/icons-material/Speaker';
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
-import { Button } from '@mui/material';
 import { type AudioOutputSourceKind } from '@musetric/audio/recording';
 import { type FC, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useTimingStatus } from '../audioSettings/useTimingStatus.js';
 import { type CalibrationPrompt } from '../store.js';
+import { CalibrationDetails } from './CalibrationDetails.js';
 import { CalibrationFigure } from './CalibrationFigure.js';
 import { CalibrationFrame } from './CalibrationFrame.js';
 import { CalibrationGauge } from './CalibrationGauge.js';
@@ -110,19 +109,11 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
         set,
       }}
       details={
-        <Button
-          aria-expanded={byHand}
+        <CalibrationDetails
+          open={byHand}
           disabled={measuring}
-          onClick={toggleByHand}
-          endIcon={
-            <ExpandMoreRoundedIcon
-              sx={{ transform: byHand ? 'rotate(180deg)' : undefined }}
-            />
-          }
-          sx={{ ml: 'auto', color: 'text.secondary' }}
-        >
-          {t('pages.project.audioSettings.timing.details')}
-        </Button>
+          onToggle={toggleByHand}
+        />
       }
       figure={
         <CalibrationGauge phase={phase} figure={figures[phase] ?? hold} />

@@ -86,9 +86,12 @@ const rms = (audio: Float32Array): number => {
   return audio.length > 0 ? Math.sqrt(sum / audio.length) : 0;
 };
 
-const languageWindows = 3;
+const languageWindows = 7;
+const languageLead = 1;
 
-export type DetectLanguage = (audio: Float32Array) => Promise<string>;
+export type DetectLanguage = (
+  audio: Float32Array,
+) => Promise<Map<string, number>>;
 
 const resolveLanguage = async (
   compacted: Float32Array,
@@ -105,29 +108,19 @@ const resolveLanguage = async (
     .map((slice) => ({ slice, level: rms(slice) }))
     .sort((a, b) => b.level - a.level)
     .slice(0, languageWindows);
-  const sampleCount = loudest.length;
-  const votes = new Map<string, number>();
-  let leader = '';
+  const sums = new Map<string, number>();
+  let leader = 'en';
   for (const { slice } of loudest) {
-    const language = await detectLanguage(slice);
-    votes.set(language, (votes.get(language) ?? 0) + 1);
-    if ((votes.get(language) ?? 0) > sampleCount / 2) {
-      leader = language;
+    for (const [language, share] of await detectLanguage(slice)) {
+      sums.set(language, (sums.get(language) ?? 0) + share);
+    }
+    const ranked = [...sums].sort((a, b) => b[1] - a[1]);
+    leader = ranked[0][0];
+    if (ranked[0][1] - ranked[1][1] >= languageLead) {
       break;
     }
   }
-  if (leader) {
-    return leader;
-  }
-  let best = 'en';
-  let bestVotes = 0;
-  for (const [language, count] of votes) {
-    if (count > bestVotes) {
-      bestVotes = count;
-      best = language;
-    }
-  }
-  return best;
+  return leader;
 };
 
 export type PlanPass = {
