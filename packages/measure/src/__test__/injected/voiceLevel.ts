@@ -22,7 +22,7 @@ const keepText = 'Keep';
 const cancelText = 'Cancel';
 const doneText = 'Done';
 const measuringText = 'Measuring your voice…';
-const leaveText = 'Not now';
+const crossText = 'the cross';
 const pollMs = 50;
 const transitionMs = 500;
 const settleMs = 300;
@@ -79,7 +79,7 @@ const pieceStep: VoiceStepWindow = {
   quietText: 'Get ready',
   singingPattern: /^(Sing now|Keep singing, \d+ s more)$/m,
   answerMs: pieceAnswerMs,
-  closeTexts: () => [doneText, leaveText],
+  closeTexts: () => [doneText],
 };
 
 const paperSelector = '.MuiDialog-paper, .MuiDrawer-paper';
@@ -216,15 +216,14 @@ const closeStep = async (steps: VoiceSteps, shown: ShownStep) => {
   const chosen = step
     .closeTexts(run.keep)
     .find((text) => findByText(dialog, step.buttonSelector, text));
-  if (chosen === undefined) {
-    throw new Error(
-      `The dialog offers nothing to close it: ${run.offered.join(', ')}`,
-    );
-  }
-  run.closedWith = chosen;
-  await input(tapAt(findStepButton(shown, chosen)));
+  const button =
+    chosen === undefined
+      ? findCloseButton(dialog)
+      : findStepButton(shown, chosen);
+  run.closedWith = chosen ?? crossText;
+  await input(tapAt(button));
   if (!(await waitUntil(() => !dialog.isConnected, closeMs))) {
-    throw new Error(`A tap on ${chosen} left the dialog open`);
+    throw new Error(`A tap on ${run.closedWith} left the dialog open`);
   }
 };
 

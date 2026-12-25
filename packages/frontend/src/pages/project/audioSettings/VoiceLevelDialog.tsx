@@ -17,11 +17,18 @@ import {
   singingSeconds,
   type VoiceLevelMeasure,
 } from '@musetric/engine';
-import { useQuery } from '@tanstack/react-query';
 import { type FC, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { endpoints } from '../../../api/index.js';
 import { engine } from '../../../engine/engine.js';
+import { CalibrationNumber } from '../calibration/CalibrationNumber.js';
+import { startTake } from '../calibration/takeActions.js';
+import { useCalibrationStep } from '../calibration/useCalibrationStep.js';
+import { getAskedTake, useProjectStore } from '../store.js';
+import { useTakeSong } from '../takeSong.js';
+import {
+  keepVoiceNumber,
+  useVoiceNumberByHand,
+} from '../voiceCalibration/useVoiceNumber.js';
 import { signedDb } from './signedDb.js';
 
 const wait = async (seconds: number) =>
@@ -148,22 +155,35 @@ const StepText: FC<StepTextProps> = (props) => {
 
 export type VoiceLevelDialogProps = {
   projectId: number;
-  open: boolean;
-  onClose: () => void;
 };
 
 export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
-  const { projectId, open, onClose } = props;
+  const { projectId } = props;
   const { t } = useTranslation();
-  const leadQuery = useQuery(endpoints.leadLoudness.get(projectId));
+  const song = useTakeSong(projectId);
+  const prompt = useProjectStore((state) => state.voiceLevelPrompt);
+  const setPrompt = useProjectStore((state) => state.setVoiceLevelPrompt);
+  const open = prompt !== undefined;
+  const wayStep = useCalibrationStep(prompt);
+  const take = getAskedTake(prompt);
   const [step, setStep] = useState<Step>({ kind: 'ready' });
+  const [byHand, setByHand] = useState(false);
+  const number = useVoiceNumberByHand(false);
   const cancelledRef = useRef(false);
   const isCancelled = () => cancelledRef.current;
 
   const close = () => {
     cancelledRef.current = true;
     setStep({ kind: 'ready' });
-    onClose();
+    setByHand(false);
+    setPrompt(undefined);
+  };
+
+  const finish = () => {
+    close();
+    if (take) {
+      startTake(take, song);
+    }
   };
 
   const singAlong = async (markSinging: () => void) => {
@@ -192,7 +212,7 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
     }
     setStep({ kind: 'quiet' });
     try {
-      const listening = await engine.voiceLevel.listen(leadQuery.data);
+      const listening = await engine.voiceLevel.listen(song.lead);
       const sung = await singAlong(listening.sing).then(
         () => true,
         (error: unknown) => {
@@ -224,11 +244,51 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
       ? step.keep
       : undefined;
 
+  const resting =
+    step.kind === 'ready' || step.kind === 'failed' || step.kind === 'done';
+
+  const title = (
+    <DialogTitle>
+      {[t('pages.project.audioSettings.voiceLevel.title'), wayStep]
+        .filter((text) => text !== undefined)
+        .join(' · ')}
+    </DialogTitle>
+  );
+
+  if (byHand) {
+    return (
+      <Dialog open={open} onClose={close} fullWidth maxWidth='xs'>
+        {title}
+        <DialogContent>
+          <CalibrationNumber {...number} />
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => {
+              setByHand(false);
+            }}
+          >
+            {t('pages.project.voiceCalibration.byHand.sing')}
+          </Button>
+          <Button
+            variant='contained'
+            onClick={() => {
+              keepVoiceNumber();
+              finish();
+            }}
+          >
+            {take
+              ? t('pages.project.calibration.start')
+              : t('pages.project.calibration.done')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog open={open} onClose={close} fullWidth maxWidth='xs'>
-      <DialogTitle>
-        {t('pages.project.audioSettings.voiceLevel.title')}
-      </DialogTitle>
+      {title}
       <DialogContent>
         <StepText step={step} />
       </DialogContent>
@@ -236,9 +296,17 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
         <Button onClick={close}>
           {t('pages.project.audioSettings.voiceLevel.cancel')}
         </Button>
-        {(step.kind === 'ready' ||
-          step.kind === 'failed' ||
-          step.kind === 'done') && (
+        {resting && canKeep === undefined && (
+          <Button
+            onClick={() => {
+              setStep({ kind: 'ready' });
+              setByHand(true);
+            }}
+          >
+            {t('pages.project.calibration.byHand.open')}
+          </Button>
+        )}
+        {resting && (
           <Button
             variant={step.kind === 'ready' ? 'contained' : 'text'}
             onClick={() => {
@@ -255,7 +323,7 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
             variant='contained'
             onClick={() => {
               if (canKeep()) {
-                close();
+                finish();
               } else {
                 setStep({ kind: 'failed' });
               }

@@ -8,9 +8,16 @@ import { subscribeWithSelector } from 'zustand/middleware';
 import { type PickerSide } from './pickerPlacement.js';
 import { type PlacesChange } from './places/comparePlaces.js';
 
-export type DetailsView = 'text' | 'tracks';
+export type TakeKind = 'record' | 'recordTry';
 
-export type CalibrationPrompt = 'record' | 'recordTry' | 'settings' | 'take';
+export type CalibrationPrompt = TakeKind | 'settings' | 'take';
+
+export const getAskedTake = (
+  prompt: CalibrationPrompt | undefined,
+): TakeKind | undefined =>
+  prompt === 'settings' || prompt === 'take' ? undefined : prompt;
+
+export type CalibrationStep = 'only' | 'first' | 'second';
 
 export type MovedTake = {
   projectId: number;
@@ -30,8 +37,6 @@ export type CalibrationOutputChange = Extract<
   'outputChanged' | 'outputLagGrew'
 >;
 
-export type VoiceCalibrationPrompt = 'settings' | 'take';
-
 export type LoopPress = {
   time: number;
 };
@@ -47,18 +52,21 @@ export type LoopLeaving = {
   next?: LoopNext;
 };
 
+export type DetailsView = 'text' | 'tracks';
+
 export type ProjectState = {
   visitedProjectId?: number;
   detailsView?: DetailsView;
   spectrogramOpen: boolean;
   chordsOpen: boolean;
   audioSettingsOpen: boolean;
-  voiceLevelOpen: boolean;
-  voiceCalibrationPrompt?: VoiceCalibrationPrompt;
+  voiceLevelPrompt?: CalibrationPrompt;
+  voiceCalibrationPrompt?: CalibrationPrompt;
   mixdownOpen: boolean;
   spectrogramSettingsOpen: boolean;
   headphonesQuestionOpen: boolean;
   calibrationPrompt?: CalibrationPrompt;
+  calibrationStep: CalibrationStep;
   calibrationOutputChange?: CalibrationOutputChange;
   pickerSide: PickerSide;
   mixAnchorEl?: HTMLElement;
@@ -85,10 +93,10 @@ const initialState: ProjectState = {
   spectrogramOpen: true,
   chordsOpen: false,
   audioSettingsOpen: false,
-  voiceLevelOpen: false,
   mixdownOpen: false,
   spectrogramSettingsOpen: false,
   headphonesQuestionOpen: false,
+  calibrationStep: 'only',
   pickerSide: 'top',
   takeEndedInBackground: false,
   takeWaiting: false,
@@ -99,15 +107,13 @@ export type ProjectActions = {
   setSpectrogramOpen: (value: boolean) => void;
   setChordsOpen: (value: boolean) => void;
   setAudioSettingsOpen: (value: boolean) => void;
-  openVoiceLevel: () => void;
-  closeVoiceLevel: () => void;
-  setVoiceCalibrationPrompt: (
-    value: VoiceCalibrationPrompt | undefined,
-  ) => void;
+  setVoiceLevelPrompt: (value: CalibrationPrompt | undefined) => void;
+  setVoiceCalibrationPrompt: (value: CalibrationPrompt | undefined) => void;
   setMixdownOpen: (value: boolean) => void;
   setSpectrogramSettingsOpen: (value: boolean) => void;
   setHeadphonesQuestionOpen: (value: boolean) => void;
   setCalibrationPrompt: (value: CalibrationPrompt | undefined) => void;
+  setCalibrationStep: (value: CalibrationStep) => void;
   setCalibrationOutputChange: (
     value: CalibrationOutputChange | undefined,
   ) => void;
@@ -147,11 +153,8 @@ export const useProjectStore = create<State>()(
     setDetailsView: (detailsView) => set({ detailsView }),
     setSpectrogramOpen: (spectrogramOpen) => set({ spectrogramOpen }),
     setChordsOpen: (chordsOpen) => set({ chordsOpen }),
-    setAudioSettingsOpen: (audioSettingsOpen) =>
-      set({ audioSettingsOpen, voiceLevelOpen: false }),
-    openVoiceLevel: () =>
-      set({ audioSettingsOpen: true, voiceLevelOpen: true }),
-    closeVoiceLevel: () => set({ voiceLevelOpen: false }),
+    setAudioSettingsOpen: (audioSettingsOpen) => set({ audioSettingsOpen }),
+    setVoiceLevelPrompt: (voiceLevelPrompt) => set({ voiceLevelPrompt }),
     setVoiceCalibrationPrompt: (voiceCalibrationPrompt) =>
       set({ voiceCalibrationPrompt }),
     setMixdownOpen: (mixdownOpen) => set({ mixdownOpen }),
@@ -160,6 +163,7 @@ export const useProjectStore = create<State>()(
     setHeadphonesQuestionOpen: (headphonesQuestionOpen) =>
       set({ headphonesQuestionOpen }),
     setCalibrationPrompt: (calibrationPrompt) => set({ calibrationPrompt }),
+    setCalibrationStep: (calibrationStep) => set({ calibrationStep }),
     setCalibrationOutputChange: (calibrationOutputChange) =>
       set({ calibrationOutputChange }),
     setMixAnchorEl: (mixAnchorEl, side = 'top') =>

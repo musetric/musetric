@@ -126,7 +126,7 @@ export const measureSpeakerTakes = async (
   const calibrationSkipped = getCalibrationNeeded(engine.store.get());
   const saved = saveSettings(engine);
   const finishProtocol = watchProtocol(hooks);
-  const undoSkip = calibrationSkipped ? hooks.skipCalibration() : undefined;
+  const undoSkip = hooks.skipCalibration();
   const steps = { hooks, input, seconds: options.seconds };
   const run: Omit<SpeakerRun, 'protocol'> = {
     plug,
@@ -151,7 +151,7 @@ export const measureSpeakerTakes = async (
       }
     });
   } finally {
-    undoSkip?.();
+    undoSkip();
     applySettings(engine, saved);
   }
   return { ...run, protocol: await finishProtocol() };

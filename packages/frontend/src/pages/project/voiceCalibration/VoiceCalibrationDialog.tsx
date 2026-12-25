@@ -4,7 +4,8 @@ import { type FC, useEffect, useMemo } from 'react';
 import { endpoints } from '../../../api/index.js';
 import { SheetDialog } from '../../../components/SheetDialog.js';
 import { calibrationWidth } from '../calibration/CalibrationFrame.js';
-import { useProjectStore } from '../store.js';
+import { startTake } from '../calibration/takeActions.js';
+import { getAskedTake, useProjectStore } from '../store.js';
 import { createVoiceCalibration } from './voiceCalibration.js';
 import { VoiceCalibrationContent } from './VoiceCalibrationContent.js';
 
@@ -50,14 +51,26 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
     }
   };
 
+  const finish = () => {
+    const take = getAskedTake(prompt);
+    close();
+    if (take && calibration && subtitle) {
+      void calibration.whenBack().then(() => {
+        startTake(take, { projectId: project.id, subtitle, lead });
+      });
+    }
+  };
+
   return (
     <SheetDialog open={open} width={calibrationWidth} onClose={close}>
-      {subtitle && lead && calibration && (
+      {prompt && subtitle && lead && calibration && (
         <VoiceCalibrationContent
+          prompt={prompt}
           calibration={calibration}
           subtitle={subtitle}
           lead={lead}
           songGainDb={songGainDb}
+          onFinish={finish}
           onClose={close}
         />
       )}

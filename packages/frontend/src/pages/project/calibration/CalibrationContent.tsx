@@ -1,14 +1,13 @@
 import BluetoothIcon from '@mui/icons-material/Bluetooth';
-import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import HeadphonesIcon from '@mui/icons-material/Headphones';
 import SpeakerIcon from '@mui/icons-material/Speaker';
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
-import { Button } from '@mui/material';
 import { type AudioOutputSourceKind } from '@musetric/audio/recording';
 import { type FC, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useTimingStatus } from '../audioSettings/useTimingStatus.js';
 import { type CalibrationPrompt } from '../store.js';
+import { CalibrationDetails } from './CalibrationDetails.js';
 import { CalibrationFigure } from './CalibrationFigure.js';
 import { CalibrationFrame } from './CalibrationFrame.js';
 import { CalibrationGauge } from './CalibrationGauge.js';
@@ -24,6 +23,7 @@ import {
 } from './useCalibrationFlow.js';
 import { useCalibrationMessage } from './useCalibrationMessage.js';
 import { useCalibrationSetup } from './useCalibrationSetup.js';
+import { useCalibrationStep } from './useCalibrationStep.js';
 import { useLastTake } from './useLastTake.js';
 import { useNumberByHand } from './useNumberByHand.js';
 import { useSungTakeMessages } from './useSungTakeMessages.js';
@@ -61,6 +61,7 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   const measuring = phase === 'measuring';
   const byHand = phase === 'byHand';
   const number = useNumberByHand(message);
+  const step = useCalibrationStep(prompt);
   const lastTake = useLastTake(byHand);
 
   const figures: Partial<Record<CalibrationPhase, ReactNode>> = {
@@ -100,6 +101,7 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
     <CalibrationFrame
       layout='gauge'
       title={t('pages.project.audioSettings.timing.title')}
+      step={step}
       device={{
         icon: outputIcons[kind],
         name: outputLabel,
@@ -110,19 +112,11 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
         set,
       }}
       details={
-        <Button
-          aria-expanded={byHand}
+        <CalibrationDetails
+          open={byHand}
           disabled={measuring}
-          onClick={toggleByHand}
-          endIcon={
-            <ExpandMoreRoundedIcon
-              sx={{ transform: byHand ? 'rotate(180deg)' : undefined }}
-            />
-          }
-          sx={{ ml: 'auto', color: 'text.secondary' }}
-        >
-          {t('pages.project.audioSettings.timing.details')}
-        </Button>
+          onToggle={toggleByHand}
+        />
       }
       figure={
         <CalibrationGauge phase={phase} figure={figures[phase] ?? hold} />

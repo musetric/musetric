@@ -1,13 +1,14 @@
 import { type api } from '@musetric/api';
 import {
   createSongPieces,
+  type Engine,
   type EngineState,
   gainOfDb,
-  type HeardRun,
   hearLeadUnder,
   judgeTakeLoudness,
   type SongPiece,
   type SongPieceSide,
+  type VoiceLevelState,
 } from '@musetric/engine';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { engine } from '../../../engine/engine.js';
@@ -15,18 +16,12 @@ import { waitForTake } from '../calibration/takeActions.js';
 import { getLoopTryPlan } from '../loop/loopTryPlan.js';
 import { loopView } from '../loop/loopView.js';
 import { useProjectStore } from '../store.js';
+import { type HeardPiece } from './heardPiece.js';
+import { mixPiece, type VoiceListening } from './mixPiece.js';
 import { getSongWords } from './songWords.js';
 
 export type VoiceCalibrationStep =
   'ask' | 'singing' | 'measuring' | 'done' | 'short' | 'silent';
-
-export type VoiceListening = 'both' | 'you' | 'singer';
-
-export type HeardPiece = {
-  runs: HeardRun[];
-  offsetDb: number;
-  addedDb: number;
-};
 
 export type VoiceCalibrationState = {
   piece?: SongPiece;
@@ -34,19 +29,14 @@ export type VoiceCalibrationState = {
   dragged: boolean;
   heard?: HeardPiece;
   listening: VoiceListening;
+  byHand: boolean;
 };
 
 const initialState: VoiceCalibrationState = {
   step: 'ask',
   dragged: false,
   listening: 'both',
-};
-
-const setMix = (stems: number, lead: number, recording: number) => {
-  engine.player.setTrackVolume('instrumental', stems);
-  engine.player.setTrackVolume('backing', stems);
-  engine.player.setTrackVolume('lead', lead);
-  engine.player.setTrackVolume('recording', recording);
+  byHand: false,
 };
 
 const dropWaitingTake = () => {
@@ -68,6 +58,7 @@ export type VoiceCalibrationSong = {
 export type VoiceCalibration = {
   store: StoreApi<VoiceCalibrationState>;
   open: () => () => void;
+  whenBack: () => Promise<void>;
   goTo: (seconds: number) => void;
   goBeside: (side: SongPieceSide) => void;
   hasBeside: (side: SongPieceSide) => boolean;
@@ -79,6 +70,8 @@ export type VoiceCalibration = {
   stop: () => void;
   again: () => void;
   listen: (listening: VoiceListening) => void;
+  toggleByHand: () => void;
+  keep: () => void;
 };
 
 export const createVoiceCalibration = (
@@ -92,6 +85,10 @@ export const createVoiceCalibration = (
   const { sampleRate } = engine.opened;
   const store = createStore<VoiceCalibrationState>()(() => initialState);
   let songIsAside = false;
+  let back: Promise<void> = Promise.resolve();
+  let sungLevel: VoiceLevelState | undefined = undefined;
+  let trial: ReturnType<Engine['voiceLevel']['tryHeard']> | undefined =
+    undefined;
 
   const dropTry = () => {
     const loopTry = getLastTry(engine.store.get());
@@ -135,13 +132,7 @@ export const createVoiceCalibration = (
 
   const mix = (listening: VoiceListening) => {
     const { heard } = store.getState();
-    const voice = gainOfDb(heard?.addedDb ?? 0);
-    const volumes: Record<VoiceListening, [number, number, number]> = {
-      both: [1, 1, voice],
-      you: [0, 0, voice],
-      singer: [0, 1, 0],
-    };
-    setMix(...volumes[listening]);
+    mixPiece(listening, gainOfDb(heard?.addedDb ?? 0));
   };
 
   const endSinging = () => {
@@ -168,9 +159,25 @@ export const createVoiceCalibration = (
     });
   };
 
+  const followNumber = () => {
+    const { heard, listening, piece } = store.getState();
+    const { inputKey, gainDb } = engine.store.get().voiceLevel;
+    if (!songIsAside || !heard || !sungLevel) {
+      return;
+    }
+    if (sungLevel.inputKey !== inputKey) {
+      choose(piece, false);
+      return;
+    }
+    store.setState({
+      heard: { ...heard, addedDb: gainDb - sungLevel.gainDb },
+    });
+    mix(listening);
+  };
+
   const hear = (state: EngineState) => {
     const { heardTake, voiceLevel } = state;
-    const { step, piece } = store.getState();
+    const { step, piece, byHand } = store.getState();
     if (
       !piece ||
       !isSinging(step) ||
@@ -189,7 +196,12 @@ export const createVoiceCalibration = (
       return;
     }
     const { offsetDb } = offset;
-    engine.voiceLevel.bringToSinger(offsetDb);
+    if (byHand) {
+      trial = engine.voiceLevel.tryHeard(offsetDb);
+    } else {
+      engine.voiceLevel.keepHeard({ heardDb: offsetDb, asideDb: 0 });
+    }
+    sungLevel = voiceLevel;
     const addedDb = engine.store.get().voiceLevel.gainDb - voiceLevel.gainDb;
     store.setState({
       step: 'done',
@@ -204,6 +216,8 @@ export const createVoiceCalibration = (
     store,
     open: () => {
       let closed = false;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      back = promise;
       store.setState(initialState, true);
       dropWaitingTake();
       const opened = engine.player.setAside().then((putBack) => {
@@ -230,10 +244,12 @@ export const createVoiceCalibration = (
             hear(engine.store.get());
           },
         ),
+        engine.store.subscribe((state) => state.voiceLevel, followNumber),
       ];
       return () => {
         closed = true;
         songIsAside = false;
+        trial?.end();
         dropWaitingTake();
         for (const unsubscribe of unsubscribes) {
           unsubscribe();
@@ -250,9 +266,11 @@ export const createVoiceCalibration = (
           })
           .catch((error: unknown) => {
             console.error('The song did not come back as it was', error);
-          });
+          })
+          .finally(resolve);
       };
     },
+    whenBack: async () => back,
     goTo: (seconds) => {
       choose(pieces.startingWithLineAt(seconds), false);
     },
@@ -292,7 +310,7 @@ export const createVoiceCalibration = (
       }
       dropTry();
       store.setState({ step: 'singing', heard: undefined });
-      setMix(1, 1, 1);
+      mixPiece('both', 1);
       try {
         await engine.player.recordTry(projectId, plan);
       } catch (error) {
@@ -317,6 +335,19 @@ export const createVoiceCalibration = (
       mix(listening);
       store.setState({ listening });
       void engine.player.play();
+    },
+    toggleByHand: () => {
+      const { step, byHand } = store.getState();
+      if (!isSinging(step)) {
+        const missed = step === 'short' || step === 'silent';
+        store.setState({
+          byHand: missed || !byHand,
+          step: missed ? 'ask' : step,
+        });
+      }
+    },
+    keep: () => {
+      trial?.keep();
     },
   };
 };

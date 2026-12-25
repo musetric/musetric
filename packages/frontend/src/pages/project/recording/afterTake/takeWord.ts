@@ -40,7 +40,7 @@ const findShiftWord = (timing: SungTiming): TakeWord | undefined => {
 export const findTakeWord = (
   loudness: TakeLoudness,
   timing: SungTiming,
-  microphone?: Pick<VoiceLevelState, 'gainDb'>,
+  microphone?: Pick<VoiceLevelState, 'gainDb' | 'asideDb'>,
 ): TakeWord | undefined => {
   const { kind, offset } = loudness;
   if (kind === 'none') {
@@ -54,7 +54,13 @@ export const findTakeWord = (
     return shift;
   }
   if (kind === 'uneven' && offset) {
-    return { kind, ...offset };
+    const asideDb = microphone?.asideDb ?? 0;
+    return {
+      kind,
+      offsetDb: offset.offsetDb,
+      leastDb: offset.leastDb + asideDb,
+      mostDb: offset.mostDb + asideDb,
+    };
   }
   return kind === 'steady' &&
     offset &&
