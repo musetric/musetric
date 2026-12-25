@@ -26,7 +26,7 @@ import {
 } from './voiceState.js';
 
 const isBusy = (state: EngineStoreState) =>
-  isRecording(state) || state.calibrating;
+  isRecording(state) || state.calibrating || state.delayByHand;
 
 const levelOf = (state: EngineStoreState) =>
   state.calibrating
@@ -210,7 +210,7 @@ export const createEngineMonitoring = (
   const meetRoute = () => {
     const state = store.get();
     const { monitoring } = state;
-    if (!bridge || isMonitoring(state)) {
+    if (!bridge || isMonitoring(state) || state.delayByHand) {
       return;
     }
     const refusal = findOutputRefusal(state);
@@ -294,6 +294,7 @@ export const createEngineMonitoring = (
   store.subscribe((state) => state.outputCorrectionFrameCount, followRoute);
   store.subscribe(isBusy, followRoute);
   store.subscribe(getVoiceRoute, meetRoute);
+  store.subscribe((state) => state.delayByHand, meetRoute);
   meetRoute();
 
   return {

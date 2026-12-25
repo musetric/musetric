@@ -37,10 +37,12 @@ export const openStand = (keptPercent?: string) => {
   const answers: PromiseWithResolvers<MonitoringOpening>[] = [];
   const calls: string[] = [];
   const phones: NativePhone[] = [];
+  const corrections: (number | undefined)[] = [];
   const bridge: MonitoringBridge = {
-    openMonitoring: async (deviceId, phone, opening) => {
+    openMonitoring: async (deviceId, phone, opening, correction) => {
       calls.push(`open ${deviceId ?? 'default'} ${opening}`);
       phones.push(phone);
+      corrections.push(correction);
       const answer = Promise.withResolvers<MonitoringOpening>();
       answers.push(answer);
       return answer.promise;
@@ -120,6 +122,7 @@ export const openStand = (keptPercent?: string) => {
     reopenEngine,
     calls,
     phones,
+    corrections,
     storage,
   };
 };

@@ -154,7 +154,9 @@ its worker or worklet.
   the last. It sends the output's correction that the calibration of the route
   measured with each opening, so the voice's delay counts it, and opens the voice
   again in an engine opened again, in the microphone the user chose, and with a
-  new correction, once no take or calibration runs. It plays the voice
+  new correction, once no take or calibration runs. A delay set by hand moves at
+  every step, so the voice takes the last one, when the window of the calibration
+  closes ([#2305](https://github.com/musetric/musetric/issues/2305)). It plays the voice
   at level zero while a calibration runs. It tells the engine the phone that the
   native input prepares, so the voice of a phone's built-in microphone passes the
   curve of its model, as its take does. Its reverb starts as Room at

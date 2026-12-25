@@ -313,6 +313,9 @@ export const createEngineCalibration = (
       if (frameCount === getOutputLatencyFrameCount(store.get())) {
         return;
       }
+      store.update((draft) => {
+        draft.delayByHand = preview?.isOpen() ?? false;
+      });
       correction.saveOutputLatency(frameCount);
     },
     watchDelay: () => watchDelay(store),
@@ -343,6 +346,14 @@ export const createEngineCalibration = (
       audioSession.subscribeOutputVolume?.(listener) ?? (() => undefined),
     writeOutputVolume: async (volume) =>
       audioSession.writeOutputVolume?.(volume) ?? Promise.resolve(undefined),
-    openPreview: () => (audio ? getPreview(audio).open() : () => undefined),
+    openPreview: () => {
+      const closePreview = audio ? getPreview(audio).open() : undefined;
+      return () => {
+        closePreview?.();
+        store.update((draft) => {
+          draft.delayByHand = false;
+        });
+      };
+    },
   };
 };
