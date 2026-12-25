@@ -172,8 +172,9 @@ mod tests {
 
     use super::{Changes, NAME_HEADER, change_once};
 
-    async fn add(State(songs): State<Arc<AtomicUsize>>, _song: Bytes) -> String {
-        format!("song {}", songs.fetch_add(1, Ordering::Relaxed) + 1)
+    async fn add(State(songs): State<Arc<AtomicUsize>>, song: String) -> String {
+        let number = songs.fetch_add(1, Ordering::Relaxed) + 1;
+        format!("{song}, number {number}")
     }
 
     async fn send(router: &Router, song: Body) -> (StatusCode, Bytes) {
@@ -213,7 +214,10 @@ mod tests {
         let third = send(&router, Body::from("a song")).await;
 
         assert_eq!(broken, StatusCode::BAD_REQUEST);
-        assert_eq!(second, (StatusCode::OK, Bytes::from_static(b"song 1")));
+        assert_eq!(
+            second,
+            (StatusCode::OK, Bytes::from_static(b"a song, number 1"))
+        );
         assert_eq!(third, second);
         assert_eq!(songs.load(Ordering::Relaxed), 1);
     }
