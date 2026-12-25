@@ -4,8 +4,10 @@ import { isTryRunning } from '@musetric/engine';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { oneLineScreen } from '../mix/rowLayout.js';
 import { useSingleRow } from '../player/singleRow.js';
 import { useProjectStore } from '../store.js';
+import { loopTriesAnchor } from '../useNoticePlace.js';
 import { deleteChosenTry } from './loopActions.js';
 import { LoopKeepButton } from './LoopKeepButton.js';
 import { LoopTakes } from './LoopTakes.js';
@@ -27,7 +29,9 @@ export const LoopTries: FC = () => {
         alignItems: 'center',
         minWidth: 0,
         flexGrow: singleRow || trying ? 0 : 1,
+        [oneLineScreen]: { flexGrow: 0 },
         gap: 1.5,
+        anchorName: loopTriesAnchor,
       }}
     >
       <LoopTakes disabled={keeping} />

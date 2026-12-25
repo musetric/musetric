@@ -1,12 +1,15 @@
 import PianoOutlinedIcon from '@mui/icons-material/PianoOutlined';
 import { Box, Stack, ToggleButton, Typography } from '@mui/material';
+import { isTryRunning } from '@musetric/engine';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
 
 export const ChordsToggleButton: FC = () => {
   const { t } = useTranslation();
   const chordsOpen = useProjectStore((state) => state.chordsOpen);
+  const trying = useEngineStore(isTryRunning);
   const setChordsOpen = useProjectStore((state) => state.setChordsOpen);
 
   return (
@@ -18,6 +21,7 @@ export const ChordsToggleButton: FC = () => {
         color='primary'
         value='chords'
         selected={chordsOpen}
+        disabled={trying}
         sx={{
           py: 0,
           px: 1.5,

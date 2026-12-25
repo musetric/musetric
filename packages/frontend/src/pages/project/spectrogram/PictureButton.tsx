@@ -26,7 +26,7 @@ export const PictureButton: FC<PictureButtonProps> = (props) => {
         bgcolor: 'background.default',
         '&:hover': { bgcolor: 'background.default' },
         opacity: shown ? 1 : 0,
-        visibility: shown ? 'visible' : 'hidden',
+        visibility: shown ? 'inherit' : 'hidden',
         transition: shown
           ? 'opacity 200ms linear'
           : 'opacity 200ms linear, visibility 0s linear 200ms',

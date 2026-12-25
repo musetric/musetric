@@ -1,5 +1,5 @@
 import { Box, Typography } from '@mui/material';
-import { type EngineState, isLoopFixed } from '@musetric/engine';
+import { isLoopFixed, isTryRunning } from '@musetric/engine';
 import {
   type SpectrogramExpandedLane,
   stackedLaneGap,
@@ -39,6 +39,7 @@ import { UsualRangeButton } from '../spectrogram/UsualRangeButton.js';
 import { VoiceBeyondArrow } from '../spectrogram/VoiceBeyondArrow.js';
 import { useProjectStore } from '../store.js';
 import { keepSystemGesturesOut } from '../systemGestures.js';
+import { areTriesShown } from '../useNoticePlace.js';
 import { pictureLabelHeight } from '../visualization/pictureLabel.js';
 import { VisualizationCursor } from '../visualization/VisualizationCursor.js';
 import { VisualizationTimeline } from '../visualization/VisualizationTimeline.js';
@@ -53,9 +54,6 @@ const labelsGap = 4;
 const labelBottom = chordBlockInset + pictureLabelHeight;
 
 const recordingBandTop = `calc(50% + ${stackedLaneGap / 2}px)`;
-
-const areTriesShown = (state: EngineState): boolean =>
-  state.range !== undefined && isLoopFixed(state);
 
 type PictureLabels = {
   recordingTop: number | string;
@@ -151,6 +149,9 @@ export const ProjectSpectrogramVisualization: FC = () => {
   const expandedLane = useEngineStore((state) => state.expandedSpectrumLane);
   const recordingBandShown = !spectrum || expandedLane !== 'lead';
   const triesShown = useEngineStore(areTriesShown);
+  const buttonsInTry = useEngineStore((state) =>
+    isTryRunning(state) ? 'hidden' : undefined,
+  );
   const labels = placeLabels(spectrum ? expandedLane : undefined, triesShown);
   useSpectrogramGesture(spectrogramAreaRef);
   const runUp = useLoopRunUp();
@@ -216,6 +217,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
                   left: noteNamesInset + 8,
                   display: 'flex',
                   zIndex: 1,
+                  visibility: buttonsInTry,
                 }}
               >
                 <SpectrumLanes />
@@ -281,6 +283,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
               left: noteNamesInset + 24,
               bottom: buttonsPlace,
               zIndex: 1,
+              visibility: buttonsInTry,
               pointerEvents: 'none',
             }}
           >
@@ -292,6 +295,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
               right: 8,
               bottom: buttonsPlace,
               zIndex: 1,
+              visibility: buttonsInTry,
               pointerEvents: 'none',
             }}
           >
