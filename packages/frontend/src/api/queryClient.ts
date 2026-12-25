@@ -16,10 +16,14 @@ export const mutationOptions = <
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      networkMode: 'always',
       refetchOnMount: false,
       refetchOnReconnect: false,
       refetchOnWindowFocus: false,
       retry: 0,
+    },
+    mutations: {
+      networkMode: 'always',
     },
   },
 });
