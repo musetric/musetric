@@ -17,6 +17,7 @@ import { loopPiece } from '../loop/loopPiece.js';
 import { LoopTryGuard } from '../loop/LoopTryGuard.js';
 import { loopView } from '../loop/loopView.js';
 import { useLoopRunUp, useLoopWordsOutOfSight } from '../loop/useLoopCount.js';
+import { type PieceArrowsPlace } from '../piece/PieceEdges.js';
 import { PlaceMark } from '../places/PlaceMark.js';
 import { PlacesButton } from '../places/PlacesButton.js';
 import { getShownEmptyRecording } from '../recording/emptyRecording.js';
@@ -43,7 +44,14 @@ const noteNamesInset = 16;
 
 const arrowInset = 2 * chordBlockInset + pictureLabelHeight;
 
-const arrowsPlace = { left: noteNamesWidth, lift: 28 };
+const labelsBottom = chordBlockInset + pictureLabelHeight;
+const spectrumLanesTop = labelsBottom + 4;
+
+const getArrowsPlace = (spectrum: boolean): PieceArrowsPlace => ({
+  left: noteNamesWidth,
+  lift: 28,
+  labelsBottom: spectrum ? spectrumLanesTop + pictureLabelHeight : labelsBottom,
+});
 
 const recordingBandTop = `calc(50% + ${stackedLaneGap / 2}px)`;
 
@@ -113,7 +121,11 @@ export const ProjectSpectrogramVisualization: FC = () => {
           <SpectrogramCanvas />
           <SpectrogramNoteScale key={String(pictureLost)} />
           <NoteNamesHandle />
-          <LoopEdges model={loopPiece} arrows={arrowsPlace} darkDrawn />
+          <LoopEdges
+            model={loopPiece}
+            arrows={getArrowsPlace(spectrum)}
+            darkDrawn
+          />
           <PlaceMark />
           {recordingBandShown && (
             <Box
@@ -138,7 +150,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
               <Box
                 sx={{
                   position: 'absolute',
-                  top: chordBlockInset + pictureLabelHeight + 4,
+                  top: spectrumLanesTop,
                   left: noteNamesInset + 8,
                   display: 'flex',
                   zIndex: 1,

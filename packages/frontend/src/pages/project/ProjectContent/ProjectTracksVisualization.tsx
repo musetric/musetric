@@ -15,7 +15,7 @@ import { WaveformCanvas } from '../waveform/WaveformCanvas.js';
 import { playedWidthVariable, useTracksWindow } from './useTracksWindow.js';
 
 const volumeColumnWidth = 150;
-const arrowsPlace = { left: 0, lift: 0 };
+const arrowsPlace = { left: 0, lift: 0, labelsBottom: 0 };
 
 const rowsSx = {
   display: 'grid',
