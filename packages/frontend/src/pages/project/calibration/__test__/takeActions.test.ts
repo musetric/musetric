@@ -5,7 +5,7 @@ import { createStore } from 'zustand/vanilla';
 import { useProjectStore } from '../../store.js';
 import { type TakeSong } from '../../takeSong.js';
 import { visitSong } from '../../visitSong.js';
-import { openOther, pressRecord, startAskedTake } from '../takeActions.js';
+import { openOther, pressRecord, requestAskedTake } from '../takeActions.js';
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
@@ -321,11 +321,16 @@ describe('a Record pressed with a microphone nobody set', () => {
     expect(player.recordTry).not.toHaveBeenCalled();
   });
 
-  it('records after the timing when the volume is not missing', () => {
-    const { player } = open({ ...calibrated, audioOutputChoice: undefined });
-    startAskedTake('record', song);
+  it('records after the last one unless something went missing meanwhile', async () => {
+    const chosen = { audioOutputChoice: undefined };
+    const { player, change } = open({ ...calibrated, ...chosen });
+    await requestAskedTake('record', song);
     expect(player.record).toHaveBeenCalledOnce();
     expect(readPrompts()).toEqual({ follows: false });
+    await change(uncalibrated);
+    await requestAskedTake('record', song);
+    expect(player.record).toHaveBeenCalledOnce();
+    expect(readPrompts()).toEqual({ timing: 'record', follows: false });
   });
 
   it('looks at the microphones once they are named', async () => {
@@ -350,7 +355,7 @@ describe('a Record pressed with a microphone nobody set', () => {
     openOther('voice', 'settings', song);
     expect(readPrompts()).toEqual({ timing: 'settings', follows: true });
     expect(useProjectStore.getState().audioSettingsOpen).toBe(false);
-    startAskedTake('settings', song);
+    void requestAskedTake('settings', song);
     expect(player.record).not.toHaveBeenCalled();
 
     useProjectStore.getState().setCalibrationPrompt(undefined);

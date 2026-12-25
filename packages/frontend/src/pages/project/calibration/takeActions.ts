@@ -101,13 +101,13 @@ export const requestTake = async (kind: TakeKind, song: TakeSong) => {
   }
 };
 
-export const startAskedTake = (
+export const requestAskedTake = async (
   prompt: CalibrationPrompt | undefined,
   song: TakeSong,
 ) => {
   const kind = getAskedTake(prompt);
   if (kind) {
-    startTake(kind, song);
+    await requestTake(kind, song);
   }
 };
 
