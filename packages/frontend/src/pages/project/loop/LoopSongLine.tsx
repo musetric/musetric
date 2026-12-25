@@ -1,5 +1,5 @@
 import { Box } from '@mui/material';
-import { isLoopFixed } from '@musetric/engine';
+import { isLoopFixed, isTryWriting } from '@musetric/engine';
 import { createPointerDrag } from '@musetric/interaction';
 import { useQuery } from '@tanstack/react-query';
 import { type FC, useEffect, useRef } from 'react';
@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { engine } from '../../../engine/engine.js';
-import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { useEngineClock } from '../../../engine/enginePosition.js';
 import { goToTime } from './loopActions.js';
 import { loopPiece } from './loopPiece.js';
 
@@ -17,7 +17,7 @@ export const LoopSongLine: FC = () => {
   const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
   const subtitle = useQuery(endpoints.subtitle.get(projectId)).data;
-  const singing = useEngineStore((state) => state.loopTryPhase === 'writing');
+  const singing = useEngineClock((clock, state) => isTryWriting(state, clock));
   const ref = useRef<HTMLDivElement>(null);
   const markRef = useRef<HTMLDivElement>(null);
 
