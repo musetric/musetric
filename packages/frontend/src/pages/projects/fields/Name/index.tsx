@@ -7,10 +7,10 @@ export type NameFieldProps = {
   value?: NameValue;
   setValue: (value?: NameValue) => void;
   error?: string;
-  disabled?: boolean;
+  readOnly?: boolean;
 };
 export const NameField: FC<NameFieldProps> = (props) => {
-  const { value, setValue, disabled, error } = props;
+  const { value, setValue, readOnly, error } = props;
 
   const { t } = useTranslation();
 
@@ -20,12 +20,15 @@ export const NameField: FC<NameFieldProps> = (props) => {
       size='small'
       fullWidth
       label={t('pages.projects.fields.name.label')}
-      disabled={disabled}
       error={!!error}
       helperText={error}
       slotProps={{
         inputLabel: {
           shrink: true,
+        },
+        input: {
+          readOnly,
+          sx: { color: readOnly ? 'text.disabled' : 'text.primary' },
         },
       }}
       onChange={(event) => {
