@@ -18,9 +18,18 @@ export const wave = (projectId: number, recordingId: number) => {
   });
 };
 
+export const changes = (projectId: number) => ({
+  mutationKey: ['recording', 'change', projectId],
+});
+
+const oneByOne = (projectId: number) => ({
+  id: `recording-change-${projectId}`,
+});
+
 export const create = (projectId: number) =>
   mutationOptions({
-    mutationKey: ['recording', 'create', projectId],
+    mutationKey: [...changes(projectId).mutationKey, 'create'],
+    scope: oneByOne(projectId),
     mutationFn: async () =>
       requestWithAxios(axios, api.recording.create.base, {
         params: { projectId },
@@ -44,7 +53,8 @@ export const edit = (projectId: number) =>
 
 export const activate = (projectId: number) =>
   mutationOptions({
-    mutationKey: ['recording', 'activate', projectId],
+    mutationKey: [...changes(projectId).mutationKey, 'activate'],
+    scope: oneByOne(projectId),
     mutationFn: async (recordingId: number) =>
       requestWithAxios(axios, api.recording.activate.base, {
         params: { projectId, recordingId },

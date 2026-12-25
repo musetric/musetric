@@ -7,6 +7,8 @@ import {
   isRecording,
   whenOutputChosen,
 } from '@musetric/engine';
+import { endpoints } from '../../../api/index.js';
+import { queryClient } from '../../../api/queryClient.js';
 import { engine } from '../../../engine/engine.js';
 import { canStartPlayback } from '../buttons/playback.js';
 import { getLoopTryPlan } from '../loop/loopTryPlan.js';
@@ -87,8 +89,31 @@ const waitForTiming = async (): Promise<boolean> =>
     return true;
   });
 
+const waitForRecording = async (projectId: number): Promise<boolean> => {
+  const changes = endpoints.recording.changes(projectId);
+  if (queryClient.isMutating(changes) === 0) {
+    return true;
+  }
+  return waitUnlessCancelled(async (cancelled) => {
+    const settled = Promise.withResolvers<void>();
+    const mutations = queryClient.getMutationCache();
+    const unwatch = mutations.subscribe(() => {
+      if (queryClient.isMutating(changes) === 0) {
+        settled.resolve();
+      }
+    });
+    await Promise.race([settled.promise, cancelled]);
+    unwatch();
+    return mutations.findAll(changes).at(-1)?.state.status === 'success';
+  });
+};
+
 export const requestTake = async (kind: TakeKind, song: TakeSong) => {
-  if (!(await waitForTake()) || !(await waitForTiming())) {
+  if (
+    !(await waitForTake()) ||
+    !(await waitForTiming()) ||
+    !(await waitForRecording(song.projectId))
+  ) {
     return;
   }
   const missing = getMissingCalibration(engine.store.get());

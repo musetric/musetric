@@ -18,6 +18,7 @@ export const isRecordingListEvent = (
 
 export type RecordingList = {
   getActiveId: () => number | undefined;
+  apply: (recordings: api.recording.Item[]) => void;
   read: (projectId: number, signal: AbortSignal) => Promise<void>;
   readAgain: (projectId: number, signal: AbortSignal) => void;
   applyEvent: (
@@ -56,6 +57,7 @@ export const createRecordingList = (
 
   return {
     getActiveId: () => activeId,
+    apply,
     read,
     readAgain: (projectId, signal) => {
       read(projectId, signal).catch((error: unknown) => {

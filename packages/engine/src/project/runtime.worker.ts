@@ -270,6 +270,9 @@ export const createProjectWorkerRuntime = (
       port.methods.unmounted();
     },
     leavePage: rooms.leavePage,
+    applyRecordings: (message) => {
+      recordingList.apply(message.recordings);
+    },
     reconnectRealtime: () => {
       rooms.shown()?.realtime.reconnect();
     },

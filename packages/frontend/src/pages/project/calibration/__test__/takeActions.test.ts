@@ -2,6 +2,8 @@ import { type EngineState } from '@musetric/engine';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { createStore } from 'zustand/vanilla';
+import { endpoints } from '../../../../api/index.js';
+import { queryClient } from '../../../../api/queryClient.js';
 import { useProjectStore } from '../../store.js';
 import { type TakeSong } from '../../takeSong.js';
 import { visitSong } from '../../visitSong.js';
@@ -83,6 +85,37 @@ const open = (state: object) => {
     },
   };
 };
+
+describe('a Record pressed while a new recording is on its way', () => {
+  type Answer = PromiseWithResolvers<{ recordings: [] }>;
+  it.each<[string, (answer: Answer) => void, number]>([
+    [
+      'begins once it is made',
+      (answer) => answer.resolve({ recordings: [] }),
+      1,
+    ],
+    ['is taken back once it fails', (answer) => answer.reject(new Error()), 0],
+  ])('%s', async (_what, settle, records) => {
+    const answer: Answer = Promise.withResolvers();
+    const mutation = queryClient.getMutationCache().build(queryClient, {
+      ...endpoints.recording.create(song.projectId),
+      mutationFn: async () => answer.promise,
+    });
+    void mutation.execute().catch(() => undefined);
+    const { player, press } = open({
+      ...calibrated,
+      audioOutputChoice: undefined,
+    });
+    await press();
+    expect(useProjectStore.getState().takeWaiting).toBe(true);
+    expect(player.record).not.toHaveBeenCalled();
+    settle(answer);
+    await vi.waitFor(() => {
+      expect(useProjectStore.getState().takeWaiting).toBe(false);
+    });
+    expect(player.record).toHaveBeenCalledTimes(records);
+  });
+});
 
 describe('a Record pressed while the output still switches', () => {
   beforeEach(() => {

@@ -4,7 +4,7 @@ import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { Box, Button, Divider, Stack, Typography } from '@mui/material';
 import { getActiveRecording } from '@musetric/engine';
-import { useIsMutating, useMutation } from '@tanstack/react-query';
+import { useIsMutating } from '@tanstack/react-query';
 import { type FC, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
@@ -18,6 +18,7 @@ import {
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { chooseRecording } from '../loop/loopActions.js';
 import { useProjectStore } from '../store.js';
+import { useCreateRecording } from './recordingChange.js';
 import { getRecordingColumns, getRecordingLayout } from './recordingLayout.js';
 import { getRecordingNameFormId } from './recordingNameForm.js';
 import { RecordingRow } from './RecordingRow.js';
@@ -81,7 +82,11 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
   const setCreatingRecordingId = useProjectStore(
     (state) => state.setCreatingRecordingId,
   );
-  const created = useMutation(endpoints.recording.create(projectId));
+  const created = useCreateRecording(projectId);
+  const creating =
+    useIsMutating({
+      mutationKey: endpoints.recording.create(projectId).mutationKey,
+    }) > 0;
   const naming =
     useIsMutating({
       mutationKey: endpoints.recording.edit(projectId).mutationKey,
@@ -263,7 +268,7 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
               key='new'
               color='inherit'
               startIcon={<AddRoundedIcon />}
-              loading={created.isPending}
+              loading={creating}
               onClick={() => {
                 chooseRecording(createRecording);
               }}
