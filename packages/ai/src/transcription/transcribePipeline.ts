@@ -266,10 +266,10 @@ export const finalizePass = (
     )
     .sort((a, b) => a.start - b.start);
   let segments = groupWordsIntoSegments(words, defaultSegmentGapSeconds);
+  segments = splitSegmentsByLyrics(segments);
   segments = filterSilentSegments(segments, options.compacted, sampleRate);
   segments = filterHallucinatedSegments(segments);
   segments = remapSegmentsToOriginal(segments, layout.mapping);
-  segments = splitSegmentsByLyrics(segments);
   segments = filterSignOffSegments(segments);
   segments = leadWordTimes(segments);
   return buildPayloadSegments(segments);
