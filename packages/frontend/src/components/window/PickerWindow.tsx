@@ -15,7 +15,7 @@ const sheetWidth = 640;
 const bodySx = { minHeight: 0, overflowY: 'auto', px: 4, pt: 1 } as const;
 
 export type PickerWindowProps = WindowHeadProps & {
-  anchorEl: HTMLElement | undefined;
+  anchorEl: Element | undefined;
   placement: Required<Pick<PopoverProps, 'anchorOrigin' | 'transformOrigin'>>;
   contentWidth: number;
   children: ReactNode;

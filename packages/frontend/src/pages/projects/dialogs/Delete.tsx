@@ -3,10 +3,8 @@ import {
   Box,
   Button,
   CircularProgress,
-  Dialog,
   DialogActions,
   DialogContent,
-  DialogTitle,
   Stack,
   Typography,
 } from '@mui/material';
@@ -15,6 +13,7 @@ import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
+import { DialogWindow } from '../../../components/window/DialogWindow.js';
 import { ProjectPreview } from '../cards/Preview.js';
 
 export type DeleteDialogProps = {
@@ -36,11 +35,9 @@ export const DeleteDialog: FC<DeleteDialogProps> = (props) => {
   );
 
   return (
-    <Dialog
+    <DialogWindow
       open
-      fullWidth
-      maxWidth='xs'
-      component='form'
+      title={t('pages.projects.dialogs.delete.title')}
       onKeyDown={(event) => {
         if (
           event.key === 'Enter' &&
@@ -57,7 +54,6 @@ export const DeleteDialog: FC<DeleteDialogProps> = (props) => {
       }}
       onClose={close}
     >
-      <DialogTitle>{t('pages.projects.dialogs.delete.title')}</DialogTitle>
       <DialogContent>
         <Stack direction='row' sx={{ gap: 3, alignItems: 'center', pt: 1 }}>
           <Box sx={{ width: 72, flexShrink: 0 }}>
@@ -106,6 +102,6 @@ export const DeleteDialog: FC<DeleteDialogProps> = (props) => {
           {t('pages.projects.dialogs.delete.delete')}
         </Button>
       </DialogActions>
-    </Dialog>
+    </DialogWindow>
   );
 };

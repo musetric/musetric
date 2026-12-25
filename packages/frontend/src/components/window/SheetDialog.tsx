@@ -29,7 +29,6 @@ export const SheetDialog: FC<SheetDialogProps> = (props) => {
     <Dialog
       open={open}
       onClose={closeDisabled ? undefined : onClose}
-      scroll='paper'
       maxWidth={false}
       sx={{
         '& .MuiDialog-container': {

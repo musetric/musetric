@@ -1,14 +1,13 @@
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
-  DialogTitle,
   Typography,
 } from '@mui/material';
 import { type MicrophoneBlocker } from '@musetric/engine';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogWindow } from '../../../components/window/DialogWindow.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 
@@ -39,40 +38,38 @@ export const MicrophoneAccessDialog: FC = () => {
     engine.microphoneAccess.closeBox();
   };
 
+  if (!open || !blocker) {
+    return undefined;
+  }
+
   return (
-    <Dialog
-      open={open && blocker !== undefined}
+    <DialogWindow
+      open
+      title={t('pages.project.microphoneAccess.title')}
       onClose={close}
-      fullWidth
-      maxWidth='xs'
     >
-      {blocker && (
-        <>
-          <DialogTitle>{t('pages.project.microphoneAccess.title')}</DialogTitle>
-          <DialogContent>
-            <Typography variant='body2' sx={{ color: 'text.secondary' }}>
-              {text}
-            </Typography>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={close}>
-              {canOpenSettings
-                ? t('pages.project.microphoneAccess.notNow')
-                : t('pages.project.microphoneAccess.close')}
-            </Button>
-            {canOpenSettings && (
-              <Button
-                variant='contained'
-                onClick={() => {
-                  engine.microphoneAccess.openSettings();
-                }}
-              >
-                {t('pages.project.microphoneAccess.openSettings')}
-              </Button>
-            )}
-          </DialogActions>
-        </>
-      )}
-    </Dialog>
+      <DialogContent>
+        <Typography variant='body2' sx={{ color: 'text.secondary' }}>
+          {text}
+        </Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={close}>
+          {canOpenSettings
+            ? t('pages.project.microphoneAccess.notNow')
+            : t('pages.project.microphoneAccess.close')}
+        </Button>
+        {canOpenSettings && (
+          <Button
+            variant='contained'
+            onClick={() => {
+              engine.microphoneAccess.openSettings();
+            }}
+          >
+            {t('pages.project.microphoneAccess.openSettings')}
+          </Button>
+        )}
+      </DialogActions>
+    </DialogWindow>
   );
 };

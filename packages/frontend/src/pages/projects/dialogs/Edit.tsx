@@ -2,10 +2,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import {
   Alert,
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
-  DialogTitle,
   Stack,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,6 +15,7 @@ import { z } from 'zod';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { QueryError } from '../../../components/QueryView/QueryError.js';
+import { DialogWindow } from '../../../components/window/DialogWindow.js';
 import { NameField } from '../fields/Name/index.js';
 import { nameValueSchema } from '../fields/Name/schema.js';
 import { PreviewField } from '../fields/Preview/index.js';
@@ -121,15 +120,12 @@ export const EditDialog: FC<EditDialogProps> = (props) => {
   };
 
   return (
-    <Dialog
+    <DialogWindow
       open
-      fullWidth
-      maxWidth='xs'
-      component='form'
+      title={t('pages.projects.dialogs.edit.title')}
       onSubmit={handleSubmit(onSubmit)}
       onClose={close}
     >
-      <DialogTitle>{t('pages.projects.dialogs.edit.title')}</DialogTitle>
       <DialogContent
         sx={{
           display: 'flex',
@@ -153,6 +149,6 @@ export const EditDialog: FC<EditDialogProps> = (props) => {
           {t('pages.projects.dialogs.edit.save')}
         </Button>
       </DialogActions>
-    </Dialog>
+    </DialogWindow>
   );
 };
