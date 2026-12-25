@@ -63,8 +63,8 @@ const createStage = (clickCount = 5, refusal?: Error) => {
         sampleRate,
         microphone,
         onLevel: (message) => heard.push(['level', message.level]),
-        onHeard: (message) => heard.push(['heard', message.verdict]),
-        onClosed: (message) => heard.push(['closed', message.verdict]),
+        onPeak: (message, latencyFrameCount) =>
+          heard.push(['peak', message.verdict, latencyFrameCount]),
         onDone: (message) => heard.push(['done', message.verdicts]),
         stop: stop.promise,
       }),
@@ -115,8 +115,8 @@ describe('a calibration through the native engine', () => {
     });
     expect(stage.heard).toEqual([
       ['level', 0.5],
-      ['heard', 'clear'],
-      ['closed', 'clear'],
+      ['peak', 'clear', 7632],
+      ['peak', 'clear', 7632],
       ['done', ['clear']],
     ]);
     expect(stage.asked.at(-1)).toEqual(['stopCalibration', undefined]);

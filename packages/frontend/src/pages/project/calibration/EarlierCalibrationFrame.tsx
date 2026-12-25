@@ -65,7 +65,9 @@ export type EarlierCalibrationFrameProps = {
   secondary: CalibrationAction;
 };
 
-export const EarlierCalibrationFrame: FC<EarlierCalibrationFrameProps> = (props) => {
+export const EarlierCalibrationFrame: FC<EarlierCalibrationFrameProps> = (
+  props,
+) => {
   const { layout, device, details, figure, row, message } = props;
   const { number, primary, secondary } = props;
   const sizes = getLayoutSizes(layout, Boolean(row));

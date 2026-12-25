@@ -131,6 +131,7 @@ const createStage = (
     open,
     openPreview: calibration.openPreview,
     start: calibration.calibrate,
+    stop: calibration.stop,
     clicks: () => handlers !== undefined,
     calibrate: async () => {
       await open();
@@ -246,6 +247,23 @@ describe('a calibration asked for before its microphone is there', () => {
     );
     expect(stage.clicks()).toBe(false);
     expect(stage.store.get().calibrationError).toBeUndefined();
+  });
+});
+
+describe('a calibration that is stopped', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps nothing and says nothing', async () => {
+    const stage = createStage();
+    const { calibrated } = await stage.calibrate();
+    stage.stop();
+    await expect(calibrated).resolves.toBe(false);
+    expect(stage.released()).toBe(true);
+    expect(stage.store.get().calibrating).toBe(false);
+    expect(stage.store.get().calibrationError).toBeUndefined();
+    expect(stage.saved()).toEqual([]);
   });
 });
 
