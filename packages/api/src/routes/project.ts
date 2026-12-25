@@ -45,7 +45,11 @@ export type ProcessingPhase = z.infer<typeof processingPhaseSchema>;
 
 export const processingPassSchema = z.enum(['decode', 'repair']);
 
-export const processingWaitingReasonSchema = z.enum(['absent', 'lost']);
+export const processingWaitingReasonSchema = z.enum([
+  'absent',
+  'lost',
+  'resting',
+]);
 export type ProcessingWaitingReason = z.infer<
   typeof processingWaitingReasonSchema
 >;

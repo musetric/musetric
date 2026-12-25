@@ -402,6 +402,7 @@
   "pages.project.progress.trackTitle": "Processing",
   "pages.project.progress.waiting.absent": "Waiting for the GPU worker",
   "pages.project.progress.waiting.lost": "Reconnecting to the GPU worker",
+  "pages.project.progress.waiting.resting": "The GPU stopped, waiting to retry",
   "pages.project.realtime.cut": "Connected to the host again, but the end of the take is lost: it did not reach the host in time.",
   "pages.project.realtime.error": "No connection to the host, so playback stopped. What the host has not received of the take stays here and goes to it once the connection is back.",
   "pages.project.realtime.gone": "This song is no longer on the host, so it cannot be played.",

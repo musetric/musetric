@@ -38,6 +38,7 @@ pub enum ExecutorPhase {
 
 pub(crate) enum ExecutorMessage {
     Alive,
+    DeviceLost,
     Log {
         level: log::Level,
         message: String,
@@ -71,6 +72,9 @@ pub(crate) fn read_executor_message(text: &str) -> Option<ExecutorMessage> {
     let kind = message.get("type")?.as_str()?;
     if kind == "pong" {
         return Some(ExecutorMessage::Alive);
+    }
+    if kind == "deviceLost" {
+        return Some(ExecutorMessage::DeviceLost);
     }
     if kind == "ready" {
         return Some(ExecutorMessage::Ready {

@@ -104,10 +104,16 @@ async fn retry(state: &RouteState, project_id: i64, step: ProcessingStep) -> Res
         return Err(Failure::NotFound(missing_message(project_id)));
     }
     let states = read(&state.storage, move |reader| reader.step_states(project_id)).await?;
-    let failed = states
+    let current = states
         .iter()
-        .any(|recorded| recorded.step == step && recorded.status == StepStatus::Failed);
-    if !failed {
+        .find(|recorded| recorded.step == step)
+        .map(|recorded| recorded.status);
+    let retried = match current {
+        Some(StepStatus::Failed) => true,
+        Some(StepStatus::Pending) => state.executor.device_rests(),
+        _ => false,
+    };
+    if !retried {
         return Err(Failure::NotFound(format!(
             "Processing step {} is not failed",
             step.name()
@@ -124,7 +130,8 @@ async fn retry(state: &RouteState, project_id: i64, step: ProcessingStep) -> Res
         })
     })
     .await?;
-    state.queue.wake();
+    state.executor.start_device_now();
+    state.queue.retry(project_id, step);
     Ok(())
 }
 

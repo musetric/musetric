@@ -64,6 +64,8 @@ impl StepPhase {
 pub enum StepWaiting {
     Absent,
     Lost,
+    DeviceLost,
+    DeviceRests,
 }
 
 impl StepWaiting {
@@ -72,6 +74,7 @@ impl StepWaiting {
         match self {
             Self::Absent => "absent",
             Self::Lost => "lost",
+            Self::DeviceLost | Self::DeviceRests => "resting",
         }
     }
 }
