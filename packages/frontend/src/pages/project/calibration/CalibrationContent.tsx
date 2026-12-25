@@ -9,7 +9,6 @@ import { useTimingStatus } from '../audioSettings/useTimingStatus.js';
 import { type CalibrationPrompt } from '../store.js';
 import { CalibrationDetails } from './CalibrationDetails.js';
 import { CalibrationFigure } from './CalibrationFigure.js';
-import { CalibrationFrame } from './CalibrationFrame.js';
 import { CalibrationGauge } from './CalibrationGauge.js';
 import { CalibrationHandWaves } from './CalibrationHandWaves.js';
 import { CalibrationLegend } from './CalibrationLegend.js';
@@ -17,6 +16,7 @@ import { CalibrationListen } from './CalibrationListen.js';
 import { CalibrationTakeWaves } from './CalibrationTakeWaves.js';
 import { CalibrationVolume } from './CalibrationVolume.js';
 import { CalibrationWaves } from './CalibrationWaves.js';
+import { EarlierCalibrationFrame } from './EarlierCalibrationFrame.js';
 import {
   type CalibrationPhase,
   useCalibrationFlow,
@@ -95,7 +95,7 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   );
 
   return (
-    <CalibrationFrame
+    <EarlierCalibrationFrame
       layout='gauge'
       device={{
         icon: outputIcons[kind],
