@@ -17,6 +17,7 @@ import {
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { routes } from '../../../app/router/routes.js';
+import { useEngineClock } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { canPressRecord, pressRecord } from '../calibration/takeActions.js';
 import { useProjectStore } from '../store.js';
@@ -33,7 +34,7 @@ export const PlaybackRecordButton: FC = () => {
   const song = useTakeSong(projectId);
   const arming = useEngineStore(isTakeArming);
   const running = useEngineStore(isTakeRunning);
-  const writing = useEngineStore(isTakeWriting);
+  const writing = useEngineClock((clock, state) => isTakeWriting(state, clock));
   const looping = useEngineStore((state) => state.range !== undefined);
   const waiting = useProjectStore((state) => state.takeWaiting);
   const marked = useEngineStore(getMarkedCalibration);
