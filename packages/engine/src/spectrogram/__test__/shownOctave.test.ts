@@ -8,6 +8,7 @@ const sungIn = (octave: number, songStartFrame = 0) => ({
   takes: [
     {
       key: 'live',
+      takeId: 'live',
       songStartFrame,
       tempo: 1,
       transpose: 2,

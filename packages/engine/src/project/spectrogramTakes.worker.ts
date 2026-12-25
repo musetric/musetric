@@ -24,6 +24,7 @@ export const listSpectrogramTakes = (
     const edges = live && run >= 0 ? crossedEdges(live, run) : undefined;
     return {
       key: source.key,
+      takeId: source.takeId,
       songStartFrame: source.songStartFrame,
       tempo: source.tempo,
       transpose: source.transpose,

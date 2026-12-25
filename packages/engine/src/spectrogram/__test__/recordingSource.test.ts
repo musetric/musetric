@@ -10,6 +10,7 @@ const chunkFrames = 128;
 
 const take: SpectrogramTake = {
   key: 'live',
+  takeId: 'live',
   songStartFrame: 0,
   tempo: 1,
   transpose: 0,
@@ -169,6 +170,7 @@ describe('the drawn recording', () => {
     const songLength = 96_000;
     const sung: SpectrogramTake = {
       key: 'sung',
+      takeId: 'sung',
       songStartFrame: 24_000,
       tempo: 1,
       transpose: 0,
@@ -212,6 +214,7 @@ describe('the drawn recording', () => {
     falls = false,
   ): SpectrogramTake => ({
     key,
+    takeId: key,
     songStartFrame,
     tempo: 1,
     transpose: 0,
@@ -234,6 +237,7 @@ describe('the drawn recording', () => {
     const songLength = 96_000;
     const earlier: SpectrogramTake = {
       key: 'earlier',
+      takeId: 'earlier',
       songStartFrame: 0,
       tempo: 1,
       transpose: 0,

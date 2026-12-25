@@ -121,6 +121,9 @@ its worker or worklet.
   three, the worst first. They are looked for when the picture has been drawn
   and the recording is another one, never while a take is recorded, in a loop or
   below 15 s sung over the lines. No `places` means that nobody knows yet.
+  `placesSought` is true from the end of a take, or of a loop closed with a try
+  kept, until its places are found or the search is given up; a song that is only
+  opened is searched without it.
 - **The engine itself**: `engine.opened` names the engine that answers, the
   rate of its frames and who holds the card of the system's player, `card`:
   the page, or the engine itself, as the native one does on macOS and iOS. There

@@ -74,7 +74,7 @@ export const createRecordingPitch = (
     recording.segments().map((segment) => ({
       start: segment.songStartFrame / defaultSampleRate,
       end: segment.songEndFrame / defaultSampleRate,
-      takeId: segment.piece.key,
+      takeId: segment.piece.takeId,
     }));
   const wake = () => {
     arrival?.resolve();
