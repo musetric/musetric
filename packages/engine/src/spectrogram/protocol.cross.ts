@@ -46,9 +46,11 @@ export type SpectrogramOutboundMethods = {
   readRecordingPitch: (message: { requestId: number }) => void;
 };
 
+export type SpectrogramStatus = 'pending' | 'error' | 'success' | 'lost';
+
 export type SpectrogramInboundMethods = {
   booted: () => void;
-  setState: (message: { status: 'pending' | 'error' | 'success' }) => void;
+  setState: (message: { status: SpectrogramStatus }) => void;
   setRecordingPieces: (message: { pieces?: RecordingPiece[] }) => void;
   recordingPitchRead: (message: {
     requestId: number;

@@ -54,6 +54,7 @@ export const TimingPicture: FC<TimingPictureProps> = (props) => {
     const { store, position, opened } = engine;
     const created = createTimingPlayer(canvas, position.read);
     setPlayer(created);
+    canvas.addEventListener('contextrestored', created.redraw);
     const unsubscribes = [
       subscribeResizeObserver(canvas, created.redraw),
       store.subscribe((state) => state.calibrationClickIndex, created.play),

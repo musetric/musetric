@@ -5,6 +5,7 @@ import { type FC, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { lowScreen } from '../../../components/lowScreen.js';
 import { useEngineClock } from '../../../engine/enginePosition.js';
+import { usePictureLost } from '../../../engine/usePictureLost.js';
 import { LoopCountOnPicture } from '../loop/LoopCount.js';
 import { useLoopRunUp } from '../loop/useLoopCount.js';
 import { useLoopOverview } from '../loop/useLoopOverview.js';
@@ -38,6 +39,7 @@ export const CalibrationPicture: FC<CalibrationPictureProps> = (props) => {
   );
   const overview = useLoopOverview(ref, { side: pieceArrowWidth, moves });
   const runUp = useLoopRunUp();
+  const pictureLost = usePictureLost();
   const singing = isSinging(step);
   const writing = useEngineClock((clock, song) => isTryWriting(song, clock));
   const legend = [
@@ -75,6 +77,7 @@ export const CalibrationPicture: FC<CalibrationPictureProps> = (props) => {
       {overview && (
         <>
           <PieceWaves
+            key={String(pictureLost)}
             overview={overview}
             lead={lead}
             songGainDb={songGainDb}

@@ -99,6 +99,12 @@ export const createEngineWaveform = (
     },
   );
   store.subscribe(
+    (state) => state.statuses.spectrogram === 'lost',
+    () => {
+      port.methods.redraw();
+    },
+  );
+  store.subscribe(
     (state) => state.sourceGainDb,
     (gainDb) => {
       port.methods.setSourceGainDb({

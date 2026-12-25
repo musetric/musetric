@@ -4,6 +4,7 @@ import { stackedLaneGap } from '@musetric/spectrogram';
 import { type FC, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { usePictureLost } from '../../../engine/usePictureLost.js';
 import {
   chordBlockInset,
   ChordLane,
@@ -53,6 +54,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
   const ref = useRef<HTMLDivElement>(null);
   const cursorAreaRef = useRef<HTMLDivElement>(null);
   const spectrogramAreaRef = useRef<HTMLDivElement>(null);
+  const pictureLost = usePictureLost();
   const emptyRecordingName = useEngineStore(
     (state) => getShownEmptyRecording(state)?.name,
   );
@@ -108,7 +110,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
           sx={{ height: '100%', position: 'relative' }}
         >
           <SpectrogramCanvas />
-          <SpectrogramNoteScale />
+          <SpectrogramNoteScale key={String(pictureLost)} />
           <NoteNamesHandle />
           <LoopEdges model={loopPiece} arrows={arrowsPlace} darkDrawn />
           <PlaceMark />
@@ -223,7 +225,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
           <LoopCountOnPicture runUp={runUp} words={words} />
         </Box>
       </Box>
-      <VisualizationTimeline />
+      <VisualizationTimeline key={String(pictureLost)} />
       <Box
         sx={{
           position: 'absolute',
