@@ -16,7 +16,7 @@ const patterns = Object.values(en)
 const fits = (shown: string, parts: string[]): boolean => {
   const [first] = parts;
   if (parts.length === 1) {
-    return shown === first;
+    return shown === first || shown.startsWith(`${first}. `);
   }
   let from = 0;
   for (const part of parts) {

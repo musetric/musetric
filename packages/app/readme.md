@@ -279,7 +279,8 @@ their faults (`packages/engine/src/common/faultLog.cross.ts`):
   the heat. A `picture` far below its `page` with a small `slowest` was not asked for its
   frames; with a large one it waited for the GPU.
 
-A page writes at most 150 lines a minute and says how many it left out. On Android the
+A page writes at most 150 lines a minute, and 150 more of warnings and errors, and says how
+many it left out. On Android the
 start of a page tells how the last runs of the app ended.
 
 "Save log" in the menu of a song hands the file over as an export does, and so does the page

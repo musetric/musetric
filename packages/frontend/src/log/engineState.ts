@@ -7,7 +7,7 @@ import {
 import { engine } from '../engine/engine.js';
 import { pageLog } from './pageLog.js';
 
-const betweenSeeksMs = 1_000;
+const settleMs = 1_000;
 const leastLatencyChangeMs = 40;
 
 const toSeconds = (frames: number) =>
@@ -35,7 +35,7 @@ const describeState = (state: EngineState, shownLatencyMs: number): Shown => ({
   buffering: state.transport.buffering,
   take: state.take,
   takeRefusal: state.takeRefusal,
-  takeLostSeconds: state.takeLostSeconds,
+  takeLostSeconds: Math.ceil(state.takeLostSeconds),
   takeUndelivered: state.takeUndelivered,
   frozen: state.frozen,
   songSeconds: state.frameCount && toSeconds(state.frameCount),
@@ -43,7 +43,6 @@ const describeState = (state: EngineState, shownLatencyMs: number): Shown => ({
   lane: state.expandedSpectrumLane,
   recordings: state.recordings.length,
   activeRecording: getActiveRecording(state)?.id,
-  loop: describeRange(state.range),
   loopTries: state.loopTries.length,
   loopTryPhase: state.loopTryPhase,
   key: state.transposeSemitones,
@@ -92,6 +91,18 @@ export const logEngineState = (): void => {
     }
   });
 
+  let loopMoved: ReturnType<typeof setTimeout> | undefined = undefined;
+  store.subscribe(
+    (state) => state.range,
+    () => {
+      loopMoved ??= setTimeout(() => {
+        loopMoved = undefined;
+        const loop = describeRange(store.get().range);
+        pageLog.write(`engine: loop ${loop ?? 'none'}`);
+      }, settleMs);
+    },
+  );
+
   let sought: ReturnType<typeof setTimeout> | undefined = undefined;
   let seekCount = 0;
   seeks.subscribe(() => {
@@ -103,6 +114,6 @@ export const logEngineState = (): void => {
       );
       sought = undefined;
       seekCount = 0;
-    }, betweenSeeksMs);
+    }, settleMs);
   });
 };

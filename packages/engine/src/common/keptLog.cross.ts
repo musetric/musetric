@@ -17,7 +17,7 @@ export const createKeptLog = (source: string): KeptLog => {
   let waiting: api.log.Line[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined = undefined;
   let minuteStart = 0;
-  let minuteCount = 0;
+  let minuteCounts = { said: 0, faults: 0 };
 
   const toBody = (lines: api.log.Line[]) => {
     const request: api.log.write.Request = { source, lines };
@@ -53,15 +53,18 @@ export const createKeptLog = (source: string): KeptLog => {
     write: (text, level = 'info') => {
       const at = Date.now();
       if (at - minuteStart >= minuteMs) {
-        const missed = minuteCount - minuteLimit;
+        const missed =
+          Math.max(minuteCounts.said - minuteLimit, 0) +
+          Math.max(minuteCounts.faults - minuteLimit, 0);
         minuteStart = at;
-        minuteCount = 0;
+        minuteCounts = { said: 0, faults: 0 };
         if (missed > 0) {
           push(at, 'warn', `${missed} lines of a minute were left out`);
         }
       }
-      minuteCount += 1;
-      if (minuteCount <= minuteLimit) {
+      const kind = level === 'info' ? 'said' : 'faults';
+      minuteCounts[kind] += 1;
+      if (minuteCounts[kind] <= minuteLimit) {
         push(at, level, text);
       }
     },

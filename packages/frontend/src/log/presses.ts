@@ -14,10 +14,17 @@ const controls = [
   '[role="switch"]',
   '[role="tab"]',
 ].join(',');
+const partsLimit = 20;
 const fields = 'input:not([type="range"]), textarea, [contenteditable]';
 
 const readName = (element: Element): string | undefined => {
-  const names = [element.getAttribute('aria-label'), element.textContent];
+  const inside = [...element.querySelectorAll('*')].slice(0, partsLimit);
+  const names = [
+    element.getAttribute('aria-label'),
+    element.getAttribute('title'),
+    element.textContent,
+    ...inside.map((part) => part.textContent),
+  ];
   for (const name of names) {
     const known = name ? toKnownText(name) : undefined;
     if (known) {

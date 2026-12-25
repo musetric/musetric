@@ -28,6 +28,7 @@ private val endReasons =
     ApplicationExitInfo.REASON_FREEZER to "freezer",
     ApplicationExitInfo.REASON_INITIALIZATION_FAILURE to "did not start",
     ApplicationExitInfo.REASON_LOW_MEMORY to "low memory",
+    ApplicationExitInfo.REASON_OTHER to "another reason",
     ApplicationExitInfo.REASON_PACKAGE_UPDATED to "app updated",
     ApplicationExitInfo.REASON_PERMISSION_CHANGE to "a permission changed",
     ApplicationExitInfo.REASON_SIGNALED to "signal",
