@@ -173,6 +173,7 @@ export type EngineState = {
   takeShift?: TakeShift;
   recordings: api.recording.Item[];
   places?: Place[];
+  placesSought: boolean;
   transposeSemitones: number;
   voiceOctave: VoiceOctave;
   octaveHint?: OctaveHint;

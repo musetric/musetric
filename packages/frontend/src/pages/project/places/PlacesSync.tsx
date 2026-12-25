@@ -25,7 +25,8 @@ export const PlacesSync: FC<PlacesSyncProps> = (props) => {
   const count = useEngineStore((state) => state.places?.length ?? 0);
   const openedPlace = useProjectStore((state) => state.openedPlace);
   const change = useProjectStore((state) => state.placesChange);
-  const news = openedPlace ?? change;
+  const sought = useEngineStore((state) => state.placesSought);
+  const news = openedPlace ?? change ?? sought;
   const [said, setSaid] = useState('');
   const [saidNews, setSaidNews] = useState(news);
   if (news !== saidNews) {
@@ -35,6 +36,10 @@ export const PlacesSync: FC<PlacesSyncProps> = (props) => {
       setSaid(getPlaceWords(t, openedPlace, line));
     } else if (change) {
       setSaid(getChangeWords(t, change, count));
+    } else if (sought) {
+      setSaid(t('pages.project.places.sought'));
+    } else if (saidNews === true) {
+      setSaid(count > 0 ? t('pages.project.places.toSing', { count }) : '');
     }
   }
 

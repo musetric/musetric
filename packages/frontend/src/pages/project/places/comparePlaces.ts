@@ -15,6 +15,8 @@ export type PlacesChange = {
   come: number;
 };
 
+export const nothingFound: PlacesChange = { before: 0, gone: 0, come: 0 };
+
 export const comparePlaces = (
   before: readonly Place[],
   now: readonly Place[],

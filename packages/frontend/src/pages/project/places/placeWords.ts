@@ -112,9 +112,39 @@ export const getChangeWords = (
     change.gone > 0 &&
       change.come > 0 &&
       t('pages.project.places.change.come', { count: change.come }),
-    count > 0
-      ? t('pages.project.places.toSing', { count })
-      : t('pages.project.places.change.noneLeft'),
+    count > 0 && t('pages.project.places.toSing', { count }),
+    count === 0 &&
+      (change.before > 0
+        ? t('pages.project.places.change.noneLeft')
+        : t('pages.project.places.change.none')),
   ]
     .filter((words) => words !== false)
     .join('. ');
+
+export type ButtonWords = {
+  name: string;
+  words: string;
+};
+
+export const getButtonWords = (
+  t: TFunction,
+  count: number,
+  sought: boolean,
+): ButtonWords => {
+  const known = count > 0;
+  const words = known
+    ? t('pages.project.places.count', { count })
+    : t('pages.project.places.none');
+  if (sought) {
+    return {
+      name: t('pages.project.places.sought'),
+      words: known ? words : t('pages.project.places.name'),
+    };
+  }
+  return {
+    name: known
+      ? t('pages.project.places.toSing', { count })
+      : t('pages.project.places.change.none'),
+    words,
+  };
+};

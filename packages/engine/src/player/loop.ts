@@ -55,6 +55,10 @@ export const createEnginePlayerLoop = (
 
   const discardTries = () => {
     store.update((draft) => {
+      draft.droppedTryIds = [
+        ...draft.droppedTryIds,
+        ...draft.loopTries.map((item) => item.id),
+      ];
       draft.loopTries = [];
       draft.loopSelectedTryId = undefined;
     });

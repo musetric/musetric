@@ -1,5 +1,4 @@
 import { pitchStepSeconds } from '@musetric/spectrogram';
-import { createControlledPromise } from '@musetric/utils';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineSpectrogram } from '../spectrogram/index.js';
@@ -9,40 +8,25 @@ import {
   leastSungSeconds,
   type SongSpan,
 } from './coverage.es.js';
+import { findInWorker } from './findInWorker.js';
 import { type RecordingPiece } from './phrases.es.js';
-import { type Place, type PlacesInput } from './places.es.js';
-import placesWorkerUrl from './places.worker.ts?worker&url';
-import { placesChannel } from './protocol.cross.js';
+import { type Place } from './places.es.js';
 
-const findInWorker = async (input: PlacesInput): Promise<Place[]> => {
-  const worker = new Worker(placesWorkerUrl, { type: 'module' });
-  const port = placesChannel.outbound(worker);
-  const search = createControlledPromise<Place[]>();
-  worker.onerror = () => {
-    search.reject(new Error('The worker of the places failed'));
-  };
-  port.bindHandlers({
-    found: (message) => {
-      search.resolve(message.places);
-    },
-  });
-  port.methods.find(input);
-  try {
-    return await search.promise;
-  } finally {
-    worker.terminate();
-  }
-};
+type Pieces = readonly RecordingPiece[];
 
-const getPiecesAtRest = (
-  state: EngineStoreState,
-): readonly RecordingPiece[] | undefined =>
+const getPiecesAtRest = (state: EngineStoreState): Pieces | undefined =>
   isRecording(state) ||
   state.range !== undefined ||
   state.statuses.spectrogram !== 'success' ||
-  state.frameCount === undefined
+  state.frameCount === undefined ||
+  state.recordingPieces?.some((piece) =>
+    state.droppedTryIds.includes(piece.takeId),
+  )
     ? undefined
     : state.recordingPieces;
+
+const hasNewTake = (pieces: Pieces, before: Pieces): boolean =>
+  pieces.some((piece) => before.every((old) => old.takeId !== piece.takeId));
 
 type Unmount = () => void;
 
@@ -68,17 +52,23 @@ export const createEnginePlaces = (
   const setPlaces = (places: Place[] | undefined) => {
     store.update((state) => {
       state.places = places;
+      state.placesSought = false;
     });
+  };
+
+  const setSought = (sought: boolean) => {
+    if (store.get().placesSought !== sought) {
+      store.update((state) => {
+        state.placesSought = sought;
+      });
+    }
   };
 
   const findPlaces = async (
     song: SungSong,
-    pieces: readonly RecordingPiece[],
+    pieces: Pieces,
   ): Promise<Place[] | undefined> => {
     const { lead, phrases } = song;
-    if (countSungSeconds(phrases, pieces) < leastSungSeconds) {
-      return [];
-    }
     const recording = await readRecordingPitch();
     return (
       recording &&
@@ -95,19 +85,39 @@ export const createEnginePlaces = (
   return {
     follow: (song) => {
       let left = false;
-      let compared: readonly RecordingPiece[] | undefined = undefined;
+      let compared: Pieces | undefined = undefined;
       let comparedId: number | undefined = undefined;
+      let known: Pieces | undefined = undefined;
+      let sung: Pieces | undefined = undefined;
 
-      const compare = async (pieces: readonly RecordingPiece[] | undefined) => {
-        if (!pieces || pieces === compared) {
+      const followRecording = () => {
+        const id = getActiveRecording(store.get())?.id;
+        if (id === comparedId) {
           return;
         }
-        compared = pieces;
-        const recordingId = getActiveRecording(store.get())?.id;
-        if (recordingId !== comparedId) {
-          comparedId = recordingId;
-          setPlaces(undefined);
+        if (comparedId !== undefined) {
+          known = undefined;
         }
+        comparedId = id;
+        setPlaces(undefined);
+      };
+
+      const answer = (pieces: Pieces, places: Place[]) => {
+        known = pieces;
+        sung = undefined;
+        setPlaces(places);
+      };
+
+      const compare = async (pieces: Pieces) => {
+        compared = pieces;
+        followRecording();
+        if (countSungSeconds(song.phrases, pieces) < leastSungSeconds) {
+          answer(pieces, []);
+          return;
+        }
+        known ??= pieces;
+        sung = hasNewTake(pieces, known) ? pieces : undefined;
+        setSought(sung !== undefined);
         const places = await findPlaces(song, pieces).catch(
           (error: unknown) => {
             console.error('Failed to find the places to sing again', error);
@@ -118,16 +128,23 @@ export const createEnginePlaces = (
           return;
         }
         if (places && getPiecesAtRest(store.get()) === pieces) {
-          setPlaces(places);
+          answer(pieces, places);
         } else {
           compared = undefined;
+          setSought(false);
         }
       };
 
-      const unsubscribe = store.subscribe(getPiecesAtRest, (pieces) => {
-        void compare(pieces);
-      });
-      void compare(getPiecesAtRest(store.get()));
+      const followPieces = (pieces: Pieces | undefined) => {
+        if (pieces && pieces !== compared) {
+          void compare(pieces);
+        } else {
+          setSought(pieces !== undefined && pieces === sung);
+        }
+      };
+
+      const unsubscribe = store.subscribe(getPiecesAtRest, followPieces);
+      followPieces(getPiecesAtRest(store.get()));
 
       return () => {
         left = true;
