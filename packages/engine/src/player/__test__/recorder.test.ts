@@ -315,7 +315,7 @@ describe('engine recorder', () => {
       projectId: 1,
       takeId: 'try',
       startPlayback: false,
-      pass: { fromFrame: 0, singFrame: 0, sungFrame: 48000 },
+      pass: { fromFrame: 0, sungFrame: 48000 },
     });
     const stopped = new Promise<void>((resolve) => {
       store.subscribe(

@@ -3,7 +3,8 @@ import { type api } from '@musetric/api';
 import { type FC, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { lowScreen } from '../../../components/lowScreen.js';
-import { LoopCountOnPicture, useLoopCount } from '../loop/LoopCount.js';
+import { LoopCountOnPicture } from '../loop/LoopCount.js';
+import { useLoopRunUp } from '../loop/useLoopCount.js';
 import { PieceEdges } from '../piece/PieceEdges.js';
 import { createCalibrationPiece } from './calibrationPieces.js';
 import { PieceWaves } from './PieceWaves.js';
@@ -28,7 +29,7 @@ export const CalibrationPicture: FC<CalibrationPictureProps> = (props) => {
     () => createCalibrationPiece(calibration),
     [calibration],
   );
-  const count = useLoopCount();
+  const runUp = useLoopRunUp();
   const singing = isSinging(step);
   const legend = [
     {
@@ -128,7 +129,7 @@ export const CalibrationPicture: FC<CalibrationPictureProps> = (props) => {
             </Typography>
           ))}
       </Box>
-      <LoopCountOnPicture count={count} />
+      <LoopCountOnPicture runUp={runUp} />
     </Box>
   );
 };
