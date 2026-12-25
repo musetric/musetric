@@ -27,6 +27,9 @@ const getPiecesAtRest = (state: EngineStoreState): Pieces | undefined =>
     ? undefined
     : state.recordingPieces;
 
+const isGoneWithPicture = (state: EngineStoreState): boolean =>
+  state.statuses.spectrogram === 'lost' && state.solo === undefined;
+
 const hasNewTake = (pieces: Pieces, before: Pieces): boolean =>
   pieces.some((piece) => before.every((old) => old.takeId !== piece.takeId));
 
@@ -157,12 +160,19 @@ export const createEnginePlaces = (
         }
       };
 
-      const unsubscribe = store.subscribe(getPiecesAtRest, followPieces);
+      const unsubscribes = [
+        store.subscribe(getPiecesAtRest, followPieces),
+        store.subscribe(isGoneWithPicture, () => {
+          setPlaces(undefined);
+        }),
+      ];
       followPieces(getPiecesAtRest(store.get()));
 
       return () => {
         left = true;
-        unsubscribe();
+        for (const unsubscribe of unsubscribes) {
+          unsubscribe();
+        }
         setPlaces(undefined);
       };
     },

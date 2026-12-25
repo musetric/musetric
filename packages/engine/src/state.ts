@@ -24,6 +24,7 @@ import { type PitchOpening } from './pitchAxis/opening.cross.js';
 import { type Place } from './places/place.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
 import { type EngineRange } from './protocol.cross.js';
+import { type SpectrogramStatus } from './spectrogram/protocol.cross.js';
 import {
   type HeardRun,
   type HeardTake,
@@ -66,7 +67,7 @@ export type EngineStatuses = {
   project: PortStatus;
   realtime: PortStatus;
   player: PortStatus;
-  spectrogram: PortStatus;
+  spectrogram: SpectrogramStatus;
   waveform: WaveformStatuses;
 };
 

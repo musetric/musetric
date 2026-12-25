@@ -48,6 +48,7 @@ export type LoopNext =
   | { kind: 'loop'; range: EngineRange }
   | { kind: 'recording'; name?: string; go: () => void }
   | { kind: 'away'; go: () => void }
+  | { kind: 'reload'; go: () => void }
   | { kind: 'close'; go: () => void };
 
 export type LoopLeaving = {

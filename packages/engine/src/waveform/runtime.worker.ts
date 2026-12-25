@@ -217,6 +217,7 @@ export const createWaveformRuntime = (
     message: CreateWaveformItemMessage,
   ): WaveformItem => {
     setOffscreenCanvasSize(message.canvas, message.viewSize);
+    message.canvas.oncontextrestored = renderAll;
     return {
       canvas: message.canvas,
       processor: createWaveformProcessor(message.canvas, message.colors),

@@ -18,6 +18,7 @@ import { formatDuration } from '../../../common/formatDuration.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineClock } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { usePictureLost } from '../../../engine/usePictureLost.js';
 import { type PieceSpan } from '../piece/pieceModel.js';
 import { useSeekDrag } from '../player/useSeekDrag.js';
 import { keepSystemGesturesOut } from '../systemGestures.js';
@@ -172,6 +173,7 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
   const peaks = useQuery(endpoints.audio.masterWave(projectId, 'lead')).data;
   const singing = useEngineClock((clock, state) => isTryWriting(state, clock));
   const ends = useLoopEnds();
+  const pictureLost = usePictureLost();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const insideRef = useRef<HTMLDivElement>(null);
   const playedRef = useRef<HTMLDivElement>(null);
@@ -201,7 +203,7 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
       subtitle: subtitle ?? [],
       peaks,
     });
-  }, [rootRef, overview, subtitle, peaks]);
+  }, [rootRef, overview, subtitle, peaks, pictureLost]);
 
   const tone = singing ? 'error' : 'primary';
 
@@ -223,6 +225,7 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
         <LaneTint ref={playedRef} tone={tone} />
       </LaneTint>
       <Box
+        key={String(pictureLost)}
         ref={canvasRef}
         component='canvas'
         sx={(theme) => ({
