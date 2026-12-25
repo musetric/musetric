@@ -17,7 +17,6 @@ import { epochNow, wait, waitUntil } from './samples.js';
 
 const settingsText = 'Audio settings';
 const titleText = 'Microphone volume';
-const rowButtonTexts = ['Calibrate', 'Calibrate again'];
 const keepText = 'Keep';
 const cancelText = 'Cancel';
 const doneText = 'Done';
@@ -120,26 +119,26 @@ const classify = (
   return step.singingPattern.test(texts.join('\n')) ? 'singing' : 'answer';
 };
 
-const findRowButton = (settings: Element) => {
-  const button = [...settings.querySelectorAll('button')].find((candidate) =>
-    rowButtonTexts.includes(readText(candidate)),
+const findRow = (settings: Element) => {
+  const row = [...settings.querySelectorAll('button')].find((candidate) =>
+    findByText(candidate, '.MuiTypography-root', titleText),
   );
-  if (!button) {
+  if (!row) {
     throw new Error(
       'The audio settings show no voice level: they show it once the microphone is allowed',
     );
   }
-  return button;
+  return row;
 };
 
 const readRow = (settings: Element): VoiceRun['before'] => {
-  const button = findRowButton(settings);
+  const row = findRow(settings);
   const texts = [
-    ...(button.parentElement?.querySelectorAll('.MuiTypography-root') ?? []),
+    ...(row.parentElement?.querySelectorAll('.MuiTypography-root') ?? []),
   ]
     .map(readText)
     .filter((text) => text !== titleText);
-  return { texts, button: readText(button), enabled: !button.disabled };
+  return { texts, enabled: !row.disabled };
 };
 
 const openSettings = async (input: InputBridge['send']) => {
@@ -228,7 +227,7 @@ const closeStep = async (steps: VoiceSteps, shown: ShownStep) => {
 };
 
 const singInDialog = async (steps: VoiceSteps, settings: Element) => {
-  await steps.input(tapAt(findRowButton(settings)));
+  await steps.input(tapAt(findRow(settings)));
   const dialog = await waitForElement(
     () => findDialog(roomStep) ?? findDialog(pieceStep),
     `dialog ${titleText}`,
