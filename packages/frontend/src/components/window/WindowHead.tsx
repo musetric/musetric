@@ -1,9 +1,6 @@
-import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
-import { IconButton, Stack, Typography } from '@mui/material';
+import { Stack, Typography } from '@mui/material';
 import { type FC, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
-
-const crossSize = 44;
+import { WindowCross } from './WindowCross.js';
 
 export type WindowHeadProps = {
   title: string;
@@ -14,7 +11,6 @@ export type WindowHeadProps = {
 
 export const WindowHead: FC<WindowHeadProps> = (props) => {
   const { title, caption, action, onClose } = props;
-  const { t } = useTranslation();
 
   return (
     <Stack
@@ -40,13 +36,7 @@ export const WindowHead: FC<WindowHeadProps> = (props) => {
         )}
       </Stack>
       {action}
-      <IconButton
-        aria-label={t('common.window.close')}
-        onClick={onClose}
-        sx={{ width: crossSize, height: crossSize, alignSelf: 'flex-start' }}
-      >
-        <CloseRoundedIcon />
-      </IconButton>
+      <WindowCross onClose={onClose} />
     </Stack>
   );
 };

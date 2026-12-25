@@ -6,6 +6,7 @@ import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { ViewError } from '../../../components/ViewError.js';
 import { createLoopWords } from '../loop/loopWords.js';
+import { placeLine } from '../places/placeLine.js';
 import { SubtitleList } from './SubtitleList.js';
 
 export const Subtitle: FC = () => {
@@ -72,5 +73,11 @@ export const Subtitle: FC = () => {
     );
   }
 
-  return <SubtitleList subtitle={subtitleQuery.data} pieces={pieces} />;
+  return (
+    <SubtitleList
+      subtitle={subtitleQuery.data}
+      pieces={pieces}
+      topLine={placeLine}
+    />
+  );
 };

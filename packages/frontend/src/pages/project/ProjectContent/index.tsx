@@ -34,7 +34,8 @@ const getStackedLayout = (areas: string[]) => ({
 });
 
 export const ProjectContent: FC = () => {
-  const detailsOpen = useProjectStore((state) => !!state.detailsView);
+  const detailsView = useProjectStore((state) => state.detailsView);
+  const detailsOpen = detailsView !== undefined;
   const spectrogramOpen = useProjectStore((state) => state.spectrogramOpen);
   const layout =
     detailsOpen && spectrogramOpen
@@ -68,7 +69,9 @@ export const ProjectContent: FC = () => {
     >
       <ProjectHeader />
       <ProjectDetails />
-      <OpenedPlace overDetails={detailsOpen && spectrogramOpen} />
+      {spectrogramOpen && detailsView !== 'text' && (
+        <OpenedPlace over={detailsOpen ? 'tracks' : 'picture'} />
+      )}
       {spectrogramOpen && <ProjectSpectrogramVisualization />}
     </Box>
   );

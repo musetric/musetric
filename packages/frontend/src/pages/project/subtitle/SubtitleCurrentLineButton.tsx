@@ -1,6 +1,7 @@
 import KeyboardArrowDownRoundedIcon from '@mui/icons-material/KeyboardArrowDownRounded';
 import KeyboardArrowUpRoundedIcon from '@mui/icons-material/KeyboardArrowUpRounded';
 import { Button } from '@mui/material';
+import { type TopLine } from '@musetric/interaction';
 import { type FC, type RefObject, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type SubtitleCursor } from './subtitleCursor.js';
@@ -16,6 +17,7 @@ type LinePlace = {
 const useCurrentLinePlace = (
   listRef: RefObject<HTMLDivElement | null>,
   cursor: SubtitleCursor,
+  topLine: TopLine,
 ): LinePlace => {
   const [place, setPlace] = useState<LinePlace>({ away: false, above: false });
 
@@ -56,10 +58,10 @@ const useCurrentLinePlace = (
     ];
 
     const follow = () => {
+      const index = topLine.getIndex() ?? cursor.getActiveSegmentIndex();
       const next =
-        list.querySelector(
-          `[data-subtitle-segment-index="${cursor.getActiveSegmentIndex()}"]`,
-        ) ?? undefined;
+        list.querySelector(`[data-subtitle-segment-index="${index}"]`) ??
+        undefined;
       if (next === line) {
         return;
       }
@@ -80,17 +82,19 @@ const useCurrentLinePlace = (
     };
 
     follow();
-    const unsubscribe = cursor.subscribeActiveSegmentIndex(follow);
+    const unsubscribeActive = cursor.subscribeActiveSegmentIndex(follow);
+    const unsubscribeTop = topLine.subscribe(follow);
     const lines = new MutationObserver(follow);
     lines.observe(list, { childList: true });
     return () => {
-      unsubscribe();
+      unsubscribeActive();
+      unsubscribeTop();
       lines.disconnect();
       for (const observer of observers) {
         observer.disconnect();
       }
     };
-  }, [listRef, cursor]);
+  }, [listRef, cursor, topLine]);
 
   return place;
 };
@@ -98,15 +102,16 @@ const useCurrentLinePlace = (
 export type SubtitleCurrentLineButtonProps = {
   listRef: RefObject<HTMLDivElement | null>;
   cursor: SubtitleCursor;
+  topLine: TopLine;
   onClick: () => void;
 };
 
 export const SubtitleCurrentLineButton: FC<SubtitleCurrentLineButtonProps> = (
   props,
 ) => {
-  const { listRef, cursor, onClick } = props;
+  const { listRef, cursor, topLine, onClick } = props;
   const { t } = useTranslation();
-  const { away, above } = useCurrentLinePlace(listRef, cursor);
+  const { away, above } = useCurrentLinePlace(listRef, cursor, topLine);
 
   return (
     <Button

@@ -65,6 +65,7 @@ const everythingOpened: Required<
   loopPress: { time: 1 },
   loopLeaving: { phase: 'asked' },
   openedPlace: place,
+  aboutPlacesOpen: true,
   loopedPlace: place,
   placesChange: { before: 1, gone: 1, come: 0 },
   takeEndedInBackground: true,

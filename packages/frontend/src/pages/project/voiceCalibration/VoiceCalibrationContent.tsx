@@ -11,6 +11,7 @@ import { CalibrationDetails } from '../calibration/CalibrationDetails.js';
 import { type CalibrationAction } from '../calibration/CalibrationFrame.js';
 import { EarlierCalibrationFrame } from '../calibration/EarlierCalibrationFrame.js';
 import { SubtitleList } from '../subtitle/SubtitleList.js';
+import { noTopLine } from '../subtitle/topLine.js';
 import { CalibrationPicture } from './CalibrationPicture.js';
 import { createCalibrationWords } from './calibrationPieces.js';
 import { PieceListening } from './PieceListening.js';
@@ -171,6 +172,7 @@ export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
               key={upright ? 'upright' : 'wide'}
               subtitle={subtitle}
               pieces={words}
+              topLine={noTopLine}
             />
           </Box>
         </Stack>
