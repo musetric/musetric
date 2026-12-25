@@ -23,7 +23,7 @@ export const MixRow: FC<MixRowProps> = (props) => {
         alignItems: 'center',
         [oneLineScreen]: {
           gridTemplateAreas: '"name bar value"',
-          gridTemplateColumns: `200px minmax(0, ${volumeBarWidth}px) 72px`,
+          gridTemplateColumns: `minmax(200px, 1fr) minmax(0, ${volumeBarWidth}px) 72px`,
           columnGap: 3,
         },
       }}

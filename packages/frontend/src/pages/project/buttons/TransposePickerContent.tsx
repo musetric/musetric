@@ -21,16 +21,13 @@ export const TransposePickerContent: FC = () => {
   const transposeSemitones = useEngineStore(
     (state) => state.transposeSemitones,
   );
-  const voiceOctave = useEngineStore((state) => state.voiceOctave);
-  const original = transposeSemitones === 0 && voiceOctave === 0;
   const keyQuery = useQuery(endpoints.key.get(projectId));
   const sourceKey = keyQuery.status === 'success' ? keyQuery.data : undefined;
 
   return (
     <Stack sx={{ gap: 3.5 }}>
       <ScaleSlider
-        title={t('pages.project.player.controls.transposeTitle')}
-        caption={t('pages.project.player.controls.transposeCaption')}
+        label={t('pages.project.player.controls.transposeTitle')}
         value={transposeSemitones}
         min={minTransposeSemitones}
         max={maxTransposeSemitones}
@@ -55,21 +52,13 @@ export const TransposePickerContent: FC = () => {
                 sourceKey.mode,
               )
         }
-        labels={[minTransposeSemitones, maxTransposeSemitones].map(
+        marks={[minTransposeSemitones, maxTransposeSemitones].map(
           (semitones) => ({
             value: semitones,
             label: formatTransposeSemitones(semitones),
           }),
         )}
         disabled={recording}
-        onReset={
-          original
-            ? undefined
-            : () => {
-                engine.player.setTransposeSemitones(0);
-                engine.voiceOctave.choose(0);
-              }
-        }
         onChange={(semitones) => {
           engine.player.setTransposeSemitones(semitones);
         }}

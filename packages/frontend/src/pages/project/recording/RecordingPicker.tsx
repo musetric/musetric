@@ -55,7 +55,7 @@ export const RecordingPicker: FC = () => {
                 })
               : undefined
           }
-          aria-haspopup='menu'
+          aria-haspopup='dialog'
           aria-expanded={listAnchorEl !== undefined}
           endIcon={
             writing ? (
