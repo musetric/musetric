@@ -56,9 +56,9 @@ const getPhase = (
 export type CalibrationFlow = {
   phase: CalibrationPhase;
   sungTake?: SungTakeState;
-  primary: CalibrationAction;
+  primary?: CalibrationAction;
   secondary: CalibrationAction;
-  toggleByHand: () => void;
+  again?: () => void;
 };
 
 export const useCalibrationFlow = (
@@ -84,11 +84,13 @@ export const useCalibrationFlow = (
     },
   );
   const shownRef = useRef(false);
+  const askedRef = useRef(0);
   const isShown = () => shownRef.current;
   useEffect(() => {
     shownRef.current = true;
     return () => {
       shownRef.current = false;
+      engine.calibration.stop();
     };
   }, []);
 
@@ -104,9 +106,12 @@ export const useCalibrationFlow = (
   const shownTake = prompt === 'take' && phase === 'done' ? sung : undefined;
 
   const measure = () => {
+    askedRef.current += 1;
+    const own = askedRef.current;
+    const isLeft = () => !isShown() || askedRef.current !== own;
     setResult('asked');
     void engine.microphoneAccess.use().then(async (allowed) => {
-      if (!isShown()) {
+      if (isLeft()) {
         return;
       }
       if (!allowed) {
@@ -115,7 +120,7 @@ export const useCalibrationFlow = (
       }
       setOutputChange(undefined);
       const calibrated = await engine.calibration.calibrate();
-      if (!isShown()) {
+      if (isLeft()) {
         return;
       }
       const { calibrationError } = engine.store.get();
@@ -136,8 +141,10 @@ export const useCalibrationFlow = (
     }
     finish();
   };
-  const toggleByHand = () => {
-    setResult(result === 'byHand' ? 'none' : 'byHand');
+  const stop = () => {
+    askedRef.current += 1;
+    engine.calibration.stop();
+    setResult('none');
   };
 
   const retry = {
@@ -146,8 +153,11 @@ export const useCalibrationFlow = (
   };
   const byHand = {
     label: t('pages.project.calibration.byHand.open'),
-    onClick: toggleByHand,
+    onClick: () => {
+      setResult('byHand');
+    },
   };
+  const isMoved = shownTake !== undefined && shownTake.state !== 'same';
   const actions: Record<
     CalibrationPhase,
     Pick<CalibrationFlow, 'primary' | 'secondary'>
@@ -160,33 +170,31 @@ export const useCalibrationFlow = (
       secondary: byHand,
     },
     measuring: {
-      primary: { label: t('pages.project.calibration.listening.button') },
-      secondary: { label: byHand.label },
+      secondary: {
+        label: t('pages.project.calibration.stop'),
+        onClick: stop,
+      },
     },
-    done:
-      shownTake && shownTake.state !== 'same'
-        ? {
-            primary: {
-              label: t('pages.project.calibration.take.move'),
-              onClick: shownTake.moving ? undefined : shownTake.move,
-            },
-            secondary: {
-              label: t('pages.project.calibration.take.leave'),
-              onClick: shownTake.moving ? undefined : finish,
-            },
-          }
-        : {
-            primary: { label: leaving.label, onClick: finish },
-            secondary: {
-              label: t('pages.project.calibration.again'),
-              onClick: measure,
-            },
+    done: isMoved
+      ? {
+          primary: {
+            label: t('pages.project.calibration.take.move'),
+            onClick: shownTake.moving ? undefined : shownTake.move,
           },
+          secondary: {
+            label: t('pages.project.calibration.take.leave'),
+            onClick: shownTake.moving ? undefined : finish,
+          },
+        }
+      : {
+          primary: { label: leaving.label, onClick: finish },
+          secondary: byHand,
+        },
     byHand: {
       primary: { label: leaving.label, onClick: finishByHand },
       secondary: {
         label: t('pages.project.calibration.byHand.automatic'),
-        onClick: toggleByHand,
+        onClick: measure,
       },
     },
     noisy: { primary: retry, secondary: byHand },
@@ -200,6 +208,6 @@ export const useCalibrationFlow = (
     phase,
     sungTake: shownTake?.state,
     ...actions[phase],
-    toggleByHand,
+    again: isMoved ? undefined : measure,
   };
 };

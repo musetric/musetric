@@ -205,8 +205,7 @@ export type EngineState = {
   calibrating: boolean;
   calibrationClicks: CalibrationClick[];
   calibrationClickIndex: number;
-  calibrationLevel: number;
-  calibrationHeard: number[];
+  calibrationHeard: (number | undefined)[];
   calibrationError?: CalibrationErrorCode;
   calibrationSkippedPairKeys: string[];
   microphoneAccess: MicrophoneAccess;

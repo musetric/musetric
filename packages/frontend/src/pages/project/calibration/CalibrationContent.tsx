@@ -4,23 +4,14 @@ import SpeakerIcon from '@mui/icons-material/Speaker';
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import { type AudioOutputSourceKind } from '@musetric/audio/recording';
 import { type FC, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
-import { useTimingStatus } from '../audioSettings/useTimingStatus.js';
 import { type CalibrationPrompt } from '../store.js';
-import { CalibrationDetails } from './CalibrationDetails.js';
 import { CalibrationFigure } from './CalibrationFigure.js';
-import { CalibrationFrame } from './CalibrationFrame.js';
-import { CalibrationGauge } from './CalibrationGauge.js';
-import { CalibrationHandWaves } from './CalibrationHandWaves.js';
-import { CalibrationLegend } from './CalibrationLegend.js';
-import { CalibrationListen } from './CalibrationListen.js';
-import { CalibrationTakeWaves } from './CalibrationTakeWaves.js';
-import { CalibrationVolume } from './CalibrationVolume.js';
-import { CalibrationWaves } from './CalibrationWaves.js';
 import {
-  type CalibrationPhase,
-  useCalibrationFlow,
-} from './useCalibrationFlow.js';
+  type CalibrationAction,
+  CalibrationFrame,
+} from './CalibrationFrame.js';
+import { TimingMiddle } from './TimingMiddle.js';
+import { useCalibrationFlow } from './useCalibrationFlow.js';
 import { useCalibrationMessage } from './useCalibrationMessage.js';
 import { useCalibrationSetup } from './useCalibrationSetup.js';
 import { useLastTake } from './useLastTake.js';
@@ -34,11 +25,6 @@ const outputIcons: Record<AudioOutputSourceKind, ReactNode> = {
   unknown: <VolumeUpIcon fontSize='small' />,
 };
 
-const underThumbMs = 15;
-
-const isMarkSeen = (value: number, mark: number | undefined): boolean =>
-  mark !== undefined && Math.abs(value - mark) > underThumbMs;
-
 export type CalibrationContentProps = {
   prompt: CalibrationPrompt;
   onClose: () => void;
@@ -46,104 +32,57 @@ export type CalibrationContentProps = {
 
 export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   const { prompt, onClose } = props;
-  const { t } = useTranslation();
-  const flow = useCalibrationFlow(prompt, onClose);
-  const { phase, sungTake, primary, secondary, toggleByHand } = flow;
+  const { phase, sungTake, primary, secondary, again } = useCalibrationFlow(
+    prompt,
+    onClose,
+  );
   const { kind, place, spot, texts, outputLabel } = useCalibrationSetup();
   const headphones = place === 'headphones';
-  const usual = useCalibrationMessage(phase, texts, headphones);
+  const number = useNumberByHand();
+  const lastTake = useLastTake(phase === 'byHand');
+  const usual = useCalibrationMessage({
+    phase,
+    texts,
+    headphones,
+    valueMs: number.value,
+    lastTake,
+  });
   const takeMessages = useSungTakeMessages(headphones);
-  const message = sungTake ? takeMessages[sungTake] : usual;
-  const { source, seconds } = useTimingStatus();
-  const set = source !== 'estimated';
-  const measuring = phase === 'measuring';
-  const byHand = phase === 'byHand';
-  const number = useNumberByHand(message);
-  const lastTake = useLastTake(byHand);
-
-  const figures: Partial<Record<CalibrationPhase, ReactNode>> = {
-    done: <CalibrationWaves />,
-    byHand: lastTake ? (
-      <CalibrationTakeWaves
-        {...lastTake}
-        onDrag={(laterSeconds) => {
-          const earlier = lastTake.laterSeconds - laterSeconds;
-          number.onChange(
-            number.value + (earlier * 1000) / lastTake.tempoRatio,
-          );
-        }}
-      />
-    ) : (
-      <CalibrationHandWaves />
-    ),
+  const afterListening = (action: CalibrationAction): CalibrationAction => {
+    const { label, onClick } = action;
+    return {
+      label,
+      onClick:
+        onClick && lastTake
+          ? () => {
+              void lastTake.stop().then(onClick);
+            }
+          : onClick,
+    };
   };
-  const row = lastTake ? (
-    <CalibrationListen {...lastTake} />
-  ) : (
-    <CalibrationLegend
-      gray={t('pages.project.calibration.waves.played')}
-      blue={t('pages.project.calibration.waves.heard')}
-    />
-  );
-  const hold = (
-    <CalibrationFigure
-      spot={spot}
-      place={place}
-      animated={!measuring}
-      label={texts.figure}
-    />
-  );
 
   return (
     <CalibrationFrame
-      layout='gauge'
-      device={{
-        icon: outputIcons[kind],
-        name: outputLabel,
-        state:
-          set || byHand
-            ? t('pages.project.calibration.chip.set', { seconds })
-            : t('pages.project.calibration.chip.needed'),
-        set,
-      }}
-      details={
-        <CalibrationDetails
-          open={byHand}
-          disabled={measuring}
-          onToggle={toggleByHand}
+      device={{ icon: outputIcons[kind], name: outputLabel }}
+      middle={
+        <TimingMiddle
+          phase={phase}
+          figure={
+            <CalibrationFigure
+              spot={spot}
+              place={place}
+              animated
+              label={texts.figure}
+            />
+          }
+          number={number}
+          lastTake={lastTake}
+          onAgain={again}
         />
       }
-      figure={
-        <CalibrationGauge phase={phase} figure={figures[phase] ?? hold} />
-      }
-      row={
-        phase === 'done' || byHand ? row : <CalibrationVolume phase={phase} />
-      }
-      message={message}
-      number={
-        byHand
-          ? {
-              ...number,
-              ...(lastTake && {
-                mark: lastTake.fittingMs,
-                note: isMarkSeen(number.value, lastTake.fittingMs)
-                  ? t('pages.project.calibration.lastTake.fits')
-                  : t('pages.project.calibration.lastTake.drag'),
-              }),
-            }
-          : undefined
-      }
-      primary={
-        lastTake
-          ? {
-              label: primary.label,
-              onClick: () => {
-                void lastTake.stop().then(primary.onClick);
-              },
-            }
-          : primary
-      }
-      secondary={secondary}
+      message={sungTake ? takeMessages[sungTake] : usual}
+      primary={primary && afterListening(primary)}
+      secondary={afterListening(secondary)}
     />
   );
 };

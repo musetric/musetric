@@ -13,11 +13,13 @@ import { type EnginePlayer } from '../player/index.js';
 import { tryWakeOutput } from '../player/outputWake.js';
 import { type EngineKind } from '../protocol.cross.js';
 import {
+  type CalibrationErrorCode,
   type EngineOutputVolume,
   getOutputLatencyFrameCount,
   isPlaying,
 } from '../state.js';
 import { type CalibrationAudio } from './audio.js';
+import { createClickListeners } from './clickListeners.js';
 import { createLatencyCorrection } from './correction.js';
 import { watchDelay } from './delayWatch.js';
 import { createCalibrationDevices, type OutputChange } from './devices.js';
@@ -27,14 +29,17 @@ import {
   type CalibrationMeasurementResult,
   measureRecordingLatency,
 } from './measurement.js';
-import { createCalibrationMeter } from './meter.js';
 import { createOutputChoice } from './outputChoice.js';
 import { wakeCalibrationOutput } from './outputWake.js';
-import { watchCalibrationOutput } from './outputWatch.js';
+import {
+  type CalibrationOutputWatch,
+  watchCalibrationOutput,
+} from './outputWatch.js';
 import {
   type CalibrationPreview,
   createCalibrationPreview,
 } from './preview.js';
+import { type CalibrationRun, createCalibrationRuns } from './runs.js';
 import { recordingLatencyCalibrationClickCount } from './schedule.js';
 
 const stopActivePlayback = async (
@@ -72,6 +77,16 @@ const followOutputChange = async (
     : stopActivePlayback(store, player));
 };
 
+const nameFailure = async (
+  output: CalibrationOutputWatch,
+  lost: boolean,
+): Promise<CalibrationErrorCode> => {
+  if (await output.hasChanged()) {
+    return 'outputChanged';
+  }
+  return output.lagGrew() && !lost ? 'outputLagGrew' : 'calibration';
+};
+
 export type EngineCalibration = {
   selectInputDevice: (deviceId: string | undefined) => Promise<void>;
   selectOutputDevice: (deviceId: string | undefined) => Promise<void>;
@@ -81,6 +96,7 @@ export type EngineCalibration = {
   refreshDevices: () => Promise<void>;
   stopsAtBreak: (sinceMs: number) => Promise<boolean>;
   calibrate: () => Promise<boolean>;
+  stop: () => void;
   skip: () => void;
   subscribeOutputVolume: (
     listener: (volume: EngineOutputVolume) => void,
@@ -167,9 +183,9 @@ export const createEngineCalibration = (
     return preview;
   };
 
-  const runCalibration = async (): Promise<boolean> => {
+  const runCalibration = async (run: CalibrationRun): Promise<boolean> => {
     const microphone = await preview?.whenOpened();
-    if (!audio || !microphone) {
+    if (!audio || !microphone || run.isStopped()) {
       store.update((draft) => {
         draft.calibrationClicks = [];
       });
@@ -183,11 +199,9 @@ export const createEngineCalibration = (
         () => 'pending',
       );
       draft.calibrationClickIndex = -1;
-      draft.calibrationLevel = 0;
       draft.calibrationHeard = [];
       draft.calibrationError = undefined;
     });
-    const meter = createCalibrationMeter(store);
     const output = watchCalibrationOutput(store, devices, microphone);
     const lost = { told: false };
     const whenLost = microphone.whenLost?.().then(() => {
@@ -199,22 +213,27 @@ export const createEngineCalibration = (
         return { kind: 'unanswered' };
       }
       await microphone.whenSettled?.();
+      if (run.isStopped()) {
+        return { kind: 'stopped' };
+      }
       return measureRecordingLatency({
+        ...createClickListeners(store),
         audio,
         sampleRate,
         microphone,
-        onLevel: meter.onLevel,
-        onHeard: meter.onHeard,
-        onClosed: meter.onClosed,
-        onDone: meter.onDone,
-        stop: whenLost
-          ? Promise.race([output.changed, whenLost])
-          : output.changed,
+        stop: Promise.race([
+          output.changed,
+          run.stopped,
+          ...(whenLost ? [whenLost] : []),
+        ]),
       });
     };
 
     try {
       const result = await measure();
+      if (run.isStopped()) {
+        return false;
+      }
       const changed = await output.hasChanged();
       const failed = lost.told || result.kind === 'unanswered';
       if (changed || failed || result.kind === 'stopped') {
@@ -244,20 +263,19 @@ export const createEngineCalibration = (
 
       return true;
     } catch (error) {
+      if (run.isStopped()) {
+        return false;
+      }
       console.error('Failed to calibrate recording latency', error);
-      const changed = await output.hasChanged();
-      const lagGrew = output.lagGrew() && !lost.told;
-      const failed = lagGrew ? 'outputLagGrew' : 'calibration';
+      const failure = await nameFailure(output, lost.told);
       store.update((draft) => {
-        draft.calibrationError = changed ? 'outputChanged' : failed;
+        draft.calibrationError = failure;
       });
       return false;
     } finally {
       output.stop();
-      meter.stop();
       store.update((draft) => {
         draft.calibrating = false;
-        draft.calibrationLevel = 0;
       });
     }
   };
@@ -311,7 +329,7 @@ export const createEngineCalibration = (
       }
       return change === 'gone' || (change === 'hidden' && songAlone);
     },
-    calibrate: runCalibration,
+    ...createCalibrationRuns(runCalibration),
     skip: () => {
       const { latencyDevicePairKey } = store.get();
       if (latencyDevicePairKey === undefined) {

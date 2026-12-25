@@ -23,12 +23,12 @@ export type SheetDialogProps = WindowHeadProps & {
 
 export const SheetDialog: FC<SheetDialogProps> = (props) => {
   const { open, width, paperRef, children, ...head } = props;
-  const { title, closeDisabled, onClose } = head;
+  const { title, onClose } = head;
 
   return (
     <Dialog
       open={open}
-      onClose={closeDisabled ? undefined : onClose}
+      onClose={onClose}
       maxWidth={false}
       sx={{
         '& .MuiDialog-container': {

@@ -2,24 +2,19 @@ import { getOutputLatencyFrameCount } from '@musetric/engine';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { type CalibrationMessage } from './CalibrationFrame.js';
-import { type CalibrationNumberProps } from './CalibrationNumber.js';
+import { type CalibrationSliderProps } from './CalibrationSlider.js';
 
 const mostMs = 600;
 const stepMs = 10;
 
-export const useNumberByHand = (
-  message: CalibrationMessage,
-): CalibrationNumberProps => {
+export const useNumberByHand = (): CalibrationSliderProps => {
   const { t } = useTranslation();
   const frameCount = useEngineStore(getOutputLatencyFrameCount);
   const delay = frameCount / engine.opened.sampleRate;
   return {
-    text: t('pages.project.calibration.chip.set', {
+    text: t('pages.project.calibration.seconds', {
       seconds: delay.toFixed(2),
     }),
-    source: message.headline,
-    note: message.body,
     label: t('pages.project.calibration.byHand.label'),
     lessLabel: t('pages.project.calibration.byHand.less'),
     moreLabel: t('pages.project.calibration.byHand.more'),
