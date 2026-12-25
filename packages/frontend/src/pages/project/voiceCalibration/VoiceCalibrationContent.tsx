@@ -12,7 +12,6 @@ import {
   type CalibrationAction,
   CalibrationFrame,
 } from '../calibration/CalibrationFrame.js';
-import { useCalibrationStep } from '../calibration/useCalibrationOrder.js';
 import { SubtitleList } from '../subtitle/SubtitleList.js';
 import { CalibrationPicture } from './CalibrationPicture.js';
 import { createCalibrationWords } from './calibrationPieces.js';
@@ -103,14 +102,13 @@ export type VoiceCalibrationContentProps = {
   lead: api.leadLoudness.get.Response;
   songGainDb: number;
   onFinish: () => void;
-  onClose: () => void;
 };
 
 export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
   props,
 ) => {
   const { finishLabel, calibration, subtitle, lead, songGainDb } = props;
-  const { onFinish, onClose } = props;
+  const { onFinish } = props;
   const { t } = useTranslation();
   const state = useStore(calibration.store);
   const { step, listening, byHand } = state;
@@ -124,7 +122,6 @@ export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
       onFinish();
     },
   });
-  const wayStep = useCalibrationStep('voice');
   const set = useEngineStore((engineState) => engineState.voiceLevel.set);
   const input = useEngineStore((engineState) =>
     resolveAudioInputDevice(engineState.audioDevices, {
@@ -140,8 +137,6 @@ export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
   return (
     <CalibrationFrame
       layout='song'
-      title={t('pages.project.audioSettings.voiceLevel.title')}
-      step={wayStep}
       device={{
         icon: <MicIcon fontSize='small' />,
         name:
@@ -202,8 +197,6 @@ export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
       number={numberShown ? number : undefined}
       primary={actions.primary}
       secondary={actions.secondary}
-      closeDisabled={false}
-      onClose={onClose}
     />
   );
 };

@@ -1,9 +1,7 @@
-import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import {
   Alert,
   Button,
-  IconButton,
   MenuItem,
   Select,
   Stack,
@@ -94,23 +92,6 @@ export const MixdownContent: FC<MixdownContentProps> = (props) => {
 
   return (
     <Stack sx={{ gap: 5, [lowScreen]: { gap: 4 } }}>
-      <Stack
-        direction='row'
-        sx={{ alignItems: 'center', justifyContent: 'space-between' }}
-      >
-        <Typography variant='h6' component='h2'>
-          {t('pages.project.mixdown.title')}
-        </Typography>
-        <IconButton
-          aria-label={t('pages.project.mixdown.close')}
-          sx={{ my: -2, mr: -2 }}
-          onClick={() => {
-            setOpen(false);
-          }}
-        >
-          <CloseRoundedIcon />
-        </IconButton>
-      </Stack>
       <MixdownTiles sideAnchor={sideAnchor} disabled={exporting} />
       <Stack sx={{ gap: 1.5 }}>
         <Stack

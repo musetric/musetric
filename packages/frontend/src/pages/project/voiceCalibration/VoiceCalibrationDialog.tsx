@@ -1,10 +1,14 @@
 import { type api } from '@musetric/api';
 import { useQuery } from '@tanstack/react-query';
 import { type FC, useEffect, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
-import { SheetDialog } from '../../../components/SheetDialog.js';
+import { SheetDialog } from '../../../components/window/SheetDialog.js';
 import { calibrationWidth } from '../calibration/CalibrationFrame.js';
-import { useCalibrationLeaving } from '../calibration/useCalibrationOrder.js';
+import {
+  useCalibrationLeaving,
+  useCalibrationStep,
+} from '../calibration/useCalibrationOrder.js';
 import { useProjectStore } from '../store.js';
 import { createVoiceCalibration } from './voiceCalibration.js';
 import { VoiceCalibrationContent } from './VoiceCalibrationContent.js';
@@ -17,6 +21,7 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
   props,
 ) => {
   const { project } = props;
+  const { t } = useTranslation();
   const songGainDb = project.audioAnalysis?.sourceGainDb ?? 0;
   const subtitle = useQuery(endpoints.subtitle.get(project.id)).data;
   const lead = useQuery(endpoints.leadLoudness.get(project.id)).data;
@@ -38,6 +43,7 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
     [project.id, subtitle, lead, songGainDb],
   );
   const leaving = useCalibrationLeaving('voice', prompt);
+  const step = useCalibrationStep('voice');
   const open = prompt !== undefined;
 
   useEffect(
@@ -67,9 +73,19 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
     });
   };
 
+  if (!open) {
+    return undefined;
+  }
+
   return (
-    <SheetDialog open={open} width={calibrationWidth} onClose={close}>
-      {prompt && subtitle && lead && calibration && (
+    <SheetDialog
+      open
+      width={calibrationWidth}
+      title={t('pages.project.audioSettings.voiceLevel.title')}
+      caption={step}
+      onClose={close}
+    >
+      {subtitle && lead && calibration && (
         <VoiceCalibrationContent
           finishLabel={leaving.label}
           calibration={calibration}
@@ -77,7 +93,6 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
           lead={lead}
           songGainDb={songGainDb}
           onFinish={finish}
-          onClose={close}
         />
       )}
     </SheetDialog>
