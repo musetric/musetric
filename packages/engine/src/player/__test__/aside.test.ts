@@ -83,7 +83,7 @@ it('leaves the loop, its tries, the mixer, the tempo and the place as they were'
   expect(seam.host).toEqual(['try.delete piece']);
 });
 
-it('brings only the mixer and the tempo back when the song is left meanwhile', async () => {
+it('brings only the mixer back when the song is left meanwhile', async () => {
   const { player, store, position } = await open();
   player.openLoop(line);
   store.update((state) => {
@@ -102,7 +102,7 @@ it('brings only the mixer and the tempo back when the song is left meanwhile', a
   expect(store.get().loopTries).toEqual([]);
   expect(position.read()).toBe(5 * rate);
   expect(store.get().trackVolumes.lead).toBeCloseTo(0.2);
-  expect(store.get().tempoRatio).toBeCloseTo(0.5);
+  expect(store.get().tempoRatio).toBe(1);
 });
 
 it('waits until what was put aside before is back', async () => {

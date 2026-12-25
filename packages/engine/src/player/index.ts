@@ -278,6 +278,8 @@ export const createEnginePlayer = (
     leaveSong: async () => {
       void stop();
       ref.setRange(undefined);
+      settings.setTempoRatio(1);
+      settings.setTransposeSemitones(0);
       await queue.run(async () => {
         await revive();
       });
