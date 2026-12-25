@@ -1,6 +1,7 @@
 import { Typography } from '@mui/material';
 import { type api } from '@musetric/api';
 import { type FC, Fragment } from 'react';
+import { subtitleLetters } from './subtitleLetters.js';
 import { SubtitleWord } from './SubtitleWord.js';
 
 const inactiveTransition = 'color 160ms linear, opacity 160ms linear';
@@ -16,12 +17,12 @@ export const SubtitleSegmentText: FC<SubtitleSegmentTextProps> = (props) => {
     <Typography
       variant='h5'
       sx={{
-        fontSize: { xs: '1.125rem', sm: '1.5rem' },
+        fontSize: { xs: subtitleLetters.fontSize, sm: '1.5rem' },
         '@media (orientation: landscape) and (max-height: 500px)': {
-          fontSize: '1.125rem',
+          fontSize: subtitleLetters.fontSize,
         },
         fontWeight: 'bold',
-        lineHeight: 1.18,
+        lineHeight: subtitleLetters.lineHeight,
         textAlign: 'center',
         '*:where([data-subtitle-segment-status="past"]) > &': {
           color: 'text.secondary',
