@@ -18,9 +18,8 @@ use musetric_db::{PendingJob, ProcessingStep};
 
 pub(crate) use gains::{Gains, read_gains};
 use musetric_jobs::{StepAnswer, StepOutcome, StepPhase, StepReport, StepRunner, StepWaiting};
-use reqwest::Client;
 
-use musetric_gpu::ExecutorHost;
+use musetric_gpu::{Downloads, ExecutorHost};
 use tokio::{
     sync::{Mutex, MutexGuard},
     time::timeout,
@@ -53,7 +52,7 @@ async fn wait_for_turn<'a>(turn: &'a Mutex<()>, report: &StepReport) -> MutexGua
 #[derive(Clone)]
 pub(crate) struct AnalysisContext {
     pub(crate) storage: Arc<Storage>,
-    pub(crate) client: Client,
+    pub(crate) downloads: Arc<Downloads>,
     pub(crate) models_path: PathBuf,
     pub(crate) pins: Arc<ModelPins>,
     pub(crate) host: Arc<ExecutorHost>,
@@ -76,6 +75,10 @@ impl StepRunner for AnalysisRunner {
             return None;
         };
         Some(reason)
+    }
+
+    fn try_now(&self) {
+        self.context.downloads.try_now();
     }
 
     fn rest(&self) {

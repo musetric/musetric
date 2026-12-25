@@ -1,14 +1,23 @@
 use std::{
     io::{self, Write},
     path::{self, Path, PathBuf},
-    process::{ExitStatus, Stdio},
+    process::Stdio,
+    sync::Arc,
     time::Duration,
 };
 
 use musetric_db::BoxedError;
-use tokio::{process::Command, task::JoinHandle, time::sleep};
+use musetric_gpu::ExecutorHost;
+use tokio::{
+    process::Command,
+    select,
+    task::JoinHandle,
+    time::{sleep, timeout},
+};
 
 const RESTART_DELAY: Duration = Duration::from_secs(3);
+const PAGE_LIMIT: Duration = Duration::from_secs(30);
+const LONGEST_PAGE_LIMIT: Duration = Duration::from_mins(8);
 const PROFILE_DIRECTORY: &str = "executor-browser";
 const BROWSER_ARGS: [&str; 10] = [
     "--headless=new",
@@ -30,8 +39,7 @@ const PLATFORM_ARGS: [&str; 0] = [];
 pub(crate) struct ExecutorBrowserOptions {
     pub(crate) executable: PathBuf,
     pub(crate) work: PathBuf,
-    pub(crate) url: String,
-    pub(crate) on_restart: Box<dyn Fn() + Send + Sync>,
+    pub(crate) host: Arc<ExecutorHost>,
 }
 
 pub(crate) struct ExecutorBrowser {
@@ -41,22 +49,17 @@ pub(crate) struct ExecutorBrowser {
 impl ExecutorBrowser {
     pub(crate) fn start(options: ExecutorBrowserOptions) -> Result<Self, BoxedError> {
         let profile = path::absolute(options.work.join(PROFILE_DIRECTORY))?;
-        #[cfg(target_os = "windows")]
-        let job = create_job()?;
         let supervisor = tokio::spawn(async move {
+            let mut page_limit = PAGE_LIMIT;
             loop {
-                #[cfg(target_os = "windows")]
-                let exited = run_browser(&options.executable, &profile, &options.url, &job).await;
-                #[cfg(not(target_os = "windows"))]
-                let exited = run_browser(&options.executable, &profile, &options.url).await;
-                let reason =
-                    exited.map_or_else(|error| error.to_string(), |status| status.to_string());
+                let ended = run_browser(&options, &profile, &mut page_limit).await;
+                let reason = ended.unwrap_or_else(|error| error.to_string());
                 let _ = writeln!(
                     io::stderr().lock(),
-                    "The executor browser exited ({reason}); starting it again"
+                    "The executor browser ended ({reason}); starting it again"
                 );
                 sleep(RESTART_DELAY).await;
-                (options.on_restart)();
+                options.host.forget_lost_devices();
             }
         });
         Ok(Self { supervisor })
@@ -70,16 +73,17 @@ impl Drop for ExecutorBrowser {
 }
 
 async fn run_browser(
-    executable: &Path,
+    options: &ExecutorBrowserOptions,
     profile: &Path,
-    url: &str,
-    #[cfg(target_os = "windows")] job: &win32job::Job,
-) -> Result<ExitStatus, BoxedError> {
-    let mut child = Command::new(executable)
+    page_limit: &mut Duration,
+) -> Result<String, BoxedError> {
+    #[cfg(target_os = "windows")]
+    let job = create_job()?;
+    let mut child = Command::new(&options.executable)
         .arg(format!("--user-data-dir={}", profile.display()))
         .args(BROWSER_ARGS)
         .args(PLATFORM_ARGS)
-        .arg(url)
+        .arg(options.host.base_url())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -92,7 +96,23 @@ async fn run_browser(
             .ok_or("the executor browser has no process handle")?;
         job.assign_process(handle as isize)?;
     }
-    Ok(child.wait().await?)
+    select! {
+        exited = child.wait() => Ok(exited?.to_string()),
+        waited = wait_without_page(&options.host, page_limit) => {
+            child.kill().await?;
+            Ok(format!("no page for {} s", waited.as_secs()))
+        }
+    }
+}
+
+async fn wait_without_page(host: &ExecutorHost, page_limit: &mut Duration) -> Duration {
+    while timeout(*page_limit, host.page_connected()).await.is_ok() {
+        *page_limit = PAGE_LIMIT;
+        host.every_page_gone().await;
+    }
+    let waited = *page_limit;
+    *page_limit = (waited * 2).min(LONGEST_PAGE_LIMIT);
+    waited
 }
 
 #[cfg(target_os = "windows")]

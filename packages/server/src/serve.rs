@@ -12,7 +12,7 @@ use axum_server::{Handle, accept::NoDelayAcceptor, tls_rustls::RustlsConfig};
 use musetric_db::{
     BoxedError, MigrationFailure, MigrationReport, Reader, Writer, init_database, lock_storage,
 };
-use musetric_gpu::{Bundle, ExecutorHost, ListenerReviver, RevivingListener, create_client};
+use musetric_gpu::{Bundle, Downloads, ExecutorHost, ListenerReviver, RevivingListener};
 use musetric_jobs::{Queue, QueueOptions};
 use musetric_media::SymphoniaPcm;
 use rcgen::generate_simple_self_signed;
@@ -172,8 +172,7 @@ pub async fn serve(options: ServerOptions) -> Result<(), BoxedError> {
     let storage = create_storage(&options.database, options.blobs, options.work)?;
     let CreatedApp {
         router: app,
-        executor_url,
-        executor,
+        executor: host,
         rooms,
         ..
     } = create_app(AppOptions {
@@ -189,8 +188,7 @@ pub async fn serve(options: ServerOptions) -> Result<(), BoxedError> {
             ExecutorBrowser::start(ExecutorBrowserOptions {
                 executable,
                 work,
-                url: executor_url,
-                on_restart: Box::new(move || executor.forget_lost_devices()),
+                host,
             })
         })
         .transpose()?;
@@ -305,7 +303,7 @@ async fn create_app(options: AppOptions) -> Result<CreatedApp, BoxedError> {
     let turn = ExecutorTurn::default();
     let context = AnalysisContext {
         storage: Arc::clone(&storage),
-        client: create_client()?,
+        downloads: Arc::new(Downloads::create()?),
         models_path: options.models.clone(),
         pins: Arc::clone(&pins),
         host: Arc::clone(&host),

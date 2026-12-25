@@ -106,7 +106,17 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
     calibration: { refreshDevices: vi.fn(async () => Promise.resolve()) },
     view: { setViewWindow: vi.fn() },
     voiceLevel: {
-      tryHeard: vi.fn(() => trial),
+      tryHeard: vi.fn((heardDb: number) => {
+        store.setState((now) => ({
+          voiceLevel: { ...now.voiceLevel, asideDb: heardDb },
+        }));
+        return trial;
+      }),
+      setAside: vi.fn((asideDb: number) => {
+        const { voiceLevel } = store.getState();
+        const gainDb = voiceLevel.gainDb - voiceLevel.asideDb + asideDb;
+        store.setState({ voiceLevel: { ...voiceLevel, gainDb, asideDb } });
+      }),
       keepHeard: vi.fn<Engine['voiceLevel']['keepHeard']>((voice) => {
         const { gainDb } = store.getState().voiceLevel;
         store.setState({

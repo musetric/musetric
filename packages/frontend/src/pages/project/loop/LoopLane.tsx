@@ -21,6 +21,7 @@ import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { usePictureLost } from '../../../engine/usePictureLost.js';
 import { type PieceSpan } from '../piece/pieceModel.js';
 import { useSeekDrag } from '../player/useSeekDrag.js';
+import { useProjectStore } from '../store.js';
 import { keepSystemGesturesOut } from '../systemGestures.js';
 import { alignPixel } from '../visualization/visualizationRender.js';
 import { drawLane, type Lane } from './drawLane.js';
@@ -64,7 +65,7 @@ type LaneParts = {
 const subscribeLane = (
   parts: LaneParts,
   overview: LoopOverview,
-  content: Pick<Lane, 'subtitle' | 'peaks'>,
+  content: Pick<Lane, 'subtitle' | 'peaks' | 'wordless'>,
 ): (() => void) => {
   const { root, canvas, inside, played, cursor } = parts;
 
@@ -172,6 +173,8 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
   const subtitle = useQuery(endpoints.subtitle.get(projectId)).data;
   const peaks = useQuery(endpoints.audio.masterWave(projectId, 'lead')).data;
   const singing = useEngineClock((clock, state) => isTryWriting(state, clock));
+  const textOpen = useProjectStore((state) => state.detailsView === 'text');
+  const wordless = textOpen || !subtitle?.length;
   const ends = useLoopEnds();
   const pictureLost = usePictureLost();
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -181,7 +184,7 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
   useSeekDrag({
     elementRef: rootRef,
     origin: 'playerProgress',
-    disabled: !overview,
+    disabled: !overview || singing,
     model: overview,
   });
 
@@ -202,8 +205,9 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
     return subscribeLane({ root, canvas, inside, played, cursor }, overview, {
       subtitle: subtitle ?? [],
       peaks,
+      wordless,
     });
-  }, [rootRef, overview, subtitle, peaks, pictureLost]);
+  }, [rootRef, overview, subtitle, peaks, wordless, pictureLost]);
 
   const tone = singing ? 'error' : 'primary';
 
@@ -217,7 +221,6 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
         height: 26,
         overflow: 'hidden',
         borderRadius: 1.5,
-        bgcolor: 'background.default',
         cursor: 'ew-resize',
       }}
     >
@@ -253,6 +256,7 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
         <LoopEdges
           model={overview}
           size='lane'
+          darkDrawn
           ends={ends}
           onPressInside={seekInside}
         />

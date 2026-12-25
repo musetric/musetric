@@ -122,6 +122,18 @@ describe('the calibration by a sung piece', () => {
     expect(volume).toBeCloseTo(10 ** (6 / 20));
   });
 
+  it('says by how much the microphone was brought to the singer', async () => {
+    const { calibration, endTry } = await open();
+    calibration.setByHand();
+    await calibration.sing();
+    endTry(-32);
+    calibration.matchSinger();
+    const readRaisedDb = () => calibration.store.getState().heard?.raisedDb;
+    expect(readRaisedDb()).toBeCloseTo(12, 1);
+    calibration.matchSinger();
+    expect(readRaisedDb()).toBeCloseTo(0);
+  });
+
   it('asks again for another microphone', async () => {
     const { calibration, store, endTry } = await open();
     await calibration.sing();

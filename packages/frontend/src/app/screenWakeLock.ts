@@ -4,12 +4,31 @@ import { type QueryClient } from '@tanstack/react-query';
 import { endpoints } from '../api/index.js';
 import { engine } from '../engine/engine.js';
 
-const isWorking = (projects: api.project.Item[] | undefined): boolean =>
-  (projects ?? []).some((project) =>
-    Object.values(project.processing.steps).some(
-      (step) => step.status === 'processing',
-    ),
-  );
+const offlineHoldMs = 5 * 60 * 1000;
+
+type IsWorking = (projects: api.project.Item[] | undefined) => boolean;
+
+const createIsWorking = (): IsWorking => {
+  let offline: { downloaded: number; since: number } | undefined = undefined;
+
+  return (projects) => {
+    const steps = (projects ?? []).flatMap((project) =>
+      Object.values(project.processing.steps),
+    );
+    const waiting = steps
+      .map((step) => step.waiting)
+      .find((wait) => wait?.reason === 'offline');
+    if (!waiting) {
+      offline = undefined;
+      return steps.some((step) => step.status === 'processing');
+    }
+    const downloaded = waiting.download?.downloaded ?? 0;
+    if (offline?.downloaded !== downloaded) {
+      offline = { downloaded, since: performance.now() };
+    }
+    return performance.now() - offline.since < offlineHoldMs;
+  };
+};
 
 type ScreenHold = (awake: boolean) => void;
 
@@ -78,6 +97,8 @@ export const holdScreenWhileWorking = (queryClient: QueryClient): void => {
   if (!hold) {
     return;
   }
+
+  const isWorking = createIsWorking();
 
   const update = () => {
     const state = engine.store.get();

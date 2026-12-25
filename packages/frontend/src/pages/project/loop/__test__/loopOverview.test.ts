@@ -1,4 +1,6 @@
+import { type api } from '@musetric/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { playHaptic } from '../../haptics.js';
 import { createLoopOverview, type LoopOverview } from '../loopOverview.js';
 import {
   drawFrames,
@@ -15,6 +17,7 @@ vi.mock('../../settings/store.js', async () => {
   const { settings } = await import('./loopSong.fixtures.js');
   return { useSettingsStore: { getState: () => settings } };
 });
+vi.mock('../../haptics.js', () => ({ playHaptic: vi.fn() }));
 vi.mock('@musetric/utils/dom', () => ({
   subscribeResizeObserver: () => () => undefined,
 }));
@@ -22,6 +25,18 @@ vi.mock('@musetric/utils/dom', () => ({
 const side = 40;
 const width = 400;
 const range = { fromFrame: 10_000, toFrame: 14_000 };
+
+const line = (start: number): api.subtitle.Segment => ({
+  start,
+  end: start + 4,
+  text: 'one two three',
+  words: [
+    { text: 'one', start, end: start + 1 },
+    { text: 'two', start: start + 2, end: start + 2.5 },
+    { text: 'three', start: start + 3.5, end: start + 4 },
+  ],
+});
+const subtitle = [line(10), line(15), line(20)];
 
 const createArea = () => {
   const area: Pick<HTMLElement, 'clientWidth'> = { clientWidth: width };
@@ -41,6 +56,7 @@ describe('the whole loop on the bar', () => {
   let overview = createLoopOverview({ area: createArea(), side });
 
   beforeEach(() => {
+    vi.mocked(playHaptic).mockClear();
     startFrames();
     loopSong.setState({ range });
     overview = createLoopOverview({ area: createArea(), side });
@@ -82,6 +98,36 @@ describe('the whole loop on the bar', () => {
     overview.pushView('to', 0.1);
     expect(overview.getView().from).toBe(from);
     expect(overview.getView().to).toBeCloseTo(to + 0.1 * (to - from));
+  });
+
+  it('stops a held edge at the end of a line, then of a word', () => {
+    overview.setSubtitle(subtitle);
+    overview.holdEdge();
+    overview.moveEdge('to', 14_600);
+    overview.moveEdge('to', 14_550);
+    expect(overview.getPiece()?.to).toBe(14_500);
+    overview.moveEdge('to', 13_100);
+    expect(overview.getPiece()?.to).toBe(13_000);
+    overview.moveEdge('to', 13_400);
+    expect(overview.getPiece()?.to).toBe(13_400);
+    expect(vi.mocked(playHaptic).mock.calls).toEqual([['detent'], ['tick']]);
+  });
+
+  it('takes a line at a time under an edge held at its side, and rests', () => {
+    overview.setSubtitle(subtitle);
+    overview.holdEdge();
+    const holdAtSide = (milliseconds: number) => {
+      for (let passed = 0; passed < milliseconds; passed += 16) {
+        overview.moveEdge('to', overview.getView().to);
+        overview.pushView('to', 0.01);
+        drawFrames(16);
+      }
+      return overview.getPiece()?.to;
+    };
+    expect(holdAtSide(320)).toBe(19_500);
+    expect(holdAtSide(480)).toBe(19_500);
+    expect(holdAtSide(480)).toBe(24_500);
+    expect(overview.getView().from).toBeLessThan(10_000);
   });
 
   it('shows on the picture the edge that is held on it', () => {

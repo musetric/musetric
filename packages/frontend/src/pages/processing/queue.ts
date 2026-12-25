@@ -26,10 +26,21 @@ export const runningStep = (
   return undefined;
 };
 
-export const isResting = (projectItem: api.project.Item): boolean =>
-  stepOrder.some(
-    (name) => projectItem.processing.steps[name].waiting?.reason === 'resting',
-  );
+export type RetryReason = 'resting' | 'offline';
+
+export const getRetryReason = (
+  step: api.project.ProcessingStep,
+): RetryReason | undefined => {
+  const reason = step.waiting?.reason;
+  return reason === 'resting' || reason === 'offline' ? reason : undefined;
+};
+
+export const songRetryReason = (
+  projectItem: api.project.Item,
+): RetryReason | undefined =>
+  stepOrder
+    .map((name) => getRetryReason(projectItem.processing.steps[name]))
+    .find((reason) => reason !== undefined);
 
 export const doneCount = (projectItem: api.project.Item): number =>
   stepOrder.filter(

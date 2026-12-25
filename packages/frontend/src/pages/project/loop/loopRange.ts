@@ -25,7 +25,7 @@ export type LoopTiming = Pick<
   sampleRate: number;
 };
 
-type LoopTimes = {
+export type LoopTimes = {
   from: number;
   to: number;
 };
@@ -40,7 +40,7 @@ const toLoopRange = (times: LoopTimes, timing: LoopTiming): EngineRange => {
   };
 };
 
-const getLineTimes = (
+export const getLineTimes = (
   subtitle: readonly api.subtitle.Segment[],
   index: number,
   duration: number,
@@ -141,6 +141,28 @@ const getNextWordStart = (
   return next?.words[0].start ?? duration;
 };
 
+export const getWordTimes = (
+  subtitle: readonly api.subtitle.Segment[],
+  first: SubtitleWordRef,
+  last: SubtitleWordRef,
+  duration: number,
+): LoopTimes => {
+  const { start } = getWord(subtitle, first);
+  const { end } = getWord(subtitle, last);
+  const previousEnd = getPreviousWordEnd(subtitle, first);
+  const nextStart = getNextWordStart(subtitle, last, duration);
+  return {
+    from: Math.min(
+      start,
+      Math.max(0, start - edgeSeconds, (previousEnd + start) / 2),
+    ),
+    to: Math.max(
+      end,
+      Math.min(duration, end + edgeSeconds, (end + nextStart) / 2),
+    ),
+  };
+};
+
 export const getLoopForWords = (
   subtitle: readonly api.subtitle.Segment[],
   anchor: SubtitleWordRef,
@@ -150,21 +172,8 @@ export const getLoopForWords = (
   const [first, last] = isWordBefore(current, anchor)
     ? [current, anchor]
     : [anchor, current];
-  const { start } = getWord(subtitle, first);
-  const { end } = getWord(subtitle, last);
-  const previousEnd = getPreviousWordEnd(subtitle, first);
-  const nextStart = getNextWordStart(subtitle, last, timing.duration);
   return toLoopRange(
-    {
-      from: Math.min(
-        start,
-        Math.max(0, start - edgeSeconds, (previousEnd + start) / 2),
-      ),
-      to: Math.max(
-        end,
-        Math.min(timing.duration, end + edgeSeconds, (end + nextStart) / 2),
-      ),
-    },
+    getWordTimes(subtitle, first, last, timing.duration),
     timing,
   );
 };

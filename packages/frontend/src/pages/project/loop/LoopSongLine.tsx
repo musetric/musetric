@@ -51,7 +51,7 @@ export const LoopSongLine: FC<LoopSongLineProps> = (props) => {
 
   useEffect(() => {
     const element = ref.current;
-    if (!element) {
+    if (!element || singing) {
       return undefined;
     }
     const goAt = (clientX: number) => {
@@ -77,7 +77,7 @@ export const LoopSongLine: FC<LoopSongLineProps> = (props) => {
       };
     });
     return drag.dispose;
-  }, [subtitle]);
+  }, [subtitle, singing]);
 
   return (
     <Box

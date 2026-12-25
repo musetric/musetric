@@ -8,7 +8,7 @@ import { useEngineClock } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { type RunUp } from '../count/runUp.js';
 import { useProjectStore } from '../store.js';
-import { getLoopRunUp, getLoopWords } from './loopTryPlan.js';
+import { getFirstLineOfLoop, getLoopRunUp } from './loopTryPlan.js';
 
 export const useLoopRunUp = (): RunUp | undefined => {
   const range = useEngineStore((state) => state.range);
@@ -37,7 +37,7 @@ export const useLoopWordsOutOfSight = (): string => {
   return useMemo(
     () =>
       subtitle && !lyricsOpen
-        ? getLoopWords({ subtitle, range, sampleRate })
+        ? getFirstLineOfLoop({ subtitle, range, sampleRate })
         : '',
     [subtitle, range, lyricsOpen, sampleRate],
   );

@@ -14,6 +14,7 @@ import { ChordsToggleButton } from '../chords/ChordsToggleButton.js';
 import { LoopCountOnPicture } from '../loop/LoopCount.js';
 import { LoopEdges } from '../loop/LoopEdges.js';
 import { loopPiece } from '../loop/loopPiece.js';
+import { LoopTryGuard } from '../loop/LoopTryGuard.js';
 import { loopView } from '../loop/loopView.js';
 import { useLoopRunUp, useLoopWordsOutOfSight } from '../loop/useLoopCount.js';
 import { PlaceMark } from '../places/PlaceMark.js';
@@ -224,6 +225,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
           </Box>
           <LoopCountOnPicture runUp={runUp} words={words} />
         </Box>
+        <LoopTryGuard />
       </Box>
       <VisualizationTimeline key={String(pictureLost)} />
       <Box
