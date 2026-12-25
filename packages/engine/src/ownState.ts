@@ -60,6 +60,7 @@ export const initialEngineState: EngineStoreState = {
     motion: 'stopped',
   }),
   takeLostSeconds: 0,
+  takeUndelivered: false,
   recordings: [],
   placesSought: false,
   droppedTryIds: [],

@@ -26,6 +26,7 @@ use crate::summary::{
 
 const EVENT_CAPACITY: usize = 64;
 const ATTACH_LIMIT: u32 = 5;
+const DEVICE_LOSS_LIMIT: u32 = 2;
 const QUEUE_ORDER: [ProcessingStep; 6] = [
     ProcessingStep::Transcription,
     ProcessingStep::LeadPitch,
@@ -48,6 +49,10 @@ pub type StepOutcome<'a> = Pin<Box<dyn Future<Output = StepAnswer> + Send + 'a>>
 
 pub trait StepRunner: Send + Sync {
     fn run<'a>(&'a self, job: &'a PendingJob, report: &'a StepReport) -> StepOutcome<'a>;
+
+    fn hindrance(&self) -> Option<StepWaiting> {
+        None
+    }
 
     fn rest(&self) {}
 }
@@ -81,7 +86,7 @@ pub struct Queue {
     interval: Duration,
     idle_limit: Duration,
     running: Mutex<Option<Running>>,
-    parked: Mutex<HashMap<(i64, ProcessingStep), StepWait>>,
+    parked: Mutex<HashMap<(i64, ProcessingStep), Parked>>,
     events: broadcast::Sender<StatusEvent>,
     wake: Notify,
     cancel: Notify,
@@ -124,30 +129,47 @@ fn stuck_message(idle_limit: Duration) -> String {
     )
 }
 
-fn attach_message(attempts: u32) -> String {
+fn attach_message(reason: StepWaiting, attempts: u32) -> String {
+    if reason == StepWaiting::DeviceLost {
+        return format!(
+            "This step stopped {attempts} times in a row before it saved any progress, \
+             the last time because the GPU stopped. \
+             The device may lack the memory or the speed it needs."
+        );
+    }
     format!(
         "This step stopped {attempts} times in a row before it saved any progress. \
          The device may lack the memory it needs."
     )
 }
 
-fn next_wait(previous: Option<StepWait>, reason: StepWaiting, saved: bool) -> StepWait {
-    let attempt = if saved {
-        0
-    } else {
-        previous
-            .filter(|wait| wait.reason == reason)
-            .map_or(1, |wait| wait.attempt + 1)
-    };
-    StepWait {
-        reason,
-        attempt,
-        limit: (reason == StepWaiting::Lost && !saved).then_some(ATTACH_LIMIT),
+#[derive(Clone, Copy, Default)]
+struct StopsInARow {
+    all: u32,
+    lost_devices: u32,
+}
+
+impl StopsInARow {
+    fn count(self, reason: StepWaiting, saved: bool) -> Self {
+        let before = if saved { Self::default() } else { self };
+        Self {
+            all: before.all
+                + u32::from(matches!(
+                    reason,
+                    StepWaiting::Lost | StepWaiting::DeviceLost
+                )),
+            lost_devices: before.lost_devices + u32::from(reason == StepWaiting::DeviceLost),
+        }
+    }
+
+    fn exhausted(self) -> bool {
+        self.all >= ATTACH_LIMIT || self.lost_devices >= DEVICE_LOSS_LIMIT
     }
 }
 
-fn exhausted(wait: StepWait) -> bool {
-    wait.limit.is_some_and(|limit| wait.attempt >= limit)
+struct Parked {
+    stops: StopsInARow,
+    wait: Option<StepWait>,
 }
 
 impl Queue {
@@ -179,12 +201,22 @@ impl Queue {
         self.wake.notify_one();
     }
 
+    pub fn retry(&self, project_id: i64, step: ProcessingStep) {
+        self.unpark(project_id, step);
+        self.wake();
+    }
+
     pub async fn has_work(&self) -> bool {
         let running = self.running.lock().is_ok_and(|running| running.is_some());
         running || self.next_job().await.is_some()
     }
 
     pub fn pause_changed(&self) {
+        if let Ok(mut parked) = self.parked.lock() {
+            for found in parked.values_mut() {
+                found.wait = None;
+            }
+        }
         self.cancel.notify_one();
         self.wake.notify_one();
     }
@@ -264,7 +296,22 @@ impl Queue {
             .ok()?
     }
 
+    fn still_waits(&self, job: &PendingJob) -> bool {
+        let Some(hindrance) = self.runner.hindrance() else {
+            return false;
+        };
+        self.parked.lock().is_ok_and(|parked| {
+            parked
+                .get(&(job.project_id, job.step))
+                .and_then(|found| found.wait)
+                .is_some_and(|wait| wait.reason.name() == hindrance.name())
+        })
+    }
+
     async fn run_job(self: &Arc<Self>, job: PendingJob) -> bool {
+        if self.still_waits(&job) {
+            return false;
+        }
         self.worked.store(true, Ordering::Relaxed);
         let project_id = job.project_id;
         let step = job.step;
@@ -299,7 +346,7 @@ impl Queue {
                 (StepStatus::Failed, Some(message.clone()))
             }
             StepAnswer::Cancelled => {
-                self.unpark(project_id, step);
+                self.set_aside(project_id, step);
                 (StepStatus::Pending, None)
             }
             StepAnswer::Waiting(reason) => self.park(project_id, step, *reason),
@@ -316,13 +363,33 @@ impl Queue {
         let Ok(mut parked) = self.parked.lock() else {
             return (StepStatus::Pending, None);
         };
-        let wait = next_wait(parked.get(&(project_id, step)).copied(), reason, saved);
-        if exhausted(wait) {
+        let stops = parked
+            .get(&(project_id, step))
+            .map_or_default(|found| found.stops)
+            .count(reason, saved);
+        if stops.exhausted() {
             parked.remove(&(project_id, step));
-            return (StepStatus::Failed, Some(attach_message(wait.attempt)));
+            return (StepStatus::Failed, Some(attach_message(reason, stops.all)));
         }
-        parked.insert((project_id, step), wait);
+        let wait = Some(StepWait {
+            reason,
+            attempt: stops.all,
+            limit: (reason == StepWaiting::Lost && !saved).then_some(ATTACH_LIMIT),
+        });
+        parked.insert((project_id, step), Parked { stops, wait });
         (StepStatus::Pending, None)
+    }
+
+    fn set_aside(&self, project_id: i64, step: ProcessingStep) {
+        let saved = self.checkpoint_was_saved();
+        let Ok(mut parked) = self.parked.lock() else {
+            return;
+        };
+        if saved {
+            parked.remove(&(project_id, step));
+        } else if let Some(found) = parked.get_mut(&(project_id, step)) {
+            found.wait = None;
+        }
     }
 
     fn unpark(&self, project_id: i64, step: ProcessingStep) {
@@ -335,10 +402,12 @@ impl Queue {
         let parked = self.parked.lock().ok()?;
         parked
             .iter()
-            .find(|((owner, _), _)| *owner == project_id)
-            .map(|((_, step), wait)| ParkedStep {
-                step: *step,
-                wait: *wait,
+            .filter(|((owner, _), _)| *owner == project_id)
+            .find_map(|((_, step), found)| {
+                Some(ParkedStep {
+                    step: *step,
+                    wait: found.wait?,
+                })
             })
     }
 
@@ -362,7 +431,7 @@ impl Queue {
     }
 
     async fn settle(&self, project_id: i64, step: ProcessingStep, answer: &StepAnswer) {
-        if matches!(answer, StepAnswer::Waiting(_)) {
+        if matches!(answer, StepAnswer::Waiting(_) | StepAnswer::Cancelled) {
             let saved = self.checkpoint_saved(project_id, step).await;
             if let Ok(mut guard) = self.running.lock()
                 && let Some(running) = guard.as_mut()
@@ -541,5 +610,36 @@ impl Queue {
         let reader = Arc::clone(&self.reader);
         let checkpoint = spawn_blocking(move || reader.step_checkpoint(project_id, step)).await??;
         Ok(checkpoint.map(|found| found.generation))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{StepWaiting, StopsInARow};
+
+    fn gives_up(endings: &[(StepWaiting, bool)]) -> bool {
+        endings
+            .iter()
+            .fold(StopsInARow::default(), |stops, (reason, saved)| {
+                stops.count(*reason, *saved)
+            })
+            .exhausted()
+    }
+
+    #[test]
+    fn counts_lost_devices_until_a_unit_is_saved_after_the_last_one() {
+        let left = (StepWaiting::Absent, false);
+        let left_after_a_unit = (StepWaiting::Absent, true);
+        let rests = (StepWaiting::DeviceRests, false);
+        let page = (StepWaiting::Lost, false);
+        let device = (StepWaiting::DeviceLost, false);
+        let device_after_a_unit = (StepWaiting::DeviceLost, true);
+
+        assert!(!gives_up(&[left; 20]));
+        assert!(!gives_up(&[device, rests, rests, left, page]));
+        assert!(gives_up(&[device, rests, left, page, device]));
+        assert!(!gives_up(&[device, left_after_a_unit, device]));
+        assert!(!gives_up(&[device_after_a_unit; 20]));
+        assert!(gives_up(&[device_after_a_unit, rests, device]));
     }
 }

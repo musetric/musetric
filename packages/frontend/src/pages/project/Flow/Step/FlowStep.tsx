@@ -73,6 +73,36 @@ const getPhaseFraction = (
   return undefined;
 };
 
+type FlowStepRetryProps = {
+  projectId: number;
+  stepName: api.project.ProcessingStepName;
+  step: api.project.ProcessingStep;
+};
+
+const FlowStepRetry: FC<FlowStepRetryProps> = (props) => {
+  const { projectId, stepName, step } = props;
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const retry = useMutation(endpoints.project.retry(queryClient, projectId));
+  const resting = step.waiting?.reason === 'resting';
+  if (step.status !== 'failed' && !resting) {
+    return undefined;
+  }
+
+  return (
+    <Button
+      size='small'
+      color={resting ? 'warning' : 'error'}
+      loading={retry.isPending}
+      onClick={() => {
+        retry.mutate({ step: stepName });
+      }}
+    >
+      {t('pages.project.progress.retry')}
+    </Button>
+  );
+};
+
 export type FlowStepProps = {
   projectId: number;
   stepName: api.project.ProcessingStepName;
@@ -82,9 +112,6 @@ export type FlowStepProps = {
 
 export const FlowStep: FC<FlowStepProps> = (props) => {
   const { projectId, stepName, title, step } = props;
-  const { t } = useTranslation();
-  const queryClient = useQueryClient();
-  const retry = useMutation(endpoints.project.retry(queryClient, projectId));
   const active = step.status === 'processing';
   const waiting = step.waiting !== undefined;
   const fraction = getPhaseFraction(step);
@@ -100,18 +127,7 @@ export const FlowStep: FC<FlowStepProps> = (props) => {
         >
           {title}
         </Typography>
-        {step.status === 'failed' && (
-          <Button
-            size='small'
-            color='error'
-            loading={retry.isPending}
-            onClick={() => {
-              retry.mutate({ step: stepName });
-            }}
-          >
-            {t('pages.project.progress.retry')}
-          </Button>
-        )}
+        <FlowStepRetry projectId={projectId} stepName={stepName} step={step} />
       </Stack>
       {(active || waiting || step.error) && (
         <Stack sx={{ pl: 7, gap: 0.5 }}>

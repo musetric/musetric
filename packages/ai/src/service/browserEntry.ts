@@ -1,5 +1,6 @@
 import { warmUpOrt } from '../runtime/ortWarmup.js';
 import { serveOrtWasmFromBundle } from '../runtime/ortWasm.js';
+import { waitMusetricWebGpuDeviceLoss } from '../runtime/webgpuDevice.js';
 import { analyzeChords } from './browserChords.js';
 import { describeLogged, startJobExecutor } from './browserExecutor.js';
 import { type BrowserJobApis } from './browserJob.js';
@@ -50,6 +51,7 @@ const ortReady =
 const executor = startJobExecutor({
   jobUrl: readJobUrl(),
   apis,
+  deviceLost: waitMusetricWebGpuDeviceLoss(),
   reconnectDelayMs: 3000,
   restart: () => {
     window.location.reload();

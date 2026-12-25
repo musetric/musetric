@@ -11,7 +11,7 @@ import {
 } from '../store.js';
 import { useTakeSong } from '../takeSong.js';
 import { type CalibrationAction } from './CalibrationFrame.js';
-import { goOnFromTiming } from './takeActions.js';
+import { useCalibrationLeaving } from './useCalibrationOrder.js';
 import { type SungTakeState, useSungTake } from './useSungTake.js';
 import { useTimingBack } from './useTimingBack.js';
 
@@ -68,7 +68,7 @@ export const useCalibrationFlow = (
   const { t } = useTranslation();
   const { projectId } = routes.project.useAssertMatch();
   const song = useTakeSong(projectId);
-  const voiceFollows = useEngineStore((state) => state.voiceLevel.missing);
+  const leaving = useCalibrationLeaving('timing', prompt);
   const calibrating = useEngineStore((state) => state.calibrating);
   const error = useEngineStore((state) => state.calibrationError);
   const [result, setResult] = useState<Result>('none');
@@ -76,9 +76,9 @@ export const useCalibrationFlow = (
     (state) => state.setCalibrationOutputChange,
   );
   const phase = getPhase(calibrating, result, error);
-  const take = getAskedTake(prompt);
   useTimingBack(
-    take !== undefined && (result === 'none' || result === 'back'),
+    getAskedTake(prompt) !== undefined &&
+      (result === 'none' || result === 'back'),
     (back) => {
       setResult(back ? 'back' : 'none');
     },
@@ -92,9 +92,13 @@ export const useCalibrationFlow = (
     };
   }, []);
 
+  const finish = () => {
+    onClose();
+    leaving.leave(song);
+  };
   const sung = useSungTake(projectId, () => {
     if (isShown()) {
-      onClose();
+      finish();
     }
   });
   const shownTake = prompt === 'take' && phase === 'done' ? sung : undefined;
@@ -126,14 +130,8 @@ export const useCalibrationFlow = (
       setResult(calibrated ? 'done' : 'failed');
     });
   };
-  const finish = () => {
-    onClose();
-    if (take) {
-      goOnFromTiming(take, song);
-    }
-  };
   const finishByHand = () => {
-    if (take && engine.store.get().latencySource === 'estimated') {
+    if (engine.store.get().latencySource === 'estimated') {
       engine.calibration.skip();
     }
     finish();
@@ -150,10 +148,6 @@ export const useCalibrationFlow = (
     label: t('pages.project.calibration.byHand.open'),
     onClick: toggleByHand,
   };
-  const goOnLabel = voiceFollows
-    ? t('pages.project.calibration.next')
-    : t('pages.project.calibration.start');
-  const finishLabel = take ? goOnLabel : t('pages.project.calibration.done');
   const actions: Record<
     CalibrationPhase,
     Pick<CalibrationFlow, 'primary' | 'secondary'>
@@ -182,14 +176,14 @@ export const useCalibrationFlow = (
             },
           }
         : {
-            primary: { label: finishLabel, onClick: finish },
+            primary: { label: leaving.label, onClick: finish },
             secondary: {
               label: t('pages.project.calibration.again'),
               onClick: measure,
             },
           },
     byHand: {
-      primary: { label: finishLabel, onClick: finishByHand },
+      primary: { label: leaving.label, onClick: finishByHand },
       secondary: {
         label: t('pages.project.calibration.byHand.automatic'),
         onClick: toggleByHand,

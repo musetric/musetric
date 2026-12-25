@@ -22,8 +22,8 @@ import {
   useCalibrationFlow,
 } from './useCalibrationFlow.js';
 import { useCalibrationMessage } from './useCalibrationMessage.js';
+import { useCalibrationStep } from './useCalibrationOrder.js';
 import { useCalibrationSetup } from './useCalibrationSetup.js';
-import { useCalibrationStep } from './useCalibrationStep.js';
 import { useLastTake } from './useLastTake.js';
 import { useNumberByHand } from './useNumberByHand.js';
 import { useSungTakeMessages } from './useSungTakeMessages.js';
@@ -61,7 +61,7 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   const measuring = phase === 'measuring';
   const byHand = phase === 'byHand';
   const number = useNumberByHand(message);
-  const step = useCalibrationStep(prompt);
+  const step = useCalibrationStep('timing');
   const lastTake = useLastTake(byHand);
 
   const figures: Partial<Record<CalibrationPhase, ReactNode>> = {
