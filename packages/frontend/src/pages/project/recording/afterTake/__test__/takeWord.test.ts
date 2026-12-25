@@ -55,15 +55,29 @@ describe('the word after a take', () => {
     ).toBeUndefined();
   });
 
+  it('tells an uneven take beside the singer, wherever the microphone was set by hand', () => {
+    const uneven = findTakeWord(heardAs('uneven'), sung({ lateSeconds: 0 }), {
+      gainDb: 20,
+      asideDb: 5,
+    });
+    expect(uneven).toMatchObject({ leastDb: 1, mostDb: 10 });
+  });
+
   it('names an even difference last, where the microphone can make up for it', () => {
     const steady = heardAs('steady');
     const inTime = sung({ lateSeconds: 0 });
     const word = { kind: 'steady', offsetDb: 3 };
 
-    expect(findTakeWord(steady, inTime, { gainDb: 20 })).toEqual(word);
-    expect(findTakeWord(steady, sung({}), { gainDb: 20 })).toEqual(shift);
+    expect(findTakeWord(steady, inTime, { gainDb: 20, asideDb: 0 })).toEqual(
+      word,
+    );
+    expect(findTakeWord(steady, sung({}), { gainDb: 20, asideDb: 0 })).toEqual(
+      shift,
+    );
     expect(findTakeWord(steady, inTime)).toBeUndefined();
-    expect(findTakeWord(steady, inTime, { gainDb: -18 })).toBeUndefined();
+    expect(
+      findTakeWord(steady, inTime, { gainDb: -18, asideDb: 0 }),
+    ).toBeUndefined();
   });
 
   it('says the same even difference once in a song', () => {

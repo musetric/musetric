@@ -11,6 +11,7 @@ export type CalibrationNumberProps = {
   lessLabel: string;
   moreLabel: string;
   value: number;
+  min: number;
   max: number;
   step: number;
   mark?: number;
@@ -19,7 +20,7 @@ export type CalibrationNumberProps = {
 
 export const CalibrationNumber: FC<CalibrationNumberProps> = (props) => {
   const { text, source, note, label, lessLabel, moreLabel } = props;
-  const { value, max, step, mark, onChange } = props;
+  const { value, min, max, step, mark, onChange } = props;
   return (
     <>
       <Stack direction='row' sx={{ gap: 2.5, alignItems: 'baseline' }}>
@@ -45,7 +46,7 @@ export const CalibrationNumber: FC<CalibrationNumberProps> = (props) => {
         <IconButton
           size='small'
           aria-label={lessLabel}
-          disabled={value <= 0}
+          disabled={value <= min}
           onClick={() => {
             onChange(value - step);
           }}
@@ -56,7 +57,7 @@ export const CalibrationNumber: FC<CalibrationNumberProps> = (props) => {
           aria-label={label}
           getAriaValueText={() => text}
           size='small'
-          min={0}
+          min={min}
           max={max}
           step={step}
           value={value}

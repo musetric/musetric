@@ -70,7 +70,7 @@ export type WhisperRuntimeOptions = {
 };
 
 export type WhisperRuntime = {
-  detectLanguage: (audio: Float32Array) => Promise<string>;
+  detectLanguage: (audio: Float32Array) => Promise<Map<string, number>>;
 
   transcribeBatch: (
     audios: Float32Array[],
@@ -160,7 +160,9 @@ export const createWhisperRuntime = async (
   const langToId = generationConfig.lang_to_id ?? {};
   const startToken = generationConfig.decoder_start_token_id ?? 50258;
 
-  const detectLanguage = async (audio: Float32Array): Promise<string> => {
+  const detectLanguage = async (
+    audio: Float32Array,
+  ): Promise<Map<string, number>> => {
     const inputs = await internals.processor(audio);
     const output = await internals.model({
       input_features: inputs.input_features,
@@ -171,19 +173,23 @@ export const createWhisperRuntime = async (
       ),
     });
     const { data } = output.logits;
-    let best = '<|en|>';
-    let bestValue = -Infinity;
-    for (const [token, id] of Object.entries(langToId)) {
-      if (data[id] > bestValue) {
-        bestValue = data[id];
-        best = token;
-      }
+    const languages = Object.entries(langToId);
+    const highest = Math.max(...languages.map((entry) => data[entry[1]]));
+    const shares = new Map<string, number>();
+    let total = 0;
+    for (const [token, id] of languages) {
+      const weight = Math.exp(data[id] - highest);
+      shares.set(token.slice(2, -2), weight);
+      total += weight;
+    }
+    for (const [language, weight] of shares) {
+      shares.set(language, weight / total);
     }
     for (const tensor of Object.values(output)) {
       tensor.dispose();
     }
 
-    return best.slice(2, -2);
+    return shares;
   };
 
   const decodePass = async (

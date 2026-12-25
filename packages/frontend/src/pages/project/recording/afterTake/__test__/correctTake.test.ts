@@ -17,8 +17,8 @@ const open = () => {
     Promise.resolve({ status: 'changed', before: { gainDb: 12 } }),
   );
   const putMicrophoneBack = vi.fn();
-  const bringToSinger = vi.fn(() => putMicrophoneBack);
-  const microphone = { gainDb: 20 };
+  const keepHeard = vi.fn(() => putMicrophoneBack);
+  const microphone = { gainDb: 20, asideDb: 3 };
   const state = {
     recordings: [{ id: 7, active: true }],
     transport: { recording: false },
@@ -27,7 +27,7 @@ const open = () => {
   holder.engine = {
     store: { get: () => state },
     project: { changeTake },
-    voiceLevel: { bringToSinger },
+    voiceLevel: { keepHeard },
   };
   const take = fake<TakeCorrection['take']>({
     takeId: 'take',
@@ -37,7 +37,7 @@ const open = () => {
   return {
     state,
     changeTake,
-    bringToSinger,
+    keepHeard,
     putMicrophoneBack,
     press: async () => correctTake({ projectId: 1, take, addedDb: 2.5 }),
   };
@@ -53,7 +53,10 @@ it('raises the take and then the microphone, and Undo gives both back', async ()
   const song = open();
   expect(await song.press()).toBe(true);
   expect(song.changeTake).toHaveBeenLastCalledWith(1, 'take', { gainDb: 14.5 });
-  expect(song.bringToSinger).toHaveBeenCalledExactlyOnceWith(-2.5);
+  expect(song.keepHeard).toHaveBeenCalledExactlyOnceWith({
+    heardDb: 0.5,
+    asideDb: 3,
+  });
   expect(getCorrected()).toMatchObject({ recordingId: 7, addedDb: 2.5 });
 
   song.changeTake.mockResolvedValueOnce({ status: 'failed' });
@@ -76,7 +79,7 @@ it.each([
     const song = open();
     song.changeTake.mockResolvedValueOnce({ status });
     expect(await song.press()).toBe(answered);
-    expect(song.bringToSinger).not.toHaveBeenCalled();
+    expect(song.keepHeard).not.toHaveBeenCalled();
     expect(getCorrected()).toBeUndefined();
   },
 );
@@ -90,7 +93,7 @@ it.each([
   Object.assign(song.state, change);
   await pressed;
   expect(song.changeTake).toHaveBeenLastCalledWith(1, 'take', { gainDb: 12 });
-  expect(song.bringToSinger).not.toHaveBeenCalled();
+  expect(song.keepHeard).not.toHaveBeenCalled();
   expect(getCorrected()).toBeUndefined();
 });
 
@@ -99,6 +102,6 @@ it('says nothing of the correction in another song', async () => {
   const pressed = song.press();
   useProjectStore.setState({ visitedProjectId: 2 });
   expect(await pressed).toBe(true);
-  expect(song.bringToSinger).toHaveBeenCalledOnce();
+  expect(song.keepHeard).toHaveBeenCalledOnce();
   expect(getCorrected()).toBeUndefined();
 });

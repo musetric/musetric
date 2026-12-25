@@ -1,6 +1,7 @@
 import { type TranscriptionSegment } from './types.js';
 
 const silenceRmsRatio = 0.2;
+const shortestSpanSeconds = 0.3;
 
 const median = (values: number[]): number => {
   if (values.length === 0) {
@@ -18,11 +19,10 @@ const segmentRms = (
   audio: Float32Array,
   sampleRate: number,
 ): number => {
-  const start = Math.trunc(Math.max(0, segment.start) * sampleRate);
-  const end = Math.trunc(Math.max(0, segment.end) * sampleRate);
-  if (end <= start) {
-    return 0;
-  }
+  const missing = shortestSpanSeconds - (segment.end - segment.start);
+  const margin = Math.max(0, missing / 2);
+  const start = Math.trunc(Math.max(0, segment.start - margin) * sampleRate);
+  const end = Math.trunc(Math.max(0, segment.end + margin) * sampleRate);
   const lo = Math.min(start, audio.length);
   const hi = Math.min(end, audio.length);
   if (hi <= lo) {
