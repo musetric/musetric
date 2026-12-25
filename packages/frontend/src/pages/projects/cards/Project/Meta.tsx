@@ -1,10 +1,10 @@
 import { Typography } from '@mui/material';
 import { type api } from '@musetric/api';
+import { formatDuration } from '@musetric/utils';
 import { useQuery } from '@tanstack/react-query';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../../api/index.js';
-import { formatDuration } from '../../../../common/formatDuration.js';
 import { doneCount, stepOrder } from '../../../processing/queue.js';
 import { failedTitle, stepTitles } from '../../../processing/stepTitles.js';
 import { formatKeyCompact } from '../../../project/key/keyFormat.js';

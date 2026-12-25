@@ -1,9 +1,13 @@
 import { type EngineState, getTrackProgress } from '@musetric/engine';
+import { formatDuration } from '@musetric/utils';
 import { useSyncExternalStore } from 'react';
 import { engine } from './engine.js';
 
 export const getSongFrames = (state: EngineState): number =>
   state.duration * engine.opened.sampleRate;
+
+export const formatSongTime = (frameIndex: number): string =>
+  formatDuration(frameIndex / engine.opened.sampleRate);
 
 export type EnginePositionSelector<Value> = (
   frameIndex: number,

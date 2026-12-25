@@ -4,12 +4,12 @@ import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { Box, Button, Divider, Stack, Typography } from '@mui/material';
 import { getActiveRecording } from '@musetric/engine';
+import { formatDuration } from '@musetric/utils';
 import { useIsMutating } from '@tanstack/react-query';
 import { type FC, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
-import { formatDuration } from '../../../common/formatDuration.js';
 import { lowScreen } from '../../../components/lowScreen.js';
 import {
   getSongProgress,
