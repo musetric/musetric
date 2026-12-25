@@ -2,21 +2,25 @@ import { api } from '@musetric/api';
 import { requestWithAxios, subscribeEventSource } from '@musetric/api/dom';
 import { type QueryClient, queryOptions } from '@tanstack/react-query';
 import axios from 'axios';
+import { keepAsking } from '../keepAsking.js';
 import { mutationOptions } from '../queryClient.js';
 
 export const list = () =>
   queryOptions({
     queryKey: ['project', 'list'],
-    queryFn: async () => requestWithAxios(axios, api.project.list.base, {}),
+    queryFn: keepAsking(async () =>
+      requestWithAxios(axios, api.project.list.base, {}),
+    ),
   });
 
 export const get = (projectId: number) =>
   queryOptions({
     queryKey: ['project', 'get', projectId],
-    queryFn: async () =>
+    queryFn: keepAsking(async () =>
       requestWithAxios(axios, api.project.get.base, {
         params: { projectId },
       }),
+    ),
   });
 
 export const subscribeToStatus = (queryClient: QueryClient) => {

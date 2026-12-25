@@ -2,16 +2,18 @@ import { api } from '@musetric/api';
 import { requestWithAxios } from '@musetric/api/dom';
 import { queryOptions } from '@tanstack/react-query';
 import axios from 'axios';
+import { keepAsking } from '../keepAsking.js';
 import { mutationOptions } from '../queryClient.js';
 
 export const wave = (projectId: number, recordingId: number) =>
   queryOptions({
     queryKey: ['recording', 'wave', projectId, recordingId],
-    queryFn: async (context) =>
+    queryFn: keepAsking(async (context) =>
       requestWithAxios(axios, api.audio.recordingWave.base, {
         params: { projectId, recordingId },
         signal: context.signal,
       }),
+    ),
   });
 
 export const create = (projectId: number) =>
