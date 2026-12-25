@@ -14,7 +14,7 @@ import { guardTries } from './loop/guardTries.js';
 import { subscribeLoopBack } from './loop/subscribeLoopBack.js';
 import { MediaSessionSync } from './mediaSession/MediaSessionSync.js';
 import { HeadphonesQuestion } from './mix/HeadphonesQuestion.js';
-import { MixPopover } from './mix/MixPopover.js';
+import { MixPicker } from './mix/MixPicker.js';
 import { MixdownDialog } from './mixdown/MixdownDialog.js';
 import { PlacesSync } from './places/PlacesSync.js';
 import { PlaybackPanel } from './player/PlaybackPanel.js';
@@ -79,7 +79,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
       <ProjectSettings />
       <TransposePicker />
       <TempoPicker />
-      <MixPopover />
+      <MixPicker />
       <HeadphonesQuestion />
       <MixdownDialog />
       <RecordingListPicker />
