@@ -143,6 +143,7 @@ export type EngineProjectInboundMethods = {
   unmounted: () => void;
   recordingStreamFinished: (message: { takeId: string }) => void;
   takeRefused: (message: { takeId: string; reason: TakeRefusal }) => void;
+  takeHeld: (message: { held: boolean }) => void;
   runMoved: (message: { takeId: string; run: number; shift: number }) => void;
   recordingPeaksChanged: (message: {
     recordingId: number;
@@ -186,6 +187,7 @@ export const engineProjectChannel = createMessageChannel<
       'unmounted',
       'recordingStreamFinished',
       'takeRefused',
+      'takeHeld',
       'runMoved',
       'recordingPeaksChanged',
       'recordingsChanged',

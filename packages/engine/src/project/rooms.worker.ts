@@ -14,6 +14,7 @@ import {
 import {
   createTakeDelivery,
   type TakeDelivery,
+  type TakeStart,
 } from './takeDelivery.worker.js';
 import { type HeldTake } from './takePages.worker.js';
 
@@ -35,6 +36,7 @@ export type ProjectRoomsOptions = {
   onRestored: (cut: boolean) => void;
   onTakeRefused: (takeId: string, reason: TakeRefusal) => void;
   onTakeMoved: (take: HeldTake) => void;
+  onTakeHeld: (message: { held: boolean }) => void;
   onGone: () => void;
 };
 
@@ -42,6 +44,11 @@ export type ProjectRooms = {
   shown: () => ProjectRoom | undefined;
   delivering: (takeId: string) => ProjectRoom | undefined;
   enter: (projectId: number) => ProjectRoom;
+  begin: (
+    room: ProjectRoom,
+    start: TakeStart,
+    onChunk: Parameters<TakeDelivery['begin']>[1],
+  ) => void;
   leave: () => void;
   leavePage: () => void;
   lose: () => void;
@@ -59,11 +66,21 @@ export const createProjectRooms = (
     onRestored,
     onTakeRefused,
     onTakeMoved,
+    onTakeHeld,
     onGone,
   } = options;
   const rooms = new Map<number, ProjectRoom>();
   const untold = new Map<number, () => void>();
   let shown: ProjectRoom | undefined = undefined;
+  let held = false;
+
+  const tellHeld = () => {
+    const holds = [...rooms.values()].some((room) => !room.takes.delivered());
+    if (holds !== held) {
+      held = holds;
+      onTakeHeld({ held });
+    }
+  };
 
   const close = (projectId: number) => {
     const room = rooms.get(projectId);
@@ -71,6 +88,7 @@ export const createProjectRooms = (
     room?.guard.drop();
     room?.takes.clear();
     room?.realtime.close();
+    tellHeld();
   };
 
   const lose = (room: ProjectRoom) => {
@@ -157,7 +175,9 @@ export const createProjectRooms = (
         }
       },
       onDelivered: () => {
-        if (!isShown()) {
+        if (isShown()) {
+          tellHeld();
+        } else {
           close(projectId);
         }
       },
@@ -194,6 +214,10 @@ export const createProjectRooms = (
       untold.get(projectId)?.();
       untold.delete(projectId);
       return room;
+    },
+    begin: (room, start, onChunk) => {
+      room.takes.begin(start, onChunk);
+      tellHeld();
     },
     leave: () => {
       const room = shown;
