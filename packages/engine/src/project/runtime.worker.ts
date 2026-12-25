@@ -172,6 +172,7 @@ export const createProjectWorkerRuntime = (
     onTakeMoved: (take) => {
       audio.holdTake(take);
     },
+    onTakeHeld: port.methods.takeHeld,
     onGone: () => {
       recordingList.clear();
       port.methods.songGone();
@@ -283,7 +284,8 @@ export const createProjectWorkerRuntime = (
         port.methods.takeRefused({ takeId: message.takeId, reason: 'failed' });
         return;
       }
-      room.takes.begin(
+      rooms.begin(
+        room,
         {
           takeId: message.takeId,
           recordingId,
