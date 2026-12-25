@@ -1,3 +1,4 @@
+import { formatDuration } from '@musetric/utils';
 import { type TimelineConfig } from '../config.js';
 import { createCanvasCell, type TimelineCanvasState } from './canvas.js';
 import {
@@ -27,14 +28,6 @@ const resizeCanvas = (
 
 const alignPixel = (value: number, pixelRatio: number) =>
   Math.round(value * pixelRatio) / pixelRatio;
-
-const formatTime = (timeInSeconds: number) => {
-  const normalizedTime = Math.max(0, timeInSeconds);
-  const minutes = Math.floor(normalizedTime / 60);
-  const seconds = Math.floor(normalizedTime - minutes * 60);
-
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
-};
 
 const describePicture = (
   config: TimelineConfig,
@@ -139,7 +132,7 @@ export const createTimelineDraw = (): TimelineDraw => {
           continue;
         }
 
-        const label = formatTime(marker.time);
+        const label = formatDuration(marker.time);
         const labelX = marker.ratio * width + labelOffset;
         const labelMetrics = getLabelMetrics(context, config.font, label);
 

@@ -1,7 +1,7 @@
 import { type api } from '@musetric/api';
 import { type Place } from '@musetric/engine';
+import { formatDuration } from '@musetric/utils';
 import { type TFunction } from 'i18next';
-import { formatDuration } from '../../../common/formatDuration.js';
 import { type PlacesChange } from './comparePlaces.js';
 
 const littleSeconds = 0.25;

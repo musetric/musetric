@@ -1,7 +1,9 @@
 import { type RefObject, useEffect } from 'react';
-import { formatDuration } from '../../../common/formatDuration.js';
 import { engine } from '../../../engine/engine.js';
-import { getSongFrames } from '../../../engine/enginePosition.js';
+import {
+  formatSongTime,
+  getSongFrames,
+} from '../../../engine/enginePosition.js';
 import { type LoopOverview } from '../loop/loopOverview.js';
 import {
   alignPixel,
@@ -41,7 +43,7 @@ export const useTracksWindow = (options: TracksWindowOptions) => {
       cursor.style.transform = `translateX(${cursorX}px)`;
       cursor.style.visibility = visibility;
 
-      const text = formatDuration(frameIndex / engine.opened.sampleRate);
+      const text = formatSongTime(frameIndex);
       if (time.textContent !== text) {
         time.textContent = text;
         timeWidth = time.offsetWidth;

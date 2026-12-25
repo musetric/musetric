@@ -1,9 +1,9 @@
 import PauseRoundedIcon from '@mui/icons-material/PauseRounded';
 import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import { IconButton, Slider, Stack, Typography } from '@mui/material';
+import { formatDuration } from '@musetric/utils';
 import { type FC, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatDuration } from '../../../common/formatDuration.js';
 
 export type SongPlayerProps = {
   url: string;

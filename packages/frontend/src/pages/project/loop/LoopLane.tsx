@@ -14,9 +14,11 @@ import {
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
-import { formatDuration } from '../../../common/formatDuration.js';
 import { engine } from '../../../engine/engine.js';
-import { useEngineClock } from '../../../engine/enginePosition.js';
+import {
+  formatSongTime,
+  useEngineClock,
+} from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { usePictureLost } from '../../../engine/usePictureLost.js';
 import { type PieceSpan } from '../piece/pieceModel.js';
@@ -123,13 +125,9 @@ const subscribeLane = (
 const useLoopEnds = (): Record<'from' | 'to', string> => {
   const from = useEngineStore((state) => state.range?.fromFrame) ?? 0;
   const to = useEngineStore((state) => state.range?.toFrame) ?? 0;
-  const { sampleRate } = engine.opened;
   return useMemo(
-    () => ({
-      from: formatDuration(from / sampleRate),
-      to: formatDuration(to / sampleRate),
-    }),
-    [from, to, sampleRate],
+    () => ({ from: formatSongTime(from), to: formatSongTime(to) }),
+    [from, to],
   );
 };
 

@@ -5,6 +5,7 @@ export * from './callEvery.js';
 export * from './callLatest.js';
 export * from './color.js';
 export * from './controlledPromise.js';
+export * from './formatDuration.js';
 export * from './loudness.js';
 export * from './nextNumber.js';
 export * from './numberLimit.js';
