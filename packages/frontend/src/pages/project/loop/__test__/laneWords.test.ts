@@ -46,30 +46,33 @@ describe('the words on the lane of a loop', () => {
 
   it('keep clear of the handle where the loop begins with a word', () => {
     expect(placeInside(50, { from: 4, to: 7 })).toEqual([
-      ['shines', 209],
-      ['bright', 250],
+      ['shines', 215],
+      ['bright', 255],
       ['today', 300],
     ]);
   });
 
   it('stay at their times where the loop begins inside a word', () => {
     expect(placeInside(100, { from: 4.18, to: 7 })).toEqual([
-      ['shines', 427],
+      ['shines', 433],
       ['bright', 500],
       ['today', 600],
     ]);
   });
 
   it('are pushed on by the first one as far as they have no room', () => {
-    expect(placeInside(45, { from: 4, to: 7 })).toEqual([
-      ['shines', 189],
-      ['bright', 229],
-      ['today', 270],
+    expect(placeInside(45, { from: 4, to: 7.2 })).toEqual([
+      ['shines', 195],
+      ['bright', 235],
+      ['today', 275],
     ]);
   });
 
   it('end before the handle where the loop ends with a word', () => {
-    expect(placeInside(50, { from: 3.5, to: 6.5 }).at(-1)).toEqual(['t…', 300]);
+    expect(placeInside(50, { from: 3.5, to: 6.62 }).at(-1)).toEqual([
+      't…',
+      300,
+    ]);
   });
 
   it('leave the words outside the loop where they are', () => {
@@ -80,12 +83,12 @@ describe('the words on the lane of a loop', () => {
   });
 
   it.each([
-    ['they do not fit', 20, { from: 3.5, to: 7 }, { x: 79, text: 'shines…' }],
+    ['they do not fit', 20, { from: 3.5, to: 7 }, { x: 85, text: 'shine…' }],
     [
       'the last one has no room for a letter',
       50,
       { from: 3.5, to: 6.3 },
-      { x: 184, text: 'shines bright today' },
+      { x: 190, text: 'shines bright tod…' },
     ],
   ])(
     'give way to one name of the loop where %s',

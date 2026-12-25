@@ -20,6 +20,7 @@ import { loopView } from './loopView.js';
 const settleMilliseconds = 420;
 const lineMilliseconds = 260;
 const lineRestMilliseconds = 640;
+const leastLineRestMilliseconds = 140;
 
 const mixSpans = (
   from: PieceSpan,
@@ -41,6 +42,14 @@ const getSong = (): PieceSpan => ({
   to: getSongFrames(engine.store.get()),
 });
 
+const getLineRest = (strength: number): number => {
+  const haste = Math.min(1, Math.max(0, strength - 1));
+  return (
+    lineRestMilliseconds +
+    haste * (leastLineRestMilliseconds - lineRestMilliseconds)
+  );
+};
+
 const easeOut = (share: number) => 1 - (1 - share) ** 3;
 
 export type LoopOverviewOptions = {
@@ -50,6 +59,7 @@ export type LoopOverviewOptions = {
 };
 
 export type LoopOverview = PieceModel & {
+  getHeldEdge: () => PieceEdge | undefined;
   setSubtitle: (subtitle: readonly api.subtitle.Segment[]) => void;
   dispose: () => void;
 };
@@ -79,6 +89,7 @@ export const createLoopOverview = (
   const listeners = new Set<() => void>();
   let width = area.clientWidth;
   let held: PieceSpan | undefined = undefined;
+  let heldEdge: PieceEdge | undefined = undefined;
   let heldRatio = 0;
   let stops: Record<PieceEdge, LoopStops> | undefined = undefined;
   let stoppedAt: number | undefined = undefined;
@@ -130,6 +141,7 @@ export const createLoopOverview = (
 
   const letGo = () => {
     held = undefined;
+    heldEdge = undefined;
     stoppedAt = undefined;
     lineStep = undefined;
     settle();
@@ -195,6 +207,7 @@ export const createLoopOverview = (
   return {
     getPiece: () => seen.piece,
     getView: () => seen.view,
+    getHeldEdge: () => heldEdge,
     setSubtitle: (next) => {
       subtitle = next;
     },
@@ -220,18 +233,22 @@ export const createLoopOverview = (
     moveEdge: (edge, position) => {
       const { view } = seen;
       heldRatio = (position - view.from) / (view.to - view.from);
+      if (heldEdge !== edge) {
+        heldEdge = edge;
+        draw();
+      }
       const moved = moveLoopEdge(edge, stopAt(edge, position));
       loopView.lookAt(edge, moved.position);
       return moved;
     },
-    pushView: (edge, share) => {
+    pushView: (edge, share, strength) => {
       if (!held) {
         return;
       }
       if (lineStep) {
         const { from, to, started } = lineStep;
         const passed = performance.now() - started;
-        if (passed < lineMilliseconds + lineRestMilliseconds) {
+        if (passed < lineMilliseconds + getLineRest(strength)) {
           held = mixSpans(
             from,
             to,

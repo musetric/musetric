@@ -95,7 +95,7 @@ describe('the whole loop on the bar', () => {
   it('widens past its side under a held edge', () => {
     overview.holdEdge();
     const { from, to } = overview.getView();
-    overview.pushView('to', 0.1);
+    overview.pushView('to', 0.1, 1);
     expect(overview.getView().from).toBe(from);
     expect(overview.getView().to).toBeCloseTo(to + 0.1 * (to - from));
   });
@@ -113,21 +113,38 @@ describe('the whole loop on the bar', () => {
     expect(vi.mocked(playHaptic).mock.calls).toEqual([['detent'], ['tick']]);
   });
 
+  const holdAtSide = (milliseconds: number, strength: number) => {
+    for (let passed = 0; passed < milliseconds; passed += 16) {
+      overview.moveEdge('to', overview.getView().to);
+      overview.pushView('to', 0.01, strength);
+      drawFrames(16);
+    }
+    return overview.getPiece()?.to;
+  };
+
   it('takes a line at a time under an edge held at its side, and rests', () => {
     overview.setSubtitle(subtitle);
     overview.holdEdge();
-    const holdAtSide = (milliseconds: number) => {
-      for (let passed = 0; passed < milliseconds; passed += 16) {
-        overview.moveEdge('to', overview.getView().to);
-        overview.pushView('to', 0.01);
-        drawFrames(16);
-      }
-      return overview.getPiece()?.to;
-    };
-    expect(holdAtSide(320)).toBe(19_500);
-    expect(holdAtSide(480)).toBe(19_500);
-    expect(holdAtSide(480)).toBe(24_500);
+    expect(holdAtSide(320, 1)).toBe(19_500);
+    expect(holdAtSide(480, 1)).toBe(19_500);
+    expect(holdAtSide(480, 1)).toBe(24_500);
     expect(overview.getView().from).toBeLessThan(10_000);
+  });
+
+  it('rests less the further beyond its side the edge is held', () => {
+    overview.setSubtitle(subtitle);
+    overview.holdEdge();
+    expect(holdAtSide(320, 2)).toBe(19_500);
+    expect(holdAtSide(480, 2)).toBe(24_500);
+  });
+
+  it('names the edge that is held until it is let go', () => {
+    overview.holdEdge();
+    expect(overview.getHeldEdge()).toBeUndefined();
+    overview.moveEdge('to', 13_000);
+    expect(overview.getHeldEdge()).toBe('to');
+    overview.dropEdge('to');
+    expect(overview.getHeldEdge()).toBeUndefined();
   });
 
   it('shows on the picture the edge that is held on it', () => {

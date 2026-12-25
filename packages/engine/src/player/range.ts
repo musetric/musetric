@@ -1,11 +1,11 @@
 import { type Store } from '../common/store.js';
+import { isLoopFixed } from '../loopState.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineRange } from '../protocol.cross.js';
 import {
   clampToRange,
   type EngineRangePlay,
   type EngineRangeRepeat,
-  isLoopFixed,
   isPlaying,
 } from '../state.js';
 import { type PressPlay } from './pressPlay.js';

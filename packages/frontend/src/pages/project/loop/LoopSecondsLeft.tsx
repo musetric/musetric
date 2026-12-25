@@ -24,7 +24,7 @@ export const LoopSecondsLeft: FC = () => {
       component='span'
       sx={{
         color: 'error.light',
-        fontSize: 15,
+        fontSize: 17,
         fontWeight: 600,
         fontVariantNumeric: 'tabular-nums',
         whiteSpace: 'nowrap',

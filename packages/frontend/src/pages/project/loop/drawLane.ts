@@ -9,7 +9,7 @@ const leastPeak = 0.05;
 const waveUnderWords = 0.26;
 const waveAlone = 0.6;
 const markWidth = 1.5;
-const markHeight = 5;
+const markShare = 0.2;
 const mostWordsSeconds = 45;
 const leftMargin = -90;
 
@@ -76,6 +76,7 @@ const drawWords = (canvas: LaneCanvas, lane: Lane) => {
 const drawLineStarts = (canvas: LaneCanvas, lane: Lane) => {
   const { context, width, height } = canvas;
   const { subtitle, view, piece } = lane;
+  const markHeight = height * markShare;
   for (const { start } of subtitle) {
     const x = Math.round(((start - view.from) / (view.to - view.from)) * width);
     const inside = start >= piece.from && start <= piece.to;

@@ -194,13 +194,10 @@ export const chooseRecording = (go: () => void, name?: string) => {
 };
 
 export const pickTry = async (number: number | undefined) => {
-  const { loopTries, loopSelectedTryId, loopTryPhase } = engine.store.get();
+  const { loopTries, loopSelectedTryId } = engine.store.get();
   const picked = loopTries.find((item) => item.number === number);
   if (isKeepingTry() || (number !== undefined && !picked)) {
     return;
-  }
-  if (loopTryPhase) {
-    await engine.player.cancelTry();
   }
   engine.player.selectTry(picked?.id);
   if (picked?.id === loopSelectedTryId) {

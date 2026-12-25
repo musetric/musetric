@@ -18,7 +18,7 @@ export type PieceEdgePush = {
 
 export const createPieceEdgePush = (
   area: HTMLElement,
-  onPush: (edge: PieceEdge, share: number) => void,
+  onPush: (edge: PieceEdge, share: number, strength: number) => void,
 ): PieceEdgePush => {
   let clientX = 0;
   let frame: number | undefined = undefined;
@@ -43,7 +43,7 @@ export const createPieceEdgePush = (
     last = now;
     const growth =
       baseGrowthPerSecond + strengthGrowthPerSecond * push.strength;
-    onPush(push.edge, growth ** seconds - 1);
+    onPush(push.edge, growth ** seconds - 1, push.strength);
     frame = requestAnimationFrame(tick);
   };
 

@@ -23,7 +23,7 @@ export type PieceModel = {
   subscribe: (listener: () => void) => () => void;
   holdEdge: () => void;
   moveEdge: (edge: PieceEdge, position: number) => PieceMoved;
-  pushView: (edge: PieceEdge, share: number) => void;
+  pushView: (edge: PieceEdge, share: number, strength: number) => void;
   dropEdge: (edge: PieceEdge) => void;
   leaveEdge: () => void;
 };

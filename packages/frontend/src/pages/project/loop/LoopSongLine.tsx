@@ -1,5 +1,5 @@
 import { Box } from '@mui/material';
-import { isLoopFixed, isTryWriting } from '@musetric/engine';
+import { isLoopFixed, isTryRunning, isTryWriting } from '@musetric/engine';
 import { createPointerDrag } from '@musetric/interaction';
 import { useQuery } from '@tanstack/react-query';
 import { type FC, useEffect, useRef } from 'react';
@@ -11,6 +11,7 @@ import {
   getSongFrames,
   useEngineClock,
 } from '../../../engine/enginePosition.js';
+import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { goToTime } from './loopActions.js';
 import { type LoopOverview } from './loopOverview.js';
 
@@ -25,7 +26,8 @@ export const LoopSongLine: FC<LoopSongLineProps> = (props) => {
   const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
   const subtitle = useQuery(endpoints.subtitle.get(projectId)).data;
-  const singing = useEngineClock((clock, state) => isTryWriting(state, clock));
+  const trying = useEngineStore(isTryRunning);
+  const writing = useEngineClock((clock, state) => isTryWriting(state, clock));
   const ref = useRef<HTMLDivElement>(null);
   const markRef = useRef<HTMLDivElement>(null);
 
@@ -51,7 +53,7 @@ export const LoopSongLine: FC<LoopSongLineProps> = (props) => {
 
   useEffect(() => {
     const element = ref.current;
-    if (!element || singing) {
+    if (!element || trying) {
       return undefined;
     }
     const goAt = (clientX: number) => {
@@ -77,7 +79,7 @@ export const LoopSongLine: FC<LoopSongLineProps> = (props) => {
       };
     });
     return drag.dispose;
-  }, [subtitle, singing]);
+  }, [subtitle, trying]);
 
   return (
     <Box
@@ -113,7 +115,7 @@ export const LoopSongLine: FC<LoopSongLineProps> = (props) => {
           top: 2,
           height: 6,
           borderRadius: 1,
-          bgcolor: singing ? 'error.main' : 'primary.main',
+          bgcolor: writing ? 'error.main' : 'primary.main',
         }}
       />
     </Box>

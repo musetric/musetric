@@ -1,14 +1,21 @@
 import { Box, Typography } from '@mui/material';
-import { isTryWriting } from '@musetric/engine';
+import { keyframes } from '@mui/material/styles';
+import { isTryRunning } from '@musetric/engine';
 import { type FC, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useEngineClock } from '../../../engine/enginePosition.js';
+import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { oneLineScreen } from '../mix/rowLayout.js';
 
 const wordMilliseconds = 1800;
 
+const shake = keyframes`
+  20%, 60% { transform: translateX(-7px); }
+  40%, 80% { transform: translateX(7px); }
+`;
+
 export const LoopTryGuard: FC = () => {
   const { t } = useTranslation();
-  const singing = useEngineClock((clock, state) => isTryWriting(state, clock));
+  const trying = useEngineStore(isTryRunning);
   const [presses, setPresses] = useState(0);
 
   useEffect(() => {
@@ -23,7 +30,7 @@ export const LoopTryGuard: FC = () => {
     };
   }, [presses]);
 
-  if (!singing) {
+  if (!trying) {
     return undefined;
   }
 
@@ -36,15 +43,22 @@ export const LoopTryGuard: FC = () => {
       sx={{
         position: 'absolute',
         inset: 0,
+        zIndex: 3,
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'flex-end',
         pb: 2.5,
+        [oneLineScreen]: {
+          justifyContent: 'flex-end',
+          alignItems: 'flex-start',
+          p: 1,
+        },
         touchAction: 'none',
       }}
     >
       {presses > 0 && (
         <Typography
+          key={presses}
           role='status'
           sx={{
             px: 2,
@@ -53,6 +67,8 @@ export const LoopTryGuard: FC = () => {
             bgcolor: 'rgba(18, 18, 18, 0.9)',
             fontSize: 15,
             fontWeight: 500,
+            animation: `${shake} 320ms ease-in-out`,
+            '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
           }}
         >
           {t('pages.project.loop.tryGoesOn')}

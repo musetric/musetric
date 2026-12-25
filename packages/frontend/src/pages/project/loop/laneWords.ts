@@ -4,7 +4,7 @@ import { isSubtitleWordInSpan } from '../subtitle/subtitleTiming.js';
 
 const wordGap = 4;
 const mostSlide = 26;
-const edgeInset = 9;
+const edgeInset = 15;
 
 const cutToWidth = (
   text: string,

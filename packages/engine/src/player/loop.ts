@@ -1,14 +1,10 @@
 import { type EngineSessionMachine } from '@musetric/transport';
 import { type Store } from '../common/store.js';
+import { isCountingIn } from '../loopState.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineRange } from '../protocol.cross.js';
-import {
-  isCountingIn,
-  isPlaying,
-  isRecording,
-  type LoopTryPlan,
-} from '../state.js';
+import { isPlaying, isRecording, type LoopTryPlan } from '../state.js';
 import { type EngineCommandQueue } from './commandQueue.js';
 import { type PressPlay, type PressRecord } from './pressPlay.js';
 import { type EngineRecorder, type TakeRequest } from './recorder.js';

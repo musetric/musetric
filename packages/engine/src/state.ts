@@ -370,28 +370,6 @@ export const isSongWaiting = (
 ): boolean =>
   isPlaying(state) && isRecording(state) && state.motion === 'stopped';
 
-export const isLoopFixed = (
-  state: Pick<EngineState, 'loopTries' | 'loopTryPhase'>,
-): boolean => state.loopTries.length > 0 || state.loopTryPhase !== undefined;
-
-export const isCountingIn = (
-  state: Pick<EngineState, 'range' | 'loopTryPhase'>,
-  clock: number,
-): boolean =>
-  state.loopTryPhase !== undefined &&
-  state.range !== undefined &&
-  clock < state.range.fromFrame;
-
-export const isTryWriting = (
-  state: Pick<EngineState, 'range' | 'loopTryPhase'>,
-  clock: number,
-): boolean => state.loopTryPhase !== undefined && !isCountingIn(state, clock);
-
-export const isTakeWriting = (
-  state: Pick<EngineState, 'take' | 'range' | 'loopTryPhase'>,
-  clock: number,
-): boolean => isTakeRunning(state) && !isCountingIn(state, clock);
-
 export const isTransportBusy = (
   state: Pick<EngineState, 'transport'>,
 ): boolean => state.transport.busy;
