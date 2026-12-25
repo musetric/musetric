@@ -5,7 +5,7 @@ import { createStore } from 'zustand/vanilla';
 import { useProjectStore } from '../../store.js';
 import { type TakeSong } from '../../takeSong.js';
 import { visitSong } from '../../visitSong.js';
-import { goOnFromTiming, pressRecord } from '../takeActions.js';
+import { openOther, pressRecord, startAskedTake } from '../takeActions.js';
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
@@ -269,14 +269,15 @@ describe('a Record pressed with a microphone nobody set', () => {
     voiceLevel: { missing: true, songReachesMicrophone: false },
   };
   const readPrompts = () => {
-    const { calibrationPrompt, calibrationStep } = useProjectStore.getState();
+    const { calibrationPrompt, calibrationFollows } =
+      useProjectStore.getState();
     const { voiceCalibrationPrompt, voiceLevelPrompt } =
       useProjectStore.getState();
     return {
       timing: calibrationPrompt,
       piece: voiceCalibrationPrompt,
       room: voiceLevelPrompt,
-      step: calibrationStep,
+      follows: calibrationFollows,
     };
   };
 
@@ -287,7 +288,7 @@ describe('a Record pressed with a microphone nobody set', () => {
   it('asks to sing a piece, and records nothing before', async () => {
     const { player, press } = open({ ...calibrated, ...unset });
     await press();
-    expect(readPrompts()).toEqual({ piece: 'record', step: 'only' });
+    expect(readPrompts()).toEqual({ piece: 'record', follows: false });
     expect(player.record).not.toHaveBeenCalled();
   });
 
@@ -302,7 +303,7 @@ describe('a Record pressed with a microphone nobody set', () => {
   ])('asks for the older step in a song %s', async (_, pressed, state) => {
     const { press } = open({ ...calibrated, ...unset, ...state });
     await press(pressed);
-    expect(readPrompts()).toEqual({ room: 'record', step: 'only' });
+    expect(readPrompts()).toEqual({ room: 'record', follows: false });
   });
 
   it('asks for the timing first and then for the volume, for a try as well', async () => {
@@ -312,19 +313,19 @@ describe('a Record pressed with a microphone nobody set', () => {
       range: { fromFrame: 0, toFrame: 48000 },
     });
     await press();
-    expect(readPrompts()).toEqual({ timing: 'recordTry', step: 'first' });
+    expect(readPrompts()).toEqual({ timing: 'recordTry', follows: false });
     await change(calibrated);
     useProjectStore.getState().setCalibrationPrompt(undefined);
-    goOnFromTiming('recordTry', song);
-    expect(readPrompts()).toEqual({ piece: 'recordTry', step: 'second' });
+    openOther('timing', 'recordTry', song);
+    expect(readPrompts()).toEqual({ piece: 'recordTry', follows: true });
     expect(player.recordTry).not.toHaveBeenCalled();
   });
 
   it('records after the timing when the volume is not missing', () => {
     const { player } = open({ ...calibrated, audioOutputChoice: undefined });
-    goOnFromTiming('record', song);
+    startAskedTake('record', song);
     expect(player.record).toHaveBeenCalledOnce();
-    expect(readPrompts()).toEqual({ step: 'only' });
+    expect(readPrompts()).toEqual({ follows: false });
   });
 
   it('looks at the microphones once they are named', async () => {
@@ -336,10 +337,23 @@ describe('a Record pressed with a microphone nobody set', () => {
     const listed = Promise.withResolvers<undefined>();
     refreshDevices.mockReturnValueOnce(listed.promise);
     await press();
-    expect(readPrompts()).toEqual({ step: 'only' });
+    expect(readPrompts()).toEqual({ follows: false });
     await change(unset);
     listed.resolve(undefined);
     await change({});
-    expect(readPrompts()).toEqual({ piece: 'record', step: 'only' });
+    expect(readPrompts()).toEqual({ piece: 'record', follows: false });
+  });
+
+  it('goes on to the timing from the volume opened in the settings, and records nothing', () => {
+    const { player } = open({ ...uncalibrated, audioOutputChoice: undefined });
+    useProjectStore.getState().setAudioSettingsOpen(true);
+    openOther('voice', 'settings', song);
+    expect(readPrompts()).toEqual({ timing: 'settings', follows: true });
+    expect(useProjectStore.getState().audioSettingsOpen).toBe(false);
+    startAskedTake('settings', song);
+    expect(player.record).not.toHaveBeenCalled();
+
+    useProjectStore.getState().setCalibrationPrompt(undefined);
+    expect(readPrompts()).toEqual({ follows: false });
   });
 });

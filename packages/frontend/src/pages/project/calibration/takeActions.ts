@@ -10,11 +10,17 @@ import {
 import { engine } from '../../../engine/engine.js';
 import { canStartPlayback } from '../buttons/playback.js';
 import { getLoopTryPlan } from '../loop/loopTryPlan.js';
-import { type TakeKind, useProjectStore } from '../store.js';
+import {
+  type CalibrationPrompt,
+  getAskedTake,
+  type TakeKind,
+  useProjectStore,
+} from '../store.js';
 import { type TakeSong } from '../takeSong.js';
 import { openVoiceCalibration } from '../voiceCalibration/openVoiceCalibration.js';
+import { type Calibration } from './calibrationOrder.js';
 
-export const startTake = (kind: TakeKind, song: TakeSong) => {
+const startTake = (kind: TakeKind, song: TakeSong) => {
   const { projectId, subtitle } = song;
   if (kind === 'record') {
     void engine.player.record(projectId);
@@ -86,25 +92,38 @@ export const requestTake = async (kind: TakeKind, song: TakeSong) => {
     return;
   }
   const missing = getMissingCalibration(engine.store.get());
-  const { setCalibrationPrompt, setCalibrationStep } =
-    useProjectStore.getState();
-  setCalibrationStep(missing === 'both' ? 'first' : 'only');
   if (missing === 'voice') {
     openVoiceCalibration(kind, song);
   } else if (missing) {
-    setCalibrationPrompt(kind);
+    useProjectStore.getState().setCalibrationPrompt(kind);
   } else {
     startTake(kind, song);
   }
 };
 
-export const goOnFromTiming = (kind: TakeKind, song: TakeSong) => {
-  if (engine.store.get().voiceLevel.missing) {
-    useProjectStore.getState().setCalibrationStep('second');
-    openVoiceCalibration(kind, song);
+export const startAskedTake = (
+  prompt: CalibrationPrompt | undefined,
+  song: TakeSong,
+) => {
+  const kind = getAskedTake(prompt);
+  if (kind) {
+    startTake(kind, song);
+  }
+};
+
+export const openOther = (
+  calibration: Calibration,
+  prompt: CalibrationPrompt,
+  song: TakeSong,
+) => {
+  if (calibration === 'timing') {
+    openVoiceCalibration(prompt, song, true);
     return;
   }
-  startTake(kind, song);
+  const { setAudioSettingsOpen, setCalibrationPrompt } =
+    useProjectStore.getState();
+  setAudioSettingsOpen(false);
+  setCalibrationPrompt(prompt, true);
 };
 
 export const canPressRecord = (state: EngineState): boolean =>
