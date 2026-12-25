@@ -1,14 +1,17 @@
 import { Box, Slider, sliderClasses, Stack, Typography } from '@mui/material';
 import {
+  clampToSong,
   type EngineRange,
   type EngineState,
   isLoopFixed,
 } from '@musetric/engine';
 import { keepNearbyTouches } from '@musetric/interaction';
+import { formatDuration } from '@musetric/utils';
 import { type FC, useLayoutEffect, useRef } from 'react';
-import { formatDuration } from '../../../common/formatDuration.js';
 import { engine } from '../../../engine/engine.js';
 import {
+  formatSongTime,
+  getSongFrames,
   getSongProgress,
   subscribeEnginePosition,
 } from '../../../engine/enginePosition.js';
@@ -26,7 +29,7 @@ const getPosition = (frameIndex: number, state: EngineState) =>
   Math.round(getSongProgress(frameIndex, state) * progressScale);
 
 const getCurrentTime = (frameIndex: number, state: EngineState) =>
-  formatDuration(getSongProgress(frameIndex, state) * state.duration);
+  formatSongTime(clampToSong(frameIndex, getSongFrames(state)));
 
 const writePosition = (slider: HTMLElement, position: number) => {
   const percent = `${(position * 100) / progressScale}%`;
