@@ -10,6 +10,7 @@ import { type EngineAudioSession } from '../audioSession/engineAudioSession.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EnginePlayer } from '../player/index.js';
+import { tryWakeOutput } from '../player/outputWake.js';
 import { type EngineKind } from '../protocol.cross.js';
 import {
   type EngineOutputVolume,
@@ -77,6 +78,7 @@ export type EngineCalibration = {
   setOutputLatencyMs: (latencyMs: number) => void;
   watchDelay: () => () => void;
   recheckDelay: () => Promise<void>;
+  refreshDevices: () => Promise<void>;
   stopsAtBreak: (sinceMs: number) => Promise<boolean>;
   calibrate: () => Promise<boolean>;
   skip: () => void;
@@ -116,6 +118,7 @@ export const createEngineCalibration = (
     sampleRate,
     store,
     sendLatency,
+    wakeOutput: async () => tryWakeOutput(outputClock),
   });
   const { restore } = correction;
 
@@ -296,6 +299,9 @@ export const createEngineCalibration = (
     },
     watchDelay: () => watchDelay(store),
     recheckDelay: correction.recheck,
+    refreshDevices: async () => {
+      await devices.refresh();
+    },
     stopsAtBreak: async (sinceMs) => {
       const change = await devices.readOutputBreak(sinceMs);
       const { take, session } = store.get();

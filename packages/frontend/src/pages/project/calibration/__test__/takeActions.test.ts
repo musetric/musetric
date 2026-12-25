@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { createStore } from 'zustand/vanilla';
 import { useProjectStore } from '../../store.js';
+import { type TakeSong } from '../../takeSong.js';
 import { visitSong } from '../../visitSong.js';
-import { pressRecord } from '../takeActions.js';
+import { goOnFromTiming, pressRecord } from '../takeActions.js';
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
@@ -18,6 +19,19 @@ vi.mock('../../../../engine/engine.js', () => ({
 
 const calibrated = { latencySource: 'measured', latencyDevicePairKey: 'a' };
 const uncalibrated = { latencySource: 'estimated', latencyDevicePairKey: 'b' };
+const words: TakeSong['subtitle'] = [
+  {
+    text: 'home',
+    start: 1,
+    end: 2,
+    words: [{ text: 'home', start: 1, end: 2 }],
+  },
+];
+const song: TakeSong = {
+  projectId: 1,
+  subtitle: words,
+  lead: { blockSeconds: 0.1, lufs: [] },
+};
 const stopped = { recording: false, busy: false, buffering: false };
 
 const open = (state: object) => {
@@ -31,6 +45,7 @@ const open = (state: object) => {
         calibrationSkippedPairKeys: [],
         microphoneAccess: { status: 'allowed' },
         audioOutputChoice: { deviceId: 'chosen' },
+        voiceLevel: { missing: false, songReachesMicrophone: false },
         metronomeBeats: [],
         tempoRatio: 1,
         ...state,
@@ -40,11 +55,12 @@ const open = (state: object) => {
   const player = { record: vi.fn(), recordTry: vi.fn(), takeBackTry: vi.fn() };
   const use = vi.fn(async () => Promise.resolve(true));
   const recheckDelay = vi.fn(async () => Promise.resolve());
+  const refreshDevices = vi.fn(async () => Promise.resolve());
   holder.engine = {
     store: { get: store.getState, subscribe: store.subscribe },
     microphoneAccess: { use, closeBox: vi.fn() },
     voiceOctave: { open: () => vi.fn() },
-    calibration: { recheckDelay },
+    calibration: { recheckDelay, refreshDevices },
     opened: { sampleRate: 48000 },
     player,
   };
@@ -56,8 +72,9 @@ const open = (state: object) => {
     player,
     use,
     recheckDelay,
-    press: async () => {
-      pressRecord({ projectId: 1, subtitle: [] });
+    refreshDevices,
+    press: async (pressed = song) => {
+      pressRecord(pressed);
       await settle();
     },
     change: async (next: object) => {
@@ -243,5 +260,86 @@ describe('a Record pressed after the calibration was let go', () => {
 
     expect(player.record).not.toHaveBeenCalled();
     expect(useProjectStore.getState().calibrationPrompt).toBeUndefined();
+  });
+});
+
+describe('a Record pressed with a microphone nobody set', () => {
+  const unset = {
+    audioOutputChoice: undefined,
+    voiceLevel: { missing: true, songReachesMicrophone: false },
+  };
+  const readPrompts = () => {
+    const { calibrationPrompt, calibrationStep } = useProjectStore.getState();
+    const { voiceCalibrationPrompt, voiceLevelPrompt } =
+      useProjectStore.getState();
+    return {
+      timing: calibrationPrompt,
+      piece: voiceCalibrationPrompt,
+      room: voiceLevelPrompt,
+      step: calibrationStep,
+    };
+  };
+
+  beforeEach(() => {
+    visitSong(1);
+  });
+
+  it('asks to sing a piece, and records nothing before', async () => {
+    const { player, press } = open({ ...calibrated, ...unset });
+    await press();
+    expect(readPrompts()).toEqual({ piece: 'record', step: 'only' });
+    expect(player.record).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['without words', { ...song, subtitle: [] }, {}],
+    ['without a singer', { ...song, lead: undefined }, {}],
+    [
+      'heard through the speaker',
+      song,
+      { voiceLevel: { missing: true, songReachesMicrophone: true } },
+    ],
+  ])('asks for the older step in a song %s', async (_, pressed, state) => {
+    const { press } = open({ ...calibrated, ...unset, ...state });
+    await press(pressed);
+    expect(readPrompts()).toEqual({ room: 'record', step: 'only' });
+  });
+
+  it('asks for the timing first and then for the volume, for a try as well', async () => {
+    const { player, press, change } = open({
+      ...uncalibrated,
+      ...unset,
+      range: { fromFrame: 0, toFrame: 48000 },
+    });
+    await press();
+    expect(readPrompts()).toEqual({ timing: 'recordTry', step: 'first' });
+    await change(calibrated);
+    useProjectStore.getState().setCalibrationPrompt(undefined);
+    goOnFromTiming('recordTry', song);
+    expect(readPrompts()).toEqual({ piece: 'recordTry', step: 'second' });
+    expect(player.recordTry).not.toHaveBeenCalled();
+  });
+
+  it('records after the timing when the volume is not missing', () => {
+    const { player } = open({ ...calibrated, audioOutputChoice: undefined });
+    goOnFromTiming('record', song);
+    expect(player.record).toHaveBeenCalledOnce();
+    expect(readPrompts()).toEqual({ step: 'only' });
+  });
+
+  it('looks at the microphones once they are named', async () => {
+    const { press, change, refreshDevices } = open({
+      ...calibrated,
+      audioOutputChoice: undefined,
+      microphoneAccess: { status: 'unasked' },
+    });
+    const listed = Promise.withResolvers<undefined>();
+    refreshDevices.mockReturnValueOnce(listed.promise);
+    await press();
+    expect(readPrompts()).toEqual({ step: 'only' });
+    await change(unset);
+    listed.resolve(undefined);
+    await change({});
+    expect(readPrompts()).toEqual({ piece: 'record', step: 'only' });
   });
 });

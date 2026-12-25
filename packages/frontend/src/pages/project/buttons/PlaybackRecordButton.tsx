@@ -8,19 +8,19 @@ import {
 } from '@mui/material';
 import {
   getActiveRecording,
-  getCalibrationNeeded,
+  getMarkedCalibration,
   isTakeArming,
   isTakeRunning,
   isTakeWriting,
+  type MissingCalibration,
 } from '@musetric/engine';
-import { useQuery } from '@tanstack/react-query';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { canPressRecord, pressRecord } from '../calibration/takeActions.js';
 import { useProjectStore } from '../store.js';
+import { useTakeSong } from '../takeSong.js';
 import { HoldRing } from './HoldRing.js';
 import { useLasting } from './useLasting.js';
 import { useLongPress } from './useLongPress.js';
@@ -30,13 +30,13 @@ const ringAfterMs = 600;
 export const PlaybackRecordButton: FC = () => {
   const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
-  const subtitleQuery = useQuery(endpoints.subtitle.get(projectId));
+  const song = useTakeSong(projectId);
   const arming = useEngineStore(isTakeArming);
   const running = useEngineStore(isTakeRunning);
   const writing = useEngineStore(isTakeWriting);
   const looping = useEngineStore((state) => state.range !== undefined);
   const waiting = useProjectStore((state) => state.takeWaiting);
-  const calibrationNeeded = useEngineStore(getCalibrationNeeded);
+  const marked = useEngineStore(getMarkedCalibration);
   const recordingName = useEngineStore(
     (state) => getActiveRecording(state)?.name,
   );
@@ -70,10 +70,12 @@ export const PlaybackRecordButton: FC = () => {
   };
   const title = getTitle();
   const counting = running && !writing;
-  const calibrationHint =
-    calibrationNeeded && !pressed
-      ? t('pages.project.calibration.recordHint')
-      : undefined;
+  const missingHints: Record<MissingCalibration, string> = {
+    timing: t('pages.project.calibration.recordHint.timing'),
+    voice: t('pages.project.calibration.recordHint.voice'),
+    both: t('pages.project.calibration.recordHint.both'),
+  };
+  const calibrationHint = marked && !pressed ? missingHints[marked] : undefined;
   const holdHint = pressed
     ? undefined
     : t('pages.project.player.controls.holdHint');
@@ -112,7 +114,7 @@ export const PlaybackRecordButton: FC = () => {
           disabled={disabled}
           {...longPress.handlers}
           onClick={() => {
-            pressRecord({ projectId, subtitle: subtitleQuery.data ?? [] });
+            pressRecord(song);
           }}
           sx={{
             borderRadius: '999px 0 0 999px',
