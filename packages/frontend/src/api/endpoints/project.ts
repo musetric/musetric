@@ -2,22 +2,33 @@ import { api } from '@musetric/api';
 import { requestWithAxios, subscribeEventSource } from '@musetric/api/dom';
 import { type QueryClient, queryOptions } from '@tanstack/react-query';
 import axios from 'axios';
+import { keepAsking } from '../keepAsking.js';
 import { mutationOptions } from '../queryClient.js';
 
-export const list = () =>
-  queryOptions({
-    queryKey: ['project', 'list'],
-    queryFn: async () => requestWithAxios(axios, api.project.list.base, {}),
-  });
-
-export const get = (projectId: number) =>
-  queryOptions({
-    queryKey: ['project', 'get', projectId],
-    queryFn: async () =>
-      requestWithAxios(axios, api.project.get.base, {
-        params: { projectId },
+export const list = () => {
+  const queryKey = ['project', 'list'];
+  return queryOptions({
+    ...keepAsking(queryKey),
+    queryKey,
+    queryFn: async (context) =>
+      requestWithAxios(axios, api.project.list.base, {
+        signal: context.signal,
       }),
   });
+};
+
+export const get = (projectId: number) => {
+  const queryKey = ['project', 'get', projectId];
+  return queryOptions({
+    ...keepAsking(queryKey),
+    queryKey,
+    queryFn: async (context) =>
+      requestWithAxios(axios, api.project.get.base, {
+        params: { projectId },
+        signal: context.signal,
+      }),
+  });
+};
 
 export const subscribeToStatus = (queryClient: QueryClient) => {
   const resync = (): void => {
