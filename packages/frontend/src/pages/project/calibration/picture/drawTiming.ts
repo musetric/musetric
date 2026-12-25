@@ -28,6 +28,9 @@ const edgeFade = 28;
 const edgeFadeOverflow = 12;
 const numberBaseline = 27;
 const leastNumberX = 46;
+const numberSize = { usual: 17, leastPixels: 15 };
+const nameSize = { usual: 12, leastPixels: 12 };
+const nameSink = 0.7;
 const white: WaveColor = [255, 255, 255];
 
 const getWaveStart = (width: number, gapSeconds: number): number => {
@@ -47,7 +50,7 @@ const below = (level: number, tall = tallest) => ({
   bottom: axis + lineGap + level * tall,
 });
 
-type Place = { start: number; width: number };
+type Place = { start: number; width: number; scale: number };
 
 export type TimingTexts = {
   number: string;
@@ -177,6 +180,9 @@ const drawLine = (
   context.fillRect(0, axis - lineWidth / 2, end, lineWidth);
 };
 
+const getTextSize = (size: typeof nameSize, scale: number): number =>
+  Math.max(size.usual, size.leastPixels / scale);
+
 const drawTexts = (
   context: CanvasRenderingContext2D,
   drawing: TimingDrawing,
@@ -184,13 +190,14 @@ const drawTexts = (
 ) => {
   const { picture, aside, texts } = drawing;
   const { clicks, voices, number, centered, fitting, gapSeconds } = picture;
-  const { start, width } = place;
+  const { start, width, scale } = place;
+  const names = getTextSize(nameSize, scale);
   const overRuler = Math.max(
     leastNumberX,
     start + (gapSeconds * pixelsPerSecond) / 2 + 1,
   );
   context.globalAlpha = number;
-  context.font = `500 17px ${texts.fontFamily}`;
+  context.font = `500 ${getTextSize(numberSize, scale)}px ${texts.fontFamily}`;
   context.textAlign = 'center';
   context.fillStyle = toCssColor(
     mixWaveColors(white, waveColors.fitting, fitting),
@@ -202,13 +209,17 @@ const drawTexts = (
   );
   context.globalAlpha =
     clampShare(clicks + voices) * (1 - fitting) * (1 - aside);
-  context.font = `400 12px ${texts.fontFamily}`;
+  context.font = `400 ${names}px ${texts.fontFamily}`;
   context.textAlign = 'right';
   context.fillStyle = texts.aboveColor;
   context.fillText(texts.above, width, 22);
   context.textAlign = 'left';
   context.fillStyle = texts.belowColor;
-  context.fillText(texts.below, 0, timingBox.height - 9);
+  context.fillText(
+    texts.below,
+    0,
+    timingBox.height - 9 + (names - nameSize.usual) * nameSink,
+  );
 };
 
 const getScale = (width: number, height: number): number =>
@@ -228,7 +239,7 @@ export const drawTiming = (
   const { picture, placedSeconds, voices } = drawing;
   const scale = getScale(canvas.width, canvas.height);
   const width = canvas.width / scale;
-  const place = { start: getWaveStart(width, placedSeconds), width };
+  const place = { start: getWaveStart(width, placedSeconds), width, scale };
   context.scale(scale, scale);
   drawLine(context, drawing, width);
   if (picture.clicks > 0) {
