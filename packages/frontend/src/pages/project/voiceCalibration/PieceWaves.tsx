@@ -13,7 +13,8 @@ import {
   getSingerLevels,
   getVoiceLevels,
 } from './drawPieceWaves.js';
-import { type HeardPiece, type VoiceListening } from './voiceCalibration.js';
+import { type HeardPiece, isAsLoud } from './heardPiece.js';
+import { type VoiceListening } from './mixPiece.js';
 
 const growMilliseconds = 1400;
 const hushed = 0.22;
@@ -34,7 +35,9 @@ export const PieceWaves: FC<PieceWavesProps> = (props) => {
   const ref = useRef<HTMLCanvasElement>(null);
   const leadDb = useEngineStore((state) => state.leadLoudnessDb ?? 0);
   const shownListening = heard ? listening : 'both';
-  const heardAtRef = useRef<{ heard?: HeardPiece; at: number }>({ at: 0 });
+  const heardAtRef = useRef<{ runs?: HeardPiece['runs']; at: number }>({
+    at: 0,
+  });
 
   useEffect(() => {
     const canvas = ref.current;
@@ -53,8 +56,8 @@ export const PieceWaves: FC<PieceWavesProps> = (props) => {
         : getVoiceLevels(sung, blockSeconds, -leadDb);
     };
     let voice = readVoice(engine.store.get());
-    if (heardAtRef.current.heard !== heard) {
-      heardAtRef.current = { heard, at: performance.now() };
+    if (heardAtRef.current.runs !== heard?.runs) {
+      heardAtRef.current = { runs: heard?.runs, at: performance.now() };
     }
     const { at } = heardAtRef.current;
     let frame: number | undefined = undefined;
@@ -83,7 +86,7 @@ export const PieceWaves: FC<PieceWavesProps> = (props) => {
         voice,
         voiceShade: shownListening === 'singer' ? hushed : 1,
         voiceAddedDb: (heard?.addedDb ?? 0) * grown,
-        matched: heard ? grown : 0,
+        matched: heard && isAsLoud(heard) ? grown : 0,
         cursor: isPlaying(engine.store.get())
           ? engine.position.read() / sampleRate
           : undefined,

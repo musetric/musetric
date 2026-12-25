@@ -6,6 +6,7 @@ import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
 import { useOpenVoiceCalibration } from '../voiceCalibration/useOpenVoiceCalibration.js';
+import { useVoiceNumber } from '../voiceCalibration/useVoiceNumber.js';
 import { VoiceLevelDialog } from './VoiceLevelDialog.js';
 
 export type VoiceLevelRowProps = {
@@ -16,6 +17,7 @@ export const VoiceLevelRow: FC<VoiceLevelRowProps> = (props) => {
   const { projectId } = props;
   const { t } = useTranslation();
   const voiceLevel = useEngineStore((state) => state.voiceLevel);
+  const number = useVoiceNumber();
   const recording = useEngineStore(isRecording);
   const timing = useEngineStore((state) => state.calibrating);
   const open = useProjectStore((state) => state.voiceLevelOpen);
@@ -29,7 +31,10 @@ export const VoiceLevelRow: FC<VoiceLevelRowProps> = (props) => {
       </Typography>
       <Typography variant='body2' sx={{ color: 'text.secondary' }}>
         {voiceLevel.set
-          ? t('pages.project.audioSettings.voiceLevel.set')
+          ? t('pages.project.audioSettings.voiceLevel.set', {
+              number: number.text,
+              meaning: number.meaning,
+            })
           : t('pages.project.audioSettings.voiceLevel.unset')}
       </Typography>
       {voiceLevel.refused && (
