@@ -14,12 +14,17 @@ const timeoutMarginSeconds = 0.85;
 
 export type CalibrationMeasurementListeners = {
   onLevel: (message: RecordingLatencyCalibrationLevel) => void;
-  onHeard: (message: RecordingLatencyCalibrationClickPeak) => void;
-  onClosed: (message: RecordingLatencyCalibrationClickPeak) => void;
+  onPeak: (
+    message: RecordingLatencyCalibrationClickPeak,
+    latencyFrameCount: number,
+  ) => void;
   onDone: (message: RecordingLatencyCalibrationDone) => void;
 };
 
-const listen = (listeners: CalibrationMeasurementListeners) => {
+const listen = (
+  listeners: CalibrationMeasurementListeners,
+  searchOffsetFrameCount: number,
+) => {
   const done = Promise.withResolvers<RecordingLatencyCalibrationDone>();
   void done.promise.catch(() => undefined);
   let settled = false;
@@ -30,10 +35,19 @@ const listen = (listeners: CalibrationMeasurementListeners) => {
         handle(message);
       }
     };
+  const tellPeak = whileRunning(
+    (message: RecordingLatencyCalibrationClickPeak) => {
+      const { onsetFrame, clickFrame } = message.peak;
+      listeners.onPeak(
+        message,
+        onsetFrame - clickFrame + searchOffsetFrameCount,
+      );
+    },
+  );
   const handlers: CalibrationHandlers = {
     level: whileRunning(listeners.onLevel),
-    heard: whileRunning(listeners.onHeard),
-    closed: whileRunning(listeners.onClosed),
+    heard: tellPeak,
+    closed: tellPeak,
     done: whileRunning((message) => {
       listeners.onDone(message);
       done.resolve(message);
@@ -96,10 +110,11 @@ export const measureRecordingLatency = async (
     roundTripLatency === undefined
       ? 0
       : Math.max(0, roundTripLatency - searchLeadSeconds);
-  const session = listen(options);
+  const searchOffsetFrameCount = Math.round(searchOffsetSeconds * sampleRate);
+  const session = listen(options, searchOffsetFrameCount);
   const running = await audio.start({
     microphone,
-    searchOffsetFrameCount: Math.round(searchOffsetSeconds * sampleRate),
+    searchOffsetFrameCount,
     handlers: session.handlers,
   });
   try {

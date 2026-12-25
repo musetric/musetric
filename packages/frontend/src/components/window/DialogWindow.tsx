@@ -17,12 +17,12 @@ export type DialogWindowProps = WindowHeadProps & {
 
 export const DialogWindow: FC<DialogWindowProps> = (props) => {
   const { open, onSubmit, onKeyDown, children, ...head } = props;
-  const { title, closeDisabled, onClose } = head;
+  const { title, onClose } = head;
 
   return (
     <Dialog
       open={open}
-      onClose={closeDisabled ? undefined : onClose}
+      onClose={onClose}
       fullWidth
       maxWidth='xs'
       component={onSubmit ? 'form' : 'div'}

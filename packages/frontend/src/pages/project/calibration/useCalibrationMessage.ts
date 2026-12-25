@@ -8,6 +8,12 @@ import { type CalibrationMessage } from './CalibrationFrame.js';
 import { type CalibrationTexts } from './calibrationTexts.js';
 import { getLastJudgedClick } from './clicks.js';
 import { type CalibrationPhase } from './useCalibrationFlow.js';
+import { type LastTake } from './useLastTake.js';
+
+const underThumbMs = 15;
+
+const isMarkSeen = (value: number, mark: number | undefined): boolean =>
+  mark !== undefined && Math.abs(value - mark) > underThumbMs;
 
 const useListeningMessage = (texts: CalibrationTexts): CalibrationMessage => {
   const { t } = useTranslation();
@@ -37,7 +43,7 @@ const useListeningMessage = (texts: CalibrationTexts): CalibrationMessage => {
     clear: {
       headline: texts.clear,
       body: texts.hold,
-      color: 'success.main',
+      color: 'text.primary',
     },
     faint: {
       headline: t('pages.project.calibration.quiet.title'),
@@ -52,25 +58,61 @@ const useListeningMessage = (texts: CalibrationTexts): CalibrationMessage => {
     missed: {
       headline: t('pages.project.calibration.silent.title'),
       body: texts.missed,
-      color: 'error.light',
+      color: 'warning.main',
     },
   };
   return messages[last];
 };
 
-export const useCalibrationMessage = (
-  phase: CalibrationPhase,
-  texts: CalibrationTexts,
+const useByHandMessage = (
   headphones: boolean,
+  valueMs: number,
+  lastTake: LastTake | undefined,
 ): CalibrationMessage => {
   const { t } = useTranslation();
-  const listening = useListeningMessage(texts);
   const source = useEngineStore((state) => state.latencySource);
+  if (lastTake) {
+    return {
+      headline: t('pages.project.calibration.lastTake.title'),
+      body: isMarkSeen(valueMs, lastTake.fittingMs)
+        ? t('pages.project.calibration.lastTake.fits')
+        : t('pages.project.calibration.lastTake.drag'),
+      color: 'text.primary',
+    };
+  }
   const sources: Record<RecordingLatencySource, string> = {
-    calibrated: t('pages.project.calibration.byHand.source.calibrated'),
-    estimated: t('pages.project.calibration.byHand.source.estimated'),
-    manual: t('pages.project.calibration.byHand.source.manual'),
+    calibrated: headphones
+      ? t('pages.project.calibration.byHand.calibrated.headphones')
+      : t('pages.project.calibration.byHand.calibrated.output'),
+    estimated: headphones
+      ? t('pages.project.calibration.byHand.estimated.headphones')
+      : t('pages.project.calibration.byHand.estimated.output'),
+    manual: t('pages.project.calibration.byHand.manual'),
   };
+  return {
+    headline: headphones
+      ? t('pages.project.calibration.byHand.title.headphones')
+      : t('pages.project.calibration.byHand.title.output'),
+    body: sources[source],
+    color: 'text.primary',
+  };
+};
+
+export type CalibrationMessageOptions = {
+  phase: CalibrationPhase;
+  texts: CalibrationTexts;
+  headphones: boolean;
+  valueMs: number;
+  lastTake?: LastTake;
+};
+
+export const useCalibrationMessage = (
+  options: CalibrationMessageOptions,
+): CalibrationMessage => {
+  const { phase, texts, headphones, valueMs, lastTake } = options;
+  const { t } = useTranslation();
+  const byHand = useByHandMessage(headphones, valueMs, lastTake);
+  const listening = useListeningMessage(texts);
   const result = headphones
     ? t('pages.project.calibration.result.headphones')
     : t('pages.project.calibration.result.output');
@@ -91,13 +133,7 @@ export const useCalibrationMessage = (
       body: result,
       color: 'success.main',
     },
-    byHand: {
-      headline: sources[source],
-      body: headphones
-        ? t('pages.project.calibration.byHand.note.headphones')
-        : t('pages.project.calibration.byHand.note.output'),
-      color: 'text.secondary',
-    },
+    byHand,
     noisy: failure(
       t('pages.project.calibration.noisy.title'),
       t('pages.project.calibration.noisy.text'),

@@ -12,12 +12,10 @@ export const getVisualizationView = (): VisualizationView => {
   const { viewWindow } = engine.store.get();
   if (viewWindow) {
     const { startFrame, frameCount } = viewWindow;
-    const frameIndex = engine.position.read();
-    const cursorFrame = loopView.getCursorFrame(frameIndex);
     return {
       visibleTime: frameCount / engine.opened.sampleRate,
-      playheadRatio: (frameIndex - startFrame) / frameCount,
-      cursorRatio: (cursorFrame - startFrame) / frameCount,
+      playheadRatio: (engine.position.read() - startFrame) / frameCount,
+      cursorRatio: loopView.getCursorRatio(),
     };
   }
   const { visibleTime, playheadRatio } = useSettingsStore.getState();

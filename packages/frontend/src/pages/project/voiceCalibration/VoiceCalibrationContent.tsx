@@ -8,10 +8,8 @@ import { useStore } from 'zustand';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { CalibrationDetails } from '../calibration/CalibrationDetails.js';
-import {
-  type CalibrationAction,
-  CalibrationFrame,
-} from '../calibration/CalibrationFrame.js';
+import { type CalibrationAction } from '../calibration/CalibrationFrame.js';
+import { EarlierCalibrationFrame } from '../calibration/EarlierCalibrationFrame.js';
 import { SubtitleList } from '../subtitle/SubtitleList.js';
 import { CalibrationPicture } from './CalibrationPicture.js';
 import { createCalibrationWords } from './calibrationPieces.js';
@@ -135,7 +133,7 @@ export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
   );
 
   return (
-    <CalibrationFrame
+    <EarlierCalibrationFrame
       layout='song'
       device={{
         icon: <MicIcon fontSize='small' />,
