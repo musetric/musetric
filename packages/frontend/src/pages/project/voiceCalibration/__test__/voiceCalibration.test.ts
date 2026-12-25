@@ -99,6 +99,16 @@ describe('the calibration by a sung piece', () => {
     expect(store.getState().loopTries).toEqual([]);
   });
 
+  it('keeps nothing for a microphone chosen while another was sung into', async () => {
+    const { calibration, store, endTry } = await open();
+    await calibration.sing();
+    store.setState({ voiceLevel: fake({ inputKey: 'other', gainDb: 0 }) });
+    endTry(-32);
+    expect(calibration.store.getState().step).toBe('ask');
+    expect(store.getState().voiceLevel.gainDb).toBe(0);
+    expect(store.getState().loopTries).toEqual([]);
+  });
+
   it('takes a check by ear for a choice only when it is kept', async () => {
     const { calibration, trial, endTry, close } = await open();
     calibration.toggleByHand();
