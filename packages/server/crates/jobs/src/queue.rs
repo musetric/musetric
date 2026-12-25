@@ -27,6 +27,7 @@ use crate::summary::{
 const EVENT_CAPACITY: usize = 64;
 const ATTACH_LIMIT: u32 = 5;
 const DEVICE_LOSS_LIMIT: u32 = 2;
+const IDLE_BEATS: u32 = 10;
 const QUEUE_ORDER: [ProcessingStep; 6] = [
     ProcessingStep::Transcription,
     ProcessingStep::LeadPitch,
@@ -53,6 +54,8 @@ pub trait StepRunner: Send + Sync {
     fn hindrance(&self) -> Option<StepWaiting> {
         None
     }
+
+    fn try_now(&self) {}
 
     fn rest(&self) {}
 }
@@ -198,6 +201,7 @@ impl Queue {
     }
 
     pub fn wake(&self) {
+        self.runner.try_now();
         self.wake.notify_one();
     }
 
@@ -303,7 +307,7 @@ impl Queue {
         self.parked.lock().is_ok_and(|parked| {
             parked
                 .get(&(job.project_id, job.step))
-                .and_then(|found| found.wait)
+                .and_then(|found| found.wait.as_ref())
                 .is_some_and(|wait| wait.reason.name() == hindrance.name())
         })
     }
@@ -375,6 +379,7 @@ impl Queue {
             reason,
             attempt: stops.all,
             limit: (reason == StepWaiting::Lost && !saved).then_some(ATTACH_LIMIT),
+            download: None,
         });
         parked.insert((project_id, step), Parked { stops, wait });
         (StepStatus::Pending, None)
@@ -406,7 +411,7 @@ impl Queue {
             .find_map(|((_, step), found)| {
                 Some(ParkedStep {
                     step: *step,
-                    wait: found.wait?,
+                    wait: found.wait.clone()?,
                 })
             })
     }
@@ -457,6 +462,8 @@ impl Queue {
     async fn execute(&self, job: &PendingJob, report: &StepReport) -> StepAnswer {
         let run = AssertUnwindSafe(self.runner.run(job, report)).catch_unwind();
         tokio::pin!(run);
+        let beat = self.idle_limit / IDLE_BEATS;
+        let mut idle_beats = 0;
         loop {
             tokio::select! {
                 answered = &mut run => {
@@ -473,8 +480,10 @@ impl Queue {
                         Err(error) => return StepAnswer::Failed(error.to_string()),
                     }
                 }
-                () = sleep(self.idle_limit) => {
-                    if self.idle_for().is_none_or(|elapsed| elapsed >= self.idle_limit) {
+                () = sleep(beat) => {
+                    let idle = self.idle_for().is_none_or(|elapsed| elapsed >= beat);
+                    idle_beats = if idle { idle_beats + 1 } else { 0 };
+                    if idle_beats == IDLE_BEATS {
                         return StepAnswer::Failed(stuck_message(self.idle_limit));
                     }
                 }

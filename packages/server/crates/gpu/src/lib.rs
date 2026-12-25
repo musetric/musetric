@@ -8,7 +8,7 @@ pub mod range;
 mod units;
 
 pub use cache::{
-    Download, DownloadReport, DownloadStatus, ModelFile, create_client, ensure_model_file,
+    Download, DownloadReport, DownloadStatus, Downloads, ModelFile, ensure_model_file,
     has_verified_copy, kept_files,
 };
 pub use files::{Asset, Assets, Bundle, read_relative};

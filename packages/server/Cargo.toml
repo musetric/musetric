@@ -27,7 +27,6 @@ musetric-jobs = { path = "crates/jobs" }
 musetric-dsp = { path = "../dsp" }
 musetric-media = { path = "crates/media" }
 rcgen = "=0.14.10"
-reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.157"
 sha2 = "=0.11.1"
@@ -54,6 +53,7 @@ win32job = "=2.1.0"
 windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 [dev-dependencies]
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
 tokio = { version = "=1.54.1", features = ["test-util"] }
 tokio-tungstenite = "=0.30.0"
 tower = { version = "=0.5.3", features = ["util"] }

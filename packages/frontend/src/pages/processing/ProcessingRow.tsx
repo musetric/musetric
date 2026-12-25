@@ -14,7 +14,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../api/index.js';
-import { failedSteps, isResting, runningStep, songState } from './queue.js';
+import {
+  failedSteps,
+  runningStep,
+  songRetryReason,
+  songState,
+} from './queue.js';
 import { failedTitle, progressTitle } from './stepTitles.js';
 
 const runningValue = (step: api.project.ProcessingStep): number | undefined => {
@@ -53,7 +58,7 @@ export const ProcessingRow: FC<ProcessingRowProps> = (props) => {
           <Typography variant='subtitle1'>{projectItem.name}</Typography>
           <Typography
             variant='body2'
-            color={isResting(projectItem) ? 'warning' : 'textSecondary'}
+            color={songRetryReason(projectItem) ? 'warning' : 'textSecondary'}
           >
             {progressTitle(t, projectItem)}
           </Typography>

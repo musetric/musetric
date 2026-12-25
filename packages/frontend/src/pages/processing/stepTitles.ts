@@ -3,8 +3,8 @@ import { type TFunction } from 'i18next';
 import {
   doneCount,
   failedSteps,
-  isResting,
   runningStep,
+  songRetryReason,
   stepOrder,
 } from './queue.js';
 
@@ -27,7 +27,11 @@ export const progressTitle = (
   if (running) {
     return stepTitles(t)[running.name];
   }
-  if (isResting(projectItem)) {
+  const waiting = songRetryReason(projectItem);
+  if (waiting === 'offline') {
+    return t('pages.project.progress.waiting.offline');
+  }
+  if (waiting === 'resting') {
     return t('pages.project.progress.waiting.resting');
   }
   return t('pages.processing.steps', {

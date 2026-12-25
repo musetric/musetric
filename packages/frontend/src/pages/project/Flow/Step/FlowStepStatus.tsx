@@ -3,6 +3,10 @@ import { type api } from '@musetric/api';
 import { type TFunction } from 'i18next';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+  formatBytesToUnit,
+  formatBytesWithUnit,
+} from '../../../../common/formatBytes.js';
 import { getPhaseShare } from './phaseProgress.js';
 
 const getPhaseTranslations = (
@@ -22,6 +26,7 @@ const getWaitingTranslations = (
   absent: t('pages.project.progress.waiting.absent'),
   lost: t('pages.project.progress.waiting.lost'),
   resting: t('pages.project.progress.waiting.resting'),
+  offline: t('pages.project.progress.waiting.offline'),
 });
 
 const getPhaseLabel = (
@@ -40,6 +45,7 @@ const getPhaseLabel = (
 
 const getCountLabel = (
   step: api.project.ProcessingStep,
+  t: TFunction,
 ): string | undefined => {
   const { unit, unitCount, waiting } = step;
   const share = getPhaseShare(step);
@@ -48,6 +54,10 @@ const getCountLabel = (
   }
   if (step.phase === 'running' && unit !== undefined && unitCount) {
     return `${unit.toFixed(0)} / ${unitCount.toFixed(0)}`;
+  }
+  if (waiting?.download?.total !== undefined) {
+    const { downloaded, total } = waiting.download;
+    return `${formatBytesToUnit(downloaded, total)} / ${formatBytesWithUnit(total, t)}`;
   }
   if (waiting?.limit !== undefined) {
     return `${waiting.attempt.toFixed(0)} / ${waiting.limit.toFixed(0)}`;
@@ -72,7 +82,7 @@ export const FlowStepStatus: FC<FlowStepStatusProps> = (props) => {
   if (label === undefined) {
     return;
   }
-  const count = getCountLabel(step);
+  const count = getCountLabel(step, t);
 
   return (
     <Typography

@@ -10,6 +10,10 @@ mod tests {
     const DELAY: usize = 40 * MILLISECOND;
     const ECHO: f32 = 0.25;
     const HISS: f32 = 0.002;
+    const KNOCK: f32 = 0.0016;
+    const KNOCK_FROM: usize = 260 * MILLISECOND;
+    const KNOCK_LENGTH: usize = 5 * MILLISECOND;
+    const KNOCK_PERIOD: f32 = 80.0 / 3.0;
     const LEVEL_MS: usize = 10;
     const WARM_UP_NOTICES: usize = 3;
     const LAST_CLICK: usize = 4;
@@ -27,6 +31,7 @@ mod tests {
 
     struct Heard {
         levels: Vec<Reading>,
+        told: Vec<(usize, Verdict)>,
         latency: f64,
     }
 
@@ -47,6 +52,7 @@ mod tests {
         let mut seed = 7;
         let mut played = Vec::new();
         let mut levels = Vec::new();
+        let mut told = Vec::new();
         let mut done = None;
         while at(played.len()) < seconds() * at(RATE) + at(QUANTUM) {
             let start = played.len();
@@ -72,10 +78,20 @@ mod tests {
                     level: *level,
                     quiet: *quiet,
                 }),
+                Notice::Heard {
+                    click_index,
+                    verdict,
+                    ..
+                }
+                | Notice::Closed {
+                    click_index,
+                    verdict,
+                    ..
+                } => told.push((*click_index, *verdict)),
                 Notice::Done { verdicts, outcome } => {
                     done = Some((verdicts.clone(), outcome.clone()));
                 }
-                _ => {}
+                Notice::Failed { .. } => {}
             });
         }
         let (verdicts, outcome) = done.expect("the calibration ends");
@@ -83,7 +99,22 @@ mod tests {
         let Outcome::Measured { latency, .. } = outcome else {
             panic!("the clicks were not measured: {outcome:?}");
         };
-        Heard { levels, latency }
+        Heard {
+            levels,
+            told,
+            latency,
+        }
+    }
+
+    fn knock(frame: usize) -> f32 {
+        let Some(offset) = frame
+            .checked_sub(KNOCK_FROM)
+            .filter(|offset| *offset < KNOCK_LENGTH)
+        else {
+            return 0.0;
+        };
+        let turns = f32::from(u16::try_from(offset).expect("16 bits")) / KNOCK_PERIOD;
+        libm::sinf(turns * std::f32::consts::TAU) * KNOCK
     }
 
     fn quiet_at(levels: &[Reading], notice: usize) -> f64 {
@@ -165,5 +196,16 @@ mod tests {
                 .all(|level| level.quiet.is_some_and(|quiet| quiet > 0.0))
         );
         assert_a_click_that_ends(&heard.levels);
+    }
+
+    #[test]
+    fn does_not_tell_a_knock_before_a_clear_click_as_a_faint_one() {
+        let known = calibrate(|_, hiss| hiss);
+        let heard = calibrate(|frame, hiss| hiss + knock(frame));
+        let clear: Vec<_> = (0..=LAST_CLICK)
+            .flat_map(|click| [(click, Verdict::Clear); 2])
+            .collect();
+        assert_eq!(heard.told, clear);
+        assert!((heard.latency - known.latency).abs() < 1.0);
     }
 }

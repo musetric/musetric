@@ -137,18 +137,21 @@ fn build_step(step: &StepView) -> Value {
     if let Some(error) = step.error.as_ref() {
         view.insert("error".to_owned(), json!(error));
     }
-    if let Some(wait) = step.wait {
+    if let Some(wait) = step.wait.as_ref() {
         view.insert("waiting".to_owned(), build_wait(wait));
     }
     Value::Object(view)
 }
 
-fn build_wait(wait: StepWait) -> Value {
+fn build_wait(wait: &StepWait) -> Value {
     let mut view = Map::new();
     view.insert("reason".to_owned(), json!(wait.reason.name()));
     view.insert("attempt".to_owned(), json!(wait.attempt));
     if let Some(limit) = wait.limit {
         view.insert("limit".to_owned(), json!(limit));
+    }
+    if let Some(download) = wait.download.as_ref() {
+        view.insert("download".to_owned(), download.clone());
     }
     Value::Object(view)
 }
@@ -179,6 +182,6 @@ fn describe_phase(phase: &StepPhase, view: &mut Map<String, Value>) {
                 view.insert("total".to_owned(), json!(found.total));
             }
         }
-        StepPhase::Building | StepPhase::Saving => {}
+        StepPhase::Building | StepPhase::Saving | StepPhase::Waiting(_) => {}
     }
 }
