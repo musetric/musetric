@@ -6,6 +6,10 @@ const columnStep = 2;
 const columnWidth = 1.2;
 const waveHeight = 1.1;
 const leastPeak = 0.05;
+const waveUnderWords = 0.26;
+const waveAlone = 0.6;
+const markWidth = 1.5;
+const markHeight = 5;
 const mostWordsSeconds = 45;
 const leftMargin = -90;
 
@@ -16,6 +20,7 @@ export type Lane = {
   view: PieceSpan;
   piece: PieceSpan;
   font: string;
+  wordless: boolean;
 };
 
 export type LaneCanvas = {
@@ -26,7 +31,8 @@ export type LaneCanvas = {
 
 const drawWave = (canvas: LaneCanvas, lane: Lane, peaks: Float32Array) => {
   const { context, width, height } = canvas;
-  const { duration, view, piece } = lane;
+  const { duration, view, piece, wordless } = lane;
+  const strength = wordless ? waveAlone : waveUnderWords;
   const count = peaks.length / 2;
   const loudest = peaks.reduce(
     (peak, value) => Math.max(peak, Math.abs(value)),
@@ -42,7 +48,7 @@ const drawWave = (canvas: LaneCanvas, lane: Lane, peaks: Float32Array) => {
     const span = peaks[index * 2 + 1] - peaks[index * 2];
     const size = Math.max(1, (span / (2 * loudest)) * height * waveHeight);
     const inside = time >= piece.from && time <= piece.to;
-    context.fillStyle = `rgba(255, 255, 255, ${inside ? 0.26 : 0.12})`;
+    context.fillStyle = `rgba(255, 255, 255, ${inside ? strength : strength / 2})`;
     context.fillRect(x, (height - size) / 2, columnWidth, size);
   }
 };
@@ -67,13 +73,27 @@ const drawWords = (canvas: LaneCanvas, lane: Lane) => {
   }
 };
 
+const drawLineStarts = (canvas: LaneCanvas, lane: Lane) => {
+  const { context, width, height } = canvas;
+  const { subtitle, view, piece } = lane;
+  for (const { start } of subtitle) {
+    const x = Math.round(((start - view.from) / (view.to - view.from)) * width);
+    const inside = start >= piece.from && start <= piece.to;
+    context.fillStyle = `rgba(255, 255, 255, ${inside ? 0.7 : 0.45})`;
+    context.fillRect(x, 0, markWidth, markHeight);
+    context.fillRect(x, height - markHeight, markWidth, markHeight);
+  }
+};
+
 export const drawLane = (canvas: LaneCanvas, lane: Lane) => {
   const { context, width, height } = canvas;
   context.clearRect(0, 0, width, height);
   if (lane.peaks) {
     drawWave(canvas, lane, lane.peaks);
   }
-  if (lane.view.to - lane.view.from < mostWordsSeconds) {
+  if (lane.wordless) {
+    drawLineStarts(canvas, lane);
+  } else if (lane.view.to - lane.view.from < mostWordsSeconds) {
     drawWords(canvas, lane);
   }
 };

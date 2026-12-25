@@ -1,6 +1,7 @@
 import { Box, Typography } from '@mui/material';
 import { subscribeResizeObserver } from '@musetric/utils/dom';
 import { type FC, useEffect, useRef } from 'react';
+import { getPageBackground } from '../pageBackground.js';
 import { alignPixel } from '../visualization/visualizationRender.js';
 import { PieceArrow, pieceArrowWidth } from './PieceArrow.js';
 import { PieceDark } from './PieceDark.js';
@@ -111,9 +112,13 @@ export const PieceEdges: FC<PieceEdgesProps> = (props) => {
             data-end={edge}
             sx={{
               position: 'absolute',
-              top: '50%',
-              [edge === 'from' ? 'left' : 'right']: 4,
-              transform: 'translateY(-50%)',
+              top: 0,
+              bottom: 0,
+              [edge === 'from' ? 'left' : 'right']: 0,
+              display: 'flex',
+              alignItems: 'center',
+              px: 0.5,
+              bgcolor: getPageBackground,
               fontSize: 11.5,
               fontWeight: 500,
               lineHeight: 1,

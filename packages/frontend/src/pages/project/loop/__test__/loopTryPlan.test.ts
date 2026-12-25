@@ -1,6 +1,10 @@
 import { type api } from '@musetric/api';
 import { describe, expect, it } from 'vitest';
-import { getLoopRunUp, getLoopTryPlan, getLoopWords } from '../loopTryPlan.js';
+import {
+  getFirstLineOfLoop,
+  getLoopRunUp,
+  getLoopTryPlan,
+} from '../loopTryPlan.js';
 
 const sampleRate = 1000;
 
@@ -66,17 +70,20 @@ describe('the plan of a try', () => {
         ],
       },
     ];
-    expect(getLoopWords({ ...song, subtitle, range: rangeOf(14, 15.5) })).toBe(
-      'long',
-    );
-    expect(getLoopWords({ ...song, subtitle, range: rangeOf(14, 17) })).toBe(
-      'long next',
-    );
+    expect(
+      getFirstLineOfLoop({ ...song, subtitle, range: rangeOf(14, 15.5) }),
+    ).toBe('long');
+    expect(
+      getFirstLineOfLoop({ ...song, subtitle, range: rangeOf(14, 17) }),
+    ).toBe('long next');
   });
 
-  it('knows the words between the edges of the loop', () => {
-    expect(getLoopWords({ ...song, range: rangeOf(10.9, 14.9) })).toBe(
-      'two three four',
+  it('knows the first line alone, from the first word of the loop', () => {
+    expect(getFirstLineOfLoop({ ...song, range: rangeOf(10.9, 14.9) })).toBe(
+      'two three',
+    );
+    expect(getFirstLineOfLoop({ ...song, range: rangeOf(10.9, 11.9) })).toBe(
+      'two',
     );
   });
 });

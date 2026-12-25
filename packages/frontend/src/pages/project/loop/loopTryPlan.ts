@@ -54,21 +54,16 @@ export const getLoopTryPlan = (
   };
 };
 
-export const getLoopWords = (song: SungLoop): string => {
+export const getFirstLineOfLoop = (song: SungLoop): string => {
   const edges = getWordEdges(song);
   if (!edges) {
     return '';
   }
   const { first, last } = edges;
-  return song.subtitle
-    .slice(first.segmentIndex, last.segmentIndex + 1)
-    .flatMap((segment, index, segments) =>
-      segment.words.slice(
-        index === 0 ? first.wordIndex : 0,
-        index === segments.length - 1
-          ? last.wordIndex + 1
-          : segment.words.length,
-      ),
+  return song.subtitle[first.segmentIndex].words
+    .slice(
+      first.wordIndex,
+      last.segmentIndex === first.segmentIndex ? last.wordIndex + 1 : undefined,
     )
     .map((word) => word.text)
     .join(' ');
