@@ -78,6 +78,11 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
   nor lets an older take through.
 - It is the host of [the product](https://github.com/musetric/headquarters/blob/main/product.md#how-it-is-built): the units
   and checkpoints of a step are in `src/analysis/stage_attempt.rs`.
+- Outside an app the host starts a browser of its own for the executor's page
+  (`src/executor_browser.rs`). It ends that browser when no page has been
+  connected for 30 s, as when the page's process died, and starts another. Each
+  end doubles the time until a page comes, so that a slow start is not ended
+  again and again.
 - `crates/media` reads and writes the audio files of the host through
   `musetric-dsp` of `packages/dsp`, which decodes and encodes all audio, and
   the import of `src/routes/project.rs` refuses a format it cannot read with a
