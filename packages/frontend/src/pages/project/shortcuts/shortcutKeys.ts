@@ -8,7 +8,7 @@ import {
   toggleView,
   type ViewToggleTarget,
 } from '../buttons/viewToggle/viewToggle.js';
-import { pressRecord, type TakeSong } from '../calibration/takeActions.js';
+import { pressRecord } from '../calibration/takeActions.js';
 import {
   deleteChosenTry,
   enterLoop,
@@ -20,6 +20,7 @@ import {
 } from '../loop/loopActions.js';
 import { type PieceEdge } from '../piece/pieceModel.js';
 import { closePlace } from '../places/placeActions.js';
+import { type TakeSong } from '../takeSong.js';
 
 const seekSeconds = 5;
 const digitPattern = /^(?:Digit|Numpad)(\d)$/;

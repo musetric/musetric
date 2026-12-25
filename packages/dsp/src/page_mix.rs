@@ -487,7 +487,7 @@ impl PageMixer {
                 })
     }
 
-    pub fn mix(&mut self, request: MixRequest, volumes: &[f32]) -> &[f32] {
+    pub fn mix(&mut self, request: MixRequest, volumes: &[f32]) -> &mut [f32] {
         self.output.clear();
         self.output.resize(request.count * self.channels, 0.0);
         let mut output = Output {
@@ -508,6 +508,6 @@ impl PageMixer {
                 Some(range) => output.add_range(mix, range, request),
             }
         }
-        &self.output
+        &mut self.output
     }
 }

@@ -109,6 +109,7 @@ impl Player {
     }
 
     fn set(&mut self, setting: Setting) {
+        let heard = self.sounding() && !self.fade.silent();
         let renderer = &mut self.renderer;
         match setting {
             Setting::Tempo(tempo) => renderer.set_tempo(tempo),
@@ -118,11 +119,14 @@ impl Player {
                 renderer.refill();
             }
             Setting::Volumes(volumes) => {
-                renderer.set_volumes(&volumes);
+                renderer.turn_volumes(volumes);
                 renderer.refill();
             }
-            Setting::RecordingVolume(volume) => renderer.set_recording_volume(volume),
+            Setting::RecordingVolume(volume) => renderer.turn_recording_volume(volume),
             Setting::Limiter { enabled } => self.limiter.enable(enabled),
+        }
+        if !heard {
+            self.renderer.settle_volumes();
         }
     }
 
@@ -148,6 +152,7 @@ impl Player {
 
     fn roll_from_rest(&mut self) {
         self.metronome.seek(self.timeline.frame());
+        self.renderer.settle_volumes();
         self.playing = true;
     }
 

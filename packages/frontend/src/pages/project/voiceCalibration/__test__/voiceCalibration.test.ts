@@ -87,6 +87,18 @@ describe('the calibration by a sung piece', () => {
     expect(volume).toBeCloseTo(10 ** (6 / 20));
   });
 
+  it('asks again for another microphone', async () => {
+    const { calibration, store, endTry } = await open();
+    await calibration.sing();
+    endTry(-32);
+    store.setState({ voiceLevel: fake({ inputKey: 'other', gainDb: 0 }) });
+    expect(calibration.store.getState()).toMatchObject({
+      step: 'ask',
+      heard: undefined,
+    });
+    expect(store.getState().loopTries).toEqual([]);
+  });
+
   it('takes a check by ear for a choice only when it is kept', async () => {
     const { calibration, trial, endTry, close } = await open();
     calibration.toggleByHand();
@@ -248,6 +260,20 @@ describe('the calibration by a sung piece', () => {
     });
     expect(store.getState().loopTries).toEqual([]);
     expect(store.getState().range?.fromFrame).toBeCloseTo(4.7 * sampleRate);
+  });
+
+  it('tells when the song is back, for the take that waits for it', async () => {
+    const { calibration, putBack, close } = await open();
+    const stopped = Promise.withResolvers<undefined>();
+    putBack.mockReturnValueOnce(stopped.promise);
+    const told = vi.fn();
+    void calibration.whenBack().then(told);
+    close();
+    await settle();
+    expect(told).not.toHaveBeenCalled();
+    stopped.resolve(undefined);
+    await settle();
+    expect(told).toHaveBeenCalledOnce();
   });
 
   it('puts the song back once, however fast it is closed', async () => {

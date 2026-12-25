@@ -3,11 +3,12 @@ import {
   type BatchedGeneration,
   enableBatchedGeneration,
   endAtFirstEnd,
-  holdFinished,
   stack,
+  stopRows,
 } from './whisperBatch.js';
 import { type PromptConfig, promptedGeneration } from './whisperPrompt.js';
 import {
+  chunkPieces,
   spanText,
   splitBySegments,
   type WordChunk,
@@ -37,6 +38,12 @@ type GenerateOutput = {
   sequences: { tolist: () => TokenId[][] };
   token_timestamps: { tolist: () => number[][] };
   past_key_values?: { dispose: () => Promise<void> };
+};
+
+type TimedRows = {
+  tokens: TokenId[][];
+  times: number[][];
+  looped: Set<number>;
 };
 
 type WhisperInputs = { input_features: unknown };
@@ -105,6 +112,7 @@ export type DecodeResult = {
   text?: string;
   chunks?: WordChunk[];
   segments?: WordChunk[][];
+  looped?: boolean;
 };
 
 export type WhisperDecoder = {
@@ -206,6 +214,23 @@ export const createWhisperDecoder = (
     }
   };
 
+  const generateTimed = async (
+    args: Record<string, unknown>,
+  ): Promise<TimedRows> => {
+    const { processors, looped } = stopRows(end);
+    const output = await model.generate({
+      return_token_timestamps: true,
+      logits_processor: processors,
+      ...args,
+    });
+    await disposeCache(output);
+    return {
+      tokens: output.sequences.tolist(),
+      times: output.token_timestamps.tolist(),
+      looped,
+    };
+  };
+
   const timestampedResult = (
     audio: Float32Array,
     rawTokens: TokenId[],
@@ -249,22 +274,21 @@ export const createWhisperDecoder = (
     guard: GenerateOverrides | undefined,
   ): Promise<DecodeResult> => {
     const inputs = await inputsFor(audio);
-    const output = await internals.model.generate({
+    const { tokens, times, looped } = await generateTimed({
       inputs: inputs.input_features,
       return_timestamps: true,
-      return_token_timestamps: true,
       ...generateArgs(audio, language, guard),
     });
-    await disposeCache(output);
-    const [rawTokens] = output.sequences.tolist();
-    const [rawTimes] = output.token_timestamps.tolist();
     await inspect?.({
       features: inputs.input_features,
       encoderOutput: lastEncoded.output,
-      tokens: rawTokens,
-      times: rawTimes,
+      tokens: tokens[0],
+      times: times[0],
     });
-    return timestampedResult(audio, rawTokens, rawTimes);
+    return {
+      ...timestampedResult(audio, tokens[0], times[0]),
+      looped: looped.has(0),
+    };
   };
 
   const decodeTimestampedBatch = async (
@@ -287,30 +311,28 @@ export const createWhisperDecoder = (
     batchRows.frames.push(...frames);
     batchRows.features.push(...windows.map((inputs) => inputs.input_features));
     try {
-      const output = await internals.model.generate({
+      const { tokens, times, looped } = await generateTimed({
         inputs: stack(
           tensors.map((tensor) => tensor.data),
           tensors[0].dims,
         ),
         return_timestamps: true,
-        return_token_timestamps: true,
         ...args[0],
         num_frames: Math.max(...frames),
         max_new_tokens: Math.max(
           ...args.map((entry) => Number(entry.max_new_tokens)),
         ),
-        logits_processor: holdFinished(end),
       });
-      await disposeCache(output);
-      const rows = output.sequences.tolist();
-      const times = output.token_timestamps.tolist();
       return audios.map((audio, index) => {
-        const length = endAtFirstEnd(rows[index], end);
-        return timestampedResult(
-          audio,
-          rows[index].slice(0, length),
-          times[index].slice(0, length),
-        );
+        const length = endAtFirstEnd(tokens[index], end);
+        return {
+          ...timestampedResult(
+            audio,
+            tokens[index].slice(0, length),
+            times[index].slice(0, length),
+          ),
+          looped: looped.has(index),
+        };
       });
     } finally {
       batchRows.frames.length = 0;
@@ -342,42 +364,22 @@ export const createWhisperDecoder = (
     language: string,
   ): Promise<DecodeResult> => {
     const inputs = await inputsFor(audio);
-    const output = await internals.model.generate({
+    const { tokens, times, looped } = await generateTimed({
       inputs: inputs.input_features,
-      return_token_timestamps: true,
       return_timestamps: false,
       ...generateArgs(audio, language, undefined),
     });
-    await disposeCache(output);
 
-    const [ids] = output.sequences.tolist();
-    const [times] = output.token_timestamps.tolist();
-
-    const chunks: WordChunk[] = [];
-    for (const [index, id] of ids.entries()) {
-      const piece = internals.tokenizer.decode([id], {
-        skip_special_tokens: true,
-      });
-      if (!piece) {
-        continue;
-      }
-      const startsWord = piece.startsWith(' ') || chunks.length === 0;
-      const time = times[index] ?? 0;
-      if (startsWord) {
-        chunks.push({ text: piece, timestamp: [time, time] });
-        continue;
-      }
-      const last = chunks[chunks.length - 1];
-      last.text += piece;
-      last.timestamp[1] = time;
-    }
-    for (const chunk of chunks) {
-      if ((chunk.timestamp[1] ?? 0) <= chunk.timestamp[0]) {
-        chunk.timestamp[1] = chunk.timestamp[0];
-      }
-    }
-
-    return { text: spanText(chunks), chunks, segments: [chunks] };
+    const pieces = tokens[0].map((id) =>
+      internals.tokenizer.decode([id], { skip_special_tokens: true }),
+    );
+    const chunks = chunkPieces(pieces, times[0]);
+    return {
+      text: spanText(chunks),
+      chunks,
+      segments: [chunks],
+      looped: looped.has(0),
+    };
   };
 
   return {

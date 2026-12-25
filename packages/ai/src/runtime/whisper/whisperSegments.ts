@@ -74,6 +74,29 @@ export const joinHalves = (
   })),
 ];
 
+export const chunkPieces = (pieces: string[], times: number[]): WordChunk[] => {
+  const chunks: WordChunk[] = [];
+  for (const [index, piece] of pieces.entries()) {
+    if (!piece) {
+      continue;
+    }
+    const time = times[index] ?? 0;
+    if (piece.startsWith(' ') || chunks.length === 0) {
+      chunks.push({ text: piece, timestamp: [time, time] });
+      continue;
+    }
+    const last = chunks[chunks.length - 1];
+    last.text += piece;
+    last.timestamp[1] = time;
+  }
+  for (const chunk of chunks) {
+    if ((chunk.timestamp[1] ?? 0) <= chunk.timestamp[0]) {
+      chunk.timestamp[1] = chunk.timestamp[0];
+    }
+  }
+  return chunks;
+};
+
 export const countWords = (text: string | undefined): number =>
   (text ?? '').trim().split(/\s+/).filter(Boolean).length;
 

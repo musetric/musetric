@@ -8,6 +8,7 @@ import { OctaveNotice } from './key/OctaveNotice.js';
 import { LoopKeepFailedNotice } from './loop/LoopKeepFailedNotice.js';
 import { OwnVoiceInvite } from './mix/OwnVoiceInvite.js';
 import { OwnVoiceNotice } from './mix/OwnVoiceNotice.js';
+import { useUnheardVoice } from './mix/useUnheardVoice.js';
 import { PlayerFailedNotice } from './player/PlayerFailedNotice.js';
 import { RealtimeNotice } from './RealtimeNotice.js';
 import { AfterTakeNotice } from './recording/afterTake/AfterTakeNotice.js';
@@ -56,6 +57,9 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
     (state) => state.openedPlace !== undefined,
   );
 
+  const unheardVoice = useUnheardVoice();
+  const ownVoice = unheardVoice && <OwnVoiceNotice {...unheardVoice} />;
+
   const { layer, failuresRef } = useNoticeLayer();
 
   return createPortal(
@@ -81,9 +85,10 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
           <UnsavedTakes />
           {takeLost && <TakeLostNotice />}
           <SongGoneNotice />
-          <OwnVoiceNotice />
+          {unheardVoice?.failure && ownVoice}
         </Stack>
         <Stack sx={oneAtATime}>
+          {!unheardVoice?.failure && ownVoice}
           {movedTake && <TakeMovedNotice moved={movedTake} />}
           {correctedTake && <TakeCorrectedNotice corrected={correctedTake} />}
           <OctaveNotice />

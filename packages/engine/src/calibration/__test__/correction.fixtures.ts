@@ -41,16 +41,19 @@ export const createStage = (
     setItem: storage.set.bind(storage),
   });
   const store = createStore(initialEngineState);
+  const wakeOutput = vi.fn(async () => Promise.resolve(true));
   const correction = createLatencyCorrection({
     engine,
     outputClockBasis: basis,
     sampleRate: 48_000,
     store,
     sendLatency: () => undefined,
+    wakeOutput,
   });
   return {
     store,
     correction,
+    wakeOutput,
     open: (floorFrameCount = 0) => {
       store.update((state) => {
         state.outputLatencyFloorFrameCount = floorFrameCount;

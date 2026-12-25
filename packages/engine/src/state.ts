@@ -121,6 +121,7 @@ export type VoiceLevelState = {
   sung: boolean;
   songReachesMicrophone: boolean;
   refused: boolean;
+  missing: boolean;
 };
 
 export type RealtimeNotice =
@@ -195,6 +196,7 @@ export type EngineState = {
   latencySource: RecordingLatencySource;
   latencyConfirmed: boolean;
   latencyDevicePairKey?: string;
+  latencyUnheard: boolean;
   calibrating: boolean;
   calibrationClicks: CalibrationClick[];
   calibrationClickIndex: number;
