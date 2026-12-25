@@ -73,6 +73,7 @@ export type EngineProjectOutboundMethods = {
   unmount: () => void;
   leavePage: () => void;
   reconnectRealtime: () => void;
+  applyRecordings: (message: { recordings: api.recording.Item[] }) => void;
   requestTarget: (message: PlayerWindow) => void;
   startRecordingStream: (message: {
     takeId: string;
@@ -226,6 +227,7 @@ export const engineProjectChannel = createMessageChannel<
       'unmount',
       'leavePage',
       'reconnectRealtime',
+      'applyRecordings',
       'requestTarget',
       'startRecordingStream',
       'finishRecordingStream',

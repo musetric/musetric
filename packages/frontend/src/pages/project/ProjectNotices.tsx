@@ -14,6 +14,7 @@ import { RealtimeNotice } from './RealtimeNotice.js';
 import { AfterTakeNotice } from './recording/afterTake/AfterTakeNotice.js';
 import { TakeCorrectedNotice } from './recording/afterTake/TakeCorrectedNotice.js';
 import { MicrophonePreparingNotice } from './recording/MicrophonePreparingNotice.js';
+import { RecordingFailedNotice } from './recording/RecordingFailedNotice.js';
 import { SpeakerTakeNotice } from './recording/SpeakerTakeNotice.js';
 import { TakeBackgroundNotice } from './recording/TakeBackgroundNotice.js';
 import { TakeLostNotice } from './recording/TakeLostNotice.js';
@@ -82,6 +83,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
           {playerFailed && <PlayerFailedNotice />}
           {takeRefused && <TakeRefusedNotice />}
           {loopKeepFailed && <LoopKeepFailedNotice />}
+          <RecordingFailedNotice />
           {takeEndedInBackground && <TakeBackgroundNotice />}
           <UnsavedTakes />
           {takeLost && <TakeLostNotice />}

@@ -24,6 +24,11 @@ export type MovedTake = {
   movedFrames: number;
 };
 
+export type RecordingFailure = {
+  change: 'create' | 'activate';
+  isMade: (activeId: number) => boolean;
+};
+
 export type CorrectedTake = {
   recordingId?: number;
   addedDb: number;
@@ -83,6 +88,7 @@ export type ProjectState = {
   placesChange?: PlacesChange;
   takeEndedInBackground: boolean;
   takeWaiting: boolean;
+  recordingFailure?: RecordingFailure;
   movedTake?: MovedTake;
   correctedTake?: CorrectedTake;
   quietTakeWords: string[];
@@ -148,6 +154,7 @@ export type ProjectActions = {
   setPlacesChange: (value: PlacesChange | undefined) => void;
   setTakeEndedInBackground: (value: boolean) => void;
   setTakeWaiting: (value: boolean) => void;
+  setRecordingFailure: (value: RecordingFailure | undefined) => void;
   setMovedTake: (value: MovedTake | undefined) => void;
   setQuietTakeWords: (value: string[]) => void;
   setCorrectedTake: (value: CorrectedTake | undefined) => void;
@@ -218,6 +225,7 @@ export const useProjectStore = create<State>()(
     setTakeEndedInBackground: (takeEndedInBackground) =>
       set({ takeEndedInBackground }),
     setTakeWaiting: (takeWaiting) => set({ takeWaiting }),
+    setRecordingFailure: (recordingFailure) => set({ recordingFailure }),
     setMovedTake: (movedTake) => set({ movedTake }),
     setCorrectedTake: (correctedTake) => set({ correctedTake }),
     setQuietTakeWords: (quietTakeWords) => set({ quietTakeWords }),
