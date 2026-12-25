@@ -104,6 +104,10 @@ export const createVoiceCalibration = (
     void engine.player.stop();
   };
 
+  const goToStart = (piece: SongPiece) => {
+    engine.player.seek(Math.round(piece.fromSeconds * sampleRate), 'player');
+  };
+
   const canChange = () =>
     songIsAside &&
     !isSinging(store.getState().step) &&
@@ -125,7 +129,7 @@ export const createVoiceCalibration = (
     engine.player.setRange(range);
     if (!dragged) {
       loopView.follow(range);
-      engine.player.seek(range.fromFrame, 'player');
+      goToStart(piece);
     }
   };
 
@@ -166,8 +170,10 @@ export const createVoiceCalibration = (
 
   const hear = (state: EngineState) => {
     const { heardTake, voiceLevel } = state;
+    const { step, piece } = store.getState();
     if (
-      !isSinging(store.getState().step) ||
+      !piece ||
+      !isSinging(step) ||
       !heardTake ||
       heardTake.takeId !== getLastTry(state)?.id
     ) {
@@ -191,6 +197,7 @@ export const createVoiceCalibration = (
       listening: 'both',
     });
     mix('both');
+    goToStart(piece);
   };
 
   return {
@@ -309,7 +316,7 @@ export const createVoiceCalibration = (
       }
       mix(listening);
       store.setState({ listening });
-      void engine.player.playRange('cycle');
+      void engine.player.play();
     },
   };
 };
