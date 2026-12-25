@@ -1,5 +1,5 @@
 import { expect, it, onTestFinished } from 'vitest';
-import { isPlaying } from '../../state.js';
+import { isPlaying, isTakeWriting, isTryWriting } from '../../state.js';
 import { rate, tryPlan } from './player.fixtures.js';
 import { createSeam, flush } from './seam.fixtures.js';
 
@@ -59,6 +59,25 @@ it.each([
     ]);
   },
 );
+
+it('shows a try as written from the start of the loop on, whether or not a sound has come', async () => {
+  const seam = await open();
+  await seam.recordTry();
+  const isShownWritten = () => {
+    const state = seam.store.get();
+    const clock = seam.position.readClock();
+    return [
+      isTryWriting({ ...state, loopTryPhase: 'armed' }, clock),
+      isTakeWriting({ ...state, loopTryPhase: 'armed' }, clock),
+    ];
+  };
+  while (seam.phase() === 'armed') {
+    const written = seam.readClock() >= 1;
+    expect(isShownWritten()).toEqual([written, written]);
+    await seam.runSeconds(0.02);
+  }
+  expect(isShownWritten()).toEqual([true, true]);
+});
 
 it.each([
   ['drops a try stopped before its last word', 4.2, 'try.drop'],

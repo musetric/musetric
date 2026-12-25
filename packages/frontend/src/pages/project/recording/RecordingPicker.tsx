@@ -8,6 +8,7 @@ import {
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CompactCaption } from '../../../components/CompactCaption.js';
+import { useEngineClock } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
 import { pictureLabelHeight } from '../visualization/pictureLabel.js';
@@ -20,7 +21,7 @@ export const RecordingPicker: FC = () => {
   const keepFromGestures = useKeepFromGestures();
   const active = useEngineStore(getActiveRecording);
   const recording = useEngineStore(isRecording);
-  const writing = useEngineStore(isTakeWriting);
+  const writing = useEngineClock((clock, state) => isTakeWriting(state, clock));
   const listAnchorEl = useProjectStore((state) => state.recordingListAnchorEl);
   const setListAnchorEl = useProjectStore(
     (state) => state.setRecordingListAnchorEl,
