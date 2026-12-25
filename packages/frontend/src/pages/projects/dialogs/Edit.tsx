@@ -105,7 +105,7 @@ export const EditDialog: FC<EditDialogProps> = (props) => {
                 value={field.value}
                 setValue={field.onChange}
                 error={errors.name?.message}
-                disabled={project.isPending || edit.isPending}
+                readOnly={project.isPending || edit.isPending}
               />
             );
           }}
