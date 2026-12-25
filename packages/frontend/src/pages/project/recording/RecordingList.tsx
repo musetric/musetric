@@ -3,7 +3,7 @@ import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { Box, Button, Divider, Stack, Typography } from '@mui/material';
-import { getActiveRecording, getTrackProgress } from '@musetric/engine';
+import { getActiveRecording } from '@musetric/engine';
 import { useIsMutating, useMutation } from '@tanstack/react-query';
 import { type FC, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,7 +11,10 @@ import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { formatDuration } from '../../../common/formatDuration.js';
 import { lowScreen } from '../../../components/lowScreen.js';
-import { useEnginePosition } from '../../../engine/enginePosition.js';
+import {
+  getSongProgress,
+  useEnginePosition,
+} from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { chooseRecording } from '../loop/loopActions.js';
 import { useProjectStore } from '../store.js';
@@ -62,9 +65,7 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
   const duration = useEngineStore((state) => state.duration);
   const rulerRef = useRef<HTMLDivElement>(null);
   const [rulerWidth, setRulerWidth] = useState(0);
-  const progress = useEnginePosition((frameIndex, state) =>
-    getTrackProgress(frameIndex, state.frameCount),
-  );
+  const progress = useEnginePosition(getSongProgress);
   const setRenamingRecordingId = useProjectStore(
     (state) => state.setRenamingRecordingId,
   );

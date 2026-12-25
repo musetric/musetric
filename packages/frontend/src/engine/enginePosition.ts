@@ -1,11 +1,19 @@
-import { type EngineState } from '@musetric/engine';
+import { type EngineState, getTrackProgress } from '@musetric/engine';
 import { useSyncExternalStore } from 'react';
 import { engine } from './engine.js';
+
+export const getSongFrames = (state: EngineState): number =>
+  state.duration * engine.opened.sampleRate;
 
 export type EnginePositionSelector<Value> = (
   frameIndex: number,
   state: EngineState,
 ) => Value;
+
+export const getSongProgress: EnginePositionSelector<number> = (
+  frameIndex,
+  state,
+) => getTrackProgress(frameIndex, getSongFrames(state));
 
 const select = <Value>(selector: EnginePositionSelector<Value>): Value =>
   selector(engine.position.read(), engine.store.get());

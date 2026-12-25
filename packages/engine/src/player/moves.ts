@@ -15,6 +15,7 @@ const heldRequestMs = 100;
 export type EnginePlayerMoves = {
   seek: (frameIndex: number, origin: EngineSeekOrigin) => void;
   hold: () => () => void;
+  openAt: (frameIndex: number, duration: number) => void;
 };
 
 export type CreateEnginePlayerMovesOptions = {
@@ -33,6 +34,7 @@ export const createEnginePlayerMoves = (
   let heldSeek: number | undefined = undefined;
   let heldRequest: ReturnType<typeof setTimeout> | undefined = undefined;
   let holds = 0;
+  let opening = false;
 
   const setFrozen = (frozen: boolean) => {
     if (!frozen && heldSeek !== undefined) {
@@ -52,6 +54,9 @@ export const createEnginePlayerMoves = (
     seeks.push(position.read(), origin);
     clearTimeout(heldRequest);
     heldRequest = undefined;
+    if (opening) {
+      return;
+    }
     if (store.get().frozen) {
       heldSeek = frameIndex;
       heldRequest = setTimeout(() => {
@@ -77,7 +82,29 @@ export const createEnginePlayerMoves = (
 
   return {
     moveTo,
+    settleOpening: () => {
+      if (opening) {
+        opening = false;
+        moveTo(position.readClock(), 'player');
+      }
+    },
+    dropOpening: () => {
+      if (opening) {
+        opening = false;
+        position.write(0);
+        store.update((state) => {
+          state.duration = 0;
+        });
+      }
+    },
     seek,
+    openAt: (frameIndex: number, duration: number) => {
+      opening = true;
+      store.update((state) => {
+        state.duration = duration;
+      });
+      moveTo(frameIndex, 'player');
+    },
     hold: () => {
       holds += 1;
       if (holds === 1) {

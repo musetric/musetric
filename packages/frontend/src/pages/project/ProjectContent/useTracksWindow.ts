@@ -1,6 +1,7 @@
 import { type RefObject, useEffect } from 'react';
 import { formatDuration } from '../../../common/formatDuration.js';
 import { engine } from '../../../engine/engine.js';
+import { getSongFrames } from '../../../engine/enginePosition.js';
 import { type LoopOverview } from '../loop/loopOverview.js';
 import {
   alignPixel,
@@ -53,12 +54,12 @@ export const useTracksWindow = (options: TracksWindowOptions) => {
       time.style.visibility = visibility;
     };
     const renderWaves = () => {
-      const { frameCount } = engine.store.get();
+      const songFrames = getSongFrames(engine.store.get());
       const { from, to } = overview.getView();
-      if (frameCount) {
+      if (songFrames) {
         engine.waveform.setView({
-          from: from / frameCount,
-          to: to / frameCount,
+          from: from / songFrames,
+          to: to / songFrames,
         });
       }
       render();
