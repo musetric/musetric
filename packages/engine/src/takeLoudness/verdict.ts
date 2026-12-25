@@ -240,6 +240,9 @@ export const judgeTakeLoudness = (heard: HeardBlocks): TakeLoudness => {
   return { kind: kindOf(), sungSeconds, heldSeconds, offset };
 };
 
+export const breaksUp = (topDb: number, microphoneGainDb: number): boolean =>
+  topDb - microphoneGainDb >= fullScaleDb;
+
 export const isOverloaded = (
   runs: readonly HeardRun[],
   microphoneGainDb: number,
@@ -247,7 +250,7 @@ export const isOverloaded = (
 ): boolean =>
   runs.some((run) => {
     const broken = run.topDb.flatMap((level, block) =>
-      level - microphoneGainDb >= fullScaleDb ? [block] : [],
+      breaksUp(level, microphoneGainDb) ? [block] : [],
     );
     return broken.some(
       (block, index) =>

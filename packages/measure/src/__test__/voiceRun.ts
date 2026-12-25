@@ -7,7 +7,6 @@ const voiceRowSchema = z.object({
 });
 
 export const voiceRunSchema = z.object({
-  keep: z.boolean(),
   before: voiceRowSchema,
   steps: z.array(
     z.object({

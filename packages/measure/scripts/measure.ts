@@ -73,7 +73,6 @@ type MeasureRequest = {
   mostDelayMs?: number;
   stallSeconds?: number;
   stallMs: number;
-  keep: boolean;
   plug: boolean;
 };
 
@@ -144,7 +143,6 @@ options
   --most-delay <ms>                  monitor: hear a voice up to this late instead of the app's 60 ms, for a phone whose voice the app refuses as late
   --stall <seconds>                  monitor: make the voice's input read late this many seconds after it opens, as a stall of the phone's DSP does
   --stall-ms <ms>                    monitor: how late the stalled input reads from then on (default: 65)
-  --keep                             voice: tap Keep where the dialog offers it, instead of Cancel
   --plug                             speaker: wait for headphones plugged in during the first take, then tap a second take in them`;
 
 const monitoringOutputs: readonly MonitoringOutput[] = [
@@ -217,7 +215,6 @@ const parseOptions = (argv: string[]) => {
         'most-delay': { type: 'string' },
         stall: { type: 'string' },
         'stall-ms': { type: 'string', default: '65' },
-        keep: { type: 'boolean', default: false },
         plug: { type: 'boolean', default: false },
       },
     });
@@ -274,7 +271,6 @@ const checkCommandOptions = (
   }
   const owned = [
     ['forget', values.forget, 'answers'],
-    ['keep', values.keep, 'voice'],
     ['plug', values.plug, 'speaker'],
   ] as const;
   for (const [flag, given, owner] of owned) {
@@ -348,7 +344,6 @@ const readRequest = (argv: string[]): MeasureRequest => {
         : Number(values['most-delay']),
     stallSeconds: values.stall === undefined ? undefined : Number(values.stall),
     stallMs: Number(values['stall-ms']),
-    keep: values.keep,
     plug: values.plug,
   };
 };

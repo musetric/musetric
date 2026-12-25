@@ -2,6 +2,7 @@ import { type api } from '@musetric/api';
 import { readSungBlocks } from './lead.js';
 
 export const leastPieceSungSeconds = 8;
+const mostPieceSeconds = 30;
 const restSeconds = 0.25;
 const airSeconds = 0.3;
 
@@ -43,14 +44,8 @@ export type SongPiece = {
   sungSeconds: number;
 };
 
-export type SongPieceSide = 'before' | 'after';
-
 export type SongPieces = {
-  startingAt: (seconds: number) => SongPiece;
   startingWithLineAt: (seconds: number) => SongPiece;
-  beside: (piece: SongPiece, side: SongPieceSide) => SongPiece | undefined;
-  withStartAt: (piece: SongPiece, seconds: number) => SongPiece;
-  withEndAt: (piece: SongPiece, seconds: number) => SongPiece;
 };
 
 export const createSongPieces = (
@@ -71,16 +66,14 @@ export const createSongPieces = (
     words[word].endsLine ||
     words[word + 1].start - words[word].end >= restSeconds;
 
-  const nearest = (seconds: number, side: 'start' | 'end') => {
-    let best = 0;
-    for (const [word, times] of words.entries()) {
-      if (
-        Math.abs(times[side] - seconds) < Math.abs(words[best][side] - seconds)
-      ) {
-        best = word;
-      }
-    }
-    return best;
+  const lineStart = (word: number) =>
+    words.slice(0, word).findLastIndex((earlier) => earlier.endsLine) + 1;
+
+  const lineEnd = (word: number) => {
+    const found = words.findIndex(
+      (next, index) => index >= word && next.endsLine,
+    );
+    return found < 0 ? end : found;
   };
 
   const cut = (first: number, last: number): SongPiece => {
@@ -103,62 +96,30 @@ export const createSongPieces = (
     };
   };
 
-  const growBack = (from: number, last: number) => {
-    let first = from;
-    while (first > 0 && !isEnough(first, last)) {
-      first -= 1;
-    }
-    return first;
-  };
-
-  const growOn = (first: number, from: number) => {
-    let last = from;
+  const findLast = (first: number) => {
+    let last = first;
     while (last < end && !isEnough(first, last)) {
+      last += 1;
+    }
+    const whole = lineEnd(last);
+    if (words[whole].end - words[first].start <= mostPieceSeconds) {
+      return whole;
+    }
+    while (!isRest(last)) {
       last += 1;
     }
     return last;
   };
 
-  const startingWith = (first: number) => {
-    let last = growOn(first, first);
-    while (!isRest(last)) {
-      last += 1;
-    }
-    return cut(growBack(first, last), last);
-  };
-
-  const lineStart = (word: number) =>
-    words.slice(0, word).findLastIndex((earlier) => earlier.endsLine) + 1;
-
   return {
-    startingAt: (seconds) => startingWith(nearest(seconds, 'start')),
     startingWithLineAt: (seconds) => {
       const word = words.findIndex((next) => next.end > seconds);
-      return startingWith(lineStart(word < 0 ? end : word));
-    },
-    beside: (piece, side) => {
-      const start = lineStart(piece.first);
-      if (side === 'before') {
-        return start > 0 ? startingWith(lineStart(start - 1)) : undefined;
+      let first = lineStart(word < 0 ? end : word);
+      const last = findLast(first);
+      while (first > 0 && !isEnough(first, last)) {
+        first = lineStart(first - 1);
       }
-      const lineEnd = words.findIndex(
-        (word, index) => index >= piece.first && word.endsLine,
-      );
-      if (lineEnd < 0 || lineEnd === end) {
-        return undefined;
-      }
-      const next = startingWith(lineEnd + 1);
-      return next.first > piece.first ? next : undefined;
-    },
-    withStartAt: (piece, seconds) => {
-      const { last } = piece;
-      const first = growBack(Math.min(last, nearest(seconds, 'start')), last);
-      return isEnough(first, last) ? cut(first, last) : piece;
-    },
-    withEndAt: (piece, seconds) => {
-      const { first } = piece;
-      const last = growOn(first, Math.max(first, nearest(seconds, 'end')));
-      return isEnough(first, last) ? cut(first, last) : piece;
+      return cut(first, last);
     },
   };
 };

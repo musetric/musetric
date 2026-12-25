@@ -21,15 +21,14 @@ const formatAt = (step: VoiceStep | undefined) =>
 
 const formatDialog = (run: VoiceRun) => {
   if (!run.before.enabled) {
-    return ['| Start | not tapped: the row is disabled |'];
+    return ['| Sing | not tapped: the row is disabled |'];
   }
   const answer = findStep(run, 'answer');
-  const asked = run.keep ? ', asked to keep' : '';
   return [
-    `| From the click on Start | the room heard from ${formatAt(findStep(run, 'quiet'))}, singing from ${formatAt(findStep(run, 'singing'))}, the answer at ${formatAt(answer)} |`,
+    `| From the click on Sing | the room heard from ${formatAt(findStep(run, 'quiet'))}, singing from ${formatAt(findStep(run, 'singing'))}, the answer at ${formatAt(answer)} |`,
     `| The answer | ${answer ? quote(answer.texts) : 'none'} |`,
     `| The dialog offered | ${run.offered.join(', ') || 'nothing'} |`,
-    `| Closed with | ${run.closedWith ?? 'nothing'}${asked} |`,
+    `| Closed with | ${run.closedWith ?? 'nothing'} |`,
     `| The row after | ${run.after ? formatRow(run.after) : 'not read'} |`,
   ];
 };
@@ -50,18 +49,12 @@ const formatReport = (run: VoiceRun) =>
 export const runVoice = async (request: MeasureRequest) => {
   const output = createOutput(request.outDir);
   if (!request.reanalyze) {
-    const closing = request.keep
-      ? 'keeping what it measures'
-      : 'cancelling what it measures';
     console.log(
-      `Setting the voice level through the audio settings with the song at -120 dB, ${closing}: sing at the device when the dialog says Sing, or stay silent for its answer to no singing`,
+      'Setting the voice level through the audio settings with the song at -120 dB: sing at the device when the dialog says so, or stay silent for its answer to no singing',
     );
     const page = await openMeasurePage(request.device);
     try {
-      output.write(
-        runName,
-        await page.callText({ name: 'voiceLevel', keep: request.keep }),
-      );
+      output.write(runName, await page.callText({ name: 'voiceLevel' }));
     } finally {
       page.close();
     }
