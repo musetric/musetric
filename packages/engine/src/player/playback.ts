@@ -64,6 +64,7 @@ export type CreateEnginePlaybackOptions = {
   position: EnginePositionWriter;
   seeks: EngineSeeksWriter;
   onPlaybackEnded?: () => void;
+  onMounted?: () => void;
   onSystemSeek: (frameIndex: number) => void;
   applyMotion: (motion: PlayerMotion) => void;
   onStopSent: (stop: SentStop) => void;
@@ -219,6 +220,7 @@ export const createEnginePlayback = (
     },
     mounted: () => {
       mountPromise.resolve();
+      options.onMounted?.();
     },
     failed: (message) => {
       fail(message.reason);

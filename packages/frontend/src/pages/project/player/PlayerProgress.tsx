@@ -2,14 +2,16 @@ import { Box, Slider, sliderClasses, Stack, Typography } from '@mui/material';
 import {
   type EngineRange,
   type EngineState,
-  getTrackProgress,
   isLoopFixed,
 } from '@musetric/engine';
 import { keepNearbyTouches } from '@musetric/interaction';
 import { type FC, useLayoutEffect, useRef } from 'react';
 import { formatDuration } from '../../../common/formatDuration.js';
 import { engine } from '../../../engine/engine.js';
-import { subscribeEnginePosition } from '../../../engine/enginePosition.js';
+import {
+  getSongProgress,
+  subscribeEnginePosition,
+} from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { LoopBar } from '../loop/LoopBar.js';
 import { LoopClosing, useClosedLoop } from '../loop/LoopClosing.js';
@@ -21,12 +23,10 @@ const progressScale = 1000;
 const rowHeight = 40;
 
 const getPosition = (frameIndex: number, state: EngineState) =>
-  Math.round(getTrackProgress(frameIndex, state.frameCount) * progressScale);
+  Math.round(getSongProgress(frameIndex, state) * progressScale);
 
 const getCurrentTime = (frameIndex: number, state: EngineState) =>
-  formatDuration(
-    getTrackProgress(frameIndex, state.frameCount) * state.duration,
-  );
+  formatDuration(getSongProgress(frameIndex, state) * state.duration);
 
 const writePosition = (slider: HTMLElement, position: number) => {
   const percent = `${(position * 100) / progressScale}%`;

@@ -10,12 +10,17 @@ export const settings = { visibleTime: 5, playheadRatio: 0.4 };
 
 type LoopSongState = {
   frameCount: number;
+  duration: number;
   range?: EngineRange;
   viewWindow?: EngineViewWindow;
   loopTries: [];
 };
 
-const opened: LoopSongState = { frameCount: 100_000, loopTries: [] };
+const opened: LoopSongState = {
+  frameCount: 100_000,
+  duration: 100,
+  loopTries: [],
+};
 
 type Slice = (state: LoopSongState) => unknown;
 

@@ -122,7 +122,7 @@ export const createEnginePlayer = (
     options.requestTarget?.(target);
   };
 
-  const { moveTo, ...moves } = createEnginePlayerMoves({
+  const opened = createEnginePlayerMoves({
     store,
     position,
     seeks,
@@ -132,6 +132,7 @@ export const createEnginePlayer = (
     },
     getEnginePlayback: () => enginePlayback,
   });
+  const { moveTo, settleOpening, dropOpening, ...moves } = opened;
 
   const stops = createEngineStops({
     store,
@@ -165,6 +166,7 @@ export const createEnginePlayer = (
       onSystemSeek: requestTarget,
       onOutputBroke: options.onOutputBroke,
       onPlaybackEnded: soloPass.complete,
+      onMounted: settleOpening,
       onRecordingPassStarted: () => {
         engineRecorder?.handlePassStarted();
       },
@@ -276,6 +278,7 @@ export const createEnginePlayer = (
       }),
     stop,
     leaveSong: async () => {
+      dropOpening();
       void stop();
       ref.setRange(undefined);
       settings.setTempoRatio(1);

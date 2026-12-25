@@ -1,12 +1,12 @@
 import { Box } from '@mui/material';
 import { type api } from '@musetric/api';
-import { getTrackProgress } from '@musetric/engine';
 import { useQuery } from '@tanstack/react-query';
 import { type FC, useEffect, useMemo, useRef } from 'react';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { CompactCaption } from '../../../components/CompactCaption.js';
 import { engine } from '../../../engine/engine.js';
+import { getSongProgress } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import {
   alignPixel,
@@ -64,8 +64,7 @@ export const ChordLane: FC = () => {
       }
 
       const time =
-        state.duration *
-        getTrackProgress(engine.position.read(), state.frameCount);
+        state.duration * getSongProgress(engine.position.read(), state);
       const start = time - visibleTime * playheadRatio;
       const stripX = alignPixel(
         -start * pixelsPerSecond,
