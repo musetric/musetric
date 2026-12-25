@@ -138,8 +138,6 @@ export const createEnginePlayer = (
     store,
     session,
     queue,
-    countsEveryStop:
-      import.meta.env.frontendMeasure === 'true' && measureGain !== undefined,
     getEngineRecorder,
     getEnginePlayback: () => enginePlayback,
   });
@@ -254,6 +252,7 @@ export const createEnginePlayer = (
     session,
     queue,
     revive,
+    watchStart: stops.watchStart,
     outputClock,
     getEnginePlayback: () => enginePlayback,
   });
