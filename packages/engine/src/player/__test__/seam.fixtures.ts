@@ -22,6 +22,7 @@ import { createStretchCompiler } from '../stretchModule.js';
 import { createMicrophone, type Microphone } from './microphone.fixtures.js';
 import { blockSize, mountTracks, rate } from './player.fixtures.js';
 import { isPortMessage, type PostHook, watchPosts } from './posts.fixtures.js';
+import { createSeamContext, type SeamContext } from './seamContext.fixtures.js';
 
 const songSeconds = 8;
 const screenFrameQuanta = 6;
@@ -63,6 +64,7 @@ export type Seam = {
   fromWorklet: string[];
   microphone: Microphone;
   failWake: (failure: Error) => void;
+  turnOutput: SeamContext['turn'];
   outputClock: EngineOutputClock;
   onPostToWorklet: (type: string, hook: PostHook) => void;
   onPostFromWorklet: (type: string, hook: PostHook) => void;
@@ -173,21 +175,7 @@ export const createSeam = async (
   });
   vi.stubGlobal('cancelAnimationFrame', noop);
 
-  const context = fake<AudioContext>({
-    sampleRate: rate,
-    get currentTime() {
-      return contextFrame / rate;
-    },
-    state: 'running',
-    addEventListener: noop,
-    removeEventListener: noop,
-    audioWorklet: { addModule: async () => Promise.resolve() },
-    createGain: () => ({
-      connect: noop,
-      disconnect: noop,
-      gain: { value: 1, setValueAtTime: noop },
-    }),
-  });
+  const { context, turn } = createSeamContext(() => contextFrame / rate);
   const audioOutput = fake<EngineAudioOutput>({
     getOutputNode: () => ({}),
     measureGain: options.measure ? { setDb: noop, readDb: () => 0 } : undefined,
@@ -207,6 +195,8 @@ export const createSeam = async (
     setActive: noop,
     keepRunning: () => noop,
     rests: () => false,
+    leave: noop,
+    comeBack: noop,
     changeOutput: noop,
     readStand: () => undefined,
     attach: noop,
@@ -292,7 +282,11 @@ export const createSeam = async (
   };
 
   const run = async (quanta: number) => {
-    for (let index = 0; index < quanta; index += 1) {
+    for (
+      let index = 0;
+      index < quanta && context.state === 'running';
+      index += 1
+    ) {
       const current = readWorklet();
       const outputs = [
         new Float32Array(blockSize),
@@ -345,6 +339,7 @@ export const createSeam = async (
     failWake: (failure) => {
       wakeFailure = failure;
     },
+    turnOutput: turn,
     outputClock,
     onPostToWorklet: (type, hook) => {
       onPostToWorklet(type, hook);

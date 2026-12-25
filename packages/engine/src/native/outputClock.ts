@@ -64,6 +64,8 @@ export const createNativeOutputClock = (
     setActive: () => undefined,
     keepRunning: () => () => undefined,
     rests: () => false,
+    leave: () => undefined,
+    comeBack: () => undefined,
     changeOutput: () => undefined,
     readStand: () => standsAt,
     attach: () => undefined,

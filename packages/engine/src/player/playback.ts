@@ -28,6 +28,7 @@ import { createPositionPump } from './positionPump.js';
 import { playerChannel, type PlayerOutboundMethods } from './protocol.cross.js';
 import { type EngineSeeksWriter } from './seeks.js';
 import { createSystemOrders, type PlayingReply } from './systemOrders.js';
+import { createThreadAnswers } from './threadAnswers.js';
 import { hideUnrecordedTake } from './unrecordedTake.js';
 import {
   createWorkletMeasure,
@@ -46,6 +47,7 @@ export type EnginePlayback = PlaybackSettings &
     seek: (frameIndex: number) => void;
     moveRun: (run: number, shift: number) => void;
     unmute: () => void;
+    leavePage: () => void;
     measure: (
       command: Parameters<PlayerOutboundMethods['measure']>[0],
     ) => Promise<EngineWorkletMeasured>;
@@ -123,22 +125,7 @@ export const createEnginePlayback = (
   let recordingFlushPromise: ControlledPromise<number> | undefined = undefined;
   const workletMeasure = createWorkletMeasure();
   const unsubscribes: (() => void)[] = [];
-
-  const unlessHalted = async <Value>(promise: Promise<Value>) => {
-    const halted = createControlledPromise<undefined>();
-    const check = () => {
-      if (!audioThread.running()) {
-        halted.resolve(undefined);
-      }
-    };
-    const unwatch = audioThread.watchRunning(check);
-    check();
-    try {
-      return await Promise.race([promise, halted.promise]);
-    } finally {
-      unwatch();
-    }
-  };
+  const answers = createThreadAnswers(audioThread, outputClock);
 
   const isCurrentRevision = (revision: number) =>
     seeks.read().revision === revision;
@@ -300,7 +287,7 @@ export const createEnginePlayback = (
       });
       await bootPromise.promise;
       if (options.mounted) {
-        await mountPromise.promise;
+        await answers.unlessLeft(mountPromise.promise);
       }
       outputDelay.publish();
       settings.sendTempoRatio();
@@ -332,7 +319,8 @@ export const createEnginePlayback = (
         pauses: pauses ?? systemOrders.readPauses(),
         ...settings.readLatency(),
       });
-      return (await playingPromise).playing;
+      const reply = await answers.unlessLeft(playingPromise);
+      return reply?.playing ?? false;
     },
     stop: async () => {
       if (failed) {
@@ -349,7 +337,7 @@ export const createEnginePlayback = (
       playhead.awaitStop(sent);
       options.onStopSent(sent);
       port.methods.stop({ command, revision, frameIndex });
-      const reply = await unlessHalted(playingPromise);
+      const reply = await answers.unlessHalted(playingPromise);
       if (reply) {
         if (!stands) outputGap.settle();
         return reply.frameIndex;
@@ -381,7 +369,7 @@ export const createEnginePlayback = (
       recordingFlushPromise = createControlledPromise<number>();
       const currentPromise = recordingFlushPromise;
       port.methods.flushRecording();
-      return (await unlessHalted(currentPromise.promise)) ?? 0;
+      return (await answers.unlessHalted(currentPromise.promise)) ?? 0;
     },
     moveRun: (run, shift) => {
       port.methods.moveRun({ run, shift });
@@ -390,6 +378,7 @@ export const createEnginePlayback = (
       port.methods.unmute();
       if (!playing) outputGap.settle();
     },
+    leavePage: answers.leavePage,
     measure: async (command) =>
       workletMeasure.request(failed, () => {
         port.methods.measure(command);

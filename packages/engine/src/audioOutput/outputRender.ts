@@ -1,3 +1,5 @@
+import { resumeLimitMs } from './outputRest.js';
+
 const standLimitMs = 200;
 
 export type RenderState = 'renders' | 'starts' | 'stands';
@@ -6,7 +8,7 @@ export type OutputRender = {
   restart: (time: number) => void;
   observe: (time: number, nowMs: number) => RenderState;
   stands: () => boolean;
-  whenRenders: (limitMs: number) => Promise<void>;
+  whenRenders: () => Promise<void>;
   release: () => void;
 };
 
@@ -42,7 +44,7 @@ export const createOutputRender = (time: number): OutputRender => {
       return standing ? 'stands' : 'renders';
     },
     stands: () => standing,
-    whenRenders: async (limitMs) => {
+    whenRenders: async () => {
       if (!standing) {
         return;
       }
@@ -53,7 +55,7 @@ export const createOutputRender = (time: number): OutputRender => {
           waiters.delete(finish);
           resolve();
         };
-        timer = setTimeout(finish, limitMs);
+        timer = setTimeout(finish, resumeLimitMs);
         waiters.add(finish);
       });
     },

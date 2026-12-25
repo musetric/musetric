@@ -28,45 +28,55 @@ export const subscribeToStatus = (queryClient: QueryClient) => {
       resync();
     }
   };
-  document.addEventListener('visibilitychange', resyncWhenVisible);
-  const unsubscribe = subscribeEventSource(
-    api.project.status.event,
-    (event) => {
-      const applyEvent = (projectItem: api.project.Item): api.project.Item => ({
-        ...projectItem,
-        processing: event.processing,
-      });
+  const applyStatus = (event: api.project.status.Event): void => {
+    const applyEvent = (projectItem: api.project.Item): api.project.Item => ({
+      ...projectItem,
+      processing: event.processing,
+    });
 
-      queryClient.setQueryData(list().queryKey, (projects) => {
-        if (!projects) {
-          return projects;
-        }
-        return projects.map((projectItem) =>
-          projectItem.id === event.projectId
-            ? applyEvent(projectItem)
-            : projectItem,
-        );
-      });
-
-      queryClient.setQueryData(get(event.projectId).queryKey, (projectItem) => {
-        if (!projectItem) {
-          return projectItem;
-        }
-        return applyEvent(projectItem);
-      });
-
-      if (event.processing.done) {
-        void queryClient.invalidateQueries({
-          queryKey: get(event.projectId).queryKey,
-        });
-        void queryClient.invalidateQueries({ queryKey: list().queryKey });
+    queryClient.setQueryData(list().queryKey, (projects) => {
+      if (!projects) {
+        return projects;
       }
-    },
-    resync,
-  );
+      return projects.map((projectItem) =>
+        projectItem.id === event.projectId
+          ? applyEvent(projectItem)
+          : projectItem,
+      );
+    });
+
+    queryClient.setQueryData(get(event.projectId).queryKey, (projectItem) => {
+      if (!projectItem) {
+        return projectItem;
+      }
+      return applyEvent(projectItem);
+    });
+
+    if (event.processing.done) {
+      void queryClient.invalidateQueries({
+        queryKey: get(event.projectId).queryKey,
+      });
+      void queryClient.invalidateQueries({ queryKey: list().queryKey });
+    }
+  };
+  const listen = () =>
+    subscribeEventSource(api.project.status.event, applyStatus, resync);
+
+  let stopListening = listen();
+  const freeze = (): void => {
+    stopListening();
+  };
+  const resume = (): void => {
+    stopListening = listen();
+  };
+  document.addEventListener('visibilitychange', resyncWhenVisible);
+  document.addEventListener('freeze', freeze);
+  document.addEventListener('resume', resume);
   return () => {
     document.removeEventListener('visibilitychange', resyncWhenVisible);
-    unsubscribe();
+    document.removeEventListener('freeze', freeze);
+    document.removeEventListener('resume', resume);
+    stopListening();
   };
 };
 
