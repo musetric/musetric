@@ -3,7 +3,11 @@ import { subscribeResizeObserver } from '@musetric/utils/dom';
 import { type FC, useEffect, useRef } from 'react';
 import { getPageBackground } from '../pageBackground.js';
 import { alignPixel } from '../visualization/visualizationRender.js';
-import { PieceArrow, pieceArrowWidth } from './PieceArrow.js';
+import {
+  PieceArrow,
+  pieceArrowDrawnHeight,
+  pieceArrowWidth,
+} from './PieceArrow.js';
 import { PieceDark } from './PieceDark.js';
 import { type PieceColor, PieceHandle } from './PieceHandle.js';
 import {
@@ -20,7 +24,11 @@ const pieceEdges = ['from', 'to'] as const satisfies PieceEdge[];
 export type PieceArrowsPlace = {
   left: number;
   lift: number;
+  labelsBottom: number;
 };
+
+const getCrowdedHeight = (place: PieceArrowsPlace): number =>
+  2 * (place.labelsBottom + place.lift + pieceArrowDrawnHeight / 2);
 
 export type PieceEdgesProps = {
   model: PieceModel;
@@ -142,20 +150,32 @@ export const PieceEdges: FC<PieceEdgesProps> = (props) => {
         onPressBeside={steps.to.onStep}
         {...handleProps}
       />
-      {arrows &&
-        pieceEdges.map((edge) => (
-          <PieceArrow
-            key={edge}
-            edge={edge}
-            step={steps[edge]}
-            sx={{
-              position: 'absolute',
-              top: `calc(50% - ${arrows.lift + pieceArrowWidth / 2}px)`,
-              ...(edge === 'from' ? { left: arrows.left } : { right: 0 }),
-              zIndex: 1,
-            }}
-          />
-        ))}
+      {arrows && (
+        <Box
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 1,
+            containerType: 'size',
+          }}
+        >
+          {pieceEdges.map((edge) => (
+            <PieceArrow
+              key={edge}
+              edge={edge}
+              step={steps[edge]}
+              sx={{
+                position: 'absolute',
+                top: `calc(50% - ${arrows.lift + pieceArrowWidth / 2}px)`,
+                ...(edge === 'from' ? { left: arrows.left } : { right: 0 }),
+                [`@container (max-height: ${getCrowdedHeight(arrows)}px)`]: {
+                  display: 'none',
+                },
+              }}
+            />
+          ))}
+        </Box>
+      )}
     </Box>
   );
 };

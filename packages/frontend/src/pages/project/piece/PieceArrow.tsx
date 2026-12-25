@@ -5,6 +5,7 @@ import { type FC } from 'react';
 import { type PieceEdge, type PieceStep } from './pieceModel.js';
 
 export const pieceArrowWidth = 44;
+export const pieceArrowDrawnHeight = 36;
 
 export type PieceArrowProps = {
   edge: PieceEdge;
@@ -43,7 +44,7 @@ export const PieceArrow: FC<PieceArrowProps> = (props) => {
           alignItems: 'center',
           justifyContent: 'center',
           width: 36,
-          height: 36,
+          height: pieceArrowDrawnHeight,
           borderRadius: 2.25,
           border: '1px solid rgba(255, 255, 255, 0.35)',
           bgcolor: 'rgba(65, 86, 106, 0.75)',
