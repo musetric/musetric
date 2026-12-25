@@ -11,6 +11,7 @@ import {
 import { getPitchNeeds, type PitchNeed, planStepSeconds } from './needs.js';
 import { findPhrases, type Phrase } from './phrases.js';
 import { getPitchSpan, toLineBins } from './spanWindow.js';
+import { keepSungRuns } from './sungRuns.js';
 
 const marginSemitones = 1.5;
 const leastWholeSize = 18;
@@ -115,8 +116,9 @@ export type PitchPlanner = {
 };
 
 export const createPitchPlanner = (line: readonly number[]): PitchPlanner => {
-  const bins = toLineBins(line);
-  const phrases = findPhrases(line);
+  const sungLine = keepSungRuns(line);
+  const bins = toLineBins(sungLine);
+  const phrases = findPhrases(sungLine);
   const song: SongStretch = { from: 0, to: line.length * pitchStepSeconds };
   const songSpan = getPitchSpan(bins, song.from, song.to) ?? spanWithoutVoice;
   const getSpan = (stretch: SongStretch) =>

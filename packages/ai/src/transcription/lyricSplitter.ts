@@ -2,6 +2,9 @@ import { type TranscriptionSegment, type TranscriptionWord } from './types.js';
 
 const uppercaseSplitMinLineDuration = 1.2;
 const softPunctSplitMinWords = 6;
+const heldPunctSplitMinWords = 4;
+const heldPunctRestMinWords = 3;
+const heldWordSeconds = 0.5;
 const longestLineSeconds = 8;
 const shortestPartWords = 2;
 
@@ -80,6 +83,24 @@ const splitWordsOnCapitalization = (
   return lines;
 };
 
+const splitAtHeldPunct = (line: TranscriptionWord[]): TranscriptionWord[][] => {
+  const cut = line.findIndex((word, index) => {
+    if (
+      index < heldPunctSplitMinWords ||
+      line.length - index < heldPunctRestMinWords
+    ) {
+      return false;
+    }
+    const last = line[index - 1];
+    return (
+      endsWithSoftPunct(last.text) && word.start - last.start >= heldWordSeconds
+    );
+  });
+  return cut < 0
+    ? [line]
+    : [line.slice(0, cut), ...splitAtHeldPunct(line.slice(cut))];
+};
+
 const holdAndRest = (
   word: TranscriptionWord,
   next: TranscriptionWord,
@@ -122,8 +143,9 @@ const splitSegment = (
   }
   const normalizedWords = normalizeWords(segment.words);
   if (normalizedWords.length > 0) {
-    const splitLines =
-      splitWordsOnCapitalization(normalizedWords).flatMap(splitLongLine);
+    const splitLines = splitWordsOnCapitalization(normalizedWords)
+      .flatMap(splitAtHeldPunct)
+      .flatMap(splitLongLine);
     if (splitLines.length > 1) {
       return splitLines.map(lineToSegment);
     }

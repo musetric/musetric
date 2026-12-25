@@ -109,7 +109,6 @@ export type LoopTryPhase = 'armed' | 'writing';
 
 export type LoopTryPlan = {
   startFrame: number;
-  singFrame: number;
   sungFrame: number;
 };
 
@@ -370,6 +369,14 @@ export const isSongWaiting = (
 export const isLoopFixed = (
   state: Pick<EngineState, 'loopTries' | 'loopTryPhase'>,
 ): boolean => state.loopTries.length > 0 || state.loopTryPhase !== undefined;
+
+export const isCountingIn = (
+  state: Pick<EngineState, 'range' | 'loopTryPhase'>,
+  clock: number,
+): boolean =>
+  state.loopTryPhase !== undefined &&
+  state.range !== undefined &&
+  clock < state.range.fromFrame;
 
 export const isTransportBusy = (
   state: Pick<EngineState, 'transport'>,

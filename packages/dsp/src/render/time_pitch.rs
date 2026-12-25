@@ -12,6 +12,15 @@ pub struct Block<'block> {
     pub count: usize,
 }
 
+impl Block<'_> {
+    pub(super) fn channels(&mut self) -> impl Iterator<Item = &mut [f32]> {
+        let count = self.count;
+        self.samples
+            .chunks_exact_mut(self.stride)
+            .map(move |channel| &mut channel[..count])
+    }
+}
+
 pub type Fill<'fill> = &'fill mut dyn FnMut(Block<'_>);
 
 #[must_use]

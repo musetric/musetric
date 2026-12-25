@@ -19,7 +19,6 @@ export const burstLength = 480;
 export const loopbackLevel = 0.5;
 export const tryPlan = {
   startFrame: -2 * rate,
-  singFrame: 1.5 * rate,
   sungFrame: 2.5 * rate,
 };
 const fadeFrameCount = 256;
