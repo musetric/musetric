@@ -14,7 +14,8 @@ export const trackKeyboardInset = (): void => {
   const revealFocusedField = () => {
     const focused = document.activeElement;
     if (focused instanceof HTMLInputElement) {
-      focused.scrollIntoView({ block: 'nearest' });
+      const field = focused.closest('.MuiFormControl-root') ?? focused;
+      field.scrollIntoView({ block: 'nearest' });
     }
   };
 

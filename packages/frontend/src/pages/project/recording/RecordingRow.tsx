@@ -40,7 +40,7 @@ export const RecordingRow: FC<RecordingRowProps> = (props) => {
     gridTemplateColumns: getRecordingColumns(layout),
     alignItems: 'center',
     width: '100%',
-    height: layout.rowHeight,
+    minHeight: layout.rowHeight,
     px: `${layout.sidePadding}px`,
     boxSizing: 'border-box' as const,
     textAlign: 'left' as const,
