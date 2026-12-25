@@ -1,5 +1,5 @@
 import MicIcon from '@mui/icons-material/Mic';
-import { Box, Stack, useMediaQuery } from '@mui/material';
+import { Box, Button, Stack, useMediaQuery } from '@mui/material';
 import { type api } from '@musetric/api';
 import { resolveAudioInputDevice } from '@musetric/audio/recording';
 import { type FC, useMemo } from 'react';
@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { CalibrationDetails } from '../calibration/CalibrationDetails.js';
 import {
   type CalibrationAction,
   CalibrationFrame,
@@ -17,7 +18,9 @@ import { createCalibrationWords } from './calibrationPieces.js';
 import { PieceListening } from './PieceListening.js';
 import { SongLine } from './SongLine.js';
 import { useVoiceCalibrationMessage } from './useVoiceCalibrationMessage.js';
+import { keepVoiceNumber, useVoiceNumberByHand } from './useVoiceNumber.js';
 import {
+  isSinging,
   type VoiceCalibration,
   type VoiceCalibrationStep,
 } from './voiceCalibration.js';
@@ -30,22 +33,23 @@ type StepActions = {
 const useStepActions = (
   calibration: VoiceCalibration,
   step: VoiceCalibrationStep,
-  onClose: () => void,
+  numberShown: boolean,
+  onDone: () => void,
 ): StepActions => {
   const { t } = useTranslation();
   const sing = () => {
     void calibration.sing();
   };
-  const leave = {
-    label: t('pages.project.voiceCalibration.notNow'),
-    onClick: onClose,
+  const byHand = {
+    label: t('pages.project.calibration.byHand.open'),
+    onClick: calibration.toggleByHand,
   };
   const tryAgain: StepActions = {
     primary: {
       label: t('pages.project.calibration.tryAgain'),
       onClick: sing,
     },
-    secondary: leave,
+    secondary: byHand,
   };
   const singing: StepActions = {
     primary: { label: t('pages.project.calibration.listening.button') },
@@ -60,14 +64,14 @@ const useStepActions = (
         label: t('pages.project.voiceCalibration.sing.button'),
         onClick: sing,
       },
-      secondary: leave,
+      secondary: byHand,
     },
     singing,
     measuring: singing,
     done: {
       primary: {
         label: t('pages.project.calibration.done'),
-        onClick: onClose,
+        onClick: onDone,
       },
       secondary: {
         label: t('pages.project.voiceCalibration.again'),
@@ -77,7 +81,21 @@ const useStepActions = (
     short: tryAgain,
     silent: tryAgain,
   };
-  return actions[step];
+  return numberShown
+    ? {
+        primary: {
+          label: t('pages.project.calibration.done'),
+          onClick: () => {
+            keepVoiceNumber();
+            onDone();
+          },
+        },
+        secondary: {
+          label: t('pages.project.voiceCalibration.byHand.sing'),
+          onClick: calibration.toggleByHand,
+        },
+      }
+    : actions[step];
 };
 
 export type VoiceCalibrationContentProps = {
@@ -94,16 +112,21 @@ export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
   const { calibration, subtitle, lead, songGainDb, onClose } = props;
   const { t } = useTranslation();
   const state = useStore(calibration.store);
-  const { step, listening } = state;
+  const { step, listening, byHand } = state;
+  const numberShown = byHand && (step === 'ask' || step === 'done');
   const upright = useMediaQuery((theme) => theme.breakpoints.down('sm'));
   const message = useVoiceCalibrationMessage(state);
-  const actions = useStepActions(calibration, step, onClose);
+  const actions = useStepActions(calibration, step, numberShown, () => {
+    calibration.keep();
+    onClose();
+  });
   const set = useEngineStore((engineState) => engineState.voiceLevel.set);
   const input = useEngineStore((engineState) =>
     resolveAudioInputDevice(engineState.audioDevices, {
       explicitDeviceId: engineState.microphoneDeviceId,
     }),
   );
+  const number = useVoiceNumberByHand(step === 'done');
   const words = useMemo(
     () => createCalibrationWords(calibration, subtitle),
     [calibration, subtitle],
@@ -117,12 +140,19 @@ export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
         icon: <MicIcon fontSize='small' />,
         name:
           input?.label || t('pages.project.voiceCalibration.thisMicrophone'),
-        state: set
-          ? t('pages.project.voiceCalibration.chip.set')
-          : t('pages.project.audioSettings.voiceLevel.unset'),
+        state:
+          set || numberShown
+            ? number.text
+            : t('pages.project.audioSettings.voiceLevel.unset'),
         set,
       }}
-      details={undefined}
+      details={
+        <CalibrationDetails
+          open={numberShown}
+          disabled={isSinging(step)}
+          onToggle={calibration.toggleByHand}
+        />
+      }
       figure={
         <Stack sx={{ width: '100%', height: '100%', minHeight: 0 }}>
           <SongLine
@@ -149,9 +179,21 @@ export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
       row={
         step === 'done' ? (
           <PieceListening listening={listening} onListen={calibration.listen} />
-        ) : undefined
+        ) : (
+          numberShown && (
+            <Button
+              startIcon={<MicIcon />}
+              onClick={() => {
+                void calibration.sing();
+              }}
+            >
+              {t('pages.project.voiceCalibration.byHand.check')}
+            </Button>
+          )
+        )
       }
       message={message}
+      number={numberShown ? number : undefined}
       primary={actions.primary}
       secondary={actions.secondary}
       closeDisabled={false}

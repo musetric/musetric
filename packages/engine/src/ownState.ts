@@ -89,7 +89,9 @@ export const initialEngineState: EngineStoreState = {
   voiceLevel: {
     inputKey: '',
     gainDb: 0,
+    asideDb: 0,
     set: false,
+    sung: false,
     songReachesMicrophone: false,
     refused: false,
   },
