@@ -65,5 +65,6 @@ export type ExecutorMessage =
     }
   | { type: 'result'; jobId: string; result?: unknown }
   | { type: 'failed'; jobId: string; error: string }
+  | { type: 'deviceLost' }
   | { type: 'unitOpened'; jobId: string; attemptId: string }
   | { type: 'unitDone'; jobId: string; attemptId: string; unit: number };

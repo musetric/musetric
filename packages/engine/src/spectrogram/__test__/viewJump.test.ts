@@ -100,6 +100,7 @@ describe('the samples missing at a place', () => {
   it('are counted in the song over the drawn takes', () => {
     const take: SpectrogramTake = {
       key: 'sung',
+      takeId: 'sung',
       songStartFrame: 96_000,
       tempo: 1,
       transpose: 0,

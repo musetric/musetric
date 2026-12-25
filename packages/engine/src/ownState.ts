@@ -20,6 +20,7 @@ export type EngineOwnState = {
   sourceGainDb: number;
   leadSpectrogramGainDb: number;
   recordingPieces?: readonly RecordingPiece[];
+  droppedTryIds: readonly string[];
   audibleTrackVolumes: EngineState['trackVolumes'];
   rangeRepeat: EngineRangeRepeat;
   rangeStopFrame?: number;
@@ -60,6 +61,8 @@ export const initialEngineState: EngineStoreState = {
   }),
   takeLostSeconds: 0,
   recordings: [],
+  placesSought: false,
+  droppedTryIds: [],
   transposeSemitones: 0,
   voiceOctave: 0,
   singerVoice: 'original',

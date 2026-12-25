@@ -1,6 +1,12 @@
 import { type api } from '@musetric/api';
 import { type TFunction } from 'i18next';
-import { failedSteps } from './queue.js';
+import {
+  doneCount,
+  failedSteps,
+  isResting,
+  runningStep,
+  stepOrder,
+} from './queue.js';
 
 export const stepTitles = (
   t: TFunction,
@@ -12,6 +18,23 @@ export const stepTitles = (
   key: t('pages.project.progress.steps.key'),
   chords: t('pages.project.progress.steps.chords'),
 });
+
+export const progressTitle = (
+  t: TFunction,
+  projectItem: api.project.Item,
+): string => {
+  const running = runningStep(projectItem);
+  if (running) {
+    return stepTitles(t)[running.name];
+  }
+  if (isResting(projectItem)) {
+    return t('pages.project.progress.waiting.resting');
+  }
+  return t('pages.processing.steps', {
+    done: doneCount(projectItem),
+    total: stepOrder.length,
+  });
+};
 
 export const failedTitle = (
   t: TFunction,

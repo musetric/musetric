@@ -1,6 +1,7 @@
 import { Box } from '@mui/material';
 import { isPlaying, isRecording, isTakeWriting } from '@musetric/engine';
 import { type FC } from 'react';
+import { useEngineClock } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { PlaybackPlayButton } from './PlaybackPlayButton.js';
 import { PlaybackRecordButton } from './PlaybackRecordButton.js';
@@ -10,7 +11,7 @@ export const PlaybackControlsButton: FC = () => {
   const frameCount = useEngineStore((state) => state.frameCount);
   const playing = useEngineStore(isPlaying);
   const recording = useEngineStore(isRecording);
-  const writing = useEngineStore(isTakeWriting);
+  const writing = useEngineClock((clock, state) => isTakeWriting(state, clock));
   const active = playing || recording;
   const playingColor = active ? 'action.selected' : 'action.hover';
 

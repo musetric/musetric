@@ -173,6 +173,7 @@ pub async fn serve(options: ServerOptions) -> Result<(), BoxedError> {
     let CreatedApp {
         router: app,
         executor_url,
+        executor,
         rooms,
         ..
     } = create_app(AppOptions {
@@ -189,6 +190,7 @@ pub async fn serve(options: ServerOptions) -> Result<(), BoxedError> {
                 executable,
                 work,
                 url: executor_url,
+                on_restart: Box::new(move || executor.forget_lost_devices()),
             })
         })
         .transpose()?;

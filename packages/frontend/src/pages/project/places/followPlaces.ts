@@ -11,7 +11,7 @@ import { engine } from '../../../engine/engine.js';
 import { subscribeForeignSeek } from '../../../engine/foreignSeek.js';
 import { useProjectStore } from '../store.js';
 import { subscribeCardBeside } from './cardBeside.js';
-import { comparePlaces, isSamePlace } from './comparePlaces.js';
+import { comparePlaces, isSamePlace, nothingFound } from './comparePlaces.js';
 import { closePlace, showOpenedPlace } from './placeActions.js';
 
 const getActiveId = () => getActiveRecording(engine.store.get())?.id;
@@ -39,6 +39,7 @@ const closeWhenLeft = (seek: EngineSeekEvent) => {
 
 type SungOver = {
   before: readonly Place[];
+  sought: boolean;
   recordingId?: number;
 };
 
@@ -49,11 +50,22 @@ export const followPlaces = (): (() => void) => {
     engine.store.subscribe(isRecording, (recording) => {
       if (recording) {
         useProjectStore.getState().setPlacesChange(undefined);
-        sungOver ??= { before: engine.store.get().places ?? [] };
+        sungOver ??= {
+          before: engine.store.get().places ?? [],
+          sought: false,
+        };
       } else if (sungOver) {
         sungOver.recordingId = getActiveId();
       }
     }),
+    engine.store.subscribe(
+      (state) => state.placesSought,
+      (sought) => {
+        if (sought && sungOver) {
+          sungOver.sought = true;
+        }
+      },
+    ),
     engine.store.subscribe(
       (state) => state.places,
       (places) => {
@@ -61,12 +73,16 @@ export const followPlaces = (): (() => void) => {
         if (!places || !sungOver) {
           return;
         }
-        const { before, recordingId } = sungOver;
+        const { before, sought, recordingId } = sungOver;
         sungOver = undefined;
         if (recordingId === getActiveId()) {
+          const none = sought && places.length === 0;
           useProjectStore
             .getState()
-            .setPlacesChange(comparePlaces(before, places));
+            .setPlacesChange(
+              comparePlaces(before, places) ??
+                (none ? nothingFound : undefined),
+            );
         }
       },
     ),

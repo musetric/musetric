@@ -16,7 +16,7 @@ use axum::{
     extract::{Request, State, WebSocketUpgrade, ws::Message, ws::WebSocket},
     http::{
         HeaderMap, HeaderValue, StatusCode,
-        header::{CACHE_CONTROL, CONTENT_TYPE},
+        header::{CACHE_CONTROL, CONTENT_TYPE, USER_AGENT},
     },
     response::{IntoResponse, Response},
     routing::{any, get, put},
@@ -26,11 +26,12 @@ use tokio::{
     net::TcpListener,
     sync::{Notify, mpsc, oneshot, watch},
     task::JoinHandle,
-    time::{Instant, interval, timeout},
+    time::{Instant, interval, sleep, timeout},
 };
 use uuid::Uuid;
 
 use crate::{
+    device_rest::{DeviceRest, Engine},
     files::{
         Bundle, LOADER_HTML, NO_STORE, OCTET_STREAM, read_content_type, resolve_asset, send_file,
         send_file_range,
@@ -61,6 +62,7 @@ const HTML: &str = "text/html; charset=utf-8";
 const FILES_ROUTE: &str = "/files/";
 const MODELS_ROUTE: &str = "/models/";
 const DISCONNECTED: &str = "the gpu executor disconnected";
+const DEVICE_LOST: &str = "the gpu executor lost its device";
 const UNCONNECTED: &str = "no gpu executor is connected";
 const POISONED: &str = "the gpu executor host is poisoned";
 
@@ -69,6 +71,7 @@ pub enum ExecutorFailure {
     Refused(String),
     Absent,
     Lost,
+    DeviceLost,
 }
 
 impl Display for ExecutorFailure {
@@ -77,6 +80,7 @@ impl Display for ExecutorFailure {
             Self::Refused(message) => formatter.write_str(message),
             Self::Absent => formatter.write_str(UNCONNECTED),
             Self::Lost => formatter.write_str(DISCONNECTED),
+            Self::DeviceLost => formatter.write_str(DEVICE_LOST),
         }
     }
 }
@@ -112,6 +116,7 @@ pub(crate) struct SessionState {
     active: Mutex<Option<String>>,
     executor: Mutex<Option<Outgoing>>,
     dismissed: AtomicBool,
+    device_lost: AtomicBool,
 }
 
 impl SessionState {
@@ -127,6 +132,7 @@ impl SessionState {
             active: Mutex::new(None),
             executor: Mutex::new(None),
             dismissed: AtomicBool::new(false),
+            device_lost: AtomicBool::new(false),
         }
     }
 
@@ -247,6 +253,8 @@ impl SessionState {
     fn ended(&self) -> ExecutorFailure {
         if self.dismissed.load(Ordering::Relaxed) {
             ExecutorFailure::Absent
+        } else if self.device_lost.load(Ordering::Relaxed) {
+            ExecutorFailure::DeviceLost
         } else {
             ExecutorFailure::Lost
         }
@@ -272,6 +280,7 @@ fn stop_page(outgoing: &Outgoing) {
 
 struct Connection {
     outgoing: Outgoing,
+    engine: Engine,
     capabilities: Option<Capabilities>,
 }
 
@@ -288,6 +297,7 @@ pub(crate) struct HostState {
     connections: Mutex<Vec<Connection>>,
     leader: watch::Sender<Option<Leader>>,
     session: Mutex<Option<Arc<SessionState>>>,
+    device_rest: Mutex<DeviceRest>,
     closing: Notify,
 }
 
@@ -307,6 +317,10 @@ impl HostState {
             self.report_ready(outgoing, adapter, shader_f16);
             return;
         }
+        if matches!(read, ExecutorMessage::DeviceLost) {
+            self.lose_device(outgoing);
+            return;
+        }
         if matches!(read, ExecutorMessage::Alive) {
             return;
         }
@@ -324,6 +338,7 @@ impl HostState {
         match read {
             ExecutorMessage::Ready { .. }
             | ExecutorMessage::Alive
+            | ExecutorMessage::DeviceLost
             | ExecutorMessage::Log { .. } => {}
             ExecutorMessage::Phase(phase) => (session.on_phase)(phase),
             ExecutorMessage::Answer { job_id, result } => session.answer(&job_id, Ok(result)),
@@ -341,7 +356,51 @@ impl HostState {
         }
     }
 
+    fn lose_device(&self, outgoing: &Outgoing) {
+        if let Some(session) = self.session()
+            && session.serves(outgoing)
+        {
+            session.device_lost.store(true, Ordering::Relaxed);
+        }
+        let lost_in = self.connections.lock().ok().and_then(|connections| {
+            connections
+                .iter()
+                .find(|connection| connection.outgoing.same_channel(outgoing))
+                .map(|connection| connection.engine)
+        });
+        if let Some(engine) = lost_in
+            && let Ok(mut rest) = self.device_rest.lock()
+        {
+            rest.begin(engine);
+        }
+    }
+
+    fn start_device_now(&self) {
+        let asked = self
+            .device_rest
+            .lock()
+            .is_ok_and(|mut rest| rest.ask_to_start());
+        if asked && let Ok(connections) = self.connections.lock() {
+            for connection in connections.iter() {
+                stop_page(&connection.outgoing);
+            }
+        }
+    }
+
     fn report_ready(&self, outgoing: &Outgoing, adapter: bool, shader_f16: bool) {
+        let held_back = self
+            .device_rest
+            .lock()
+            .ok()
+            .and_then(|mut rest| rest.hold_back(adapter));
+        if let Some(left) = held_back {
+            let resting = outgoing.clone();
+            tokio::spawn(async move {
+                sleep(left).await;
+                stop_page(&resting);
+            });
+            return;
+        }
         if let Ok(mut connections) = self.connections.lock()
             && let Some(found) = connections
                 .iter_mut()
@@ -395,10 +454,11 @@ impl HostState {
         self.session()?.units.clone()
     }
 
-    fn attach(&self, outgoing: Outgoing) {
+    fn attach(&self, outgoing: Outgoing, engine: Engine) {
         if let Ok(mut connections) = self.connections.lock() {
             connections.push(Connection {
                 outgoing,
+                engine,
                 capabilities: None,
             });
         }
@@ -492,6 +552,7 @@ impl ExecutorHost {
             connections: Mutex::new(Vec::new()),
             leader,
             session: Mutex::new(None),
+            device_rest: Mutex::new(DeviceRest::default()),
             closing: Notify::new(),
         });
         let bound = TcpListener::bind("127.0.0.1:0").await?;
@@ -539,6 +600,24 @@ impl ExecutorHost {
     #[must_use]
     pub fn has_executor(&self) -> bool {
         self.state.leader.borrow().is_some()
+    }
+
+    #[must_use]
+    pub fn device_rests(&self) -> bool {
+        self.state
+            .device_rest
+            .lock()
+            .is_ok_and(|rest| rest.left().is_some())
+    }
+
+    pub fn start_device_now(&self) {
+        self.state.start_device_now();
+    }
+
+    pub fn forget_lost_devices(&self) {
+        if let Ok(mut rest) = self.state.device_rest.lock() {
+            *rest = DeviceRest::default();
+        }
     }
 
     #[must_use]
@@ -829,13 +908,23 @@ fn missing() -> Response {
     (StatusCode::NOT_FOUND, "not found").into_response()
 }
 
-async fn handle_socket(State(state): State<Arc<HostState>>, upgrade: WebSocketUpgrade) -> Response {
-    upgrade.on_upgrade(move |socket| serve_socket(socket, state))
+async fn handle_socket(
+    State(state): State<Arc<HostState>>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let engine = Engine::read(
+        headers
+            .get(USER_AGENT)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default(),
+    );
+    upgrade.on_upgrade(move |socket| serve_socket(socket, state, engine))
 }
 
-async fn serve_socket(socket: WebSocket, state: Arc<HostState>) {
+async fn serve_socket(socket: WebSocket, state: Arc<HostState>, engine: Engine) {
     let (outgoing, queued) = mpsc::unbounded_channel();
-    state.attach(outgoing.clone());
+    state.attach(outgoing.clone(), engine);
     read_socket(socket, &state, queued, &outgoing).await;
     state.detach(&outgoing);
 }

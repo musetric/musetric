@@ -1,16 +1,8 @@
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
-import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import {
-  Box,
-  Button,
-  Divider,
-  IconButton,
-  Stack,
-  Typography,
-} from '@mui/material';
+import { Box, Button, Divider, Stack, Typography } from '@mui/material';
 import { getActiveRecording, getTrackProgress } from '@musetric/engine';
 import { useIsMutating, useMutation } from '@tanstack/react-query';
 import { type FC, useLayoutEffect, useRef, useState } from 'react';
@@ -18,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { formatDuration } from '../../../common/formatDuration.js';
+import { lowScreen } from '../../../components/lowScreen.js';
 import { useEnginePosition } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { chooseRecording } from '../loop/loopActions.js';
@@ -57,11 +50,10 @@ const getRulerTicks = (duration: number, width: number) => {
 
 export type RecordingListProps = {
   compact: boolean;
-  onClose: () => void;
 };
 
 export const RecordingList: FC<RecordingListProps> = (props) => {
-  const { compact, onClose } = props;
+  const { compact } = props;
   const { t } = useTranslation();
   const { projectId } = routes.project.useAssertMatch();
   const layout = getRecordingLayout(compact);
@@ -148,10 +140,11 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
   return (
     <Stack
       sx={{
-        py: 2,
+        mx: -4,
         position: 'relative',
-        maxHeight:
-          'min(60dvh, calc(var(--visible-height, 100dvh) - env(safe-area-inset-top) - 8px))',
+        minHeight: 0,
+        maxHeight: '60dvh',
+        [lowScreen]: { maxHeight: 'none' },
       }}
     >
       <Box
@@ -168,14 +161,6 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
           pointerEvents: 'none',
         }}
       />
-      <IconButton
-        size='small'
-        aria-label={t('pages.project.recording.close')}
-        onClick={onClose}
-        sx={{ position: 'absolute', top: 4, left: 11, zIndex: 2 }}
-      >
-        <CloseRoundedIcon fontSize='small' />
-      </IconButton>
       <Box
         ref={listRef}
         sx={{
@@ -184,48 +169,49 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
           scrollPaddingTop: layout.rulerHeight,
         }}
       >
-        <Box sx={{ position: 'relative' }}>
-          <Box
-            sx={{
-              position: 'sticky',
-              top: 0,
-              zIndex: 1,
-              display: 'grid',
-              gridTemplateColumns: getRecordingColumns(layout),
-              height: layout.rulerHeight,
-              px: `${layout.sidePadding}px`,
-              bgcolor: 'background.paper',
-              backgroundImage: 'var(--Paper-overlay)',
-            }}
-          >
-            <Box ref={rulerRef} sx={{ gridColumn: 3, position: 'relative' }}>
-              {getRulerTicks(duration, rulerWidth).map((tick) => (
-                <Typography
-                  key={tick.seconds}
-                  variant='caption'
-                  sx={[
-                    {
-                      color: 'text.secondary',
-                      position: 'absolute',
-                      top: 2,
-                      left: `${tick.ratio * 100}%`,
-                      lineHeight: 1.2,
-                    },
-                    tick.ratio > endTickRatio
-                      ? {
-                          pr: 1,
-                          borderRight: 1,
-                          borderColor: 'divider',
-                          transform: 'translateX(-100%)',
-                        }
-                      : { pl: 1, borderLeft: 1, borderColor: 'divider' },
-                  ]}
-                >
-                  {formatDuration(tick.seconds)}
-                </Typography>
-              ))}
-            </Box>
+        <Box
+          sx={{
+            position: 'sticky',
+            top: 0,
+            zIndex: 1,
+            display: 'grid',
+            gridTemplateColumns: getRecordingColumns(layout),
+            height: layout.rulerHeight,
+            px: `${layout.sidePadding}px`,
+            bgcolor: 'background.paper',
+            backgroundImage: 'var(--Paper-overlay)',
+            ...hiddenOnShortScreen,
+          }}
+        >
+          <Box ref={rulerRef} sx={{ gridColumn: 3, position: 'relative' }}>
+            {getRulerTicks(duration, rulerWidth).map((tick) => (
+              <Typography
+                key={tick.seconds}
+                variant='caption'
+                sx={[
+                  {
+                    color: 'text.secondary',
+                    position: 'absolute',
+                    top: 2,
+                    left: `${tick.ratio * 100}%`,
+                    lineHeight: 1.2,
+                  },
+                  tick.ratio > endTickRatio
+                    ? {
+                        pr: 1,
+                        borderRight: 1,
+                        borderColor: 'divider',
+                        transform: 'translateX(-100%)',
+                      }
+                    : { pl: 1, borderLeft: 1, borderColor: 'divider' },
+                ]}
+              >
+                {formatDuration(tick.seconds)}
+              </Typography>
+            ))}
           </Box>
+        </Box>
+        <Box sx={{ position: 'relative' }}>
           {recordings.map((recording) => (
             <RecordingRow
               key={recording.id}
@@ -239,7 +225,7 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
           <Box
             sx={{
               position: 'absolute',
-              top: layout.rulerHeight,
+              top: 0,
               bottom: 0,
               left: waveLeft,
               right: layout.sidePadding,
@@ -262,61 +248,70 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
       <Divider sx={{ my: 2, ...hiddenOnShortScreen }} />
       <Stack
         direction='row'
-        sx={{ alignItems: 'center', gap: 1, px: 2, ...hiddenOnShortScreen }}
+        sx={{
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 1,
+          px: 2,
+          ...hiddenOnShortScreen,
+        }}
       >
-        {creatingRecordingId === undefined ? (
+        <Box sx={{ flex: '1 1 min-content' }}>
+          {creatingRecordingId === undefined ? (
+            <Button
+              key='new'
+              color='inherit'
+              startIcon={<AddRoundedIcon />}
+              loading={created.isPending}
+              onClick={() => {
+                chooseRecording(createRecording);
+              }}
+              sx={actionSx}
+            >
+              {t('pages.project.recording.new')}
+            </Button>
+          ) : (
+            <Button
+              key='create'
+              type='submit'
+              form={getRecordingNameFormId(creatingRecordingId)}
+              variant='contained'
+              color='success'
+              startIcon={<CheckRoundedIcon />}
+              loading={naming}
+              onMouseDown={(event) => {
+                event.preventDefault();
+              }}
+              sx={actionSx}
+            >
+              {t('pages.project.recording.create')}
+            </Button>
+          )}
+        </Box>
+        <Stack direction='row' sx={{ gap: 1, ml: 'auto' }}>
           <Button
-            key='new'
             color='inherit'
-            startIcon={<AddRoundedIcon />}
-            loading={created.isPending}
+            startIcon={<EditOutlinedIcon />}
+            disabled={!active}
             onClick={() => {
-              chooseRecording(createRecording);
+              setRenamingRecordingId(active?.id);
             }}
             sx={actionSx}
           >
-            {t('pages.project.recording.new')}
+            {t('pages.project.recording.rename')}
           </Button>
-        ) : (
           <Button
-            key='create'
-            type='submit'
-            form={getRecordingNameFormId(creatingRecordingId)}
-            variant='contained'
-            color='success'
-            startIcon={<CheckRoundedIcon />}
-            loading={naming}
-            onMouseDown={(event) => {
-              event.preventDefault();
+            color='inherit'
+            startIcon={<DeleteOutlineRoundedIcon />}
+            disabled={!active || recordings.length === 1}
+            onClick={() => {
+              setDeletingRecordingId(active?.id);
             }}
             sx={actionSx}
           >
-            {t('pages.project.recording.create')}
+            {t('pages.project.recording.delete')}
           </Button>
-        )}
-        <Box sx={{ flex: 1 }} />
-        <Button
-          color='inherit'
-          startIcon={<EditOutlinedIcon />}
-          disabled={!active}
-          onClick={() => {
-            setRenamingRecordingId(active?.id);
-          }}
-          sx={actionSx}
-        >
-          {t('pages.project.recording.rename')}
-        </Button>
-        <Button
-          color='inherit'
-          startIcon={<DeleteOutlineRoundedIcon />}
-          disabled={!active || recordings.length === 1}
-          onClick={() => {
-            setDeletingRecordingId(active?.id);
-          }}
-          sx={actionSx}
-        >
-          {t('pages.project.recording.delete')}
-        </Button>
+        </Stack>
       </Stack>
     </Stack>
   );

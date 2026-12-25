@@ -21,6 +21,7 @@ const getWaitingTranslations = (
 ): Record<api.project.ProcessingWaitingReason, string> => ({
   absent: t('pages.project.progress.waiting.absent'),
   lost: t('pages.project.progress.waiting.lost'),
+  resting: t('pages.project.progress.waiting.resting'),
 });
 
 const getPhaseLabel = (

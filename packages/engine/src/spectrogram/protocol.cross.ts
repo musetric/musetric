@@ -108,6 +108,7 @@ export type SpectrogramTake = Omit<
   'track' | 'sounding' | 'correctionDb' | 'movedFrames' | 'take'
 > & {
   key: string;
+  takeId: string;
   crossing?: CrossedEdges;
 };
 
