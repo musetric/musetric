@@ -103,6 +103,14 @@ export const appTheme = createTheme({
         },
       },
     },
+    MuiSnackbar: {
+      styleOverrides: {
+        root: {
+          pointerEvents: 'none',
+          '& > *': { pointerEvents: 'auto' },
+        },
+      },
+    },
     MuiTooltip: {
       defaultProps: {
         disableInteractive: true,
