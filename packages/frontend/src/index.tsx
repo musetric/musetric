@@ -8,6 +8,7 @@ import { askBeforeUnload } from './app/askBeforeUnload.js';
 import { readBootFailure } from './app/bootFailure.js';
 import { blockContextMenu } from './app/contextMenu.js';
 import { App } from './app/index.js';
+import { keepSound } from './app/keepSound.js';
 import { trackKeyboardInset } from './app/keyboardInset.js';
 import { blockMouseNavigation } from './app/mouseNavigation.js';
 import { blockPageZoom } from './app/pageZoom.js';
@@ -46,6 +47,7 @@ const runApp = async () => {
     await queryClient.query(endpoints.project.list()).catch(noop);
     holdScreenWhileWorking(queryClient);
     askBeforeUnload();
+    keepSound();
   }
 
   createRoot(rootElement).render(

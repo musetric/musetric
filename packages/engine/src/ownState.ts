@@ -21,12 +21,16 @@ export type EngineOwnState = {
   leadSpectrogramGainDb: number;
   recordingPieces?: readonly RecordingPiece[];
   droppedTryIds: readonly string[];
-  audibleTrackVolumes: EngineState['trackVolumes'];
   rangeRepeat: EngineRangeRepeat;
   rangeStopFrame?: number;
 };
 
 export type EngineStoreState = EngineState & EngineOwnState;
+
+export type EngineSound = Pick<
+  EngineState,
+  'trackVolumes' | 'audibleTrackVolumes' | 'metronomeEnabled' | 'singerVoice'
+>;
 
 export const initialEngineState: EngineStoreState = {
   statuses: {
@@ -121,6 +125,7 @@ export const initialEngineState: EngineStoreState = {
   metronomeVolume: 0.3,
   metronomeBeats: [],
   metronomeDownbeats: [],
+  soundAside: false,
   rangeRepeat: 'cycle',
   loopTries: [],
 };
