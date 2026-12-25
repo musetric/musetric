@@ -3,6 +3,7 @@ import { type api } from '@musetric/api';
 import { type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { useEngineStore } from '../../engine/useEngineStore.js';
+import { ProcessingFailedAlert } from '../processing/ProcessingFailedNotice.js';
 import { CalibrationOutputChangeNotice } from './calibration/CalibrationOutputChangeNotice.js';
 import { OctaveNotice } from './key/OctaveNotice.js';
 import { LoopKeepFailedNotice } from './loop/LoopKeepFailedNotice.js';
@@ -88,6 +89,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
           <UnsavedTakes />
           {takeLost && <TakeLostNotice />}
           <SongGoneNotice />
+          <ProcessingFailedAlert />
           {unheardVoice?.failure && ownVoice}
         </Stack>
         <Stack sx={oneAtATime}>

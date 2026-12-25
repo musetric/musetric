@@ -1,28 +1,33 @@
 import { type api } from '@musetric/api';
 import { useMutation } from '@tanstack/react-query';
+import { type RecordingRename } from '../../../api/endpoints/recording.js';
 import { endpoints } from '../../../api/index.js';
 import { engine } from '../../../engine/engine.js';
 import { type RecordingFailure, useProjectStore } from '../store.js';
 
-const followChange = <Asked>(
+const isVisited = (projectId: number) =>
+  useProjectStore.getState().visitedProjectId === projectId;
+
+const applyAnswer = (projectId: number) => ({
+  onSuccess: (response: api.recording.list.Response) => {
+    if (isVisited(projectId)) {
+      engine.project.applyRecordings(response.recordings);
+    }
+  },
+});
+
+const tellFailure = <Asked>(
   projectId: number,
-  toFailure: (asked: Asked, known: number[]) => RecordingFailure,
+  toFailure: (asked: Asked, known: number[]) => RecordingFailure | undefined,
 ) => {
-  const isVisited = () =>
-    useProjectStore.getState().visitedProjectId === projectId;
   const { setRecordingFailure } = useProjectStore.getState();
   return {
     onMutate: () => {
       setRecordingFailure(undefined);
       return engine.store.get().recordings.map((recording) => recording.id);
     },
-    onSuccess: (response: api.recording.list.Response) => {
-      if (isVisited()) {
-        engine.project.applyRecordings(response.recordings);
-      }
-    },
     onError: (_error: Error, asked: Asked, known: number[] = []) => {
-      if (isVisited()) {
+      if (isVisited(projectId)) {
         setRecordingFailure(toFailure(asked, known));
       }
     },
@@ -32,17 +37,57 @@ const followChange = <Asked>(
 export const useCreateRecording = (projectId: number) =>
   useMutation({
     ...endpoints.recording.create(projectId),
-    ...followChange<void>(projectId, (_asked, known) => ({
+    ...applyAnswer(projectId),
+    ...tellFailure<void>(projectId, (_asked, known) => ({
       change: 'create',
-      isMade: (activeId) => !known.includes(activeId),
+      isMade: (recordings) =>
+        recordings.some(
+          (recording) => recording.active && !known.includes(recording.id),
+        ),
     })),
   });
 
 export const useActivateRecording = (projectId: number) =>
   useMutation({
     ...endpoints.recording.activate(projectId),
-    ...followChange<number>(projectId, (asked) => ({
+    ...applyAnswer(projectId),
+    ...tellFailure<number>(projectId, (asked) => ({
       change: 'activate',
-      isMade: (activeId) => activeId === asked,
+      isMade: (recordings) =>
+        recordings.some(
+          (recording) => recording.active && recording.id === asked,
+        ),
     })),
+  });
+
+export const useRenameRecording = (projectId: number) =>
+  useMutation({
+    ...endpoints.recording.edit(projectId),
+    ...tellFailure<RecordingRename>(projectId, (asked) =>
+      useProjectStore.getState().renamingRecordingId === asked.recordingId
+        ? undefined
+        : {
+            change: 'rename',
+            isMade: (recordings) =>
+              recordings.some(
+                (recording) =>
+                  recording.id === asked.recordingId &&
+                  recording.name === asked.name,
+              ),
+          },
+    ),
+  });
+
+export const useRemoveRecording = (projectId: number) =>
+  useMutation({
+    ...endpoints.recording.remove(projectId),
+    ...tellFailure<number>(projectId, (asked) =>
+      useProjectStore.getState().deletingRecordingId === asked
+        ? undefined
+        : {
+            change: 'remove',
+            isMade: (recordings) =>
+              recordings.every((recording) => recording.id !== asked),
+          },
+    ),
   });

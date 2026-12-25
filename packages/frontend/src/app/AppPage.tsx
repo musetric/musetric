@@ -2,6 +2,7 @@ import { Stack } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FC, type PropsWithChildren, useEffect } from 'react';
 import { endpoints } from '../api/index.js';
+import { ProcessingFailedNotice } from '../pages/processing/ProcessingFailedNotice.js';
 import { safeAreaPadding } from './theme/safeArea.js';
 
 export const AppPage: FC<PropsWithChildren> = (props) => {
@@ -28,6 +29,7 @@ export const AppPage: FC<PropsWithChildren> = (props) => {
       ]}
     >
       {props.children}
+      <ProcessingFailedNotice />
     </Stack>
   );
 };
