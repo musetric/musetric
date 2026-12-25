@@ -29,7 +29,8 @@ export const ProjectsDropZone: FC<PropsWithChildren> = (props) => {
   const { children } = props;
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const create = useMutation(endpoints.project.create(queryClient));
+  const [creation] = useState(() => endpoints.project.create(queryClient));
+  const create = useMutation(creation);
   const [dragging, setDragging] = useState(false);
   const [failed, setFailed] = useState(false);
 

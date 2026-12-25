@@ -11,6 +11,11 @@ const revalidated: AxiosRequestConfig = {
   fetchOptions: { cache: 'no-cache' },
 };
 
+export const createChangeName = (): string => {
+  const numbers = crypto.getRandomValues(new Uint32Array(4));
+  return `"${numbers.join('-')}"`;
+};
+
 type AxiosParams<ParamsSchema> = ParamsSchema extends z.ZodVoid
   ? {}
   : { params: z.infer<ParamsSchema> };
@@ -19,7 +24,9 @@ type AxiosRequest<RequestSchema> = RequestSchema extends z.ZodVoid
   ? {}
   : { data: z.infer<RequestSchema> };
 
-type AxiosTransfer = Pick<AxiosRequestConfig, 'signal' | 'onUploadProgress'>;
+type AxiosTransfer = Pick<AxiosRequestConfig, 'signal' | 'onUploadProgress'> & {
+  changeName?: string;
+};
 
 export type RequestWithAxiosOptions<ParamsSchema, RequestSchema> =
   AxiosParams<ParamsSchema> & AxiosRequest<RequestSchema> & AxiosTransfer;
@@ -38,7 +45,7 @@ export const requestWithAxios = async <
   const arrayConstructor = getArrayBufferViewConstructor(route.responseSchema);
   const { params } = options as { params: z.infer<ParamsSchema> };
   const { data } = options as { data: z.infer<RequestSchema> };
-  const { signal, onUploadProgress } = options;
+  const { signal, onUploadProgress, changeName } = options;
   const requestData = route.isMultipart
     ? apiMultipart.data(data as object)
     : data;
@@ -50,7 +57,9 @@ export const requestWithAxios = async <
     responseType: arrayConstructor ? 'arraybuffer' : 'json',
     signal,
     onUploadProgress,
-    ...(route.method === 'get' && revalidated),
+    ...(route.method === 'get'
+      ? revalidated
+      : { headers: { 'Idempotency-Key': changeName ?? createChangeName() } }),
   });
 
   if (arrayConstructor) {

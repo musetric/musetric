@@ -13,13 +13,14 @@ use std::{path::PathBuf, sync::Arc};
 
 use musetric_gpu::ExecutorHost;
 
-use axum::Router;
+use axum::{Router, middleware::from_fn_with_state};
 
 use musetric_jobs::Queue;
 
 use crate::{
     analysis::{ExecutorTurn, models::ModelPins},
     mixdown::Mixdowns,
+    once::{Changes, change_once},
     realtime,
     realtime::Rooms,
     storage::Storage,
@@ -48,6 +49,10 @@ pub(crate) fn create_router(state: RouteState) -> Router {
         .merge(recording::create_router())
         .merge(status::create_router())
         .merge(realtime::create_router())
+        .layer(from_fn_with_state(
+            Arc::new(Changes::default()),
+            change_once,
+        ))
         .with_state(state)
 }
 

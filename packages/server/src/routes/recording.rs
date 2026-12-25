@@ -9,7 +9,6 @@ use axum::{
 use musetric_db::{BoxedError, RecordingOutcome, TakeChange, Writer};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::spawn;
 use uuid::Uuid;
 
 use crate::{
@@ -433,24 +432,19 @@ async fn handle_change_take(
         Ok(change) => change,
         Err(failure) => return finish(Err(failure)),
     };
-    finish(change_stored(state, ids, (take_id, change)).await)
+    finish(change_stored(&state, ids, (take_id, change)).await)
 }
 
 async fn change_stored(
-    state: RouteState,
+    state: &RouteState,
     ids: (i64, i64),
     (take_id, change): (String, TakeChange),
 ) -> Result<Response<Body>, Failure> {
     #[cfg(feature = "measure")]
     state.storage.measure.protect_recording(ids.0, ids.1);
     let missing = format!("Take {take_id} of recording {} not found", ids.1);
-    let changing =
-        spawn(
-            async move { change_take(&state.rooms, &state.storage, ids, (take_id, change)).await },
-        );
-    let outcome = changing
+    let outcome = change_take(&state.rooms, &state.storage, ids, (take_id, change))
         .await
-        .map_err(Failure::failed)?
         .map_err(Failure::failed)?;
     match outcome {
         TakeOutcome::Changed(take) => Ok(json_response(&json!({
