@@ -6,6 +6,12 @@ import {
 } from './realtime.worker.js';
 import { isRecordingListEvent } from './recordingList.worker.js';
 import {
+  askForSong,
+  createSongGuard,
+  type OpenedSong,
+  type SongGuard,
+} from './songCheck.worker.js';
+import {
   createTakeDelivery,
   type TakeDelivery,
 } from './takeDelivery.worker.js';
@@ -17,6 +23,8 @@ export type ProjectRoom = {
   projectId: number;
   realtime: ProjectRealtime;
   takes: TakeDelivery;
+  guard: SongGuard;
+  stemBlobIds?: OpenedSong['stemBlobIds'];
 };
 
 export type ProjectRoomsOptions = {
@@ -27,6 +35,7 @@ export type ProjectRoomsOptions = {
   onRestored: (cut: boolean) => void;
   onTakeRefused: (takeId: string, reason: TakeRefusal) => void;
   onTakeMoved: (take: HeldTake) => void;
+  onGone: () => void;
 };
 
 export type ProjectRooms = {
@@ -35,6 +44,8 @@ export type ProjectRooms = {
   enter: (projectId: number) => ProjectRoom;
   leave: () => void;
   leavePage: () => void;
+  lose: () => void;
+  holdsSong: (signal: AbortSignal) => Promise<boolean>;
 };
 
 export const createProjectRooms = (
@@ -48,6 +59,7 @@ export const createProjectRooms = (
     onRestored,
     onTakeRefused,
     onTakeMoved,
+    onGone,
   } = options;
   const rooms = new Map<number, ProjectRoom>();
   const untold = new Map<number, () => void>();
@@ -56,19 +68,52 @@ export const createProjectRooms = (
   const close = (projectId: number) => {
     const room = rooms.get(projectId);
     rooms.delete(projectId);
+    room?.guard.drop();
     room?.takes.clear();
     room?.realtime.close();
   };
 
+  const lose = (room: ProjectRoom) => {
+    room.guard.drop();
+    room.realtime.close();
+    room.takes.loseAll();
+    if (room === shown) {
+      onGone();
+    }
+  };
+
   const open = (projectId: number): ProjectRoom => {
     const isShown = () => shown?.projectId === projectId;
+    const guard = createSongGuard();
+
+    const connect = (reopened: boolean) => {
+      if (isShown()) {
+        onOpen(projectId, reopened);
+      }
+      rooms.get(projectId)?.takes.connect();
+    };
+
+    const reconnect = async (
+      room: ProjectRoom,
+      stemBlobIds: OpenedSong['stemBlobIds'],
+    ) => {
+      const there = await guard.ask({ projectId, stemBlobIds });
+      if (there === false) {
+        lose(room);
+      } else if (there && room.realtime.isOpen()) {
+        connect(true);
+      }
+    };
+
     const realtime = createProjectRealtime({
       projectId,
       onOpen: (reopened) => {
-        if (isShown()) {
-          onOpen(projectId, reopened);
+        const room = rooms.get(projectId);
+        if (reopened && room?.stemBlobIds) {
+          void reconnect(room, room.stemBlobIds);
+        } else {
+          connect(reopened);
         }
-        rooms.get(projectId)?.takes.connect();
       },
       onEvent: (event) => {
         if (event.type === 'error') {
@@ -97,7 +142,10 @@ export const createProjectRooms = (
       },
     });
     const takes = createTakeDelivery({
-      realtime,
+      realtime: {
+        ...realtime,
+        isOpen: () => !guard.isAsking() && realtime.isOpen(),
+      },
       onRefused: (takeId, reason) => {
         const tell = () => {
           onTakeRefused(takeId, reason);
@@ -124,7 +172,7 @@ export const createProjectRooms = (
         }
       },
     });
-    const room = { projectId, realtime, takes };
+    const room = { projectId, realtime, takes, guard };
     rooms.set(projectId, room);
     return room;
   };
@@ -159,6 +207,18 @@ export const createProjectRooms = (
         takes.endAll();
         realtime.drop();
       }
+    },
+    lose: () => {
+      if (shown) {
+        lose(shown);
+      }
+    },
+    holdsSong: async (signal) => {
+      const { projectId, stemBlobIds } = shown ?? {};
+      if (projectId === undefined || !stemBlobIds) {
+        return false;
+      }
+      return askForSong({ projectId, stemBlobIds }, signal).catch(() => false);
     },
   };
 };

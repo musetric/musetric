@@ -18,7 +18,7 @@ export type CapturedPreview = {
 };
 
 export type TakeRefusal =
-  'busy' | 'held' | 'failed' | 'ended' | 'microphone' | 'output';
+  'busy' | 'held' | 'failed' | 'ended' | 'gone' | 'microphone' | 'output';
 
 export type HostedTakeStart = LiveTakeStart & {
   projectId: number;
@@ -30,7 +30,7 @@ export type HostedTakeKept = 'recording' | 'unsaved' | 'nothing';
 export type HostedTakeEnd = {
   takeId: string;
   kept: HostedTakeKept;
-  refusal?: TakeRefusal;
+  refusal?: Exclude<TakeRefusal, 'gone'>;
   lostSeconds: number;
 };
 
@@ -47,7 +47,7 @@ export type SungLoopTry = {
 export type HostedLoopTryEnd = {
   takeId: string;
   sung?: SungLoopTry;
-  refusal?: TakeRefusal;
+  refusal?: Exclude<TakeRefusal, 'gone'>;
   lostSeconds: number;
 };
 
@@ -137,6 +137,8 @@ export type EngineProjectInboundMethods = {
     message: { status: 'success' } | { status: 'error'; droppedAt: number },
   ) => void;
   realtimeRestored: (message: { cut: boolean }) => void;
+  pagesFailing: (message: { failing: boolean }) => void;
+  songGone: () => void;
   mounted: (message: { frameCount: number }) => void;
   unmounted: () => void;
   recordingStreamFinished: (message: { takeId: string }) => void;
@@ -178,6 +180,8 @@ export const engineProjectChannel = createMessageChannel<
       'setState',
       'setRealtimeState',
       'realtimeRestored',
+      'pagesFailing',
+      'songGone',
       'mounted',
       'unmounted',
       'recordingStreamFinished',

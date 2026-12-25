@@ -122,7 +122,7 @@ export type VoiceLevelState = {
 };
 
 export type RealtimeNotice =
-  'unsteady' | 'lost' | 'restoring' | 'restored' | 'cut';
+  'unsteady' | 'lost' | 'restoring' | 'restored' | 'cut' | 'gone';
 
 export type AudioOutputChoice = { deviceId: string | undefined };
 

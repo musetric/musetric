@@ -165,6 +165,12 @@ export const createEngineProject = (
       }
       realtimeLoss.restored();
     },
+    pagesFailing: (message) => {
+      realtimeLoss.followPages(message.failing);
+    },
+    songGone: () => {
+      realtimeLoss.loseSong();
+    },
     mounted: (message) => {
       store.update((state) => {
         state.statuses.project = 'success';

@@ -19,6 +19,7 @@ export const isRecordingListEvent = (
 export type RecordingList = {
   getActiveId: () => number | undefined;
   read: (projectId: number, signal: AbortSignal) => Promise<void>;
+  readAgain: (projectId: number, signal: AbortSignal) => void;
   applyEvent: (
     event: RecordingListEvent,
     finishedTakeId: string | undefined,
@@ -44,15 +45,24 @@ export const createRecordingList = (
     audio.setActiveRecording(activeId);
   };
 
+  const read = async (projectId: number, signal: AbortSignal) => {
+    const toldBefore = told;
+    const { recordings } = await getRecordingList(projectId, signal);
+    signal.throwIfAborted();
+    if (told === toldBefore) {
+      apply(recordings);
+    }
+  };
+
   return {
     getActiveId: () => activeId,
-    read: async (projectId, signal) => {
-      const toldBefore = told;
-      const { recordings } = await getRecordingList(projectId, signal);
-      signal.throwIfAborted();
-      if (told === toldBefore) {
-        apply(recordings);
-      }
+    read,
+    readAgain: (projectId, signal) => {
+      read(projectId, signal).catch((error: unknown) => {
+        if (!signal.aborted) {
+          console.error('Failed to read the recordings again', error);
+        }
+      });
     },
     applyEvent: (event, finishedTakeId) => {
       if (event.type === 'recording.list') {

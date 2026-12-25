@@ -115,6 +115,7 @@ const openTake = async (links?: TakeLinks) => {
       clear: () => undefined,
     },
     keepAwake: false,
+    songReads: { onFailing: () => undefined, onGone: () => undefined },
   });
   audio.setActiveRecording(2);
   await audio.mount(

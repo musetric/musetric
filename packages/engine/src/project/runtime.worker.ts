@@ -66,6 +66,13 @@ export const createProjectWorkerRuntime = (
     spectrogramPort,
     livePreview,
     keepAwake,
+    songReads: {
+      onFailing: port.methods.pagesFailing,
+      onGone: () => {
+        // eslint-disable-next-line @typescript-eslint/no-use-before-define
+        rooms.lose();
+      },
+    },
   });
 
   const recordingList = createRecordingList({ port, audio });
@@ -109,13 +116,9 @@ export const createProjectWorkerRuntime = (
       port.methods.setRealtimeState({ status: 'success' });
       if (reopened) {
         port.methods.recordingWaveChanged({ projectId });
+        audio.reconnect();
         audio.reloadRecording(finishedTakeId);
-        const { signal } = lifetime;
-        recordingList.read(projectId, signal).catch((error: unknown) => {
-          if (!signal.aborted) {
-            console.error('Failed to read the recordings again', error);
-          }
-        });
+        recordingList.readAgain(projectId, lifetime.signal);
       }
     },
     onEvent: (event) => {
@@ -169,6 +172,10 @@ export const createProjectWorkerRuntime = (
     onTakeMoved: (take) => {
       audio.holdTake(take);
     },
+    onGone: () => {
+      recordingList.clear();
+      port.methods.songGone();
+    },
   });
 
   const storedTakes = createStoredTakes(
@@ -198,6 +205,7 @@ export const createProjectWorkerRuntime = (
         getStemBlobIds(message.projectId, signal),
         recordingList.read(message.projectId, signal),
       ]);
+      room.stemBlobIds ??= stemBlobIds;
       const mounted = await audio.mount({ ...message, stemBlobIds }, signal);
       holdLatestTake(room);
       port.methods.mounted({ frameCount: mounted.frameCount });
@@ -348,13 +356,8 @@ export const createProjectWorkerRuntime = (
       const recordingId = recordingList.getActiveId();
       const inserted =
         recordingId !== undefined &&
-        (await loopTries.insert({
-          projectId: message.projectId,
-          recordingId,
-          tryId: message.tryId,
-          sampleRate: message.sampleRate,
-          frameCount: message.frameCount,
-        }));
+        (await rooms.holdsSong(lifetime.signal)) &&
+        (await loopTries.insert({ ...message, recordingId }));
       port.methods.loopTryInserted({ inserted });
     },
     changeTake: (message) => {
