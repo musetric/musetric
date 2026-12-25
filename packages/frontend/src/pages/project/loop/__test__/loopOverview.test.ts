@@ -138,6 +138,17 @@ describe('the whole loop on the bar', () => {
     expect(holdAtSide(480, 2)).toBe(24_500);
   });
 
+  it('lands on a line when it is let go between two', () => {
+    overview.setSubtitle(subtitle);
+    overview.holdEdge();
+    const between = holdAtSide(96, 1);
+    expect(between).toBeGreaterThan(14_000);
+    expect(between).toBeLessThan(19_500);
+    overview.dropEdge('to');
+    drawFrames(500);
+    expect(overview.getPiece()?.to).toBe(19_500);
+  });
+
   it('names the edge that is held until it is let go', () => {
     overview.holdEdge();
     expect(overview.getHeldEdge()).toBeUndefined();

@@ -75,6 +75,8 @@ type Settling = {
 };
 
 type LineStep = {
+  left: number;
+  line: number;
   from: PieceSpan;
   to: PieceSpan;
   started: number;
@@ -147,14 +149,22 @@ export const createLoopOverview = (
     settle();
   };
 
-  const isGliding = () =>
-    lineStep !== undefined &&
-    performance.now() - lineStep.started < lineMilliseconds;
+  const getGlide = () => {
+    const passed = lineStep ? performance.now() - lineStep.started : Infinity;
+    return easeOut(Math.min(1, passed / lineMilliseconds));
+  };
+
+  const landOnLine = (edge: PieceEdge) => {
+    const glide = getGlide();
+    if (lineStep && glide < 1) {
+      moveLoopEdge(edge, glide < 0.5 ? lineStep.left : lineStep.line);
+    }
+  };
 
   const stopAt = (edge: PieceEdge, position: number): number => {
     const { view } = seen;
     const stop =
-      stops && !isGliding()
+      stops && getGlide() === 1
         ? findLoopStop(stops[edge], position, (view.to - view.from) / width)
         : undefined;
     if (stop && stop.position !== stoppedAt) {
@@ -173,6 +183,8 @@ export const createLoopOverview = (
       return false;
     }
     lineStep = {
+      left: edgeNow,
+      line,
       from: view,
       to:
         edge === 'to'
@@ -249,11 +261,7 @@ export const createLoopOverview = (
         const { from, to, started } = lineStep;
         const passed = performance.now() - started;
         if (passed < lineMilliseconds + getLineRest(strength)) {
-          held = mixSpans(
-            from,
-            to,
-            easeOut(Math.min(1, passed / lineMilliseconds)),
-          );
+          held = mixSpans(from, to, getGlide());
           draw();
           return;
         }
@@ -274,6 +282,7 @@ export const createLoopOverview = (
       draw();
     },
     dropEdge: (edge) => {
+      landOnLine(edge);
       letGo();
       playLoopEdge(edge);
     },
