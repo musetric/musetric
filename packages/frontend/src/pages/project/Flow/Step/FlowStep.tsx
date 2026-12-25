@@ -13,6 +13,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../../api/index.js';
+import { getRetryReason } from '../../../processing/queue.js';
 import { FlowStepDownload } from './FlowStepDownload.js';
 import { FlowStepStatus } from './FlowStepStatus.js';
 import { getPhaseShare } from './phaseProgress.js';
@@ -84,15 +85,15 @@ const FlowStepRetry: FC<FlowStepRetryProps> = (props) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const retry = useMutation(endpoints.project.retry(queryClient, projectId));
-  const resting = step.waiting?.reason === 'resting';
-  if (step.status !== 'failed' && !resting) {
+  const waiting = getRetryReason(step) !== undefined;
+  if (step.status !== 'failed' && !waiting) {
     return undefined;
   }
 
   return (
     <Button
       size='small'
-      color={resting ? 'warning' : 'error'}
+      color={waiting ? 'warning' : 'error'}
       loading={retry.isPending}
       onClick={() => {
         retry.mutate({ step: stepName });

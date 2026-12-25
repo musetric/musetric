@@ -123,6 +123,7 @@ impl ModelBundle {
                     pin.repository, pin.revision, file.name
                 ),
                 sha256: file.sha256.clone(),
+                bytes: file.bytes,
                 path: directory.join(&file.name),
             })
             .collect()
@@ -192,10 +193,10 @@ pub(crate) async fn download_size(models_path: &Path, pins: &ModelPins) -> Downl
         missing_bytes: 0,
     };
     for (bundle, pin) in pins.bundles() {
-        for (model, file) in bundle.cached(pin, models_path).iter().zip(pin.files()) {
-            size.total_bytes += file.bytes;
-            if !has_verified_copy(model).await {
-                size.missing_bytes += file.bytes;
+        for model in bundle.cached(pin, models_path) {
+            size.total_bytes += model.bytes;
+            if !has_verified_copy(&model).await {
+                size.missing_bytes += model.bytes;
             }
         }
     }
