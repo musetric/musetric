@@ -375,8 +375,11 @@ export const createVoiceCalibration = (
       store.setState({ byHand: false });
     },
     matchSinger: () => {
+      const before = engine.store.get().voiceLevel.gainDb;
       engine.voiceLevel.setAside(0);
-      store.setState({ byHand: false });
+      const raisedDb = engine.store.get().voiceLevel.gainDb - before;
+      const { heard } = store.getState();
+      store.setState({ byHand: false, heard: heard && { ...heard, raisedDb } });
     },
     keep: () => {
       trial?.keep();
