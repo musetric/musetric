@@ -6,14 +6,9 @@ const playIconPath = 'M8 6.82v10.36';
 const stopIconPath = 'M8 6h8c1.1 0 2 .9 2 2v8';
 const microphoneIconPath = 'M12 14c1.66 0 3-1.34 3-3V5';
 const menuIconPath = 'M3 18h18v-2H3zm0-5h18v-2H3zm0-7v2h18V6z';
-const closeIconPath = 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41';
 
-const findIconButton = (
-  iconPath: string,
-  name: string,
-  root: ParentNode = document,
-) => {
-  const button = root
+const findIconButton = (iconPath: string, name: string) => {
+  const button = document
     .querySelector(`path[d^="${iconPath}"]`)
     ?.closest('button');
   if (!button) {
@@ -34,8 +29,13 @@ export const findRecordButton = () =>
 
 export const findMenuButton = () => findIconButton(menuIconPath, 'menu');
 
-export const findCloseButton = (root: ParentNode) =>
-  findIconButton(closeIconPath, 'close', root);
+export const findCloseButton = (root: ParentNode) => {
+  const button = root.querySelector('button[aria-label="Close"]');
+  if (!button) {
+    throw new Error('The window shows no close button to tap');
+  }
+  return button;
+};
 
 const shownPollMs = 100;
 const shownTimeoutMs = 10_000;

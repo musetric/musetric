@@ -9,11 +9,12 @@ export type WindowHeadProps = {
   title: string;
   caption?: string;
   action?: ReactNode;
+  closeDisabled?: boolean;
   onClose: () => void;
 };
 
 export const WindowHead: FC<WindowHeadProps> = (props) => {
-  const { title, caption, action, onClose } = props;
+  const { title, caption, action, closeDisabled, onClose } = props;
   const { t } = useTranslation();
 
   return (
@@ -42,6 +43,7 @@ export const WindowHead: FC<WindowHeadProps> = (props) => {
       {action}
       <IconButton
         aria-label={t('common.window.close')}
+        disabled={closeDisabled}
         onClick={onClose}
         sx={{ width: crossSize, height: crossSize, alignSelf: 'flex-start' }}
       >
