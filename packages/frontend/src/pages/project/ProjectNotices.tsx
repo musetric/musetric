@@ -20,6 +20,7 @@ import { TakeLostNotice } from './recording/TakeLostNotice.js';
 import { TakeMovedNotice } from './recording/TakeMovedNotice.js';
 import { TakeRefusedNotice } from './recording/TakeRefusedNotice.js';
 import { UnsavedTakes } from './recording/UnsavedTakes.js';
+import { WhileSingingNotice } from './recording/whileSinging/WhileSingingNotice.js';
 import { SongGoneNotice } from './SongGoneNotice.js';
 import { useProjectStore } from './store.js';
 import { useNoticeLayer } from './useNoticeLayer.js';
@@ -91,6 +92,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
           {!unheardVoice?.failure && ownVoice}
           {movedTake && <TakeMovedNotice moved={movedTake} />}
           {correctedTake && <TakeCorrectedNotice corrected={correctedTake} />}
+          <WhileSingingNotice project={project} />
           <OctaveNotice />
           <AfterTakeNotice project={project} />
           {calibrationOutputChange && (

@@ -163,6 +163,7 @@ export type EngineProjectInboundMethods = {
     recordingId?: number;
   }) => void;
   loopTryHeard: (message: { heard?: HeardRun }) => void;
+  takeSung: (message: { heard?: HeardRun }) => void;
   tryWaveChanged: (message: TryWave) => void;
   tryWaveHidden: (message: { tryId: string; inserted: boolean }) => void;
   loopTrySettled: (message: { loopTry?: SettledLoopTry }) => void;
@@ -204,6 +205,7 @@ export const engineProjectChannel = createMessageChannel<
       'recordingContentChanged',
       'recordingWaveChanged',
       'loopTryHeard',
+      'takeSung',
       'tryWaveChanged',
       'tryWaveHidden',
       'loopTrySettled',

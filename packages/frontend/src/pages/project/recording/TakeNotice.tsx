@@ -3,10 +3,10 @@ import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 
 export type TakeNoticeProps = {
-  severity: 'info' | 'warning';
+  severity: 'info' | 'warning' | 'error';
   title: string;
   text: string;
-  action: string;
+  action?: string;
   disabled?: boolean;
   onAction: () => void;
   onClose: () => void;
@@ -24,15 +24,17 @@ export const TakeNotice: FC<TakeNoticeProps> = (props) => {
     >
       <AlertTitle>{title}</AlertTitle>
       <Box>{text}</Box>
-      <Button
-        color='inherit'
-        size='small'
-        disabled={disabled}
-        sx={{ mt: 1, ml: -1.25 }}
-        onClick={onAction}
-      >
-        {action}
-      </Button>
+      {action && (
+        <Button
+          color='inherit'
+          size='small'
+          disabled={disabled}
+          sx={{ mt: 1, ml: -1.25 }}
+          onClick={onAction}
+        >
+          {action}
+        </Button>
+      )}
     </Alert>
   );
 };

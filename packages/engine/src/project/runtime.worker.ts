@@ -13,6 +13,7 @@ import {
   createLivePreview,
   createPreviewConverter,
 } from './livePreview.worker.js';
+import { createLiveTakes } from './liveTakes.worker.js';
 import { createLoopTries } from './loopTries.worker.js';
 import { type engineProjectChannel } from './protocol.cross.js';
 import {
@@ -97,7 +98,14 @@ export const createProjectWorkerRuntime = (
   let draft: RecordingStream | undefined = undefined;
   let finishedTakeId: string | undefined = undefined;
 
-  const hostedTakes = createHostedTakes(audio);
+  const liveTakes = createLiveTakes({
+    audio,
+    sampleRate,
+    onSung: (heard) => {
+      port.methods.takeSung({ heard });
+    },
+  });
+  const hostedTakes = createHostedTakes(liveTakes);
 
   const showSavedTake = (takeId: string) => {
     finishedTakeId = takeId;
@@ -170,9 +178,7 @@ export const createProjectWorkerRuntime = (
     onTakeRefused: (takeId, reason) => {
       port.methods.takeRefused({ takeId, reason });
     },
-    onTakeMoved: (take) => {
-      audio.holdTake(take);
-    },
+    onTakeMoved: audio.holdTake,
     onTakeHeld: port.methods.takeHeld,
     onGone: () => {
       recordingList.clear();
@@ -239,9 +245,7 @@ export const createProjectWorkerRuntime = (
     connectPlayhead: (message) => {
       playhead.connect(message.playheadPort);
     },
-    previewLiveTake: (message) => {
-      livePreview.capture(message);
-    },
+    previewLiveTake: livePreview.capture,
     connectPlayer: (message) => {
       port.methods.playerConnected({
         mounted: audio.connectPlayer(
@@ -269,9 +273,7 @@ export const createProjectWorkerRuntime = (
     reconnectRealtime: () => {
       rooms.shown()?.realtime.reconnect();
     },
-    requestTarget: (message) => {
-      audio.requestTarget(message);
-    },
+    requestTarget: audio.requestTarget,
     startRecordingStream: (message) => {
       closeDraft();
       if (message.draft) {
@@ -301,7 +303,7 @@ export const createProjectWorkerRuntime = (
         },
         (chunk, take) => {
           if (room === rooms.shown()) {
-            audio.patchLiveTake(chunk, take);
+            liveTakes.patchLiveTake(chunk, take);
           }
         },
       );
@@ -352,9 +354,7 @@ export const createProjectWorkerRuntime = (
     deleteLoopTry: (message) => {
       loopTries.remove(message.tryId);
     },
-    discardLoopTries: () => {
-      loopTries.discard();
-    },
+    discardLoopTries: loopTries.discard,
     insertLoopTry: async (message) => {
       const recordingId = recordingList.getActiveId();
       const inserted =

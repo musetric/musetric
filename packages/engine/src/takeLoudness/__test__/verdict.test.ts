@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hearLeadUnder, judgeTakeLoudness } from '../verdict.js';
+import { hearLeadUnder, isOverloaded, judgeTakeLoudness } from '../verdict.js';
 
 const phraseBlocks = 30;
 const pauseBlocks = 5;
@@ -101,8 +101,8 @@ describe('the lead under a take', () => {
 
   it('is read where the take lies in the song, at its tempo', () => {
     const runs = [
-      { songSeconds: 2, tempo: 1, lufs: [-20, -21, -22] },
-      { songSeconds: 5.02, tempo: 0.5, lufs: [-30, -31, -32, -33] },
+      { songSeconds: 2, tempo: 1, lufs: [-20, -21, -22], topDb: [] },
+      { songSeconds: 5.02, tempo: 0.5, lufs: [-30, -31, -32, -33], topDb: [] },
     ];
     expect(hearLeadUnder(runs, lead, 3)).toEqual({
       voice: [-20, -21, -22, -30, -31, -32, -33],
@@ -111,12 +111,39 @@ describe('the lead under a take', () => {
   });
 
   it('is silent past the end of the song', () => {
-    const runs = [{ songSeconds: 9.9, tempo: 1, lufs: [-20, -20] }];
+    const runs = [{ songSeconds: 9.9, tempo: 1, lufs: [-20, -20], topDb: [] }];
     expect(hearLeadUnder(runs, lead, 0).lead).toEqual([-99, -120]);
   });
 
   it('is silent before the start of the song', () => {
-    const runs = [{ songSeconds: -0.1, tempo: 1, lufs: [-20, -20] }];
+    const runs = [{ songSeconds: -0.1, tempo: 1, lufs: [-20, -20], topDb: [] }];
     expect(hearLeadUnder(runs, lead, 0).lead).toEqual([-120, 0]);
+  });
+});
+
+describe('an overload of the microphone', () => {
+  const gainDb = 6;
+  const runAs = (broken: number[]) => ({
+    songSeconds: 0,
+    tempo: 1,
+    lufs: [],
+    topDb: Array.from({ length: 600 }, (_, block) =>
+      broken.includes(block) ? gainDb : gainDb - 3,
+    ),
+  });
+
+  it.each([
+    ['one loud place', [10, 11], false],
+    ['places far from each other', [10, 80, 150], false],
+    ['three tenths of a second in ten seconds', [10, 60, 109], true],
+    ['later in the take', [10, 500, 501, 502], true],
+  ])('is told by how often it breaks up: %s', (_, broken, overloaded) => {
+    expect(isOverloaded([runAs([]), runAs(broken)], gainDb)).toBe(overloaded);
+  });
+
+  it('is told from what the microphone gave, not from how loud the take is', () => {
+    const run = runAs([10, 11, 12]);
+    expect(isOverloaded([run], gainDb + 1)).toBe(false);
+    expect(isOverloaded([run], gainDb - 6)).toBe(true);
   });
 });

@@ -39,6 +39,13 @@ const useWordTexts = () => {
       };
     }
     const action = t('pages.project.audioSettings.voiceLevel.open');
+    if (word.kind === 'broken') {
+      return {
+        title: t('pages.project.take.loudness.broken.title'),
+        text: t('pages.project.take.loudness.broken.text'),
+        action,
+      };
+    }
     if (word.kind === 'uneven') {
       return {
         title: t('pages.project.take.loudness.uneven.title'),
@@ -64,6 +71,15 @@ const useWordTexts = () => {
   };
 };
 
+const getSeverity = (word: SaidWord) => {
+  if (word.kind === 'broken') {
+    return 'error';
+  }
+  return word.kind === 'uneven' || (word.kind === 'shift' && word.calibrated)
+    ? 'info'
+    : 'warning';
+};
+
 export type TakeWordNoticeProps = {
   projectId: number;
   takeId: string;
@@ -82,13 +98,13 @@ export const TakeWordNotice: FC<TakeWordNoticeProps> = (props) => {
     (state) => state.setCalibrationPrompt,
   );
   const sungTakeId = useEngineStore((state) => state.sungTake?.takeId);
-  const own =
-    word.kind === 'uneven' || (word.kind === 'shift' && word.calibrated);
+  const refused = useEngineStore((state) => state.voiceLevel.refused);
 
   return (
     <TakeNotice
-      severity={own ? 'info' : 'warning'}
+      severity={getSeverity(word)}
       {...texts}
+      action={word.kind === 'broken' && refused ? undefined : texts.action}
       onAction={() => {
         onClose();
         if (word.kind === 'none') {

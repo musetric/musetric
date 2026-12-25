@@ -56,3 +56,29 @@ it('names the microphone of a take that one microphone heard', () => {
   expect(store.get().heardTake?.takeId).toBe('changed');
   expect(store.get().heardTake?.microphone).toBeUndefined();
 });
+
+it('names a take that heard the song from the speaker, without its shift', () => {
+  const { store, heardTakes } = open();
+  store.update((state) => {
+    state.voiceLevel = { ...state.voiceLevel, songReachesMicrophone: true };
+  });
+  heardTakes.expect('take');
+  heardTakes.hear(heardAs('take', 0.2));
+  expect(store.get().heardTake).toMatchObject({
+    takeId: 'take',
+    songReached: true,
+  });
+  expect(store.get().takeShift).toBeUndefined();
+});
+
+it('knows how loud the singing is only while a take is written', () => {
+  const { store, heardTakes, setRecording } = open();
+  const heard = { songSeconds: 0, tempo: 1, lufs: [-20], topDb: [-9] };
+  setRecording(true);
+  heardTakes.hearSinging({ heard });
+  expect(store.get().sungLoudness).toEqual(heard);
+  setRecording(false);
+  expect(store.get().sungLoudness).toBeUndefined();
+  heardTakes.hearSinging({ heard });
+  expect(store.get().sungLoudness).toBeUndefined();
+});

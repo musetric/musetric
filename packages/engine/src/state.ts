@@ -169,7 +169,11 @@ export type EngineState = {
   takeRefusal?: TakeRefusal | 'stopped' | 'unstarted';
   takeLostSeconds: number;
   takeUndelivered: boolean;
-  heardTake?: HeardTake & { microphone?: VoiceLevelState };
+  heardTake?: HeardTake & {
+    microphone?: VoiceLevelState;
+    songReached: boolean;
+  };
+  sungLoudness?: HeardRun;
   sungTake?: SungTake;
   takeShift?: TakeShift;
   recordings: api.recording.Item[];

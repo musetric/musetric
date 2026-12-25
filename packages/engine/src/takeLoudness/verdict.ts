@@ -23,6 +23,9 @@ const sameSide = 0.75;
 const bumpDb = 10;
 const bumpReach = 10;
 const bumpMostBlocks = 4;
+const fullScaleDb = -0.1;
+const leastBrokenBlocks = 3;
+const brokenWithinBlocks = 100;
 
 const powerOf = (db: number) => 10 ** (db / 10);
 
@@ -236,6 +239,22 @@ export const judgeTakeLoudness = (heard: HeardBlocks): TakeLoudness => {
   };
   return { kind: kindOf(), sungSeconds, heldSeconds, offset };
 };
+
+export const isOverloaded = (
+  runs: readonly HeardRun[],
+  microphoneGainDb: number,
+  leastBlocks = leastBrokenBlocks,
+): boolean =>
+  runs.some((run) => {
+    const broken = run.topDb.flatMap((level, block) =>
+      level - microphoneGainDb >= fullScaleDb ? [block] : [],
+    );
+    return broken.some(
+      (block, index) =>
+        index >= leastBlocks - 1 &&
+        block - broken[index - leastBlocks + 1] < brokenWithinBlocks,
+    );
+  });
 
 export const hearLeadUnder = (
   runs: readonly HeardRun[],

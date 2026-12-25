@@ -223,6 +223,7 @@ export const createEngineProject = (
     },
     recordingWaveChanged: recordingWaves.tell,
     ...loopTries.handlers,
+    takeSung: heardTakes.hearSinging,
     takeHeard: heardTakes.hear,
     takeChanged: takeChanges.answer,
     takePieceRead: takeByEar.receive,
