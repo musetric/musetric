@@ -6,7 +6,8 @@ import {
   computePackedChunks,
   type Layout,
   type Mapping,
-  remapSegmentsToOriginal,
+  mapWordsToSong,
+  restoreSilences,
 } from './audioCompaction.js';
 import { dropBunchedWords } from './bunchedWords.js';
 import { repairCollapsedWindows } from './collapseRepair.js';
@@ -265,11 +266,12 @@ export const finalizePass = (
       ),
     )
     .sort((a, b) => a.start - b.start);
-  let segments = groupWordsIntoSegments(words, defaultSegmentGapSeconds);
+  const sung = mapWordsToSong(words, layout.mapping);
+  const voice = restoreSilences(options.compacted, layout);
+  let segments = groupWordsIntoSegments(sung, defaultSegmentGapSeconds);
   segments = splitSegmentsByLyrics(segments);
-  segments = filterSilentSegments(segments, options.compacted, sampleRate);
+  segments = filterSilentSegments(segments, voice, sampleRate);
   segments = filterHallucinatedSegments(segments);
-  segments = remapSegmentsToOriginal(segments, layout.mapping);
   segments = filterSignOffSegments(segments);
   segments = leadWordTimes(segments);
   return buildPayloadSegments(segments);
