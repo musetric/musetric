@@ -168,6 +168,7 @@ export type EngineState = {
   frozen: boolean;
   takeRefusal?: TakeRefusal | 'stopped' | 'unstarted';
   takeLostSeconds: number;
+  takeUndelivered: boolean;
   heardTake?: HeardTake & { microphone?: VoiceLevelState };
   sungTake?: SungTake;
   takeShift?: TakeShift;

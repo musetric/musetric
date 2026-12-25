@@ -97,7 +97,11 @@ export const createEnginePlayerAside = (
         if (songAside) {
           putSongBack(songAside);
         }
-        setSound({ volumes: trackVolumes, metronomeEnabled, tempoRatio });
+        setSound({
+          volumes: trackVolumes,
+          metronomeEnabled,
+          tempoRatio: songAside ? tempoRatio : store.get().tempoRatio,
+        });
         resolve();
       };
       return async () => stop().finally(putBack);

@@ -194,6 +194,11 @@ export const createEngineProject = (
       console.error('The host refused the take', message.reason);
       onTakeRefused(message.reason, message.takeId === streamingTakeId);
     },
+    takeHeld: (message) => {
+      store.update((state) => {
+        state.takeUndelivered = message.held;
+      });
+    },
     runMoved: (message) => {
       if (message.takeId === streamingTakeId) {
         onRunMoved(message.run, message.shift);
