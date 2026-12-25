@@ -156,4 +156,23 @@ describe('a Record after a rest', () => {
 
     expect(song.read()).toEqual(none);
   });
+
+  it('wakes a silent output and gives it the whole time to be heard', async () => {
+    const { store, correction, open, hear, wakeOutput } = createStage(
+      'timestamp',
+      [route],
+    );
+    const woken = Promise.withResolvers<boolean>();
+    wakeOutput.mockReturnValueOnce(woken.promise);
+    open();
+    expect(store.get().latencyUnheard).toBe(true);
+    const rechecked = correction.recheck();
+    await vi.advanceTimersByTimeAsync(900);
+    woken.resolve(true);
+    await vi.advanceTimersByTimeAsync(900);
+    hear(route.outputLatencyFrameCount);
+    await rechecked;
+    expect(store.get().latencySource).toBe('calibrated');
+    expect(store.get().delayWatchCount).toBe(0);
+  });
 });

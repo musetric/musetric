@@ -193,6 +193,34 @@ describe('the level of the voice', () => {
     });
   });
 
+  it('is missing for each microphone nobody set, and for no other', async () => {
+    const stand = openStand();
+    const isMissing = () => stand.store.get().voiceLevel.missing;
+    expect(isMissing()).toBe(true);
+    await stand.keepVoice(-40);
+    expect(isMissing()).toBe(false);
+    stand.choose('right');
+    expect(isMissing()).toBe(true);
+    const askAgain = stand.voiceLevel.skip();
+    expect(isMissing()).toBe(false);
+    askAgain();
+    expect(isMissing()).toBe(true);
+    stand.voiceLevel.setAside(0);
+    expect(isMissing()).toBe(false);
+  });
+
+  it('is not missing before the microphones are named, once one was set', () => {
+    const kept = {
+      [voiceLevelStorageKey]: JSON.stringify({
+        'audioinput:left': { voiceDb: -40 },
+      }),
+    };
+    const isMissing = (options: Parameters<typeof openStand>[0]) =>
+      openStand(options).store.get().voiceLevel.missing;
+    expect(isMissing({ hidden: true, stored: kept })).toBe(false);
+    expect(isMissing({ hidden: true })).toBe(true);
+  });
+
   it('says how far a voice past +45 dB stays off rather than raising the room with it', async () => {
     const stand = openStand();
     expect(await stand.singTake(sung(-70))).toMatchObject({
@@ -274,7 +302,10 @@ describe('the level of the voice', () => {
     await vi.waitFor(() => {
       expect(stand.store.get().voiceLevel.songReachesMicrophone).toBe(true);
     });
-    expect(stand.store.get().voiceLevel.refused).toBe(true);
+    expect(stand.store.get().voiceLevel).toMatchObject({
+      refused: true,
+      missing: false,
+    });
     await expect(stand.voiceLevel.listen(undefined)).rejects.toThrow();
     expect(stand.calls).toEqual([]);
     stand.store.update((state) => {

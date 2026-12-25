@@ -1,14 +1,17 @@
 import { type CalibrationErrorCode } from '@musetric/engine';
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { type CalibrationPrompt, useProjectStore } from '../store.js';
+import {
+  type CalibrationPrompt,
+  getAskedTake,
+  useProjectStore,
+} from '../store.js';
+import { useTakeSong } from '../takeSong.js';
 import { type CalibrationAction } from './CalibrationFrame.js';
-import { startTake } from './takeActions.js';
+import { goOnFromTiming } from './takeActions.js';
 import { type SungTakeState, useSungTake } from './useSungTake.js';
 import { useTimingBack } from './useTimingBack.js';
 
@@ -64,7 +67,8 @@ export const useCalibrationFlow = (
 ): CalibrationFlow => {
   const { t } = useTranslation();
   const { projectId } = routes.project.useAssertMatch();
-  const subtitleQuery = useQuery(endpoints.subtitle.get(projectId));
+  const song = useTakeSong(projectId);
+  const voiceFollows = useEngineStore((state) => state.voiceLevel.missing);
   const calibrating = useEngineStore((state) => state.calibrating);
   const error = useEngineStore((state) => state.calibrationError);
   const [result, setResult] = useState<Result>('none');
@@ -72,7 +76,7 @@ export const useCalibrationFlow = (
     (state) => state.setCalibrationOutputChange,
   );
   const phase = getPhase(calibrating, result, error);
-  const take = prompt === 'settings' || prompt === 'take' ? undefined : prompt;
+  const take = getAskedTake(prompt);
   useTimingBack(
     take !== undefined && (result === 'none' || result === 'back'),
     (back) => {
@@ -125,7 +129,7 @@ export const useCalibrationFlow = (
   const finish = () => {
     onClose();
     if (take) {
-      startTake(take, { projectId, subtitle: subtitleQuery.data ?? [] });
+      goOnFromTiming(take, song);
     }
   };
   const finishByHand = () => {
@@ -146,9 +150,10 @@ export const useCalibrationFlow = (
     label: t('pages.project.calibration.byHand.open'),
     onClick: toggleByHand,
   };
-  const finishLabel = take
-    ? t('pages.project.calibration.start')
-    : t('pages.project.calibration.done');
+  const goOnLabel = voiceFollows
+    ? t('pages.project.calibration.next')
+    : t('pages.project.calibration.start');
+  const finishLabel = take ? goOnLabel : t('pages.project.calibration.done');
   const actions: Record<
     CalibrationPhase,
     Pick<CalibrationFlow, 'primary' | 'secondary'>

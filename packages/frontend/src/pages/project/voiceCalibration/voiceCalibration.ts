@@ -58,6 +58,7 @@ export type VoiceCalibrationSong = {
 export type VoiceCalibration = {
   store: StoreApi<VoiceCalibrationState>;
   open: () => () => void;
+  whenBack: () => Promise<void>;
   goTo: (seconds: number) => void;
   goBeside: (side: SongPieceSide) => void;
   hasBeside: (side: SongPieceSide) => boolean;
@@ -84,6 +85,7 @@ export const createVoiceCalibration = (
   const { sampleRate } = engine.opened;
   const store = createStore<VoiceCalibrationState>()(() => initialState);
   let songIsAside = false;
+  let back: Promise<void> = Promise.resolve();
   let sungLevel: VoiceLevelState | undefined = undefined;
   let trial: ReturnType<Engine['voiceLevel']['tryHeard']> | undefined =
     undefined;
@@ -158,14 +160,19 @@ export const createVoiceCalibration = (
   };
 
   const followNumber = () => {
-    const { heard, listening } = store.getState();
+    const { heard, listening, piece } = store.getState();
     const { inputKey, gainDb } = engine.store.get().voiceLevel;
-    if (songIsAside && heard && sungLevel?.inputKey === inputKey) {
-      store.setState({
-        heard: { ...heard, addedDb: gainDb - sungLevel.gainDb },
-      });
-      mix(listening);
+    if (!songIsAside || !heard || !sungLevel) {
+      return;
     }
+    if (sungLevel.inputKey !== inputKey) {
+      choose(piece, false);
+      return;
+    }
+    store.setState({
+      heard: { ...heard, addedDb: gainDb - sungLevel.gainDb },
+    });
+    mix(listening);
   };
 
   const hear = (state: EngineState) => {
@@ -209,6 +216,8 @@ export const createVoiceCalibration = (
     store,
     open: () => {
       let closed = false;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      back = promise;
       store.setState(initialState, true);
       dropWaitingTake();
       const opened = engine.player.setAside().then((putBack) => {
@@ -257,9 +266,11 @@ export const createVoiceCalibration = (
           })
           .catch((error: unknown) => {
             console.error('The song did not come back as it was', error);
-          });
+          })
+          .finally(resolve);
       };
     },
+    whenBack: async () => back,
     goTo: (seconds) => {
       choose(pieces.startingWithLineAt(seconds), false);
     },

@@ -44,12 +44,13 @@ const everythingOpened: Required<
   Omit<ProjectState, keyof Views | 'visitedProjectId'>
 > = {
   audioSettingsOpen: true,
-  voiceLevelOpen: true,
+  voiceLevelPrompt: 'settings',
   voiceCalibrationPrompt: 'settings',
   mixdownOpen: true,
   spectrogramSettingsOpen: true,
   headphonesQuestionOpen: true,
   calibrationPrompt: 'record',
+  calibrationStep: 'second',
   calibrationOutputChange: 'outputChanged',
   pickerSide: 'end',
   mixAnchorEl: anchor,

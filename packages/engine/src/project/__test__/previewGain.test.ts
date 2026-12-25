@@ -24,6 +24,7 @@ it('previews the voice with the gain its take is written with, 12 dB under its l
       sung: true,
       songReachesMicrophone: false,
       refused: false,
+      missing: false,
     },
     transport: { ...initialEngineState.transport, recording: true },
   });

@@ -103,6 +103,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
     },
     opened: { sampleRate },
     microphoneAccess: { use },
+    calibration: { refreshDevices: vi.fn(async () => Promise.resolve()) },
     view: { setViewWindow: vi.fn() },
     voiceLevel: {
       tryHeard: vi.fn(() => trial),
