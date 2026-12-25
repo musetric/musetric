@@ -8,11 +8,6 @@ const leastStepSeconds = 0.1;
 
 export type LoopStops = Record<'lines' | 'words', readonly number[]>;
 
-export type LoopStop = {
-  kind: 'line' | 'word';
-  position: number;
-};
-
 export const getLoopStops = (
   subtitle: readonly api.subtitle.Segment[],
   edge: PieceEdge,
@@ -47,6 +42,11 @@ const findNearest = (
     }
   }
   return nearest;
+};
+
+export type LoopStop = {
+  kind: 'line' | 'word';
+  position: number;
 };
 
 export const findLoopStop = (

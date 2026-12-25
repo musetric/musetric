@@ -60,11 +60,10 @@ export const getFirstLineOfLoop = (song: SungLoop): string => {
     return '';
   }
   const { first, last } = edges;
-  return song.subtitle[first.segmentIndex].words
-    .slice(
-      first.wordIndex,
-      last.segmentIndex === first.segmentIndex ? last.wordIndex + 1 : undefined,
-    )
+  const { words } = song.subtitle[first.segmentIndex];
+  const oneLine = last.segmentIndex === first.segmentIndex;
+  return words
+    .slice(first.wordIndex, oneLine ? last.wordIndex + 1 : words.length)
     .map((word) => word.text)
     .join(' ');
 };

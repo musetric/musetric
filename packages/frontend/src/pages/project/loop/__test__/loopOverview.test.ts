@@ -1,5 +1,6 @@
 import { type api } from '@musetric/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { playHaptic } from '../../haptics.js';
 import { createLoopOverview, type LoopOverview } from '../loopOverview.js';
 import {
   drawFrames,
@@ -16,6 +17,7 @@ vi.mock('../../settings/store.js', async () => {
   const { settings } = await import('./loopSong.fixtures.js');
   return { useSettingsStore: { getState: () => settings } };
 });
+vi.mock('../../haptics.js', () => ({ playHaptic: vi.fn() }));
 vi.mock('@musetric/utils/dom', () => ({
   subscribeResizeObserver: () => () => undefined,
 }));
@@ -54,6 +56,7 @@ describe('the whole loop on the bar', () => {
   let overview = createLoopOverview({ area: createArea(), side });
 
   beforeEach(() => {
+    vi.mocked(playHaptic).mockClear();
     startFrames();
     loopSong.setState({ range });
     overview = createLoopOverview({ area: createArea(), side });
@@ -101,11 +104,13 @@ describe('the whole loop on the bar', () => {
     overview.setSubtitle(subtitle);
     overview.holdEdge();
     overview.moveEdge('to', 14_600);
+    overview.moveEdge('to', 14_550);
     expect(overview.getPiece()?.to).toBe(14_500);
     overview.moveEdge('to', 13_100);
     expect(overview.getPiece()?.to).toBe(13_000);
     overview.moveEdge('to', 13_400);
     expect(overview.getPiece()?.to).toBe(13_400);
+    expect(vi.mocked(playHaptic).mock.calls).toEqual([['detent'], ['tick']]);
   });
 
   it('takes a line at a time under an edge held at its side, and rests', () => {

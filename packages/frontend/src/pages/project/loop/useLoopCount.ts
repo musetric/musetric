@@ -8,7 +8,7 @@ import { useEngineClock } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { type RunUp } from '../count/runUp.js';
 import { useProjectStore } from '../store.js';
-import { getLoopRunUp, getFirstLineOfLoop } from './loopTryPlan.js';
+import { getFirstLineOfLoop, getLoopRunUp } from './loopTryPlan.js';
 
 export const useLoopRunUp = (): RunUp | undefined => {
   const range = useEngineStore((state) => state.range);
