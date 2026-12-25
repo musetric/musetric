@@ -87,6 +87,7 @@ export const createVoiceCalibration = (
   let songIsAside = false;
   let back: Promise<void> = Promise.resolve();
   let sungLevel: VoiceLevelState | undefined = undefined;
+  let singingInputKey: string | undefined = undefined;
   let trial: ReturnType<Engine['voiceLevel']['tryHeard']> | undefined =
     undefined;
 
@@ -184,6 +185,11 @@ export const createVoiceCalibration = (
       !heardTake ||
       heardTake.takeId !== getLastTry(state)?.id
     ) {
+      return;
+    }
+    if (voiceLevel.inputKey !== singingInputKey) {
+      dropTry();
+      store.setState({ step: 'ask' });
       return;
     }
     const { runs } = heardTake;
@@ -309,6 +315,7 @@ export const createVoiceCalibration = (
         return;
       }
       dropTry();
+      singingInputKey = engine.store.get().voiceLevel.inputKey;
       store.setState({ step: 'singing', heard: undefined });
       mixPiece('both', 1);
       try {
