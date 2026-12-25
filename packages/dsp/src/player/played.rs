@@ -1,5 +1,7 @@
-use super::volume::SystemVolume;
-use crate::render::{CHANNELS, QUANTUM};
+use crate::{
+    render::{CHANNELS, QUANTUM},
+    volume_turns::VolumeTurns,
+};
 
 const KEPT: usize = 1 << 15;
 const KEPT_FRAMES: u64 = KEPT as u64;
@@ -50,7 +52,7 @@ pub(super) struct PlayedSong {
     channels: [Vec<f32>; CHANNELS],
     end: u64,
     read: [Vec<f32>; CHANNELS],
-    volume: SystemVolume,
+    volume: VolumeTurns,
 }
 
 impl PlayedSong {
@@ -61,7 +63,7 @@ impl PlayedSong {
             channels: [kept(), kept()],
             end: 0,
             read: [read(), read()],
-            volume: SystemVolume::new(),
+            volume: VolumeTurns::new(),
         }
     }
 

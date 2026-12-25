@@ -1,9 +1,11 @@
+mod gains;
 mod pace;
 mod takes;
 mod time_pitch;
 mod voice;
 mod whole;
 
+pub use gains::Gain;
 pub use pace::Pace;
 pub use takes::{LaidPieces, Piece, Segment, TakeMix, Takes, Target, lay_out, stretches};
 pub use time_pitch::{Block, Fill, Start, TimePitch, js_round};
@@ -14,6 +16,7 @@ use crate::{
     page_mix::{LoopRange, MixRequest, PageMixer},
     stretch::Queued,
 };
+use gains::{StemGains, Volumes};
 use pace::Tempo;
 use voice::Voice;
 
@@ -63,13 +66,12 @@ impl Parts {
 
 pub struct Renderer {
     mixer: PageMixer,
-    volumes: Vec<f32>,
+    volumes: Volumes,
     song: TimePitch,
     lead: TimePitch,
     takes: Takes,
     target: Target,
     tempo: Tempo,
-    recording_volume: f32,
     lead_output: Vec<f32>,
     lead_shift: i32,
     voice: Option<Voice>,
@@ -84,26 +86,38 @@ pub struct Quantum {
 
 struct StemFill<'fill> {
     mixer: &'fill mut PageMixer,
-    volumes: &'fill [f32],
+    gains: StemGains,
     frame: i64,
     mask: u32,
 }
 
 impl StemFill<'_> {
     fn fill(&mut self, block: &mut Block<'_>) {
-        let mixed = self.mixer.mix(
-            MixRequest {
-                first: self.frame + block.offset,
-                count: block.count,
-                mask: self.mask,
-            },
-            self.volumes,
-        );
-        for channel in 0..CHANNELS {
-            let source = channel * block.count;
-            let target = channel * block.stride;
-            block.samples[target..target + block.count]
-                .copy_from_slice(&mixed[source..source + block.count]);
+        if block.count == 0 {
+            return;
+        }
+        let request = MixRequest {
+            first: self.frame + block.offset,
+            count: block.count,
+            mask: self.mask,
+        };
+        let StemGains { from, to } = self.gains;
+        let mixed = self.mixer.mix(request, &to);
+        for (samples, source) in block.channels().zip(mixed.chunks_exact(request.count)) {
+            samples.copy_from_slice(source);
+        }
+        if !self.gains.moves() {
+            return;
+        }
+        let (rising, falling) = (Gain { from: 0.0, to: 1.0 }, Gain { from: 1.0, to: 0.0 });
+        let left = self
+            .mixer
+            .mix(request, &from)
+            .chunks_exact_mut(request.count);
+        for (samples, source) in block.channels().zip(left) {
+            rising.apply(samples);
+            falling.apply(source);
+            add_into(samples, source);
         }
     }
 }
@@ -124,13 +138,12 @@ impl Renderer {
         lead.reserve(QUANTUM);
         Self {
             mixer: PageMixer::new(CHANNELS, STEM_COUNT),
-            volumes: vec![1.0; STEM_COUNT],
+            volumes: Volumes::new(),
             song,
             lead,
             takes: Takes::new(sample_rate),
             target: Target::ORIGINAL,
             tempo: Tempo::new(Target::ORIGINAL.tempo),
-            recording_volume: 1.0,
             lead_output: Vec::with_capacity(CHANNELS * QUANTUM),
             lead_shift: 0,
             voice: None,
@@ -169,8 +182,16 @@ impl Renderer {
         Ok(())
     }
 
-    pub fn set_volumes(&mut self, volumes: &[f32]) {
-        volumes.clone_into(&mut self.volumes);
+    pub fn set_volumes(&mut self, volumes: [f32; STEM_COUNT]) {
+        self.volumes.set_stems(volumes);
+    }
+
+    pub fn turn_volumes(&mut self, volumes: [f32; STEM_COUNT]) {
+        self.volumes.turn_stems(volumes);
+    }
+
+    pub fn settle_volumes(&mut self) {
+        self.volumes.settle();
     }
 
     pub fn set_range(&mut self, range: Option<LoopRange>) {
@@ -179,7 +200,11 @@ impl Renderer {
     }
 
     pub const fn set_recording_volume(&mut self, volume: f32) {
-        self.recording_volume = volume;
+        self.volumes.set_recording(volume);
+    }
+
+    pub fn turn_recording_volume(&mut self, volume: f32) {
+        self.volumes.turn_recording(volume);
     }
 
     const fn voice_shift(&self) -> i32 {
@@ -227,6 +252,7 @@ impl Renderer {
 
     pub fn reset(&mut self) {
         self.settle_tempo();
+        self.settle_volumes();
         self.voice = None;
         self.song.reset(Start::AtOnce);
         self.lead.reset(Start::AtOnce);
@@ -254,7 +280,7 @@ impl Renderer {
         } = self;
         let mut stems = StemFill {
             mixer,
-            volumes,
+            gains: volumes.chosen(),
             frame,
             mask: voice.song_stems(),
         };
@@ -285,6 +311,8 @@ impl Renderer {
         let frames = output.len() / CHANNELS;
         let pace = self.tempo.pass(frames);
         self.keep_pace(pace);
+        let (gains, recording_gain) = self.volumes.pass(frames);
+        let chosen = self.volumes.chosen();
         if let Some(bounds) = self.looped {
             let span = bounds.to - bounds.from;
             self.song.follow_turn(frame, span);
@@ -293,12 +321,10 @@ impl Renderer {
         let voice = self.place_voice();
         let Self {
             mixer,
-            volumes,
             song,
             lead,
             takes,
             target,
-            recording_volume,
             lead_output,
             looped,
             ..
@@ -307,7 +333,7 @@ impl Renderer {
         let processed = if parts.song {
             let mut stems = StemFill {
                 mixer,
-                volumes,
+                gains: if song.bypassed() { gains } else { chosen },
                 frame,
                 mask: voice.song_stems(),
             };
@@ -318,13 +344,19 @@ impl Renderer {
             song.advance(frames)
         };
         if let Some(passage) = voice.own_fade().filter(|_| parts.song) {
-            let own = MixRequest {
-                first: frame,
-                count: frames,
+            lead_output.resize(output.len(), 0.0);
+            let mut own = StemFill {
+                mixer,
+                gains,
+                frame,
                 mask: LEAD,
             };
-            lead_output.clear();
-            lead_output.extend_from_slice(mixer.mix(own, volumes));
+            own.fill(&mut Block {
+                samples: lead_output,
+                stride: frames,
+                offset: 0,
+                count: frames,
+            });
             passage.fade(lead_output, !voice.apart);
             add_into(output, lead_output);
         }
@@ -340,7 +372,7 @@ impl Renderer {
                     ..*target
                 },
                 pace,
-                volume: *recording_volume,
+                volume: recording_gain,
                 looped: *looped,
             };
             if parts.song {
@@ -355,7 +387,7 @@ impl Renderer {
             lead_output.resize(output.len(), 0.0);
             let mut stems = StemFill {
                 mixer,
-                volumes,
+                gains: chosen,
                 frame,
                 mask: LEAD,
             };
