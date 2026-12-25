@@ -12,7 +12,6 @@ mod recording;
 mod timeline;
 mod transport;
 mod turns;
-mod volume;
 pub mod words;
 mod writing;
 

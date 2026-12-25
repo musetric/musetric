@@ -1,31 +1,12 @@
 import { Alert } from '@mui/material';
-import {
-  fullVoicePercent,
-  type MonitoringRefusal,
-  type MonitoringState,
-  monitorLevelOf,
-} from '@musetric/engine';
-import { type FC, useState } from 'react';
+import { fullVoicePercent, monitorLevelOf } from '@musetric/engine';
+import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-
-const lost = { kind: 'lost' } as const;
-
-type UnheardVoice =
-  Exclude<MonitoringRefusal, { kind: 'output' }> | typeof lost;
-
-const findUnheard = (monitoring: MonitoringState): UnheardVoice | undefined => {
-  if (monitoring.status === 'lost') {
-    return lost;
-  }
-  if (monitoring.status !== 'muted' && monitoring.status !== 'refused') {
-    return undefined;
-  }
-  const { refusal } = monitoring;
-  const awaitsOutput =
-    monitoring.status === 'muted' && refusal.kind === 'unknownOutput';
-  return refusal.kind === 'output' || awaitsOutput ? undefined : refusal;
-};
+import {
+  type UnheardVoice,
+  type UnheardVoiceNotice,
+} from './useUnheardVoice.js';
 
 const useUnheardText = () => {
   const { t } = useTranslation();
@@ -67,24 +48,14 @@ const useUnheardText = () => {
   };
 };
 
-export const OwnVoiceNotice: FC = () => {
-  const unheard = useEngineStore((state) => findUnheard(state.monitoring));
-  const describe = useUnheardText();
-  const [closed, setClosed] = useState<UnheardVoice['kind']>();
-  if (closed !== undefined && closed !== unheard?.kind) {
-    setClosed(undefined);
-  }
+export type OwnVoiceNoticeProps = Pick<UnheardVoiceNotice, 'unheard' | 'close'>;
 
-  if (!unheard || closed === unheard.kind) {
-    return undefined;
-  }
+export const OwnVoiceNotice: FC<OwnVoiceNoticeProps> = (props) => {
+  const { unheard, close } = props;
+  const describe = useUnheardText();
+
   return (
-    <Alert
-      severity='warning'
-      onClose={() => {
-        setClosed(unheard.kind);
-      }}
-    >
+    <Alert severity='warning' onClose={close}>
       {describe(unheard)}
     </Alert>
   );
