@@ -1,6 +1,6 @@
 import { Box } from '@mui/material';
 import { alpha } from '@mui/material/styles';
-import { isTryWriting } from '@musetric/engine';
+import { isTryRunning, isTryWriting } from '@musetric/engine';
 import { subscribeResizeObserver } from '@musetric/utils/dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -21,6 +21,7 @@ import {
 } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { usePictureLost } from '../../../engine/usePictureLost.js';
+import { oneLineScreen } from '../mix/rowLayout.js';
 import { type PieceSpan } from '../piece/pieceModel.js';
 import { useSeekDrag } from '../player/useSeekDrag.js';
 import { useProjectStore } from '../store.js';
@@ -29,6 +30,9 @@ import { alignPixel } from '../visualization/visualizationRender.js';
 import { drawLane, type Lane } from './drawLane.js';
 import { LoopEdges } from './LoopEdges.js';
 import { type LoopOverview } from './loopOverview.js';
+
+const laneHeight = 44;
+const lowPageLaneHeight = 32;
 
 const toSeconds = (span: PieceSpan): PieceSpan => ({
   from: span.from / engine.opened.sampleRate,
@@ -162,15 +166,17 @@ const LaneTint: FC<LaneTintProps> = (props) => {
 export type LoopLaneProps = {
   ref: RefObject<HTMLDivElement | null>;
   overview: LoopOverview | undefined;
+  handlesDrawnBack: boolean;
 };
 
 export const LoopLane: FC<LoopLaneProps> = (props) => {
-  const { ref: rootRef, overview } = props;
+  const { ref: rootRef, overview, handlesDrawnBack } = props;
   const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
   const subtitle = useQuery(endpoints.subtitle.get(projectId)).data;
   const peaks = useQuery(endpoints.audio.masterWave(projectId, 'lead')).data;
-  const singing = useEngineClock((clock, state) => isTryWriting(state, clock));
+  const trying = useEngineStore(isTryRunning);
+  const writing = useEngineClock((clock, state) => isTryWriting(state, clock));
   const textOpen = useProjectStore((state) => state.detailsView === 'text');
   const wordless = textOpen || !subtitle?.length;
   const ends = useLoopEnds();
@@ -182,7 +188,7 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
   useSeekDrag({
     elementRef: rootRef,
     origin: 'playerProgress',
-    disabled: !overview || singing,
+    disabled: !overview || trying,
     model: overview,
   });
 
@@ -207,7 +213,7 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
     });
   }, [rootRef, overview, subtitle, peaks, wordless, pictureLost]);
 
-  const tone = singing ? 'error' : 'primary';
+  const tone = writing ? 'error' : 'primary';
 
   return (
     <Box
@@ -216,7 +222,8 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
       aria-label={t('pages.project.loop.lane')}
       sx={{
         position: 'relative',
-        height: 26,
+        height: laneHeight,
+        [oneLineScreen]: { height: lowPageLaneHeight },
         overflow: 'hidden',
         borderRadius: 1.5,
         cursor: 'ew-resize',
@@ -231,7 +238,8 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
         component='canvas'
         sx={(theme) => ({
           ...theme.typography.body2,
-          fontSize: { xs: 11.5, md: 13 },
+          fontSize: 15,
+          [oneLineScreen]: { fontSize: 12 },
           position: 'absolute',
           inset: 0,
           width: '100%',
@@ -255,6 +263,7 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
           model={overview}
           size='lane'
           darkDrawn
+          drawnBack={handlesDrawnBack}
           ends={ends}
           onPressInside={seekInside}
         />

@@ -20,6 +20,7 @@ import { loopView } from './loopView.js';
 const settleMilliseconds = 420;
 const lineMilliseconds = 260;
 const lineRestMilliseconds = 640;
+const leastLineRestMilliseconds = 140;
 
 const mixSpans = (
   from: PieceSpan,
@@ -41,6 +42,14 @@ const getSong = (): PieceSpan => ({
   to: getSongFrames(engine.store.get()),
 });
 
+const getLineRest = (strength: number): number => {
+  const haste = Math.min(1, Math.max(0, strength - 1));
+  return (
+    lineRestMilliseconds +
+    haste * (leastLineRestMilliseconds - lineRestMilliseconds)
+  );
+};
+
 const easeOut = (share: number) => 1 - (1 - share) ** 3;
 
 export type LoopOverviewOptions = {
@@ -50,6 +59,7 @@ export type LoopOverviewOptions = {
 };
 
 export type LoopOverview = PieceModel & {
+  getHeldEdge: () => PieceEdge | undefined;
   setSubtitle: (subtitle: readonly api.subtitle.Segment[]) => void;
   dispose: () => void;
 };
@@ -65,6 +75,8 @@ type Settling = {
 };
 
 type LineStep = {
+  left: number;
+  line: number;
   from: PieceSpan;
   to: PieceSpan;
   started: number;
@@ -79,6 +91,7 @@ export const createLoopOverview = (
   const listeners = new Set<() => void>();
   let width = area.clientWidth;
   let held: PieceSpan | undefined = undefined;
+  let heldEdge: PieceEdge | undefined = undefined;
   let heldRatio = 0;
   let stops: Record<PieceEdge, LoopStops> | undefined = undefined;
   let stoppedAt: number | undefined = undefined;
@@ -130,19 +143,28 @@ export const createLoopOverview = (
 
   const letGo = () => {
     held = undefined;
+    heldEdge = undefined;
     stoppedAt = undefined;
     lineStep = undefined;
     settle();
   };
 
-  const isGliding = () =>
-    lineStep !== undefined &&
-    performance.now() - lineStep.started < lineMilliseconds;
+  const getGlide = () => {
+    const passed = lineStep ? performance.now() - lineStep.started : Infinity;
+    return easeOut(Math.min(1, passed / lineMilliseconds));
+  };
+
+  const landOnLine = (edge: PieceEdge) => {
+    const glide = getGlide();
+    if (lineStep && glide < 1) {
+      moveLoopEdge(edge, glide < 0.5 ? lineStep.left : lineStep.line);
+    }
+  };
 
   const stopAt = (edge: PieceEdge, position: number): number => {
     const { view } = seen;
     const stop =
-      stops && !isGliding()
+      stops && getGlide() === 1
         ? findLoopStop(stops[edge], position, (view.to - view.from) / width)
         : undefined;
     if (stop && stop.position !== stoppedAt) {
@@ -161,6 +183,8 @@ export const createLoopOverview = (
       return false;
     }
     lineStep = {
+      left: edgeNow,
+      line,
       from: view,
       to:
         edge === 'to'
@@ -195,6 +219,7 @@ export const createLoopOverview = (
   return {
     getPiece: () => seen.piece,
     getView: () => seen.view,
+    getHeldEdge: () => heldEdge,
     setSubtitle: (next) => {
       subtitle = next;
     },
@@ -220,23 +245,23 @@ export const createLoopOverview = (
     moveEdge: (edge, position) => {
       const { view } = seen;
       heldRatio = (position - view.from) / (view.to - view.from);
+      if (heldEdge !== edge) {
+        heldEdge = edge;
+        draw();
+      }
       const moved = moveLoopEdge(edge, stopAt(edge, position));
       loopView.lookAt(edge, moved.position);
       return moved;
     },
-    pushView: (edge, share) => {
+    pushView: (edge, share, strength) => {
       if (!held) {
         return;
       }
       if (lineStep) {
         const { from, to, started } = lineStep;
         const passed = performance.now() - started;
-        if (passed < lineMilliseconds + lineRestMilliseconds) {
-          held = mixSpans(
-            from,
-            to,
-            easeOut(Math.min(1, passed / lineMilliseconds)),
-          );
+        if (passed < lineMilliseconds + getLineRest(strength)) {
+          held = mixSpans(from, to, getGlide());
           draw();
           return;
         }
@@ -257,6 +282,7 @@ export const createLoopOverview = (
       draw();
     },
     dropEdge: (edge) => {
+      landOnLine(edge);
       letGo();
       playLoopEdge(edge);
     },

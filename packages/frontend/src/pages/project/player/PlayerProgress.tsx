@@ -19,7 +19,8 @@ import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { LoopBar } from '../loop/LoopBar.js';
 import { LoopClosing, useClosedLoop } from '../loop/LoopClosing.js';
 import { LoopTries } from '../loop/LoopTries.js';
-import { useSingleRow } from './singleRow.js';
+import { oneLineScreen } from '../mix/rowLayout.js';
+import { useProjectStore } from '../store.js';
 import { useSeekDrag } from './useSeekDrag.js';
 
 const progressScale = 1000;
@@ -157,13 +158,17 @@ const SongProgress: FC<SongProgressProps> = (props) => {
 export const PlayerProgress: FC = () => {
   const looping = useEngineStore((state) => state.range !== undefined);
   const fixed = useEngineStore(isLoopFixed);
-  const singleRow = useSingleRow();
+  const pictureOpen = useProjectStore((state) => state.spectrogramOpen);
   const { closed, forget } = useClosedLoop();
 
   return looping ? (
-    <Stack direction='row' sx={{ height: rowHeight, gap: 2 }}>
-      {(!fixed || singleRow) && <LoopBar />}
-      {fixed && <LoopTries />}
+    <Stack sx={{ gap: 1, mb: 1, [oneLineScreen]: { mb: 0 } }}>
+      {fixed && !pictureOpen && (
+        <Stack direction='row' sx={{ height: rowHeight }}>
+          <LoopTries />
+        </Stack>
+      )}
+      <LoopBar />
     </Stack>
   ) : (
     <SongProgress closedLoop={closed} onLoopGone={forget} />

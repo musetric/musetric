@@ -1,9 +1,9 @@
 import { alpha, Box, Typography } from '@mui/material';
-import { isTryWriting } from '@musetric/engine';
+import { isTryRunning } from '@musetric/engine';
 import { keepNearbyTouches } from '@musetric/interaction';
 import { type FC, useEffect, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
-import { useEngineClock } from '../../../engine/enginePosition.js';
+import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { LoopEdges } from '../loop/LoopEdges.js';
 import { useLoopOverview } from '../loop/useLoopOverview.js';
 import { getTrackKey, tracks } from '../mix/trackVolume.js';
@@ -34,12 +34,12 @@ export const ProjectTracksVisualization: FC = () => {
   const lanesRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
-  const singing = useEngineClock((clock, state) => isTryWriting(state, clock));
+  const trying = useEngineStore(isTryRunning);
   const overview = useLoopOverview(lanesRef, { side: pieceArrowWidth });
   useSeekDrag({
     elementRef: lanesRef,
     origin: 'tracksVisualization',
-    disabled: !overview || singing,
+    disabled: !overview || trying,
     model: overview,
   });
   useTracksWindow({ lanesRef, cursorRef, timeRef, overview });

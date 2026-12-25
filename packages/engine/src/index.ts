@@ -6,6 +6,7 @@ export * from './calibration/schedule.js';
 export * from './calibration/sungTake.js';
 export * from './common/webKit.js';
 export * from './engine.js';
+export * from './loopState.js';
 export * from './monitoring/headphones.js';
 export * from './monitoring/reverb.js';
 export * from './monitoring/voiceState.js';

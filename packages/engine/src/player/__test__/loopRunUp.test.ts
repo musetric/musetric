@@ -1,5 +1,6 @@
 import { expect, it, onTestFinished } from 'vitest';
-import { isPlaying, isTakeWriting, isTryWriting } from '../../state.js';
+import { isTakeWriting, isTryWriting } from '../../loopState.js';
+import { isPlaying } from '../../state.js';
 import { rate, tryPlan } from './player.fixtures.js';
 import { createSeam, flush } from './seam.fixtures.js';
 

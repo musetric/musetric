@@ -57,9 +57,9 @@ export const subscribePieceEdgeDrag = (
       }
       ({ limited } = result);
     };
-    const push = createPieceEdgePush(area, (side, share) => {
+    const push = createPieceEdgePush(area, (side, share, strength) => {
       if (!limited) {
-        model.pushView(side, share);
+        model.pushView(side, share, strength);
       }
       moveEdge();
     });

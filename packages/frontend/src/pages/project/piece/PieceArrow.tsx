@@ -10,12 +10,11 @@ export const pieceArrowDrawnHeight = 36;
 export type PieceArrowProps = {
   edge: PieceEdge;
   step: PieceStep;
-  height?: number;
   sx?: SxProps<Theme>;
 };
 
 export const PieceArrow: FC<PieceArrowProps> = (props) => {
-  const { edge, step, height = pieceArrowWidth, sx } = props;
+  const { edge, step, sx } = props;
   const { label, onStep } = step;
   const Icon =
     edge === 'from' ? ChevronLeftRoundedIcon : ChevronRightRoundedIcon;
@@ -29,7 +28,7 @@ export const PieceArrow: FC<PieceArrowProps> = (props) => {
         {
           flexShrink: 0,
           width: pieceArrowWidth,
-          height,
+          height: pieceArrowWidth,
           color: 'common.white',
           visibility: onStep ? 'visible' : 'hidden',
           pointerEvents: 'auto',

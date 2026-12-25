@@ -20,12 +20,12 @@ const zoneSx = {
 
 const knobSx = {
   full: { bottom: 8, left: 14, width: 16, height: 40, borderRadius: 2 },
-  lane: { top: 3, bottom: 3, left: 17, width: 10, borderRadius: 1 },
+  lane: { top: 2, bottom: 2, left: 13, width: 18, borderRadius: 2 },
 } as const satisfies Record<PieceSize, object>;
 
 const gripSx = {
   full: { top: 14, left: 6, height: 12 },
-  lane: { top: 6, left: 3, height: 8 },
+  lane: { top: 'calc(50% - 7px)', left: 7, height: 14 },
 } as const satisfies Record<PieceSize, object>;
 
 export type PieceColor = 'primary.main' | 'error.main';
@@ -38,13 +38,14 @@ export type PieceHandleProps = {
   movable: boolean;
   color: PieceColor;
   size: PieceSize;
+  drawnBack?: boolean;
   onPressBeside?: () => void;
   onPressInside?: (position: number) => void;
 };
 
 export const PieceHandle: FC<PieceHandleProps> = (props) => {
   const { ref, areaRef, edge, model, movable, color, size } = props;
-  const { onPressBeside, onPressInside } = props;
+  const { drawnBack = false, onPressBeside, onPressInside } = props;
   const zoneRef = useRef<HTMLDivElement>(null);
 
   const pressBeside = useEffectEvent(() => onPressBeside?.());
@@ -114,6 +115,8 @@ export const PieceHandle: FC<PieceHandleProps> = (props) => {
               ...knobSx[size],
               position: 'absolute',
               bgcolor: color,
+              transition: 'transform 200ms, opacity 200ms',
+              ...(drawnBack && { transform: 'scaleX(0.2)', opacity: 0.7 }),
               '&::after': {
                 content: '""',
                 ...gripSx[size],

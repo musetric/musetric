@@ -5,6 +5,7 @@ import {
   type EngineState,
   isLoopFixed,
   isRecording,
+  isTryRunning,
 } from '@musetric/engine';
 import { type QueryClient } from '@tanstack/react-query';
 import { endpoints } from '../../../api/index.js';
@@ -194,16 +195,16 @@ export const chooseRecording = (go: () => void, name?: string) => {
 };
 
 export const pickTry = async (number: number | undefined) => {
-  const { loopTries, loopSelectedTryId, loopTryPhase } = engine.store.get();
-  const picked = loopTries.find((item) => item.number === number);
-  if (isKeepingTry() || (number !== undefined && !picked)) {
+  const state = engine.store.get();
+  if (isTryRunning(state) || isKeepingTry()) {
     return;
   }
-  if (loopTryPhase) {
-    await engine.player.cancelTry();
+  const picked = state.loopTries.find((item) => item.number === number);
+  if (number !== undefined && !picked) {
+    return;
   }
   engine.player.selectTry(picked?.id);
-  if (picked?.id === loopSelectedTryId) {
+  if (picked?.id === state.loopSelectedTryId) {
     await engine.player.replayRange();
   }
 };

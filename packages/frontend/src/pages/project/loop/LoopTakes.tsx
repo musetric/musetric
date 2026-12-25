@@ -1,6 +1,11 @@
 import { Box, Stack, ToggleButton, Tooltip } from '@mui/material';
 import { alpha, keyframes, type Theme } from '@mui/material/styles';
-import { type EngineState, isTryWriting, type LoopTry } from '@musetric/engine';
+import {
+  type EngineState,
+  isTryRunning,
+  isTryWriting,
+  type LoopTry,
+} from '@musetric/engine';
 import {
   type FC,
   type RefObject,
@@ -136,17 +141,17 @@ export const LoopTakes: FC<LoopTakesProps> = (props) => {
   const singleRow = useSingleRow();
   const tries = useEngineStore((state) => state.loopTries);
   const selectedTryId = useEngineStore((state) => state.loopSelectedTryId);
-  const phase = useEngineStore((state) => state.loopTryPhase);
+  const trying = useEngineStore(isTryRunning);
   const writing = useEngineClock((clock, state) => isTryWriting(state, clock));
   const ref = useRef<HTMLDivElement>(null);
   usePlayedShare(ref);
-  useShownInSight(ref, `${tries.length} ${selectedTryId} ${phase}`);
+  useShownInSight(ref, `${tries.length} ${selectedTryId} ${trying}`);
 
   const nextNumber = (tries.at(-1)?.number ?? 0) + 1;
-  const originalWidth = singleRow ? { xs: 82, md: 96 } : 66;
-  const tryWidth = singleRow ? { xs: 38, md: 44 } : 34;
+  const originalWidth = singleRow ? { xs: 82, md: 96 } : 70;
+  const tryWidth = singleRow ? { xs: 42, md: 44 } : 34;
   const isShown = (id: string | undefined) =>
-    phase === undefined && id === selectedTryId ? '' : undefined;
+    !trying && id === selectedTryId ? '' : undefined;
 
   const renderTry = (item: LoopTry) => {
     const name = getTryName(item);
@@ -179,6 +184,7 @@ export const LoopTakes: FC<LoopTakesProps> = (props) => {
       direction='row'
       role='group'
       aria-label={t('pages.project.loop.takes')}
+      inert={trying}
       sx={groupSx}
     >
       <ToggleButton
@@ -198,7 +204,7 @@ export const LoopTakes: FC<LoopTakesProps> = (props) => {
         {t('pages.project.loop.original')}
       </ToggleButton>
       {tries.map(renderTry)}
-      {phase && (
+      {trying && (
         <Stack
           direction='row'
           data-shown=''

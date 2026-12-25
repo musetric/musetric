@@ -1,7 +1,6 @@
 import { Box } from '@mui/material';
 import { keyframes } from '@mui/material/styles';
 import { type FC, useEffect, useRef } from 'react';
-import { engine } from '../../../engine/engine.js';
 import { CountPlate } from '../count/CountPlate.js';
 import { followSeconds } from '../count/followSeconds.js';
 import { getLastBeatShare, type RunUp } from '../count/runUp.js';
@@ -45,17 +44,12 @@ export const LoopCountOnPicture: FC<LoopCountOnPictureProps> = (props) => {
 
   return (
     <Box
-      data-control=''
-      onPointerDown={() => {
-        void engine.player.takeBackTry();
-      }}
       sx={{
         ...plateSx,
         position: 'absolute',
         inset: 0,
         zIndex: 2,
         animation: `${appear} 200ms ease-out`,
-        touchAction: 'none',
       }}
     >
       <Box

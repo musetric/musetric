@@ -38,6 +38,7 @@ export type PieceEdgesProps = {
   size?: PieceSize;
   arrows?: PieceArrowsPlace;
   darkDrawn?: boolean;
+  drawnBack?: boolean;
   ends?: Record<PieceEdge, string>;
   onPressInside?: (position: number) => void;
 };
@@ -45,7 +46,7 @@ export type PieceEdgesProps = {
 export const PieceEdges: FC<PieceEdgesProps> = (props) => {
   const { model, steps, movable, color = 'primary.main' } = props;
   const { size = 'full', arrows, darkDrawn = false } = props;
-  const { ends, onPressInside } = props;
+  const { drawnBack, ends, onPressInside } = props;
   const areaRef = useRef<HTMLDivElement>(null);
   const beforeRef = useRef<HTMLDivElement>(null);
   const afterRef = useRef<HTMLDivElement>(null);
@@ -96,7 +97,15 @@ export const PieceEdges: FC<PieceEdgesProps> = (props) => {
     };
   }, [model]);
 
-  const handleProps = { areaRef, model, movable, color, size, onPressInside };
+  const handleProps = {
+    areaRef,
+    model,
+    movable,
+    color,
+    size,
+    drawnBack,
+    onPressInside,
+  };
 
   return (
     <Box

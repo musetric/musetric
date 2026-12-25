@@ -30,7 +30,6 @@ export const LoopKeepButton: FC<LoopKeepButtonProps> = (props) => {
   const { t } = useTranslation();
   const singleRow = useSingleRow();
   const range = useEngineStore((state) => state.range);
-  const hasTries = useEngineStore((state) => state.loopTries.length > 0);
   const number = useEngineStore((state) => getChosenTry(state)?.number);
   const recording = useEngineStore((state) => getActiveRecording(state)?.name);
 
@@ -53,34 +52,32 @@ export const LoopKeepButton: FC<LoopKeepButtonProps> = (props) => {
         width: singleRow ? { xs: 112, md: 136 } : 66,
       }}
     >
-      {hasTries && (
-        <Tooltip title={hint}>
-          <Box component='span' sx={{ display: 'flex', flexGrow: 1 }}>
-            <Button
-              fullWidth
-              variant='contained'
-              disabled={disabled}
-              onClick={() => {
-                if (number === undefined) {
-                  dropTries();
-                } else {
-                  void keepChosenTry(projectId);
-                }
-              }}
-              sx={[{ minWidth: 0 }, singleRow ? beside : instead]}
+      <Tooltip title={hint}>
+        <Box component='span' sx={{ display: 'flex', flexGrow: 1 }}>
+          <Button
+            fullWidth
+            variant='contained'
+            disabled={disabled}
+            onClick={() => {
+              if (number === undefined) {
+                dropTries();
+              } else {
+                void keepChosenTry(projectId);
+              }
+            }}
+            sx={[{ minWidth: 0 }, singleRow ? beside : instead]}
+          >
+            <Box
+              component='span'
+              sx={{ width: singleRow ? undefined : 'min-content' }}
             >
-              <Box
-                component='span'
-                sx={{ width: singleRow ? undefined : 'min-content' }}
-              >
-                {number === undefined
-                  ? t('pages.project.loop.keepOriginal')
-                  : t('pages.project.loop.keepTry', { number })}
-              </Box>
-            </Button>
-          </Box>
-        </Tooltip>
-      )}
+              {number === undefined
+                ? t('pages.project.loop.keepOriginal')
+                : t('pages.project.loop.keepTry', { number })}
+            </Box>
+          </Button>
+        </Box>
+      </Tooltip>
     </Box>
   );
 };
