@@ -8,7 +8,11 @@ import {
 import { type FC, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useSheetScreen } from './useSheetScreen.js';
 import { WindowHead, type WindowHeadProps } from './WindowHead.js';
-import { sheetBottomPadding, sheetMaxHeight } from './windowSizes.js';
+import {
+  sheetBottomPadding,
+  sheetMaxHeight,
+  sheetSides,
+} from './windowSizes.js';
 
 const sheetWidth = 640;
 
@@ -50,6 +54,7 @@ export const PickerWindow: FC<PickerWindowProps> = (props) => {
             role: 'dialog',
             'aria-label': title,
             sx: {
+              ...sheetSides,
               maxWidth: sheetWidth,
               mx: 'auto',
               maxHeight: sheetMaxHeight,

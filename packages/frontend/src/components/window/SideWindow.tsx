@@ -4,7 +4,7 @@ import { WindowHead, type WindowHeadProps } from './WindowHead.js';
 import {
   sheetBottomPadding,
   sheetMaxHeight,
-  windowHeight,
+  sheetSides,
 } from './windowSizes.js';
 
 export type SideWindowProps = WindowHeadProps & {
@@ -31,10 +31,12 @@ export const SideWindow: FC<SideWindowProps> = (props) => {
           sx: (theme) =>
             side
               ? {
-                  width: `calc(${contentWidth}px + ${theme.spacing(8)})`,
+                  width: `calc(${contentWidth}px + ${theme.spacing(8)} + ${sheetSides.right})`,
                   pt: 'env(safe-area-inset-top)',
+                  pr: sheetSides.right,
                 }
               : {
+                  ...sheetSides,
                   maxHeight: sheetHeight
                     ? `min(${sheetHeight}, ${sheetMaxHeight})`
                     : sheetMaxHeight,
@@ -51,7 +53,7 @@ export const SideWindow: FC<SideWindowProps> = (props) => {
           scrollPaddingBottom: '8px',
           px: 4,
           pt: 3,
-          pb: side ? `${windowHeight.below}px` : sheetBottomPadding,
+          pb: sheetBottomPadding,
         }}
       >
         {children}
