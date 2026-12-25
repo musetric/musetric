@@ -12,6 +12,8 @@ import {
   type CalibrationAction,
   CalibrationFrame,
 } from '../calibration/CalibrationFrame.js';
+import { useCalibrationStep } from '../calibration/useCalibrationStep.js';
+import { type CalibrationPrompt, getAskedTake } from '../store.js';
 import { SubtitleList } from '../subtitle/SubtitleList.js';
 import { CalibrationPicture } from './CalibrationPicture.js';
 import { createCalibrationWords } from './calibrationPieces.js';
@@ -34,7 +36,7 @@ const useStepActions = (
   calibration: VoiceCalibration,
   step: VoiceCalibrationStep,
   numberShown: boolean,
-  onClose: () => void,
+  finish: Required<CalibrationAction>,
 ): StepActions => {
   const { t } = useTranslation();
   const sing = () => {
@@ -69,10 +71,7 @@ const useStepActions = (
     singing,
     measuring: singing,
     done: {
-      primary: {
-        label: t('pages.project.calibration.done'),
-        onClick: onClose,
-      },
+      primary: finish,
       secondary: {
         label: t('pages.project.voiceCalibration.again'),
         onClick: calibration.again,
@@ -84,10 +83,10 @@ const useStepActions = (
   return numberShown
     ? {
         primary: {
-          label: t('pages.project.calibration.done'),
+          label: finish.label,
           onClick: () => {
             keepVoiceNumber();
-            onClose();
+            finish.onClick();
           },
         },
         secondary: {
@@ -99,24 +98,33 @@ const useStepActions = (
 };
 
 export type VoiceCalibrationContentProps = {
+  prompt: CalibrationPrompt;
   calibration: VoiceCalibration;
   subtitle: api.subtitle.Segment[];
   lead: api.leadLoudness.get.Response;
   songGainDb: number;
+  onFinish: () => void;
   onClose: () => void;
 };
 
 export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
   props,
 ) => {
-  const { calibration, subtitle, lead, songGainDb, onClose } = props;
+  const { prompt, calibration, subtitle, lead, songGainDb } = props;
+  const { onFinish, onClose } = props;
   const { t } = useTranslation();
   const state = useStore(calibration.store);
   const { step, listening, byHand } = state;
   const numberShown = byHand && (step === 'ask' || step === 'done');
   const upright = useMediaQuery((theme) => theme.breakpoints.down('sm'));
   const message = useVoiceCalibrationMessage(state);
-  const actions = useStepActions(calibration, step, numberShown, onClose);
+  const actions = useStepActions(calibration, step, numberShown, {
+    label: getAskedTake(prompt)
+      ? t('pages.project.calibration.start')
+      : t('pages.project.calibration.done'),
+    onClick: onFinish,
+  });
+  const wayStep = useCalibrationStep(prompt);
   const set = useEngineStore((engineState) => engineState.voiceLevel.set);
   const input = useEngineStore((engineState) =>
     resolveAudioInputDevice(engineState.audioDevices, {
@@ -133,6 +141,7 @@ export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
     <CalibrationFrame
       layout='song'
       title={t('pages.project.audioSettings.voiceLevel.title')}
+      step={wayStep}
       device={{
         icon: <MicIcon fontSize='small' />,
         name:

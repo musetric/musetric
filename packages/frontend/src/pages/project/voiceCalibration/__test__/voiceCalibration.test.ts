@@ -237,6 +237,20 @@ describe('the calibration by a sung piece', () => {
     expect(store.getState().range?.fromFrame).toBeCloseTo(4.7 * sampleRate);
   });
 
+  it('tells when the song is back, for the take that waits for it', async () => {
+    const { calibration, putBack, close } = await open();
+    const stopped = Promise.withResolvers<undefined>();
+    putBack.mockReturnValueOnce(stopped.promise);
+    const told = vi.fn();
+    void calibration.whenBack().then(told);
+    close();
+    await settle();
+    expect(told).not.toHaveBeenCalled();
+    stopped.resolve(undefined);
+    await settle();
+    expect(told).toHaveBeenCalledOnce();
+  });
+
   it('puts the song back once, however fast it is closed', async () => {
     const { putBack, close } = await open();
     close();

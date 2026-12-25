@@ -57,6 +57,7 @@ export type VoiceCalibrationSong = {
 export type VoiceCalibration = {
   store: StoreApi<VoiceCalibrationState>;
   open: () => () => void;
+  whenBack: () => Promise<void>;
   goTo: (seconds: number) => void;
   goBeside: (side: SongPieceSide) => void;
   hasBeside: (side: SongPieceSide) => boolean;
@@ -82,6 +83,7 @@ export const createVoiceCalibration = (
   const { sampleRate } = engine.opened;
   const store = createStore<VoiceCalibrationState>()(() => initialState);
   let songIsAside = false;
+  let back: Promise<void> = Promise.resolve();
   let sungLevel: VoiceLevelState | undefined = undefined;
 
   const dropTry = () => {
@@ -204,6 +206,8 @@ export const createVoiceCalibration = (
     store,
     open: () => {
       let closed = false;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      back = promise;
       store.setState(initialState, true);
       dropWaitingTake();
       const opened = engine.player.setAside().then((putBack) => {
@@ -251,9 +255,11 @@ export const createVoiceCalibration = (
           })
           .catch((error: unknown) => {
             console.error('The song did not come back as it was', error);
-          });
+          })
+          .finally(resolve);
       };
     },
+    whenBack: async () => back,
     goTo: (seconds) => {
       choose(pieces.startingWithLineAt(seconds), false);
     },

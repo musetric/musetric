@@ -205,7 +205,9 @@ export const createEngine = (): Engine => {
             skipCalibration: () => {
               const { calibrationSkippedPairKeys } = store.get();
               ref.calibration.skip();
+              const askForVoice = ref.voiceLevel.skip();
               return () => {
+                askForVoice();
                 store.update((state) => {
                   state.calibrationSkippedPairKeys = calibrationSkippedPairKeys;
                 });

@@ -26,12 +26,14 @@ const load = (): Entries => {
 export type VoiceLevelStore = {
   find: (input: string) => KeptVoice | undefined;
   keep: (input: string, voice: KeptVoice | undefined) => void;
+  isEmpty: () => boolean;
 };
 
 export const createVoiceLevelStore = (): VoiceLevelStore => {
   const entries = load();
   return {
     find: (input) => entries[input],
+    isEmpty: () => Object.values(entries).every((voice) => voice === undefined),
     keep: (input, voice) => {
       entries[input] = voice;
       try {

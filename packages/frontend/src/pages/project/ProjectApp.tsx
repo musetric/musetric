@@ -4,6 +4,7 @@ import { type FC, useEffect } from 'react';
 import { engine } from '../../engine/engine.js';
 import { AudioSettings } from './audioSettings/AudioSettings.js';
 import { MicrophoneAccessDialog } from './audioSettings/MicrophoneAccessDialog.js';
+import { VoiceLevelDialog } from './audioSettings/VoiceLevelDialog.js';
 import { TempoPicker } from './buttons/TempoPicker.js';
 import { TransposePicker } from './buttons/TransposePicker.js';
 import { CalibrationDialog } from './calibration/CalibrationDialog.js';
@@ -85,6 +86,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
       <RecordingDeleteDialog />
       <CalibrationDialog />
       <VoiceCalibrationDialog project={project} />
+      <VoiceLevelDialog projectId={project.id} />
       <MicrophoneAccessDialog />
     </ProjectLayout>
   );
