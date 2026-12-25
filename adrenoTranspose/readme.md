@@ -39,6 +39,41 @@ The address takes `?five=1` (step 5 in any case), `runs=<n>`, `only=<steps>` and
 
 The tolerances stand at the top of `own.js`. For a wrong step of H and I the report counts the wrong values by quarters of a group: who read, and who had stored the value.
 
+## The last run: J, K and L
+
+`own.html?only=J,K,L` runs only these, about two minutes. The fault is an old one of the Adreno 660, [the first entry of #975](https://github.com/musetric/musetric/issues/975#issuecomment-5851601325): with groups of 256, a shared array of 256, 384 or 512 floats is right, and 272, 288, 304, 320, 496 and 528 are wrong. H showed two things more. The `if` around the store is needed for it, and two places of the tile of 16 x 17 are hit: **(a)** the second half of a group reads zeros in place of what the first half stored (the tile's rows 0 to 7, columns 8 to 15), and **(b)** in some groups the values from the 256th on are zero for every reader (the tile's row 15 from column 1).
+
+**A guess for the sizes and for both places.** The browser zeroes shared memory before the shader begins. Where the driver does not do it, [Tint uses a loop](https://github.com/google/dawn/blob/d61d773cac79bc61431ad0c5d11b1956e1e6dc89/src/tint/lang/core/ir/transform/zero_init_workgroup_memory.cc), in steps of the group's size, and one `workgroupBarrier()` after it. With 272 values only the invocations 0 to 15 go through that loop twice. If the GPU runs waves of 128, the first wave leaves the loop in two parts. If each part counts as an arrival at the barrier, the second wave is one barrier ahead from then on: it stores before the second round of zeroes is over (b), and it reads before the first wave has stored (a). With 384 values each wave leaves the loop as a whole. So the rule would be a multiple of 128 values and not of 512 bytes; the two differ for f16 and for pairs. Why it takes the `if`, the guess does not say.
+
+Written before the run:
+
+| J, in f16 where nothing else is said                                    | If the guess is right                                            | By the bytes            |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------- |
+| as onnxruntime writes it; one row with a step of 17; in u32; 256 groups | wrong, (a) and (b)                                               | wrong                   |
+| one row with 16 values never used; a barrier before the store           | wrong, (a) alone                                                 | wrong                   |
+| one row with 240 values never used                                      | wrong, and mirrored: the first half reads zeros                  | wrong                   |
+| rows 16 to 31 of 17 x 32                                                | wrong, (a), and (b) in the stored rows 14, from column 2, and 15 | wrong                   |
+| 16 x 32 with an uneven loop of its own                                  | wrong, (a) alone                                                 | right                   |
+| the form of 1.31.1                                                      | wrong, (a), and (b) in row 31 from column 1                      | wrong                   |
+| a padding of 8, the mend that #975 names                                | right                                                            | wrong, but right in u32 |
+| the form of 1.31.1 with a padding of 4                                  | right                                                            | wrong                   |
+| the form of 1.31.1 with a padding of 8; 16 x 16; 16 x 32                | right                                                            | right                   |
+| two arrays of 136 values, zeroed without a loop                         | right                                                            | wrong                   |
+| arrays of 136 and 272 values, otherwise the same shader                 | wrong, (a) alone                                                 | wrong                   |
+| no `if`; both barriers twice                                            | right                                                            | not said                |
+| one group                                                               | not foreseen                                                     | wrong                   |
+
+| K, one row, the store under an `if` | If the guess is right | By the bytes |
+| ----------------------------------- | --------------------- | ------------ |
+| 272 and 320 words                   | wrong                 | wrong        |
+| 272 words without the `if`          | right                 | not said     |
+| 384 words                           | right                 | right        |
+| 320 pairs of words                  | wrong                 | right        |
+
+**L** answers [#1146](https://github.com/musetric/musetric/issues/1146): the tiled FFT of `packages/fft`, 1024 to 65536 samples, against the same transform on the CPU as in A. Its groups are 4 x 64, and its arrays hold 160 values up to 2048 samples, 288 up to 8192, 544 up to 32768 and 1056 at 65536. If its groups are hit like those of 16 x 16, the guess expects the first two sizes right and the others wrong; by the bytes all are wrong.
+
+After a wrong step the report adds which rows and columns of the tile were read wrong, by each half of the group. One step of J also writes down the size of the waves. The report begins with the driver's version, and with whether it has the extension that lets the driver zero shared memory by itself; if it has, the loop above is not there and the guess falls. Both come from `adb shell cmd gpu vkjson`, of which nothing else is kept.
+
 ## How to read it
 
 | Seen                                             | Then                                                                                            |

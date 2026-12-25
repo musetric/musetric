@@ -104,6 +104,31 @@ const readHeat = async () => {
   }
 };
 
+const zeroing = 'VK_KHR_zero_initialize_workgroup_memory';
+const readDriver = async () => {
+  if (process.env.NO_ADB) return ['not known, adb is not asked'];
+  try {
+    const text = await adb('cmd', 'gpu', 'vkjson');
+    const { devices } = JSON.parse(text.slice(text.indexOf('{')));
+    return devices.flatMap((device) => {
+      const { deviceName, apiVersion, driverVersion } = device.properties;
+      const has = device.extensions.some(
+        ({ extensionName }) => extensionName === zeroing,
+      );
+      const info = JSON.stringify(device).match(/"driverInfo":"([^"]*)"/)?.[1];
+      const hex = (value) => `0x${Number(value).toString(16)}`;
+      return [
+        `${deviceName}, Vulkan ${hex(apiVersion)}, driver ${hex(driverVersion)}, ${info ?? 'no driverInfo'}`,
+        `${zeroing}: ${has ? 'yes' : 'no'}`,
+      ];
+    });
+  } catch (error) {
+    return [
+      `not known, ${error.code === 'ENOENT' ? 'adb is not found' : 'no answer that can be read'}`,
+    ];
+  }
+};
+
 fs.mkdirSync(path.join(here, 'reports'), { recursive: true });
 let report;
 const serve = async (request, response) => {
@@ -137,6 +162,8 @@ const serve = async (request, response) => {
   }
   if (pathname === '/heat')
     return answer(200, 'application/json', JSON.stringify(await readHeat()));
+  if (pathname === '/driver')
+    return answer(200, 'application/json', JSON.stringify(await readDriver()));
   if (pathname === '/facts')
     return answer(
       200,

@@ -1,5 +1,6 @@
 import {
   createFftPackedStockhamR2c,
+  createFftPackedTiledR2c,
   createIfftPackedStockhamC2r,
 } from '@musetric/fft/gpu';
 import { trackPitch } from '@musetric/spectrogram/gpu';
@@ -13,9 +14,10 @@ import {
   createTranspose,
   exchangeLength,
   exchanges,
+  lastExchanges,
+  lastTransposes,
   places,
   transposes,
-  transposeShape,
 } from './exchange.js';
 import {
   createCorrelations,
@@ -215,7 +217,7 @@ const fourierSteps = async (device, plan) => {
     const target = inPlace
       ? source
       : createBuffer(device, expected[0].byteLength);
-    threads = [];
+    threads = plan.tiled ? ['4 x 64'] : [];
     const fourier = cell.get({
       ...(kind.back
         ? { spectrum: source, wave: target }
@@ -245,8 +247,10 @@ const fourierSteps = async (device, plan) => {
     source.destroy();
     target.destroy();
   };
-  await run(`${letter} forward`, `${words}, there`, {
-    createCell: createFftPackedStockhamR2c,
+  await run(`${letter} ${plan.tiled ? size : 'forward'}`, `${words}, there`, {
+    createCell: plan.tiled
+      ? createFftPackedTiledR2c
+      : createFftPackedStockhamR2c,
     given: inputs.map(({ waves }) => padded(waves, size)),
     expected: inputs.map(({ spectra }) => spectra),
     rule: { stride: size + 2 },
@@ -404,26 +408,38 @@ const pitchLine = async (device, name) => {
   );
 };
 
-const quarters = (wrongAt, count, size) => {
-  const table = new Array(16).fill(0);
-  for (const index of wrongAt) {
-    const reader = Math.floor(((index % size) * 4) / size);
-    const writer = Math.floor(((places(index, count) % size) * 4) / size);
-    table[reader * 4 + writer] += 1;
-  }
-  return [0, 4, 8, 12]
+const quarters = (table) =>
+  [0, 4, 8, 12]
     .map((start) => table.slice(start, start + 4).join(' '))
     .join(' | ');
+const describeWaves = (waves, plan) => {
+  const { rows, columns } = plan;
+  const seen = new Map();
+  for (let group = 0; group < (rows * columns) / 256; group += 1) {
+    const left = (group % (rows / 16)) * 16;
+    const top = Math.floor(group / (rows / 16)) * 16;
+    const seats = Array.from(
+      { length: 256 },
+      (_, i) => waves[(top + Math.floor(i / 16)) * rows + left + (i % 16)],
+    );
+    const size = Math.floor(seats[0] / 1000);
+    const inOrder = seats.every((seat, i) => seat === size * 1000 + (i % size));
+    const told = `waves of ${size}, ${inOrder ? 'the invocations in their order' : `other seats, the first: ${seats.slice(0, 20).join(' ')}`}`;
+    seen.set(told, (seen.get(told) ?? 0) + 1);
+  }
+  for (const [told, groups] of [...seen].slice(0, 5))
+    say(`   ${groups} groups: ${told}`);
 };
 const runSmall = async (device, plan) => {
-  const { name, words, code, groups, given, expected, count, size, order } =
-    plan;
-  const { pieces = 1 } = plan;
+  const { name, words, code, groups, given, expected, size } = plan;
+  const { reader, writer, tilePlace, side, pieces = 1 } = plan;
+  const types = ['read-only-storage', 'storage'];
+  if (plan.waves) types.push('storage');
   const pipeline = await device.createComputePipelineAsync({
     layout: device.createPipelineLayout({
       bindGroupLayouts: [
         device.createBindGroupLayout({
-          entries: ['read-only-storage', 'storage'].map((type, binding) => ({
+          entries: types.map((type, binding) => ({
             binding,
             visibility: GPUShaderStage.COMPUTE,
             buffer: { type },
@@ -433,19 +449,28 @@ const runSmall = async (device, plan) => {
     }),
     compute: { module: device.createShaderModule({ label: name, code }) },
   });
-  const buffers = [given[0], given[0]].map((data) =>
-    createBuffer(device, data.byteLength),
+  const buffers = types.map((_, binding) =>
+    createBuffer(
+      device,
+      binding === 2 ? given[0].length * 4 : given[0].byteLength,
+    ),
   );
-  const bytesEach = given[0].byteLength / pieces;
   const bound = Array.from({ length: pieces }, (_, piece) =>
     device.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
       entries: buffers.map((buffer, binding) => ({
         binding,
-        resource: { buffer, offset: piece * bytesEach, size: bytesEach },
+        resource: {
+          buffer,
+          offset: (piece * buffer.size) / pieces,
+          size: buffer.size / pieces,
+        },
       })),
     }),
   );
+  const maps = tilePlace
+    ? [0, 1].map(() => new Array(side * side).fill(0))
+    : [];
   await step(name, words, async (number, planted) => {
     const turn = number % 2;
     device.queue.writeBuffer(buffers[0], 0, given[turn]);
@@ -461,21 +486,36 @@ const runSmall = async (device, plan) => {
     device.queue.submit([encoder.finish()]);
     const bytes = await readBack(device, buffers[1]);
     const got = new given[0].constructor(bytes);
-    if (planted) got[12345] = 0;
+    if (planted) got[Math.min(12345, got.length - 1)] = 0;
     const found = { wrong: 0, zero: 0, total: got.length };
-    const wrongAt = [];
+    const table = new Array(16).fill(0);
     for (let index = 0; index < got.length; index += 1) {
       if (got[index] === expected[turn][index]) continue;
       found.wrong += 1;
       if (got[index] === 0) found.zero += 1;
-      wrongAt.push(order(index));
+      const by = Math.floor((reader(index) * 4) / size);
+      table[by * 4 + Math.floor((writer(index) * 4) / size)] += 1;
+      if (tilePlace) maps[by < 2 ? 0 : 1][tilePlace(index)] += 1;
     }
-    found.notes = `${found.zero} zero; by quarters of the readers, each by quarters of the writers: ${quarters(wrongAt, count, size)}`;
+    found.notes = `${found.zero} zero; by quarters of the readers, each by quarters of the writers: ${quarters(table)}`;
     return found;
+  });
+  if (results.has(name) && plan.waves)
+    describeWaves(new Uint32Array(await readBack(device, buffers[2])), plan);
+  maps.forEach((map, half) => {
+    if (!map.some((count) => count > 0)) return;
+    const sums = (placeOf) =>
+      Array.from({ length: side }, (_, at) =>
+        map.reduce((sum, count, i) => sum + (placeOf(i) === at ? count : 0), 0),
+      ).join(' ');
+    say(
+      `   read wrong by the ${half === 0 ? 'first' : 'second'} half in all runs, by the tile's rows: ${sums((i) => Math.floor(i / side))}; by its columns: ${sums((i) => i % side)}`,
+    );
   });
   for (const buffer of buffers) buffer.destroy();
 };
 const trySmall = async (device, plan) => {
+  if (only && !only.includes(plan.name[0])) return;
   try {
     await runSmall(device, plan);
   } catch (error) {
@@ -483,44 +523,68 @@ const trySmall = async (device, plan) => {
     fault(`${plan.name} did not run: ${error}`);
   }
 };
-const transposeSteps = async (device) => {
-  if (!device.features.has('shader-f16')) return say('no shader-f16 here');
-  const { rows, columns } = transposeShape;
-  const bitsOf = (index, turn) => 0x0400 + ((index + turn * 997) % 30000);
+const createTables = (rows, columns, word) => {
+  const Words = word === 'f16' ? Uint16Array : Uint32Array;
   const given = [0, 1].map((turn) =>
-    Uint16Array.from({ length: rows * columns }, (_, index) =>
-      bitsOf(index, turn),
+    Words.from(
+      { length: rows * columns },
+      (_, index) => 0x0400 + ((index + turn * 997) % 30000),
     ),
   );
   const expected = given.map((data) =>
-    Uint16Array.from(
+    Words.from(
       { length: data.length },
       (_, index) => data[(index % rows) * columns + Math.floor(index / rows)],
     ),
   );
-  for (const name of Object.keys(transposes))
-    await trySmall(device, {
-      name: `H ${name}`,
-      words: `the Transpose of ${rows} x ${columns}`,
-      code: createTranspose(name),
-      groups: [rows / 16, columns / 16],
-      given,
-      expected,
-      count: 256,
-      size: 256,
-      order: (index) =>
-        (Math.floor(index / rows) % 16) * 16 + ((index % rows) % 16),
-    });
+  return { given, expected };
 };
-const exchangeSteps = async (device) => {
+const transposeSteps = async (device, letter, changes) => {
+  if (only && !only.includes(letter)) return;
+  if (!device.features.has('shader-f16')) {
+    say('no shader-f16 here');
+    return;
+  }
+  let key;
+  let tables;
+  for (const [name, change] of Object.entries(changes)) {
+    const plan = createTranspose(change);
+    const { rows, columns, word, side, lines } = plan;
+    if (plan.waves && !device.features.has('subgroups')) {
+      say(`no subgroups here, so ${name} does not run`);
+      continue;
+    }
+    if (key !== `${rows} ${columns} ${word}`) {
+      key = `${rows} ${columns} ${word}`;
+      tables = createTables(rows, columns, word);
+    }
+    await trySmall(device, {
+      ...plan,
+      ...tables,
+      name: `${letter} ${name}`,
+      words: `the Transpose of ${rows} x ${columns}`,
+      groups: [rows / side, columns / side],
+      size: side * lines,
+      reader: (index) =>
+        (Math.floor(index / rows) % lines) * side + ((index % rows) % side),
+      writer: (index) =>
+        ((index % rows) % lines) * side + (Math.floor(index / rows) % side),
+      tilePlace: (index) =>
+        ((index % rows) % side) * side + (Math.floor(index / rows) % side),
+    });
+  }
+};
+const exchangeSteps = async (device, letter, changes) => {
+  if (only && !only.includes(letter)) return;
   const given = [0, 1].map((turn) =>
     Uint32Array.from(
       { length: exchangeLength },
       (_, index) => 1 + index + turn * 2 ** 24,
     ),
   );
-  for (const name of Object.keys(exchanges)) {
-    const { code, count, size, stages, groups, pieces } = createExchange(name);
+  for (const [name, change] of Object.entries(changes)) {
+    const plan = createExchange(change);
+    const { count, size, stages } = plan;
     const expected = given.map((data) =>
       Uint32Array.from({ length: data.length }, (_, index) => {
         let place = index % count;
@@ -530,16 +594,14 @@ const exchangeSteps = async (device) => {
       }),
     );
     await trySmall(device, {
-      name: `I ${name}`,
-      words: 'each reads what another one stored',
-      code,
-      groups: [groups],
-      pieces,
+      ...plan,
       given,
       expected,
-      count,
-      size,
-      order: (index) => index % count,
+      name: `${letter} ${name}`,
+      words: 'each reads what another one stored',
+      groups: [plan.groups],
+      reader: (index) => (index % count) % size,
+      writer: (index) => places(index % count, count) % size,
     });
   }
 };
@@ -573,6 +635,13 @@ const own = [
     windows: 512,
   },
 ];
+const tiled = [1024, 2048, 4096, 8192, 16384, 32768, 65536].map((size) => ({
+  letter: 'L',
+  words: 'the tiled FFT of the settings',
+  size,
+  windows: 2 ** 22 / size,
+  tiled: true,
+}));
 const isWrong = (letter) =>
   [...results].some(
     ([name, { wrongRuns }]) => name.startsWith(`${letter} `) && wrongRuns > 0,
@@ -597,27 +666,27 @@ const verdict = (stopped) => {
   say('==== VERDICT ====');
   if (stopped) say(`stopped early: ${stopped}`);
   for (const [name, result] of results)
-    say(`${name.padEnd(34)} ${tell(result)}`);
+    say(`${name.padEnd(40)} ${tell(result)}`);
   say(
     `faults told by WebGPU or the page: ${faults.length}${faults.length > 0 ? `; the first: ${faults[0]}` : ''}`,
   );
   const wrong = [...results].filter(([, { wrongRuns }]) => wrongRuns > 0);
-  const ours = wrong.filter(([name]) => /^[ACDEF] /.test(name));
+  const ours = wrong.filter(([name]) => /^[ACDEFL] /.test(name));
   say(
     ours.length > 0
       ? `OF OUR OWN SHADERS THESE ARE WRONG: ${ours.map(([name]) => name).join(', ')}`
       : 'Our own shaders were right in every run that was finished.',
   );
   if (isWrong('B')) say('THE CONTROL WITH 64 IS WRONG: read nothing below.');
-  for (const letter of ['H', 'I']) {
+  for (const letter of ['H', 'I', 'J', 'K', 'L']) {
     const all = [...results].filter(([name]) => name.startsWith(`${letter} `));
     const names = (bad) =>
       all
         .filter(([, { wrongRuns }]) => wrongRuns > 0 === bad)
         .map(([name]) => name.slice(2))
-        .join(', ') || 'none';
+        .join('; ') || 'none';
     if (all.length > 0)
-      say(`${letter}, wrong: ${names(true)}; right: ${names(false)}`);
+      say(`${letter}, WRONG: ${names(true)}. RIGHT: ${names(false)}.`);
   }
   if (planting)
     say('WRONG VALUES WERE PLANTED BY HAND in this report (plant=1).');
@@ -633,6 +702,10 @@ const main = async () => {
     const { vendor, architecture } = device.adapterInfo;
     say(`browser: ${navigator.userAgent}`);
     say(`adapter: ${vendor} ${architecture}`);
+    const { subgroupMinSize, subgroupMaxSize } = device.adapterInfo;
+    say(`waves: ${subgroupMinSize} to ${subgroupMaxSize}`);
+    for (const line of await fetch('/driver').then((answer) => answer.json()))
+      say(`driver: ${line}`);
     for (const name of [
       'maxComputeWorkgroupStorageSize',
       'maxComputeInvocationsPerWorkgroup',
@@ -643,8 +716,11 @@ const main = async () => {
     await pitchPass(device, 'D spectrum');
     await pitchLine(device, 'E line');
     await fourierSteps(device, own[3]);
-    await transposeSteps(device);
-    await exchangeSteps(device);
+    await transposeSteps(device, 'H', transposes);
+    await exchangeSteps(device, 'I', exchanges);
+    await transposeSteps(device, 'J', lastTransposes);
+    await exchangeSteps(device, 'K', lastExchanges);
+    for (const plan of tiled) await fourierSteps(device, plan);
     await smallerSteps(device);
   } catch (error) {
     stopped = error instanceof Stop ? error.message : `${error}`;
