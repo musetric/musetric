@@ -19,7 +19,7 @@ export const useTimingStatus = (): TimingStatus => {
   const seconds = (frameCount / engine.opened.sampleRate).toFixed(2);
   const texts: Record<RecordingLatencySource, string> = {
     calibrated: t('pages.project.audioSettings.timing.calibrated', { seconds }),
-    estimated: t('pages.project.audioSettings.timing.needed'),
+    estimated: t('pages.project.audioSettings.needed'),
     manual: t('pages.project.audioSettings.timing.manual', { seconds }),
   };
   return { source, seconds, text: texts[source] };

@@ -9,7 +9,7 @@ const quote = (texts: string[]) =>
   texts.map((text) => `"${text}"`).join(' ') || 'no text';
 
 const formatRow = (row: VoiceRun['before']) =>
-  `${quote(row.texts)}; the button "${row.button}" ${row.enabled ? 'enabled' : 'disabled'}`;
+  `${quote(row.texts)}; ${row.enabled ? 'enabled' : 'disabled'}`;
 
 type VoiceStep = VoiceRun['steps'][number];
 
@@ -21,7 +21,7 @@ const formatAt = (step: VoiceStep | undefined) =>
 
 const formatDialog = (run: VoiceRun) => {
   if (!run.before.enabled) {
-    return ['| Start | not tapped: the button is disabled |'];
+    return ['| Start | not tapped: the row is disabled |'];
   }
   const answer = findStep(run, 'answer');
   const asked = run.keep ? ', asked to keep' : '';
