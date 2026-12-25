@@ -17,12 +17,11 @@ import { epochNow, wait, waitUntil } from './samples.js';
 
 const settingsText = 'Audio settings';
 const titleText = 'Microphone volume';
-const rowButtonTexts = ['Calibrate', 'Calibrate again'];
 const keepText = 'Keep';
 const cancelText = 'Cancel';
 const doneText = 'Done';
 const measuringText = 'Measuring your voice…';
-const leaveText = 'Not now';
+const crossText = 'the cross';
 const pollMs = 50;
 const transitionMs = 500;
 const settleMs = 300;
@@ -79,7 +78,7 @@ const pieceStep: VoiceStepWindow = {
   quietText: 'Get ready',
   singingPattern: /^(Sing now|Keep singing, \d+ s more)$/m,
   answerMs: pieceAnswerMs,
-  closeTexts: () => [doneText, leaveText],
+  closeTexts: () => [doneText],
 };
 
 const paperSelector = '.MuiDialog-paper, .MuiDrawer-paper';
@@ -120,26 +119,26 @@ const classify = (
   return step.singingPattern.test(texts.join('\n')) ? 'singing' : 'answer';
 };
 
-const findRowButton = (settings: Element) => {
-  const button = [...settings.querySelectorAll('button')].find((candidate) =>
-    rowButtonTexts.includes(readText(candidate)),
+const findRow = (settings: Element) => {
+  const row = [...settings.querySelectorAll('button')].find((candidate) =>
+    findByText(candidate, '.MuiTypography-root', titleText),
   );
-  if (!button) {
+  if (!row) {
     throw new Error(
       'The audio settings show no voice level: they show it once the microphone is allowed',
     );
   }
-  return button;
+  return row;
 };
 
 const readRow = (settings: Element): VoiceRun['before'] => {
-  const button = findRowButton(settings);
+  const row = findRow(settings);
   const texts = [
-    ...(button.parentElement?.querySelectorAll('.MuiTypography-root') ?? []),
+    ...(row.parentElement?.querySelectorAll('.MuiTypography-root') ?? []),
   ]
     .map(readText)
     .filter((text) => text !== titleText);
-  return { texts, button: readText(button), enabled: !button.disabled };
+  return { texts, enabled: !row.disabled };
 };
 
 const openSettings = async (input: InputBridge['send']) => {
@@ -216,20 +215,19 @@ const closeStep = async (steps: VoiceSteps, shown: ShownStep) => {
   const chosen = step
     .closeTexts(run.keep)
     .find((text) => findByText(dialog, step.buttonSelector, text));
-  if (chosen === undefined) {
-    throw new Error(
-      `The dialog offers nothing to close it: ${run.offered.join(', ')}`,
-    );
-  }
-  run.closedWith = chosen;
-  await input(tapAt(findStepButton(shown, chosen)));
+  const button =
+    chosen === undefined
+      ? findCloseButton(dialog)
+      : findStepButton(shown, chosen);
+  run.closedWith = chosen ?? crossText;
+  await input(tapAt(button));
   if (!(await waitUntil(() => !dialog.isConnected, closeMs))) {
-    throw new Error(`A tap on ${chosen} left the dialog open`);
+    throw new Error(`A tap on ${run.closedWith} left the dialog open`);
   }
 };
 
 const singInDialog = async (steps: VoiceSteps, settings: Element) => {
-  await steps.input(tapAt(findRowButton(settings)));
+  await steps.input(tapAt(findRow(settings)));
   const dialog = await waitForElement(
     () => findDialog(roomStep) ?? findDialog(pieceStep),
     `dialog ${titleText}`,

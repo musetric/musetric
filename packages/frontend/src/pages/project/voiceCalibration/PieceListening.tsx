@@ -6,7 +6,7 @@ import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { type VoiceListening } from './voiceCalibration.js';
+import { type VoiceListening } from './mixPiece.js';
 
 export type PieceListeningProps = {
   listening: VoiceListening;

@@ -92,9 +92,9 @@ home button and the project, reads the player and the notice of the project
 opened again, and taps Play.
 
 `measure:voice` opens the audio settings through the project's menu and reads
-the row of the voice level, all with taps as the user gives them. Where its
-button is disabled, as through a phone's speaker, the command reports the row's
-text and closes the settings. Otherwise it taps the button and Start, and reads
+the row of the voice level, all with taps as the user gives them. Where the
+row is disabled, as through a phone's speaker, the command reports the row's
+text and closes the settings. Otherwise it taps the row and Start, and reads
 each text the dialog shows from the click on Start: the room heard first, the
 seconds of singing and the answer. Whoever is at the device may sing then;
 without singing the answer is that the voice stood over the room too briefly,
@@ -102,7 +102,7 @@ which is a result too. With `--keep` it taps Keep where the dialog offers it,
 else Cancel, then reads the row again and closes the settings. The song plays
 from the cursor at -120 dB, as in every silent command
 ([#1886](https://github.com/musetric/musetric/issues/1886)). In a song with
-words and a singer, through headphones, the button opens the window of a sung
+words and a singer, through headphones, the row opens the window of a sung
 piece instead: the command taps Sing and reads the count, the singing and the
 answer. That window keeps what it finds by itself, with `--keep` or without
 ([#2046](https://github.com/musetric/musetric/issues/2046)).

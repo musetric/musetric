@@ -34,7 +34,11 @@ export const correctTake = async (
     await putTakeBack();
     return true;
   }
-  const putMicrophoneBack = engine.voiceLevel.bringToSinger(-addedDb);
+  const { asideDb } = state.voiceLevel;
+  const putMicrophoneBack = engine.voiceLevel.keepHeard({
+    heardDb: asideDb - addedDb,
+    asideDb,
+  });
   const { visitedProjectId, setCorrectedTake } = useProjectStore.getState();
   if (visitedProjectId === projectId) {
     const putBack = async () => {

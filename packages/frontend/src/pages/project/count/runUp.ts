@@ -4,8 +4,8 @@ const fallbackBeatSeconds = 0.6;
 const nearBeatCount = 9;
 const minLastBeatShare = 0.3;
 
-const getBeatSeconds = (beats: readonly number[], singAt: number): number => {
-  const earlier = beats.filter((beat) => beat < singAt);
+const getBeatSeconds = (beats: readonly number[], endsAt: number): number => {
+  const earlier = beats.filter((beat) => beat < endsAt);
   const near =
     earlier.length > 1
       ? earlier.slice(-nearBeatCount)
@@ -29,29 +29,26 @@ const getBeatsBeforeSong = (
 
 export type RunUp = {
   beats: readonly number[];
-  singAt: number;
+  endsAt: number;
 };
 
-export type RunUpPlace = {
-  beats: readonly number[];
-  singAt: number;
-  startBefore: number;
+export type RunUpPlace = RunUp & {
   tempoRatio: number;
 };
 
 export const getRunUp = (place: RunUpPlace): RunUp => {
-  const { beats, singAt, startBefore, tempoRatio } = place;
-  const beatSeconds = getBeatSeconds(beats, singAt);
-  const latestStart = Math.min(startBefore, singAt - minSeconds * tempoRatio);
-  const latestBeat = singAt - beatSeconds * minLastBeatShare;
+  const { beats, endsAt, tempoRatio } = place;
+  const beatSeconds = getBeatSeconds(beats, endsAt);
+  const latestStart = endsAt - minSeconds * tempoRatio;
+  const latestBeat = endsAt - beatSeconds * minLastBeatShare;
   const earlier = [
-    ...getBeatsBeforeSong(beats.at(0) ?? singAt, beatSeconds, latestStart),
+    ...getBeatsBeforeSong(beats.at(0) ?? endsAt, beatSeconds, latestStart),
     ...beats,
   ].filter((beat) => beat <= latestBeat);
   const start = earlier.findLastIndex(
     (beat) => beat <= latestStart + toleranceSeconds,
   );
-  return { beats: earlier.slice(start), singAt };
+  return { beats: earlier.slice(start), endsAt };
 };
 
 export const getRunUpFigure = (runUp: RunUp, time: number): number => {
@@ -60,7 +57,11 @@ export const getRunUpFigure = (runUp: RunUp, time: number): number => {
   return Math.min(beats.length, beats.length - passed + 1);
 };
 
-export const getRunUpShare = (runUp: RunUp, time: number): number => {
-  const { beats, singAt } = runUp;
-  return Math.min(1, Math.max(0, (time - beats[0]) / (singAt - beats[0])));
-};
+const getShare = (from: number, to: number, time: number): number =>
+  Math.min(1, Math.max(0, (time - from) / (to - from)));
+
+export const getRunUpShare = (runUp: RunUp, time: number): number =>
+  getShare(runUp.beats[0], runUp.endsAt, time);
+
+export const getLastBeatShare = (runUp: RunUp, time: number): number =>
+  getShare(runUp.beats[runUp.beats.length - 1], runUp.endsAt, time);

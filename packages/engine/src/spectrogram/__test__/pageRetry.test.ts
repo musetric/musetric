@@ -47,6 +47,7 @@ it('keeps request identities distinct after a recording source is replaced', () 
   const source = createRecordingSource();
   const take = {
     key: 'same',
+    takeId: 'same',
     songStartFrame: 0,
     tempo: 1,
     transpose: 0,

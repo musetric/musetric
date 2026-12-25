@@ -4,39 +4,38 @@ import { getRunUp, type RunUp } from '../count/runUp.js';
 import { getSubtitleLoopEdges } from '../subtitle/subtitleLoopBands.js';
 import { getWord } from './loopRange.js';
 
-const maxFirstWordSeconds = 1;
-
-type LoopTrySong = Pick<
-  EngineState,
-  'range' | 'metronomeBeats' | 'tempoRatio'
-> & {
+type SungLoop = Pick<EngineState, 'range'> & {
   subtitle: readonly api.subtitle.Segment[];
   sampleRate: number;
 };
 
-const getWordEdges = (song: LoopTrySong) => {
+const getWordEdges = (song: SungLoop) => {
   const { subtitle, range, sampleRate } = song;
   return range && getSubtitleLoopEdges(subtitle, range, sampleRate);
 };
 
-export const getLoopRunUp = (song: LoopTrySong): RunUp | undefined => {
-  const { subtitle, range, sampleRate, metronomeBeats, tempoRatio } = song;
-  if (!range) {
-    return undefined;
-  }
-  const from = range.fromFrame / sampleRate;
-  const edges = getWordEdges(song);
-  const first = edges ? getWord(subtitle, edges.first).start : from;
-  const near = first >= from && first - from <= maxFirstWordSeconds;
-  return getRunUp({
-    beats: metronomeBeats,
-    singAt: near ? first : from,
-    startBefore: from,
-    tempoRatio,
-  });
+type CountedLoop = Pick<
+  EngineState,
+  'range' | 'metronomeBeats' | 'tempoRatio'
+> & {
+  sampleRate: number;
 };
 
-export const getLoopTryPlan = (song: LoopTrySong): LoopTryPlan | undefined => {
+export const getLoopRunUp = (song: CountedLoop): RunUp | undefined => {
+  const { range, sampleRate, metronomeBeats, tempoRatio } = song;
+  return (
+    range &&
+    getRunUp({
+      beats: metronomeBeats,
+      endsAt: range.fromFrame / sampleRate,
+      tempoRatio,
+    })
+  );
+};
+
+export const getLoopTryPlan = (
+  song: CountedLoop & SungLoop,
+): LoopTryPlan | undefined => {
   const { subtitle, range, sampleRate } = song;
   const runUp = getLoopRunUp(song);
   if (!range || !runUp) {
@@ -46,12 +45,11 @@ export const getLoopTryPlan = (song: LoopTrySong): LoopTryPlan | undefined => {
   const sung = edges && getWord(subtitle, edges.last).end * sampleRate;
   return {
     startFrame: Math.round(runUp.beats[0] * sampleRate),
-    singFrame: Math.round(runUp.singAt * sampleRate),
     sungFrame: Math.min(range.toFrame, Math.round(sung ?? range.toFrame)),
   };
 };
 
-export const getLoopWords = (song: LoopTrySong): string => {
+export const getLoopWords = (song: SungLoop): string => {
   const edges = getWordEdges(song);
   if (!edges) {
     return '';

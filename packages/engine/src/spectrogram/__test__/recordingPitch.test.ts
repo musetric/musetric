@@ -16,6 +16,7 @@ const createTake = (
   patch: Partial<SpectrogramTake> = {},
 ): SpectrogramTake => ({
   key,
+  takeId: key,
   songStartFrame: start * sampleRate,
   tempo: 1,
   transpose: 0,

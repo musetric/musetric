@@ -224,7 +224,7 @@ mod tests {
 
     fn render(scene: &Scene, rate: u32) -> Vec<f32> {
         let mut renderer = Renderer::new(rate);
-        renderer.set_volumes(&VOLUMES);
+        renderer.set_volumes(VOLUMES);
         renderer.set_tempo(scene.target.tempo);
         renderer.set_voice(scene.target.voice_octave, scene.target.voice_shifted);
         renderer.set_transpose(scene.target.transpose);

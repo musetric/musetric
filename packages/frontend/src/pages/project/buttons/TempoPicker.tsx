@@ -1,51 +1,39 @@
-import { Box, Drawer, Popover, useMediaQuery } from '@mui/material';
 import { type FC } from 'react';
+import { useTranslation } from 'react-i18next';
+import { PickerWindow } from '../../../components/window/PickerWindow.js';
+import { engine } from '../../../engine/engine.js';
+import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { pickerPlacements } from '../pickerPlacement.js';
 import { useProjectStore } from '../store.js';
+import { ScaleReset } from './ScaleReset.js';
 import { TempoPickerContent } from './TempoPickerContent.js';
 
 export const TempoPicker: FC = () => {
-  const isDesktop = useMediaQuery((theme) => theme.breakpoints.up('sm'));
+  const { t } = useTranslation();
   const tempoAnchorEl = useProjectStore((state) => state.tempoAnchorEl);
   const setTempoAnchorEl = useProjectStore((state) => state.setTempoAnchorEl);
   const pickerSide = useProjectStore((state) => state.pickerSide);
-
-  if (isDesktop) {
-    return (
-      <Popover
-        open={!!tempoAnchorEl}
-        anchorEl={tempoAnchorEl}
-        onClose={() => {
-          setTempoAnchorEl(undefined);
-        }}
-        {...pickerPlacements[pickerSide]}
-      >
-        <Box sx={{ width: 380, p: 4 }}>
-          <TempoPickerContent />
-        </Box>
-      </Popover>
-    );
-  }
+  const original = useEngineStore((state) => state.tempoRatio === 1);
 
   return (
-    <Drawer
-      anchor='bottom'
-      open={!!tempoAnchorEl}
+    <PickerWindow
+      title={t('pages.project.player.controls.tempoTitle')}
+      action={
+        <ScaleReset
+          original={original}
+          onReset={() => {
+            engine.player.setTempoRatio(1);
+          }}
+        />
+      }
+      anchorEl={tempoAnchorEl}
+      placement={pickerPlacements[pickerSide]}
+      contentWidth={348}
       onClose={() => {
         setTempoAnchorEl(undefined);
       }}
     >
-      <Box
-        sx={{
-          width: '100%',
-          maxWidth: 460,
-          mx: 'auto',
-          p: 4,
-          pb: 'max(18px, env(safe-area-inset-bottom))',
-        }}
-      >
-        <TempoPickerContent />
-      </Box>
-    </Drawer>
+      <TempoPickerContent />
+    </PickerWindow>
   );
 };

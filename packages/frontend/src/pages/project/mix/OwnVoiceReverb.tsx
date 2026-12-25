@@ -80,7 +80,12 @@ export const OwnVoiceReverb: FC = () => {
       heading={
         <Stack
           direction='row'
-          sx={{ alignItems: 'center', gap: 2, opacity: idle ? 0.5 : 1 }}
+          sx={{
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 2,
+            opacity: idle ? 0.5 : 1,
+          }}
         >
           <Typography variant='subtitle2' sx={{ color: 'text.primary' }}>
             {t('pages.project.mix.reverb')}

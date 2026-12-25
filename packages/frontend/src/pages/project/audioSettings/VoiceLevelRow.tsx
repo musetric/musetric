@@ -1,68 +1,68 @@
-import { Button, Stack, Typography } from '@mui/material';
-import { isRecording } from '@musetric/engine';
+import { type VoiceLevelState } from '@musetric/engine';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { useProjectStore } from '../store.js';
-import { useOpenVoiceCalibration } from '../voiceCalibration/useOpenVoiceCalibration.js';
-import { VoiceLevelDialog } from './VoiceLevelDialog.js';
+import { useTakeSong } from '../takeSong.js';
+import { openVoiceCalibration } from '../voiceCalibration/openVoiceCalibration.js';
+import { useVoiceNumber } from '../voiceCalibration/useVoiceNumber.js';
+import { CalibrationRow, type CalibrationRowMark } from './CalibrationRow.js';
+
+const getMark = (voiceLevel: VoiceLevelState): CalibrationRowMark => {
+  if (!voiceLevel.set) {
+    return 'missing';
+  }
+  return voiceLevel.sung ? 'calibrated' : 'manual';
+};
+
+const useStatus = (mark: CalibrationRowMark): string => {
+  const { t } = useTranslation();
+  const { text, meaning } = useVoiceNumber();
+  const texts: Record<CalibrationRowMark, string> = {
+    calibrated: t('pages.project.audioSettings.voiceLevel.calibrated', {
+      number: text,
+      meaning,
+    }),
+    manual: t('pages.project.audioSettings.voiceLevel.manual', {
+      number: text,
+    }),
+    missing: t('pages.project.audioSettings.needed'),
+  };
+  return texts[mark];
+};
+
+const useCaption = (voiceLevel: VoiceLevelState): string | undefined => {
+  const { t } = useTranslation();
+  if (voiceLevel.refused) {
+    return t('pages.project.audioSettings.voiceLevel.speaker');
+  }
+  return voiceLevel.songReachesMicrophone
+    ? t('pages.project.audioSettings.voiceLevel.speakerTakenOut')
+    : undefined;
+};
 
 export type VoiceLevelRowProps = {
   projectId: number;
+  disabled: boolean;
 };
 
 export const VoiceLevelRow: FC<VoiceLevelRowProps> = (props) => {
-  const { projectId } = props;
+  const { projectId, disabled } = props;
   const { t } = useTranslation();
   const voiceLevel = useEngineStore((state) => state.voiceLevel);
-  const recording = useEngineStore(isRecording);
-  const timing = useEngineStore((state) => state.calibrating);
-  const open = useProjectStore((state) => state.voiceLevelOpen);
-  const openVoiceCalibration = useOpenVoiceCalibration(projectId);
-  const closeVoiceLevel = useProjectStore((state) => state.closeVoiceLevel);
+  const song = useTakeSong(projectId);
+  const mark = getMark(voiceLevel);
 
   return (
-    <Stack sx={{ gap: 1 }}>
-      <Typography variant='body2'>
-        {t('pages.project.audioSettings.voiceLevel.title')}
-      </Typography>
-      <Typography variant='body2' sx={{ color: 'text.secondary' }}>
-        {voiceLevel.set
-          ? t('pages.project.audioSettings.voiceLevel.set')
-          : t('pages.project.audioSettings.voiceLevel.unset')}
-      </Typography>
-      {voiceLevel.refused && (
-        <Typography variant='body2' sx={{ color: 'warning.main' }}>
-          {t('pages.project.audioSettings.voiceLevel.speaker')}
-        </Typography>
-      )}
-      {voiceLevel.songReachesMicrophone && !voiceLevel.refused && (
-        <Typography variant='body2' sx={{ color: 'text.secondary' }}>
-          {t('pages.project.audioSettings.voiceLevel.speakerTakenOut')}
-        </Typography>
-      )}
-      <Button
-        variant={voiceLevel.set ? 'outlined' : 'contained'}
-        disabled={
-          !engine.supports('recording') ||
-          recording ||
-          timing ||
-          voiceLevel.refused
-        }
-        onClick={() => {
-          openVoiceCalibration('settings');
-        }}
-      >
-        {voiceLevel.set
-          ? t('pages.project.audioSettings.voiceLevel.redo')
-          : t('pages.project.audioSettings.voiceLevel.open')}
-      </Button>
-      <VoiceLevelDialog
-        projectId={projectId}
-        open={open}
-        onClose={closeVoiceLevel}
-      />
-    </Stack>
+    <CalibrationRow
+      title={t('pages.project.audioSettings.voiceLevel.title')}
+      mark={mark}
+      status={useStatus(mark)}
+      caption={useCaption(voiceLevel)}
+      disabled={disabled || voiceLevel.refused || !engine.supports('recording')}
+      onClick={() => {
+        openVoiceCalibration('settings', song);
+      }}
+    />
   );
 };

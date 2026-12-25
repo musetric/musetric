@@ -146,7 +146,7 @@ fn load_page(
 
 fn prepare(song: &Song) -> Renderer {
     let mut renderer = Renderer::new(song.sample_rate);
-    renderer.set_volumes(&song.volumes);
+    renderer.set_volumes(song.volumes);
     renderer.set_tempo(song.target.tempo);
     renderer.set_voice(song.target.voice_octave, song.target.voice_shifted);
     renderer.set_transpose(song.target.transpose);

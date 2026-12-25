@@ -20,6 +20,7 @@ export type EngineOwnState = {
   sourceGainDb: number;
   leadSpectrogramGainDb: number;
   recordingPieces?: readonly RecordingPiece[];
+  droppedTryIds: readonly string[];
   audibleTrackVolumes: EngineState['trackVolumes'];
   rangeRepeat: EngineRangeRepeat;
   rangeStopFrame?: number;
@@ -60,6 +61,8 @@ export const initialEngineState: EngineStoreState = {
   }),
   takeLostSeconds: 0,
   recordings: [],
+  placesSought: false,
+  droppedTryIds: [],
   transposeSemitones: 0,
   voiceOctave: 0,
   singerVoice: 'original',
@@ -76,6 +79,7 @@ export const initialEngineState: EngineStoreState = {
   inputLatencyFrameCount: 0,
   latencySource: 'estimated',
   latencyConfirmed: false,
+  latencyUnheard: false,
   calibrating: false,
   calibrationClicks: [],
   calibrationClickIndex: -1,
@@ -89,9 +93,12 @@ export const initialEngineState: EngineStoreState = {
   voiceLevel: {
     inputKey: '',
     gainDb: 0,
+    asideDb: 0,
     set: false,
+    sung: false,
     songReachesMicrophone: false,
     refused: false,
+    missing: false,
   },
   monitoring: { status: 'off' },
   monitorPercent: 0,

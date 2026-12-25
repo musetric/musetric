@@ -3,7 +3,12 @@ import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineRange } from '../protocol.cross.js';
-import { isPlaying, isRecording, type LoopTryPlan } from '../state.js';
+import {
+  isCountingIn,
+  isPlaying,
+  isRecording,
+  type LoopTryPlan,
+} from '../state.js';
 import { type EngineCommandQueue } from './commandQueue.js';
 import { type PressPlay, type PressRecord } from './pressPlay.js';
 import { type EngineRecorder, type TakeRequest } from './recorder.js';
@@ -50,6 +55,10 @@ export const createEnginePlayerLoop = (
 
   const discardTries = () => {
     store.update((draft) => {
+      draft.droppedTryIds = [
+        ...draft.droppedTryIds,
+        ...draft.loopTries.map((item) => item.id),
+      ];
       draft.loopTries = [];
       draft.loopSelectedTryId = undefined;
     });
@@ -152,7 +161,6 @@ export const createEnginePlayerLoop = (
             startPlayback: press,
             pass: {
               fromFrame: range.fromFrame,
-              singFrame: plan.singFrame,
               sungFrame: plan.sungFrame,
             },
           });
@@ -168,11 +176,8 @@ export const createEnginePlayerLoop = (
       }),
     cancelTry,
     takeBackTry: async () => {
-      const { range, loopTryPhase } = store.get();
-      const counting =
-        loopTryPhase === 'armed' ||
-        (loopTryPhase === 'writing' && getEngineRecorder().isCounting());
-      if (!range || !counting) {
+      const { range } = store.get();
+      if (!range || !isCountingIn(store.get(), readClock())) {
         await cancelTry();
       } else if (playedBefore) {
         await playAsBefore(range.fromFrame, playedBefore);

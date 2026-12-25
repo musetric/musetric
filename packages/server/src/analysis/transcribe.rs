@@ -34,7 +34,7 @@ use crate::{
 const LABEL: &str = "Headless transcription";
 const API_NAME: &str = "musetricAiTranscribeAudio";
 const OUTPUT: &str = "result";
-const DSP_VERSION: &str = "transcription-dsp-v2";
+const DSP_VERSION: &str = "transcription-dsp-v3";
 const BACKING_WEIGHT: f32 = 0.5;
 const PASS_DECODE: &str = "decode";
 const PASS_REPAIR: &str = "repair";

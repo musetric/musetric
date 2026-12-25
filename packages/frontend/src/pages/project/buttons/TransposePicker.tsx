@@ -1,67 +1,45 @@
-import {
-  Box,
-  Drawer,
-  Popover,
-  type PopoverActions,
-  useMediaQuery,
-} from '@mui/material';
-import { type FC, useEffect, useRef } from 'react';
+import { type FC } from 'react';
+import { useTranslation } from 'react-i18next';
+import { PickerWindow } from '../../../components/window/PickerWindow.js';
+import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { pickerPlacements } from '../pickerPlacement.js';
 import { useProjectStore } from '../store.js';
+import { ScaleReset } from './ScaleReset.js';
 import { TransposePickerContent } from './TransposePickerContent.js';
 
 export const TransposePicker: FC = () => {
-  const isDesktop = useMediaQuery((theme) => theme.breakpoints.up('sm'));
+  const { t } = useTranslation();
   const transposeAnchorEl = useProjectStore((state) => state.transposeAnchorEl);
   const setTransposeAnchorEl = useProjectStore(
     (state) => state.setTransposeAnchorEl,
   );
   const pickerSide = useProjectStore((state) => state.pickerSide);
-  const voiceOctave = useEngineStore((state) => state.voiceOctave);
-  const popoverActionsRef = useRef<PopoverActions>(null);
-
-  useEffect(() => {
-    popoverActionsRef.current?.updatePosition();
-  }, [voiceOctave]);
-
-  if (isDesktop) {
-    return (
-      <Popover
-        action={popoverActionsRef}
-        open={transposeAnchorEl !== undefined}
-        anchorEl={transposeAnchorEl}
-        onClose={() => {
-          setTransposeAnchorEl(undefined);
-        }}
-        {...pickerPlacements[pickerSide]}
-      >
-        <Box sx={{ width: 380, p: 4 }}>
-          <TransposePickerContent />
-        </Box>
-      </Popover>
-    );
-  }
+  const original = useEngineStore(
+    (state) => state.transposeSemitones === 0 && state.voiceOctave === 0,
+  );
 
   return (
-    <Drawer
-      anchor='bottom'
-      open={transposeAnchorEl !== undefined}
+    <PickerWindow
+      title={t('pages.project.player.controls.transposeTitle')}
+      caption={t('pages.project.player.controls.transposeCaption')}
+      action={
+        <ScaleReset
+          original={original}
+          onReset={() => {
+            engine.player.setTransposeSemitones(0);
+            engine.voiceOctave.choose(0);
+          }}
+        />
+      }
+      anchorEl={transposeAnchorEl}
+      placement={pickerPlacements[pickerSide]}
+      contentWidth={348}
       onClose={() => {
         setTransposeAnchorEl(undefined);
       }}
     >
-      <Box
-        sx={{
-          width: '100%',
-          maxWidth: 460,
-          mx: 'auto',
-          p: 4,
-          pb: 'max(18px, env(safe-area-inset-bottom))',
-        }}
-      >
-        <TransposePickerContent />
-      </Box>
-    </Drawer>
+      <TransposePickerContent />
+    </PickerWindow>
   );
 };

@@ -3,7 +3,6 @@ import { protocolSchema } from './runs.js';
 
 const voiceRowSchema = z.object({
   texts: z.array(z.string()),
-  button: z.string(),
   enabled: z.boolean(),
 });
 

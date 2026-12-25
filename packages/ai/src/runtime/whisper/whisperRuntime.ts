@@ -70,7 +70,7 @@ export type WhisperRuntimeOptions = {
 };
 
 export type WhisperRuntime = {
-  detectLanguage: (audio: Float32Array) => Promise<string>;
+  detectLanguage: (audio: Float32Array) => Promise<Map<string, number>>;
 
   transcribeBatch: (
     audios: Float32Array[],
@@ -160,7 +160,9 @@ export const createWhisperRuntime = async (
   const langToId = generationConfig.lang_to_id ?? {};
   const startToken = generationConfig.decoder_start_token_id ?? 50258;
 
-  const detectLanguage = async (audio: Float32Array): Promise<string> => {
+  const detectLanguage = async (
+    audio: Float32Array,
+  ): Promise<Map<string, number>> => {
     const inputs = await internals.processor(audio);
     const output = await internals.model({
       input_features: inputs.input_features,
@@ -171,19 +173,23 @@ export const createWhisperRuntime = async (
       ),
     });
     const { data } = output.logits;
-    let best = '<|en|>';
-    let bestValue = -Infinity;
-    for (const [token, id] of Object.entries(langToId)) {
-      if (data[id] > bestValue) {
-        bestValue = data[id];
-        best = token;
-      }
+    const languages = Object.entries(langToId);
+    const highest = Math.max(...languages.map((entry) => data[entry[1]]));
+    const shares = new Map<string, number>();
+    let total = 0;
+    for (const [token, id] of languages) {
+      const weight = Math.exp(data[id] - highest);
+      shares.set(token.slice(2, -2), weight);
+      total += weight;
+    }
+    for (const [language, weight] of shares) {
+      shares.set(language, weight / total);
     }
     for (const tensor of Object.values(output)) {
       tensor.dispose();
     }
 
-    return best.slice(2, -2);
+    return shares;
   };
 
   const decodePass = async (
@@ -238,6 +244,7 @@ export const createWhisperRuntime = async (
       const aligned = await decodeAligned(audio, language);
       const alignedWords = countWords(aligned.text);
       const better =
+        !aligned.looped &&
         alignedWords > words &&
         alignedWords / duration >= alignedWordsPerSecond &&
         !isHallucination(aligned.text ?? '') &&
@@ -257,10 +264,13 @@ export const createWhisperRuntime = async (
         return result;
       }
       const chunks = clean.flat();
-      return { text: spanText(chunks), chunks, segments: clean };
+      return { ...result, text: spanText(chunks), chunks, segments: clean };
     };
 
     const hasLoopedSegment = async (result: DecodeResult): Promise<boolean> => {
+      if (result.looped) {
+        return true;
+      }
       const segments = result.segments ?? [];
       if (segments.length === 0) {
         return isLooped(result.text ?? '');
@@ -348,7 +358,7 @@ export const createWhisperRuntime = async (
     language: string,
   ): Promise<TranscriptionWord[]> => {
     const aligned = await decodeAligned(audio, language);
-    return extractWords(aligned.chunks ?? []);
+    return aligned.looped ? [] : extractWords(aligned.chunks ?? []);
   };
 
   const transcribePrompted = async (
@@ -357,7 +367,7 @@ export const createWhisperRuntime = async (
     prompt: string,
   ): Promise<TranscriptionWord[]> => {
     const prompted = await decodePrompted(audio, language, prompt);
-    return extractWords(prompted.chunks ?? []);
+    return prompted.looped ? [] : extractWords(prompted.chunks ?? []);
   };
 
   const release = async (): Promise<void> => {

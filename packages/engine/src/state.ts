@@ -109,16 +109,18 @@ export type LoopTryPhase = 'armed' | 'writing';
 
 export type LoopTryPlan = {
   startFrame: number;
-  singFrame: number;
   sungFrame: number;
 };
 
 export type VoiceLevelState = {
   inputKey: string;
   gainDb: number;
+  asideDb: number;
   set: boolean;
+  sung: boolean;
   songReachesMicrophone: boolean;
   refused: boolean;
+  missing: boolean;
 };
 
 export type RealtimeNotice =
@@ -171,6 +173,7 @@ export type EngineState = {
   takeShift?: TakeShift;
   recordings: api.recording.Item[];
   places?: Place[];
+  placesSought: boolean;
   transposeSemitones: number;
   voiceOctave: VoiceOctave;
   octaveHint?: OctaveHint;
@@ -193,6 +196,7 @@ export type EngineState = {
   latencySource: RecordingLatencySource;
   latencyConfirmed: boolean;
   latencyDevicePairKey?: string;
+  latencyUnheard: boolean;
   calibrating: boolean;
   calibrationClicks: CalibrationClick[];
   calibrationClickIndex: number;
@@ -354,10 +358,6 @@ export const isTakeArming = (state: Pick<EngineState, 'take'>): boolean =>
 export const isTakeRunning = (state: Pick<EngineState, 'take'>): boolean =>
   state.take === 'recording' || state.take === 'draining';
 
-export const isTakeWriting = (
-  state: Pick<EngineState, 'take' | 'loopTryPhase'>,
-): boolean => isTakeRunning(state) && state.loopTryPhase !== 'armed';
-
 export const isSongWaiting = (
   state: Pick<EngineState, 'transport' | 'motion'>,
 ): boolean =>
@@ -366,6 +366,24 @@ export const isSongWaiting = (
 export const isLoopFixed = (
   state: Pick<EngineState, 'loopTries' | 'loopTryPhase'>,
 ): boolean => state.loopTries.length > 0 || state.loopTryPhase !== undefined;
+
+export const isCountingIn = (
+  state: Pick<EngineState, 'range' | 'loopTryPhase'>,
+  clock: number,
+): boolean =>
+  state.loopTryPhase !== undefined &&
+  state.range !== undefined &&
+  clock < state.range.fromFrame;
+
+export const isTryWriting = (
+  state: Pick<EngineState, 'range' | 'loopTryPhase'>,
+  clock: number,
+): boolean => state.loopTryPhase !== undefined && !isCountingIn(state, clock);
+
+export const isTakeWriting = (
+  state: Pick<EngineState, 'take' | 'range' | 'loopTryPhase'>,
+  clock: number,
+): boolean => isTakeRunning(state) && !isCountingIn(state, clock);
 
 export const isTransportBusy = (
   state: Pick<EngineState, 'transport'>,

@@ -1,5 +1,6 @@
 import { type api } from '@musetric/api';
 import {
+  type EngineState,
   hearLeadUnder,
   isPlaying,
   isRecording,
@@ -13,6 +14,16 @@ import { useProjectStore } from '../../store.js';
 import { TakeCorrectionNotice } from './TakeCorrectionNotice.js';
 import { findTakeWord, type HeardWord, isNews } from './takeWord.js';
 import { TakeWordNotice } from './TakeWordNotice.js';
+
+const judgeBesideNumber = (
+  take: NonNullable<EngineState['heardTake']>,
+  lead: api.leadLoudness.get.Response,
+  songGainDb: number,
+) => {
+  const { runs, microphone } = take;
+  const wantedDb = songGainDb + (microphone?.asideDb ?? 0);
+  return judgeTakeLoudness(hearLeadUnder(runs, lead, wantedDb));
+};
 
 export type AfterTakeNoticeProps = {
   project: api.project.Item;
@@ -40,10 +51,8 @@ export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
   const [closedTakeId, setClosedTakeId] = useState<string>();
 
   if (take && lead && heardWords.at(-1)?.takeId !== take.takeId) {
-    const loudness = judgeTakeLoudness(
-      hearLeadUnder(take.runs, lead, songGainDb),
-    );
     const { takeId, lateSeconds, microphone } = take;
+    const loudness = judgeBesideNumber(take, lead, songGainDb);
     const word = findTakeWord(
       loudness,
       { lateSeconds, latencySource, latencyConfirmed },
