@@ -21,6 +21,7 @@ import {
   createCalibrationLatencyStore,
   type StoredLatency,
 } from './storage.js';
+import { settleUnheardDelay } from './unheardDelay.js';
 
 const routeToleranceSeconds = 0.03;
 
@@ -77,15 +78,24 @@ const findStored = (
   return latest && toQuantumBasis(latest, state.outputLatencyFloorFrameCount);
 };
 
+type RestoredPair = {
+  devicePairKey: string;
+  shownNow: boolean;
+};
+
 const restoreLatencyState = (
   store: Store<EngineStoreState>,
   latencyStore: CalibrationLatencyStore,
-  devicePairKey: string,
+  pair: RestoredPair,
   basis: OutputClockBasis | undefined,
 ) => {
+  const { devicePairKey, shownNow } = pair;
   const stored = findStored(latencyStore, devicePairKey, store.get(), basis);
+  const kept = latencyStore.findLatest(devicePairKey) !== undefined;
   store.update((state) => {
     state.latencyDevicePairKey = devicePairKey;
+    state.latencyUnheard =
+      !stored && kept && (shownNow || state.latencyUnheard);
     if (stored) {
       state.latencyCorrectionFrameCount = stored.latencyCorrectionFrameCount;
       state.outputCorrectionFrameCount = stored.outputCorrectionFrameCount;
@@ -120,12 +130,14 @@ export type CreateLatencyCorrectionOptions = {
   sampleRate: number;
   store: Store<EngineStoreState>;
   sendLatency: () => void;
+  wakeOutput: () => Promise<boolean>;
 };
 
 export const createLatencyCorrection = (
   options: CreateLatencyCorrectionOptions,
 ): LatencyCorrection => {
-  const { engine, outputClockBasis, sampleRate, store, sendLatency } = options;
+  const { engine, outputClockBasis, sampleRate, store } = options;
+  const { sendLatency, wakeOutput } = options;
   const toleranceFrameCount = Math.round(routeToleranceSeconds * sampleRate);
   const latencyStore = createCalibrationLatencyStore(
     toleranceFrameCount,
@@ -133,16 +145,21 @@ export const createLatencyCorrection = (
   );
 
   const doubt = createDelayDoubt(store);
+  settleUnheardDelay(store);
+  let shownPairKey: string | undefined = undefined;
 
   const restore = (devicePairKey: string) => {
     doubt.end();
     const lastDevicePairKey = hasHiddenInputs(store.get().audioDevices)
       ? latencyStore.getLastDevicePairKey()
       : undefined;
+    const restoredPairKey = lastDevicePairKey ?? devicePairKey;
+    const shownNow = restoredPairKey !== shownPairKey;
+    shownPairKey = restoredPairKey;
     restoreLatencyState(
       store,
       latencyStore,
-      lastDevicePairKey ?? devicePairKey,
+      { devicePairKey: restoredPairKey, shownNow },
       outputClockBasis,
     );
     sendLatency();
@@ -179,6 +196,7 @@ export const createLatencyCorrection = (
     doubt.end();
     const state = store.get();
     store.update((draft) => {
+      draft.latencyUnheard = false;
       draft.latencyCorrectionFrameCount = found.latencyCorrectionFrameCount;
       draft.outputCorrectionFrameCount = found.outputCorrectionFrameCount;
       draft.correctedOutputLatencyFrameCount = draft.outputLatencyFrameCount;
@@ -248,7 +266,7 @@ export const createLatencyCorrection = (
         latencyDevicePairKey !== undefined &&
         latencyStore.findLatest(latencyDevicePairKey)
       ) {
-        await recheckDelay(store);
+        await recheckDelay(store, wakeOutput);
       }
     },
     restore,

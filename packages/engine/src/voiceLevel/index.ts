@@ -27,7 +27,7 @@ import {
 import { createVoiceLevelStore } from './store.js';
 
 const unrecorded = 'This engine records no voice';
-const refused =
+const heardSong =
   'Through the built-in speaker the built-in microphone hears the song';
 
 const noPhone: NativePhone = { model: '', builtInIds: [] };
@@ -89,6 +89,7 @@ export type EngineVoiceLevel = {
   keepHeard: (heard: HeardBesideSinger) => () => void;
   tryHeard: (heardDb: number) => VoiceTrial;
   setAside: (asideDb: number) => void;
+  skip: () => () => void;
   listen: (
     lead: api.leadLoudness.get.Response | undefined,
   ) => Promise<EngineVoiceListening>;
@@ -108,6 +109,7 @@ export const createEngineVoiceLevel = (
   const { store, audioSession, audio, sampleRate, readPosition } = options;
   const kept = createVoiceLevelStore();
   let phone = noPhone;
+  let skipped = false;
 
   const unsetGainDb = (input: AudioDevice | undefined) =>
     isPhoneMicrophone(input, phone) ? phoneMicrophoneGainDb : 0;
@@ -116,14 +118,18 @@ export const createEngineVoiceLevel = (
     const input = inputOf(state);
     const inputKey = inputKeyOf(input);
     const found = kept.find(inputKey);
+    const set = kept.isKept(inputKey);
     const reaches = songReachesMicrophone(state, phone);
+    const refused = reaches && audio?.takesOutSong !== true;
+    const unknown = !input?.deviceId && !kept.isEmpty();
     return {
       inputKey,
       ...standVoice(found ?? {}, unsetGainDb(input), state.leadLoudnessDb),
-      set: kept.isKept(inputKey),
+      set,
       sung: found?.voiceDb !== undefined,
       songReachesMicrophone: reaches,
-      refused: reaches && audio?.takesOutSong !== true,
+      refused,
+      missing: audio !== undefined && !set && !refused && !unknown && !skipped,
     };
   };
 
@@ -137,7 +143,8 @@ export const createEngineVoiceLevel = (
       next.set === voiceLevel.set &&
       next.sung === voiceLevel.sung &&
       next.songReachesMicrophone === voiceLevel.songReachesMicrophone &&
-      next.refused === voiceLevel.refused
+      next.refused === voiceLevel.refused &&
+      next.missing === voiceLevel.missing
     ) {
       return;
     }
@@ -174,6 +181,14 @@ export const createEngineVoiceLevel = (
       const { inputKey } = store.get().voiceLevel;
       kept.keep(inputKey, { ...kept.find(inputKey), asideDb });
       refresh();
+    },
+    skip: () => {
+      skipped = true;
+      refresh();
+      return () => {
+        skipped = false;
+        refresh();
+      };
     },
     tryHeard: (heardDb) => {
       const { voiceLevel, leadLoudnessDb } = store.get();
@@ -222,7 +237,7 @@ export const createEngineVoiceLevel = (
         throw new Error(unrecorded);
       }
       if (store.get().voiceLevel.refused) {
-        throw new Error(refused);
+        throw new Error(heardSong);
       }
       let changed = false;
       const routeChanged = () => changed;

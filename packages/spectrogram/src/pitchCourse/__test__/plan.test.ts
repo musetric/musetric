@@ -3,6 +3,7 @@ import {
   createPitchPlanner,
   getUsualSize,
   type PitchCourse,
+  type PitchPlanner,
   readPitchCourse,
 } from '../index.js';
 
@@ -138,6 +139,40 @@ describe('The place of the notes along a song', () => {
     expect(planner.planStill(usual)?.center).toBe(80);
     const chosen = { size, mostSize: size, stretch, nearestFirst: true };
     expect(planner.plan(chosen)).toEqual({ center: 80, size, moves: [] });
+  });
+});
+
+describe('A pitch too short to be sung', () => {
+  const usual = { size, mostSize: 48 };
+  const stretch = { from: 0, to: 6 };
+  const planWith = (rest: number, slip: Sung): PitchPlanner =>
+    createPitchPlanner(
+      toLine([
+        { seconds: 3, pitch: 60 },
+        { seconds: rest },
+        slip,
+        { seconds: rest },
+        { seconds: 3, pitch: 62 },
+      ]),
+    );
+
+  it.each([
+    ['between words', 0.5, 84],
+    ['in the middle of a note', 0, 40],
+  ])('%s moves the view no more than a rest', (_, rest, pitch) => {
+    const slipped = planWith(rest, { seconds: 0.05, pitch });
+    const clean = planWith(rest, { seconds: 0.05 });
+    expect(slipped.wholeSize).toBe(clean.wholeSize);
+    expect(slipped.planStill({ ...usual, stretch })).toEqual(
+      clean.planStill({ ...usual, stretch }),
+    );
+    expect(slipped.plan(usual)).toEqual(clean.plan(usual));
+  });
+
+  it('lasts under 60 ms: a note that long is in view', () => {
+    const planner = planWith(0.5, { seconds: 0.06, pitch: 84 });
+    const course = planner.planStill({ ...usual, stretch });
+    expect(course && readPitchCourse(course, 3).high).toBeGreaterThan(84);
   });
 });
 

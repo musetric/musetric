@@ -2,8 +2,10 @@ import { type TranscriptionSegment, type TranscriptionWord } from './types.js';
 
 const uppercaseSplitMinLineDuration = 1.2;
 const softPunctSplitMinWords = 6;
-const longestLineWords = 12;
-const longestLineSeconds = 7;
+const heldPunctSplitMinWords = 4;
+const heldPunctRestMinWords = 3;
+const heldWordSeconds = 0.5;
+const longestLineSeconds = 8;
 const shortestPartWords = 2;
 
 const startsWithUpper = (text: string): boolean => {
@@ -81,24 +83,43 @@ const splitWordsOnCapitalization = (
   return lines;
 };
 
-const isLongLine = (line: TranscriptionWord[]): boolean =>
-  line.length > longestLineWords ||
-  line[line.length - 1].end - line[0].start > longestLineSeconds;
+const splitAtHeldPunct = (line: TranscriptionWord[]): TranscriptionWord[][] => {
+  const cut = line.findIndex((word, index) => {
+    if (
+      index < heldPunctSplitMinWords ||
+      line.length - index < heldPunctRestMinWords
+    ) {
+      return false;
+    }
+    const last = line[index - 1];
+    return (
+      endsWithSoftPunct(last.text) && word.start - last.start >= heldWordSeconds
+    );
+  });
+  return cut < 0
+    ? [line]
+    : [line.slice(0, cut), ...splitAtHeldPunct(line.slice(cut))];
+};
+
+const holdAndRest = (
+  word: TranscriptionWord,
+  next: TranscriptionWord,
+): number => next.start - word.start + (next.start - word.end);
 
 const splitLongLine = (line: TranscriptionWord[]): TranscriptionWord[][] => {
+  const seconds = line[line.length - 1].end - line[0].start;
   const lastCut = line.length - shortestPartWords;
-  if (lastCut < shortestPartWords || !isLongLine(line)) {
+  if (seconds <= longestLineSeconds || lastCut < shortestPartWords) {
     return [line];
   }
   let bestCut = shortestPartWords;
-  let bestHold = 0;
+  let bestWeight = -Infinity;
   for (let cut = shortestPartWords; cut <= lastCut; cut++) {
-    const shorterPart = Math.min(cut, line.length - cut) / line.length;
-    const hold =
-      (line[cut].start - line[cut - 1].start) * Math.sqrt(shorterPart);
-    if (hold > bestHold) {
+    const shorterPart = Math.min(cut, line.length - cut);
+    const weight = holdAndRest(line[cut - 1], line[cut]) * shorterPart;
+    if (weight > bestWeight) {
       bestCut = cut;
-      bestHold = hold;
+      bestWeight = weight;
     }
   }
   return [line.slice(0, bestCut), line.slice(bestCut)].flatMap(splitLongLine);
@@ -122,8 +143,9 @@ const splitSegment = (
   }
   const normalizedWords = normalizeWords(segment.words);
   if (normalizedWords.length > 0) {
-    const splitLines =
-      splitWordsOnCapitalization(normalizedWords).flatMap(splitLongLine);
+    const splitLines = splitWordsOnCapitalization(normalizedWords)
+      .flatMap(splitAtHeldPunct)
+      .flatMap(splitLongLine);
     if (splitLines.length > 1) {
       return splitLines.map(lineToSegment);
     }

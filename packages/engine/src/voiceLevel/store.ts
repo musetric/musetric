@@ -31,6 +31,7 @@ export type VoiceLevelStore = {
   tryOut: (input: string, voice: KeptVoice) => void;
   endTrial: () => void;
   keep: (input: string, voice: KeptVoice | undefined) => void;
+  isEmpty: () => boolean;
 };
 
 export const createVoiceLevelStore = (): VoiceLevelStore => {
@@ -45,6 +46,7 @@ export const createVoiceLevelStore = (): VoiceLevelStore => {
     endTrial: () => {
       tried = undefined;
     },
+    isEmpty: () => Object.values(entries).every((voice) => voice === undefined),
     keep: (input, voice) => {
       if (tried?.input === input) {
         tried = undefined;

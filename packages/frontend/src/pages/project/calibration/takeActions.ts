@@ -1,8 +1,8 @@
-import { type api } from '@musetric/api';
 import {
   type EngineState,
   getActiveRecording,
   getCalibrationNeeded,
+  getMissingCalibration,
   isPlaying,
   isRecording,
   whenOutputChosen,
@@ -10,14 +10,9 @@ import {
 import { engine } from '../../../engine/engine.js';
 import { canStartPlayback } from '../buttons/playback.js';
 import { getLoopTryPlan } from '../loop/loopTryPlan.js';
-import { type CalibrationPrompt, useProjectStore } from '../store.js';
-
-export type TakeKind = Exclude<CalibrationPrompt, 'settings' | 'take'>;
-
-export type TakeSong = {
-  projectId: number;
-  subtitle: readonly api.subtitle.Segment[];
-};
+import { type TakeKind, useProjectStore } from '../store.js';
+import { type TakeSong } from '../takeSong.js';
+import { openVoiceCalibration } from '../voiceCalibration/openVoiceCalibration.js';
 
 export const startTake = (kind: TakeKind, song: TakeSong) => {
   const { projectId, subtitle } = song;
@@ -61,16 +56,17 @@ const waitUnlessCancelled = async (wait: Wait): Promise<boolean> => {
 };
 
 export const waitForTake = async (): Promise<boolean> => {
-  const { store, microphoneAccess } = engine;
+  const { store, microphoneAccess, calibration } = engine;
   const current = store.get();
-  if (
-    current.microphoneAccess.status !== 'unasked' &&
-    !current.audioOutputChoice
-  ) {
+  const unasked = current.microphoneAccess.status === 'unasked';
+  if (!unasked && !current.audioOutputChoice) {
     return microphoneAccess.use();
   }
   return waitUnlessCancelled(async (cancelled) => {
     const allowed = await Promise.race([microphoneAccess.use(), cancelled]);
+    if (allowed && unasked) {
+      await Promise.race([calibration.refreshDevices(), cancelled]);
+    }
     if (allowed) {
       await whenOutputChosen(store, cancelled);
     }
@@ -89,8 +85,23 @@ export const requestTake = async (kind: TakeKind, song: TakeSong) => {
   if (!(await waitForTake()) || !(await waitForTiming())) {
     return;
   }
-  if (getCalibrationNeeded(engine.store.get())) {
-    useProjectStore.getState().setCalibrationPrompt(kind);
+  const missing = getMissingCalibration(engine.store.get());
+  const { setCalibrationPrompt, setCalibrationStep } =
+    useProjectStore.getState();
+  setCalibrationStep(missing === 'both' ? 'first' : 'only');
+  if (missing === 'voice') {
+    openVoiceCalibration(kind, song);
+  } else if (missing) {
+    setCalibrationPrompt(kind);
+  } else {
+    startTake(kind, song);
+  }
+};
+
+export const goOnFromTiming = (kind: TakeKind, song: TakeSong) => {
+  if (engine.store.get().voiceLevel.missing) {
+    useProjectStore.getState().setCalibrationStep('second');
+    openVoiceCalibration(kind, song);
     return;
   }
   startTake(kind, song);
