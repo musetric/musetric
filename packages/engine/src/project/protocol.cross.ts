@@ -1,5 +1,6 @@
 import { type api } from '@musetric/api';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
+import { type SongSpan } from '../places/coverage.es.js';
 import {
   type LiveTakeStart,
   type PlayerWindow,
@@ -118,6 +119,11 @@ export type EngineProjectOutboundMethods = {
   layTake: (message: { takeId: string; movedFrames: number }) => void;
   putTakeBack: () => void;
   readTakePiece: (message: { readId: number; takeId: string }) => void;
+  readLeadLevel: (message: {
+    readId: number;
+    span: SongSpan;
+    stepSeconds: number;
+  }) => void;
 };
 
 export type TryWave = {
@@ -167,6 +173,10 @@ export type EngineProjectInboundMethods = {
     outcome: TakeChangeOutcome;
   }) => void;
   takePieceRead: (message: { readId: number; piece?: TakePiece }) => void;
+  leadLevelRead: (message: {
+    readId: number;
+    level?: Float32Array<ArrayBuffer>;
+  }) => void;
 };
 
 export const engineProjectChannel = createMessageChannel<
@@ -201,6 +211,7 @@ export const engineProjectChannel = createMessageChannel<
       'takeHeard',
       'takeChanged',
       'takePieceRead',
+      'leadLevelRead',
     ],
   },
   outbound: {
@@ -229,6 +240,7 @@ export const engineProjectChannel = createMessageChannel<
       'layTake',
       'putTakeBack',
       'readTakePiece',
+      'readLeadLevel',
     ],
     transfers: {
       boot: (message) => [message.spectrogramPort],

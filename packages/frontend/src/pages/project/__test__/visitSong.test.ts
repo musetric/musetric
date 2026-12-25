@@ -22,6 +22,7 @@ const place: Place = {
   kind: 'pitch',
   start: 1,
   end: 2,
+  piece: { start: 0.5, end: 2.5 },
   cents: 100,
   lateSeconds: 0,
   weight: 1,

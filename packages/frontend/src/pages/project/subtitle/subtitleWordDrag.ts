@@ -6,7 +6,7 @@ import { isSameWord, type SubtitleWordRef } from '../loop/loopRange.js';
 import { type PieceEdge } from '../piece/pieceModel.js';
 import { createSubtitleEdgeScroll } from './subtitleEdgeScroll.js';
 import { getSubtitleLoopEdges } from './subtitleLoopBands.js';
-import { type SubtitlePieces } from './subtitlePieces.js';
+import { type GrabbedEdge, type SubtitlePieces } from './subtitlePieces.js';
 import {
   findSubtitleLoopEdgeFromTarget,
   findSubtitleWordAt,
@@ -34,7 +34,7 @@ type Press = {
   clientY: number;
   anchor: SubtitleWordRef;
   current: SubtitleWordRef;
-  grabbed: boolean;
+  grabbed: GrabbedEdge | undefined;
   timer?: ReturnType<typeof setTimeout>;
 };
 
@@ -49,7 +49,7 @@ type Drag = {
   offsetY: number;
   anchor: SubtitleWordRef;
   current: SubtitleWordRef;
-  grabbed: boolean;
+  grabbed: GrabbedEdge | undefined;
 };
 
 export const createSubtitleWordDrag = (
@@ -88,16 +88,16 @@ export const createSubtitleWordDrag = (
     listening = undefined;
   };
 
-  const getGrabbedWords = (edge: PieceEdge) => {
+  const grabEdge = (edge: PieceEdge) => {
     const { range } = engine.store.get();
     const edges =
       range && getSubtitleLoopEdges(subtitle, range, engine.opened.sampleRate);
     if (!edges) {
       return undefined;
     }
-    return edge === 'from'
-      ? { anchor: edges.last, current: edges.first }
-      : { anchor: edges.first, current: edges.last };
+    const [word, anchor] =
+      edge === 'from' ? [edges.first, edges.last] : [edges.last, edges.first];
+    return { anchor, grabbed: { edge, word, range } };
   };
 
   const getGrabOffset = (value: Press) => {
@@ -246,14 +246,14 @@ export const createSubtitleWordDrag = (
     }
     finish();
     const edge = findSubtitleLoopEdgeFromTarget(event.target);
-    const grabbedWords = edge ? getGrabbedWords(edge) : undefined;
+    const grab = edge ? grabEdge(edge) : undefined;
+    const grabbed = grab?.grabbed;
     const anchor =
-      grabbedWords?.anchor ??
+      grab?.anchor ??
       findSubtitleWordFromTarget(event.target, event.clientX, event.clientY);
     if (!anchor) {
       return;
     }
-    const grabbed = grabbedWords !== undefined;
     clearPress();
     press = {
       pointerId: event.pointerId,
@@ -261,7 +261,7 @@ export const createSubtitleWordDrag = (
       clientX: event.clientX,
       clientY: event.clientY,
       anchor,
-      current: grabbedWords?.current ?? anchor,
+      current: grabbed?.word ?? anchor,
       grabbed,
       timer:
         grabbed || event.pointerType === 'mouse'

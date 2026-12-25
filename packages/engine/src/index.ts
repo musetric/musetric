@@ -11,7 +11,7 @@ export * from './monitoring/reverb.js';
 export * from './monitoring/voiceState.js';
 export * from './pitchAxis/axis.cross.js';
 export * from './pitchAxis/spans.js';
-export * from './places/places.es.js';
+export * from './places/place.js';
 export * from './player/seeks.js';
 export * from './player/wav.js';
 export * from './project/takePiece.cross.js';
