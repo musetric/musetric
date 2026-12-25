@@ -3,6 +3,7 @@ import {
   LogitsProcessorList,
   Tensor,
 } from '@huggingface/transformers';
+import { endsInLoop } from './whisperLoop.js';
 
 export type BatchTensor = {
   dims: number[];
@@ -43,14 +44,21 @@ export const endAtFirstEnd = (
   return index < 0 ? tokens.length : index + 1;
 };
 
-export const holdFinished = (end: number): LogitsProcessorList => {
-  const hold = new LogitsProcessor();
-  hold._call = (inputIds: bigint[][], logits: unknown) => {
+export type RowStop = { processors: LogitsProcessorList; looped: Set<number> };
+
+export const stopRows = (end: number): RowStop => {
+  const looped = new Set<number>();
+  const stop = new LogitsProcessor();
+  stop._call = (inputIds: bigint[][], logits: unknown) => {
     const rows = asBatchTensor(logits);
     const width = rows.data.length / rows.dims[0];
     for (const [row, ids] of inputIds.entries()) {
-      if (!ids.some((id) => Number(id) === end)) {
+      const finished = ids.some((id) => Number(id) === end);
+      if (!finished && !endsInLoop(ids, end)) {
         continue;
+      }
+      if (!finished) {
+        looped.add(row);
       }
       const values = rows.data.subarray(row * width, (row + 1) * width);
       values.fill(-Infinity);
@@ -58,9 +66,9 @@ export const holdFinished = (end: number): LogitsProcessorList => {
     }
     return logits;
   };
-  const list = new LogitsProcessorList();
-  list.push(hold);
-  return list;
+  const processors = new LogitsProcessorList();
+  processors.push(stop);
+  return { processors, looped };
 };
 
 const wholeAxes = (tensor: BatchTensor): number[][] =>

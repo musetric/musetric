@@ -238,6 +238,7 @@ export const createWhisperRuntime = async (
       const aligned = await decodeAligned(audio, language);
       const alignedWords = countWords(aligned.text);
       const better =
+        !aligned.looped &&
         alignedWords > words &&
         alignedWords / duration >= alignedWordsPerSecond &&
         !isHallucination(aligned.text ?? '') &&
@@ -257,10 +258,13 @@ export const createWhisperRuntime = async (
         return result;
       }
       const chunks = clean.flat();
-      return { text: spanText(chunks), chunks, segments: clean };
+      return { ...result, text: spanText(chunks), chunks, segments: clean };
     };
 
     const hasLoopedSegment = async (result: DecodeResult): Promise<boolean> => {
+      if (result.looped) {
+        return true;
+      }
       const segments = result.segments ?? [];
       if (segments.length === 0) {
         return isLooped(result.text ?? '');
@@ -348,7 +352,7 @@ export const createWhisperRuntime = async (
     language: string,
   ): Promise<TranscriptionWord[]> => {
     const aligned = await decodeAligned(audio, language);
-    return extractWords(aligned.chunks ?? []);
+    return aligned.looped ? [] : extractWords(aligned.chunks ?? []);
   };
 
   const transcribePrompted = async (
@@ -357,7 +361,7 @@ export const createWhisperRuntime = async (
     prompt: string,
   ): Promise<TranscriptionWord[]> => {
     const prompted = await decodePrompted(audio, language, prompt);
-    return extractWords(prompted.chunks ?? []);
+    return prompted.looped ? [] : extractWords(prompted.chunks ?? []);
   };
 
   const release = async (): Promise<void> => {
