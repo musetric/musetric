@@ -28,14 +28,13 @@ import {
   isStopRequested,
   prepareTakeMicrophone,
 } from './takeMicrophone.js';
-import { getCountedPass, type TakePass } from './takePass.js';
 import { tellUnrecordedTake } from './unrecordedTake.js';
 
 export type TakeRequest = {
   projectId: number;
   takeId: string;
   startPlayback: Press | false;
-  pass?: TakePass;
+  pass?: { fromFrame: number; sungFrame: number };
 };
 
 type RecordingSession = TakeRequest & {
@@ -56,7 +55,6 @@ type RecordingSession = TakeRequest & {
 
 export type EngineRecorder = {
   isCurrentTake: (takeId: string) => boolean;
-  isCounting: () => boolean;
   record: (request: TakeRequest) => Promise<boolean>;
   cancel: () => void;
   stop: () => Promise<void>;
@@ -152,9 +150,8 @@ export const createEngineRecorder = (
     if (seeks.read().revision !== revision) {
       return;
     }
-    const counted = getCountedPass(session, frameIndex);
-    if (counted) {
-      options.moveTo(counted.fromFrame);
+    if (session.pass && frameIndex < session.pass.fromFrame) {
+      options.moveTo(session.pass.fromFrame);
     } else {
       getEnginePlayback().seek(frameIndex);
     }
@@ -337,10 +334,6 @@ export const createEngineRecorder = (
 
   const ref: EngineRecorder = {
     isCurrentTake: (takeId) => currentSession?.takeId === takeId,
-    isCounting: () =>
-      currentSession !== undefined &&
-      getCountedPass(currentSession, options.position.readClock()) !==
-        undefined,
     record: async (request) => {
       if (currentSession) {
         const running = currentSession;
