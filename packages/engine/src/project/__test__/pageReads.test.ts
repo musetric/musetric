@@ -60,6 +60,7 @@ it('fails a lead page it does not have once and reads the other tracks', async (
     dropPages: () => undefined,
     setTakes: () => undefined,
     putLeadPage: () => undefined,
+    settled: () => undefined,
     failed: (error) => {
       failures.push(error);
     },
