@@ -90,7 +90,7 @@ const createStage = (state: object = {}) => {
       return Promise.resolve();
     }),
     setTrackVolume: vi.fn(),
-    playRange: vi.fn(),
+    play: vi.fn(),
   };
   const use = vi.fn(async () => Promise.resolve(true));
   holder.engine = {
@@ -208,6 +208,23 @@ describe('the calibration by a sung piece', () => {
     expect(last?.at(1)).toBeCloseTo(10 ** (12 / 20), 1);
   });
 
+  it('changes who is heard where the piece plays', async () => {
+    const { calibration, player, endTry } = await open();
+    await calibration.sing();
+    player.seek.mockClear();
+    endTry(-32);
+    const from = calibration.store.getState().piece?.fromSeconds ?? 0;
+    expect(player.seek.mock.calls).toEqual([[from * sampleRate, 'player']]);
+    vi.clearAllMocks();
+    for (const listening of ['singer', 'singer', 'you'] as const) {
+      calibration.listen(listening);
+    }
+    expect(player.setTrackVolume).toHaveBeenCalledTimes(12);
+    expect(player.play).toHaveBeenCalledTimes(3);
+    expect(player.seek).not.toHaveBeenCalled();
+    expect(player.stop).not.toHaveBeenCalled();
+  });
+
   it('measures from the end of the piece until its answer', async () => {
     const { calibration, store, player, moveTo, finishTry, endTry } =
       await open();
@@ -269,7 +286,7 @@ describe('the calibration by a sung piece', () => {
     calibration.again();
     await calibration.sing();
     expect(player.setTrackVolume).not.toHaveBeenCalled();
-    expect(player.playRange).not.toHaveBeenCalled();
+    expect(player.play).not.toHaveBeenCalled();
     expect(player.setRange).not.toHaveBeenCalled();
     expect(player.recordTry).not.toHaveBeenCalled();
   });
