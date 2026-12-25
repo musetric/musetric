@@ -137,6 +137,7 @@ export type EngineProjectInboundMethods = {
     message: { status: 'success' } | { status: 'error'; droppedAt: number },
   ) => void;
   realtimeRestored: (message: { cut: boolean }) => void;
+  pagesFailing: (message: { failing: boolean }) => void;
   songGone: () => void;
   mounted: (message: { frameCount: number }) => void;
   unmounted: () => void;
@@ -179,6 +180,7 @@ export const engineProjectChannel = createMessageChannel<
       'setState',
       'setRealtimeState',
       'realtimeRestored',
+      'pagesFailing',
       'songGone',
       'mounted',
       'unmounted',

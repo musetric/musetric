@@ -165,6 +165,9 @@ export const createEngineProject = (
       }
       realtimeLoss.restored();
     },
+    pagesFailing: (message) => {
+      realtimeLoss.followPages(message.failing);
+    },
     songGone: () => {
       realtimeLoss.loseSong();
     },
