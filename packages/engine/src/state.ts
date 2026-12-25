@@ -116,7 +116,9 @@ export type LoopTryPlan = {
 export type VoiceLevelState = {
   inputKey: string;
   gainDb: number;
+  asideDb: number;
   set: boolean;
+  sung: boolean;
   songReachesMicrophone: boolean;
   refused: boolean;
 };
