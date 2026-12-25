@@ -31,6 +31,7 @@ export type CalibrationPreviewOptions = {
 
 export type CalibrationPreview = {
   open: () => () => void;
+  isOpen: () => boolean;
   whenOpened: () => Promise<EngineMicrophone | undefined>;
 };
 
@@ -251,6 +252,7 @@ export const createCalibrationPreview = (
 
   return {
     open,
+    isOpen: () => visit !== undefined,
     whenOpened,
   };
 };

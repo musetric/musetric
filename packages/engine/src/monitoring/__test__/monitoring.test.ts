@@ -144,6 +144,47 @@ describe('the voice in the headphones', () => {
     ]);
   });
 
+  it.each([
+    ['plays on', heard],
+    ['stays refused', { kind: 'refused', refusal: late }],
+  ] as const)(
+    'while its delay is set by hand %s, then opens once',
+    async (_, answer) => {
+      const stand = openStand();
+      stand.plug({ outputKind: 'wired' });
+      const opened = stand.monitoring.setPercent(100);
+      await stand.answer(0, answer);
+      await opened;
+      const setByHand = (frameCount: number | undefined) => {
+        stand.store.update((state) => {
+          state.delayByHand = true;
+        });
+        stand.store.update((state) => {
+          state.outputCorrectionFrameCount = frameCount;
+        });
+      };
+      const rest = () => {
+        stand.store.update((state) => {
+          state.delayByHand = false;
+        });
+      };
+      const { monitoring } = stand.store.get();
+      setByHand(480);
+      setByHand(960);
+      expect(stand.store.get().monitoring).toEqual(monitoring);
+      rest();
+      await stand.answer(1, heard);
+      await vi.waitFor(() => {
+        expect(stand.store.get().monitoring).toEqual(heardState);
+      });
+      setByHand(480);
+      setByHand(960);
+      rest();
+      expect(stand.store.get().monitoring).toEqual(heardState);
+      expect(stand.corrections).toEqual([undefined, 960]);
+    },
+  );
+
   it('opens another microphone only after the take', async () => {
     const stand = openStand();
     const opened = stand.monitoring.setPercent(100);

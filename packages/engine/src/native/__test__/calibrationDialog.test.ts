@@ -195,6 +195,19 @@ describe('a calibration of the native engine in the dialog', () => {
     close();
   });
 
+  it('has a delay set by hand until it closes', () => {
+    const { calibration, store } = openDialog();
+    const byHand = () => store.get().delayByHand;
+    calibration.setOutputLatencyMs(100);
+    expect(byHand()).toBe(false);
+    const close = calibration.openPreview();
+    calibration.setOutputLatencyMs(200);
+    calibration.setOutputLatencyMs(210);
+    expect(byHand()).toBe(true);
+    close();
+    expect(byHand()).toBe(false);
+  });
+
   const unheard = (roundTripFrameCount: number) => ({
     kind: 'done',
     verdicts: clicks.map(() => 'missed'),
