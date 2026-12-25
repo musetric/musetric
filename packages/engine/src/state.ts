@@ -218,6 +218,7 @@ export type EngineState = {
   monitorPercent: number;
   monitorReverb: MonitorReverb;
   trackVolumes: Record<EngineTrackKey, number>;
+  audibleTrackVolumes: Record<EngineTrackKey, number>;
   metronomeEnabled: boolean;
   metronomeVolume: number;
   metronomeBeats: number[];
@@ -229,6 +230,7 @@ export type EngineState = {
   loopTryPhase?: LoopTryPhase;
   loopTryLoudness?: HeardRun;
   songAside?: SongAside;
+  soundAside: boolean;
 };
 
 type LatencyState = Pick<
