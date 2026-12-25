@@ -122,7 +122,10 @@ export const VoiceCalibrationContent: FC<VoiceCalibrationContentProps> = (
     label: getAskedTake(prompt)
       ? t('pages.project.calibration.start')
       : t('pages.project.calibration.done'),
-    onClick: onFinish,
+    onClick: () => {
+      calibration.keep();
+      onFinish();
+    },
   });
   const wayStep = useCalibrationStep(prompt);
   const set = useEngineStore((engineState) => engineState.voiceLevel.set);

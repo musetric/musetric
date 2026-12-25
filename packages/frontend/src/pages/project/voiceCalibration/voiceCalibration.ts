@@ -1,6 +1,7 @@
 import { type api } from '@musetric/api';
 import {
   createSongPieces,
+  type Engine,
   type EngineState,
   gainOfDb,
   hearLeadUnder,
@@ -70,6 +71,7 @@ export type VoiceCalibration = {
   again: () => void;
   listen: (listening: VoiceListening) => void;
   toggleByHand: () => void;
+  keep: () => void;
 };
 
 export const createVoiceCalibration = (
@@ -85,6 +87,8 @@ export const createVoiceCalibration = (
   let songIsAside = false;
   let back: Promise<void> = Promise.resolve();
   let sungLevel: VoiceLevelState | undefined = undefined;
+  let trial: ReturnType<Engine['voiceLevel']['tryHeard']> | undefined =
+    undefined;
 
   const dropTry = () => {
     const loopTry = getLastTry(engine.store.get());
@@ -156,14 +160,19 @@ export const createVoiceCalibration = (
   };
 
   const followNumber = () => {
-    const { heard, listening } = store.getState();
+    const { heard, listening, piece } = store.getState();
     const { inputKey, gainDb } = engine.store.get().voiceLevel;
-    if (songIsAside && heard && sungLevel?.inputKey === inputKey) {
-      store.setState({
-        heard: { ...heard, addedDb: gainDb - sungLevel.gainDb },
-      });
-      mix(listening);
+    if (!songIsAside || !heard || !sungLevel) {
+      return;
     }
+    if (sungLevel.inputKey !== inputKey) {
+      choose(piece, false);
+      return;
+    }
+    store.setState({
+      heard: { ...heard, addedDb: gainDb - sungLevel.gainDb },
+    });
+    mix(listening);
   };
 
   const hear = (state: EngineState) => {
@@ -187,10 +196,11 @@ export const createVoiceCalibration = (
       return;
     }
     const { offsetDb } = offset;
-    engine.voiceLevel.keepHeard({
-      heardDb: offsetDb,
-      asideDb: byHand ? offsetDb : 0,
-    });
+    if (byHand) {
+      trial = engine.voiceLevel.tryHeard(offsetDb);
+    } else {
+      engine.voiceLevel.keepHeard({ heardDb: offsetDb, asideDb: 0 });
+    }
     sungLevel = voiceLevel;
     const addedDb = engine.store.get().voiceLevel.gainDb - voiceLevel.gainDb;
     store.setState({
@@ -239,6 +249,7 @@ export const createVoiceCalibration = (
       return () => {
         closed = true;
         songIsAside = false;
+        trial?.end();
         dropWaitingTake();
         for (const unsubscribe of unsubscribes) {
           unsubscribe();
@@ -334,6 +345,9 @@ export const createVoiceCalibration = (
           step: missed ? 'ask' : step,
         });
       }
+    },
+    keep: () => {
+      trial?.keep();
     },
   };
 };

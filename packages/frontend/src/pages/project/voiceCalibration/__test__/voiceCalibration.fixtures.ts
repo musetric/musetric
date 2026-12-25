@@ -91,6 +91,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
     play: vi.fn<Engine['player']['play']>(),
   };
   const use = vi.fn(async () => Promise.resolve(true));
+  const trial = { keep: vi.fn<() => void>(), end: vi.fn<() => void>() };
   holder.engine = {
     store: { get: store.getState, subscribe: store.subscribe },
     position: {
@@ -105,6 +106,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
     calibration: { refreshDevices: vi.fn(async () => Promise.resolve()) },
     view: { setViewWindow: vi.fn() },
     voiceLevel: {
+      tryHeard: vi.fn(() => trial),
       keepHeard: vi.fn<Engine['voiceLevel']['keepHeard']>((voice) => {
         const { gainDb } = store.getState().voiceLevel;
         store.setState({
@@ -164,6 +166,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
     store,
     player,
     use,
+    trial,
     putBack,
     moveTo,
     finishTry,

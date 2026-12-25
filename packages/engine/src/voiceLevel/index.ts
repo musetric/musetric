@@ -79,9 +79,15 @@ export type HeardBesideSinger = {
   asideDb: number;
 };
 
+export type VoiceTrial = {
+  keep: () => void;
+  end: () => void;
+};
+
 export type EngineVoiceLevel = {
   setLead: (leadDb: number | undefined) => void;
   keepHeard: (heard: HeardBesideSinger) => () => void;
+  tryHeard: (heardDb: number) => VoiceTrial;
   setAside: (asideDb: number) => void;
   skip: () => () => void;
   listen: (
@@ -112,18 +118,18 @@ export const createEngineVoiceLevel = (
     const input = inputOf(state);
     const inputKey = inputKeyOf(input);
     const found = kept.find(inputKey);
+    const set = kept.isKept(inputKey);
     const reaches = songReachesMicrophone(state, phone);
     const refused = reaches && audio?.takesOutSong !== true;
     const unknown = !input?.deviceId && !kept.isEmpty();
     return {
       inputKey,
       ...standVoice(found ?? {}, unsetGainDb(input), state.leadLoudnessDb),
-      set: found !== undefined,
+      set,
       sung: found?.voiceDb !== undefined,
       songReachesMicrophone: reaches,
       refused,
-      missing:
-        audio !== undefined && !found && !refused && !unknown && !skipped,
+      missing: audio !== undefined && !set && !refused && !unknown && !skipped,
     };
   };
 
@@ -182,6 +188,31 @@ export const createEngineVoiceLevel = (
       return () => {
         skipped = false;
         refresh();
+      };
+    },
+    tryHeard: (heardDb) => {
+      const { voiceLevel, leadLoudnessDb } = store.get();
+      const { inputKey, gainDb } = voiceLevel;
+      const voice = {
+        voiceDb: voiceDbAt(gainDb - heardDb, leadLoudnessDb),
+        asideDb: heardDb,
+      };
+      const isTried = () => kept.find(inputKey) === voice;
+      kept.tryOut(inputKey, voice);
+      refresh();
+      return {
+        keep: () => {
+          if (isTried()) {
+            kept.keep(inputKey, voice);
+            refresh();
+          }
+        },
+        end: () => {
+          if (isTried()) {
+            kept.endTrial();
+            refresh();
+          }
+        },
       };
     },
     keepHeard: (heard) => {
