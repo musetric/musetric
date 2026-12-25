@@ -39,6 +39,21 @@ describe('the level of the voice', () => {
     expect(stand.store.get().voiceLevel.gainDb).toBe(23.5);
   });
 
+  it('holds a loud microphone under the limiter while it is measured', async () => {
+    const stand = openStand();
+    await stand.keepVoice(-40);
+    const release = stand.voiceLevel.holdUnlimited();
+    expect(stand.store.get().voiceLevel).toMatchObject({
+      gainDb: 10,
+      asideDb: 0,
+    });
+    release();
+    expect(stand.store.get().voiceLevel.gainDb).toBe(23.5);
+    await stand.keepVoice(-20);
+    stand.voiceLevel.holdUnlimited();
+    expect(stand.store.get().voiceLevel.gainDb).toBe(3.5);
+  });
+
   it('gives the same gain after a quiet place as after a loud one', async () => {
     const stand = openStand();
     const quiet = Array.from({ length: 200 }, () => -32);

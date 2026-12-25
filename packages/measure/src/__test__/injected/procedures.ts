@@ -57,7 +57,7 @@ export const createProcedures = (
     plays: playRuns,
     answers: (call) => readAnswers(call.forget),
     monitor: async (call) => measureMonitor(hooks, call),
-    voiceLevel: async (call) => measureVoiceLevel(hooks, call, input.send),
+    voiceLevel: async () => measureVoiceLevel(hooks, input.send),
     speaker: async (call) => measureSpeakerTakes(hooks, call, input.send),
     cleaning: async (call) => measureCleaning(hooks, call, input.send),
     gesture: async (call) => measureGesture(hooks, call, input.send),

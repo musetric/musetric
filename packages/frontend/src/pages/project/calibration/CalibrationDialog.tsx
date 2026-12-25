@@ -4,7 +4,7 @@ import { SheetDialog } from '../../../components/window/SheetDialog.js';
 import { engine } from '../../../engine/engine.js';
 import { useProjectStore } from '../store.js';
 import { CalibrationContent } from './CalibrationContent.js';
-import { calibrationWidth } from './CalibrationFrame.js';
+import { calibrationWidth } from './frameSizes.js';
 import { useCalibrationStep } from './useCalibrationOrder.js';
 
 export const CalibrationDialog: FC = () => {

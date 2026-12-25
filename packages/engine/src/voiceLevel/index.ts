@@ -19,6 +19,7 @@ import { type VoiceLevelAudio } from './audio.js';
 import { readLeadOffsetDb } from './lead.js';
 import {
   measureVoiceLevel,
+  mostUnlimitedGainDb,
   phoneMicrophoneGainDb,
   standVoice,
   voiceDbAt,
@@ -89,6 +90,7 @@ export type EngineVoiceLevel = {
   keepHeard: (heard: HeardBesideSinger) => () => void;
   tryHeard: (heardDb: number) => VoiceTrial;
   setAside: (asideDb: number) => void;
+  holdUnlimited: () => () => void;
   skip: () => () => void;
   listen: (
     lead: api.leadLoudness.get.Response | undefined,
@@ -110,6 +112,7 @@ export const createEngineVoiceLevel = (
   const kept = createVoiceLevelStore();
   let phone = noPhone;
   let skipped = false;
+  let unlimited = false;
 
   const unsetGainDb = (input: AudioDevice | undefined) =>
     isPhoneMicrophone(input, phone) ? phoneMicrophoneGainDb : 0;
@@ -122,9 +125,15 @@ export const createEngineVoiceLevel = (
     const reaches = songReachesMicrophone(state, phone);
     const refused = reaches && audio?.takesOutSong !== true;
     const unknown = !input?.deviceId && !kept.isEmpty();
+    const { gainDb, asideDb } = standVoice(
+      found ?? {},
+      unsetGainDb(input),
+      state.leadLoudnessDb,
+    );
     return {
       inputKey,
-      ...standVoice(found ?? {}, unsetGainDb(input), state.leadLoudnessDb),
+      gainDb: unlimited ? Math.min(gainDb, mostUnlimitedGainDb) : gainDb,
+      asideDb,
       set,
       sung: found?.voiceDb !== undefined,
       songReachesMicrophone: reaches,
@@ -181,6 +190,14 @@ export const createEngineVoiceLevel = (
       const { inputKey } = store.get().voiceLevel;
       kept.keep(inputKey, { ...kept.find(inputKey), asideDb });
       refresh();
+    },
+    holdUnlimited: () => {
+      unlimited = true;
+      refresh();
+      return () => {
+        unlimited = false;
+        refresh();
+      };
     },
     skip: () => {
       skipped = true;

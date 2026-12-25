@@ -114,6 +114,20 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
         });
         return vi.fn();
       }),
+      holdUnlimited: vi.fn(() => {
+        const { voiceLevel } = store.getState();
+        const setGain = (gainDb: number) => {
+          store.setState((now) => ({
+            voiceLevel: { ...now.voiceLevel, gainDb },
+          }));
+        };
+        setGain(Math.min(10, voiceLevel.gainDb));
+        return () => {
+          if (store.getState().voiceLevel.inputKey === voiceLevel.inputKey) {
+            setGain(voiceLevel.gainDb);
+          }
+        };
+      }),
     },
     player,
   };
@@ -134,7 +148,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
       ],
     });
   };
-  const endTry = (level: number, sungFor = Infinity) => {
+  const endTry = (level: number, sungFor = Infinity, topDb = -20) => {
     finishTry();
     const { piece } = calibration.store.getState();
     const songSeconds = piece?.fromSeconds ?? 0;
@@ -149,7 +163,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
           {
             songSeconds,
             tempo: 1,
-            topDb: [],
+            topDb: lufsOf(topDb, songSeconds + seconds).slice(from),
             lufs: lufsOf(level, songSeconds + seconds)
               .slice(from)
               .map((lufs, block) =>

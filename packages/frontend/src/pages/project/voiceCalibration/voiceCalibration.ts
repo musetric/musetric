@@ -5,9 +5,9 @@ import {
   type EngineState,
   gainOfDb,
   hearLeadUnder,
+  isOverloaded,
   judgeTakeLoudness,
   type SongPiece,
-  type SongPieceSide,
   type VoiceLevelState,
 } from '@musetric/engine';
 import { createStore, type StoreApi } from 'zustand/vanilla';
@@ -15,25 +15,29 @@ import { engine } from '../../../engine/engine.js';
 import { waitForTake } from '../calibration/takeActions.js';
 import { getLoopTryPlan } from '../loop/loopTryPlan.js';
 import { useProjectStore } from '../store.js';
-import { type HeardPiece } from './heardPiece.js';
+import { type HeardPiece, type SungPiece } from './heardPiece.js';
 import { mixPiece, type VoiceListening } from './mixPiece.js';
 import { getSongWords } from './songWords.js';
 
+type MissedStep = 'short' | 'silent' | 'broken';
+
 export type VoiceCalibrationStep =
-  'ask' | 'singing' | 'measuring' | 'done' | 'short' | 'silent';
+  'ask' | 'singing' | 'measuring' | 'done' | MissedStep;
 
 export type VoiceCalibrationState = {
   piece?: SongPiece;
+  picked?: SongPiece;
   step: VoiceCalibrationStep;
-  dragged: boolean;
+  sung?: SungPiece;
   heard?: HeardPiece;
+  loweredDb: number;
   listening: VoiceListening;
   byHand: boolean;
 };
 
 const initialState: VoiceCalibrationState = {
   step: 'ask',
-  dragged: false,
+  loweredDb: 0,
   listening: 'both',
   byHand: false,
 };
@@ -42,7 +46,7 @@ const dropWaitingTake = () => {
   useProjectStore.getState().setTakeWaiting(false);
 };
 
-export const isSinging = (step: VoiceCalibrationStep): boolean =>
+const isSinging = (step: VoiceCalibrationStep): boolean =>
   step === 'singing' || step === 'measuring';
 
 const getLastTry = (state: EngineState) => state.loopTries.at(-1);
@@ -58,18 +62,15 @@ export type VoiceCalibration = {
   store: StoreApi<VoiceCalibrationState>;
   open: () => () => void;
   whenBack: () => Promise<void>;
-  goTo: (seconds: number) => void;
-  goBeside: (side: SongPieceSide) => void;
-  hasBeside: (side: SongPieceSide) => boolean;
-  dragStart: (seconds: number) => void;
-  dragEnd: (seconds: number) => void;
-  dragOver: (fromSeconds: number, toSeconds: number) => void;
-  drop: () => void;
+  pick: (seconds?: number) => void;
+  leavePicking: () => void;
+  takePicked: () => void;
   sing: () => Promise<void>;
   stop: () => void;
-  again: () => void;
-  listen: (listening: VoiceListening) => void;
-  toggleByHand: () => void;
+  listen: (listening: VoiceListening | undefined) => void;
+  setByHand: () => void;
+  singInstead: () => void;
+  matchSinger: () => void;
   keep: () => void;
 };
 
@@ -89,6 +90,12 @@ export const createVoiceCalibration = (
   let singingInputKey: string | undefined = undefined;
   let trial: ReturnType<Engine['voiceLevel']['tryHeard']> | undefined =
     undefined;
+  let release: (() => void) | undefined = undefined;
+
+  const letGo = () => {
+    release?.();
+    release = undefined;
+  };
 
   const dropTry = () => {
     const loopTry = getLastTry(engine.store.get());
@@ -97,12 +104,11 @@ export const createVoiceCalibration = (
     }
   };
 
-  const stopSong = () => {
-    void engine.player.stop();
-  };
-
-  const goToStart = (piece: SongPiece) => {
-    engine.player.seek(Math.round(piece.fromSeconds * sampleRate), 'player');
+  const goToStart = () => {
+    const { piece } = store.getState();
+    if (piece && songIsAside) {
+      engine.player.seek(Math.round(piece.fromSeconds * sampleRate), 'player');
+    }
   };
 
   const canChange = () =>
@@ -110,23 +116,27 @@ export const createVoiceCalibration = (
     !isSinging(store.getState().step) &&
     engine.store.get().loopTryPhase === undefined;
 
-  const choose = (piece: SongPiece | undefined, dragged: boolean) => {
+  const choose = (piece: SongPiece | undefined) => {
     if (!piece || !canChange()) {
       return;
     }
     if (store.getState().step !== 'ask') {
-      stopSong();
+      void engine.player.stop();
     }
     dropTry();
-    store.setState({ piece, dragged, step: 'ask', heard: undefined });
+    store.setState({
+      piece,
+      picked: undefined,
+      step: 'ask',
+      sung: undefined,
+      heard: undefined,
+    });
     const range = {
       fromFrame: Math.round(piece.fromSeconds * sampleRate),
       toFrame: Math.round(piece.toSeconds * sampleRate),
     };
     engine.player.setRange(range);
-    if (!dragged) {
-      goToStart(piece);
-    }
+    goToStart();
   };
 
   const mix = (listening: VoiceListening) => {
@@ -138,7 +148,7 @@ export const createVoiceCalibration = (
     if (!songIsAside || !isSinging(store.getState().step)) {
       return;
     }
-    stopSong();
+    void engine.player.stop();
     const loopTry = getLastTry(engine.store.get());
     store.setState({ step: loopTry ? 'measuring' : 'ask' });
   };
@@ -165,7 +175,7 @@ export const createVoiceCalibration = (
       return;
     }
     if (sungLevel.inputKey !== inputKey) {
-      choose(piece, false);
+      choose(piece);
       return;
     }
     store.setState({
@@ -185,35 +195,49 @@ export const createVoiceCalibration = (
     ) {
       return;
     }
+    goToStart();
+    letGo();
     if (voiceLevel.inputKey !== singingInputKey) {
       dropTry();
       store.setState({ step: 'ask' });
       return;
     }
     const { runs } = heardTake;
+    const sung = { runs, gainDb: voiceLevel.gainDb };
     const { offset, heldSeconds } = judgeTakeLoudness(
       hearLeadUnder(runs, lead, songGainDb),
     );
-    if (!offset) {
+    const miss = (missed: MissedStep) => {
       dropTry();
-      store.setState({ step: heldSeconds > 0 ? 'short' : 'silent' });
+      store.setState({ step: missed, sung });
+    };
+    if (isOverloaded(runs, sung.gainDb)) {
+      miss('broken');
+      return;
+    }
+    if (!offset) {
+      miss(heldSeconds > 0 ? 'short' : 'silent');
       return;
     }
     const { offsetDb } = offset;
+    const before = engine.store.get().voiceLevel.gainDb;
+    const heardDb = offsetDb + before - sung.gainDb;
     if (byHand) {
-      trial = engine.voiceLevel.tryHeard(offsetDb);
+      trial = engine.voiceLevel.tryHeard(heardDb);
     } else {
-      engine.voiceLevel.keepHeard({ heardDb: offsetDb, asideDb: 0 });
+      engine.voiceLevel.keepHeard({ heardDb, asideDb: 0 });
     }
     sungLevel = voiceLevel;
-    const addedDb = engine.store.get().voiceLevel.gainDb - voiceLevel.gainDb;
+    const { gainDb } = engine.store.get().voiceLevel;
+    const addedDb = gainDb - sung.gainDb;
     store.setState({
       step: 'done',
-      heard: { runs, offsetDb, addedDb },
+      sung,
+      heard: { offsetDb, addedDb, raisedDb: gainDb - before },
       listening: 'both',
     });
     mix('both');
-    goToStart(piece);
+    void engine.player.play();
   };
 
   return {
@@ -228,7 +252,7 @@ export const createVoiceCalibration = (
         if (!closed) {
           songIsAside = true;
           const seconds = engine.position.read() / sampleRate;
-          choose(pieces.startingWithLineAt(seconds), false);
+          choose(pieces.startingWithLineAt(seconds));
         }
         return putBack;
       });
@@ -249,10 +273,16 @@ export const createVoiceCalibration = (
           },
         ),
         engine.store.subscribe((state) => state.voiceLevel, followNumber),
+        store.subscribe((state) => {
+          if (!isSinging(state.step)) {
+            letGo();
+          }
+        }),
       ];
       return () => {
         closed = true;
         songIsAside = false;
+        letGo();
         trial?.end();
         dropWaitingTake();
         for (const unsubscribe of unsubscribes) {
@@ -267,30 +297,23 @@ export const createVoiceCalibration = (
       };
     },
     whenBack: async () => back,
-    goTo: (seconds) => {
-      choose(pieces.startingWithLineAt(seconds), false);
+    pick: (seconds) => {
+      if (canChange()) {
+        store.setState((state) => ({
+          step: 'ask',
+          sung: undefined,
+          picked:
+            seconds === undefined
+              ? state.piece
+              : pieces.startingWithLineAt(seconds),
+        }));
+      }
     },
-    goBeside: (side) => {
-      const { piece } = store.getState();
-      choose(piece && pieces.beside(piece, side), false);
+    leavePicking: () => {
+      store.setState({ picked: undefined });
     },
-    hasBeside: (side) => {
-      const { piece } = store.getState();
-      return piece !== undefined && pieces.beside(piece, side) !== undefined;
-    },
-    dragStart: (seconds) => {
-      const { piece } = store.getState();
-      choose(piece && pieces.withStartAt(piece, seconds), true);
-    },
-    dragEnd: (seconds) => {
-      const { piece } = store.getState();
-      choose(piece && pieces.withEndAt(piece, seconds), true);
-    },
-    dragOver: (fromSeconds, toSeconds) => {
-      choose(pieces.withEndAt(pieces.startingAt(fromSeconds), toSeconds), true);
-    },
-    drop: () => {
-      choose(store.getState().piece, false);
+    takePicked: () => {
+      choose(store.getState().picked);
     },
     sing: async () => {
       if (!canChange() || !(await waitForTake()) || !canChange()) {
@@ -305,8 +328,15 @@ export const createVoiceCalibration = (
         return;
       }
       dropTry();
-      singingInputKey = engine.store.get().voiceLevel.inputKey;
-      store.setState({ step: 'singing', heard: undefined });
+      const { inputKey, gainDb } = engine.store.get().voiceLevel;
+      singingInputKey = inputKey;
+      release = engine.voiceLevel.holdUnlimited();
+      store.setState({
+        step: 'singing',
+        sung: undefined,
+        heard: undefined,
+        loweredDb: gainDb - engine.store.get().voiceLevel.gainDb,
+      });
       mixPiece('both', 1);
       try {
         await engine.player.recordTry(projectId, plan);
@@ -320,28 +350,33 @@ export const createVoiceCalibration = (
     },
     stop: () => {
       store.setState({ step: 'ask' });
-      stopSong();
-    },
-    again: () => {
-      choose(store.getState().piece, false);
+      void engine.player.stop().then(goToStart);
     },
     listen: (listening) => {
       if (!songIsAside) {
+        return;
+      }
+      if (!listening) {
+        void engine.player.stop();
         return;
       }
       mix(listening);
       store.setState({ listening });
       void engine.player.play();
     },
-    toggleByHand: () => {
-      const { step, byHand } = store.getState();
-      if (!isSinging(step)) {
-        const missed = step === 'short' || step === 'silent';
-        store.setState({
-          byHand: missed || !byHand,
-          step: missed ? 'ask' : step,
-        });
-      }
+    setByHand: () => {
+      store.setState(
+        store.getState().step === 'done'
+          ? { byHand: true }
+          : { byHand: true, step: 'ask', sung: undefined },
+      );
+    },
+    singInstead: () => {
+      store.setState({ byHand: false });
+    },
+    matchSinger: () => {
+      engine.voiceLevel.setAside(0);
+      store.setState({ byHand: false });
     },
     keep: () => {
       trial?.keep();

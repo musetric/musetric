@@ -17,10 +17,11 @@ const land = keyframes`
 export type CountPlateProps = {
   runUp: RunUp;
   words?: string;
+  bare?: boolean;
 };
 
 export const CountPlate: FC<CountPlateProps> = (props) => {
-  const { runUp, words } = props;
+  const { runUp, words, bare } = props;
   const ringRef = useRef<SVGCircleElement>(null);
   const figure = useEngineClock((clock) =>
     getRunUpFigure(runUp, clock / engine.opened.sampleRate),
@@ -70,7 +71,7 @@ export const CountPlate: FC<CountPlateProps> = (props) => {
             cy={viewSize / 2}
             r={radius}
             sx={{
-              fill: 'rgba(18, 18, 18, 0.94)',
+              fill: bare ? 'none' : 'rgba(18, 18, 18, 0.94)',
               stroke: 'rgba(255, 255, 255, 0.16)',
               strokeWidth: 8,
             }}
