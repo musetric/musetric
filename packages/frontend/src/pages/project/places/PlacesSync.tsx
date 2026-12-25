@@ -55,6 +55,7 @@ export const PlacesSync: FC<PlacesSyncProps> = (props) => {
           start: getSubtitleSegmentStartTime(line),
           end: getSubtitleSegmentEndTime(line),
         })),
+        words: subtitle.flatMap((line) => line.words),
       }),
     [lead, subtitle],
   );

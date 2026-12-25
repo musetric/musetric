@@ -21,7 +21,7 @@ import { type MonitorReverb } from './monitoring/reverb.js';
 import { type MonitoringState } from './monitoring/voiceState.js';
 import { type PitchGlide } from './pitchAxis/axis.cross.js';
 import { type PitchOpening } from './pitchAxis/opening.cross.js';
-import { type Place } from './places/places.es.js';
+import { type Place } from './places/place.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
 import { type EngineRange } from './protocol.cross.js';
 import {

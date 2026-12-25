@@ -52,16 +52,17 @@ const measureMoved = (
   return sum / steps.length;
 };
 
-export const findSteadyLateness = (
+export const findLateness = (
   phrases: readonly StepSpan[],
+  moves: readonly number[],
   pair: PitchPair,
 ): number => {
   const sung = phrases
     .map((phrase) => listSungSteps(phrase, pair))
     .filter((steps) => steps.length > 0);
   let least = Infinity;
-  let found = 0;
-  for (const move of listMoves(steadyReachSeconds, pair.stepSeconds)) {
+  let [found] = moves;
+  for (const move of moves) {
     const sum = sung.reduce(
       (total, steps) => total + measureMoved(steps, move, pair),
       0,
@@ -73,6 +74,12 @@ export const findSteadyLateness = (
   }
   return found;
 };
+
+export const findSteadyLateness = (
+  phrases: readonly StepSpan[],
+  pair: PitchPair,
+): number =>
+  findLateness(phrases, listMoves(steadyReachSeconds, pair.stepSeconds), pair);
 
 export type LaidPhrase = StepSpan & {
   steadySteps: number;

@@ -1,6 +1,7 @@
 import { pitchStepSeconds } from '@musetric/spectrogram';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
+import { type EngineProject } from '../project/index.js';
 import { type EngineSpectrogram } from '../spectrogram/index.js';
 import { getActiveRecording, isRecording } from '../state.js';
 import {
@@ -10,7 +11,8 @@ import {
 } from './coverage.es.js';
 import { findInWorker } from './findInWorker.js';
 import { type RecordingPiece } from './phrases.es.js';
-import { type Place } from './places.es.js';
+import { type Place } from './place.js';
+import { addPiece, type PieceSong } from './placePiece.js';
 
 type Pieces = readonly RecordingPiece[];
 
@@ -30,8 +32,7 @@ const hasNewTake = (pieces: Pieces, before: Pieces): boolean =>
 
 type Unmount = () => void;
 
-export type SungSong = {
-  lead: Float32Array;
+export type SungSong = PieceSong & {
   phrases: readonly SongSpan[];
 };
 
@@ -42,12 +43,13 @@ export type EnginePlaces = {
 export type CreateEnginePlacesOptions = {
   store: Store<EngineStoreState>;
   readRecordingPitch: EngineSpectrogram['readRecordingPitch'];
+  getProject: () => Pick<EngineProject, 'readLeadLevel'>;
 };
 
 export const createEnginePlaces = (
   options: CreateEnginePlacesOptions,
 ): EnginePlaces => {
-  const { store, readRecordingPitch } = options;
+  const { store, readRecordingPitch, getProject } = options;
 
   const setPlaces = (places: Place[] | undefined) => {
     store.update((state) => {
@@ -67,18 +69,29 @@ export const createEnginePlaces = (
   const findPlaces = async (
     song: SungSong,
     pieces: Pieces,
+    isLate: () => boolean,
   ): Promise<Place[] | undefined> => {
     const { lead, phrases } = song;
     const recording = await readRecordingPitch();
-    return (
-      recording &&
-      (await findInWorker({
-        stepSeconds: pitchStepSeconds,
-        lead,
-        recording,
-        phrases,
-        pieces,
-      }))
+    if (!recording || isLate()) {
+      return undefined;
+    }
+    const found = await findInWorker({
+      stepSeconds: pitchStepSeconds,
+      lead,
+      recording,
+      phrases,
+      pieces,
+    });
+    if (isLate()) {
+      return undefined;
+    }
+    const { duration } = store.get();
+    const { readLeadLevel } = getProject();
+    return Promise.all(
+      found.map(async (place) =>
+        addPiece(place, { song, duration, readLeadLevel }),
+      ),
     );
   };
 
@@ -118,13 +131,14 @@ export const createEnginePlaces = (
         known ??= pieces;
         sung = hasNewTake(pieces, known) ? pieces : undefined;
         setSought(sung !== undefined);
-        const places = await findPlaces(song, pieces).catch(
+        const isLate = () => left || compared !== pieces;
+        const places = await findPlaces(song, pieces, isLate).catch(
           (error: unknown) => {
             console.error('Failed to find the places to sing again', error);
             return undefined;
           },
         );
-        if (left || compared !== pieces) {
+        if (isLate()) {
           return;
         }
         if (places && getPiecesAtRest(store.get()) === pieces) {

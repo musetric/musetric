@@ -2,7 +2,6 @@ import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import RepeatRoundedIcon from '@mui/icons-material/RepeatRounded';
 import StopRoundedIcon from '@mui/icons-material/StopRounded';
 import { Box, Button, type SxProps, type Theme } from '@mui/material';
-import { type api } from '@musetric/api';
 import { type Place } from '@musetric/engine';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -21,11 +20,10 @@ const buttonSx: SxProps<Theme> = {
 
 export type PlaceButtonsProps = {
   place: Place;
-  subtitle: readonly api.subtitle.Segment[];
 };
 
 export const PlaceButtons: FC<PlaceButtonsProps> = (props) => {
-  const { place, subtitle } = props;
+  const { place } = props;
   const { t } = useTranslation();
   const listening = useEngineStore((state) => state.solo !== undefined);
   const canListen = useEngineStore(canStartPlayback);
@@ -68,7 +66,7 @@ export const PlaceButtons: FC<PlaceButtonsProps> = (props) => {
         startIcon={<RepeatRoundedIcon />}
         disabled={!canLoop}
         onClick={() => {
-          void singPlaceAgain(place, subtitle);
+          void singPlaceAgain(place);
         }}
         sx={buttonSx}
       >

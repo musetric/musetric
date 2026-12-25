@@ -51,6 +51,29 @@ describe('the plan of a try', () => {
     expect(getLoopTryPlan({ ...song, range })?.sungFrame).toBe(range.toFrame);
   });
 
+  it('is sung at the end of a loop that ends inside a word', () => {
+    const range = rangeOf(11, 12.3);
+    expect(getLoopTryPlan({ ...song, range })?.sungFrame).toBe(range.toFrame);
+  });
+
+  it('knows the word that holds the whole loop', () => {
+    const subtitle = [
+      {
+        ...line(10, ['one']),
+        words: [
+          { text: 'long', start: 10, end: 16 },
+          { text: 'next', start: 16, end: 17 },
+        ],
+      },
+    ];
+    expect(getLoopWords({ ...song, subtitle, range: rangeOf(14, 15.5) })).toBe(
+      'long',
+    );
+    expect(getLoopWords({ ...song, subtitle, range: rangeOf(14, 17) })).toBe(
+      'long next',
+    );
+  });
+
   it('knows the words between the edges of the loop', () => {
     expect(getLoopWords({ ...song, range: rangeOf(10.9, 14.9) })).toBe(
       'two three four',

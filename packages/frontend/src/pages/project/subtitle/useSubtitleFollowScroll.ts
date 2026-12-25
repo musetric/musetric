@@ -60,7 +60,11 @@ export const useSubtitleFollowScroll = (
       if (frameIndex === undefined || pieces.moveToWord(word)) {
         return;
       }
-      engine.player.seek(frameIndex, 'subtitle');
+      const { range } = engine.store.get();
+      engine.player.seek(
+        Math.max(range?.fromFrame ?? 0, frameIndex),
+        'subtitle',
+      );
     });
     controller.reset();
     controllerRef.current = controller;

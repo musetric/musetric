@@ -24,6 +24,7 @@ import {
   type RecordingStream,
 } from './recordingStream.worker.js';
 import { createProjectRooms, type ProjectRoom } from './rooms.worker.js';
+import { createSoundReads } from './soundReads.worker.js';
 import { type TakeChangeOutcome } from './takeChange.cross.js';
 import { createStoredTakes } from './takeChange.worker.js';
 import { createTakeHearing } from './takeHearing.worker.js';
@@ -381,20 +382,11 @@ export const createProjectWorkerRuntime = (
     putTakeBack: () => {
       audio.layTake(undefined);
     },
-    readTakePiece: (message) => {
-      const { readId, takeId } = message;
-      const { signal } = lifetime;
-      void audio
-        .readTakePiece(takeId)
-        .catch((error: unknown) => {
-          if (!signal.aborted) {
-            console.error('Failed to read a piece of a take', error);
-          }
-          return undefined;
-        })
-        .then((piece) => {
-          port.methods.takePieceRead({ readId, piece });
-        });
-    },
+    ...createSoundReads({
+      sampleRate,
+      audio,
+      getSignal: () => lifetime.signal,
+      answer: port.methods,
+    }),
   });
 };

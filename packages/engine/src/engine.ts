@@ -255,6 +255,7 @@ export const createEngine = (): Engine => {
     places: createEnginePlaces({
       store,
       readRecordingPitch: spectrogram.readRecordingPitch,
+      getProject: () => ref.project,
     }),
     view,
     project: keepMicrophoneWhileMounted(

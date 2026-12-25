@@ -24,7 +24,7 @@ const leastPlaceSeconds = 0.3;
 const longestPlaceSeconds = 1.5;
 const leastWeight = 0.8;
 
-export type Place = SongSpan &
+export type FoundPlace = SongSpan &
   Miss &
   CentsSpan & {
     phraseIndex: number;
@@ -36,7 +36,7 @@ const toPlace = (
   run: MissRun,
   phraseIndex: number,
   pair: PitchPair,
-): Place => ({
+): FoundPlace => ({
   ...measureHeight(run, pair),
   phraseIndex,
   kind: run.kind,
@@ -49,14 +49,14 @@ const toPlace = (
     Math.min(run.sungSteps * pair.stepSeconds, longestPlaceSeconds),
 });
 
-const sortWorstFirst = (places: readonly Place[]): Place[] =>
+const sortWorstFirst = (places: readonly FoundPlace[]): FoundPlace[] =>
   places.toSorted((left, right) => right.weight - left.weight);
 
 const findPhrasePlaces = (
   phrase: SungPhrase,
   notes: readonly StepSpan[],
   pair: PitchPair,
-): Place[] => {
+): FoundPlace[] => {
   const { stepSeconds } = pair;
   const misses = notes
     .filter((note) => {
@@ -76,14 +76,22 @@ export type PlacesInput = PitchPair & {
   pieces: readonly RecordingPiece[];
 };
 
-export const findPlaces = (input: PlacesInput): Place[] => {
+export const findPlaces = (input: PlacesInput): FoundPlace[] => {
   const { phrases, pieces } = input;
   if (countSungSeconds(phrases, pieces) < leastSungSeconds) {
     return [];
   }
   const notes = splitNotes(input.lead, input.stepSeconds);
-  const worst = listSungPhrases(phrases, pieces, input).flatMap((phrase) =>
-    sortWorstFirst(findPhrasePlaces(phrase, notes, input)).slice(0, 1),
+  const worst = sortWorstFirst(
+    listSungPhrases(phrases, pieces, input).flatMap((phrase) =>
+      findPhrasePlaces(phrase, notes, input),
+    ),
   );
-  return sortWorstFirst(worst).slice(0, mostPlaces);
+  return worst
+    .filter(
+      (place, index) =>
+        worst.findIndex((other) => other.phraseIndex === place.phraseIndex) ===
+        index,
+    )
+    .slice(0, mostPlaces);
 };

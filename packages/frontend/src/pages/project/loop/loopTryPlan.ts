@@ -2,7 +2,6 @@ import { type api } from '@musetric/api';
 import { type EngineState, type LoopTryPlan } from '@musetric/engine';
 import { getRunUp, type RunUp } from '../count/runUp.js';
 import { getSubtitleLoopEdges } from '../subtitle/subtitleLoopBands.js';
-import { getWord } from './loopRange.js';
 
 type SungLoop = Pick<EngineState, 'range'> & {
   subtitle: readonly api.subtitle.Segment[];
@@ -41,11 +40,17 @@ export const getLoopTryPlan = (
   if (!range || !runUp) {
     return undefined;
   }
-  const edges = getWordEdges(song);
-  const sung = edges && getWord(subtitle, edges.last).end * sampleRate;
+  const lastWord = subtitle
+    .flatMap((segment) => segment.words)
+    .findLast(
+      (word) =>
+        word.start * sampleRate < range.toFrame &&
+        word.end * sampleRate > range.fromFrame,
+    );
+  const sungFrame = lastWord && Math.round(lastWord.end * sampleRate);
   return {
     startFrame: Math.round(runUp.beats[0] * sampleRate),
-    sungFrame: Math.min(range.toFrame, Math.round(sung ?? range.toFrame)),
+    sungFrame: Math.min(range.toFrame, sungFrame ?? range.toFrame),
   };
 };
 
