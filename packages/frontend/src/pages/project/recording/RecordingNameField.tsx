@@ -1,6 +1,6 @@
 import { Box, TextField } from '@mui/material';
 import { api } from '@musetric/api';
-import { type FC, useRef, useState } from 'react';
+import { type FC, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { routes } from '../../../app/router/routes.js';
 import { engine } from '../../../engine/engine.js';
@@ -23,6 +23,13 @@ export const RecordingNameField: FC<RecordingNameFieldProps> = (props) => {
   const [draft, setDraft] = useState(recording.name);
   const [error, setError] = useState<string>();
   const cancelledRef = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  useLayoutEffect(() => {
+    if (error) {
+      formRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [error]);
 
   const findProblem = (name: string): string | undefined => {
     if (!name) {
@@ -73,6 +80,7 @@ export const RecordingNameField: FC<RecordingNameFieldProps> = (props) => {
   return (
     <Box
       component='form'
+      ref={formRef}
       id={getRecordingNameFormId(recording.id)}
       onSubmit={(event) => {
         event.preventDefault();
