@@ -20,26 +20,30 @@ export const isLoopAvailable = (state: EngineState): boolean =>
   !isRecording(state) &&
   state.statuses.realtime !== 'error';
 
-export const previewLoop = (range: EngineRange) => {
-  const state = engine.store.get();
-  if (isLoopFixed(state)) {
-    return;
-  }
-  if (state.range) {
+const setLoop = (range: EngineRange) => {
+  if (engine.store.get().range) {
     engine.player.setRange(range);
   } else {
     useProjectStore.getState().setLoopLeaving(undefined);
     engine.player.openLoop(range);
   }
-  loopView.follow(range);
+};
+
+export const previewLoop = (range: EngineRange, edge: PieceEdge) => {
+  if (isLoopFixed(engine.store.get())) {
+    return;
+  }
+  setLoop(range);
+  loopView.lookAt(edge, edge === 'to' ? range.toFrame : range.fromFrame);
 };
 
 export const moveLoop = (range: EngineRange, play?: EngineRangePlay) => {
   if (isLoopFixed(engine.store.get())) {
     return;
   }
-  previewLoop(range);
+  setLoop(range);
   void engine.player.replayRange(play);
+  loopView.comeHome();
 };
 
 const openPressedLoop = (
@@ -85,20 +89,14 @@ export const enterLoop = (song: LoopSong) => {
     });
 };
 
-const closeLoop = () => {
-  engine.player.closeLoop();
-  loopView.leave();
-};
-
 const goToLoop = (range: EngineRange) => {
-  loopView.glideTo(range);
   engine.player.openLoop(range);
   void engine.player.replayRange();
 };
 
 const goOn = (next: LoopNext | undefined) => {
   if (!next) {
-    closeLoop();
+    engine.player.closeLoop();
   } else if (next.kind === 'loop') {
     goToLoop(next.range);
   } else {
@@ -125,7 +123,7 @@ export const leaveLoop = async (next?: LoopNext) => {
   if (loopTries.length === 0) {
     setLoopLeaving(undefined);
     if (!next) {
-      closeLoop();
+      engine.player.closeLoop();
       return;
     }
     await engine.player.cancelTry();
@@ -147,11 +145,12 @@ const getStep = (
   state: EngineState,
   edge: PieceEdge,
 ): EngineRange | undefined =>
-  state.range &&
-  getLoopBeside(subtitle, state.range, edge, {
-    ...state,
-    sampleRate: engine.opened.sampleRate,
-  });
+  state.range && state.loopTryPhase === undefined
+    ? getLoopBeside(subtitle, state.range, edge, {
+        ...state,
+        sampleRate: engine.opened.sampleRate,
+      })
+    : undefined;
 
 export const canStepLoop = (
   subtitle: readonly api.subtitle.Segment[],

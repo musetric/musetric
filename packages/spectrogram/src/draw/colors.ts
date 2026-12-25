@@ -17,7 +17,7 @@ const toVec4 = (hex: string): [number, number, number, number] => {
 };
 
 export const drawPositionByteOffset = 224;
-const colorsByteLength = 256;
+const colorsByteLength = 272;
 
 const noteGridStripeAmount = 0.12;
 const fundamentalLineMaskBoost = 1.18;

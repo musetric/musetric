@@ -1,20 +1,24 @@
 import { Box, Typography } from '@mui/material';
 import { type api } from '@musetric/api';
 import { isTryWriting } from '@musetric/engine';
-import { type FC, useMemo } from 'react';
+import { type FC, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { lowScreen } from '../../../components/lowScreen.js';
 import { useEngineClock } from '../../../engine/enginePosition.js';
 import { LoopCountOnPicture } from '../loop/LoopCount.js';
 import { useLoopRunUp } from '../loop/useLoopCount.js';
+import { useLoopOverview } from '../loop/useLoopOverview.js';
+import { pieceArrowWidth } from '../piece/PieceArrow.js';
 import { PieceEdges } from '../piece/PieceEdges.js';
-import { createCalibrationPiece } from './calibrationPieces.js';
+import { createCalibrationMoves } from './calibrationPieces.js';
 import { PieceWaves } from './PieceWaves.js';
 import {
   isSinging,
   type VoiceCalibration,
   type VoiceCalibrationState,
 } from './voiceCalibration.js';
+
+const arrowsPlace = { left: 0, lift: 0 };
 
 export type CalibrationPictureProps = {
   calibration: VoiceCalibration;
@@ -27,10 +31,12 @@ export const CalibrationPicture: FC<CalibrationPictureProps> = (props) => {
   const { calibration, state, lead, songGainDb } = props;
   const { step, heard, listening } = state;
   const { t } = useTranslation();
-  const model = useMemo(
-    () => createCalibrationPiece(calibration),
+  const ref = useRef<HTMLDivElement>(null);
+  const moves = useMemo(
+    () => createCalibrationMoves(calibration),
     [calibration],
   );
+  const overview = useLoopOverview(ref, { side: pieceArrowWidth, moves });
   const runUp = useLoopRunUp();
   const singing = isSinging(step);
   const writing = useEngineClock((clock, song) => isTryWriting(song, clock));
@@ -55,6 +61,7 @@ export const CalibrationPicture: FC<CalibrationPictureProps> = (props) => {
 
   return (
     <Box
+      ref={ref}
       sx={{
         position: 'relative',
         flex: 'none',
@@ -65,32 +72,40 @@ export const CalibrationPicture: FC<CalibrationPictureProps> = (props) => {
         overflow: 'hidden',
       }}
     >
-      <PieceWaves
-        lead={lead}
-        songGainDb={songGainDb}
-        heard={heard}
-        singing={singing}
-        listening={listening}
-      />
-      <PieceEdges
-        model={model}
-        movable={!singing && step !== 'done'}
-        color={writing ? 'error.main' : 'primary.main'}
-        steps={{
-          from: {
-            label: t('pages.project.voiceCalibration.piece.before'),
-            onStep:
-              !singing && calibration.hasBeside('before')
-                ? goBefore
-                : undefined,
-          },
-          to: {
-            label: t('pages.project.voiceCalibration.piece.after'),
-            onStep:
-              !singing && calibration.hasBeside('after') ? goAfter : undefined,
-          },
-        }}
-      />
+      {overview && (
+        <>
+          <PieceWaves
+            overview={overview}
+            lead={lead}
+            songGainDb={songGainDb}
+            heard={heard}
+            singing={singing}
+            listening={listening}
+          />
+          <PieceEdges
+            model={overview}
+            arrows={arrowsPlace}
+            movable={!singing && step !== 'done'}
+            color={writing ? 'error.main' : 'primary.main'}
+            steps={{
+              from: {
+                label: t('pages.project.voiceCalibration.piece.before'),
+                onStep:
+                  !singing && calibration.hasBeside('before')
+                    ? goBefore
+                    : undefined,
+              },
+              to: {
+                label: t('pages.project.voiceCalibration.piece.after'),
+                onStep:
+                  !singing && calibration.hasBeside('after')
+                    ? goAfter
+                    : undefined,
+              },
+            }}
+          />
+        </>
+      )}
       <Box
         sx={{
           position: 'absolute',

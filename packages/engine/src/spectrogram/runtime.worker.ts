@@ -135,6 +135,7 @@ export const createSpectrogramRuntime = async (
     if (lead) {
       recording.prepare(viewWindow.span(frameIndex), readEpochMs());
     }
+    viewWindow.keepLoopStart(lead?.pages, recording);
     holding = holdsJump(frameIndex);
     if (holding) {
       requestPages();

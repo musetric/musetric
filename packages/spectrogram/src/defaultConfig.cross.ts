@@ -100,4 +100,5 @@ export const defaultSpectrogramConfig: Omit<SpectrogramConfig, 'canvas'> = {
     colorWindowRightSeconds: 0.12,
     colorFalloffSigmaSeconds: 0.06,
   },
+  litSpan: { fromFrame: -Infinity, toFrame: Infinity },
 };

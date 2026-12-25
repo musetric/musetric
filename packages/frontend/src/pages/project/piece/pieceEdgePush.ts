@@ -1,7 +1,6 @@
 import { type PieceEdge } from './pieceModel.js';
 
-const minZonePixels = 24;
-const zoneRatio = 0.06;
+const zonePixels = 18;
 const maxStrength = 2;
 const baseGrowthPerSecond = 1.2;
 const strengthGrowthPerSecond = 0.8;
@@ -19,7 +18,7 @@ export type PieceEdgePush = {
 
 export const createPieceEdgePush = (
   area: HTMLElement,
-  onPush: (edge: PieceEdge, ratio: number) => void,
+  onPush: (edge: PieceEdge, share: number) => void,
 ): PieceEdgePush => {
   let clientX = 0;
   let frame: number | undefined = undefined;
@@ -27,11 +26,10 @@ export const createPieceEdgePush = (
 
   const getPush = (): Push | undefined => {
     const rect = area.getBoundingClientRect();
-    const zone = Math.max(minZonePixels, rect.width * zoneRatio);
     const x = clientX - rect.left;
-    const depths = { from: zone - x, to: x - rect.width + zone };
+    const depths = { from: zonePixels - x, to: x - rect.width + zonePixels };
     const edge = depths.to > 0 ? 'to' : 'from';
-    const strength = Math.min(maxStrength, depths[edge] / zone);
+    const strength = Math.min(maxStrength, depths[edge] / zonePixels);
     return strength > 0 ? { edge, strength } : undefined;
   };
 
@@ -45,7 +43,7 @@ export const createPieceEdgePush = (
     last = now;
     const growth =
       baseGrowthPerSecond + strengthGrowthPerSecond * push.strength;
-    onPush(push.edge, growth ** seconds);
+    onPush(push.edge, growth ** seconds - 1);
     frame = requestAnimationFrame(tick);
   };
 

@@ -12,8 +12,9 @@ import {
 import { ChordsToggleButton } from '../chords/ChordsToggleButton.js';
 import { LoopCountOnPicture } from '../loop/LoopCount.js';
 import { LoopEdges } from '../loop/LoopEdges.js';
+import { loopPiece } from '../loop/loopPiece.js';
+import { loopView } from '../loop/loopView.js';
 import { useLoopRunUp, useLoopWordsOutOfSight } from '../loop/useLoopCount.js';
-import { useLoopWindow } from '../loop/useLoopWindow.js';
 import { PlaceMark } from '../places/PlaceMark.js';
 import { PlacesButton } from '../places/PlacesButton.js';
 import { getShownEmptyRecording } from '../recording/emptyRecording.js';
@@ -22,6 +23,7 @@ import { BackToVoiceButton } from '../spectrogram/BackToVoiceButton.js';
 import { SpectrogramCanvas } from '../spectrogram/SpectrogramCanvas.js';
 import { SpectrogramNoteScale } from '../spectrogram/SpectrogramNoteScale/index.js';
 import { NoteNamesHandle } from '../spectrogram/SpectrogramNoteScale/NoteNamesHandle.js';
+import { noteNamesWidth } from '../spectrogram/SpectrogramNoteScale/noteNamesWidth.js';
 import { SpectrumLanes } from '../spectrogram/SpectrumLanes.js';
 import { useSpectrogramGesture } from '../spectrogram/useSpectrogramGesture.js';
 import { UsualRangeButton } from '../spectrogram/UsualRangeButton.js';
@@ -39,7 +41,7 @@ const noteNamesInset = 16;
 
 const arrowInset = 2 * chordBlockInset + pictureLabelHeight;
 
-const arrowLift = 28;
+const arrowsPlace = { left: noteNamesWidth, lift: 28 };
 
 const recordingBandTop = `calc(50% + ${stackedLaneGap / 2}px)`;
 
@@ -68,9 +70,9 @@ export const ProjectSpectrogramVisualization: FC = () => {
   const expandedLane = useEngineStore((state) => state.expandedSpectrumLane);
   const recordingBandShown = !spectrum || expandedLane !== 'lead';
   useSpectrogramGesture(spectrogramAreaRef);
-  useLoopWindow(spectrogramAreaRef);
   const runUp = useLoopRunUp();
   const words = useLoopWordsOutOfSight();
+  useEffect(() => loopView.follow(), []);
   useEffect(() => {
     const surface = spectrogramAreaRef.current;
     return surface ? keepSystemGesturesOut(surface) : undefined;
@@ -108,7 +110,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
           <SpectrogramCanvas />
           <SpectrogramNoteScale />
           <NoteNamesHandle />
-          <LoopEdges arrowLift={arrowLift} arrowsHidden={runUp !== undefined} />
+          <LoopEdges model={loopPiece} arrows={arrowsPlace} darkDrawn />
           <PlaceMark />
           {recordingBandShown && (
             <Box

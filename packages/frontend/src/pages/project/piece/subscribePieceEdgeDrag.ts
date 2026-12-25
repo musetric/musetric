@@ -1,7 +1,11 @@
 import { createPointerDrag } from '@musetric/interaction';
 import { playHaptic } from '../haptics.js';
 import { createPieceEdgePush } from './pieceEdgePush.js';
-import { type PieceEdge, type PieceModel } from './pieceModel.js';
+import {
+  type PieceEdge,
+  type PieceModel,
+  type PieceSpan,
+} from './pieceModel.js';
 
 const dragSlop = 3;
 const knobHalfWidth = 9;
@@ -27,22 +31,20 @@ export const subscribePieceEdgeDrag = (
     return view.from + ratio * (view.to - view.from);
   };
 
-  const getEdgeX = (): number | undefined => {
-    const piece = model.getPiece();
+  const getEdgeX = (piece: PieceSpan): number => {
     const view = model.getView();
     const { left, width } = area.getBoundingClientRect();
-    return (
-      piece &&
-      left + ((piece[edge] - view.from) / (view.to - view.from)) * width
-    );
+    return left + ((piece[edge] - view.from) / (view.to - view.from)) * width;
   };
 
   const drag = createPointerDrag(zone, (press) => {
     press.stopPropagation();
-    const edgeX = getEdgeX();
-    if (edgeX === undefined) {
+    const piece = model.getPiece();
+    if (!piece) {
       return undefined;
     }
+    const edgeX = getEdgeX(piece);
+    model.holdEdge();
     const offset = edgeX - press.clientX;
     let clientX = edgeX;
     let moved = false;
@@ -55,14 +57,18 @@ export const subscribePieceEdgeDrag = (
       }
       ({ limited } = result);
     };
-    const push = createPieceEdgePush(area, (side, ratio) => {
-      model.growView(side, ratio);
+    const push = createPieceEdgePush(area, (side, share) => {
+      if (!limited) {
+        model.pushView(side, share);
+      }
       moveEdge();
     });
     const drop = () => {
       push.stop();
       if (moved) {
         model.dropEdge(edge);
+      } else {
+        model.leaveEdge();
       }
     };
 

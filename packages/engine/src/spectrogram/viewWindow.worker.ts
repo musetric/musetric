@@ -10,6 +10,14 @@ export type ViewSpan = {
   to: number;
 };
 
+type LeadFrames = {
+  missingFrames: (from: number, to: number) => number;
+};
+
+type RecordingFrames = {
+  missingFrames: (span: ViewSpan) => number;
+};
+
 export type ViewWindowState = {
   remember: (config: Partial<SpectrogramConfig>) => void;
   filter: (patch: Partial<SpectrogramConfig>) => Partial<SpectrogramConfig>;
@@ -18,11 +26,16 @@ export type ViewWindowState = {
   ) => Partial<SpectrogramView> | undefined;
   view: (frameIndex: number) => SpectrogramView | undefined;
   span: (frameIndex: number, marginSeconds?: number) => ViewSpan | undefined;
+  keepLoopStart: (
+    lead: LeadFrames | undefined,
+    recording: RecordingFrames,
+  ) => void;
 };
 
 export const createViewWindowState = (): ViewWindowState => {
   let window: SpectrogramViewWindow | undefined = undefined;
   let sampleRate = 0;
+  let loopStart = -Infinity;
   const ownView: Partial<SpectrogramView> = {};
 
   const view = (frameIndex: number): SpectrogramView | undefined =>
@@ -33,8 +46,27 @@ export const createViewWindowState = (): ViewWindowState => {
         }
       : undefined;
 
+  const getSpan = (
+    frameIndex: number,
+    marginSeconds = spanMarginSeconds,
+  ): ViewSpan | undefined => {
+    const { visibleTime, playheadRatio } = view(frameIndex) ?? ownView;
+    if (
+      visibleTime === undefined ||
+      playheadRatio === undefined ||
+      sampleRate <= 0
+    ) {
+      return undefined;
+    }
+    const visible = visibleTime * sampleRate;
+    const margin = marginSeconds * sampleRate;
+    const from = frameIndex - visible * playheadRatio - margin;
+    return { from, to: from + visible + 2 * margin };
+  };
+
   return {
     remember: (config) => {
+      loopStart = config.litSpan?.fromFrame ?? loopStart;
       if (config.sampleRate !== undefined) {
         sampleRate = config.sampleRate;
       }
@@ -59,19 +91,13 @@ export const createViewWindowState = (): ViewWindowState => {
       return next ? undefined : { ...ownView };
     },
     view,
-    span: (frameIndex, marginSeconds = spanMarginSeconds) => {
-      const { visibleTime, playheadRatio } = view(frameIndex) ?? ownView;
-      if (
-        visibleTime === undefined ||
-        playheadRatio === undefined ||
-        sampleRate <= 0
-      ) {
-        return undefined;
+    span: getSpan,
+    keepLoopStart: (lead, recording) => {
+      const span = loopStart < 0 ? undefined : getSpan(loopStart);
+      if (span) {
+        lead?.missingFrames(span.from, span.to);
+        recording.missingFrames(span);
       }
-      const visible = visibleTime * sampleRate;
-      const margin = marginSeconds * sampleRate;
-      const from = frameIndex - visible * playheadRatio - margin;
-      return { from, to: from + visible + 2 * margin };
     },
   };
 };

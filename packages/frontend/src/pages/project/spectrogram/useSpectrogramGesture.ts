@@ -49,7 +49,7 @@ export const useSpectrogramGesture = (
       getFrameIndex: () => engine.position.read(),
       getVisibleTime: () => useSettingsStore.getState().visibleTime,
       getPlayheadRatio: () => useSettingsStore.getState().playheadRatio,
-      getViewWindow: () => engine.store.get().viewWindow,
+      getViewWindow: loopView.getPlaceWindow,
       getRange: () => engine.store.get().range,
       getMinFrequency: () => engine.view.pitchAxis.read().minFrequency,
       getMaxFrequency: () => engine.view.pitchAxis.read().maxFrequency,
@@ -72,7 +72,7 @@ export const useSpectrogramGesture = (
         lookAside.touch();
       },
       setViewWindow: (viewWindow) => {
-        loopView.setWindow(viewWindow);
+        loopView.movePlace(viewWindow);
         lookAside.touch();
       },
       setFrequencyRange: (range, movement) => {
@@ -133,7 +133,7 @@ export const useSpectrogramGesture = (
       'spectrogramVisualization',
       (seekEvent) => {
         requestedFrameIndex = Math.round(seekEvent.frameIndex);
-        if (!engine.store.get().viewWindow) {
+        if (!loopView.getPlaceWindow()) {
           gesture.abort();
         }
         if (seekEvent.origin === 'playhead') {

@@ -27,10 +27,10 @@ import {
 const getMovedEdge = (
   anchor: SubtitleWordRef,
   current: SubtitleWordRef,
-  grabbed: GrabbedEdge,
+  grabbed: GrabbedEdge | undefined,
 ): PieceEdge => {
   if (isSameWord(current, anchor)) {
-    return grabbed.edge;
+    return grabbed?.edge ?? 'to';
   }
   return isWordBefore(current, anchor) ? 'from' : 'to';
 };
@@ -69,7 +69,10 @@ export const createLoopWords = (
       return !isLoopFixed(state) && isLoopAvailable(state);
     },
     select: (anchor, current, grabbed) => {
-      previewLoop(getRange(anchor, current, grabbed));
+      previewLoop(
+        getRange(anchor, current, grabbed),
+        getMovedEdge(anchor, current, grabbed),
+      );
     },
     drop: (anchor, current, grabbed) => {
       const range = getRange(anchor, current, grabbed);

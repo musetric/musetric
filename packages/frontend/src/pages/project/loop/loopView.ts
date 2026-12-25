@@ -1,224 +1,258 @@
-import { type EngineRange, type EngineViewWindow } from '@musetric/engine';
+import {
+  type EngineSeekEvent,
+  type EngineSeekOrigin,
+  type EngineViewWindow,
+} from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
+import { type PieceEdge } from '../piece/pieceModel.js';
 import { useSettingsStore } from '../settings/store.js';
+import { edgePreviewSeconds } from './loopRange.js';
 
-const targetFill = 1 / 2;
-const fixedSidePixels = 34;
-const minFill = 1 / 3;
-const maxFill = 2 / 3;
-const minMarginRatio = 1 / 6;
-const followMilliseconds = 450;
 const glideMilliseconds = 500;
 const showMilliseconds = 350;
+const lookMilliseconds = 200;
+const leastGlideShare = 0.01;
+const mostLookRatio = 0.9;
+const mostLagShare = 0.2;
 const farViews = 7;
 const nearViews = 1;
+const commandOrigins: readonly EngineSeekOrigin[] = ['player', 'playbackEnd'];
 
 const easeOut = (share: number) => 1 - (1 - share) ** 3;
 const easeInOut = (share: number) =>
   share < 0.5 ? 4 * share ** 3 : 1 - (2 - 2 * share) ** 3 / 2;
-const mix = (from: number, to: number, share: number) =>
-  from + (to - from) * share;
 
-const getFollowWindow = (): EngineViewWindow => {
+const getSongWindow = (frame: number): EngineViewWindow => {
   const { visibleTime, playheadRatio } = useSettingsStore.getState();
   const frameCount = visibleTime * engine.opened.sampleRate;
-  return {
-    startFrame: Math.round(engine.position.read() - playheadRatio * frameCount),
-    frameCount: Math.round(frameCount),
-  };
+  return { startFrame: frame - playheadRatio * frameCount, frameCount };
 };
 
-const centerOn = (
-  range: EngineRange,
-  frameCount: number,
-): EngineViewWindow => ({
-  startFrame: Math.round((range.fromFrame + range.toFrame - frameCount) / 2),
-  frameCount: Math.round(frameCount),
+const getHome = () => getSongWindow(engine.position.read());
+
+const getCenter = (view: EngineViewWindow) =>
+  view.startFrame + view.frameCount / 2;
+
+const centerOn = (center: number, frameCount: number): EngineViewWindow => ({
+  startFrame: center - frameCount / 2,
+  frameCount,
 });
-
-const centerAtTargetFill = (range: EngineRange) =>
-  centerOn(range, (range.toFrame - range.fromFrame) / targetFill);
-
-const fillWidth = (range: EngineRange, width: number) => {
-  const inside = Math.max(1, width - 2 * fixedSidePixels);
-  return centerOn(range, ((range.toFrame - range.fromFrame) * width) / inside);
-};
-
-const getFollowingWindow = (
-  range: EngineRange,
-  current: EngineViewWindow | undefined,
-): EngineViewWindow | undefined => {
-  if (!current) {
-    return centerAtTargetFill(range);
-  }
-  const fill = (range.toFrame - range.fromFrame) / current.frameCount;
-  if (fill < minFill || fill > maxFill) {
-    return centerAtTargetFill(range);
-  }
-  const margin = current.frameCount * minMarginRatio;
-  const inside =
-    range.fromFrame >= current.startFrame + margin &&
-    range.toFrame <= current.startFrame + current.frameCount - margin;
-  return inside ? undefined : centerOn(range, current.frameCount);
-};
-
-const mixWindows = (
-  from: EngineViewWindow,
-  to: EngineViewWindow,
-  share: number,
-): EngineViewWindow => {
-  const frameCount =
-    from.frameCount * (to.frameCount / from.frameCount) ** share;
-  const center = mix(
-    from.startFrame + from.frameCount / 2,
-    to.startFrame + to.frameCount / 2,
-    share,
-  );
-  return {
-    startFrame: Math.round(center - frameCount / 2),
-    frameCount: Math.round(frameCount),
-  };
-};
 
 const bringNear = (
   from: EngineViewWindow,
   to: EngineViewWindow,
 ): EngineViewWindow => {
-  const center = to.startFrame + (to.frameCount - from.frameCount) / 2;
-  const distance = from.startFrame - center;
+  const distance = getCenter(from) - getCenter(to);
   const narrower = Math.min(from.frameCount, to.frameCount);
-  if (Math.abs(distance) <= farViews * narrower) {
-    return from;
-  }
-  const near = Math.sign(distance) * nearViews * narrower;
-  return { ...from, startFrame: Math.round(center + near) };
+  return Math.abs(distance) <= farViews * narrower
+    ? from
+    : centerOn(
+        getCenter(to) + Math.sign(distance) * nearViews * narrower,
+        from.frameCount,
+      );
 };
 
-const getWindowNow = () => engine.store.get().viewWindow ?? getFollowWindow();
+const getEdgeWindow = (edge: PieceEdge, frame: number): EngineViewWindow => {
+  const { visibleTime, playheadRatio } = useSettingsStore.getState();
+  const view = getSongWindow(frame);
+  const ahead = Math.min(
+    Math.max(0, mostLookRatio - playheadRatio),
+    edgePreviewSeconds / visibleTime,
+  );
+  return edge === 'from'
+    ? view
+    : { ...view, startFrame: view.startFrame - ahead * view.frameCount };
+};
 
-const toRatio = (frame: number, view: EngineViewWindow) =>
-  (frame - view.startFrame) / view.frameCount;
+type Way = {
+  getEnd: () => EngineViewWindow;
+  milliseconds: number;
+  ease: (share: number) => number;
+  onEnd?: () => void;
+};
+
+type Glide = Way & {
+  started: number;
+  shift: number;
+  frameCount: number;
+};
 
 const createLoopView = () => {
+  let owner: 'song' | 'place' | 'hand' = 'song';
+  let glide: Glide | undefined = undefined;
   let animation: number | undefined = undefined;
-  let glidingRange: EngineRange | undefined = undefined;
+  let lineStays = true;
+  let looked: EngineViewWindow | undefined = undefined;
+  let seekedFrom = 0;
+  let position = 0;
 
-  const getSeenRange = () => glidingRange ?? engine.store.get().range;
+  const getWindow = () => engine.store.get().viewWindow ?? getHome();
 
-  const stop = () => {
-    if (animation !== undefined) {
-      cancelAnimationFrame(animation);
-    }
-    animation = undefined;
-    glidingRange = undefined;
-  };
-
-  const run = (
-    milliseconds: number,
-    isOver: () => boolean,
-    draw: (share: number) => void,
-  ) => {
-    const started = performance.now();
-    const step = (now: number) => {
-      if (isOver()) {
-        stop();
-        return;
-      }
-      const share = Math.min(1, Math.max(0, now - started) / milliseconds);
-      if (share < 1) {
-        animation = requestAnimationFrame(step);
-      } else {
-        stop();
-      }
-      draw(share);
-    };
-    animation = requestAnimationFrame(step);
-  };
-
-  const isLoopClosed = () => engine.store.get().range === undefined;
-  const isWindowGone = () => engine.store.get().viewWindow === undefined;
-
-  const easeTo = (to: EngineViewWindow) => {
-    const from = getWindowNow();
-    run(followMilliseconds, isLoopClosed, (share) => {
-      engine.view.setViewWindow(mixWindows(from, to, easeOut(share)));
+  const setWindow = (view: EngineViewWindow) => {
+    engine.view.setViewWindow({
+      startFrame: Math.round(view.startFrame),
+      frameCount: Math.round(view.frameCount),
     });
   };
 
+  const draw = () => {
+    animation = undefined;
+    if (!glide) {
+      return;
+    }
+    const { started, shift, frameCount } = glide;
+    const { getEnd, milliseconds, ease, onEnd } = glide;
+    const end = getEnd();
+    const passed = Math.max(0, performance.now() - started);
+    const share = Math.min(1, passed / milliseconds);
+    const left = 1 - ease(share);
+    setWindow(
+      centerOn(
+        getCenter(end) + shift * left,
+        end.frameCount * (frameCount / end.frameCount) ** left,
+      ),
+    );
+    if (share < 1) {
+      animation = requestAnimationFrame(draw);
+      return;
+    }
+    glide = undefined;
+    onEnd?.();
+  };
+
+  const go = (from: EngineViewWindow, way: Way) => {
+    const end = way.getEnd();
+    const near = bringNear(from, end);
+    glide = {
+      ...way,
+      started: performance.now(),
+      shift: getCenter(near) - getCenter(end),
+      frameCount: near.frameCount,
+    };
+    setWindow(near);
+    animation ??= requestAnimationFrame(draw);
+  };
+
+  const beHome = () => {
+    owner = 'song';
+    glide = undefined;
+    lineStays = true;
+    engine.view.setViewWindow(undefined);
+  };
+
+  const goHome = (from: EngineViewWindow) => {
+    owner = 'song';
+    go(from, {
+      getEnd: getHome,
+      milliseconds: glideMilliseconds,
+      ease: easeInOut,
+      onEnd: beHome,
+    });
+  };
+
+  const take = (by: 'place' | 'hand', view: EngineViewWindow) => {
+    owner = by;
+    glide = undefined;
+    lineStays = false;
+    looked = undefined;
+    setWindow(view);
+  };
+
+  const keepNear = (view: EngineViewWindow, end: EngineViewWindow) => {
+    if (!looked) {
+      return view;
+    }
+    const mostLag = Math.max(
+      mostLagShare * end.frameCount,
+      Math.abs(view.startFrame - looked.startFrame),
+    );
+    const lag = view.startFrame - end.startFrame;
+    return {
+      ...view,
+      startFrame: end.startFrame + Math.min(mostLag, Math.max(-mostLag, lag)),
+    };
+  };
+
+  const followSeek = (event: EngineSeekEvent) => {
+    const from = engine.store.get().viewWindow ?? getSongWindow(seekedFrom);
+    seekedFrom = position;
+    if (
+      owner !== 'song' ||
+      !engine.store.get().range ||
+      !commandOrigins.includes(event.origin)
+    ) {
+      return;
+    }
+    const distance = Math.abs(getHome().startFrame - from.startFrame);
+    if (glide || distance > leastGlideShare * from.frameCount) {
+      goHome(from);
+    }
+  };
+
   return {
-    getWindow: getWindowNow,
-    getSeenRange,
-    isRunning: () => animation !== undefined,
-    stop,
-    getCursorFrame: (frameIndex: number): number => {
-      const { range } = engine.store.get();
-      if (!glidingRange || !range) {
-        return frameIndex;
+    getWindow,
+    getSongWindow: getHome,
+    getPlaceWindow: () =>
+      owner === 'place' ? engine.store.get().viewWindow : undefined,
+    getCursorRatio: (): number => {
+      if (lineStays) {
+        return useSettingsStore.getState().playheadRatio;
       }
-      const played = Math.max(0, frameIndex - range.fromFrame);
-      return Math.min(glidingRange.toFrame, glidingRange.fromFrame + played);
+      const { startFrame, frameCount } = getWindow();
+      return (engine.position.read() - startFrame) / frameCount;
     },
-    setWindow: (view: EngineViewWindow) => {
-      stop();
-      engine.view.setViewWindow(view);
+    hold: () => {
+      take('hand', getWindow());
     },
-    follow: (range: EngineRange) => {
-      stop();
-      const to = getFollowingWindow(range, engine.store.get().viewWindow);
-      if (to) {
-        easeTo(to);
-      }
+    pan: (views: number) => {
+      const { startFrame, frameCount } = getWindow();
+      take('hand', { startFrame: startFrame + views * frameCount, frameCount });
     },
-    fill: (range: EngineRange, width: number) => {
-      stop();
-      easeTo(fillWidth(range, width));
-    },
-    glideTo: (range: EngineRange) => {
-      const seen = getSeenRange() ?? range;
-      const from = getWindowNow();
-      const to = centerAtTargetFill(range);
-      stop();
-      glidingRange = seen;
-      run(glideMilliseconds, isLoopClosed, (progress) => {
-        const share = easeInOut(progress);
-        const view = mixWindows(from, to, share);
-        const place = (edge: keyof EngineRange) =>
-          view.startFrame +
-          view.frameCount *
-            mix(toRatio(seen[edge], from), toRatio(range[edge], to), share);
-        if (progress < 1) {
-          glidingRange = {
-            fromFrame: place('fromFrame'),
-            toFrame: place('toFrame'),
-          };
-        }
-        engine.view.setViewWindow(view);
+    lookAt: (edge: PieceEdge, frame: number) => {
+      const end = getEdgeWindow(edge, frame);
+      const view = keepNear(getWindow(), end);
+      take('hand', view);
+      looked = end;
+      go(view, {
+        getEnd: () => end,
+        milliseconds: lookMilliseconds,
+        ease: easeOut,
       });
     },
     show: (to: EngineViewWindow, onShown?: () => void) => {
-      const from = bringNear(getWindowNow(), to);
-      stop();
-      engine.view.setViewWindow(from);
-      run(showMilliseconds, isWindowGone, (share) => {
-        engine.view.setViewWindow(mixWindows(from, to, easeOut(share)));
-        if (share === 1) {
-          onShown?.();
-        }
+      const view = getWindow();
+      take('place', view);
+      go(view, {
+        getEnd: () => to,
+        milliseconds: showMilliseconds,
+        ease: easeOut,
+        onEnd: onShown,
       });
     },
-    leave: () => {
-      stop();
-      const { viewWindow: from } = engine.store.get();
-      if (!from) {
-        return;
+    movePlace: (view: EngineViewWindow) => {
+      take('place', view);
+    },
+    comeHome: () => {
+      if (owner !== 'song') {
+        goHome(getWindow());
       }
-      run(followMilliseconds, isWindowGone, (share) => {
-        engine.view.setViewWindow(
-          share < 1
-            ? mixWindows(from, getFollowWindow(), easeOut(share))
-            : undefined,
-        );
-      });
+    },
+    follow: (): (() => void) => {
+      position = engine.position.read();
+      seekedFrom = position;
+      const unsubscribes = [
+        engine.position.subscribe((frame) => {
+          seekedFrom = position;
+          position = frame;
+        }),
+        engine.seeks.subscribe(followSeek),
+      ];
+      return () => {
+        for (const unsubscribe of unsubscribes) {
+          unsubscribe();
+        }
+        beHome();
+      };
     },
   };
 };

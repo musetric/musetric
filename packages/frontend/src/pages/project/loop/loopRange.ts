@@ -13,7 +13,7 @@ import {
 } from '../subtitle/subtitleTiming.js';
 
 const edgeSeconds = 0.5;
-const edgePreviewSeconds = 1;
+export const edgePreviewSeconds = 1;
 const fallbackSeconds = 8;
 const fallbackBars = 4;
 export const minLoopSeconds = 1;

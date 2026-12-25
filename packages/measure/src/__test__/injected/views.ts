@@ -86,16 +86,18 @@ const isOver = (box: Box, outer: Box) =>
   box.left < outer.left + outer.width &&
   box.left + box.width > outer.left;
 
-const findLoopEdge = (edge: 'from' | 'to', name: string): Box => {
-  const picture = findSpectrogram();
+const findLoopEdge = (edge: 'from' | 'to', view: Box, name: string): Box => {
   const zone = assertFound(
     [...document.querySelectorAll(`[data-piece-edge="${edge}"]`)]
       .map(toBox)
-      .find((box) => isOver(box, picture)),
+      .find((box) => isOver(box, view)),
     name,
   );
-  return { ...zone, left: zone.left + zone.width / 2, width: picture.width };
+  return { ...zone, left: zone.left + zone.width / 2, width: view.width };
 };
+
+export const findLoopLane = () =>
+  document.querySelector('[role="group"]:has([data-piece-edge])') ?? undefined;
 
 const isInside = (box: Box, outer: Box) =>
   box.left >= outer.left &&
@@ -248,8 +250,11 @@ const places: Record<GesturePlace, (engine: Engine) => Box> = {
   wordOutsideLoop: (engine) => findWord(engine, true),
   wordAtLineEnd: (engine) => findWord(engine, false),
   wordsOfLine: findWordsOfLine,
-  loopStart: () => findLoopEdge('from', "loop's start"),
-  loopEnd: () => findLoopEdge('to', "loop's end"),
+  loopStart: () => findLoopEdge('from', findSpectrogram(), "loop's start"),
+  loopEnd: () => {
+    const lane = toBox(assertFound(findLoopLane(), "loop's bar"));
+    return findLoopEdge('to', lane, "loop's end on its bar");
+  },
 };
 
 export const findPlace = (engine: Engine, place: GesturePlace): Box =>
