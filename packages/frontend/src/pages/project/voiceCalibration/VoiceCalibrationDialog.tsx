@@ -4,8 +4,8 @@ import { type FC, useEffect, useMemo } from 'react';
 import { endpoints } from '../../../api/index.js';
 import { SheetDialog } from '../../../components/SheetDialog.js';
 import { calibrationWidth } from '../calibration/CalibrationFrame.js';
-import { startTake } from '../calibration/takeActions.js';
-import { getAskedTake, useProjectStore } from '../store.js';
+import { useCalibrationLeaving } from '../calibration/useCalibrationOrder.js';
+import { useProjectStore } from '../store.js';
 import { createVoiceCalibration } from './voiceCalibration.js';
 import { VoiceCalibrationContent } from './VoiceCalibrationContent.js';
 
@@ -37,6 +37,7 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
       }),
     [project.id, subtitle, lead, songGainDb],
   );
+  const leaving = useCalibrationLeaving('voice', prompt);
   const open = prompt !== undefined;
 
   useEffect(
@@ -52,20 +53,25 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
   };
 
   const finish = () => {
-    const take = getAskedTake(prompt);
     close();
-    if (take && calibration && subtitle) {
-      void calibration.whenBack().then(() => {
-        startTake(take, { projectId: project.id, subtitle, lead });
-      });
+    if (!calibration || !subtitle) {
+      return;
     }
+    const song = { projectId: project.id, subtitle, lead };
+    if (leaving.end === 'next') {
+      leaving.leave(song);
+      return;
+    }
+    void calibration.whenBack().then(() => {
+      leaving.leave(song);
+    });
   };
 
   return (
     <SheetDialog open={open} width={calibrationWidth} onClose={close}>
       {prompt && subtitle && lead && calibration && (
         <VoiceCalibrationContent
-          prompt={prompt}
+          finishLabel={leaving.label}
           calibration={calibration}
           subtitle={subtitle}
           lead={lead}

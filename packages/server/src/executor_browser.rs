@@ -31,6 +31,7 @@ pub(crate) struct ExecutorBrowserOptions {
     pub(crate) executable: PathBuf,
     pub(crate) work: PathBuf,
     pub(crate) url: String,
+    pub(crate) on_restart: Box<dyn Fn() + Send + Sync>,
 }
 
 pub(crate) struct ExecutorBrowser {
@@ -55,6 +56,7 @@ impl ExecutorBrowser {
                     "The executor browser exited ({reason}); starting it again"
                 );
                 sleep(RESTART_DELAY).await;
+                (options.on_restart)();
             }
         });
         Ok(Self { supervisor })

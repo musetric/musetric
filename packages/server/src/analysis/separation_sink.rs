@@ -192,9 +192,10 @@ impl SeparationSink {
         .await
         .map_err(|failure| match failure {
             Failure::Refused(reason) => reason,
-            Failure::ExecutorAbsent | Failure::ExecutorLost => {
-                "the executor left while the unit was committed".to_owned()
-            }
+            Failure::ExecutorAbsent
+            | Failure::ExecutorLost
+            | Failure::DeviceLost
+            | Failure::DeviceRests => "the executor left while the unit was committed".to_owned(),
         })
     }
 

@@ -21,9 +21,11 @@ import { type FC, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { CalibrationNumber } from '../calibration/CalibrationNumber.js';
-import { startTake } from '../calibration/takeActions.js';
-import { useCalibrationStep } from '../calibration/useCalibrationStep.js';
-import { getAskedTake, useProjectStore } from '../store.js';
+import {
+  useCalibrationLeaving,
+  useCalibrationStep,
+} from '../calibration/useCalibrationOrder.js';
+import { useProjectStore } from '../store.js';
 import { useTakeSong } from '../takeSong.js';
 import {
   keepVoiceNumber,
@@ -164,8 +166,8 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
   const prompt = useProjectStore((state) => state.voiceLevelPrompt);
   const setPrompt = useProjectStore((state) => state.setVoiceLevelPrompt);
   const open = prompt !== undefined;
-  const wayStep = useCalibrationStep(prompt);
-  const take = getAskedTake(prompt);
+  const wayStep = useCalibrationStep('voice');
+  const leaving = useCalibrationLeaving('voice', prompt);
   const [step, setStep] = useState<Step>({ kind: 'ready' });
   const [byHand, setByHand] = useState(false);
   const number = useVoiceNumberByHand(false);
@@ -181,9 +183,7 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
 
   const finish = () => {
     close();
-    if (take) {
-      startTake(take, song);
-    }
+    leaving.leave(song);
   };
 
   const singAlong = async (markSinging: () => void) => {
@@ -277,9 +277,7 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
               finish();
             }}
           >
-            {take
-              ? t('pages.project.calibration.start')
-              : t('pages.project.calibration.done')}
+            {leaving.label}
           </Button>
         </DialogActions>
       </Dialog>

@@ -11,6 +11,8 @@ import {
 
 export const executorLockName = 'musetric-executor';
 
+const deviceLossDelayMs = 1000;
+
 const describeError = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -44,9 +46,19 @@ const pause = async (delayMs: number, signal: AbortSignal): Promise<void> => {
   signal.removeEventListener('abort', cancel);
 };
 
+const settlesWithin = async (
+  promise: Promise<unknown>,
+  delayMs: number,
+  signal: AbortSignal,
+): Promise<boolean> =>
+  Promise.race([
+    promise.then(() => true),
+    pause(delayMs, signal).then(() => false),
+  ]);
+
 type RunningJob = {
   job: Promise<void> | undefined;
-  failed: boolean;
+  spent: boolean;
 };
 
 type LogSink = {
@@ -56,6 +68,7 @@ type LogSink = {
 type ConnectionOptions = {
   socketUrl: string;
   apis: BrowserJobApis;
+  deviceLost: Promise<string>;
   signal: AbortSignal;
   logs: LogSink;
   reload: () => void;
@@ -65,7 +78,7 @@ type ConnectionOptions = {
 const serveConnection = async (
   connection: ConnectionOptions,
 ): Promise<boolean> => {
-  const { socketUrl, apis, signal, logs, ready } = connection;
+  const { socketUrl, apis, deviceLost, signal, logs, ready } = connection;
   const socket = new WebSocket(socketUrl);
   const send = (message: ExecutorMessage): void => {
     if (socket.readyState === WebSocket.OPEN) {
@@ -80,9 +93,23 @@ const serveConnection = async (
       send({ type: 'unitDone', jobId, attemptId, unit });
     },
   });
-  const running: RunningJob = { job: undefined, failed: false };
+  const running: RunningJob = { job: undefined, spent: false };
   const close = (): void => {
     socket.close();
+  };
+
+  const giveUpDevice = (reason: string): void => {
+    if (socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    send({
+      type: 'log',
+      level: 'error',
+      message: `The GPU device was lost: ${reason}`,
+    });
+    send({ type: 'deviceLost' });
+    running.spent = true;
+    close();
   };
 
   const runJob = async (command: JobCommand): Promise<void> => {
@@ -115,7 +142,8 @@ const serveConnection = async (
       });
       send({ type: 'result', jobId: command.jobId, result });
     } catch (error) {
-      if (socket.readyState !== WebSocket.OPEN) {
+      const lost = await settlesWithin(deviceLost, deviceLossDelayMs, signal);
+      if (lost || socket.readyState !== WebSocket.OPEN) {
         return;
       }
       send({
@@ -128,7 +156,7 @@ const serveConnection = async (
         jobId: command.jobId,
         error: describeError(error),
       });
-      running.failed = true;
+      running.spent = true;
       close();
     }
   };
@@ -147,6 +175,11 @@ const serveConnection = async (
     });
   };
 
+  const abandon = async (): Promise<void> => {
+    await unitServer.abandon('the executor lost its connection to the host');
+    await running.job;
+  };
+
   const closed = Promise.withResolvers<void>();
   signal.addEventListener('abort', close, { once: true });
   socket.addEventListener('close', () => {
@@ -157,6 +190,7 @@ const serveConnection = async (
   });
   socket.addEventListener('open', () => {
     logs.send = send;
+    void deviceLost.then(giveUpDevice);
     void readGpuSupport().then((support) => {
       send({ type: 'ready', ...support });
     });
@@ -200,14 +234,14 @@ const serveConnection = async (
   logs.send = undefined;
   signal.removeEventListener('abort', close);
   close();
-  await unitServer.abandon('the executor lost its connection to the host');
-  await running.job;
-  return running.failed;
+  await Promise.race([abandon(), deviceLost]);
+  return running.spent;
 };
 
 export type JobExecutorOptions = {
   jobUrl: string;
   apis: BrowserJobApis;
+  deviceLost: Promise<string>;
   reconnectDelayMs: number;
   restart: () => void;
   ready?: Promise<void>;
@@ -229,23 +263,24 @@ export const startJobExecutor = (options: JobExecutorOptions): JobExecutor => {
   const stopped = navigator.locks
     .request(executorLockName, { signal }, async () => {
       while (!signal.aborted) {
-        const failed = await serveConnection({
+        const spent = await serveConnection({
           socketUrl,
           apis: options.apis,
+          deviceLost: options.deviceLost,
           signal,
           logs,
           reload: options.restart,
           ready: options.ready,
         });
-        if (failed) {
+        if (spent) {
           return true;
         }
         await pause(options.reconnectDelayMs, signal);
       }
       return false;
     })
-    .then((failed) => {
-      if (failed) {
+    .then((spent) => {
+      if (spent) {
         options.restart();
       }
     })

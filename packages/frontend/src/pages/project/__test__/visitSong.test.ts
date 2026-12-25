@@ -50,7 +50,7 @@ const everythingOpened: Required<
   spectrogramSettingsOpen: true,
   headphonesQuestionOpen: true,
   calibrationPrompt: 'record',
-  calibrationStep: 'second',
+  calibrationFollows: true,
   calibrationOutputChange: 'outputChanged',
   pickerSide: 'end',
   mixAnchorEl: anchor,

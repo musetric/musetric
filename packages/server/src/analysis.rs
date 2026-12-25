@@ -17,7 +17,7 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use musetric_db::{PendingJob, ProcessingStep};
 
 pub(crate) use gains::{Gains, read_gains};
-use musetric_jobs::{StepOutcome, StepPhase, StepReport, StepRunner};
+use musetric_jobs::{StepAnswer, StepOutcome, StepPhase, StepReport, StepRunner, StepWaiting};
 use reqwest::Client;
 
 use musetric_gpu::ExecutorHost;
@@ -26,7 +26,13 @@ use tokio::{
     time::timeout,
 };
 
-use crate::{analysis::models::ModelPins, storage::Storage};
+use crate::{
+    analysis::{
+        browser::{answer, require_executor},
+        models::ModelPins,
+    },
+    storage::Storage,
+};
 
 pub(crate) type ExecutorTurn = Arc<Mutex<()>>;
 
@@ -65,6 +71,13 @@ impl AnalysisRunner {
 }
 
 impl StepRunner for AnalysisRunner {
+    fn hindrance(&self) -> Option<StepWaiting> {
+        let StepAnswer::Waiting(reason) = answer(require_executor(&self.context)) else {
+            return None;
+        };
+        Some(reason)
+    }
+
     fn rest(&self) {
         if let Ok(_turn) = self.context.turn.try_lock() {
             self.context.host.reload_executor();
