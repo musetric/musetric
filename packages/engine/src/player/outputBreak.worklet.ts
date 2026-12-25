@@ -1,7 +1,9 @@
 const memoryMs = 1000;
 const sleepMs = 5000;
 
-export type ObserveOutputBreak = (frameCount: number) => number | undefined;
+export type ObserveOutputBreak = (
+  frameCount: number,
+) => number | 'slept' | undefined;
 
 export const createOutputBreak = (
   sampleRate: number,
@@ -25,11 +27,10 @@ export const createOutputBreak = (
     const nowMs = Date.now();
     const lateMs = nowMs - calls.askedMs;
     const behindMs = lateMs - Math.max(latest.earlierMs, latest.recentMs);
-    const brokeAtMs =
-      behindMs > breakMs && behindMs < sleepMs ? calls.lastMs : undefined;
+    const brokeAtMs = behindMs > breakMs ? calls.lastMs : undefined;
     remember(nowMs, lateMs);
     calls.askedMs += frameCount * frameMs;
     calls.lastMs = nowMs;
-    return brokeAtMs;
+    return behindMs < sleepMs ? brokeAtMs : 'slept';
   };
 };
