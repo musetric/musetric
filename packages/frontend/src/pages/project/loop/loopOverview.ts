@@ -1,15 +1,25 @@
+import { type api } from '@musetric/api';
 import { subscribeResizeObserver } from '@musetric/utils/dom';
 import { engine } from '../../../engine/engine.js';
 import { getSongFrames } from '../../../engine/enginePosition.js';
+import { playHaptic } from '../haptics.js';
 import {
   type PieceEdge,
   type PieceModel,
   type PieceSpan,
 } from '../piece/pieceModel.js';
 import { loopPiece, moveLoopEdge, playLoopEdge } from './loopPiece.js';
+import {
+  findLineBeyond,
+  findLoopStop,
+  getLoopStops,
+  type LoopStops,
+} from './loopStops.js';
 import { loopView } from './loopView.js';
 
 const settleMilliseconds = 420;
+const lineMilliseconds = 260;
+const lineRestMilliseconds = 640;
 
 const mixSpans = (
   from: PieceSpan,
@@ -31,28 +41,16 @@ const getSong = (): PieceSpan => ({
   to: getSongFrames(engine.store.get()),
 });
 
-export type LoopOverviewMoves = {
-  moveEdge: PieceModel['moveEdge'];
-  playEdge: (edge: PieceEdge) => void;
-};
-
-const loopMoves: LoopOverviewMoves = {
-  moveEdge: (edge, position) => {
-    const moved = moveLoopEdge(edge, position);
-    loopView.lookAt(edge, moved.position);
-    return moved;
-  },
-  playEdge: playLoopEdge,
-};
+const easeOut = (share: number) => 1 - (1 - share) ** 3;
 
 export type LoopOverviewOptions = {
   area: HTMLElement;
   side: number;
   fromSong?: boolean;
-  moves?: LoopOverviewMoves;
 };
 
 export type LoopOverview = PieceModel & {
+  setSubtitle: (subtitle: readonly api.subtitle.Segment[]) => void;
   dispose: () => void;
 };
 
@@ -66,15 +64,26 @@ type Settling = {
   started: number;
 };
 
+type LineStep = {
+  from: PieceSpan;
+  to: PieceSpan;
+  started: number;
+};
+
 export const createLoopOverview = (
   options: LoopOverviewOptions,
 ): LoopOverview => {
-  const { area, side, moves = loopMoves } = options;
+  const { area, side } = options;
   const songOpen = engine.store.get().frameCount !== undefined;
   const fromSong = songOpen && options.fromSong;
   const listeners = new Set<() => void>();
   let width = area.clientWidth;
   let held: PieceSpan | undefined = undefined;
+  let heldRatio = 0;
+  let stops: Record<PieceEdge, LoopStops> | undefined = undefined;
+  let stoppedAt: number | undefined = undefined;
+  let lineStep: LineStep | undefined = undefined;
+  let subtitle: readonly api.subtitle.Segment[] = [];
   let settling: Settling | undefined = undefined;
   let animation: number | undefined = undefined;
 
@@ -92,7 +101,7 @@ export const createLoopOverview = (
     const passed = settling ? performance.now() - settling.started : Infinity;
     if (settling && passed < settleMilliseconds) {
       const { from } = settling;
-      const share = 1 - (1 - passed / settleMilliseconds) ** 3;
+      const share = easeOut(passed / settleMilliseconds);
       seen = {
         view: mixSpans(from.view, aim.view, share),
         piece:
@@ -121,7 +130,45 @@ export const createLoopOverview = (
 
   const letGo = () => {
     held = undefined;
+    stoppedAt = undefined;
+    lineStep = undefined;
     settle();
+  };
+
+  const isGliding = () =>
+    lineStep !== undefined &&
+    performance.now() - lineStep.started < lineMilliseconds;
+
+  const stopAt = (edge: PieceEdge, position: number): number => {
+    const { view } = seen;
+    const stop =
+      stops && !isGliding()
+        ? findLoopStop(stops[edge], position, (view.to - view.from) / width)
+        : undefined;
+    if (stop && stop.position !== stoppedAt) {
+      playHaptic(stop.kind === 'line' ? 'detent' : 'tick');
+    }
+    stoppedAt = stop?.position;
+    return stop?.position ?? position;
+  };
+
+  const startLineStep = (edge: PieceEdge, view: PieceSpan) => {
+    const edgeNow = view.from + heldRatio * (view.to - view.from);
+    const line =
+      stops &&
+      findLineBeyond(stops[edge], edge, edgeNow, engine.opened.sampleRate);
+    if (line === undefined) {
+      return false;
+    }
+    lineStep = {
+      from: view,
+      to:
+        edge === 'to'
+          ? { ...view, to: view.from + (line - view.from) / heldRatio }
+          : { ...view, from: view.to - (view.to - line) / (1 - heldRatio) },
+      started: performance.now(),
+    };
+    return true;
   };
 
   if (fromSong) {
@@ -148,6 +195,9 @@ export const createLoopOverview = (
   return {
     getPiece: () => seen.piece,
     getView: () => seen.view,
+    setSubtitle: (next) => {
+      subtitle = next;
+    },
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {
@@ -155,13 +205,44 @@ export const createLoopOverview = (
       };
     },
     holdEdge: () => {
+      const timing = {
+        ...engine.store.get(),
+        sampleRate: engine.opened.sampleRate,
+      };
+      stops = {
+        from: getLoopStops(subtitle, 'from', timing),
+        to: getLoopStops(subtitle, 'to', timing),
+      };
       held = seen.view;
       settling = undefined;
       draw();
     },
-    moveEdge: moves.moveEdge,
+    moveEdge: (edge, position) => {
+      const { view } = seen;
+      heldRatio = (position - view.from) / (view.to - view.from);
+      const moved = moveLoopEdge(edge, stopAt(edge, position));
+      loopView.lookAt(edge, moved.position);
+      return moved;
+    },
     pushView: (edge, share) => {
       if (!held) {
+        return;
+      }
+      if (lineStep) {
+        const { from, to, started } = lineStep;
+        const passed = performance.now() - started;
+        if (passed < lineMilliseconds + lineRestMilliseconds) {
+          held = mixSpans(
+            from,
+            to,
+            easeOut(Math.min(1, passed / lineMilliseconds)),
+          );
+          draw();
+          return;
+        }
+        lineStep = undefined;
+      }
+      if (startLineStep(edge, held)) {
         return;
       }
       const length = held.to - held.from;
@@ -177,7 +258,7 @@ export const createLoopOverview = (
     },
     dropEdge: (edge) => {
       letGo();
-      moves.playEdge(edge);
+      playLoopEdge(edge);
     },
     leaveEdge: letGo,
     dispose: () => {

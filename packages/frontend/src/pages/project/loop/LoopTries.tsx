@@ -7,6 +7,7 @@ import { useSingleRow } from '../player/singleRow.js';
 import { useProjectStore } from '../store.js';
 import { deleteChosenTry } from './loopActions.js';
 import { LoopKeepButton } from './LoopKeepButton.js';
+import { LoopSecondsLeft } from './LoopSecondsLeft.js';
 import { LoopTakes } from './LoopTakes.js';
 import { getChosenTry, getTryName } from './loopTryName.js';
 
@@ -41,7 +42,9 @@ export const LoopTries: FC = () => {
         ]}
       >
         <LoopTakes disabled={keeping} />
-        {!singing && (
+        {singing ? (
+          <LoopSecondsLeft />
+        ) : (
           <IconButton
             aria-label={
               chosen &&
