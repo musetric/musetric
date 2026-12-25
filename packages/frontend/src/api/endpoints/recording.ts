@@ -5,16 +5,18 @@ import axios from 'axios';
 import { keepAsking } from '../keepAsking.js';
 import { mutationOptions } from '../queryClient.js';
 
-export const wave = (projectId: number, recordingId: number) =>
-  queryOptions({
-    queryKey: ['recording', 'wave', projectId, recordingId],
-    queryFn: keepAsking(async (context) =>
+export const wave = (projectId: number, recordingId: number) => {
+  const queryKey = ['recording', 'wave', projectId, recordingId];
+  return queryOptions({
+    ...keepAsking(queryKey),
+    queryKey,
+    queryFn: async (context) =>
       requestWithAxios(axios, api.audio.recordingWave.base, {
         params: { projectId, recordingId },
         signal: context.signal,
       }),
-    ),
   });
+};
 
 export const create = (projectId: number) =>
   mutationOptions({
