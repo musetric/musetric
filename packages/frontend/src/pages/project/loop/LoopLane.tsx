@@ -1,5 +1,6 @@
 import { Box } from '@mui/material';
 import { alpha } from '@mui/material/styles';
+import { isTryWriting } from '@musetric/engine';
 import { subscribeResizeObserver } from '@musetric/utils/dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -16,6 +17,7 @@ import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { formatDuration } from '../../../common/formatDuration.js';
 import { engine } from '../../../engine/engine.js';
+import { useEngineClock } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { type PieceSpan } from '../piece/pieceModel.js';
 import { useSeekDrag } from '../player/useSeekDrag.js';
@@ -167,7 +169,7 @@ export const LoopLane: FC = () => {
   const { t } = useTranslation();
   const subtitle = useQuery(endpoints.subtitle.get(projectId)).data;
   const peaks = useQuery(endpoints.audio.masterWave(projectId, 'lead')).data;
-  const singing = useEngineStore((state) => state.loopTryPhase === 'writing');
+  const singing = useEngineClock((clock, state) => isTryWriting(state, clock));
   const ends = useLoopEnds();
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);

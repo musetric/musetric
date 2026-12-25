@@ -25,7 +25,7 @@ export const TempoPickerContent: FC = () => {
 
   return (
     <ScaleSlider
-      title={t('pages.project.player.controls.tempoTitle')}
+      label={t('pages.project.player.controls.tempoTitle')}
       value={Math.round(tempoRatio * tempoStepsPerRatio)}
       min={Math.round(minTempoRatio * tempoStepsPerRatio)}
       max={Math.round(maxTempoRatio * tempoStepsPerRatio)}
@@ -48,20 +48,13 @@ export const TempoPickerContent: FC = () => {
               value: Math.round(sourceTempoBpm),
             })
       }
-      labels={labelledTempoRatios.map((ratio) => ({
+      marks={labelledTempoRatios.map((ratio) => ({
         value: Math.round(ratio * tempoStepsPerRatio),
         label: t('pages.project.player.controls.tempoRatioValue', {
           value: ratio,
         }),
       }))}
       disabled={recording}
-      onReset={
-        tempoRatio === 1
-          ? undefined
-          : () => {
-              engine.player.setTempoRatio(1);
-            }
-      }
       onChange={(steps) => {
         engine.player.setTempoRatio(steps / tempoStepsPerRatio);
       }}

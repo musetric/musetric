@@ -358,10 +358,6 @@ export const isTakeArming = (state: Pick<EngineState, 'take'>): boolean =>
 export const isTakeRunning = (state: Pick<EngineState, 'take'>): boolean =>
   state.take === 'recording' || state.take === 'draining';
 
-export const isTakeWriting = (
-  state: Pick<EngineState, 'take' | 'loopTryPhase'>,
-): boolean => isTakeRunning(state) && state.loopTryPhase !== 'armed';
-
 export const isSongWaiting = (
   state: Pick<EngineState, 'transport' | 'motion'>,
 ): boolean =>
@@ -378,6 +374,16 @@ export const isCountingIn = (
   state.loopTryPhase !== undefined &&
   state.range !== undefined &&
   clock < state.range.fromFrame;
+
+export const isTryWriting = (
+  state: Pick<EngineState, 'range' | 'loopTryPhase'>,
+  clock: number,
+): boolean => state.loopTryPhase !== undefined && !isCountingIn(state, clock);
+
+export const isTakeWriting = (
+  state: Pick<EngineState, 'take' | 'range' | 'loopTryPhase'>,
+  clock: number,
+): boolean => isTakeRunning(state) && !isCountingIn(state, clock);
 
 export const isTransportBusy = (
   state: Pick<EngineState, 'transport'>,

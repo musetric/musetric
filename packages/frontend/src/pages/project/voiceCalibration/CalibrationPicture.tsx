@@ -1,8 +1,10 @@
 import { Box, Typography } from '@mui/material';
 import { type api } from '@musetric/api';
+import { isTryWriting } from '@musetric/engine';
 import { type FC, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { lowScreen } from '../../../components/lowScreen.js';
+import { useEngineClock } from '../../../engine/enginePosition.js';
 import { LoopCountOnPicture } from '../loop/LoopCount.js';
 import { useLoopRunUp } from '../loop/useLoopCount.js';
 import { PieceEdges } from '../piece/PieceEdges.js';
@@ -31,6 +33,7 @@ export const CalibrationPicture: FC<CalibrationPictureProps> = (props) => {
   );
   const runUp = useLoopRunUp();
   const singing = isSinging(step);
+  const writing = useEngineClock((clock, song) => isTryWriting(song, clock));
   const legend = [
     {
       label: t('pages.project.voiceCalibration.listen.singer'),
@@ -72,7 +75,7 @@ export const CalibrationPicture: FC<CalibrationPictureProps> = (props) => {
       <PieceEdges
         model={model}
         movable={!singing && step !== 'done'}
-        color={singing ? 'error.main' : 'primary.main'}
+        color={writing ? 'error.main' : 'primary.main'}
         steps={{
           from: {
             label: t('pages.project.voiceCalibration.piece.before'),

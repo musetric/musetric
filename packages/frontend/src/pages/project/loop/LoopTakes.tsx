@@ -1,6 +1,6 @@
 import { Box, Stack, ToggleButton, Tooltip } from '@mui/material';
 import { alpha, keyframes, type Theme } from '@mui/material/styles';
-import { type EngineState, type LoopTry } from '@musetric/engine';
+import { type EngineState, isTryWriting, type LoopTry } from '@musetric/engine';
 import {
   type FC,
   type RefObject,
@@ -10,7 +10,10 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
-import { subscribeEnginePosition } from '../../../engine/enginePosition.js';
+import {
+  subscribeEnginePosition,
+  useEngineClock,
+} from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useSingleRow } from '../player/singleRow.js';
 import { pickTry } from './loopActions.js';
@@ -134,11 +137,11 @@ export const LoopTakes: FC<LoopTakesProps> = (props) => {
   const tries = useEngineStore((state) => state.loopTries);
   const selectedTryId = useEngineStore((state) => state.loopSelectedTryId);
   const phase = useEngineStore((state) => state.loopTryPhase);
+  const writing = useEngineClock((clock, state) => isTryWriting(state, clock));
   const ref = useRef<HTMLDivElement>(null);
   usePlayedShare(ref);
   useShownInSight(ref, `${tries.length} ${selectedTryId} ${phase}`);
 
-  const writing = phase === 'writing';
   const nextNumber = (tries.at(-1)?.number ?? 0) + 1;
   const originalWidth = singleRow ? { xs: 82, md: 96 } : 66;
   const tryWidth = singleRow ? { xs: 38, md: 44 } : 34;

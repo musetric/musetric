@@ -1,19 +1,17 @@
-import RestartAltIcon from '@mui/icons-material/RestartAlt';
-import { Box, Button, Slider, Stack, Typography } from '@mui/material';
+import { Box, Slider, Stack, Typography } from '@mui/material';
 import { type FC, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { playCrossedTick, playHaptic } from '../haptics.js';
+import { playCrossedTick } from '../haptics.js';
 
 const blank = ' ';
 
-type ScaleSliderLabel = {
+type ScaleSliderMark = {
   value: number;
   label: string;
 };
 
 export type ScaleSliderProps = {
-  title: string;
-  caption?: string;
+  label: string;
   value: number;
   min: number;
   max: number;
@@ -24,16 +22,14 @@ export type ScaleSliderProps = {
   unit: string;
   info?: string;
   originalInfo?: string;
-  labels: ScaleSliderLabel[];
+  marks: ScaleSliderMark[];
   disabled: boolean;
   onChange: (value: number) => void;
-  onReset?: () => void;
 };
 
 export const ScaleSlider: FC<ScaleSliderProps> = (props) => {
   const {
-    title,
-    caption,
+    label,
     value,
     min,
     max,
@@ -44,10 +40,9 @@ export const ScaleSlider: FC<ScaleSliderProps> = (props) => {
     unit,
     info,
     originalInfo,
-    labels,
+    marks,
     disabled,
     onChange,
-    onReset,
   } = props;
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -60,36 +55,6 @@ export const ScaleSlider: FC<ScaleSliderProps> = (props) => {
 
   return (
     <Stack sx={{ gap: 3.5 }}>
-      <Stack
-        direction='row'
-        sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 2 }}
-      >
-        <Stack direction='row' sx={{ alignItems: 'baseline', gap: 2 }}>
-          <Typography sx={{ fontSize: 15, fontWeight: 700 }}>
-            {title}
-          </Typography>
-          {caption !== undefined && (
-            <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
-              {caption}
-            </Typography>
-          )}
-        </Stack>
-        {onReset !== undefined && (
-          <Button
-            size='small'
-            color='primary'
-            disabled={disabled}
-            startIcon={<RestartAltIcon fontSize='small' />}
-            onClick={() => {
-              playHaptic('detent');
-              onReset();
-            }}
-            sx={{ my: -1, fontSize: 14 }}
-          >
-            {t('pages.project.player.controls.reset')}
-          </Button>
-        )}
-      </Stack>
       <Stack sx={{ alignItems: 'center', gap: 1 }}>
         <Stack direction='row' sx={{ alignItems: 'baseline', gap: 1 }}>
           <Typography
@@ -112,7 +77,7 @@ export const ScaleSlider: FC<ScaleSliderProps> = (props) => {
       </Stack>
       <Stack sx={{ gap: 1 }}>
         <Slider
-          aria-label={title}
+          aria-label={label}
           getAriaValueText={() =>
             info === undefined
               ? `${valueText} ${unit}`
@@ -183,9 +148,9 @@ export const ScaleSlider: FC<ScaleSliderProps> = (props) => {
           })}
         </Box>
         <Box sx={{ position: 'relative', height: 30 }}>
-          {labels.map((label) => (
+          {marks.map((mark) => (
             <Typography
-              key={label.value}
+              key={mark.value}
               noWrap
               sx={{
                 fontSize: 11,
@@ -193,11 +158,11 @@ export const ScaleSlider: FC<ScaleSliderProps> = (props) => {
                 color: 'text.secondary',
                 position: 'absolute',
                 top: 0,
-                left: getLeft(label.value),
+                left: getLeft(mark.value),
                 transform: 'translateX(-50%)',
               }}
             >
-              {label.label}
+              {mark.label}
             </Typography>
           ))}
           <Stack
