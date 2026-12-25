@@ -2,6 +2,7 @@ import { type FC, useEffect, useState } from 'react';
 import { AppPage } from '../../app/AppPage.js';
 import { receivedSong } from '../../app/receivedSong.js';
 import { routes } from '../../app/router/routes.js';
+import { visitNote } from '../project/visit/visitNote.js';
 import { ProjectsContent } from './Content.js';
 import { CreateDialog } from './dialogs/Create.js';
 import { DeleteDialog } from './dialogs/Delete.js';
@@ -14,6 +15,7 @@ export const ProjectsPage: FC = () => {
 
   useEffect(() => {
     receivedSong.present();
+    visitNote.drop();
   }, []);
 
   return (
