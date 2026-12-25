@@ -7,11 +7,10 @@ import { AudioOutputSelect } from './AudioOutputSelect.js';
 import { AudioSettingsError } from './AudioSettingsError.js';
 import { AudioSettingsHeader } from './AudioSettingsHeader.js';
 import { AudioSettingsLifecycle } from './AudioSettingsLifecycle.js';
+import { CalibrationRows } from './CalibrationRows.js';
 import { InputLevelMeter } from './InputLevelMeter.js';
 import { MicrophoneAccessRow } from './MicrophoneAccessRow.js';
 import { OwnVoiceCaption } from './OwnVoiceCaption.js';
-import { TimingRow } from './TimingRow.js';
-import { VoiceLevelRow } from './VoiceLevelRow.js';
 
 export type AudioSettingsProps = {
   projectId: number;
@@ -56,9 +55,8 @@ export const AudioSettings: FC<AudioSettingsProps> = (props) => {
                 <AudioInputSelect />
                 <OwnVoiceCaption under='microphone' />
                 <InputLevelMeter />
-                <VoiceLevelRow projectId={projectId} />
                 <Divider />
-                <TimingRow />
+                <CalibrationRows projectId={projectId} />
               </>
             ) : (
               <MicrophoneAccessRow access={access} />

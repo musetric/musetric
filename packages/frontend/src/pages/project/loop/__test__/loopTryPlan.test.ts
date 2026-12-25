@@ -28,24 +28,22 @@ const rangeOf = (from: number, to: number) => ({
 });
 
 describe('the plan of a try', () => {
-  it('leads to the first word and is sung after the last one', () => {
+  it('leads to the start of the loop and is sung after the last word', () => {
     const range = rangeOf(9.5, 13.4);
-    expect(getLoopRunUp({ ...song, range })?.singAt).toBe(10);
     expect(getLoopTryPlan({ ...song, range })).toEqual({
-      startFrame: 7000,
-      singFrame: 10000,
+      startFrame: 6000,
       sungFrame: 12800,
     });
   });
 
   it.each([
-    ['a first word more than a second after its start', rangeOf(8.5, 13.4)],
-    ['a first word that began before it', rangeOf(10.2, 13.4)],
-    ['no words', rangeOf(20, 24)],
-  ])('leads to the start of a loop with %s', (_name, range) => {
-    expect(getLoopRunUp({ ...song, range })?.singAt).toBe(
-      range.fromFrame / sampleRate,
-    );
+    ['0.1 s after its start', 9.9],
+    ['0.5 s after its start', 9.5],
+    ['0.9 s after its start', 9.1],
+    ['before its start', 10.2],
+  ])('ends the count at a loop whose first word begins %s', (_name, from) => {
+    const range = rangeOf(from, 13.4);
+    expect(getLoopRunUp({ ...song, range })?.endsAt).toBe(from);
   });
 
   it('is sung at the end of a loop with no words', () => {

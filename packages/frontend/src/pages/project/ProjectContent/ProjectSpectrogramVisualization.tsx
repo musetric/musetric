@@ -10,8 +10,9 @@ import {
   chordLaneHeight,
 } from '../chords/ChordLane.js';
 import { ChordsToggleButton } from '../chords/ChordsToggleButton.js';
-import { LoopCountOnPicture, useLoopCount } from '../loop/LoopCount.js';
+import { LoopCountOnPicture } from '../loop/LoopCount.js';
 import { LoopEdges } from '../loop/LoopEdges.js';
+import { useLoopRunUp, useLoopWordsOutOfSight } from '../loop/useLoopCount.js';
 import { useLoopWindow } from '../loop/useLoopWindow.js';
 import { PlaceMark } from '../places/PlaceMark.js';
 import { PlacesButton } from '../places/PlacesButton.js';
@@ -68,7 +69,8 @@ export const ProjectSpectrogramVisualization: FC = () => {
   const recordingBandShown = !spectrum || expandedLane !== 'lead';
   useSpectrogramGesture(spectrogramAreaRef);
   useLoopWindow(spectrogramAreaRef);
-  const count = useLoopCount();
+  const runUp = useLoopRunUp();
+  const words = useLoopWordsOutOfSight();
   useEffect(() => {
     const surface = spectrogramAreaRef.current;
     return surface ? keepSystemGesturesOut(surface) : undefined;
@@ -106,7 +108,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
           <SpectrogramCanvas />
           <SpectrogramNoteScale />
           <NoteNamesHandle />
-          <LoopEdges arrowLift={arrowLift} arrowsHidden={count !== undefined} />
+          <LoopEdges arrowLift={arrowLift} arrowsHidden={runUp !== undefined} />
           <PlaceMark />
           {recordingBandShown && (
             <Box
@@ -216,7 +218,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
           >
             <UsualRangeButton />
           </Box>
-          <LoopCountOnPicture count={count} />
+          <LoopCountOnPicture runUp={runUp} words={words} />
         </Box>
       </Box>
       <VisualizationTimeline />

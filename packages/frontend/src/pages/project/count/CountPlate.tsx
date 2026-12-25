@@ -3,6 +3,7 @@ import { keyframes } from '@mui/material/styles';
 import { type FC, useEffect, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { useEngineClock } from '../../../engine/enginePosition.js';
+import { followSeconds } from './followSeconds.js';
 import { getRunUpFigure, getRunUpShare, type RunUp } from './runUp.js';
 
 const viewSize = 120;
@@ -12,9 +13,6 @@ const ringLength = 2 * Math.PI * radius;
 const land = keyframes`
   from { opacity: 0.6; transform: scale(1.25); }
 `;
-
-const readSeconds = () =>
-  engine.position.readClock() / engine.opened.sampleRate;
 
 export type CountPlateProps = {
   runUp: RunUp;
@@ -28,17 +26,16 @@ export const CountPlate: FC<CountPlateProps> = (props) => {
     getRunUpFigure(runUp, clock / engine.opened.sampleRate),
   );
 
-  useEffect(() => {
-    const draw = () => {
-      const share = getRunUpShare(runUp, readSeconds());
-      ringRef.current?.style.setProperty(
-        'stroke-dashoffset',
-        `${ringLength * (1 - share)}`,
-      );
-    };
-    draw();
-    return engine.position.subscribe(draw);
-  }, [runUp]);
+  useEffect(
+    () =>
+      followSeconds((seconds) => {
+        ringRef.current?.style.setProperty(
+          'stroke-dashoffset',
+          `${ringLength * (1 - getRunUpShare(runUp, seconds))}`,
+        );
+      }),
+    [runUp],
+  );
 
   return (
     <Box
