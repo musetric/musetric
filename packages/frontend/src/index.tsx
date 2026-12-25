@@ -10,6 +10,7 @@ import { blockContextMenu } from './app/contextMenu.js';
 import { App } from './app/index.js';
 import { keepSound } from './app/keepSound.js';
 import { trackKeyboardInset } from './app/keyboardInset.js';
+import { cancelPointersWhenLeft } from './app/leftPointers.js';
 import { blockMouseNavigation } from './app/mouseNavigation.js';
 import { blockPageZoom } from './app/pageZoom.js';
 import { receivedSong } from './app/receivedSong.js';
@@ -25,6 +26,7 @@ const runApp = async () => {
   allowTextInteractionInFields();
   blockMouseNavigation();
   trackKeyboardInset();
+  cancelPointersWhenLeft();
   closeOverlaysOnBack();
   receivedSong.listen();
   const rootElement = assertDefined(
