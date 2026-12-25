@@ -10,6 +10,7 @@ const leastShiftSeconds = 0.12;
 const newShiftSeconds = 0.05;
 
 export type TakeWord =
+  | { kind: 'broken' }
   | { kind: 'none' }
   | { kind: 'far'; offsetDb: number }
   | { kind: 'steady'; offsetDb: number }
@@ -78,7 +79,7 @@ const isSameWord = (one: TakeWord, other: TakeWord): boolean => {
     );
   }
   if (!('offsetDb' in one && 'offsetDb' in other)) {
-    return one.kind === 'none' && other.kind === 'none';
+    return one.kind === other.kind;
   }
   return (
     one.kind === other.kind &&

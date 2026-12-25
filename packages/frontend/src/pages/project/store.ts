@@ -84,6 +84,7 @@ export type ProjectState = {
   takeWaiting: boolean;
   movedTake?: MovedTake;
   correctedTake?: CorrectedTake;
+  quietTakeWords: string[];
 };
 
 const initialState: ProjectState = {
@@ -98,6 +99,7 @@ const initialState: ProjectState = {
   pickerSide: 'top',
   takeEndedInBackground: false,
   takeWaiting: false,
+  quietTakeWords: [],
 };
 
 type SetCalibrationPrompt = (
@@ -144,6 +146,7 @@ export type ProjectActions = {
   setTakeEndedInBackground: (value: boolean) => void;
   setTakeWaiting: (value: boolean) => void;
   setMovedTake: (value: MovedTake | undefined) => void;
+  setQuietTakeWords: (value: string[]) => void;
   setCorrectedTake: (value: CorrectedTake | undefined) => void;
 };
 
@@ -213,5 +216,6 @@ export const useProjectStore = create<State>()(
     setTakeWaiting: (takeWaiting) => set({ takeWaiting }),
     setMovedTake: (movedTake) => set({ movedTake }),
     setCorrectedTake: (correctedTake) => set({ correctedTake }),
+    setQuietTakeWords: (quietTakeWords) => set({ quietTakeWords }),
   })),
 );

@@ -45,12 +45,14 @@ export const createTakeHearing = (
       return;
     }
     hearing.abort();
-    hearing = new AbortController();
-    const signal = AbortSignal.any([hearing.signal, lifetime]);
+    const own = new AbortController();
+    hearing = own;
+    const signal = AbortSignal.any([own.signal, lifetime]);
     try {
       const sources = sungSources(take, sampleRate);
       const runs = await measureTakeLoudness(sources, sampleRate, signal);
       const lateSeconds = await measureShift(sources, signal);
+      own.signal.throwIfAborted();
       const { takeId, gainDb } = take;
       onHeard({ takeId, gainDb, runs, lateSeconds });
     } catch (error) {

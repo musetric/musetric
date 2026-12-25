@@ -144,10 +144,12 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
       heardTake: {
         takeId: 'try',
         gainDb: 12,
+        songReached: false,
         runs: [
           {
             songSeconds,
             tempo: 1,
+            topDb: [],
             lufs: lufsOf(level, songSeconds + seconds)
               .slice(from)
               .map((lufs, block) =>

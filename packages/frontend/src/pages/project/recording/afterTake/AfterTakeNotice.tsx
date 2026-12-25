@@ -2,6 +2,7 @@ import { type api } from '@musetric/api';
 import {
   type EngineState,
   hearLeadUnder,
+  isOverloaded,
   isPlaying,
   isRecording,
   judgeTakeLoudness,
@@ -12,17 +13,34 @@ import { endpoints } from '../../../../api/index.js';
 import { useEngineStore } from '../../../../engine/useEngineStore.js';
 import { useProjectStore } from '../../store.js';
 import { TakeCorrectionNotice } from './TakeCorrectionNotice.js';
-import { findTakeWord, type HeardWord, isNews } from './takeWord.js';
+import {
+  findTakeWord,
+  type HeardWord,
+  isNews,
+  type SungTiming,
+  type TakeWord,
+} from './takeWord.js';
 import { TakeWordNotice } from './TakeWordNotice.js';
 
-const judgeBesideNumber = (
-  take: NonNullable<EngineState['heardTake']>,
-  lead: api.leadLoudness.get.Response,
-  songGainDb: number,
-) => {
-  const { runs, microphone } = take;
+type TakeBesideSinger = {
+  take: NonNullable<EngineState['heardTake']>;
+  lead: api.leadLoudness.get.Response | undefined;
+  songGainDb: number;
+  timing: SungTiming;
+};
+
+const findWord = (sung: TakeBesideSinger): TakeWord | undefined => {
+  const { take, lead, songGainDb, timing } = sung;
+  const { runs, microphone, songReached } = take;
+  if (microphone && isOverloaded(runs, microphone.gainDb)) {
+    return { kind: 'broken' };
+  }
+  if (!lead || songReached) {
+    return undefined;
+  }
   const wantedDb = songGainDb + (microphone?.asideDb ?? 0);
-  return judgeTakeLoudness(hearLeadUnder(runs, lead, wantedDb));
+  const loudness = judgeTakeLoudness(hearLeadUnder(runs, lead, wantedDb));
+  return findTakeWord(loudness, timing, microphone);
 };
 
 export type AfterTakeNoticeProps = {
@@ -32,7 +50,8 @@ export type AfterTakeNoticeProps = {
 export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
   const { project } = props;
   const songGainDb = project.audioAnalysis?.sourceGainDb ?? 0;
-  const lead = useQuery(endpoints.leadLoudness.get(project.id)).data;
+  const leadQuery = useQuery(endpoints.leadLoudness.get(project.id));
+  const lead = leadQuery.data;
   const calibrating = useProjectStore(
     (state) => state.voiceCalibrationPrompt !== undefined,
   );
@@ -47,17 +66,18 @@ export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
   const voiceLevel = useEngineStore((state) => state.voiceLevel);
   const latencySource = useEngineStore((state) => state.latencySource);
   const latencyConfirmed = useEngineStore((state) => state.latencyConfirmed);
+  const quietWords = useProjectStore((state) => state.quietTakeWords);
+  const setQuietWords = useProjectStore((state) => state.setQuietTakeWords);
   const [heardWords, setHeardWords] = useState<HeardWord[]>([]);
-  const [closedTakeId, setClosedTakeId] = useState<string>();
 
-  if (take && lead && heardWords.at(-1)?.takeId !== take.takeId) {
-    const { takeId, lateSeconds, microphone } = take;
-    const loudness = judgeBesideNumber(take, lead, songGainDb);
-    const word = findTakeWord(
-      loudness,
-      { lateSeconds, latencySource, latencyConfirmed },
-      microphone,
-    );
+  if (
+    take &&
+    leadQuery.isFetched &&
+    heardWords.at(-1)?.takeId !== take.takeId
+  ) {
+    const { takeId, lateSeconds } = take;
+    const timing = { lateSeconds, latencySource, latencyConfirmed };
+    const word = findWord({ take, lead, songGainDb, timing });
     const { gainDb } = voiceLevel;
     setHeardWords([...heardWords, { takeId, gainDb, word }]);
   }
@@ -66,7 +86,7 @@ export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
   if (
     !heard?.word ||
     heard.takeId !== take?.takeId ||
-    heard.takeId === closedTakeId ||
+    quietWords.includes(heard.word.kind) ||
     !isNews(heard, heardWords.slice(0, -1))
   ) {
     return undefined;
@@ -74,7 +94,7 @@ export const AfterTakeNotice: FC<AfterTakeNoticeProps> = (props) => {
 
   const { word } = heard;
   const close = () => {
-    setClosedTakeId(heard.takeId);
+    setQuietWords([...quietWords, word.kind]);
   };
   if (word.kind === 'steady') {
     return take.microphone === voiceLevel ? (
