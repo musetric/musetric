@@ -4,7 +4,12 @@ import { createApiRoute } from '../common/apiRoute.js';
 import * as preview from './preview.js';
 import type * as recording from './recording.js';
 
-export const downloadStatusSchema = z.enum(['processing', 'cached', 'done']);
+export const downloadStatusSchema = z.enum([
+  'processing',
+  'waiting',
+  'cached',
+  'done',
+]);
 
 export const downloadSchema = z.object({
   label: z.string(),
@@ -49,6 +54,7 @@ export const processingWaitingReasonSchema = z.enum([
   'absent',
   'lost',
   'resting',
+  'offline',
 ]);
 export type ProcessingWaitingReason = z.infer<
   typeof processingWaitingReasonSchema
@@ -58,6 +64,7 @@ export const processingWaitingSchema = z.object({
   reason: processingWaitingReasonSchema,
   attempt: z.number(),
   limit: z.number().optional(),
+  download: downloadSchema.optional(),
 });
 
 export const processingStepSchema = z.object({
