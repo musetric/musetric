@@ -76,6 +76,10 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
 - A chunk whose offset is past the end of its run leaves a gap that the host
   fills with a fade to silence and back (`Run::bridge`), so a gap neither clicks
   nor lets an older take through.
+- `requestWithAxios` gives every changing request a random name in
+  `Idempotency-Key`. The host carries out each name once and answers a repeated
+  one with the first answer (`src/once.rs`), because Chromium sends a request
+  again by itself when its connection ends without an answer.
 - It is the host of [the product](https://github.com/musetric/headquarters/blob/main/product.md#how-it-is-built): the units
   and checkpoints of a step are in `src/analysis/stage_attempt.rs`.
 - Outside an app the host starts a browser of its own for the executor's page

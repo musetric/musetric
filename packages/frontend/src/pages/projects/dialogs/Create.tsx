@@ -47,7 +47,8 @@ type SubmitValue = z.output<ReturnType<typeof schema>>;
 export const CreateDialog: FC = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const create = useMutation(endpoints.project.create(queryClient));
+  const [creation] = useState(() => endpoints.project.create(queryClient));
+  const create = useMutation(creation);
   const models = useQuery(endpoints.models.download());
   const missingBytes = models.data?.missingBytes ?? 0;
   const [coverOpen, setCoverOpen] = useState(false);

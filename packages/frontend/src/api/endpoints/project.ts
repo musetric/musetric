@@ -1,8 +1,12 @@
 import { api } from '@musetric/api';
-import { requestWithAxios, subscribeEventSource } from '@musetric/api/dom';
+import {
+  createChangeName,
+  requestWithAxios,
+  subscribeEventSource,
+} from '@musetric/api/dom';
 import { type QueryClient, queryOptions } from '@tanstack/react-query';
 import axios from 'axios';
-import { keepAsking } from '../keepAsking.js';
+import { isMissing, keepAsking } from '../keepAsking.js';
 import { tellProcessingFailure } from '../processingFailure.js';
 import { mutationOptions } from '../queryClient.js';
 
@@ -96,13 +100,36 @@ export const isUnsupportedSong = (error: unknown): boolean =>
   axios.isAxiosError(error) &&
   error.response?.status === axios.HttpStatusCode.UnsupportedMediaType;
 
-export const create = (queryClient: QueryClient) =>
-  mutationOptions({
+const describeFile = (file?: File) =>
+  file && [file.name, file.size, file.lastModified];
+
+export const create = (queryClient: QueryClient) => {
+  const unanswered = new Map<string, string>();
+  return mutationOptions({
     mutationKey: ['project', 'create'],
-    mutationFn: async (data: api.project.create.Request) =>
-      requestWithAxios(axios, api.project.create.base, {
-        data,
-      }),
+    mutationFn: async (data: api.project.create.Request) => {
+      const asked = JSON.stringify([
+        data.name,
+        describeFile(data.song),
+        describeFile(data.preview),
+      ]);
+      const changeName = unanswered.get(asked) ?? createChangeName();
+      unanswered.set(asked, changeName);
+      try {
+        const newProject = await requestWithAxios(
+          axios,
+          api.project.create.base,
+          { data, changeName },
+        );
+        unanswered.delete(asked);
+        return newProject;
+      } catch (error) {
+        if (axios.isAxiosError(error) && error.response) {
+          unanswered.delete(asked);
+        }
+        throw error;
+      }
+    },
     onSuccess: (newProject) => {
       queryClient.setQueryData(list().queryKey, (projects = []) => [
         newProject,
@@ -110,6 +137,7 @@ export const create = (queryClient: QueryClient) =>
       ]);
     },
   });
+};
 
 export const edit = (queryClient: QueryClient, projectId: number) =>
   mutationOptions({
@@ -147,10 +175,17 @@ export const retry = (queryClient: QueryClient, projectId: number) =>
 export const remove = (queryClient: QueryClient, projectId: number) =>
   mutationOptions({
     mutationKey: ['project', 'remove', projectId],
-    mutationFn: async () =>
-      requestWithAxios(axios, api.project.remove.base, {
-        params: { projectId },
-      }),
+    mutationFn: async () => {
+      try {
+        await requestWithAxios(axios, api.project.remove.base, {
+          params: { projectId },
+        });
+      } catch (error) {
+        if (!isMissing(error)) {
+          throw error;
+        }
+      }
+    },
     onSuccess: () => {
       queryClient.setQueryData(list().queryKey, (projects) =>
         projects?.filter((x) => x.id !== projectId),

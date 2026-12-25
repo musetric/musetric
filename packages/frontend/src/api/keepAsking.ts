@@ -4,7 +4,7 @@ import { queryClient } from './queryClient.js';
 
 const longestPauseMs = 10_000;
 
-const isMissing = (error: unknown): boolean =>
+export const isMissing = (error: unknown): boolean =>
   axios.isAxiosError(error) &&
   error.response?.status === axios.HttpStatusCode.NotFound;
 
