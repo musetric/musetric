@@ -1,14 +1,9 @@
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  Stack,
-  Typography,
-} from '@mui/material';
+import { DialogContent, Stack, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FC, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
+import { DialogWindow } from '../../../components/window/DialogWindow.js';
 import { handleProjectShortcut } from './shortcutKeys.js';
 
 export type ProjectShortcutsProps = {
@@ -105,15 +100,13 @@ export const ProjectShortcuts: FC<ProjectShortcutsProps> = (props) => {
   ];
 
   return (
-    <Dialog
+    <DialogWindow
       open={listOpen}
-      fullWidth
-      maxWidth='xs'
+      title={t('pages.project.shortcuts.title')}
       onClose={() => {
         setListOpen(false);
       }}
     >
-      <DialogTitle>{t('pages.project.shortcuts.title')}</DialogTitle>
       <DialogContent>
         <Stack sx={{ gap: 1.5 }}>
           {rows.map((row) => (
@@ -133,6 +126,6 @@ export const ProjectShortcuts: FC<ProjectShortcutsProps> = (props) => {
           ))}
         </Stack>
       </DialogContent>
-    </Dialog>
+    </DialogWindow>
   );
 };

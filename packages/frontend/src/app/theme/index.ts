@@ -108,10 +108,11 @@ export const appTheme = createTheme({
         disableInteractive: true,
       },
     },
-    MuiDialog: {
-      defaultProps: {
-        scroll: 'body',
-      },
+    MuiDialogContent: {
+      styleOverrides: { root: { padding: '8px 16px' } },
+    },
+    MuiDialogActions: {
+      styleOverrides: { root: { padding: '8px 16px 16px' } },
     },
   },
 });

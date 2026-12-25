@@ -1,9 +1,7 @@
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
-  DialogTitle,
   LinearProgress,
   Stack,
   Typography,
@@ -19,6 +17,7 @@ import {
 } from '@musetric/engine';
 import { type FC, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogWindow } from '../../../components/window/DialogWindow.js';
 import { engine } from '../../../engine/engine.js';
 import { CalibrationNumber } from '../calibration/CalibrationNumber.js';
 import {
@@ -247,18 +246,15 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
   const resting =
     step.kind === 'ready' || step.kind === 'failed' || step.kind === 'done';
 
-  const title = (
-    <DialogTitle>
-      {[t('pages.project.audioSettings.voiceLevel.title'), wayStep]
-        .filter((text) => text !== undefined)
-        .join(' · ')}
-    </DialogTitle>
-  );
+  const head = {
+    title: t('pages.project.audioSettings.voiceLevel.title'),
+    caption: wayStep,
+    onClose: close,
+  };
 
   if (byHand) {
     return (
-      <Dialog open={open} onClose={close} fullWidth maxWidth='xs'>
-        {title}
+      <DialogWindow open={open} {...head}>
         <DialogContent>
           <CalibrationNumber {...number} />
         </DialogContent>
@@ -280,13 +276,12 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
             {leaving.label}
           </Button>
         </DialogActions>
-      </Dialog>
+      </DialogWindow>
     );
   }
 
   return (
-    <Dialog open={open} onClose={close} fullWidth maxWidth='xs'>
-      {title}
+    <DialogWindow open={open} {...head}>
       <DialogContent>
         <StepText step={step} />
       </DialogContent>
@@ -331,6 +326,6 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
           </Button>
         )}
       </DialogActions>
-    </Dialog>
+    </DialogWindow>
   );
 };
