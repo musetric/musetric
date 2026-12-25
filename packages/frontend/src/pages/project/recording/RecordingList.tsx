@@ -248,61 +248,70 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
       <Divider sx={{ my: 2, ...hiddenOnShortScreen }} />
       <Stack
         direction='row'
-        sx={{ alignItems: 'center', gap: 1, px: 2, ...hiddenOnShortScreen }}
+        sx={{
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 1,
+          px: 2,
+          ...hiddenOnShortScreen,
+        }}
       >
-        {creatingRecordingId === undefined ? (
+        <Box sx={{ flex: '1 1 min-content' }}>
+          {creatingRecordingId === undefined ? (
+            <Button
+              key='new'
+              color='inherit'
+              startIcon={<AddRoundedIcon />}
+              loading={created.isPending}
+              onClick={() => {
+                chooseRecording(createRecording);
+              }}
+              sx={actionSx}
+            >
+              {t('pages.project.recording.new')}
+            </Button>
+          ) : (
+            <Button
+              key='create'
+              type='submit'
+              form={getRecordingNameFormId(creatingRecordingId)}
+              variant='contained'
+              color='success'
+              startIcon={<CheckRoundedIcon />}
+              loading={naming}
+              onMouseDown={(event) => {
+                event.preventDefault();
+              }}
+              sx={actionSx}
+            >
+              {t('pages.project.recording.create')}
+            </Button>
+          )}
+        </Box>
+        <Stack direction='row' sx={{ gap: 1, ml: 'auto' }}>
           <Button
-            key='new'
             color='inherit'
-            startIcon={<AddRoundedIcon />}
-            loading={created.isPending}
+            startIcon={<EditOutlinedIcon />}
+            disabled={!active}
             onClick={() => {
-              chooseRecording(createRecording);
+              setRenamingRecordingId(active?.id);
             }}
             sx={actionSx}
           >
-            {t('pages.project.recording.new')}
+            {t('pages.project.recording.rename')}
           </Button>
-        ) : (
           <Button
-            key='create'
-            type='submit'
-            form={getRecordingNameFormId(creatingRecordingId)}
-            variant='contained'
-            color='success'
-            startIcon={<CheckRoundedIcon />}
-            loading={naming}
-            onMouseDown={(event) => {
-              event.preventDefault();
+            color='inherit'
+            startIcon={<DeleteOutlineRoundedIcon />}
+            disabled={!active || recordings.length === 1}
+            onClick={() => {
+              setDeletingRecordingId(active?.id);
             }}
             sx={actionSx}
           >
-            {t('pages.project.recording.create')}
+            {t('pages.project.recording.delete')}
           </Button>
-        )}
-        <Box sx={{ flex: 1 }} />
-        <Button
-          color='inherit'
-          startIcon={<EditOutlinedIcon />}
-          disabled={!active}
-          onClick={() => {
-            setRenamingRecordingId(active?.id);
-          }}
-          sx={actionSx}
-        >
-          {t('pages.project.recording.rename')}
-        </Button>
-        <Button
-          color='inherit'
-          startIcon={<DeleteOutlineRoundedIcon />}
-          disabled={!active || recordings.length === 1}
-          onClick={() => {
-            setDeletingRecordingId(active?.id);
-          }}
-          sx={actionSx}
-        >
-          {t('pages.project.recording.delete')}
-        </Button>
+        </Stack>
       </Stack>
     </Stack>
   );
