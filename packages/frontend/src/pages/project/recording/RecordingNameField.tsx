@@ -1,27 +1,25 @@
 import { Box, TextField } from '@mui/material';
 import { api } from '@musetric/api';
-import { useMutation } from '@tanstack/react-query';
-import { isAxiosError } from 'axios';
 import { type FC, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
+import { engine } from '../../../engine/engine.js';
 import { useProjectStore } from '../store.js';
+import { useRenameRecording } from './recordingChange.js';
 import { getRecordingNameFormId } from './recordingNameForm.js';
 
 export type RecordingNameFieldProps = {
   recording: api.recording.Item;
-  otherNames: string[];
 };
 
 export const RecordingNameField: FC<RecordingNameFieldProps> = (props) => {
-  const { recording, otherNames } = props;
+  const { recording } = props;
   const { t } = useTranslation();
   const { projectId } = routes.project.useAssertMatch();
   const setRenamingRecordingId = useProjectStore(
     (state) => state.setRenamingRecordingId,
   );
-  const edited = useMutation(endpoints.recording.edit(projectId));
+  const edited = useRenameRecording(projectId);
   const [draft, setDraft] = useState(recording.name);
   const [error, setError] = useState<string>();
   const cancelledRef = useRef(false);
@@ -31,7 +29,13 @@ export const RecordingNameField: FC<RecordingNameFieldProps> = (props) => {
       return t('pages.project.recording.nameEmpty');
     }
     const lowered = name.toLowerCase();
-    if (otherNames.some((other) => other.toLowerCase() === lowered)) {
+    const isTaken = engine.store
+      .get()
+      .recordings.some(
+        (other) =>
+          other.id !== recording.id && other.name.toLowerCase() === lowered,
+      );
+    if (isTaken) {
       return t('pages.project.recording.nameTaken');
     }
     return undefined;
@@ -57,11 +61,9 @@ export const RecordingNameField: FC<RecordingNameFieldProps> = (props) => {
         onSuccess: () => {
           setRenamingRecordingId(undefined);
         },
-        onError: (failure) => {
+        onError: () => {
           setError(
-            isAxiosError(failure) && failure.response?.status === 409
-              ? t('pages.project.recording.nameTaken')
-              : t('pages.project.recording.nameFailed'),
+            findProblem(name) ?? t('pages.project.recording.nameFailed'),
           );
         },
       },

@@ -3,6 +3,7 @@ import { requestWithAxios, subscribeEventSource } from '@musetric/api/dom';
 import { type QueryClient, queryOptions } from '@tanstack/react-query';
 import axios from 'axios';
 import { keepAsking } from '../keepAsking.js';
+import { tellProcessingFailure } from '../processingFailure.js';
 import { mutationOptions } from '../queryClient.js';
 
 export const list = () => {
@@ -127,6 +128,7 @@ export const edit = (queryClient: QueryClient, projectId: number) =>
 
 export const retry = (queryClient: QueryClient, projectId: number) =>
   mutationOptions({
+    ...tellProcessingFailure(() => 'retry'),
     mutationKey: ['project', 'retry', projectId],
     scope: { id: `project-retry-${projectId}` },
     mutationFn: async (data: api.project.retry.Request) =>

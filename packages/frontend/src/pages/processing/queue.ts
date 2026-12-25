@@ -79,6 +79,17 @@ const inStates = (
 export const queued = (projects: api.project.Item[]): api.project.Item[] =>
   inStates(projects, ['running', 'waiting', 'paused']);
 
+export const inOrder = (
+  projects: api.project.Item[],
+  projectIds: number[],
+): api.project.Item[] => {
+  const placeOf = (item: api.project.Item) => {
+    const place = projectIds.indexOf(item.id);
+    return place < 0 ? projectIds.length : place;
+  };
+  return projects.toSorted((left, right) => placeOf(left) - placeOf(right));
+};
+
 export const failed = (projects: api.project.Item[]): api.project.Item[] =>
   inStates(projects, ['failed']);
 

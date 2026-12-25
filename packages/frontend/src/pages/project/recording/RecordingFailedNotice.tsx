@@ -1,5 +1,4 @@
 import { Alert } from '@mui/material';
-import { getActiveRecording } from '@musetric/engine';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
@@ -7,13 +6,19 @@ import { useProjectStore } from '../store.js';
 
 export const RecordingFailedNotice: FC = () => {
   const { t } = useTranslation();
-  const activeId = useEngineStore((state) => getActiveRecording(state)?.id);
   const failure = useProjectStore((state) => state.recordingFailure);
   const setFailure = useProjectStore((state) => state.setRecordingFailure);
+  const made = useEngineStore((state) => failure?.isMade(state.recordings));
 
-  if (!failure || (activeId !== undefined && failure.isMade(activeId))) {
+  if (!failure || made) {
     return undefined;
   }
+  const words = {
+    create: t('pages.project.recording.createFailed'),
+    activate: t('pages.project.recording.activateFailed'),
+    rename: t('pages.project.recording.nameFailed'),
+    remove: t('pages.project.recording.deleteFailed'),
+  };
   return (
     <Alert
       severity='error'
@@ -21,9 +26,7 @@ export const RecordingFailedNotice: FC = () => {
         setFailure(undefined);
       }}
     >
-      {failure.change === 'create'
-        ? t('pages.project.recording.createFailed')
-        : t('pages.project.recording.activateFailed')}
+      {words[failure.change]}
     </Alert>
   );
 };
