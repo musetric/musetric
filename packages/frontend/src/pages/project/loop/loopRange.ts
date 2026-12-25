@@ -3,6 +3,7 @@ import {
   type EngineRange,
   type EngineRangePlay,
   type EngineState,
+  type Place,
 } from '@musetric/engine';
 import { type PieceEdge } from '../piece/pieceModel.js';
 import {
@@ -73,6 +74,9 @@ const getBarTimes = (time: number, timing: LoopTiming): LoopTimes => {
   }
   return { from: downbeats[firstBar], to: lastBar };
 };
+
+export const getLoopOfPlace = (place: Place, timing: LoopTiming): EngineRange =>
+  toLoopRange({ from: place.piece.start, to: place.piece.end }, timing);
 
 export const getLoopOfLine = (
   subtitle: readonly api.subtitle.Segment[],

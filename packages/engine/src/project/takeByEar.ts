@@ -1,7 +1,4 @@
-import {
-  type ControlledPromise,
-  createControlledPromise,
-} from '@musetric/utils';
+import { createAskedReads } from './askedReads.js';
 import { type engineProjectChannel } from './protocol.cross.js';
 import { type TakePiece } from './takePiece.cross.js';
 
@@ -19,8 +16,7 @@ type OwnTakeByEar = {
 export const createTakeByEar = (
   port: ReturnType<typeof engineProjectChannel.outbound<Worker>>,
 ): OwnTakeByEar => {
-  const reads = new Map<number, ControlledPromise<TakePiece | undefined>>();
-  let lastReadId = 0;
+  const reads = createAskedReads<TakePiece>();
 
   return {
     methods: {
@@ -30,17 +26,13 @@ export const createTakeByEar = (
       putTakeBack: () => {
         port.methods.putTakeBack();
       },
-      readTakePiece: async (takeId) => {
-        lastReadId += 1;
-        const read = createControlledPromise<TakePiece | undefined>();
-        reads.set(lastReadId, read);
-        port.methods.readTakePiece({ readId: lastReadId, takeId });
-        return read.promise;
-      },
+      readTakePiece: async (takeId) =>
+        reads.ask((readId) => {
+          port.methods.readTakePiece({ readId, takeId });
+        }),
     },
     receive: (message) => {
-      reads.get(message.readId)?.resolve(message.piece);
-      reads.delete(message.readId);
+      reads.answer(message.readId, message.piece);
     },
   };
 };

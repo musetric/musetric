@@ -1,8 +1,12 @@
 import { type api } from '@musetric/api';
 import { isLoopFixed, isRecording } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
+import { type PieceEdge } from '../piece/pieceModel.js';
 import { isSubtitleWordInRange } from '../subtitle/subtitleLoopBands.js';
-import { type SubtitlePieces } from '../subtitle/subtitlePieces.js';
+import {
+  type GrabbedEdge,
+  type SubtitlePieces,
+} from '../subtitle/subtitlePieces.js';
 import {
   isLoopAvailable,
   leaveLoop,
@@ -14,35 +18,67 @@ import {
   getLoopForWords,
   getLoopOfLine,
   getWord,
+  isSameWord,
   isWordBefore,
+  minLoopSeconds,
   type SubtitleWordRef,
 } from './loopRange.js';
+
+const getMovedEdge = (
+  anchor: SubtitleWordRef,
+  current: SubtitleWordRef,
+  grabbed: GrabbedEdge,
+): PieceEdge => {
+  if (isSameWord(current, anchor)) {
+    return grabbed.edge;
+  }
+  return isWordBefore(current, anchor) ? 'from' : 'to';
+};
 
 export const createLoopWords = (
   subtitle: readonly api.subtitle.Segment[],
 ): SubtitlePieces => {
-  const getRange = (anchor: SubtitleWordRef, current: SubtitleWordRef) =>
-    getLoopForWords(subtitle, anchor, current, {
+  const getRange = (
+    anchor: SubtitleWordRef,
+    current: SubtitleWordRef,
+    grabbed: GrabbedEdge | undefined,
+  ) => {
+    if (grabbed && isSameWord(current, grabbed.word)) {
+      return grabbed.range;
+    }
+    const { sampleRate } = engine.opened;
+    const range = getLoopForWords(subtitle, anchor, current, {
       ...engine.store.get(),
-      sampleRate: engine.opened.sampleRate,
+      sampleRate,
     });
+    if (!grabbed || grabbed.edge !== getMovedEdge(anchor, current, grabbed)) {
+      return range;
+    }
+    const moved =
+      grabbed.edge === 'from'
+        ? { ...grabbed.range, fromFrame: range.fromFrame }
+        : { ...grabbed.range, toFrame: range.toFrame };
+    return moved.toFrame - moved.fromFrame < minLoopSeconds * sampleRate
+      ? range
+      : moved;
+  };
 
   return {
     isMovable: () => {
       const state = engine.store.get();
       return !isLoopFixed(state) && isLoopAvailable(state);
     },
-    select: (anchor, current) => {
-      previewLoop(getRange(anchor, current));
+    select: (anchor, current, grabbed) => {
+      previewLoop(getRange(anchor, current, grabbed));
     },
     drop: (anchor, current, grabbed) => {
-      const range = getRange(anchor, current);
+      const range = getRange(anchor, current, grabbed);
       moveLoop(
         range,
         grabbed
           ? getLoopEdgePreview(
               range,
-              isWordBefore(current, anchor) ? 'from' : 'to',
+              getMovedEdge(anchor, current, grabbed),
               engine.opened.sampleRate,
             )
           : undefined,

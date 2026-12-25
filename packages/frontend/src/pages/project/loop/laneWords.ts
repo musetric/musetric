@@ -1,5 +1,6 @@
 import { type api } from '@musetric/api';
 import { type PieceSpan } from '../piece/pieceModel.js';
+import { isSubtitleWordInSpan } from '../subtitle/subtitleTiming.js';
 
 const wordGap = 4;
 const mostSlide = 26;
@@ -45,8 +46,7 @@ export const placeLaneWords = (place: LaneWordsPlace): LaneText[] => {
     .flatMap((segment) => segment.words)
     .map((word): LaneText => {
       const name = word.text.trim();
-      const middle = (word.start + word.end) / 2;
-      const inside = middle >= piece.from && middle <= piece.to;
+      const inside = isSubtitleWordInSpan(word, piece.from, piece.to);
       const start = getX(word.start);
       const own = inside ? Math.max(start, from) : start;
       const x = Math.max(own, free);
