@@ -6,6 +6,7 @@ import {
   type SubmitEventHandler,
 } from 'react';
 import { WindowHead, type WindowHeadProps } from './WindowHead.js';
+import { dialogInsets } from './windowSizes.js';
 
 export type DialogWindowProps = WindowHeadProps & {
   open: boolean;
@@ -28,7 +29,10 @@ export const DialogWindow: FC<DialogWindowProps> = (props) => {
       onSubmit={onSubmit}
       onKeyDown={onKeyDown}
       sx={{
-        '& .MuiDialog-container': { height: 'var(--visible-height, 100%)' },
+        '& .MuiDialog-container': {
+          height: 'var(--visible-height, 100%)',
+          ...dialogInsets,
+        },
       }}
       slotProps={{
         paper: {
