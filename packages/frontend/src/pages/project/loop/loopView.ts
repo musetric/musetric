@@ -86,10 +86,11 @@ const bringNear = (
 ): EngineViewWindow => {
   const center = to.startFrame + (to.frameCount - from.frameCount) / 2;
   const distance = from.startFrame - center;
-  if (Math.abs(distance) <= farViews * to.frameCount) {
+  const narrower = Math.min(from.frameCount, to.frameCount);
+  if (Math.abs(distance) <= farViews * narrower) {
     return from;
   }
-  const near = Math.sign(distance) * nearViews * to.frameCount;
+  const near = Math.sign(distance) * nearViews * narrower;
   return { ...from, startFrame: Math.round(center + near) };
 };
 
