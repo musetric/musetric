@@ -6,7 +6,7 @@ import { type FC, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { loopPiece } from '../loop/loopPiece.js';
+import { type LoopOverview } from '../loop/loopOverview.js';
 import { type PieceSpan } from '../piece/pieceModel.js';
 import {
   drawPieceWaves,
@@ -22,6 +22,7 @@ const hushed = 0.22;
 const easeInOut = (share: number) => (1 - Math.cos(Math.PI * share)) / 2;
 
 export type PieceWavesProps = {
+  overview: LoopOverview;
   lead: api.leadLoudness.get.Response;
   songGainDb: number;
   heard: HeardPiece | undefined;
@@ -30,7 +31,7 @@ export type PieceWavesProps = {
 };
 
 export const PieceWaves: FC<PieceWavesProps> = (props) => {
-  const { lead, songGainDb, heard, singing, listening } = props;
+  const { overview, lead, songGainDb, heard, singing, listening } = props;
   const { t } = useTranslation();
   const ref = useRef<HTMLCanvasElement>(null);
   const leadDb = useEngineStore((state) => state.leadLoudnessDb ?? 0);
@@ -68,7 +69,7 @@ export const PieceWaves: FC<PieceWavesProps> = (props) => {
     });
 
     const draw = () => {
-      const piece = loopPiece.getPiece();
+      const piece = overview.getPiece();
       const { clientWidth, clientHeight } = canvas;
       if (!piece || clientWidth === 0) {
         return;
@@ -78,7 +79,7 @@ export const PieceWaves: FC<PieceWavesProps> = (props) => {
       drawPieceWaves(context, {
         width: clientWidth,
         height: clientHeight,
-        view: toSeconds(loopPiece.getView()),
+        view: toSeconds(overview.getView()),
         piece: toSeconds(piece),
         blockSeconds,
         singer,
@@ -110,7 +111,7 @@ export const PieceWaves: FC<PieceWavesProps> = (props) => {
     fit();
     const unsubscribes = [
       subscribeResizeObserver(canvas, fit),
-      loopPiece.subscribe(draw),
+      overview.subscribe(draw),
       engine.position.subscribe(draw),
       engine.store.subscribe(isPlaying, draw),
       engine.store.subscribe(
@@ -129,7 +130,7 @@ export const PieceWaves: FC<PieceWavesProps> = (props) => {
         unsubscribe();
       }
     };
-  }, [lead, songGainDb, leadDb, heard, singing, shownListening]);
+  }, [overview, lead, songGainDb, leadDb, heard, singing, shownListening]);
 
   return (
     <Box

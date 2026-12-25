@@ -1,16 +1,15 @@
 import { type ResourceCell } from '@musetric/utils';
 import { setOffscreenCanvasSize } from '@musetric/utils/cross/offscreenCanvas';
-import {
-  allTrackKeys,
-  type SpectrogramConfig,
-  type TrackKey,
-} from '../config.cross.js';
+import { type ExtSpectrogramConfig } from '../common/extConfig.js';
+import { allTrackKeys, type TrackKey } from '../config.cross.js';
 import { createBindGroupCell } from './bindGroup.js';
 import { createCanvasCell } from './canvas.js';
 import { createStateColors, drawPositionByteOffset } from './colors.js';
 import { createColumnsCell } from './columns.js';
+import { getLitColumns } from './litColumns.js';
 
 export type DrawPosition = {
+  baseColumn: number;
   baseSlot: number;
   columnPhase: number;
 };
@@ -26,7 +25,7 @@ export type SpectrogramDrawArg = {
   arrayView: GPUTextureView;
   fundamentalLines: Record<TrackKey, GPUBuffer>;
   verdict: GPUBuffer;
-  config: SpectrogramConfig;
+  config: ExtSpectrogramConfig;
 };
 
 export const createSpectrogramDrawCell = (
@@ -37,9 +36,10 @@ export const createSpectrogramDrawCell = (
   const colors = createStateColors(device);
   const bindGroupCell = createBindGroupCell(device);
   const columnsCell = createColumnsCell(device);
-  const positionScratch = new ArrayBuffer(32);
+  const positionScratch = new ArrayBuffer(48);
   const ringSlots = new Uint32Array(positionScratch, 0, 4);
   const columnPhases = new Float32Array(positionScratch, 16, 4);
+  const litColumns = new Float32Array(positionScratch, 32, 4);
 
   return {
     get: (arg) => {
@@ -69,6 +69,7 @@ export const createSpectrogramDrawCell = (
           const order = [allTrackKeys[0], allTrackKeys[1], reference, target];
           ringSlots.set(order.map((key) => positions[key].baseSlot));
           columnPhases.set(order.map((key) => positions[key].columnPhase));
+          litColumns.set(getLitColumns(config, positions[allTrackKeys[0]]));
           device.queue.writeBuffer(
             colors.buffer,
             drawPositionByteOffset,

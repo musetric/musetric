@@ -61,6 +61,11 @@ export type SpectrogramComparison = {
   colorFalloffSigmaSeconds: number;
 };
 
+export type SpectrogramLitSpan = {
+  fromFrame: number;
+  toFrame: number;
+};
+
 export type SpectrogramConfig = {
   canvas: OffscreenCanvas;
   fourierMode: FourierMode;
@@ -80,6 +85,7 @@ export type SpectrogramConfig = {
   lanes: Record<TrackKey, SpectrogramLaneConfig>;
   expandedLane: SpectrogramExpandedLane;
   comparison: SpectrogramComparison;
+  litSpan: SpectrogramLitSpan;
 };
 export const allSpectrogramConfigKeys = createObjectKeys<SpectrogramConfig>()([
   'canvas',
@@ -100,6 +106,7 @@ export const allSpectrogramConfigKeys = createObjectKeys<SpectrogramConfig>()([
   'lanes',
   'expandedLane',
   'comparison',
+  'litSpan',
 ]);
 
 export const extractSpectrogramConfig = (config: Partial<SpectrogramConfig>) =>

@@ -9,11 +9,16 @@ import { routes } from '../../../app/router/routes.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineClock } from '../../../engine/enginePosition.js';
 import { goToTime } from './loopActions.js';
-import { loopPiece } from './loopPiece.js';
+import { type LoopOverview } from './loopOverview.js';
 
 const leastWidth = 8;
 
-export const LoopSongLine: FC = () => {
+export type LoopSongLineProps = {
+  overview: LoopOverview | undefined;
+};
+
+export const LoopSongLine: FC<LoopSongLineProps> = (props) => {
+  const { overview } = props;
   const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
   const subtitle = useQuery(endpoints.subtitle.get(projectId)).data;
@@ -23,11 +28,11 @@ export const LoopSongLine: FC = () => {
 
   useEffect(() => {
     const mark = markRef.current;
-    if (!mark) {
+    if (!mark || !overview) {
       return undefined;
     }
     const render = () => {
-      const piece = loopPiece.getPiece();
+      const piece = overview.getPiece();
       const { frameCount } = engine.store.get();
       if (!piece || !frameCount) {
         return;
@@ -38,8 +43,8 @@ export const LoopSongLine: FC = () => {
       mark.style.left = `clamp(0px, ${middle} - ${width} / 2, 100% - ${width})`;
     };
     render();
-    return loopPiece.subscribe(render);
-  }, []);
+    return overview.subscribe(render);
+  }, [overview]);
 
   useEffect(() => {
     const element = ref.current;

@@ -3,8 +3,8 @@ import { createPointerDrag } from '@musetric/interaction';
 import { engine } from '../../../engine/engine.js';
 import { createInteractionFreeze } from '../../../engine/interactionFreeze.js';
 import { playHaptic } from '../haptics.js';
+import { loopView } from '../loop/loopView.js';
 import { useSettingsStore } from '../settings/store.js';
-import { getVisualizationView } from './visualizationView.js';
 
 const longPressMs = 350;
 const pressSlop = 6;
@@ -38,13 +38,12 @@ export const subscribePlayheadDrag = (
 
   const begin = (): PlayheadDrag | undefined => {
     if (!engine.store.get().frameCount) return undefined;
-    const { visibleTime, playheadRatio } = getVisualizationView();
-    const viewFrameCount = visibleTime * engine.opened.sampleRate;
+    const view = loopView.getPlaceWindow() ?? loopView.getSongWindow();
     freeze.freeze();
     onActiveChange(true);
     return {
-      viewStartFrame: engine.position.read() - playheadRatio * viewFrameCount,
-      viewFrameCount,
+      viewStartFrame: view.startFrame,
+      viewFrameCount: view.frameCount,
       atEdge: false,
     };
   };
@@ -53,7 +52,7 @@ export const subscribePlayheadDrag = (
     const rect = area.getBoundingClientRect();
     if (rect.width <= 0) return;
     const { viewStartFrame, viewFrameCount } = active;
-    const { frameCount = 0, range, viewWindow } = engine.store.get();
+    const { frameCount = 0, range } = engine.store.get();
     const pointerRatio = clamp((event.clientX - rect.left) / rect.width, 0, 1);
     const frameIndex = Math.round(
       clampToRange(
@@ -68,7 +67,7 @@ export const subscribePlayheadDrag = (
       playHaptic('detent');
     }
     active.atEdge = atEdge;
-    if (!viewWindow) {
+    if (!loopView.getPlaceWindow()) {
       useSettingsStore
         .getState()
         .setPlayheadRatio((frameIndex - viewStartFrame) / viewFrameCount);

@@ -1,27 +1,23 @@
 import { type api } from '@musetric/api';
 import { engine } from '../../../engine/engine.js';
-import { loopPiece } from '../loop/loopPiece.js';
+import { type LoopOverviewMoves } from '../loop/loopOverview.js';
 import { getWord, isWordBefore } from '../loop/loopRange.js';
-import { loopView } from '../loop/loopView.js';
-import { type PieceModel } from '../piece/pieceModel.js';
 import { type SubtitlePieces } from '../subtitle/subtitlePieces.js';
 import { type VoiceCalibration } from './voiceCalibration.js';
 
-export const createCalibrationPiece = (
+export const createCalibrationMoves = (
   calibration: VoiceCalibration,
-): PieceModel => ({
-  ...loopPiece,
+): LoopOverviewMoves => ({
   moveEdge: (edge, position) => {
     const seconds = position / engine.opened.sampleRate;
-    loopView.stop();
     if (edge === 'from') {
       calibration.dragStart(seconds);
     } else {
       calibration.dragEnd(seconds);
     }
-    return { limited: false };
+    return { position, limited: false };
   },
-  dropEdge: calibration.drop,
+  playEdge: calibration.drop,
 });
 
 export const createCalibrationWords = (

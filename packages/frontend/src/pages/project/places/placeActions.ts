@@ -104,9 +104,7 @@ export const closePlace = (): void => {
   if (isListening()) {
     void engine.player.stop();
   }
-  if (engine.store.get().range === undefined) {
-    loopView.leave();
-  }
+  loopView.comeHome();
 };
 
 export const singPlaceAgain = async (place: Place): Promise<void> => {

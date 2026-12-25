@@ -12,11 +12,18 @@ export type PieceStep = {
   onStep?: () => void;
 };
 
+export type PieceMoved = {
+  position: number;
+  limited: boolean;
+};
+
 export type PieceModel = {
   getPiece: () => PieceSpan | undefined;
   getView: () => PieceSpan;
   subscribe: (listener: () => void) => () => void;
-  moveEdge: (edge: PieceEdge, position: number) => { limited: boolean };
+  holdEdge: () => void;
+  moveEdge: (edge: PieceEdge, position: number) => PieceMoved;
+  pushView: (edge: PieceEdge, share: number) => void;
   dropEdge: (edge: PieceEdge) => void;
-  growView: (edge: PieceEdge, ratio: number) => void;
+  leaveEdge: () => void;
 };

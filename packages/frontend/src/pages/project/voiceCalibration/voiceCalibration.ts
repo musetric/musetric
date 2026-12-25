@@ -14,7 +14,6 @@ import { createStore, type StoreApi } from 'zustand/vanilla';
 import { engine } from '../../../engine/engine.js';
 import { waitForTake } from '../calibration/takeActions.js';
 import { getLoopTryPlan } from '../loop/loopTryPlan.js';
-import { loopView } from '../loop/loopView.js';
 import { useProjectStore } from '../store.js';
 import { type HeardPiece } from './heardPiece.js';
 import { mixPiece, type VoiceListening } from './mixPiece.js';
@@ -126,7 +125,6 @@ export const createVoiceCalibration = (
     };
     engine.player.setRange(range);
     if (!dragged) {
-      loopView.follow(range);
       goToStart(piece);
     }
   };
@@ -262,14 +260,6 @@ export const createVoiceCalibration = (
         }
         void opened
           .then(async (putBack) => putBack())
-          .then(() => {
-            const { range } = engine.store.get();
-            if (range) {
-              loopView.follow(range);
-            } else {
-              loopView.leave();
-            }
-          })
           .catch((error: unknown) => {
             console.error('The song did not come back as it was', error);
           })

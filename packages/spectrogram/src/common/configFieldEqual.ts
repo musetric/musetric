@@ -82,6 +82,11 @@ const isSpectrogramComparisonEqual = (
   first.colorWindowRightSeconds === second.colorWindowRightSeconds &&
   first.colorFalloffSigmaSeconds === second.colorFalloffSigmaSeconds;
 
+const isSpectrogramLitSpanEqual = (
+  first: SpectrogramConfig['litSpan'],
+  second: SpectrogramConfig['litSpan'],
+) => first.fromFrame === second.fromFrame && first.toFrame === second.toFrame;
+
 export const spectrogramConfigFieldEqual = {
   viewSize: isSpectrogramViewSizeEqual,
   colors: isSpectrogramColorsEqual,
@@ -89,4 +94,5 @@ export const spectrogramConfigFieldEqual = {
   lanes: isSpectrogramLanesEqual,
   spectralBands: isSpectrogramSpectralBandsEqual,
   comparison: isSpectrogramComparisonEqual,
+  litSpan: isSpectrogramLitSpanEqual,
 };

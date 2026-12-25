@@ -1,6 +1,11 @@
 import { type EngineRange } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
-import { type PieceEdge, type PieceModel } from '../piece/pieceModel.js';
+import {
+  type PieceEdge,
+  type PieceModel,
+  type PieceMoved,
+} from '../piece/pieceModel.js';
+import { useSettingsStore } from '../settings/store.js';
 import { moveLoop } from './loopActions.js';
 import { getLoopEdgePreview, minLoopSeconds } from './loopRange.js';
 import { loopView } from './loopView.js';
@@ -20,9 +25,27 @@ const moveEdge = (
   return { ...range, fromFrame: Math.round(Math.max(0, fromFrame)) };
 };
 
+export const moveLoopEdge = (edge: PieceEdge, position: number): PieceMoved => {
+  const { range } = engine.store.get();
+  if (!range) {
+    return { position, limited: false };
+  }
+  const moved = moveEdge(range, edge, position);
+  engine.player.setRange(moved);
+  const frame = edge === 'to' ? moved.toFrame : moved.fromFrame;
+  return { position: frame, limited: frame !== Math.round(position) };
+};
+
+export const playLoopEdge = (edge: PieceEdge) => {
+  const { range } = engine.store.get();
+  if (range) {
+    moveLoop(range, getLoopEdgePreview(range, edge, engine.opened.sampleRate));
+  }
+};
+
 export const loopPiece: PieceModel = {
   getPiece: () => {
-    const range = loopView.getSeenRange();
+    const { range } = engine.store.get();
     return range && { from: range.fromFrame, to: range.toFrame };
   },
   getView: () => {
@@ -31,8 +54,11 @@ export const loopPiece: PieceModel = {
   },
   subscribe: (listener) => {
     const unsubscribes = [
+      engine.position.subscribe(listener),
       engine.store.subscribe((state) => state.range, listener),
       engine.store.subscribe((state) => state.viewWindow, listener),
+      useSettingsStore.subscribe((state) => state.visibleTime, listener),
+      useSettingsStore.subscribe((state) => state.playheadRatio, listener),
     ];
     return () => {
       for (const unsubscribe of unsubscribes) {
@@ -40,35 +66,11 @@ export const loopPiece: PieceModel = {
       }
     };
   },
-  moveEdge: (edge, position) => {
-    const { range } = engine.store.get();
-    if (!range) {
-      return { limited: false };
-    }
-    loopView.stop();
-    const moved = moveEdge(range, edge, position);
-    engine.player.setRange(moved);
-    const frame = edge === 'to' ? moved.toFrame : moved.fromFrame;
-    return { limited: frame !== Math.round(position) };
+  holdEdge: loopView.hold,
+  moveEdge: moveLoopEdge,
+  pushView: (edge, share) => {
+    loopView.pan(edge === 'to' ? share : -share);
   },
-  dropEdge: (edge) => {
-    const { range } = engine.store.get();
-    if (range) {
-      moveLoop(
-        range,
-        getLoopEdgePreview(range, edge, engine.opened.sampleRate),
-      );
-    }
-  },
-  growView: (edge, ratio) => {
-    const { frameCount: songFrames = 0 } = engine.store.get();
-    const { startFrame, frameCount } = loopView.getWindow();
-    const grown = Math.round(
-      Math.min(Math.max(songFrames, frameCount), frameCount * ratio),
-    );
-    loopView.setWindow({
-      startFrame: edge === 'to' ? startFrame : startFrame + frameCount - grown,
-      frameCount: grown,
-    });
-  },
+  dropEdge: playLoopEdge,
+  leaveEdge: loopView.comeHome,
 };

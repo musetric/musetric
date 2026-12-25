@@ -1,20 +1,19 @@
 import { alpha, Box, Typography } from '@mui/material';
 import { keepNearbyTouches } from '@musetric/interaction';
-import { type FC, useEffect, useRef, useState } from 'react';
+import { type FC, useEffect, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { LoopEdges } from '../loop/LoopEdges.js';
-import {
-  createZoomedLoopPiece,
-  type ZoomedLoopPiece,
-} from '../loop/zoomedLoopPiece.js';
+import { useLoopOverview } from '../loop/useLoopOverview.js';
 import { getTrackKey, tracks } from '../mix/trackVolume.js';
 import { TrackVolumeCell } from '../mix/TrackVolumeCell.js';
+import { pieceArrowWidth } from '../piece/PieceArrow.js';
 import { useSeekDrag } from '../player/useSeekDrag.js';
 import { keepSystemGesturesOut } from '../systemGestures.js';
 import { WaveformCanvas } from '../waveform/WaveformCanvas.js';
 import { playedWidthVariable, useTracksWindow } from './useTracksWindow.js';
 
 const volumeColumnWidth = 150;
+const arrowsPlace = { left: 0, lift: 0 };
 
 const rowsSx = {
   display: 'grid',
@@ -33,23 +32,14 @@ export const ProjectTracksVisualization: FC = () => {
   const lanesRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
-  const [piece, setPiece] = useState<ZoomedLoopPiece>();
+  const overview = useLoopOverview(lanesRef, { side: pieceArrowWidth });
   useSeekDrag({
     elementRef: lanesRef,
     origin: 'tracksVisualization',
-    disabled: !piece,
-    model: piece,
+    disabled: !overview,
+    model: overview,
   });
-  useTracksWindow({ lanesRef, cursorRef, timeRef, piece });
-  useEffect(() => {
-    const lanes = lanesRef.current;
-    if (!lanes) {
-      return undefined;
-    }
-    const opened = createZoomedLoopPiece(lanes, false);
-    setPiece(opened);
-    return opened.dispose;
-  }, []);
+  useTracksWindow({ lanesRef, cursorRef, timeRef, overview });
   useEffect(() => keepNearbyTouches(lanesRef.current), []);
   useEffect(() => {
     const surface = surfaceRef.current;
@@ -107,7 +97,13 @@ export const ProjectTracksVisualization: FC = () => {
             willChange: 'transform',
           }}
         />
-        {piece && <LoopEdges model={piece} onPressInside={seekInside} />}
+        {overview && (
+          <LoopEdges
+            model={overview}
+            arrows={arrowsPlace}
+            onPressInside={seekInside}
+          />
+        )}
         <Typography
           ref={timeRef}
           variant='caption'
