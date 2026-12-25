@@ -17,8 +17,6 @@ export const getAskedTake = (
 ): TakeKind | undefined =>
   prompt === 'settings' || prompt === 'take' ? undefined : prompt;
 
-export type CalibrationStep = 'only' | 'first' | 'second';
-
 export type MovedTake = {
   projectId: number;
   takeId: string;
@@ -66,7 +64,7 @@ export type ProjectState = {
   spectrogramSettingsOpen: boolean;
   headphonesQuestionOpen: boolean;
   calibrationPrompt?: CalibrationPrompt;
-  calibrationStep: CalibrationStep;
+  calibrationFollows: boolean;
   calibrationOutputChange?: CalibrationOutputChange;
   pickerSide: PickerSide;
   mixAnchorEl?: HTMLElement;
@@ -86,6 +84,7 @@ export type ProjectState = {
   takeWaiting: boolean;
   movedTake?: MovedTake;
   correctedTake?: CorrectedTake;
+  quietTakeWords: string[];
 };
 
 const initialState: ProjectState = {
@@ -96,24 +95,29 @@ const initialState: ProjectState = {
   mixdownOpen: false,
   spectrogramSettingsOpen: false,
   headphonesQuestionOpen: false,
-  calibrationStep: 'only',
+  calibrationFollows: false,
   pickerSide: 'top',
   takeEndedInBackground: false,
   takeWaiting: false,
+  quietTakeWords: [],
 };
+
+type SetCalibrationPrompt = (
+  value: CalibrationPrompt | undefined,
+  follows?: boolean,
+) => void;
 
 export type ProjectActions = {
   setDetailsView: (value: DetailsView | undefined) => void;
   setSpectrogramOpen: (value: boolean) => void;
   setChordsOpen: (value: boolean) => void;
   setAudioSettingsOpen: (value: boolean) => void;
-  setVoiceLevelPrompt: (value: CalibrationPrompt | undefined) => void;
-  setVoiceCalibrationPrompt: (value: CalibrationPrompt | undefined) => void;
+  setVoiceLevelPrompt: SetCalibrationPrompt;
+  setVoiceCalibrationPrompt: SetCalibrationPrompt;
   setMixdownOpen: (value: boolean) => void;
   setSpectrogramSettingsOpen: (value: boolean) => void;
   setHeadphonesQuestionOpen: (value: boolean) => void;
-  setCalibrationPrompt: (value: CalibrationPrompt | undefined) => void;
-  setCalibrationStep: (value: CalibrationStep) => void;
+  setCalibrationPrompt: SetCalibrationPrompt;
   setCalibrationOutputChange: (
     value: CalibrationOutputChange | undefined,
   ) => void;
@@ -142,6 +146,7 @@ export type ProjectActions = {
   setTakeEndedInBackground: (value: boolean) => void;
   setTakeWaiting: (value: boolean) => void;
   setMovedTake: (value: MovedTake | undefined) => void;
+  setQuietTakeWords: (value: string[]) => void;
   setCorrectedTake: (value: CorrectedTake | undefined) => void;
 };
 
@@ -154,16 +159,19 @@ export const useProjectStore = create<State>()(
     setSpectrogramOpen: (spectrogramOpen) => set({ spectrogramOpen }),
     setChordsOpen: (chordsOpen) => set({ chordsOpen }),
     setAudioSettingsOpen: (audioSettingsOpen) => set({ audioSettingsOpen }),
-    setVoiceLevelPrompt: (voiceLevelPrompt) => set({ voiceLevelPrompt }),
-    setVoiceCalibrationPrompt: (voiceCalibrationPrompt) =>
-      set({ voiceCalibrationPrompt }),
+    setVoiceLevelPrompt: (voiceLevelPrompt, calibrationFollows = false) =>
+      set({ voiceLevelPrompt, calibrationFollows }),
+    setVoiceCalibrationPrompt: (
+      voiceCalibrationPrompt,
+      calibrationFollows = false,
+    ) => set({ voiceCalibrationPrompt, calibrationFollows }),
     setMixdownOpen: (mixdownOpen) => set({ mixdownOpen }),
     setSpectrogramSettingsOpen: (spectrogramSettingsOpen) =>
       set({ spectrogramSettingsOpen }),
     setHeadphonesQuestionOpen: (headphonesQuestionOpen) =>
       set({ headphonesQuestionOpen }),
-    setCalibrationPrompt: (calibrationPrompt) => set({ calibrationPrompt }),
-    setCalibrationStep: (calibrationStep) => set({ calibrationStep }),
+    setCalibrationPrompt: (calibrationPrompt, calibrationFollows = false) =>
+      set({ calibrationPrompt, calibrationFollows }),
     setCalibrationOutputChange: (calibrationOutputChange) =>
       set({ calibrationOutputChange }),
     setMixAnchorEl: (mixAnchorEl, side = 'top') =>
@@ -208,5 +216,6 @@ export const useProjectStore = create<State>()(
     setTakeWaiting: (takeWaiting) => set({ takeWaiting }),
     setMovedTake: (movedTake) => set({ movedTake }),
     setCorrectedTake: (correctedTake) => set({ correctedTake }),
+    setQuietTakeWords: (quietTakeWords) => set({ quietTakeWords }),
   })),
 );

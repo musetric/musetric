@@ -13,6 +13,7 @@ import {
   createLivePreview,
   createPreviewConverter,
 } from './livePreview.worker.js';
+import { createLiveTakes } from './liveTakes.worker.js';
 import { createLoopTries } from './loopTries.worker.js';
 import { type engineProjectChannel } from './protocol.cross.js';
 import {
@@ -24,6 +25,7 @@ import {
   type RecordingStream,
 } from './recordingStream.worker.js';
 import { createProjectRooms, type ProjectRoom } from './rooms.worker.js';
+import { createSoundReads } from './soundReads.worker.js';
 import { type TakeChangeOutcome } from './takeChange.cross.js';
 import { createStoredTakes } from './takeChange.worker.js';
 import { createTakeHearing } from './takeHearing.worker.js';
@@ -96,7 +98,14 @@ export const createProjectWorkerRuntime = (
   let draft: RecordingStream | undefined = undefined;
   let finishedTakeId: string | undefined = undefined;
 
-  const hostedTakes = createHostedTakes(audio);
+  const liveTakes = createLiveTakes({
+    audio,
+    sampleRate,
+    onSung: (heard) => {
+      port.methods.takeSung({ heard });
+    },
+  });
+  const hostedTakes = createHostedTakes(liveTakes);
 
   const showSavedTake = (takeId: string) => {
     finishedTakeId = takeId;
@@ -169,9 +178,8 @@ export const createProjectWorkerRuntime = (
     onTakeRefused: (takeId, reason) => {
       port.methods.takeRefused({ takeId, reason });
     },
-    onTakeMoved: (take) => {
-      audio.holdTake(take);
-    },
+    onTakeMoved: audio.holdTake,
+    onTakeHeld: port.methods.takeHeld,
     onGone: () => {
       recordingList.clear();
       port.methods.songGone();
@@ -237,9 +245,7 @@ export const createProjectWorkerRuntime = (
     connectPlayhead: (message) => {
       playhead.connect(message.playheadPort);
     },
-    previewLiveTake: (message) => {
-      livePreview.capture(message);
-    },
+    previewLiveTake: livePreview.capture,
     connectPlayer: (message) => {
       port.methods.playerConnected({
         mounted: audio.connectPlayer(
@@ -267,9 +273,7 @@ export const createProjectWorkerRuntime = (
     reconnectRealtime: () => {
       rooms.shown()?.realtime.reconnect();
     },
-    requestTarget: (message) => {
-      audio.requestTarget(message);
-    },
+    requestTarget: audio.requestTarget,
     startRecordingStream: (message) => {
       closeDraft();
       if (message.draft) {
@@ -283,7 +287,8 @@ export const createProjectWorkerRuntime = (
         port.methods.takeRefused({ takeId: message.takeId, reason: 'failed' });
         return;
       }
-      room.takes.begin(
+      rooms.begin(
+        room,
         {
           takeId: message.takeId,
           recordingId,
@@ -298,7 +303,7 @@ export const createProjectWorkerRuntime = (
         },
         (chunk, take) => {
           if (room === rooms.shown()) {
-            audio.patchLiveTake(chunk, take);
+            liveTakes.patchLiveTake(chunk, take);
           }
         },
       );
@@ -349,9 +354,7 @@ export const createProjectWorkerRuntime = (
     deleteLoopTry: (message) => {
       loopTries.remove(message.tryId);
     },
-    discardLoopTries: () => {
-      loopTries.discard();
-    },
+    discardLoopTries: loopTries.discard,
     insertLoopTry: async (message) => {
       const recordingId = recordingList.getActiveId();
       const inserted =
@@ -379,20 +382,11 @@ export const createProjectWorkerRuntime = (
     putTakeBack: () => {
       audio.layTake(undefined);
     },
-    readTakePiece: (message) => {
-      const { readId, takeId } = message;
-      const { signal } = lifetime;
-      void audio
-        .readTakePiece(takeId)
-        .catch((error: unknown) => {
-          if (!signal.aborted) {
-            console.error('Failed to read a piece of a take', error);
-          }
-          return undefined;
-        })
-        .then((piece) => {
-          port.methods.takePieceRead({ readId, piece });
-        });
-    },
+    ...createSoundReads({
+      sampleRate,
+      audio,
+      getSignal: () => lifetime.signal,
+      answer: port.methods,
+    }),
   });
 };

@@ -1,12 +1,14 @@
 import { createControlledPromise } from '@musetric/utils';
-import { type Place, type PlacesInput } from './places.es.js';
+import { type FoundPlace, type PlacesInput } from './places.es.js';
 import placesWorkerUrl from './places.worker.ts?worker&url';
 import { placesChannel } from './protocol.cross.js';
 
-export const findInWorker = async (input: PlacesInput): Promise<Place[]> => {
+export const findInWorker = async (
+  input: PlacesInput,
+): Promise<FoundPlace[]> => {
   const worker = new Worker(placesWorkerUrl, { type: 'module' });
   const port = placesChannel.outbound(worker);
-  const search = createControlledPromise<Place[]>();
+  const search = createControlledPromise<FoundPlace[]>();
   worker.onerror = () => {
     search.reject(new Error('The worker of the places failed'));
   };

@@ -38,6 +38,8 @@ it('leaves the project on the screen connected after its take is stored', async 
   }
 });
 
+const noTakeHeld = { type: 'takeHeld', payload: { held: false } };
+
 describe('take of a project that was left', () => {
   it('is stored when the host had not accepted it yet', async () => {
     const host = await createTakeHost();
@@ -52,7 +54,7 @@ describe('take of a project that was left', () => {
     await host.settle();
 
     expect(host.stored.get('take')).toEqual(host.sung('take'));
-    expect(host.received.slice(told)).toEqual([]);
+    expect(host.received.slice(told)).toEqual([noTakeHeld]);
     expect(host.openSockets()).toEqual([2]);
   });
 
@@ -119,7 +121,7 @@ describe('take of a project that was left', () => {
     expect(host.refusals()).toEqual([]);
   });
 
-  it('tells the next project nothing and its own that it was refused', async () => {
+  it('tells the next project only that no take is held, its own that it was refused', async () => {
     const host = await createTakeHost();
     host.refuseNextStart();
     await host.record('take');
@@ -130,7 +132,7 @@ describe('take of a project that was left', () => {
     const told = host.received.length;
     await host.settle();
 
-    expect(host.received.slice(told)).toEqual([]);
+    expect(host.received.slice(told)).toEqual([noTakeHeld]);
 
     await host.close();
     await host.open(1);

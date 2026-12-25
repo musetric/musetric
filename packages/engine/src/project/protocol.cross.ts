@@ -1,5 +1,6 @@
 import { type api } from '@musetric/api';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
+import { type SongSpan } from '../places/coverage.es.js';
 import {
   type LiveTakeStart,
   type PlayerWindow,
@@ -118,6 +119,11 @@ export type EngineProjectOutboundMethods = {
   layTake: (message: { takeId: string; movedFrames: number }) => void;
   putTakeBack: () => void;
   readTakePiece: (message: { readId: number; takeId: string }) => void;
+  readLeadLevel: (message: {
+    readId: number;
+    span: SongSpan;
+    stepSeconds: number;
+  }) => void;
 };
 
 export type TryWave = {
@@ -143,6 +149,7 @@ export type EngineProjectInboundMethods = {
   unmounted: () => void;
   recordingStreamFinished: (message: { takeId: string }) => void;
   takeRefused: (message: { takeId: string; reason: TakeRefusal }) => void;
+  takeHeld: (message: { held: boolean }) => void;
   runMoved: (message: { takeId: string; run: number; shift: number }) => void;
   recordingPeaksChanged: (message: {
     recordingId: number;
@@ -156,6 +163,7 @@ export type EngineProjectInboundMethods = {
     recordingId?: number;
   }) => void;
   loopTryHeard: (message: { heard?: HeardRun }) => void;
+  takeSung: (message: { heard?: HeardRun }) => void;
   tryWaveChanged: (message: TryWave) => void;
   tryWaveHidden: (message: { tryId: string; inserted: boolean }) => void;
   loopTrySettled: (message: { loopTry?: SettledLoopTry }) => void;
@@ -166,6 +174,10 @@ export type EngineProjectInboundMethods = {
     outcome: TakeChangeOutcome;
   }) => void;
   takePieceRead: (message: { readId: number; piece?: TakePiece }) => void;
+  leadLevelRead: (message: {
+    readId: number;
+    level?: Float32Array<ArrayBuffer>;
+  }) => void;
 };
 
 export const engineProjectChannel = createMessageChannel<
@@ -186,12 +198,14 @@ export const engineProjectChannel = createMessageChannel<
       'unmounted',
       'recordingStreamFinished',
       'takeRefused',
+      'takeHeld',
       'runMoved',
       'recordingPeaksChanged',
       'recordingsChanged',
       'recordingContentChanged',
       'recordingWaveChanged',
       'loopTryHeard',
+      'takeSung',
       'tryWaveChanged',
       'tryWaveHidden',
       'loopTrySettled',
@@ -199,6 +213,7 @@ export const engineProjectChannel = createMessageChannel<
       'takeHeard',
       'takeChanged',
       'takePieceRead',
+      'leadLevelRead',
     ],
   },
   outbound: {
@@ -227,6 +242,7 @@ export const engineProjectChannel = createMessageChannel<
       'layTake',
       'putTakeBack',
       'readTakePiece',
+      'readLeadLevel',
     ],
     transfers: {
       boot: (message) => [message.spectrogramPort],

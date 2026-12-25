@@ -1,3 +1,4 @@
+import { createSongLevels } from './songLevels.worker.js';
 import {
   getSungStretch,
   hearSingerPages,
@@ -15,33 +16,6 @@ const leastTogether = 0.08;
 const pauseLevel = 0.02;
 
 const toSteps = (seconds: number) => Math.round(seconds / takePieceStepSeconds);
-
-type Levels = {
-  add: (songFrame: number, tempo: number, samples: Float32Array) => void;
-  read: () => number[];
-};
-
-const createLevels = (stretch: SongStretch, stepFrames: number): Levels => {
-  const { startFrame, endFrame } = stretch;
-  const count = Math.ceil((endFrame - startFrame) / stepFrames);
-  const energy = new Float64Array(count);
-  return {
-    add: (songFrame, tempo, samples) => {
-      for (let index = 0; index < samples.length; index += 1) {
-        const frame = songFrame + index * tempo - startFrame;
-        if (frame >= 0 && frame < endFrame - startFrame) {
-          energy[Math.floor(frame / stepFrames)] +=
-            samples[index] * samples[index] * tempo;
-        }
-      }
-    },
-    read: () => {
-      const levels = Array.from(energy, Math.sqrt);
-      const loudest = Math.max(...levels) || 1;
-      return levels.map((level) => level / loudest);
-    },
-  };
-};
 
 const getSearched = (sung: SungWithSinger): SongStretch => {
   const { sources, sampleRate } = sung;
@@ -67,9 +41,9 @@ const hearLevels = async (
   signal: AbortSignal,
 ) => {
   const stepFrames = takePieceStepSeconds * sung.sampleRate;
-  const levels = createLevels(searched, stepFrames);
+  const levels = createSongLevels(searched, stepFrames);
   await hearPages(sung, searched, levels.add, signal);
-  return levels.read();
+  return Array.from(levels.read());
 };
 
 const findPause = (singer: number[], start: number) => {

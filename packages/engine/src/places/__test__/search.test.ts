@@ -4,11 +4,11 @@ import { createStore } from '../../common/store.js';
 import { type EngineStoreState, initialEngineState } from '../../ownState.js';
 import { findInWorker } from '../findInWorker.js';
 import { createEnginePlaces } from '../index.js';
-import { type Place } from '../places.es.js';
+import { type FoundPlace } from '../places.es.js';
 
 vi.mock('../findInWorker.js', () => ({ findInWorker: vi.fn() }));
 
-const place: Place = {
+const place: FoundPlace = {
   phraseIndex: 0,
   start: 2,
   end: 4,
@@ -36,9 +36,13 @@ const openSong = (pieces: EngineStoreState['recordingPieces'] = []) => {
       pitch = createControlledPromise();
       return await pitch.promise;
     },
+    getProject: () => ({
+      readLeadLevel: async () => Promise.resolve(undefined),
+    }),
   });
   const leave = places.follow({
     lead: new Float32Array(6000),
+    words: [],
     phrases: [{ start: 0, end: 60 }],
   });
   const change = (recipe: (state: EngineStoreState) => void) => {
@@ -82,7 +86,9 @@ describe('The search of the places to sing again', () => {
     expect(song.readSought()).toBe(true);
     await song.givePitch(new Float32Array(6000));
     expect(song.readSought()).toBe(false);
-    expect(song.readPlaces()).toEqual([place]);
+    expect(song.readPlaces()).toEqual([
+      { ...place, piece: { start: 2, end: 4 } },
+    ]);
   });
 
   it('is told once when the stored take follows the kept one', async () => {

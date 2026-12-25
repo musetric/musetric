@@ -43,12 +43,11 @@ const findByText = (root: ParentNode, selector: string, text: string) =>
   );
 
 const findSettings = () =>
-  findByText(document, '.MuiDrawer-paper h6', settingsText)?.closest(
+  findByText(document, '.MuiDrawer-paper h2', settingsText)?.closest(
     '.MuiDrawer-paper',
   ) ?? undefined;
 
 type VoiceStepWindow = {
-  titleSelector: string;
   textSelector: string;
   buttonSelector: string;
   startText: string;
@@ -59,7 +58,6 @@ type VoiceStepWindow = {
 };
 
 const roomStep: VoiceStepWindow = {
-  titleSelector: '.MuiDialogTitle-root',
   textSelector: '.MuiDialogContent-root .MuiTypography-root',
   buttonSelector: '.MuiDialogActions-root button',
   startText: 'Start',
@@ -71,7 +69,6 @@ const roomStep: VoiceStepWindow = {
 };
 
 const pieceStep: VoiceStepWindow = {
-  titleSelector: 'h2:not(.MuiDialogTitle-root)',
   textSelector: '[role="status"] .MuiTypography-root',
   buttonSelector: 'button.MuiButton-sizeLarge',
   startText: 'Sing',
@@ -84,8 +81,10 @@ const pieceStep: VoiceStepWindow = {
 const paperSelector = '.MuiDialog-paper, .MuiDrawer-paper';
 
 const findDialog = (step: VoiceStepWindow) =>
-  [...document.querySelectorAll(paperSelector)].find((paper) =>
-    findByText(paper, step.titleSelector, titleText),
+  [...document.querySelectorAll(paperSelector)].find(
+    (paper) =>
+      findByText(paper, 'h2', titleText) &&
+      paper.querySelector(step.buttonSelector),
   );
 
 type ShownStep = {

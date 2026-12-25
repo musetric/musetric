@@ -172,6 +172,27 @@ describe('findPlaces', () => {
     ]);
   });
 
+  it('judges the part of a phrase sung again by its own take', () => {
+    const middle = (phrases[3].start + phrases[3].end) / 2;
+    const again = { start: middle - 1, end: middle + 1 };
+    const isAgain = (seconds: number) =>
+      seconds >= again.start && seconds < again.end;
+    const first = sing({ lateAt: () => 0.16 });
+    const second = sing({ centsAt: () => 35 });
+    const recording = first.map((cents, step) =>
+      isAgain(step * stepSeconds) ? second[step] : cents,
+    );
+    const pieces: RecordingPiece[] = [
+      { start: 0, end: again.start, takeId: 'first' },
+      { ...again, takeId: 'try' },
+      { start: again.end, end: songSeconds, takeId: 'first' },
+    ];
+
+    expect(
+      findPlaces({ stepSeconds, lead, recording, phrases, pieces }),
+    ).toEqual([]);
+  });
+
   it('takes most phrases of a take for steady, not the longest one', () => {
     const cut = phrases[5].start - 0.5;
     const long = { start: phrases[5].start, end: phrases[7].end };

@@ -22,6 +22,7 @@ const place: Place = {
   kind: 'pitch',
   start: 1,
   end: 2,
+  piece: { start: 0.5, end: 2.5 },
   cents: 100,
   lateSeconds: 0,
   weight: 1,
@@ -50,7 +51,7 @@ const everythingOpened: Required<
   spectrogramSettingsOpen: true,
   headphonesQuestionOpen: true,
   calibrationPrompt: 'record',
-  calibrationStep: 'second',
+  calibrationFollows: true,
   calibrationOutputChange: 'outputChanged',
   pickerSide: 'end',
   mixAnchorEl: anchor,
@@ -70,6 +71,7 @@ const everythingOpened: Required<
   takeWaiting: true,
   movedTake: { projectId: 1, takeId: 'take', laterSeconds: 1, movedFrames: 0 },
   correctedTake: { recordingId: 1, addedDb: 2, putBack: vi.fn() },
+  quietTakeWords: ['far'],
 };
 
 const nothingOpened = {

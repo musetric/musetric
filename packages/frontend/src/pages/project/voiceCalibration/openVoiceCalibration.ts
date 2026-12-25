@@ -10,13 +10,14 @@ const canSingPiece = (song: TakeSong) =>
 export const openVoiceCalibration = (
   prompt: CalibrationPrompt,
   song: TakeSong,
+  follows = false,
 ): void => {
   const { setAudioSettingsOpen, setVoiceCalibrationPrompt } =
     useProjectStore.getState();
   if (!canSingPiece(song)) {
-    useProjectStore.getState().setVoiceLevelPrompt(prompt);
+    useProjectStore.getState().setVoiceLevelPrompt(prompt, follows);
     return;
   }
   setAudioSettingsOpen(false);
-  setVoiceCalibrationPrompt(prompt);
+  setVoiceCalibrationPrompt(prompt, follows);
 };

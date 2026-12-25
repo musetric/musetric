@@ -6,12 +6,14 @@ import { type HeardRun, type HeardTake } from './protocol.cross.js';
 type EndedTake = {
   takeId: string;
   microphone?: VoiceLevelState;
+  songReached: boolean;
 };
 
 export type HeardTakes = {
   expect: (takeId: string) => void;
   hear: (heard: HeardTake) => void;
   hearTry: (message: { heard?: HeardRun }) => void;
+  hearSinging: (message: { heard?: HeardRun }) => void;
   drop: (takeId: string) => void;
   forget: () => void;
 };
@@ -42,6 +44,9 @@ export const createHeardTakes = (
     if (recording) {
       firstMicrophone = store.get().voiceLevel;
     }
+    store.update((state) => {
+      state.sungLoudness = undefined;
+    });
   });
 
   return {
@@ -49,16 +54,15 @@ export const createHeardTakes = (
       const { voiceLevel } = store.get();
       const microphone =
         voiceLevel === firstMicrophone ? voiceLevel : undefined;
-      endedTake = voiceLevel.songReachesMicrophone
-        ? undefined
-        : { takeId, microphone };
+      const songReached = voiceLevel.songReachesMicrophone;
+      endedTake = { takeId, microphone, songReached };
     },
     hear: (heard) => {
       if (endedTake && heard.takeId === endedTake.takeId) {
-        const { microphone } = endedTake;
+        const { microphone, songReached } = endedTake;
         store.update((state) => {
-          state.heardTake = { ...heard, microphone };
-          if (!state.songAside) {
+          state.heardTake = { ...heard, microphone, songReached };
+          if (!state.songAside && !songReached) {
             state.takeShift = {
               takeId: heard.takeId,
               lateSeconds: heard.lateSeconds,
@@ -70,6 +74,11 @@ export const createHeardTakes = (
     hearTry: (message) => {
       store.update((state) => {
         state.loopTryLoudness = message.heard;
+      });
+    },
+    hearSinging: (message) => {
+      store.update((state) => {
+        state.sungLoudness = isRecording(state) ? message.heard : undefined;
       });
     },
     drop: (takeId) => {

@@ -2,13 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { askBeforeUnload } from '../askBeforeUnload.js';
 
 const holder = vi.hoisted(() => ({ engine: {} }));
-vi.mock('../../../../engine/engine.js', () => ({
+vi.mock('../../engine/engine.js', () => ({
   get engine() {
     return holder.engine;
   },
 }));
 
 type State = {
+  takeUndelivered?: boolean;
   loopTries: object[];
   loopTryPhase?: 'armed' | 'writing';
   songAside?: { loopTries: object[] };
@@ -32,17 +33,14 @@ const setup = (first: State) => {
             listener();
           }
         };
-        return () => {
-          follow = () => undefined;
-        };
+        return () => undefined;
       },
     },
   };
   const page = new EventTarget();
   vi.stubGlobal('window', page);
-  const leave = askBeforeUnload();
+  askBeforeUnload();
   return {
-    leave,
     change: (next: State) => {
       state = next;
       follow();
@@ -85,10 +83,10 @@ describe('a reload or a closed tab', () => {
     expect(page.asks()).toBe(true);
   });
 
-  it('asks nothing once the song is left', () => {
-    const page = setup({ loopTries: [{}] });
+  it('asks until the host has the take, in the song and after it is left', () => {
+    const page = setup({ loopTries: [], takeUndelivered: true });
     expect(page.asks()).toBe(true);
-    page.leave();
+    page.change({ loopTries: [], takeUndelivered: false });
     expect(page.asks()).toBe(false);
   });
 });

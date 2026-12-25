@@ -3,6 +3,19 @@ export type SubtitleTimedWord = {
   end: number;
 };
 
+export const isSubtitleWordInSpan = (
+  word: SubtitleTimedWord,
+  from: number,
+  to: number,
+): boolean => {
+  const wordMiddle = (word.start + word.end) / 2;
+  const spanMiddle = (from + to) / 2;
+  return (
+    (wordMiddle >= from && wordMiddle <= to) ||
+    (word.start <= spanMiddle && word.end >= spanMiddle)
+  );
+};
+
 export type SubtitleTimedSegment = {
   start: number;
   end: number;

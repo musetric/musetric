@@ -1,4 +1,3 @@
-import { type api } from '@musetric/api';
 import {
   clampToSong,
   type EngineRange,
@@ -10,7 +9,7 @@ import {
 } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
 import { isLoopAvailable, moveLoop } from '../loop/loopActions.js';
-import { getLoopOfLine } from '../loop/loopRange.js';
+import { getLoopOfPlace } from '../loop/loopRange.js';
 import { loopView } from '../loop/loopView.js';
 import { useProjectStore } from '../store.js';
 import { isCardBeside } from './cardBeside.js';
@@ -110,10 +109,7 @@ export const closePlace = (): void => {
   }
 };
 
-export const singPlaceAgain = async (
-  place: Place,
-  subtitle: readonly api.subtitle.Segment[],
-): Promise<void> => {
+export const singPlaceAgain = async (place: Place): Promise<void> => {
   if (isPlaying(engine.store.get())) {
     await engine.player.stop();
   }
@@ -123,8 +119,6 @@ export const singPlaceAgain = async (
     return;
   }
   const { sampleRate } = engine.opened;
-  moveLoop(
-    getLoopOfLine(subtitle, place.phraseIndex, { ...state, sampleRate }),
-  );
+  moveLoop(getLoopOfPlace(place, { ...state, sampleRate }));
   setLoopedPlace(place);
 };

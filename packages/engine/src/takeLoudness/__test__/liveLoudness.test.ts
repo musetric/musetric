@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { initSync } from '@musetric/dsp/capture';
 import { describe, expect, it } from 'vitest';
-import { createLiveLoudness } from '../liveLoudness.worker.js';
+import {
+  createLiveLoudness,
+  type CreateLiveLoudnessOptions,
+} from '../liveLoudness.worker.js';
 import { type HeardRun } from '../protocol.cross.js';
 
 const sampleRate = 10_000;
@@ -22,7 +25,7 @@ const tone = (frameCount: number) =>
     (_, frame) => 0.1 * Math.sin((2 * Math.PI * 1000 * frame) / sampleRate),
   );
 
-const createStage = () => {
+const createStage = (options: Partial<CreateLiveLoudnessOptions> = {}) => {
   initSync({
     module: readFileSync(
       createRequire(import.meta.url).resolve('@musetric/dsp/capture.wasm'),
@@ -31,6 +34,7 @@ const createStage = () => {
   const told: (HeardRun | undefined)[] = [];
   const loudness = createLiveLoudness({
     sampleRate,
+    ...options,
     onHeard: (heard) => {
       told.push(heard);
     },
@@ -76,5 +80,22 @@ describe('the loudness of a try while it is sung', () => {
     loudness.end();
     sing(0, blockFrames);
     expect(told).toEqual([undefined]);
+  });
+
+  it('tells now and then, and only of the latest, where a take is long', () => {
+    const { loudness, told, sing } = createStage({
+      tellBlocks: 2,
+      latestBlocks: 3,
+    });
+    loudness.begin(take);
+    sing(0, blockFrames);
+    expect(told).toHaveLength(1);
+    for (let block = 1; block < 6; block += 1) {
+      sing(block * blockFrames, blockFrames);
+    }
+    expect(told).toHaveLength(4);
+    expect(told.at(-1)?.lufs).toHaveLength(3);
+    expect(told.at(-1)?.topDb).toHaveLength(3);
+    expect(told.at(-1)?.songSeconds).toBeCloseTo(2 + 3 * 0.1 * 0.5);
   });
 });

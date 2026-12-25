@@ -23,7 +23,6 @@ import {
 } from './useCalibrationFlow.js';
 import { useCalibrationMessage } from './useCalibrationMessage.js';
 import { useCalibrationSetup } from './useCalibrationSetup.js';
-import { useCalibrationStep } from './useCalibrationStep.js';
 import { useLastTake } from './useLastTake.js';
 import { useNumberByHand } from './useNumberByHand.js';
 import { useSungTakeMessages } from './useSungTakeMessages.js';
@@ -42,12 +41,11 @@ const isMarkSeen = (value: number, mark: number | undefined): boolean =>
 
 export type CalibrationContentProps = {
   prompt: CalibrationPrompt;
-  closeDisabled: boolean;
   onClose: () => void;
 };
 
 export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
-  const { prompt, closeDisabled, onClose } = props;
+  const { prompt, onClose } = props;
   const { t } = useTranslation();
   const flow = useCalibrationFlow(prompt, onClose);
   const { phase, sungTake, primary, secondary, toggleByHand } = flow;
@@ -61,7 +59,6 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   const measuring = phase === 'measuring';
   const byHand = phase === 'byHand';
   const number = useNumberByHand(message);
-  const step = useCalibrationStep(prompt);
   const lastTake = useLastTake(byHand);
 
   const figures: Partial<Record<CalibrationPhase, ReactNode>> = {
@@ -100,8 +97,6 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   return (
     <CalibrationFrame
       layout='gauge'
-      title={t('pages.project.audioSettings.timing.title')}
-      step={step}
       device={{
         icon: outputIcons[kind],
         name: outputLabel,
@@ -149,8 +144,6 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
           : primary
       }
       secondary={secondary}
-      closeDisabled={closeDisabled}
-      onClose={onClose}
     />
   );
 };

@@ -116,7 +116,7 @@ export const PlaceCard: FC<PlaceCardProps> = (props) => {
           ml: -1,
         }}
       >
-        <PlaceButtons place={place} subtitle={subtitleQuery.data ?? []} />
+        <PlaceButtons place={place} />
         <IconButton
           size='small'
           aria-label={t('pages.project.places.about.name')}

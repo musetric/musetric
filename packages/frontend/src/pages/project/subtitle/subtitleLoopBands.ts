@@ -1,14 +1,12 @@
 import { type api } from '@musetric/api';
 import { type EngineRange, type EngineState } from '@musetric/engine';
 import { type SubtitleWordRef } from '../loop/loopRange.js';
-import { getSubtitleSegmentEndTime } from './subtitleTiming.js';
+import {
+  getSubtitleSegmentEndTime,
+  isSubtitleWordInSpan,
+} from './subtitleTiming.js';
 
 export const wordInset = 4;
-
-const isWordInRange = (word: api.subtitle.Word, from: number, to: number) => {
-  const middle = (word.start + word.end) / 2;
-  return middle >= from && middle <= to;
-};
 
 export const getSubtitleLoopWordsKey = (
   segment: api.subtitle.Segment,
@@ -27,7 +25,8 @@ export const getSubtitleLoopWordsKey = (
       ? 'all'
       : '';
   }
-  const inside = (word: api.subtitle.Word) => isWordInRange(word, from, to);
+  const inside = (word: api.subtitle.Word) =>
+    isSubtitleWordInSpan(word, from, to);
   const first = words.findIndex(inside);
   if (first < 0) {
     return '';
@@ -41,7 +40,11 @@ export const isSubtitleWordInRange = (
   range: EngineRange,
   sampleRate: number,
 ): boolean =>
-  isWordInRange(word, range.fromFrame / sampleRate, range.toFrame / sampleRate);
+  isSubtitleWordInSpan(
+    word,
+    range.fromFrame / sampleRate,
+    range.toFrame / sampleRate,
+  );
 
 export type SubtitleLoopEdges = {
   first: SubtitleWordRef;
@@ -59,7 +62,7 @@ export const getSubtitleLoopEdges = (
   let last: SubtitleWordRef | undefined = undefined;
   for (const [segmentIndex, segment] of subtitle.entries()) {
     for (const [wordIndex, word] of segment.words.entries()) {
-      if (isWordInRange(word, from, to)) {
+      if (isSubtitleWordInSpan(word, from, to)) {
         last = { segmentIndex, wordIndex };
         first ??= last;
       }

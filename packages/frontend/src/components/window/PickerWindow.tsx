@@ -8,13 +8,14 @@ import {
 import { type FC, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useSheetScreen } from './useSheetScreen.js';
 import { WindowHead, type WindowHeadProps } from './WindowHead.js';
+import { sheetBottomPadding, sheetMaxHeight } from './windowSizes.js';
 
 const sheetWidth = 640;
 
 const bodySx = { minHeight: 0, overflowY: 'auto', px: 4, pt: 1 } as const;
 
 export type PickerWindowProps = WindowHeadProps & {
-  anchorEl: HTMLElement | undefined;
+  anchorEl: Element | undefined;
   placement: Required<Pick<PopoverProps, 'anchorOrigin' | 'transformOrigin'>>;
   contentWidth: number;
   children: ReactNode;
@@ -51,21 +52,13 @@ export const PickerWindow: FC<PickerWindowProps> = (props) => {
             sx: {
               maxWidth: sheetWidth,
               mx: 'auto',
-              maxHeight:
-                'calc(var(--visible-height, 100dvh) - env(safe-area-inset-top) - 8px)',
+              maxHeight: sheetMaxHeight,
             },
           },
         }}
       >
         <WindowHead {...head} />
-        <Stack
-          sx={{
-            ...bodySx,
-            pb: 'max(18px, calc(env(safe-area-inset-bottom) - (100lvh - var(--visible-height, 100lvh))))',
-          }}
-        >
-          {children}
-        </Stack>
+        <Stack sx={{ ...bodySx, pb: sheetBottomPadding }}>{children}</Stack>
       </Drawer>
     );
   }

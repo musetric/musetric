@@ -26,6 +26,11 @@ export const runningStep = (
   return undefined;
 };
 
+export const isResting = (projectItem: api.project.Item): boolean =>
+  stepOrder.some(
+    (name) => projectItem.processing.steps[name].waiting?.reason === 'resting',
+  );
+
 export const doneCount = (projectItem: api.project.Item): number =>
   stepOrder.filter(
     (name) => projectItem.processing.steps[name].status === 'done',

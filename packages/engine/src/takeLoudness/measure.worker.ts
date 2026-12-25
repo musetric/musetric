@@ -5,6 +5,7 @@ import {
 } from '@musetric/dsp/capture';
 import { type TakeSource } from '../project/takeTracks.worker.js';
 import { type HeardRun } from './protocol.cross.js';
+import { createTopsMeter } from './topsMeter.worker.js';
 
 const letOthersRun = async () =>
   new Promise<void>((resolve) => {
@@ -15,12 +16,15 @@ const hearSource = async (
   source: TakeSource,
   sampleRate: number,
   signal: AbortSignal,
-): Promise<number[]> => {
+): Promise<Pick<HeardRun, 'lufs' | 'topDb'>> => {
   const handle = openLoudness(sampleRate);
+  const meter = createTopsMeter(sampleRate);
   try {
     for (const index of source.pageStarts.keys()) {
       const page = await source.read(index, signal);
-      hearLoudness(handle, page.samples ?? new Float32Array(page.frameCount));
+      const samples = page.samples ?? new Float32Array(page.frameCount);
+      hearLoudness(handle, samples);
+      meter.hear(samples);
       await letOthersRun();
       signal.throwIfAborted();
     }
@@ -32,7 +36,11 @@ const hearSource = async (
   if (!blocks) {
     throw new Error('The loudness of a take was not measured');
   }
-  return Array.from(blocks, (level) => level + source.gainDb);
+  const raise = (level: number) => level + source.gainDb;
+  return {
+    lufs: Array.from(blocks, raise),
+    topDb: meter.tops().map(raise),
+  };
 };
 
 export const measureTakeLoudness = async (
@@ -45,7 +53,7 @@ export const measureTakeLoudness = async (
     runs.push({
       songSeconds: source.songStartFrame / sampleRate,
       tempo: source.tempo,
-      lufs: await hearSource(source, sampleRate, signal),
+      ...(await hearSource(source, sampleRate, signal)),
     });
   }
   return runs;

@@ -16,6 +16,8 @@ import { createHeardTakes } from '../takeLoudness/heardTakes.js';
 import { writtenGainOf } from '../voiceLevel/level.js';
 import { type EngineWaveform } from '../waveform/index.js';
 import { forgetSong } from './forgetSong.js';
+import { createLeadLevel, type LeadLevel } from './leadLevel.js';
+import { createLoopTries, type LoopTries } from './loopTries.js';
 import projectWorkerUrl from './project.worker.ts?worker&url';
 import {
   engineProjectChannel,
@@ -23,7 +25,6 @@ import {
   type HostedLoopTryStart,
   type HostedTakeEnd,
   type HostedTakeStart,
-  type SettledLoopTry,
   type TakeRefusal,
 } from './protocol.cross.js';
 import { createRealtimeLoss } from './realtimeLoss.js';
@@ -33,42 +34,39 @@ import { type ChangeTake, createAskedTakeChanges } from './takeChanges.js';
 
 type Unmount = () => void;
 
-export type EngineProject = TakeByEar & {
-  port: ReturnType<typeof engineProjectChannel.outbound<Worker>>;
-  subscribeRecordingWave: RecordingWaves['subscribe'];
-  boot: () => Promise<void>;
-  connectPlayer: (playerPort: MessagePort) => Promise<boolean>;
-  connectPlayhead: (playheadPort: MessagePort) => void;
-  previewLiveTake: (chunk: CapturedChunk) => void;
-  mount: (projectId: number) => Unmount;
-  leavePage: () => void;
-  requestTarget: (window: PlayerWindow) => void;
-  startRecordingStream: (options: {
-    takeId: string;
-    projectId: number;
-    sampleRate: number;
-    frameCount: number;
-    latencyFrameCount: number;
-    tempo: number;
-    transpose: number;
-    octave: number;
-    gainDb: number;
-    draft: boolean;
-    port: MessagePort;
-  }) => void;
-  finishRecordingStream: (takeId: string, sequence: number) => Promise<void>;
-  refuseRecordingStream: (reason: TakeRefusal) => void;
-  followHostedTake: (start: HostedTakeStart) => void;
-  endHostedTake: (end: HostedTakeEnd) => void;
-  followHostedLoopTry: (start: HostedLoopTryStart) => void;
-  endHostedLoopTry: (end: HostedLoopTryEnd) => void;
-  settleLoopTry: (keep: boolean) => Promise<SettledLoopTry | undefined>;
-  selectLoopTry: (tryId: string | undefined) => void;
-  deleteLoopTry: (tryId: string) => void;
-  discardLoopTries: () => void;
-  insertLoopTry: (projectId: number, tryId: string) => Promise<boolean>;
-  changeTake: ChangeTake;
-};
+export type EngineProject = TakeByEar &
+  LeadLevel &
+  LoopTries & {
+    port: ReturnType<typeof engineProjectChannel.outbound<Worker>>;
+    subscribeRecordingWave: RecordingWaves['subscribe'];
+    boot: () => Promise<void>;
+    connectPlayer: (playerPort: MessagePort) => Promise<boolean>;
+    connectPlayhead: (playheadPort: MessagePort) => void;
+    previewLiveTake: (chunk: CapturedChunk) => void;
+    mount: (projectId: number) => Unmount;
+    leavePage: () => void;
+    requestTarget: (window: PlayerWindow) => void;
+    startRecordingStream: (options: {
+      takeId: string;
+      projectId: number;
+      sampleRate: number;
+      frameCount: number;
+      latencyFrameCount: number;
+      tempo: number;
+      transpose: number;
+      octave: number;
+      gainDb: number;
+      draft: boolean;
+      port: MessagePort;
+    }) => void;
+    finishRecordingStream: (takeId: string, sequence: number) => Promise<void>;
+    refuseRecordingStream: (reason: TakeRefusal) => void;
+    followHostedTake: (start: HostedTakeStart) => void;
+    endHostedTake: (end: HostedTakeEnd) => void;
+    followHostedLoopTry: (start: HostedLoopTryStart) => void;
+    endHostedLoopTry: (end: HostedLoopTryEnd) => void;
+    changeTake: ChangeTake;
+  };
 
 export type CreateEngineProjectOptions = {
   compileStretch: CompileStretch;
@@ -109,11 +107,9 @@ export const createEngineProject = (
   let mountPromise: ControlledPromise<void> | undefined = undefined;
   const takeFinishes = new Map<string, ControlledPromise<void>>();
   let streamingTakeId: string | undefined = undefined;
-  let loopTrySettlePromise:
-    ControlledPromise<SettledLoopTry | undefined> | undefined = undefined;
-  let loopTryInsertPromise: ControlledPromise<boolean> | undefined = undefined;
   const takeChanges = createAskedTakeChanges(port);
   const takeByEar = createTakeByEar(port);
+  const leadLevel = createLeadLevel(port);
   const runtimeSampleRate = options.sampleRate;
   const realtimeLoss = createRealtimeLoss({
     store,
@@ -124,6 +120,12 @@ export const createEngineProject = (
   });
 
   const heardTakes = createHeardTakes(store);
+  const loopTries = createLoopTries({
+    port,
+    store,
+    heardTakes,
+    sampleRate: runtimeSampleRate,
+  });
 
   port.instance.onerror = () => {
     store.update((state) => {
@@ -194,6 +196,11 @@ export const createEngineProject = (
       console.error('The host refused the take', message.reason);
       onTakeRefused(message.reason, message.takeId === streamingTakeId);
     },
+    takeHeld: (message) => {
+      store.update((state) => {
+        state.takeUndelivered = message.held;
+      });
+    },
     runMoved: (message) => {
       if (message.takeId === streamingTakeId) {
         onRunMoved(message.run, message.shift);
@@ -215,25 +222,18 @@ export const createEngineProject = (
       onRecordingContentChanged(message.recordingId);
     },
     recordingWaveChanged: recordingWaves.tell,
-    loopTryHeard: heardTakes.hearTry,
-    loopTrySettled: (message) => {
-      if (message.loopTry) {
-        heardTakes.expect(message.loopTry.id);
-      }
-      loopTrySettlePromise?.resolve(message.loopTry);
-      loopTrySettlePromise = undefined;
-    },
-    loopTryInserted: (message) => {
-      loopTryInsertPromise?.resolve(message.inserted);
-      loopTryInsertPromise = undefined;
-    },
+    ...loopTries.handlers,
+    takeSung: heardTakes.hearSinging,
     takeHeard: heardTakes.hear,
     takeChanged: takeChanges.answer,
     takePieceRead: takeByEar.receive,
+    leadLevelRead: leadLevel.receive,
   });
 
   return {
     ...takeByEar.methods,
+    ...leadLevel.methods,
+    ...loopTries.methods,
     port,
     subscribeRecordingWave: recordingWaves.subscribe,
     boot: async () => {
@@ -356,35 +356,6 @@ export const createEngineProject = (
       if (refusal) {
         onTakeRefused(refusal, false);
       }
-    },
-    settleLoopTry: async (keep) => {
-      loopTrySettlePromise = createControlledPromise<
-        SettledLoopTry | undefined
-      >();
-      const { promise } = loopTrySettlePromise;
-      port.methods.settleLoopTry({ keep });
-      return await promise;
-    },
-    selectLoopTry: (tryId) => {
-      port.methods.selectLoopTry({ tryId });
-    },
-    deleteLoopTry: (tryId) => {
-      heardTakes.drop(tryId);
-      port.methods.deleteLoopTry({ tryId });
-    },
-    discardLoopTries: () => {
-      port.methods.discardLoopTries();
-    },
-    insertLoopTry: async (projectId, tryId) => {
-      loopTryInsertPromise = createControlledPromise<boolean>();
-      const { promise } = loopTryInsertPromise;
-      port.methods.insertLoopTry({
-        projectId,
-        tryId,
-        sampleRate: runtimeSampleRate,
-        frameCount: store.get().frameCount ?? 0,
-      });
-      return await promise;
     },
     changeTake: takeChanges.ask,
   };

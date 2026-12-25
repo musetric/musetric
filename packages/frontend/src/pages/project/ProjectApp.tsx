@@ -9,7 +9,6 @@ import { TempoPicker } from './buttons/TempoPicker.js';
 import { TransposePicker } from './buttons/TransposePicker.js';
 import { CalibrationDialog } from './calibration/CalibrationDialog.js';
 import { askBeforeClose } from './loop/askBeforeClose.js';
-import { askBeforeUnload } from './loop/askBeforeUnload.js';
 import { guardTries } from './loop/guardTries.js';
 import { subscribeLoopBack } from './loop/subscribeLoopBack.js';
 import { MediaSessionSync } from './mediaSession/MediaSessionSync.js';
@@ -43,7 +42,6 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
   useEffect(() => subscribeTakeInterruptions(), []);
   useEffect(() => subscribeLoopBack(), []);
   useEffect(() => guardTries(), []);
-  useEffect(() => askBeforeUnload(), []);
   useEffect(() => askBeforeClose(), []);
 
   useEffect(() => {

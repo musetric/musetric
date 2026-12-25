@@ -1,11 +1,12 @@
-import { Box, Divider, Drawer, Stack, useMediaQuery } from '@mui/material';
+import { Divider } from '@mui/material';
 import { type FC } from 'react';
+import { useTranslation } from 'react-i18next';
+import { SideWindow } from '../../../components/window/SideWindow.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
 import { AudioInputSelect } from './AudioInputSelect.js';
 import { AudioOutputSelect } from './AudioOutputSelect.js';
 import { AudioSettingsError } from './AudioSettingsError.js';
-import { AudioSettingsHeader } from './AudioSettingsHeader.js';
 import { AudioSettingsLifecycle } from './AudioSettingsLifecycle.js';
 import { CalibrationRows } from './CalibrationRows.js';
 import { InputLevelMeter } from './InputLevelMeter.js';
@@ -18,52 +19,34 @@ export type AudioSettingsProps = {
 
 export const AudioSettings: FC<AudioSettingsProps> = (props) => {
   const { projectId } = props;
-  const isDesktop = useMediaQuery((theme) => theme.breakpoints.up('sm'));
+  const { t } = useTranslation();
   const open = useProjectStore((state) => state.audioSettingsOpen);
   const setOpen = useProjectStore((state) => state.setAudioSettingsOpen);
   const access = useEngineStore((state) => state.microphoneAccess);
 
   return (
-    <Drawer
-      anchor={isDesktop ? 'right' : 'bottom'}
+    <SideWindow
       open={open}
+      contentWidth={324}
+      title={t('pages.project.audioSettings.title')}
       onClose={() => setOpen(false)}
     >
       <AudioSettingsLifecycle>
-        <Box
-          role='presentation'
-          sx={
-            isDesktop
-              ? { width: 340, p: 2 }
-              : {
-                  width: '100%',
-                  maxWidth: 460,
-                  mx: 'auto',
-                  boxSizing: 'border-box',
-                  p: 4,
-                  pb: 'max(18px, env(safe-area-inset-bottom))',
-                }
-          }
-        >
-          <Stack sx={{ gap: 4 }}>
-            <AudioSettingsHeader />
-            <AudioSettingsError />
-            <AudioOutputSelect />
-            <OwnVoiceCaption under='output' />
-            {access.status === 'allowed' ? (
-              <>
-                <AudioInputSelect />
-                <OwnVoiceCaption under='microphone' />
-                <InputLevelMeter />
-                <Divider />
-                <CalibrationRows projectId={projectId} />
-              </>
-            ) : (
-              <MicrophoneAccessRow access={access} />
-            )}
-          </Stack>
-        </Box>
+        <AudioSettingsError />
+        <AudioOutputSelect />
+        <OwnVoiceCaption under='output' />
+        {access.status === 'allowed' ? (
+          <>
+            <AudioInputSelect />
+            <OwnVoiceCaption under='microphone' />
+            <InputLevelMeter />
+            <Divider />
+            <CalibrationRows projectId={projectId} />
+          </>
+        ) : (
+          <MicrophoneAccessRow access={access} />
+        )}
       </AudioSettingsLifecycle>
-    </Drawer>
+    </SideWindow>
   );
 };

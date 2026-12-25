@@ -1,6 +1,12 @@
 import { Box, Dialog } from '@mui/material';
 import { keyframes } from '@mui/material/styles';
-import { type FC, type PropsWithChildren, type Ref } from 'react';
+import { type FC, type ReactNode, type Ref } from 'react';
+import { WindowHead, type WindowHeadProps } from './WindowHead.js';
+import {
+  sheetBottomPadding,
+  sheetMaxHeight,
+  windowHeight,
+} from './windowSizes.js';
 
 const rise = keyframes`
   from {
@@ -8,21 +14,21 @@ const rise = keyframes`
   }
 `;
 
-export type SheetDialogProps = PropsWithChildren<{
+export type SheetDialogProps = WindowHeadProps & {
   open: boolean;
   width: number;
   paperRef?: Ref<HTMLDivElement>;
-  onClose?: () => void;
-}>;
+  children: ReactNode;
+};
 
 export const SheetDialog: FC<SheetDialogProps> = (props) => {
-  const { open, width, paperRef, onClose, children } = props;
+  const { open, width, paperRef, children, ...head } = props;
+  const { title, closeDisabled, onClose } = head;
 
   return (
     <Dialog
       open={open}
-      onClose={onClose}
-      scroll='paper'
+      onClose={closeDisabled ? undefined : onClose}
       maxWidth={false}
       sx={{
         '& .MuiDialog-container': {
@@ -32,11 +38,12 @@ export const SheetDialog: FC<SheetDialogProps> = (props) => {
       slotProps={{
         paper: {
           ref: paperRef,
+          'aria-label': title,
           sx: (theme) => ({
             m: { xs: 0, sm: 2 },
             width: { xs: '100%', sm: width },
             maxWidth: { xs: '100%', sm: 'calc(100% - 16px)' },
-            maxHeight: { xs: '100%', sm: 'calc(100% - 16px)' },
+            maxHeight: { xs: sheetMaxHeight, sm: 'calc(100% - 16px)' },
             borderRadius: { xs: 0, sm: 3 },
             [theme.breakpoints.down('sm')]: {
               animation: `${rise} ${theme.transitions.duration.enteringScreen}ms ${theme.transitions.easing.easeOut}`,
@@ -49,11 +56,14 @@ export const SheetDialog: FC<SheetDialogProps> = (props) => {
         },
       }}
     >
+      <WindowHead {...head} />
       <Box
         sx={{
-          width: '100%',
-          maxWidth: { xs: 460, sm: 'none' },
-          mx: 'auto',
+          minHeight: 0,
+          overflowY: 'auto',
+          px: 4,
+          pt: `${windowHeight.above}px`,
+          pb: { xs: sheetBottomPadding, sm: `${windowHeight.below}px` },
         }}
       >
         {children}

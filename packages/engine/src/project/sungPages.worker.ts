@@ -74,12 +74,12 @@ export const hearTakePages = async (
 };
 
 export const hearSingerPages = async (
-  sung: SungWithSinger,
+  singer: Singer,
   within: SongStretch,
   hear: HearPage,
   signal: AbortSignal,
 ): Promise<void> => {
-  const { lead, layout } = sung;
+  const { lead, layout } = singer;
   const parts = { samples: false, mean: true };
   for (const [index, startFrame] of layout.pageStarts.entries()) {
     if (
