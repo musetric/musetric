@@ -21,6 +21,9 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
   with every changed file's sha256 and size, and the files go to the paths of
   `ModelBundle::cached` under the app's
   [`models` folder](../app/readme.md#data) before the step starts.
+- The log of the last days is the host's (`src/kept_log.rs`): the lines of the
+  process and what the page sends to `POST /api/log`. What it holds, and what it
+  never names, is in the [readme of the app](../app/readme.md#log).
 - A recording is `RecordingPiece` rows in the order of their ids, where a later
   piece sounds over an earlier one. The newest take lies on top as its own
   pieces, and the next take joins it with what lies below (`lay_pieces` of
@@ -170,5 +173,5 @@ takes its own `--database`, `--blobs` and `--work`; `--processing false` starts
 no browser and runs no step. From `packages/server`:
 
 ```sh
-cargo run --locked -- --listen 127.0.0.1:<port> --database <dir>/db/app.db --blobs <dir>/blobs --work <dir>/work --models storage/models --browser-bundle dist-browser --public <frontend build> --processing false
+cargo run --locked -- --listen 127.0.0.1:<port> --database <dir>/db/app.db --blobs <dir>/blobs --work <dir>/work --logs <dir>/logs --models storage/models --browser-bundle dist-browser --public <frontend build> --processing false
 ```

@@ -1,7 +1,7 @@
-use std::path::PathBuf;
+use std::{env::consts::OS, path::PathBuf};
 
 use clap::Parser;
-use musetric_server::{BoxedError, ServerOptions, TlsOptions, serve};
+use musetric_server::{BoxedError, KeptLog, ServerOptions, TlsOptions, serve};
 
 #[derive(Parser)]
 #[command(about = "Musetric HTTP server")]
@@ -24,6 +24,9 @@ struct Arguments {
         help = "Directory that holds files a step is still writing, outside the blob tree."
     )]
     work: PathBuf,
+
+    #[arg(long, help = "Directory that holds the log of the last days.")]
+    logs: PathBuf,
 
     #[arg(long, help = "Directory that holds the downloaded analysis models.")]
     models: PathBuf,
@@ -76,6 +79,8 @@ struct Arguments {
 #[tokio::main]
 async fn main() -> Result<(), BoxedError> {
     let arguments = Arguments::parse();
+    let log = KeptLog::start(arguments.logs)?;
+    log::info!("the server starts on {OS}");
     let tls = arguments
         .certificate
         .zip(arguments.private_key)
@@ -92,6 +97,7 @@ async fn main() -> Result<(), BoxedError> {
         browser_bundle: arguments.browser_bundle,
         public: arguments.public,
         processing: arguments.processing,
+        log,
         tls_self_signed: arguments.tls_self_signed,
         tls,
         browser: arguments.browser,

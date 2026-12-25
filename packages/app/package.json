@@ -20,6 +20,7 @@
     "init:ios": "node ./scripts/initNative.ts ios",
     "build:android": "pnpm init:android && tauri android build --apk",
     "start:android": "node ./scripts/startAndroid.ts",
+    "read:log": "node ./scripts/readLog.ts",
     "dev:ios": "pnpm init:ios && tauri ios dev --config src-tauri/gen/apple/identity.conf.json",
     "build:ios": "pnpm init:ios && tauri ios build --config src-tauri/gen/apple/identity.conf.json",
     "check:ts": "tsc --build",

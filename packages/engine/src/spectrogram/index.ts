@@ -22,6 +22,7 @@ import {
   isRecording,
 } from '../state.js';
 import { type EngineView } from '../view.js';
+import { type PictureFrames } from './pictureFrames.cross.js';
 import { spectrogramChannel } from './protocol.cross.js';
 import spectrogramWorkerUrl from './spectrogram.worker.ts?worker&url';
 
@@ -33,6 +34,7 @@ export type EngineSpectrogram = {
   boot: () => Promise<void>;
   connectPlayhead: (playheadPort: MessagePort) => void;
   listenToSinger: (listener: (sung: SungPitch) => void) => void;
+  listenToFrames: (listener: (frames: PictureFrames) => void) => void;
   mount: (
     canvas: HTMLCanvasElement,
     config: Partial<SpectrogramConfig>,
@@ -64,6 +66,7 @@ export const createEngineSpectrogram = (
   >();
   let lastPitchRead = 0;
   const singerListeners: ((sung: SungPitch) => void)[] = [];
+  const frameListeners: ((frames: PictureFrames) => void)[] = [];
   const followPage = isWebKit();
   let mounted = false;
   const pageFrames = createAnimationFrameLoop(() => {
@@ -121,6 +124,11 @@ export const createEngineSpectrogram = (
     singerHeard: (sung) => {
       for (const listener of singerListeners) {
         listener(sung);
+      }
+    },
+    pictureDrawn: (frames) => {
+      for (const listener of frameListeners) {
+        listener(frames);
       }
     },
   });
@@ -212,6 +220,9 @@ export const createEngineSpectrogram = (
     },
     listenToSinger: (listener) => {
       singerListeners.push(listener);
+    },
+    listenToFrames: (listener) => {
+      frameListeners.push(listener);
     },
     mount: (canvas, config) => {
       const viewSize = getCanvasSize(canvas);

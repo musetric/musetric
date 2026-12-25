@@ -1,7 +1,7 @@
 import { api } from '@musetric/api';
 import { create } from 'zustand';
 import { endpoints } from '../../../api/index.js';
-import { saveMixdown } from './saveMixdown.js';
+import { saveFile } from '../../../common/saveFile.js';
 
 export type MixdownExportStage = 'preparing' | api.mixdown.Stage;
 
@@ -88,7 +88,7 @@ const runExport = async (
   run.mixdownId = created.mixdownId;
   signal.throwIfAborted();
   await follow(created.mixdownId, signal, report);
-  await saveMixdown(
+  await saveFile(
     api.mixdown.content.base.endpoint({ mixdownId: created.mixdownId }),
   );
 };

@@ -1,7 +1,9 @@
 import { stemTypes } from '@musetric/audio/es';
+import { startFaultLog } from '../common/faultLog.cross.js';
 import { waveformChannel } from './protocol.cross.js';
 import { createWaveformRuntime } from './runtime.worker.js';
 
+startFaultLog('waves', self);
 const port = waveformChannel.inbound(self);
 
 const reportError = () => {

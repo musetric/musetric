@@ -1,6 +1,7 @@
 mod analysis;
 mod audio;
 mod item;
+mod log;
 mod mixdown;
 mod models;
 mod preview;
@@ -19,6 +20,7 @@ use musetric_jobs::Queue;
 
 use crate::{
     analysis::{ExecutorTurn, models::ModelPins},
+    kept_log::KeptLog,
     mixdown::Mixdowns,
     once::{Changes, change_once},
     realtime,
@@ -36,11 +38,13 @@ pub(crate) struct RouteState {
     pub(crate) models_path: PathBuf,
     pub(crate) pins: Arc<ModelPins>,
     pub(crate) mixdowns: Arc<Mixdowns>,
+    pub(crate) log: Arc<KeptLog>,
 }
 
 pub(crate) fn create_router(state: RouteState) -> Router {
     analysis::create_router()
         .merge(audio::create_router())
+        .merge(log::create_router())
         .merge(mixdown::create_router())
         .merge(models::create_router())
         .merge(preview::create_router())

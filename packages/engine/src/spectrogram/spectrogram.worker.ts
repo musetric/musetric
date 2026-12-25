@@ -1,3 +1,4 @@
+import { startFaultLog } from '../common/faultLog.cross.js';
 import { createPlayhead } from '../player/playhead.cross.js';
 import { createPageFrames } from './pageFrames.worker.js';
 import {
@@ -7,6 +8,7 @@ import {
 import { createRenderHook } from './renderHook.worker.js';
 import { createSpectrogramRuntime } from './runtime.worker.js';
 
+startFaultLog('picture', self);
 const profiling = import.meta.env.frontendSpectrogramProfiling === 'true';
 const renderHook =
   import.meta.env.frontendMeasure === 'true' ? createRenderHook() : undefined;

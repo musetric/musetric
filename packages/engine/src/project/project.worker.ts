@@ -1,7 +1,9 @@
+import { startFaultLog } from '../common/faultLog.cross.js';
 import { spectrogramDataChannel } from '../spectrogram/protocol.cross.js';
 import { engineProjectChannel } from './protocol.cross.js';
 import { createProjectWorkerRuntime } from './runtime.worker.js';
 
+startFaultLog('project', self);
 const port = engineProjectChannel.inbound(self);
 
 const reportError = () => {

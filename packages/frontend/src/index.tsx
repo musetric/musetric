@@ -18,9 +18,11 @@ import { holdScreenWhileWorking } from './app/screenWakeLock.js';
 import { closeOverlaysOnBack } from './app/systemBack.js';
 import { allowTextInteractionInFields } from './app/textInteraction.js';
 import { engine } from './engine/engine.js';
+import { keepLog } from './log/index.js';
 import { initI18next } from './translations/index.js';
 
 const runApp = async () => {
+  keepLog();
   blockContextMenu();
   blockPageZoom();
   allowTextInteractionInFields();

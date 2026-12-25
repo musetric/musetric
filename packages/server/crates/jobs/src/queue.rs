@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
+    fmt::{self, Display, Formatter},
     future::Future,
     panic::AssertUnwindSafe,
     pin::Pin,
@@ -44,6 +45,17 @@ pub enum StepAnswer {
     Failed(String),
     Waiting(StepWaiting),
     Cancelled,
+}
+
+impl Display for StepAnswer {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Finished => formatter.write_str("is done"),
+            Self::Failed(message) => write!(formatter, "failed ({message})"),
+            Self::Waiting(reason) => write!(formatter, "waits ({})", reason.name()),
+            Self::Cancelled => formatter.write_str("was stopped"),
+        }
+    }
 }
 
 pub type StepOutcome<'a> = Pin<Box<dyn Future<Output = StepAnswer> + Send + 'a>>;
@@ -323,9 +335,16 @@ impl Queue {
             return false;
         }
         self.publish(project_id).await;
+        log::info!("the step {} of the song {project_id} starts", step.name());
+        let started = Instant::now();
         let queue = Arc::clone(self);
         let report = move |phase| queue.report(phase);
         let answer = self.execute(&job, &report).await;
+        log::info!(
+            "the step {} of the song {project_id} {answer} after {} s",
+            step.name(),
+            started.elapsed().as_secs()
+        );
         self.settle(project_id, step, &answer).await;
         if let Ok(mut running) = self.running.lock() {
             *running = None;

@@ -9,6 +9,7 @@ mod failure;
 mod form;
 mod frontend;
 mod garbage;
+mod kept_log;
 #[cfg(feature = "measure")]
 mod measure_take;
 mod mixdown;
@@ -27,6 +28,7 @@ mod test_workspace;
 
 pub use blob_bytes::{ByteSpan, ProjectLabel};
 pub use frontend::Frontend;
+pub use kept_log::KeptLog;
 pub use musetric_db::{BoxedError, MasterType, MigrationFailure, StorageLock, lock_storage};
 pub use musetric_gpu::{Asset, Assets, Bundle};
 pub use realtime::{
