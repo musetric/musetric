@@ -172,8 +172,7 @@ pub async fn serve(options: ServerOptions) -> Result<(), BoxedError> {
     let storage = create_storage(&options.database, options.blobs, options.work)?;
     let CreatedApp {
         router: app,
-        executor_url,
-        executor,
+        executor: host,
         rooms,
         ..
     } = create_app(AppOptions {
@@ -189,8 +188,7 @@ pub async fn serve(options: ServerOptions) -> Result<(), BoxedError> {
             ExecutorBrowser::start(ExecutorBrowserOptions {
                 executable,
                 work,
-                url: executor_url,
-                on_restart: Box::new(move || executor.forget_lost_devices()),
+                host,
             })
         })
         .transpose()?;
