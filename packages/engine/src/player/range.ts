@@ -37,9 +37,9 @@ export const createEnginePlayerRange = (
     repeat: EngineRangeRepeat,
     play?: EngineRangePlay,
   ) => {
-    const { range } = store.get();
+    const { range, frameCount } = store.get();
     const playing = isPlaying(store.get());
-    if (!range) {
+    if (!range || !frameCount) {
       return;
     }
     store.update((draft) => {

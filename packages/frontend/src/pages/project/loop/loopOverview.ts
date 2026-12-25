@@ -1,5 +1,6 @@
 import { subscribeResizeObserver } from '@musetric/utils/dom';
 import { engine } from '../../../engine/engine.js';
+import { getSongFrames } from '../../../engine/enginePosition.js';
 import {
   type PieceEdge,
   type PieceModel,
@@ -27,7 +28,7 @@ const addSides = (piece: PieceSpan, width: number, side: number): PieceSpan => {
 
 const getSong = (): PieceSpan => ({
   from: 0,
-  to: engine.store.get().frameCount ?? 0,
+  to: getSongFrames(engine.store.get()),
 });
 
 export type LoopOverviewMoves = {
@@ -68,7 +69,9 @@ type Settling = {
 export const createLoopOverview = (
   options: LoopOverviewOptions,
 ): LoopOverview => {
-  const { area, side, fromSong = false, moves = loopMoves } = options;
+  const { area, side, moves = loopMoves } = options;
+  const songOpen = engine.store.get().frameCount !== undefined;
+  const fromSong = songOpen && options.fromSong;
   const listeners = new Set<() => void>();
   let width = area.clientWidth;
   let held: PieceSpan | undefined = undefined;
@@ -135,7 +138,7 @@ export const createLoopOverview = (
         }
       },
     ),
-    engine.store.subscribe((state) => state.frameCount, draw),
+    engine.store.subscribe(getSongFrames, draw),
     subscribeResizeObserver(area, () => {
       width = area.clientWidth;
       draw();

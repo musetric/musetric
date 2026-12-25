@@ -7,8 +7,23 @@ import { PlaceCard } from './PlaceCard.js';
 
 const cardWidth = 400;
 
-const overDetailsLayout = {
-  gridColumn: { md: 1 },
+const overPageLayout = {
+  alignSelf: 'start',
+  justifySelf: 'center',
+  maxHeight: '100%',
+};
+
+const overLyricsLayout = {
+  alignSelf: 'center',
+  flexShrink: 1,
+  minHeight: 0,
+  mt: { md: 1 },
+  [oneLineScreen]: { width: 'calc(100% - 8px)', mt: 0 },
+};
+
+const overTracksLayout = {
+  ...overPageLayout,
+  gridColumn: { xs: '1 / -1', md: 1 },
   gridRow: { xs: '1 / 3', md: 2 },
   mt: { md: 1 },
   [oneLineScreen]: {
@@ -20,6 +35,8 @@ const overDetailsLayout = {
 };
 
 const overPictureLayout = {
+  ...overPageLayout,
+  gridColumn: '1 / -1',
   gridRow: 1,
   maxHeight: '50dvh',
   [besideScreen]: {
@@ -30,12 +47,18 @@ const overPictureLayout = {
   },
 };
 
+const layouts = {
+  lyrics: overLyricsLayout,
+  tracks: overTracksLayout,
+  picture: overPictureLayout,
+};
+
 export type OpenedPlaceProps = {
-  overDetails: boolean;
+  over: keyof typeof layouts;
 };
 
 export const OpenedPlace: FC<OpenedPlaceProps> = (props) => {
-  const { overDetails } = props;
+  const { over } = props;
   const openedPlace = useProjectStore((state) => state.openedPlace);
 
   if (!openedPlace) {
@@ -46,17 +69,12 @@ export const OpenedPlace: FC<OpenedPlaceProps> = (props) => {
     <Box
       sx={[
         {
-          gridColumn: '1 / -1',
-          gridRow: '1 / -1',
-          alignSelf: 'start',
-          justifySelf: 'center',
           display: 'flex',
           width: '100%',
           maxWidth: cardWidth,
-          maxHeight: '100%',
           zIndex: 2,
         },
-        overDetails ? overDetailsLayout : overPictureLayout,
+        layouts[over],
       ]}
     >
       <PlaceCard place={openedPlace} />

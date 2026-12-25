@@ -22,6 +22,9 @@ const getWhatThen = (t: TFunction, next: LoopNext | undefined): string => {
   if (next.kind === 'away') {
     return t('pages.project.loop.askThenLeave');
   }
+  if (next.kind === 'reload') {
+    return t('pages.project.loop.askThenReload');
+  }
   if (next.kind === 'close') {
     return t('pages.project.loop.askThenClose');
   }

@@ -24,7 +24,11 @@ import {
   toStoredSpan,
 } from './pitchAxis/spans.js';
 import { type EnginePosition } from './player/position.js';
-import { type EngineViewWindow, type SpectrogramViewMode } from './state.js';
+import {
+  type EngineState,
+  type EngineViewWindow,
+  type SpectrogramViewMode,
+} from './state.js';
 
 const aloneMs = 1000;
 const askedMs = 500;
@@ -33,6 +37,8 @@ export type LeadVoice = {
   line: readonly number[];
   spectrumRange?: FrequencyRange;
 };
+
+export type PitchZoom = Pick<EngineState, 'notesZoom' | 'chosenSpectrumSpan'>;
 
 export type EngineView = {
   pitchAxis: EnginePitchAxis;
@@ -47,6 +53,7 @@ export type EngineView = {
   chooseSpectrumPart: (part: SpectrumPart) => void;
   chooseUsualFrequencyRange: () => void;
   moveFrequencyRange: (range: FrequencyRange) => void;
+  openZoomed: (zoom: PitchZoom) => void;
   glideFromAside: (by: 'press' | 'itself') => void;
   catchFrequencyGlide: () => void;
   endAside: () => void;
@@ -154,6 +161,12 @@ export const createEngineView = (
       store.update((state) => {
         endAside(state);
         state.asideSpan = span;
+      });
+    },
+    openZoomed: (zoom) => {
+      store.update((state) => {
+        state.notesZoom = zoom.notesZoom;
+        state.chosenSpectrumSpan = zoom.chosenSpectrumSpan;
       });
     },
     glideFromAside: (by) => {

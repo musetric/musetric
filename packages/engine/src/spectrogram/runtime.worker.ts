@@ -27,6 +27,7 @@ import { type RenderListener } from './renderHook.worker.js';
 import { createRenderMetrics } from './renderMetrics.worker.js';
 import { createRetryWake } from './retryWake.worker.js';
 import { createSingerPitch } from './singerPitch.worker.js';
+import { createStatusReport } from './statusReport.worker.js';
 import {
   createTrackPages,
   toPlainSource,
@@ -54,16 +55,12 @@ export const createSpectrogramRuntime = async (
   const { port, dataPort, playhead, sampleRate } = options;
   const { profiling, keepAwake, pageFrames, onRendered } = options;
 
-  let lastStatus: 'pending' | 'error' | 'success' | undefined = undefined;
-  const setStatus = (status: 'pending' | 'error' | 'success') => {
-    if (status === lastStatus) {
-      return;
-    }
-    lastStatus = status;
-    port.methods.setState({ status });
-  };
+  const setStatus = createStatusReport(port.methods.setState);
 
   const device = await getGpuDevice(profiling);
+  void device.lost.then(() => {
+    setStatus('lost');
+  });
   const awakeThread = createAwakeThread(keepAwake);
 
   const metrics = createRenderMetrics(profiling === true);

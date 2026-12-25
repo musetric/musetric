@@ -65,6 +65,7 @@ export type EngineProject = TakeByEar &
     endHostedTake: (end: HostedTakeEnd) => void;
     followHostedLoopTry: (start: HostedLoopTryStart) => void;
     endHostedLoopTry: (end: HostedLoopTryEnd) => void;
+    applyRecordings: (recordings: api.recording.Item[]) => void;
     changeTake: ChangeTake;
   };
 
@@ -356,6 +357,10 @@ export const createEngineProject = (
       if (refusal) {
         onTakeRefused(refusal, false);
       }
+    },
+    applyRecordings: (recordings) => {
+      onRecordingsChanged(recordings);
+      port.methods.applyRecordings({ recordings });
     },
     changeTake: takeChanges.ask,
   };

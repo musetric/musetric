@@ -12,6 +12,7 @@ import { isLoopAvailable, moveLoop } from '../loop/loopActions.js';
 import { getLoopOfPlace } from '../loop/loopRange.js';
 import { loopView } from '../loop/loopView.js';
 import { useProjectStore } from '../store.js';
+import { loadAboutPlacesRead } from './aboutPlaces.js';
 import { isCardBeside } from './cardBeside.js';
 
 const airSeconds = 0.2;
@@ -75,8 +76,12 @@ export const openPlace = async (place: Place): Promise<void> => {
   if (!canOpenPlace(engine.store.get(), place)) {
     return;
   }
-  const { setOpenedPlace, setPlacesChange } = useProjectStore.getState();
+  const { openedPlace, setOpenedPlace, setAboutPlacesOpen, setPlacesChange } =
+    useProjectStore.getState();
   setPlacesChange(undefined);
+  if (!openedPlace) {
+    setAboutPlacesOpen(!loadAboutPlacesRead());
+  }
   setOpenedPlace(place);
   showOpenedPlace(listening ? listenToPlace : undefined);
   engine.player.seek(getPlaceRange(place).fromFrame, 'place');

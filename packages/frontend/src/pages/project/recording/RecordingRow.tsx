@@ -8,13 +8,12 @@ import {
   Typography,
 } from '@mui/material';
 import { type api } from '@musetric/api';
-import { useMutation } from '@tanstack/react-query';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { chooseRecording } from '../loop/loopActions.js';
 import { useProjectStore } from '../store.js';
+import { useActivateRecording } from './recordingChange.js';
 import {
   getRecordingColumns,
   type RecordingLayout,
@@ -35,7 +34,7 @@ export const RecordingRow: FC<RecordingRowProps> = (props) => {
   const renaming = useProjectStore(
     (state) => state.renamingRecordingId === recording.id,
   );
-  const activated = useMutation(endpoints.recording.activate(projectId));
+  const activated = useActivateRecording(projectId);
 
   const rowSx = (theme: Theme) => ({
     display: 'grid',

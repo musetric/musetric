@@ -3,6 +3,7 @@ import { useTheme } from '@mui/material/styles';
 import { createTimelineProcessor } from '@musetric/audio/timeline';
 import { type FC, useEffect, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
+import { getSongFrames } from '../../../engine/enginePosition.js';
 import {
   alignPixel,
   hideOutside,
@@ -34,15 +35,15 @@ export const VisualizationTimeline: FC = () => {
     let canvasWidth = canvas.getBoundingClientRect().width;
 
     const render = () => {
-      const { duration, frameCount } = engine.store.get();
+      const state = engine.store.get();
       const frameIndex = engine.position.read();
       const { visibleTime, playheadRatio, cursorRatio } =
         getVisualizationView();
 
       processor.updateConfig({
-        duration,
+        duration: state.duration,
         frameIndex,
-        frameCount,
+        frameCount: getSongFrames(state),
         visibleTime,
         playheadRatio,
       });
@@ -68,7 +69,7 @@ export const VisualizationTimeline: FC = () => {
       resizeTarget: canvas,
       onResize: resize,
       render,
-      engineKeys: ['duration', 'frameCount', 'viewWindow'],
+      engineKeys: ['duration', 'viewWindow'],
       settingsKeys: ['visibleTime', 'playheadRatio'],
     });
 

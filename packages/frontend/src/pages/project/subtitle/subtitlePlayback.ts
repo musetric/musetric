@@ -1,6 +1,7 @@
-import { type EngineState, getTrackProgress } from '@musetric/engine';
+import { type EngineState } from '@musetric/engine';
+import { getSongProgress } from '../../../engine/enginePosition.js';
 
 export const getSubtitlePlaybackTime = (
   frameIndex: number,
   state: EngineState,
-): number => state.duration * getTrackProgress(frameIndex, state.frameCount);
+): number => state.duration * getSongProgress(frameIndex, state);

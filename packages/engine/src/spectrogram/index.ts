@@ -79,6 +79,12 @@ export const createEngineSpectrogram = (
   const failBoot = () => {
     bootPromise.reject(new Error("The spectrogram's worker did not boot"));
   };
+  const endPitchReads = () => {
+    for (const read of pitchReads.values()) {
+      read.resolve(undefined);
+    }
+    pitchReads.clear();
+  };
   port.instance.onerror = () => {
     failBoot();
     store.update((state) => {
@@ -91,12 +97,17 @@ export const createEngineSpectrogram = (
       bootPromise.resolve();
     },
     setState: (message) => {
-      if (message.status === 'error') {
+      const { status } = message;
+      if (status === 'error' || status === 'lost') {
         failBoot();
       }
       store.update((state) => {
-        state.statuses.spectrogram = message.status;
+        state.statuses.spectrogram = status;
       });
+      if (status === 'lost') {
+        worker.terminate();
+        endPitchReads();
+      }
     },
     setRecordingPieces: (message) => {
       store.update((state) => {
@@ -281,7 +292,9 @@ export const createEngineSpectrogram = (
         mounted = false;
         sendPageFrames();
         store.update((state) => {
-          state.statuses.spectrogram = 'pending';
+          if (state.statuses.spectrogram !== 'lost') {
+            state.statuses.spectrogram = 'pending';
+          }
         });
       };
     },
@@ -291,6 +304,9 @@ export const createEngineSpectrogram = (
       });
     },
     readRecordingPitch: async () => {
+      if (store.get().statuses.spectrogram === 'lost') {
+        return undefined;
+      }
       lastPitchRead = nextNumber(lastPitchRead);
       const read = createControlledPromise<Float32Array | undefined>();
       pitchReads.set(lastPitchRead, read);

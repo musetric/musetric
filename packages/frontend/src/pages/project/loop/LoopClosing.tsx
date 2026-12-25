@@ -3,6 +3,7 @@ import { keyframes } from '@mui/material/styles';
 import { type EngineRange } from '@musetric/engine';
 import { type FC, useEffect, useState } from 'react';
 import { engine } from '../../../engine/engine.js';
+import { getSongFrames } from '../../../engine/enginePosition.js';
 
 const toPercent = (share: number) => `${share * 100}%`;
 
@@ -19,9 +20,9 @@ export type LoopClosingProps = {
 
 export const LoopClosing: FC<LoopClosingProps> = (props) => {
   const { range, onEnd } = props;
-  const { frameCount = 1 } = engine.store.get();
-  const left = toPercent(range.fromFrame / frameCount);
-  const width = toPercent((range.toFrame - range.fromFrame) / frameCount);
+  const songFrames = getSongFrames(engine.store.get());
+  const left = toPercent(range.fromFrame / songFrames);
+  const width = toPercent((range.toFrame - range.fromFrame) / songFrames);
 
   return (
     <Box

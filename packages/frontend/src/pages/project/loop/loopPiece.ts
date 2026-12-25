@@ -1,5 +1,6 @@
 import { type EngineRange } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
+import { getSongFrames } from '../../../engine/enginePosition.js';
 import {
   type PieceEdge,
   type PieceModel,
@@ -15,11 +16,11 @@ const moveEdge = (
   edge: PieceEdge,
   frame: number,
 ): EngineRange => {
-  const { frameCount = 0 } = engine.store.get();
+  const songFrames = getSongFrames(engine.store.get());
   const minFrames = minLoopSeconds * engine.opened.sampleRate;
   if (edge === 'to') {
     const toFrame = Math.max(range.fromFrame + minFrames, frame);
-    return { ...range, toFrame: Math.round(Math.min(frameCount, toFrame)) };
+    return { ...range, toFrame: Math.round(Math.min(songFrames, toFrame)) };
   }
   const fromFrame = Math.min(range.toFrame - minFrames, frame);
   return { ...range, fromFrame: Math.round(Math.max(0, fromFrame)) };

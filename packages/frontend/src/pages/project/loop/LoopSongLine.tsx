@@ -7,7 +7,10 @@ import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { engine } from '../../../engine/engine.js';
-import { useEngineClock } from '../../../engine/enginePosition.js';
+import {
+  getSongFrames,
+  useEngineClock,
+} from '../../../engine/enginePosition.js';
 import { goToTime } from './loopActions.js';
 import { type LoopOverview } from './loopOverview.js';
 
@@ -33,12 +36,12 @@ export const LoopSongLine: FC<LoopSongLineProps> = (props) => {
     }
     const render = () => {
       const piece = overview.getPiece();
-      const { frameCount } = engine.store.get();
-      if (!piece || !frameCount) {
+      const songFrames = getSongFrames(engine.store.get());
+      if (!piece || !songFrames) {
         return;
       }
-      const width = `max(${leastWidth}px, ${((piece.to - piece.from) / frameCount) * 100}%)`;
-      const middle = `${((piece.from + piece.to) / 2 / frameCount) * 100}%`;
+      const width = `max(${leastWidth}px, ${((piece.to - piece.from) / songFrames) * 100}%)`;
+      const middle = `${((piece.from + piece.to) / 2 / songFrames) * 100}%`;
       mark.style.width = width;
       mark.style.left = `clamp(0px, ${middle} - ${width} / 2, 100% - ${width})`;
     };

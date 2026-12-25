@@ -1,16 +1,17 @@
 import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
-import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { Box, IconButton, Paper, Stack, Typography } from '@mui/material';
 import { type Place } from '@musetric/engine';
 import { useQuery } from '@tanstack/react-query';
-import { type FC, useEffect, useState } from 'react';
+import { type FC, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
+import { WindowCross } from '../../../components/window/WindowCross.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { loadAboutPlacesRead, saveAboutPlacesRead } from './aboutPlaces.js';
+import { useProjectStore } from '../store.js';
+import { saveAboutPlacesRead } from './aboutPlaces.js';
 import { closePlace, stepPlace } from './placeActions.js';
 import { PlaceButtons } from './PlaceButtons.js';
 import { getPlaceSeen, getPlaceTitle, quotePlace } from './placeWords.js';
@@ -25,7 +26,8 @@ export const PlaceCard: FC<PlaceCardProps> = (props) => {
   const { t } = useTranslation();
   const subtitleQuery = useQuery(endpoints.subtitle.get(projectId));
   const places = useEngineStore((state) => state.places) ?? [];
-  const [aboutOpen, setAboutOpen] = useState(() => !loadAboutPlacesRead());
+  const aboutOpen = useProjectStore((state) => state.aboutPlacesOpen);
+  const setAboutOpen = useProjectStore((state) => state.setAboutPlacesOpen);
 
   useEffect(() => {
     saveAboutPlacesRead();
@@ -48,7 +50,7 @@ export const PlaceCard: FC<PlaceCardProps> = (props) => {
         py: 1,
       }}
     >
-      <Stack direction='row' sx={{ alignItems: 'center', minHeight: '2.6rem' }}>
+      <Stack direction='row' sx={{ alignItems: 'center' }}>
         <Typography
           sx={{ flexGrow: 1, minWidth: 0, fontWeight: 500, lineHeight: 1.3 }}
         >
@@ -90,13 +92,7 @@ export const PlaceCard: FC<PlaceCardProps> = (props) => {
             </IconButton>
           </>
         )}
-        <IconButton
-          size='small'
-          aria-label={t('pages.project.places.close')}
-          onClick={closePlace}
-        >
-          <CloseRoundedIcon fontSize='small' />
-        </IconButton>
+        <WindowCross onClose={closePlace} />
       </Stack>
       <Typography
         variant='body2'
@@ -131,9 +127,8 @@ export const PlaceCard: FC<PlaceCardProps> = (props) => {
       {aboutOpen && (
         <Typography
           sx={{
-            pt: 1,
+            py: 1,
             pr: 2,
-            pb: 2,
             color: 'text.secondary',
             fontSize: '0.8125rem',
           }}

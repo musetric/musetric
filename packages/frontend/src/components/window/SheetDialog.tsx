@@ -3,6 +3,7 @@ import { keyframes } from '@mui/material/styles';
 import { type FC, type ReactNode, type Ref } from 'react';
 import { WindowHead, type WindowHeadProps } from './WindowHead.js';
 import {
+  dialogSides,
   sheetBottomPadding,
   sheetMaxHeight,
   windowHeight,
@@ -33,6 +34,7 @@ export const SheetDialog: FC<SheetDialogProps> = (props) => {
       sx={{
         '& .MuiDialog-container': {
           alignItems: { xs: 'flex-end', sm: 'center' },
+          ...dialogSides,
         },
       }}
       slotProps={{

@@ -8,6 +8,7 @@ import { ViewPending } from '../../../components/ViewPending.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useSettingsStore } from '../settings/store.js';
+import { PictureLost } from './PictureLost.js';
 
 export const SpectrogramCanvas: FC = () => {
   const { t } = useTranslation();
@@ -27,6 +28,9 @@ export const SpectrogramCanvas: FC = () => {
 
   if (projectStatus === 'error' || spectrogramStatus === 'error') {
     return <ViewError message={t('pages.project.progress.error.audioTrack')} />;
+  }
+  if (spectrogramStatus === 'lost') {
+    return <PictureLost />;
   }
 
   return (
