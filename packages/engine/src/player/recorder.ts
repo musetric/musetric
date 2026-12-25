@@ -286,7 +286,10 @@ export const createEngineRecorder = (
       );
 
       if (session.startPlayback) {
-        await playPressed(session.startPlayback, getEnginePlayback());
+        await playPressed(session.startPlayback, getEnginePlayback(), {
+          stopped: session.stopped.promise,
+          isWanted: () => !isStopRequested(session),
+        });
       }
       await finishIfUnplayed(session);
     } catch (error) {

@@ -1,5 +1,5 @@
-import { expect, it, onTestFinished } from 'vitest';
-import { createSeam } from './seam.fixtures.js';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { createSeam, flush } from './seam.fixtures.js';
 
 it('plays after Stop and Play are queued while the first Play starts', async () => {
   const seam = await createSeam();
@@ -26,4 +26,19 @@ it('does not send a second Play when no Stop was queued', async () => {
   expect(seam.toWorklet.filter((command) => command === 'play')).toHaveLength(
     1,
   );
+});
+
+it('sends no Play that a Stop overtakes while the output wakes', async () => {
+  const seam = await createSeam();
+  onTestFinished(() => {
+    seam.close();
+  });
+  const waking = Promise.withResolvers<void>();
+  vi.spyOn(seam.outputClock, 'wake').mockReturnValueOnce(waking.promise);
+  const started = seam.player.play();
+  const stopped = seam.player.stop();
+  await flush();
+  waking.resolve();
+  await Promise.all([started, stopped]);
+  expect(seam.toWorklet).not.toContain('play');
 });

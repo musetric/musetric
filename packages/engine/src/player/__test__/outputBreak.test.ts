@@ -32,7 +32,7 @@ describe('a break of the output', () => {
     const call = (count: number, stepMs: number) => {
       let breaks = 0;
       for (let index = 0; index < count; index += 1) {
-        breaks += Number(observe(blockSize) !== undefined);
+        breaks += Number(typeof observe(blockSize) === 'number');
         pass(stepMs);
       }
       return breaks;

@@ -1,3 +1,4 @@
+import { type EngineAudioOutput } from '../audioOutput/index.js';
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import { type Store } from '../common/store.js';
 import { type EngineState } from '../state.js';
@@ -26,4 +27,23 @@ export const wakeOutput = async (
     });
   }
   return woken;
+};
+
+export type StartWatch = {
+  stopped: Promise<void>;
+  isWanted: () => boolean;
+};
+
+export const prepareOutput = async (
+  audioOutput: Pick<EngineAudioOutput, 'play'>,
+  outputClock: Pick<EngineOutputClock, 'wake' | 'whenRead'>,
+  watch: StartWatch,
+) => {
+  const prepare = async () => {
+    await outputClock.wake();
+    await audioOutput.play();
+    await outputClock.whenRead();
+  };
+  await Promise.race([prepare(), watch.stopped]);
+  return watch.isWanted();
 };
