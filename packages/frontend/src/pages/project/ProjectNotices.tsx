@@ -2,6 +2,10 @@ import { Snackbar, Stack, type SxProps } from '@mui/material';
 import { type api } from '@musetric/api';
 import { type FC } from 'react';
 import { createPortal } from 'react-dom';
+import {
+  ReceivedSongAlert,
+  ReceivedSongFailedAlert,
+} from '../../app/ReceivedSongNotice.js';
 import { useEngineStore } from '../../engine/useEngineStore.js';
 import { ProcessingFailedAlert } from '../processing/ProcessingFailedNotice.js';
 import { CalibrationOutputChangeNotice } from './calibration/CalibrationOutputChangeNotice.js';
@@ -90,9 +94,11 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
           {takeLost && <TakeLostNotice />}
           <SongGoneNotice />
           <ProcessingFailedAlert />
+          <ReceivedSongFailedAlert />
           {unheardVoice?.failure && ownVoice}
         </Stack>
         <Stack sx={oneAtATime}>
+          <ReceivedSongAlert />
           {!unheardVoice?.failure && ownVoice}
           {movedTake && <TakeMovedNotice moved={movedTake} />}
           {correctedTake && <TakeCorrectedNotice corrected={correctedTake} />}

@@ -295,6 +295,7 @@ pub(crate) struct HostState {
     bundle: Bundle,
     liveness: Liveness,
     connections: Mutex<Vec<Connection>>,
+    pages: watch::Sender<usize>,
     leader: watch::Sender<Option<Leader>>,
     session: Mutex<Option<Arc<SessionState>>>,
     device_rest: Mutex<DeviceRest>,
@@ -550,6 +551,7 @@ impl ExecutorHost {
             bundle,
             liveness,
             connections: Mutex::new(Vec::new()),
+            pages: watch::Sender::new(0),
             leader,
             session: Mutex::new(None),
             device_rest: Mutex::new(DeviceRest::default()),
@@ -608,6 +610,16 @@ impl ExecutorHost {
             .device_rest
             .lock()
             .is_ok_and(|rest| rest.left().is_some())
+    }
+
+    pub async fn page_connected(&self) {
+        let mut pages = self.state.pages.subscribe();
+        let _ = pages.wait_for(|connected| *connected > 0).await;
+    }
+
+    pub async fn every_page_gone(&self) {
+        let mut pages = self.state.pages.subscribe();
+        let _ = pages.wait_for(|connected| *connected == 0).await;
     }
 
     pub fn start_device_now(&self) {
@@ -925,8 +937,10 @@ async fn handle_socket(
 async fn serve_socket(socket: WebSocket, state: Arc<HostState>, engine: Engine) {
     let (outgoing, queued) = mpsc::unbounded_channel();
     state.attach(outgoing.clone(), engine);
+    state.pages.send_modify(|connected| *connected += 1);
     read_socket(socket, &state, queued, &outgoing).await;
     state.detach(&outgoing);
+    state.pages.send_modify(|connected| *connected -= 1);
 }
 
 async fn read_socket(
