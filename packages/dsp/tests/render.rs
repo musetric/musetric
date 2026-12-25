@@ -675,7 +675,7 @@ mod tests {
             tracks.stem_page = STEM_PAGE;
             tracks.take_page = take_page;
             let mut renderer = Renderer::new(RATE);
-            renderer.set_volumes(&[0.8, 0.5, 1.25]);
+            renderer.set_volumes([0.8, 0.5, 1.25]);
             renderer.set_recording_volume(0.7);
             for stem in 0..STEM_COUNT {
                 load_stem(&mut renderer, &mut tracks, stem);
@@ -779,7 +779,7 @@ mod tests {
         let mut tracks = Tracks::new(SONG_FRAMES, Vec::new());
         tracks.stem_page = STEM_PAGE;
         let mut renderer = Renderer::new(RATE);
-        renderer.set_volumes(&[0.8, 0.5, 1.25]);
+        renderer.set_volumes([0.8, 0.5, 1.25]);
         for stem in 0..STEM_COUNT {
             load_stem(&mut renderer, &mut tracks, stem);
         }

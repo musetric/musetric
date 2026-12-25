@@ -2,12 +2,13 @@ use std::mem;
 
 use super::{
     CHANNELS, QUANTUM,
+    gains::Gain,
     pace::Pace,
     time_pitch::{Block, Start, TimePitch, frame_to_f64, frames_to_f64, js_round, whole_to_i64},
 };
 use crate::{
     join::{CrossedEdges, FADE},
-    mix::{amplify, decibels_to_gain},
+    mix::decibels_to_gain,
     page_mix::{FADE_FRAMES, LoopRange, PageMixer},
     stretch::{Queued, StretchStream},
 };
@@ -90,7 +91,7 @@ pub struct TakeMix {
     pub song_frame: f64,
     pub target: Target,
     pub pace: Pace,
-    pub volume: f32,
+    pub volume: Gain,
     pub looped: Option<LoopRange>,
 }
 
@@ -432,7 +433,7 @@ impl LaidPieces {
         let from = last
             .filter(|read| read.source == source)
             .map_or(gain, |read| read.gain);
-        glide(samples, from, gain);
+        Gain { from, to: gain }.apply(samples);
         self.cross_over(mixer, (segment, first), samples);
         Read { source, gain }
     }
@@ -559,23 +560,6 @@ fn is_stretched(target: Target, piece: &Piece) -> bool {
 )]
 const fn to_index(offset: f64) -> usize {
     offset as usize
-}
-
-fn glide(samples: &mut [f32], from: f32, to: f32) {
-    amplify(samples, to);
-    if from.to_bits() == to.to_bits() {
-        return;
-    }
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a quantum is far below the f32 mantissa"
-    )]
-    let step = 1.0 / samples.len() as f32;
-    let mut left = 1.0;
-    for sample in samples {
-        *sample *= (from / to - 1.0).mul_add(left, 1.0);
-        left -= step;
-    }
 }
 
 type Put = fn(&mut [f32], &[f32], f32);
@@ -936,8 +920,14 @@ impl Takes {
         scratch.resize(frames, 0.0);
         let taken = &mut scratch[..frames];
         self.render(mixer, taken, mix);
+        let volume = if mix.volume.moves() {
+            mix.volume.apply(taken);
+            1.0
+        } else {
+            mix.volume.to
+        };
         for channel in output.chunks_exact_mut(frames) {
-            put(channel, taken, mix.volume);
+            put(channel, taken, volume);
         }
         self.scratch = scratch;
     }
