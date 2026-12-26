@@ -36,13 +36,13 @@ export const useSungTake = (
   const laterSeconds = useEngineStore((state) =>
     getSungTakeLaterSeconds(state, sampleRate),
   );
-  const toFrames = useEngineStore(getSungTakeMove);
+  const movedFrames = useEngineStore(getSungTakeMove);
   const [asked, setAsked] = useState<AskedMove>();
 
   if (
     takeId === undefined ||
     laterSeconds === undefined ||
-    toFrames === undefined
+    movedFrames === undefined
   ) {
     return undefined;
   }
@@ -52,15 +52,13 @@ export const useSungTake = (
     moving: asked === 'moving',
     move: () => {
       setAsked('moving');
-      void moveTake({ projectId, takeId, laterSeconds, toFrames }).then(
-        (moved) => {
-          if (moved) {
-            onMoved();
-          } else {
-            setAsked('stuck');
-          }
-        },
-      );
+      void moveTake({ projectId, takeId, movedFrames }).then((moved) => {
+        if (moved) {
+          onMoved();
+        } else {
+          setAsked('stuck');
+        }
+      });
     },
   };
 };

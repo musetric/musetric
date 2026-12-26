@@ -1,22 +1,23 @@
 import { engine } from '../../../engine/engine.js';
-import { type MovedTake, useProjectStore } from '../store.js';
+import { useProjectStore } from '../store.js';
 
-export type TakeMove = Omit<MovedTake, 'movedFrames'> & {
-  toFrames: number;
+export type TakeMove = {
+  projectId: number;
+  takeId: string;
+  movedFrames: number;
 };
 
 export const moveTake = async (move: TakeMove): Promise<boolean> => {
-  const { projectId, takeId, laterSeconds, toFrames } = move;
+  const { projectId, takeId, movedFrames } = move;
   const outcome = await engine.project.changeTake(projectId, takeId, {
-    movedFrames: toFrames,
+    movedFrames,
   });
   if (outcome.status !== 'changed') {
     return false;
   }
-  const { visitedProjectId, setMovedTake } = useProjectStore.getState();
+  const { visitedProjectId, setDoneWork } = useProjectStore.getState();
   if (visitedProjectId === projectId) {
-    const { movedFrames = 0 } = outcome.before;
-    setMovedTake({ projectId, takeId, laterSeconds, movedFrames });
+    setDoneWork('takeInTime');
   }
   return true;
 };

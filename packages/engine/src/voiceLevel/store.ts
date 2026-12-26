@@ -30,7 +30,7 @@ export type VoiceLevelStore = {
   isKept: (input: string) => boolean;
   tryOut: (input: string, voice: KeptVoice) => void;
   endTrial: () => void;
-  keep: (input: string, voice: KeptVoice | undefined) => void;
+  keep: (input: string, voice: KeptVoice) => void;
   isEmpty: () => boolean;
 };
 
