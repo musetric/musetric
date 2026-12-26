@@ -9,6 +9,7 @@ import { createProjectAudio } from '../audio.worker.js';
 import { type TakeChange } from '../takeChange.cross.js';
 import { createStoredTakes, type TakeLinks } from '../takeChange.worker.js';
 import { createTakeDelivery } from '../takeDelivery.worker.js';
+import { createVoiceWaveReads } from '../voiceWave.worker.js';
 
 const rate = 48000;
 
@@ -114,6 +115,7 @@ const openTake = async (links?: TakeLinks) => {
       place: () => undefined,
       clear: () => undefined,
     },
+    voiceWave: createVoiceWaveReads(() => undefined),
     keepAwake: false,
     songReads: { onFailing: () => undefined, onGone: () => undefined },
   });

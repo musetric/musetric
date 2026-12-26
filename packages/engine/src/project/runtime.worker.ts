@@ -30,6 +30,7 @@ import { type TakeChangeOutcome } from './takeChange.cross.js';
 import { createStoredTakes } from './takeChange.worker.js';
 import { createTakeHearing } from './takeHearing.worker.js';
 import { type RecordingPlace } from './takeSources.worker.js';
+import { createVoiceWaveReads } from './voiceWave.worker.js';
 
 const measure = import.meta.env.frontendMeasure === 'true';
 
@@ -64,9 +65,12 @@ export const createProjectWorkerRuntime = (
     },
   });
 
+  const voiceWave = createVoiceWaveReads(port.methods.voiceWaveRead);
+
   const audio = createProjectAudio({
     spectrogramPort,
     livePreview,
+    voiceWave,
     keepAwake,
     songReads: {
       onFailing: port.methods.pagesFailing,
@@ -381,6 +385,7 @@ export const createProjectWorkerRuntime = (
         .change({ projectId, recordingId, takeId }, change)
         .then(answer);
     },
+    followVoiceWave: voiceWave.follow,
     layTake: audio.layTake,
     putTakeBack: () => {
       audio.layTake(undefined);

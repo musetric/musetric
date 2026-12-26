@@ -7,14 +7,14 @@ it('reports a failed request with its source and request identity', async () => 
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   const failed = vi.fn();
   const put = vi.fn();
+  const source = { read: async () => Promise.reject(new Error('read failed')) };
   readSpectrogramTakePages({
     key: 'voice',
     indices: [5],
     requestId: 7,
-    source: { read: async () => Promise.reject(new Error('read failed')) },
+    findSource: () => source,
     signal: new AbortController().signal,
     isCurrentProject: () => true,
-    isCurrentSource: () => true,
     put,
     failed,
   });
@@ -38,14 +38,14 @@ it('does not report failure or deliver stale data after the project is cancelled
     frameCount: number;
     samples: Float32Array<ArrayBuffer>;
   }>();
+  const source = { read: async () => pending.promise };
   readSpectrogramTakePages({
     key: 'voice',
     indices: [5],
     requestId: 7,
-    source: { read: async () => pending.promise },
+    findSource: () => source,
     signal: controller.signal,
     isCurrentProject: () => true,
-    isCurrentSource: () => true,
     put,
     failed,
   });
@@ -70,7 +70,7 @@ it('notifies a retry when the source changed before a response arrived', async (
     key: 'voice',
     indices: [5],
     requestId: 7,
-    source: {
+    findSource: () => ({
       read: async () =>
         Promise.resolve({
           index: 5,
@@ -78,10 +78,9 @@ it('notifies a retry when the source changed before a response arrived', async (
           frameCount: 2,
           samples: new Float32Array(2),
         }),
-    },
+    }),
     signal: new AbortController().signal,
     isCurrentProject: () => true,
-    isCurrentSource: () => false,
     put,
     failed,
   });

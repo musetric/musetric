@@ -193,20 +193,25 @@ export const sungSources = (take: HeldTake, sampleRate: number): TakeSource[] =>
     Promise.resolve(take.read(runIndex, from, to)),
   );
 
+export type FinishedSources = {
+  stored: TakeSource[];
+  held: TakeSource[];
+};
+
 export const finishedSources = (
   place: StoredPlace,
   held: HeldTake | undefined,
   changeOf: (takeId: string) => TakeChange,
-): TakeSource[] => {
+): FinishedSources => {
   const pieces = place.pieces.map((piece) =>
     changePiece(piece, changeOf(piece.takeId)),
   );
   const changed = { ...place, pieces };
   const take = held && changeTake(held, changeOf(held.takeId));
-  return [
-    ...storedSources(changed),
-    ...(take ? heldSources(take, changed) : []),
-  ];
+  return {
+    stored: storedSources(changed),
+    held: take ? heldSources(take, changed) : [],
+  };
 };
 
 type LivePlace = Pick<RecordingPlace, 'sampleRate'> & {

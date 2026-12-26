@@ -115,6 +115,13 @@ its worker or worklet.
   It is tracked only when asked for, and after a new take only where the
   recording has changed. It gives nothing while a take is recorded, with the
   picture closed, and when the recording changes meanwhile: ask again then.
+- **The wave of the voice**: `engine.project.voiceWave` gives by `read` the
+  loudest sample of the voice one hears in every 512 frames of the song, with
+  the gain it is heard at: the recording with the chosen try in it, and while a
+  try is sung that try alone. `subscribe` tells when it changes, up to a hundred
+  times a second while one sings; the array is filled anew and not replaced. The
+  recording is read once somebody has subscribed, so `read` gives nothing until
+  then. It needs no canvas.
 - **The places to sing again**: `engine.places.follow` takes the lead's pitch,
   in the same form, and the lines of the lyrics, and keeps `places` of
   `EngineState` true to the recording that plays until it is left: at most
