@@ -21,7 +21,6 @@ const line = (start: number, texts: string[]): api.subtitle.Segment => ({
 
 const song = {
   subtitle: [line(10, ['one', 'two', 'three']), line(14, ['four', 'five'])],
-  metronomeBeats: Array.from({ length: 40 }, (_, beat) => beat),
   tempoRatio: 1,
   sampleRate,
 };
@@ -35,7 +34,7 @@ describe('the plan of a try', () => {
   it('leads to the start of the loop and is sung after the last word', () => {
     const range = rangeOf(9.5, 13.4);
     expect(getLoopTryPlan({ ...song, range })).toEqual({
-      startFrame: 6000,
+      startFrame: 6500,
       sungFrame: 12800,
     });
   });
@@ -47,7 +46,7 @@ describe('the plan of a try', () => {
     ['before its start', 10.2],
   ])('ends the count at a loop whose first word begins %s', (_name, from) => {
     const range = rangeOf(from, 13.4);
-    expect(getLoopRunUp({ ...song, range })?.endsAt).toBe(from);
+    expect(getLoopRunUp({ ...song, range })?.to).toBe(from);
   });
 
   it('is sung at the end of a loop with no words', () => {

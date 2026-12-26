@@ -134,7 +134,8 @@ its worker or worklet.
   these, never the platform, and reads no object of the browser.
 - **The voice in the headphones**: `engine.monitoring` plays the user's own voice at
   its volume in the mix, `setPercent`, with the kind and percent of its reverb,
-  `setReverb`, which `musetric.monitoring.reverb` keeps. 0 % closes
+  `setReverb`, which `musetric.monitoring.reverb` keeps. `toggleReverb` mutes the
+  reverb and brings back its last percent over 0 %, 40 % at first. 0 % of the voice closes
   the microphone and anything over it opens it; the volume is 0 % at each start, and
   `open` brings back the last one over 0 %, which
   `musetric.monitoring.voicePercent` keeps, 100 % at first
@@ -190,7 +191,10 @@ its worker or worklet.
   `keep` keeps the result only for the microphone it measured. `holdUnlimited`
   keeps the gain at 10 dB at the most while a piece is sung to be measured, so
   the limiter of a take bends neither a loud voice nor an overload; its answer
-  lets go ([#2310](https://github.com/musetric/musetric/issues/2310)). The take is written 12 dB under it, with a gain of
+  lets go ([#2310](https://github.com/musetric/musetric/issues/2310)). `forget`
+  drops what is kept for the microphone in use, as the `forget` of `calibration`
+  drops the timing kept for the devices in use, so that a first calibration can
+  be walked again. The take is written 12 dB under it, with a gain of
   +12 dB kept with each of its pieces, so that a peak louder than usual singing
   stays whole; the preview of a take is written as the take is, the input level
   of the audio settings shows the voice at the level, and the voice in the

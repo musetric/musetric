@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import {
   fullWidth,
   gapWidth,
+  getGrip,
   getNotchedMask,
   overLeft,
   overWidth,
@@ -23,7 +24,6 @@ import {
 } from './volumeStop.js';
 
 const overPercent = volumeMostPercent - volumeFullPercent;
-const thumbReach = 14;
 
 const placeOf = (percent: number): number => {
   if (percent === volumeFullPercent) {
@@ -75,9 +75,7 @@ export const VolumeBar: FC<VolumeBarProps> = (props) => {
       const { left, width } = element.getBoundingClientRect();
       const scale = width / volumeBarWidth;
       const pressed = (event.clientX - left) / scale;
-      const thumb = placeOf(percent);
-      const grip =
-        Math.abs(thumb - pressed) <= thumbReach ? thumb - pressed : 0;
+      const grip = getGrip(placeOf(percent), pressed);
       const drag = stop.begin(percent, pressed > overLeft);
       let last = percent;
       const follow = (clientX: number) => {

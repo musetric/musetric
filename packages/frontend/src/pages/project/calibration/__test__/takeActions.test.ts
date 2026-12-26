@@ -48,7 +48,6 @@ const open = (state: object) => {
         microphoneAccess: { status: 'allowed' },
         audioOutputChoice: { deviceId: 'chosen' },
         voiceLevel: { missing: false, songReachesMicrophone: false },
-        metronomeBeats: [],
         tempoRatio: 1,
         ...state,
       }),

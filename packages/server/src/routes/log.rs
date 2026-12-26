@@ -2,10 +2,7 @@ use axum::{
     Json, Router,
     body::Body,
     extract::{DefaultBodyLimit, State},
-    http::{
-        HeaderValue, StatusCode,
-        header::{CONTENT_DISPOSITION, CONTENT_TYPE},
-    },
+    http::StatusCode,
     response::Response,
     routing::get,
 };
@@ -23,7 +20,6 @@ use crate::{
 
 const BODY_LIMIT: usize = 512 * 1024;
 const CONTENT: &str = "text/plain; charset=utf-8";
-const DISPOSITION: &str = "attachment; filename*=UTF-8''musetric-log.txt";
 const NANOS_PER_MILLI: i128 = 1_000_000;
 
 pub(crate) fn create_router() -> Router<RouteState> {
@@ -92,11 +88,9 @@ async fn handle_write(
 
 async fn handle_read(State(state): State<RouteState>) -> Response<Body> {
     let read = spawn_blocking(move || state.log.read()).await;
-    finish(read.map_err(Failure::failed).and_then(|content| {
-        let mut response = send_generated(CONTENT, content.map_err(Failure::failed)?);
-        let headers = response.headers_mut();
-        headers.insert(CONTENT_TYPE, HeaderValue::from_static(CONTENT));
-        headers.insert(CONTENT_DISPOSITION, HeaderValue::from_static(DISPOSITION));
-        Ok(response)
-    }))
+    finish(
+        read.map_err(Failure::failed)
+            .and_then(|content| content.map_err(Failure::failed))
+            .map(|content| send_generated(CONTENT, content)),
+    )
 }
