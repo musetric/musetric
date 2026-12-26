@@ -19,6 +19,7 @@ vi.mock('../../../../engine/engine.js', () => ({
 const asLoud = { level: -20 };
 const quiet = { level: -32 };
 const silent = { level: -90 };
+const underNoise = { level: -37, roomDb: -45 };
 
 const open = async (state?: object) => {
   const stage = createStage(holder, state);
@@ -203,11 +204,16 @@ describe('the volume of the microphone by a sung piece', () => {
     expect(player.stop).toHaveBeenCalled();
     endTry({ ...silent, seconds: 7 });
     expect(read()).toMatchObject({ step: 'open', missed: 'silent' });
+    await calibration.sing();
+    singLive({ ...underNoise, seconds: 7 });
+    endTry({ ...underNoise, seconds: 7 });
+    expect(read()).toMatchObject({ step: 'open', missed: 'noisy' });
   });
 
   it.each([
     ['short', { ...quiet, silentAfter: 3 }],
     ['silent', silent],
+    ['noisy', underNoise],
     ['broken', { level: -14, topDb: 10 }],
   ])('sets nothing by a voice that is %s', async (missed, sung) => {
     const { calibration, store, read, readGain, player, endTry } = await open();

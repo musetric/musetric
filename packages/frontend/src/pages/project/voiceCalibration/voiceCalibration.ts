@@ -21,7 +21,7 @@ import {
   type VoiceName,
 } from './playPiece.js';
 import { type RecordedSong, recordPiece } from './recordPiece.js';
-import { isRouteLeft, type Singing, tellMissed } from './singing.js';
+import { isRouteLeft, isUnheard, type Singing, tellMissed } from './singing.js';
 import { getSongWords } from './songWords.js';
 import {
   initialState,
@@ -159,8 +159,8 @@ export const createVoiceCalibration = (
       return;
     }
     const found = singing.find(loopTryLoudness, voiceLevel.gainDb, finding);
-    if (found === 'nobody') {
-      singing.ending = 'silent';
+    if (typeof found === 'string') {
+      singing.ending = found;
       void stopSinging();
     } else {
       store.setState({ finding: found });
@@ -178,7 +178,7 @@ export const createVoiceCalibration = (
       engine.player.deleteTry(sungTry.id);
       goBack(missed);
     };
-    if (isRouteLeft(singing, voiceLevel) || singing.ending === 'silent') {
+    if (isRouteLeft(singing, voiceLevel) || isUnheard(singing)) {
       miss();
       return;
     }

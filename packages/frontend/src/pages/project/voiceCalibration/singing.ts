@@ -1,5 +1,9 @@
 import { type VoiceLevelState } from '@musetric/engine';
-import { type MissedVoice, type VoiceFinder } from './findVoice.js';
+import {
+  type MissedVoice,
+  type UnheardVoice,
+  type VoiceFinder,
+} from './findVoice.js';
 import { type VoiceListening } from './playPiece.js';
 
 export type SingingRoute = Pick<
@@ -12,20 +16,23 @@ export type Singing = {
   listening: VoiceListening;
   find?: VoiceFinder;
   letGo: () => void;
-  ending?: 'stopped' | 'silent';
+  ending?: 'stopped' | UnheardVoice;
 };
 
 export const isRouteLeft = (singing: Singing, now: SingingRoute): boolean =>
   singing.route.inputKey !== now.inputKey ||
   singing.route.songReachesMicrophone !== now.songReachesMicrophone;
 
+export const isUnheard = (singing: Singing): boolean =>
+  singing.ending === 'silent' || singing.ending === 'noisy';
+
 export const tellMissed = (
   singing: Singing,
   missed: MissedVoice | undefined,
 ): MissedVoice | undefined => {
   const { ending } = singing;
-  if (ending === 'silent') {
-    return ending;
+  if (ending === 'stopped') {
+    return missed === 'broken' ? missed : undefined;
   }
-  return ending === 'stopped' && missed !== 'broken' ? undefined : missed;
+  return ending ?? missed;
 };

@@ -29,9 +29,9 @@ const subtitle = Array.from({ length: lineCount }, (_, line) => {
   return { start, end: start + sungSeconds, text: 'la la la la', words };
 });
 
-const lufsOf = (level: number, seconds: number) =>
+const lufsOf = (level: number, seconds: number, roomDb = -90) =>
   Array.from({ length: Math.round(seconds / heardBlockSeconds) }, (_, block) =>
-    (block * heardBlockSeconds) % lineSeconds < sungSeconds ? level : -90,
+    (block * heardBlockSeconds) % lineSeconds < sungSeconds ? level : roomDb,
   );
 
 const lead = { blockSeconds: 0.1, lufs: lufsOf(-20, lineCount * lineSeconds) };
@@ -91,6 +91,7 @@ export type SungVoice = {
   level: number;
   seconds?: number;
   silentAfter?: number;
+  roomDb?: number;
   topDb?: number;
 };
 
@@ -174,7 +175,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
   };
   const createRun = (sung: SungVoice): HeardRun => {
     const { level, seconds = Infinity, topDb = -20 } = sung;
-    const { silentAfter = Infinity } = sung;
+    const { silentAfter = Infinity, roomDb } = sung;
     const { fromSeconds, toSeconds } = readPiece();
     const from = Math.round(fromSeconds / heardBlockSeconds);
     const to = Math.min(toSeconds, fromSeconds + seconds);
@@ -182,7 +183,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
       songSeconds: fromSeconds,
       tempo: 1,
       topDb: lufsOf(topDb, to).slice(from),
-      lufs: lufsOf(level, to)
+      lufs: lufsOf(level, to, roomDb)
         .slice(from)
         .map((lufs, block) =>
           block * heardBlockSeconds < silentAfter ? lufs : -90,

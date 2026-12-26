@@ -568,6 +568,7 @@
   "pages.project.voiceCalibration.words.cleaning": "Taking the song out",
   "pages.project.voiceCalibration.words.failed": "It was not set, try again",
   "pages.project.voiceCalibration.words.listening": "Listening",
+  "pages.project.voiceCalibration.words.noisy": "Too noisy here to hear you",
   "pages.project.voiceCalibration.words.ready": "Get ready",
   "pages.project.voiceCalibration.words.refused": "Put on headphones first",
   "pages.project.voiceCalibration.words.room": "Set, but the room is loud",
