@@ -11,6 +11,7 @@ const seenEnoughMs = 10_000;
 const lookEveryMs = 250;
 
 export const OctaveOffer: FC<OctaveHintTextProps> = (props) => {
+  const { octave } = props;
   const { t } = useTranslation();
   const playing = useEngineStore(isPlaying);
   const alertRef = useRef<HTMLDivElement>(null);
@@ -48,7 +49,9 @@ export const OctaveOffer: FC<OctaveHintTextProps> = (props) => {
               void engine.voiceOctave.shiftNotes();
             }}
           >
-            {t('pages.project.octaveHint.shift')}
+            {octave === 0
+              ? t('pages.project.octaveHint.shiftBack')
+              : t('pages.project.octaveHint.shift')}
           </Button>
           <IconButton
             size='small'
