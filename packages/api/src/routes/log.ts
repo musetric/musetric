@@ -26,16 +26,3 @@ export namespace write {
   export type Request = z.infer<typeof base.requestSchema>;
   export type Response = z.infer<typeof base.responseSchema>;
 }
-
-export namespace read {
-  export const base = createApiRoute({
-    method: 'get',
-    path: '/api/log',
-    paramsSchema: z.void(),
-    requestSchema: z.void(),
-    responseSchema: z.string(),
-  });
-  export type Params = z.infer<typeof base.paramsSchema>;
-  export type Request = z.infer<typeof base.requestSchema>;
-  export type Response = z.infer<typeof base.responseSchema>;
-}
