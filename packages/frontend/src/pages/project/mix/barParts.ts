@@ -4,6 +4,11 @@ export const overWidth = 95;
 export const overLeft = fullWidth + gapWidth;
 export const volumeBarWidth = overLeft + overWidth;
 
+const thumbReach = 14;
+
+export const getGrip = (thumb: number, pressed: number) =>
+  Math.abs(thumb - pressed) <= thumbReach ? thumb - pressed : 0;
+
 export const toShare = (width: number) => `${(width / volumeBarWidth) * 100}%`;
 
 const solid = 'linear-gradient(black, black)';

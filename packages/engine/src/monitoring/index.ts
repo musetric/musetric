@@ -43,6 +43,8 @@ export type EngineMonitoring = {
   open: () => Promise<void>;
   close: () => void;
   setReverb: (reverb: MonitorReverb) => void;
+  rememberReverb: () => void;
+  toggleReverb: () => void;
 };
 
 export type CreateEngineMonitoringOptions = {
@@ -280,6 +282,21 @@ export const createEngineMonitoring = (
     void setPercent(0);
   };
 
+  const setReverb = (reverb: MonitorReverb) => {
+    store.update((state) => {
+      state.monitorReverb = reverb;
+    });
+    keepMonitorReverb(reverb);
+    bridge?.setMonitorReverb(reverb).catch(report);
+  };
+
+  const rememberReverb = () => {
+    store.update((state) => {
+      const { percent, audiblePercent } = state.monitorReverb;
+      state.monitorReverb.audiblePercent = percent || audiblePercent;
+    });
+  };
+
   bridge?.listenMonitoring(follow);
   bridge?.listenEngineOpened(() => {
     if (isMonitoring(store.get())) {
@@ -306,12 +323,16 @@ export const createEngineMonitoring = (
       await openVoice();
     },
     close,
-    setReverb: (reverb) => {
-      store.update((state) => {
-        state.monitorReverb = reverb;
+    setReverb,
+    rememberReverb,
+    toggleReverb: () => {
+      rememberReverb();
+      const { monitorReverb } = store.get();
+      const { percent, audiblePercent } = monitorReverb;
+      setReverb({
+        ...monitorReverb,
+        percent: percent > 0 ? 0 : audiblePercent,
       });
-      keepMonitorReverb(reverb);
-      bridge?.setMonitorReverb(reverb).catch(report);
     },
   };
 };
