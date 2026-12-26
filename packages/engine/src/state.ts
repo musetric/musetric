@@ -117,8 +117,8 @@ export type VoiceLevelState = {
   inputKey: string;
   gainDb: number;
   asideDb: number;
+  singerGainDb?: number;
   set: boolean;
-  sung: boolean;
   songReachesMicrophone: boolean;
   refused: boolean;
   missing: boolean;

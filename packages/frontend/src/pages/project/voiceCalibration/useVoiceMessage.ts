@@ -102,7 +102,10 @@ export const useVoiceMessage = (told: ToldPiece): CalibrationMessage => {
   const { t } = useTranslation();
   const { scene, piece, lineCount, microphone, fromSettings } = told;
   const { offsetDb = 0, addedDb = 0, raisedDb = 0 } = told.heard ?? {};
-  const { set, sung, asideDb } = useEngineStore((state) => state.voiceLevel);
+  const { set, singerGainDb, asideDb } = useEngineStore(
+    (state) => state.voiceLevel,
+  );
+  const sung = singerGainDb !== undefined;
   const seconds = readSeconds(piece);
   const aside = Math.round(asideDb) || 0;
 

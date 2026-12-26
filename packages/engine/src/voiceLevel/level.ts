@@ -17,12 +17,16 @@ export const writtenGainOf = (gainDb: number) =>
 const wantedGainDb = (voiceDb: number, leadDb: number | undefined) =>
   (leadDb ?? voiceWithoutLeadDb) - voiceDb;
 
-const clampGainDb = (gainDb: number) =>
+export const clampGainDb = (gainDb: number) =>
   Math.min(mostGainDb, Math.max(leastGainDb, gainDb));
 
 export type KeptVoice = { voiceDb?: number; asideDb?: number };
 
-export type StandingVoice = { gainDb: number; asideDb: number };
+export type StandingVoice = {
+  gainDb: number;
+  asideDb: number;
+  besideGainDb: number;
+};
 
 export const standVoice = (
   kept: KeptVoice,
@@ -33,7 +37,7 @@ export const standVoice = (
   const besideGainDb =
     voiceDb === undefined ? unsetGainDb : wantedGainDb(voiceDb, leadDb);
   const gainDb = clampGainDb(besideGainDb + asideDb);
-  return { gainDb, asideDb: gainDb - besideGainDb };
+  return { gainDb, asideDb: gainDb - besideGainDb, besideGainDb };
 };
 
 export const canGiveGain = (gainDb: number) =>

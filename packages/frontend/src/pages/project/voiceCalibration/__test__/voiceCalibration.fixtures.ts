@@ -107,14 +107,16 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
     voiceLevel: {
       tryHeard: vi.fn((heardDb: number) => {
         store.setState((now) => ({
-          voiceLevel: { ...now.voiceLevel, asideDb: heardDb },
+          voiceLevel: {
+            ...now.voiceLevel,
+            singerGainDb: now.voiceLevel.gainDb - heardDb,
+          },
         }));
         return trial;
       }),
-      setAside: vi.fn((asideDb: number) => {
+      setGain: vi.fn((gainDb: number) => {
         const { voiceLevel } = store.getState();
-        const gainDb = voiceLevel.gainDb - voiceLevel.asideDb + asideDb;
-        store.setState({ voiceLevel: { ...voiceLevel, gainDb, asideDb } });
+        store.setState({ voiceLevel: { ...voiceLevel, gainDb } });
       }),
       keepHeard: vi.fn<Engine['voiceLevel']['keepHeard']>((voice) => {
         const { gainDb } = store.getState().voiceLevel;

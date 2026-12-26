@@ -12,16 +12,16 @@ const getMark = (voiceLevel: VoiceLevelState): CalibrationRowMark => {
   if (!voiceLevel.set) {
     return 'missing';
   }
-  return voiceLevel.sung ? 'calibrated' : 'manual';
+  return voiceLevel.singerGainDb === undefined ? 'manual' : 'calibrated';
 };
 
 const useStatus = (mark: CalibrationRowMark): string => {
   const { t } = useTranslation();
-  const { text, meaning } = useVoiceNumber();
+  const { text, standing } = useVoiceNumber();
   const texts: Record<CalibrationRowMark, string> = {
     calibrated: t('pages.project.audioSettings.voiceLevel.calibrated', {
       number: text,
-      meaning,
+      standing,
     }),
     manual: t('pages.project.audioSettings.voiceLevel.manual', {
       number: text,

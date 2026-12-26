@@ -12,7 +12,7 @@ import { type SongLine } from './pieceLines.js';
 import { PieceListening } from './PieceListening.js';
 import { PiecePicture, type PiecePictureProps } from './PiecePicture.js';
 import { PieceVerse } from './PieceVerse.js';
-import { useVoiceByHand } from './useVoiceNumber.js';
+import { useVoiceNumber, useVoiceSlider } from './useVoiceNumber.js';
 import {
   type VoiceCalibration,
   type VoiceCalibrationState,
@@ -42,7 +42,8 @@ export const VoiceMiddle: FC<VoiceMiddleProps> = (props) => {
   const { calibration, state, scene, piece, lines, sungLines } = props;
   const { lead, songGainDb } = props;
   const { t } = useTranslation();
-  const byHand = useVoiceByHand();
+  const number = useVoiceNumber();
+  const slider = useVoiceSlider();
   const sing = () => {
     void calibration.sing();
   };
@@ -90,7 +91,7 @@ export const VoiceMiddle: FC<VoiceMiddleProps> = (props) => {
     limit: done,
     hand: (
       <>
-        <CalibrationSlider {...byHand.slider} />
+        <CalibrationSlider {...slider} />
         <Button startIcon={<HeadphonesRoundedIcon />} onClick={sing}>
           {t('pages.project.voiceCalibration.hand.check')}
         </Button>
@@ -98,7 +99,7 @@ export const VoiceMiddle: FC<VoiceMiddleProps> = (props) => {
     ),
     heard: (
       <>
-        <CalibrationSlider {...byHand.slider} />
+        <CalibrationSlider {...slider} />
         {listening}
       </>
     ),
@@ -108,7 +109,7 @@ export const VoiceMiddle: FC<VoiceMiddleProps> = (props) => {
     <VoicePlaces
       picture={
         scene === 'hand' ? (
-          <VoiceStanding standing={byHand.standing} number={byHand.number} />
+          <VoiceStanding standing={number.standing} number={number.text} />
         ) : (
           <PiecePicture
             scene={scene}

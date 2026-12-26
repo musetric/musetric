@@ -21,7 +21,6 @@ it('previews the voice with the gain its take is written with, 12 dB under its l
       gainDb: 32,
       asideDb: 0,
       set: true,
-      sung: true,
       songReachesMicrophone: false,
       refused: false,
       missing: false,
