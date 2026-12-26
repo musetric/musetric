@@ -58,7 +58,7 @@ export const notes = createNotes();
 
 export type Singing = {
   centsAt?: (phrase: number, seconds: number) => number;
-  lateAt?: (phrase: number) => number;
+  lateAt?: (phrase: number, seconds: number) => number;
   isSung?: (phrase: number) => boolean;
 };
 
@@ -66,7 +66,7 @@ export const sing = (singing: Singing = {}): Float32Array => {
   const { centsAt = () => 0, lateAt = () => 0, isSung = () => true } = singing;
   const line = new Float32Array(songSeconds / stepSeconds);
   for (const note of notes.filter((item) => isSung(item.phrase))) {
-    const late = Math.round(lateAt(note.phrase) / stepSeconds);
+    const late = Math.round(lateAt(note.phrase, note.start) / stepSeconds);
     const from = Math.round(note.start / stepSeconds);
     const to = Math.round(note.end / stepSeconds);
     for (let step = from; step < to; step += 1) {

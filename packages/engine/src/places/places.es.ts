@@ -6,6 +6,7 @@ import {
 import { type Miss } from './distance.es.js';
 import { findNoteMiss } from './noteMiss.es.js';
 import { splitNotes } from './notes.es.js';
+import { findOtherMoment } from './otherMoment.es.js';
 import {
   listSungPhrases,
   type RecordingPiece,
@@ -17,7 +18,7 @@ import {
   type PitchPair,
   type StepSpan,
 } from './pitch.es.js';
-import { listRuns, type MissKind, type MissRun } from './runs.es.js';
+import { listRuns, type MissKind, type MissRun, weighMiss } from './runs.es.js';
 
 const mostPlaces = 3;
 const leastPlaceSeconds = 0.3;
@@ -52,6 +53,27 @@ const toPlace = (
 const sortWorstFirst = (places: readonly FoundPlace[]): FoundPlace[] =>
   places.toSorted((left, right) => right.weight - left.weight);
 
+const tellLate = (
+  run: MissRun,
+  phrase: SungPhrase,
+  pair: PitchPair,
+): MissRun => {
+  const late =
+    run.kind === 'pitch'
+      ? findOtherMoment(run, phrase.steadySteps, pair)
+      : undefined;
+  if (!late) {
+    return run;
+  }
+  const { kind, distance } = weighMiss(late);
+  return {
+    ...run,
+    ...late,
+    kind,
+    distance: Math.min(run.distance, distance),
+  };
+};
+
 const findPhrasePlaces = (
   phrase: SungPhrase,
   notes: readonly StepSpan[],
@@ -66,6 +88,7 @@ const findPhrasePlaces = (
     .map((note) => findNoteMiss(note, phrase, pair))
     .filter((miss) => miss !== undefined);
   return listRuns(misses, stepSeconds)
+    .map((run) => tellLate(run, phrase, pair))
     .filter((run) => run.sungSteps * stepSeconds >= leastPlaceSeconds)
     .map((run) => toPlace(run, phrase.index, pair))
     .filter((place) => place.weight >= leastWeight);

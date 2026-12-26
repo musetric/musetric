@@ -20,14 +20,18 @@ export type MissRun = StepSpan &
     distance: number;
   };
 
-const toRun = (miss: NoteMiss): MissRun => ({
-  ...miss,
+export const weighMiss = (miss: Miss): Pick<MissRun, 'kind' | 'distance'> => ({
   kind:
     Math.abs(miss.cents) / unitCents >= Math.abs(miss.lateSeconds) / unitSeconds
       ? 'pitch'
       : 'time',
-  sungSteps: miss.to - miss.from,
   distance: Math.min(farthestDistance, measureDistance(miss)),
+});
+
+const toRun = (miss: NoteMiss): MissRun => ({
+  ...miss,
+  ...weighMiss(miss),
+  sungSteps: miss.to - miss.from,
 });
 
 const getDirection = (run: MissRun): number =>
