@@ -132,7 +132,7 @@ export const createEnginePlayer = (
     },
     getEnginePlayback: () => enginePlayback,
   });
-  const { settleOpening, dropOpening, ...moves } = opened;
+  const { moveTo, settleOpening, dropOpening, ...moves } = opened;
 
   const stops = createEngineStops({
     store,
@@ -191,7 +191,7 @@ export const createEnginePlayer = (
         seeks,
         endTake: session.endTake,
         moveTo: (frameIndex) => {
-          moves.moveTo(frameIndex, 'player');
+          moveTo(frameIndex, 'player');
         },
         getProject,
         getEnginePlayback: () => enginePlayback,
@@ -376,7 +376,7 @@ export const createEnginePlayer = (
         await enginePlayback.stop();
       },
       moveTo: (frameIndex) => {
-        moves.moveTo(frameIndex, 'player');
+        moveTo(frameIndex, 'player');
       },
       seek: (frameIndex) => {
         moves.seek(frameIndex, 'player');

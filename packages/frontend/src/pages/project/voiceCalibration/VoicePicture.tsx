@@ -44,11 +44,10 @@ export type VoicePictureProps = {
 export const VoicePicture: FC<VoicePictureProps> = (props) => {
   const { calibration, state, piece, lead, songGainDb } = props;
   const { handle, counting, writing, live } = props;
-  const { step, heard, silence, listening } = state;
+  const { step, heard, listening } = state;
   const { t } = useTranslation();
   const playing = useEngineStore(isPlaying);
-  const loopRunUp = useLoopRunUp();
-  const runUp = counting && silence ? silence : loopRunUp;
+  const runUp = useLoopRunUp();
   const sung = useSungVoice(step === 'open' ? heard : undefined, live);
   const { gainDb } = handle;
   const matched = step === 'open' && getBesideDb(handle) === 0;

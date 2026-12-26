@@ -111,6 +111,7 @@ export type LoopTryPhase = 'armed' | 'writing';
 export type LoopTryPlan = {
   startFrame: number;
   sungFrame: number;
+  withoutSong?: boolean;
 };
 
 export type VoiceLevelState = {

@@ -3,7 +3,21 @@ import { type Engine, floorSeconds, singingSeconds } from '@musetric/engine';
 import { useEffect, useRef, useState } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { keepHand, type TurnedHandle, turnHandle } from './voiceHandle.js';
-import { waitSeconds } from './waitSeconds.js';
+
+const wait = async (seconds: number, signal: AbortSignal) => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const timer = setTimeout(resolve, seconds * 1000);
+  const end = () => {
+    resolve();
+  };
+  signal.addEventListener('abort', end);
+  if (signal.aborted) {
+    end();
+  }
+  await promise;
+  clearTimeout(timer);
+  signal.removeEventListener('abort', end);
+};
 
 const singThrough = async (onSing: () => void, signal: AbortSignal) => {
   const started = !engine.store.get().transport.playing;
@@ -11,9 +25,9 @@ const singThrough = async (onSing: () => void, signal: AbortSignal) => {
     if (started) {
       await engine.player.play();
     }
-    await waitSeconds(floorSeconds, signal);
+    await wait(floorSeconds, signal);
     onSing();
-    await waitSeconds(singingSeconds, signal);
+    await wait(singingSeconds, signal);
   } finally {
     if (started) {
       await engine.player.stop();

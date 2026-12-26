@@ -59,6 +59,10 @@ const createTries = (refusal?: Error) => {
         started.push(request);
         return refusal ? Promise.reject(refusal) : Promise.resolve();
       },
+      cleanLoopTry: async (takeId: string) => {
+        held.set(takeId, new Float32Array([0.125, -0.25]));
+        return Promise.resolve();
+      },
       readLoopTry: async (takeId: string) => {
         const samples = held.get(takeId);
         return samples
@@ -89,9 +93,9 @@ const createTries = (refusal?: Error) => {
   };
   return {
     input,
-    start: async (takeId: string) =>
+    start: async (takeId: string, withoutSong = false) =>
       input.startTake(
-        { ...take, takeId, recordingId: undefined, pass: true },
+        { ...take, takeId, recordingId: undefined, pass: true, withoutSong },
         targets,
       ),
     post: (event: NativeEvent) => {
@@ -275,6 +279,15 @@ describe('a try of a loop through the native engine', () => {
       },
     ]);
     expect(tries.listening()).toBe(0);
+  });
+
+  it('reads the voice alone when the song is to be taken out', async () => {
+    const tries = createTries();
+    const finish = await tries.start('first', true);
+    tries.post({ ...tryEnd, takeId: 'first', startFrame: 4_800 });
+    await finish();
+    const samples = new Float32Array([0.125, -0.25]);
+    expect(tries.ended).toMatchObject([{ sung: { samples } }]);
   });
 
   it('ends without a sound when nothing was sung or the engine lost it', async () => {

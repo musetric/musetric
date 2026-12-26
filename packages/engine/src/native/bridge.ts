@@ -223,6 +223,7 @@ export type NativeBridge = MonitoringBridge & {
     projectId: number,
     takeId: string,
   ) => Promise<void>;
+  cleanLoopTry: (takeId: string) => Promise<void>;
   readLoopTry: (takeId: string) => Promise<Float32Array<ArrayBuffer>>;
   takeLoopTrySong: (takeId: string) => Promise<Float32Array<ArrayBuffer>>;
   keepLoopTries: (takeIds: string[]) => Promise<void>;
@@ -331,6 +332,9 @@ export const createNativeBridge = (): NativeBridge => {
     },
     startLoopTry: async (words, projectId, takeId) => {
       await request('start_loop_try', { words, projectId, takeId });
+    },
+    cleanLoopTry: async (takeId) => {
+      await request('clean_loop_try', { takeId });
     },
     readLoopTry: async (takeId) =>
       readSamples(await call('read_loop_try', { takeId })),

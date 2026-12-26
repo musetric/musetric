@@ -34,7 +34,7 @@ export type TakeRequest = {
   projectId: number;
   takeId: string;
   startPlayback: Press | false;
-  pass?: { fromFrame: number; sungFrame: number };
+  pass?: { fromFrame: number; sungFrame: number; withoutSong?: boolean };
 };
 
 type RecordingSession = TakeRequest & {
@@ -264,6 +264,7 @@ export const createEngineRecorder = (
           octave: state.voiceOctave,
           gainDb: takeHeadroomDb,
           pass: session.pass !== undefined,
+          withoutSong: session.pass?.withoutSong,
         },
         { project: getProject(), playback: getEnginePlayback(), microphone },
       );

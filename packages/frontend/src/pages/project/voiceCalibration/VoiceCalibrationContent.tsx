@@ -29,19 +29,19 @@ type VoicePieceProps = {
 
 const VoicePiece: FC<VoicePieceProps> = (props) => {
   const { calibration, state, subtitle, lead, songGainDb, finish } = props;
-  const { piece, heard, missed, silence, room, hand } = state;
+  const { piece, heard, missed, hand } = state;
   const { t } = useTranslation();
   const voiceLevel = useEngineStore((song) => song.voiceLevel);
   const playing = useEngineStore(isPlaying);
   const phase = useVoicePhase(state);
   const open = phase === 'open';
+  const onSpeaker = voiceLevel.songReachesMicrophone;
   const live = useEngineStore((song) =>
-    phase === 'singing' || phase === 'measuring'
+    !onSpeaker && (phase === 'singing' || phase === 'measuring')
       ? song.loopTryLoudness
       : undefined,
   );
-  const writing =
-    live !== undefined || (phase === 'singing' && silence !== undefined);
+  const writing = live !== undefined || (onSpeaker && phase === 'singing');
   const handle = getVoiceHandle(state, voiceLevel);
   const slider = useVoiceSlider({
     handle,
@@ -52,7 +52,7 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
     {
       running: !open,
       missed: missed !== undefined,
-      again: [heard, missed, room].some((told) => told !== undefined),
+      again: heard !== undefined || missed !== undefined,
       turned: hand !== undefined,
       sing: () => {
         void calibration.sing();
@@ -75,6 +75,7 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
                   phase,
                   handle,
                   heardSeconds: (live?.lufs.length ?? 0) * heardBlockSeconds,
+                  onSpeaker,
                 })
           }
           slider={slider}

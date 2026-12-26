@@ -158,6 +158,7 @@ export const createEnginePlayerLoop = (
             pass: {
               fromFrame: range.fromFrame,
               sungFrame: plan.sungFrame,
+              withoutSong: plan.withoutSong,
             },
           });
           if (started) {
