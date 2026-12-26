@@ -1,11 +1,13 @@
 import { alpha, Box, Stack, Typography } from '@mui/material';
 import { createPointerDrag } from '@musetric/interaction';
-import { type FC, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { type FC, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { playHaptic } from '../haptics.js';
 import {
   fullWidth,
+  getGrip,
   getNotchedMask,
   overLeft,
   toShare,
@@ -13,12 +15,12 @@ import {
 } from './barParts.js';
 import { BarThumb } from './BarThumb.js';
 import { MixRow } from './MixRow.js';
+import { MuteButton } from './MuteButton.js';
 import { ReverbKinds } from './ReverbKinds.js';
 import { playVolumeTick } from './trackVolume.js';
 import { volumeTickEvery } from './volumeStop.js';
 
 const mostPercent = 100;
-const dragStep = 5;
 const keySteps: Partial<Record<string, number>> = {
   ArrowRight: 10,
   ArrowUp: 10,
@@ -28,31 +30,35 @@ const keySteps: Partial<Record<string, number>> = {
   End: mostPercent,
 };
 
-const clampPercent = (percent: number) =>
-  Math.min(Math.max(percent, 0), mostPercent);
+const placeOf = (percent: number) => (percent / mostPercent) * fullWidth;
+
+const change = (asked: number) => {
+  const { monitorReverb } = engine.store.get();
+  const percent = Math.min(Math.max(Math.round(asked), 0), mostPercent);
+  if (percent === monitorReverb.percent) return;
+  playVolumeTick(monitorReverb.percent, percent);
+  engine.monitoring.setReverb({ ...monitorReverb, percent });
+};
+
+const startDrag = (element: HTMLElement, clientX: number) => {
+  const { left, width } = element.getBoundingClientRect();
+  const placeAt = (x: number) => ((x - left) / width) * volumeBarWidth;
+  const { percent } = engine.store.get().monitorReverb;
+  const grip = getGrip(placeOf(percent), placeAt(clientX));
+  const follow = (x: number) => {
+    change(((placeAt(x) + grip) / fullWidth) * mostPercent);
+  };
+  engine.monitoring.rememberReverb();
+  follow(clientX);
+  return follow;
+};
 
 export const OwnVoiceReverb: FC = () => {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState(false);
-  const reverb = useEngineStore((state) => state.monitorReverb);
-  const { percent } = reverb;
+  const percent = useEngineStore((state) => state.monitorReverb.percent);
   const idle = useEngineStore((state) => state.monitorPercent === 0);
-
-  const change = (next: number) => {
-    const asked = clampPercent(next);
-    if (asked === percent) return;
-    playVolumeTick(percent, asked);
-    engine.monitoring.setReverb({ ...reverb, percent: asked });
-  };
-
-  const follow = useEffectEvent((element: HTMLElement, clientX: number) => {
-    const { left, width } = element.getBoundingClientRect();
-    const place = ((clientX - left) / width) * volumeBarWidth;
-    change(
-      Math.round(((place / fullWidth) * mostPercent) / dragStep) * dragStep,
-    );
-  });
 
   useEffect(() => {
     const element = ref.current;
@@ -63,10 +69,10 @@ export const OwnVoiceReverb: FC = () => {
       };
       setHeld(true);
       element.focus({ preventScroll: true });
-      follow(element, event.clientX);
+      const follow = startDrag(element, event.clientX);
       return {
         move: (moved) => {
-          follow(element, moved.clientX);
+          follow(moved.clientX);
         },
         end: release,
         cancel: release,
@@ -77,15 +83,11 @@ export const OwnVoiceReverb: FC = () => {
 
   return (
     <MixRow
+      idle={idle}
       heading={
         <Stack
           direction='row'
-          sx={{
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: 2,
-            opacity: idle ? 0.5 : 1,
-          }}
+          sx={{ flexWrap: 'wrap', alignItems: 'center', gap: 2 }}
         >
           <Typography variant='subtitle2' sx={{ color: 'text.primary' }}>
             {t('pages.project.mix.reverb')}
@@ -94,9 +96,18 @@ export const OwnVoiceReverb: FC = () => {
         </Stack>
       }
       value={
-        <Typography variant='caption' sx={{ color: 'text.secondary', mr: 8.5 }}>
-          {`${percent}%`}
-        </Typography>
+        <>
+          <Typography variant='caption' sx={{ color: 'text.secondary' }}>
+            {`${percent}%`}
+          </Typography>
+          <MuteButton
+            muted={percent === 0}
+            onClick={() => {
+              playHaptic('detent');
+              engine.monitoring.toggleReverb();
+            }}
+          />
+        </>
       }
     >
       <Box
@@ -163,7 +174,7 @@ export const OwnVoiceReverb: FC = () => {
           {t('pages.project.mix.notRecorded')}
         </Typography>
         <BarThumb
-          place={(percent / mostPercent) * fullWidth}
+          place={placeOf(percent)}
           color={idle ? 'action.disabled' : 'primary.main'}
           held={held}
         />

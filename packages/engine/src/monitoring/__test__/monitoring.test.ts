@@ -79,6 +79,29 @@ describe('the voice in the headphones', () => {
     expect(stand.store.get().monitorPercent).toBe(80);
   });
 
+  it('mutes its reverb and brings back the last one over 0 %, also in another start', () => {
+    const { monitoring, store, calls, storage } = openStand();
+    monitoring.setReverb({
+      ...store.get().monitorReverb,
+      kind: 'hall',
+      percent: 70,
+    });
+    monitoring.rememberReverb();
+    monitoring.setReverb({ ...store.get().monitorReverb, percent: 0 });
+    monitoring.toggleReverb();
+    monitoring.toggleReverb();
+    expect(calls).toEqual([
+      'reverb hall 70',
+      'reverb hall 0',
+      'reverb hall 70',
+      'reverb hall 0',
+    ]);
+    const again = openStand(undefined, storage);
+    expect(again.store.get().monitorReverb.percent).toBe(0);
+    again.monitoring.toggleReverb();
+    expect(again.calls).toEqual(['reverb hall 70']);
+  });
+
   it('keeps a change told before the answer of its opening', async () => {
     const stand = openStand();
     const opened = stand.monitoring.setPercent(100);
