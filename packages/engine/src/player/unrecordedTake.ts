@@ -21,3 +21,9 @@ export const hideUnrecordedTake = (state: EngineState) => {
     state.takeRefusal = undefined;
   }
 };
+
+export const hideBrokenTake = (state: EngineState) => {
+  if (state.takeRefusal === 'output' || state.takeRefusal === 'microphone') {
+    state.takeRefusal = undefined;
+  }
+};

@@ -4,6 +4,7 @@ import { type EngineProject } from '../project/index.js';
 import { type EngineRange } from '../protocol.cross.js';
 import { type SongAside } from '../state.js';
 import { type EnginePlayerSettings } from './settings.js';
+import { hideBrokenTake } from './unrecordedTake.js';
 
 type SongSound = {
   volumes: EngineStoreState['trackVolumes'];
@@ -60,6 +61,7 @@ export const createEnginePlayerAside = (
       state.loopSelectedTryId = songAside.loopSelectedTryId;
       state.loopTryLoudness = undefined;
       state.songAside = undefined;
+      hideBrokenTake(state);
     });
     getProject().selectLoopTry(songAside.loopSelectedTryId);
     seek(songAside.frameIndex);
@@ -88,6 +90,7 @@ export const createEnginePlayerAside = (
         state.soundAside = true;
         state.loopTries = [];
         state.loopSelectedTryId = undefined;
+        hideBrokenTake(state);
       });
       getProject().selectLoopTry(undefined);
       setRange(undefined);
