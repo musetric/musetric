@@ -10,7 +10,8 @@ export const DoneNotice: FC = () => {
   const done = useProjectStore((state) => state.doneWork);
   const setDoneWork = useProjectStore((state) => state.setDoneWork);
   const covered = useProjectStore(
-    (state) => state.voiceCalibrationPrompt !== undefined,
+    (state) =>
+      state.audioSettingsOpen || state.voiceCalibrationPrompt !== undefined,
   );
 
   useEffect(() => {
@@ -31,6 +32,7 @@ export const DoneNotice: FC = () => {
   const texts: Record<DoneWork, string> = {
     takeInTime: t('pages.project.done.takeInTime'),
     takeAsLoud: t('pages.project.done.takeAsLoud'),
+    calibrationsForgotten: t('pages.project.done.calibrationsForgotten'),
   };
   return <Alert severity='success'>{texts[done]}</Alert>;
 };

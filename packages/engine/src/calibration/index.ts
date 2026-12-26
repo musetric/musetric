@@ -98,6 +98,7 @@ export type EngineCalibration = {
   calibrate: () => Promise<boolean>;
   stop: () => void;
   skip: () => void;
+  forget: () => void;
   subscribeOutputVolume: (
     listener: (volume: EngineOutputVolume) => void,
   ) => () => void;
@@ -342,6 +343,7 @@ export const createEngineCalibration = (
         draft.calibrationSkippedPairKeys.push(latencyDevicePairKey);
       });
     },
+    forget: correction.forget,
     subscribeOutputVolume: (listener) =>
       audioSession.subscribeOutputVolume?.(listener) ?? (() => undefined),
     writeOutputVolume: async (volume) =>

@@ -6,11 +6,12 @@ export type WindowHeadProps = {
   title: string;
   caption?: string;
   action?: ReactNode;
+  onTitlePress?: () => void;
   onClose: () => void;
 };
 
 export const WindowHead: FC<WindowHeadProps> = (props) => {
-  const { title, caption, action, onClose } = props;
+  const { title, caption, action, onTitlePress, onClose } = props;
 
   return (
     <Stack
@@ -26,7 +27,18 @@ export const WindowHead: FC<WindowHeadProps> = (props) => {
           columnGap: 2,
         }}
       >
-        <Typography component='h2' sx={{ fontSize: 15, fontWeight: 700 }}>
+        <Typography
+          component='h2'
+          onClick={onTitlePress}
+          sx={{
+            fontSize: 15,
+            fontWeight: 700,
+            ...(onTitlePress && {
+              userSelect: 'none',
+              touchAction: 'manipulation',
+            }),
+          }}
+        >
           {title}
         </Typography>
         {caption !== undefined && (

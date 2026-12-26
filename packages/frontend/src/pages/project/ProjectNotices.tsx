@@ -58,6 +58,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
   const calibrationOutputChange = useProjectStore(
     (state) => state.calibrationOutputChange,
   );
+  const forgottenCount = useProjectStore((state) => state.forgottenCount);
   const placeOpened = useProjectStore(
     (state) => state.openedPlace !== undefined,
   );
@@ -96,7 +97,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
           <DoneNotice />
           <WhileSingingNotice project={project} />
           <OctaveNotice />
-          <AfterTakeNotice project={project} />
+          <AfterTakeNotice key={forgottenCount} project={project} />
           {calibrationOutputChange && (
             <CalibrationOutputChangeNotice change={calibrationOutputChange} />
           )}
