@@ -28,7 +28,8 @@ export type PickerWindowProps = WindowHeadProps & {
 export const PickerWindow: FC<PickerWindowProps> = (props) => {
   const { anchorEl, placement, contentWidth, children, ...head } = props;
   const { title, onClose } = head;
-  const sheet = useSheetScreen();
+  const open = anchorEl !== undefined;
+  const sheet = useSheetScreen(open);
   const popoverActionsRef = useRef<PopoverActions>(null);
   const [popoverPaper, setPopoverPaper] = useState<HTMLDivElement | null>();
 
@@ -47,7 +48,7 @@ export const PickerWindow: FC<PickerWindowProps> = (props) => {
     return (
       <Drawer
         anchor='bottom'
-        open={anchorEl !== undefined}
+        open={open}
         onClose={onClose}
         slotProps={{
           paper: {
@@ -71,7 +72,7 @@ export const PickerWindow: FC<PickerWindowProps> = (props) => {
   return (
     <Popover
       action={popoverActionsRef}
-      open={anchorEl !== undefined}
+      open={open}
       anchorEl={anchorEl}
       onClose={onClose}
       {...placement}
