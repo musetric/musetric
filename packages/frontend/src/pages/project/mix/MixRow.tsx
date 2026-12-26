@@ -6,11 +6,13 @@ import { oneLineScreen } from './rowLayout.js';
 export type MixRowProps = {
   heading: ReactNode;
   value: ReactNode;
+  idle?: boolean;
   children: ReactNode;
 };
 
 export const MixRow: FC<MixRowProps> = (props) => {
-  const { heading, value, children } = props;
+  const { heading, value, idle = false, children } = props;
+  const opacity = idle ? 0.5 : 1;
 
   return (
     <Box
@@ -28,7 +30,7 @@ export const MixRow: FC<MixRowProps> = (props) => {
         },
       }}
     >
-      <Box sx={{ gridArea: 'name', minWidth: 0 }}>{heading}</Box>
+      <Box sx={{ gridArea: 'name', minWidth: 0, opacity }}>{heading}</Box>
       <Stack
         direction='row'
         sx={{
@@ -37,6 +39,7 @@ export const MixRow: FC<MixRowProps> = (props) => {
           justifyContent: 'flex-end',
           gap: 1,
           minHeight: 30,
+          opacity,
         }}
       >
         {value}

@@ -134,7 +134,8 @@ its worker or worklet.
   these, never the platform, and reads no object of the browser.
 - **The voice in the headphones**: `engine.monitoring` plays the user's own voice at
   its volume in the mix, `setPercent`, with the kind and percent of its reverb,
-  `setReverb`, which `musetric.monitoring.reverb` keeps. 0 % closes
+  `setReverb`, which `musetric.monitoring.reverb` keeps. `toggleReverb` mutes the
+  reverb and brings back its last percent over 0 %, 40 % at first. 0 % of the voice closes
   the microphone and anything over it opens it; the volume is 0 % at each start, and
   `open` brings back the last one over 0 %, which
   `musetric.monitoring.voicePercent` keeps, 100 % at first

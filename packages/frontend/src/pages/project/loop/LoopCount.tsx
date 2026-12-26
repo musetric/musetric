@@ -3,7 +3,7 @@ import { keyframes } from '@mui/material/styles';
 import { type FC, useEffect, useRef } from 'react';
 import { CountPlate } from '../count/CountPlate.js';
 import { followSeconds } from '../count/followSeconds.js';
-import { getLastBeatShare, type RunUp } from '../count/runUp.js';
+import { getLastSecondShare, type RunUp } from '../count/runUp.js';
 import { useProjectStore } from '../store.js';
 import { useLoopRunUp, useLoopWordsOutOfSight } from './useLoopCount.js';
 
@@ -32,7 +32,7 @@ export const LoopCountOnPicture: FC<LoopCountOnPictureProps> = (props) => {
       followSeconds((seconds) => {
         dimRef.current?.style.setProperty(
           'opacity',
-          `${1 - getLastBeatShare(runUp, seconds)}`,
+          `${1 - getLastSecondShare(runUp, seconds)}`,
         );
       }),
     [runUp],

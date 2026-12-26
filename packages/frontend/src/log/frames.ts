@@ -108,12 +108,15 @@ export const logFrames = (): void => {
   const pictureCount = createPictureCount();
   let run = 0;
 
-  const measure = async (): Promise<Rates> => {
+  const measure = async (current: number): Promise<Rates | undefined> => {
     const pictured = isShown(engine.store.get());
     const startedAt = performance.now();
     device?.takeFrameCount();
     const page = await countPageFrames();
     await wait(windowMs - pageSampleMs);
+    if (current !== run) {
+      return undefined;
+    }
     const seconds = (performance.now() - startedAt) / 1000;
     const { asked, drawn, slowestMs, spanMs } = pictureCount.take();
     const pictureSeconds = Math.max(spanMs, 1) / 1000;
@@ -137,8 +140,8 @@ export const logFrames = (): void => {
     pictureCount.begin();
     device?.countFrames(true);
     while (current === run) {
-      const rates = await measure();
-      if (current !== run) {
+      const rates = await measure(current);
+      if (!rates) {
         break;
       }
       windows.push(rates);
