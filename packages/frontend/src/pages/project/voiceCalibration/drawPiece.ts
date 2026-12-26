@@ -1,20 +1,21 @@
 import { type api } from '@musetric/api';
-import { breaksUp, heardBlockSeconds, type HeardRun } from '@musetric/engine';
+import { heardBlockSeconds, type HeardRun } from '@musetric/engine';
 import {
   drawWaveBars,
-  toCssColor,
   type WaveBar,
   waveBarStep,
   type WaveCanvas,
   waveColors,
 } from '../waves/waveBars.js';
 
-const trackHeight = 26;
-const waveMargin = 6;
-const trackMiddle = 17;
+const waveMargin = 5;
+const airSeconds = 0.7;
+const overSingerDb = 5;
 const quietestDb = -90;
 const singerOpacity = 0.6;
 const asideOpacity = 0.22;
+const mutedOpacity = 0.25;
+const countOpacity = 0.35;
 
 export type Levels = readonly (number | undefined)[];
 
@@ -31,35 +32,19 @@ export const getSingerLevels = (
   levels: lead.lufs.map((lufs) => lufs + songGainDb),
 });
 
-export type SungLevels = Blocks & {
-  broken: readonly number[];
-};
-
-export const getSungLevels = (
-  runs: readonly HeardRun[],
-  gainDb: number,
-): SungLevels => {
+export const getSungLevels = (runs: readonly HeardRun[]): Blocks => {
   const levels: (number | undefined)[] = [];
-  const broken = new Set<number>();
   for (const run of runs) {
     for (const [block, lufs] of run.lufs.entries()) {
       const seconds =
         run.songSeconds + (block + 0.5) * heardBlockSeconds * run.tempo;
       const index = Math.floor(seconds / heardBlockSeconds);
-      if (index < 0) {
-        continue;
-      }
-      levels[index] = Math.max(lufs, levels[index] ?? quietestDb);
-      if (breaksUp(run.topDb[block], gainDb)) {
-        broken.add(index);
+      if (index >= 0) {
+        levels[index] = Math.max(lufs, levels[index] ?? quietestDb);
       }
     }
   }
-  return {
-    blockSeconds: heardBlockSeconds,
-    levels,
-    broken: [...broken].toSorted((left, right) => left - right),
-  };
+  return { blockSeconds: heardBlockSeconds, levels };
 };
 
 const levelAt = (blocks: Blocks, seconds: number): number => {
@@ -84,22 +69,20 @@ const findLoudest = (blocks: Blocks, piece: Span): number => {
   return Math.max(quietestDb, ...inside.filter((level) => level !== undefined));
 };
 
-export type DrawnVoice = SungLevels & {
+export type DrawnVoice = Blocks & {
   addedDb: number;
   matched: boolean;
-  showsBroken: boolean;
+  heard: boolean;
 };
-
-const getVoiceColor = (voice: DrawnVoice) =>
-  voice.matched ? waveColors.fitting : waveColors.voice;
 
 export type DrawnPiece = {
   piece: Span;
-  singer: Blocks;
+  singer: Blocks & { heard: boolean };
   voice?: DrawnVoice;
+  counting: boolean;
 };
 
-type PieceBars = Record<'singer' | 'voice' | 'broken', WaveBar[]>;
+type PieceBars = Record<'singer' | 'voice', WaveBar[]>;
 
 const gatherBars = (
   drawn: DrawnPiece,
@@ -108,20 +91,7 @@ const gatherBars = (
   toBar: (seconds: number, levelDb: number) => WaveBar,
 ): PieceBars => {
   const { piece, singer, voice } = drawn;
-  const bars: PieceBars = { singer: [], voice: [], broken: [] };
-  const addVoice = (voiced: DrawnVoice, seconds: number) => {
-    const block = Math.floor(seconds / voiced.blockSeconds);
-    if (block >= voiced.levels.length) {
-      return;
-    }
-    if (voiced.showsBroken && voiced.broken.includes(block)) {
-      bars.broken.push(toBar(seconds, 0));
-    } else {
-      bars.voice.push(
-        toBar(seconds, levelAt(voiced, seconds) + voiced.addedDb),
-      );
-    }
-  };
+  const bars: PieceBars = { singer: [], voice: [] };
   const firstBar = Math.floor(view.from / barSeconds);
   const lastBar = Math.ceil(view.to / barSeconds);
   for (let bar = firstBar; bar <= lastBar; bar += 1) {
@@ -129,38 +99,40 @@ const gatherBars = (
     const inside = seconds >= piece.from && seconds < piece.to;
     bars.singer.push({
       ...toBar(seconds, seconds < 0 ? quietestDb : levelAt(singer, seconds)),
-      opacity: inside ? singerOpacity : asideOpacity,
+      opacity: inside && singer.heard ? singerOpacity : asideOpacity,
     });
-    if (voice && inside) {
-      addVoice(voice, seconds);
+    if (voice && inside && seconds < voice.levels.length * voice.blockSeconds) {
+      bars.voice.push({
+        ...toBar(seconds, levelAt(voice, seconds) + voice.addedDb),
+        opacity: voice.heard ? 1 : mutedOpacity,
+      });
     }
   }
   return bars;
 };
 
-type WaveView = {
-  view: Span;
-  line?: number;
+export type PieceCursor = {
+  seconds: number;
+  color: string;
 };
 
-export const drawPieceWaves = (
+export const drawPiece = (
   canvas: WaveCanvas,
   drawn: DrawnPiece,
-  place: WaveView,
+  cursor: PieceCursor | undefined,
 ): void => {
-  const { context, width } = canvas;
-  const { piece, singer, voice } = drawn;
-  const { view, line } = place;
-  const height = canvas.height - (line === undefined ? 0 : trackHeight);
+  const { context, width, height } = canvas;
+  const { piece, singer, voice, counting } = drawn;
+  const view = { from: piece.from - airSeconds, to: piece.to + airSeconds };
   const perSecond = width / (view.to - view.from);
-  const loudest = findLoudest(singer, piece);
   const toX = (seconds: number) => (seconds - view.from) * perSecond;
+  const topDb = findLoudest(singer, piece) + overSingerDb;
   const bars = gatherBars(
     drawn,
     view,
     waveBarStep / perSecond,
     (seconds, levelDb) => {
-      const share = Math.min(1, 10 ** ((levelDb - loudest) / 20));
+      const share = Math.min(1, 10 ** ((levelDb - topDb) / 20));
       const half = (share * (height - 2 * waveMargin)) / 2;
       return {
         x: toX(seconds),
@@ -169,63 +141,23 @@ export const drawPieceWaves = (
       };
     },
   );
+  context.globalAlpha = counting ? countOpacity : 1;
   drawWaveBars(context, bars.singer, waveColors.singer);
   if (voice) {
-    drawWaveBars(context, bars.voice, getVoiceColor(voice));
-    drawWaveBars(context, bars.broken, waveColors.broken);
-  }
-
-  context.fillStyle = toCssColor(waveColors.voice);
-  for (const edge of [piece.from, piece.to]) {
-    context.fillRect(Math.round(toX(edge)) - 1, 0, 2, height);
-  }
-  if (line !== undefined) {
-    context.fillStyle = 'white';
-    context.fillRect(Math.round(toX(line)) - 1, 0, 2, height);
-  }
-};
-
-export type PieceTrack = {
-  room: Span;
-  line: number;
-};
-
-export const drawPieceTrack = (
-  canvas: WaveCanvas,
-  drawn: DrawnPiece,
-  track: PieceTrack,
-): void => {
-  const { context, width, height } = canvas;
-  const { piece, voice } = drawn;
-  const { room, line } = track;
-  const middle = height - trackHeight + trackMiddle;
-  const toX = (seconds: number) =>
-    ((seconds - room.from) / (room.to - room.from)) * width;
-  const drawPart = (from: number, to: number, color: string) => {
-    context.fillStyle = color;
-    context.fillRect(toX(from), middle - 2, toX(to) - toX(from), 4);
-  };
-
-  drawPart(room.from, room.to, 'rgb(255 255 255 / 0.12)');
-  drawPart(piece.from, piece.to, 'rgb(255 255 255 / 0.3)');
-  if (voice && voice.levels.length > 0) {
-    const sungTo = voice.levels.length * voice.blockSeconds;
-    drawPart(
-      piece.from,
-      Math.max(piece.from, Math.min(piece.to, sungTo)),
-      toCssColor(getVoiceColor(voice)),
+    drawWaveBars(
+      context,
+      bars.voice,
+      voice.matched ? waveColors.fitting : waveColors.voice,
     );
-    for (const block of voice.showsBroken ? voice.broken : []) {
-      const from = block * voice.blockSeconds;
-      drawPart(from, from + voice.blockSeconds, toCssColor(waveColors.broken));
-    }
   }
-  context.fillStyle = toCssColor(waveColors.voice);
-  for (const edge of [piece.from, piece.to]) {
-    context.fillRect(Math.round(toX(edge)) - 1, middle - 7, 2, 14);
+  context.globalAlpha = 1;
+  if (cursor) {
+    context.fillStyle = cursor.color;
+    context.fillRect(
+      Math.round(toX(Math.max(view.from, cursor.seconds))) - 1,
+      0,
+      2,
+      height,
+    );
   }
-  context.fillStyle = 'white';
-  context.beginPath();
-  context.arc(toX(line), middle, 6, 0, 2 * Math.PI);
-  context.fill();
 };

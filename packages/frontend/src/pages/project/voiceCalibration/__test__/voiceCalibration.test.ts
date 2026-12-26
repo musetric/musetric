@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useProjectStore } from '../../store.js';
+import { getVoiceHandle } from '../voiceHandle.js';
 import {
   createStage,
   fake,
@@ -15,67 +16,76 @@ vi.mock('../../../../engine/engine.js', () => ({
   },
 }));
 
+const asLoud = { level: -20 };
+const quiet = { level: -32 };
+const silent = { level: -90 };
+
 const open = async (state?: object) => {
   const stage = createStage(holder, state);
   const close = stage.calibration.open();
   await settle();
   await settle();
-  return { ...stage, close };
+  const { calibration, store, player } = stage;
+  return {
+    ...stage,
+    close,
+    read: calibration.store.getState,
+    readGain: () => store.getState().voiceLevel.gainDb,
+    readHandle: () =>
+      getVoiceHandle(calibration.store.getState(), store.getState().voiceLevel),
+    readVolume: () =>
+      player.setTrackVolume.mock.calls.findLast(
+        (call) => call[0] === 'recording',
+      )?.[1],
+  };
 };
 
-describe('the calibration by a sung piece', () => {
-  vi.stubGlobal('requestAnimationFrame', () => 0);
-  vi.stubGlobal('cancelAnimationFrame', () => undefined);
-
+describe('the volume of the microphone by a sung piece', () => {
   afterEach(() => {
     vi.clearAllMocks();
   });
 
   it('begins with the line where the song stood', async () => {
-    const { calibration, store } = await open();
-    expect(calibration.store.getState().piece).toMatchObject({ first: 8 });
+    const { read, store } = await open();
+    expect(read().piece).toMatchObject({ first: 8 });
     expect(store.getState().range?.fromFrame).toBeCloseTo(9.7 * sampleRate);
   });
 
-  it('brings the microphone to the singer and lets the piece be heard so', async () => {
-    const { calibration, store, player, endTry } = await open();
+  it('puts the handle on the singer and plays what was sung round', async () => {
+    const stage = await open();
+    const { calibration, read, player, endTry } = stage;
     await calibration.sing();
-    expect(calibration.store.getState().step).toBe('singing');
-    endTry(-32);
-    const { step, heard } = calibration.store.getState();
-    expect(step).toBe('done');
-    expect(heard?.offsetDb).toBeCloseTo(-12, 1);
-    expect(store.getState().voiceLevel.gainDb).toBeCloseTo(22, 1);
-    const last = player.setTrackVolume.mock.calls.at(-1);
-    expect(last?.at(0)).toBe('recording');
-    expect(last?.at(1)).toBeCloseTo(10 ** (12 / 20), 1);
+    expect(read().step).toBe('singing');
+    player.seek.mockClear();
+    endTry(quiet);
+    expect(read()).toMatchObject({ step: 'open', heard: { gainDb: 10 } });
+    expect(stage.readGain()).toBeCloseTo(22, 1);
+    expect(stage.readVolume()).toBeCloseTo(10 ** (12 / 20), 1);
+    const from = (read().piece?.fromSeconds ?? 0) * sampleRate;
+    expect(player.seek.mock.calls).toEqual([[from, 'player']]);
+    expect(player.play).toHaveBeenCalledOnce();
   });
 
   it('measures a loud microphone turned down and sets it from there', async () => {
-    const { calibration, store, endTry } = await open({
+    const { calibration, readGain, endTry } = await open({
       voiceLevel: { gainDb: 30 },
     });
     await calibration.sing();
-    expect(store.getState().voiceLevel.gainDb).toBe(10);
-    endTry(-32);
-    expect(store.getState().voiceLevel.gainDb).toBeCloseTo(22, 1);
-    const { sung, heard } = calibration.store.getState();
-    expect(sung?.gainDb).toBe(10);
-    expect(heard?.addedDb).toBeCloseTo(12, 1);
-    expect(heard?.raisedDb).toBeCloseTo(-8, 1);
+    expect(readGain()).toBe(10);
+    endTry(quiet);
+    expect(readGain()).toBeCloseTo(22, 1);
   });
 
   it('turns the microphone back up when nothing was measured', async () => {
-    const { calibration, store, endTry, close } = await open({
+    const { calibration, readGain, endTry, close } = await open({
       voiceLevel: { gainDb: 30 },
     });
-    const readGain = () => store.getState().voiceLevel.gainDb;
     await calibration.sing();
     calibration.stop();
-    expect(readGain()).toBe(30);
     await settle();
+    expect(readGain()).toBe(30);
     await calibration.sing();
-    endTry(-90);
+    endTry(silent);
     expect(readGain()).toBe(30);
     await calibration.sing();
     expect(readGain()).toBe(10);
@@ -83,158 +93,182 @@ describe('the calibration by a sung piece', () => {
     expect(readGain()).toBe(30);
   });
 
-  it('changes who is heard where the piece plays', async () => {
-    const { calibration, player, endTry } = await open();
+  it('moves the handle and its mark while the voice is heard', async () => {
+    const { calibration, readHandle, readGain, singLive } = await open();
     await calibration.sing();
-    player.seek.mockClear();
-    endTry(-32);
-    const from = calibration.store.getState().piece?.fromSeconds ?? 0;
-    expect(player.seek.mock.calls).toEqual([[from * sampleRate, 'player']]);
-    expect(player.play).toHaveBeenCalledOnce();
-    vi.clearAllMocks();
-    for (const listening of ['singer', 'singer', 'you'] as const) {
-      calibration.listen(listening);
-    }
-    expect(player.setTrackVolume).toHaveBeenCalledTimes(12);
-    expect(player.play).toHaveBeenCalledTimes(3);
-    expect(player.seek).not.toHaveBeenCalled();
+    singLive({ ...quiet, seconds: 1 });
+    expect(readHandle()).toEqual({ gainDb: 10, markDb: undefined });
+    singLive({ ...quiet, seconds: 7 });
+    const { gainDb, markDb } = readHandle();
+    expect(gainDb).toBeGreaterThan(20);
+    expect(markDb).toBe(gainDb);
+    expect(readGain()).toBe(10);
+  });
+
+  it('keeps a hand of the singing in the window until its end', async () => {
+    const stage = await open();
+    const { calibration, readHandle, readGain, voiceLevel } = stage;
+    await calibration.sing();
+    calibration.turn(16);
+    stage.singLive({ ...quiet, seconds: 3 });
+    expect(readHandle()).toMatchObject({ gainDb: 16 });
+    expect(voiceLevel.setGain).not.toHaveBeenCalled();
+    expect(readGain()).toBe(10);
+    stage.endTry(quiet);
+    expect(readGain()).toBeCloseTo(16);
+    expect(readHandle().markDb).toBeCloseTo(22, 1);
+    expect(stage.readVolume()).toBeCloseTo(10 ** (6 / 20), 1);
+  });
+
+  it('holds a hand over another singing and rides again from the mark', async () => {
+    const { calibration, readGain, endTry } = await open();
+    await calibration.sing();
+    endTry(quiet);
+    calibration.turn(16);
+    expect(readGain()).toBeCloseTo(16);
+    await calibration.sing();
+    endTry(asLoud);
+    expect(readGain()).toBeCloseTo(16);
+    calibration.turn(10);
+    await calibration.sing();
+    endTry(quiet);
+    expect(readGain()).toBeCloseTo(22, 1);
+  });
+
+  it('plays at most 12 dB over the singer, however far the handle goes', async () => {
+    const { calibration, readGain, readVolume, endTry } = await open();
+    await calibration.sing();
+    endTry(asLoud);
+    calibration.turn(45);
+    expect(readGain()).toBe(45);
+    expect(readVolume()).toBeCloseTo(10 ** (12 / 20), 1);
+  });
+
+  it('takes a guess of the hand for a choice only when it is kept', async () => {
+    const { calibration, readHandle, readGain } = await open();
+    calibration.turn(16);
+    expect(readHandle().gainDb).toBe(16);
+    expect(readGain()).toBe(10);
+    calibration.keep();
+    expect(readGain()).toBe(16);
+  });
+
+  it('never leaves both without a sound', async () => {
+    const { calibration, read, endTry } = await open();
+    await calibration.sing();
+    endTry(quiet);
+    const pressed = (['singer', 'singer', 'you', 'singer'] as const).map(
+      (name) => {
+        calibration.listen(name);
+        return read().listening;
+      },
+    );
+    expect(pressed).toEqual(['you', 'both', 'singer', 'you']);
+  });
+
+  it('goes round to where the singing was stopped', async () => {
+    const { calibration, store, read, endTry } = await open();
+    await calibration.sing();
+    calibration.stop();
+    expect(read().step).toBe('measuring');
+    endTry({ ...quiet, seconds: 6 });
+    const { piece, heard } = read();
+    expect(heard?.toSeconds).toBeCloseTo((piece?.fromSeconds ?? 0) + 6);
+    expect(store.getState().range?.toFrame).toBeCloseTo(15.7 * sampleRate);
+  });
+
+  it('goes back to what was sung before when another singing gives nothing', async () => {
+    const { calibration, read, readGain, player, endTry } = await open();
+    await calibration.sing();
+    endTry(quiet);
+    const { heard } = read();
+    await calibration.sing();
+    calibration.stop();
+    await settle();
+    expect(read()).toMatchObject({ step: 'open', heard, missed: undefined });
+    await calibration.sing();
+    endTry(silent);
+    expect(read()).toMatchObject({ step: 'open', heard, missed: 'silent' });
+    expect(readGain()).toBeCloseTo(22, 1);
+    expect(player.deleteTry).not.toHaveBeenCalledWith(heard?.tryId);
+    expect(player.selectTry).toHaveBeenLastCalledWith(heard?.tryId);
+  });
+
+  it('stops by itself when the singer sings and nobody is heard', async () => {
+    const { calibration, read, player, singLive, endTry } = await open();
+    await calibration.sing();
+    singLive({ ...silent, seconds: 4 });
     expect(player.stop).not.toHaveBeenCalled();
-    calibration.listen(undefined);
-    expect(player.stop).toHaveBeenCalledOnce();
-    expect(calibration.store.getState().listening).toBe('you');
+    singLive({ ...silent, seconds: 7 });
+    expect(player.stop).toHaveBeenCalled();
+    endTry({ ...silent, seconds: 7 });
+    expect(read()).toMatchObject({ step: 'open', missed: 'silent' });
   });
 
-  it('leaves a level set by hand and lets the piece follow it', async () => {
-    const { calibration, store, player, endTry } = await open();
-    calibration.setByHand();
+  it.each([
+    ['short', { ...quiet, silentAfter: 3 }],
+    ['silent', silent],
+    ['broken', { level: -14, topDb: 10 }],
+  ])('sets nothing by a voice that is %s', async (missed, sung) => {
+    const { calibration, store, read, readGain, player, endTry } = await open();
     await calibration.sing();
-    endTry(-32);
-    expect(calibration.store.getState()).toMatchObject({
-      step: 'done',
-      byHand: true,
-    });
-    expect(store.getState().voiceLevel.gainDb).toBe(10);
-    calibration.listen('you');
-    store.setState({ voiceLevel: fake({ gainDb: 16 }) });
-    expect(calibration.store.getState().heard?.addedDb).toBeCloseTo(6);
-    const [track, volume] = player.setTrackVolume.mock.calls.at(-1) ?? [];
-    expect(track).toBe('recording');
-    expect(volume).toBeCloseTo(10 ** (6 / 20));
+    endTry(sung);
+    expect(read()).toMatchObject({ step: 'open', missed, heard: undefined });
+    expect(readGain()).toBe(10);
+    expect(player.play).not.toHaveBeenCalled();
+    expect(store.getState().loopTries).toEqual([]);
   });
 
-  it('says by how much the microphone was brought to the singer', async () => {
-    const { calibration, endTry } = await open();
-    calibration.setByHand();
+  it('begins anew for another microphone', async () => {
+    const { calibration, store, read, endTry } = await open();
     await calibration.sing();
-    endTry(-32);
-    calibration.matchSinger();
-    const readRaisedDb = () => calibration.store.getState().heard?.raisedDb;
-    expect(readRaisedDb()).toBeCloseTo(12, 1);
-    calibration.matchSinger();
-    expect(readRaisedDb()).toBeCloseTo(0);
-  });
-
-  it('asks again for another microphone', async () => {
-    const { calibration, store, endTry } = await open();
-    await calibration.sing();
-    endTry(-32);
+    endTry(quiet);
+    calibration.turn(16);
     store.setState({ voiceLevel: fake({ inputKey: 'other', gainDb: 0 }) });
-    expect(calibration.store.getState()).toMatchObject({
-      step: 'ask',
-      heard: undefined,
-    });
+    expect(read()).toMatchObject({ heard: undefined, hand: undefined });
     expect(store.getState().loopTries).toEqual([]);
   });
 
   it('keeps nothing for a microphone chosen while another was sung into', async () => {
-    const { calibration, store, endTry } = await open();
+    const { calibration, store, read, voiceLevel, endTry } = await open();
     await calibration.sing();
     store.setState({ voiceLevel: fake({ inputKey: 'other', gainDb: 0 }) });
-    endTry(-32);
-    expect(calibration.store.getState().step).toBe('ask');
-    expect(store.getState().voiceLevel.gainDb).toBe(0);
+    endTry(quiet);
+    expect(read()).toMatchObject({ step: 'open', heard: undefined });
+    expect(voiceLevel.keepHeard).not.toHaveBeenCalled();
     expect(store.getState().loopTries).toEqual([]);
-  });
-
-  it('takes a check by ear for a choice only when it is kept', async () => {
-    const { calibration, trial, endTry, close } = await open();
-    calibration.setByHand();
-    await calibration.sing();
-    endTry(-32);
-    expect(trial.keep).not.toHaveBeenCalled();
-    calibration.keep();
-    expect(trial.keep).toHaveBeenCalledOnce();
-    expect(trial.end).not.toHaveBeenCalled();
-    close();
-    expect(trial.end).toHaveBeenCalledOnce();
   });
 
   it('measures from the end of the piece until its answer', async () => {
-    const { calibration, store, player, moveTo, finishTry, endTry } =
-      await open();
+    const stage = await open();
+    const { calibration, store, read, player, moveTo } = stage;
     await calibration.sing();
     moveTo(12);
     moveTo(7);
-    expect(calibration.store.getState().step).toBe('singing');
+    expect(read().step).toBe('singing');
     store.setState({ loopTryPhase: 'writing' });
     moveTo(20);
-    expect(calibration.store.getState().step).toBe('singing');
+    expect(read().step).toBe('singing');
     moveTo(9.7);
-    expect(calibration.store.getState().step).toBe('measuring');
-    player.stop.mockClear();
-    finishTry();
-    expect(player.stop).toHaveBeenCalled();
-    expect(calibration.store.getState().step).toBe('measuring');
+    expect(read().step).toBe('measuring');
+    stage.finishTry(quiet);
+    await settle();
+    expect(read().step).toBe('measuring');
     vi.clearAllMocks();
-    calibration.pick(0);
-    calibration.takePicked();
+    calibration.choose(0);
     await calibration.sing();
     expect(player.setRange).not.toHaveBeenCalled();
     expect(player.recordTry).not.toHaveBeenCalled();
-    endTry(-32);
-    expect(calibration.store.getState().step).toBe('done');
   });
 
-  it('says that too little was heard when only a part was sung', async () => {
-    const { calibration, store, endTry } = await open();
+  it('drops what was sung when another line is chosen', async () => {
+    const { calibration, store, read, endTry } = await open();
     await calibration.sing();
-    endTry(-32, 3);
-    expect(calibration.store.getState().step).toBe('short');
-    expect(store.getState().voiceLevel.gainDb).toBe(10);
+    endTry(quiet);
+    calibration.choose(5);
+    expect(read()).toMatchObject({ heard: undefined, piece: { first: 4 } });
     expect(store.getState().loopTries).toEqual([]);
-  });
-
-  it('sets nothing by a voice that breaks up', async () => {
-    const { calibration, store, player, endTry } = await open();
-    await calibration.sing();
-    endTry(-14, Infinity, 10);
-    expect(calibration.store.getState()).toMatchObject({
-      step: 'broken',
-      heard: undefined,
-      sung: { gainDb: 10 },
-    });
-    expect(player.play).not.toHaveBeenCalled();
-    expect(store.getState().voiceLevel.gainDb).toBe(10);
-    expect(store.getState().loopTries).toEqual([]);
-  });
-
-  it('keeps the piece until other lines are taken', async () => {
-    const { calibration, player } = await open();
-    const { piece } = calibration.store.getState();
-    player.setRange.mockClear();
-    calibration.pick();
-    expect(calibration.store.getState().picked).toEqual(piece);
-    calibration.pick(0);
-    expect(calibration.store.getState()).toMatchObject({
-      piece,
-      picked: { first: 0 },
-    });
-    calibration.leavePicking();
-    expect(calibration.store.getState()).toMatchObject({
-      piece,
-      picked: undefined,
-    });
-    expect(player.setRange).not.toHaveBeenCalled();
+    expect(store.getState().range?.fromFrame).toBeCloseTo(4.7 * sampleRate);
   });
 
   it('leaves the song alone until it is aside', async () => {
@@ -242,29 +276,26 @@ describe('the calibration by a sung piece', () => {
       loopTries: [ownTry],
     });
     const close = calibration.open();
-    calibration.pick(0);
-    calibration.takePicked();
+    calibration.choose(0);
     await calibration.sing();
     close();
-    expect(store.getState().loopTries).toEqual([ownTry]);
+    await settle();
+    await settle();
+    expect(store.getState().loopTries).toEqual([]);
     expect(player.deleteTry).not.toHaveBeenCalled();
     expect(player.setRange).not.toHaveBeenCalled();
     expect(player.recordTry).not.toHaveBeenCalled();
-    await settle();
-    await settle();
-    expect(player.deleteTry).not.toHaveBeenCalled();
-    expect(player.setRange).not.toHaveBeenCalled();
   });
 
   it('leaves the song alone once it is closed', async () => {
     const { calibration, player, endTry, close } = await open();
     await calibration.sing();
-    endTry(-32);
+    endTry(quiet);
     close();
     vi.clearAllMocks();
     calibration.listen('you');
-    calibration.pick(0);
-    calibration.takePicked();
+    calibration.choose(0);
+    calibration.play();
     await calibration.sing();
     expect(player.setTrackVolume).not.toHaveBeenCalled();
     expect(player.play).not.toHaveBeenCalled();
@@ -278,7 +309,7 @@ describe('the calibration by a sung piece', () => {
   ])(
     'drops a press when it is %s while the browser asks',
     async (_, reopened) => {
-      const { calibration, player, use, close } = await open({
+      const { calibration, read, player, use, close } = await open({
         microphoneAccess: { status: 'unasked' },
       });
       const answer = Promise.withResolvers<boolean>();
@@ -294,7 +325,7 @@ describe('the calibration by a sung piece', () => {
       answer.resolve(true);
       await sung;
       expect(player.recordTry).not.toHaveBeenCalled();
-      expect(calibration.store.getState().step).toBe('ask');
+      expect(read().step).toBe('open');
       expect(useProjectStore.getState().takeWaiting).toBe(false);
     },
   );
@@ -315,44 +346,6 @@ describe('the calibration by a sung piece', () => {
     useProjectStore.getState().setTakeWaiting(true);
     await open();
     expect(useProjectStore.getState().takeWaiting).toBe(false);
-  });
-
-  it('says so when no voice came and keeps the microphone', async () => {
-    const { calibration, store, endTry } = await open();
-    await calibration.sing();
-    endTry(-90);
-    expect(calibration.store.getState().step).toBe('silent');
-    calibration.setByHand();
-    expect(calibration.store.getState()).toMatchObject({
-      step: 'ask',
-      byHand: true,
-    });
-    expect(store.getState().voiceLevel.gainDb).toBe(10);
-    expect(store.getState().loopTries).toEqual([]);
-  });
-
-  it('asks again when the singing is stopped', async () => {
-    const { calibration, store } = await open();
-    await calibration.sing();
-    calibration.stop();
-    await settle();
-    expect(calibration.store.getState().step).toBe('ask');
-    expect(store.getState().voiceLevel.gainDb).toBe(10);
-  });
-
-  it('drops what was sung when another piece is chosen', async () => {
-    const { calibration, store, endTry } = await open();
-    await calibration.sing();
-    endTry(-32);
-    calibration.pick(5);
-    calibration.takePicked();
-    expect(calibration.store.getState()).toMatchObject({
-      step: 'ask',
-      heard: undefined,
-      piece: { first: 4 },
-    });
-    expect(store.getState().loopTries).toEqual([]);
-    expect(store.getState().range?.fromFrame).toBeCloseTo(4.7 * sampleRate);
   });
 
   it('tells when the song is back, for the take that waits for it', async () => {

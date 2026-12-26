@@ -1,17 +1,8 @@
 import { type HeardRun } from '@musetric/engine';
 
-const audibleDb = 0.75;
-
-export type SungPiece = {
+export type HeardPiece = {
+  tryId: string;
   runs: HeardRun[];
   gainDb: number;
+  toSeconds: number;
 };
-
-export type HeardPiece = {
-  offsetDb: number;
-  addedDb: number;
-  raisedDb: number;
-};
-
-export const isAsLoud = (heard: HeardPiece): boolean =>
-  Math.abs(heard.offsetDb + heard.addedDb) < audibleDb;

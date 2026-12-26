@@ -55,23 +55,17 @@ export type HeardVoice = {
   lostSeconds: number;
 };
 
-export type SungLead = {
-  leadDb: number | undefined;
-  offsetDb: number;
-};
-
 export type VoiceLevelMeasure =
   | { kind: 'short'; sungSeconds: number; singingSeconds: number }
   | {
       kind: 'measured';
       voiceDb: number;
-      offDb: number;
       overFloorDb: number;
     };
 
 export const measureVoiceLevel = (
   heard: HeardVoice,
-  lead: SungLead,
+  offsetDb: number,
 ): VoiceLevelMeasure => {
   const { loudnessDb, overFloorDb, sungSeconds } = heard;
   if (
@@ -81,13 +75,7 @@ export const measureVoiceLevel = (
   ) {
     return { kind: 'short', sungSeconds, singingSeconds: heard.singingSeconds };
   }
-  const voiceDb = loudnessDb - lead.offsetDb;
-  return {
-    kind: 'measured',
-    voiceDb,
-    offDb: standVoice({ voiceDb }, 0, lead.leadDb).asideDb,
-    overFloorDb,
-  };
+  return { kind: 'measured', voiceDb: loudnessDb - offsetDb, overFloorDb };
 };
 
 const meterScale = 8;

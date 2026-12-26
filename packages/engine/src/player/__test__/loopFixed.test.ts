@@ -55,6 +55,21 @@ it('holds the range for as long as the loop has a try', async () => {
   expect(seam.moveTo(nextLine)).toEqual(nextLine);
 });
 
+it('cuts the range of a try while the song is aside', async () => {
+  const seam = await open();
+  await seam.player.setAside();
+  seam.player.setRange(line);
+  seam.store.update((state) => {
+    state.loopTries = [{ ...sung, number: 1, tempoRatio: 1 }];
+  });
+  const cut = { ...line, toFrame: 2 * rate };
+  expect(seam.moveTo(cut)).toEqual(cut);
+  seam.store.update((state) => {
+    state.loopTryPhase = 'writing';
+  });
+  expect(seam.moveTo(line)).toEqual(cut);
+});
+
 it.each([
   ['keeps a try that ends in its loop', line, [sung.id]],
   ['drops a try whose loop closed while it ended', undefined, []],

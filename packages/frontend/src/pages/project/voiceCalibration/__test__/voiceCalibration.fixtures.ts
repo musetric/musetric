@@ -1,11 +1,14 @@
 import {
+  clampGainDb,
   type Engine,
   type EngineState,
   heardBlockSeconds,
+  type HeardRun,
+  mostUnlimitedGainDb,
 } from '@musetric/engine';
 import { vi } from 'vitest';
 import { subscribeWithSelector } from 'zustand/middleware';
-import { createStore } from 'zustand/vanilla';
+import { createStore, type StoreApi } from 'zustand/vanilla';
 import { createVoiceCalibration } from '../voiceCalibration.js';
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
@@ -38,12 +41,57 @@ export const settle = async () =>
     setImmediate(resolve);
   });
 
+type HeardVoice = Parameters<Engine['voiceLevel']['keepHeard']>[0];
+
+const createVoiceLevel = (store: StoreApi<EngineState>) => {
+  const { gainDb: unsetGainDb } = store.getState().voiceLevel;
+  let sungGainDb: number | undefined = undefined;
+  let asideDb = 0;
+  let unlimited = false;
+  const refresh = () => {
+    const gainDb = clampGainDb((sungGainDb ?? unsetGainDb) + asideDb);
+    store.setState((now) => ({
+      voiceLevel: {
+        ...now.voiceLevel,
+        gainDb: unlimited ? Math.min(gainDb, mostUnlimitedGainDb) : gainDb,
+        singerGainDb: sungGainDb,
+      },
+    }));
+  };
+  return {
+    setGain: vi.fn((gainDb: number) => {
+      asideDb = clampGainDb(gainDb) - (sungGainDb ?? unsetGainDb);
+      refresh();
+    }),
+    keepHeard: vi.fn((heard: HeardVoice) => {
+      sungGainDb = store.getState().voiceLevel.gainDb - heard.heardDb;
+      ({ asideDb } = heard);
+      refresh();
+    }),
+    holdUnlimited: vi.fn(() => {
+      unlimited = true;
+      refresh();
+      return () => {
+        unlimited = false;
+        refresh();
+      };
+    }),
+  };
+};
+
 export const ownTry = {
   id: 'own',
   number: 1,
   startFrame: 0,
   frameCount: 0,
   tempoRatio: 1,
+};
+
+export type SungVoice = {
+  level: number;
+  seconds?: number;
+  silentAfter?: number;
+  topDb?: number;
 };
 
 export type EngineHolder = { engine: object };
@@ -70,7 +118,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
       return putBack;
     }),
     setRange: vi.fn((range: EngineState['range']) => {
-      if (store.getState().loopTries.length === 0) {
+      if (store.getState().loopTryPhase === undefined) {
         store.setState({ range });
       }
     }),
@@ -79,8 +127,11 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
       store.setState({ loopTryPhase: undefined });
       return Promise.resolve();
     }),
-    deleteTry: vi.fn(() => {
-      store.setState({ loopTries: [] });
+    selectTry: vi.fn<Engine['player']['selectTry']>(),
+    deleteTry: vi.fn((id: string) => {
+      store.setState((now) => ({
+        loopTries: now.loopTries.filter((sung) => sung.id !== id),
+      }));
     }),
     recordTry: vi.fn(async () => {
       store.setState({ loopTryPhase: 'armed' });
@@ -90,7 +141,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
     play: vi.fn<Engine['player']['play']>(),
   };
   const use = vi.fn(async () => Promise.resolve(true));
-  const trial = { keep: vi.fn<() => void>(), end: vi.fn<() => void>() };
+  const voiceLevel = createVoiceLevel(store);
   holder.engine = {
     store: { get: store.getState, subscribe: store.subscribe },
     position: {
@@ -104,42 +155,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
     microphoneAccess: { use },
     calibration: { refreshDevices: vi.fn(async () => Promise.resolve()) },
     view: { setViewWindow: vi.fn() },
-    voiceLevel: {
-      tryHeard: vi.fn((heardDb: number) => {
-        store.setState((now) => ({
-          voiceLevel: {
-            ...now.voiceLevel,
-            singerGainDb: now.voiceLevel.gainDb - heardDb,
-          },
-        }));
-        return trial;
-      }),
-      setGain: vi.fn((gainDb: number) => {
-        const { voiceLevel } = store.getState();
-        store.setState({ voiceLevel: { ...voiceLevel, gainDb } });
-      }),
-      keepHeard: vi.fn<Engine['voiceLevel']['keepHeard']>((voice) => {
-        const { gainDb } = store.getState().voiceLevel;
-        store.setState({
-          voiceLevel: fake({ gainDb: gainDb - voice.heardDb + voice.asideDb }),
-        });
-        return vi.fn();
-      }),
-      holdUnlimited: vi.fn(() => {
-        const { voiceLevel } = store.getState();
-        const setGain = (gainDb: number) => {
-          store.setState((now) => ({
-            voiceLevel: { ...now.voiceLevel, gainDb },
-          }));
-        };
-        setGain(Math.min(10, voiceLevel.gainDb));
-        return () => {
-          if (store.getState().voiceLevel.inputKey === voiceLevel.inputKey) {
-            setGain(voiceLevel.gainDb);
-          }
-        };
-      }),
-    },
+    voiceLevel,
     player,
   };
   const calibration = createVoiceCalibration({
@@ -151,37 +167,63 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
   if (!calibration) {
     throw new Error('The song has no piece');
   }
-  const finishTry = () => {
+  const readPiece = () => {
+    const { fromSeconds = 0, toSeconds = 0 } =
+      calibration.store.getState().piece ?? {};
+    return { fromSeconds, toSeconds };
+  };
+  const createRun = (sung: SungVoice): HeardRun => {
+    const { level, seconds = Infinity, topDb = -20 } = sung;
+    const { silentAfter = Infinity } = sung;
+    const { fromSeconds, toSeconds } = readPiece();
+    const from = Math.round(fromSeconds / heardBlockSeconds);
+    const to = Math.min(toSeconds, fromSeconds + seconds);
+    return {
+      songSeconds: fromSeconds,
+      tempo: 1,
+      topDb: lufsOf(topDb, to).slice(from),
+      lufs: lufsOf(level, to)
+        .slice(from)
+        .map((lufs, block) =>
+          block * heardBlockSeconds < silentAfter ? lufs : -90,
+        ),
+    };
+  };
+  const singLive = (sung: SungVoice) => {
     store.setState({
-      loopTryPhase: undefined,
-      loopTries: [
-        { id: 'try', number: 1, startFrame: 0, frameCount: 0, tempoRatio: 1 },
-      ],
+      loopTryPhase: 'writing',
+      loopTryLoudness: createRun(sung),
     });
   };
-  const endTry = (level: number, sungFor = Infinity, topDb = -20) => {
-    finishTry();
-    const { piece } = calibration.store.getState();
-    const songSeconds = piece?.fromSeconds ?? 0;
-    const seconds = (piece?.toSeconds ?? 0) - songSeconds;
-    const from = Math.round(songSeconds / heardBlockSeconds);
+  let number = 0;
+  const finishTry = (sung: SungVoice) => {
+    number += 1;
+    const id = `try ${number}`;
+    const { fromSeconds, toSeconds } = readPiece();
+    const { seconds = toSeconds - fromSeconds } = sung;
+    store.setState((now) => ({
+      loopTryPhase: undefined,
+      loopTries: [
+        ...now.loopTries,
+        {
+          id,
+          number,
+          startFrame: fromSeconds * sampleRate,
+          frameCount: seconds * sampleRate,
+          tempoRatio: 1,
+        },
+      ],
+    }));
+    return id;
+  };
+  const endTry = (sung: SungVoice) => {
+    const takeId = finishTry(sung);
     store.setState({
       heardTake: {
-        takeId: 'try',
+        takeId,
         gainDb: 12,
         songReached: false,
-        runs: [
-          {
-            songSeconds,
-            tempo: 1,
-            topDb: lufsOf(topDb, songSeconds + seconds).slice(from),
-            lufs: lufsOf(level, songSeconds + seconds)
-              .slice(from)
-              .map((lufs, block) =>
-                block * heardBlockSeconds < sungFor ? lufs : -90,
-              ),
-          },
-        ],
+        runs: [createRun(sung)],
       },
     });
   };
@@ -192,10 +234,11 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
     calibration,
     store,
     player,
+    voiceLevel,
     use,
-    trial,
     putBack,
     moveTo,
+    singLive,
     finishTry,
     endTry,
   };

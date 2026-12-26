@@ -1,6 +1,12 @@
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import RemoveRoundedIcon from '@mui/icons-material/RemoveRounded';
-import { IconButton, type IconButtonProps, Slider, Stack } from '@mui/material';
+import {
+  IconButton,
+  type IconButtonProps,
+  Slider,
+  type SliderProps,
+  Stack,
+} from '@mui/material';
 import { type FC } from 'react';
 
 const StepButton: FC<IconButtonProps> = (props) => (
@@ -17,6 +23,11 @@ const StepButton: FC<IconButtonProps> = (props) => (
   />
 );
 
+const pressTypes = ['pointerdown', 'touchstart'];
+const moveTypes = ['pointermove', 'touchmove'];
+const pressReach = 0.08;
+const pressLeastSteps = 5;
+
 export type CalibrationSliderProps = {
   text: string;
   label: string;
@@ -28,18 +39,25 @@ export type CalibrationSliderProps = {
   step: number;
   mark?: number;
   markLabel?: string;
-  fromMark?: boolean;
+  color?: SliderProps['color'];
   onChange: (value: number) => void;
 };
 
 export const CalibrationSlider: FC<CalibrationSliderProps> = (props) => {
   const { text, label, lessLabel, moreLabel } = props;
   const { value, min, max, step, mark, markLabel, onChange } = props;
-  const shareOf = (at: number) => ((at - min) / (max - min)) * 100;
-  const filled =
-    props.fromMark && mark !== undefined
-      ? [shareOf(mark), shareOf(value)].toSorted((left, right) => left - right)
-      : undefined;
+  const { color = 'primary' } = props;
+
+  const catchOnMark = (type: string, next: number): number => {
+    const pressed = pressTypes.includes(type);
+    if (mark === undefined || (!pressed && !moveTypes.includes(type))) {
+      return next;
+    }
+    const jumps = pressed && Math.abs(next - value) > pressLeastSteps * step;
+    const reach = jumps ? pressReach * (max - min) : step;
+    return Math.abs(next - mark) <= reach ? mark : next;
+  };
+
   return (
     <Stack
       direction='row'
@@ -55,7 +73,7 @@ export const CalibrationSlider: FC<CalibrationSliderProps> = (props) => {
         <RemoveRoundedIcon />
       </StepButton>
       <Slider
-        color='primary'
+        color={color}
         aria-label={label}
         getAriaValueText={() => text}
         min={min}
@@ -65,19 +83,13 @@ export const CalibrationSlider: FC<CalibrationSliderProps> = (props) => {
         marks={
           mark === undefined ? undefined : [{ value: mark, label: markLabel }]
         }
-        onChange={(_, next) => {
+        onChange={(event, next) => {
           if (!Array.isArray(next)) {
-            onChange(next);
+            onChange(catchOnMark(event.type, next));
           }
         }}
         sx={{
           '&.MuiSlider-marked': { mb: 0 },
-          ...(filled && {
-            '& .MuiSlider-track': {
-              left: `${filled[0]}% !important`,
-              width: `${filled[1] - filled[0]}% !important`,
-            },
-          }),
           '& .MuiSlider-mark': {
             width: 3,
             height: 14,
