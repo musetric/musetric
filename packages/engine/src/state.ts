@@ -39,6 +39,7 @@ export type CalibrationErrorCode =
   | 'outputChanged'
   | 'outputLagGrew'
   | 'calibration'
+  | 'microphoneLost'
   | 'noisy'
   | 'quiet'
   | 'unsteady'
@@ -72,6 +73,16 @@ export type EngineStatuses = {
 };
 
 export type RecordingLatencySource = 'estimated' | 'manual' | 'calibrated';
+
+export type HeardClick = {
+  gapFrameCount: number;
+  sure: boolean;
+  recorded: boolean;
+};
+
+export type ClickRound = {
+  beat?: { index: number; atMs: number };
+};
 
 export type SpectrogramViewMode = 'notes' | 'spectrum';
 
@@ -210,6 +221,8 @@ export type EngineState = {
   calibrationHeard: (number | undefined)[];
   calibrationError?: CalibrationErrorCode;
   calibrationSkippedPairKeys: string[];
+  heardClick?: HeardClick;
+  clickRound?: ClickRound;
   microphoneAccess: MicrophoneAccess;
   microphoneAccessBoxOpen: boolean;
   microphonePreparing: boolean;
@@ -275,6 +288,12 @@ export const getOutputLatencyFrameCount = (
         0,
         state.outputLatencyFrameCount + state.outputCorrectionFrameCount,
       );
+
+export const getHeardLatencyFrameCount = (
+  state: LatencyState & Pick<EngineState, 'heardClick'>,
+): number | undefined =>
+  state.heardClick &&
+  getOutputLatencyFrameCount(state) + state.heardClick.gapFrameCount;
 
 export const getInputLatencyFrameCount = (state: LatencyState): number =>
   state.timedRoundTripFrameCount === undefined

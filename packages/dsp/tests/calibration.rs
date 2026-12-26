@@ -88,10 +88,12 @@ mod tests {
                     verdict,
                     ..
                 } => told.push((*click_index, *verdict)),
-                Notice::Done { verdicts, outcome } => {
+                Notice::Done {
+                    verdicts, outcome, ..
+                } => {
                     done = Some((verdicts.clone(), outcome.clone()));
                 }
-                Notice::Failed { .. } => {}
+                Notice::Failed { .. } | Notice::Beat { .. } => {}
             });
         }
         let (verdicts, outcome) = done.expect("the calibration ends");

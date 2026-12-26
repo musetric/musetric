@@ -71,7 +71,11 @@ pub(super) fn notice_message(notice: &Notice, latency_frames: Option<f64>) -> Va
             peak,
             verdict,
         } => click_message("closed", *click_index, (peak, *verdict)),
-        Notice::Done { verdicts, outcome } => {
+        Notice::Done {
+            verdicts,
+            outcome,
+            guess,
+        } => {
             let mut done = json!({
                 "kind": "done",
                 "verdicts": verdicts.iter().copied().map(name_verdict).collect::<Vec<_>>(),
@@ -80,9 +84,13 @@ pub(super) fn notice_message(notice: &Notice, latency_frames: Option<f64>) -> Va
             if let Some(frames) = latency_frames {
                 done["roundTripFrameCount"] = json!(frames);
             }
+            if let Some(frames) = guess {
+                done["guessFrameCount"] = json!(frames);
+            }
             done
         }
         Notice::Failed { reason } => json!({ "kind": "failed", "reason": reason }),
+        Notice::Beat { index } => json!({ "kind": "beat", "index": index }),
     };
     json!({ "type": "calibration", "notice": message })
 }
@@ -105,6 +113,26 @@ pub(super) fn calibrate<R: Runtime>(
         .state::<Engine>()
         .with(|native| native.calibrate(search_offset_frames))?;
     Ok(json!({ "clickCount": plan.click_count, "seconds": plan.seconds }))
+}
+
+#[tauri::command]
+pub(super) fn start_click_round<R: Runtime>(
+    app: AppHandle<R>,
+    gap_frames: f64,
+    lead_frames: f64,
+    heard: bool,
+) -> Result<(), String> {
+    app.state::<Engine>()
+        .with(|native| native.start_round(gap_frames, lead_frames, heard))
+}
+
+#[tauri::command]
+pub(super) fn lay_click_round<R: Runtime>(
+    app: AppHandle<R>,
+    gap_frames: f64,
+) -> Result<(), String> {
+    app.state::<Engine>()
+        .with(|native| native.lay_round(gap_frames))
 }
 
 #[tauri::command]

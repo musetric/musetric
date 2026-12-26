@@ -6,12 +6,19 @@ mod kinds;
 
 use self::kinds::CalibrationEventKind;
 use crate::calibration::{
-    CLICK_COUNT, Notice, Outcome, Peak, Session, Verdict, frames::to_f64, seconds,
+    CLICK_COUNT, HeardClick, Notice, Outcome, Peak, Round, RoundStart, Session, Verdict,
+    frames::to_f64, seconds,
 };
+
+enum Sounds {
+    Session(Box<Session>),
+    Round(Box<Round>),
+}
 
 #[derive(Default)]
 struct Calibration {
-    session: Option<Session>,
+    sample_rate: f64,
+    sounds: Option<Sounds>,
     input: Vec<f32>,
     output: Vec<f32>,
     words: Vec<f64>,
@@ -19,6 +26,7 @@ struct Calibration {
 
 thread_local! {
     static CALIBRATIONS: RefCell<Vec<Calibration>> = const { RefCell::new(Vec::new()) };
+    static HEARD: RefCell<Option<HeardClick>> = const { RefCell::new(None) };
 }
 
 fn with_calibration<Value>(handle: usize, act: impl FnOnce(&mut Calibration) -> Value) -> Value {
@@ -45,7 +53,7 @@ fn push_click(words: &mut Vec<f64>, kind: CalibrationEventKind, click: (usize, &
     words.push(to_f64(verdict.code()));
 }
 
-fn push_done(words: &mut Vec<f64>, verdicts: &[Verdict], outcome: &Outcome) {
+fn push_done(words: &mut Vec<f64>, verdicts: &[Verdict], outcome: &Outcome, guess: Option<f64>) {
     words.extend_from_slice(&[
         event_kind(CalibrationEventKind::Done),
         to_f64(verdicts.len()),
@@ -60,6 +68,7 @@ fn push_done(words: &mut Vec<f64>, verdicts: &[Verdict], outcome: &Outcome) {
         words.extend_from_slice(&[*latency, to_f64(frame_counts.len())]);
         words.extend_from_slice(frame_counts);
     }
+    words.push(guess.unwrap_or(f64::NAN));
 }
 
 fn push_notice(words: &mut Vec<f64>, notice: &Notice) {
@@ -92,8 +101,15 @@ fn push_notice(words: &mut Vec<f64>, notice: &Notice) {
             CalibrationEventKind::Closed,
             (*click_index, peak, *verdict),
         ),
-        Notice::Done { verdicts, outcome } => push_done(words, verdicts, outcome),
+        Notice::Done {
+            verdicts,
+            outcome,
+            guess,
+        } => push_done(words, verdicts, outcome, *guess),
         Notice::Failed { .. } => words.push(event_kind(CalibrationEventKind::Failed)),
+        Notice::Beat { index } => {
+            words.extend_from_slice(&[event_kind(CalibrationEventKind::Beat), to_f64(*index)]);
+        }
     }
 }
 
@@ -122,12 +138,13 @@ pub fn calibration_seconds() -> f64 {
 pub fn open_calibration(sample_rate: f64) -> usize {
     CALIBRATIONS.with_borrow_mut(|calibrations| {
         let opened = Calibration {
-            session: Some(Session::new(sample_rate)),
+            sample_rate,
+            sounds: Some(Sounds::Session(Box::new(Session::new(sample_rate)))),
             ..Calibration::default()
         };
         if let Some(index) = calibrations
             .iter()
-            .position(|calibration| calibration.session.is_none())
+            .position(|calibration| calibration.sounds.is_none())
         {
             calibrations[index] = opened;
             return index;
@@ -139,9 +156,30 @@ pub fn open_calibration(sample_rate: f64) -> usize {
 
 #[wasm_bindgen(js_name = startCalibration)]
 pub fn start_calibration(handle: usize, now: f64, search_offset: f64) {
+    HEARD.set(None);
     with_calibration(handle, |calibration| {
-        if let Some(session) = calibration.session.as_mut() {
+        if let Some(Sounds::Session(session)) = &mut calibration.sounds {
             session.start(now, search_offset);
+        }
+    });
+}
+
+#[wasm_bindgen(js_name = startCalibrationRound)]
+pub fn start_calibration_round(handle: usize, gap: f64, lead: f64, sounds_heard: bool) {
+    with_calibration(handle, |calibration| {
+        let round = HEARD.with_borrow(|kept| {
+            let heard = kept.as_ref().filter(|_| sounds_heard);
+            Round::new(calibration.sample_rate, &RoundStart { heard, gap, lead })
+        });
+        calibration.sounds = Some(Sounds::Round(Box::new(round)));
+    });
+}
+
+#[wasm_bindgen(js_name = layCalibrationRound)]
+pub fn lay_calibration_round(handle: usize, gap: f64) {
+    with_calibration(handle, |calibration| {
+        if let Some(Sounds::Round(round)) = &mut calibration.sounds {
+            round.lay(gap);
         }
     });
 }
@@ -168,28 +206,37 @@ pub fn calibration_output(handle: usize, frames: usize) -> usize {
 pub fn process_calibration(handle: usize, frame: f64, has_input: bool) {
     with_calibration(handle, |calibration| {
         let Calibration {
-            session,
+            sounds,
             input,
             output,
+            words,
             ..
         } = calibration;
-        if let Some(found) = session.as_mut() {
-            found.process(frame, has_input.then_some(input.as_slice()), output);
+        words.clear();
+        match sounds {
+            Some(Sounds::Session(session)) => {
+                session.process(frame, has_input.then_some(input.as_slice()), output);
+                session.drain(|notice| push_notice(words, notice));
+                if let Some(heard) = session.take_heard() {
+                    HEARD.set(Some(heard));
+                }
+            }
+            Some(Sounds::Round(round)) => {
+                output.fill(0.0);
+                round.add(frame, output);
+                if let Some(index) = round.beat(frame, output.len()) {
+                    push_notice(words, &Notice::Beat { index });
+                }
+            }
+            None => {}
         }
     });
 }
 
-#[wasm_bindgen(js_name = takeCalibrationEvents)]
+#[wasm_bindgen(js_name = calibrationEventLength)]
 #[must_use]
-pub fn take_calibration_events(handle: usize) -> usize {
-    with_calibration(handle, |calibration| {
-        let Calibration { session, words, .. } = calibration;
-        words.clear();
-        if let Some(found) = session.as_mut() {
-            found.drain(|notice| push_notice(words, notice));
-        }
-        words.len()
-    })
+pub fn calibration_event_length(handle: usize) -> usize {
+    with_calibration(handle, |calibration| calibration.words.len())
 }
 
 #[wasm_bindgen(js_name = calibrationEvents)]

@@ -698,6 +698,8 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             calibration::finish_voice_level,
             calibration::calibrate,
             calibration::stop_calibration,
+            calibration::start_click_round,
+            calibration::lay_click_round,
             loop_tries::start_loop_try,
             loop_tries::clean_loop_try,
             loop_tries::read_loop_try,

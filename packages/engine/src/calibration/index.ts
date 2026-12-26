@@ -13,17 +13,19 @@ import { type EnginePlayer } from '../player/index.js';
 import { tryWakeOutput } from '../player/outputWake.js';
 import { type EngineKind } from '../protocol.cross.js';
 import {
-  type CalibrationErrorCode,
   type EngineOutputVolume,
+  getHeardLatencyFrameCount,
   getOutputLatencyFrameCount,
   isPlaying,
 } from '../state.js';
 import { type CalibrationAudio } from './audio.js';
 import { createClickListeners } from './clickListeners.js';
+import { createClickRound } from './clickRound.js';
 import { createLatencyCorrection } from './correction.js';
 import { watchDelay } from './delayWatch.js';
 import { createCalibrationDevices, type OutputChange } from './devices.js';
 import { applyInputLatencyEstimate } from './estimate.js';
+import { nameFailure, nameRefusal } from './failure.js';
 import { clampRecordingLatencyFrameCount } from './limits.js';
 import {
   type CalibrationMeasurementResult,
@@ -31,10 +33,7 @@ import {
 } from './measurement.js';
 import { createOutputChoice } from './outputChoice.js';
 import { wakeCalibrationOutput } from './outputWake.js';
-import {
-  type CalibrationOutputWatch,
-  watchCalibrationOutput,
-} from './outputWatch.js';
+import { watchCalibrationOutput } from './outputWatch.js';
 import {
   type CalibrationPreview,
   createCalibrationPreview,
@@ -77,16 +76,6 @@ const followOutputChange = async (
     : stopActivePlayback(store, player));
 };
 
-const nameFailure = async (
-  output: CalibrationOutputWatch,
-  lost: boolean,
-): Promise<CalibrationErrorCode> => {
-  if (await output.hasChanged()) {
-    return 'outputChanged';
-  }
-  return output.lagGrew() && !lost ? 'outputLagGrew' : 'calibration';
-};
-
 export type EngineCalibration = {
   selectInputDevice: (deviceId: string | undefined) => Promise<void>;
   selectOutputDevice: (deviceId: string | undefined) => Promise<void>;
@@ -97,6 +86,8 @@ export type EngineCalibration = {
   stopsAtBreak: (sinceMs: number) => Promise<boolean>;
   calibrate: () => Promise<boolean>;
   stop: () => void;
+  playClicks: (leadSeconds: number) => void;
+  stopClicks: () => void;
   skip: () => void;
   forget: () => void;
   subscribeOutputVolume: (
@@ -150,6 +141,16 @@ export const createEngineCalibration = (
     restore(getRecordingLatencyDevicePairKey(inputDevice, outputDevice));
   };
 
+  const clickRound =
+    audio &&
+    createClickRound({
+      store,
+      audio,
+      outputClock,
+      sampleRate,
+      stopSong: async () => stopActivePlayback(store, getPlayer()),
+    });
+
   const outputChoice = createOutputChoice({ store, audioOutput });
 
   const devices = createCalibrationDevices({
@@ -160,6 +161,7 @@ export const createEngineCalibration = (
     onDevicePairShown: restore,
     onDeviceLost: restore,
     onActiveDeviceChanged: (devicePairKey, outputChange) => {
+      clickRound?.stop();
       if (outputChange === undefined) {
         void stopActivePlayback(store, getPlayer());
       } else if (!audioOutput.decidesOutputChanges) {
@@ -186,6 +188,7 @@ export const createEngineCalibration = (
 
   const runCalibration = async (run: CalibrationRun): Promise<boolean> => {
     const microphone = await preview?.whenOpened();
+    clickRound?.stop();
     if (!audio || !microphone || run.isStopped()) {
       store.update((draft) => {
         draft.calibrationClicks = [];
@@ -202,6 +205,9 @@ export const createEngineCalibration = (
       draft.calibrationClickIndex = -1;
       draft.calibrationHeard = [];
       draft.calibrationError = undefined;
+      draft.heardClick = draft.heardClick?.sure
+        ? { ...draft.heardClick, recorded: false }
+        : undefined;
     });
     const output = watchCalibrationOutput(store, devices, microphone);
     const lost = { told: false };
@@ -235,19 +241,17 @@ export const createEngineCalibration = (
       if (run.isStopped()) {
         return false;
       }
-      const changed = await output.hasChanged();
-      const failed = lost.told || result.kind === 'unanswered';
-      if (changed || failed || result.kind === 'stopped') {
+      const refusal = await nameRefusal(result, output, lost.told);
+      if (refusal || result.kind !== 'measured') {
+        if (
+          refusal === result.kind &&
+          'guessFrameCount' in result &&
+          result.guessFrameCount !== undefined
+        ) {
+          correction.hearUnsurely(result.guessFrameCount);
+        }
         store.update((draft) => {
-          draft.calibrationError =
-            changed || !failed ? 'outputChanged' : 'calibration';
-        });
-        return false;
-      }
-      if (result.kind !== 'measured') {
-        store.update((draft) => {
-          draft.calibrationError =
-            result.kind === 'lagGrew' ? 'outputLagGrew' : result.kind;
+          draft.calibrationError = refusal;
         });
         return false;
       }
@@ -302,16 +306,24 @@ export const createEngineCalibration = (
         beforeSwitch: async () =>
           followOutputChange(store, getPlayer(), 'takenOver'),
         onSwitched: () => {
+          clickRound?.stop();
           restoreForCurrentDevices();
           devices.followChoice();
         },
       }),
     setOutputLatencyMs: (latencyMs) => {
-      const frameCount = clampRecordingLatencyFrameCount(
-        Math.round((latencyMs / 1000) * sampleRate),
-        sampleRate,
-      );
-      if (frameCount === getOutputLatencyFrameCount(store.get())) {
+      const state = store.get();
+      const heardAt = getHeardLatencyFrameCount(state);
+      const backMs =
+        heardAt !== undefined && Math.round((heardAt / sampleRate) * 1000);
+      const frameCount =
+        heardAt !== undefined && backMs === latencyMs
+          ? heardAt
+          : clampRecordingLatencyFrameCount(
+              Math.round((latencyMs / 1000) * sampleRate),
+              sampleRate,
+            );
+      if (frameCount === getOutputLatencyFrameCount(state)) {
         return;
       }
       store.update((draft) => {
@@ -334,6 +346,12 @@ export const createEngineCalibration = (
       return change === 'gone' || (change === 'hidden' && songAlone);
     },
     ...createCalibrationRuns(runCalibration),
+    playClicks: (leadSeconds) => {
+      void clickRound?.play(leadSeconds);
+    },
+    stopClicks: () => {
+      clickRound?.stop();
+    },
     skip: () => {
       const { latencyDevicePairKey } = store.get();
       if (latencyDevicePairKey === undefined) {
@@ -351,6 +369,7 @@ export const createEngineCalibration = (
     openPreview: () => {
       const closePreview = audio ? getPreview(audio).open() : undefined;
       return () => {
+        clickRound?.stop();
         closePreview?.();
         store.update((draft) => {
           draft.delayByHand = false;

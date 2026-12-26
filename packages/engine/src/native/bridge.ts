@@ -193,6 +193,12 @@ export type NativeTakeStart = HostedTakeStart & {
   frameCount: number;
 };
 
+export type NativeClickRound = {
+  gapFrames: number;
+  leadFrames: number;
+  heard: boolean;
+};
+
 export type NativeBridge = MonitoringBridge & {
   open: () => Promise<NativeOpened>;
   freshSnapshot: () => boolean | undefined;
@@ -232,6 +238,8 @@ export type NativeBridge = MonitoringBridge & {
     searchOffsetFrames: number,
   ) => Promise<z.infer<typeof calibrationPlanSchema>>;
   stopCalibration: () => Promise<void>;
+  startClickRound: (round: NativeClickRound) => Promise<void>;
+  layClickRound: (gapFrames: number) => Promise<void>;
 };
 
 export const createNativeBridge = (): NativeBridge => {
@@ -352,6 +360,12 @@ export const createNativeBridge = (): NativeBridge => {
       ),
     stopCalibration: async () => {
       await requestInput('stop_calibration');
+    },
+    startClickRound: async (round) => {
+      await requestInput('start_click_round', round);
+    },
+    layClickRound: async (gapFrames) => {
+      await requestInput('lay_click_round', { gapFrames });
     },
   };
 };
