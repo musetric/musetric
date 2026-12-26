@@ -41,6 +41,16 @@ const findOfLooseSinger = (seed: number) => {
   });
 };
 
+const listKindsOfThreeLate = (first: (typeof notes)[number]) => {
+  const [, , last = first] = notes.filter(
+    (note) => note.phrase === first.phrase && note.start >= first.start,
+  );
+  return findSung({
+    lateAt: (_, seconds) =>
+      seconds >= first.start && seconds <= last.start ? 0.4 : 0,
+  }).map((place) => place.kind);
+};
+
 describe('findPlaces', () => {
   it.each<[string, Singing]>([
     ['the same notes', {}],
@@ -84,6 +94,14 @@ describe('findPlaces', () => {
     expect(inOrder[0].cents).toBeCloseTo(120, -1);
     expect(inOrder[1].phraseIndex).toBe(6);
     expect(inOrder[1].lateSeconds).toBeCloseTo(0.3, 1);
+  });
+
+  it('tells notes sung late from wrong ones, whatever the melody does there', () => {
+    const kinds = notes
+      .filter((_, index) => index % 5 === 0)
+      .flatMap(listKindsOfThreeLate);
+
+    expect(new Set(kinds)).toEqual(new Set(['time']));
   });
 
   it('leaves one short note alone', () => {

@@ -11,12 +11,15 @@ const gridSeconds = 0.02;
 const steadyReachSeconds = 0.4;
 const steadyFarCents = 200;
 const steadyGain = 0.99;
-const noteReachSeconds = 0.5;
+export const noteReachSeconds = 0.5;
 const aroundSeconds = 0.8;
 const silenceDistance = 1;
 const movePrice = 0.2;
 
-const listMoves = (reachSeconds: number, stepSeconds: number): number[] => {
+export const listMoves = (
+  reachSeconds: number,
+  stepSeconds: number,
+): number[] => {
   const grid = Math.round(gridSeconds / stepSeconds);
   const count = Math.round(reachSeconds / gridSeconds);
   return Array.from({ length: 2 * count + 1 }, (_, index) =>
