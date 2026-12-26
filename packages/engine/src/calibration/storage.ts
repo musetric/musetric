@@ -61,6 +61,7 @@ export type CalibrationLatencyStore = {
   ) => StoredLatency | undefined;
   findLatest: (devicePairKey: string) => StoredLatency | undefined;
   set: (devicePairKey: string, value: StoredLatency) => void;
+  forget: (devicePairKey: string) => void;
   getLastDevicePairKey: () => string | undefined;
 };
 
@@ -104,6 +105,10 @@ export const createCalibrationLatencyStore = (
         routeOptions,
       );
       lastDevicePairKey = devicePairKey;
+      persist();
+    },
+    forget: (devicePairKey) => {
+      entries[devicePairKey] = undefined;
       persist();
     },
     getLastDevicePairKey: () => lastDevicePairKey,

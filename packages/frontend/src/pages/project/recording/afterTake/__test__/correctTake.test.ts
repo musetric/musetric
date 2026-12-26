@@ -16,11 +16,9 @@ const open = () => {
   const changeTake = vi.fn(async (): Promise<object> =>
     Promise.resolve({ status: 'changed', before: { gainDb: 12 } }),
   );
-  const putMicrophoneBack = vi.fn();
-  const keepHeard = vi.fn(() => putMicrophoneBack);
+  const keepHeard = vi.fn();
   const microphone = { gainDb: 20, asideDb: 3 };
   const state = {
-    recordings: [{ id: 7, active: true }],
     transport: { recording: false },
     voiceLevel: microphone,
   };
@@ -38,18 +36,17 @@ const open = () => {
     state,
     changeTake,
     keepHeard,
-    putMicrophoneBack,
     press: async () => correctTake({ projectId: 1, take, addedDb: 2.5 }),
   };
 };
 
-const getCorrected = () => useProjectStore.getState().correctedTake;
+const getDone = () => useProjectStore.getState().doneWork;
 
 beforeEach(() => {
-  useProjectStore.setState({ visitedProjectId: 1, correctedTake: undefined });
+  useProjectStore.setState({ visitedProjectId: 1, doneWork: undefined });
 });
 
-it('raises the take and then the microphone, and Undo gives both back', async () => {
+it('raises the take and then the microphone, and says so', async () => {
   const song = open();
   expect(await song.press()).toBe(true);
   expect(song.changeTake).toHaveBeenLastCalledWith(1, 'take', { gainDb: 14.5 });
@@ -57,17 +54,7 @@ it('raises the take and then the microphone, and Undo gives both back', async ()
     heardDb: 0.5,
     asideDb: 3,
   });
-  expect(getCorrected()).toMatchObject({ recordingId: 7, addedDb: 2.5 });
-
-  song.changeTake.mockResolvedValueOnce({ status: 'failed' });
-  await getCorrected()?.putBack();
-  expect(song.putMicrophoneBack).not.toHaveBeenCalled();
-  expect(getCorrected()).toBeDefined();
-
-  await getCorrected()?.putBack();
-  expect(song.changeTake).toHaveBeenLastCalledWith(1, 'take', { gainDb: 12 });
-  expect(song.putMicrophoneBack).toHaveBeenCalledOnce();
-  expect(getCorrected()).toBeUndefined();
+  expect(getDone()).toBe('takeAsLoud');
 });
 
 it.each([
@@ -80,7 +67,7 @@ it.each([
     song.changeTake.mockResolvedValueOnce({ status });
     expect(await song.press()).toBe(answered);
     expect(song.keepHeard).not.toHaveBeenCalled();
-    expect(getCorrected()).toBeUndefined();
+    expect(getDone()).toBeUndefined();
   },
 );
 
@@ -94,7 +81,7 @@ it.each([
   await pressed;
   expect(song.changeTake).toHaveBeenLastCalledWith(1, 'take', { gainDb: 12 });
   expect(song.keepHeard).not.toHaveBeenCalled();
-  expect(getCorrected()).toBeUndefined();
+  expect(getDone()).toBeUndefined();
 });
 
 it('says nothing of the correction in another song', async () => {
@@ -103,5 +90,5 @@ it('says nothing of the correction in another song', async () => {
   useProjectStore.setState({ visitedProjectId: 2 });
   expect(await pressed).toBe(true);
   expect(song.keepHeard).toHaveBeenCalledOnce();
-  expect(getCorrected()).toBeUndefined();
+  expect(getDone()).toBeUndefined();
 });

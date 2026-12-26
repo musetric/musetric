@@ -16,7 +16,7 @@ export const TakeCorrectionNotice: FC<TakeCorrectionNoticeProps> = (props) => {
   return (
     <TakeNotice
       severity='info'
-      {...texts.offer(correction.addedDb)}
+      {...texts(correction.addedDb)}
       disabled={waiting}
       onAction={() => {
         setWaiting(true);

@@ -71,8 +71,8 @@ const everythingOpened: Required<
   takeEndedInBackground: true,
   takeWaiting: true,
   recordingFailure: { change: 'create', isMade: vi.fn() },
-  movedTake: { projectId: 1, takeId: 'take', laterSeconds: 1, movedFrames: 0 },
-  correctedTake: { recordingId: 1, addedDb: 2, putBack: vi.fn() },
+  doneWork: 'takeInTime',
+  forgottenCount: 1,
   quietTakeWords: ['far'],
 };
 
