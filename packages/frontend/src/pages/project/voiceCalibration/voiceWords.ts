@@ -106,6 +106,7 @@ export const describeVoice = (
   const { phase, handle, heardSeconds, onSpeaker } = told;
   const missedWords: Record<MissedVoice, string> = {
     silent: t('pages.project.voiceCalibration.words.silent'),
+    noisy: t('pages.project.voiceCalibration.words.noisy'),
     short: t('pages.project.voiceCalibration.words.short'),
     broken: t('pages.project.voiceCalibration.words.broken'),
   };
