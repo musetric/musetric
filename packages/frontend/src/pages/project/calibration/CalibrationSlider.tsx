@@ -7,7 +7,7 @@ import {
   type SliderProps,
   Stack,
 } from '@mui/material';
-import { type FC } from 'react';
+import { type FC, useRef } from 'react';
 
 const StepButton: FC<IconButtonProps> = (props) => (
   <IconButton
@@ -26,6 +26,7 @@ const StepButton: FC<IconButtonProps> = (props) => (
 const pressTypes = ['pointerdown', 'touchstart'];
 const moveTypes = ['pointermove', 'touchmove'];
 const pressReach = 0.08;
+const holdReach = 0.03;
 const pressLeastSteps = 5;
 
 export type CalibrationSliderProps = {
@@ -47,15 +48,27 @@ export const CalibrationSlider: FC<CalibrationSliderProps> = (props) => {
   const { text, label, lessLabel, moreLabel } = props;
   const { value, min, max, step, mark, markLabel, onChange } = props;
   const { color = 'primary' } = props;
+  const caughtRef = useRef<number>(undefined);
 
   const catchOnMark = (type: string, next: number): number => {
     const pressed = pressTypes.includes(type);
+    const caughtAt = caughtRef.current;
+    caughtRef.current = undefined;
     if (mark === undefined || (!pressed && !moveTypes.includes(type))) {
       return next;
     }
+    const within = (from: number, share: number) =>
+      Math.abs(next - from) <= share * (max - min);
     const jumps = pressed && Math.abs(next - value) > pressLeastSteps * step;
-    const reach = jumps ? pressReach * (max - min) : step;
-    return Math.abs(next - mark) <= reach ? mark : next;
+    if (jumps && within(mark, pressReach)) {
+      caughtRef.current = next;
+      return mark;
+    }
+    if (!pressed && caughtAt !== undefined && within(caughtAt, holdReach)) {
+      caughtRef.current = caughtAt;
+      return mark;
+    }
+    return Math.abs(next - mark) <= step ? mark : next;
   };
 
   return (
@@ -87,6 +100,9 @@ export const CalibrationSlider: FC<CalibrationSliderProps> = (props) => {
           if (!Array.isArray(next)) {
             onChange(catchOnMark(event.type, next));
           }
+        }}
+        onChangeCommitted={() => {
+          caughtRef.current = undefined;
         }}
         sx={{
           '&.MuiSlider-marked': { mb: 0 },
