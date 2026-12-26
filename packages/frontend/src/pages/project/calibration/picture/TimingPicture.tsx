@@ -88,7 +88,9 @@ export const TimingPicture: FC<TimingPictureProps> = (props) => {
       voices,
       delaySeconds: Math.max(0, frameCount / engine.opened.sampleRate),
       toNumber: (seconds) =>
-        t('pages.project.calibration.seconds', { seconds }),
+        t('pages.project.calibration.milliseconds', {
+          value: Math.round(seconds * 1000),
+        }),
       texts: {
         fontFamily,
         above: sung

@@ -46,7 +46,7 @@ export type TimingView = {
   still: boolean;
   delaySeconds: number;
   texts: Omit<TimingTexts, 'number'>;
-  toNumber: (seconds: string) => string;
+  toNumber: (seconds: number) => string;
   voices?: VoiceLevels & { laterSeconds: number; listening: boolean };
 };
 
@@ -152,7 +152,7 @@ export const createTimingPlayer = (
         : 0,
       texts: {
         ...view.texts,
-        number: view.toNumber(shown.toldSeconds.toFixed(2)),
+        number: view.toNumber(shown.toldSeconds),
       },
       voices: getVoices(view, now, passed),
     });
