@@ -18,7 +18,7 @@ export const getAskedTake = (
 ): TakeKind | undefined =>
   prompt === 'settings' || prompt === 'take' ? undefined : prompt;
 
-export type DoneWork = 'takeInTime' | 'takeAsLoud';
+export type DoneWork = 'takeInTime' | 'takeAsLoud' | 'calibrationsForgotten';
 
 export type RecordingFailure = {
   change: 'create' | 'activate' | 'rename' | 'remove';
@@ -81,6 +81,7 @@ export type ProjectState = {
   takeWaiting: boolean;
   recordingFailure?: RecordingFailure;
   doneWork?: DoneWork;
+  forgottenCount: number;
   quietTakeWords: string[];
 };
 
@@ -97,6 +98,7 @@ const initialState: ProjectState = {
   aboutPlacesOpen: false,
   takeEndedInBackground: false,
   takeWaiting: false,
+  forgottenCount: 0,
   quietTakeWords: [],
 };
 
@@ -147,6 +149,7 @@ export type ProjectActions = {
   setRecordingFailure: (value: RecordingFailure | undefined) => void;
   setDoneWork: (value: DoneWork | undefined) => void;
   setQuietTakeWords: (value: string[]) => void;
+  tellCalibrationsForgotten: () => void;
 };
 
 type State = ProjectState & ProjectActions;
@@ -217,5 +220,11 @@ export const useProjectStore = create<State>()(
     setRecordingFailure: (recordingFailure) => set({ recordingFailure }),
     setDoneWork: (doneWork) => set({ doneWork }),
     setQuietTakeWords: (quietTakeWords) => set({ quietTakeWords }),
+    tellCalibrationsForgotten: () =>
+      set((state) => ({
+        doneWork: 'calibrationsForgotten',
+        forgottenCount: state.forgottenCount + 1,
+        quietTakeWords: [],
+      })),
   })),
 );

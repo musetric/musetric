@@ -72,6 +72,7 @@ const everythingOpened: Required<
   takeWaiting: true,
   recordingFailure: { change: 'create', isMade: vi.fn() },
   doneWork: 'takeInTime',
+  forgottenCount: 1,
   quietTakeWords: ['far'],
 };
 

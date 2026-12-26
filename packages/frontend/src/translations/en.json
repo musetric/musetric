@@ -197,6 +197,7 @@
   "pages.project.detailsMode.metronomeCaption": "Click",
   "pages.project.detailsView.text": "Text",
   "pages.project.detailsView.tracks": "Tracks",
+  "pages.project.done.calibrationsForgotten": "Timing and microphone volume are forgotten",
   "pages.project.done.takeAsLoud": "The last take now has the right loudness",
   "pages.project.done.takeInTime": "The last take now sits in time",
   "pages.project.loop.ask": "What stays in {{recording}}?",

@@ -121,6 +121,7 @@ export type LatencyCorrection = {
     roundTripFrameCount?: number,
   ) => void;
   saveOutputLatency: (outputLatencyFrameCount: number) => void;
+  forget: () => void;
   recheck: () => Promise<void>;
 };
 
@@ -259,6 +260,22 @@ export const createLatencyCorrection = (
   );
 
   return {
+    forget: () => {
+      const { latencyDevicePairKey } = store.get();
+      if (latencyDevicePairKey !== undefined) {
+        latencyStore.forget(latencyDevicePairKey);
+      }
+      store.update((state) => {
+        state.calibrationSkippedPairKeys =
+          state.calibrationSkippedPairKeys.filter(
+            (skipped) => skipped !== latencyDevicePairKey,
+          );
+        state.sungTake = undefined;
+        state.takeShift = undefined;
+        state.heardTake = undefined;
+      });
+      letGo();
+    },
     recheck: async () => {
       const { latencySource, latencyDevicePairKey } = store.get();
       if (

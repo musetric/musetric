@@ -90,6 +90,7 @@ export type EngineVoiceLevel = {
   keepHeard: (heard: HeardBesideSinger) => void;
   tryHeard: (heardDb: number) => VoiceTrial;
   setAside: (asideDb: number) => void;
+  forget: () => void;
   holdUnlimited: () => () => void;
   skip: () => () => void;
   listen: (
@@ -189,6 +190,10 @@ export const createEngineVoiceLevel = (
     setAside: (asideDb) => {
       const { inputKey } = store.get().voiceLevel;
       kept.keep(inputKey, { ...kept.find(inputKey), asideDb });
+      refresh();
+    },
+    forget: () => {
+      kept.forget(store.get().voiceLevel.inputKey);
       refresh();
     },
     holdUnlimited: () => {
