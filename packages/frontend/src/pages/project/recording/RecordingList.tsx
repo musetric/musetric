@@ -97,8 +97,8 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
     minHeight: compact ? 48 : 36,
     px: 3,
   };
-  const hiddenOnShortScreen = renaming
-    ? { '@media (max-height: 500px)': { display: 'none' } }
+  const hiddenWhileNaming = renaming
+    ? { [lowScreen]: { display: 'none' } }
     : undefined;
   const listRef = useRef<HTMLDivElement>(null);
   const keyboardKeeperRef = useRef<HTMLInputElement>(null);
@@ -170,6 +170,9 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
       <Box
         ref={listRef}
         sx={{
+          flexShrink: 1,
+          minHeight: renaming ? layout.rowHeight : 0,
+          '&:has(.Mui-error)': { minHeight: layout.rowHeight * 2 },
           overflowX: 'hidden',
           overflowY: 'auto',
           scrollPaddingTop: layout.rulerHeight,
@@ -186,7 +189,7 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
             px: `${layout.sidePadding}px`,
             bgcolor: 'background.paper',
             backgroundImage: 'var(--Paper-overlay)',
-            ...hiddenOnShortScreen,
+            ...hiddenWhileNaming,
           }}
         >
           <Box ref={rulerRef} sx={{ gridColumn: 3, position: 'relative' }}>
@@ -248,15 +251,15 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
           </Box>
         </Box>
       </Box>
-      <Divider sx={{ my: 2, ...hiddenOnShortScreen }} />
+      <Divider sx={{ my: 2, ...hiddenWhileNaming }} />
       <Stack
         direction='row'
         sx={{
+          flexShrink: 0,
           flexWrap: 'wrap',
           alignItems: 'center',
           gap: 1,
           px: 2,
-          ...hiddenOnShortScreen,
         }}
       >
         <Box sx={{ flex: '1 1 min-content' }}>

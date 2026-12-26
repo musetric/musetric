@@ -8,6 +8,9 @@ import {
 import { WindowHead, type WindowHeadProps } from './WindowHead.js';
 import { dialogInsets } from './windowSizes.js';
 
+const roomForActions = '@container (min-height: 260px)';
+const actionsHeight = 64;
+
 export type DialogWindowProps = WindowHeadProps & {
   open: boolean;
   onSubmit?: SubmitEventHandler;
@@ -31,6 +34,7 @@ export const DialogWindow: FC<DialogWindowProps> = (props) => {
       sx={{
         '& .MuiDialog-container': {
           height: 'var(--visible-height, 100%)',
+          containerType: 'size',
           ...dialogInsets,
         },
       }}
@@ -42,7 +46,24 @@ export const DialogWindow: FC<DialogWindowProps> = (props) => {
       }}
     >
       <WindowHead {...head} />
-      <Box sx={{ minHeight: 0, overflowY: 'auto' }}>{children}</Box>
+      <Box
+        sx={{
+          minHeight: 0,
+          overflowY: 'auto',
+          [roomForActions]: {
+            scrollPaddingBottom: actionsHeight,
+            '& .MuiDialogActions-root': {
+              position: 'sticky',
+              bottom: 0,
+              zIndex: 1,
+              bgcolor: 'background.paper',
+              backgroundImage: 'var(--Paper-overlay)',
+            },
+          },
+        }}
+      >
+        {children}
+      </Box>
     </Dialog>
   );
 };
