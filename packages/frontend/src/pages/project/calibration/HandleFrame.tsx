@@ -14,6 +14,10 @@ const sheetHeight = `min(664px, calc(${sheetMaxHeight} - ${windowHeight.head + w
 
 const wideHeight = `min(440px, calc(var(--visible-height, 100dvh) - ${heightAroundContent + aroundWindow}px))`;
 
+const underPicture = 130;
+
+const lowPictureHeight = `min(128px, calc(${wideHeight} - ${underPicture}px))`;
+
 export type CalibrationAction = {
   label: string;
   onClick?: () => void;
@@ -65,7 +69,7 @@ export const HandleFrame: FC<HandleFrameProps> = (props) => {
           gridArea: 'picture',
           mt: fits ? 0 : 2,
           [wideFrame]: { height: pictureHeight, mt: 0 },
-          [lowFrame]: { height: fits ? 'auto' : 128 },
+          [lowFrame]: { height: fits ? 'auto' : lowPictureHeight },
           ...(!words && {
             gridRowEnd: 'words-end',
             [wideFrame]: { gridRowEnd: 'words-end', mt: 0 },

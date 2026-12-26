@@ -13,12 +13,13 @@ import {
 
 const heardFirstSeconds = 0.4;
 
-export const describeGain = (t: TFunction, gainDb: number): string => {
+export const signGain = (gainDb: number): string => {
   const value = wholeDb(gainDb);
-  return t('pages.project.voiceCalibration.number.value', {
-    value: value > 0 ? `+${value}` : value,
-  });
+  return value > 0 ? `+${value}` : String(value);
 };
+
+const describeGain = (t: TFunction, gainDb: number): string =>
+  t('pages.project.voiceCalibration.number.value', { value: signGain(gainDb) });
 
 const describeBeside = (
   t: TFunction,

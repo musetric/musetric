@@ -3,7 +3,7 @@ import { Stack, Typography } from '@mui/material';
 import { type FC } from 'react';
 import { lowFrame } from './frameSizes.js';
 
-export const toneColors = {
+const toneColors = {
   calm: 'text.primary',
   working: 'primary.main',
   good: 'success.main',

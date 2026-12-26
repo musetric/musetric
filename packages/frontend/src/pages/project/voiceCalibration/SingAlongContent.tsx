@@ -5,16 +5,18 @@ import { type TFunction } from 'i18next';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { CalibrationHandle } from '../calibration/CalibrationHandle.js';
 import {
   type CalibrationAction,
   HandleFrame,
 } from '../calibration/HandleFrame.js';
-import { type HandleWords } from '../calibration/HandleSentence.js';
+import {
+  HandleSentence,
+  type HandleWords,
+} from '../calibration/HandleSentence.js';
+import { GainHandle } from './GainHandle.js';
 import { SingAlongRing } from './SingAlongRing.js';
 import { type SingAlongStep, useSingAlong } from './useSingAlong.js';
 import { useVoiceActions } from './useVoiceActions.js';
-import { useVoiceSlider } from './useVoiceSlider.js';
 import { getVoiceHandle } from './voiceHandle.js';
 import {
   describeRefusal,
@@ -85,13 +87,9 @@ export const SingAlongContent: FC<SingAlongContentProps> = (props) => {
   const { refused } = voiceLevel;
   const hasSinger = lead !== undefined;
   const handle = getVoiceHandle(turned, voiceLevel);
-  const slider = useVoiceSlider({
-    handle,
-    markLabel: hasSinger
-      ? t('pages.project.voiceCalibration.number.singer')
-      : t('pages.project.voiceCalibration.number.usual'),
-    onTurn: turn,
-  });
+  const words = refused
+    ? describeRefusal(t)
+    : describeStep(t, step, describeStanding(t, handle, hasSinger));
   const actions = useVoiceActions(
     {
       running: runningKinds.has(step.kind),
@@ -109,13 +107,15 @@ export const SingAlongContent: FC<SingAlongContentProps> = (props) => {
     <HandleFrame
       {...actions}
       handle={
-        <CalibrationHandle
-          words={
-            refused
-              ? describeRefusal(t)
-              : describeStep(t, step, describeStanding(t, handle, hasSinger))
+        <GainHandle
+          handle={handle}
+          markLabel={
+            hasSinger
+              ? t('pages.project.voiceCalibration.number.singer')
+              : t('pages.project.voiceCalibration.number.usual')
           }
-          slider={slider}
+          good={words.tone === 'good'}
+          onTurn={turn}
         />
       }
       picture={
@@ -123,6 +123,7 @@ export const SingAlongContent: FC<SingAlongContentProps> = (props) => {
           <SingAlongRing singing={step.kind === 'singing'} />
         </Box>
       }
+      songLine={<HandleSentence words={words} />}
     />
   );
 };
