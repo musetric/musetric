@@ -106,9 +106,9 @@ describe('The octave the user sings in', () => {
   ])('is told while a voice %i semitones away is recorded', (away, octave) => {
     const song = openSong();
     song.beginTake('take');
-    song.sing(away, 3);
+    song.sing(away, 2.5);
     expect(song.readHint()).toBeUndefined();
-    song.sing(away, 2);
+    song.sing(away, 0.6);
     expect(song.readHint()).toEqual({ octave, notice: 'sings' });
   });
 
@@ -181,6 +181,84 @@ describe('The octave the user sings in', () => {
     ]);
   });
 
+  it.each([
+    [-12, -1, 0, 0],
+    [12, 1, 0, 0],
+    [-12, -1, 12, 1],
+  ])(
+    'is told of every other octave after the notes were shifted: %i, then %i',
+    async (first, shifted, then, octave) => {
+      const song = openSong();
+      song.beginTake('take');
+      song.sing(first, 5);
+      await song.voice.shiftNotes();
+      await vi.advanceTimersByTimeAsync(5000);
+      song.sing(first, 5, shifted);
+      expect(song.readHint()).toBeUndefined();
+      song.sing(then, 4, shifted);
+      expect(song.readHint()).toEqual({ octave, notice: 'sings' });
+      await song.voice.shiftNotes();
+      expect(song.readOctave()).toBe(octave);
+      expect(song.changes.at(-1)?.change).toEqual({ octave });
+    },
+  );
+
+  it('is told in the first phrase of a new take over shifted notes', async () => {
+    const song = openSong();
+    song.beginTake('first');
+    song.sing(-12, 5);
+    await song.voice.shiftNotes();
+    song.stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    song.beginTake('second');
+    song.sing(0, 3.1, -1);
+    expect(song.readHint()).toEqual({ octave: 0, notice: 'sings' });
+    song.stop();
+    expect(song.readHint()).toEqual({ octave: 0, notice: 'sang' });
+  });
+
+  it('is told after the notes were shifted by hand', () => {
+    const song = openSong();
+    song.voice.choose(-1);
+    song.beginTake('take');
+    song.sing(0, 4, -1);
+    expect(song.readHint()).toEqual({ octave: 0, notice: 'sings' });
+  });
+
+  it('is no longer told when the voice comes to the notes by itself', () => {
+    const song = openSong();
+    song.beginTake('take');
+    song.sing(-12, 4);
+    expect(song.readHint()).toEqual({ octave: -1, notice: 'sings' });
+    song.sing(0, 4);
+    expect(song.readHint()).toBeUndefined();
+    song.stop();
+    expect(song.readHint()).toBeUndefined();
+    song.voice.choose(-1);
+    expect(song.changes).toEqual([]);
+  });
+
+  it('is told of another octave after one was closed', () => {
+    const song = openSong();
+    song.beginTake('take');
+    song.sing(-12, 4);
+    song.voice.closeNotice();
+    song.sing(12, 4);
+    expect(song.readHint()).toEqual({ octave: 1, notice: 'sings' });
+  });
+
+  it('is told again of a closed octave that was chosen since', () => {
+    const song = openSong();
+    song.beginTake('first');
+    song.sing(-12, 4);
+    song.voice.closeNotice();
+    song.voice.choose(-1);
+    song.sing(0, 4, -1);
+    song.voice.choose(0);
+    song.sing(-12, 4);
+    expect(song.readHint()).toEqual({ octave: -1, notice: 'sings' });
+  });
+
   it('is not told again for this song after it was closed', () => {
     const song = openSong();
     song.beginTake('first');
@@ -197,13 +275,13 @@ describe('The octave the user sings in', () => {
   it('is judged anew in a new take, and goes on over the tries of a loop', () => {
     const song = openSong();
     song.beginTake('first');
-    song.sing(-12, 3);
+    song.sing(-12, 2);
     song.beginTake('second');
-    song.sing(-12, 3);
+    song.sing(-12, 2);
     expect(song.readHint()).toBeUndefined();
     song.setRange();
     song.beginTake('third');
-    song.sing(-12, 1);
+    song.sing(-12, 1.1);
     expect(song.readHint()).toEqual({ octave: -1, notice: 'sings' });
   });
 

@@ -11,7 +11,7 @@ const undoMs = 5000;
 type OpenedSong = {
   projectId: number;
   heardTakeId?: string;
-  closed: boolean;
+  refused: readonly VoiceOctave[];
   told: boolean;
 };
 
@@ -53,8 +53,15 @@ export const createEngineVoiceOctave = (
     setHint(octaveHint && { octave: octaveHint.octave });
   };
 
+  const refuse = (octave: VoiceOctave) => {
+    if (song) {
+      song.refused = [...song.refused, octave];
+    }
+  };
+
   const moveNotes = async (octave: VoiceOctave): Promise<boolean> => {
     const { voiceOctave, takeId } = store.get();
+    judge = createOctaveJudge();
     getPlayer().setVoiceOctave(octave);
     const changedId = isRecording(store.get()) ? takeId : song?.heardTakeId;
     if (!song || changedId === undefined) {
@@ -88,7 +95,7 @@ export const createEngineVoiceOctave = (
     if (recording || songAside || !song || !octaveHint) {
       return;
     }
-    if (song.closed || song.told) {
+    if (song.refused.includes(octaveHint.octave) || song.told) {
       return;
     }
     song.told = true;
@@ -99,7 +106,7 @@ export const createEngineVoiceOctave = (
 
   return {
     open: (projectId) => {
-      song = { projectId, closed: false, told: false };
+      song = { projectId, refused: [], told: false };
       return () => {
         song = undefined;
         judge = createOctaveJudge();
@@ -120,16 +127,22 @@ export const createEngineVoiceOctave = (
         semitone > 0 ? semitone + 12 * takeOctave : 0,
       );
       const octave = judge.hear({ ...sung, semitones }, readLeadLine());
-      if (
-        octave === undefined ||
-        octave === takeOctave ||
-        octave === state.voiceOctave
-      ) {
+      const { octaveHint, voiceOctave, takeId } = state;
+      if (octave === voiceOctave) {
+        if (octaveHint && octaveHint.notice !== 'shifted') {
+          setHint(undefined);
+          song.heardTakeId = undefined;
+          judge = createOctaveJudge(2 * judge.heardSeconds);
+        }
         return;
       }
-      song.heardTakeId = state.takeId;
-      if (state.octaveHint?.octave !== octave) {
-        setHint({ octave, notice: song.closed ? undefined : 'sings' });
+      if (octave === undefined || octave === takeOctave) {
+        return;
+      }
+      song.heardTakeId = takeId;
+      if (octaveHint?.octave !== octave) {
+        const refused = song.refused.includes(octave);
+        setHint({ octave, notice: refused ? undefined : 'sings' });
       }
     },
     choose: (octave) => {
@@ -137,13 +150,14 @@ export const createEngineVoiceOctave = (
       if (octave === voiceOctave) {
         return;
       }
-      if (song?.heardTakeId !== undefined) {
-        song.closed = true;
-      }
       if (octaveHint?.octave === octave) {
         setHint(undefined);
-      } else {
+      } else if (octaveHint) {
+        refuse(octaveHint.octave);
         hideNotice();
+      }
+      if (song) {
+        song.refused = song.refused.filter((refused) => refused !== octave);
       }
       void moveNotes(octave);
     },
@@ -166,15 +180,17 @@ export const createEngineVoiceOctave = (
       }
     },
     undoShift: () => {
-      if (song) {
-        song.closed = true;
+      const { octaveHint } = store.get();
+      if (octaveHint) {
+        refuse(octaveHint.octave);
       }
       hideNotice();
       void moveNotes(shiftedFrom);
     },
     closeNotice: () => {
-      if (song) {
-        song.closed = true;
+      const { octaveHint } = store.get();
+      if (octaveHint) {
+        refuse(octaveHint.octave);
       }
       hideNotice();
     },

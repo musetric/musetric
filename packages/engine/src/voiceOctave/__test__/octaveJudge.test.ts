@@ -27,71 +27,63 @@ const wrongEvery =
   (_, hop) =>
     hop % hops === 0 ? wrong : right;
 
-const sing = (away: Singer, from = 0) => {
+const sing = (away: Singer) => {
   const judge = createOctaveJudge();
-  let sung = 0;
-  const count = (songSeconds - from) / hopSeconds;
+  const heard: { octave: number; seconds: number }[] = [];
+  const count = songSeconds / hopSeconds;
   for (let first = 0; first < count; first += hopsHeard) {
     const semitones = Array.from({ length: hopsHeard }, (_, index) => {
-      const seconds = from + (first + index) * hopSeconds;
+      const seconds = (first + index) * hopSeconds;
       const note = readLead(seconds);
       const phrase = Math.floor(seconds / turnSeconds);
       return note > 0 ? note + away(phrase, first + index) : 0;
     });
-    sung += hopSeconds * semitones.filter((semitone) => semitone > 0).length;
     const octave = judge.hear(
-      {
-        startSeconds: from + first * hopSeconds,
-        stepSeconds: hopSeconds,
-        semitones,
-      },
+      { startSeconds: first * hopSeconds, stepSeconds: hopSeconds, semitones },
       lead,
     );
-    if (octave !== undefined) {
-      return { octave, sung };
+    if (octave !== undefined && octave !== heard.at(-1)?.octave) {
+      heard.push({ octave, seconds: (first + hopsHeard) * hopSeconds });
     }
   }
-  return undefined;
+  return heard;
 };
 
 describe('the judge of the octave', () => {
-  it.each([
-    ['an octave lower', -12, -1],
-    ['an octave higher', 12, 1],
-    ['two semitones off an octave lower', -14, -1],
-  ])('hears a voice %s after 4 s of singing', (_, away, octave) => {
-    const heard = sing(() => away);
-    expect(heard?.octave).toBe(octave);
-    expect(heard?.sung).toBeGreaterThan(4 - hopSeconds);
-    expect(heard?.sung).toBeLessThan(4 + 2 * hopsHeard * hopSeconds);
-  });
-
-  it('hears it when one pitch in ten is found an octave off', () => {
-    expect(sing(wrongEvery(10, 0, -12))?.octave).toBe(-1);
+  it.each<[string, Singer, number]>([
+    ['an octave lower', () => -12, -1],
+    ['an octave higher', () => 12, 1],
+    ["in the singer's octave", () => 0, 0],
+    ['two semitones off an octave lower', () => -14, -1],
+    ['with one pitch in ten found an octave off', wrongEvery(10, 0, -12), -1],
+  ])('hears a voice %s in 3 s', (_, away, octave) => {
+    expect(sing(away)).toEqual([{ octave, seconds: 3 }]);
   });
 
   it.each<[string, Singer]>([
-    ['in tune', () => 0],
     ['a fifth lower', () => -7],
     ['a fourth higher', () => 5],
     ['two octaves lower', () => -24],
-    [
-      'an octave lower in one phrase of three',
-      (phrase) => (phrase % 3 === 1 ? -12 : 0),
-    ],
-    [
-      'an octave lower in every second phrase',
-      (phrase) => (phrase % 2 === 1 ? -12 : 0),
-    ],
-    ['in tune with three pitches in ten found wrong', wrongEvery(3, -12, 0)],
+    ['a sixth lower', (_, hop) => (hop % 200 < 100 ? -9 : -8)],
+    ['a tenth higher', (_, hop) => (hop % 200 < 100 ? 15 : 16)],
   ])('says nothing of a voice %s', (_, away) => {
-    expect(sing(away)).toBeUndefined();
+    expect(sing(away)).toEqual([]);
   });
 
-  it('forgets the singing in tune after twenty seconds', () => {
-    const heard = sing((phrase) => (phrase < 3 ? 0 : -12));
-    expect(heard?.octave).toBe(-1);
-    expect(heard?.sung).toBeGreaterThan(9 + 4);
+  it('hears a change of octave in a take as soon', () => {
+    const heard = sing((phrase) => (phrase === 3 || phrase === 4 ? -12 : 0));
+    expect(heard.map((change) => change.octave)).toEqual([0, -1, 0]);
+    expect(heard[1].seconds - 3 * turnSeconds).toBeLessThanOrEqual(3);
+    expect(heard[2].seconds - 5 * turnSeconds).toBeLessThanOrEqual(3);
+  });
+
+  it('passes over an octave found wrong for a second', () => {
+    const heard = sing((phrase, hop) =>
+      phrase === 3 && hop % (turnSeconds / hopSeconds) < 1 / hopSeconds
+        ? -12
+        : 0,
+    );
+    expect(heard).toEqual([{ octave: 0, seconds: 3 }]);
   });
 
   it('counts on when a loop goes back', () => {
@@ -108,8 +100,8 @@ describe('the judge of the octave', () => {
         },
         lead,
       );
-    expect(hear(0, 2.5)).toBeUndefined();
-    expect(hear(0, 2.5)).toBe(-1);
+    expect(hear(0, 2)).toBeUndefined();
+    expect(hear(0, 2)).toBe(-1);
   });
 
   it('says nothing where the lead is silent', () => {

@@ -78,7 +78,7 @@ export type SpectrogramViewMode = 'notes' | 'spectrum';
 export type VoiceOctave = -1 | 0 | 1;
 
 export type OctaveHint = {
-  octave: Exclude<VoiceOctave, 0>;
+  octave: VoiceOctave;
   notice?: 'sings' | 'sang' | 'shifted';
 };
 
