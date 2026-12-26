@@ -105,6 +105,26 @@ it('brings only the mixer back when the song is left meanwhile', async () => {
   expect(store.get().tempoRatio).toBe(1);
 });
 
+it('keeps a broken take and a broken try apart', async () => {
+  const { player, store } = await open();
+  const refuse = (reason: EngineStoreState['takeRefusal']) => {
+    store.update((state) => {
+      state.takeRefusal = reason;
+    });
+  };
+  refuse('output');
+  const putBack = await player.setAside();
+  expect(store.get().takeRefusal).toBeUndefined();
+  refuse('microphone');
+  await putBack();
+  expect(store.get().takeRefusal).toBeUndefined();
+
+  refuse('failed');
+  const putBackAgain = await player.setAside();
+  await putBackAgain();
+  expect(store.get().takeRefusal).toBe('failed');
+});
+
 it('waits until what was put aside before is back', async () => {
   const { player, store } = await open();
   player.setTrackVolume('lead', 0.2);
