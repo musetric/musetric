@@ -1,65 +1,51 @@
-import { pitchStepSeconds } from '@musetric/spectrogram';
-import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
-import { type EngineProject } from '../project/index.js';
-import { type EngineSpectrogram } from '../spectrogram/index.js';
-import { getActiveRecording, isRecording } from '../state.js';
+import { type SungPitch } from '../pitchAxis/axis.cross.js';
+import { type EngineRange } from '../protocol.cross.js';
+import { getActiveRecording } from '../state.js';
+import { type VoiceStretch } from './closeness.cross.js';
+import { countSungSeconds } from './coverage.es.js';
 import {
-  countSungSeconds,
-  leastSungSeconds,
-  type SongSpan,
-} from './coverage.es.js';
-import { findInWorker } from './findInWorker.js';
-import { type RecordingPiece } from './phrases.es.js';
-import { type Place } from './place.js';
-import { addPiece, type PieceSong } from './placePiece.js';
-
-type Pieces = readonly RecordingPiece[];
-
-const getPiecesAtRest = (state: EngineStoreState): Pieces | undefined =>
-  isRecording(state) ||
-  state.range !== undefined ||
-  state.statuses.spectrogram !== 'success' ||
-  state.frameCount === undefined ||
-  state.recordingPieces?.some((piece) =>
-    state.droppedTryIds.includes(piece.takeId),
-  )
-    ? undefined
-    : state.recordingPieces;
+  describePieces,
+  getPiecesAtRest,
+  hasNewTake,
+  hasTryNotKept,
+  type Pieces,
+} from './heardPieces.js';
+import {
+  type JudgedRow,
+  type Judgement,
+  type JudgeOptions,
+  judgePieces,
+  type SungSong,
+} from './judgePieces.js';
+import { createLiveVoice } from './liveVoice.js';
 
 const isGoneWithPicture = (state: EngineStoreState): boolean =>
   state.statuses.spectrogram === 'lost' && state.solo === undefined;
 
-const hasNewTake = (pieces: Pieces, before: Pieces): boolean =>
-  pieces.some((piece) => before.every((old) => old.takeId !== piece.takeId));
+const forgetPlaces = (state: EngineStoreState) => {
+  state.places = undefined;
+  state.placesSought = false;
+  state.placesJudgedSeconds = 0;
+  state.placeWalk = undefined;
+  state.judgedVoice = undefined;
+};
 
 type Unmount = () => void;
 
-export type SungSong = PieceSong & {
-  phrases: readonly SongSpan[];
+type Judging = {
+  pieces: Pieces;
+  kept: boolean;
 };
 
 export type EnginePlaces = {
   follow: (song: SungSong) => Unmount;
 };
 
-export type CreateEnginePlacesOptions = {
-  store: Store<EngineStoreState>;
-  readRecordingPitch: EngineSpectrogram['readRecordingPitch'];
-  getProject: () => Pick<EngineProject, 'readLeadLevel'>;
-};
-
-export const createEnginePlaces = (
-  options: CreateEnginePlacesOptions,
-): EnginePlaces => {
-  const { store, readRecordingPitch, getProject } = options;
-
-  const setPlaces = (places: Place[] | undefined) => {
-    store.update((state) => {
-      state.places = places;
-      state.placesSought = false;
-    });
-  };
+export const createEnginePlaces = (options: JudgeOptions): EnginePlaces => {
+  const { store, spectrogram } = options;
+  let hear: ((sung: SungPitch) => void) | undefined = undefined;
+  spectrogram.listenToSinger((sung) => hear?.(sung));
 
   const setSought = (sought: boolean) => {
     if (store.get().placesSought !== sought) {
@@ -69,111 +55,176 @@ export const createEnginePlaces = (
     }
   };
 
-  const findPlaces = async (
-    song: SungSong,
-    pieces: Pieces,
-    isLate: () => boolean,
-  ): Promise<Place[] | undefined> => {
-    const { lead, phrases } = song;
-    const recording = await readRecordingPitch();
-    if (!recording || isLate()) {
-      return undefined;
-    }
-    const found = await findInWorker({
-      stepSeconds: pitchStepSeconds,
-      lead,
-      recording,
-      phrases,
-      pieces,
-    });
-    if (isLate()) {
-      return undefined;
-    }
-    const { duration } = store.get();
-    const { readLeadLevel } = getProject();
-    return Promise.all(
-      found.map(async (place) =>
-        addPiece(place, { song, duration, readLeadLevel }),
-      ),
-    );
-  };
-
   return {
     follow: (song) => {
-      let left = false;
-      let compared: Pieces | undefined = undefined;
-      let comparedId: number | undefined = undefined;
+      const live = createLiveVoice(song.lead);
+      const judged = new Map<string, Judgement>();
+      let judging: Judging | undefined = undefined;
+      let recordingId: number | undefined = undefined;
       let known: Pieces | undefined = undefined;
       let sung: Pieces | undefined = undefined;
+      let liveTakeId: string | undefined = undefined;
 
       const followRecording = () => {
         const id = getActiveRecording(store.get())?.id;
-        if (id === comparedId) {
+        if (id === recordingId) {
           return;
         }
-        if (comparedId !== undefined) {
+        if (recordingId !== undefined) {
           known = undefined;
+          judged.clear();
+          store.update(forgetPlaces);
         }
-        comparedId = id;
-        setPlaces(undefined);
+        recordingId = id;
       };
 
-      const answer = (pieces: Pieces, places: Place[]) => {
+      const remember = (pieces: Pieces, judgement: Judgement) => {
+        if (store.get().range === undefined) {
+          judged.clear();
+        }
+        judged.set(describePieces(pieces), judgement);
+      };
+
+      const tell = (judgement: Judgement, row: JudgedRow | undefined) => {
+        liveTakeId = undefined;
+        store.update((state) => {
+          state.judgedVoice = judgement.voice;
+          state.placesSought = false;
+          if (row) {
+            state.places = row.places;
+            state.placesJudgedSeconds = row.judgedSeconds;
+          }
+        });
+      };
+
+      const tellKept = (
+        pieces: Pieces,
+        judgement: Judgement,
+        row: JudgedRow,
+      ) => {
         known = pieces;
         sung = undefined;
-        setPlaces(places);
+        tell(judgement, row);
       };
 
-      const compare = async (pieces: Pieces) => {
-        compared = pieces;
-        followRecording();
-        if (countSungSeconds(song.phrases, pieces) < leastSungSeconds) {
-          answer(pieces, []);
-          return;
+      const awaitJudgement = (next: Judging) => {
+        const { pieces, kept } = next;
+        if (kept) {
+          known ??= pieces;
+          const isNew =
+            hasNewTake(pieces, known) &&
+            countSungSeconds(song.phrases, pieces) > 0;
+          sung = isNew ? pieces : undefined;
         }
-        known ??= pieces;
-        sung = hasNewTake(pieces, known) ? pieces : undefined;
-        setSought(sung !== undefined);
-        const isLate = () => left || compared !== pieces;
-        const places = await findPlaces(song, pieces, isLate).catch(
-          (error: unknown) => {
-            console.error('Failed to find the places to sing again', error);
-            return undefined;
-          },
-        );
+        const heardBefore = judged.get(describePieces(pieces))?.voice;
+        const staysLive = pieces.some((piece) => piece.takeId === liveTakeId);
+        store.update((state) => {
+          state.placesSought = kept && sung !== undefined;
+          if (!staysLive) {
+            state.judgedVoice = heardBefore;
+          }
+        });
+      };
+
+      const judge = async (next: Judging): Promise<boolean> => {
+        judging = next;
+        awaitJudgement(next);
+        const isLate = () => judging !== next;
+        const judgement = await judgePieces(options, {
+          ...next,
+          song,
+          isLate,
+        }).catch((error: unknown) => {
+          console.error('Failed to judge the voice of the recording', error);
+          return undefined;
+        });
         if (isLate()) {
+          return false;
+        }
+        judging = undefined;
+        if (judgement) {
+          remember(next.pieces, judgement);
+          return true;
+        }
+        setSought(false);
+        return false;
+      };
+
+      const followPieces = () => {
+        const pieces = getPiecesAtRest(store.get());
+        if (!pieces) {
+          setSought(false);
           return;
         }
-        if (places && getPiecesAtRest(store.get()) === pieces) {
-          answer(pieces, places);
+        followRecording();
+        const kept = !hasTryNotKept(store.get());
+        const judgement = judged.get(describePieces(pieces));
+        if (judgement && !kept) {
+          judging = undefined;
+          tell(judgement, undefined);
+        } else if (judgement?.row) {
+          judging = undefined;
+          tellKept(pieces, judgement, judgement.row);
+        } else if (judging?.pieces === pieces && judging.kept === kept) {
+          setSought(pieces === sung);
         } else {
-          compared = undefined;
-          setSought(false);
+          void judge({ pieces, kept }).then((isJudged) => {
+            if (isJudged) {
+              followPieces();
+            }
+          });
         }
       };
 
-      const followPieces = (pieces: Pieces | undefined) => {
-        if (pieces && pieces !== compared) {
-          void compare(pieces);
+      const tellLive = (stretches: VoiceStretch[]) => {
+        liveTakeId = store.get().takeId;
+        store.update((state) => {
+          state.judgedVoice = { stretches, arrows: [] };
+        });
+      };
+
+      const beginTry = (range: EngineRange) => {
+        live.begin(range);
+        if (store.get().pictureOpen) {
+          tellLive([]);
         } else {
-          setSought(pieces !== undefined && pieces === sung);
+          store.update((state) => {
+            state.judgedVoice = undefined;
+          });
         }
       };
 
       const unsubscribes = [
         store.subscribe(getPiecesAtRest, followPieces),
+        store.subscribe(hasTryNotKept, followPieces),
         store.subscribe(isGoneWithPicture, () => {
-          setPlaces(undefined);
+          store.update(forgetPlaces);
         }),
+        store.subscribe(
+          (state) => state.loopTryPhase !== undefined,
+          (trying) => {
+            const { range, songAside } = store.get();
+            if (trying && range && !songAside) {
+              beginTry(range);
+            }
+          },
+        ),
       ];
-      followPieces(getPiecesAtRest(store.get()));
+      hear = (pitch) => {
+        const { loopTryPhase, songAside } = store.get();
+        if (loopTryPhase && !songAside && pitch.takeOctave !== undefined) {
+          tellLive(live.hear(pitch));
+        }
+      };
+      followPieces();
 
       return () => {
-        left = true;
+        judging = undefined;
+        hear = undefined;
         for (const unsubscribe of unsubscribes) {
           unsubscribe();
         }
-        setPlaces(undefined);
+        store.update(forgetPlaces);
       };
     },
   };

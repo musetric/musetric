@@ -2,7 +2,7 @@ import { type SpectrogramConfig } from '@musetric/spectrogram';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
 import { type PitchAxis, type SungPitch } from '../pitchAxis/axis.cross.js';
 import { type PitchOpening } from '../pitchAxis/opening.cross.js';
-import { type RecordingPiece } from '../places/phrases.es.js';
+import { type HeardPiece } from '../places/phrases.es.js';
 import { type SentStop, type SoundGap } from '../player/playhead.cross.js';
 import {
   type PlayerStemLayout,
@@ -52,7 +52,7 @@ export type SpectrogramStatus = 'pending' | 'error' | 'success' | 'lost';
 export type SpectrogramInboundMethods = {
   booted: () => void;
   setState: (message: { status: SpectrogramStatus }) => void;
-  setRecordingPieces: (message: { pieces?: RecordingPiece[] }) => void;
+  setRecordingPieces: (message: { pieces?: HeardPiece[] }) => void;
   recordingPitchRead: (message: {
     requestId: number;
     line?: Float32Array<ArrayBuffer>;

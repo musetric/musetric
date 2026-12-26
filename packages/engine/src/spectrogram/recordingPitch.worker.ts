@@ -9,7 +9,7 @@ import {
   createControlledPromise,
   defaultSampleRate,
 } from '@musetric/utils';
-import { type RecordingPiece } from '../places/phrases.es.js';
+import { type HeardPiece } from '../places/phrases.es.js';
 import { readEpochMs } from '../player/playhead.cross.js';
 import {
   findChangedSteps,
@@ -24,6 +24,7 @@ import {
   type RecordingSource,
   type TakePagesRequest,
 } from './recordingSource.worker.js';
+import { toTranspose } from './shownTransposes.worker.js';
 
 export const trackedColumns = 512;
 
@@ -56,7 +57,7 @@ export type RecordingPitch = Pick<RecordingSource, 'put' | 'fail'> & {
 export type RecordingPitchOptions = {
   createTracker: () => PitchTracker;
   requestPages: (request: TakePagesRequest) => void;
-  setPieces: (message: { pieces?: RecordingPiece[] }) => void;
+  setPieces: (message: { pieces?: HeardPiece[] }) => void;
 };
 
 export const createRecordingPitch = (
@@ -70,11 +71,12 @@ export const createRecordingPitch = (
   let reading = 0;
   let live = false;
 
-  const getPieces = (): RecordingPiece[] =>
+  const getPieces = (): HeardPiece[] =>
     recording.segments().map((segment) => ({
       start: segment.songStartFrame / defaultSampleRate,
       end: segment.songEndFrame / defaultSampleRate,
       takeId: segment.piece.takeId,
+      transpose: toTranspose(segment.piece),
     }));
   const wake = () => {
     arrival?.resolve();

@@ -5,8 +5,9 @@ const glideMs = 600;
 
 type TransposedTake = Pick<SpectrogramTake, 'key' | 'transpose' | 'octave'>;
 
-const toTranspose = (take: TransposedTake): number =>
-  take.transpose + 12 * take.octave;
+export const toTranspose = (
+  take: Pick<TransposedTake, 'transpose' | 'octave'>,
+): number => take.transpose + 12 * take.octave;
 
 type ShownTranspose = {
   transpose: number;

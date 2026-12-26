@@ -4,6 +4,9 @@ const smoothSeconds = 0.09;
 const smoothCents = 300;
 const holdCents = 45;
 const leastNoteSeconds = 0.08;
+const leastJudgedSeconds = 0.15;
+const edgeShare = 0.2;
+const longestEdgeSeconds = 0.08;
 
 const smooth = (line: Float32Array, stepSeconds: number): Float32Array => {
   const reach = Math.round(smoothSeconds / stepSeconds);
@@ -51,4 +54,18 @@ export const splitNotes = (
   });
   close(line.length);
   return notes;
+};
+
+const getSeconds = (note: StepSpan, stepSeconds: number): number =>
+  (note.to - note.from) * stepSeconds;
+
+export const isLongEnough = (note: StepSpan, stepSeconds: number): boolean =>
+  getSeconds(note, stepSeconds) >= leastJudgedSeconds;
+
+export const getHeldSpan = (note: StepSpan, stepSeconds: number): StepSpan => {
+  const seconds = getSeconds(note, stepSeconds);
+  const edge = Math.round(
+    Math.min(longestEdgeSeconds, seconds * edgeShare) / stepSeconds,
+  );
+  return { from: note.from + edge, to: note.to - edge };
 };

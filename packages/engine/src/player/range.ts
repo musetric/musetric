@@ -1,6 +1,7 @@
 import { type Store } from '../common/store.js';
 import { isLoopFixed, isTryRunning } from '../loopState.js';
 import { type EngineStoreState } from '../ownState.js';
+import { pullPlace } from '../places/placeWalk.js';
 import { type EngineRange } from '../protocol.cross.js';
 import {
   clampToRange,
@@ -65,7 +66,9 @@ export const createEnginePlayerRange = (
       }
       store.update((draft) => {
         draft.range = range;
-        if (!range) {
+        if (range) {
+          draft.placeWalk = pullPlace(draft.placeWalk, range);
+        } else {
           draft.rangeRepeat = 'cycle';
           draft.rangeStopFrame = undefined;
         }
